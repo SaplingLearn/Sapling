@@ -264,13 +264,18 @@ function EmptyCalendar({ onImport, onAdd, onConnect, googleConnected }: { onImpo
 function useOpenItem(all: CalItem[], undated: CalItem[]) {
   const [open, setOpen] = React.useState<{ id: string | null } | null>(null);
   const opener = React.useRef<HTMLElement | null>(null);
+  // The focus hand-back waits a frame; a calendar gone by then must not move
+  // focus on whatever replaced it (CI caught one test's frame landing in the next).
+  const handBack = React.useRef(0);
+  React.useEffect(() => () => cancelAnimationFrame(handBack.current), []);
   const item = open?.id ? all.find((i) => i.id === open.id) ?? undated.find((i) => i.id === open.id) ?? null : null;
   const gone = !!open?.id && !item;
   React.useEffect(() => { if (gone) setOpen(null); }, [gone]);
   const openItem = (it: CalItem | null, from?: HTMLElement | null) => { opener.current = from ?? null; setOpen({ id: it?.id ?? null }); };
   const closeItem = () => {
     setOpen(null);
-    requestAnimationFrame(() => {
+    cancelAnimationFrame(handBack.current);
+    handBack.current = requestAnimationFrame(() => {
       const back = opener.current?.isConnected ? opener.current : document.querySelector<HTMLElement>('[data-testid="calendar-more"]');
       back?.focus();
     });
