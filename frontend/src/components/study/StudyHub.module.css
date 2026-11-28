@@ -286,13 +286,14 @@
   .focusActions { flex: 0 0 auto; }
 }
 /* Stacked: three equal thirds cut every label ("Start q…", "Review …"), so
-   the lead action takes a full row and the others share the row under it:
+   the lead action takes a full row and the others share the row under it,
+   each as wide as its label:
    whole labels, and the height set by how many actions there are, never by
    a label's length. A label still too long ends in "…" (FocusCard's span). */
 @container focus (max-width: 479.98px) {
-  .focusActions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .focusAct { min-width: 0; justify-content: center; overflow: hidden; }
-  .focusAct:first-child { grid-column: 1 / -1; }
+  .focusActions { flex-wrap: wrap; }
+  .focusAct { flex: 1 1 auto; min-width: 0; justify-content: center; overflow: hidden; }
+  .focusAct:first-child { flex-basis: 100%; }
 }
 /* The block is the side nav's olive (--sidenav-bg), so the two green surfaces
    on the page are one colour. Its buttons: the lead one inverted (paper, with
