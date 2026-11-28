@@ -687,11 +687,14 @@ test("learning loop: milestones in the Tutor (milestones, course_page_v2, new_se
     await expect(row).toContainText("13 days");
     await row.click();
     await expect(page.getByTestId("tutor-milestone")).toBeVisible();
-    await expect(page.getByRole("heading", { name: "Midterm 2 in 13 days" })).toBeFocused();
+    // the TopBar names it under the course's crumb; the page opens on how ready, with its one primary step
+    await expect(page.getByRole("heading", { level: 1, name: "Midterm 2 in 13 days" })).toBeVisible();
+    await expect(page.getByTestId("tutor-course-start")).toHaveCount(0);
+    await expect(page.locator("#tutor-milestone-ready")).toBeFocused();
     await expect(page.getByTestId("tutor-milestone-prepare")).toBeEnabled();
     await expectAccessible(page, "milestones: a milestone's page");
-    // back on the course page, Coming up says how ready
-    await page.getByTestId("tutor-milestone-back").click();
+    // back on the course page (the TopBar's crumb), Coming up says how ready
+    await page.getByTestId("tutor-crumb-course").click();
     await expect(page.getByTestId(`tutor-course-due-ready-${exam.id}`)).toContainText("ready");
     await expectAccessible(page, "milestones: the course page's Coming up");
   } finally {
@@ -747,11 +750,13 @@ test("learning loop: saving a tutor reply and the Saved tab (saved_items, sessio
     await expect(save).toHaveText("Save");
     await save.click();
     await expect(save).toHaveText("Saved");
-    const tab = page.getByTestId("tutor-panel-tab-saved");
-    await expect(tab).toHaveText("Saved (1)");
-    await tab.click();
+    // a just-ask chat has no plan: its panel is Saved alone, no tabs (PR #866 review)
+    const rail = page.getByTestId("loop-rail");
+    await expect(rail.getByRole("heading", { name: "Saved (1)" })).toBeVisible();
+    await expect(rail.getByRole("tab")).toHaveCount(0);
     await expect(page.getByTestId("tutor-saved-list").getByRole("listitem")).toHaveCount(1);
-    await expectAccessible(page, "saved: the session panel's Saved tab");
+    await expect(page.getByTestId("tutor-save-reply")).toHaveCount(1); // the opening greeting has none
+    await expectAccessible(page, "saved: the session panel's Saved list");
     const rows = (await queryRaw("SELECT title, content FROM tutor_saved_items WHERE user_id = $1", [USER_LOOP])) as { title: string; content: string }[];
     expect(rows).toHaveLength(1);
     expect(rows[0].content).not.toContain("bit"); // sealed at rest

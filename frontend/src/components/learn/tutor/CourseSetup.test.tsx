@@ -177,11 +177,16 @@ describe("the setup", () => {
 });
 
 describe("the course page's way in", () => {
-  const slot = (over: Partial<React.ComponentProps<typeof CourseSlot>> = {}) => render(
-    <CourseSlot course={COURSE} sessions={[]} concepts={NODES} edges={[]} materials={[]} retentionDue={false} dueCount={0}
-      dueHref={null} libraryHref={null} onOpen={() => {}} onAll={() => {}} onLearn={() => {}}
-      onStartCourse={() => {}} onConceptsChanged={async () => {}} {...over} />,
-  );
+  // The setup's open state is LoopLearn's (its TopBar names the setup): held here the same way.
+  function Slot(over: Partial<React.ComponentProps<typeof CourseSlot>>) {
+    const [open, setOpen] = React.useState(false);
+    return (
+      <CourseSlot course={COURSE} sessions={[]} concepts={NODES} edges={[]} materials={[]} retentionDue={false} dueCount={0}
+        dueHref={null} libraryHref={null} onOpen={() => {}} onAll={() => {}} onLearn={() => {}}
+        onStartCourse={() => {}} onConceptsChanged={async () => {}} setupOpen={open} onSetupOpen={setOpen} {...over} />
+    );
+  }
+  const slot = (over: Partial<React.ComponentProps<typeof CourseSlot>> = {}) => render(<Slot {...over} />);
 
   it("course_setup off: no way in", () => {
     flags.course_page_v2 = "on";
@@ -189,13 +194,17 @@ describe("the course page's way in", () => {
     expect(screen.queryByTestId("tutor-course-setup")).toBeNull();
   });
 
-  it("course_setup on: Coming up opens the setup, and its back link returns", async () => {
+  it("course_setup on: Coming up opens the setup, and closing it returns to the course page", async () => {
     flags.course_page_v2 = "on";
     flags.course_setup = "on";
+    const onSetupOpen = vi.fn();
+    const { unmount } = slot({ onSetupOpen });
+    fireEvent.click(screen.getByTestId("tutor-course-setup"));
+    expect(onSetupOpen).toHaveBeenCalledWith(true);
+    unmount();
     slot();
     fireEvent.click(screen.getByTestId("tutor-course-setup"));
     expect(screen.getByTestId("tutor-setup")).toBeTruthy();
-    fireEvent.click(screen.getByTestId("tutor-setup-back"));
-    expect(await screen.findByTestId("tutor-course-v2")).toBeTruthy();
+    expect(screen.queryByTestId("tutor-setup-back")).toBeNull(); // the TopBar's course crumb is the way back
   });
 });

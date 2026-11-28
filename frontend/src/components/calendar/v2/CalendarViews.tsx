@@ -82,7 +82,9 @@ function AgendaRow({ item, today, readiness, prepareHref, onOpen }: ItemProps & 
   return (
     <li className={rowCls} data-testid={`calendar-item-${item.id}`} data-kind={item.kind}>
       <span className={styles.dateBlock} aria-hidden>
-        <span className={styles.dow}>{weekdayShort(item.day).toUpperCase()}</span>
+        {/* Outside this month the month leads ("MAR 20"): a "Later" group can span months. */}
+        <span className={styles.dow}>{(item.day.getMonth() === today.getMonth() && item.day.getFullYear() === today.getFullYear()
+          ? weekdayShort(item.day) : item.day.toLocaleDateString("en-US", { month: "short" })).toUpperCase()}</span>
         <span className={styles.dayNum}>{item.day.getDate()}</span>
       </span>
       <div className={styles.rowMain}>

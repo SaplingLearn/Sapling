@@ -14,7 +14,7 @@ import { useUser } from "@/context/UserContext";
 import type { EnrolledCourse, LoopGoal } from "@/lib/api";
 import type { GraphNode } from "@/lib/data";
 import { LEARNING_COPY, plural } from "@/lib/learningCopy";
-import { LEVEL_WORDS, type SkillLevel } from "@/lib/levels";
+import { LEVEL_TONE, LEVEL_WORDS, type SkillLevel } from "@/lib/levels";
 import { listGuides } from "@/lib/studyGuide/api";
 import type { GuideCard } from "@/lib/studyGuide/types";
 import { masteryTone } from "./TutorPages";
@@ -32,7 +32,7 @@ export const MILESTONE_COPY = {
   allReady: "Every concept it covers is Proficient.",
   sessions: (title: string) => `Sessions for ${title}`,
   saved: (title: string) => `Saved for ${title}`,
-  noSessions: "None yet.",
+  noSessions: (title: string) => `No sessions for ${title} yet. Prepare in a session starts one.`,
   ready: (n: number, total: number) => `${n} of ${plural(total, "concept")} ${total === 1 ? "is" : "are"} exam-ready`,
 } as const;
 
@@ -74,14 +74,32 @@ function useExamGuides(courseId: string, title: string, enabled: boolean) {
   return guides;
 }
 
-export function MilestonePage({ course, milestone, conceptIds, nodes, sessions, onBack, onOpen, onLearn, onStartGoal }: {
+/** How ready, at a glance: one bar split by level (high to low) and its legend. */
+function ReadinessBar({ counts }: { counts: Record<SkillLevel, number> }) {
+  const shown = LEVEL_ORDER.filter((l) => counts[l] > 0);
+  return (
+    <>
+      <div className={own.seg} aria-hidden>
+        {shown.map((l) => <i key={l} style={{ "--grow": counts[l], "--tone": LEVEL_TONE[l] } as React.CSSProperties} />)}
+      </div>
+      <ul className={own.legend} data-testid="tutor-milestone-levels" aria-label={levelBreakdown(counts)}>
+        {shown.map((l) => (
+          <li key={l}><i style={{ "--tone": LEVEL_TONE[l] } as React.CSSProperties} aria-hidden />{counts[l]} {LEVEL_WORDS[l]}</li>
+        ))}
+      </ul>
+    </>
+  );
+}
+
+// The TopBar carries the course's crumb (back to the course) and the headline,
+// "Midterm 2 in 13 days"; the page opens on how ready the student is.
+export function MilestonePage({ course, milestone, conceptIds, nodes, sessions, onOpen, onLearn, onStartGoal }: {
   course: EnrolledCourse;
   milestone: Milestone;
   /** The concepts it covers (the topic checklist's links); null while loading. */
   conceptIds: string[] | null;
   nodes: GraphNode[];
   sessions: TutorSessionRow[];
-  onBack: () => void;
   onOpen: (row: TutorSessionRow) => void;
   onLearn: (concept: { id: string; name: string }) => void;
   onStartGoal: (topic: string, goal: LoopGoal) => void;
@@ -100,29 +118,22 @@ export function MilestonePage({ course, milestone, conceptIds, nodes, sessions, 
   const prepared = sessions.filter((s) => s.topic === `Prepare for ${milestone.title}`);
   const { userId } = useUser();
   const savedItems = usePreparedSaved(userId, course.course_id, prepared.map((s) => s.id), useFlag("saved_items") === "on");
-  const courseName = course.course_code || course.course_name;
   return (
     <div className={styles.page} data-testid="tutor-milestone" data-milestone-id={milestone.id}>
       <div className={styles.col}>
-        <div className={own.head}>
-          <button type="button" className={own.back} onClick={onBack} data-testid="tutor-milestone-back">{courseName}</button>
-          <div className={own.titleRow}>
-            <h2 ref={heading} tabIndex={-1} className={`h-serif ${own.title}`}>{milestoneHeadline(milestone)}</h2>
+        <section aria-labelledby="tutor-milestone-ready" className={own.ready} aria-busy={conceptIds === null}>
+          <div className={own.readyHead}>
+            <h2 id="tutor-milestone-ready" ref={heading} tabIndex={-1} className={`h-serif ${own.readyTitle}`}
+              data-testid={conceptIds !== null && total === 0 ? "tutor-milestone-unlinked" : undefined}>
+              {conceptIds === null ? milestoneHeadline(milestone) : total > 0 ? MILESTONE_COPY.ready(ready, total) : MILESTONE_COPY.noneLinked(milestone.title)}
+            </h2>
             <button type="button" className="btn btn--primary" data-testid="tutor-milestone-prepare" disabled={!plan}
               onClick={() => { if (plan) onStartGoal(plan.topic, plan.goal); }}>
               {MILESTONE_COPY.prepare}
             </button>
           </div>
-        </div>
-
-        {conceptIds !== null && (total > 0 ? (
-          <section aria-labelledby="tutor-milestone-ready" className={styles.section}>
-            <h3 id="tutor-milestone-ready" className={`h-serif ${styles.h2}`}>{MILESTONE_COPY.ready(ready, total)}</h3>
-            <p className={styles.sub} data-testid="tutor-milestone-levels">{levelBreakdown(counts)}</p>
-          </section>
-        ) : (
-          <p className={styles.sub} data-testid="tutor-milestone-unlinked">{MILESTONE_COPY.noneLinked(milestone.title)}</p>
-        ))}
+          {total > 0 && <ReadinessBar counts={counts} />}
+        </section>
 
         <div className={styles.grid}>
           <div className={styles.stack}>
@@ -166,7 +177,7 @@ export function MilestonePage({ course, milestone, conceptIds, nodes, sessions, 
                     </li>
                   ))}
                 </ul>
-              ) : <p className={styles.sub}>{MILESTONE_COPY.noSessions}</p>}
+              ) : <p className={styles.sub}>{MILESTONE_COPY.noSessions(milestone.title)}</p>}
             </section>
             {(guides.length > 0 || savedItems.length > 0) && (
               <section aria-labelledby="tutor-milestone-saved" className={styles.section}>

@@ -335,9 +335,12 @@ export function CourseV2({
 
 /** The course view: the rebuilt page with `course_page_v2` on, else the page
  *  as before (the flag reads live here, out of LoopLearn). */
-export function CourseSlot({ milestoneId = null, onMilestone, onStartGoal, onStartCourse, onConceptsChanged, ...props }: React.ComponentProps<typeof CourseV2> & {
+export function CourseSlot({ milestoneId = null, onMilestone, setupOpen = false, onSetupOpen, onStartGoal, onStartCourse, onConceptsChanged, ...props }: React.ComponentProps<typeof CourseV2> & {
   /** `milestones`: the milestone on screen, else the course page. */
   milestoneId?: string | null;
+  /** `course_setup`: the setup is on screen (LoopLearn's, so its TopBar names it). */
+  setupOpen?: boolean;
+  onSetupOpen?: (open: boolean) => void;
   onMilestone?: (id: string | null) => void;
   onStartGoal?: (topic: string, goal: LoopGoal) => void;
   /** `course_setup`: the Done step's Start learning (a course session). */
@@ -346,21 +349,20 @@ export function CourseSlot({ milestoneId = null, onMilestone, onStartGoal, onSta
   onConceptsChanged?: () => Promise<void> | void;
 }) {
   const v2 = useFlag("course_page_v2") === "on";
-  const setupOn = useFlag("course_setup") === "on" && v2 && !!onStartCourse && !!onConceptsChanged;
-  const [setupFor, setSetupFor] = useState<string | null>(null);
+  const setupOn = useFlag("course_setup") === "on" && v2 && [onStartCourse, onConceptsChanged, onSetupOpen].every(Boolean);
   const reviewInSidebar = useFlag("session_v2") === "on";
   const milestonesOn = useFlag("milestones") === "on";
   const ms = useMilestones(milestonesOn);
   const conceptsBy = useMilestoneConcepts(props.course.course_id, ms.items, milestonesOn);
-  if (setupOn && setupFor === props.course.course_id) {
+  if (setupOn && setupOpen) {
     return <CourseSetup course={props.course} concepts={props.concepts} hasMaterials={!!props.materials?.length}
-      onClose={() => setSetupFor(null)} onStart={() => { setSetupFor(null); onStartCourse!(); }} onConceptsChanged={onConceptsChanged!} />;
+      onClose={() => onSetupOpen!(false)} onStart={() => { onSetupOpen!(false); onStartCourse!(); }} onConceptsChanged={onConceptsChanged!} />;
   }
   if (milestonesOn && milestoneId && onMilestone && onStartGoal) {
     const current = ms.items?.find((m) => m.id === milestoneId && m.courseId === props.course.course_id);
     if (current) {
       return <MilestonePage course={props.course} milestone={current} conceptIds={conceptsBy?.get(current.id) ?? null}
-        nodes={props.concepts} sessions={props.sessions} onBack={() => onMilestone(null)} onOpen={props.onOpen}
+        nodes={props.concepts} sessions={props.sessions} onOpen={props.onOpen}
         onLearn={props.onLearn} onStartGoal={onStartGoal} />;
     }
     if (ms.items === null && !ms.failed) return <div className={styles.page} aria-busy="true" data-testid="tutor-milestone-pending" />;
@@ -372,7 +374,7 @@ export function CourseSlot({ milestoneId = null, onMilestone, onStartGoal, onSta
   if (v2) {
     return <CourseV2 {...props} reviewInSidebar={reviewInSidebar} readyFor={readyFor}
       onMilestone={milestonesOn && onMilestone ? (id) => onMilestone(id) : undefined}
-      onSetup={setupOn ? () => setSetupFor(props.course.course_id) : undefined} />;
+      onSetup={setupOn ? () => onSetupOpen!(true) : undefined} />;
   }
   const { edges: _e, retentionDue: _r, dueCount: _d, reviewInSidebar: _s, onLearn: _l, readyFor: _f, onSetup: _u, ...old } = props;
   return <TutorCourse {...old} />;

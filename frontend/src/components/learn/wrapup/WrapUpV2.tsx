@@ -141,7 +141,7 @@ export function WrapUpV2({ close, names, courseId, onNew, visibility, rating, pl
             </div>
           </motion.section>
         )}
-        {rating && <WrapUpRating key={rating.sessionId} sessionId={rating.sessionId} topic={rating.topic} />}
+        {rating && <WrapUpRating key={rating.sessionId} sessionId={rating.sessionId} topic={rating.topic} inline />}
       </motion.div>
     </div>
   );

@@ -48,7 +48,7 @@ export function panelRows(plan: readonly LoopPanelConcept[] | null, skills: read
   }));
 }
 
-export function SessionPanelV2({ plan, currentNodeId, skills, skillWords = false, treeHref, showTreeLink, onHide, sessionId = null }: {
+export function SessionPanelV2({ plan, currentNodeId, skills, skillWords = false, treeHref, showTreeLink, onHide, sessionId = null, planless = false }: {
   plan: LoopPanelConcept[] | null;
   currentNodeId: string | null;
   skills: PanelConcept[];
@@ -58,16 +58,19 @@ export function SessionPanelV2({ plan, currentNodeId, skills, skillWords = false
   onHide: () => void;
   /** `saved_items`: the session whose Saved tab shows beside Plan. */
   sessionId?: string | null;
+  /** `just_ask`: no plan to show: only Saved (and no panel at all without it). */
+  planless?: boolean;
 }) {
   const rows = panelRows(plan, skills, currentNodeId);
   const savedOn = useFlag("saved_items") === "on" && !!sessionId;
   const { items: saved } = useSessionSaved(sessionId, savedOn);
   const [tab, setTab] = React.useState<"plan" | "saved">("plan");
-  const showing = savedOn ? tab : "plan";
+  const showing = planless ? "saved" : savedOn ? tab : "plan";
+  if (planless && !savedOn) return null;
   return (
     <aside data-testid="loop-rail" aria-label="Today's session" className={tutorStyles.panel}>
       <div className={tutorStyles.panelHead}>
-        {savedOn ? (
+        {planless ? <h2 className="h-serif">{SAVED_COPY.tab(saved?.length ?? 0)}</h2> : savedOn ? (
           <div role="tablist" aria-label="Session panel" className={styles.tabs}>
             {(["plan", "saved"] as const).map((t) => (
               <button key={t} type="button" role="tab" id={`tutor-panel-tab-${t}`} aria-selected={showing === t}
@@ -82,7 +85,7 @@ export function SessionPanelV2({ plan, currentNodeId, skills, skillWords = false
         </button>
       </div>
       <div id="tutor-panel-body" className={`${tutorStyles.panelInner} ${styles.inner}`} data-testid="tutor-panel-v2"
-        role={savedOn ? "tabpanel" : undefined} aria-labelledby={savedOn ? `tutor-panel-tab-${showing}` : undefined}>
+        role={savedOn && !planless ? "tabpanel" : undefined} aria-labelledby={savedOn && !planless ? `tutor-panel-tab-${showing}` : undefined}>
         {showing === "saved" && sessionId ? <SavedList sessionId={sessionId} /> : rows.length > 0 ? (
           <ol className={styles.rows} aria-label="Concepts in today's plan">
             {rows.map((r) => {

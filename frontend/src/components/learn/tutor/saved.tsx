@@ -97,10 +97,11 @@ function SaveReply({ m, sessionId }: { m: ChatMsg; sessionId: string }) {
 
 /** ChatPanel's `messageAction` for a session: Save under each settled tutor
  *  reply, while `saved_items` is on; null otherwise. Stable per session. */
-export function useSaveAction(sessionId: string | null): ((m: ChatMsg) => React.ReactNode) | undefined {
+export function useSaveAction(sessionId: string | null): ((m: ChatMsg, first: boolean) => React.ReactNode) | undefined {
   const on = useFlag("saved_items") === "on";
-  const action = useCallback((m: ChatMsg) => (
-    sessionId && m.role === "assistant" && !m.loading && !m.interrupted && !m.crisisSupport && m.content.trim()
+  // The session's opening turn is a greeting, not something to keep: no Save under it.
+  const action = useCallback((m: ChatMsg, first: boolean) => (
+    sessionId && !first && m.role === "assistant" && !m.loading && !m.interrupted && !m.crisisSupport && m.content.trim()
       ? <SaveReply m={m} sessionId={sessionId} /> : null
   ), [sessionId]);
   return on && sessionId ? action : undefined;

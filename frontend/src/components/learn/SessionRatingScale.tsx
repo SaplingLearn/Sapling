@@ -23,7 +23,10 @@ export function SessionRatingScale({
   onSelect,
   disabled,
   testIdPrefix,
+  compact = false,
 }: {
+  /** Four fixed 44px digits in a row (the rebuilt wrap-up), not a full-width scale. */
+  compact?: boolean;
   value: number | null;
   onSelect: (rating: number) => void;
   disabled?: boolean;
@@ -32,7 +35,7 @@ export function SessionRatingScale({
   const first = SESSION_RATINGS[0];
   const last = SESSION_RATINGS[SESSION_RATINGS.length - 1];
   return (
-    <div className={styles.scale}>
+    <div className={compact ? `${styles.scale} ${styles.compact}` : styles.scale}>
       <div className={styles.row}>
         {SESSION_RATINGS.map((r) => {
           const sel = value === r.value;

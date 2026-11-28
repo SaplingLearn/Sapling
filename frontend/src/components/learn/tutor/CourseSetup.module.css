@@ -4,27 +4,15 @@
    per part, the Confirm row last. */
 
 .page {
-  padding: var(--sp-16) var(--sp-11);
+  padding: var(--sp-12) var(--tutor-gutter) var(--sp-16);
 }
 
+/* Left-aligned under the TopBar's title (one gutter, --tutor-gutter). */
 .col {
   max-width: 840px;
-  margin: 0 auto;
   display: flex;
   flex-direction: column;
   gap: var(--sp-14);
-}
-
-.back {
-  align-self: flex-start;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  font: inherit;
-  font-size: var(--fs-md);
-  font-weight: 600;
-  color: var(--accent);
-  cursor: pointer;
 }
 
 .steps {

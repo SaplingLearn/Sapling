@@ -80,6 +80,8 @@ export function TutorSidebar({
   return (
     <nav aria-label="Tutor sessions" className={styles.side} data-testid="tutor-sidebar">
       <div className={styles.sideInner}>
+        {/* The head, New session and the search stay put while the lists scroll under them. */}
+        <div className={styles.sideTop}>
         <div className={styles.sideHead}>
           <h2 className="h-serif">Tutor</h2>
           <button type="button" className={styles.iconBtn} onClick={onHide} aria-label="Hide tutor sidebar" data-testid="tutor-sidebar-hide">
@@ -108,6 +110,7 @@ export function TutorSidebar({
             onChange={(e) => setQuery(e.target.value)}
           />
         </label>
+        </div>
 
         {courses && courses.length > 0 && (
           <div className={styles.sideSec}>

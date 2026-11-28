@@ -124,7 +124,7 @@ import { LoopNotices } from "./LoopNotices";
 import { ReadOnlyTranscript } from "./ReadOnlyTranscript";
 import {
   conceptAt, conceptGoal, currentConcept, dueLink, findRow, isOpenPhase, linkGoal, nextAfterVerdict, panelPlanOf, learnProgressOf,
-  tutorTopTitle,
+  tutorTopTitle, useCourseSub,
   weakestConcept, type ApprovedPlan,
 } from "./tutor/sessionView";
 
@@ -259,6 +259,7 @@ export function LoopLearn() {
   const [view, setView] = useState<TutorView>("session");
   const [courseView, setCourseView] = useState<string | null>(null);
   const [milestoneId, setMilestoneId] = useState<string | null>(null); // `milestones`: the course view's milestone
+  const [setupOpen, setSetupOpen] = useState(false); // `course_setup`: the course view's setup
   const [ungraded, setUngraded] = useState(false); // `just_ask`: the session grades nothing (no Check me)
   const [sideQuery, setSideQuery] = useState("");
   const [allQuery, setAllQuery] = useState("");
@@ -1062,7 +1063,7 @@ export function LoopLearn() {
   const { closeDrawer } = layout;
   const showHome = () => { setView("home"); closeDrawer(); };
   /** A course's page, or (`milestones`) one of its milestones' pages. */
-  const showCourse = (id: string, milestone: string | null = null) => { switchCourse(id); setCourseView(id); setMilestoneId(milestone); setView("course"); closeDrawer(); };
+  const showCourse = (id: string, milestone: string | null = null) => { switchCourse(id); setCourseView(id); setMilestoneId(milestone); setSetupOpen(false); setView("course"); closeDrawer(); };
   useMilestoneLink(deepLink, courses, showCourse);
   const showAll = () => { setView("all"); closeDrawer(); };
   /** A listed session: an open one resumes; a wrapped-up one opens read-only (T14). */
@@ -1921,21 +1922,15 @@ export function LoopLearn() {
   const learner = state.focusNodeId ? state.learnerState[state.focusNodeId] : undefined;
   /** "2 of 4" beside the stepper's Learn step (the TopBar has no phase line). */
   const learnProgress = learnProgressOf(state.phase, panelPlan, currentNodeId);
-  const topTitle = () => tutorTopTitle(view, course, readOnly, sessionRow, sessionId);
+  const courseSub = useCourseSub(courseView, milestoneId, setupOpen);
+  const topTitle = () => tutorTopTitle(view, course, readOnly, sessionRow, sessionId, { sub: view === "course" ? courseSub : null, ungraded });
   const showPanel = allOf(inSession, !isMobile, layout.panelOpen, !!sessionId, !readOnly, !sessionsError, !noCourses);
   // A phone has no sidebar or panel on screen: the map and New session sit here.
   const renderMobileActions = () => (
     <>
       {treeVisible && <Link data-testid="loop-tree-link" href={treeHref} className="btn btn--sm btn--ghost">Map</Link>}
-      <button
-        data-testid="loop-new-session"
-        type="button"
-        className="btn btn--sm"
-        onClick={showHome}
-        disabled={!courseId || sessionTransitionBusy}
-      >
-        + New
-      </button>
+      <button data-testid="loop-new-session" type="button" className="btn btn--sm" onClick={showHome}
+        disabled={!courseId || sessionTransitionBusy}>+ New</button>
     </>
   );
   // The goal editor's opener: the header's Edit goal, or the rebuilt plan's Change goal (plan_v2).
@@ -1943,7 +1938,7 @@ export function LoopLearn() {
   const openGoalEditor = () => { setGoalEditor(true); setGoalError(null); };
   const renderTopActions = () => (
     <div className={tutorStyles.topActs}>
-      {view === "course" && (
+      {view === "course" && !courseSub && (
         <button type="button" className="btn btn--primary" data-testid="tutor-course-start"
           disabled={!courseId || sessionTransitionBusy} onClick={showHome}>
           <Icon name="sparkle" size={14} /> Start a session
@@ -1986,14 +1981,16 @@ export function LoopLearn() {
         </button>
       )}
       <div className={tutorStyles.topTitle}>
-        {course && view === "session" ? (
+        {course && (view === "session" || (view === "course" && courseSub)) ? (
           <button type="button" className={tutorStyles.crumb} data-testid="tutor-crumb-course"
             onClick={() => showCourse(course.course_id)}>
             {course.nickname || course.course_name}
           </button>
         ) : null}
-        <h1 className="h-serif">{topTitle()}</h1>
+        <h1 className="h-serif" title={topTitle()}>{topTitle()}</h1>
       </div>
+      {/* the session's phase, in the TopBar beside its title (design T4-T10); an ungraded chat has none */}
+      {allOf(inSession, !!sessionId, !readOnly, !ungraded) && <PhaseStepper phase={state.phase} learnProgress={learnProgress} />}
       {renderTopActions()}
     </header>
   );
@@ -2302,7 +2299,7 @@ export function LoopLearn() {
       skillWords={graphUsesSkill(railGraph.nodes)}
       dueCount={lists.dueReviews}
       dueHref={dueHref}
-      treeHref={treeHref} sessionId={readOnly ? null : sessionId}
+      treeHref={treeHref} sessionId={readOnly ? null : sessionId} planless={ungraded}
       showTreeLink={allOf(!isMobile, treeVisible)}
       onHide={layout.hidePanel}
       map={railGraph.nodes.some((n) => !n.is_subject_root) ? (
@@ -2353,7 +2350,7 @@ export function LoopLearn() {
         onRetryMaterials={lists.retryMaterials} onRetryConcepts={graphError ? () => void refreshGraph() : null} onConceptsChanged={refreshGraph}
         onOpen={openRow}
         onAll={showAll} onLearn={(k) => void startGuided({ topic: k.name, goal: conceptGoal(k.id) })} onStartCourse={() => void startGuided()}
-        milestoneId={milestoneId} onMilestone={(m) => showCourse(c.course_id, m)} onStartGoal={(topic, goal) => void startGuided({ topic, goal })}
+        milestoneId={milestoneId} onMilestone={(m) => showCourse(c.course_id, m)} setupOpen={setupOpen} onSetupOpen={setSetupOpen} onStartGoal={(topic, goal) => void startGuided({ topic, goal })}
       />
     </div>
   );
@@ -2377,8 +2374,6 @@ export function LoopLearn() {
     const live = allOf(!!sessionId, !readOnly);
     return (
       <>
-        {/* the conversation column's first row (design T4-T10, anatomy D) */}
-        {live && <PhaseStepper phase={state.phase} learnProgress={learnProgress} />}
         {live && <LearnerStateHook learner={learner} />}
         {live && state.phase !== "close" && (
           <ScopeSummary error={scopeError} ready={scopeReady} goal={goal} names={conceptNames} onRetry={() => void retryLearningScope()} />

@@ -122,7 +122,7 @@
 }
 
 .scopeSummary {
-  padding: var(--sp-5) clamp(var(--sp-12), 4vw, var(--sp-28));
+  padding: var(--sp-5) var(--tutor-gutter);
   color: var(--text-dim);
   border-bottom: 1px solid var(--border);
   font-size: var(--fs-md);

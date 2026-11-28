@@ -131,6 +131,27 @@ test("the TopBar is one height on every Tutor page, and the sidebar's controls a
   await expectNoHorizontalOverflow(page);
 });
 
+// PR #866 review: with more courses and sessions than the window holds, the
+// sidebar's scrolling column squeezed New session and the search to ~20px, and
+// scrolling the lists carried them away. They keep 36px and stay pinned.
+test("a sidebar longer than the window: New session and the search keep 36px and stay put while the lists scroll", async ({ page }) => {
+  test.skip(loopOffLane, "loop path: default lane only");
+  await page.setViewportSize({ width: 1440, height: 420 });
+  await page.goto("/learn");
+  await expect(page.getByTestId("tutor-home")).toBeVisible();
+  const side = page.getByTestId("tutor-sidebar");
+  const scroller = side.locator(":scope > div").first();
+  expect(await scroller.evaluate((e) => e.scrollHeight > e.clientHeight), "the lists overflow the window").toBe(true);
+  const heights = async () => Promise.all(
+    [page.getByTestId("loop-new-session"), side.locator("label").first()].map((l) => l.evaluate((e) => e.getBoundingClientRect().height)),
+  );
+  for (const h of await heights()) expect(Math.abs(h - 36)).toBeLessThanOrEqual(SLACK);
+  const top = await page.getByTestId("loop-new-session").evaluate((e) => e.getBoundingClientRect().top);
+  await scroller.evaluate((e) => { e.scrollTop = e.scrollHeight; });
+  expect(Math.abs((await page.getByTestId("loop-new-session").evaluate((e) => e.getBoundingClientRect().top)) - top)).toBeLessThanOrEqual(SLACK);
+  for (const h of await heights()) expect(Math.abs(h - 36)).toBeLessThanOrEqual(SLACK);
+});
+
 test("phone: the Tutor home fits without horizontal scroll and keeps 40px controls", async ({ page }) => {
   test.skip(loopOffLane, "loop path: default lane only");
   await page.setViewportSize({ width: 390, height: 844 });

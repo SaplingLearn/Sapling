@@ -329,8 +329,6 @@ export function CourseSetup({ course, concepts, hasMaterials, onClose, onStart, 
   return (
     <div className={styles.page} data-testid="tutor-setup" data-step={step}>
       <div className={styles.col}>
-        <button type="button" className={styles.back} onClick={onClose} aria-label={SETUP_COPY.back(courseName)}
-          data-testid="tutor-setup-back">{courseName}</button>
         <Steps at={STEP_AT[step]} />
         <h2 id="tutor-setup-title" ref={heading} tabIndex={-1} className={`h-serif ${styles.title}`}>{title}</h2>
         {step === "syllabus" && (

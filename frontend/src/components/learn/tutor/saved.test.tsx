@@ -27,11 +27,12 @@ import { SessionPanel } from "./SessionPanel";
 
 const BOARD = fs.readFileSync(path.join(__dirname, "../__fixtures__/session.design.html"), "utf8");
 const REPLY: ChatMsg = { id: "m1", role: "assistant", content: "**Key idea:** linear probing\nCollisions walk to the next bucket." };
+const GREETING: ChatMsg = { id: "m0", role: "assistant", content: "Ask me anything about this course. Nothing here is graded." };
 const ITEM = { id: "s1", session_id: "ses1", course_id: "c1", title: "Key idea: linear probing", content: REPLY.content, created_at: "" };
 
 function Chat({ sessionId }: { sessionId: string | null }) {
   const action = useSaveAction(sessionId);
-  return <ChatPanel messages={[REPLY, { id: "u1", role: "user", content: "ok" }]} onSend={() => {}} messageAction={action} />;
+  return <ChatPanel messages={[GREETING, { id: "u0", role: "user", content: "hi" }, REPLY, { id: "u1", role: "user", content: "ok" }]} onSend={() => {}} messageAction={action} />;
 }
 
 beforeEach(() => {
@@ -90,5 +91,27 @@ describe("Saved", () => {
     await act(async () => { fireEvent.click(within(list).getByRole("button", { name: /Remove/ })); });
     await waitFor(() => expect(screen.getByTestId("tutor-saved-empty").textContent).toBe(SAVED_COPY.empty));
     expect(savedTab.textContent).toBe("Saved");
+  });
+
+  it("the session's opening greeting has no Save; the replies after it do", async () => {
+    flags.saved_items = "on";
+    render(<Chat sessionId="ses1" />);
+    await screen.findByTestId("tutor-save-reply");
+    expect(screen.getAllByTestId("tutor-save-reply")).toHaveLength(1); // REPLY's, not GREETING's
+  });
+
+  it("a just-ask chat (planless): no Plan tab, only Saved; no panel at all with saved_items off", async () => {
+    flags.session_v2 = "on";
+    fetchJSON.mockImplementation(async () => ({ items: [ITEM] }));
+    const panel = () => <SessionPanel plan={null} currentNodeId={null} skills={[]} dueCount={0} dueHref={null} map={null}
+      treeHref="/tree" showTreeLink={false} onHide={() => {}} sessionId="ses1" planless />;
+    const { unmount } = render(panel());
+    expect(screen.queryByTestId("loop-rail")).toBeNull();
+    unmount();
+    flags.saved_items = "on";
+    render(panel());
+    expect(screen.queryByTestId("tutor-panel-tab-plan")).toBeNull();
+    expect(screen.queryByRole("tablist")).toBeNull();
+    expect(await screen.findByText("Key idea: linear probing")).toBeTruthy();
   });
 });

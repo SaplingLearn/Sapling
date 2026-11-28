@@ -55,6 +55,19 @@
   }
 }
 
+/* Compact: four 44px digits from the left, the ends' labels under the first and last. */
+.compact {
+  align-self: flex-start;
+}
+
+.compact .digit {
+  --rating-digit: 44px;
+  flex: 0 0 var(--rating-digit);
+  height: var(--rating-digit);
+  padding: 0;
+  font-size: var(--fs-lg);
+}
+
 .ends {
   display: flex;
   justify-content: space-between;

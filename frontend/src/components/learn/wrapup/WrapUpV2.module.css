@@ -6,12 +6,11 @@
 .root {
   height: 100%;
   overflow-y: auto;
-  padding: var(--sp-16) var(--sp-11);
+  padding: var(--sp-16) var(--tutor-gutter);
 }
 
 .col {
   max-width: 720px;
-  margin: 0 auto;
   display: flex;
   flex-direction: column;
   gap: var(--sp-12);
@@ -105,8 +104,19 @@
 
 .moreLinks {
   display: flex;
-  gap: var(--sp-4) var(--sp-8);
+  gap: var(--sp-4) var(--sp-12);
   flex-wrap: wrap;
+}
+
+/* The hand-offs read as links (the accent), not as muted, disabled-looking text. */
+.moreLinks :global(.btn.btn--link) {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.moreLinks :global(.btn.btn--link:hover) {
+  color: var(--accent);
+  border-bottom-color: currentColor;
 }
 
 @media (max-width: 640px) {

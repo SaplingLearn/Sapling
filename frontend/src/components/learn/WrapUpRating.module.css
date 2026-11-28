@@ -13,6 +13,22 @@
   font-size: var(--fs-xl);
 }
 
+/* The rebuilt wrap-up's form: under a rule, no card. */
+.inline {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-6);
+  padding-top: var(--sp-12);
+  border-top: 1px solid var(--border);
+}
+
+.inlineHeading {
+  margin: 0;
+  font-size: var(--fs-base);
+  font-weight: 600;
+  color: var(--text);
+}
+
 .details {
   display: flex;
   flex-direction: column;

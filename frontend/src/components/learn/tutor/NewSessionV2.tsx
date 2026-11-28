@@ -52,7 +52,7 @@ export function intentsFor({ prepare = null, ask = false, continueTitle, startWi
   if (prepare) out.push({ id: "prepare", title: `Prepare for ${prepare.title}`, line: `${plural(prepare.concepts, "concept")}. Starts with a short check-in.`, label: "Start preparing", startsNew: true });
   if (continueTitle) out.push({ id: "continue", title: LEARNING_COPY.continueSession(continueTitle), line: NEW_SESSION_COPY.continueLine, label: "Continue", startsNew: false });
   if (startWith) out.push({ id: "concept", title: LEARNING_COPY.learnConcept(startWith.name), line: NEW_SESSION_COPY.conceptLine, label: "Start learning", startsNew: true });
-  out.push({ id: "course", title: NEW_SESSION_COPY.courseTitle(courseName), line: NEW_SESSION_COPY.courseLine, label: LEARNING_COPY.newSession, startsNew: true });
+  out.push({ id: "course", title: NEW_SESSION_COPY.courseTitle(courseName), line: NEW_SESSION_COPY.courseLine, label: "Start session", startsNew: true });
   out.push({ id: "goal", title: NEW_SESSION_COPY.goalTitle, line: NEW_SESSION_COPY.goalLine, label: "Choose a goal", startsNew: true });
   // The glossary's words (lib/learningCopy.ts), not the board's retired "Review what's due" / "Start review".
   if (ask) out.push({ id: "ask", title: NEW_SESSION_COPY.askTitle, line: NEW_SESSION_COPY.askLine, label: "Start chatting", startsNew: true });

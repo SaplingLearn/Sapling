@@ -68,7 +68,7 @@ describe("parity with the design board", () => {
     expect(within(group).getAllByRole("radio")).toHaveLength(5);
     expect(screen.getByRole("radio", { name: /Work through CS 112/ })).toBeChecked(); // the old home's one CTA
     const start = screen.getByTestId("loop-start-guided");
-    expect(start.textContent).toBe("New session");
+    expect(start.textContent).toBe("Start session");
     fireEvent.click(screen.getByRole("radio", { name: /Learn Hash tables/ }));
     expect(start.textContent).toBe("Start learning");
     expect(screen.getAllByRole("button").filter((b) => b.className.includes("btn--primary"))).toHaveLength(1);

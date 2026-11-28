@@ -368,7 +368,8 @@ export function TutorAllSessions({
                   {shortWhen(s.startedAt)}
                 </div>
               </span>
-              <span className={s.open ? "chip chip--accent" : "chip"}>{s.open ? "In progress" : "Wrapped up"}</span>
+              {/* the exception carries the chip; most sessions are wrapped up, said only to a screen reader */}
+              {s.open ? <span className="chip chip--accent">In progress</span> : <span className={styles.sr}>Wrapped up</span>}
             </ManagedSessionRow>
           );
         })}

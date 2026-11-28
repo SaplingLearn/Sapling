@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
+import type { EnrolledCourse } from "@/lib/api";
 import { mergeSessions, shortWhen, whenGroup } from "./sessions";
+import { tutorTopTitle } from "./sessionView";
 
 const now = new Date(2026, 10, 15, 12, 0, 0);
 const at = (daysAgo: number) => new Date(2026, 10, 15 - daysAgo, 9, 0, 0).toISOString();
@@ -57,5 +59,19 @@ describe("mergeSessions — a capped open list (#866 K29)", () => {
   it("a complete list decides every row of its course", () => {
     const rows = mergeSessions([row("old", 9, true)], [listedOpen("new", 0)], "c1", true);
     expect(rows.find((r) => r.id === "old")?.open).toBe(false);
+  });
+});
+
+describe("tutorTopTitle (PR #866 review: one header per page)", () => {
+  const course = { course_id: "c1", course_code: "CS101", course_name: "Introduction to Computer Science" } as EnrolledCourse;
+  it("a course page names the course; a page opened on it names itself under the course's crumb", () => {
+    expect(tutorTopTitle("course", course, null, null, null)).toBe("CS101 · Introduction to Computer Science");
+    expect(tutorTopTitle("course", course, null, null, null, { sub: { kind: "milestone", headline: "Midterm 2 in 9 days" } })).toBe("Midterm 2 in 9 days");
+    expect(tutorTopTitle("course", course, null, null, null, { sub: { kind: "setup" } })).toBe("Set up CS101");
+  });
+  it("an ungraded just-ask chat is \"Just ask\", never a guided session", () => {
+    expect(tutorTopTitle("session", course, null, null, "s1", { ungraded: true })).toBe("Just ask");
+    expect(tutorTopTitle("session", course, null, null, "s1")).toBe("Guided session");
+    expect(tutorTopTitle("session", course, { topic: "Recursion" }, null, "s1", { ungraded: true })).toBe("Recursion");
   });
 });

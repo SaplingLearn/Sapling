@@ -48,6 +48,7 @@ export function SessionPanel({
   showTreeLink,
   onHide,
   sessionId = null,
+  planless = false,
 }: {
   plan: LoopPanelConcept[] | null;
   /** W3.1: kept GET /plan `prereq_edges` after approve (SessionPanel twin of PlanPanel). */
@@ -70,11 +71,13 @@ export function SessionPanel({
   onHide: () => void;
   /** `saved_items`: the session whose Saved tab the rebuilt panel shows. */
   sessionId?: string | null;
+  /** `just_ask`: an ungraded chat has no plan; the rebuilt panel shows only Saved. */
+  planless?: boolean;
 }) {
   const boardWords = useFlag("plan_v2") === "on"; // the plan card's words (planKindLabel)
   if (useFlag("session_v2") === "on") { // Tutor redesign phase 4: one list, levels in it
     return <SessionPanelV2 plan={plan} currentNodeId={currentNodeId} skills={skills} skillWords={skillWords}
-      treeHref={treeHref} showTreeLink={showTreeLink} onHide={onHide} sessionId={sessionId} />;
+      treeHref={treeHref} showTreeLink={showTreeLink} onHide={onHide} sessionId={sessionId} planless={planless} />;
   }
   return (
     <aside data-testid="loop-rail" aria-label="Today's session" className={styles.panel}>

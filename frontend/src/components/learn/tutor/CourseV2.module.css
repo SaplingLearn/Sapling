@@ -4,12 +4,12 @@
    list in one bordered box. */
 
 .page {
-  padding: var(--sp-16) var(--sp-11);
+  padding: var(--sp-12) var(--tutor-gutter) var(--sp-16);
 }
 
+/* Left-aligned under the TopBar's title (one gutter, --tutor-gutter). */
 .col {
-  max-width: 1040px;
-  margin: 0 auto;
+  max-width: 1120px;
   display: flex;
   flex-direction: column;
   gap: var(--sp-12);

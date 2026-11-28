@@ -18,9 +18,11 @@ import { LOOP_GOAL_MAX_TARGETS } from "@/lib/inputLimits";
 import { carriesSkill, LEVEL_TIER, type SkillLevel } from "@/lib/levels";
 import { getTopicChecklist } from "@/lib/topicChecklistApi";
 import { useUser } from "@/context/UserContext";
+import { useFlag } from "@/context/FlagsContext";
 import { assessmentsForCourse } from "../../study/hubModel";
 import { conceptIdsForExam } from "../../study/studyModel";
 import { meterTier } from "./TutorPages";
+import type { CourseSub } from "./sessionView";
 
 export type MilestoneType = "Exam" | "Quiz" | "Homework";
 export type Milestone = { id: string; courseId: string; title: string; iso: string; days: number; type: MilestoneType };
@@ -98,6 +100,16 @@ export function useMilestones(enabled: boolean) {
   }, [enabled, userId, attempt]);
   const retry = useCallback(() => { setState({ items: null, failed: false }); setAttempt((n) => n + 1); }, []);
   return { ...state, retry };
+}
+
+/** The page open on top of a course page, for the TopBar: the course setup,
+ *  or the milestone on screen (its headline is the TopBar's title). */
+export function useCourseSub(courseId: string | null, milestoneId: string | null, setupOpen: boolean): CourseSub {
+  const on = useFlag("milestones") === "on";
+  const { items } = useMilestones(on && !!milestoneId);
+  if (setupOpen) return { kind: "setup" };
+  const m = on && milestoneId ? items?.find((x) => x.id === milestoneId && x.courseId === courseId) : undefined;
+  return m ? { kind: "milestone", headline: milestoneHeadline(m) } : null;
 }
 
 /** Which concepts each of a course's milestones covers (the topic checklist's

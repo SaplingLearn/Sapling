@@ -8,6 +8,9 @@
   /* The Tutor's control height: the sidebar's rows, its search and New
      session, the all-sessions search and filters, the actions under a turn. */
   --side-control: 36px;
+  /* The one horizontal gutter of the TopBar and of every page and the
+     conversation under it, so their left edges line up. */
+  --tutor-gutter: clamp(var(--sp-12), 4vw, var(--sp-28));
   display: flex;
   flex: 1;
   min-height: 0;
@@ -34,12 +37,31 @@
 .sideInner {
   /* A hairline between rows: a step of the scale would add up down a long list. */
   --side-row-gap: 1px;
-  padding: var(--sp-11) var(--sp-7) var(--sp-9);
+  padding: 0 var(--sp-7) var(--sp-9);
   display: flex;
   flex-direction: column;
   gap: var(--sp-8);
   overflow-y: auto;
   height: 100%;
+}
+
+/* A scrolling column must not squeeze its rows: without this a long list of
+   courses and recents shrank New session and the search below their 36px. */
+.sideInner > * {
+  flex-shrink: 0;
+}
+
+/* The head, New session and the search: pinned while the lists scroll. */
+.sideTop {
+  position: sticky;
+  top: 0;
+  z-index: var(--z-raised);
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-8);
+  padding-top: var(--sp-11);
+  padding-bottom: var(--sp-2);
+  background: var(--bg-subtle);
 }
 
 .sideHead {
@@ -308,7 +330,7 @@
   display: flex;
   align-items: flex-end;
   gap: var(--sp-6);
-  padding: var(--sp-11) clamp(var(--sp-12), 4vw, var(--sp-28)) var(--sp-8);
+  padding: var(--sp-11) var(--tutor-gutter) var(--sp-8);
   border-bottom: 1px solid var(--border);
   background: var(--bg);
   flex-shrink: 0;
@@ -359,6 +381,8 @@
   gap: var(--sp-4);
   flex-wrap: wrap;
   justify-content: flex-end;
+  /* always at the bar's right edge, whatever the title and stepper take */
+  margin-left: auto;
 }
 
 .topActs > :is(button, a, span) {
@@ -509,7 +533,7 @@
 
 /* ── T2 / T3 pages ─────────────────────────────────────────────────────── */
 .page {
-  padding: var(--sp-12) clamp(var(--sp-12), 4vw, var(--sp-28)) var(--sp-16);
+  padding: var(--sp-12) var(--tutor-gutter) var(--sp-16);
   display: flex;
   flex-direction: column;
   gap: var(--sp-8);
@@ -593,6 +617,21 @@
   gap: var(--sp-2);
   padding-right: var(--sp-7);
   flex-shrink: 0;
+}
+
+/* With a pointer, a row's Rename and Delete show on hover or focus (still in
+   the tab order: focus shows them), so a long list is not a wall of buttons.
+   A touch screen keeps them on screen. */
+@media (hover: hover) {
+  .sessionRow .rowActs {
+    opacity: 0;
+    transition: opacity var(--dur-fast) var(--ease);
+  }
+
+  .sessionRow:hover .rowActs,
+  .sessionRow:focus-within .rowActs {
+    opacity: 1;
+  }
 }
 
 .renameInput {
@@ -935,27 +974,46 @@
 
 /* ── Conversation pieces (T4–T12) ──────────────────────────────────────── */
 .col {
-  padding: var(--sp-12) clamp(var(--sp-12), 4vw, var(--sp-28)) var(--sp-16);
+  padding: var(--sp-12) var(--tutor-gutter) var(--sp-16);
   display: flex;
   flex-direction: column;
   gap: var(--sp-8);
 }
 
-/* The phase stepper (wireframe D): Check-in · Plan · Learn · Wrap-up across
-   the top of the conversation, aligned with its text. Each step after the
-   first is drawn behind a rule that takes the free width. 22px marks. */
+/* The phase stepper (wireframe D): Check-in · Plan · Learn · Wrap-up in the
+   TopBar, beside the session's title (the design board's header), so the
+   conversation scrolls under one bar and never under a second row. Each step
+   after the first is drawn behind a rule that takes the free width. 22px marks. */
 .stepper {
-  /* Sized from the conversation column, not the viewport: with the sidebar
-     and the session panel open the column is ~280px at a 900px window, where
-     four labels cannot sit side by side (PR #866 review U7b). */
+  /* Sized from its own width, not the viewport: with the sidebar and the
+     session panel open there may be little room, where four labels cannot
+     sit side by side (PR #866 review U7b). */
   container: stepper / inline-size;
+  /* The stepper's widest: a layout size, not a scale step. */
+  --stepper-max: 560px;
   display: flex;
   align-items: center;
   gap: var(--sp-5);
+  flex: 1 1 0;
+  max-width: var(--stepper-max);
   margin: 0;
-  padding: var(--sp-8) clamp(var(--sp-8), 4vw, var(--sp-28)) 0;
+  /* the marks' row sits level with the title's line (36px tall) */
+  padding: 0 0 var(--sp-3);
   list-style: none;
   min-width: 0;
+}
+
+/* With the stepper beside it, the title takes only its own width and is cut
+   with an ellipsis (its full name in the tooltip) instead of wrapping. */
+.topbar:has(.stepper) .topTitle {
+  flex: 0 1 auto;
+  max-width: 40%;
+}
+
+.topbar:has(.stepper) .topTitle h1 {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .step {
@@ -1226,6 +1284,18 @@
   .topActs {
     flex: 1 1 100%;
     justify-content: flex-start;
+  }
+
+  /* The stepper takes its own row under the title. */
+  .topbar:has(.stepper) .topTitle {
+    flex: 1 1 calc(100% - 44px);
+    max-width: none;
+  }
+
+  .topbar .stepper {
+    flex: 1 1 100%;
+    max-width: none;
+    padding: 0;
   }
 
   .topTitle h1 {

@@ -55,7 +55,12 @@ type Sent = "idle" | "sending" | "sent" | "failed";
  * worked, any friction, an optional note — sent together as ONE session
  * feedback row, the shape SessionFeedbackFlow sends (PR #866 review U9).
  */
-export function WrapUpRating({ sessionId, topic }: { sessionId: string; topic?: string }) {
+export function WrapUpRating({ sessionId, topic, inline = false }: {
+  sessionId: string;
+  topic?: string;
+  /** The rebuilt wrap-up's form (design board): under a rule, no card, the scale's digits compact. */
+  inline?: boolean;
+}) {
   const { userId } = useUser();
   const [rating, setRating] = useState<number | null>(null);
   const [helpful, setHelpful] = useState<string[]>([]);
@@ -86,9 +91,9 @@ export function WrapUpRating({ sessionId, topic }: { sessionId: string; topic?: 
   };
 
   return (
-    <section data-testid="loop-close-rating" aria-labelledby="loop-close-rating-h" className={`card fade-in ${styles.card}`}>
-      <h3 id="loop-close-rating-h" className={`h-serif ${styles.heading}`}>How was that session?</h3>
-      <SessionRatingScale value={rating} onSelect={setRating} disabled={locked} testIdPrefix="loop-close-rating" />
+    <section data-testid="loop-close-rating" aria-labelledby="loop-close-rating-h" className={inline ? styles.inline : `card fade-in ${styles.card}`}>
+      <h3 id="loop-close-rating-h" className={inline ? styles.inlineHeading : `h-serif ${styles.heading}`}>How was that session?</h3>
+      <SessionRatingScale value={rating} onSelect={setRating} disabled={locked} testIdPrefix="loop-close-rating" compact={inline} />
       {rating !== null && sent !== "sent" && (
         // The follow-ups open under the scale once a rating is chosen (`collapse`).
         <motion.div {...m.collapse} data-testid="loop-close-rating-details" className={styles.details}>

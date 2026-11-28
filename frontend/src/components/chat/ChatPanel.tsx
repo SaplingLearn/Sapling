@@ -119,7 +119,8 @@ interface ChatPanelProps {
   markdown?: MarkdownProfile;
   /** An action under a settled tutor turn (the Tutor's Save, `saved_items`);
    *  null for a turn without one. Keep it stable (Message is memoised). */
-  messageAction?: (m: ChatMsg) => React.ReactNode;
+  /** Under a turn (its message, and whether it is the log's first: an opening greeting). */
+  messageAction?: (m: ChatMsg, first: boolean) => React.ReactNode;
 }
 
 export function ChatPanel({
@@ -190,7 +191,7 @@ export function ChatPanel({
         className={styles.log}
         data-has-footer={!!footer}
       >
-        {messages.map(msg => <Message key={msg.id} m={msg} onRetry={onRetry} onPage={onPage} markdown={markdown} action={messageAction} />)}
+        {messages.map((msg, i) => <Message key={msg.id} m={msg} first={i === 0} onRetry={onRetry} onPage={onPage} markdown={markdown} action={messageAction} />)}
         {streamingText !== null && streamingText !== undefined && (
           // Reuse Message/MarkdownChat exactly as settled assistant messages
           // do, so a streaming reply never styles differently from a
@@ -523,14 +524,17 @@ function renderMessageBody(m: ChatMsg, isUser: boolean, markdown: MarkdownProfil
 
 const Message = React.memo(function Message({
   m,
+  first = false,
   onRetry,
   onPage,
   markdown = "rich",
   action,
 }: {
   m: ChatMsg;
+  /** The log's first turn (an opening greeting), for `action`. */
+  first?: boolean;
   /** ChatPanel's `messageAction`. */
-  action?: (m: ChatMsg) => React.ReactNode;
+  action?: (m: ChatMsg, first: boolean) => React.ReactNode;
   onRetry?: (m: ChatMsg) => void;
   /** A tutor turn sits on the page (`PageTurn`) rather than in a bubble. */
   onPage?: boolean;
@@ -546,7 +550,7 @@ const Message = React.memo(function Message({
       </div>
     );
   }
-  const body = <>{renderMessageBody(m, isUser, markdown, onRetry)}{!isUser && !m.visuallyHidden && action?.(m)}</>;
+  const body = <>{renderMessageBody(m, isUser, markdown, onRetry)}{!isUser && !m.visuallyHidden && action?.(m, first)}</>;
   // In the log but not painted (`visuallyHidden`): the row's own attributes.
   const hidden = m.visuallyHidden ? { attr: "true", cls: ` ${VISUALLY_HIDDEN}` } : { attr: undefined, cls: "" };
   if (onPage && !isUser) {

@@ -120,15 +120,18 @@ describe("the milestone page", () => {
     conceptIds: ["st", "ht", "cr", "q"], nodes: NODES,
     sessions: [{ id: "s1", topic: "Prepare for Midterm 2", courseId: "c1", startedAt: new Date().toISOString(), open: true },
       { id: "s2", topic: "Recursion", courseId: "c1", startedAt: new Date().toISOString(), open: false }],
-    onBack: vi.fn(), onOpen: vi.fn(), onLearn: vi.fn(), onStartGoal: vi.fn(), ...over,
+    onOpen: vi.fn(), onLearn: vi.fn(), onStartGoal: vi.fn(), ...over,
   });
 
-  it("the headline takes focus; how many are ready, what it covers, its sessions and saved guides; Prepare starts the goal", async () => {
+  it("opens on how ready (focused), what it covers, its sessions and saved guides; Prepare starts the goal", async () => {
     const p = props();
     render(<MilestonePage {...p} />);
-    expect(screen.getByRole("heading", { name: "Midterm 2 in 13 days" })).toHaveFocus();
-    expect(screen.getByRole("heading", { name: "1 of 4 concepts are exam-ready" })).toBeTruthy();
-    expect(screen.getByTestId("tutor-milestone-levels").textContent).toBe("1 Proficient, 1 Developing, 1 Getting started, 1 Not started");
+    // the TopBar names the milestone ("Midterm 2 in 13 days"); the page has no header of its own
+    expect(screen.queryByRole("heading", { name: "Midterm 2 in 13 days" })).toBeNull();
+    expect(screen.getByRole("heading", { name: "1 of 4 concepts are exam-ready" })).toHaveFocus();
+    const levels = screen.getByTestId("tutor-milestone-levels");
+    expect(levels.getAttribute("aria-label")).toBe("1 Proficient, 1 Developing, 1 Getting started, 1 Not started");
+    expect(within(levels).getAllByRole("listitem").map((li) => li.textContent)).toEqual(["1 Proficient", "1 Developing", "1 Getting started", "1 Not started"]);
     expect(screen.getByTestId("tutor-milestone-concept-q").getAttribute("data-level")).toBe("not_started");
     const sessions = screen.getByRole("heading", { name: "Sessions for Midterm 2" }).parentElement!;
     expect(within(sessions).getAllByRole("button").map((b) => b.textContent)).toEqual([expect.stringContaining("Prepare for Midterm 2")]);
@@ -136,8 +139,7 @@ describe("the milestone page", () => {
     expect(screen.queryByTestId("tutor-milestone-guide-g2")).toBeNull(); // the course's guide, not the exam's
     fireEvent.click(screen.getByTestId("tutor-milestone-prepare"));
     expect(p.onStartGoal).toHaveBeenCalledWith("Prepare for Midterm 2", { text: "Prepare for Midterm 2", target_node_ids: ["q", "cr", "ht"] });
-    fireEvent.click(screen.getByTestId("tutor-milestone-back"));
-    expect(p.onBack).toHaveBeenCalled();
+    expect(screen.getAllByRole("button", { name: MILESTONE_COPY.prepare })).toHaveLength(1); // one primary step
   });
 
   it("nothing linked to it: says so, and Prepare waits", () => {
@@ -167,7 +169,8 @@ describe("where milestones show (milestones on)", () => {
   it("a milestone picked: its page, in the course view", async () => {
     flags.milestones = "on";
     render(slot({ milestoneId: "mid" }));
-    expect(await screen.findByRole("heading", { name: "Midterm 2 in 13 days" })).toBeTruthy();
+    expect(await screen.findByTestId("tutor-milestone")).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "1 of 4 concepts are exam-ready" })).toBeTruthy();
   });
 
   it("milestones off: the course page, whatever is picked", () => {
