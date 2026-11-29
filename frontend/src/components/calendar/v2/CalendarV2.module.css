@@ -489,8 +489,8 @@
 }
 
 /* An item on a grid (a Month/Week pill, a Semester card) wears its COURSE's
-   colour: a light tint of it and a stripe of it down the left. Its kind is
-   the mark inside (diamond, ring, dot), so the two never compete. */
+   colour as a light tint. Its kind is the mark inside (diamond, ring, dot),
+   so the two never compete. */
 .pill {
   min-height: 28px;
   min-width: 0;
@@ -499,7 +499,6 @@
   border-radius: var(--r-sm);
   background: color-mix(in srgb, var(--course, var(--text-muted)) 18%, var(--bg-panel));
   color: var(--text);
-  box-shadow: inset 3px 0 0 var(--course, var(--text-muted));
   font: inherit;
   font-size: var(--fs-md);
   display: flex;
@@ -666,12 +665,11 @@
 .ev {
   width: 100%;
   min-width: 0;
-  padding: var(--sp-3) var(--sp-4) var(--sp-3) var(--sp-5);
+  padding: var(--sp-3) var(--sp-4);
   border: 0;
   border-radius: var(--r-sm);
   background: color-mix(in srgb, var(--course, var(--text-muted)) 18%, var(--bg-panel));
   color: var(--text);
-  box-shadow: inset 3px 0 0 var(--course, var(--text-muted));
   font: inherit;
   display: flex;
   align-items: baseline;
