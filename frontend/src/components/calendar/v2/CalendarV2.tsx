@@ -254,8 +254,9 @@ function EmptyCalendar({ onImport, onAdd, onConnect, googleConnected }: { onImpo
 /** The opened item, held by id (null: a new date) so the panel shows it as
  *  reloaded after a save, and closed when a reload no longer has it. Closing
  *  hands focus back to the control that opened it, or to More if that is gone. */
-/** What is open: a dated item's card (`peek`, ItemPopover) or the form
- *  (`edit`, ItemPanel) for an item, an undated one or a new date (id null). */
+/** What is open: a dated item's card (`peek`, ItemPopover, which edits in
+ *  place) or the side-panel form (`edit`, ItemPanel) for an undated item or a
+ *  new date (id null). */
 function useOpenItem(all: CalItem[], undated: CalItem[]) {
   const [open, setOpen] = React.useState<{ id: string | null; mode: "peek" | "edit"; from: HTMLElement | null } | null>(null);
   const opener = React.useRef<HTMLElement | null>(null);
@@ -267,8 +268,6 @@ function useOpenItem(all: CalItem[], undated: CalItem[]) {
     opener.current = from ?? null;
     setOpen({ id: it?.id ?? null, mode: it && !it.undated ? "peek" : "edit", from: from ?? null });
   };
-  /** The card's Edit: the same item, on the form. */
-  const editItem = () => setOpen((o) => (o ? { ...o, mode: "edit" } : o));
   // Focus goes back to the opener a frame after closing; a calendar that
   // unmounts first cancels it, so it never lands in whatever comes next.
   const refocus = React.useRef<number | null>(null);
@@ -286,7 +285,7 @@ function useOpenItem(all: CalItem[], undated: CalItem[]) {
   return {
     peeking: live && open?.mode === "peek",
     editing: live && open?.mode === "edit",
-    item, anchor: open?.from ?? null, openItem, editItem, closeItem,
+    item, anchor: open?.from ?? null, openItem, closeItem,
   };
 }
 
@@ -321,7 +320,7 @@ export function CalendarV2(props: CalendarV2Props) {
 
   const all = React.useMemo(() => toItems(props.assignments, props.courses), [props.assignments, props.courses]);
   const undated = React.useMemo(() => undatedOf(props.assignments, props.courses), [props.assignments, props.courses]);
-  const { peeking, editing, item: openItemNow, anchor, openItem, editItem, closeItem } = useOpenItem(all, undated);
+  const { peeking, editing, item: openItemNow, anchor, openItem, closeItem } = useOpenItem(all, undated);
   const items = React.useMemo(() => all.filter((i) => !hidden.has(i.courseId ?? "none")), [all, hidden]);
   const undatedShown = React.useMemo(() => undated.filter((i) => !hidden.has(i.courseId ?? "none")), [undated, hidden]);
 
@@ -412,8 +411,8 @@ export function CalendarV2(props: CalendarV2Props) {
       </div>
       </div>
       {peeking && openItemNow && (
-        <ItemPopover key={openItemNow.id} item={openItemNow} anchor={anchor} userId={userId} today={today}
-          googleConnected={props.googleConnected} onClose={closeItem} onEdit={editItem}
+        <ItemPopover key={openItemNow.id} item={openItemNow} anchor={anchor} userId={userId} courses={props.courses} today={today}
+          googleConnected={props.googleConnected} onClose={closeItem}
           onChanged={(closed) => { props.onReload(); if (closed) closeItem(); }} />
       )}
       {editing && (

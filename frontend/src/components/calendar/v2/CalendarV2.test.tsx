@@ -301,33 +301,53 @@ describe("an item's card and the form", () => {
     await waitFor(() => expect(document.activeElement).toBe(title));
   });
 
-  it("Edit opens the form on the item; Save writes through the calendar and closes", async () => {
+  it("Edit turns the card itself into the item's form; Save writes and shows the card again", async () => {
     const props = renderCalendar();
     openCard("hw7", /HW 7/);
     fireEvent.click(await screen.findByTestId("calendar-popover-edit"));
-    await waitFor(() => expect(screen.queryByTestId("calendar-popover")).toBeNull());
-    const panel = screen.getByTestId("calendar-panel");
-    expect(document.activeElement?.textContent).toBe("HW 7");
-    expect((within(panel).getByTestId("calendar-field-title") as HTMLInputElement).value).toBe("HW 7");
-    expect(screen.getByTestId("calendar-shell").hasAttribute("inert")).toBe(true);
-    fireEvent.change(within(panel).getByTestId("calendar-field-title"), { target: { value: "HW 7: Hash tables" } });
-    fireEvent.change(within(panel).getByTestId("calendar-field-date"), { target: { value: "2026-03-13" } });
-    await act(async () => { fireEvent.click(within(panel).getByTestId("calendar-panel-save")); });
+    const card = screen.getByTestId("calendar-popover");
+    // the same card, now a form: no side panel, the calendar stays usable
+    expect(screen.queryByTestId("calendar-panel")).toBeNull();
+    expect(screen.getByTestId("calendar-shell").hasAttribute("inert")).toBe(false);
+    const title = within(card).getByTestId("calendar-field-title") as HTMLInputElement;
+    expect(title.value).toBe("HW 7");
+    await waitFor(() => expect(document.activeElement).toBe(title));
+    fireEvent.change(title, { target: { value: "HW 7: Hash tables" } });
+    fireEvent.change(within(card).getByTestId("calendar-field-date"), { target: { value: "2026-03-13" } });
+    await act(async () => { fireEvent.click(within(card).getByTestId("calendar-popover-save")); });
     expect(api.updateAssignment).toHaveBeenCalledWith("hw7", "u1", expect.objectContaining({ title: "HW 7: Hash tables", due_date: "2026-03-13", course_id: "cs" }));
     expect(props.onReload).toHaveBeenCalled();
-    expect(screen.queryByTestId("calendar-panel")).toBeNull();
+    expect(within(card).queryByTestId("calendar-field-title")).toBeNull();
+    await waitFor(() => expect(document.activeElement).toBe(within(card).getByTestId("calendar-popover-edit")));
   });
 
-  it("Cancel closes the form without saving, and the calendar is usable again", async () => {
+  it("an empty name is refused in the card, and the form stays", async () => {
     renderCalendar();
     openCard("hw7", /HW 7/);
     fireEvent.click(await screen.findByTestId("calendar-popover-edit"));
-    const panel = await screen.findByTestId("calendar-panel");
-    fireEvent.change(within(panel).getByTestId("calendar-field-title"), { target: { value: "Something else" } });
-    fireEvent.click(within(panel).getByTestId("calendar-panel-cancel"));
-    expect(screen.queryByTestId("calendar-panel")).toBeNull();
+    const card = screen.getByTestId("calendar-popover");
+    fireEvent.change(within(card).getByTestId("calendar-field-title"), { target: { value: "  " } });
+    await act(async () => { fireEvent.click(within(card).getByTestId("calendar-popover-save")); });
+    expect(within(card).getByRole("alert").textContent).toBe(PANEL_COPY.needName);
     expect(api.updateAssignment).not.toHaveBeenCalled();
-    expect(screen.getByTestId("calendar-shell").hasAttribute("inert")).toBe(false);
+  });
+
+  it("Cancel goes back to the card without saving; Escape while editing does the same", async () => {
+    renderCalendar();
+    openCard("hw7", /HW 7/);
+    fireEvent.click(await screen.findByTestId("calendar-popover-edit"));
+    let card = screen.getByTestId("calendar-popover");
+    fireEvent.change(within(card).getByTestId("calendar-field-title"), { target: { value: "Something else" } });
+    fireEvent.click(within(card).getByTestId("calendar-popover-cancel"));
+    expect(within(card).queryByTestId("calendar-field-title")).toBeNull();
+    expect(within(card).getByTestId("calendar-popover-title").textContent).toBe("HW 7");
+    expect(api.updateAssignment).not.toHaveBeenCalled();
+    // Edit starts again from the item, not the cancelled change
+    fireEvent.click(within(card).getByTestId("calendar-popover-edit"));
+    expect((within(card).getByTestId("calendar-field-title") as HTMLInputElement).value).toBe("HW 7");
+    fireEvent.keyDown(within(card).getByTestId("calendar-field-title"), { key: "Escape" });
+    card = screen.getByTestId("calendar-popover");
+    expect(within(card).queryByTestId("calendar-field-title")).toBeNull();
   });
 
   it("Add to Google in the card disables itself once sent", async () => {
