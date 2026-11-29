@@ -438,9 +438,11 @@
   background: color-mix(in srgb, var(--bg-subtle) 40%, var(--bg-panel));
 }
 
+/* Today: a faint wash of the accent behind the column (its date already
+   wears the filled badge). An outline here was clipped by the grid's
+   rounded, overflow-hidden edge on the first and last columns. */
 .cellToday {
-  outline: 2px solid var(--accent);
-  outline-offset: -2px;
+  background: color-mix(in srgb, var(--accent) 8%, var(--bg-panel));
 }
 
 .cellHead {

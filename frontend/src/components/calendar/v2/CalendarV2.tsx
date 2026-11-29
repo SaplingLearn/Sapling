@@ -17,6 +17,7 @@ import {
 } from "./calendarModel";
 import { AgendaView, KindKey, MonthView, SemesterView, Swatch, WeekView } from "./CalendarViews";
 import { ItemPanel } from "./ItemPanel";
+import { ItemPopover } from "./ItemPopover";
 import styles from "./CalendarV2.module.css";
 
 export const CALENDAR_COPY = {
@@ -253,21 +254,40 @@ function EmptyCalendar({ onImport, onAdd, onConnect, googleConnected }: { onImpo
 /** The opened item, held by id (null: a new date) so the panel shows it as
  *  reloaded after a save, and closed when a reload no longer has it. Closing
  *  hands focus back to the control that opened it, or to More if that is gone. */
+/** What is open: a dated item's card (`peek`, ItemPopover) or the form
+ *  (`edit`, ItemPanel) for an item, an undated one or a new date (id null). */
 function useOpenItem(all: CalItem[], undated: CalItem[]) {
-  const [open, setOpen] = React.useState<{ id: string | null } | null>(null);
+  const [open, setOpen] = React.useState<{ id: string | null; mode: "peek" | "edit"; from: HTMLElement | null } | null>(null);
   const opener = React.useRef<HTMLElement | null>(null);
   const item = open?.id ? all.find((i) => i.id === open.id) ?? undated.find((i) => i.id === open.id) ?? null : null;
   const gone = !!open?.id && !item;
   React.useEffect(() => { if (gone) setOpen(null); }, [gone]);
-  const openItem = (it: CalItem | null, from?: HTMLElement | null) => { opener.current = from ?? null; setOpen({ id: it?.id ?? null }); };
+  /** A dated item opens on its card; an undated one, or a new date, on the form. */
+  const openItem = (it: CalItem | null, from?: HTMLElement | null) => {
+    opener.current = from ?? null;
+    setOpen({ id: it?.id ?? null, mode: it && !it.undated ? "peek" : "edit", from: from ?? null });
+  };
+  /** The card's Edit: the same item, on the form. */
+  const editItem = () => setOpen((o) => (o ? { ...o, mode: "edit" } : o));
+  // Focus goes back to the opener a frame after closing; a calendar that
+  // unmounts first cancels it, so it never lands in whatever comes next.
+  const refocus = React.useRef<number | null>(null);
+  React.useEffect(() => () => { if (refocus.current != null) cancelAnimationFrame(refocus.current); }, []);
   const closeItem = () => {
     setOpen(null);
-    requestAnimationFrame(() => {
+    if (refocus.current != null) cancelAnimationFrame(refocus.current);
+    refocus.current = requestAnimationFrame(() => {
+      refocus.current = null;
       const back = opener.current?.isConnected ? opener.current : document.querySelector<HTMLElement>('[data-testid="calendar-more"]');
       back?.focus();
     });
   };
-  return { isOpen: open !== null && !gone, item, openItem, closeItem };
+  const live = open !== null && !gone;
+  return {
+    peeking: live && open?.mode === "peek",
+    editing: live && open?.mode === "edit",
+    item, anchor: open?.from ?? null, openItem, editItem, closeItem,
+  };
 }
 
 function usePeriod(view: View, today: Date) {
@@ -301,7 +321,7 @@ export function CalendarV2(props: CalendarV2Props) {
 
   const all = React.useMemo(() => toItems(props.assignments, props.courses), [props.assignments, props.courses]);
   const undated = React.useMemo(() => undatedOf(props.assignments, props.courses), [props.assignments, props.courses]);
-  const { isOpen, item: openItemNow, openItem, closeItem } = useOpenItem(all, undated);
+  const { peeking, editing, item: openItemNow, anchor, openItem, editItem, closeItem } = useOpenItem(all, undated);
   const items = React.useMemo(() => all.filter((i) => !hidden.has(i.courseId ?? "none")), [all, hidden]);
   const undatedShown = React.useMemo(() => undated.filter((i) => !hidden.has(i.courseId ?? "none")), [undated, hidden]);
 
@@ -338,8 +358,8 @@ export function CalendarV2(props: CalendarV2Props) {
 
   return (
     <>
-      {/* While an item is open the calendar behind it is inert: the panel is modal. */}
-      <div className={styles.shell} inert={isOpen} data-testid="calendar-shell">
+      {/* While the form is open the calendar behind it is inert: the panel is modal (an item's card is not). */}
+      <div className={styles.shell} inert={editing} data-testid="calendar-shell">
       <TopBar title={CALENDAR_COPY.title} actions={actions} />
       <div className={styles.page} data-testid="calendar-v2" data-view={view}>
         {all.length === 0 && undated.length === 0 ? (
@@ -391,9 +411,13 @@ export function CalendarV2(props: CalendarV2Props) {
         )}
       </div>
       </div>
-      {isOpen && (
-        <ItemPanel item={openItemNow} userId={userId} courses={props.courses} today={today}
-          googleConnected={props.googleConnected} onClose={closeItem}
+      {peeking && openItemNow && (
+        <ItemPopover key={openItemNow.id} item={openItemNow} anchor={anchor} userId={userId} today={today}
+          googleConnected={props.googleConnected} onClose={closeItem} onEdit={editItem}
+          onChanged={(closed) => { props.onReload(); if (closed) closeItem(); }} />
+      )}
+      {editing && (
+        <ItemPanel item={openItemNow} userId={userId} courses={props.courses} today={today} onClose={closeItem}
           onChanged={(closed) => { props.onReload(); if (closed) closeItem(); }} />
       )}
     </>

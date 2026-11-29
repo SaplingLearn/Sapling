@@ -16,3 +16,4 @@ export { Tooltip } from "./Tooltip";
 export { PanelModal, type PanelModalProps } from "./PanelModal";
 export { Menu, MenuTrigger, MenuContent, MenuItem, MenuCheckboxItem, MenuRadioGroup, MenuRadioItem, MenuGroup, MenuSeparator } from "./Menu";
 export { fieldClass } from "./field";
+export { Popover, PopoverTrigger, PopoverAnchor, PopoverClose, PopoverContent, type PopoverContentProps } from "./Popover";

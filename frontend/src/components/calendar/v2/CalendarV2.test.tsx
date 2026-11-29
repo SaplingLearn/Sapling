@@ -38,6 +38,7 @@ import type { Assignment, EnrolledCourse } from "@/lib/api";
 import { CALENDAR_COPY, CalendarV2, type CalendarV2Props } from "./CalendarV2";
 import { VIEWS_COPY } from "./CalendarViews";
 import { PANEL_COPY } from "./ItemPanel";
+import { POPOVER_COPY } from "./ItemPopover";
 
 const board = (name: string) => fs.readFileSync(path.join(__dirname, "__fixtures__", `${name}.design.html`), "utf8").replace(/&#39;|&rsquo;|’/g, "'");
 const NOW = new Date(2026, 2, 11, 12);
@@ -86,7 +87,7 @@ describe("the boards", () => {
       CALENDAR_COPY.busiestText(3, 2), ...Object.values(CALENDAR_COPY.views)]],
     ["month", ["March 2026", CALENDAR_COPY.today, CALENDAR_COPY.prev.month, CALENDAR_COPY.next.month, CALENDAR_COPY.allCourses, VIEWS_COPY.exam]],
     ["semester", ["Mar 2 – Apr 26", CALENDAR_COPY.prev.semester, CALENDAR_COPY.next.semester, CALENDAR_COPY.busiest("Mar 30 – Apr 5"), VIEWS_COPY.thisWeek, VIEWS_COPY.busiest, VIEWS_COPY.course, "Nothing due"]],
-    ["detail", [PANEL_COPY.details, PANEL_COPY.edit, PANEL_COPY.google, PANEL_COPY.delete]],
+    ["detail", [POPOVER_COPY.edit, POPOVER_COPY.google, POPOVER_COPY.delete]],
     ["empty", [CALENDAR_COPY.emptyTitle, CALENDAR_COPY.emptyText, CALENDAR_COPY.emptyImport, CALENDAR_COPY.emptyAdd, CALENDAR_COPY.emptyGoogle, ...CALENDAR_COPY.emptySteps.flat()]],
     ["phone", ["Tomorrow", "In 2 days", "This week", "Next week"]],
   ])("%s says what the app says", (name, copy) => {
@@ -256,7 +257,7 @@ describe("Month, Week and Semester", () => {
     expect(screen.getByTestId("calendar-period").textContent).toBe("April 2026");
     fireEvent.click(screen.getByRole("button", { name: CALENDAR_COPY.today }));
     fireEvent.click(screen.getByTestId("calendar-pill-q4"));
-    expect(screen.getByTestId("calendar-panel")).toBeTruthy();
+    expect(screen.getByTestId("calendar-popover")).toBeTruthy();
   });
 
   it("Week: the seven days of this week", () => {
@@ -278,105 +279,116 @@ describe("Month, Week and Semester", () => {
     const chip = within(grid).getByTestId("calendar-mark-mid2");
     expect(chip.getAttribute("aria-label")).toBe("Midterm 2, CS 112, Exam, Fri Mar 20");
     fireEvent.click(chip);
-    expect(screen.getByTestId("calendar-panel")).toBeTruthy();
+    expect(screen.getByTestId("calendar-popover")).toBeTruthy();
   });
 });
 
-describe("the item panel", () => {
-  it("opens on its heading, edits, saves through the calendar and returns focus on close", async () => {
-    const props = renderCalendar();
+describe("an item's card and the form", () => {
+  const openCard = (id: string, name: RegExp) =>
+    fireEvent.click(within(screen.getByTestId(`calendar-item-${id}`)).getByRole("button", { name }));
+
+  it("a dated item opens a card beside it, as a calendar shows an event; Escape closes it and returns focus", async () => {
+    renderCalendar();
     const title = within(screen.getByTestId("calendar-item-hw7")).getByRole("button", { name: /HW 7/ });
     fireEvent.click(title);
+    const card = await screen.findByTestId("calendar-popover");
+    expect(within(card).getByTestId("calendar-popover-title").textContent).toBe("HW 7");
+    expect(card.textContent).toContain("CS 112");
+    expect(card.textContent).toContain("Homework");
+    // a card, not a panel: nothing else opens and the page stays usable
+    expect(screen.queryByTestId("calendar-panel")).toBeNull();
+    expect(screen.getByTestId("calendar-shell").hasAttribute("inert")).toBe(false);
+    fireEvent.keyDown(card, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByTestId("calendar-popover")).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(title));
+  });
+
+  it("Edit opens the form on the item; Save writes through the calendar and closes", async () => {
+    const props = renderCalendar();
+    openCard("hw7", /HW 7/);
+    fireEvent.click(await screen.findByTestId("calendar-popover-edit"));
+    await waitFor(() => expect(screen.queryByTestId("calendar-popover")).toBeNull());
     const panel = screen.getByTestId("calendar-panel");
     expect(document.activeElement?.textContent).toBe("HW 7");
-    fireEvent.click(within(panel).getByTestId("calendar-panel-edit"));
-    // Edit removes the Edit button: focus moves to the form's first field
-    expect(document.activeElement).toBe(within(panel).getByTestId("calendar-field-title"));
+    expect((within(panel).getByTestId("calendar-field-title") as HTMLInputElement).value).toBe("HW 7");
+    expect(screen.getByTestId("calendar-shell").hasAttribute("inert")).toBe(true);
     fireEvent.change(within(panel).getByTestId("calendar-field-title"), { target: { value: "HW 7: Hash tables" } });
     fireEvent.change(within(panel).getByTestId("calendar-field-date"), { target: { value: "2026-03-13" } });
     await act(async () => { fireEvent.click(within(panel).getByTestId("calendar-panel-save")); });
     expect(api.updateAssignment).toHaveBeenCalledWith("hw7", "u1", expect.objectContaining({ title: "HW 7: Hash tables", due_date: "2026-03-13", course_id: "cs" }));
     expect(props.onReload).toHaveBeenCalled();
-    // Saving removes Save: focus goes back to Edit
-    expect(document.activeElement).toBe(within(panel).getByTestId("calendar-panel-edit"));
-    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
     expect(screen.queryByTestId("calendar-panel")).toBeNull();
-    await waitFor(() => expect(document.activeElement).toBe(title));
   });
 
-  it("Edit after a Cancel starts from the item, not the cancelled change", () => {
+  it("Cancel closes the form without saving, and the calendar is usable again", async () => {
     renderCalendar();
-    fireEvent.click(within(screen.getByTestId("calendar-item-hw7")).getByRole("button", { name: /HW 7/ }));
-    const panel = screen.getByTestId("calendar-panel");
-    fireEvent.click(within(panel).getByTestId("calendar-panel-edit"));
+    openCard("hw7", /HW 7/);
+    fireEvent.click(await screen.findByTestId("calendar-popover-edit"));
+    const panel = await screen.findByTestId("calendar-panel");
     fireEvent.change(within(panel).getByTestId("calendar-field-title"), { target: { value: "Something else" } });
-    fireEvent.click(within(panel).getByRole("button", { name: PANEL_COPY.cancel }));
-    fireEvent.click(within(panel).getByTestId("calendar-panel-edit"));
-    expect((within(panel).getByTestId("calendar-field-title") as HTMLInputElement).value).toBe("HW 7");
-  });
-
-  it("Add to Google disables itself once sent, and focus moves to the heading", async () => {
-    renderCalendar({ googleConnected: true });
-    fireEvent.click(within(screen.getByTestId("calendar-item-mid2")).getByRole("button", { name: /Midterm 2/ }));
-    const google = screen.getByTestId("calendar-panel-google");
-    google.focus();
-    await act(async () => { fireEvent.click(google); });
-    expect((google as HTMLButtonElement).disabled).toBe(true);
-    expect(document.activeElement?.id).toBe("calendar-panel-title");
-  });
-
-  it("Cancel hands focus back to Edit; the calendar behind an open panel is inert", () => {
-    renderCalendar();
-    fireEvent.click(within(screen.getByTestId("calendar-item-hw7")).getByRole("button", { name: /HW 7/ }));
-    expect(screen.getByTestId("calendar-shell").hasAttribute("inert")).toBe(true);
-    const panel = screen.getByTestId("calendar-panel");
-    fireEvent.click(within(panel).getByTestId("calendar-panel-edit"));
-    fireEvent.click(within(panel).getByRole("button", { name: PANEL_COPY.cancel }));
-    expect(document.activeElement).toBe(within(panel).getByTestId("calendar-panel-edit"));
-    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    fireEvent.click(within(panel).getByTestId("calendar-panel-cancel"));
+    expect(screen.queryByTestId("calendar-panel")).toBeNull();
+    expect(api.updateAssignment).not.toHaveBeenCalled();
     expect(screen.getByTestId("calendar-shell").hasAttribute("inert")).toBe(false);
   });
 
-  it("after a save the open panel shows the reloaded item, not the one it opened with", () => {
+  it("Add to Google in the card disables itself once sent", async () => {
+    renderCalendar({ googleConnected: true });
+    openCard("mid2", /Midterm 2/);
+    const google = await screen.findByTestId("calendar-popover-google");
+    await act(async () => { fireEvent.click(google); });
+    expect(api.exportToGoogleCalendar).toHaveBeenCalledWith("u1", ["mid2"]);
+    expect((google as HTMLButtonElement).disabled).toBe(true);
+    expect(google.textContent).toBe(POPOVER_COPY.sentToGoogle);
+  });
+
+  it("no Add to Google in the card while Google is not connected", async () => {
+    renderCalendar();
+    openCard("mid2", /Midterm 2/);
+    await screen.findByTestId("calendar-popover");
+    expect(screen.queryByTestId("calendar-popover-google")).toBeNull();
+  });
+
+  it("an open card shows the reloaded item; deleted elsewhere, it closes", async () => {
     const base = {
       courses: COURSES, now: NOW, googleConnected: false, importingGoogle: false, disconnectArmed: false,
       onImportSyllabus: vi.fn(), onConnectGoogle: vi.fn(), onSyncGoogle: vi.fn(), onViewGoogleEvents: vi.fn(),
       onDisconnectGoogle: vi.fn(), onExportCsv: vi.fn(), onReload: vi.fn(),
     };
     const view = render(<CalendarV2 {...base} assignments={ASSIGNMENTS} />);
-    fireEvent.click(within(screen.getByTestId("calendar-item-hw7")).getByRole("button", { name: /HW 7/ }));
+    openCard("hw7", /HW 7/);
+    await screen.findByTestId("calendar-popover");
     const renamed = ASSIGNMENTS.map((x) => (x.id === "hw7" ? { ...x, title: "HW 7: Hash tables", course_id: "ma" } : x));
     view.rerender(<CalendarV2 {...base} assignments={renamed} />);
-    const panel = screen.getByTestId("calendar-panel");
-    expect(within(panel).getByRole("heading", { level: 2 }).textContent).toBe("HW 7: Hash tables");
-    expect(panel.textContent).toContain("MA 123");
-    // and deleted elsewhere: the panel closes
+    const card = screen.getByTestId("calendar-popover");
+    expect(within(card).getByTestId("calendar-popover-title").textContent).toBe("HW 7: Hash tables");
+    expect(card.textContent).toContain("MA 123");
     view.rerender(<CalendarV2 {...base} assignments={ASSIGNMENTS.filter((x) => x.id !== "hw7")} />);
-    expect(screen.queryByTestId("calendar-panel")).toBeNull();
+    await waitFor(() => expect(screen.queryByTestId("calendar-popover")).toBeNull());
   });
 
-  it("Delete asks twice, then deletes and closes", async () => {
+  it("Delete in the card asks twice, then deletes and closes", async () => {
     const props = renderCalendar();
-    fireEvent.click(within(screen.getByTestId("calendar-item-q4")).getByRole("button", { name: /Quiz 4/ }));
-    const del = screen.getByTestId("calendar-panel-delete");
+    openCard("q4", /Quiz 4/);
+    const del = await screen.findByTestId("calendar-popover-delete");
     fireEvent.click(del);
-    expect(del.textContent).toBe(PANEL_COPY.confirmDelete);
+    expect(del.textContent).toBe(POPOVER_COPY.confirmDelete);
     expect(api.deleteAssignment).not.toHaveBeenCalled();
     await act(async () => { fireEvent.click(del); });
     expect(api.deleteAssignment).toHaveBeenCalledWith("q4", "u1");
     expect(props.onReload).toHaveBeenCalled();
-    expect(screen.queryByTestId("calendar-panel")).toBeNull();
+    await waitFor(() => expect(screen.queryByTestId("calendar-popover")).toBeNull());
   });
 
-  it("a failed delete keeps the panel open and says so", async () => {
+  it("a failed delete keeps the card open and says so", async () => {
     api.deleteAssignment.mockRejectedValueOnce(new Error("boom"));
     const props = renderCalendar();
-    fireEvent.click(within(screen.getByTestId("calendar-item-q4")).getByRole("button", { name: /Quiz 4/ }));
-    const del = screen.getByTestId("calendar-panel-delete");
+    openCard("q4", /Quiz 4/);
+    const del = await screen.findByTestId("calendar-popover-delete");
     fireEvent.click(del);
     await act(async () => { fireEvent.click(del); });
-    expect(screen.getByTestId("calendar-panel")).toBeTruthy();
-    expect(screen.getByTestId("calendar-panel-delete-error").getAttribute("role")).toBe("alert");
+    expect(screen.getByTestId("calendar-popover")).toBeTruthy();
+    expect(screen.getByTestId("calendar-popover-delete-error").getAttribute("role")).toBe("alert");
     expect(props.onReload).not.toHaveBeenCalled();
   });
 
@@ -420,9 +432,8 @@ describe("the item panel", () => {
     expect(api.saveAssignments).toHaveBeenCalledWith("u1", [expect.objectContaining({ title: "Quiz 5", due_date: "2026-03-11", assignment_type: "quiz", course_id: "cs" })]);
     expect(screen.queryByTestId("calendar-panel")).toBeNull();
     fireEvent.click(within(screen.getByTestId("calendar-item-mid2")).getByRole("button", { name: /Midterm 2/ }));
-    await act(async () => { fireEvent.click(screen.getByTestId("calendar-panel-google")); });
+    await act(async () => { fireEvent.click(await screen.findByTestId("calendar-popover-google")); });
     expect(api.exportToGoogleCalendar).toHaveBeenCalledWith("u1", ["mid2"]);
-    expect(screen.getByTestId("calendar-panel-google").textContent).toBe(PANEL_COPY.sentToGoogle);
   });
 });
 

@@ -1,11 +1,11 @@
 "use client";
-// An item opened from the redesigned calendar (behind `calendar_v2`; design:
-// calendar/v2/__fixtures__/detail.design.html): a side panel with its
-// details; Edit (the same form adds a new date); Add to Google Calendar when
-// connected; Delete (click twice). Writes go through the calendar's routes.
+// The redesigned calendar's editor (behind `calendar_v2`): a side panel with
+// the form, for a new date (More → Add a date), an undated item (Set a date)
+// or a dated one (Edit in its card, ItemPopover). Save or Cancel closes it;
+// Delete takes two clicks. Writes go through the calendar's routes.
 import React from "react";
 import {
-  deleteAssignment, exportToGoogleCalendar, saveAssignments, updateAssignment,
+  deleteAssignment, saveAssignments, updateAssignment,
   type EnrolledCourse,
 } from "@/lib/api";
 import { humanizeError } from "@/lib/errorMessage";
@@ -20,21 +20,16 @@ import styles from "./CalendarV2.module.css";
 
 export const PANEL_COPY = {
   close: "Close",
-  details: "Details",
-  edit: "Edit",
   date: "Date",
   type: "Type",
   course: "Course",
   notes: "Notes",
   name: "Name",
-  noNotes: "None",
   save: "Save changes",
   add: "Add to calendar",
   cancel: "Cancel",
   saving: "Saving…",
   newTitle: "Add a date",
-  google: "Add to Google Calendar",
-  sentToGoogle: "Sent to Google Calendar",
   delete: "Delete",
   confirmDelete: "Click again to delete",
   needName: "Give it a name.",
@@ -109,15 +104,14 @@ function useSave(userId: string, item: CalItem | null, onSaved: () => void) {
   return { saving, error, save };
 }
 
-export function ItemPanel({ item, userId, courses, today, googleConnected, onClose, onChanged }: {
-  /** The item opened (an undated one opens on its form); null adds a new date. */
+export function ItemPanel({ item, userId, courses, today, onClose, onChanged }: {
+  /** The item to edit; null adds a new date. */
   item: CalItem | null;
   userId: string;
   courses: readonly EnrolledCourse[];
   today: Date;
-  googleConnected: boolean;
   onClose: () => void;
-  /** Something was written: reload the calendar (and close on a delete). */
+  /** Something was written: reload the calendar and close. */
   onChanged: (closed: boolean) => void;
 }) {
   const heading = React.useRef<HTMLHeadingElement>(null);
@@ -125,24 +119,10 @@ export function ItemPanel({ item, userId, courses, today, googleConnected, onClo
   // in the panel while it is open). CalendarV2 hands focus back on close.
   const { panelRef, onKeyDown } = useOverlayBehaviour({ open: true, onClose, initialFocusRef: heading });
   const undated = !!item?.undated;
-  const [editing, setEditing] = React.useState(item === null || undated);
   const [draft, setDraft] = React.useState<Draft>(() => draftOf(item, courses, today));
-  const [sent, setSent] = React.useState(false);
   const [delError, setDelError] = React.useState<string | null>(null);
-  // Edit and Cancel remove the control that was used: hand focus on.
   const firstField = React.useRef<HTMLInputElement>(null);
-  const editButton = React.useRef<HTMLButtonElement>(null);
-  const focusNext = React.useRef<"field" | "edit" | null>(null);
-  React.useEffect(() => {
-    if (focusNext.current === "field") firstField.current?.focus();
-    else if (focusNext.current === "edit") editButton.current?.focus();
-    focusNext.current = null;
-  }, [editing]);
-  // A new edit starts from the item as it is now: a cancelled edit's changes are dropped.
-  const startEdit = () => { setDraft(draftOf(item, courses, today)); focusNext.current = "field"; setEditing(true); };
-  const stopEdit = () => { focusNext.current = "edit"; setEditing(false); };
-  const closes = item === null || undated;
-  const { saving, error, save } = useSave(userId, item, () => { if (!closes) stopEdit(); onChanged(closes); });
+  const { saving, error, save } = useSave(userId, item, () => onChanged(true));
   const del = useConfirm(async () => {
     if (!item) return;
     setDelError(null);
@@ -154,11 +134,6 @@ export function ItemPanel({ item, userId, courses, today, googleConnected, onClo
     }
   });
   React.useLayoutEffect(() => { heading.current?.focus(); }, []);
-  const toGoogle = async () => {
-    if (!item) return;
-    // Sent disables the button just used: focus moves to the heading first.
-    await exportToGoogleCalendar(userId, [item.id]).then(() => { heading.current?.focus(); setSent(true); }).catch(() => setSent(false));
-  };
   const title = item ? item.title : PANEL_COPY.newTitle;
   return (
     <>
@@ -181,39 +156,14 @@ export function ItemPanel({ item, userId, courses, today, googleConnected, onClo
           </Button>
         </div>
 
-        {editing ? (
-          <Form draft={draft} setDraft={setDraft} courses={courses} error={error} firstRef={firstField} />
-        ) : item && (
-          <section aria-labelledby="calendar-details-h" className={styles.form}>
-            <div className={styles.cardHead}>
-              <h3 id="calendar-details-h" className={styles.cardTitle}>{PANEL_COPY.details}</h3>
-              <Button ref={editButton} variant="link" onClick={startEdit} data-testid="calendar-panel-edit">{PANEL_COPY.edit}</Button>
-            </div>
-            <dl className={styles.details}>
-              <dt>{PANEL_COPY.date}</dt><dd>{longDate(item.day)}, {item.day.getFullYear()}</dd>
-              <dt>{PANEL_COPY.type}</dt><dd>{item.kind}</dd>
-              <dt>{PANEL_COPY.course}</dt><dd>{item.course}</dd>
-              <dt>{PANEL_COPY.notes}</dt><dd>{item.notes || PANEL_COPY.noNotes}</dd>
-            </dl>
-          </section>
-        )}
+        <Form draft={draft} setDraft={setDraft} courses={courses} error={error} firstRef={firstField} />
 
         {delError && <p role="alert" className="m-0 text-base text-err" data-testid="calendar-panel-delete-error">{delError}</p>}
         <div className={styles.panelFoot}>
-          {editing ? (
-            <>
-              <Button variant="primary" disabled={saving} onClick={() => void save(draft)} data-testid="calendar-panel-save">
-                {saving ? PANEL_COPY.saving : item ? PANEL_COPY.save : PANEL_COPY.add}
-              </Button>
-              <Button onClick={() => (closes ? onClose() : stopEdit())}>{PANEL_COPY.cancel}</Button>
-            </>
-          ) : (
-            googleConnected && item && (
-              <Button disabled={sent} onClick={() => void toGoogle()} data-testid="calendar-panel-google">
-                {sent ? PANEL_COPY.sentToGoogle : PANEL_COPY.google}
-              </Button>
-            )
-          )}
+          <Button variant="primary" disabled={saving} onClick={() => void save(draft)} data-testid="calendar-panel-save">
+            {saving ? PANEL_COPY.saving : item ? PANEL_COPY.save : PANEL_COPY.add}
+          </Button>
+          <Button onClick={onClose} data-testid="calendar-panel-cancel">{PANEL_COPY.cancel}</Button>
           {item && (
             <Button variant="danger" className="ml-auto" onClick={del.trigger} data-testid="calendar-panel-delete">
               {del.armed ? PANEL_COPY.confirmDelete : PANEL_COPY.delete}
