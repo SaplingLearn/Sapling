@@ -6,6 +6,7 @@
 // kind is the Study hub's rule (`classifyAssessment`: exam, quiz, or else
 // homework); undated ones have no place on a calendar and are left out. Weeks
 // start on Monday, and every date is a local calendar day.
+import { paletteFor } from "@/lib/data";
 import type { Assignment, EnrolledCourse } from "@/lib/api";
 import { classifyAssessment } from "../../study/studyModel";
 
@@ -36,7 +37,6 @@ export interface CalItem {
 const DAY_MS = 86_400_000;
 
 /** Courses with no colour of their own, in order: the globals.css course hues. */
-export const COURSE_FALLBACK_COLORS = ["var(--c-sky)", "var(--c-rust)", "var(--c-teal)", "var(--c-plum)", "var(--c-amber)", "var(--c-rose)"];
 
 export function parseDay(iso: string): Date {
   const [y, m, d] = iso.slice(0, 10).split("-").map(Number);
@@ -72,9 +72,11 @@ export function courseLabel(c: Pick<EnrolledCourse, "course_code" | "course_name
   return c.course_code || c.course_name;
 }
 
-/** Each course's colour: its own, else the next fallback, by enrolment order. */
+/** Each course's colour, as everywhere else in the app (the Tree, the
+ *  Dashboard): its own, else lib/data's paletteFor on its id, so a course
+ *  with no colour set gets the same fallback here as there. */
 export function courseColors(courses: readonly EnrolledCourse[]): Map<string, string> {
-  return new Map(courses.map((c, i) => [c.course_id, c.color || COURSE_FALLBACK_COLORS[i % COURSE_FALLBACK_COLORS.length]]));
+  return new Map(courses.map((c) => [c.course_id, c.color || paletteFor(c.course_id)]));
 }
 
 /** The calendar's dated assignments as items, soonest first. */

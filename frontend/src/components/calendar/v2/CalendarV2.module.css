@@ -483,7 +483,8 @@
 }
 
 /* An item on a grid (a Month/Week pill, a Semester card) wears its COURSE's
-   colour as a light tint. Its kind is the mark inside (diamond, ring, dot),
+   colour as a tint, mixed in OKLCH so the hue reads as the course's (an
+   sRGB mix toward cream greys it out). Its kind is the mark inside (diamond, ring, dot),
    so the two never compete. */
 .pill {
   width: 100%;
@@ -492,7 +493,7 @@
   padding: 0 var(--sp-4);
   border: 0;
   border-radius: var(--r-sm);
-  background: color-mix(in srgb, var(--course, var(--text-muted)) 18%, var(--bg-panel));
+  background: color-mix(in oklch, var(--course, var(--text-muted)) 26%, var(--bg-panel));
   color: var(--text);
   font: inherit;
   font-size: var(--fs-md);
@@ -516,8 +517,12 @@
   font-weight: 600;
 }
 
-.pillPast {
-  filter: saturate(0.35);
+/* A past item keeps its course's hue (desaturating turned every course
+   grey), in a lighter tint with dimmer text that still reads. */
+.pill.pillPast,
+.ev.pillPast {
+  background: color-mix(in oklch, var(--course, var(--text-muted)) 12%, var(--bg-panel));
+  color: var(--text-dim);
 }
 
 .moreBtn {
@@ -663,7 +668,7 @@
   padding: var(--sp-3) var(--sp-4);
   border: 0;
   border-radius: var(--r-sm);
-  background: color-mix(in srgb, var(--course, var(--text-muted)) 18%, var(--bg-panel));
+  background: color-mix(in oklch, var(--course, var(--text-muted)) 26%, var(--bg-panel));
   color: var(--text);
   font: inherit;
   display: flex;
