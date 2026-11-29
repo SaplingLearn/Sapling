@@ -473,8 +473,9 @@
 }
 
 /* An item on a grid (a Month/Week pill, a Semester card) is a pastel of its
-   COURSE's colour (30% of it mixed with white, in OKLCH so the hue holds),
-   so the hue is the course's while the ink text reads on it. Its kind is the mark inside (diamond, ring, dot),
+   COURSE's colour: the course's hue at a fixed high lightness and a soft,
+   clamped chroma (relative OKLCH; the color-mix line is the fallback for a
+   browser without relative colours), so the ink text reads on every course. Its kind is the mark inside (diamond, ring, dot),
    drawn in the text's colour. */
 .pill {
   width: 100%;
@@ -484,6 +485,9 @@
   border: 0;
   border-radius: var(--r-sm);
   background: color-mix(in oklch, var(--course, var(--text-muted)) 30%, white);
+  /* A true pastel of the course: its hue, very light, a clear but soft chroma
+     (mixing toward white drained the colour as well as the darkness). */
+  background: oklch(from var(--course, var(--text-muted)) 0.91 clamp(0.045, calc(c * 0.6), 0.11) h);
   color: var(--text);
   font-weight: 600;
   font: inherit;
@@ -658,6 +662,9 @@
   border: 0;
   border-radius: var(--r-sm);
   background: color-mix(in oklch, var(--course, var(--text-muted)) 30%, white);
+  /* A true pastel of the course: its hue, very light, a clear but soft chroma
+     (mixing toward white drained the colour as well as the darkness). */
+  background: oklch(from var(--course, var(--text-muted)) 0.91 clamp(0.045, calc(c * 0.6), 0.11) h);
   color: var(--text);
   font-weight: 600;
   font: inherit;
