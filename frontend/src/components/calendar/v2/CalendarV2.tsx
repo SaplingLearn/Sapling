@@ -48,9 +48,8 @@ export const CALENDAR_COPY = {
   connect: "Connect",
   googleNothing: "Dates you add are sent to Google Calendar when you sync.",
   googleAllOn: (n: number) => n === 1 ? "Your 1 date is on Google Calendar." : `All ${n} dates are on Google Calendar.`,
+  googleNoneOn: (total: number) => total === 1 ? "Your 1 date isn't on Google Calendar yet." : `None of your ${total} dates are on Google Calendar yet.`,
   googleSomeOn: (on: number, total: number) => `${on} of ${plural(total, "date")} are on Google Calendar.`,
-  addToGoogle: (n: number) => `Add ${plural(n, "date")} to Google`,
-  adding: "Adding…",
   emptyTitle: "Add your semester's dates",
   emptyText: "Import a syllabus and Sapling finds its exams, quizzes and homework. You can fix any date afterwards.",
   emptySteps: [
@@ -77,7 +76,7 @@ export interface CalendarV2Props {
   disconnectArmed: boolean;
   onImportSyllabus: () => void;
   onConnectGoogle: () => void;
-  /** Sends every dated item not yet on Google; the card waits for it. */
+  /** Sends every dated item not yet on Google (More → Sync). */
   onSyncGoogle: () => void | Promise<void>;
   onViewGoogleEvents: () => void;
   onDisconnectGoogle: () => void;
@@ -190,23 +189,18 @@ function BusiestCard({ items, today }: { items: CalItem[]; today: Date }) {
   );
 }
 
-/** Google Calendar at a glance: connected or not, how many of the dated items
- *  are on Google (an item carries its Google event id once sent), and a way
- *  to send the rest. */
-function GoogleCard({ connected, assignments, onConnect, onSync }: {
-  connected: boolean; assignments: readonly Assignment[]; onConnect: () => void; onSync: () => void | Promise<void>;
+/** Google Calendar at a glance: connected or not, and how many of the dated
+ *  items are on Google (an item carries its Google event id once sent).
+ *  Status only: syncing lives in the More menu. */
+function GoogleCard({ connected, assignments, onConnect }: {
+  connected: boolean; assignments: readonly Assignment[]; onConnect: () => void;
 }) {
-  const [syncing, setSyncing] = React.useState(false);
   const dated = assignments.filter((a) => a.due_date);
   const onGoogle = dated.filter((a) => a.google_event_id).length;
-  const left = dated.length - onGoogle;
-  const sync = async () => {
-    setSyncing(true);
-    try { await onSync(); } finally { setSyncing(false); }
-  };
   const text = !connected ? CALENDAR_COPY.googleOff
     : dated.length === 0 ? CALENDAR_COPY.googleNothing
-    : left === 0 ? CALENDAR_COPY.googleAllOn(dated.length)
+    : onGoogle === dated.length ? CALENDAR_COPY.googleAllOn(dated.length)
+    : onGoogle === 0 ? CALENDAR_COPY.googleNoneOn(dated.length)
     : CALENDAR_COPY.googleSomeOn(onGoogle, dated.length);
   return (
     <section aria-labelledby="calendar-google-h" className={cn("card p-4.5 flex flex-col gap-2.5", !connected && "border-dashed border-border-strong bg-transparent shadow-none")} data-testid="calendar-google-card">
@@ -215,12 +209,8 @@ function GoogleCard({ connected, assignments, onConnect, onSync }: {
         {connected && <span className={styles.status} data-testid="calendar-google-status"><i aria-hidden />{CALENDAR_COPY.connected}</span>}
       </div>
       <p className={styles.cardText} data-testid="calendar-google-text">{text}</p>
-      {!connected ? (
+      {!connected && (
         <Button size="sm" className="self-start" onClick={onConnect} data-testid="calendar-google-connect">{CALENDAR_COPY.connect}</Button>
-      ) : left > 0 && (
-        <Button variant="primary" size="sm" className="self-start" disabled={syncing} aria-busy={syncing} onClick={() => void sync()} data-testid="calendar-google-sync">
-          {syncing ? CALENDAR_COPY.adding : CALENDAR_COPY.addToGoogle(left)}
-        </Button>
       )}
     </section>
   );
@@ -383,7 +373,7 @@ export function CalendarV2(props: CalendarV2Props) {
                     <aside className={styles.rail} aria-label="At a glance">
                       <MiniMonth today={today} items={items} onPick={pickDay} />
                       <BusiestCard items={items} today={today} />
-                      <GoogleCard connected={props.googleConnected} assignments={props.assignments} onConnect={props.onConnectGoogle} onSync={props.onSyncGoogle} />
+                      <GoogleCard connected={props.googleConnected} assignments={props.assignments} onConnect={props.onConnectGoogle} />
                     </aside>
                   </div>
                 </>

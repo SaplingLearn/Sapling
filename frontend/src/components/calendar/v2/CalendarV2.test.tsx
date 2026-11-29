@@ -206,26 +206,20 @@ describe("the Google Calendar card", () => {
     expect(props.onConnectGoogle).toHaveBeenCalled();
   });
 
-  it("connected: says Connected and how many dates are on Google, and sends the rest", async () => {
-    const user = userEvent.setup();
-    let finish!: () => void;
-    const onSyncGoogle = vi.fn(() => new Promise<void>((r) => { finish = r; }));
-    renderCalendar({ googleConnected: true, onSyncGoogle, assignments: [onGoogle(ASSIGNMENTS[0]), onGoogle(ASSIGNMENTS[1]), ...ASSIGNMENTS.slice(2)] });
+  it("connected: says Connected and how many dates are on Google; no button (syncing is in More)", () => {
+    renderCalendar({ googleConnected: true, assignments: [onGoogle(ASSIGNMENTS[0]), onGoogle(ASSIGNMENTS[1]), ...ASSIGNMENTS.slice(2)] });
     const card = screen.getByTestId("calendar-google-card");
     expect(within(card).getByTestId("calendar-google-status").textContent).toBe(CALENDAR_COPY.connected);
     expect(within(card).getByTestId("calendar-google-text").textContent).toBe(CALENDAR_COPY.googleSomeOn(2, 7));
-    const sync = within(card).getByTestId("calendar-google-sync");
-    expect(sync.textContent).toBe(CALENDAR_COPY.addToGoogle(5));
-    await user.click(sync);
-    expect(onSyncGoogle).toHaveBeenCalledTimes(1);
-    expect(sync.textContent).toBe(CALENDAR_COPY.adding);
-    expect((sync as HTMLButtonElement).disabled).toBe(true);
-    await act(async () => { finish(); });
-    expect(sync.textContent).toBe(CALENDAR_COPY.addToGoogle(5));
-    expect((sync as HTMLButtonElement).disabled).toBe(false);
+    expect(within(card).queryByRole("button")).toBeNull();
   });
 
-  it("connected and everything sent: up to date, no button", () => {
+  it("connected with nothing sent yet: none of them, not \"0 of\"", () => {
+    renderCalendar({ googleConnected: true });
+    expect(screen.getByTestId("calendar-google-text").textContent).toBe(CALENDAR_COPY.googleNoneOn(7));
+  });
+
+  it("connected and everything sent: all of them", () => {
     renderCalendar({ googleConnected: true, assignments: ASSIGNMENTS.map(onGoogle) });
     const card = screen.getByTestId("calendar-google-card");
     expect(within(card).getByTestId("calendar-google-text").textContent).toBe(CALENDAR_COPY.googleAllOn(7));
