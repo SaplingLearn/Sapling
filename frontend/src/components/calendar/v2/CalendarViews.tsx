@@ -76,8 +76,6 @@ function AgendaRow({ item, today, onOpen }: ItemProps & { item: CalItem }) {
           <Swatch color={item.color} label={item.course} />
           <button type="button" className={styles.titleBtn} onClick={(e) => onOpen(item, e.currentTarget)}
             aria-label={`${item.title}, ${item.course}, ${item.kind}, ${shortDate(item.day)}`}>{item.title}</button>
-        </div>
-        <div className={styles.meta}>
           <KindLabel kind={item.kind} />
         </div>
       </div>
@@ -116,8 +114,6 @@ function UndatedSection({ items, onOpen }: { items: CalItem[]; onOpen: ItemProps
               <div className={styles.titleLine}>
                 <Swatch color={it.color} label={it.course} />
                 <span className={styles.titleText}>{it.title}</span>
-              </div>
-              <div className={styles.meta}>
                 <KindLabel kind={it.kind} />
               </div>
             </div>

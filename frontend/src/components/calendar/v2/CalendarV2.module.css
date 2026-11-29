@@ -215,12 +215,19 @@
   font-weight: 600;
 }
 
-/* An item's course colour beside its title. */
+/* An Agenda row's one line: the course colour, the title, then its kind
+   (a tint, a mark and the word). Wraps under a long title on a narrow row. */
 .titleLine {
   display: flex;
   align-items: center;
-  gap: var(--sp-4);
+  flex-wrap: wrap;
+  column-gap: var(--sp-4);
+  row-gap: var(--sp-2);
   min-width: 0;
+}
+
+.titleLine .kind {
+  margin-left: var(--sp-2);
 }
 
 .titleBtn {
