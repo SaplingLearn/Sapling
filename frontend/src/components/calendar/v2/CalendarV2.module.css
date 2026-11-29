@@ -300,26 +300,6 @@
   gap: var(--sp-4);
 }
 
-/* Google Calendar's "Connected": a dot and the word, never colour alone. */
-.status {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--sp-2);
-  padding: 1px var(--sp-3);
-  border-radius: var(--r-full);
-  background: var(--accent-soft);
-  color: var(--accent);
-  font-size: var(--fs-xs);
-  font-weight: 600;
-  white-space: nowrap;
-}
-
-.status i {
-  width: 6px;
-  height: 6px;
-  border-radius: var(--r-full);
-  background: currentColor;
-}
 
 .cardTitle {
   margin: 0;

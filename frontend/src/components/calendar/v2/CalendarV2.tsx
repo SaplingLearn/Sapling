@@ -10,9 +10,8 @@ import type { Assignment, EnrolledCourse } from "@/lib/api";
 import { TopBar } from "../../TopBar";
 import { Button, EmptyState, Menu, MenuCheckboxItem, MenuContent, MenuItem, MenuSeparator, MenuTrigger, Toggle } from "@/components/ui";
 import { Icon } from "@/components/Icon";
-import { cn } from "@/lib/cn";
 import {
-  addDays, agendaOf, busiestWeek, coursesOf, monthCells, plural, monthTitle, rangeText,
+  addDays, agendaOf, busiestWeek, coursesOf, monthCells, monthTitle, rangeText,
   semesterLanes, semesterStart, shortDate, startOfWeek, toItems, undatedOf, weekCells, weekLoads, weekdayShort, WEEKDAYS,
   type CalItem,
 } from "./calendarModel";
@@ -42,14 +41,10 @@ export const CALENDAR_COPY = {
   busiest: (range: string) => `Busiest week: ${range}`,
   busiestText: (count: number, exams: number) =>
     `${count} due${exams ? `, ${exams === 1 ? "1 of them an exam" : `${exams} of them exams`}` : ""}.`,
-  google: "Google Calendar",
-  googleOff: "See your classes beside these dates.",
-  connected: "Connected",
-  connect: "Connect",
-  googleNothing: "Dates you add are sent to Google Calendar when you sync.",
-  googleAllOn: (n: number) => n === 1 ? "Your 1 date is on Google Calendar." : `All ${n} dates are on Google Calendar.`,
-  googleNoneOn: (total: number) => total === 1 ? "Your 1 date isn't on Google Calendar yet." : `None of your ${total} dates are on Google Calendar yet.`,
-  googleSomeOn: (on: number, total: number) => `${on} of ${plural(total, "date")} are on Google Calendar.`,
+  googleConnected: "Google Calendar connected",
+  googleAllOn: "all synced",
+  googleNoneOn: "nothing synced yet",
+  googleSomeOn: (on: number, total: number) => `${on} of ${total} synced`,
   emptyTitle: "Add your semester's dates",
   emptyText: "Import a syllabus and Sapling finds its exams, quizzes and homework. You can fix any date afterwards.",
   emptySteps: [
@@ -189,31 +184,31 @@ function BusiestCard({ items, today }: { items: CalItem[]; today: Date }) {
   );
 }
 
-/** Google Calendar at a glance: connected or not, and how many of the dated
- *  items are on Google (an item carries its Google event id once sent).
- *  Status only: syncing lives in the More menu. */
-function GoogleCard({ connected, assignments, onConnect }: {
+/** Google Calendar in one quiet line: connected (and how much of the
+ *  calendar is on Google: an item carries its Google event id once sent), or
+ *  a link to connect. Syncing and disconnecting live in the More menu. */
+function GoogleStatus({ connected, assignments, onConnect }: {
   connected: boolean; assignments: readonly Assignment[]; onConnect: () => void;
 }) {
+  if (!connected) {
+    return (
+      <Button variant="link" className="self-start text-sm" onClick={onConnect} data-testid="calendar-google-connect">
+        {CALENDAR_COPY.connectGoogle}
+      </Button>
+    );
+  }
   const dated = assignments.filter((a) => a.due_date);
   const onGoogle = dated.filter((a) => a.google_event_id).length;
-  const text = !connected ? CALENDAR_COPY.googleOff
-    : dated.length === 0 ? CALENDAR_COPY.googleNothing
-    : onGoogle === dated.length ? CALENDAR_COPY.googleAllOn(dated.length)
-    : onGoogle === 0 ? CALENDAR_COPY.googleNoneOn(dated.length)
+  const synced = dated.length === 0 ? null
+    : onGoogle === dated.length ? CALENDAR_COPY.googleAllOn
+    : onGoogle === 0 ? CALENDAR_COPY.googleNoneOn
     : CALENDAR_COPY.googleSomeOn(onGoogle, dated.length);
   return (
-    // Compact: it is a status line beside the calendar, not a feature card.
-    <section aria-labelledby="calendar-google-h" className={cn("card px-3.5 py-3 flex flex-col gap-1.5", !connected && "border-dashed border-border-strong bg-transparent shadow-none")} data-testid="calendar-google-card">
-      <div className={styles.cardHead}>
-        <h2 id="calendar-google-h" className="m-0 flex-1 text-md font-semibold">{CALENDAR_COPY.google}</h2>
-        {connected && <span className={styles.status} data-testid="calendar-google-status"><i aria-hidden />{CALENDAR_COPY.connected}</span>}
-      </div>
-      <p className="m-0 text-sm leading-normal text-text-dim" data-testid="calendar-google-text">{text}</p>
-      {!connected && (
-        <Button size="sm" className="self-start" onClick={onConnect} data-testid="calendar-google-connect">{CALENDAR_COPY.connect}</Button>
-      )}
-    </section>
+    <p className="m-0 flex items-center gap-1.5 text-sm text-text-dim" data-testid="calendar-google-status">
+      <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-accent" />
+      {CALENDAR_COPY.googleConnected}
+      {synced && <span data-testid="calendar-google-text">· {synced}</span>}
+    </p>
   );
 }
 
@@ -374,7 +369,7 @@ export function CalendarV2(props: CalendarV2Props) {
                     <aside className={styles.rail} aria-label="At a glance">
                       <MiniMonth today={today} items={items} onPick={pickDay} />
                       <BusiestCard items={items} today={today} />
-                      <GoogleCard connected={props.googleConnected} assignments={props.assignments} onConnect={props.onConnectGoogle} />
+                      <GoogleStatus connected={props.googleConnected} assignments={props.assignments} onConnect={props.onConnectGoogle} />
                     </aside>
                   </div>
                 </>

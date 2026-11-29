@@ -82,7 +82,7 @@ afterEach(() => {
 describe("the boards", () => {
   it.each([
     ["agenda", [
-      CALENDAR_COPY.allCourses, CALENDAR_COPY.importSyllabus, CALENDAR_COPY.googleOff,
+      CALENDAR_COPY.allCourses, CALENDAR_COPY.importSyllabus,
       CALENDAR_COPY.busiestText(3, 2), ...Object.values(CALENDAR_COPY.views)]],
     ["month", ["March 2026", CALENDAR_COPY.today, CALENDAR_COPY.prev.month, CALENDAR_COPY.next.month, CALENDAR_COPY.allCourses, VIEWS_COPY.exam]],
     ["semester", ["Mar 2 – Apr 26", CALENDAR_COPY.prev.semester, CALENDAR_COPY.next.semester, CALENDAR_COPY.busiest("Mar 30 – Apr 5"), VIEWS_COPY.thisWeek, VIEWS_COPY.busiest, VIEWS_COPY.course, "Nothing due"]],
@@ -112,7 +112,7 @@ describe("Agenda (the default)", () => {
     expect(earlier.getAttribute("aria-expanded")).toBe("true");
     expect(within(screen.getByTestId("calendar-group-calendar-earlier-h")).getByTestId("calendar-item-mid1")).toBeTruthy();
     expect(screen.getByTestId("calendar-busiest").textContent).toContain(CALENDAR_COPY.busiest("Mar 30 – Apr 5"));
-    expect(screen.getByTestId("calendar-google-card").textContent).toContain(CALENDAR_COPY.googleOff);
+    expect(screen.getByTestId("calendar-google-connect").textContent).toBe(CALENDAR_COPY.connectGoogle);
   });
 
   it("an assignment with no date is listed under No date yet, and Set a date opens its form", async () => {
@@ -205,39 +205,31 @@ describe("Agenda (the default)", () => {
   });
 });
 
-describe("the Google Calendar card", () => {
+describe("the Google Calendar status line", () => {
   const onGoogle = (x: Assignment) => ({ ...x, google_event_id: `g-${x.id}` }) as Assignment;
 
-  it("not connected: what it does, and a Connect button its own size", async () => {
+  it("not connected: only a link to connect", async () => {
     const user = userEvent.setup();
     const props = renderCalendar();
-    const card = screen.getByTestId("calendar-google-card");
-    expect(within(card).queryByTestId("calendar-google-status")).toBeNull();
-    expect(within(card).getByTestId("calendar-google-text").textContent).toBe(CALENDAR_COPY.googleOff);
-    const connect = within(card).getByTestId("calendar-google-connect");
-    expect(connect.className).toContain("self-start");
-    await user.click(connect);
+    expect(screen.queryByTestId("calendar-google-status")).toBeNull();
+    await user.click(screen.getByTestId("calendar-google-connect"));
     expect(props.onConnectGoogle).toHaveBeenCalled();
   });
 
-  it("connected: says Connected and how many dates are on Google; no button (syncing is in More)", () => {
+  it("connected: one line, how much is synced, no button (syncing is in More)", () => {
     renderCalendar({ googleConnected: true, assignments: [onGoogle(ASSIGNMENTS[0]), onGoogle(ASSIGNMENTS[1]), ...ASSIGNMENTS.slice(2)] });
-    const card = screen.getByTestId("calendar-google-card");
-    expect(within(card).getByTestId("calendar-google-status").textContent).toBe(CALENDAR_COPY.connected);
-    expect(within(card).getByTestId("calendar-google-text").textContent).toBe(CALENDAR_COPY.googleSomeOn(2, 7));
-    expect(within(card).queryByRole("button")).toBeNull();
+    const line = screen.getByTestId("calendar-google-status");
+    expect(line.textContent).toBe(`${CALENDAR_COPY.googleConnected}· ${CALENDAR_COPY.googleSomeOn(2, 7)}`);
+    expect(within(line).queryByRole("button")).toBeNull();
+    expect(screen.queryByTestId("calendar-google-connect")).toBeNull();
   });
 
-  it("connected with nothing sent yet: none of them, not \"0 of\"", () => {
+  it("connected, nothing or everything synced", () => {
     renderCalendar({ googleConnected: true });
-    expect(screen.getByTestId("calendar-google-text").textContent).toBe(CALENDAR_COPY.googleNoneOn(7));
-  });
-
-  it("connected and everything sent: all of them", () => {
+    expect(screen.getByTestId("calendar-google-text").textContent).toBe(`· ${CALENDAR_COPY.googleNoneOn}`);
+    cleanup();
     renderCalendar({ googleConnected: true, assignments: ASSIGNMENTS.map(onGoogle) });
-    const card = screen.getByTestId("calendar-google-card");
-    expect(within(card).getByTestId("calendar-google-text").textContent).toBe(CALENDAR_COPY.googleAllOn(7));
-    expect(within(card).queryByTestId("calendar-google-sync")).toBeNull();
+    expect(screen.getByTestId("calendar-google-text").textContent).toBe(`· ${CALENDAR_COPY.googleAllOn}`);
   });
 });
 
