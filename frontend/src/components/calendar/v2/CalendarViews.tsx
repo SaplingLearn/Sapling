@@ -7,6 +7,7 @@
 // An item's kind is a tint plus a mark, never colour alone: an exam is clay
 // with a diamond, a quiz blue with a ring, homework plain with a dot.
 import React from "react";
+import { Button } from "@/components/ui";
 import {
   WEEKDAYS, plural, countdown, daysBetween, loadText, rangeText, addDays, shortDate, weekdayShort,
   type AgendaGroup, type CalItem, type DayCell, type SemesterLane, type WeekLoad,
@@ -111,8 +112,8 @@ function UndatedSection({ items, onOpen }: { items: CalItem[]; onOpen: ItemProps
               </div>
             </div>
             <div className={styles.rowEnd}>
-              <button type="button" className={styles.prepare} onClick={(e) => onOpen(it, e.currentTarget)}
-                aria-label={`${VIEWS_COPY.setDate} for ${it.title}`}>{VIEWS_COPY.setDate}</button>
+              <Button size="sm" onClick={(e) => onOpen(it, e.currentTarget)}
+                aria-label={`${VIEWS_COPY.setDate} for ${it.title}`}>{VIEWS_COPY.setDate}</Button>
             </div>
           </li>
         ))}
@@ -126,10 +127,10 @@ export function AgendaView({ earlier, groups, undated = [], ...rest }: ItemProps
   return (
     <div className={styles.agenda} data-testid="calendar-agenda">
       {earlier.length > 0 && (
-        <button type="button" className={styles.textBtn} aria-expanded={showEarlier} data-testid="calendar-earlier"
+        <Button variant="link" className="self-start" aria-expanded={showEarlier} data-testid="calendar-earlier"
           onClick={() => setShowEarlier((s) => !s)}>
           {showEarlier ? VIEWS_COPY.hideEarlier : VIEWS_COPY.earlier(earlier.length, earlier[earlier.length - 1])}
-        </button>
+        </Button>
       )}
       {showEarlier && earlier.length > 0 && (
         <AgendaSection id="calendar-earlier-h" name={VIEWS_COPY.earlierName} range="" items={[...earlier].reverse()} {...rest} />

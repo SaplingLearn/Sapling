@@ -11,6 +11,9 @@ import {
 import { humanizeError } from "@/lib/errorMessage";
 import { useConfirm } from "@/lib/useConfirm";
 import { useOverlayBehaviour } from "@/components/Dialog";
+import { Icon } from "@/components/Icon";
+import { Button, fieldClass } from "@/components/ui";
+import { cn } from "@/lib/cn";
 import { countdown, courseLabel, isoOf, longDate, type CalItem } from "./calendarModel";
 import { KindLabel, Swatch } from "./CalendarViews";
 import styles from "./CalendarV2.module.css";
@@ -39,6 +42,10 @@ export const PANEL_COPY = {
   needDate: "Pick a date.",
 } as const;
 
+/** The form's label and its control: the app's field (ui/field). */
+const FIELD_LABEL = "flex flex-col gap-1.5 text-base font-semibold";
+const INPUT = cn(fieldClass, "min-h-10 font-normal text-base");
+
 const TYPES = [["exam", "Exam"], ["quiz", "Quiz"], ["homework", "Homework"], ["project", "Project"], ["reading", "Reading"], ["other", "Other"]] as const;
 
 type Draft = { title: string; iso: string; type: string; courseId: string; notes: string };
@@ -56,26 +63,26 @@ function Form({ draft, setDraft, courses, error, firstRef }: {
     setDraft((d) => ({ ...d, [k]: e.target.value }));
   return (
     <div className={styles.form} data-testid="calendar-panel-form">
-      <label className={styles.field}>{PANEL_COPY.name}
-        <input ref={firstRef} className={styles.input} value={draft.title} maxLength={200} onChange={set("title")} data-testid="calendar-field-title" />
+      <label className={FIELD_LABEL}>{PANEL_COPY.name}
+        <input ref={firstRef} className={INPUT} value={draft.title} maxLength={200} onChange={set("title")} data-testid="calendar-field-title" />
       </label>
-      <label className={styles.field}>{PANEL_COPY.date}
-        <input type="date" className={styles.input} value={draft.iso} onChange={set("iso")} data-testid="calendar-field-date" />
+      <label className={FIELD_LABEL}>{PANEL_COPY.date}
+        <input type="date" className={INPUT} value={draft.iso} onChange={set("iso")} data-testid="calendar-field-date" />
       </label>
-      <label className={styles.field}>{PANEL_COPY.type}
-        <select className={styles.input} value={draft.type} onChange={set("type")} data-testid="calendar-field-type">
+      <label className={FIELD_LABEL}>{PANEL_COPY.type}
+        <select className={INPUT} value={draft.type} onChange={set("type")} data-testid="calendar-field-type">
           {TYPES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
         </select>
       </label>
-      <label className={styles.field}>{PANEL_COPY.course}
-        <select className={styles.input} value={draft.courseId} onChange={set("courseId")} data-testid="calendar-field-course">
+      <label className={FIELD_LABEL}>{PANEL_COPY.course}
+        <select className={INPUT} value={draft.courseId} onChange={set("courseId")} data-testid="calendar-field-course">
           {courses.map((c) => <option key={c.course_id} value={c.course_id}>{courseLabel(c)}</option>)}
         </select>
       </label>
-      <label className={styles.field}>{PANEL_COPY.notes}
-        <textarea className={styles.input} value={draft.notes} maxLength={2000} onChange={set("notes")} />
+      <label className={FIELD_LABEL}>{PANEL_COPY.notes}
+        <textarea className={INPUT} value={draft.notes} maxLength={2000} onChange={set("notes")} />
       </label>
-      {error && <p role="alert" className={styles.formError}>{error}</p>}
+      {error && <p role="alert" className="m-0 text-base text-err">{error}</p>}
     </div>
   );
 }
@@ -169,9 +176,9 @@ export function ItemPanel({ item, userId, courses, today, googleConnected, onClo
             <h2 id="calendar-panel-title" ref={heading} tabIndex={-1} className={styles.panelTitle}>{title}</h2>
             {item && !undated && <p className={styles.dim}>{longDate(item.day)} · <strong>{countdown(item.day, today)}</strong></p>}
           </div>
-          <button type="button" className={styles.iconBtn} aria-label={PANEL_COPY.close} onClick={onClose} data-testid="calendar-panel-close">
-            <svg aria-hidden width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><path d="m3 3 8 8M11 3l-8 8" /></svg>
-          </button>
+          <Button variant="ghost" size="sm" className="size-8.5 p-0 justify-center shrink-0" aria-label={PANEL_COPY.close} onClick={onClose} data-testid="calendar-panel-close">
+            <Icon name="x" size={16} />
+          </Button>
         </div>
 
         {editing ? (
@@ -180,7 +187,7 @@ export function ItemPanel({ item, userId, courses, today, googleConnected, onClo
           <section aria-labelledby="calendar-details-h" className={styles.form}>
             <div className={styles.cardHead}>
               <h3 id="calendar-details-h" className={styles.cardTitle}>{PANEL_COPY.details}</h3>
-              <button ref={editButton} type="button" className={styles.textBtn} onClick={startEdit} data-testid="calendar-panel-edit">{PANEL_COPY.edit}</button>
+              <Button ref={editButton} variant="link" onClick={startEdit} data-testid="calendar-panel-edit">{PANEL_COPY.edit}</Button>
             </div>
             <dl className={styles.details}>
               <dt>{PANEL_COPY.date}</dt><dd>{longDate(item.day)}, {item.day.getFullYear()}</dd>
@@ -191,26 +198,26 @@ export function ItemPanel({ item, userId, courses, today, googleConnected, onClo
           </section>
         )}
 
-        {delError && <p role="alert" className={styles.formError} data-testid="calendar-panel-delete-error">{delError}</p>}
+        {delError && <p role="alert" className="m-0 text-base text-err" data-testid="calendar-panel-delete-error">{delError}</p>}
         <div className={styles.panelFoot}>
           {editing ? (
             <>
-              <button type="button" className="btn btn--primary" disabled={saving} onClick={() => void save(draft)} data-testid="calendar-panel-save">
+              <Button variant="primary" disabled={saving} onClick={() => void save(draft)} data-testid="calendar-panel-save">
                 {saving ? PANEL_COPY.saving : item ? PANEL_COPY.save : PANEL_COPY.add}
-              </button>
-              <button type="button" className="btn" onClick={() => (closes ? onClose() : stopEdit())}>{PANEL_COPY.cancel}</button>
+              </Button>
+              <Button onClick={() => (closes ? onClose() : stopEdit())}>{PANEL_COPY.cancel}</Button>
             </>
           ) : (
             googleConnected && item && (
-              <button type="button" className="btn" disabled={sent} onClick={() => void toGoogle()} data-testid="calendar-panel-google">
+              <Button disabled={sent} onClick={() => void toGoogle()} data-testid="calendar-panel-google">
                 {sent ? PANEL_COPY.sentToGoogle : PANEL_COPY.google}
-              </button>
+              </Button>
             )
           )}
           {item && (
-            <button type="button" className={styles.danger} onClick={del.trigger} data-testid="calendar-panel-delete">
+            <Button variant="danger" className="ml-auto" onClick={del.trigger} data-testid="calendar-panel-delete">
               {del.armed ? PANEL_COPY.confirmDelete : PANEL_COPY.delete}
-            </button>
+            </Button>
           )}
         </div>
       </section>

@@ -155,7 +155,7 @@ describe("Agenda (the default)", () => {
     const user = userEvent.setup();
     renderCalendar();
     const button = screen.getByTestId("calendar-courses");
-    expect(button.textContent).toBe(CALENDAR_COPY.allCourses);
+    expect(button.textContent?.trim()).toBe(CALENDAR_COPY.allCourses);
     expect(screen.queryByTestId("calendar-courses-menu")).toBeNull();
     await user.click(button);
     expect(button.getAttribute("aria-expanded")).toBe("true");
@@ -169,10 +169,10 @@ describe("Agenda (the default)", () => {
     expect(screen.getByTestId("calendar-course-ma").getAttribute("aria-checked")).toBe("false");
     expect(screen.getByTestId("calendar-course-all").getAttribute("aria-checked")).toBe("false");
     expect(screen.queryByTestId("calendar-item-q4")).toBeNull();
-    expect(button.textContent).toBe("CS 112"); // one course left: its name
+    expect(button.textContent?.trim()).toBe("CS 112"); // one course left: its name
     await user.click(screen.getByTestId("calendar-course-all"));
     expect(screen.getByTestId("calendar-item-q4")).toBeTruthy();
-    expect(button.textContent).toBe(CALENDAR_COPY.allCourses);
+    expect(button.textContent?.trim()).toBe(CALENDAR_COPY.allCourses);
     await user.keyboard("{Escape}");
     expect(screen.queryByTestId("calendar-courses-menu")).toBeNull();
     expect(document.activeElement).toBe(button);

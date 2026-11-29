@@ -81,6 +81,8 @@ const paths: Record<string, string | IconSpec> = {
   search: "M11 19a8 8 0 1 1 0-16 8 8 0 0 1 0 16zM21 21l-4.3-4.3",
   menu: "M4 6h16M4 12h16M4 18h16",
   x: "M6 6l12 12M18 6L6 18",
+  /** Three dots: a "More" menu. */
+  more: { d: "M5 12h.01M12 12h.01M19 12h.01", strokeWidth: 3, linecap: "round" },
   chev: "M9 18l6-6-6-6",
   send: "M22 2L11 13M22 2l-7 20-4-9-9-4z",
   max: "M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7",
