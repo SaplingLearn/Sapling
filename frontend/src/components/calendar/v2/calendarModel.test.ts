@@ -7,8 +7,7 @@ import { describe, expect, it } from "vitest";
 import type { Assignment, EnrolledCourse } from "@/lib/api";
 import {
   agendaOf, busiestWeek, countdown, coursesOf, loadText, monthCells, monthLine, rangeText, startOfWeek,
-  semesterLanes, toItems, weekCells, weekLine, weekLoads,
-} from "./calendarModel";
+  semesterLanes, toItems, weekCells, weekLine, weekLoads } from "./calendarModel";
 
 const TODAY = new Date(2026, 2, 11);
 const course = (id: string, code: string, color: string | null = null) =>
@@ -112,3 +111,4 @@ describe("week loads", () => {
     expect(semesterLanes(ITEMS, new Date(2026, 5, 1), 2)).toEqual([]);
   });
 });
+

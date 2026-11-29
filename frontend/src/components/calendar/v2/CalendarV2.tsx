@@ -376,9 +376,9 @@ export function CalendarV2(props: CalendarV2Props) {
                 </>
               )}
               {view === "month" && (
-                <MonthView cells={monthCells(period.cursor, items, today)} today={today} onOpen={itemProps.onOpen} onMore={pickDay} />
+                <MonthView cells={monthCells(period.cursor, items, today)} onOpen={itemProps.onOpen} onMore={pickDay} />
               )}
-              {view === "week" && <WeekView cells={weekCells(period.cursor, items, today)} today={today} onOpen={itemProps.onOpen} />}
+              {view === "week" && <WeekView cells={weekCells(period.cursor, items, today)} onOpen={itemProps.onOpen} />}
               {view === "semester" && (
                 <>
                   <SemesterView weeks={SEMESTER_WEEKS} loads={weekLoads(semStart, SEMESTER_WEEKS, items)}

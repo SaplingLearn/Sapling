@@ -163,8 +163,8 @@ export function AgendaView({ earlier, groups, undated = [], ...rest }: ItemProps
   );
 }
 
-function Pill({ item, today, onOpen }: { item: CalItem; today: Date; onOpen: ItemProps["onOpen"] }) {
-  const cls = [styles.pill, KIND_CLASS[item.kind], daysBetween(today, item.day) < 0 ? styles.pillPast : ""].join(" ");
+function Pill({ item, onOpen }: { item: CalItem; onOpen: ItemProps["onOpen"] }) {
+  const cls = `${styles.pill} ${KIND_CLASS[item.kind]}`;
   // The pill is tinted with its course's colour; hovering it names the course.
   return (
     <Tooltip content={item.course}>
@@ -177,8 +177,8 @@ function Pill({ item, today, onOpen }: { item: CalItem; today: Date; onOpen: Ite
   );
 }
 
-function DayCellView({ cell, today, onOpen, onMore, week = false }: {
-  cell: DayCell; today: Date; onOpen: ItemProps["onOpen"]; onMore: (day: Date) => void; week?: boolean;
+function DayCellView({ cell, onOpen, onMore, week = false }: {
+  cell: DayCell; onOpen: ItemProps["onOpen"]; onMore: (day: Date) => void; week?: boolean;
 }) {
   const shown = week ? cell.items : cell.items.slice(0, PILLS_SHOWN);
   const hidden = cell.items.length - shown.length;
@@ -190,7 +190,7 @@ function DayCellView({ cell, today, onOpen, onMore, week = false }: {
         <span className={num}>{week ? `${weekdayShort(cell.day)} ${cell.day.getDate()}` : cell.day.getDate()}</span>
         {cell.today && <span className={styles.todayWord}>{VIEWS_COPY.today}</span>}
       </div>
-      {shown.map((it) => <Pill key={it.id} item={it} today={today} onOpen={onOpen} />)}
+      {shown.map((it) => <Pill key={it.id} item={it} onOpen={onOpen} />)}
       {hidden > 0 && (
         <button type="button" className={styles.moreBtn} onClick={() => onMore(cell.day)}>{VIEWS_COPY.more(hidden)}</button>
       )}
@@ -208,38 +208,37 @@ export function KindKey() {
   );
 }
 
-export function MonthView({ cells, today, onOpen, onMore }: {
-  cells: DayCell[]; today: Date; onOpen: ItemProps["onOpen"]; onMore: (day: Date) => void;
+export function MonthView({ cells, onOpen, onMore }: {
+  cells: DayCell[]; onOpen: ItemProps["onOpen"]; onMore: (day: Date) => void;
 }) {
   return (
     <div className={styles.gridScroll}>
       <div className={styles.grid} data-testid="calendar-month">
         <div className={styles.gridHead} aria-hidden>{WEEKDAYS.map((d) => <span key={d}>{d}</span>)}</div>
         <div className={styles.cells}>
-          {cells.map((c) => <DayCellView key={c.iso} cell={c} today={today} onOpen={onOpen} onMore={onMore} />)}
+          {cells.map((c) => <DayCellView key={c.iso} cell={c} onOpen={onOpen} onMore={onMore} />)}
         </div>
       </div>
     </div>
   );
 }
 
-export function WeekView({ cells, today, onOpen }: { cells: DayCell[]; today: Date; onOpen: ItemProps["onOpen"] }) {
+export function WeekView({ cells, onOpen }: { cells: DayCell[]; onOpen: ItemProps["onOpen"] }) {
   return (
     <div className={styles.gridScroll}>
       <div className={`${styles.grid} ${styles.weekGrid}`} data-testid="calendar-week">
         <div className={styles.cells}>
-          {cells.map((c) => <DayCellView key={c.iso} cell={c} today={today} onOpen={onOpen} onMore={() => {}} week />)}
+          {cells.map((c) => <DayCellView key={c.iso} cell={c} onOpen={onOpen} onMore={() => {}} week />)}
         </div>
       </div>
     </div>
   );
 }
 
-function SemesterChip({ item, today, onOpen }: { item: CalItem; today: Date; onOpen: ItemProps["onOpen"] }) {
-  const past = daysBetween(today, item.day) < 0;
+function SemesterChip({ item, onOpen }: { item: CalItem; onOpen: ItemProps["onOpen"] }) {
   const name = `${item.title}, ${item.course}, ${item.kind}, ${weekdayShort(item.day)} ${shortDate(item.day)}`;
   return (
-    <button type="button" className={`${styles.ev} ${KIND_CLASS[item.kind]} ${past ? styles.pillPast : ""}`}
+    <button type="button" className={`${styles.ev} ${KIND_CLASS[item.kind]}`}
       style={{ "--course": item.color } as React.CSSProperties} onClick={(e) => onOpen(item, e.currentTarget)} aria-label={name} title={name} data-testid={`calendar-mark-${item.id}`}>
       <KindMark kind={item.kind} />
       <span className={styles.evText}>
@@ -285,7 +284,7 @@ export function SemesterView({ weeks, loads, lanes, today, heavyStart, onOpen }:
             <span role="rowheader" className={styles.semCourse}><Swatch color={l.color} />{l.label}</span>
             {l.cells.map((cell, i) => (
               <div key={i} role="cell" className={`${styles.semCell} ${colCls(i)}`}>
-                {cell.map((it) => <SemesterChip key={it.id} item={it} today={today} onOpen={onOpen} />)}
+                {cell.map((it) => <SemesterChip key={it.id} item={it} onOpen={onOpen} />)}
               </div>
             ))}
           </div>

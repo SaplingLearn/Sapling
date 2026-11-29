@@ -482,10 +482,10 @@
   color: var(--accent);
 }
 
-/* An item on a grid (a Month/Week pill, a Semester card) wears its COURSE's
-   colour as a tint, mixed in OKLCH so the hue reads as the course's (an
-   sRGB mix toward cream greys it out). Its kind is the mark inside (diamond, ring, dot),
-   so the two never compete. */
+/* An item on a grid (a Month/Week pill, a Semester card) is a see-through
+   shade of its COURSE's colour (40%), so the hue is the course's while the
+   ink text reads on it. Its kind is the mark inside (diamond, ring, dot),
+   drawn in the text's colour. */
 .pill {
   width: 100%;
   min-height: 28px;
@@ -493,8 +493,9 @@
   padding: 0 var(--sp-4);
   border: 0;
   border-radius: var(--r-sm);
-  background: color-mix(in oklch, var(--course, var(--text-muted)) 26%, var(--bg-panel));
+  background: color-mix(in oklch, var(--course, var(--text-muted)) 40%, transparent);
   color: var(--text);
+  font-weight: 600;
   font: inherit;
   font-size: var(--fs-md);
   display: flex;
@@ -517,12 +518,10 @@
   font-weight: 600;
 }
 
-/* A past item keeps its course's hue (desaturating turned every course
-   grey), in a lighter tint with dimmer text that still reads. */
-.pill.pillPast,
-.ev.pillPast {
-  background: color-mix(in oklch, var(--course, var(--text-muted)) 12%, var(--bg-panel));
-  color: var(--text-dim);
+/* On a course-coloured fill the kind mark takes the text's colour. */
+.pill .mark,
+.ev .mark {
+  --k-mark: currentColor;
 }
 
 .moreBtn {
@@ -668,8 +667,9 @@
   padding: var(--sp-3) var(--sp-4);
   border: 0;
   border-radius: var(--r-sm);
-  background: color-mix(in oklch, var(--course, var(--text-muted)) 26%, var(--bg-panel));
+  background: color-mix(in oklch, var(--course, var(--text-muted)) 40%, transparent);
   color: var(--text);
+  font-weight: 600;
   font: inherit;
   display: flex;
   align-items: baseline;
