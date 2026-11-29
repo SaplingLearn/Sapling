@@ -166,7 +166,7 @@ export function AgendaView({ earlier, groups, undated = [], ...rest }: ItemProps
 function Pill({ item, today, onOpen }: { item: CalItem; today: Date; onOpen: ItemProps["onOpen"] }) {
   const cls = [styles.pill, KIND_CLASS[item.kind], daysBetween(today, item.day) < 0 ? styles.pillPast : ""].join(" ");
   return (
-    <button type="button" className={cls} data-testid={`calendar-pill-${item.id}`} onClick={(e) => onOpen(item, e.currentTarget)}
+    <button type="button" className={cls} style={{ "--course": item.color } as React.CSSProperties} data-testid={`calendar-pill-${item.id}`} onClick={(e) => onOpen(item, e.currentTarget)}
       aria-label={`${item.title}, ${item.course}, ${item.kind}, ${shortDate(item.day)}`}>
       <KindMark kind={item.kind} />
       <span>{item.title}</span>
@@ -238,7 +238,7 @@ function SemesterChip({ item, today, onOpen }: { item: CalItem; today: Date; onO
   const name = `${item.title}, ${item.course}, ${item.kind}, ${weekdayShort(item.day)} ${shortDate(item.day)}`;
   return (
     <button type="button" className={`${styles.ev} ${KIND_CLASS[item.kind]} ${past ? styles.pillPast : ""}`}
-      onClick={(e) => onOpen(item, e.currentTarget)} aria-label={name} title={name} data-testid={`calendar-mark-${item.id}`}>
+      style={{ "--course": item.color } as React.CSSProperties} onClick={(e) => onOpen(item, e.currentTarget)} aria-label={name} title={name} data-testid={`calendar-mark-${item.id}`}>
       <KindMark kind={item.kind} />
       <span className={styles.evText}>
         <span className={styles.evTitle}>{item.title}</span>

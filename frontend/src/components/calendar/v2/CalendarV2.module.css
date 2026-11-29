@@ -81,9 +81,9 @@
 }
 
 .kHomework {
-  --k-bg: var(--bg-soft);
-  --k-fg: var(--text);
-  --k-mark: var(--text-dim);
+  --k-bg: var(--bg-subtle);
+  --k-fg: var(--text-dim);
+  --k-mark: var(--text-muted);
 }
 
 .kind {
@@ -441,7 +441,7 @@
 }
 
 .cellWeekend {
-  background: var(--bg-subtle);
+  background: color-mix(in srgb, var(--bg-subtle) 40%, var(--bg-panel));
 }
 
 .cellToday {
@@ -488,14 +488,18 @@
   color: var(--accent);
 }
 
+/* An item on a grid (a Month/Week pill, a Semester card) wears its COURSE's
+   colour: a light tint of it and a stripe of it down the left. Its kind is
+   the mark inside (diamond, ring, dot), so the two never compete. */
 .pill {
   min-height: 28px;
   min-width: 0;
   padding: 0 var(--sp-4);
   border: 0;
   border-radius: var(--r-sm);
-  background: var(--k-bg);
-  color: var(--k-fg);
+  background: color-mix(in srgb, var(--course, var(--text-muted)) 18%, var(--bg-panel));
+  color: var(--text);
+  box-shadow: inset 3px 0 0 var(--course, var(--text-muted));
   font: inherit;
   font-size: var(--fs-md);
   display: flex;
@@ -662,11 +666,12 @@
 .ev {
   width: 100%;
   min-width: 0;
-  padding: var(--sp-3) var(--sp-4);
+  padding: var(--sp-3) var(--sp-4) var(--sp-3) var(--sp-5);
   border: 0;
   border-radius: var(--r-sm);
-  background: var(--k-bg);
-  color: var(--k-fg);
+  background: color-mix(in srgb, var(--course, var(--text-muted)) 18%, var(--bg-panel));
+  color: var(--text);
+  box-shadow: inset 3px 0 0 var(--course, var(--text-muted));
   font: inherit;
   display: flex;
   align-items: baseline;
