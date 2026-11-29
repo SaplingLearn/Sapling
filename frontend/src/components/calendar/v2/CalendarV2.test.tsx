@@ -81,7 +81,7 @@ afterEach(() => {
 
 describe("the boards", () => {
   it.each([
-    ["agenda", [VIEWS_COPY.earlier(1, { title: "Midterm Exam", day: new Date(2026, 2, 2) } as never),
+    ["agenda", [
       CALENDAR_COPY.allCourses, CALENDAR_COPY.importSyllabus, CALENDAR_COPY.googleOff,
       CALENDAR_COPY.busiestText(3, 2), ...Object.values(CALENDAR_COPY.views)]],
     ["month", ["March 2026", CALENDAR_COPY.today, CALENDAR_COPY.prev.month, CALENDAR_COPY.next.month, CALENDAR_COPY.allCourses, VIEWS_COPY.exam]],
@@ -103,8 +103,14 @@ describe("Agenda (the default)", () => {
     expect(within(thisWeek).getAllByRole("listitem").map((li) => li.getAttribute("data-testid"))).toEqual(["calendar-item-hw7", "calendar-item-q4"]);
     expect(within(screen.getByTestId("calendar-item-hw7")).getByText("Tomorrow")).toBeTruthy();
     expect(screen.queryByTestId("calendar-item-mid1")).toBeNull();
-    fireEvent.click(screen.getByTestId("calendar-earlier"));
-    expect(screen.getByTestId("calendar-item-mid1")).toBeTruthy();
+    // the past comes last, folded under its own heading
+    const sections = [...screen.getByTestId("calendar-agenda").querySelectorAll(":scope > section")].map((el) => el.getAttribute("data-testid"));
+    expect(sections.at(-1)).toBe("calendar-group-calendar-earlier-h");
+    const earlier = screen.getByTestId("calendar-earlier");
+    expect(earlier.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(earlier);
+    expect(earlier.getAttribute("aria-expanded")).toBe("true");
+    expect(within(screen.getByTestId("calendar-group-calendar-earlier-h")).getByTestId("calendar-item-mid1")).toBeTruthy();
     expect(screen.getByTestId("calendar-busiest").textContent).toContain(CALENDAR_COPY.busiest("Mar 30 – Apr 5"));
     expect(screen.getByTestId("calendar-google-card").textContent).toContain(CALENDAR_COPY.googleOff);
   });
@@ -125,6 +131,14 @@ describe("Agenda (the default)", () => {
     expect(api.updateAssignment).toHaveBeenCalledWith("read", "u1", expect.objectContaining({ due_date: "2026-03-25" }));
     expect(props.onReload).toHaveBeenCalled();
     expect(screen.queryByTestId("calendar-panel")).toBeNull();
+  });
+
+  it("a row shows its course as the colour alone, named by its tooltip and for screen readers", () => {
+    renderCalendar();
+    const row = screen.getByTestId("calendar-item-hw7");
+    expect(row.textContent).not.toContain("CS 112");
+    const swatch = within(row).getByRole("img", { name: "CS 112" });
+    expect(swatch.getAttribute("title")).toBe("CS 112");
   });
 
   it("the course filter also lists and hides a course that has only undated assignments", async () => {

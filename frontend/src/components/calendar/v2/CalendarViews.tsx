@@ -15,9 +15,9 @@ import {
 import styles from "./CalendarV2.module.css";
 
 export const VIEWS_COPY = {
-  earlier: (n: number, first: CalItem | undefined) =>
-    n === 1 && first ? `Show 1 earlier date (${first.title}, ${shortDate(first.day)})` : `Show ${plural(n, "earlier date")}`,
-  hideEarlier: "Hide earlier dates",
+  earlierCount: (n: number) => plural(n, "date"),
+  showEarlier: "Show",
+  hideEarlier: "Hide",
   earlierName: "Earlier",
   undatedName: "No date yet",
   setDate: "Set a date",
@@ -47,8 +47,14 @@ export function KindLabel({ kind }: { kind: CalItem["kind"] }) {
   return <span className={`${styles.kind} ${KIND_CLASS[kind]}`}><KindMark kind={kind} />{kind}</span>;
 }
 
-export function Swatch({ color }: { color: string }) {
-  return <span aria-hidden className={styles.swatch} style={{ "--course": color } as React.CSSProperties} />;
+/** A course's colour. With `label` it stands in for the course's name on an
+ *  item (its tooltip and accessible name, so colour is never the only cue);
+ *  without, it sits beside a name already written out. */
+export function Swatch({ color, label }: { color: string; label?: string }) {
+  const style = { "--course": color } as React.CSSProperties;
+  return label
+    ? <span role="img" aria-label={label} title={label} className={styles.swatch} style={style} />
+    : <span aria-hidden className={styles.swatch} style={style} />;
 }
 
 export type ItemProps = {
@@ -66,10 +72,12 @@ function AgendaRow({ item, today, onOpen }: ItemProps & { item: CalItem }) {
         <span className={styles.dayNum}>{item.day.getDate()}</span>
       </span>
       <div className={styles.rowMain}>
-        <button type="button" className={styles.titleBtn} onClick={(e) => onOpen(item, e.currentTarget)}
-          aria-label={`${item.title}, ${item.course}, ${item.kind}, ${shortDate(item.day)}`}>{item.title}</button>
+        <div className={styles.titleLine}>
+          <Swatch color={item.color} label={item.course} />
+          <button type="button" className={styles.titleBtn} onClick={(e) => onOpen(item, e.currentTarget)}
+            aria-label={`${item.title}, ${item.course}, ${item.kind}, ${shortDate(item.day)}`}>{item.title}</button>
+        </div>
         <div className={styles.meta}>
-          <span className={styles.course}><Swatch color={item.color} />{item.course}</span>
           <KindLabel kind={item.kind} />
         </div>
       </div>
@@ -105,9 +113,11 @@ function UndatedSection({ items, onOpen }: { items: CalItem[]; onOpen: ItemProps
         {items.map((it) => (
           <li key={it.id} className={styles.row} data-testid={`calendar-undated-${it.id}`}>
             <div className={styles.rowMain}>
-              <span className={styles.titleText}>{it.title}</span>
+              <div className={styles.titleLine}>
+                <Swatch color={it.color} label={it.course} />
+                <span className={styles.titleText}>{it.title}</span>
+              </div>
               <div className={styles.meta}>
-                <span className={styles.course}><Swatch color={it.color} />{it.course}</span>
                 <KindLabel kind={it.kind} />
               </div>
             </div>
@@ -126,19 +136,29 @@ export function AgendaView({ earlier, groups, undated = [], ...rest }: ItemProps
   const [showEarlier, setShowEarlier] = React.useState(false);
   return (
     <div className={styles.agenda} data-testid="calendar-agenda">
-      {earlier.length > 0 && (
-        <Button variant="link" className="self-start" aria-expanded={showEarlier} data-testid="calendar-earlier"
-          onClick={() => setShowEarlier((s) => !s)}>
-          {showEarlier ? VIEWS_COPY.hideEarlier : VIEWS_COPY.earlier(earlier.length, earlier[earlier.length - 1])}
-        </Button>
-      )}
-      {showEarlier && earlier.length > 0 && (
-        <AgendaSection id="calendar-earlier-h" name={VIEWS_COPY.earlierName} range="" items={[...earlier].reverse()} {...rest} />
-      )}
       {groups.length === 0 ? <p className={styles.nothing}>{VIEWS_COPY.nothingAhead}</p> : groups.map((g) => (
         <AgendaSection key={g.key} id={`calendar-${g.key}-h`} name={g.name} range={g.range} items={g.items} {...rest} />
       ))}
       {undated.length > 0 && <UndatedSection items={undated} onOpen={rest.onOpen} />}
+      {/* What is past matters least: last, folded, its toggle in its own header. */}
+      {earlier.length > 0 && (
+        <section aria-labelledby="calendar-earlier-h" className={styles.list} data-testid="calendar-group-calendar-earlier-h">
+          <div className={styles.groupHead}>
+            <h2 id="calendar-earlier-h" className={styles.h2}>{VIEWS_COPY.earlierName}</h2>
+            <span className={styles.dim}>{VIEWS_COPY.earlierCount(earlier.length)}</span>
+            <Button variant="link" className="ml-auto" aria-expanded={showEarlier} aria-controls="calendar-earlier-list"
+              aria-label={`${showEarlier ? VIEWS_COPY.hideEarlier : VIEWS_COPY.showEarlier} ${earlier.length === 1 ? "the earlier date" : `the ${earlier.length} earlier dates`}`}
+              data-testid="calendar-earlier" onClick={() => setShowEarlier((s) => !s)}>
+              {showEarlier ? VIEWS_COPY.hideEarlier : VIEWS_COPY.showEarlier}
+            </Button>
+          </div>
+          {showEarlier && (
+            <ul id="calendar-earlier-list" className={styles.list}>
+              {[...earlier].reverse().map((it) => <AgendaRow key={it.id} item={it} {...rest} />)}
+            </ul>
+          )}
+        </section>
+      )}
     </div>
   );
 }

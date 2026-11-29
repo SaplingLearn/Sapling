@@ -11,7 +11,7 @@
   display: flex;
   flex-direction: column;
   gap: var(--sp-10);
-  padding: var(--sp-4) var(--sp-24) var(--sp-24);
+  padding: var(--sp-12) var(--sp-24) var(--sp-24);
 }
 
 /* ── the toolbar under the TopBar ─────────────────────────────────────── */
@@ -213,6 +213,14 @@
   color: var(--text);
   font-size: var(--fs-lg);
   font-weight: 600;
+}
+
+/* An item's course colour beside its title. */
+.titleLine {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-4);
+  min-width: 0;
 }
 
 .titleBtn {
@@ -863,7 +871,7 @@
 
 @media (max-width: 640px) {
   .page {
-    padding: var(--sp-4) var(--sp-8) var(--sp-16);
+    padding: var(--sp-8) var(--sp-8) var(--sp-16);
   }
 
   .weekStrip {
