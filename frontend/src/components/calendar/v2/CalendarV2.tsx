@@ -263,18 +263,27 @@ function useOpenItem(all: CalItem[], undated: CalItem[]) {
   const item = open?.id ? all.find((i) => i.id === open.id) ?? undated.find((i) => i.id === open.id) ?? null : null;
   const gone = !!open?.id && !item;
   React.useEffect(() => { if (gone) setOpen(null); }, [gone]);
-  /** A dated item opens on its card; an undated one, or a new date, on the form. */
-  const openItem = (it: CalItem | null, from?: HTMLElement | null) => {
-    opener.current = from ?? null;
-    setOpen({ id: it?.id ?? null, mode: it && !it.undated ? "peek" : "edit", from: from ?? null });
-  };
   // Focus goes back to the opener a frame after closing; a calendar that
   // unmounts first cancels it, so it never lands in whatever comes next.
   const refocus = React.useRef<number | null>(null);
   React.useEffect(() => () => { if (refocus.current != null) cancelAnimationFrame(refocus.current); }, []);
-  const closeItem = () => {
-    setOpen(null);
+  /** A dated item opens on its card; an undated one, or a new date, on the form. */
+  const openItem = (it: CalItem | null, from?: HTMLElement | null) => {
+    // Opening another item cancels a pending refocus on the last one, which
+    // would otherwise land outside the new card and close it.
+    if (refocus.current != null) { cancelAnimationFrame(refocus.current); refocus.current = null; }
+    opener.current = from ?? null;
+    setOpen({ id: it?.id ?? null, mode: it && !it.undated ? "peek" : "edit", from: from ?? null });
+  };
+  /** `refocusOpener` false: closed by a press elsewhere; focus stays where it
+   *  went. `id`: the item whose card is closing. A press on another item opens
+   *  that one BEFORE the old card's press-outside close arrives (Radix fires it
+   *  after the click), so a close for an item no longer open is ignored. */
+  const closeItem = (refocusOpener = true, id?: string) => {
+    setOpen((o) => (id && o && o.id !== id ? o : null));
     if (refocus.current != null) cancelAnimationFrame(refocus.current);
+    refocus.current = null;
+    if (!refocusOpener) return;
     refocus.current = requestAnimationFrame(() => {
       refocus.current = null;
       const back = opener.current?.isConnected ? opener.current : document.querySelector<HTMLElement>('[data-testid="calendar-more"]');
@@ -412,7 +421,7 @@ export function CalendarV2(props: CalendarV2Props) {
       </div>
       {peeking && openItemNow && (
         <ItemPopover key={openItemNow.id} item={openItemNow} anchor={anchor} userId={userId} courses={props.courses} today={today}
-          googleConnected={props.googleConnected} onClose={closeItem}
+          googleConnected={props.googleConnected} onClose={(how) => closeItem(how !== "outside", openItemNow.id)}
           onChanged={(closed) => { props.onReload(); if (closed) closeItem(); }} />
       )}
       {editing && (

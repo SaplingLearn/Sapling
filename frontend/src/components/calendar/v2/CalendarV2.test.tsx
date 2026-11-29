@@ -370,6 +370,35 @@ describe("an item's card and the form", () => {
     expect(api.updateAssignment).toHaveBeenCalledWith("hw7", "u1", expect.objectContaining({ course_id: "ma" }));
   });
 
+  it("with a card open, clicking another item opens that one's card and it stays open", async () => {
+    renderCalendar();
+    openCard("hw7", /HW 7/);
+    expect(within(await screen.findByTestId("calendar-popover")).getByTestId("calendar-popover-title").textContent).toBe("HW 7");
+    const other = within(screen.getByTestId("calendar-item-q4")).getByRole("button", { name: /Quiz 4/ });
+    // a real click: the press lands outside the open card first, then the click
+    fireEvent.pointerDown(other);
+    fireEvent.mouseDown(other);
+    fireEvent.pointerUp(other);
+    fireEvent.mouseUp(other);
+    fireEvent.click(other);
+    // past the close's delayed refocus (a frame), the new card is still there
+    await new Promise((r) => setTimeout(r, 80));
+    const card = screen.getByTestId("calendar-popover");
+    expect(within(card).getByTestId("calendar-popover-title").textContent).toBe("Quiz 4");
+  });
+
+  it("switching straight to another item's card does not hand focus back to the first (it would close the new card)", async () => {
+    renderCalendar();
+    const first = within(screen.getByTestId("calendar-item-hw7")).getByRole("button", { name: /HW 7/ });
+    fireEvent.click(first);
+    await screen.findByTestId("calendar-popover");
+    // the order a browser gives: the click opens the next card, the first is swapped out
+    fireEvent.click(within(screen.getByTestId("calendar-item-q4")).getByRole("button", { name: /Quiz 4/ }));
+    await new Promise((r) => setTimeout(r, 80));
+    expect(document.activeElement).not.toBe(first);
+    expect(within(screen.getByTestId("calendar-popover")).getByTestId("calendar-popover-title").textContent).toBe("Quiz 4");
+  });
+
   it("Add to Google in the card disables itself once sent", async () => {
     renderCalendar({ googleConnected: true });
     openCard("mid2", /Midterm 2/);

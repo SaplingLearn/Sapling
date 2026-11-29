@@ -133,13 +133,17 @@ export function ItemPopover({ item, anchor, userId, courses, today, googleConnec
   courses: readonly EnrolledCourse[];
   today: Date;
   googleConnected: boolean;
-  onClose: () => void;
+  /** `outside`: closed by a press elsewhere (another item, say), so focus
+   *  stays where that press put it instead of going back to this item. */
+  onClose: (how?: "outside") => void;
   /** Something was written: reload the calendar (and close on a delete). */
   onChanged: (closed: boolean) => void;
 }) {
   const reduced = useReducedMotion();
   // Radix measures the anchor through a ref-shaped object.
   const anchorRef = React.useMemo(() => ({ current: anchor }), [anchor]);
+  // A press outside the card closes it; focus then belongs to what was pressed.
+  const pressedOutside = React.useRef(false);
   const { ref: body, height } = useMeasuredHeight();
   const [resizing, setResizing] = React.useState(false);
   const [editing, setEditing] = React.useState(false);
@@ -174,7 +178,7 @@ export function ItemPopover({ item, anchor, userId, courses, today, googleConnec
 
   const fade = reduced ? { duration: 0 } : { duration: 0.14, ease: EASE };
   return (
-    <Popover open onOpenChange={(open) => { if (!open) onClose(); }}>
+    <Popover open onOpenChange={(open) => { if (!open) onClose(pressedOutside.current ? "outside" : undefined); }}>
       <PopoverAnchor virtualRef={anchorRef as React.RefObject<HTMLElement>} />
       <PopoverContent label={item.title} side="right" align="start" width="w-[22rem]" className="gap-0 p-0"
         data-testid="calendar-popover"
@@ -184,10 +188,12 @@ export function ItemPopover({ item, anchor, userId, courses, today, googleConnec
           if (document.querySelector('[data-testid="calendar-popover"] [role="listbox"]')) { e.preventDefault(); return; }
           if (editing) { e.preventDefault(); stopEdit(); }
         }}
-        onCloseAutoFocus={(e) => {
-          e.preventDefault();
-          if (anchor?.isConnected) anchor.focus();
-        }}>
+        onPointerDownOutside={() => { pressedOutside.current = true; }}
+        // Focus never goes back from here: the card also unmounts when another
+        // item opens (it is swapped, not dismissed), and focusing the old item
+        // then would close the new card. CalendarV2's closeItem returns focus
+        // on a real dismiss (Escape, Close), and not on a press elsewhere.
+        onCloseAutoFocus={(e) => e.preventDefault()}>
         {/* clips only while it resizes, so an open dropdown's list can run past the card */}
         <motion.div initial={false} animate={{ height }} transition={reduced ? { duration: 0 } : { duration: 0.22, ease: EASE }}
           style={{ overflow: resizing ? "hidden" : "visible" }}
@@ -223,7 +229,7 @@ export function ItemPopover({ item, anchor, userId, courses, today, googleConnec
                     </Button>
                   )}
                   <Button variant="ghost" size="sm" className={ACTION} aria-label={POPOVER_COPY.close}
-                    onClick={onClose} data-testid="calendar-popover-close">
+                    onClick={() => onClose()} data-testid="calendar-popover-close">
                     <Icon name="close" size={15} />
                   </Button>
                 </div>
