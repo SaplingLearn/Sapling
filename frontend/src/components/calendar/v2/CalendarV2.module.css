@@ -297,11 +297,11 @@
   display: inline-flex;
   align-items: center;
   gap: var(--sp-2);
-  padding: 2px var(--sp-4);
+  padding: 1px var(--sp-3);
   border-radius: var(--r-full);
   background: var(--accent-soft);
   color: var(--accent);
-  font-size: var(--fs-sm);
+  font-size: var(--fs-xs);
   font-weight: 600;
   white-space: nowrap;
 }

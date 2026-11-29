@@ -203,12 +203,13 @@ function GoogleCard({ connected, assignments, onConnect }: {
     : onGoogle === 0 ? CALENDAR_COPY.googleNoneOn(dated.length)
     : CALENDAR_COPY.googleSomeOn(onGoogle, dated.length);
   return (
-    <section aria-labelledby="calendar-google-h" className={cn("card p-4.5 flex flex-col gap-2.5", !connected && "border-dashed border-border-strong bg-transparent shadow-none")} data-testid="calendar-google-card">
+    // Compact: it is a status line beside the calendar, not a feature card.
+    <section aria-labelledby="calendar-google-h" className={cn("card px-3.5 py-3 flex flex-col gap-1.5", !connected && "border-dashed border-border-strong bg-transparent shadow-none")} data-testid="calendar-google-card">
       <div className={styles.cardHead}>
-        <h2 id="calendar-google-h" className={styles.cardTitle}>{CALENDAR_COPY.google}</h2>
+        <h2 id="calendar-google-h" className="m-0 flex-1 text-md font-semibold">{CALENDAR_COPY.google}</h2>
         {connected && <span className={styles.status} data-testid="calendar-google-status"><i aria-hidden />{CALENDAR_COPY.connected}</span>}
       </div>
-      <p className={styles.cardText} data-testid="calendar-google-text">{text}</p>
+      <p className="m-0 text-sm leading-normal text-text-dim" data-testid="calendar-google-text">{text}</p>
       {!connected && (
         <Button size="sm" className="self-start" onClick={onConnect} data-testid="calendar-google-connect">{CALENDAR_COPY.connect}</Button>
       )}
