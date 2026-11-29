@@ -469,8 +469,10 @@ describe("an item's card and the form", () => {
     await waitFor(() => expect(document.activeElement).toBe(more));
     await user.click(more);
     await user.click(screen.getByTestId("calendar-add-date"));
-    // The panel keeps focus: the closing menu does not take it back to More.
-    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("heading", { name: PANEL_COPY.newTitle })));
+    // The panel (ui/Sheet) opens on its first field and keeps focus: the
+    // closing menu does not take it back to More.
+    expect(screen.getByRole("heading", { name: PANEL_COPY.newTitle })).toBeTruthy();
+    await waitFor(() => expect(document.activeElement).toBe(within(screen.getByTestId("calendar-panel")).getByTestId("calendar-field-title")));
     await user.keyboard("{Escape}");
     await waitFor(() => expect(document.activeElement).toBe(more));
   });

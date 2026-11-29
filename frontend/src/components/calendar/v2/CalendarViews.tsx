@@ -7,7 +7,7 @@
 // An item's kind is a tint plus a mark, never colour alone: an exam is clay
 // with a diamond, a quiz blue with a ring, homework plain with a dot.
 import React from "react";
-import { Button } from "@/components/ui";
+import { Button, Chip } from "@/components/ui";
 import {
   WEEKDAYS, plural, countdown, daysBetween, loadText, rangeText, addDays, shortDate, weekdayShort,
   type AgendaGroup, type CalItem, type DayCell, type SemesterLane, type WeekLoad,
@@ -42,8 +42,12 @@ export function KindMark({ kind }: { kind: CalItem["kind"] }) {
   return <span aria-hidden className={`${styles.mark} ${KIND_CLASS[kind]}`} />;
 }
 
+/** The kind as words, on the app's Chip (ui/Chip), its variant by meaning:
+ *  an exam needs attention (warn), a quiz is news (info), homework neutral. */
+const KIND_CHIP = { Exam: "warn", Quiz: "info", Homework: "neutral" } as const;
+
 export function KindLabel({ kind }: { kind: CalItem["kind"] }) {
-  return <span className={`${styles.kind} ${KIND_CLASS[kind]}`}><KindMark kind={kind} />{kind}</span>;
+  return <Chip variant={KIND_CHIP[kind]} icon={<KindMark kind={kind} />} className="py-0.5 px-2 font-semibold">{kind}</Chip>;
 }
 
 /** A course's colour. With `label` it stands in for the course's name on an

@@ -122,7 +122,7 @@ const base = `http://127.0.0.1:${server.address().port}`;
 
 const browser = await chromium.launch(process.env.PW_CHROMIUM ? { executablePath: process.env.PW_CHROMIUM } : {});
 const page = await browser.newPage({ viewport: { width: 960, height: 640 } });
-const OVERLAY = /^(Overlays|UI\/Menu|UI\/Tooltip)/;
+const OVERLAY = /^(Overlays|UI\/Menu|UI\/Popover|UI\/Tooltip)/;
 const CANVAS = { width: 920, height: 440 };
 
 const components = [];

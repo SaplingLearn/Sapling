@@ -72,6 +72,13 @@
   --grade-c: var(--c-rust);
   --grade-d: var(--c-rose);
   --grade-f: var(--err);
+  --text-on-fill: #ffffff;
+  --scrim: rgba(25, 37, 11, 0.45);
+  --focus-ring: var(--accent);
+  --focus-halo: var(--accent-soft);
+  --tool-quiz: #7a4a78;
+  --tool-quiz-soft: #ebddee;
+  --series-compare: #8a7bc4;
   --moss-900: #191f13;
   --moss-700: #3b4233;
   --moss-500: #697062;

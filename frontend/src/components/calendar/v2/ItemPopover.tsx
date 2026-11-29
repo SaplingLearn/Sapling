@@ -21,23 +21,20 @@
 // Both are off under reduced motion.
 import React from "react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
-import { deleteAssignment, exportToGoogleCalendar, type EnrolledCourse } from "@/lib/api";
-import { humanizeError } from "@/lib/errorMessage";
-import { useConfirm } from "@/lib/useConfirm";
+import { exportToGoogleCalendar, type EnrolledCourse } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { Icon } from "@/components/Icon";
 import { Button, Popover, PopoverAnchor, PopoverContent } from "@/components/ui";
 import { CustomSelect } from "@/components/CustomSelect";
 import { countdown, courseLabel, longDate, parseDay, type CalItem } from "./calendarModel";
 import { KindMark } from "./CalendarViews";
-import { FORM_COPY, TYPES, draftOf, useSave, type Draft } from "./ItemForm";
+import { FORM_COPY, TYPES, draftOf, useDeleteItem, useSave, type Draft } from "./ItemForm";
 
 export const POPOVER_COPY = {
   edit: "Edit",
   delete: "Delete",
   confirmDelete: "Delete?",
   confirmDeleteLabel: "Click again to delete",
-  deleteFailed: "Couldn't delete that. Try again.",
   close: "Close",
   google: "Add to Google Calendar",
   sentToGoogle: "Sent to Google Calendar",
@@ -164,16 +161,7 @@ export function ItemPopover({ item, anchor, userId, courses, today, googleConnec
   const stopEdit = () => { reset(); switched.current = true; setEditing(false); };
 
   const [sent, setSent] = React.useState(false);
-  const [delError, setDelError] = React.useState<string | null>(null);
-  const del = useConfirm(async () => {
-    setDelError(null);
-    try {
-      await deleteAssignment(item.id, userId);
-      onChanged(true);
-    } catch (err) {
-      setDelError(humanizeError(err, POPOVER_COPY.deleteFailed));
-    }
-  });
+  const del = useDeleteItem(userId, item, () => onChanged(true));
   const toGoogle = () => exportToGoogleCalendar(userId, [item.id]).then(() => setSent(true)).catch(() => setSent(false));
 
   const fade = reduced ? { duration: 0 } : { duration: 0.14, ease: EASE };
@@ -298,9 +286,9 @@ export function ItemPopover({ item, anchor, userId, courses, today, googleConnec
                         </Button>
                       )}
                     </div>
-                    {delError && (
+                    {del.error && (
                       <p role="alert" className={cn(GRID, "m-0 text-sm text-err")} data-testid="calendar-popover-delete-error">
-                        <span aria-hidden />{delError}
+                        <span aria-hidden />{del.error}
                       </p>
                     )}
                   </>

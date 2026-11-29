@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import React from "react";
-import { Menu, MenuTrigger, MenuContent, MenuItem, MenuSeparator, MenuRadioGroup, MenuRadioItem } from "./Menu";
+import { Menu, MenuTrigger, MenuContent, MenuItem, MenuSeparator, MenuRadioGroup, MenuRadioItem, MenuCheckboxItem } from "./Menu";
 import { Button } from "./Button";
 import { Icon } from "../Icon";
 
@@ -39,6 +39,28 @@ function SortMenu() {
   );
 }
 
+/** Several on/off choices: a tick keeps the list open (onSelect prevents the close). */
+function FilterMenu() {
+  const [shown, setShown] = React.useState<Record<string, boolean>>({ CS101: true, MATH210: true, BIO110: false });
+  const all = Object.values(shown).every(Boolean);
+  const stay = (e: Event) => e.preventDefault();
+  return (
+    <Menu defaultOpen>
+      <MenuTrigger asChild>
+        <Button>Courses</Button>
+      </MenuTrigger>
+      <MenuContent label="Courses shown">
+        <MenuCheckboxItem checked={all} onSelect={stay}
+          onCheckedChange={() => setShown((s) => Object.fromEntries(Object.keys(s).map((k) => [k, true])))}>All courses</MenuCheckboxItem>
+        <MenuSeparator />
+        {Object.keys(shown).map((k) => (
+          <MenuCheckboxItem key={k} checked={shown[k]} onSelect={stay} onCheckedChange={(v) => setShown((s) => ({ ...s, [k]: v }))}>{k}</MenuCheckboxItem>
+        ))}
+      </MenuContent>
+    </Menu>
+  );
+}
+
 const meta = {
   title: "UI/Menu",
   component: ActionsMenu,
@@ -48,7 +70,7 @@ const meta = {
     docs: {
       description: {
         component:
-          "A dropdown of actions or one choice (Radix DropdownMenu: arrow keys, typeahead, Escape, focus return). Never hand-build `role=\"menu\"`.",
+          "A dropdown of actions, one choice, or several on/off choices (Radix DropdownMenu: arrow keys, typeahead, Escape, focus return). Never hand-build `role=\"menu\"`.",
       },
     },
   },
@@ -60,3 +82,4 @@ type Story = StoryObj<typeof meta>;
 export const Actions: Story = { args: { open: true } };
 export const Closed: Story = { args: { open: false } };
 export const RadioChoice: Story = { render: () => <SortMenu /> };
+export const CheckboxChoices: Story = { render: () => <FilterMenu /> };

@@ -10,10 +10,8 @@ import { paletteFor } from "@/lib/data";
 import type { Assignment, EnrolledCourse } from "@/lib/api";
 import { classifyAssessment } from "../../study/studyModel";
 
-/** "1 exam", "3 exams"; `many` for an irregular plural. */
-export function plural(n: number, one: string, many = `${one}s`): string {
-  return `${n} ${n === 1 ? one : many}`;
-}
+import { plural } from "@/lib/plural";
+export { plural };
 
 export type ItemKind = "Exam" | "Quiz" | "Homework";
 

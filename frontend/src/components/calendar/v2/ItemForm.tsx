@@ -4,8 +4,9 @@
 // fields; and the side panel, ItemPanel, for a new date or an undated item),
 // and the side panel's boxed fields.
 import React from "react";
-import { saveAssignments, updateAssignment, type EnrolledCourse } from "@/lib/api";
+import { deleteAssignment, saveAssignments, updateAssignment, type EnrolledCourse } from "@/lib/api";
 import { humanizeError } from "@/lib/errorMessage";
+import { useConfirm } from "@/lib/useConfirm";
 import { fieldClass } from "@/components/ui";
 import { CustomSelect } from "@/components/CustomSelect";
 import { cn } from "@/lib/cn";
@@ -23,6 +24,7 @@ export const FORM_COPY = {
   needName: "Give it a name.",
   needDate: "Pick a date.",
   saveFailed: "Couldn't save that. Try again.",
+  deleteFailed: "Couldn't delete that. Try again.",
 } as const;
 
 export const TYPES = [["exam", "Exam"], ["quiz", "Quiz"], ["homework", "Homework"], ["project", "Project"], ["reading", "Reading"], ["other", "Other"]] as const;
@@ -95,4 +97,21 @@ export function useSave(userId: string, item: CalItem | null, onSaved: () => voi
   /** Forget a shown error (the form is being left). */
   const reset = () => setError(null);
   return { saving, error, save, reset };
+}
+
+/** Delete, on a second click (useConfirm): the item's card and the side panel
+ *  both offer it. A failure is kept to show beside the control. */
+export function useDeleteItem(userId: string, item: CalItem | null, onDeleted: () => void) {
+  const [error, setError] = React.useState<string | null>(null);
+  const confirm = useConfirm(async () => {
+    if (!item) return;
+    setError(null);
+    try {
+      await deleteAssignment(item.id, userId);
+      onDeleted();
+    } catch (err) {
+      setError(humanizeError(err, FORM_COPY.deleteFailed));
+    }
+  });
+  return { ...confirm, error };
 }

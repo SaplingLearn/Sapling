@@ -52,7 +52,8 @@ export interface Card {
 /** How names are compared everywhere: trimmed, case-insensitive. */
 export const normName = (name?: string | null) => (name ?? "").trim().toLowerCase();
 
-export const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+import { plural } from "@/lib/plural";
+export { plural };
 
 // ── cards ────────────────────────────────────────────────────────────────────
 
