@@ -29,6 +29,12 @@ import { CustomSelect } from "@/components/CustomSelect";
 import { countdown, courseLabel, longDate, parseDay, type CalItem } from "./calendarModel";
 import { KindMark } from "./CalendarViews";
 import { FORM_COPY, TYPES, draftOf, useDeleteItem, useSave, type Draft } from "./ItemForm";
+import { useCoverage, type CoveredConcept } from "./useCoverage";
+import Link from "next/link";
+import { useFlag } from "@/context/FlagsContext";
+import { plural } from "@/lib/plural";
+import { TIER_COLOR, TIER_LABEL, TIER_ORDER, type MasteryTier } from "@/lib/mastery";
+import { flashcardsHref, studyHref } from "@/lib/toolHrefs";
 
 export const POPOVER_COPY = {
   edit: "Edit",
@@ -45,7 +51,59 @@ export const POPOVER_COPY = {
   addNotes: "Add notes",
   pickDate: "Pick a date",
   save: "Save",
+  fromSyllabus: "From your syllabus",
+  addedByYou: "Added by you",
+  onGoogle: "On Google Calendar",
+  covers: (n: number, mastered: number) => `Covers ${plural(n, "concept")}${mastered ? ` · ${mastered} mastered` : ""}`,
+  more: (n: number) => `+ ${n} more`,
+  reading: "Checking what it covers…",
+  studyThese: "Study these",
+  goStudy: "Go study",
 } as const;
+
+/** How many concepts the card lists before "+ N more". */
+const CONCEPTS_SHOWN = 4;
+
+/** What the item covers: a count, a bar of its concepts' mastery, then the
+ *  concepts themselves, weakest first, each with its tier. Nothing when the
+ *  course's outline links no concepts to it. */
+function Coverage({ concepts, reading }: { concepts: CoveredConcept[] | null; reading: boolean }) {
+  if (reading) {
+    return <p className={cn(GRID, "m-0 text-sm text-text-muted")}><span aria-hidden />{POPOVER_COPY.reading}</p>;
+  }
+  if (!concepts || concepts.length === 0) return null;
+  const count = (t: MasteryTier) => concepts.filter((c) => c.tier === t).length;
+  const shown = concepts.slice(0, CONCEPTS_SHOWN);
+  return (
+    <section aria-label={POPOVER_COPY.covers(concepts.length, count("mastered"))} className="flex flex-col gap-1.5" data-testid="calendar-popover-coverage">
+      <div className={GRID}>
+        <span aria-hidden />
+        <div className="flex flex-col gap-1.5">
+          <p className="m-0 text-sm font-semibold text-text">{POPOVER_COPY.covers(concepts.length, count("mastered"))}</p>
+          <div aria-hidden className="flex h-1.5 overflow-hidden rounded-full bg-bg-soft">
+            {TIER_ORDER.map((t) => count(t) > 0 && (
+              <span key={t} style={{ width: `${(count(t) / concepts.length) * 100}%`, background: TIER_COLOR[t] }} />
+            ))}
+          </div>
+        </div>
+      </div>
+      <ul className="m-0 flex list-none flex-col gap-1 p-0">
+        {shown.map((c) => (
+          <li key={c.id} className={cn(GRID, "items-center text-md leading-5")}>
+            <span aria-hidden className="size-2 justify-self-center rounded-full" style={{ background: TIER_COLOR[c.tier] }} />
+            <span className="flex min-w-0 items-baseline justify-between gap-3">
+              <span className="truncate text-text">{c.name}</span>
+              <span className="shrink-0 text-sm text-text-dim">{TIER_LABEL[c.tier]}</span>
+            </span>
+          </li>
+        ))}
+        {concepts.length > shown.length && (
+          <li className={cn(GRID, "text-sm text-text-dim")}><span aria-hidden />{POPOVER_COPY.more(concepts.length - shown.length)}</li>
+        )}
+      </ul>
+    </section>
+  );
+}
 
 /** The leading column and the gap after it: rows below the title indent by both. */
 const GRID = "grid grid-cols-[20px_minmax(0,1fr)] gap-x-3";
@@ -122,6 +180,122 @@ function useMeasuredHeight() {
   return { ref, height };
 }
 
+/** The card while editing: each row's value made editable in place, Cancel
+ *  and Save bottom-right. */
+function CardEdit({ draft, set, courses, error, saving, onSave, onCancel }: {
+  draft: Draft; set: <K extends keyof Draft>(k: K) => (v: Draft[K]) => void; courses: readonly EnrolledCourse[];
+  error: string | null; saving: boolean; onSave: () => void; onCancel: () => void;
+}) {
+  return (
+    <>
+      <div className="flex flex-col gap-1.5" data-testid="calendar-panel-form">
+        <Row editing lead={<Icon name="date" size={15} />} label={FORM_COPY.date}>
+          <InlineDate iso={draft.iso} onChange={set("iso")} />
+        </Row>
+        <Row editing lead={<KindMark kind={kindOfType(draft.type)} />} label={FORM_COPY.type}>
+          <InlineSelect label={FORM_COPY.type} value={draft.type} onChange={set("type")} testid="calendar-field-type"
+            options={TYPES.map(([value, label]) => ({ value, label }))} />
+        </Row>
+        <Row editing lead={<Icon name="notebook" size={15} />} label={FORM_COPY.course}>
+          <InlineSelect label={FORM_COPY.course} value={draft.courseId} onChange={set("courseId")} testid="calendar-field-course"
+            options={courses.map((c) => ({ value: c.course_id, label: courseLabel(c) }))} />
+        </Row>
+        <Row editing lead={<Icon name="menu" size={15} />} label={FORM_COPY.notes}>
+          <textarea aria-label={FORM_COPY.notes} placeholder={POPOVER_COPY.addNotes} rows={2} value={draft.notes} maxLength={2000}
+            onChange={(e) => set("notes")(e.target.value)} className={cn(INLINE, "block resize-none placeholder:text-text-muted")}
+            data-testid="calendar-field-notes" />
+        </Row>
+        {error && (
+          <p role="alert" className={cn(GRID, "m-0 text-sm text-err")}><span aria-hidden />{error}</p>
+        )}
+      </div>
+      <div className="flex items-center justify-end gap-1.5">
+        <Button variant="ghost" size="sm" onClick={onCancel} data-testid="calendar-popover-cancel">{FORM_COPY.cancel}</Button>
+        <Button variant="primary" size="sm" className="px-4" disabled={saving} onClick={onSave} data-testid="calendar-popover-save">
+          {saving ? FORM_COPY.saving : POPOVER_COPY.save}
+        </Button>
+      </div>
+    </>
+  );
+}
+
+/** The card while viewing: the date, the details (kind, course and where the
+ *  date came from, notes), what it covers, and the one way on to study. */
+function CardView({ item, today, userId, googleConnected, delError }: {
+  item: CalItem; today: Date; userId: string; googleConnected: boolean; delError: string | null;
+}) {
+  const [sent, setSent] = React.useState(false);
+  const coverage = useCoverage(userId, item);
+  const studyShown = useFlag("hide_study") !== "on";
+  const studyLink = studyLinkFor(item, coverage, studyShown);
+  const courseName = item.raw.course_name;
+  const onGoogle = !!item.raw.google_event_id || sent;
+  const provenance = provenanceOf(item, onGoogle);
+  const toGoogle = () => exportToGoogleCalendar(userId, [item.id]).then(() => setSent(true)).catch(() => setSent(false));
+  return (
+    <>
+      {/* the date, tucked under the title. It is part of the body that swaps,
+          so view and edit trade places in one height change. */}
+      <p className={cn(GRID, "m-0 -mt-3 text-sm leading-5 text-text-dim")}>
+        <span aria-hidden />
+        <span>
+          {longDate(item.day)}, {item.day.getFullYear()}
+          <span aria-hidden className="mx-1.5">·</span>
+          {countdown(item.day, today)}
+        </span>
+      </p>
+      <div className="flex flex-col gap-2">
+        <Row lead={<KindMark kind={item.kind} />} label={POPOVER_COPY.kind}>{item.kind}</Row>
+        <Row lead={<Icon name="notebook" size={15} />} label={POPOVER_COPY.course}>
+          {item.course}
+          {courseName && courseName !== item.course && <span className="text-text-dim"> · {courseName}</span>}
+          {provenance && (
+            <span className="block text-sm text-text-dim" data-testid="calendar-popover-provenance">{provenance}</span>
+          )}
+        </Row>
+        {item.notes && (
+          <Row lead={<Icon name="menu" size={15} />} label={POPOVER_COPY.notes}>
+            <span className="whitespace-pre-wrap text-text-dim">{item.notes}</span>
+          </Row>
+        )}
+      </div>
+      <Coverage concepts={coverage} reading={!!item.courseId && coverage === null} />
+      {(studyLink || (googleConnected && !onGoogle)) && (
+        <div className="flex items-center justify-end gap-2">
+          {studyLink && (
+            <Link href={studyLink.href} className="btn btn--link no-underline" data-testid="calendar-popover-study">{studyLink.label}</Link>
+          )}
+          {googleConnected && !onGoogle && (
+            <Button size="sm" className="shrink-0" disabled={sent} onClick={() => void toGoogle()} data-testid="calendar-popover-google">
+              {sent ? POPOVER_COPY.sentToGoogle : POPOVER_COPY.google}
+            </Button>
+          )}
+        </div>
+      )}
+      {delError && (
+        <p role="alert" className={cn(GRID, "m-0 text-sm text-err")} data-testid="calendar-popover-delete-error">
+          <span aria-hidden />{delError}
+        </p>
+      )}
+    </>
+  );
+}
+
+/** One simple way on: the concepts it covers, in Flashcards; else the course
+ *  in Study. None while reading what it covers, or with Study hidden. */
+function studyLinkFor(item: CalItem, coverage: CoveredConcept[] | null, studyShown: boolean) {
+  if (!studyShown || !item.courseId || coverage === null) return null;
+  return coverage.length > 0
+    ? { href: flashcardsHref(item.courseId, coverage.map((c) => c.name)), label: POPOVER_COPY.studyThese }
+    : { href: studyHref(item.courseId), label: POPOVER_COPY.goStudy };
+}
+
+/** Where the date came from, and whether it is on Google: "From your syllabus · On Google Calendar". */
+function provenanceOf(item: CalItem, onGoogle: boolean): string {
+  const from = item.raw.source === "syllabus" ? POPOVER_COPY.fromSyllabus : item.raw.source === "manual" ? POPOVER_COPY.addedByYou : null;
+  return [from, onGoogle ? POPOVER_COPY.onGoogle : null].filter(Boolean).join(" · ");
+}
+
 export function ItemPopover({ item, anchor, userId, courses, today, googleConnected, onClose, onChanged }: {
   item: CalItem;
   /** The pill, card or row it was opened from: the card sits beside it. */
@@ -160,9 +334,7 @@ export function ItemPopover({ item, anchor, userId, courses, today, googleConnec
   const { saving, error, save, reset } = useSave(userId, item, () => { onChanged(false); switched.current = true; setEditing(false); });
   const stopEdit = () => { reset(); switched.current = true; setEditing(false); };
 
-  const [sent, setSent] = React.useState(false);
   const del = useDeleteItem(userId, item, () => onChanged(true));
-  const toGoogle = () => exportToGoogleCalendar(userId, [item.id]).then(() => setSent(true)).catch(() => setSent(false));
 
   const fade = reduced ? { duration: 0 } : { duration: 0.14, ease: EASE };
   return (
@@ -228,70 +400,9 @@ export function ItemPopover({ item, anchor, userId, courses, today, googleConnec
               <motion.div key={editing ? "edit" : "view"} className="flex flex-col gap-3.5"
                 initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -2 }} transition={fade}>
                 {editing ? (
-                  <>
-                    <div className="flex flex-col gap-1.5" data-testid="calendar-panel-form">
-                      <Row editing lead={<Icon name="date" size={15} />} label={FORM_COPY.date}>
-                        <InlineDate iso={draft.iso} onChange={set("iso")} />
-                      </Row>
-                      <Row editing lead={<KindMark kind={kindOfType(draft.type)} />} label={FORM_COPY.type}>
-                        <InlineSelect label={FORM_COPY.type} value={draft.type} onChange={set("type")} testid="calendar-field-type"
-                          options={TYPES.map(([value, label]) => ({ value, label }))} />
-                      </Row>
-                      <Row editing lead={<Icon name="notebook" size={15} />} label={FORM_COPY.course}>
-                        <InlineSelect label={FORM_COPY.course} value={draft.courseId} onChange={set("courseId")} testid="calendar-field-course"
-                          options={courses.map((c) => ({ value: c.course_id, label: courseLabel(c) }))} />
-                      </Row>
-                      <Row editing lead={<Icon name="menu" size={15} />} label={FORM_COPY.notes}>
-                        <textarea aria-label={FORM_COPY.notes} placeholder={POPOVER_COPY.addNotes} rows={2} value={draft.notes} maxLength={2000}
-                          onChange={(e) => set("notes")(e.target.value)} className={cn(INLINE, "block resize-none placeholder:text-text-muted")}
-                          data-testid="calendar-field-notes" />
-                      </Row>
-                      {error && (
-                        <p role="alert" className={cn(GRID, "m-0 text-sm text-err")}><span aria-hidden />{error}</p>
-                      )}
-                    </div>
-                    <div className="flex items-center justify-end gap-1.5">
-                      <Button variant="ghost" size="sm" onClick={stopEdit} data-testid="calendar-popover-cancel">{FORM_COPY.cancel}</Button>
-                      <Button variant="primary" size="sm" className="px-4" disabled={saving} onClick={() => void save(draft)} data-testid="calendar-popover-save">
-                        {saving ? FORM_COPY.saving : POPOVER_COPY.save}
-                      </Button>
-                    </div>
-                  </>
+                  <CardEdit draft={draft} set={set} courses={courses} error={error} saving={saving} onSave={() => void save(draft)} onCancel={stopEdit} />
                 ) : (
-                  <>
-                    {/* the date, tucked under the title. It is part of the body that swaps,
-                        so view and edit trade places in one height change. */}
-                    <p className={cn(GRID, "m-0 -mt-3 text-sm leading-5 text-text-dim")}>
-                      <span aria-hidden />
-                      <span>
-                        {longDate(item.day)}, {item.day.getFullYear()}
-                        <span aria-hidden className="mx-1.5">·</span>
-                        {countdown(item.day, today)}
-                      </span>
-                    </p>
-                    {/* the details, with Add to Google (when connected) in the bottom-right corner */}
-                    <div className="flex items-end gap-3">
-                      <div className="flex min-w-0 flex-1 flex-col gap-2">
-                        <Row lead={<KindMark kind={item.kind} />} label={POPOVER_COPY.kind}>{item.kind}</Row>
-                        <Row lead={<Icon name="notebook" size={15} />} label={POPOVER_COPY.course}>{item.course}</Row>
-                        {item.notes && (
-                          <Row lead={<Icon name="menu" size={15} />} label={POPOVER_COPY.notes}>
-                            <span className="whitespace-pre-wrap text-text-dim">{item.notes}</span>
-                          </Row>
-                        )}
-                      </div>
-                      {googleConnected && (
-                        <Button size="sm" className="shrink-0" disabled={sent} onClick={() => void toGoogle()} data-testid="calendar-popover-google">
-                          {sent ? POPOVER_COPY.sentToGoogle : POPOVER_COPY.google}
-                        </Button>
-                      )}
-                    </div>
-                    {del.error && (
-                      <p role="alert" className={cn(GRID, "m-0 text-sm text-err")} data-testid="calendar-popover-delete-error">
-                        <span aria-hidden />{del.error}
-                      </p>
-                    )}
-                  </>
+                  <CardView item={item} today={today} userId={userId} googleConnected={googleConnected} delError={del.error} />
                 )}
               </motion.div>
             </AnimatePresence>

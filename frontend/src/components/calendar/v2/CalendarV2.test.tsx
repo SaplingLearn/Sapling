@@ -17,6 +17,7 @@ const { flags, api } = vi.hoisted(() => ({
   flags: {} as Record<string, string>,
   api: {
     updateAssignment: vi.fn(), saveAssignments: vi.fn(), deleteAssignment: vi.fn(), exportToGoogleCalendar: vi.fn(),
+    getGraph: vi.fn(), getTopicChecklist: vi.fn(),
   },
 }));
 vi.mock("@/context/FlagsContext", () => ({ useFlag: (k: string) => flags[k] ?? "off", useFlagMap: () => ({ flags, ready: true }) }));
@@ -27,7 +28,9 @@ vi.mock("@/lib/api", async (orig) => ({
   saveAssignments: (...a: unknown[]) => api.saveAssignments(...a),
   deleteAssignment: (...a: unknown[]) => api.deleteAssignment(...a),
   exportToGoogleCalendar: (...a: unknown[]) => api.exportToGoogleCalendar(...a),
+  getGraph: (...a: unknown[]) => api.getGraph(...a),
 }));
+vi.mock("@/lib/topicChecklistApi", () => ({ getTopicChecklist: (...a: unknown[]) => api.getTopicChecklist(...a) }));
 vi.mock("next/link", () => ({
   default: React.forwardRef<HTMLAnchorElement, React.AnchorHTMLAttributes<HTMLAnchorElement>>(function LinkStub(props, ref) {
     return <a ref={ref} {...props} />;
@@ -39,6 +42,7 @@ import { CALENDAR_COPY, CalendarV2, type CalendarV2Props } from "./CalendarV2";
 import { VIEWS_COPY } from "./CalendarViews";
 import { PANEL_COPY } from "./ItemPanel";
 import { POPOVER_COPY } from "./ItemPopover";
+import { clearCoverageCache } from "./useCoverage";
 
 const board = (name: string) => fs.readFileSync(path.join(__dirname, "__fixtures__", `${name}.design.html`), "utf8").replace(/&#39;|&rsquo;|’/g, "'");
 const NOW = new Date(2026, 2, 11, 12);
@@ -73,10 +77,24 @@ beforeEach(() => {
   api.saveAssignments.mockResolvedValue({ saved_count: 1 });
   api.deleteAssignment.mockResolvedValue({ deleted: true });
   api.exportToGoogleCalendar.mockResolvedValue({ exported_count: 1, skipped_count: 0 });
+  // CS 112's outline links Midterm 2 to three concepts; the graph has their mastery.
+  api.getGraph.mockResolvedValue({ nodes: [
+    { id: "n1", concept_name: "Hash tables", mastery_tier: "mastered", course_id: "cs" },
+    { id: "n2", concept_name: "Heaps", mastery_tier: "struggling", course_id: "cs" },
+    { id: "n3", concept_name: "Tries", mastery_tier: "learning", course_id: "cs" },
+  ], edges: [], stats: {} });
+  api.getTopicChecklist.mockImplementation(async (_u: string, cid: string) => ({
+    topics: cid === "cs" ? [
+      { id: "t1", name: "Hash tables", node_id: "n1", assessment_ids: ["mid2"], assessments: [] },
+      { id: "t2", name: "Heaps", node_id: "n2", assessment_ids: ["mid2"], assessments: [] },
+      { id: "t3", name: "Tries", node_id: "n3", assessment_ids: ["mid2"], assessments: [] },
+    ] : [],
+  }));
 });
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+  clearCoverageCache();
   for (const k of Object.keys(flags)) delete flags[k];
 });
 
@@ -399,14 +417,53 @@ describe("an item's card and the form", () => {
     expect(within(screen.getByTestId("calendar-popover")).getByTestId("calendar-popover-title").textContent).toBe("Quiz 4");
   });
 
-  it("Add to Google in the card disables itself once sent", async () => {
+  it("Add to Google in the card: once sent, the button gives way to \"On Google Calendar\"", async () => {
     renderCalendar({ googleConnected: true });
     openCard("mid2", /Midterm 2/);
     const google = await screen.findByTestId("calendar-popover-google");
     await act(async () => { fireEvent.click(google); });
     expect(api.exportToGoogleCalendar).toHaveBeenCalledWith("u1", ["mid2"]);
-    expect((google as HTMLButtonElement).disabled).toBe(true);
-    expect(google.textContent).toBe(POPOVER_COPY.sentToGoogle);
+    expect(screen.queryByTestId("calendar-popover-google")).toBeNull();
+    expect(screen.getByTestId("calendar-popover-provenance").textContent).toContain(POPOVER_COPY.onGoogle);
+  });
+
+  it("the card names the course in full and where the date came from; an item already on Google has no Add button", async () => {
+    const synced = { ...a("mid2", "Midterm 2", "2026-03-20", "cs", "exam"), course_name: "Data Structures", source: "syllabus", google_event_id: "g1" } as Assignment;
+    renderCalendar({ googleConnected: true, assignments: [synced] });
+    openCard("mid2", /Midterm 2/);
+    const card = await screen.findByTestId("calendar-popover");
+    expect(card.textContent).toContain("CS 112 · Data Structures");
+    expect(within(card).getByTestId("calendar-popover-provenance").textContent).toBe(`${POPOVER_COPY.fromSyllabus} · ${POPOVER_COPY.onGoogle}`);
+    expect(within(card).queryByTestId("calendar-popover-google")).toBeNull();
+  });
+
+  it("what an exam covers: a count, its concepts weakest first with their mastery, and Study these", async () => {
+    renderCalendar();
+    openCard("mid2", /Midterm 2/);
+    const coverage = await screen.findByTestId("calendar-popover-coverage");
+    expect(coverage.textContent).toContain(POPOVER_COPY.covers(3, 1));
+    const rows = within(coverage).getAllByRole("listitem").map((li) => li.textContent);
+    expect(rows).toEqual(["HeapsNeeds work", "TriesIn progress", "Hash tablesMastered"]);
+    const study = screen.getByTestId("calendar-popover-study");
+    expect(study.textContent).toBe(POPOVER_COPY.studyThese);
+    expect(study.getAttribute("href")).toBe("/flashcards?course=cs&concepts=Heaps%7CTries%7CHash+tables");
+  });
+
+  it("an item its outline links to nothing: no coverage, and Go study opens the course in Study", async () => {
+    renderCalendar();
+    openCard("hw7", /HW 7/);
+    const study = await screen.findByTestId("calendar-popover-study");
+    expect(study.textContent).toBe(POPOVER_COPY.goStudy);
+    expect(study.getAttribute("href")).toBe("/study?course=cs");
+    expect(screen.queryByTestId("calendar-popover-coverage")).toBeNull();
+  });
+
+  it("with Study hidden there is no study link", async () => {
+    flags.hide_study = "on";
+    renderCalendar();
+    openCard("mid2", /Midterm 2/);
+    await screen.findByTestId("calendar-popover-coverage");
+    expect(screen.queryByTestId("calendar-popover-study")).toBeNull();
   });
 
   it("no Add to Google in the card while Google is not connected", async () => {

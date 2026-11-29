@@ -149,6 +149,8 @@ def _read_assignments(user_id, *, due_gte=None, limit=None):
             "assignment_type": r.get("assignment_type"),
             "notes": decrypt_if_present(r.get("notes"), bind=bind("assignments", "notes", r)),
             "google_event_id": r.get("google_event_id"),
+            # where the date came from ("syllabus", "manual"; none for a Google import)
+            "source": r.get("source"),
             "course_id": meta.get("course_id"),
             "course_code": meta.get("course_code") or "",
             "course_name": meta.get("course_name") or "",

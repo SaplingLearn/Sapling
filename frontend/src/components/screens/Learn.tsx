@@ -53,6 +53,7 @@ import type { GraphNode as ApiNode, GraphEdge as ApiEdge } from "@/lib/types";
 import { apiToGraphNode, type GraphNode, type GraphEdge } from "@/lib/data";
 import { focusCardDescription, focusCardTitle, sessionSubtitle } from "./learn/view";
 import { cn } from "@/lib/cn";
+import { TIER_COLOR, TIER_LABEL, TIER_ORDER as MASTERY_ORDER } from "@/lib/mastery";
 
 function apiToGraphEdge(e: ApiEdge): GraphEdge {
   return {
@@ -81,13 +82,10 @@ const RAIL_WIDTH = 400;
 // --state-* tokens (same palette as Tree/Dashboard); labels follow the map's
 // student-facing wording. Note: the graph itself colors nodes by course, not
 // tier — these swatches document the branch list + focus badge.
-const TIER_META: Record<GraphNode["mastery_tier"], { label: string; color: string }> = {
-  mastered: { label: "Mastered", color: "var(--state-mastery)" },
-  learning: { label: "In progress", color: "var(--state-progress)" },
-  struggling: { label: "Needs work", color: "var(--state-struggle)" },
-  unexplored: { label: "Not started", color: "var(--state-neutral)" },
-};
-const TIER_ORDER: GraphNode["mastery_tier"][] = ["mastered", "learning", "struggling", "unexplored"];
+const TIER_META = Object.fromEntries(
+  MASTERY_ORDER.map((t) => [t, { label: TIER_LABEL[t], color: TIER_COLOR[t] }]),
+) as Record<GraphNode["mastery_tier"], { label: string; color: string }>;
+const TIER_ORDER: GraphNode["mastery_tier"][] = [...MASTERY_ORDER];
 
 // The display name of a tutor mode ("Socratic"); an unknown id shows as-is.
 function modeLabel(mode: Mode): string {
