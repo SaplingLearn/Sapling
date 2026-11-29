@@ -135,6 +135,19 @@
   background: var(--bg-panel);
 }
 
+/* An Agenda row that opens in place: its line, then what it opens into. */
+.rowStack {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0;
+}
+
+.rowLine {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-9);
+}
+
 .rowPast {
   background: var(--bg-subtle);
 }

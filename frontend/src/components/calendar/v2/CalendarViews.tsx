@@ -7,6 +7,7 @@
 // An item's kind is a tint plus a mark, never colour alone: an exam is clay
 // with a diamond, a quiz blue with a ring, homework plain with a dot.
 import React from "react";
+import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { Button, Chip } from "@/components/ui";
 import {
   WEEKDAYS, plural, countdown, daysBetween, loadText, rangeText, addDays, shortDate, weekdayShort,
@@ -63,13 +64,35 @@ export function Swatch({ color, label }: { color: string; label?: string }) {
 export type ItemProps = {
   today: Date;
   onOpen: (item: CalItem, from: HTMLElement) => void;
+  /** Agenda: the row opened in place, and what it opens into. */
+  expandedId?: string | null;
+  renderExpanded?: (item: CalItem) => React.ReactNode;
 };
 
-function AgendaRow({ item, today, onOpen }: ItemProps & { item: CalItem }) {
-  const days = daysBetween(today, item.day);
-  const rowCls = [styles.row, item.kind === "Exam" ? styles.rowExam : "", days < 0 ? styles.rowPast : ""].join(" ");
+/** A region that opens and closes by easing its height; it clips only while
+ *  it moves, so a dropdown's list inside can run past it. */
+function Expand({ children }: { children: React.ReactNode }) {
+  const reduced = useReducedMotion();
+  const [moving, setMoving] = React.useState(true);
   return (
-    <li className={rowCls} data-testid={`calendar-item-${item.id}`} data-kind={item.kind}>
+    <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }}
+      transition={reduced ? { duration: 0 } : { duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+      style={{ overflow: moving ? "hidden" : "visible" }}
+      onAnimationStart={() => setMoving(true)} onAnimationComplete={() => setMoving(false)}>
+      {children}
+    </motion.div>
+  );
+}
+
+/** An Agenda row; its title opens it in place (a list has no room for a card
+ *  floating over it), into what the item's card shows (renderExpanded). */
+function AgendaRow({ item, today, onOpen, expandedId, renderExpanded }: ItemProps & { item: CalItem }) {
+  const days = daysBetween(today, item.day);
+  const open = expandedId === item.id;
+  const rowCls = [styles.row, styles.rowStack, item.kind === "Exam" ? styles.rowExam : "", days < 0 ? styles.rowPast : ""].join(" ");
+  return (
+    <li className={rowCls} data-testid={`calendar-item-${item.id}`} data-kind={item.kind} data-open={open || undefined}>
+      <div className={styles.rowLine}>
       <span className={styles.dateBlock} aria-hidden>
         <span className={styles.dow}>{weekdayShort(item.day).toUpperCase()}</span>
         <span className={styles.dayNum}>{item.day.getDate()}</span>
@@ -77,7 +100,7 @@ function AgendaRow({ item, today, onOpen }: ItemProps & { item: CalItem }) {
       <div className={styles.rowMain}>
         <div className={styles.titleLine}>
           <Swatch color={item.color} label={item.course} />
-          <button type="button" className={styles.titleBtn} onClick={(e) => onOpen(item, e.currentTarget)}
+          <button type="button" className={styles.titleBtn} onClick={(e) => onOpen(item, e.currentTarget)} aria-expanded={renderExpanded ? open : undefined}
             aria-label={`${item.title}, ${item.course}, ${item.kind}, ${shortDate(item.day)}`}>{item.title}</button>
           <KindLabel kind={item.kind} />
         </div>
@@ -85,6 +108,10 @@ function AgendaRow({ item, today, onOpen }: ItemProps & { item: CalItem }) {
       <div className={styles.rowEnd}>
         <span className={`${styles.when} ${days >= 0 && days <= 2 ? styles.whenSoon : ""}`}>{countdown(item.day, today)}</span>
       </div>
+      </div>
+      <AnimatePresence initial={false}>
+        {open && renderExpanded && <Expand key="open">{renderExpanded(item)}</Expand>}
+      </AnimatePresence>
     </li>
   );
 }

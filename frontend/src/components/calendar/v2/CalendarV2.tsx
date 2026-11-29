@@ -18,6 +18,7 @@ import {
 import { AgendaView, MonthView, SemesterView, Swatch, WeekView } from "./CalendarViews";
 import { ItemPanel } from "./ItemPanel";
 import { ItemPopover } from "./ItemPopover";
+import { ItemCard, type CardControl } from "./ItemCard";
 import styles from "./CalendarV2.module.css";
 
 export const CALENDAR_COPY = {
@@ -256,11 +257,32 @@ function EmptyCalendar({ onImport, onAdd, onConnect, googleConnected }: { onImpo
 /** The opened item, held by id (null: a new date) so the panel shows it as
  *  reloaded after a save, and closed when a reload no longer has it. Closing
  *  hands focus back to the control that opened it, or to More if that is gone. */
+/** An Agenda item opened in its row: what its card shows (ItemCard, inline),
+ *  on the row's title edge. Escape closes an open dropdown list first, then
+ *  leaves editing, then closes the row. */
+function AgendaDetails({ item, userId, courses, today, googleConnected, onClose, onChanged }: {
+  item: CalItem; userId: string; courses: readonly EnrolledCourse[]; today: Date; googleConnected: boolean;
+  onClose: () => void; onChanged: (closed: boolean) => void;
+}) {
+  const card = React.useRef<CardControl>(null);
+  return (
+    <div className="ml-14 pb-1" data-testid={`calendar-expanded-${item.id}`}
+      onKeyDown={(e) => {
+        if (e.key !== "Escape" || e.currentTarget.querySelector('[role="listbox"]')) return;
+        e.stopPropagation();
+        if (card.current?.editing) card.current.stopEdit(); else onClose();
+      }}>
+      <ItemCard inline item={item} userId={userId} courses={courses} today={today} googleConnected={googleConnected}
+        onChanged={onChanged} control={card} />
+    </div>
+  );
+}
+
 /** What is open: a dated item's card (`peek`, ItemPopover, which edits in
  *  place) or the side-panel form (`edit`, ItemPanel) for an undated item or a
  *  new date (id null). */
 function useOpenItem(all: CalItem[], undated: CalItem[]) {
-  const [open, setOpen] = React.useState<{ id: string | null; mode: "peek" | "edit"; from: HTMLElement | null } | null>(null);
+  const [open, setOpen] = React.useState<{ id: string | null; mode: "peek" | "expand" | "edit"; from: HTMLElement | null } | null>(null);
   const opener = React.useRef<HTMLElement | null>(null);
   const item = open?.id ? all.find((i) => i.id === open.id) ?? undated.find((i) => i.id === open.id) ?? null : null;
   const gone = !!open?.id && !item;
@@ -269,13 +291,15 @@ function useOpenItem(all: CalItem[], undated: CalItem[]) {
   // unmounts first cancels it, so it never lands in whatever comes next.
   const refocus = React.useRef<number | null>(null);
   React.useEffect(() => () => { if (refocus.current != null) cancelAnimationFrame(refocus.current); }, []);
-  /** A dated item opens on its card; an undated one, or a new date, on the form. */
-  const openItem = (it: CalItem | null, from?: HTMLElement | null) => {
+  /** A dated item opens on its card (`inline`: in its Agenda row, where a
+   *  second press closes it again); an undated one, or a new date, on the form. */
+  const openItem = (it: CalItem | null, from?: HTMLElement | null, inline = false) => {
     // Opening another item cancels a pending refocus on the last one, which
     // would otherwise land outside the new card and close it.
     if (refocus.current != null) { cancelAnimationFrame(refocus.current); refocus.current = null; }
     opener.current = from ?? null;
-    setOpen({ id: it?.id ?? null, mode: it && !it.undated ? "peek" : "edit", from: from ?? null });
+    const mode = !it || it.undated ? "edit" : inline ? "expand" : "peek";
+    setOpen((o) => (mode === "expand" && o?.mode === "expand" && o.id === it?.id ? null : { id: it?.id ?? null, mode, from: from ?? null }));
   };
   /** `refocusOpener` false: closed by a press elsewhere; focus stays where it
    *  went. `id`: the item whose card is closing. A press on another item opens
@@ -295,6 +319,7 @@ function useOpenItem(all: CalItem[], undated: CalItem[]) {
   const live = open !== null && !gone;
   return {
     peeking: live && open?.mode === "peek",
+    expandedId: live && open?.mode === "expand" ? open.id : null,
     editing: live && open?.mode === "edit",
     item, anchor: open?.from ?? null, openItem, closeItem,
   };
@@ -331,7 +356,7 @@ export function CalendarV2(props: CalendarV2Props) {
 
   const all = React.useMemo(() => toItems(props.assignments, props.courses), [props.assignments, props.courses]);
   const undated = React.useMemo(() => undatedOf(props.assignments, props.courses), [props.assignments, props.courses]);
-  const { peeking, editing, item: openItemNow, anchor, openItem, closeItem } = useOpenItem(all, undated);
+  const { peeking, expandedId, editing, item: openItemNow, anchor, openItem, closeItem } = useOpenItem(all, undated);
   const items = React.useMemo(() => all.filter((i) => !hidden.has(i.courseId ?? "none")), [all, hidden]);
   const undatedShown = React.useMemo(() => undated.filter((i) => !hidden.has(i.courseId ?? "none")), [undated, hidden]);
 
@@ -352,6 +377,16 @@ export function CalendarV2(props: CalendarV2Props) {
   const semStart = semesterStart(period.cursor);
   const title = periodTitle(view, period.cursor);
   const itemProps = { today, onOpen: (i: CalItem, el: HTMLElement) => openItem(i, el) };
+  // The Agenda opens an item in its row, into what its card shows.
+  const agendaProps = {
+    ...itemProps,
+    onOpen: (i: CalItem, el: HTMLElement) => openItem(i, el, true),
+    expandedId,
+    renderExpanded: (i: CalItem) => (
+      <AgendaDetails item={i} userId={userId} courses={props.courses} today={today} googleConnected={props.googleConnected}
+        onClose={() => closeItem(true, i.id)} onChanged={(closed) => { props.onReload(); if (closed) closeItem(true, i.id); }} />
+    ),
+  };
 
   const actions = (
     <>
@@ -395,7 +430,7 @@ export function CalendarV2(props: CalendarV2Props) {
                 <>
                   <WeekStrip today={today} items={items} onPick={pickDay} />
                   <div className={styles.agendaLayout}>
-                    <AgendaView earlier={agenda.earlier} groups={agenda.groups} undated={undatedShown} {...itemProps} />
+                    <AgendaView earlier={agenda.earlier} groups={agenda.groups} undated={undatedShown} {...agendaProps} />
                     <aside className={styles.rail} aria-label="At a glance">
                       <MiniMonth today={today} items={items} onPick={pickDay} />
                       <BusiestCard items={items} today={today} />
