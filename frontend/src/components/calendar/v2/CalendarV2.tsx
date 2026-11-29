@@ -12,7 +12,9 @@ import { useUser } from "@/context/UserContext";
 import type { Assignment, EnrolledCourse } from "@/lib/api";
 import { studyGuideHref } from "@/lib/toolHrefs";
 import { TopBar } from "../../TopBar";
-import { Button, Menu, MenuCheckboxItem, MenuContent, MenuItem, MenuSeparator, MenuTrigger, Toggle } from "@/components/ui";
+import { Button, EmptyState, Menu, MenuCheckboxItem, MenuContent, MenuItem, MenuSeparator, MenuTrigger, Toggle } from "@/components/ui";
+import { Icon } from "@/components/Icon";
+import { cn } from "@/lib/cn";
 import {
   addDays, agendaOf, busiestWeek, coursesOf, daysBetween, monthCells, monthTitle, rangeText,
   semesterLanes, semesterStart, shortDate, startOfWeek, toItems, undatedOf, weekCells, weekLoads, weekdayShort, WEEKDAYS,
@@ -89,18 +91,10 @@ export interface CalendarV2Props {
   onReload: () => void;
 }
 
-const CHEVRON = { left: "M10 3.5 5.5 8l4.5 4.5", right: "M6 3.5 10.5 8 6 12.5", down: "M3.5 6 8 10.5 12.5 6" } as const;
-
-function Chevron({ dir }: { dir: keyof typeof CHEVRON }) {
-  return (
-    <svg aria-hidden width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
-      <path d={CHEVRON[dir]} />
-    </svg>
-  );
-}
-
 /** The header's 34px controls, beside the view switch (Toggle's small size). */
 const HEADER_BTN = "h-8.5";
+/** A 34px square icon button (More, the period arrows). */
+const ICON_BTN = `${HEADER_BTN} w-8.5 p-0 justify-center`;
 
 function MoreMenu(p: Pick<CalendarV2Props, "googleConnected" | "importingGoogle" | "disconnectArmed" | "onConnectGoogle" | "onSyncGoogle" | "onViewGoogleEvents" | "onDisconnectGoogle" | "onExportCsv"> & { onAdd: (from: HTMLElement | null) => void }) {
   const button = React.useRef<HTMLButtonElement>(null);
@@ -110,8 +104,8 @@ function MoreMenu(p: Pick<CalendarV2Props, "googleConnected" | "importingGoogle"
   return (
     <Menu>
       <MenuTrigger asChild>
-        <Button ref={button} size="sm" className={`${HEADER_BTN} w-8.5 p-0 justify-center`} aria-label={CALENDAR_COPY.more} data-testid="calendar-more">
-          <svg aria-hidden width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><circle cx="3.5" cy="8" r="1.4" /><circle cx="8" cy="8" r="1.4" /><circle cx="12.5" cy="8" r="1.4" /></svg>
+        <Button ref={button} size="sm" className={ICON_BTN} aria-label={CALENDAR_COPY.more} data-testid="calendar-more">
+          <Icon name="more" size={16} />
         </Button>
       </MenuTrigger>
       <MenuContent id="calendar-more-menu" label={CALENDAR_COPY.more} align="end" width="w-60" data-testid="calendar-more-menu"
@@ -151,7 +145,7 @@ function CourseFilter({ courses, hidden, onToggle }: {
         <Button size="sm" className={`${HEADER_BTN} font-semibold gap-1.5`} data-testid="calendar-courses">
           {shown.length === 1 && courses.length > 1 && <Swatch color={shown[0].color} />}
           {label}
-          <Chevron dir="down" />
+          <Icon name="chevron-down" size={12} />
         </Button>
       </MenuTrigger>
       <MenuContent id="calendar-courses-menu" label={CALENDAR_COPY.coursesShown} align="end" width="w-60" data-testid="calendar-courses-menu">
@@ -172,7 +166,7 @@ function CourseFilter({ courses, hidden, onToggle }: {
 function MiniMonth({ today, items, onPick }: { today: Date; items: CalItem[]; onPick: (d: Date) => void }) {
   const cells = monthCells(today, items, today);
   return (
-    <section aria-labelledby="calendar-mini-h" className={`${styles.card} ${styles.miniCard}`} data-testid="calendar-mini">
+    <section aria-labelledby="calendar-mini-h" className={`card p-4.5 flex flex-col gap-2.5 ${styles.miniCard}`} data-testid="calendar-mini">
       <h2 id="calendar-mini-h" className={styles.cardTitle}>{monthTitle(today)}</h2>
       <div className={styles.mini}>
         {WEEKDAYS.map((d) => <span key={d} className={styles.miniDow} aria-hidden>{d.slice(0, 1)}</span>)}
@@ -197,10 +191,10 @@ function BusiestCard({ items, today, prepareHref }: { items: CalItem[]; today: D
   const exam = busy.items.find((i) => i.kind === "Exam");
   const href = exam ? prepareHref(exam) : null;
   return (
-    <section aria-labelledby="calendar-busy-h" className={`${styles.card} ${styles.cardWarn}`} data-testid="calendar-busiest">
+    <section aria-labelledby="calendar-busy-h" className="card p-4.5 flex flex-col gap-2.5 bg-warn-soft border-warn shadow-none" data-testid="calendar-busiest">
       <h2 id="calendar-busy-h" className={styles.cardTitle}>{CALENDAR_COPY.busiest(busy.range)}</h2>
       <p className={styles.cardText}>{CALENDAR_COPY.busiestText(busy.count, busy.exams)}</p>
-      {exam && href && <a href={href} className={styles.textBtn}>{CALENDAR_COPY.prepareFor(`${exam.course} ${exam.title}`)}</a>}
+      {exam && href && <a href={href} className="btn btn--link self-start">{CALENDAR_COPY.prepareFor(`${exam.course} ${exam.title}`)}</a>}
     </section>
   );
 }
@@ -224,7 +218,7 @@ function GoogleCard({ connected, assignments, onConnect, onSync }: {
     : left === 0 ? CALENDAR_COPY.googleAllOn(dated.length)
     : CALENDAR_COPY.googleSomeOn(onGoogle, dated.length);
   return (
-    <section aria-labelledby="calendar-google-h" className={`${styles.card} ${connected ? "" : styles.cardDashed}`} data-testid="calendar-google-card">
+    <section aria-labelledby="calendar-google-h" className={cn("card p-4.5 flex flex-col gap-2.5", !connected && "border-dashed border-border-strong bg-transparent shadow-none")} data-testid="calendar-google-card">
       <div className={styles.cardHead}>
         <h2 id="calendar-google-h" className={styles.cardTitle}>{CALENDAR_COPY.google}</h2>
         {connected && <span className={styles.status} data-testid="calendar-google-status"><i aria-hidden />{CALENDAR_COPY.connected}</span>}
@@ -261,21 +255,19 @@ function WeekStrip({ today, items, onPick }: { today: Date; items: CalItem[]; on
 
 function EmptyCalendar({ onImport, onAdd, onConnect, googleConnected }: { onImport: () => void; onAdd: (from: HTMLElement) => void; onConnect: () => void; googleConnected: boolean }) {
   return (
-    <section aria-labelledby="calendar-empty-h" className={styles.empty} data-testid="calendar-empty">
-      <div className={styles.form}>
-        <h2 id="calendar-empty-h" className={styles.emptyTitle}>{CALENDAR_COPY.emptyTitle}</h2>
-        <p className={styles.cardText}>{CALENDAR_COPY.emptyText}</p>
-      </div>
+    <section aria-label={CALENDAR_COPY.emptyTitle} className={`card ${styles.empty}`} data-testid="calendar-empty">
+      <EmptyState title={CALENDAR_COPY.emptyTitle} body={CALENDAR_COPY.emptyText} action={
+        <>
+          <Button variant="primary" onClick={onImport} data-testid="calendar-empty-import">{CALENDAR_COPY.emptyImport}</Button>
+          <Button onClick={(e) => onAdd(e.currentTarget)} data-testid="calendar-empty-add">{CALENDAR_COPY.emptyAdd}</Button>
+          {!googleConnected && <Button variant="link" onClick={onConnect} data-testid="calendar-empty-google">{CALENDAR_COPY.emptyGoogle}</Button>}
+        </>
+      } />
       <ol className={styles.steps}>
         {CALENDAR_COPY.emptySteps.map(([t, d], i) => (
           <li key={t} className={styles.step}><span className={styles.stepNum} aria-hidden>{i + 1}</span><strong>{t}</strong>{d}</li>
         ))}
       </ol>
-      <div className={styles.emptyActions}>
-        <button type="button" className="btn btn--primary" onClick={onImport} data-testid="calendar-empty-import">{CALENDAR_COPY.emptyImport}</button>
-        <button type="button" className="btn" onClick={(e) => onAdd(e.currentTarget)} data-testid="calendar-empty-add">{CALENDAR_COPY.emptyAdd}</button>
-        {!googleConnected && <button type="button" className={styles.textBtn} onClick={onConnect}>{CALENDAR_COPY.emptyGoogle}</button>}
-      </div>
     </section>
   );
 }
@@ -370,7 +362,7 @@ export function CalendarV2(props: CalendarV2Props) {
 
   const actions = (
     <>
-      <span id="calendar-view-label" className={styles.srOnly}>{CALENDAR_COPY.viewLabel}</span>
+      <span id="calendar-view-label" className="sr-only">{CALENDAR_COPY.viewLabel}</span>
       <Toggle options={(Object.keys(CALENDAR_COPY.views) as View[]).map((v) => ({ value: v, label: CALENDAR_COPY.views[v] }))}
         value={view} onChange={setView} size="sm" testid="calendar-view" labelledBy="calendar-view-label" />
       {all.length + undated.length > 0 && <CourseFilter courses={coursesOf([...all, ...undated])} hidden={hidden} onToggle={toggleCourse} />}
@@ -396,9 +388,9 @@ export function CalendarV2(props: CalendarV2Props) {
                 <div className={styles.period}>
                   <h2 ref={periodHeading} tabIndex={-1} className={styles.periodTitle} aria-live="polite" data-testid="calendar-period">{title}</h2>
                   <div className={styles.stepper}>
-                    <button type="button" className={styles.iconBtn} aria-label={CALENDAR_COPY.prev[view]} onClick={() => period.step(-1)} data-testid="calendar-prev"><Chevron dir="left" /></button>
-                    <button type="button" className="btn btn--sm" onClick={() => period.setCursor(today)} data-testid="calendar-today">{CALENDAR_COPY.today}</button>
-                    <button type="button" className={styles.iconBtn} aria-label={CALENDAR_COPY.next[view]} onClick={() => period.step(1)} data-testid="calendar-next"><Chevron dir="right" /></button>
+                    <Button size="sm" className={ICON_BTN} aria-label={CALENDAR_COPY.prev[view]} onClick={() => period.step(-1)} data-testid="calendar-prev"><Icon name="chevron-left" size={14} /></Button>
+                    <Button size="sm" className={HEADER_BTN} onClick={() => period.setCursor(today)} data-testid="calendar-today">{CALENDAR_COPY.today}</Button>
+                    <Button size="sm" className={ICON_BTN} aria-label={CALENDAR_COPY.next[view]} onClick={() => period.step(1)} data-testid="calendar-next"><Icon name="chevron-right" size={14} /></Button>
                   </div>
                 </div>
                 <div className={styles.toolbarEnd}><KindKey /></div>

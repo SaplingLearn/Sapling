@@ -14,19 +14,6 @@
   padding: var(--sp-4) var(--sp-24) var(--sp-24);
 }
 
-.srOnly {
-  --sr-px: 1px;
-  position: absolute;
-  width: var(--sr-px);
-  height: var(--sr-px);
-  padding: 0;
-  margin: calc(-1 * var(--sr-px));
-  overflow: hidden;
-  clip: rect(0, 0, 0, 0);
-  white-space: nowrap;
-  border: 0;
-}
-
 /* ── the toolbar under the TopBar ─────────────────────────────────────── */
 
 .toolbar {
@@ -70,19 +57,6 @@
   flex-wrap: wrap;
 }
 
-.iconBtn {
-  width: 40px;
-  height: 40px;
-  border-radius: var(--r-md);
-  border: 1px solid var(--border-strong);
-  background: var(--bg-panel);
-  color: var(--text);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-}
-
 .swatch {
   width: 10px;
   height: 10px;
@@ -90,12 +64,6 @@
   border-radius: var(--r-xs);
   background: var(--course);
   display: inline-block;
-}
-
-.menuNote {
-  padding: var(--sp-3) var(--sp-6);
-  font-size: var(--fs-sm);
-  color: var(--text-dim);
 }
 
 /* ── kinds: a tint plus a mark, never colour alone ───────────────────── */
@@ -321,33 +289,6 @@
   color: var(--warn);
 }
 
-.prepare {
-  min-height: 36px;
-  padding: 0 var(--sp-7);
-  border-radius: var(--r-md);
-  border: 1px solid var(--accent-border);
-  background: var(--bg-panel);
-  color: var(--accent);
-  display: inline-flex;
-  align-items: center;
-  font-family: inherit;
-  font-size: var(--fs-base);
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.textBtn {
-  align-self: flex-start;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: var(--accent);
-  font: inherit;
-  font-size: var(--fs-base);
-  font-weight: 600;
-  cursor: pointer;
-}
-
 .nothing {
   margin: 0;
   padding: var(--sp-12);
@@ -365,27 +306,6 @@
   display: flex;
   flex-direction: column;
   gap: var(--sp-9);
-}
-
-.card {
-  padding: var(--sp-9);
-  border-radius: var(--r-lg);
-  border: 1px solid var(--border);
-  background: var(--bg-panel);
-  display: flex;
-  flex-direction: column;
-  gap: var(--sp-5);
-}
-
-.cardWarn {
-  background: var(--warn-soft);
-  border-color: var(--warn);
-}
-
-.cardDashed {
-  border-style: dashed;
-  border-color: var(--border-strong);
-  background: transparent;
 }
 
 .cardHead {
@@ -812,13 +732,6 @@
   color: var(--text-dim);
 }
 
-.keyRow {
-  display: flex;
-  gap: var(--sp-9);
-  flex-wrap: wrap;
-  font-size: var(--fs-base);
-}
-
 /* ── the opened item ──────────────────────────────────────────────────── */
 
 .scrim {
@@ -921,32 +834,6 @@
   gap: var(--sp-7);
 }
 
-.field {
-  display: flex;
-  flex-direction: column;
-  gap: var(--sp-3);
-  font-size: var(--fs-base);
-  font-weight: 600;
-}
-
-.input {
-  min-height: 40px;
-  padding: 0 var(--sp-6);
-  border-radius: var(--r-sm);
-  border: 1px solid var(--border-strong);
-  background: var(--bg-input);
-  color: var(--text);
-  font: inherit;
-  font-size: var(--fs-base);
-  font-weight: 400;
-}
-
-textarea.input {
-  min-height: 96px;
-  padding: var(--sp-5) var(--sp-6);
-  resize: vertical;
-}
-
 .panelFoot {
   margin-top: auto;
   padding-top: var(--sp-8);
@@ -956,26 +843,6 @@ textarea.input {
   gap: var(--sp-6);
 }
 
-.danger {
-  margin-left: auto;
-  min-height: 40px;
-  padding: 0 var(--sp-6);
-  border: 0;
-  border-radius: var(--r-md);
-  background: transparent;
-  color: var(--err);
-  font: inherit;
-  font-size: var(--fs-base);
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.formError {
-  margin: 0;
-  font-size: var(--fs-base);
-  color: var(--err);
-}
-
 /* ── nothing on it yet ────────────────────────────────────────────────── */
 
 .empty {
@@ -983,21 +850,12 @@ textarea.input {
   width: 100%;
   max-width: 760px;
   margin-top: var(--sp-20);
-  padding: var(--sp-20);
+  /* ui/EmptyState brings its own top and bottom space. */
+  padding: 0 var(--sp-20) var(--sp-20);
   box-sizing: border-box;
-  border-radius: var(--r-xl);
-  border: 1px solid var(--border);
-  background: var(--bg-panel);
   display: flex;
   flex-direction: column;
-  gap: var(--sp-14);
-}
-
-.emptyTitle {
-  margin: 0;
-  font-family: var(--font-serif, "Aleo", Georgia, serif);
-  font-size: var(--fs-4xl);
-  font-weight: 600;
+  gap: var(--sp-8);
 }
 
 .steps {
@@ -1038,17 +896,6 @@ textarea.input {
   font-weight: 700;
 }
 
-.emptyActions {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-6);
-  flex-wrap: wrap;
-}
-
-.emptyActions > :last-child {
-  margin-left: auto;
-}
-
 /* ── phone ────────────────────────────────────────────────────────────── */
 
 .weekStrip {
@@ -1074,10 +921,6 @@ textarea.input {
 @media (max-width: 640px) {
   .page {
     padding: var(--sp-4) var(--sp-8) var(--sp-16);
-  }
-
-  .chips {
-    margin-left: 0;
   }
 
   .weekStrip {
@@ -1153,10 +996,6 @@ textarea.input {
   .steps {
     grid-template-columns: minmax(0, 1fr);
   }
-
-  .emptyActions > :last-child {
-    margin-left: 0;
-  }
 }
 
 /* ── motion ───────────────────────────────────────────────────────────────
@@ -1194,14 +1033,9 @@ textarea.input {
   animation: scrimIn var(--dur) var(--ease-out) both;
 }
 
-.iconBtn,
 .moreBtn {
   transition: background-color var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out),
     transform var(--dur-instant) var(--ease-out);
-}
-
-.iconBtn:active {
-  transform: scale(0.96);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -1209,10 +1043,6 @@ textarea.input {
   .panel,
   .scrim {
     animation: none;
-  }
-
-  .iconBtn:active {
-    transform: none;
   }
 }
 }
