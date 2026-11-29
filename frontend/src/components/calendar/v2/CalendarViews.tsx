@@ -7,7 +7,7 @@
 // An item's kind is a tint plus a mark, never colour alone: an exam is clay
 // with a diamond, a quiz blue with a ring, homework plain with a dot.
 import React from "react";
-import { Button } from "@/components/ui";
+import { Button, Tooltip } from "@/components/ui";
 import {
   WEEKDAYS, plural, countdown, daysBetween, loadText, rangeText, addDays, shortDate, weekdayShort,
   type AgendaGroup, type CalItem, type DayCell, type SemesterLane, type WeekLoad,
@@ -48,13 +48,17 @@ export function KindLabel({ kind }: { kind: CalItem["kind"] }) {
 }
 
 /** A course's colour. With `label` it stands in for the course's name on an
- *  item (its tooltip and accessible name, so colour is never the only cue);
- *  without, it sits beside a name already written out. */
+ *  item: hovering it shows the name (ui/Tooltip), and it is the swatch's
+ *  accessible name, so colour is never the only cue. Without, it sits beside
+ *  a name already written out. */
 export function Swatch({ color, label }: { color: string; label?: string }) {
   const style = { "--course": color } as React.CSSProperties;
-  return label
-    ? <span role="img" aria-label={label} title={label} className={styles.swatch} style={style} />
-    : <span aria-hidden className={styles.swatch} style={style} />;
+  if (!label) return <span aria-hidden className={styles.swatch} style={style} />;
+  return (
+    <Tooltip content={label}>
+      <span role="img" aria-label={label} className={styles.swatch} style={style} data-testid="calendar-swatch" />
+    </Tooltip>
+  );
 }
 
 export type ItemProps = {
@@ -166,7 +170,7 @@ function Pill({ item, today, onOpen }: { item: CalItem; today: Date; onOpen: Ite
       aria-label={`${item.title}, ${item.course}, ${item.kind}, ${shortDate(item.day)}`}>
       <KindMark kind={item.kind} />
       <span>{item.title}</span>
-      <Swatch color={item.color} />
+      <Swatch color={item.color} label={item.course} />
     </button>
   );
 }

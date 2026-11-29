@@ -133,12 +133,17 @@ describe("Agenda (the default)", () => {
     expect(screen.queryByTestId("calendar-panel")).toBeNull();
   });
 
-  it("a row shows its course as the colour alone, named by its tooltip and for screen readers", () => {
+  it("a row shows its course as the colour alone; hovering it shows the course's name", async () => {
+    const user = userEvent.setup();
     renderCalendar();
     const row = screen.getByTestId("calendar-item-hw7");
     expect(row.textContent).not.toContain("CS 112");
     const swatch = within(row).getByRole("img", { name: "CS 112" });
-    expect(swatch.getAttribute("title")).toBe("CS 112");
+    expect(screen.queryByRole("tooltip")).toBeNull();
+    await user.hover(swatch);
+    expect((await screen.findByRole("tooltip")).textContent).toBe("CS 112");
+    await user.unhover(swatch);
+    await waitFor(() => expect(screen.queryByRole("tooltip")).toBeNull());
   });
 
   it("the course filter also lists and hides a course that has only undated assignments", async () => {
