@@ -15,7 +15,7 @@ import {
   semesterLanes, semesterStart, shortDate, startOfWeek, toItems, undatedOf, weekCells, weekLoads, weekdayShort, WEEKDAYS,
   type CalItem,
 } from "./calendarModel";
-import { AgendaView, KindKey, MonthView, SemesterView, Swatch, WeekView } from "./CalendarViews";
+import { AgendaView, MonthView, SemesterView, Swatch, WeekView } from "./CalendarViews";
 import { ItemPanel } from "./ItemPanel";
 import { ItemPopover } from "./ItemPopover";
 import styles from "./CalendarV2.module.css";
@@ -376,15 +376,13 @@ export function CalendarV2(props: CalendarV2Props) {
           <>
             {view !== "agenda" && (
               <div className={styles.toolbar}>
-                <div className={styles.period}>
-                  <h2 ref={periodHeading} tabIndex={-1} className={styles.periodTitle} aria-live="polite" data-testid="calendar-period">{title}</h2>
-                  <div className={styles.stepper}>
-                    <Button size="sm" className={ICON_BTN} aria-label={CALENDAR_COPY.prev[view]} onClick={() => period.step(-1)} data-testid="calendar-prev"><Icon name="chevron-left" size={14} /></Button>
-                    <Button size="sm" className={HEADER_BTN} onClick={() => period.setCursor(today)} data-testid="calendar-today">{CALENDAR_COPY.today}</Button>
-                    <Button size="sm" className={ICON_BTN} aria-label={CALENDAR_COPY.next[view]} onClick={() => period.step(1)} data-testid="calendar-next"><Icon name="chevron-right" size={14} /></Button>
-                  </div>
+                {/* the period's name on the left; back, Today, forward on the right */}
+                <h2 ref={periodHeading} tabIndex={-1} className={styles.periodTitle} aria-live="polite" data-testid="calendar-period">{title}</h2>
+                <div className={`${styles.toolbarEnd} ${styles.stepper}`}>
+                  <Button size="sm" className={ICON_BTN} aria-label={CALENDAR_COPY.prev[view]} onClick={() => period.step(-1)} data-testid="calendar-prev"><Icon name="chevron-left" size={14} /></Button>
+                  <Button size="sm" className={HEADER_BTN} onClick={() => period.setCursor(today)} data-testid="calendar-today">{CALENDAR_COPY.today}</Button>
+                  <Button size="sm" className={ICON_BTN} aria-label={CALENDAR_COPY.next[view]} onClick={() => period.step(1)} data-testid="calendar-next"><Icon name="chevron-right" size={14} /></Button>
                 </div>
-                <div className={styles.toolbarEnd}><KindKey /></div>
               </div>
             )}
 

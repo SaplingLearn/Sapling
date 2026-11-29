@@ -24,7 +24,6 @@ export const VIEWS_COPY = {
   nothingAhead: "Nothing else is due. Import a syllabus or add a date to fill it in.",
   more: (n: number) => `+${n} more`,
   today: "Today",
-  key: "Key",
   thisWeek: "This week",
   busiest: "Busiest",
   course: "Course",
@@ -189,16 +188,6 @@ function DayCellView({ cell, onOpen, onMore, week = false }: {
       {hidden > 0 && (
         <button type="button" className={styles.moreBtn} onClick={() => onMore(cell.day)}>{VIEWS_COPY.more(hidden)}</button>
       )}
-    </div>
-  );
-}
-
-export function KindKey() {
-  return (
-    <div className={styles.legend} aria-label={VIEWS_COPY.key}>
-      <KindLabel kind="Exam" />
-      <KindLabel kind="Quiz" />
-      <KindLabel kind="Homework" />
     </div>
   );
 }

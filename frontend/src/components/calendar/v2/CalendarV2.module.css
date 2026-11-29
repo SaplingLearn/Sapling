@@ -386,14 +386,6 @@
 
 /* ── month and week grids ─────────────────────────────────────────────── */
 
-.legend {
-  display: flex;
-  gap: var(--sp-7);
-  align-items: center;
-  font-size: var(--fs-md);
-  color: var(--text-dim);
-}
-
 .grid {
   border-radius: var(--r-lg);
   border: 1px solid var(--border);
