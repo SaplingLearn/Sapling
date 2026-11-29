@@ -9,9 +9,7 @@
 //      Saturday, August 1, 2026 · 120 days ago
 //   ◆  Exam
 //   📖 CS101
-//   ≡  Notes
-//   ─────────────────────────────────────────
-//      [ Add to Google Calendar ]          (only when connected)
+//   ≡  Notes                   [ Add to Google Calendar ]   (when connected)
 //
 // The leading column carries the course's colour, the kind's mark and an icon
 // per row; the actions sit on the title's line, centred on its first line. Two
@@ -136,13 +134,21 @@ export function ItemPopover({ item, anchor, userId, today, googleConnected, onCl
           </p>
         </div>
 
-        <div className="flex flex-col gap-2">
+        {/* the details, with Add to Google (when connected) in the bottom-right corner */}
+        <div className="flex items-end gap-3">
+          <div className="flex min-w-0 flex-1 flex-col gap-2">
           <Row lead={<KindMark kind={item.kind} />} label={POPOVER_COPY.kind}>{item.kind}</Row>
           <Row lead={<Icon name="notebook" size={15} />} label={POPOVER_COPY.course}>{item.course}</Row>
           {item.notes && (
             <Row lead={<Icon name="menu" size={15} />} label={POPOVER_COPY.notes}>
               <span className="whitespace-pre-wrap text-text-dim">{item.notes}</span>
             </Row>
+          )}
+          </div>
+          {googleConnected && (
+            <Button size="sm" className="shrink-0" disabled={sent} onClick={() => void toGoogle()} data-testid="calendar-popover-google">
+              {sent ? POPOVER_COPY.sentToGoogle : POPOVER_COPY.google}
+            </Button>
           )}
         </div>
 
@@ -152,14 +158,6 @@ export function ItemPopover({ item, anchor, userId, today, googleConnected, onCl
           </p>
         )}
 
-        {googleConnected && (
-          <div className={cn(GRID, "-mx-4 -mb-1 border-t border-border px-4 pt-3")}>
-            <span aria-hidden />
-            <Button size="sm" className="justify-self-start" disabled={sent} onClick={() => void toGoogle()} data-testid="calendar-popover-google">
-              {sent ? POPOVER_COPY.sentToGoogle : POPOVER_COPY.google}
-            </Button>
-          </div>
-        )}
       </PopoverContent>
     </Popover>
   );

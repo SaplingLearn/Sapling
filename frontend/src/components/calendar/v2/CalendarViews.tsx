@@ -7,7 +7,7 @@
 // An item's kind is a tint plus a mark, never colour alone: an exam is clay
 // with a diamond, a quiz blue with a ring, homework plain with a dot.
 import React from "react";
-import { Button, Tooltip } from "@/components/ui";
+import { Button } from "@/components/ui";
 import {
   WEEKDAYS, plural, countdown, daysBetween, loadText, rangeText, addDays, shortDate, weekdayShort,
   type AgendaGroup, type CalItem, type DayCell, type SemesterLane, type WeekLoad,
@@ -48,17 +48,13 @@ export function KindLabel({ kind }: { kind: CalItem["kind"] }) {
 }
 
 /** A course's colour. With `label` it stands in for the course's name on an
- *  item: hovering it shows the name (ui/Tooltip), and it is the swatch's
- *  accessible name, so colour is never the only cue. Without, it sits beside
- *  a name already written out. */
+ *  item, as the swatch's accessible name (the item's card names the course
+ *  for everyone else: no hover tooltip). Without, it sits beside a name
+ *  already written out. */
 export function Swatch({ color, label }: { color: string; label?: string }) {
   const style = { "--course": color } as React.CSSProperties;
   if (!label) return <span aria-hidden className={styles.swatch} style={style} />;
-  return (
-    <Tooltip content={label}>
-      <span role="img" aria-label={label} className={styles.swatch} style={style} data-testid="calendar-swatch" />
-    </Tooltip>
-  );
+  return <span role="img" aria-label={label} className={styles.swatch} style={style} data-testid="calendar-swatch" />;
 }
 
 export type ItemProps = {
@@ -165,15 +161,13 @@ export function AgendaView({ earlier, groups, undated = [], ...rest }: ItemProps
 
 function Pill({ item, onOpen }: { item: CalItem; onOpen: ItemProps["onOpen"] }) {
   const cls = `${styles.pill} ${KIND_CLASS[item.kind]}`;
-  // The pill is tinted with its course's colour; hovering it names the course.
+  // The pill is tinted with its course's colour; its card names the course.
   return (
-    <Tooltip content={item.course}>
-      <button type="button" className={cls} style={{ "--course": item.color } as React.CSSProperties} data-testid={`calendar-pill-${item.id}`} onClick={(e) => onOpen(item, e.currentTarget)}
-        aria-label={`${item.title}, ${item.course}, ${item.kind}, ${shortDate(item.day)}`}>
-        <KindMark kind={item.kind} />
-        <span>{item.title}</span>
-      </button>
-    </Tooltip>
+    <button type="button" className={cls} style={{ "--course": item.color } as React.CSSProperties} data-testid={`calendar-pill-${item.id}`} onClick={(e) => onOpen(item, e.currentTarget)}
+      aria-label={`${item.title}, ${item.course}, ${item.kind}, ${shortDate(item.day)}`}>
+      <KindMark kind={item.kind} />
+      <span>{item.title}</span>
+    </button>
   );
 }
 

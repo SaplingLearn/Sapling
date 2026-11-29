@@ -472,9 +472,9 @@
   font-weight: 400;
 }
 
-/* An item on a grid (a Month/Week pill, a Semester card) is a see-through
-   shade of its COURSE's colour (40%), so the hue is the course's while the
-   ink text reads on it. Its kind is the mark inside (diamond, ring, dot),
+/* An item on a grid (a Month/Week pill, a Semester card) is a pastel of its
+   COURSE's colour (30% of it mixed with white, in OKLCH so the hue holds),
+   so the hue is the course's while the ink text reads on it. Its kind is the mark inside (diamond, ring, dot),
    drawn in the text's colour. */
 .pill {
   width: 100%;
@@ -483,7 +483,7 @@
   padding: 0 var(--sp-4);
   border: 0;
   border-radius: var(--r-sm);
-  background: color-mix(in oklch, var(--course, var(--text-muted)) 40%, transparent);
+  background: color-mix(in oklch, var(--course, var(--text-muted)) 30%, white);
   color: var(--text);
   font-weight: 600;
   font: inherit;
@@ -657,7 +657,7 @@
   padding: var(--sp-3) var(--sp-4);
   border: 0;
   border-radius: var(--r-sm);
-  background: color-mix(in oklch, var(--course, var(--text-muted)) 40%, transparent);
+  background: color-mix(in oklch, var(--course, var(--text-muted)) 30%, white);
   color: var(--text);
   font-weight: 600;
   font: inherit;
