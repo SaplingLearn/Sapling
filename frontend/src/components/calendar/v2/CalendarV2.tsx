@@ -154,8 +154,8 @@ function CourseFilter({ courses, hidden, onToggle }: {
 function MiniMonth({ today, items, onPick }: { today: Date; items: CalItem[]; onPick: (d: Date) => void }) {
   const cells = monthCells(today, items, today);
   return (
-    <section aria-labelledby="calendar-mini-h" className={`card p-4.5 flex flex-col gap-2.5 ${styles.miniCard}`} data-testid="calendar-mini">
-      <h2 id="calendar-mini-h" className={styles.cardTitle}>{monthTitle(today)}</h2>
+    <section aria-labelledby="calendar-mini-h" className={`flex flex-col gap-2 ${styles.miniCard}`} data-testid="calendar-mini">
+      <h2 id="calendar-mini-h" className="m-0 px-1 text-md font-semibold">{monthTitle(today)}</h2>
       <div className={styles.mini}>
         {WEEKDAYS.map((d) => <span key={d} className={styles.miniDow} aria-hidden>{d.slice(0, 1)}</span>)}
         {cells.map((c) => (
@@ -173,14 +173,15 @@ function MiniMonth({ today, items, onPick }: { today: Date; items: CalItem[]; on
   );
 }
 
+/** The heaviest week ahead, in one quiet line (like the Google status). */
 function BusiestCard({ items, today }: { items: CalItem[]; today: Date }) {
   const busy = busiestWeek(items, today);
   if (!busy) return null;
   return (
-    <section aria-labelledby="calendar-busy-h" className="card p-4.5 flex flex-col gap-2.5 bg-warn-soft border-warn shadow-none" data-testid="calendar-busiest">
-      <h2 id="calendar-busy-h" className={styles.cardTitle}>{CALENDAR_COPY.busiest(busy.range)}</h2>
-      <p className={styles.cardText}>{CALENDAR_COPY.busiestText(busy.count, busy.exams)}</p>
-    </section>
+    <p className="m-0 px-1 text-sm leading-normal text-text-dim" data-testid="calendar-busiest">
+      <span className="font-semibold text-text">{CALENDAR_COPY.busiest(busy.range)}</span>
+      {" · "}{CALENDAR_COPY.busiestText(busy.count, busy.exams)}
+    </p>
   );
 }
 

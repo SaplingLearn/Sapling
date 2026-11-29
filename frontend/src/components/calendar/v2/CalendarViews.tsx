@@ -165,13 +165,15 @@ export function AgendaView({ earlier, groups, undated = [], ...rest }: ItemProps
 
 function Pill({ item, today, onOpen }: { item: CalItem; today: Date; onOpen: ItemProps["onOpen"] }) {
   const cls = [styles.pill, KIND_CLASS[item.kind], daysBetween(today, item.day) < 0 ? styles.pillPast : ""].join(" ");
+  // The pill is tinted with its course's colour; hovering it names the course.
   return (
-    <button type="button" className={cls} style={{ "--course": item.color } as React.CSSProperties} data-testid={`calendar-pill-${item.id}`} onClick={(e) => onOpen(item, e.currentTarget)}
-      aria-label={`${item.title}, ${item.course}, ${item.kind}, ${shortDate(item.day)}`}>
-      <KindMark kind={item.kind} />
-      <span>{item.title}</span>
-      <Swatch color={item.color} label={item.course} />
-    </button>
+    <Tooltip content={item.course}>
+      <button type="button" className={cls} style={{ "--course": item.color } as React.CSSProperties} data-testid={`calendar-pill-${item.id}`} onClick={(e) => onOpen(item, e.currentTarget)}
+        aria-label={`${item.title}, ${item.course}, ${item.kind}, ${shortDate(item.day)}`}>
+        <KindMark kind={item.kind} />
+        <span>{item.title}</span>
+      </button>
+    </Tooltip>
   );
 }
 
