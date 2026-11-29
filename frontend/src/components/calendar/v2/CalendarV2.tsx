@@ -7,11 +7,12 @@
 import React from "react";
 import { useFlag } from "@/context/FlagsContext";
 import { LEARNING_LOOP_FLAG } from "@/lib/learningLoopFlag";
+import { plural } from "@/lib/learningCopy";
 import { useUser } from "@/context/UserContext";
 import type { Assignment, EnrolledCourse } from "@/lib/api";
 import { studyGuideHref } from "@/lib/toolHrefs";
 import { TopBar } from "../../TopBar";
-import { Toggle } from "@/components/ui";
+import { Button, Menu, MenuCheckboxItem, MenuContent, MenuItem, MenuSeparator, MenuTrigger, Toggle } from "@/components/ui";
 import {
   addDays, agendaOf, busiestWeek, coursesOf, daysBetween, monthCells, monthTitle, rangeText,
   semesterLanes, semesterStart, shortDate, startOfWeek, toItems, undatedOf, weekCells, weekLoads, weekdayShort, WEEKDAYS,
@@ -47,9 +48,13 @@ export const CALENDAR_COPY = {
   prepareFor: (title: string) => `Prepare for ${title}`,
   google: "Google Calendar",
   googleOff: "See your classes beside these dates.",
-  googleOn: "Connected.",
+  connected: "Connected",
   connect: "Connect",
-  sync: "Sync",
+  googleNothing: "Dates you add are sent to Google Calendar when you sync.",
+  googleAllOn: (n: number) => n === 1 ? "Your 1 date is on Google Calendar." : `All ${n} dates are on Google Calendar.`,
+  googleSomeOn: (on: number, total: number) => `${on} of ${plural(total, "date")} are on Google Calendar.`,
+  addToGoogle: (n: number) => `Add ${plural(n, "date")} to Google`,
+  adding: "Adding…",
   emptyTitle: "Add your semester's dates",
   emptyText: "Import a syllabus and Sapling finds its exams, quizzes and homework. You can fix any date afterwards.",
   emptySteps: [
@@ -76,7 +81,8 @@ export interface CalendarV2Props {
   disconnectArmed: boolean;
   onImportSyllabus: () => void;
   onConnectGoogle: () => void;
-  onSyncGoogle: () => void;
+  /** Sends every dated item not yet on Google; the card waits for it. */
+  onSyncGoogle: () => void | Promise<void>;
   onViewGoogleEvents: () => void;
   onDisconnectGoogle: () => void;
   onExportCsv: () => void;
@@ -93,83 +99,73 @@ function Chevron({ dir }: { dir: keyof typeof CHEVRON }) {
   );
 }
 
-/** A popover's open state: a click outside closes it, and Escape closes it
- *  and hands focus back to the button that opened it. */
-function usePopover() {
-  const [open, setOpen] = React.useState(false);
-  const ref = React.useRef<HTMLDivElement>(null);
-  const button = React.useRef<HTMLButtonElement>(null);
-  React.useEffect(() => {
-    if (!open) return;
-    const off = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node)) setOpen(false); };
-    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") { setOpen(false); button.current?.focus(); } };
-    document.addEventListener("mousedown", off);
-    document.addEventListener("keydown", esc);
-    return () => { document.removeEventListener("mousedown", off); document.removeEventListener("keydown", esc); };
-  }, [open]);
-  return { open, setOpen, ref, button };
-}
+/** The header's 34px controls, beside the view switch (Toggle's small size). */
+const HEADER_BTN = "h-8.5";
 
 function MoreMenu(p: Pick<CalendarV2Props, "googleConnected" | "importingGoogle" | "disconnectArmed" | "onConnectGoogle" | "onSyncGoogle" | "onViewGoogleEvents" | "onDisconnectGoogle" | "onExportCsv"> & { onAdd: (from: HTMLElement | null) => void }) {
-  const { open, setOpen, ref, button } = usePopover();
-  // Closing the menu removes the item just used: focus goes back to More
-  // (Add a date then moves it on into the panel it opens).
-  const run = (fn: () => void, keepOpen = false) => () => { fn(); if (!keepOpen) { setOpen(false); button.current?.focus(); } };
+  const button = React.useRef<HTMLButtonElement>(null);
+  // Add a date opens the item panel, which takes focus to its heading: the
+  // menu must not hand focus back to More as it closes.
+  const adding = React.useRef(false);
   return (
-    <div className={styles.more} ref={ref}>
-      <button ref={button} type="button" className={styles.iconBtn} aria-label={CALENDAR_COPY.more} aria-expanded={open}
-        aria-controls="calendar-more-menu" onClick={() => setOpen((o) => !o)} data-testid="calendar-more">
-        <svg aria-hidden width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><circle cx="3.5" cy="8" r="1.4" /><circle cx="8" cy="8" r="1.4" /><circle cx="12.5" cy="8" r="1.4" /></svg>
-      </button>
-      {open && (
-        <div id="calendar-more-menu" className={styles.menu} data-testid="calendar-more-menu">
-          <button type="button" className={styles.menuItem} onClick={() => { p.onAdd(button.current); setOpen(false); }} data-testid="calendar-add-date">{CALENDAR_COPY.addDate}</button>
-          <button type="button" className={styles.menuItem} onClick={run(p.onExportCsv)}>{CALENDAR_COPY.exportCsv}</button>
-          {p.googleConnected ? (
-            <>
-              <button type="button" className={styles.menuItem} onClick={run(p.onSyncGoogle)}>{CALENDAR_COPY.syncGoogle}</button>
-              <button type="button" className={styles.menuItem} disabled={p.importingGoogle} onClick={run(p.onViewGoogleEvents)}>{CALENDAR_COPY.viewGoogle}</button>
-              <button type="button" className={styles.menuItem} onClick={run(p.onDisconnectGoogle, true)}>
-                {p.disconnectArmed ? CALENDAR_COPY.confirmDisconnect : CALENDAR_COPY.disconnectGoogle}
-              </button>
-            </>
-          ) : (
-            <button type="button" className={styles.menuItem} onClick={run(p.onConnectGoogle)}>{CALENDAR_COPY.connectGoogle}</button>
-          )}
-        </div>
-      )}
-    </div>
+    <Menu>
+      <MenuTrigger asChild>
+        <Button ref={button} size="sm" className={`${HEADER_BTN} w-8.5 p-0 justify-center`} aria-label={CALENDAR_COPY.more} data-testid="calendar-more">
+          <svg aria-hidden width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><circle cx="3.5" cy="8" r="1.4" /><circle cx="8" cy="8" r="1.4" /><circle cx="12.5" cy="8" r="1.4" /></svg>
+        </Button>
+      </MenuTrigger>
+      <MenuContent id="calendar-more-menu" label={CALENDAR_COPY.more} align="end" width="w-60" data-testid="calendar-more-menu"
+        onCloseAutoFocus={(e) => { if (adding.current) { adding.current = false; e.preventDefault(); } }}>
+        <MenuItem onSelect={() => { adding.current = true; p.onAdd(button.current); }} data-testid="calendar-add-date">{CALENDAR_COPY.addDate}</MenuItem>
+        <MenuItem onSelect={p.onExportCsv} data-testid="calendar-export-csv">{CALENDAR_COPY.exportCsv}</MenuItem>
+        <MenuSeparator />
+        {p.googleConnected ? (
+          <>
+            <MenuItem onSelect={() => void p.onSyncGoogle()} data-testid="calendar-sync-google">{CALENDAR_COPY.syncGoogle}</MenuItem>
+            <MenuItem disabled={p.importingGoogle} onSelect={p.onViewGoogleEvents} data-testid="calendar-view-google">{CALENDAR_COPY.viewGoogle}</MenuItem>
+            {/* Click twice: the first click arms it and keeps the menu open. */}
+            <MenuItem onSelect={(e) => { if (!p.disconnectArmed) e.preventDefault(); p.onDisconnectGoogle(); }}
+              className={p.disconnectArmed ? "text-err" : undefined} data-testid="calendar-disconnect-google">
+              {p.disconnectArmed ? CALENDAR_COPY.confirmDisconnect : CALENDAR_COPY.disconnectGoogle}
+            </MenuItem>
+          </>
+        ) : (
+          <MenuItem onSelect={p.onConnectGoogle} data-testid="calendar-connect-google">{CALENDAR_COPY.connectGoogle}</MenuItem>
+        )}
+      </MenuContent>
+    </Menu>
   );
 }
 
 function CourseFilter({ courses, hidden, onToggle }: {
   courses: ReturnType<typeof coursesOf>; hidden: ReadonlySet<string>; onToggle: (id: string | null) => void;
 }) {
-  const { open, setOpen, ref, button } = usePopover();
   const shown = courses.filter((c) => !hidden.has(c.id));
   const label = shown.length === courses.length ? CALENDAR_COPY.allCourses
     : shown.length === 1 ? shown[0].label : CALENDAR_COPY.someCourses(shown.length, courses.length);
+  // A tick keeps the list open, so several courses can be toggled in a row.
+  const stay = (e: Event) => e.preventDefault();
   return (
-    <div className={styles.more} ref={ref}>
-      <button ref={button} type="button" className={styles.filterBtn} aria-expanded={open} aria-controls="calendar-courses-menu"
-        onClick={() => setOpen((o) => !o)} data-testid="calendar-courses">
-        {shown.length === 1 && courses.length > 1 && <Swatch color={shown[0].color} />}
-        {label}
-        <Chevron dir="down" />
-      </button>
-      {open && (
-        <div id="calendar-courses-menu" className={styles.menu} role="group" aria-label={CALENDAR_COPY.coursesShown} data-testid="calendar-courses-menu">
-          <button type="button" className={styles.menuItem} aria-pressed={hidden.size === 0}
-            onClick={() => onToggle(null)} data-testid="calendar-course-all">{CALENDAR_COPY.allCourses}</button>
-          {courses.map((c) => (
-            <label key={c.id} className={styles.menuCheck}>
-              <input type="checkbox" checked={!hidden.has(c.id)} onChange={() => onToggle(c.id)} data-testid={`calendar-course-${c.id}`} />
-              <Swatch color={c.color} />{c.label}
-            </label>
-          ))}
-        </div>
-      )}
-    </div>
+    <Menu>
+      <MenuTrigger asChild>
+        <Button size="sm" className={`${HEADER_BTN} font-semibold gap-1.5`} data-testid="calendar-courses">
+          {shown.length === 1 && courses.length > 1 && <Swatch color={shown[0].color} />}
+          {label}
+          <Chevron dir="down" />
+        </Button>
+      </MenuTrigger>
+      <MenuContent id="calendar-courses-menu" label={CALENDAR_COPY.coursesShown} align="end" width="w-60" data-testid="calendar-courses-menu">
+        <MenuCheckboxItem checked={hidden.size === 0} onCheckedChange={() => onToggle(null)} onSelect={stay} data-testid="calendar-course-all">
+          {CALENDAR_COPY.allCourses}
+        </MenuCheckboxItem>
+        <MenuSeparator />
+        {courses.map((c) => (
+          <MenuCheckboxItem key={c.id} checked={!hidden.has(c.id)} onCheckedChange={() => onToggle(c.id)} onSelect={stay} data-testid={`calendar-course-${c.id}`}>
+            <Swatch color={c.color} />{c.label}
+          </MenuCheckboxItem>
+        ))}
+      </MenuContent>
+    </Menu>
   );
 }
 
@@ -209,12 +205,38 @@ function BusiestCard({ items, today, prepareHref }: { items: CalItem[]; today: D
   );
 }
 
-function GoogleCard({ connected, onConnect, onSync }: { connected: boolean; onConnect: () => void; onSync: () => void }) {
+/** Google Calendar at a glance: connected or not, how many of the dated items
+ *  are on Google (an item carries its Google event id once sent), and a way
+ *  to send the rest. */
+function GoogleCard({ connected, assignments, onConnect, onSync }: {
+  connected: boolean; assignments: readonly Assignment[]; onConnect: () => void; onSync: () => void | Promise<void>;
+}) {
+  const [syncing, setSyncing] = React.useState(false);
+  const dated = assignments.filter((a) => a.due_date);
+  const onGoogle = dated.filter((a) => a.google_event_id).length;
+  const left = dated.length - onGoogle;
+  const sync = async () => {
+    setSyncing(true);
+    try { await onSync(); } finally { setSyncing(false); }
+  };
+  const text = !connected ? CALENDAR_COPY.googleOff
+    : dated.length === 0 ? CALENDAR_COPY.googleNothing
+    : left === 0 ? CALENDAR_COPY.googleAllOn(dated.length)
+    : CALENDAR_COPY.googleSomeOn(onGoogle, dated.length);
   return (
-    <section aria-labelledby="calendar-google-h" className={`${styles.card} ${styles.cardDashed}`} data-testid="calendar-google-card">
-      <h2 id="calendar-google-h" className={styles.cardTitle}>{CALENDAR_COPY.google}</h2>
-      <p className={styles.cardText}>{connected ? CALENDAR_COPY.googleOn : CALENDAR_COPY.googleOff}</p>
-      <button type="button" className="btn" onClick={connected ? onSync : onConnect}>{connected ? CALENDAR_COPY.sync : CALENDAR_COPY.connect}</button>
+    <section aria-labelledby="calendar-google-h" className={`${styles.card} ${connected ? "" : styles.cardDashed}`} data-testid="calendar-google-card">
+      <div className={styles.cardHead}>
+        <h2 id="calendar-google-h" className={styles.cardTitle}>{CALENDAR_COPY.google}</h2>
+        {connected && <span className={styles.status} data-testid="calendar-google-status"><i aria-hidden />{CALENDAR_COPY.connected}</span>}
+      </div>
+      <p className={styles.cardText} data-testid="calendar-google-text">{text}</p>
+      {!connected ? (
+        <Button size="sm" className="self-start" onClick={onConnect} data-testid="calendar-google-connect">{CALENDAR_COPY.connect}</Button>
+      ) : left > 0 && (
+        <Button variant="primary" size="sm" className="self-start" disabled={syncing} aria-busy={syncing} onClick={() => void sync()} data-testid="calendar-google-sync">
+          {syncing ? CALENDAR_COPY.adding : CALENDAR_COPY.addToGoogle(left)}
+        </Button>
+      )}
     </section>
   );
 }
@@ -352,9 +374,9 @@ export function CalendarV2(props: CalendarV2Props) {
       <Toggle options={(Object.keys(CALENDAR_COPY.views) as View[]).map((v) => ({ value: v, label: CALENDAR_COPY.views[v] }))}
         value={view} onChange={setView} size="sm" testid="calendar-view" labelledBy="calendar-view-label" />
       {all.length + undated.length > 0 && <CourseFilter courses={coursesOf([...all, ...undated])} hidden={hidden} onToggle={toggleCourse} />}
-      <button type="button" className="btn btn--sm btn--primary" onClick={props.onImportSyllabus} data-testid="calendar-import-syllabus">
+      <Button variant="primary" size="sm" className={HEADER_BTN} onClick={props.onImportSyllabus} data-testid="calendar-import-syllabus">
         {CALENDAR_COPY.importSyllabus}
-      </button>
+      </Button>
       <MoreMenu {...props} onAdd={(from) => openItem(null, from)} />
     </>
   );
@@ -393,7 +415,7 @@ export function CalendarV2(props: CalendarV2Props) {
                     <aside className={styles.rail} aria-label="At a glance">
                       <MiniMonth today={today} items={items} onPick={pickDay} />
                       <BusiestCard items={items} today={today} prepareHref={prepareHref} />
-                      <GoogleCard connected={props.googleConnected} onConnect={props.onConnectGoogle} onSync={props.onSyncGoogle} />
+                      <GoogleCard connected={props.googleConnected} assignments={props.assignments} onConnect={props.onConnectGoogle} onSync={props.onSyncGoogle} />
                     </aside>
                   </div>
                 </>

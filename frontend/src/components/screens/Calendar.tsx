@@ -205,6 +205,9 @@ export function Calendar() {
     try {
       const res = await syncCalendar(userId);
       toast.success(`Synced ${res.synced_count} event${res.synced_count === 1 ? "" : "s"} to Google.`);
+      // Each item sent now carries its Google event id: reload so the
+      // calendar's Google card counts it.
+      await load();
     } catch (err) {
       toast.error(humanizeError(err, "Couldn't sync your calendar. Try again."));
     }

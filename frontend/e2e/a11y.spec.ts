@@ -942,8 +942,14 @@ test("calendar redesign: every control, with motion on (calendar_v2 on)", async 
     await courses.click();
     const menu = page.getByTestId("calendar-courses-menu");
     await expect(menu).toBeVisible();
-    await expect.poll(() => menu.evaluate((el) => getComputedStyle(el).animationName)).toContain("menuIn");
-    await page.getByTestId(`calendar-course-${courseId}`).uncheck();
+    // ui/Menu's entrance (the app's fade-in)
+    await expect.poll(() => menu.evaluate((el) => getComputedStyle(el).animationName)).toContain("fade-in");
+    const course = page.getByTestId(`calendar-course-${courseId}`);
+    await expect(course).toHaveAttribute("aria-checked", "true");
+    await course.click();
+    // a tick keeps the list open
+    await expect(menu).toBeVisible();
+    await expect(course).toHaveAttribute("aria-checked", "false");
     await expect(page.getByTestId("calendar-item-cal-hw7")).toHaveCount(0);
     await expect(courses).toHaveText(/0 of 1 courses/);
     await page.getByTestId("calendar-course-all").click();

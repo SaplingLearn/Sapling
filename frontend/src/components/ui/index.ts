@@ -15,5 +15,5 @@ export { HandoffLink, CtaLink, isPlainClick, type HandoffLinkProps } from "./Han
 export { StatusSlot, type StatusNotice, type StatusSlotProps } from "./StatusSlot";
 export { Switch } from "./Switch";
 export { Tooltip } from "./Tooltip";
-export { Menu, MenuTrigger, MenuContent, MenuItem, MenuRadioGroup, MenuRadioItem, MenuGroup, MenuSeparator } from "./Menu";
+export { Menu, MenuTrigger, MenuContent, MenuItem, MenuCheckboxItem, MenuRadioGroup, MenuRadioItem, MenuGroup, MenuSeparator } from "./Menu";
 export { fieldClass } from "./field";
