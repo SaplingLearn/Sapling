@@ -27,6 +27,7 @@ import { useConfirm } from "@/lib/useConfirm";
 import { cn } from "@/lib/cn";
 import { Icon } from "@/components/Icon";
 import { Button, Popover, PopoverAnchor, PopoverContent } from "@/components/ui";
+import { CustomSelect } from "@/components/CustomSelect";
 import { countdown, courseLabel, longDate, parseDay, type CalItem } from "./calendarModel";
 import { KindMark } from "./CalendarViews";
 import { FORM_COPY, TYPES, draftOf, useSave, type Draft } from "./ItemForm";
@@ -73,20 +74,22 @@ function Row({ lead, label, children, editing = false }: { lead: React.ReactNode
   );
 }
 
-/** A select that reads as text: its value, then a small chevron. */
-function InlineSelect({ label, value, onChange, children, testid }: {
-  label: string; value: string; onChange: (v: string) => void; children: React.ReactNode; testid: string;
+/** The app's dropdown (CustomSelect) dressed as the row's text: no box, the
+ *  same soft wash as the other inline fields on hover and focus. */
+function InlineSelect({ label, value, onChange, options, testid }: {
+  label: string; value: string; onChange: (v: string) => void;
+  options: { value: string; label: string }[]; testid: string;
 }) {
   return (
-    <span className="relative block">
-      <select aria-label={label} className={cn(INLINE, "appearance-none pr-7 cursor-pointer")} value={value}
-        onChange={(e) => onChange(e.target.value)} data-testid={testid}>
-        {children}
-      </select>
-      <span aria-hidden className="pointer-events-none absolute right-0 top-1/2 -translate-y-1/2 text-text-muted">
-        <Icon name="caret" size={14} />
-      </span>
-    </span>
+    <CustomSelect ariaLabel={label} value={value} onChange={onChange} testId={testid}
+      options={options.map((o) => ({ ...o, testId: `${testid}-${o.value}` }))}
+      className={cn(
+        "-mx-2 w-[calc(100%+1rem)]",
+        "[&>button]:border-transparent [&>button]:bg-transparent [&>button]:rounded-sm",
+        "[&>button:hover]:bg-bg-subtle [&>button:focus-visible]:bg-bg-subtle [&>button:focus-visible]:outline-none",
+        "[&>button:focus-visible]:shadow-[0_0_0_2px_var(--accent-soft)] [&>button[aria-expanded=true]]:bg-bg-subtle",
+      )}
+      triggerStyle={{ padding: "4px 8px", fontSize: 13, lineHeight: "20px" }} />
   );
 }
 
@@ -138,6 +141,7 @@ export function ItemPopover({ item, anchor, userId, courses, today, googleConnec
   // Radix measures the anchor through a ref-shaped object.
   const anchorRef = React.useMemo(() => ({ current: anchor }), [anchor]);
   const { ref: body, height } = useMeasuredHeight();
+  const [resizing, setResizing] = React.useState(false);
   const [editing, setEditing] = React.useState(false);
   const [draft, setDraft] = React.useState<Draft>(() => draftOf(item, courses, today));
   const set = <K extends keyof Draft>(k: K) => (v: Draft[K]) => setDraft((d) => ({ ...d, [k]: v }));
@@ -172,15 +176,22 @@ export function ItemPopover({ item, anchor, userId, courses, today, googleConnec
   return (
     <Popover open onOpenChange={(open) => { if (!open) onClose(); }}>
       <PopoverAnchor virtualRef={anchorRef as React.RefObject<HTMLElement>} />
-      <PopoverContent label={item.title} side="right" align="start" width="w-[22rem]" className="gap-0 p-0 overflow-hidden"
+      <PopoverContent label={item.title} side="right" align="start" width="w-[22rem]" className="gap-0 p-0"
         data-testid="calendar-popover"
-        // Escape while editing goes back to the card; on the card it closes it.
-        onEscapeKeyDown={(e) => { if (editing) { e.preventDefault(); stopEdit(); } }}
+        // Escape closes an open dropdown list first; while editing it then goes
+        // back to the card; on the card it closes it.
+        onEscapeKeyDown={(e) => {
+          if (document.querySelector('[data-testid="calendar-popover"] [role="listbox"]')) { e.preventDefault(); return; }
+          if (editing) { e.preventDefault(); stopEdit(); }
+        }}
         onCloseAutoFocus={(e) => {
           e.preventDefault();
           if (anchor?.isConnected) anchor.focus();
         }}>
-        <motion.div initial={false} animate={{ height }} transition={reduced ? { duration: 0 } : { duration: 0.22, ease: EASE }}>
+        {/* clips only while it resizes, so an open dropdown's list can run past the card */}
+        <motion.div initial={false} animate={{ height }} transition={reduced ? { duration: 0 } : { duration: 0.22, ease: EASE }}
+          style={{ overflow: resizing ? "hidden" : "visible" }}
+          onAnimationStart={() => setResizing(true)} onAnimationComplete={() => setResizing(false)}>
           <div ref={body} className="flex flex-col gap-3.5 p-4 pt-3.5">
             {/* the title's line: colour · title (a field while editing) · actions */}
             <div className="flex flex-col gap-0.5">
@@ -229,14 +240,12 @@ export function ItemPopover({ item, anchor, userId, courses, today, googleConnec
                         <InlineDate iso={draft.iso} onChange={set("iso")} />
                       </Row>
                       <Row editing lead={<KindMark kind={kindOfType(draft.type)} />} label={FORM_COPY.type}>
-                        <InlineSelect label={FORM_COPY.type} value={draft.type} onChange={set("type")} testid="calendar-field-type">
-                          {TYPES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-                        </InlineSelect>
+                        <InlineSelect label={FORM_COPY.type} value={draft.type} onChange={set("type")} testid="calendar-field-type"
+                          options={TYPES.map(([value, label]) => ({ value, label }))} />
                       </Row>
                       <Row editing lead={<Icon name="notebook" size={15} />} label={FORM_COPY.course}>
-                        <InlineSelect label={FORM_COPY.course} value={draft.courseId} onChange={set("courseId")} testid="calendar-field-course">
-                          {courses.map((c) => <option key={c.course_id} value={c.course_id}>{courseLabel(c)}</option>)}
-                        </InlineSelect>
+                        <InlineSelect label={FORM_COPY.course} value={draft.courseId} onChange={set("courseId")} testid="calendar-field-course"
+                          options={courses.map((c) => ({ value: c.course_id, label: courseLabel(c) }))} />
                       </Row>
                       <Row editing lead={<Icon name="menu" size={15} />} label={FORM_COPY.notes}>
                         <textarea aria-label={FORM_COPY.notes} placeholder={POPOVER_COPY.addNotes} rows={2} value={draft.notes} maxLength={2000}

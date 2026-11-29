@@ -351,6 +351,25 @@ describe("an item's card and the form", () => {
     expect(screen.getByTestId("calendar-popover")).toBe(card);
   });
 
+  it("the card's type and course are the app's dropdown; Escape closes an open list, not the edit", async () => {
+    renderCalendar();
+    openCard("hw7", /HW 7/);
+    fireEvent.click(await screen.findByTestId("calendar-popover-edit"));
+    const card = screen.getByTestId("calendar-popover");
+    const type = await within(card).findByTestId("calendar-field-type");
+    expect(type.tagName).toBe("BUTTON");
+    expect(type.getAttribute("aria-haspopup")).toBe("listbox");
+    fireEvent.click(type);
+    expect(within(card).getByRole("listbox")).toBeTruthy();
+    fireEvent.keyDown(within(card).getByRole("listbox"), { key: "Escape" });
+    await waitFor(() => expect(within(card).queryByRole("listbox")).toBeNull());
+    expect(within(card).getByTestId("calendar-field-title")).toBeTruthy();
+    fireEvent.click(within(card).getByTestId("calendar-field-course"));
+    fireEvent.click(within(card).getByTestId("calendar-field-course-ma"));
+    await act(async () => { fireEvent.click(within(card).getByTestId("calendar-popover-save")); });
+    expect(api.updateAssignment).toHaveBeenCalledWith("hw7", "u1", expect.objectContaining({ course_id: "ma" }));
+  });
+
   it("Add to Google in the card disables itself once sent", async () => {
     renderCalendar({ googleConnected: true });
     openCard("mid2", /Midterm 2/);
@@ -446,7 +465,9 @@ describe("an item's card and the form", () => {
     await act(async () => { fireEvent.click(within(panel).getByTestId("calendar-panel-save")); });
     expect(within(panel).getByRole("alert").textContent).toBe(PANEL_COPY.needName);
     fireEvent.change(within(panel).getByTestId("calendar-field-title"), { target: { value: "Quiz 5" } });
-    fireEvent.change(within(panel).getByTestId("calendar-field-type"), { target: { value: "quiz" } });
+    // the app's dropdown (CustomSelect): open it, pick Quiz
+    fireEvent.click(within(panel).getByTestId("calendar-field-type"));
+    fireEvent.click(within(panel).getByTestId("calendar-field-type-quiz"));
     await act(async () => { fireEvent.click(within(panel).getByTestId("calendar-panel-save")); });
     expect(api.saveAssignments).toHaveBeenCalledWith("u1", [expect.objectContaining({ title: "Quiz 5", due_date: "2026-03-11", assignment_type: "quiz", course_id: "cs" })]);
     expect(screen.queryByTestId("calendar-panel")).toBeNull();

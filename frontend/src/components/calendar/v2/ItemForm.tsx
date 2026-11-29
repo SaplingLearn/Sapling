@@ -7,6 +7,7 @@ import React from "react";
 import { saveAssignments, updateAssignment, type EnrolledCourse } from "@/lib/api";
 import { humanizeError } from "@/lib/errorMessage";
 import { fieldClass } from "@/components/ui";
+import { CustomSelect } from "@/components/CustomSelect";
 import { cn } from "@/lib/cn";
 import { courseLabel, isoOf, type CalItem } from "./calendarModel";
 
@@ -52,17 +53,17 @@ export function ItemForm({ draft, setDraft, courses, error, firstRef }: {
         <label className={z.label}>{FORM_COPY.date}
           <input type="date" className={z.input} value={draft.iso} onChange={set("iso")} data-testid="calendar-field-date" />
         </label>
-        <label className={z.label}>{FORM_COPY.type}
-          <select className={z.input} value={draft.type} onChange={set("type")} data-testid="calendar-field-type">
-            {TYPES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-          </select>
-        </label>
+        <div className={z.label}>{FORM_COPY.type}
+          <CustomSelect ariaLabel={FORM_COPY.type} value={draft.type} onChange={(v) => setDraft((d) => ({ ...d, type: v }))}
+            testId="calendar-field-type" className="w-full" triggerStyle={{ minHeight: 40, fontSize: 14 }}
+            options={TYPES.map(([value, label]) => ({ value, label, testId: `calendar-field-type-${value}` }))} />
+        </div>
       </div>
-      <label className={z.label}>{FORM_COPY.course}
-        <select className={z.input} value={draft.courseId} onChange={set("courseId")} data-testid="calendar-field-course">
-          {courses.map((c) => <option key={c.course_id} value={c.course_id}>{courseLabel(c)}</option>)}
-        </select>
-      </label>
+      <div className={z.label}>{FORM_COPY.course}
+        <CustomSelect ariaLabel={FORM_COPY.course} value={draft.courseId} onChange={(v) => setDraft((d) => ({ ...d, courseId: v }))}
+          testId="calendar-field-course" className="w-full" triggerStyle={{ minHeight: 40, fontSize: 14 }}
+          options={courses.map((c) => ({ value: c.course_id, label: courseLabel(c), testId: `calendar-field-course-${c.course_id}` }))} />
+      </div>
       <label className={z.label}>{FORM_COPY.notes}
         <textarea className={z.input} rows={3} value={draft.notes} maxLength={2000} onChange={set("notes")} data-testid="calendar-field-notes" />
       </label>
