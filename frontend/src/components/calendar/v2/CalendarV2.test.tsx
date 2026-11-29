@@ -370,11 +370,12 @@ describe("an item's card and the form", () => {
   it("Delete in the card asks twice, then deletes and closes", async () => {
     const props = renderCalendar();
     openCard("q4", /Quiz 4/);
-    const del = await screen.findByTestId("calendar-popover-delete");
-    fireEvent.click(del);
-    expect(del.textContent).toBe(POPOVER_COPY.confirmDelete);
+    fireEvent.click(await screen.findByTestId("calendar-popover-delete"));
+    const armed = screen.getByTestId("calendar-popover-delete");
+    expect(armed.textContent).toBe(POPOVER_COPY.confirmDelete);
+    expect(armed.getAttribute("aria-label")).toBe(POPOVER_COPY.confirmDeleteLabel);
     expect(api.deleteAssignment).not.toHaveBeenCalled();
-    await act(async () => { fireEvent.click(del); });
+    await act(async () => { fireEvent.click(armed); });
     expect(api.deleteAssignment).toHaveBeenCalledWith("q4", "u1");
     expect(props.onReload).toHaveBeenCalled();
     await waitFor(() => expect(screen.queryByTestId("calendar-popover")).toBeNull());
@@ -384,9 +385,8 @@ describe("an item's card and the form", () => {
     api.deleteAssignment.mockRejectedValueOnce(new Error("boom"));
     const props = renderCalendar();
     openCard("q4", /Quiz 4/);
-    const del = await screen.findByTestId("calendar-popover-delete");
-    fireEvent.click(del);
-    await act(async () => { fireEvent.click(del); });
+    fireEvent.click(await screen.findByTestId("calendar-popover-delete"));
+    await act(async () => { fireEvent.click(screen.getByTestId("calendar-popover-delete")); });
     expect(screen.getByTestId("calendar-popover")).toBeTruthy();
     expect(screen.getByTestId("calendar-popover-delete-error").getAttribute("role")).toBe("alert");
     expect(props.onReload).not.toHaveBeenCalled();

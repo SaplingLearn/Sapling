@@ -81,6 +81,12 @@ const paths: Record<string, string | IconSpec> = {
   search: "M11 19a8 8 0 1 1 0-16 8 8 0 0 1 0 16zM21 21l-4.3-4.3",
   menu: "M4 6h16M4 12h16M4 18h16",
   x: "M6 6l12 12M18 6L6 18",
+  /** A thin X, to sit with pencil and trash (`x` is the heavier brand cross). */
+  close: "M6 6l12 12M18 6L6 18",
+  /** A notebook: a course. */
+  notebook: "M6 3h11a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM4 17a2 2 0 0 1 2-2h12M9 7h5",
+  /** A bin: delete. */
+  trash: "M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3",
   /** Three dots: a "More" menu. */
   more: { d: "M5 12h.01M12 12h.01M19 12h.01", strokeWidth: 3, linecap: "round" },
   chev: "M9 18l6-6-6-6",
