@@ -6,7 +6,8 @@
  * Not modal: the page stays usable, and a press outside or Escape closes it.
  * Radix keeps it on screen (it flips and shifts) and moves focus into it on
  * open. This file only adds Sapling's look, the same card as ui/Menu: the
- * panel colour, a hairline border and the large shadow.
+ * panel colour, a hairline border and the large shadow, and an entrance that
+ * grows out of the anchor (popover-in, off under reduced motion).
  *
  *   <Popover open={open} onOpenChange={setOpen}>
  *     <PopoverAnchor virtualRef={anchorRef} />   // or a <PopoverTrigger asChild>
@@ -42,7 +43,8 @@ export const PopoverContent = React.forwardRef<HTMLDivElement, PopoverContentPro
         sideOffset={sideOffset}
         collisionPadding={collisionPadding}
         className={cn(
-          "fade-in z-300 p-4 flex flex-col gap-3 rounded-md bg-bg-panel border border-border shadow-lg outline-none",
+          "z-300 p-4 flex flex-col gap-3 rounded-md bg-bg-panel border border-border shadow-lg outline-none",
+          "origin-[var(--radix-popover-content-transform-origin)] [animation:popover-in_var(--dur-fast)_var(--ease-out)]",
           width,
           className,
         )}

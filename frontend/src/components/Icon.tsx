@@ -85,6 +85,10 @@ const paths: Record<string, string | IconSpec> = {
   close: "M6 6l12 12M18 6L6 18",
   /** A notebook: a course. */
   notebook: "M6 3h11a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM4 17a2 2 0 0 1 2-2h12M9 7h5",
+  /** A thin calendar page, to sit with pencil and trash (`cal` is the brand one). */
+  date: "M8 3v3M16 3v3M4 9h16M5 5h14a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z",
+  /** A thin down caret: a select's arrow. */
+  caret: "M7 10l5 5 5-5",
   /** A bin: delete. */
   trash: "M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3",
   /** Three dots: a "More" menu. */

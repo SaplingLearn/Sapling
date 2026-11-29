@@ -327,7 +327,8 @@ describe("an item's card and the form", () => {
     fireEvent.click(await screen.findByTestId("calendar-popover-edit"));
     const card = screen.getByTestId("calendar-popover");
     fireEvent.change(within(card).getByTestId("calendar-field-title"), { target: { value: "  " } });
-    await act(async () => { fireEvent.click(within(card).getByTestId("calendar-popover-save")); });
+    const saveButton = await within(card).findByTestId("calendar-popover-save");
+    await act(async () => { fireEvent.click(saveButton); });
     expect(within(card).getByRole("alert").textContent).toBe(PANEL_COPY.needName);
     expect(api.updateAssignment).not.toHaveBeenCalled();
   });
@@ -336,18 +337,18 @@ describe("an item's card and the form", () => {
     renderCalendar();
     openCard("hw7", /HW 7/);
     fireEvent.click(await screen.findByTestId("calendar-popover-edit"));
-    let card = screen.getByTestId("calendar-popover");
+    const card = screen.getByTestId("calendar-popover");
     fireEvent.change(within(card).getByTestId("calendar-field-title"), { target: { value: "Something else" } });
-    fireEvent.click(within(card).getByTestId("calendar-popover-cancel"));
+    fireEvent.click(await within(card).findByTestId("calendar-popover-cancel"));
     expect(within(card).queryByTestId("calendar-field-title")).toBeNull();
     expect(within(card).getByTestId("calendar-popover-title").textContent).toBe("HW 7");
     expect(api.updateAssignment).not.toHaveBeenCalled();
     // Edit starts again from the item, not the cancelled change
-    fireEvent.click(within(card).getByTestId("calendar-popover-edit"));
+    fireEvent.click(await within(card).findByTestId("calendar-popover-edit"));
     expect((within(card).getByTestId("calendar-field-title") as HTMLInputElement).value).toBe("HW 7");
     fireEvent.keyDown(within(card).getByTestId("calendar-field-title"), { key: "Escape" });
-    card = screen.getByTestId("calendar-popover");
     expect(within(card).queryByTestId("calendar-field-title")).toBeNull();
+    expect(screen.getByTestId("calendar-popover")).toBe(card);
   });
 
   it("Add to Google in the card disables itself once sent", async () => {

@@ -1,7 +1,8 @@
 "use client";
-// The calendar's item form, shared by the two places an item is edited: its
-// card (ItemPopover, compact) and the side panel (ItemPanel: a new date, or
-// an undated item). The fields, the draft, validation and the save.
+// The calendar's item form: the draft, validation and the save, shared by the
+// two places an item is edited (its card, ItemPopover, with its own inline
+// fields; and the side panel, ItemPanel, for a new date or an undated item),
+// and the side panel's boxed fields.
 import React from "react";
 import { saveAssignments, updateAssignment, type EnrolledCourse } from "@/lib/api";
 import { humanizeError } from "@/lib/errorMessage";
@@ -23,7 +24,7 @@ export const FORM_COPY = {
   saveFailed: "Couldn't save that. Try again.",
 } as const;
 
-const TYPES = [["exam", "Exam"], ["quiz", "Quiz"], ["homework", "Homework"], ["project", "Project"], ["reading", "Reading"], ["other", "Other"]] as const;
+export const TYPES = [["exam", "Exam"], ["quiz", "Quiz"], ["homework", "Homework"], ["project", "Project"], ["reading", "Reading"], ["other", "Other"]] as const;
 
 export type Draft = { title: string; iso: string; type: string; courseId: string; notes: string };
 
@@ -32,18 +33,14 @@ export function draftOf(item: CalItem | null, courses: readonly EnrolledCourse[]
   return { title: "", iso: isoOf(today), type: "exam", courseId: courses[0]?.course_id ?? "", notes: "" };
 }
 
-/** The app's field (ui/field), at the panel's size or the card's. */
-const SIZES = {
-  panel: { gap: "gap-4", label: "flex flex-col gap-1.5 text-base font-semibold", input: cn(fieldClass, "min-h-10 font-normal text-base"), error: "text-base" },
-  card: { gap: "gap-2.5", label: "flex flex-col gap-1 text-sm font-semibold text-text-dim", input: cn(fieldClass, "min-h-8.5 font-normal text-md text-text"), error: "text-sm" },
-} as const;
+/** The app's field (ui/field). */
+const Z = { gap: "gap-4", label: "flex flex-col gap-1.5 text-base font-semibold", input: cn(fieldClass, "min-h-10 font-normal text-base"), error: "text-base" } as const;
 
-export function ItemForm({ draft, setDraft, courses, error, firstRef, size = "panel" }: {
+export function ItemForm({ draft, setDraft, courses, error, firstRef }: {
   draft: Draft; setDraft: React.Dispatch<React.SetStateAction<Draft>>; courses: readonly EnrolledCourse[]; error: string | null;
   firstRef: React.RefObject<HTMLInputElement | null>;
-  size?: keyof typeof SIZES;
 }) {
-  const z = SIZES[size];
+  const z = Z;
   const set = (k: keyof Draft) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) =>
     setDraft((d) => ({ ...d, [k]: e.target.value }));
   return (
@@ -51,8 +48,7 @@ export function ItemForm({ draft, setDraft, courses, error, firstRef, size = "pa
       <label className={z.label}>{FORM_COPY.name}
         <input ref={firstRef} className={z.input} value={draft.title} maxLength={200} onChange={set("title")} data-testid="calendar-field-title" />
       </label>
-      {/* in the card, date and type share a line */}
-      <div className={size === "card" ? "grid grid-cols-2 gap-2.5" : cn("flex flex-col", z.gap)}>
+      <div className={cn("flex flex-col", z.gap)}>
         <label className={z.label}>{FORM_COPY.date}
           <input type="date" className={z.input} value={draft.iso} onChange={set("iso")} data-testid="calendar-field-date" />
         </label>
@@ -68,7 +64,7 @@ export function ItemForm({ draft, setDraft, courses, error, firstRef, size = "pa
         </select>
       </label>
       <label className={z.label}>{FORM_COPY.notes}
-        <textarea className={z.input} rows={size === "card" ? 2 : 3} value={draft.notes} maxLength={2000} onChange={set("notes")} data-testid="calendar-field-notes" />
+        <textarea className={z.input} rows={3} value={draft.notes} maxLength={2000} onChange={set("notes")} data-testid="calendar-field-notes" />
       </label>
       {error && <p role="alert" className={cn("m-0 text-err", z.error)}>{error}</p>}
     </div>
