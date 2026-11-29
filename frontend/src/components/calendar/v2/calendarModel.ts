@@ -27,7 +27,9 @@ export interface CalItem {
   course: string;
   color: string;
   notes: string;
-  raw: Assignment;
+  /** The assignment, with where its date came from ("syllabus", "manual";
+   *  absent for a Google import), which the calendar API returns. */
+  raw: Assignment & { source?: string | null };
   /** No due date yet (undatedOf): `iso` is "" and `day` is not a date. */
   undated?: boolean;
 }

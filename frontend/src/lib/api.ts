@@ -590,8 +590,6 @@ export interface Assignment {
   assignment_type?: string;
   notes?: string;
   google_event_id?: string;
-  /** Where the date came from: "syllabus", "manual"; absent for a Google import. */
-  source?: string | null;
   course_id?: string;
   course_code?: string;
   course_name?: string;
