@@ -83,52 +83,6 @@
   cursor: pointer;
 }
 
-.filterBtn {
-  min-height: 34px;
-  padding: 0 var(--sp-5) 0 var(--sp-6);
-  border-radius: var(--r-md);
-  border: 1px solid var(--border-strong);
-  background: var(--bg-panel);
-  color: var(--text);
-  font: inherit;
-  font-size: var(--fs-sm);
-  font-weight: 600;
-  display: inline-flex;
-  align-items: center;
-  gap: var(--sp-3);
-  cursor: pointer;
-}
-
-.filterBtn svg {
-  transition: transform var(--dur) var(--ease-out);
-}
-
-.filterBtn[aria-expanded="true"] svg {
-  transform: rotate(180deg);
-}
-
-.menuCheck {
-  min-height: 40px;
-  padding: 0 var(--sp-6);
-  border-radius: var(--r-sm);
-  display: flex;
-  align-items: center;
-  gap: var(--sp-4);
-  font-size: var(--fs-base);
-  cursor: pointer;
-}
-
-.menuCheck:hover {
-  background: var(--bg-subtle);
-}
-
-.menuCheck input {
-  width: 18px;
-  height: 18px;
-  margin: 0;
-  accent-color: var(--accent);
-}
-
 .swatch {
   width: 10px;
   height: 10px;
@@ -136,45 +90,6 @@
   border-radius: var(--r-xs);
   background: var(--course);
   display: inline-block;
-}
-
-.more {
-  position: relative;
-}
-
-.menu {
-  position: absolute;
-  right: 0;
-  top: calc(100% + var(--sp-3));
-  z-index: var(--z-popover);
-  min-width: 240px;
-  padding: var(--sp-3);
-  border-radius: var(--r-md);
-  border: 1px solid var(--border);
-  background: var(--bg-panel);
-  box-shadow: var(--shadow-lg);
-  display: flex;
-  flex-direction: column;
-  transform-origin: top right;
-  animation: menuIn var(--dur-fast) var(--ease-out) both;
-}
-
-.menuItem {
-  min-height: 40px;
-  padding: 0 var(--sp-6);
-  border: 0;
-  border-radius: var(--r-sm);
-  background: transparent;
-  color: var(--text);
-  font: inherit;
-  font-size: var(--fs-base);
-  text-align: left;
-  cursor: pointer;
-}
-
-.menuItem:hover,
-.menuItem:focus-visible {
-  background: var(--bg-subtle);
 }
 
 .menuNote {
@@ -455,6 +370,27 @@
   display: flex;
   align-items: center;
   gap: var(--sp-4);
+}
+
+/* Google Calendar's "Connected": a dot and the word, never colour alone. */
+.status {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: 2px var(--sp-4);
+  border-radius: var(--r-full);
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.status i {
+  width: 6px;
+  height: 6px;
+  border-radius: var(--r-full);
+  background: currentColor;
 }
 
 .cardTitle {
@@ -1169,15 +1105,10 @@ textarea.input {
 /* ── motion ───────────────────────────────────────────────────────────────
    Each says what changed: a view or period arrives (from the side the arrows
    moved, --enter-x), a menu grows out of its button, the item panel slides
-   in from the edge it lives on. All short, ease-out, enter only; the
+   in from the edge it lives on (the header menus are ui/Menu's). All short, ease-out, enter only; the
    app-wide reduced-motion reset and the rule below turn them off. */
 @keyframes viewIn {
   from { opacity: 0; transform: translate(var(--enter-x, 0), 6px); }
-  to { opacity: 1; transform: none; }
-}
-
-@keyframes menuIn {
-  from { opacity: 0; transform: scale(0.96) translateY(-4px); }
   to { opacity: 1; transform: none; }
 }
 
@@ -1207,28 +1138,23 @@ textarea.input {
 }
 
 .iconBtn,
-.filterBtn,
-.menuItem,
 .moreBtn {
   transition: background-color var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out),
     transform var(--dur-instant) var(--ease-out);
 }
 
-.iconBtn:active,
-.filterBtn:active {
+.iconBtn:active {
   transform: scale(0.96);
 }
 
 @media (prefers-reduced-motion: reduce) {
   .viewEnter,
   .panel,
-  .scrim,
-  .menu {
+  .scrim {
     animation: none;
   }
 
-  .iconBtn:active,
-  .filterBtn:active {
+  .iconBtn:active {
     transform: none;
   }
 }

@@ -14,5 +14,5 @@ export { EmptyState, type EmptyStateProps } from "./EmptyState";
 export { Switch } from "./Switch";
 export { Tooltip } from "./Tooltip";
 export { PanelModal, type PanelModalProps } from "./PanelModal";
-export { Menu, MenuTrigger, MenuContent, MenuItem, MenuRadioGroup, MenuRadioItem, MenuGroup, MenuSeparator } from "./Menu";
+export { Menu, MenuTrigger, MenuContent, MenuItem, MenuCheckboxItem, MenuRadioGroup, MenuRadioItem, MenuGroup, MenuSeparator } from "./Menu";
 export { fieldClass } from "./field";

@@ -10,6 +10,7 @@ import fs from "node:fs";
 import path from "node:path";
 import React from "react";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const { flags, api } = vi.hoisted(() => ({
@@ -126,12 +127,13 @@ describe("Agenda (the default)", () => {
     expect(screen.queryByTestId("calendar-panel")).toBeNull();
   });
 
-  it("the course filter also lists and hides a course that has only undated assignments", () => {
+  it("the course filter also lists and hides a course that has only undated assignments", async () => {
+    const user = userEvent.setup();
     const undated = { ...a("read", "Reading response", "", "ma"), due_date: null } as unknown as Assignment;
     renderCalendar({ assignments: [a("hw7", "HW 7", "2026-03-12", "cs"), undated] });
     expect(screen.getByTestId("calendar-undated")).toBeTruthy();
-    fireEvent.click(screen.getByTestId("calendar-courses"));
-    fireEvent.click(screen.getByTestId("calendar-course-ma"));
+    await user.click(screen.getByTestId("calendar-courses"));
+    await user.click(screen.getByTestId("calendar-course-ma"));
     expect(screen.queryByTestId("calendar-undated")).toBeNull();
   });
 
@@ -149,30 +151,85 @@ describe("Agenda (the default)", () => {
     expect(screen.getByTestId("calendar-undated")).toBeTruthy();
   });
 
-  it("the course filter is one dropdown: untick a course to hide it, All courses brings it back, Escape closes it", () => {
+  it("the course filter is one dropdown: untick a course to hide it, All courses brings it back, Escape closes it", async () => {
+    const user = userEvent.setup();
     renderCalendar();
     const button = screen.getByTestId("calendar-courses");
     expect(button.textContent).toBe(CALENDAR_COPY.allCourses);
     expect(screen.queryByTestId("calendar-courses-menu")).toBeNull();
-    fireEvent.click(button);
+    await user.click(button);
     expect(button.getAttribute("aria-expanded")).toBe("true");
-    const ma = screen.getByTestId("calendar-course-ma") as HTMLInputElement;
-    expect(ma.checked).toBe(true);
-    fireEvent.click(ma);
-    expect(ma.checked).toBe(false);
+    expect(screen.getByRole("menu")).toBe(screen.getByTestId("calendar-courses-menu"));
+    const ma = screen.getByTestId("calendar-course-ma");
+    expect(ma.getAttribute("role")).toBe("menuitemcheckbox");
+    expect(ma.getAttribute("aria-checked")).toBe("true");
+    await user.click(ma);
+    // A tick keeps the list open, so several can be toggled in a row.
+    expect(screen.getByTestId("calendar-courses-menu")).toBeTruthy();
+    expect(screen.getByTestId("calendar-course-ma").getAttribute("aria-checked")).toBe("false");
+    expect(screen.getByTestId("calendar-course-all").getAttribute("aria-checked")).toBe("false");
     expect(screen.queryByTestId("calendar-item-q4")).toBeNull();
     expect(button.textContent).toBe("CS 112"); // one course left: its name
-    fireEvent.click(screen.getByTestId("calendar-course-all"));
+    await user.click(screen.getByTestId("calendar-course-all"));
     expect(screen.getByTestId("calendar-item-q4")).toBeTruthy();
     expect(button.textContent).toBe(CALENDAR_COPY.allCourses);
-    fireEvent.keyDown(document, { key: "Escape" });
+    await user.keyboard("{Escape}");
     expect(screen.queryByTestId("calendar-courses-menu")).toBeNull();
     expect(document.activeElement).toBe(button);
+  });
+
+  it("the header's controls are one height: the view switch's", () => {
+    renderCalendar();
+    for (const id of ["calendar-courses", "calendar-import-syllabus", "calendar-more"]) {
+      expect(screen.getByTestId(id).className, id).toContain("h-8.5");
+    }
   });
 
   it("no subtitle under the title", () => {
     renderCalendar();
     expect(screen.queryByText(/due this week/)).toBeNull();
+  });
+});
+
+describe("the Google Calendar card", () => {
+  const onGoogle = (x: Assignment) => ({ ...x, google_event_id: `g-${x.id}` }) as Assignment;
+
+  it("not connected: what it does, and a Connect button its own size", async () => {
+    const user = userEvent.setup();
+    const props = renderCalendar();
+    const card = screen.getByTestId("calendar-google-card");
+    expect(within(card).queryByTestId("calendar-google-status")).toBeNull();
+    expect(within(card).getByTestId("calendar-google-text").textContent).toBe(CALENDAR_COPY.googleOff);
+    const connect = within(card).getByTestId("calendar-google-connect");
+    expect(connect.className).toContain("self-start");
+    await user.click(connect);
+    expect(props.onConnectGoogle).toHaveBeenCalled();
+  });
+
+  it("connected: says Connected and how many dates are on Google, and sends the rest", async () => {
+    const user = userEvent.setup();
+    let finish!: () => void;
+    const onSyncGoogle = vi.fn(() => new Promise<void>((r) => { finish = r; }));
+    renderCalendar({ googleConnected: true, onSyncGoogle, assignments: [onGoogle(ASSIGNMENTS[0]), onGoogle(ASSIGNMENTS[1]), ...ASSIGNMENTS.slice(2)] });
+    const card = screen.getByTestId("calendar-google-card");
+    expect(within(card).getByTestId("calendar-google-status").textContent).toBe(CALENDAR_COPY.connected);
+    expect(within(card).getByTestId("calendar-google-text").textContent).toBe(CALENDAR_COPY.googleSomeOn(2, 7));
+    const sync = within(card).getByTestId("calendar-google-sync");
+    expect(sync.textContent).toBe(CALENDAR_COPY.addToGoogle(5));
+    await user.click(sync);
+    expect(onSyncGoogle).toHaveBeenCalledTimes(1);
+    expect(sync.textContent).toBe(CALENDAR_COPY.adding);
+    expect((sync as HTMLButtonElement).disabled).toBe(true);
+    await act(async () => { finish(); });
+    expect(sync.textContent).toBe(CALENDAR_COPY.addToGoogle(5));
+    expect((sync as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("connected and everything sent: up to date, no button", () => {
+    renderCalendar({ googleConnected: true, assignments: ASSIGNMENTS.map(onGoogle) });
+    const card = screen.getByTestId("calendar-google-card");
+    expect(within(card).getByTestId("calendar-google-text").textContent).toBe(CALENDAR_COPY.googleAllOn(7));
+    expect(within(card).queryByTestId("calendar-google-sync")).toBeNull();
   });
 });
 
@@ -319,22 +376,35 @@ describe("the item panel", () => {
   });
 
   it("a More action that only closes the menu hands focus back to More; Add a date's panel returns it there", async () => {
+    const user = userEvent.setup();
     const props = renderCalendar();
     const more = screen.getByTestId("calendar-more");
-    fireEvent.click(more);
-    fireEvent.click(screen.getByRole("button", { name: CALENDAR_COPY.exportCsv }));
+    await user.click(more);
+    await user.click(screen.getByRole("menuitem", { name: CALENDAR_COPY.exportCsv }));
     expect(props.onExportCsv).toHaveBeenCalled();
-    expect(document.activeElement).toBe(more);
-    fireEvent.click(more);
-    fireEvent.click(screen.getByTestId("calendar-add-date"));
-    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    await waitFor(() => expect(document.activeElement).toBe(more));
+    await user.click(more);
+    await user.click(screen.getByTestId("calendar-add-date"));
+    // The panel keeps focus: the closing menu does not take it back to More.
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("heading", { name: PANEL_COPY.newTitle })));
+    await user.keyboard("{Escape}");
     await waitFor(() => expect(document.activeElement).toBe(more));
   });
 
+  it("Disconnect in More asks twice: the first click arms it and keeps the menu open", async () => {
+    const user = userEvent.setup();
+    const props = renderCalendar({ googleConnected: true });
+    await user.click(screen.getByTestId("calendar-more"));
+    await user.click(screen.getByTestId("calendar-disconnect-google"));
+    expect(props.onDisconnectGoogle).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId("calendar-more-menu")).toBeTruthy();
+  });
+
   it("More → Add a date saves a new one; Google sends one when connected", async () => {
+    const user = userEvent.setup();
     renderCalendar({ googleConnected: true });
-    fireEvent.click(screen.getByTestId("calendar-more"));
-    fireEvent.click(screen.getByTestId("calendar-add-date"));
+    await user.click(screen.getByTestId("calendar-more"));
+    await user.click(screen.getByTestId("calendar-add-date"));
     const panel = screen.getByTestId("calendar-panel");
     expect(within(panel).getByRole("heading", { name: PANEL_COPY.newTitle })).toBeTruthy();
     await act(async () => { fireEvent.click(within(panel).getByTestId("calendar-panel-save")); });
