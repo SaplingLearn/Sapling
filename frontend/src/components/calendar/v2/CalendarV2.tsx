@@ -82,8 +82,10 @@ export interface CalendarV2Props {
 
 /** The header's 34px controls, beside the view switch (Toggle's small size). */
 const HEADER_BTN = "h-8.5";
-/** A 34px square icon button (More, the period arrows). */
+/** A 34px square icon button (More). */
 const ICON_BTN = `${HEADER_BTN} w-8.5 p-0 justify-center`;
+/** A period arrow: round and borderless beside Today, as a calendar app's. */
+const STEP_BTN = "size-8.5 p-0 justify-center rounded-full text-text-dim hover:text-text";
 
 function MoreMenu(p: Pick<CalendarV2Props, "googleConnected" | "importingGoogle" | "disconnectArmed" | "onConnectGoogle" | "onSyncGoogle" | "onViewGoogleEvents" | "onDisconnectGoogle" | "onExportCsv"> & { onAdd: (from: HTMLElement | null) => void }) {
   const button = React.useRef<HTMLButtonElement>(null);
@@ -378,10 +380,11 @@ export function CalendarV2(props: CalendarV2Props) {
               <div className={styles.toolbar}>
                 {/* the period's name on the left; back, Today, forward on the right */}
                 <h2 ref={periodHeading} tabIndex={-1} className={styles.periodTitle} aria-live="polite" data-testid="calendar-period">{title}</h2>
-                <div className={`${styles.toolbarEnd} ${styles.stepper}`}>
-                  <Button size="sm" className={ICON_BTN} aria-label={CALENDAR_COPY.prev[view]} onClick={() => period.step(-1)} data-testid="calendar-prev"><Icon name="chevron-left" size={14} /></Button>
-                  <Button size="sm" className={HEADER_BTN} onClick={() => period.setCursor(today)} data-testid="calendar-today">{CALENDAR_COPY.today}</Button>
-                  <Button size="sm" className={ICON_BTN} aria-label={CALENDAR_COPY.next[view]} onClick={() => period.step(1)} data-testid="calendar-next"><Icon name="chevron-right" size={14} /></Button>
+                {/* as a calendar app: Today, then round borderless arrows */}
+                <div className="ml-auto -mr-1.5 flex items-center gap-1">
+                  <Button size="sm" className={`${HEADER_BTN} mr-1.5 px-3.5`} onClick={() => period.setCursor(today)} data-testid="calendar-today">{CALENDAR_COPY.today}</Button>
+                  <Button variant="ghost" size="sm" className={STEP_BTN} aria-label={CALENDAR_COPY.prev[view]} onClick={() => period.step(-1)} data-testid="calendar-prev"><Icon name="chevron-left" size={14} /></Button>
+                  <Button variant="ghost" size="sm" className={STEP_BTN} aria-label={CALENDAR_COPY.next[view]} onClick={() => period.step(1)} data-testid="calendar-next"><Icon name="chevron-right" size={14} /></Button>
                 </div>
               </div>
             )}

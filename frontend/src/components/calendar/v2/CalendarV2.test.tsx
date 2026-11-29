@@ -243,7 +243,7 @@ describe("Month, Week and Semester", () => {
     fireEvent.click(screen.getByTestId("calendar-view-month"));
     expect(screen.getByTestId("calendar-period").textContent).toBe("March 2026");
     // the month's name leads; the arrows and Today follow it
-    const order = ["calendar-period", "calendar-prev", "calendar-today", "calendar-next"].map((id) => screen.getByTestId(id));
+    const order = ["calendar-period", "calendar-today", "calendar-prev", "calendar-next"].map((id) => screen.getByTestId(id));
     for (let i = 1; i < order.length; i++) {
       expect(order[i - 1].compareDocumentPosition(order[i]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     }
