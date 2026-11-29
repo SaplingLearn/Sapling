@@ -183,12 +183,13 @@ function DayCellView({ cell, onOpen, onMore, week = false }: {
   const shown = week ? cell.items : cell.items.slice(0, PILLS_SHOWN);
   const hidden = cell.items.length - shown.length;
   const cls = [styles.cell, week ? styles.weekCell : "", cell.weekend ? styles.cellWeekend : "", cell.today ? styles.cellToday : ""].join(" ");
-  const num = [styles.num, cell.today ? styles.numToday : !cell.inMonth ? styles.numOut : cell.past ? styles.numPast : ""].join(" ");
+  // Today is marked by its cell alone (CalendarV2.module.css .cellToday): its date reads like any other.
+  const num = [styles.num, !cell.inMonth ? styles.numOut : cell.past ? styles.numPast : ""].join(" ");
   return (
     <div className={cls} data-testid={`calendar-day-${cell.iso}`} aria-current={cell.today ? "date" : undefined}>
       <div className={styles.cellHead}>
         <span className={num}>{week ? `${weekdayShort(cell.day)} ${cell.day.getDate()}` : cell.day.getDate()}</span>
-        {cell.today && <span className={styles.todayWord}>{VIEWS_COPY.today}</span>}
+        {cell.today && <span className="sr-only">{VIEWS_COPY.today}</span>}
       </div>
       {shown.map((it) => <Pill key={it.id} item={it} onOpen={onOpen} />)}
       {hidden > 0 && (

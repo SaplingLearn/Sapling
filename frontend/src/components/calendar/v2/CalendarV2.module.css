@@ -438,11 +438,11 @@
   background: color-mix(in srgb, var(--bg-subtle) 40%, var(--bg-panel));
 }
 
-/* Today: a faint wash of the accent behind the column (its date already
-   wears the filled badge). An outline here was clipped by the grid's
+/* Today: a wash of the accent behind its cell, and nothing else (its date
+   reads like any other). An outline here was clipped by the grid's
    rounded, overflow-hidden edge on the first and last columns. */
 .cellToday {
-  background: color-mix(in srgb, var(--accent) 8%, var(--bg-panel));
+  background: color-mix(in srgb, var(--accent) 12%, var(--bg-panel));
 }
 
 .cellHead {
@@ -470,18 +470,6 @@
 .numPast {
   color: var(--text-dim);
   font-weight: 400;
-}
-
-.numToday {
-  background: var(--accent);
-  color: var(--accent-fg);
-  padding: 0 var(--sp-3);
-}
-
-.todayWord {
-  font-size: var(--fs-sm);
-  font-weight: 700;
-  color: var(--accent);
 }
 
 /* An item on a grid (a Month/Week pill, a Semester card) is a see-through
