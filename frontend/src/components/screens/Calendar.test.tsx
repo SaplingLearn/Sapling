@@ -33,6 +33,7 @@ const EM_DASH = "—"; // WeekView's empty-day filler
 type Kids = { children?: React.ReactNode };
 vi.mock("framer-motion", () => ({
   AnimatePresence: ({ children }: Kids) => <>{children}</>,
+  LayoutGroup: ({ children }: Kids) => <>{children}</>,
   motion: new Proxy(
     {},
     { get: () => ({ children }: Kids) => <div>{children}</div> },
