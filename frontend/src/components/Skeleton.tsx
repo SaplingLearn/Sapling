@@ -223,27 +223,21 @@ export function DashboardSkeleton() {
   );
 }
 
-export function CalendarMonthSkeleton() {
-  const weekdays = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+/** The calendar while its dates load: the Agenda's rows (date, title, countdown). */
+export function CalendarAgendaSkeleton() {
   return (
-    <div className="py-5 px-8">
-      <div className="grid grid-cols-[repeat(7,_1fr)] gap-1 mb-1">
-        {weekdays.map(d => (
-          <div key={d} className="label-micro p-1.5">{d}</div>
-        ))}
-      </div>
-      <div className="grid grid-cols-[repeat(7,_1fr)] gap-1">
-        {Array.from({ length: 42 }).map((_, i) => (
-          <div
-            key={i}
-            className="card p-2 min-h-24 flex flex-col gap-1.5"
-          >
-            <Skeleton width={16} height={11} />
-            {i % 3 === 0 && <Skeleton width="80%" height={10} />}
-            {i % 5 === 0 && <Skeleton width="60%" height={10} />}
+    <div className="py-6 px-8 flex flex-col gap-3" data-testid="calendar-skeleton">
+      <Skeleton width={160} height={18} />
+      {Array.from({ length: 6 }).map((_, i) => (
+        <div key={i} className="card p-4 flex items-center gap-4">
+          <Skeleton width={36} height={36} radius="var(--r-sm)" />
+          <div className="flex-1 flex flex-col gap-2">
+            <Skeleton width={i % 2 ? "40%" : "55%"} height={14} />
+            <Skeleton width="20%" height={10} />
           </div>
-        ))}
-      </div>
+          <Skeleton width={72} height={12} />
+        </div>
+      ))}
     </div>
   );
 }
