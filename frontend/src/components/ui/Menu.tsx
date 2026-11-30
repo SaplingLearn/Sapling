@@ -104,6 +104,28 @@ export const MenuRadioItem = React.forwardRef<
   );
 });
 
+/** An on/off choice in a menu: a box (ticked when on) before its label.
+ *  Choosing one closes the menu unless `onSelect` calls preventDefault, which
+ *  is how a filter list stays open while several are toggled. */
+export const MenuCheckboxItem = React.forwardRef<
+  HTMLDivElement,
+  React.ComponentPropsWithoutRef<typeof DropdownMenu.CheckboxItem>
+>(function MenuCheckboxItem({ className, children, ...rest }, ref) {
+  return (
+    <DropdownMenu.CheckboxItem ref={ref} className={cn(ITEM, "group whitespace-nowrap", className)} {...rest}>
+      <span
+        aria-hidden="true"
+        className="grid place-items-center size-4 shrink-0 rounded-xs border border-border-strong bg-bg-panel group-data-[state=checked]:bg-accent group-data-[state=checked]:border-accent"
+      >
+        <svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="var(--accent-fg)" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="hidden group-data-[state=checked]:block">
+          <path d="M2 5.2 4.1 7.3 8 3" />
+        </svg>
+      </span>
+      {children}
+    </DropdownMenu.CheckboxItem>
+  );
+});
+
 export function MenuSeparator({ className }: { className?: string }) {
   return <DropdownMenu.Separator className={cn("h-px my-1 mx-1.5 bg-border", className)} />;
 }

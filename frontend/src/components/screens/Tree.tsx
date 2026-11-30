@@ -23,6 +23,7 @@ import { listAttempts } from "@/lib/quiz/api";
 import { relativeStudied } from "@/lib/quiz/relativeTime";
 import type { AttemptSummary } from "@/lib/quiz/types";
 import { deleteButtonStyle, highlightIdFor, selectedCourseIdOf } from "./treeHelpers";
+import { TIER_COLOR } from "@/lib/mastery";
 
 type Tier = "all" | "mastered" | "learning" | "struggling" | "unexplored";
 
@@ -50,11 +51,12 @@ function attemptTime(a: AttemptSummary): number {
   return Number.isNaN(t) ? 0 : t;
 }
 
+// The legend's own words; the colours are lib/mastery's one set.
 const TIER_META: Record<Exclude<Tier, "all">, { label: string; color: string }> = {
-  mastered: { label: "Mastered", color: "var(--state-mastery)" },
-  learning: { label: "Learning", color: "var(--state-progress)" },
-  struggling: { label: "Struggling", color: "var(--state-struggle)" },
-  unexplored: { label: "Unexplored", color: "var(--state-neutral)" },
+  mastered: { label: "Mastered", color: TIER_COLOR.mastered },
+  learning: { label: "Learning", color: TIER_COLOR.learning },
+  struggling: { label: "Struggling", color: TIER_COLOR.struggling },
+  unexplored: { label: "Unexplored", color: TIER_COLOR.unexplored },
 };
 
 export function Tree() {

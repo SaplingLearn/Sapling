@@ -110,6 +110,13 @@
   --color-grade-c: var(--grade-c);
   --color-grade-d: var(--grade-d);
   --color-grade-f: var(--grade-f);
+  --color-text-on-fill: var(--text-on-fill);
+  --color-scrim: var(--scrim);
+  --color-focus-ring: var(--focus-ring);
+  --color-focus-halo: var(--focus-halo);
+  --color-tool-quiz: var(--tool-quiz);
+  --color-tool-quiz-soft: var(--tool-quiz-soft);
+  --color-series-compare: var(--series-compare);
 
   --color-moss-900: var(--moss-900);
   --color-moss-700: var(--moss-700);

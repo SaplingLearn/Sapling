@@ -1,6 +1,6 @@
 # Menu
 
-A dropdown of actions or one choice (Radix DropdownMenu: arrow keys, typeahead, Escape, focus return). Never hand-build `role="menu"`.
+A dropdown of actions, one choice, or several on/off choices (Radix DropdownMenu: arrow keys, typeahead, Escape, focus return). Never hand-build `role="menu"`.
 
 ```tsx
 import { Menu } from "@/components/ui";
@@ -53,10 +53,17 @@ import { Menu } from "@/components/ui";
 | `asChild`? | `boolean` |  |  |
 | `check`? | `ReactNode` |  |  |
 
+### MenuCheckboxItem
+
+| Prop | Type | Default | Notes |
+| --- | --- | --- | --- |
+| `asChild`? | `boolean` |  |  |
+
 ## States
 
 - Actions
 - Closed
 - Radio Choice
+- Checkbox Choices
 
 Source: `frontend/src/components/ui/Menu.tsx`. The preview is a static render of its Storybook stories, styled by `components/bundle.css`; build with the classes it shows.

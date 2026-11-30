@@ -65,6 +65,7 @@ export function CustomSelect<T extends string = string>({
   const [open, setOpen] = useState(false);
   const [highlighted, setHighlighted] = useState(-1);
   const wrapperRef = useRef<HTMLDivElement | null>(null);
+  const buttonRef = useRef<HTMLButtonElement | null>(null);
   const listboxId = useId();
   // Opens downward unless there isn't room there and there is more above.
   const [place, setPlace] = useState<{ up: boolean; max: number }>({ up: false, max: LIST_MAX });
@@ -153,10 +154,21 @@ export function CustomSelect<T extends string = string>({
   return (
     <div
       ref={wrapperRef}
+      // An Escape inside an open list closes the list and stops here, before
+      // a modal around it (Dialog, Sheet) takes it as "close me" and drops
+      // what was being edited. Focus goes back to the trigger.
+      onKeyDown={(e) => {
+        if (!open || e.key !== "Escape") return;
+        e.preventDefault();
+        e.stopPropagation();
+        setOpen(false);
+        buttonRef.current?.focus();
+      }}
       className={cn(className, "relative inline-block")}
       style={{ ...style }}
     >
       <button
+        ref={buttonRef}
         type="button"
         aria-haspopup="listbox"
         aria-expanded={open}

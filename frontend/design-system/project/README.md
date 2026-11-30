@@ -56,8 +56,41 @@ Do not use: gradient text, purple-to-blue gradients, neon or cyan accents, "AI-p
 - `--font-gummi`: font plumbing (see Type)
 - `--medium-stroke`: font plumbing (see Type)
 - `--font-inter`: font plumbing (see Type)
+- `--sp-1`: not a token this format holds
+- `--sp-2`: not a token this format holds
+- `--sp-3`: not a token this format holds
+- `--sp-4`: not a token this format holds
+- `--sp-5`: not a token this format holds
+- `--sp-6`: not a token this format holds
+- `--sp-7`: not a token this format holds
+- `--sp-8`: not a token this format holds
+- `--sp-9`: not a token this format holds
+- `--sp-10`: not a token this format holds
+- `--sp-11`: not a token this format holds
+- `--sp-12`: not a token this format holds
+- `--sp-13`: not a token this format holds
+- `--sp-14`: not a token this format holds
+- `--sp-15`: not a token this format holds
+- `--sp-16`: not a token this format holds
+- `--sp-20`: not a token this format holds
+- `--sp-24`: not a token this format holds
+- `--sp-28`: not a token this format holds
+- `--sp-32`: not a token this format holds
+- `--z-base`: not a token this format holds
+- `--z-raised`: not a token this format holds
+- `--z-sticky`: not a token this format holds
+- `--z-popover`: not a token this format holds
+- `--z-overlay`: not a token this format holds
+- `--z-modal`: not a token this format holds
+- `--z-toast`: not a token this format holds
 - `--ease`: motion
 - `--dur-fast`: motion
 - `--dur`: motion
 - `--dur-slow`: motion
+- `--ease-out`: motion
+- `--ease-in`: motion
+- `--ease-in-out`: motion
+- `--ease-emphasized`: motion
+- `--dur-instant`: motion
+- `--dur-slower`: motion
 - Components are static renders of their stories, not a live bundle.
