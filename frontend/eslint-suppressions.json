@@ -250,11 +250,6 @@
       "count": 2
     }
   },
-  "src/components/screens/Calendar.tsx": {
-    "no-restricted-syntax": {
-      "count": 18
-    }
-  },
   "src/components/screens/Dashboard.tsx": {
     "no-restricted-syntax": {
       "count": 14
