@@ -829,7 +829,11 @@ def test_bad_signature_is_the_generic_401(client, happy, monkeypatch, method, ro
     elif case == "stale":
         headers = _signed(method, target, body, ts=now - 301)
     elif case == "future":
-        headers = _signed(method, target, body, ts=now + 301)
+        # A minute past the window, not one second: the server reads the clock
+        # after `now` was taken, so `now + 301` is back inside the window once
+        # the second rolls over (the exact edge is pinned with a fixed clock in
+        # test_signature_window_is_300_seconds).
+        headers = _signed(method, target, body, ts=now + 360)
     elif case == "non_integer_ts":
         headers[TIMESTAMP_HEADER] = f"{now}.5"
     elif case == "wrong_method":
