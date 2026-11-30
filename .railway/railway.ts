@@ -191,6 +191,8 @@ const FLAG_KILL_SWITCHES = [
   "course_setup",
   // the calendar redesign (frontend only; shared so the switch reads the same everywhere)
   "calendar_v2",
+  // the "What's clicking?" feedback pulse (frontend only; shared like calendar_v2)
+  "feedback_pulse",
   "quiz_planned_questions",
   "quiz_item_gates",
   "quiz_misconceptions",
