@@ -138,21 +138,24 @@ test.describe("the Library matches the design handoff in a browser", () => {
     //    same values. Reading the CSSOM rather than hovering every element
     //    keeps this off the flaky path: a class whose only instance happens to
     //    be scrolled out or covered would otherwise fail for no design reason.
-    //    Since the Tailwind migration the stylesheet sits inside
-    //    `@layer components`, so walk into grouping rules (@layer, @media)
-    //    and read each style rule's own selector; a layer block's cssText
-    //    holds every rule in it, and matching that text once kept only the
-    //    first class and failed every later one (main's e2e, since #935).
+    //
+    //    The walk descends into grouping rules. globals.css imports the file
+    //    as `layer(components)`, so in the browser every rule of it sits
+    //    inside ONE top-level `@layer components { … }` block, never at the
+    //    top of a sheet. Each `.sapHover*` rule is recorded under its own
+    //    selector with its own text: a block's `cssText` is the whole block,
+    //    so matching on that finds only the first class in it and would
+    //    "confirm" that class's colour against every other rule's.
     const live = await page.evaluate(() => {
       const out: Record<string, string> = {};
-      const walk = (rules: CSSRuleList) => {
-        for (const rule of [...rules]) {
-          if (rule instanceof CSSStyleRule) {
-            const m = /\.(sapHover\w*):hover/.exec(rule.selectorText);
-            if (m) out[m[1]] = rule.cssText;
-          } else if ("cssRules" in rule && (rule as CSSGroupingRule).cssRules) {
-            walk((rule as CSSGroupingRule).cssRules);
+      const walk = (rules: CSSRuleList | undefined) => {
+        for (const rule of [...(rules ?? [])]) {
+          const selector = (rule as CSSStyleRule).selectorText;
+          if (selector) {
+            for (const m of selector.matchAll(/\.(sapHover\w*):hover/g)) out[m[1]] = rule.cssText;
           }
+          // @layer, @media, @supports, and rules nested in a style rule.
+          walk((rule as CSSGroupingRule).cssRules);
         }
       };
       for (const sheet of [...document.styleSheets]) {
