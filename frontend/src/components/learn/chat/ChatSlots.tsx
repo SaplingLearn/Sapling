@@ -17,7 +17,9 @@ import { ARTIFACT_PANE_W } from "../tutor/useTutorLayout";
 import { ChatHome } from "./ChatHome";
 import { ChatCourse } from "./ChatCourse";
 import { ArtifactPane } from "./artifacts/ArtifactPane";
-import { courseArtifactsOf, useCourseArtifacts } from "./artifacts/useCourseArtifacts";
+import { courseArtifactsOf, savedOf, useCourseArtifacts } from "./artifacts/useCourseArtifacts";
+import { removeArtifact } from "./artifacts/api";
+import { useSessionSaved } from "../tutor/saved";
 import { sessionArtifacts } from "./artifacts/session";
 import { useArtifactLinks } from "./artifacts/links";
 
@@ -78,6 +80,8 @@ function ArtifactRail({ courseId, starting, closed, materials, ...panel }: React
   const [openId, setOpenId] = useState<string | null>(null);
   const [wide, setWide] = useState(false);
   const held = useCourseArtifacts(userId, courseId);
+  // this session's saved replies, from the store the Save action under each reply writes to
+  const saved = useSessionSaved(panel.sessionId ?? null, useFlag("saved_items") === "on");
   const links = useArtifactLinks(courseId);
   const ladder = !!panel.skillWords;
   const hasMap = React.isValidElement(panel.map) && panel.map.type === SessionMap;
@@ -85,12 +89,16 @@ function ArtifactRail({ courseId, starting, closed, materials, ...panel }: React
   const artifacts = [
     ...sessionArtifacts({ plan: panel.plan, currentNodeId: panel.currentNodeId, skills: panel.skills, starting, ladder, closed, hasMap, materials }),
     ...courseArtifactsOf(held.data, courseId, planIds.size > 0 ? planIds : undefined),
+    ...savedOf(saved.items ?? []),
   ];
   return (
     <ArtifactPane artifacts={artifacts} label="This session" openId={openId} setOpenId={setOpenId} wide={wide} setWide={setWide}
       onClose={() => { setWide(false); panel.onHide(); }} closeTestId="tutor-panel-hide"
-      userId={userId} courseId={courseId} topics={(panel.plan ?? []).map((c) => c.concept_name).filter(Boolean)} links={links}
-      map={hasMap ? panel.map : undefined} word={(s) => tierWord(meterTier(s, ladder), ladder)} onMade={held.refresh} failed={held.data?.failed} />
+      userId={userId} courseId={courseId} sessionId={panel.sessionId} topics={(panel.plan ?? []).map((c) => c.concept_name).filter(Boolean)} links={links}
+      map={hasMap ? panel.map : undefined} word={(s) => tierWord(meterTier(s, ladder), ladder)}
+      onMade={(_note, id) => { held.refresh(); if (id) setOpenId(id); }}
+      onDelete={(a) => (a.kind === "saved" ? saved.remove(a.savedId) : removeArtifact(userId, a).then(held.refresh))}
+      failed={held.data?.failed} />
   );
 }
 

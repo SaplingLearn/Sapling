@@ -9,7 +9,7 @@ import type { AttemptSummary } from "@/lib/quiz/types";
 import type { GuideCard } from "@/lib/studyGuide/types";
 import type { Note } from "@/lib/types";
 import { planRows, sessionArtifacts, type SessionArtifactsInput } from "./session";
-import { courseArtifactsOf, decksOf, guidesOf, notesOf, practiceOf } from "./useCourseArtifacts";
+import { courseArtifactsOf, decksOf, guidesOf, lessonOf, mistakesOf, notesOf, practiceOf, savedOf } from "./useCourseArtifacts";
 import { artifactLinks } from "./links";
 import { artifactMeta, artifactPreview, sortArtifacts, type Artifact } from "./model";
 
@@ -90,5 +90,28 @@ describe("where artifacts link out", () => {
     expect(on.library).toBe("/library");
     const off = artifactLinks("cs", { study: false, quiz: false, library: false });
     expect([off.flashcards, off.quiz, off.newGuide, off.library]).toEqual([null, null, null, null]);
+  });
+});
+
+describe("the backend's artifacts (§13 A154)", () => {
+  it("draws a stored lesson artifact with its stored id, and drops an unknown kind", () => {
+    const row = { id: "a1", course_id: "cs", session_id: null, kind: "trace" as const, title: "", topic: "fact(2)",
+      content: { code: "def f():\n  pass", steps: [{ line: 0, frames: [{ call: "f()", state: "running" }], caption: "Starts." }] }, created_at: "" };
+    expect(lessonOf(row)).toMatchObject({ kind: "trace", id: "made:a1", storedId: "a1", title: "fact(2)", code: "def f():\n  pass" });
+    expect(lessonOf({ ...row, kind: "poster" as never })).toBeNull();
+    // a body missing a list still draws (an empty one), never throws
+    expect(lessonOf({ ...row, kind: "sheet", content: {} })).toMatchObject({ takeaways: [], traps: [] });
+  });
+
+  it("makes one mistake log when there are misses, none otherwise", () => {
+    expect(mistakesOf([])).toEqual([]);
+    const [log] = mistakesOf([{ id: "q:0", concept: "Trees", when: "2026-11-29T10:00:00Z", question: "Q?", yours: "A", right: "B", why: null }]);
+    expect(log.items[0]).toMatchObject({ question: "Q?", yours: "A", right: "B", concept: "Trees" });
+    expect(log.items[0].when).not.toBe("");
+  });
+
+  it("lists saved replies by their own id", () => {
+    expect(savedOf([{ id: "s1", session_id: "ses", course_id: "cs", title: "", content: "Base case first.", created_at: "" }]))
+      .toEqual([{ kind: "saved", id: "saved:s1", savedId: "s1", title: "Saved reply", content: "Base case first.", createdAt: "" }]);
   });
 });

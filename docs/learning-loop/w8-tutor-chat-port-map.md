@@ -1,12 +1,11 @@
 # W8 — The chat-first Tutor: port map
 
-**Status:** first PR (this one): every screen and every artifact viewer, behind `tutor_chat`
-**Branch:** `feat/tutor-chat-shell`, stacked on `feat/learning-loop-reland` (#866)
+**Status:** in #866: every screen, every artifact viewer and the backend behind them, behind `tutor_chat`
+**Spec:** §13 A154 (the lesson artifacts and the mistake log)
 **Design:** the Claude Design project "Sapling Learning Loop", page "Chat-first prototype": the
 board `Chat.dc.html` (click-through) and `Artifacts.dc.html` (every artifact, laid out flat)
 
-Maps the design onto production files, says where each artifact's data comes from, and names
-what the next PRs build. The flag's rollout entry is in [flag-rollout.md](flag-rollout.md#tutor_chat-tutor-redesign--client-visible).
+Maps the design onto production files and says where each artifact's data comes from. The flag's rollout entry is in [flag-rollout.md](flag-rollout.md#tutor_chat-tutor-redesign--client-visible).
 
 ## Principles carried from the design
 
@@ -22,9 +21,11 @@ what the next PRs build. The flag's rollout entry is in [flag-rollout.md](flag-r
   pane: straight edge, pushes the chat over, full screen on demand. On the course page an
   artifact opens full screen (there is no chat beside it to keep).
 - **Link, never copy.** An artifact is a view of something that already exists: the session's
-  plan, the student's own flashcards and notes, their study guides, their quiz attempts, the
-  course's materials. Making flashcards adds to the student's set through the Flashcards
-  generator; a study guide or a practice quiz opens in Study or Quiz. Nothing is stored twice.
+  plan, the student's own flashcards and notes, their study guides, their quiz attempts and
+  saved replies, the course's materials. Making flashcards adds to the student's set through
+  the Flashcards generator; a study guide or a practice quiz opens in Study or Quiz. Nothing is
+  stored twice. The four lesson artifacts are the one new thing stored (`tutor_artifacts`),
+  because nothing else holds them.
 - **Each kind shows only when there is something to show.** No artifact is invented to fill
   the pane; an empty pane says how to get one.
 - **Drawn as the repo draws it.** Every viewer uses the study guide reader's block frame
@@ -49,29 +50,40 @@ what the next PRs build. The flag's rollout entry is in [flag-rollout.md](flag-r
 
 ## Artifacts
 
-| Kind | Viewer | Data in this PR | Next |
-|---|---|---|---|
-| Plan | `SessionViews.tsx` `PlanView` | the session's plan (`panelPlan`, cursor) and skills | — |
-| Session summary | `PlanView` (`summary`) | where each planned concept started (`planStarting`) and is now | — |
-| Concept map | `SessionViews.tsx` `MapView` | `SessionMap` over the rail graph | — |
-| Material | `SessionViews.tsx` `MaterialView` | the course's documents (`useTutorLists` materials) | sections per file need a read |
-| Flashcards | `StudyViews.tsx` `FlashcardsView` | `getFlashcards` (the course's topics); `rateFlashcard` | — |
-| Notes | `StudyViews.tsx` `NotesView` | `listNotes(courseId)`: title, summary, body | — |
-| Study guide | `StudyViews.tsx` `GuideView` | `listGuides` for the course: title, scope, section bars; opens in Study | the reader in the pane |
-| Practice set | `StudyViews.tsx` `PracticeView` | `listAttempts` on the course: score, skill before → after; opens Quiz | — |
-| Mistake log | `StudyViews.tsx` `MistakesView` | none yet: the quiz has no results review (gap G5) | a missed-items read (quiz G5 + loop verdicts) |
-| Worked example | `LessonViews.tsx` `ExampleView` | none yet | an agent slot (spec row first) |
-| Step-through | `LessonViews.tsx` `TraceView` | none yet | an agent slot or code-run frames |
-| Diagram | `LessonViews.tsx` `DiagramView` | none yet | the W4 visual pipeline (`w4-visual-pipeline-spike.md`) |
-| Cheat sheet | `LessonViews.tsx` `SheetView` | none yet | an agent slot over the guide's takeaways |
-| Make something (set-up) | `ArtifactPane.tsx` `MakeSomething` | `generateFlashcards` (topic from the plan, count); links to a new study guide, a practice quiz and Notes | other kinds as they get data |
+| Kind | Viewer | Data |
+|---|---|---|
+| Plan | `SessionViews.tsx` `PlanView` | the session's plan (`panelPlan`, cursor) and skills |
+| Session summary | `SessionViews.tsx` `SummaryView` | where each planned concept started (`planStarting`) and is now, once wrapped up |
+| Concept map | `SessionViews.tsx` `MapView` | `SessionMap` over the rail graph |
+| Material | `SessionViews.tsx` `MaterialView` | the course's documents (`useTutorLists` materials); Learn starts a session on it |
+| Flashcards | `StudyViews.tsx` `FlashcardsView` | `getFlashcards` (one deck per topic); `rateFlashcard` |
+| Notes | `StudyViews.tsx` `NotesView` | `listNotes(courseId)`: title, summary, body |
+| Study guide | `StudyViews.tsx` `GuideView` | `listGuides` (ready, this course): scope, section bars; opens in Study |
+| Practice | `StudyViews.tsx` `PracticeView` | `listAttempts` on the course (in a session, the plan's concepts); opens Quiz |
+| Saved | `StudyViews.tsx` `SavedView` | `saved_items`: this session's saved replies in a session, the course's on the course page |
+| Mistake log | `StudyViews.tsx` `MistakesView` | `GET /api/learn/artifacts/{user}/mistakes`: wrong multiple-choice answers of finished quizzes (A154 b) |
+| Worked example | `LessonViews.tsx` `ExampleView` | `tutor_artifacts`, made by `POST /api/learn/artifacts` (A154 a) |
+| Step-through | `LessonViews.tsx` `TraceView` | the same |
+| Diagram | `LessonViews.tsx` `DiagramView` | the same |
+| Cheat sheet | `LessonViews.tsx` `SheetView` | the same; its traps draw on the mistake log |
+| Make something | `MakeSomething.tsx` | flashcards (`generateFlashcards`) and the four lesson kinds; links to a new study guide, a practice quiz and Notes |
 
-In a session, practice lists only attempts on the plan's concepts. The five "none yet" viewers take the typed shapes in `learn/chat/artifacts/model.ts`, are
-rendered in their tests from fixtures, and are listed nowhere until a source fills them. An
-agent that fills one is a loop change: it follows [contributing.md](contributing.md) §1–§6
-(spec row, flag, slot wiring, function-mode handler, leak check).
+## The backend (A154)
 
-## What this PR does not change
+- `routes/tutor_artifacts.py` at `/api/learn/artifacts`: list, make, delete, mistakes. 404 unless the
+  loop and `tutor_chat` are on; `require_self` first. Making is crisis-screened (surface
+  `tutor_artifact`) and rate-limited (`abuse_limits.TUTOR_ARTIFACT`).
+- `services/tutor_artifacts/`: `generation` (guard, course, shelf, passages, run, guard, store),
+  `store` (🔒 title, topic, content; `PER_COURSE_MAX` per course), `mistakes` (read-only).
+- `agents/tutor_artifact.py`: one text agent on slot `tutor_artifact` (Claude Haiku, effort medium),
+  one JSON object per kind, checked by `models/tutor_artifact.py` in its output validator and
+  sent back once when it does not fit. Function-mode handler: `E2E_TUTOR_ARTIFACTS`.
+- Migration `20261130225430_tutor_artifacts.sql` (bucket A, like `tutor_saved_items`). Wiped and
+  bundled with the account; in the ciphertext oracle's manifest.
+- The integrity guard (A125, surface `tutor_artifacts`) refuses a topic quoting an open check,
+  withholds a made artifact stating one's key (not stored), and drops such a line from the mistake log.
+
+## What it does not change
 
 The loop's state machine, routes and evidence; the check card, hints and verdict; the wrap-up;
 `session_v2` / `course_page_v2` / `new_session_v2` behaviour while `tutor_chat` is off.

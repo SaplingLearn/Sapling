@@ -1482,3 +1482,66 @@ def _study_guide_handler(messages, info) -> ModelResponse:
 
 
 register_function_handler("study_guide", _study_guide_handler)
+
+
+# ── The Tutor's lesson artifacts (§13 A154) ─────────────────────────────────
+#
+# ONE text agent (agents/tutor_artifact.py, task "tutor_artifact") writes every
+# artifact the artifacts pane makes (POST /api/learn/artifacts, request path).
+# It answers with one JSON object of the kind's shape; the kind is read off the
+# task line ("TASK: make A WORKED EXAMPLE..."), so each kind gets its own fixed
+# artifact, valid against models/tutor_artifact.py. Backend contract test:
+# tests/test_e2e_function_handlers.py. Keep in sync.
+
+E2E_TUTOR_ARTIFACTS: dict[str, dict] = {
+    "example": {
+        "title": "[e2e-function-model] Summing a list recursively",
+        "problem": "Find sum([2, 3, 4]) with a recursive function.",
+        "steps": [
+            {"title": "Base case", "math": "sum([]) = 0", "why": "An empty list adds up to nothing."},
+            {"title": "Recursive step", "math": "sum([2, 3, 4]) = 2 + sum([3, 4])", "why": "Take the first item off and sum the rest."},
+            {"title": "Unwind", "math": "2 + (3 + (4 + 0)) = 9", "why": "Each call returns to the one that made it."},
+        ],
+    },
+    "trace": {
+        "title": "[e2e-function-model] fact(2), step by step",
+        "code": "def fact(n):\n    if n == 0:\n        return 1\n    return n * fact(n - 1)",
+        "steps": [
+            {"line": 0, "frames": [{"call": "fact(2)", "state": "running"}], "caption": "fact(2) starts."},
+            {"line": 3, "frames": [{"call": "fact(2)", "state": "waiting"}, {"call": "fact(1)", "state": "running"}], "caption": "fact(2) waits on fact(1)."},
+            {"line": 2, "frames": [{"call": "fact(2)", "state": "waiting"}, {"call": "fact(1)", "state": "waiting"}, {"call": "fact(0)", "state": "returned", "value": "1"}], "caption": "fact(0) is the base case and returns 1."},
+        ],
+    },
+    "diagram": {
+        "title": "[e2e-function-model] Finding 7: array against linked list",
+        "tracks": [
+            {"label": "Array", "steps": [{"cells": [{"label": "3"}, {"label": "7", "on": True}], "caption": "Index 1 is one jump."}]},
+            {"label": "Linked list", "steps": [
+                {"cells": [{"label": "3", "on": True}, {"label": "7"}], "caption": "Start at the head."},
+                {"cells": [{"label": "3"}, {"label": "7", "on": True}], "caption": "Follow one link."},
+            ]},
+        ],
+        "columns": ["Array", "Linked list"],
+        "rows": [{"label": "Read by index", "cells": ["O(1)", "O(n)"], "emphasis": True},
+                 {"label": "Insert at front", "cells": ["O(n)", "O(1)"]}],
+    },
+    "sheet": {
+        "title": "[e2e-function-model] Recursion cheat sheet",
+        "takeaways": ["Every recursive function needs a base case.", "Each call works on a smaller input."],
+        "columns": [], "rows": [],
+        "traps": [{"title": "No base case", "fix": "Write the base case first, then the step."}],
+    },
+}
+
+_E2E_ARTIFACT_KIND = {
+    "A WORKED EXAMPLE": "example", "A STEP-THROUGH": "trace", "A DIAGRAM": "diagram", "A CHEAT SHEET": "sheet",
+}
+
+
+def _tutor_artifact_handler(messages, info) -> ModelResponse:
+    task = _last_user_prompt_text(messages)
+    kind = next((k for marker, k in _E2E_ARTIFACT_KIND.items() if f"TASK: make {marker}" in task), "example")
+    return ModelResponse(parts=[TextPart(content=json.dumps(E2E_TUTOR_ARTIFACTS[kind]))])
+
+
+register_function_handler("tutor_artifact", _tutor_artifact_handler)

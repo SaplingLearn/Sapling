@@ -1,0 +1,115 @@
+"""Make one lesson artifact (learning-loop spec §13 A154): a worked example, a
+step-through, a diagram or a cheat sheet, written by the `tutor_artifact`
+agent from the course's own passages and stored in `tutor_artifacts`.
+
+The order is the flashcard generator's (services/flashcards/generation.py):
+the integrity guard on what the student typed first (text quoting an open
+loop check never reaches the model), then the course and the shelf, then the
+grounding reads, the run, the guard on what came back (an artifact stating an
+open check's key is withheld and not stored), and the write.
+"""
+from __future__ import annotations
+
+import logging
+
+from agents._run import run_agent_sync
+from agents.tutor_artifact import KIND_SPECS, ArtifactDeps, tutor_artifact_agent
+from agents.usage import record_agent_usage
+from models.tutor_artifact import KINDS, parse_artifact
+from services import integrity_guard, rag_service
+from services.academics import COURSE_NOT_ENROLLED_DETAIL, enrolled_offering_for_course
+from services.llm_budget import reraise_budget_refusal
+from services.prompt_safety import wrap_untrusted
+from services.request_context import current_request_id
+from services.tutor_artifacts import store
+from services.tutor_artifacts.errors import TutorArtifactError
+from services.tutor_artifacts.mistakes import mistake_log
+from services.tutor_sessions import session_owned_by
+
+logger = logging.getLogger(__name__)
+
+SURFACE = "tutor_artifacts"
+TOPIC_MAX = 300
+#: Course passages the writer reads, and the quiz mistakes a cheat sheet's traps draw on.
+PASSAGES = 6
+SHEET_MISTAKES = 6
+FAILED_DETAIL = "Couldn't make that just now. Try again."
+
+
+def open_guard(user_id: str, texts: list[str], *, loop_on: bool) -> integrity_guard.Guard:
+    """The A125 guard for this surface: one read of the student's posed items
+    and the check of what they typed; a refusal is a 409 before anything runs."""
+    guard = integrity_guard.open_guard(user_id, surface=SURFACE, texts=texts, active=loop_on,
+                                       request_id=current_request_id())
+    if guard.refused:
+        raise TutorArtifactError(409, integrity_guard.REFUSED_DETAIL)
+    return guard
+
+
+def _passages(user_id: str, course_id: str, topic: str) -> list[str]:
+    """The course passages for the topic, best first. A failed retrieval
+    degrades to none (rag_service logs it): the writer still knows the subject."""
+    found = rag_service.retrieve_chunks_detailed(topic, course_id, k=PASSAGES, user_id=user_id)
+    if found.failed:
+        logger.warning("tutor_artifact: passage retrieval failed; writing without passages")
+    return [str(r.get("chunk_text") or "").strip() for r in found.chunks if r.get("chunk_text")]
+
+
+def _prompt(kind: str, topic: str, passages: list[str], mistakes: list[dict]) -> str:
+    material = [f"The student asked for: {topic}"]
+    if passages:
+        material.append("COURSE PASSAGES:\n" + "\n\n---\n\n".join(passages))
+    if mistakes:
+        material.append("THE STUDENT'S RECENT QUIZ MISTAKES:\n" + "\n".join(
+            f"- {m['question']} They answered {m['yours']}; the answer is {m['right']}." for m in mistakes))
+    envelope = wrap_untrusted("\n\n".join(material), source="the student's request and course material")
+    return f"TASK: make {KIND_SPECS[kind]}\n\nMATERIAL:\n{envelope}"
+
+
+def _served_text(title: str, body: dict) -> str:
+    """Everything the student would read, for the guard's scan."""
+    out: list[str] = [title]
+
+    def walk(value) -> None:
+        if isinstance(value, str):
+            out.append(value)
+        elif isinstance(value, dict):
+            for v in value.values():
+                walk(v)
+        elif isinstance(value, list):
+            for v in value:
+                walk(v)
+
+    walk(body)
+    return "\n".join(out)
+
+
+def make_artifact(user_id: str, *, course_id: str, kind: str, topic: str,
+                  session_id: str | None = None, loop_on: bool) -> dict:
+    topic = (topic or "").strip()[:TOPIC_MAX]
+    if kind not in KINDS:
+        raise TutorArtifactError(422, "Unknown artifact")
+    if not topic:
+        raise TutorArtifactError(422, "Say what the artifact is about")
+    guard = open_guard(user_id, [topic], loop_on=loop_on)
+    if not enrolled_offering_for_course(user_id, course_id):
+        raise TutorArtifactError(404, COURSE_NOT_ENROLLED_DETAIL)
+    store.assert_room(user_id, course_id)
+    if session_id and not session_owned_by(session_id, user_id, allow_pending=False):
+        session_id = None  # a session that is not theirs (or not saved yet) is dropped, never trusted
+    passages = _passages(user_id, course_id, topic)
+    mistakes = mistake_log(user_id, course_id, guard)[:SHEET_MISTAKES] if kind == "sheet" else []
+    try:
+        result = run_agent_sync(tutor_artifact_agent.run(_prompt(kind, topic, passages, mistakes),
+                                                         deps=ArtifactDeps(kind=kind, topic=topic)))
+    except Exception as exc:
+        reraise_budget_refusal(exc)
+        logger.warning("tutor_artifact: the writer failed (kind=%s)", kind, exc_info=True)
+        raise TutorArtifactError(502, FAILED_DETAIL) from exc
+    record_agent_usage(result, feature="tutor_artifact", task="tutor_artifact", user_id=user_id,
+                       session_id=session_id, course_id=course_id)
+    title, body = parse_artifact(kind, result.output, fallback_title=topic)
+    if not guard.screen(_served_text(title, body)):
+        raise TutorArtifactError(409, integrity_guard.WITHHELD_DETAIL)
+    return store.create(user_id, course_id=course_id, session_id=session_id, kind=kind,
+                        title=title, topic=topic, content=body)

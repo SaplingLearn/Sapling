@@ -253,6 +253,12 @@ _CIPHERTEXT_MANIFEST: tuple[tuple[str, str, str], ...] = (
     # #117 a pending tutor session's greeting (the messages.content format);
     # NULL on a tombstone.
     ("tutor_pending_sessions", "session_id", "assistant_reply"),
+    # The Tutor's saved items and lesson artifacts (spec §13 A154).
+    ("tutor_saved_items", "id", "title"),
+    ("tutor_saved_items", "id", "content"),
+    ("tutor_artifacts", "id", "title"),
+    ("tutor_artifacts", "id", "topic"),
+    ("tutor_artifacts", "id", "content"),
 )
 
 

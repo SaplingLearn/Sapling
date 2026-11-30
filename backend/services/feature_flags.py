@@ -397,18 +397,22 @@ REGISTRY: dict[str, FlagDef] = _registry(
     # (services/saved_items.py, table tutor_saved_items). /api/learn/saved
     # 404s while it is off. A loop flag.
     # Tutor redesign (the chat-first Tutor, owner decision 2026-11-30; the Claude
-    # Design boards "Chat-first prototype" and "Every artifact"): New session
-    # and the course page open on one message box, the conversation is drawn
-    # in boxes, and the session panel becomes an artifacts pane that docks
-    # beside the chat (full screen on demand) and opens what the session and
-    # the course already hold. Frontend only, over existing reads. A loop flag.
+    # Design boards "Chat-first prototype" and "Every artifact"; spec §13 A154):
+    # New session and the course page open on one message box, the
+    # conversation is drawn in boxes, and the session panel becomes an
+    # artifacts pane that docks beside the chat (full screen on demand) and
+    # opens what the session and the course already hold, plus the lesson
+    # artifacts and mistake log of /api/learn/artifacts (services/tutor_artifacts,
+    # table tutor_artifacts), which 404s while it is off. A loop flag.
     FlagDef("tutor_chat", ("off", "on"),
             "The chat-first Tutor: New session and the course page start from one "
             "message box with suggestions under it; the tutor's replies sit in "
             "boxes; the session panel becomes Artifacts, a pane that docks beside "
             "the chat or goes full screen and opens the plan, the summary, the "
-            "map, materials, flashcards, notes, study guides and practice "
-            "already saved for the course. Off: the Tutor as before.", True),
+            "map, materials, flashcards, notes, study guides, practice, saved "
+            "replies and the quiz mistake log, and makes worked examples, "
+            "step-throughs, diagrams and cheat sheets on request. Off: the "
+            "Tutor as before and /api/learn/artifacts is a 404.", True),
     # The site-wide "What's clicking?" pulse (frontend/src/components/FeedbackFlow.tsx,
     # mounted in ShellFrame): a 1-5 rating, chips and a note, asked two minutes
     # into a page when lib/feedbackPacing.ts allows. Off: it never opens on its

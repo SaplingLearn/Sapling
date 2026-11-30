@@ -150,6 +150,10 @@ EXPECTED_TEXT_AGENTS = {
     "study_guide_block_agent",
     "study_guide_section_agent",
     "teachback_agent",
+    # The Tutor's lesson artifacts (§13 A154): one JSON object per kind, too deep
+    # for the budget below; models/tutor_artifact.py parses it in the agent's
+    # output validator.
+    "tutor_artifact_agent",
 }
 
 OUTPUT_RETRY_BUDGET = 2  # structured agents: 1 initial + 2 validation retries

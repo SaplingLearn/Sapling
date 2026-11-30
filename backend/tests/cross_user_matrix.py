@@ -207,6 +207,8 @@ ID_SOURCES: dict[str, IdSource] = {
     "set_id": _owned("SELECT id::text FROM flashcard_sets WHERE user_id = %(a)s ORDER BY id LIMIT 1"),
     # /api/learn/saved/{saved_item_id} (the Tutor's Saved tab)
     "saved_item_id": _owned("SELECT id::text FROM tutor_saved_items WHERE user_id = %(a)s ORDER BY id LIMIT 1"),
+    # /api/learn/artifacts/{artifact_id} (the Tutor's lesson artifacts, §13 A154)
+    "artifact_id": _owned("SELECT id::text FROM tutor_artifacts WHERE user_id = %(a)s ORDER BY id LIMIT 1"),
     "node_id": _owned(_NODE),
     "concept_node_id": _owned(_NODE),
     "anchor_node_id": _owned(_NODE),

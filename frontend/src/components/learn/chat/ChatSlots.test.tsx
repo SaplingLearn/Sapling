@@ -28,6 +28,9 @@ vi.mock("@/lib/api", async (orig) => ({ ...(await orig<typeof import("@/lib/api"
   getFlashcards: (...a: unknown[]) => api.getFlashcards(...a), listNotes: (...a: unknown[]) => api.listNotes(...a) }));
 vi.mock("@/lib/studyGuide/api", () => ({ listGuides: (...a: unknown[]) => api.listGuides(...a) }));
 vi.mock("@/lib/quiz/api", () => ({ listAttempts: (...a: unknown[]) => api.listAttempts(...a) }));
+const made = { listArtifacts: vi.fn(), listMistakes: vi.fn() };
+vi.mock("./artifacts/api", async (orig) => ({ ...(await orig<typeof import("./artifacts/api")>()),
+  listArtifacts: (...a: unknown[]) => made.listArtifacts(...a), listMistakes: (...a: unknown[]) => made.listMistakes(...a) }));
 
 import type { EnrolledCourse } from "@/lib/api";
 import type { GraphEdge, GraphNode } from "@/lib/data";
@@ -42,6 +45,8 @@ beforeEach(() => {
   api.listNotes.mockResolvedValue({ notes: [] });
   api.listGuides.mockResolvedValue({ guides: [] });
   api.listAttempts.mockResolvedValue({ attempts: [] });
+  made.listArtifacts.mockResolvedValue({ artifacts: [] });
+  made.listMistakes.mockResolvedValue({ mistakes: [] });
 });
 afterEach(() => {
   cleanup();
@@ -158,6 +163,19 @@ describe("the course page", () => {
     expect(screen.getByTestId("artifact-material")).toBeTruthy();
     fireEvent.click(screen.getByTestId("artifact-pane-back"));
     await waitFor(() => expect(within(screen.getByTestId("artifact-list")).getAllByRole("button").length).toBe(2));
+  });
+
+  it("lists what the Tutor made and the mistake log beside the course's own", async () => {
+    flags.tutor_chat = "on";
+    made.listArtifacts.mockResolvedValue({ artifacts: [{ id: "a1", course_id: "cs", session_id: null, kind: "sheet", title: "Stacks sheet",
+      topic: "stacks", content: { takeaways: ["LIFO."], columns: [], rows: [], traps: [] }, created_at: "" }] });
+    made.listMistakes.mockResolvedValue({ mistakes: [{ id: "q:0", concept: "Stacks", when: null, question: "Pop order?", yours: "A", right: "B", why: null }] });
+    course();
+    fireEvent.click(await screen.findByTestId("chat-course-artifacts-all"));
+    await waitFor(() => expect(screen.getByTestId("artifact-row-made:a1")).toBeTruthy());
+    const ids = within(screen.getByTestId("artifact-list")).getAllByRole("button").map((b) => b.dataset.testid);
+    expect(ids).toEqual(["artifact-row-cards:Trees", "artifact-row-mistakes", "artifact-row-made:a1", "artifact-row-material:d1"]);
+    expect(made.listArtifacts).toHaveBeenCalledWith("u1", "cs");
   });
 
   it("says what each empty section is for", async () => {

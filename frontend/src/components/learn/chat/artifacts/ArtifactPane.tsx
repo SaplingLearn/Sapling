@@ -2,95 +2,48 @@
 // The artifacts pane (`tutor_chat`): it docks beside the conversation with a
 // straight edge and pushes it over, or goes full screen. It lists what the
 // session and the course already hold (each kind only when there is one) and
-// opens one in place. "Make something" adds to what exists: flashcards through
-// the Flashcards generator, a guide or a quiz where they live.
+// opens one in place. "Make something" (MakeSomething.tsx) adds to what exists.
+// A made lesson artifact and a saved reply can be deleted from here.
 import React, { useState } from "react";
 import { cn } from "@/lib/cn";
-import { generateFlashcards, rateFlashcard } from "@/lib/api";
-import { CrisisSupportCard } from "@/components/safety/CrisisSupportCard";
-import type { CrisisSupport } from "@/lib/crisisSupport";
-import { EmptyState, SegmentedControl } from "@/components/ui";
+import { rateFlashcard } from "@/lib/api";
+import { EmptyState } from "@/components/ui";
 import { Icon } from "../../../Icon";
-import { Block, Body, Glyph } from "./Block";
+import { Glyph } from "./Block";
 import { KIND, artifactMeta, artifactPreview, sortArtifacts, type Artifact } from "./model";
 import { ArtifactView, type ArtifactLinks } from "./ArtifactView";
+import { MakeSomething } from "./MakeSomething";
 
 export const PANE_COPY = {
   heading: "Artifacts",
   empty: "Nothing here yet",
   emptyBody: "The plan, flashcards, notes and study guides for this course show up here. Make one below.",
-  make: "Make something",
-  makeLine: "Flashcards are made here from this course. Study guides and quizzes open where they live.",
-  cardsMade: (n: number, topic: string) => `Added ${n} ${n === 1 ? "card" : "cards"} to ${topic}.`,
-  cardsNone: "No cards came back for that topic. Try a narrower one.",
-  cardsFailed: "Couldn't make cards just now. Try again.",
-  withheld: (n: number) => `${n} held back because ${n === 1 ? "it gives" : "they give"} away a check you haven't answered.`,
+  delete: "Delete",
+  confirmDelete: "Delete it?",
+  deleteFailed: "Couldn't delete that. Try again.",
 };
 
-/** "Make something": flashcards here (topic and count, the generator's own
- *  inputs), the other kinds where they are made. */
-function MakeSomething({ userId, courseId, topics, links, onMade }: {
-  userId: string;
-  courseId: string | null;
-  topics: string[];
-  links: ArtifactLinks;
-  onMade: (note: string) => void;
-}) {
-  const [open, setOpen] = useState(false);
-  const [topic, setTopic] = useState(topics[0] ?? "");
-  const [count, setCount] = useState<5 | 10>(5);
-  const [busy, setBusy] = useState(false);
-  const [note, setNote] = useState<string | null>(null);
-  const [crisis, setCrisis] = useState<CrisisSupport | null>(null);
-  const make = () => {
-    if (!topic.trim() || busy) return;
-    setBusy(true); setNote(null);
-    generateFlashcards(userId, topic.trim(), count, undefined, courseId ?? undefined)
-      .then((r) => {
-        if (r.crisis_support) { setCrisis(r.crisis_support); return; }
-        const n = r.flashcards?.length ?? 0;
-        const line = n ? PANE_COPY.cardsMade(n, topic.trim()) : PANE_COPY.cardsNone;
-        const held = r.withheld ? ` ${PANE_COPY.withheld(r.withheld)}` : "";
-        setNote(line + held);
-        if (n) { onMade(line); setOpen(false); }
-      }, () => setNote(PANE_COPY.cardsFailed))
-      .finally(() => setBusy(false));
-  };
-  if (crisis) return <CrisisSupportCard support={crisis} onDismiss={() => setCrisis(null)} />;
+/** A made lesson artifact or a saved reply: the student's own, so theirs to delete. */
+export const deletable = (a: Artifact) => a.kind === "saved" || ("storedId" in a && !!a.storedId);
+
+/** Delete in two clicks: the first asks, the second deletes. */
+function DeleteButton({ onDelete }: { onDelete: () => Promise<void> }) {
+  const [asking, setAsking] = useState(false);
+  const [state, setState] = useState<"idle" | "busy" | "failed">("idle");
   return (
-    <Block tone="accent" glyph="M12 5v14M5 12h14" label={PANE_COPY.make} testId="artifact-make">
-      <Body>
-        <span className="text-md text-text-dim">{PANE_COPY.makeLine}</span>
-        <div className="flex flex-wrap gap-1.5">
-          <button type="button" className={cn("rounded-full border px-3.5 py-1.5 text-sm font-medium", open ? "border-accent bg-accent text-accent-fg" : "border-border bg-bg-subtle text-text-dim hover:text-text")}
-            aria-expanded={open} onClick={() => setOpen((o) => !o)} data-testid="artifact-make-cards">Flashcards</button>
-          {links.newGuide && <a className="rounded-full border border-border bg-bg-subtle px-3.5 py-1.5 text-sm font-medium text-text-dim hover:text-text" href={links.newGuide}>Study guide</a>}
-          {links.quiz && <a className="rounded-full border border-border bg-bg-subtle px-3.5 py-1.5 text-sm font-medium text-text-dim hover:text-text" href={links.quiz}>Practice quiz</a>}
-          <a className="rounded-full border border-border bg-bg-subtle px-3.5 py-1.5 text-sm font-medium text-text-dim hover:text-text" href="/notetaker">Notes</a>
-        </div>
-        {open && (
-          <div className="flex flex-col gap-3 border-t border-border pt-3.5">
-            <strong className="text-md">Topic</strong>
-            {topics.length > 0 && (
-              <div className="flex flex-wrap gap-1.5">
-                {topics.map((t) => (
-                  <button key={t} type="button" aria-pressed={topic === t} onClick={() => setTopic(t)} data-testid={`artifact-make-topic-${t}`}
-                    className={cn("rounded-full border px-3.5 py-1.5 text-sm font-medium", topic === t ? "border-accent bg-accent text-accent-fg" : "border-border bg-bg-subtle text-text-dim")}>{t}</button>
-                ))}
-              </div>
-            )}
-            <input aria-label="Topic" className="h-9 rounded-md border border-border bg-bg-input px-3 text-base" value={topic} onChange={(e) => setTopic(e.target.value)} data-testid="artifact-make-topic" />
-            <strong className="text-md">How many</strong>
-            <SegmentedControl ariaLabel="How many cards" options={[{ value: 5, label: "5 cards" }, { value: 10, label: "10 cards" }]} value={count} onChange={(v) => setCount(v as 5 | 10)} />
-            <div className="flex flex-wrap gap-2">
-              <button type="button" className="btn btn--primary" aria-disabled={busy || !topic.trim()} onClick={make} data-testid="artifact-make-cards-go">{busy ? "Making cards…" : "Make cards"}</button>
-              <button type="button" className="btn" onClick={() => setOpen(false)} data-testid="artifact-make-cancel">Cancel</button>
-            </div>
-          </div>
-        )}
-        {note && <span role="status" className="text-md text-text-dim">{note}</span>}
-      </Body>
-    </Block>
+    <>
+      <span role="status" className="sr-only">{state === "failed" ? PANE_COPY.deleteFailed : ""}</span>
+      <button type="button" data-testid="artifact-pane-delete" aria-disabled={state === "busy"}
+        className={cn("h-[30px] rounded-sm px-2 text-md font-medium hover:bg-bg-soft", asking ? "text-err" : "text-text-dim hover:text-text")}
+        onClick={() => {
+          if (state === "busy") return;
+          if (!asking) { setAsking(true); return; }
+          setState("busy");
+          onDelete().catch(() => { setState("failed"); setAsking(false); });
+        }}>
+        {asking ? PANE_COPY.confirmDelete : PANE_COPY.delete}
+      </button>
+    </>
   );
 }
 
@@ -105,7 +58,7 @@ export function ArtifactTile({ a, onOpen }: { a: Artifact; onOpen: () => void })
   );
 }
 
-export function ArtifactPane({ artifacts, label, openId, setOpenId, wide, setWide, canDock = true, onClose, closeTestId = "artifact-pane-close", userId, courseId, topics, links, map, word, onConcept, onStartMaterial, onMade, failed = [] }: {
+export function ArtifactPane({ artifacts, label, openId, setOpenId, wide, setWide, canDock = true, onClose, closeTestId = "artifact-pane-close", userId, courseId, sessionId = null, topics, links, map, word, onConcept, onStartMaterial, onMade, onDelete, failed = [] }: {
   artifacts: Artifact[];
   /** Over the list: "This session", or the course's code. */
   label: string;
@@ -120,13 +73,18 @@ export function ArtifactPane({ artifacts, label, openId, setOpenId, wide, setWid
   closeTestId?: string;
   userId: string;
   courseId: string | null;
+  /** The session a made artifact is made from, when there is one. */
+  sessionId?: string | null;
   topics: string[];
   links: ArtifactLinks;
   map?: React.ReactNode;
   word: (score: number | null) => string;
   onConcept?: (id: string) => void;
   onStartMaterial?: (title: string) => void;
-  onMade: (note: string) => void;
+  /** Something was made: re-read, and open `openId` when given. */
+  onMade: (note: string, openId?: string) => void;
+  /** Delete a made lesson artifact or a saved reply (`deletable`). */
+  onDelete?: (a: Artifact) => Promise<void>;
   failed?: string[];
 }) {
   const list = sortArtifacts(artifacts);
@@ -145,6 +103,9 @@ export function ArtifactPane({ artifacts, label, openId, setOpenId, wide, setWid
           <h2 className="mt-1.5 font-display text-[19px] leading-tight font-medium">{title}</h2>
           {open && <span className="mt-0.5 block text-md text-text-muted">{KIND[open.kind].line}</span>}
         </div>
+        {open && onDelete && deletable(open) && (
+          <DeleteButton key={open.id} onDelete={() => onDelete(open).then(() => setOpenId(null))} />
+        )}
         {open && canDock && (
           <button type="button" className="grid size-[30px] place-items-center rounded-sm text-text-dim hover:bg-bg-soft hover:text-text" onClick={() => setWide(!wide)}
             aria-label={wide ? "Exit full screen" : "Full screen"} title={wide ? "Exit full screen" : "Full screen"} data-testid="artifact-pane-wide">
@@ -163,7 +124,7 @@ export function ArtifactPane({ artifacts, label, openId, setOpenId, wide, setWid
               onRate={(id, n) => rateFlashcard(userId, id, n)} />
           ) : (
             <>
-              <MakeSomething userId={userId} courseId={courseId} topics={topics} links={links} onMade={onMade} />
+              <MakeSomething userId={userId} courseId={courseId} sessionId={sessionId} topics={topics} links={links} onMade={onMade} />
               {list.length > 0 ? (
                 <div className={cn("grid gap-2.5", wide ? "grid-cols-3" : "grid-cols-2")} data-testid="artifact-list">
                   {list.map((a) => <ArtifactTile key={a.id} a={a} onOpen={() => setOpenId(a.id)} />)}

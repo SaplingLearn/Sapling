@@ -12,15 +12,18 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 const generate = vi.fn();
 const rate = vi.fn();
+const make = vi.fn();
 vi.mock("@/lib/api", async (orig) => ({ ...(await orig<typeof import("@/lib/api")>()),
   generateFlashcards: (...a: unknown[]) => generate(...a), rateFlashcard: (...a: unknown[]) => rate(...a) }));
+vi.mock("./api", async (orig) => ({ ...(await orig<typeof import("./api")>()), makeArtifact: (...a: unknown[]) => make(...a) }));
 
 import type { GuideCard } from "@/lib/studyGuide/types";
 import { ArtifactPane, PANE_COPY } from "./ArtifactPane";
+import { MAKE_COPY } from "./MakeSomething";
 import { ArtifactView, type ArtifactLinks } from "./ArtifactView";
 import type { Artifact } from "./model";
 
-afterEach(() => { cleanup(); generate.mockReset(); rate.mockReset(); });
+afterEach(() => { cleanup(); generate.mockReset(); rate.mockReset(); make.mockReset(); });
 
 const LINKS: ArtifactLinks = {
   flashcards: "/flashcards?course=cs", quiz: "/quiz?course=cs&from=link", newGuide: "/study/guide?course=cs",
@@ -115,8 +118,8 @@ describe("Make something", () => {
     fireEvent.click(screen.getByRole("radio", { name: "10 cards" }));
     fireEvent.click(screen.getByTestId("artifact-make-cards-go"));
     expect(generate).toHaveBeenCalledWith("u1", "Trees", 10, undefined, "cs");
-    await waitFor(() => expect(p.onMade).toHaveBeenCalledWith(PANE_COPY.cardsMade(2, "Trees")));
-    expect(screen.getByRole("status").textContent).toBe(`${PANE_COPY.cardsMade(2, "Trees")} ${PANE_COPY.withheld(1)}`);
+    await waitFor(() => expect(p.onMade).toHaveBeenCalledWith(MAKE_COPY.cardsMade(2, "Trees")));
+    expect(screen.getByRole("status").textContent).toBe(`${MAKE_COPY.cardsMade(2, "Trees")} ${MAKE_COPY.withheld(1)}`);
   });
 
   it("links a study guide, a quiz and notes where they are made, and hides a hidden place", () => {
@@ -125,6 +128,31 @@ describe("Make something", () => {
     expect(within(make).queryByRole("link", { name: "Study guide" })).toBeNull();
     expect(within(make).queryByRole("link", { name: "Practice quiz" })).toBeNull();
     expect(within(make).getByRole("link", { name: "Notes" }).getAttribute("href")).toBe("/notetaker");
+  });
+
+  it("makes a lesson artifact on a typed topic and opens it", async () => {
+    make.mockResolvedValue({ artifact: { id: "a9", kind: "sheet" } });
+    const p = pane({ sessionId: "s1" });
+    fireEvent.click(screen.getByTestId("artifact-make-sheet"));
+    fireEvent.change(screen.getByTestId("artifact-make-topic"), { target: { value: "  Heaps  " } });
+    expect(screen.queryByRole("radio", { name: "5 cards" })).toBeNull(); // a count is the cards' alone
+    fireEvent.click(screen.getByTestId("artifact-make-sheet-go"));
+    expect(make).toHaveBeenCalledWith("u1", "cs", "sheet", "Heaps", "s1");
+    await waitFor(() => expect(p.onMade).toHaveBeenCalledWith(MAKE_COPY.made("Cheat sheet"), "made:a9"));
+  });
+
+  it("says what went wrong when the server refuses", async () => {
+    make.mockRejectedValue(Object.assign(new Error("409"), { status: 409, body: { detail: "This includes one of your open learning checks." } }));
+    pane();
+    fireEvent.click(screen.getByTestId("artifact-make-example"));
+    fireEvent.click(screen.getByTestId("artifact-make-example-go"));
+    await waitFor(() => expect(screen.getByRole("status").textContent).not.toBe(""));
+  });
+
+  it("offers only flashcards without a course", () => {
+    pane({ courseId: null });
+    expect(within(screen.getByTestId("artifact-make")).queryByTestId("artifact-make-example")).toBeNull();
+    expect(screen.getByTestId("artifact-make-cards")).toBeTruthy();
   });
 
   it("shows the crisis card in place of the result when the generator answers with it", async () => {
@@ -137,7 +165,27 @@ describe("Make something", () => {
   });
 });
 
-describe("the viewers with no source yet render their typed shape", () => {
+describe("deleting", () => {
+  const SHEET: Artifact = { kind: "sheet", id: "made:a1", storedId: "a1", title: "Heaps", takeaways: ["Root is the min."], columns: [], rows: [], traps: [] };
+
+  it("asks once, then deletes a made artifact and goes back to the list", async () => {
+    const onDelete = vi.fn().mockResolvedValue(undefined);
+    const p = pane({ artifacts: [SHEET, PLAN], openId: "made:a1", onDelete });
+    fireEvent.click(screen.getByTestId("artifact-pane-delete"));
+    expect(onDelete).not.toHaveBeenCalled();
+    expect(screen.getByTestId("artifact-pane-delete").textContent).toBe(PANE_COPY.confirmDelete);
+    fireEvent.click(screen.getByTestId("artifact-pane-delete"));
+    expect(onDelete).toHaveBeenCalledWith(SHEET);
+    await waitFor(() => expect(p.setOpenId).toHaveBeenCalledWith(null));
+  });
+
+  it("offers no delete on what is not the student's to delete", () => {
+    pane({ openId: "plan", onDelete: vi.fn() });
+    expect(screen.queryByTestId("artifact-pane-delete")).toBeNull();
+  });
+});
+
+describe("the viewers render their typed shape", () => {
   const view = (a: Artifact) => render(<ArtifactView a={a} links={LINKS} word={word} onRate={rate} />);
 
   it("a worked example reveals one step at a time", () => {

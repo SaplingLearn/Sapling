@@ -175,6 +175,17 @@ export function PracticeView({ a, quizHref }: { a: Of<"practice">; quizHref: str
   );
 }
 
+export function SavedView({ a }: { a: Of<"saved"> }) {
+  return (
+    <Block tone={KIND.saved.tone} glyph={KIND.saved.glyph} label="Saved" testId="artifact-saved"
+      footer={<span>Saved {new Date(a.createdAt).toLocaleDateString(undefined, { month: "short", day: "numeric" })} from a session</span>}>
+      <Body>
+        <p className="m-0 font-sans text-base leading-normal whitespace-pre-wrap">{a.content}</p>
+      </Body>
+    </Block>
+  );
+}
+
 export function MistakesView({ a }: { a: Of<"mistakes"> }) {
   return (
     <Block tone={KIND.mistakes.tone} glyph={KIND.mistakes.glyph} label="Mistake log" title={`${a.items.length} ${a.items.length === 1 ? "miss" : "misses"}`} testId="artifact-mistakes">

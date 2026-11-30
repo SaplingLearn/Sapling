@@ -58,7 +58,7 @@ DOMAIN_PACKAGES = tuple(
     for name in (
         "admin", "auth", "documents", "flashcards", "gradebook",
         "gradescope", "loop", "profile", "quiz", "social", "study", "study_guides",
-        "tutor",
+        "tutor", "tutor_artifacts",
     )
 )
 

@@ -3,14 +3,15 @@
 // something that already exists (the session's plan, the student's own
 // flashcards, notes, study guides and quiz attempts, the course's materials),
 // never a copy of it. The four lesson kinds (example, trace, diagram, sheet)
-// and the mistake log have no source yet: their shapes are the contract the
-// agent that fills them will answer, and nothing lists them until one does.
+// are made on request by the backend's `tutor_artifact` writer (§13 A154,
+// models/tutor_artifact.py is the other half of these shapes) and carry their
+// stored id; the mistake log is the quiz's finished wrong answers.
 import type { AttemptSummary } from "@/lib/quiz/types";
 import type { GuideCard } from "@/lib/studyGuide/types";
 
 export type ArtifactKind =
   | "plan" | "summary" | "map" | "material"
-  | "flashcards" | "notes" | "guide" | "practice" | "mistakes"
+  | "flashcards" | "notes" | "guide" | "practice" | "mistakes" | "saved"
   | "example" | "trace" | "diagram" | "sheet";
 
 /** One concept on the plan or the summary: its score now, and (summary) where it started. */
@@ -33,10 +34,12 @@ export type Artifact =
   | { kind: "guide"; id: string; title: string; guide: GuideCard }
   | { kind: "practice"; id: string; title: string; attempts: AttemptSummary[] }
   | { kind: "mistakes"; id: string; title: string; items: Mistake[] }
-  | { kind: "example"; id: string; title: string; problem: string; steps: ExampleStep[] }
-  | { kind: "trace"; id: string; title: string; code: string; steps: TraceStep[] }
-  | { kind: "diagram"; id: string; title: string; columns: string[]; rows: ComparisonRow[]; tracks: { label: string; steps: DiagramStep[] }[] }
-  | { kind: "sheet"; id: string; title: string; takeaways: string[]; columns: string[]; rows: ComparisonRow[]; traps: { title: string; fix: string }[] };
+  | { kind: "saved"; id: string; title: string; savedId: string; content: string; createdAt: string }
+  /** The lesson kinds: `storedId` is their `tutor_artifacts` row (absent in fixtures). */
+  | { kind: "example"; id: string; title: string; storedId?: string; problem: string; steps: ExampleStep[] }
+  | { kind: "trace"; id: string; title: string; storedId?: string; code: string; steps: TraceStep[] }
+  | { kind: "diagram"; id: string; title: string; storedId?: string; columns: string[]; rows: ComparisonRow[]; tracks: { label: string; steps: DiagramStep[] }[] }
+  | { kind: "sheet"; id: string; title: string; storedId?: string; takeaways: string[]; columns: string[]; rows: ComparisonRow[]; traps: { title: string; fix: string }[] };
 
 export type Tone = "info" | "err" | "accent" | "amber" | "plum";
 
@@ -50,6 +53,7 @@ export const KIND: Record<ArtifactKind, { label: string; tone: Tone; glyph: stri
   notes: { label: "Notes", tone: "info", glyph: "M5 4h13v16H5zM9 8h5M9 12h5", line: "Your notes for the course." },
   guide: { label: "Study guide", tone: "plum", glyph: "M5 4h13v16H5zM9 8h5M9 12h5", line: "Your study guide, opened in Study." },
   practice: { label: "Practice", tone: "plum", glyph: "M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.7.7 1 1.5 1 2.5h6c0-1 .3-1.8 1-2.5A6 6 0 0 0 12 3z", line: "Your quiz practice on these concepts." },
+  saved: { label: "Saved", tone: "info", glyph: "M7 4h10v16l-5-4-5 4z", line: "A tutor reply you saved." },
   mistakes: { label: "Mistake log", tone: "err", glyph: "M12 8v5M12 16.5v.5M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z", line: "What you got wrong, the right answer, and why." },
   example: { label: "Worked example", tone: "amber", glyph: "M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.7.7 1 1.5 1 2.5h6c0-1 .3-1.8 1-2.5A6 6 0 0 0 12 3z", line: "One problem solved a step at a time." },
   trace: { label: "Step-through", tone: "info", glyph: "M7 5l11 7-11 7z", line: "The code run one step at a time, with its call stack." },
@@ -58,7 +62,7 @@ export const KIND: Record<ArtifactKind, { label: string; tone: Tone; glyph: stri
 };
 
 /** The order the pane lists kinds in: the session's own first, then the course's. */
-export const ORDER: ArtifactKind[] = ["plan", "summary", "flashcards", "practice", "mistakes", "notes", "guide", "example", "trace", "diagram", "sheet", "map", "material"];
+export const ORDER: ArtifactKind[] = ["plan", "summary", "flashcards", "practice", "mistakes", "example", "trace", "diagram", "sheet", "saved", "notes", "guide", "map", "material"];
 
 export function sortArtifacts(list: readonly Artifact[]): Artifact[] {
   return [...list].sort((a, b) => ORDER.indexOf(a.kind) - ORDER.indexOf(b.kind));
@@ -76,9 +80,11 @@ export function artifactMeta(a: Artifact): string {
     case "trace": return `${a.steps.length} steps`;
     case "guide": return a.guide.scope_label;
     case "notes": return a.summary ? "Summarised" : "Notes";
+    case "saved": return "From a session";
+    case "diagram": return `${a.tracks.length} ${a.tracks.length === 1 ? "track" : "tracks"}`;
+    case "sheet": return `${a.takeaways.length} ${a.takeaways.length === 1 ? "takeaway" : "takeaways"}`;
     case "material": return a.category ?? "Course file";
     case "map": return "Today's concepts";
-    default: return KIND[a.kind].label;
   }
 }
 
@@ -89,6 +95,7 @@ export function artifactPreview(a: Artifact): string {
     case "summary": return a.rows.map((r) => r.name).join(" · ");
     case "flashcards": return a.cards[0]?.front ?? "";
     case "notes": return (a.summary || a.body).slice(0, 160);
+    case "saved": return a.content.slice(0, 160);
     case "guide": return a.guide.bars.map((b) => b.title).join(" · ");
     case "practice": return a.attempts.map((t) => t.concept_name).join(" · ");
     case "mistakes": return a.items[0]?.question ?? "";

@@ -59,6 +59,8 @@ AgentTask = Literal[
     "note_summary", "note_concepts", "note_chat",
     "study_guide", "social_summary",
     "flashcard",
+    # The Tutor's lesson artifacts: worked example, step-through, diagram, cheat sheet (§13 A154).
+    "tutor_artifact",
     "course_summary", "quiz_context",
     "concept_scan", "concept_describe", "concept_edges", "concept_prune",
     "ocr_vision",
@@ -114,6 +116,8 @@ _DEFAULTS: dict[AgentTask, str] = {
     "study_guide": "claude-haiku-5-5",
     "social_summary": "claude-haiku-5-5",
     "flashcard": "claude-haiku-5-5",
+    # One JSON artifact per call from retrieved course passages (§13 A154).
+    "tutor_artifact": "claude-haiku-5-5",
     "course_summary": "claude-haiku-5-5",
     "quiz_context": "claude-haiku-5-5",
     "concept_scan": "claude-haiku-5-5",
@@ -231,6 +235,7 @@ _GEMINI_FALLBACKS: dict[AgentTask, str | None] = {
     "study_guide": "gemini-2.5-flash",
     "social_summary": "gemini-2.5-flash-lite",
     "flashcard": "gemini-2.5-flash",
+    "tutor_artifact": "gemini-2.5-flash",
     "course_summary": "gemini-2.5-flash",
     "quiz_context": "gemini-2.5-flash-lite",
     "concept_scan": "gemini-2.5-flash-lite",
@@ -275,6 +280,7 @@ _SLOT_TIMEOUT_S: dict[AgentTask, float] = {
     "course_summary": 180.0,
     "topic_checklist": 180.0,
     "flashcard": 180.0,
+    "tutor_artifact": 180.0,
     "concept_edges": 180.0,
     "concept_prune": 180.0,
     "note_chat": 180.0,
@@ -377,6 +383,8 @@ _ANTHROPIC_EFFORT: dict[AgentTask, Literal["low", "medium", "high"]] = {
     # Flashcards ran on Flash with thinking disabled for parity with the
     # legacy call_gemini path; `low` is the nearest Claude setting.
     "flashcard": "low",
+    # A step-through's line numbers and frames have to agree with its code.
+    "tutor_artifact": "medium",
     "course_summary": "medium",
     "quiz_context": "low",
     "concept_scan": "low",

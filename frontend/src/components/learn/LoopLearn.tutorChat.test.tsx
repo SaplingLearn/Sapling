@@ -48,6 +48,8 @@ const api = vi.hoisted(() => ({
 const study = vi.hoisted(() => ({ listGuides: vi.fn(), listAttempts: vi.fn() }));
 vi.mock("@/lib/studyGuide/api", () => ({ listGuides: study.listGuides }));
 vi.mock("@/lib/quiz/api", () => ({ listAttempts: study.listAttempts }));
+const made = vi.hoisted(() => ({ listArtifacts: vi.fn(), listMistakes: vi.fn() }));
+vi.mock("./chat/artifacts/api", async (orig) => ({ ...(await orig<typeof import("./chat/artifacts/api")>()), ...made }));
 vi.mock("@/lib/api", async (orig) => ({ ...(await orig<typeof import("@/lib/api")>()), ...api }));
 const flags = vi.hoisted(() => ({}) as Record<string, string>);
 vi.mock("@/context/FlagsContext", () => ({
@@ -96,6 +98,8 @@ beforeEach(() => {
   api.getUpcomingAssignments.mockResolvedValue({ assignments: [] });
   study.listGuides.mockResolvedValue({ guides: [] });
   study.listAttempts.mockResolvedValue({ attempts: [] });
+  made.listArtifacts.mockResolvedValue({ artifacts: [] });
+  made.listMistakes.mockResolvedValue({ mistakes: [] });
   flags.tutor_chat = "on";
   api.resumeSession.mockResolvedValue({ session: { id: "s2" }, messages: [{ id: "m1", role: "assistant", content: "welcome back", created_at: "" }] });
 });

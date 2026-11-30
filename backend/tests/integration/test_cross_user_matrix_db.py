@@ -173,6 +173,7 @@ _A_ROWS: dict[str, str] = {
     "flashcard_sets": _OWN.format(table="flashcard_sets", col="user_id"),
     "document_folders": _OWN.format(table="document_folders", col="user_id"),
     "tutor_saved_items": _OWN.format(table="tutor_saved_items", col="user_id"),
+    "tutor_artifacts": _OWN.format(table="tutor_artifacts", col="user_id"),
     "study_guides": _OWN.format(table="study_guides", col="user_id"),
     "graph_nodes": _OWN.format(table="graph_nodes", col="user_id"),
     "graph_edges": _OWN.format(table="graph_edges", col="user_id"),

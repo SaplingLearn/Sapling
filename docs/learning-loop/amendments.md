@@ -471,3 +471,8 @@ in §13:
   `guide_ask` session (extends A99).
 - **A153**: proficiency holds between reviews, the check-in closes a strand
   instead of itself, and a message that only asks is no attempt (proposed).
+- **A154**: the chat-first Tutor (`tutor_chat`): one message box to start,
+  an artifacts pane over what already exists, lesson artifacts made on request
+  (worked example, step-through, diagram, cheat sheet; slot `tutor_artifact`,
+  table `tutor_artifacts`) and a read-only mistake log, all crisis-screened and
+  integrity-guarded. Code: `services/tutor_artifacts/`, `routes/tutor_artifacts.py`.

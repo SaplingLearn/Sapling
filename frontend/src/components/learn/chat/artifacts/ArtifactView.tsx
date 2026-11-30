@@ -2,7 +2,7 @@
 import React from "react";
 import type { Artifact } from "./model";
 import { MapView, MaterialView, PlanView, SummaryView } from "./SessionViews";
-import { FlashcardsView, GuideView, MistakesView, NotesView, PracticeView } from "./StudyViews";
+import { FlashcardsView, GuideView, MistakesView, NotesView, PracticeView, SavedView } from "./StudyViews";
 import { DiagramView, ExampleView, SheetView, TraceView } from "./LessonViews";
 
 /** Where each artifact links out to; null where that place is hidden (`hide_study`, `hide_quiz`). */
@@ -34,6 +34,7 @@ export function ArtifactView({ a, links, map, word, onConcept, onStartMaterial, 
     case "guide": return <GuideView a={a} href={links.guide(a.guide.id)} />;
     case "practice": return <PracticeView a={a} quizHref={links.quiz} />;
     case "mistakes": return <MistakesView a={a} />;
+    case "saved": return <SavedView a={a} />;
     case "example": return <ExampleView key={a.id} a={a} />;
     case "trace": return <TraceView key={a.id} a={a} />;
     case "diagram": return <DiagramView key={a.id} a={a} />;

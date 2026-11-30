@@ -21,6 +21,8 @@ import { ConceptTile } from "./ConceptTile";
 import { ArtifactPane, ArtifactTile } from "./artifacts/ArtifactPane";
 import { courseArtifactsOf, useCourseArtifacts } from "./artifacts/useCourseArtifacts";
 import { useArtifactLinks } from "./artifacts/links";
+import { removeArtifact } from "./artifacts/api";
+import { useFlag } from "@/context/FlagsContext";
 import { sortArtifacts, type Artifact } from "./artifacts/model";
 
 export const CHAT_COURSE_COPY = {
@@ -89,7 +91,7 @@ export function ChatCourse({
   const ladder = concepts.some(carriesSkill);
   const ready = readyConcepts(concepts, edges);
   const upcoming = useCourseUpcoming(courseId);
-  const held = useCourseArtifacts(userId, courseId);
+  const held = useCourseArtifacts(userId, courseId, true, useFlag("saved_items") === "on");
   const links = useArtifactLinks(courseId);
   const mats = materials ?? [];
   const artifacts: Artifact[] = [
@@ -107,7 +109,9 @@ export function ChatCourse({
         setOpenId={(id) => setPane({ openId: id })} wide setWide={() => {}} canDock={false} onClose={() => setPane(null)}
         userId={userId} courseId={courseId} topics={ready.map((c) => c.name)} links={links} word={word}
         onConcept={(id) => { const c = concepts.find((n) => n.id === id); if (c) onLearn({ id: c.id, name: c.name }); }}
-        onStartMaterial={(title) => onType(title)} onMade={held.refresh} failed={held.data?.failed} />
+        onStartMaterial={(title) => onType(title)} failed={held.data?.failed}
+        onMade={(_note, id) => { held.refresh(); if (id) setPane({ openId: id }); }}
+        onDelete={(a) => removeArtifact(userId, a).then(held.refresh)} />
     );
   }
 

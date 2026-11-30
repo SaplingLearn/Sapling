@@ -95,6 +95,8 @@ _USER_TABLES: tuple[tuple[str, str], ...] = (
     # data, wiped here AND copied by the bundle; before the sessions it
     # references (which would cascade it anyway).
     ("tutor_saved_items", "id"),
+    # The Tutor's lesson artifacts (§13 A154): study data, wiped and bundled.
+    ("tutor_artifacts", "id"),
     ("sessions", "id"),
     ("study_guides", "id"),
     ("quiz_attempts", "id"),

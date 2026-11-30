@@ -267,6 +267,7 @@ const eslintConfig = [
       "src/components/learn/chat/ChatCourse.tsx",
       "src/components/learn/chat/ConceptTile.tsx",
       "src/components/learn/chat/artifacts/ArtifactPane.tsx",
+      "src/components/learn/chat/artifacts/MakeSomething.tsx",
       "src/components/learn/chat/artifacts/SessionViews.tsx",
       "src/components/learn/chat/artifacts/StudyViews.tsx",
       "src/components/learn/chat/artifacts/LessonViews.tsx",

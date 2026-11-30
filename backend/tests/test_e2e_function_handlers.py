@@ -1871,3 +1871,24 @@ def test_study_guide_section_constant_parses_into_the_journeys_blocks():
     assert [option.id for option in check.options] == ["a", "b", "c"]
     assert check.correct_id == "b"
     assert check.explain_correct and check.explain_incorrect
+
+
+# ── The Tutor's lesson artifacts (§13 A154) ─────────────────────────────────
+#
+# One text agent (task "tutor_artifact") writes every kind; the handler reads
+# the kind off the task line and answers with that kind's fixed artifact,
+# which must pass the real output validator (models/tutor_artifact.py).
+
+
+@pytest.mark.parametrize("kind", ["example", "trace", "diagram", "sheet"])
+def test_tutor_artifact_handler_answers_each_kind_with_a_valid_artifact(e2e_seam, kind):
+    from agents.function_handlers_e2e import E2E_TUTOR_ARTIFACTS
+    from agents.tutor_artifact import KIND_SPECS, ArtifactDeps, tutor_artifact_agent
+    from models.tutor_artifact import parse_artifact
+
+    with tutor_artifact_agent.override(model=model_for("tutor_artifact")):
+        result = tutor_artifact_agent.run_sync(f"TASK: make {KIND_SPECS[kind]}", deps=ArtifactDeps(kind=kind, topic="t"))
+    title, _body = parse_artifact(kind, result.output, fallback_title="t")
+    assert title == E2E_TUTOR_ARTIFACTS[kind]["title"]
+    assert title.startswith("[e2e-function-model] ")
+    assert "tutor_artifact" in providers._FUNCTION_HANDLERS

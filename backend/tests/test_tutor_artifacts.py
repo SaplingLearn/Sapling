@@ -1,0 +1,312 @@
+"""The Tutor's lesson artifacts and mistake log (`/api/learn/artifacts`,
+services/tutor_artifacts; learning-loop spec §13 A154), behind `tutor_chat`
+and the learning loop.
+
+Driven through the real routes against an in-memory PostgREST stand-in that
+honours the filters, order and limit the services send. The writer runs on a
+FunctionModel, so its answers (good, unfit, failing) are fixed per test, and
+the integrity guard is a stub whose refusals and withholdings each test sets.
+"""
+from __future__ import annotations
+
+import json
+from types import SimpleNamespace
+from unittest.mock import patch
+
+import pytest
+from fastapi import HTTPException
+from fastapi.testclient import TestClient
+from pydantic_ai.messages import ModelResponse, TextPart
+from pydantic_ai.models.function import FunctionModel
+
+from agents.function_handlers_e2e import E2E_TUTOR_ARTIFACTS
+from agents.tutor_artifact import tutor_artifact_agent
+from main import app
+from models.tutor_artifact import KINDS, json_object, parse_artifact
+from services import encryption
+from services.tutor_artifacts import generation, mistakes, store
+
+client = TestClient(app, raise_server_exceptions=False)
+ME, OTHER = "user_art_me", "user_art_other"
+
+
+# ── the contract ────────────────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize("kind", KINDS)
+def test_every_kind_parses_and_keeps_its_shape(kind):
+    raw = E2E_TUTOR_ARTIFACTS[kind]
+    title, body = parse_artifact(kind, "Here it is:\n```json\n" + json.dumps(raw) + "\n```", fallback_title="t")
+    assert title == raw["title"]
+    assert set(body) <= set(raw) - {"title"}
+
+
+def test_a_step_through_must_point_at_its_own_lines():
+    raw = json.loads(json.dumps(E2E_TUTOR_ARTIFACTS["trace"]))
+    raw["steps"][0]["line"] = 40
+    with pytest.raises(ValueError, match="past the code's last line"):
+        parse_artifact("trace", json.dumps(raw), fallback_title="t")
+
+
+def test_comparison_rows_that_do_not_fit_their_columns_are_dropped():
+    raw = json.loads(json.dumps(E2E_TUTOR_ARTIFACTS["diagram"]))
+    raw["rows"].append({"label": "Odd", "cells": ["a", "b", "c"]})
+    _, body = parse_artifact("diagram", json.dumps(raw), fallback_title="t")
+    assert [r["label"] for r in body["rows"]] == ["Read by index", "Insert at front"]
+    raw["columns"] = ["Only one"]
+    _, body = parse_artifact("diagram", json.dumps(raw), fallback_title="t")
+    assert body["rows"] == [] and body["columns"] == []
+
+
+def test_the_topic_stands_in_for_a_missing_title_and_prose_is_clipped():
+    raw = {"takeaways": ["x" * 400], "traps": []}
+    title, body = parse_artifact("sheet", json.dumps(raw), fallback_title="Recursion")
+    assert title == "Recursion" and len(body["takeaways"][0]) <= 240
+
+
+def test_no_object_is_an_error():
+    with pytest.raises(ValueError):
+        json_object("I can't do that.")
+    assert json_object('noise {"a": 1} {"b": 2}') == {"a": 1}
+
+
+# ── the routes ──────────────────────────────────────────────────────────────
+
+
+def _matches(row: dict, filters: dict | None) -> bool:
+    for col, cond in (filters or {}).items():
+        value = row.get(col)
+        if cond.startswith("eq."):
+            want = cond[3:]
+            have = None if value is None else str(value).lower() if isinstance(value, bool) else str(value)
+            if have != want:
+                return False
+        elif cond.startswith("in.("):
+            if str(value) not in cond[4:-1].split(","):
+                return False
+        elif cond == "not.is.null":
+            if value is None:
+                return False
+        else:
+            raise AssertionError(f"filter {col}={cond} not modelled")
+    return True
+
+
+class FakeDB:
+    def __init__(self):
+        self.rows: dict[str, list[dict]] = {
+            "tutor_artifacts": [], "graph_nodes": [], "quiz_attempts": [], "quiz_responses": [],
+        }
+
+    def table(self, name):
+        db = self
+
+        class _T:
+            def select(self, columns="*", filters=None, order=None, limit=None, **_):
+                rows = [dict(r) for r in db.rows[name] if _matches(r, filters)]
+                if order:
+                    col = order.split(",")[0].split(".")[0]
+                    rows.sort(key=lambda r: str(r.get(col) or ""), reverse=".desc" in order)
+                return rows[:limit] if limit else rows
+
+            def insert(self, data):
+                row = {"created_at": f"2026-11-30T00:00:{len(db.rows[name]):02d}+00:00", **data}
+                db.rows[name].append(row)
+                return [dict(row)]
+
+            def delete(self, filters):
+                gone = [r for r in db.rows[name] if _matches(r, filters)]
+                db.rows[name] = [r for r in db.rows[name] if r not in gone]
+                return gone
+
+        return _T()
+
+
+class StubGuard:
+    def __init__(self, refused=False, withhold=False):
+        self.refused, self.withhold, self.screened = refused, withhold, []
+
+    def screen(self, text):
+        self.screened.append(text)
+        return not self.withhold
+
+    def screen_each(self, texts):
+        self.screened.extend(texts)
+        return [not self.withhold] * len(texts)
+
+
+@pytest.fixture
+def db(monkeypatch):
+    monkeypatch.setenv("SAPLING_FLAG_TUTOR_CHAT", "on")
+    fake = FakeDB()
+    for module in (store, mistakes):
+        monkeypatch.setattr(module, "table", fake.table)
+    monkeypatch.setattr("routes.tutor_artifacts.learning_loop_for_request", lambda _uid: True)
+    monkeypatch.setattr(generation, "enrolled_offering_for_course", lambda uid, cid: "off-cs" if cid == "course-cs" else None)
+    monkeypatch.setattr(generation, "session_owned_by", lambda sid, uid, **_: sid == "ses-mine" and uid == ME)
+    monkeypatch.setattr(generation.rag_service, "retrieve_chunks_detailed",
+                        lambda *a, **k: generation.rag_service.Retrieval(chunks=[{"chunk_text": "Recursion needs a base case."}]))
+    monkeypatch.setattr(generation, "record_agent_usage", lambda result, **_: result)
+    return fake
+
+
+@pytest.fixture
+def guard(monkeypatch):
+    g = StubGuard()
+    monkeypatch.setattr(generation.integrity_guard, "open_guard", lambda *a, **k: g)
+    return g
+
+
+@pytest.fixture
+def writer():
+    """The writer's answers, in order (a dict is sent as JSON, a str as is)."""
+    answers: list = []
+    prompts: list[str] = []
+
+    def model(messages, info):
+        for m in messages:
+            for p in getattr(m, "parts", []):
+                if getattr(p, "part_kind", "") == "user-prompt":
+                    prompts.append(p.content)
+        answer = answers.pop(0)
+        if isinstance(answer, Exception):
+            raise answer
+        return ModelResponse(parts=[TextPart(content=answer if isinstance(answer, str) else json.dumps(answer))])
+
+    with tutor_artifact_agent.override(model=FunctionModel(model)):
+        yield SimpleNamespace(answers=answers, prompts=prompts)
+
+
+def _make(**over):
+    body = {"user_id": ME, "course_id": "course-cs", "kind": "example", "topic": "summing a list", **over}
+    return client.post("/api/learn/artifacts", json=body)
+
+
+def test_making_an_artifact_seals_it_to_its_row_and_lists_it_back(db, guard, writer):
+    writer.answers.append(E2E_TUTOR_ARTIFACTS["example"])
+    r = _make(session_id="ses-mine")
+    assert r.status_code == 200, r.text
+    art = r.json()["artifact"]
+    assert art["kind"] == "example" and art["title"] == E2E_TUTOR_ARTIFACTS["example"]["title"]
+    assert art["topic"] == "summing a list" and art["session_id"] == "ses-mine" and art["course_id"] == "course-cs"
+    assert [s["title"] for s in art["content"]["steps"]] == ["Base case", "Recursive step", "Unwind"]
+    [stored] = db.rows["tutor_artifacts"]
+    for column in ("title", "topic", "content"):
+        assert "summing" not in str(stored[column]).lower() and "Base case" not in str(stored[column])
+    bind = encryption.bind("tutor_artifacts", "content", {"id": stored["id"]})
+    assert encryption.decrypt_json_column(stored["content"], bind=bind)["problem"].startswith("Find sum")
+    listed = client.get(f"/api/learn/artifacts/{ME}", params={"course_id": "course-cs"}).json()["artifacts"]
+    assert [(a["id"], a["kind"]) for a in listed] == [(art["id"], "example")]
+    # the writer read the course's passage, inside the envelope, and the kind's shape outside it
+    assert "TASK: make A WORKED EXAMPLE" in writer.prompts[0] and "Recursion needs a base case." in writer.prompts[0]
+
+
+def test_an_answer_that_does_not_fit_goes_back_once_with_the_problem(db, guard, writer):
+    bad = json.loads(json.dumps(E2E_TUTOR_ARTIFACTS["trace"]))
+    bad["steps"][1]["line"] = 99
+    writer.answers.extend([bad, E2E_TUTOR_ARTIFACTS["trace"]])
+    r = _make(kind="trace", topic="factorial")
+    assert r.status_code == 200, r.text
+    assert r.json()["artifact"]["content"]["code"].startswith("def fact")
+
+
+def test_a_writer_that_never_fits_or_fails_stores_nothing(db, guard, writer):
+    writer.answers.extend(["no json here"] * 3)
+    assert _make().status_code == 502
+    writer.answers.append(RuntimeError("provider down"))
+    assert _make().status_code == 502
+    assert db.rows["tutor_artifacts"] == []
+
+
+def test_a_session_that_is_not_theirs_is_dropped_not_trusted(db, guard, writer):
+    writer.answers.append(E2E_TUTOR_ARTIFACTS["sheet"])
+    art = _make(kind="sheet", session_id="ses-theirs").json()["artifact"]
+    assert art["session_id"] is None
+
+
+def test_the_integrity_guard_refuses_and_withholds(db, writer, monkeypatch):
+    refused = StubGuard(refused=True)
+    monkeypatch.setattr(generation.integrity_guard, "open_guard", lambda *a, **k: refused)
+    r = _make()
+    assert r.status_code == 409 and writer.prompts == []  # no model ran
+    held = StubGuard(withhold=True)
+    monkeypatch.setattr(generation.integrity_guard, "open_guard", lambda *a, **k: held)
+    writer.answers.append(E2E_TUTOR_ARTIFACTS["example"])
+    assert _make().status_code == 409
+    assert db.rows["tutor_artifacts"] == []
+    assert any("Base case" in t for t in held.screened)  # the artifact itself was scanned
+
+
+def test_a_course_they_are_not_in_and_a_full_shelf_are_refused(db, guard, writer):
+    assert _make(course_id="course-other").status_code == 404
+    for i in range(store.PER_COURSE_MAX):
+        db.rows["tutor_artifacts"].append({"id": f"x{i}", "user_id": ME, "course_id": "course-cs"})
+    assert _make().status_code == 409
+    assert writer.prompts == []
+
+
+def test_delete_takes_only_your_own_artifact(db, guard, writer):
+    writer.answers.append(E2E_TUTOR_ARTIFACTS["diagram"])
+    mine = _make(kind="diagram", topic="arrays").json()["artifact"]["id"]
+    db.rows["tutor_artifacts"].append({"id": "theirs", "user_id": OTHER, "course_id": "course-cs"})
+    assert client.delete("/api/learn/artifacts/theirs", params={"user_id": ME}).status_code == 404
+    assert client.delete(f"/api/learn/artifacts/{mine}", params={"user_id": ME}).json() == {"deleted": True}
+    assert [r["id"] for r in db.rows["tutor_artifacts"]] == ["theirs"]
+
+
+def test_every_route_checks_the_caller_and_the_flag(db, guard, monkeypatch):
+    with patch("routes.tutor_artifacts.require_self", side_effect=HTTPException(403, "Forbidden")):
+        assert client.get(f"/api/learn/artifacts/{ME}", params={"course_id": "course-cs"}).status_code == 403
+        assert client.get(f"/api/learn/artifacts/{ME}/mistakes", params={"course_id": "course-cs"}).status_code == 403
+        assert _make().status_code == 403
+        assert client.delete("/api/learn/artifacts/x", params={"user_id": ME}).status_code == 403
+    monkeypatch.setenv("SAPLING_FLAG_TUTOR_CHAT", "off")
+    assert client.get(f"/api/learn/artifacts/{ME}", params={"course_id": "course-cs"}).status_code == 404
+    assert _make().status_code == 404
+    monkeypatch.setenv("SAPLING_FLAG_TUTOR_CHAT", "on")
+    monkeypatch.setattr("routes.tutor_artifacts.learning_loop_for_request", lambda _uid: False)
+    assert client.get(f"/api/learn/artifacts/{ME}/mistakes", params={"course_id": "course-cs"}).status_code == 404
+    assert db.rows["tutor_artifacts"] == []
+
+
+# ── the mistake log ─────────────────────────────────────────────────────────
+
+
+def _quiz(db: FakeDB, attempt_id: str, *, node: str, finished: bool, questions: list[dict], answers: list[tuple[int, int, bool]]):
+    sealed = encryption.encrypt_json(questions, bind=encryption.bind("quiz_attempts", "questions_json", attempt_id))
+    db.rows["quiz_attempts"].append({"id": attempt_id, "user_id": ME, "concept_node_id": node, "questions_json": sealed,
+                                     "completed_at": "2026-11-29T10:00:00Z" if finished else None})
+    for index, selected, correct in answers:
+        db.rows["quiz_responses"].append({"attempt_id": attempt_id, "question_index": index,
+                                          "selected_index": selected, "is_correct": correct})
+
+
+def _mc(question: str, right: int, explanation: str | None = "Because.") -> dict:
+    return {"question": question, "type": "multiple_choice", "explanation": explanation,
+            "options": [{"label": label, "text": f"opt {label}", "correct": i == right} for i, label in enumerate("ABCD")]}
+
+
+def test_the_mistake_log_lists_wrong_answers_of_finished_quizzes_only(db, guard):
+    db.rows["graph_nodes"] += [{"id": "n-rec", "user_id": ME, "course_id": "course-cs", "concept_name": "Recursion"},
+                               {"id": "n-other", "user_id": ME, "course_id": "course-x", "concept_name": "Elsewhere"}]
+    _quiz(db, "qa1", node="n-rec", finished=True,
+          questions=[_mc("What stops recursion?", 1), _mc("Right one", 0),
+                     {"question": "Explain", "type": "short_answer", "options": []}],
+          answers=[(0, 2, False), (1, 0, True), (2, 0, False)])
+    _quiz(db, "qa2", node="n-rec", finished=False, questions=[_mc("Open quiz", 0)], answers=[(0, 1, False)])
+    _quiz(db, "qa3", node="n-other", finished=True, questions=[_mc("Other course", 0)], answers=[(0, 1, False)])
+    r = client.get(f"/api/learn/artifacts/{ME}/mistakes", params={"course_id": "course-cs"})
+    assert r.status_code == 200, r.text
+    assert r.json()["mistakes"] == [{
+        "id": "qa1:0", "concept": "Recursion", "when": "2026-11-29T10:00:00Z", "question": "What stops recursion?",
+        "yours": "C. opt C", "right": "B. opt B", "why": "Because.",
+    }]
+    assert guard.screened  # screened before it was served
+
+
+def test_a_mistake_stating_an_open_checks_key_is_dropped(db, monkeypatch):
+    held = StubGuard(withhold=True)
+    monkeypatch.setattr(generation.integrity_guard, "open_guard", lambda *a, **k: held)
+    db.rows["graph_nodes"].append({"id": "n-rec", "user_id": ME, "course_id": "course-cs", "concept_name": "Recursion"})
+    _quiz(db, "qa1", node="n-rec", finished=True, questions=[_mc("Q", 0)], answers=[(0, 1, False)])
+    assert client.get(f"/api/learn/artifacts/{ME}/mistakes", params={"course_id": "course-cs"}).json() == {"mistakes": []}

@@ -117,6 +117,7 @@ source_modules =
     services.study
     services.study_guides
     services.tutor
+    services.tutor_artifacts
 forbidden_modules =
     services.admin.*
     services.auth.*
@@ -131,6 +132,7 @@ forbidden_modules =
     services.study.*
     services.study_guides.*
     services.tutor.*
+    services.tutor_artifacts.*
 allow_indirect_imports = True
 
 [importlinter:contract:learning-trial-offline]

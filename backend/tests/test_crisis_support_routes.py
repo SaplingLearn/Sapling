@@ -127,6 +127,10 @@ def _topic(text):
     return {"user_id": "u1", "topic": text, "count": 5}
 
 
+def _artifact(text):
+    return {"user_id": "u1", "course_id": "c1", "kind": "example", "topic": text}
+
+
 TURN = {"graph_update": {}, "mastery_changes": []}
 START = {"session_id": None, "graph_state": None}
 
@@ -210,6 +214,9 @@ CASES: list[Case] = [
     # ...one that is (the page's one-concept-per-call Start) is course material
     Case("flashcard_generate", "/api/flashcards/generate", _topic,
          "services.flashcards.generation.generate", graph_concept=True),
+    # the Tutor's lesson artifacts (§13 A154): what the student typed blocks
+    Case("tutor_artifact", "/api/learn/artifacts", _artifact,
+         "routes.tutor_artifacts._make", async_next=True, neutral={"artifact": None}),
 ]
 IDS = [c.id for c in CASES]
 BLOCKING = [c for c in CASES if c.blocks]
@@ -1834,11 +1841,12 @@ def test_an_inline_loop_screen_precedes_every_inline_limiter(path, screen_call, 
 def _covered_routes():
     """(full path, route) for every covered POST route, read off each module's
     own router (an included router is one app.routes entry)."""
-    from routes import flashcards, learn, notes
+    from routes import flashcards, learn, notes, tutor_artifacts
 
     covered = {c.path.replace("/n1/", "/{note_id}/") for c in CASES if not c.loop}
     for prefix, router in (("/api/learn", learn.router), ("/api/notes", notes.router),
-                           ("/api/flashcards", flashcards.router)):
+                           ("/api/flashcards", flashcards.router),
+                           ("/api/learn/artifacts", tutor_artifacts.router)):
         for route in router.routes:
             full = prefix + route.path
             if "POST" in getattr(route, "methods", set()) and full in covered:
@@ -1884,7 +1892,9 @@ def test_the_screen_precedes_every_limiter_on_the_route(path, route):
 # action's answer, pinned by the CONTENT cases.)
 
 #: The route modules whose handlers run a model on the student's request.
-MODEL_ROUTE_MODULES = ("learn", "notes", "flashcards", "quiz", "graph", "study_guide")
+MODEL_ROUTE_MODULES = ("learn", "notes", "flashcards", "quiz", "graph", "study_guide", "tutor_artifacts")
+#: A model route module mounted somewhere other than /api/<module, dashed>.
+_MODULE_PREFIX = {"tutor_artifacts": "/api/learn/artifacts"}
 
 NOT_SCREENED: dict[str, str] = {
     "learn PATCH /sessions/{session_id}": "renames a session; no model",
@@ -1963,7 +1973,7 @@ def test_no_student_text_reaches_a_model_unscreened():
         seen.add(key)
         screened = "crisis_support.screen" in inspect.getsource(route.endpoint)
         module, _, path = key.split(" ", 2)
-        prefix = "/api/" + module.replace("_", "-")
+        prefix = _MODULE_PREFIX.get(module, "/api/" + module.replace("_", "-"))
         if screened and prefix + path not in covered:
             untested.append(key)
         if not screened and key not in NOT_SCREENED:

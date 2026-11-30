@@ -158,7 +158,7 @@ zpd.leak                      error     rung_emitted, ceiling, detector, request
 zpd.rating                    usage     rating (too_easy / appropriate / too_hard),
                                         checks_since_last
 learn.outside_leak            audit     surface (note_chat / note_summary / note_concepts /
-                                        flashcards), stage (request: the student's text quoted
+                                        flashcards / tutor_artifacts), stage (request: the student's text quoted
                                         posed checks, no model ran / reply: the model's text
                                         stated their keys, withheld / unscanned: the posed items
                                         could not be read), question_hashes, count,

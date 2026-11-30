@@ -37,6 +37,7 @@ log_privacy.install()
 from routes import graph, learn, learn_loop, quiz, calendar, social, extract, auth, documents, flashcards, study_guide, feedback, careers, onboarding, gradebook, gradescope, notes, academics, gamification
 from routes.profile import router as profile_router
 from routes.saved_items import router as saved_items_router
+from routes.tutor_artifacts import router as tutor_artifacts_router
 from routes.course_setup import router as course_setup_router
 from routes.auth_handoff import router as auth_handoff_router
 from routes.admin_flags import router as admin_flags_router
@@ -582,6 +583,8 @@ app.include_router(graph.router,       prefix="/api/graph")
 app.include_router(topic_checklist_router, prefix="/api/topic-checklist")
 # Before /api/learn: its `/saved/...` paths are this router's (the Tutor's Saved tab).
 app.include_router(saved_items_router, prefix="/api/learn/saved")
+# Before /api/learn too: its `/artifacts/...` paths are this router's (the Tutor's artifacts pane, §13 A154).
+app.include_router(tutor_artifacts_router, prefix="/api/learn/artifacts")
 # Before /api/learn too: its `/setup/...` paths are this router's (the Tutor's course setup).
 app.include_router(course_setup_router, prefix="/api/learn/setup")
 app.include_router(learn.router,       prefix="/api/learn")

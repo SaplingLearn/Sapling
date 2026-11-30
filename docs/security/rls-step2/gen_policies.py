@@ -42,6 +42,9 @@ History:
   * 2026-11-26 course_concept_exclusions (concepts a student removed in the
     Tutor's course setup) joins bucket A the same way: its policies and grant
     ship in 20261126060659_course_concept_exclusions.sql.
+  * 2026-11-30 tutor_artifacts (the Tutor's lesson artifacts, spec §13 A154)
+    joins bucket A the same way: its policies and grant ship in
+    20261130225430_tutor_artifacts.sql.
 """
 import json
 import sys
@@ -91,7 +94,7 @@ BUCKETS = {
         "friend_requests", "friendships",
         "flashcard_sets",
         "document_folders",
-        "flashcard_sets", "tutor_saved_items", "course_concept_exclusions",
+        "flashcard_sets", "tutor_saved_items", "course_concept_exclusions", "tutor_artifacts",
     ],
     "B_via_parent": [
         "messages", "node_mastery_events", "note_concepts", "quiz_responses",
@@ -147,6 +150,7 @@ owner("document_folders", own)
 grant("document_folders", "SELECT, INSERT, UPDATE, DELETE")
 owner("tutor_saved_items", own); grant("tutor_saved_items", "SELECT, INSERT, UPDATE, DELETE")  # 20261126055016
 owner("course_concept_exclusions", own); grant("course_concept_exclusions", "SELECT, INSERT, UPDATE, DELETE")  # 20261126060659
+owner("tutor_artifacts", own); grant("tutor_artifacts", "SELECT, INSERT, UPDATE, DELETE")  # 20261130225430
 owner("documents", own)
 grant("documents", "SELECT, INSERT, DELETE")
 # Not the index_* lease columns (document_indexing owns them, svc), nor id /

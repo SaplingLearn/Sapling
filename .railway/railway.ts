@@ -186,6 +186,9 @@ const FLAG_KILL_SWITCHES = [
   "milestones",
   "just_ask",
   "saved_items",
+  // the chat-first Tutor and /api/learn/artifacts (spec §13 A154); no job
+  // reads it, shared so the switch reads the same everywhere
+  "tutor_chat",
   // the Tutor's course setup: apply_graph_update reads it on the worker's
   // document.process too (a removed concept stays out of the upload)
   "course_setup",
