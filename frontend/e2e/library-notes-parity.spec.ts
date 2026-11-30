@@ -92,7 +92,9 @@ function designHovers(design: string): Set<string> {
 test.describe("the Library matches the design handoff in a browser", () => {
   test("the ported stylesheet is actually live on the Library", async ({ page }) => {
     await page.goto("/library");
-    await expect(page.getByTestId("library-search")).toBeVisible({ timeout: 30_000 });
+    // The visible one: on a cold first load Next can keep an earlier /library
+    // mounted but hidden beside it, which a bare testid makes a strict-mode clash.
+    await expect(page.getByTestId("library-search").filter({ visible: true })).toBeVisible({ timeout: 30_000 });
 
     // `library-notes.css` scopes its resets to `[data-sap-surface]`. If the
     // @import never resolved, or the scope attribute was dropped, the surface
@@ -113,7 +115,9 @@ test.describe("the Library matches the design handoff in a browser", () => {
 
   test("every hover state the handoff declares is live in the browser", async ({ page }) => {
     await page.goto("/library");
-    await expect(page.getByTestId("library-search")).toBeVisible({ timeout: 30_000 });
+    // The visible one: on a cold first load Next can keep an earlier /library
+    // mounted but hidden beside it, which a bare testid makes a strict-mode clash.
+    await expect(page.getByTestId("library-search").filter({ visible: true })).toBeVisible({ timeout: 30_000 });
 
     // 1. The rebuild must not invent hover colours: every literal the handoff
     //    declares has to exist as a `.sapHover*` rule in the source.
@@ -134,16 +138,25 @@ test.describe("the Library matches the design handoff in a browser", () => {
     //    same values. Reading the CSSOM rather than hovering every element
     //    keeps this off the flaky path: a class whose only instance happens to
     //    be scrolled out or covered would otherwise fail for no design reason.
+    //    Since the Tailwind migration the stylesheet sits inside
+    //    `@layer components`, so walk into grouping rules (@layer, @media)
+    //    and read each style rule's own selector; a layer block's cssText
+    //    holds every rule in it, and matching that text once kept only the
+    //    first class and failed every later one (main's e2e, since #935).
     const live = await page.evaluate(() => {
       const out: Record<string, string> = {};
-      for (const sheet of [...document.styleSheets]) {
-        let rules: CSSRule[];
-        try { rules = [...(sheet.cssRules ?? [])]; } catch { continue; }
-        for (const rule of rules) {
-          const text = rule.cssText;
-          const m = /\.(sapHover\w*):hover/.exec(text);
-          if (m) out[m[1]] = text;
+      const walk = (rules: CSSRuleList) => {
+        for (const rule of [...rules]) {
+          if (rule instanceof CSSStyleRule) {
+            const m = /\.(sapHover\w*):hover/.exec(rule.selectorText);
+            if (m) out[m[1]] = rule.cssText;
+          } else if ("cssRules" in rule && (rule as CSSGroupingRule).cssRules) {
+            walk((rule as CSSGroupingRule).cssRules);
+          }
         }
+      };
+      for (const sheet of [...document.styleSheets]) {
+        try { walk(sheet.cssRules); } catch { continue; } // cross-origin sheet; not ours
       }
       return out;
     });
