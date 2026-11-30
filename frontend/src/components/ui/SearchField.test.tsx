@@ -384,9 +384,9 @@ describe("SearchField", () => {
   });
 
   it.each([
-    ["sm", "32px", "13px"],
-    ["md", "40px", "14px"],
-    ["lg", "50px", "16px"],
+    ["sm", "36px", "13px"],
+    ["md", "44px", "14px"],
+    ["lg", "56px", "16px"],
   ] as const)("is %s: %s tall with %s text", (size, height, fontSize) => {
     render(<Host size={size} />);
     expect(input().parentElement).toHaveTwStyle({ height });

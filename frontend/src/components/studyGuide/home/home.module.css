@@ -33,7 +33,7 @@
 
 /* Saved: pressed, the grid keeps only the guides saved to the Library. */
 .toolbar .savedOnly {
-  flex-shrink: 0; height: 50px; padding: 0 16px; gap: 8px; border-radius: var(--r-md);
+  flex-shrink: 0; height: 56px; padding: 0 18px; gap: 8px; border-radius: var(--r-md);
   font-size: var(--fs-base); font-weight: 700; white-space: nowrap; cursor: pointer;
 }
 .savedOnly svg { color: var(--text-dim); }
@@ -45,7 +45,7 @@
 .toolbar .newGuide { margin-left: auto; flex-shrink: 0; }
 /* The toolbar's primary button, and the empty state's. */
 .newGuide:global(.btn) {
-  height: 50px; padding: 0 20px; gap: 10px; border-radius: var(--r-md);
+  height: 56px; padding: 0 22px; gap: 10px; border-radius: var(--r-md);
   font-size: var(--fs-lg); font-weight: 700; white-space: nowrap;
   box-shadow: 0 6px 16px color-mix(in srgb, var(--sap-900) 20%, transparent);
 }

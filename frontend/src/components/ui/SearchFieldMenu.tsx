@@ -31,9 +31,9 @@ export interface SearchFieldMenuProps<V extends string> {
 }
 
 const TRIGGER = {
-  sm: "h-6 px-1.5 gap-1 text-md",
-  md: "h-7 px-2 gap-1.5 text-base",
-  lg: "h-9 px-2.5 gap-2 text-base",
+  sm: "h-7 px-2 gap-1 text-md",
+  md: "h-8 px-2 gap-1.5 text-base",
+  lg: "h-10 px-2.5 gap-2 text-base",
 } as const;
 
 export function SearchFieldMenu<V extends string>({

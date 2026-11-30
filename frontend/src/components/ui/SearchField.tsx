@@ -42,7 +42,7 @@ export interface SearchFieldProps {
   /** Required: the input's accessible name. The placeholder never is. */
   label: string;
   placeholder?: string;
-  /** 32 / 40 / 50px. `sm` for toolbars and tables, `lg` for page heroes. */
+  /** 36 / 44 / 56px. `sm` for toolbars and tables, `lg` for page heroes. */
   size?: "sm" | "md" | "lg";
   /** `bare` drops the border, fill and height so a host bar can draw them
    *  (style the host's `:focus-within`, or focus will be invisible). */
@@ -95,7 +95,7 @@ export interface SearchFieldProps {
   style?: React.CSSProperties;
 }
 
-const ICON_SIZE = { sm: 14, md: 16, lg: 18 } as const;
+const ICON_SIZE = { sm: 15, md: 17, lg: 20 } as const;
 
 /* The wrapper owns the chrome and the focus ring; the input is bare and
    fills it. Focus turns the border --accent (about 5:1 on --bg-panel, so it
@@ -104,8 +104,10 @@ const FIELD =
   "border border-border-strong rounded-md bg-bg-panel " +
   "focus-within:border-accent focus-within:shadow-[0_0_0_3px_color-mix(in_srgb,var(--accent)_22%,transparent)]";
 /** Gap always; height and padding only when the field draws its own frame. */
-const GAP = { sm: "gap-2", md: "gap-2.5", lg: "gap-2.5" } as const;
-const FRAME = { sm: "h-8 pl-2.5 pr-1", md: "h-10 pl-3.5 pr-1.5", lg: "h-[50px] pl-4 pr-2" } as const;
+const GAP = { sm: "gap-2", md: "gap-2.5", lg: "gap-3" } as const;
+const FRAME = { sm: "h-9 pl-3 pr-1.5", md: "h-11 pl-4 pr-2", lg: "h-14 pl-4.5 pr-2.5" } as const;
+/** The ×, in proportion to the field: 26 / 30 / 34px with a 10 / 12 / 13px glyph. */
+const CLEAR = { sm: ["size-6.5", 10], md: ["size-7.5", 12], lg: ["size-8.5", 13] } as const;
 const TEXT = { sm: "text-md", md: "text-base", lg: "text-lg" } as const;
 /* The WebKit × is hidden: the field draws its own clear button. */
 const INPUT =
@@ -181,11 +183,11 @@ function LeadingIcon({ loading, size }: { loading: boolean; size: number }) {
 
 /** The ×. It keeps focus off itself on press and hands it back to the input. */
 function ClearButton({
-  small,
+  size,
   testid,
   onClear,
 }: {
-  small: boolean;
+  size: "sm" | "md" | "lg";
   testid: string | undefined;
   onClear: () => void;
 }) {
@@ -194,14 +196,14 @@ function ClearButton({
       type="button"
       className={cn(
         "grid place-items-center shrink-0 rounded-sm bg-bg-subtle text-text-dim hover:bg-bg-soft hover:text-text",
-        small ? "size-6" : "size-7",
+        CLEAR[size][0],
       )}
       aria-label="Clear search"
       data-testid={testid ? `${testid}-clear` : undefined}
       onMouseDown={(e) => e.preventDefault()}
       onClick={onClear}
     >
-      <Icon name="x" size={small ? 10 : 12} />
+      <Icon name="x" size={CLEAR[size][1]} />
     </button>
   );
 }
@@ -348,7 +350,7 @@ export function SearchField({
       {trailing != null && <div className="flex items-center gap-0.5 shrink-0">{trailing}</div>}
       {showClear && (
         <ClearButton
-          small={size === "sm"}
+          size={size}
           testid={testid}
           onClear={() => {
             clear();
