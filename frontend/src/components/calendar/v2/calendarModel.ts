@@ -1,4 +1,4 @@
-// The redesigned calendar's model (behind `calendar_v2`; design:
+// The calendar's model (design:
 // calendar/v2/__fixtures__/*.design.html, the Claude Design boards). Pure:
 // the screens read everything they show from here.
 //

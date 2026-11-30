@@ -20,6 +20,11 @@ import { useIsMobile } from "@/lib/useIsMobile";
  * `100dvh` tracks the visual viewport instead, and since the shell itself
  * never scrolls (`overflow: hidden`, inner panes scroll), the toolbar never
  * collapses and the value stays put — no resize thrash.
+ *
+ * On desktop (the side-nav layout) the page is one rounded panel inside the
+ * nav's colour, 8px in from the window's top, right and bottom, and the nav
+ * is a rail that opens over it (SideNav). Phones and the top-nav layout
+ * preference have no rail to frame.
  */
 export function ShellFrame({ children }: { children: React.ReactNode }) {
   const [pref] = useLayoutPref();
@@ -29,11 +34,15 @@ export function ShellFrame({ children }: { children: React.ReactNode }) {
   if (useSidebar) {
     return (
       <div
-        className="flex flex-row h-dvh overflow-hidden relative"
+        data-shell-frame=""
+        className="flex flex-row h-dvh overflow-hidden relative bg-sidenav-bg"
       >
         <a href="#main-content" className="skip-link">Skip to content</a>
         <SideNav />
-        <div className="flex-1 min-w-0 flex flex-col relative">
+        <div
+          data-shell-panel=""
+          className="flex-1 min-w-0 flex flex-col relative my-2 mr-2 rounded-md overflow-hidden bg-bg"
+        >
           <main
             id="main-content"
             tabIndex={-1}
@@ -44,7 +53,8 @@ export function ShellFrame({ children }: { children: React.ReactNode }) {
             // The shell's scrollport: the root above is height:100dvh/overflow:hidden,
             // so this — not <body> — is what scrolls. `useScrollLock` targets it.
             data-scroll-container=""
-            className="flex-1 overflow-y-auto min-w-0 relative"
+            // A classic scrollbar stops short of the panel's rounded corners.
+            className="flex-1 overflow-y-auto min-w-0 relative [&::-webkit-scrollbar-track]:my-2"
           >
             <NavFeatureGate>{children}</NavFeatureGate>
           </main>

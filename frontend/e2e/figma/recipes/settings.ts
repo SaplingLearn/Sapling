@@ -1647,12 +1647,12 @@ const CHROME: RecipeBook = {
   "shell/sidebar-expanded": {
     run: async (page) => {
       await dashboard(page);
+      await page.getByRole("button", { name: "Expand sidebar" }).click();
       await expect(page.getByRole("button", { name: "Collapse sidebar" })).toBeVisible({ timeout: T });
     },
   },
   "shell/sidebar-collapsed": {
     run: async (page) => {
-      await storage(page, { sapling_sidenav_collapsed: "1" });
       await dashboard(page);
       await expect(page.getByRole("button", { name: "Expand sidebar" })).toBeVisible({ timeout: T });
     },

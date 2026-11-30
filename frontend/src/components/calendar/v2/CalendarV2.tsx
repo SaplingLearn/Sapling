@@ -1,6 +1,6 @@
 "use client";
-// The redesigned calendar (behind `calendar_v2`; design: the Claude Design
-// boards in calendar/v2/__fixtures__). screens/Calendar.tsx keeps the data,
+// The calendar (design: the Claude Design boards in
+// calendar/v2/__fixtures__). screens/Calendar.tsx keeps the data,
 // the Google connection and the syllabus upload, and hands them in; this is
 // the page: Agenda (the default), Month, Week and Semester views, a course
 // filter, an opened item, and an empty state for a calendar with nothing on it.
