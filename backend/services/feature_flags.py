@@ -396,6 +396,16 @@ REGISTRY: dict[str, FlagDef] = _registry(
     # 2026-11-26): what a student saves from a tutor session
     # (services/saved_items.py, table tutor_saved_items). /api/learn/saved
     # 404s while it is off. A loop flag.
+    # The site-wide "What's clicking?" pulse (frontend/src/components/FeedbackFlow.tsx,
+    # mounted in ShellFrame): a 1-5 rating, chips and a note, asked two minutes
+    # into a page when lib/feedbackPacing.ts allows. Off: it never opens on its
+    # own (the ?testFeedback=global test hook still shows it). The end-of-session
+    # "How was that session?" prompt is not behind it.
+    FlagDef("feedback_pulse", ("off", "on"),
+            "The site-wide \"What's clicking?\" feedback pulse: a 1-5 rating, "
+            "chips and a note, asked two minutes into a page (paced and cooled "
+            "down by lib/feedbackPacing.ts). Off: it never opens on its own; the "
+            "end-of-session prompt is unaffected.", True),
     FlagDef("saved_items", ("off", "on"),
             "Saved: a student saves a tutor reply from a session and finds it "
             "again in the session panel's Saved tab and on its milestone's page. "

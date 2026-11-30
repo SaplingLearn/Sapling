@@ -30,6 +30,12 @@ vi.mock("@/context/UserContext", () => ({
   useUser: () => ({ userId: "u1", isAuthenticated: true }),
 }));
 vi.mock("@/lib/api", () => ({ submitFeedback: vi.fn(async () => ({})) }));
+// `feedback_pulse` gates the pulse; these tests run with it on unless one turns it off.
+const flags = vi.hoisted(() => ({ feedback_pulse: "on" } as Record<string, string>));
+vi.mock("@/context/FlagsContext", () => ({
+  useFlag: (k: string) => flags[k] ?? "off",
+  useFlagMap: () => ({ flags, ready: true }),
+}));
 
 import { FeedbackFlow, PULSE_DELAY_MS } from "./FeedbackFlow";
 import { SessionFeedbackGlobal } from "./SessionFeedbackGlobal";
@@ -113,6 +119,7 @@ beforeEach(() => {
   localStorage.setItem(FIRST_SEEN_KEY, String(Date.now() - 30 * 24 * 60 * 60 * 1000));
   sessionStorage.clear();
   __resetFeedbackPacingForTests();
+  flags.feedback_pulse = "on";
 });
 
 afterEach(() => {
@@ -317,6 +324,34 @@ describe("the end-of-session prompt's trigger", () => {
     const view = render(<Shell />);
     navigate(view, "/dashboard"); // the nav link drops the query string
     expect(screen.getByText(SESSION)).toBeInTheDocument();
+  });
+});
+
+describe("the feedback_pulse flag", () => {
+  it("off: the pulse never opens, and spends nothing (no first-seen clock, no prompt recorded)", () => {
+    flags.feedback_pulse = "off";
+    localStorage.removeItem(FIRST_SEEN_KEY);
+    render(<Shell />);
+    advance(PULSE_DELAY * 3);
+    expect(screen.queryByText(PULSE)).toBeNull();
+    expect(localStorage.getItem(FIRST_SEEN_KEY)).toBeNull();
+    expect(localStorage.getItem("sapling_last_feedback")).toBeNull();
+  });
+
+  it("off: ?testFeedback=global still shows it (the E2E and Figma hook)", () => {
+    flags.feedback_pulse = "off";
+    nav.search = "testFeedback=global";
+    render(<Shell />);
+    advance(1_000);
+    expect(screen.getByText(PULSE)).toBeTruthy();
+  });
+
+  it("off: the end-of-session prompt is not behind it", () => {
+    flags.feedback_pulse = "off";
+    const view = sessionThatWrapsUpAfter(10_000);
+    navigate(view, "/study");
+    expect(screen.getByText(SESSION)).toBeInTheDocument();
+    expect(screen.queryByText(PULSE)).toBeNull();
   });
 });
 

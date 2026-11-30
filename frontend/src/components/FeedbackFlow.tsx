@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
 import { submitFeedback } from "@/lib/api";
 import { useUser } from "@/context/UserContext";
+import { useFlag } from "@/context/FlagsContext";
 import { useOverlayBehaviour } from "@/components/Dialog";
 import {
   currentLearningSession,
@@ -58,6 +59,8 @@ export function FeedbackFlow({ passive = true, open: openProp, onClose }: Feedba
   const toast = useToast();
   const searchParams = useSearchParams();
   const testOverride = searchParams.get("testFeedback") === "global";
+  // `feedback_pulse`: off, the pulse never opens on its own (the test hook still shows it).
+  const pulseOn = useFlag("feedback_pulse") === "on";
   const pathname = usePathname();
   // Read when the timer fires, not when it was set: the student may have
   // started a quiz in the meantime.
@@ -74,6 +77,7 @@ export function FeedbackFlow({ passive = true, open: openProp, onClose }: Feedba
   useEffect(() => {
     if (!passive) return;
     if (!isAuthenticated) return;
+    if (!pulseOn && !testOverride) return;
     // The new-student grace counts from the first time the pulse could ask.
     notePulseFirstSeen();
     // Not worth a timer while the grace or a cooldown has it spent anyway.
@@ -99,7 +103,7 @@ export function FeedbackFlow({ passive = true, open: openProp, onClose }: Feedba
       testOverride ? 1_000 : PULSE_DELAY_MS,
     );
     return () => { clearTimeout(t); cancelWait(); };
-  }, [passive, isAuthenticated, testOverride]);
+  }, [passive, isAuthenticated, testOverride, pulseOn]);
 
   // Give the one-prompt slot back if the shell unmounts mid-prompt.
   useEffect(() => () => releaseFeedbackSlot("global"), []);
