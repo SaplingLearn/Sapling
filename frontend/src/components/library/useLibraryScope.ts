@@ -25,12 +25,11 @@ export interface LibraryScope {
   q: string;
   /** Live documents, or the Trash's. */
   source: Doc[];
-  /** Location + search, BEFORE the type filter: the Type menu's counts. */
+  /** Location + search, BEFORE the type filter. */
   scoped: Doc[];
   /** What the list actually renders, type-filtered and sorted. */
   rows: Doc[];
   folderItems: DocFolder[];
-  typeCounts: Record<string, number>;
   checkedIds: string[];
   /** The Course column only earns its width when more than one can show. */
   showCourse: boolean;
@@ -64,12 +63,6 @@ export function useLibraryScope(
     () => foldersAtLoc(folders, ui.loc, q), [folders, ui.loc, q],
   );
 
-  const typeCounts = React.useMemo(() => {
-    const counts: Record<string, number> = {};
-    for (const d of scoped) counts[d.category] = (counts[d.category] || 0) + 1;
-    return counts;
-  }, [scoped]);
-
   // A checkbox survives a scope change only while its document is still in
   // view, so the bulk bar can never act on something that is not listed.
   const checkedIds = React.useMemo(
@@ -87,7 +80,7 @@ export function useLibraryScope(
   const allChecked = rows.length > 0 && rows.every(d => ui.checked[d.id]);
 
   return {
-    kind, locId, isTrash, q, source, scoped, rows, folderItems, typeCounts, checkedIds,
+    kind, locId, isTrash, q, source, scoped, rows, folderItems, checkedIds,
     showCourse, columns: listColumns({ isTrash, showCourse }),
     openFolder, scopeCourseId, scopeCourse,
     searchScoped: q.length > 0 && kind !== "all",

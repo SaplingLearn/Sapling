@@ -28,6 +28,9 @@ export function useLibraryKeys({ ids, searchRef, setSelected }: LibraryKeysInput
       const typing = tag === "input" || tag === "select" || tag === "textarea"
         || target?.isContentEditable === true;
       if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+      // An open menu (the Sort and Type SearchFieldMenus are Radix) already
+      // used the arrow to move between its items.
+      if (e.defaultPrevented) return;
       // The search box is the one field the arrows still steer the list from.
       if (typing && target !== searchRef.current) return;
 
