@@ -33,7 +33,6 @@ import { IS_TEST_MODE, now } from "@/lib/testMode";
 import { buildQuizHref } from "@/lib/quiz/source";
 import { DashboardActions, TodayColumn } from "../dashboard/TodayColumn";
 import { DashboardStage } from "../dashboard/DashboardStage";
-import { useFlag } from "@/context/FlagsContext";
 import {
   activeDaysFrom,
   assignmentUrgency,
@@ -381,11 +380,9 @@ export function Dashboard() {
   const [layoutPref] = useLayoutPref();
   // Top-nav layout keeps the pre-revamp 3-column dashboard with the
   // streak widget, Learn-next recommendations, and My Courses as a
-  // proper panel on the left. Sidebar layout uses the new 2-column
-  // design with the CoursesKey overlay inside the graph panel.
+  // proper panel on the left. Sidebar layout on desktop is the graph stage
+  // (DashboardStage); on phones, one column.
   const useLegacyPanels = layoutPref === "topnav";
-  // dashboard_stage: the graph as the page (DashboardStage), desktop side-nav only.
-  const stage = useFlag("dashboard_stage") === "on" && !useLegacyPanels && !isMobile;
 
   const [coursesOpen, setCoursesOpen] = React.useState(false);
   const [fullscreen, setFullscreen] = React.useState(false);
@@ -540,7 +537,7 @@ export function Dashboard() {
       relTime={relTime}
       navigate={navigate}
       openCourses={() => setCoursesOpen(true)}
-      variant={stage ? "stage" : "column"}
+      variant={isMobile ? "column" : "stage"}
       courseRows={
         courseProgress.length > 0
           ? courseProgress.map((entry) => <CourseProgressRow key={entry.course.course_id} entry={entry} spacing={0} />)
@@ -601,7 +598,14 @@ export function Dashboard() {
             navigate,
           }),
         })
-      ) : stage ? (
+      ) : isMobile ? (
+        <div className="pt-2 px-5 pb-4 grid gap-4 grid-cols-[1fr] [align-items:start]">
+          {mainColumn}
+          {rightPanel}
+        </div>
+      ) : (
+        // Desktop sidebar layout: the graph is the page, the Today column floats
+        // beside it (DashboardStage).
         <DashboardStage
           hero={heroBlock}
           actions={<DashboardActions navigate={navigate} />}
@@ -617,34 +621,6 @@ export function Dashboard() {
           courseCount={scopedCourses.length}
           onFullscreen={() => setFullscreen(true)}
         />
-      ) : isMobile ? (
-        <div className="pt-2 px-5 pb-4 grid gap-4 grid-cols-[1fr] [align-items:start]">
-          {mainColumn}
-          {rightPanel}
-        </div>
-      ) : (
-        // Desktop sidebar layout: the greeting and the actions share one header
-        // row, so the graph and the right column start on the same line and
-        // stretch to the same bottom edge.
-        <div className="pt-4.5 px-8 pb-6 flex flex-col gap-3.5 flex-1 min-h-0">
-          <div className="flex items-stretch justify-between gap-4">
-            <div className="min-w-0">{heroBlock}</div>
-            {/* Bottom-aligned with the quote: both sides of the header end on
-                one line, the same distance above the cards. */}
-            <div
-              className="pb-4.5 flex items-end shrink-0"
-            >
-              <DashboardActions navigate={navigate} />
-            </div>
-          </div>
-          {suggestBlock}
-          <div
-            className="grid gap-4 grid-cols-[minmax(0,_1fr)_minmax(280px,_360px)] items-stretch flex-1 min-h-0"
-          >
-            {graphPanel}
-            {rightPanel}
-          </div>
-        </div>
       )}
 
       {fullscreen && renderFullscreenOverlay({

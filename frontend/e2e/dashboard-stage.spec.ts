@@ -1,17 +1,15 @@
 /**
- * Journey — the dashboard as a graph stage (`dashboard_stage`).
+ * Journey — the dashboard as a graph stage.
  *
- * On for one student, desktop: the knowledge graph fills the page; the
- * streak, today's plan and courses cards float at its right; one button in
- * the bottom-right corner hides or shows all three, and the graph moves to
- * the middle of the page when they hide. The graph's zoom controls sit under
- * that button, clear of the panels. Off: today's dashboard.
+ * Desktop (side nav): the knowledge graph fills the page; the streak, today's
+ * plan and courses cards float at its right; one button in the bottom-right
+ * corner hides or shows all three, and the graph moves to the middle of the
+ * page when they hide. The graph's zoom controls sit under that button, clear
+ * of the panels. Phones keep the one-column dashboard.
  */
 import type { Page } from "@playwright/test";
 
-import { setUserFlag } from "./support/db";
 import { expect, test } from "./support/fixtures";
-import { USER_ACTIVE } from "./support/stack";
 
 const SLACK = 2;
 
@@ -21,8 +19,7 @@ async function box(page: Page, testId: string) {
   return b!;
 }
 
-test("dashboard_stage on: the panels float beside the graph, and one button hides them all as the graph moves to the centre", async ({ page }) => {
-  await setUserFlag("dashboard_stage", USER_ACTIVE, "on");
+test("desktop: the panels float beside the graph, and one button hides them all as the graph moves to the centre", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/dashboard");
 
@@ -70,8 +67,8 @@ test("dashboard_stage on: the panels float beside the graph, and one button hide
   await expect(page.getByTestId("dashboard-stage-panels")).toBeVisible();
 });
 
-test("dashboard_stage off: today's dashboard, no stage", async ({ page }) => {
-  await page.setViewportSize({ width: 1440, height: 900 });
+test("phone: the one-column dashboard, no stage", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/dashboard");
   await expect(page.getByTestId("dashboard-today-column")).toBeVisible();
   await expect(page.getByTestId("dashboard-stage")).toHaveCount(0);

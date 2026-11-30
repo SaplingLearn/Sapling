@@ -51,7 +51,7 @@ export type StageFocus = {
 const BAR_BUTTON = "w-7.5 h-6.5 rounded-xs grid place-items-center text-text bg-transparent border-0 cursor-pointer hover:bg-bg-subtle";
 
 /**
- * The dashboard as a graph stage (`dashboard_stage`; desktop side-nav layout).
+ * The dashboard as a graph stage (the desktop side-nav layout).
  *
  * The knowledge graph is the page. The streak, today's plan and courses cards
  * float at its right; one button in the bottom-right corner shows or hides

@@ -273,15 +273,6 @@ REGISTRY: dict[str, FlagDef] = {f.key: f for f in (
             "until the owner has reviewed the copy in "
             "services/crisis_support_copy.py (checklist: "
             "docs/safety/crisis-support.md).", False),
-    # The dashboard as a graph stage (frontend only; desktop side-nav layout):
-    # the knowledge graph fills the page, and the streak, today's plan and
-    # courses cards float over it at the right, shown or hidden by one button.
-    FlagDef("dashboard_stage", ("off", "on"),
-            "Dashboard as a graph stage: on desktop the knowledge graph fills "
-            "the page and the streak, today's plan and courses cards float "
-            "beside it, shown or hidden with one button in the bottom-right "
-            "corner (the graph glides to the centre when they hide). Phones "
-            "and the top-nav layout keep today's dashboard.", True),
 )}
 
 STEPS = ("env_override", "fail_closed", "user", "role", "rollout", "default")
