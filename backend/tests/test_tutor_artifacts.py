@@ -212,9 +212,11 @@ def test_an_answer_that_does_not_fit_goes_back_once_with_the_problem(db, guard, 
 
 def test_a_writer_that_never_fits_or_fails_stores_nothing(db, guard, writer):
     writer.answers.extend(["no json here"] * 3)
-    assert _make().status_code == 502
+    res = _make()
+    assert res.status_code == 502
     writer.answers.append(RuntimeError("provider down"))
-    assert _make().status_code == 502
+    res = _make()
+    assert res.status_code == 502
     assert db.rows["tutor_artifacts"] == []
 
 
@@ -232,16 +234,19 @@ def test_the_integrity_guard_refuses_and_withholds(db, writer, monkeypatch):
     held = StubGuard(withhold=True)
     monkeypatch.setattr(generation.integrity_guard, "open_guard", lambda *a, **k: held)
     writer.answers.append(E2E_TUTOR_ARTIFACTS["example"])
-    assert _make().status_code == 409
+    res = _make()
+    assert res.status_code == 409
     assert db.rows["tutor_artifacts"] == []
     assert any("Base case" in t for t in held.screened)  # the artifact itself was scanned
 
 
 def test_a_course_they_are_not_in_and_a_full_shelf_are_refused(db, guard, writer):
-    assert _make(course_id="course-other").status_code == 404
+    res = _make(course_id="course-other")
+    assert res.status_code == 404
     for i in range(store.PER_COURSE_MAX):
         db.rows["tutor_artifacts"].append({"id": f"x{i}", "user_id": ME, "course_id": "course-cs"})
-    assert _make().status_code == 409
+    res = _make()
+    assert res.status_code == 409
     assert writer.prompts == []
 
 
@@ -260,11 +265,14 @@ def test_every_route_checks_the_caller_and_the_flag(db, guard, monkeypatch):
     with patch("routes.tutor_artifacts.require_self", side_effect=HTTPException(403, "Forbidden")):
         assert client.get(f"/api/learn/artifacts/{ME}", params={"course_id": "course-cs"}).status_code == 403
         assert client.get(f"/api/learn/artifacts/{ME}/mistakes", params={"course_id": "course-cs"}).status_code == 403
-        assert _make().status_code == 403
-        assert client.delete("/api/learn/artifacts/x", params={"user_id": ME}).status_code == 403
+        res = _make()
+        assert res.status_code == 403
+        res = client.delete("/api/learn/artifacts/x", params={"user_id": ME})
+        assert res.status_code == 403
     monkeypatch.setenv("SAPLING_FLAG_TUTOR_CHAT", "off")
     assert client.get(f"/api/learn/artifacts/{ME}", params={"course_id": "course-cs"}).status_code == 404
-    assert _make().status_code == 404
+    res = _make()
+    assert res.status_code == 404
     monkeypatch.setenv("SAPLING_FLAG_TUTOR_CHAT", "on")
     monkeypatch.setattr("routes.tutor_artifacts.learning_loop_for_request", lambda _uid: False)
     assert client.get(f"/api/learn/artifacts/{ME}/mistakes", params={"course_id": "course-cs"}).status_code == 404
