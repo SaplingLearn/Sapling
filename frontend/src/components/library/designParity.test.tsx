@@ -165,6 +165,7 @@ describe("the design's measurements are the rebuild's", () => {
     const alone = render(<SearchField label="alone" value="" onChange={() => {}} />);
     const mdHeight = twStyle(alone.getByRole("searchbox").parentElement as HTMLElement).height;
     alone.unmount();
+    expect(mdHeight).toBe(`${CONTROL_H}px`);
 
     await renderLibrary();
     const input = screen.getByRole("searchbox", { name: "Search documents" });
@@ -231,8 +232,12 @@ describe("the copy is the design's, verbatim", () => {
     await userEvent.setup().click(screen.getByTestId("library-type"));
     for (const label of ["All Types", "Lecture Notes", "Slides", "Study Guide"]) {
       expect(declares(LIBRARY_DESIGN, label), `design copy: ${label}`).toBe(true);
-      expect(screen.getByRole("menuitemradio", { name: label })).toBeTruthy();
+      // Each option is its label, then how many documents in view have it.
+      expect(screen.getByRole("menuitemradio", { name: new RegExp(`^${label}\\s*\\d+$`) })).toBeTruthy();
     }
+    // The fixture has one set of lecture notes and no slides.
+    expect(screen.getByRole("menuitemradio", { name: /^Lecture Notes/ })).toHaveTextContent(/Lecture Notes\s*1$/);
+    expect(screen.getByRole("menuitemradio", { name: /^Slides/ })).toHaveTextContent(/Slides\s*0$/);
   });
 
   it("the Sort menu's options read as the design writes them", async () => {

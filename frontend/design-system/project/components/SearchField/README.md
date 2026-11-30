@@ -26,7 +26,7 @@ import { SearchField } from "@/components/ui";
 | `onKeyDown`? | `KeyboardEventHandler<HTMLInputElement>` |  | Runs before the built-in keys; `preventDefault()` skips them. |
 | `placeholder`? | `string` |  |  |
 | `shortcut`? | `"/"` |  | "/" anywhere outside an editable field focuses this one; shows a hint. |
-| `size`? | `"sm" \| "md" \| "lg"` | `md` | 32 / 40 / 50px. `sm` for toolbars and tables, `lg` for page heroes. |
+| `size`? | `"sm" \| "md" \| "lg"` | `md` | 36 / 44 / 56px. `sm` for toolbars and tables, `lg` for page heroes. |
 | `status`? | `string` |  | A visually hidden polite live region, e.g. "4 guides found" or the no-results copy. Pass it from the first render (even as "") so the region exists before it first changes. |
 | `style`? | `CSSProperties` |  |  |
 | `testid`? | `string` |  | On the native <input> (tests fire change on it); the × is `${testid}-clear`. |

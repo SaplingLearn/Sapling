@@ -17,7 +17,7 @@ import { Glyph, FolderIcon, MENU_IN, MENU_OUT, MenuDivider, MenuScrim, CONTROL_H
 import { TYPE_ORDER, TYPES, SORTS, type SortKey } from "./libraryModel";
 import { cn } from "@/lib/cn";
 import { SearchField } from "@/components/ui/SearchField";
-import { SearchFieldDivider, SearchFieldMenu } from "@/components/ui/SearchFieldMenu";
+import { SearchFieldDivider, SearchFieldMenu, type SearchFieldMenuOption } from "@/components/ui/SearchFieldMenu";
 
 /**
  * The header's one hand-built popover, the Upload split button's New menu.
@@ -28,10 +28,13 @@ export type HeaderMenu = "upload" | null;
 type TypeFilter = Doc["category"] | "all";
 
 const SORT_OPTIONS = SORTS.map(([value, label]) => ({ value, label }));
-const TYPE_OPTIONS: { value: TypeFilter; label: string }[] = [
-  { value: "all", label: "All Types" },
-  ...TYPE_ORDER.map(k => ({ value: k, label: TYPES[k].label })),
-];
+/** Each type with its colour and how many documents in view have it. */
+function typeOptions(typeCounts: Record<string, number>, scopedCount: number): SearchFieldMenuOption<TypeFilter>[] {
+  return [
+    { value: "all", label: "All Types", swatch: "none", count: scopedCount },
+    ...TYPE_ORDER.map(k => ({ value: k, label: TYPES[k].label, swatch: TYPES[k].color, count: typeCounts[k] || 0 })),
+  ];
+}
 
 export interface LibraryHeaderProps {
   query: string;
@@ -44,6 +47,10 @@ export interface LibraryHeaderProps {
   onSort: (s: SortKey) => void;
   type: TypeFilter;
   onType: (t: TypeFilter) => void;
+  /** Documents in view per type, for the Type menu's counts. */
+  typeCounts: Record<string, number>;
+  /** Documents in view, the "All Types" count. */
+  scopedCount: number;
   menu: HeaderMenu;
   /** Null closes the open menu through the exit animation. */
   onMenu: (m: HeaderMenu) => void;
@@ -84,7 +91,7 @@ function GuidesButton() {
 export function LibraryHeader(props: LibraryHeaderProps) {
   const {
     query, onQuery, searchRef, fileRef, onFiles, onNewFolder,
-    sort, onSort, type, onType, menu, onMenu, menuClosing, canUpload,
+    sort, onSort, type, onType, typeCounts, scopedCount, menu, onMenu, menuClosing, canUpload,
   } = props;
   const menuAnim = menuClosing ? MENU_OUT : MENU_IN;
 
@@ -118,7 +125,7 @@ export function LibraryHeader(props: LibraryHeaderProps) {
               label="Type"
               testid="library-type"
               value={type}
-              options={TYPE_OPTIONS}
+              options={typeOptions(typeCounts, scopedCount)}
               onChange={onType}
             />
           </>

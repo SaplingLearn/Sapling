@@ -192,6 +192,8 @@ export function Library() {
             onSort={ui.setSortKey}
             type={ui.type}
             onType={ui.setType}
+            typeCounts={scope.typeCounts}
+            scopedCount={scope.scoped.length}
             menu={ui.headerMenu}
             onMenu={ui.openHeaderMenu}
             menuClosing={ui.closing}

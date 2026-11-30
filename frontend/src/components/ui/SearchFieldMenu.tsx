@@ -17,12 +17,25 @@ import { Menu, MenuContent, MenuRadioGroup, MenuRadioItem, MenuTrigger } from ".
  * The trigger shows its `label` muted and the current choice in bold; the
  * menu is `ui/Menu` (Radix), so Arrow keys, Enter, Esc and focus return are
  * Radix's. Separate two of them with `SearchFieldDivider`.
+ *
+ * An option may carry a colour `swatch` (a 9px square before its label, also
+ * shown on the trigger while it is the choice; `"none"` draws an empty one,
+ * for an "All" row in a coloured list) and a `count` (muted, after the label),
+ * as the Library's Type menu does.
  */
+export interface SearchFieldMenuOption<V extends string> {
+  value: V;
+  label: string;
+  /** A CSS colour (data-driven, so an inline style), or "none" for an outline. */
+  swatch?: string;
+  count?: number;
+}
+
 export interface SearchFieldMenuProps<V extends string> {
   /** What the choice is, shown before it: "Sort", "Type", "Rarity". */
   label: string;
   value: V;
-  options: { value: V; label: string }[];
+  options: SearchFieldMenuOption<V>[];
   onChange: (value: V) => void;
   /** Match the SearchField's `size`. Default `md`. */
   size?: "sm" | "md" | "lg";
@@ -44,7 +57,8 @@ export function SearchFieldMenu<V extends string>({
   size = "md",
   testid,
 }: SearchFieldMenuProps<V>) {
-  const current = options.find((o) => o.value === value)?.label ?? value;
+  const chosen = options.find((o) => o.value === value);
+  const current = chosen?.label ?? value;
   return (
     <Menu>
       <MenuTrigger asChild>
@@ -59,7 +73,10 @@ export function SearchFieldMenu<V extends string>({
           )}
         >
           {label}
-          <span className="font-semibold text-text">{current}</span>
+          <span className="inline-flex items-center gap-1.5 font-semibold text-text">
+            {chosen?.swatch && chosen.swatch !== "none" && <Swatch color={chosen.swatch} />}
+            {current}
+          </span>
           <span
             aria-hidden="true"
             className="grid transition-transform duration-[var(--dur-fast)] group-data-[state=open]:rotate-180 motion-reduce:transition-none"
@@ -77,12 +94,24 @@ export function SearchFieldMenu<V extends string>({
               data-testid={testid ? `${testid}-${o.value}` : undefined}
               check={<Icon name="check" size={14} />}
             >
-              {o.label}
+              <span className="flex flex-1 items-center gap-2.5 min-w-0">
+                {o.swatch !== undefined && <Swatch color={o.swatch} />}
+                <span className="flex-1">{o.label}</span>
+                {o.count !== undefined && <span className="font-normal text-md text-text-muted tabular-nums">{o.count}</span>}
+              </span>
             </MenuRadioItem>
           ))}
         </MenuRadioGroup>
       </MenuContent>
     </Menu>
+  );
+}
+
+function Swatch({ color }: { color: string }) {
+  return color === "none" ? (
+    <span aria-hidden="true" className="size-[9px] shrink-0 rounded-[2px] border-[1.5px] border-ink-400" />
+  ) : (
+    <span aria-hidden="true" className="size-[9px] shrink-0 rounded-[2px]" style={{ background: color }} />
   );
 }
 

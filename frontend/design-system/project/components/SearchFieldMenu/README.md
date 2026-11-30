@@ -14,7 +14,7 @@ import { SearchFieldMenu } from "@/components/ui";
 | --- | --- | --- | --- |
 | `label` | `string` |  | What the choice is, shown before it: "Sort", "Type", "Rarity". |
 | `onChange` | `(value: V) => void` |  |  |
-| `options` | `{ value: V; label: string; }[]` |  |  |
+| `options` | `SearchFieldMenuOption<V>[]` |  |  |
 | `value` | `string` |  |  |
 | `size`? | `"sm" \| "md" \| "lg"` | `md` | Match the SearchField's `size`. Default `md`. |
 | `testid`? | `string` |  | On the trigger; each option is `${testid}-${value}`. |
