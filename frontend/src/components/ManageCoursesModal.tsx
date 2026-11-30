@@ -4,6 +4,7 @@ import React from "react";
 import { Icon } from "./Icon";
 import { useToast } from "./ToastProvider";
 import Dialog from "./Dialog";
+import { SearchField } from "@/components/ui/SearchField";
 import { useConfirm } from "@/lib/useConfirm";
 import {
   addCourse,
@@ -168,16 +169,15 @@ export function ManageCoursesModal({ open, userId, courses, onClose, onChanged }
           </div>
 
           <div className="label-micro mb-2">Add a course</div>
-          <div className="relative mb-2.5">
-            <input
-              autoFocus
-              aria-label="Search courses"
-              value={query}
-              onChange={e => setQuery(e.target.value)}
-              placeholder="Search by code or name (e.g. MATH 242)"
-              className="w-full py-2 px-3 border border-border rounded-sm bg-bg-input text-md"
-            />
-          </div>
+          <SearchField
+            autoFocus
+            testid="manage-courses-search"
+            label="Search courses"
+            value={query}
+            onChange={setQuery}
+            placeholder="Search by code or name (e.g. MATH 242)"
+            className="mb-2.5"
+          />
           {/* Fixed height: "Searching…" swapping in for the results must not
               resize the modal (it made the whole card jump as it opened). */}
           <div className="border border-border rounded-sm h-55 overflow-y-auto">
