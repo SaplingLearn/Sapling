@@ -299,7 +299,7 @@
       "count": 1
     },
     "no-restricted-syntax": {
-      "count": 9
+      "count": 8
     }
   },
   "src/components/screens/achievements/BadgeModal.tsx": {
