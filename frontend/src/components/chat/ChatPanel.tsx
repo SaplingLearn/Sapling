@@ -5,6 +5,7 @@ import dynamic from "next/dynamic";
 import Link from "next/link";
 import { AnimatePresence, motion } from "framer-motion";
 import styles from "./ChatPanel.module.css";
+import { cn } from "@/lib/cn";
 import { useMotionPresets } from "@/lib/motion";
 import { Icon } from "../Icon";
 import { CHAT_MESSAGE_MAX } from "@/lib/inputLimits";
@@ -110,8 +111,9 @@ interface ChatPanelProps {
   attachHref?: string;
   /** How a tutor turn is drawn: in a bubble beside its avatar (default), or
    *  on the page under the tutor's mark (`PageTurn`; the Tutor V2 layout).
-   *  The student's own messages are bubbles on the right either way. */
-  turnStyle?: "bubble" | "page";
+   *  The student's own messages are bubbles on the right either way. "box":
+   *  the page turn inside a box, in the UI face (`tutor_chat`). */
+  turnStyle?: "bubble" | "page" | "box";
   /** Which markdown a tutor turn may use (`inertMarkdown.tsx`). "rich" (the
    *  default) for every host but the learning loop, whose transcript repeats
    *  class material verbatim from code — a check pose, an H2 passage, a worked
@@ -143,7 +145,8 @@ export function ChatPanel({
   markdown = "rich",
   messageAction,
 }: ChatPanelProps) {
-  const onPage = turnStyle === "page";
+  const onPage = turnStyle !== "bubble";
+  const boxed = turnStyle === "box";
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const isStreaming = streamingText !== null && streamingText !== undefined;
 
@@ -191,7 +194,7 @@ export function ChatPanel({
         className={styles.log}
         data-has-footer={!!footer}
       >
-        {messages.map((msg, i) => <Message key={msg.id} m={msg} first={i === 0} onRetry={onRetry} onPage={onPage} markdown={markdown} action={messageAction} />)}
+        {messages.map((msg, i) => <Message key={msg.id} m={msg} first={i === 0} onRetry={onRetry} onPage={onPage} boxed={boxed} markdown={markdown} action={messageAction} />)}
         {streamingText !== null && streamingText !== undefined && (
           // Reuse Message/MarkdownChat exactly as settled assistant messages
           // do, so a streaming reply never styles differently from a
@@ -205,6 +208,7 @@ export function ChatPanel({
           <Message
             key="streaming"
             onPage={onPage}
+            boxed={boxed}
             markdown={markdown}
             m={{
               id: "streaming",
@@ -448,16 +452,16 @@ function AssistantBody({ content, profile }: { content: string; profile: Markdow
  * tutor's mark and name, then its text at a readable measure. `plain` keeps a
  * plain-text turn's own line breaks; a markdown turn lays out its own.
  */
-export function PageTurn({ children, testId, plain = false }: { children: React.ReactNode; testId?: string; plain?: boolean }) {
+export function PageTurn({ children, testId, plain = false, boxed = false }: { children: React.ReactNode; testId?: string; plain?: boolean; boxed?: boolean }) {
   return (
-    <div className={styles.pageTurn}>
+    <div className={cn(styles.pageTurn, boxed && "max-w-[760px] rounded-lg border border-border bg-bg-panel px-[18px] py-4 shadow-sm")} data-boxed={boxed ? "true" : undefined}>
       <div className={styles.turnMark}>
         <span className={styles.turnAvatar} aria-hidden>
           <Icon name="sparkle" size={12} />
         </span>
         Tutor<span className={VISUALLY_HIDDEN}>:</span>
       </div>
-      <div className={plain ? `${styles.turnText} ${styles.turnPlain}` : styles.turnText} data-testid={testId}>
+      <div className={cn(styles.turnText, plain && styles.turnPlain, boxed && "font-sans")} data-testid={testId}>
         {children}
       </div>
     </div>
@@ -527,6 +531,7 @@ const Message = React.memo(function Message({
   first = false,
   onRetry,
   onPage,
+  boxed = false,
   markdown = "rich",
   action,
 }: {
@@ -538,6 +543,8 @@ const Message = React.memo(function Message({
   onRetry?: (m: ChatMsg) => void;
   /** A tutor turn sits on the page (`PageTurn`) rather than in a bubble. */
   onPage?: boolean;
+  /** The page turn sits in a box (`turnStyle="box"`). */
+  boxed?: boolean;
   /** The markdown a tutor turn may use (ChatPanel's `markdown`). */
   markdown?: MarkdownProfile;
 }) {
@@ -560,7 +567,7 @@ const Message = React.memo(function Message({
         data-testid="tutor-turn"
         data-visually-hidden={hidden.attr}
       >
-        <PageTurn>{body}</PageTurn>
+        <PageTurn boxed={boxed}>{body}</PageTurn>
       </div>
     );
   }

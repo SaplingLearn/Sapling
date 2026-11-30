@@ -92,3 +92,20 @@ describe("PageTurn", () => {
     expect(body.textContent).toBe("Welcome.\n\nA quick check-in first.");
   });
 });
+
+describe("ChatPanel turnStyle=box (tutor_chat)", () => {
+  it("puts the tutor's turn in a box in the UI face; the student's stays a bubble", () => {
+    render(<ChatPanel messages={MESSAGES} onSend={() => {}} turnStyle="box" />);
+    const turn = screen.getByTestId("tutor-turn");
+    const box = turn.querySelector<HTMLElement>("[data-boxed='true']")!;
+    expect(box).not.toBeNull();
+    expect(box).toHaveTwStyle({ borderWidth: "1px" });
+    expect(turn.querySelector<HTMLElement>(`.${styles.turnText}`)!.className).toContain("font-sans");
+    expect(hasBubble(screen.getByText("It never stops?"))).toBe(true);
+  });
+
+  it("leaves the page turn unboxed", () => {
+    render(<ChatPanel messages={MESSAGES} onSend={() => {}} turnStyle="page" />);
+    expect(screen.getByTestId("tutor-turn").querySelector("[data-boxed]")).toBeNull();
+  });
+});

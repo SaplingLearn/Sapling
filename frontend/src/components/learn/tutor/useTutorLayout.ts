@@ -5,6 +5,8 @@ import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "re
  *  panel (`.panel`); the conversation column takes what is left. */
 export const SIDEBAR_W = 252;
 export const PANEL_W = 300;
+/** `tutor_chat`: the artifacts pane, docked in the panel's place (`ArtifactPane`). */
+export const ARTIFACT_PANE_W = 440;
 /** The narrowest conversation column that still reads as prose (about ten words
  *  a line) and shows the composer's placeholder whole. */
 export const MIN_CHAT_W = 560;
@@ -22,10 +24,11 @@ export function tutorColumns(
   side: boolean | null,
   panel: boolean | null,
   panelShows = true,
+  panelW = PANEL_W,
 ): { side: boolean; panel: boolean } {
   const w = width ?? Number.POSITIVE_INFINITY;
-  const sideOpen = side ?? w >= MIN_CHAT_W + SIDEBAR_W + (panel === true && panelShows ? PANEL_W : 0);
-  const panelOpen = panel ?? w >= MIN_CHAT_W + PANEL_W + (sideOpen ? SIDEBAR_W : 0);
+  const sideOpen = side ?? w >= MIN_CHAT_W + SIDEBAR_W + (panel === true && panelShows ? panelW : 0);
+  const panelOpen = panel ?? w >= MIN_CHAT_W + panelW + (sideOpen ? SIDEBAR_W : 0);
   return { side: sideOpen, panel: panelOpen };
 }
 
@@ -49,7 +52,8 @@ const FOCUS_AFTER = {
  * layout effect of the shell, after the closing drawer has given the page back
  * (its inert cleanup runs while the commit mutates the DOM).
  */
-export function useTutorLayout(rootRef: RefObject<HTMLElement | null>, isMobile: boolean, panelShows: boolean) {
+/** `panelW`: the panel column's width (the artifacts pane is wider). */
+export function useTutorLayout(rootRef: RefObject<HTMLElement | null>, isMobile: boolean, panelShows: boolean, panelW = PANEL_W) {
   const [width, setWidth] = useState<number | null>(null);
   const [sideChoice, setSideChoice] = useState<boolean | null>(null);
   const [panelChoice, setPanelChoice] = useState<boolean | null>(null);
@@ -77,7 +81,7 @@ export function useTutorLayout(rootRef: RefObject<HTMLElement | null>, isMobile:
     document.querySelector<HTMLElement>(`[data-testid="${id}"]`)?.focus();
   });
 
-  const cols = tutorColumns(width, sideChoice, panelChoice, panelShows);
+  const cols = tutorColumns(width, sideChoice, panelChoice, panelShows, panelW);
   const move = (to: keyof typeof FOCUS_AFTER) => { focusNext.current = FOCUS_AFTER[to]; };
   return {
     /** The sidebar is on screen: beside the conversation, or (a phone) as the drawer. */

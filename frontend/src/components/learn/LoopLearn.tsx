@@ -92,9 +92,9 @@ import { SelfExplainCard } from "./SelfExplainCard";
 import { useRetentionDue } from "@/context/RetentionDueContext";
 import { Icon } from "../Icon";
 import { TutorSidebar } from "./tutor/TutorSidebar";
-import { LoadFailed, TutorAllSessions, TutorHome, type SessionFilter } from "./tutor/TutorPages";
-import { CourseSlot } from "./tutor/CourseV2";
-import { SessionPanel, type PanelConcept } from "./tutor/SessionPanel";
+import { LoadFailed, TutorAllSessions, type SessionFilter } from "./tutor/TutorPages";
+import { CourseChatSlot, HomeSlot, RailSlot, useChatShell } from "./chat/ChatSlots";
+import type { PanelConcept } from "./tutor/SessionPanel";
 import { SessionMap } from "./tutor/SessionMap";
 import { PhaseStepper, stepOf } from "./tutor/PhaseStepper";
 import { TutorDrawer } from "./tutor/TutorDrawer";
@@ -273,12 +273,9 @@ export function LoopLearn() {
   const libraryVisible = useFlag("hide_library") !== "on";
   const treeVisible = useFlag("hide_tree") !== "on";
   const quizVisible = useFlag("hide_quiz") !== "on";
-  const handoffVisibility = {
-    study: studyVisible,
-    tutor: true, // this screen is Tutor; hide_tutor would not render LoopLearn
-    quiz: quizVisible,
-    tree: treeVisible,
-  };
+  const chat = useChatShell(); // `tutor_chat`, the chat-first Tutor: learn/chat/ChatSlots.tsx
+  // tutor: this screen is Tutor; hide_tutor would not render LoopLearn
+  const handoffVisibility = { study: studyVisible, tutor: true, quiz: quizVisible, tree: treeVisible };
   // A session picked in another course: resumed once that course's sessions list.
   const pendingResume = useRef<string | null>(null);
 
@@ -415,7 +412,7 @@ export function LoopLearn() {
   const rootRef = useRef<HTMLDivElement>(null);
   // The sidebar and the session panel: collapse when the conversation would
   // be too narrow, keep the student's own Show/Hide, return focus (U5, F6).
-  const layout = useTutorLayout(rootRef, isMobile, allOf(view === "session", !!sessionId, !readOnly));
+  const layout = useTutorLayout(rootRef, isMobile, allOf(view === "session", !!sessionId, !readOnly), chat.panelW);
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const continueRef = useRef<HTMLButtonElement>(null);
   const checkMeRef = useRef<HTMLButtonElement>(null);
@@ -1032,7 +1029,7 @@ export function LoopLearn() {
   // T3), a course page's material (read once, when one first opens) and the
   // reviews due — each read failure shown as one, with a retry (F11).
   const lists = useTutorLists({
-    userId, sessionId, sessionClosed: state.phase === "close", wantMaterials: view === "course", studyVisible,
+    userId, sessionId, sessionClosed: state.phase === "close", wantMaterials: chat.wantMaterials(view), studyVisible,
   });
   const sessionRows = useMemo(
     () => mergeSessions(lists.recent, openSessions, courseId, openComplete), [lists.recent, openSessions, courseId, openComplete],
@@ -1938,7 +1935,7 @@ export function LoopLearn() {
   const openGoalEditor = () => { setGoalEditor(true); setGoalError(null); };
   const renderTopActions = () => (
     <div className={tutorStyles.topActs}>
-      {view === "course" && !courseSub && (
+      {view === "course" && !courseSub && !chat.on && (
         <button type="button" className="btn btn--primary" data-testid="tutor-course-start"
           disabled={!courseId || sessionTransitionBusy} onClick={showHome}>
           <Icon name="sparkle" size={14} /> Start a session
@@ -2163,7 +2160,7 @@ export function LoopLearn() {
           attachHref={libraryVisible ? "/library" : undefined}
           // Z08: code serves class material verbatim here (a check pose, an H2
           // passage, a worked sibling, a reference): drawn inert, never a live link
-          turnStyle="page" markdown="inert"
+          turnStyle={chat.turnStyle} markdown="inert"
           draftSeed={chatDraft.text}
           draftSeedKey={chatDraft.key}
         />
@@ -2290,7 +2287,7 @@ export function LoopLearn() {
   };
   const dueHref = studyVisible ? dueLink(dueCourseIds) : null;
   const renderRail = () => (
-    <SessionPanel
+    <RailSlot courseId={courseId} starting={planStarting} closed={state.phase === "close"} materials={lists.materials && lists.materials.filter((m) => m.course_id === courseId)}
       plan={state.phase === "plan" ? null : panelPlan}
       prereqEdges={planPrereqEdges}
       names={conceptNames}
@@ -2320,7 +2317,7 @@ export function LoopLearn() {
     const leaving = allOf(!!sessionId, !readOnly, isOpenPhase(state.phase));
     return (
       <div className={tutorStyles.scroll}>
-        <TutorHome
+        <HomeSlot onType={(text) => void startGuided({ topic: text })}
           courseName={course?.course_name ?? null}
           continueRow={openHere}
           continueTitle={openHere ? sessionTitle(openHere, course ?? undefined) : undefined}
@@ -2339,7 +2336,7 @@ export function LoopLearn() {
   };
   const renderCourse = (c: EnrolledCourse) => (
     <div className={tutorStyles.scroll}>
-      <CourseSlot
+      <CourseChatSlot onType={(text) => void startGuided({ topic: text })} busy={!courseId || sessionTransitionBusy}
         course={c} edges={railGraph.edges} retentionDue={dueCourseIds.includes(c.course_id)} dueCount={lists.dueReviews}
         sessions={sessionRows.filter((r) => r.courseId === c.course_id)}
         concepts={railGraph.nodes.filter((n) => !n.is_subject_root)}

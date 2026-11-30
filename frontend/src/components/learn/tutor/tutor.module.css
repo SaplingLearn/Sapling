@@ -404,6 +404,12 @@
   min-height: 0;
 }
 
+/* `tutor_chat`: an artifact shown full screen takes the conversation's place
+   (ArtifactPane's data-wide); the conversation is kept, only not shown. */
+.body:has(> [data-wide="true"]) > .center {
+  display: none;
+}
+
 .scroll {
   flex: 1;
   min-height: 0;

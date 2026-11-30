@@ -65,7 +65,7 @@ export const DEFAULT_INTENT: IntentId = "course";
 
 /** `milestones`: the course's next exam or quiz with concepts linked to it,
  *  and the goal its "Prepare" starts (its concepts not ready yet). */
-function usePrepare(courseId: string | null, nodes: readonly GraphNode[]) {
+export function usePrepare(courseId: string | null, nodes: readonly GraphNode[]) {
   const on = useFlag("milestones") === "on" && !!courseId;
   const { items } = useMilestones(on);
   const conceptsBy = useMilestoneConcepts(courseId, items, on);

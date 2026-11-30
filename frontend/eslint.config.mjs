@@ -260,6 +260,16 @@ const eslintConfig = [
       // control already carries a testid: no backlog.
       "src/components/learn/PlanPanel.tsx",
       "src/components/learn/tutor/SessionPanel.tsx",
+      // The chat-first Tutor (`tutor_chat`): its message box, New session, the
+      // course page, the artifacts pane and its viewers. New files, no backlog.
+      "src/components/learn/chat/MessageBox.tsx",
+      "src/components/learn/chat/ChatHome.tsx",
+      "src/components/learn/chat/ChatCourse.tsx",
+      "src/components/learn/chat/ConceptTile.tsx",
+      "src/components/learn/chat/artifacts/ArtifactPane.tsx",
+      "src/components/learn/chat/artifacts/SessionViews.tsx",
+      "src/components/learn/chat/artifacts/StudyViews.tsx",
+      "src/components/learn/chat/artifacts/LessonViews.tsx",
       // "Report this question" (spec §13 A113), shared by the loop and review
       // surfaces; its testids are passed in. New file, no baselined backlog.
       "src/components/learn/ReportQuestion.tsx",

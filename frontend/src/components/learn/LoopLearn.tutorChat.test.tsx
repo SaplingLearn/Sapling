@@ -1,0 +1,156 @@
+// @vitest-environment jsdom
+/**
+ * The chat-first Tutor in LoopLearn (`tutor_chat` on; port map
+ * docs/learning-loop/w8-tutor-chat-port-map.md): the tutor's turns sit in
+ * boxes, the session panel's column holds the artifacts pane (full screen
+ * hides the conversation, it does not end it), New session and the course
+ * page open on one message box, and what is typed starts a session named for
+ * it. Every loop client is mocked, as in LoopLearn.tutorV2.test.tsx.
+ */
+import React from "react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const search = vi.hoisted(() => ({ params: new URLSearchParams() }));
+const router = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn(), back: vi.fn(), prefetch: vi.fn() }));
+const viewport = vi.hoisted(() => ({ mobile: false }));
+vi.mock("@/lib/useIsMobile", () => ({ useIsMobile: () => viewport.mobile }));
+vi.mock("next/navigation", () => ({
+  useSearchParams: () => search.params,
+  usePathname: () => "/learn",
+  useRouter: () => router,
+}));
+vi.mock("@/context/UserContext", () => ({ useUser: () => ({ userId: "u1", userReady: true, isAuthenticated: true }) }));
+const toast = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn(), info: vi.fn(), warn: vi.fn(), show: vi.fn() }));
+vi.mock("../ToastProvider", () => ({ useToast: () => toast }));
+vi.mock("next/dynamic", () => ({
+  default: () =>
+    function MarkdownStub({ children }: { children: React.ReactNode }) {
+      return <div>{children}</div>;
+    },
+}));
+vi.mock("../graph/KnowledgeGraph", () => ({ KnowledgeGraph: () => <div data-testid="kg-stub" /> }));
+vi.mock("../DisclaimerModal", () => ({ DisclaimerModal: () => null }));
+vi.mock("next/link", () => ({
+  default: ({ href, children, ...rest }: { href: string; children: React.ReactNode }) => <a href={href} {...rest}>{children}</a>,
+}));
+
+const api = vi.hoisted(() => ({
+  getCourses: vi.fn(), listLoopSessionsFor: vi.fn(), resumeSession: vi.fn(), getLoopSessionStatus: vi.fn(),
+  startLoopSession: vi.fn(), setLoopGoal: vi.fn(), nextLoopProbe: vi.fn(), answerLoopProbe: vi.fn(),
+  getLoopPlan: vi.fn(), approveLoopPlan: vi.fn(), streamLoopChat: vi.fn(), streamLoopCheckAnswer: vi.fn(),
+  postLoopAttempt: vi.fn(), requestLoopHint: vi.fn(), requestLoopHintTurn: vi.fn(), closeLoopSession: vi.fn(),
+  getGraph: vi.fn(), nextLoopCheck: vi.fn(), submitLoopRating: vi.fn(), reportCheckItem: vi.fn(),
+  streamLoopPrequestionAnswer: vi.fn(), postLoopSelfExplain: vi.fn(), getSessions: vi.fn(), getDocuments: vi.fn(),
+  getReviewSummary: vi.fn(), submitFeedback: vi.fn(), renameSession: vi.fn(), deleteSession: vi.fn(),
+  getFlashcards: vi.fn(), listNotes: vi.fn(), getUpcomingAssignments: vi.fn(),
+}));
+const study = vi.hoisted(() => ({ listGuides: vi.fn(), listAttempts: vi.fn() }));
+vi.mock("@/lib/studyGuide/api", () => ({ listGuides: study.listGuides }));
+vi.mock("@/lib/quiz/api", () => ({ listAttempts: study.listAttempts }));
+vi.mock("@/lib/api", async (orig) => ({ ...(await orig<typeof import("@/lib/api")>()), ...api }));
+const flags = vi.hoisted(() => ({}) as Record<string, string>);
+vi.mock("@/context/FlagsContext", () => ({
+  useFlag: (key: string) => flags[key] ?? "off",
+  useFlagMap: () => ({ flags, ready: true }),
+}));
+const retention = vi.hoisted(() => ({ courseIds: [] as string[] }));
+vi.mock("@/context/RetentionDueContext", async (orig) => ({
+  ...(await orig<typeof import("@/context/RetentionDueContext")>()),
+  useRetentionDue: () => ({ due: retention.courseIds.length > 0, courseIds: retention.courseIds, refresh: () => {} }),
+}));
+
+import { __resetFeedbackPacingForTests } from "@/lib/feedbackPacing";
+import { LoopLearn } from "./LoopLearn";
+import { PROBE_PHASE_OPENERS } from "./loopHistory";
+
+const course = { course_id: "c1", course_name: "Intro CS", course_code: "CS 101" };
+const open = (id: string, phase: string, topic = `t ${id}`) => ({ session_id: id, topic, started_at: "2026-09-21T10:00:00Z", phase });
+const listed = (sessions: object[], resume: object | null = null) => ({ sessions, resume });
+const status = (over: object = {}) => ({ active: true, session_id: "s2", loop_phase: "teach", phase: "teach", check: null, goal: null, diagnosis: null, ...over });
+const summary = (flashcard: number, check: number) => ({
+  due: { flashcard, check }, in_budget: 0, unservable: 0, paused: 0, budget_min: 20, remaining_budget_s: 1200, retention_target: 0.9,
+});
+const OPENER = PROBE_PHASE_OPENERS[0];
+
+
+beforeEach(() => {
+  viewport.mobile = false;
+  retention.courseIds = [];
+  for (const key of Object.keys(flags)) delete flags[key];
+  search.params = new URLSearchParams();
+  Object.values(api).forEach((f) => f.mockReset());
+  Object.values(toast).forEach((f) => f.mockReset());
+  __resetFeedbackPacingForTests();
+  localStorage.clear();
+  sessionStorage.clear();
+  api.getCourses.mockResolvedValue({ courses: [course] });
+  api.getLoopSessionStatus.mockImplementation(async (id: string) => status({ session_id: id }));
+  api.getGraph.mockResolvedValue({ nodes: [], edges: [], stats: {} });
+  api.getSessions.mockResolvedValue({ sessions: [] });
+  api.getDocuments.mockResolvedValue({ documents: [] });
+  api.getReviewSummary.mockResolvedValue(summary(0, 0));
+  api.submitFeedback.mockResolvedValue({ ok: true });
+  api.getFlashcards.mockResolvedValue({ flashcards: [{ id: "f1", topic: "Recursion", course_id: "c1", front: "Base case?", back: "Where it stops." }] });
+  api.listNotes.mockResolvedValue({ notes: [] });
+  api.getUpcomingAssignments.mockResolvedValue({ assignments: [] });
+  study.listGuides.mockResolvedValue({ guides: [] });
+  study.listAttempts.mockResolvedValue({ attempts: [] });
+  flags.tutor_chat = "on";
+  api.resumeSession.mockResolvedValue({ session: { id: "s2" }, messages: [{ id: "m1", role: "assistant", content: "welcome back", created_at: "" }] });
+});
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+async function resumedTeach(topic?: string) {
+  api.listLoopSessionsFor.mockResolvedValue(listed([open("s2", "teach", topic)]));
+  render(<LoopLearn />);
+  await screen.findByText("welcome back");
+}
+
+
+describe("tutor_chat — the session", () => {
+  it("boxes the tutor's turns and docks the artifacts pane in the panel's place", async () => {
+    await resumedTeach();
+    expect(screen.getByText("welcome back").closest("[data-boxed='true']")).not.toBeNull();
+    expect(screen.queryByTestId("loop-rail")).toBeNull();
+    const pane = screen.getByTestId("artifact-pane");
+    expect(pane.dataset.wide).toBe("false");
+    expect(await within(pane).findByTestId("artifact-row-cards:Recursion")).toBeTruthy();
+  });
+
+  it("an artifact full screen keeps the conversation; Hide hands focus to Show", async () => {
+    await resumedTeach();
+    fireEvent.click(await screen.findByTestId("artifact-row-cards:Recursion"));
+    fireEvent.click(screen.getByTestId("artifact-pane-wide"));
+    expect(screen.getByTestId("artifact-pane").dataset.wide).toBe("true");
+    expect(screen.getByText("welcome back")).toBeTruthy(); // hidden by the shell's CSS, still mounted
+    fireEvent.click(screen.getByTestId("tutor-panel-hide"));
+    expect(screen.queryByTestId("artifact-pane")).toBeNull();
+    await waitFor(() => expect(document.activeElement?.getAttribute("data-testid")).toBe("tutor-panel-toggle"));
+  });
+});
+
+describe("tutor_chat — one way in", () => {
+  it("New session: what is typed starts a session on that topic, with no goal", async () => {
+    api.listLoopSessionsFor.mockResolvedValue(listed([]));
+    api.startLoopSession.mockResolvedValue({ session_id: "s9", initial_message: OPENER });
+    api.nextLoopProbe.mockResolvedValue({ done: true, phase: "plan" });
+    api.getLoopPlan.mockResolvedValue({ concepts: [], order: [] });
+    render(<LoopLearn />);
+    const box = within(await screen.findByTestId("chat-home-box")).getByRole("textbox");
+    fireEvent.change(box, { target: { value: "Recursion for the midterm" } });
+    fireEvent.keyDown(box, { key: "Enter" });
+    await waitFor(() => expect(api.startLoopSession).toHaveBeenCalledWith("u1", "c1", "Recursion for the midterm", "", undefined, null, false));
+  });
+
+  it("the course page opens on the box and has no second Start button", async () => {
+    await resumedTeach();
+    fireEvent.click(screen.getByTestId("tutor-course-c1"));
+    expect(await screen.findByTestId("chat-course")).toBeTruthy();
+    expect(screen.getByTestId("chat-home-box")).toBeTruthy();
+    expect(screen.queryByTestId("tutor-course-start")).toBeNull();
+  });
+});

@@ -103,6 +103,7 @@ renders the element.
 | Landing surface bento | `landing-bento` | `frontend/src/components/marketing/SurfaceBento.tsx` (the four-tile grid of built product surfaces, #344 step 2) |
 | Landing product surfaces | `landing-surface` | `frontend/src/components/marketing/surfaces/*.tsx` (the seven in-page recreations the bands and bento mount, #344 step 2) |
 | Learning loop | `loop` | `frontend/src/components/learn/LoopLearn.tsx` (the loop-path Learn screen `Learn()` renders when the loop status probe reports `{active: true}`; build phase: staff/QA toggle, after launch: every student — PKG-13) + `frontend/src/components/learn/BudgetPausedBanner.tsx` (the shared pause banner; the testid is passed in) + `OptionList.tsx` (the shared multiple-choice radio group; its prefix is passed in — `loop-probe-option`, `loop-attempt-option`, `loop-prequestion-option`) + `PrequestionCard.tsx` (the segment prequestion, spec §13 A138) + `SelfExplainCard.tsx` (the self-explanation prompt, spec §13 A139) |
+| Chat-first Tutor | `chat`, `artifact` | `frontend/src/components/learn/chat/` (`tutor_chat` on; port map `docs/learning-loop/w8-tutor-chat-port-map.md`): `MessageBox.tsx` (the box and its suggestions), `ChatHome.tsx` (New session), `ChatCourse.tsx` (the course page), `ConceptTile.tsx`, and the artifacts pane `artifacts/ArtifactPane.tsx` with its viewers `SessionViews.tsx`, `StudyViews.tsx`, `LessonViews.tsx`. Mounted by LoopLearn through `ChatSlots.tsx`; the pane's close in a session is the panel's `tutor-panel-hide` |
 | Review queue | `review` | `frontend/src/components/learn/DueQueue.tsx` (the learning loop's "Due today" panel, rendered at the top of Study → Flashcards only while the loop is on — PKG-12; the launch Study surface, spec §11.3) |
 | Admin feedback | `adminfb` | `frontend/src/components/screens/Admin.tsx` (the `feedback` tab — decrypted-server-side feedback + issue-report review, #520) |
 | Crisis support | `crisis-support` | `frontend/src/components/safety/CrisisSupportCard.tsx` (the card shown instead of an AI turn when the crisis screen fired, inline or in its dialog — docs/safety/crisis-support.md) |
@@ -1285,6 +1286,31 @@ inside `loop-messages` is `ChatPanel`, whose own `tutor-*` ids
 on the FEEDBACK turn, after the item closed, so the affordance (inside the check
 card) could never render, and a hint then has no item (`/hint` → `no_active_item`).
 Where a novice offer should live is PKG-07's open question (HANDOFF-13).
+
+### `chat` / `artifact`
+
+Added with the chat-first Tutor (`tutor_chat`). Owner: `frontend/src/components/learn/chat/`.
+Each fixed id below; `{…}` ids are suffixed with the item's own id.
+
+| testid | element |
+| --- | --- |
+| `chat-home` | New session's column (`ChatHome.tsx`) |
+| `chat-home-box` / `-input` / `-send` | its message box, the textarea, and send (what is typed starts a session on that topic) |
+| `chat-suggestions`, `chat-suggest-{intent}` | the starts under the box (`intentsFor`'s ids: prepare, continue, concept, course, goal, ask, review) |
+| `chat-course` | the course page's sections under the box (`ChatCourse.tsx`; `data-course-id`) |
+| `chat-course-sessions-all`, `chat-course-session-{sessionId}` | All sessions, and one session row |
+| `chat-course-artifacts-all`, `chat-course-artifact-tiles` | All artifacts (the pane full screen), and the first tiles |
+| `chat-course-ready-{nodeId}` | a ready concept's tile (starts a session on it) |
+| `chat-course-due-{assignmentId}`, `chat-course-material-{documentId}` | a Coming up row; a material (opens it as an artifact) |
+| `chat-course-{sessions,concepts,upcoming,materials}-error` | a failed read, with its retry |
+| `artifact-pane` | the pane; `data-wide` = true when full screen |
+| `artifact-pane-back` / `-wide` / `-close` | All artifacts, full screen on/off, close (in a session the close is `tutor-panel-hide`) |
+| `artifact-list`, `artifact-row-{artifactId}` | the tiles, and one (`plan`, `summary`, `map`, `practice`, `cards:{topic}`, `note:{id}`, `guide:{id}`, `material:{id}`) |
+| `artifact-make`, `artifact-make-cards` / `-go` / `-cancel`, `artifact-make-topic`, `artifact-make-topic-{topic}` | Make something: open the flashcards form, make, cancel, the topic field and a suggested topic |
+| `artifact-{plan,summary,map,material,notes,guide,practice,mistakes,example,trace,diagram,sheet,flashcards}` | each viewer's root |
+| `artifact-plan-{nodeId}` | a plan concept (`aria-current="step"` on the one being taught) |
+| `artifact-card`, `artifact-card-{n}`, `artifact-rate-{forgot,hard,easy}` | the flip card, a card's segment, and the ratings (sent to Flashcards) |
+| `artifact-material-start`, `artifact-example-next` / `-restart`, `artifact-trace-step` / `-back` / `-restart`, `artifact-diagram-step` / `-restart` | the viewers' own controls |
 
 ### `landing-graph`
 

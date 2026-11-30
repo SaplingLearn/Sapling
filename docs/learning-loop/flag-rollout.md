@@ -36,7 +36,7 @@ Several flags change a prompt or an output schema, so their eval datasets must b
 
 ## Recommended order
 
-1. **Read-only, no eval needed:** `quiz_concept_plan`, `quiz_results_routing`, `item_reports`, `skill_ladder`, `hint_ladder`, `verdict_v2`, `wrapup_v2`, `plan_v2`, `new_session_v2`, `session_v2`, `course_page_v2`, `review_v2`, `milestones`, `just_ask`, `saved_items`, `course_setup`.
+1. **Read-only, no eval needed:** `quiz_concept_plan`, `quiz_results_routing`, `item_reports`, `skill_ladder`, `hint_ladder`, `verdict_v2`, `wrapup_v2`, `plan_v2`, `new_session_v2`, `session_v2`, `course_page_v2`, `review_v2`, `milestones`, `just_ask`, `saved_items`, `course_setup`, `tutor_chat`.
 2. **Safety, after copy review:** `crisis_support`.
 3. **Prompt changes, after their evals:** `loop_tutor_v2`, `segment_prequestion`, `self_explanation_prompts`, `quiz_planned_questions`, `quiz_item_gates`, then `quiz_misconceptions`.
 4. **Drafting changes, after their evals:** `varied_isomorphs`, `multi_concept_items`, `upload_prereq_edges`.
@@ -132,6 +132,12 @@ Several flags change a prompt or an output schema, so their eval datasets must b
 - **Before:** the migration is applied; `course_page_v2` is on (the setup opens from its Coming up).
 - **Watch:** setups finished; concepts removed per setup; uploads whose concepts were dropped as excluded.
 - **Roll back:** off hides the setup and 404s the route; recorded exclusions stay but stop being applied, so a later upload may bring a removed concept back.
+
+### tutor_chat (Tutor redesign) — client-visible
+- **Changes:** the chat-first Tutor (map in [w8-tutor-chat-port-map.md](w8-tutor-chat-port-map.md)). New session is one centred message box ("What are we working on?") with suggestions under it; what the student types starts a session named for it, and the check-in and plan pick its concepts as they do now (prose never sets a goal's concepts). The course page opens on the same box, then the course's sessions and artifacts, with Ready to learn, Coming up and Materials beside them; an artifact opens full screen there. The tutor's replies are drawn in boxes in the UI face. The session panel becomes Artifacts: a pane that docks beside the chat and pushes it over, goes full screen, and lists what the session and the course already hold: the plan, the session summary, the map, the course's materials, flashcards (the student's own set for the topic, rated in place, the same cards Flashcards shows), notes, study guides (opened in Study) and recent quiz practice. Each kind shows only when there is something to show. On a phone there is no pane, as there is no panel. Frontend only, over existing reads; nothing new is stored and no model is called except by Make flashcards, which is the Flashcards generator.
+- **Before:** nothing; `session_v2` and `course_page_v2` may be on or off (this replaces both while it is on).
+- **Watch:** sessions started from the box against the suggestions; artifacts opened per session; flashcard ratings from the pane.
+- **Roll back:** off restores the Tutor as before.
 
 ### calendar_v2 (calendar redesign) — client-visible, not a loop flag
 - **Changes:** the Calendar becomes the redesign on the Claude Design boards (`frontend/src/components/calendar/v2/__fixtures__`): Agenda by default (what is due this week, next week and later, soonest first, each with its course, its kind and a countdown; a small month with a dot per due date; the busiest week ahead; Google Calendar), a refined Month (arrows that point the right way, today marked, exams and quizzes set apart from homework, "+N more"), Week, and Semester (each course on its own line across eight weeks, a bar of how much is due per week, the busiest week marked). A course filter shows or hides each course. Any item opens a side panel: its details, Edit (the same form adds a date), Add to Google Calendar when connected, Delete (click twice). Export, Google sync, events and disconnect move into a More menu. With `milestones` on, an upcoming exam also shows how many of its concepts are ready, and Prepare opens its milestone page in the Tutor (`/learn?course=…&milestone=…`); the panel lists each concept's level and offers Make a study guide (unless `hide_study`). Frontend only: the calendar's own routes.
