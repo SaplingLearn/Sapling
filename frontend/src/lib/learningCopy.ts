@@ -14,10 +14,9 @@
  *   learningCopy.test.ts and by the Tutor's render test.
  */
 
-/** "1 concept", "3 concepts"; `many` for an irregular plural. */
-export function plural(n: number, one: string, many = `${one}s`): string {
-  return `${n} ${n === 1 ? one : many}`;
-}
+/** "1 concept", "3 concepts": the one copy is `lib/plural.ts`. */
+import { plural } from "./plural";
+export { plural };
 
 export const LEARNING_COPY = {
   /** Starts a session (the Tutor's sidebar, home and wrap-up alike). */

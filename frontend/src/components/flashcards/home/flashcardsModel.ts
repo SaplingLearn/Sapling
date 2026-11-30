@@ -52,8 +52,7 @@ export interface Card {
 /** How names are compared everywhere: trimmed, case-insensitive. */
 export const normName = (name?: string | null) => (name ?? "").trim().toLowerCase();
 
-/** "1 section", "2 sections": the one helper, `lib/learningCopy.ts`. */
-import { plural } from "@/lib/learningCopy";
+import { plural } from "@/lib/plural";
 export { plural };
 
 // ── cards ────────────────────────────────────────────────────────────────────

@@ -5,23 +5,22 @@
 // the page: Agenda (the default), Month, Week and Semester views, a course
 // filter, an opened item, and an empty state for a calendar with nothing on it.
 import React from "react";
+import { useUser } from "@/context/UserContext";
 import { useFlag } from "@/context/FlagsContext";
 import { LEARNING_LOOP_FLAG } from "@/lib/learningLoopFlag";
-import { plural } from "@/lib/learningCopy";
-import { useUser } from "@/context/UserContext";
 import type { Assignment, EnrolledCourse } from "@/lib/api";
-import { studyGuideHref } from "@/lib/toolHrefs";
 import { TopBar } from "../../TopBar";
 import { Button, EmptyState, Menu, MenuCheckboxItem, MenuContent, MenuItem, MenuSeparator, MenuTrigger, Toggle } from "@/components/ui";
 import { Icon } from "@/components/Icon";
-import { cn } from "@/lib/cn";
 import {
-  addDays, agendaOf, busiestWeek, coursesOf, daysBetween, monthCells, monthTitle, rangeText,
+  addDays, agendaOf, busiestWeek, coursesOf, monthCells, monthTitle, rangeText,
   semesterLanes, semesterStart, shortDate, startOfWeek, toItems, undatedOf, weekCells, weekLoads, weekdayShort, WEEKDAYS,
   type CalItem,
 } from "./calendarModel";
-import { AgendaView, KindKey, MonthView, SemesterView, Swatch, WeekView } from "./CalendarViews";
+import { AgendaView, MonthView, SemesterView, Swatch, WeekView } from "./CalendarViews";
 import { ItemPanel } from "./ItemPanel";
+import { ItemPopover } from "./ItemPopover";
+import { ItemCard, type CardControl } from "./ItemCard";
 import { useExamReadiness } from "./useExamReadiness";
 import styles from "./CalendarV2.module.css";
 
@@ -47,16 +46,10 @@ export const CALENDAR_COPY = {
   busiest: (range: string) => `Busiest week: ${range}`,
   busiestText: (count: number, exams: number) =>
     `${count} due${exams ? `, ${exams === 1 ? "1 of them an exam" : `${exams} of them exams`}` : ""}.`,
-  prepareFor: (title: string) => `Prepare for ${title}`,
-  google: "Google Calendar",
-  googleOff: "See your classes beside these dates.",
-  connected: "Connected",
-  connect: "Connect",
-  googleNothing: "Dates you add are sent to Google Calendar when you sync.",
-  googleAllOn: (n: number) => n === 1 ? "Your 1 date is on Google Calendar." : `All ${n} dates are on Google Calendar.`,
-  googleSomeOn: (on: number, total: number) => `${on} of ${plural(total, "date")} are on Google Calendar.`,
-  addToGoogle: (n: number) => `Add ${plural(n, "date")} to Google`,
-  adding: "Adding…",
+  googleConnected: "Google Calendar connected",
+  googleAllOn: "all synced",
+  googleNoneOn: "nothing synced yet",
+  googleSomeOn: (on: number, total: number) => `${on} of ${total} synced`,
   emptyTitle: "Add your semester's dates",
   emptyText: "Import a syllabus and Sapling finds its exams, quizzes and homework. You can fix any date afterwards.",
   emptySteps: [
@@ -68,6 +61,7 @@ export const CALENDAR_COPY = {
   emptyAdd: "Add a date yourself",
   emptyGoogle: "Or connect Google Calendar",
   thisWeek: "This week",
+  prepareFor: (title: string) => `Prepare for ${title}`,
 } as const;
 
 type View = keyof typeof CALENDAR_COPY.views;
@@ -83,7 +77,7 @@ export interface CalendarV2Props {
   disconnectArmed: boolean;
   onImportSyllabus: () => void;
   onConnectGoogle: () => void;
-  /** Sends every dated item not yet on Google; the card waits for it. */
+  /** Sends every dated item not yet on Google (More → Sync). */
   onSyncGoogle: () => void | Promise<void>;
   onViewGoogleEvents: () => void;
   onDisconnectGoogle: () => void;
@@ -93,8 +87,10 @@ export interface CalendarV2Props {
 
 /** The header's 34px controls, beside the view switch (Toggle's small size). */
 const HEADER_BTN = "h-8.5";
-/** A 34px square icon button (More, the period arrows). */
+/** A 34px square icon button (More). */
 const ICON_BTN = `${HEADER_BTN} w-8.5 p-0 justify-center`;
+/** A period arrow: round and borderless beside Today, as a calendar app's. */
+const STEP_BTN = "size-8.5 p-0 justify-center rounded-full text-text-dim hover:text-text";
 
 function MoreMenu(p: Pick<CalendarV2Props, "googleConnected" | "importingGoogle" | "disconnectArmed" | "onConnectGoogle" | "onSyncGoogle" | "onViewGoogleEvents" | "onDisconnectGoogle" | "onExportCsv"> & { onAdd: (from: HTMLElement | null) => void }) {
   const button = React.useRef<HTMLButtonElement>(null);
@@ -166,8 +162,8 @@ function CourseFilter({ courses, hidden, onToggle }: {
 function MiniMonth({ today, items, onPick }: { today: Date; items: CalItem[]; onPick: (d: Date) => void }) {
   const cells = monthCells(today, items, today);
   return (
-    <section aria-labelledby="calendar-mini-h" className={`card p-4.5 flex flex-col gap-2.5 ${styles.miniCard}`} data-testid="calendar-mini">
-      <h2 id="calendar-mini-h" className={styles.cardTitle}>{monthTitle(today)}</h2>
+    <section aria-labelledby="calendar-mini-h" className={`flex flex-col gap-2 ${styles.miniCard}`} data-testid="calendar-mini">
+      <h2 id="calendar-mini-h" className="m-0 px-1 text-md font-semibold">{monthTitle(today)}</h2>
       <div className={styles.mini}>
         {WEEKDAYS.map((d) => <span key={d} className={styles.miniDow} aria-hidden>{d.slice(0, 1)}</span>)}
         {cells.map((c) => (
@@ -185,53 +181,52 @@ function MiniMonth({ today, items, onPick }: { today: Date; items: CalItem[]; on
   );
 }
 
-function BusiestCard({ items, today, prepareHref }: { items: CalItem[]; today: Date; prepareHref: (i: CalItem) => string | null }) {
-  const busy = busiestWeek(items, today);
+/** The heaviest week in one quiet line (like the Google status): from this
+ *  week on in the Agenda, or within the period the Semester view shows. */
+function BusiestCard({ items, from, weeks, prepareHref }: { items: CalItem[]; from: Date; weeks?: number; prepareHref?: (i: CalItem) => string | null }) {
+  const busy = busiestWeek(items, from, weeks);
   if (!busy) return null;
+  // With milestones on, the week's exam is one click from its milestone.
   const exam = busy.items.find((i) => i.kind === "Exam");
-  const href = exam ? prepareHref(exam) : null;
+  const href = exam && prepareHref ? prepareHref(exam) : null;
   return (
-    <section aria-labelledby="calendar-busy-h" className="card p-4.5 flex flex-col gap-2.5 bg-warn-soft border-warn shadow-none" data-testid="calendar-busiest">
-      <h2 id="calendar-busy-h" className={styles.cardTitle}>{CALENDAR_COPY.busiest(busy.range)}</h2>
-      <p className={styles.cardText}>{CALENDAR_COPY.busiestText(busy.count, busy.exams)}</p>
-      {exam && href && <a href={href} className="btn btn--link self-start">{CALENDAR_COPY.prepareFor(`${exam.course} ${exam.title}`)}</a>}
-    </section>
+    <p className="m-0 px-1 text-sm leading-normal text-text-dim" data-testid="calendar-busiest">
+      <span className="font-semibold text-text">{CALENDAR_COPY.busiest(busy.range)}</span>
+      {" · "}{CALENDAR_COPY.busiestText(busy.count, busy.exams)}
+      {exam && href && (
+        <a href={href} className="mt-1 block font-semibold text-accent no-underline hover:underline" data-testid="calendar-busiest-prepare">
+          {CALENDAR_COPY.prepareFor(`${exam.course} ${exam.title}`)}
+        </a>
+      )}
+    </p>
   );
 }
 
-/** Google Calendar at a glance: connected or not, how many of the dated items
- *  are on Google (an item carries its Google event id once sent), and a way
- *  to send the rest. */
-function GoogleCard({ connected, assignments, onConnect, onSync }: {
-  connected: boolean; assignments: readonly Assignment[]; onConnect: () => void; onSync: () => void | Promise<void>;
+/** Google Calendar in one quiet line: connected (and how much of the
+ *  calendar is on Google: an item carries its Google event id once sent), or
+ *  a link to connect. Syncing and disconnecting live in the More menu. */
+function GoogleStatus({ connected, assignments, onConnect }: {
+  connected: boolean; assignments: readonly Assignment[]; onConnect: () => void;
 }) {
-  const [syncing, setSyncing] = React.useState(false);
+  if (!connected) {
+    return (
+      <Button variant="link" className="self-start text-sm" onClick={onConnect} data-testid="calendar-google-connect">
+        {CALENDAR_COPY.connectGoogle}
+      </Button>
+    );
+  }
   const dated = assignments.filter((a) => a.due_date);
   const onGoogle = dated.filter((a) => a.google_event_id).length;
-  const left = dated.length - onGoogle;
-  const sync = async () => {
-    setSyncing(true);
-    try { await onSync(); } finally { setSyncing(false); }
-  };
-  const text = !connected ? CALENDAR_COPY.googleOff
-    : dated.length === 0 ? CALENDAR_COPY.googleNothing
-    : left === 0 ? CALENDAR_COPY.googleAllOn(dated.length)
+  const synced = dated.length === 0 ? null
+    : onGoogle === dated.length ? CALENDAR_COPY.googleAllOn
+    : onGoogle === 0 ? CALENDAR_COPY.googleNoneOn
     : CALENDAR_COPY.googleSomeOn(onGoogle, dated.length);
   return (
-    <section aria-labelledby="calendar-google-h" className={cn("card p-4.5 flex flex-col gap-2.5", !connected && "border-dashed border-border-strong bg-transparent shadow-none")} data-testid="calendar-google-card">
-      <div className={styles.cardHead}>
-        <h2 id="calendar-google-h" className={styles.cardTitle}>{CALENDAR_COPY.google}</h2>
-        {connected && <span className={styles.status} data-testid="calendar-google-status"><i aria-hidden />{CALENDAR_COPY.connected}</span>}
-      </div>
-      <p className={styles.cardText} data-testid="calendar-google-text">{text}</p>
-      {!connected ? (
-        <Button size="sm" className="self-start" onClick={onConnect} data-testid="calendar-google-connect">{CALENDAR_COPY.connect}</Button>
-      ) : left > 0 && (
-        <Button variant="primary" size="sm" className="self-start" disabled={syncing} aria-busy={syncing} onClick={() => void sync()} data-testid="calendar-google-sync">
-          {syncing ? CALENDAR_COPY.adding : CALENDAR_COPY.addToGoogle(left)}
-        </Button>
-      )}
-    </section>
+    <p className="m-0 flex items-center gap-1.5 text-sm text-text-dim" data-testid="calendar-google-status">
+      <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-accent" />
+      {CALENDAR_COPY.googleConnected}
+      {synced && <span data-testid="calendar-google-text">· {synced}</span>}
+    </p>
   );
 }
 
@@ -275,26 +270,81 @@ function EmptyCalendar({ onImport, onAdd, onConnect, googleConnected }: { onImpo
 /** The opened item, held by id (null: a new date) so the panel shows it as
  *  reloaded after a save, and closed when a reload no longer has it. Closing
  *  hands focus back to the control that opened it, or to More if that is gone. */
+/** An Agenda item opened in its row: what its card shows (ItemCard, inline),
+ *  on the row's title edge. Escape closes an open dropdown list first, then
+ *  leaves editing, then closes the row. */
+function AgendaDetails({ item, userId, courses, today, googleConnected, onClose, onChanged }: {
+  item: CalItem; userId: string; courses: readonly EnrolledCourse[]; today: Date; googleConnected: boolean;
+  onClose: () => void; onChanged: (closed: boolean) => void;
+}) {
+  const card = React.useRef<CardControl>(null);
+  return (
+    <div className="ml-14 pb-1" data-testid={`calendar-expanded-${item.id}`}
+      onKeyDown={(e) => {
+        if (e.key !== "Escape" || e.currentTarget.querySelector('[role="listbox"]')) return;
+        e.stopPropagation();
+        if (card.current?.editing) card.current.stopEdit(); else onClose();
+      }}>
+      <ItemCard inline item={item} userId={userId} courses={courses} today={today} googleConnected={googleConnected}
+        onChanged={onChanged} control={card} />
+    </div>
+  );
+}
+
+/** What is open: a dated item's card (`peek`, ItemPopover, which edits in
+ *  place) or the side-panel form (`edit`, ItemPanel) for an undated item or a
+ *  new date (id null). */
 function useOpenItem(all: CalItem[], undated: CalItem[]) {
-  const [open, setOpen] = React.useState<{ id: string | null } | null>(null);
+  type Open = { id: string | null; mode: "peek" | "expand" | "edit"; from: HTMLElement | null };
+  const [open, setOpenState] = React.useState<Open | null>(null);
+  // What is open as of the last call, not the last render: a close that
+  // arrives after another item opened (in the same tick) must see it.
+  const current = React.useRef<Open | null>(null);
+  const setOpen = (next: Open | null) => { current.current = next; setOpenState(next); };
   const opener = React.useRef<HTMLElement | null>(null);
-  // The focus hand-back waits a frame; a calendar gone by then must not move
-  // focus on whatever replaced it (CI caught one test's frame landing in the next).
-  const handBack = React.useRef(0);
-  React.useEffect(() => () => cancelAnimationFrame(handBack.current), []);
   const item = open?.id ? all.find((i) => i.id === open.id) ?? undated.find((i) => i.id === open.id) ?? null : null;
   const gone = !!open?.id && !item;
-  React.useEffect(() => { if (gone) setOpen(null); }, [gone]);
-  const openItem = (it: CalItem | null, from?: HTMLElement | null) => { opener.current = from ?? null; setOpen({ id: it?.id ?? null }); };
-  const closeItem = () => {
+  React.useEffect(() => { if (gone) { current.current = null; setOpenState(null); } }, [gone]);
+  // Focus goes back to the opener a frame after closing; a calendar that
+  // unmounts first cancels it, so it never lands in whatever comes next.
+  const refocus = React.useRef<number | null>(null);
+  React.useEffect(() => () => { if (refocus.current != null) cancelAnimationFrame(refocus.current); }, []);
+  /** A dated item opens on its card (`inline`: in its Agenda row, where a
+   *  second press closes it again); an undated one, or a new date, on the form. */
+  const openItem = (it: CalItem | null, from?: HTMLElement | null, inline = false) => {
+    // Opening another item cancels a pending refocus on the last one, which
+    // would otherwise land outside the new card and close it.
+    if (refocus.current != null) { cancelAnimationFrame(refocus.current); refocus.current = null; }
+    opener.current = from ?? null;
+    const mode = !it || it.undated ? "edit" : inline ? "expand" : "peek";
+    const o = current.current;
+    setOpen(mode === "expand" && o?.mode === "expand" && o.id === it?.id ? null : { id: it?.id ?? null, mode, from: from ?? null });
+  };
+  /** `refocusOpener` false: closed by a press elsewhere; focus stays where it
+   *  went. `id`: the item whose card is closing. A close for an item no longer
+   *  open does nothing at all (not even move focus): a press on another item
+   *  opens it BEFORE the old card's press-outside close arrives (Radix fires it
+   *  after the click), and a save or delete can finish after another item
+   *  opened. */
+  const closeItem = (refocusOpener = true, id?: string) => {
+    if (id && current.current?.id !== id) return;
     setOpen(null);
-    cancelAnimationFrame(handBack.current);
-    handBack.current = requestAnimationFrame(() => {
+    if (refocus.current != null) cancelAnimationFrame(refocus.current);
+    refocus.current = null;
+    if (!refocusOpener) return;
+    refocus.current = requestAnimationFrame(() => {
+      refocus.current = null;
       const back = opener.current?.isConnected ? opener.current : document.querySelector<HTMLElement>('[data-testid="calendar-more"]');
       back?.focus();
     });
   };
-  return { isOpen: open !== null && !gone, item, openItem, closeItem };
+  const live = open !== null && !gone;
+  return {
+    peeking: live && open?.mode === "peek",
+    expandedId: live && open?.mode === "expand" ? open.id : null,
+    editing: live && open?.mode === "edit",
+    item, anchor: open?.from ?? null, openItem, closeItem,
+  };
 }
 
 function usePeriod(view: View, today: Date) {
@@ -325,22 +375,12 @@ export function CalendarV2(props: CalendarV2Props) {
   const [view, setView] = React.useState<View>("agenda");
   const period = usePeriod(view, today);
   const [hidden, setHidden] = React.useState<ReadonlySet<string>>(new Set());
-  // `milestones` is a loop flag, and /api/flags does not apply the loop's gate:
-  // the calendar (outside the loop) checks the loop itself.
-  const loopOn = useFlag(LEARNING_LOOP_FLAG) === "on";
-  const milestones = useFlag("milestones") === "on" && loopOn;
-  const tutorShown = useFlag("hide_tutor") !== "on";
-  const studyShown = useFlag("hide_study") !== "on";
 
   const all = React.useMemo(() => toItems(props.assignments, props.courses), [props.assignments, props.courses]);
   const undated = React.useMemo(() => undatedOf(props.assignments, props.courses), [props.assignments, props.courses]);
-  const { isOpen, item: openItemNow, openItem, closeItem } = useOpenItem(all, undated);
+  const { peeking, expandedId, editing, item: openItemNow, anchor, openItem, closeItem } = useOpenItem(all, undated);
   const items = React.useMemo(() => all.filter((i) => !hidden.has(i.courseId ?? "none")), [all, hidden]);
   const undatedShown = React.useMemo(() => undated.filter((i) => !hidden.has(i.courseId ?? "none")), [undated, hidden]);
-  const upcomingExams = React.useMemo(() => all.filter((i) => i.kind === "Exam" && daysBetween(today, i.day) >= 0), [all, today]);
-  const readiness = useExamReadiness(upcomingExams, props.courses, milestones);
-  const prepareHref = (i: CalItem) => (milestones && tutorShown && i.courseId
-    ? `/learn?course=${encodeURIComponent(i.courseId)}&milestone=${encodeURIComponent(i.id)}` : null);
 
   const toggleCourse = (id: string | null) => setHidden((h) => {
     if (id === null) return new Set();
@@ -355,10 +395,31 @@ export function CalendarV2(props: CalendarV2Props) {
   React.useEffect(() => { if (focusPeriod.current) { focusPeriod.current = false; periodHeading.current?.focus(); } });
   const pickDay = (d: Date) => { focusPeriod.current = true; period.setCursor(d); setView("week"); };
 
+  // `milestones` is a loop flag, and /api/flags does not apply the loop's gate:
+  // the calendar (outside the loop) checks the loop itself.
+  const loopOn = useFlag(LEARNING_LOOP_FLAG) === "on";
+  const milestones = useFlag("milestones") === "on" && loopOn;
+  const tutorShown = useFlag("hide_tutor") !== "on";
+  const upcomingExams = React.useMemo(
+    () => (milestones ? all.filter((i) => i.kind === "Exam" && i.day >= today) : []), [milestones, all, today]);
+  const readiness = useExamReadiness(upcomingExams, props.courses, milestones);
+  const prepareHref = (i: CalItem) => (milestones && tutorShown && i.courseId && i.kind === "Exam" && i.day >= today
+    ? `/learn?course=${encodeURIComponent(i.courseId)}&milestone=${encodeURIComponent(i.id)}` : null);
+
   const agenda = agendaOf(items, today);
   const semStart = semesterStart(period.cursor);
   const title = periodTitle(view, period.cursor);
   const itemProps = { today, readiness, prepareHref, onOpen: (i: CalItem, el: HTMLElement) => openItem(i, el) };
+  // The Agenda opens an item in its row, into what its card shows.
+  const agendaProps = {
+    ...itemProps,
+    onOpen: (i: CalItem, el: HTMLElement) => openItem(i, el, true),
+    expandedId,
+    renderExpanded: (i: CalItem) => (
+      <AgendaDetails item={i} userId={userId} courses={props.courses} today={today} googleConnected={props.googleConnected}
+        onClose={() => closeItem(true, i.id)} onChanged={(closed) => { props.onReload(); if (closed) closeItem(true, i.id); }} />
+    ),
+  };
 
   const actions = (
     <>
@@ -375,8 +436,8 @@ export function CalendarV2(props: CalendarV2Props) {
 
   return (
     <>
-      {/* While an item is open the calendar behind it is inert: the panel is modal. */}
-      <div className={styles.shell} inert={isOpen} data-testid="calendar-shell">
+      {/* While the form is open the calendar behind it is inert: the panel is modal (an item's card is not). */}
+      <div className={styles.shell} inert={editing} data-testid="calendar-shell">
       <TopBar title={CALENDAR_COPY.title} actions={actions} />
       <div className={styles.page} data-testid="calendar-v2" data-view={view}>
         {all.length === 0 && undated.length === 0 ? (
@@ -385,15 +446,14 @@ export function CalendarV2(props: CalendarV2Props) {
           <>
             {view !== "agenda" && (
               <div className={styles.toolbar}>
-                <div className={styles.period}>
-                  <h2 ref={periodHeading} tabIndex={-1} className={styles.periodTitle} aria-live="polite" data-testid="calendar-period">{title}</h2>
-                  <div className={styles.stepper}>
-                    <Button size="sm" className={ICON_BTN} aria-label={CALENDAR_COPY.prev[view]} onClick={() => period.step(-1)} data-testid="calendar-prev"><Icon name="chevron-left" size={14} /></Button>
-                    <Button size="sm" className={HEADER_BTN} onClick={() => period.setCursor(today)} data-testid="calendar-today">{CALENDAR_COPY.today}</Button>
-                    <Button size="sm" className={ICON_BTN} aria-label={CALENDAR_COPY.next[view]} onClick={() => period.step(1)} data-testid="calendar-next"><Icon name="chevron-right" size={14} /></Button>
-                  </div>
+                {/* the period's name on the left; back, Today, forward on the right */}
+                <h2 ref={periodHeading} tabIndex={-1} className={styles.periodTitle} aria-live="polite" data-testid="calendar-period">{title}</h2>
+                {/* as a calendar app: Today, then round borderless arrows */}
+                <div className="ml-auto -mr-1.5 flex items-center gap-1">
+                  <Button size="sm" className={`${HEADER_BTN} mr-1.5 px-3.5`} onClick={() => period.setCursor(today)} data-testid="calendar-today">{CALENDAR_COPY.today}</Button>
+                  <Button variant="ghost" size="sm" className={STEP_BTN} aria-label={CALENDAR_COPY.prev[view]} onClick={() => period.step(-1)} data-testid="calendar-prev"><Icon name="chevron-left" size={14} /></Button>
+                  <Button variant="ghost" size="sm" className={STEP_BTN} aria-label={CALENDAR_COPY.next[view]} onClick={() => period.step(1)} data-testid="calendar-next"><Icon name="chevron-right" size={14} /></Button>
                 </div>
-                <div className={styles.toolbarEnd}><KindKey /></div>
               </div>
             )}
 
@@ -403,24 +463,24 @@ export function CalendarV2(props: CalendarV2Props) {
                 <>
                   <WeekStrip today={today} items={items} onPick={pickDay} />
                   <div className={styles.agendaLayout}>
-                    <AgendaView earlier={agenda.earlier} groups={agenda.groups} undated={undatedShown} {...itemProps} />
+                    <AgendaView earlier={agenda.earlier} groups={agenda.groups} undated={undatedShown} {...agendaProps} />
                     <aside className={styles.rail} aria-label="At a glance">
                       <MiniMonth today={today} items={items} onPick={pickDay} />
-                      <BusiestCard items={items} today={today} prepareHref={prepareHref} />
-                      <GoogleCard connected={props.googleConnected} assignments={props.assignments} onConnect={props.onConnectGoogle} onSync={props.onSyncGoogle} />
+                      <BusiestCard items={items} from={today} prepareHref={prepareHref} />
+                      <GoogleStatus connected={props.googleConnected} assignments={props.assignments} onConnect={props.onConnectGoogle} />
                     </aside>
                   </div>
                 </>
               )}
               {view === "month" && (
-                <MonthView cells={monthCells(period.cursor, items, today)} today={today} onOpen={itemProps.onOpen} onMore={pickDay} />
+                <MonthView cells={monthCells(period.cursor, items, today)} onOpen={itemProps.onOpen} onMore={pickDay} />
               )}
-              {view === "week" && <WeekView cells={weekCells(period.cursor, items, today)} today={today} onOpen={itemProps.onOpen} />}
+              {view === "week" && <WeekView cells={weekCells(period.cursor, items, today)} onOpen={itemProps.onOpen} />}
               {view === "semester" && (
                 <>
                   <SemesterView weeks={SEMESTER_WEEKS} loads={weekLoads(semStart, SEMESTER_WEEKS, items)}
-                    lanes={semesterLanes(items, semStart, SEMESTER_WEEKS)} today={today} heavyStart={busiestWeek(items, today)?.start ?? null} onOpen={itemProps.onOpen} />
-                  <BusiestCard items={items} today={today} prepareHref={prepareHref} />
+                    lanes={semesterLanes(items, semStart, SEMESTER_WEEKS)} today={today} heavyStart={busiestWeek(items, semStart, SEMESTER_WEEKS)?.start ?? null} onOpen={itemProps.onOpen} />
+                  <BusiestCard items={items} from={semStart} weeks={SEMESTER_WEEKS} prepareHref={prepareHref} />
                 </>
               )}
             </div>
@@ -428,13 +488,14 @@ export function CalendarV2(props: CalendarV2Props) {
         )}
       </div>
       </div>
-      {isOpen && (
-        <ItemPanel item={openItemNow} userId={userId} courses={props.courses} today={today}
-          readiness={openItemNow ? readiness.get(openItemNow.id) ?? null : null}
-          prepareHref={openItemNow && !openItemNow.undated ? prepareHref(openItemNow) : null}
-          studyHref={openItemNow && studyShown && openItemNow.courseId ? studyGuideHref({ course: openItemNow.courseId }) : null}
-          googleConnected={props.googleConnected} onClose={closeItem}
-          onChanged={(closed) => { props.onReload(); if (closed) closeItem(); }} />
+      {peeking && openItemNow && (
+        <ItemPopover key={openItemNow.id} item={openItemNow} anchor={anchor} userId={userId} courses={props.courses} today={today}
+          googleConnected={props.googleConnected} prepareHref={prepareHref(openItemNow)} onClose={(how) => closeItem(how !== "outside", openItemNow.id)}
+          onChanged={(closed) => { props.onReload(); if (closed) closeItem(true, openItemNow.id); }} />
+      )}
+      {editing && (
+        <ItemPanel item={openItemNow} userId={userId} courses={props.courses} today={today} onClose={closeItem}
+          onChanged={(closed) => { props.onReload(); if (closed) closeItem(true, openItemNow?.id); }} />
       )}
     </>
   );

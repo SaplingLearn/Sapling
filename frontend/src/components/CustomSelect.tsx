@@ -219,6 +219,15 @@ export function CustomSelect<T extends string = string>({
   return (
     <div
       ref={wrapperRef}
+      // An Escape inside an open list closes the list and stops here, before
+      // a modal or popover around it (Dialog, Sheet, the calendar's card)
+      // takes it as "close me" and drops what was being edited.
+      onKeyDown={(e) => {
+        if (!open || e.key !== "Escape") return;
+        e.preventDefault();
+        e.stopPropagation();
+        close(true);
+      }}
       className={cx(styles.root, size === "sm" && styles.sm, className)}
       style={style}
     >

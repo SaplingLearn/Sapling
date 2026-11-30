@@ -7,33 +7,33 @@
 // An item's kind is a tint plus a mark, never colour alone: an exam is clay
 // with a diamond, a quiz blue with a ring, homework plain with a dot.
 import React from "react";
-import { plural } from "@/lib/learningCopy";
-import { Button } from "@/components/ui";
+import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
+import { Button, Chip } from "@/components/ui";
 import {
-  WEEKDAYS, countdown, daysBetween, loadText, rangeText, addDays, shortDate, weekdayShort,
+  WEEKDAYS, plural, countdown, daysBetween, loadText, rangeText, addDays, shortDate, weekdayShort,
   type AgendaGroup, type CalItem, type DayCell, type SemesterLane, type WeekLoad,
 } from "./calendarModel";
 import type { ExamReadiness } from "./useExamReadiness";
 import styles from "./CalendarV2.module.css";
 
 export const VIEWS_COPY = {
-  earlier: (n: number, first: CalItem | undefined) =>
-    n === 1 && first ? `Show 1 earlier date (${first.title}, ${shortDate(first.day)})` : `Show ${plural(n, "earlier date")}`,
-  hideEarlier: "Hide earlier dates",
+  earlierCount: (n: number) => plural(n, "date"),
+  showEarlier: "Show",
+  hideEarlier: "Hide",
   earlierName: "Earlier",
   undatedName: "No date yet",
   setDate: "Set a date",
   nothingAhead: "Nothing else is due. Import a syllabus or add a date to fill it in.",
-  ready: (r: Pick<ExamReadiness, "ready" | "total">) => `${r.ready} of ${plural(r.total, "concept")} ready`,
-  prepare: "Prepare",
   more: (n: number) => `+${n} more`,
   today: "Today",
-  key: "Key",
   thisWeek: "This week",
   busiest: "Busiest",
   course: "Course",
   nothingInSpan: "Nothing is due in these weeks.",
   exam: "Exam",
+  /** With `milestones` on (a loop flag): an upcoming exam's readiness, and the way into its milestone. */
+  ready: (r: Pick<ExamReadiness, "ready" | "total">) => `${r.ready} of ${plural(r.total, "concept")} ready`,
+  prepare: "Prepare",
   quiz: "Quiz",
   homework: "Homework",
 } as const;
@@ -47,55 +47,94 @@ export function KindMark({ kind }: { kind: CalItem["kind"] }) {
   return <span aria-hidden className={`${styles.mark} ${KIND_CLASS[kind]}`} />;
 }
 
+/** The kind as words, on the app's Chip (ui/Chip), its variant by meaning:
+ *  an exam needs attention (warn), a quiz is news (info), homework neutral. */
+const KIND_CHIP = { Exam: "warn", Quiz: "info", Homework: "neutral" } as const;
+
 export function KindLabel({ kind }: { kind: CalItem["kind"] }) {
-  return <span className={`${styles.kind} ${KIND_CLASS[kind]}`}><KindMark kind={kind} />{kind}</span>;
+  return <Chip variant={KIND_CHIP[kind]} icon={<KindMark kind={kind} />} className="py-0.5 px-2 font-semibold">{kind}</Chip>;
 }
 
-export function Swatch({ color }: { color: string }) {
-  return <span aria-hidden className={styles.swatch} style={{ "--course": color } as React.CSSProperties} />;
+/** A course's colour. With `label` it stands in for the course's name on an
+ *  item, as the swatch's accessible name (the item's card names the course
+ *  for everyone else: no hover tooltip). Without, it sits beside a name
+ *  already written out. */
+export function Swatch({ color, label }: { color: string; label?: string }) {
+  const style = { "--course": color } as React.CSSProperties;
+  if (!label) return <span aria-hidden className={styles.swatch} style={style} />;
+  return <span role="img" aria-label={label} className={styles.swatch} style={style} data-testid="calendar-swatch" />;
 }
 
+export type ItemProps = {
+  today: Date;
+  onOpen: (item: CalItem, from: HTMLElement) => void;
+  /** With `milestones` on: each upcoming exam's readiness, and where Prepare goes (null: no Prepare). */
+  readiness?: ReadonlyMap<string, ExamReadiness>;
+  prepareHref?: (item: CalItem) => string | null;
+  /** Agenda: the row opened in place, and what it opens into. */
+  expandedId?: string | null;
+  renderExpanded?: (item: CalItem) => React.ReactNode;
+};
+
+/** A region that opens and closes by easing its height; it clips only while
+ *  it moves, so a dropdown's list inside can run past it. */
+function Expand({ children }: { children: React.ReactNode }) {
+  const reduced = useReducedMotion();
+  const [moving, setMoving] = React.useState(true);
+  return (
+    <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }}
+      transition={reduced ? { duration: 0 } : { duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+      style={{ overflow: moving ? "hidden" : "visible" }}
+      onAnimationStart={() => setMoving(true)} onAnimationComplete={() => setMoving(false)}>
+      {children}
+    </motion.div>
+  );
+}
+
+/** An Agenda row; its title opens it in place (a list has no room for a card
+ *  floating over it), into what the item's card shows (renderExpanded). */
+/** How many of an exam's concepts are ready (at Proficient), as a bar and words. */
 function Readiness({ r }: { r: ExamReadiness }) {
   const pct = r.total ? Math.round((r.ready / r.total) * 100) : 0;
   return (
-    <span className={styles.readiness}>
-      <span className={styles.meter} role="meter" aria-label="Concepts ready" aria-valuemin={0} aria-valuemax={r.total}
-        aria-valuenow={r.ready} aria-valuetext={VIEWS_COPY.ready(r)}>
-        <i style={{ "--fill": `${pct}%` } as React.CSSProperties} />
+    <span className="inline-flex items-center gap-2 text-sm text-text-dim" data-testid="calendar-readiness">
+      <span role="meter" aria-label="Concepts ready" aria-valuemin={0} aria-valuemax={r.total} aria-valuenow={r.ready}
+        aria-valuetext={VIEWS_COPY.ready(r)} className="inline-block h-1.5 w-18 overflow-hidden rounded-full bg-bg-soft">
+        <span className="block h-full bg-accent" style={{ width: `${pct}%` }} />
       </span>
       {VIEWS_COPY.ready(r)}
     </span>
   );
 }
 
-export type ItemProps = {
-  today: Date;
-  readiness: ReadonlyMap<string, ExamReadiness>;
-  prepareHref: (item: CalItem) => string | null;
-  onOpen: (item: CalItem, from: HTMLElement) => void;
-};
+/** The date block's small line: the weekday, or the month outside this month
+ *  ("MAR 20"), since a "Later" group can span months. */
+function dowOf(day: Date, today: Date): string {
+  const thisMonth = day.getMonth() === today.getMonth() && day.getFullYear() === today.getFullYear();
+  return (thisMonth ? weekdayShort(day) : day.toLocaleDateString("en-US", { month: "short" })).toUpperCase();
+}
 
-function AgendaRow({ item, today, readiness, prepareHref, onOpen }: ItemProps & { item: CalItem }) {
+function AgendaRow({ item, today, onOpen, expandedId, renderExpanded, readiness, prepareHref }: ItemProps & { item: CalItem }) {
   const days = daysBetween(today, item.day);
-  const r = readiness.get(item.id);
-  const href = item.kind === "Exam" && days >= 0 ? prepareHref(item) : null;
-  const rowCls = [styles.row, item.kind === "Exam" ? styles.rowExam : "", days < 0 ? styles.rowPast : ""].join(" ");
+  const open = expandedId === item.id;
+  const r = days >= 0 ? readiness?.get(item.id) : undefined;
+  const href = item.kind === "Exam" && days >= 0 ? prepareHref?.(item) ?? null : null;
+  const rowCls = [styles.row, styles.rowStack, item.kind === "Exam" ? styles.rowExam : "", days < 0 ? styles.rowPast : ""].join(" ");
   return (
-    <li className={rowCls} data-testid={`calendar-item-${item.id}`} data-kind={item.kind}>
+    <li className={rowCls} data-testid={`calendar-item-${item.id}`} data-kind={item.kind} data-open={open || undefined}>
+      <div className={styles.rowLine}>
       <span className={styles.dateBlock} aria-hidden>
-        {/* Outside this month the month leads ("MAR 20"): a "Later" group can span months. */}
-        <span className={styles.dow}>{(item.day.getMonth() === today.getMonth() && item.day.getFullYear() === today.getFullYear()
-          ? weekdayShort(item.day) : item.day.toLocaleDateString("en-US", { month: "short" })).toUpperCase()}</span>
+        <span className={styles.dow}>{dowOf(item.day, today)}</span>
         <span className={styles.dayNum}>{item.day.getDate()}</span>
       </span>
       <div className={styles.rowMain}>
-        <button type="button" className={styles.titleBtn} onClick={(e) => onOpen(item, e.currentTarget)}
-          aria-label={`${item.title}, ${item.course}, ${item.kind}, ${shortDate(item.day)}`}>{item.title}</button>
-        <div className={styles.meta}>
-          <span className={styles.course}><Swatch color={item.color} />{item.course}</span>
+        <div className={styles.titleLine}>
+          <Swatch color={item.color} label={item.course} />
+          <button type="button" className={styles.titleBtn} onClick={(e) => onOpen(item, e.currentTarget)} aria-expanded={renderExpanded ? open : undefined}
+            aria-label={`${item.title}, ${item.course}, ${item.kind}, ${shortDate(item.day)}`}>{item.title}</button>
           <KindLabel kind={item.kind} />
-          {r && days >= 0 && <Readiness r={r} />}
         </div>
+        {r && <Readiness r={r} />}
       </div>
       <div className={styles.rowEnd}>
         <span className={`${styles.when} ${days >= 0 && days <= 2 ? styles.whenSoon : ""}`}>{countdown(item.day, today)}</span>
@@ -104,6 +143,10 @@ function AgendaRow({ item, today, readiness, prepareHref, onOpen }: ItemProps & 
             aria-label={`${VIEWS_COPY.prepare} for ${item.title}`}>{VIEWS_COPY.prepare}</a>
         )}
       </div>
+      </div>
+      <AnimatePresence initial={false}>
+        {open && renderExpanded && <Expand key="open">{renderExpanded(item)}</Expand>}
+      </AnimatePresence>
     </li>
   );
 }
@@ -133,9 +176,9 @@ function UndatedSection({ items, onOpen }: { items: CalItem[]; onOpen: ItemProps
         {items.map((it) => (
           <li key={it.id} className={styles.row} data-testid={`calendar-undated-${it.id}`}>
             <div className={styles.rowMain}>
-              <span className={styles.titleText}>{it.title}</span>
-              <div className={styles.meta}>
-                <span className={styles.course}><Swatch color={it.color} />{it.course}</span>
+              <div className={styles.titleLine}>
+                <Swatch color={it.color} label={it.course} />
+                <span className={styles.titleText}>{it.title}</span>
                 <KindLabel kind={it.kind} />
               </div>
             </div>
@@ -154,49 +197,60 @@ export function AgendaView({ earlier, groups, undated = [], ...rest }: ItemProps
   const [showEarlier, setShowEarlier] = React.useState(false);
   return (
     <div className={styles.agenda} data-testid="calendar-agenda">
-      {earlier.length > 0 && (
-        <Button variant="link" className="self-start" aria-expanded={showEarlier} data-testid="calendar-earlier"
-          onClick={() => setShowEarlier((s) => !s)}>
-          {showEarlier ? VIEWS_COPY.hideEarlier : VIEWS_COPY.earlier(earlier.length, earlier[earlier.length - 1])}
-        </Button>
-      )}
-      {showEarlier && earlier.length > 0 && (
-        <AgendaSection id="calendar-earlier-h" name={VIEWS_COPY.earlierName} range="" items={[...earlier].reverse()} {...rest} />
-      )}
       {groups.length === 0 ? <p className={styles.nothing}>{VIEWS_COPY.nothingAhead}</p> : groups.map((g) => (
         <AgendaSection key={g.key} id={`calendar-${g.key}-h`} name={g.name} range={g.range} items={g.items} {...rest} />
       ))}
       {undated.length > 0 && <UndatedSection items={undated} onOpen={rest.onOpen} />}
+      {/* What is past matters least: last, folded, its toggle in its own header. */}
+      {earlier.length > 0 && (
+        <section aria-labelledby="calendar-earlier-h" className={styles.list} data-testid="calendar-group-calendar-earlier-h">
+          <div className={styles.groupHead}>
+            <h2 id="calendar-earlier-h" className={styles.h2}>{VIEWS_COPY.earlierName}</h2>
+            <span className={styles.dim}>{VIEWS_COPY.earlierCount(earlier.length)}</span>
+            <Button variant="link" className="ml-auto" aria-expanded={showEarlier} aria-controls="calendar-earlier-list"
+              aria-label={`${showEarlier ? VIEWS_COPY.hideEarlier : VIEWS_COPY.showEarlier} ${earlier.length === 1 ? "the earlier date" : `the ${earlier.length} earlier dates`}`}
+              data-testid="calendar-earlier" onClick={() => setShowEarlier((s) => !s)}>
+              {showEarlier ? VIEWS_COPY.hideEarlier : VIEWS_COPY.showEarlier}
+            </Button>
+          </div>
+          {showEarlier && (
+            <ul id="calendar-earlier-list" className={styles.list}>
+              {[...earlier].reverse().map((it) => <AgendaRow key={it.id} item={it} {...rest} />)}
+            </ul>
+          )}
+        </section>
+      )}
     </div>
   );
 }
 
-function Pill({ item, today, onOpen }: { item: CalItem; today: Date; onOpen: ItemProps["onOpen"] }) {
-  const cls = [styles.pill, KIND_CLASS[item.kind], daysBetween(today, item.day) < 0 ? styles.pillPast : ""].join(" ");
+function Pill({ item, onOpen }: { item: CalItem; onOpen: ItemProps["onOpen"] }) {
+  const cls = `${styles.pill} ${KIND_CLASS[item.kind]}`;
+  // The pill is tinted with its course's colour; its card names the course.
   return (
-    <button type="button" className={cls} data-testid={`calendar-pill-${item.id}`} onClick={(e) => onOpen(item, e.currentTarget)}
+    <button type="button" className={cls} style={{ "--course": item.color } as React.CSSProperties} data-testid={`calendar-pill-${item.id}`} onClick={(e) => onOpen(item, e.currentTarget)}
       aria-label={`${item.title}, ${item.course}, ${item.kind}, ${shortDate(item.day)}`}>
       <KindMark kind={item.kind} />
       <span>{item.title}</span>
-      <Swatch color={item.color} />
     </button>
   );
 }
 
-function DayCellView({ cell, today, onOpen, onMore, week = false }: {
-  cell: DayCell; today: Date; onOpen: ItemProps["onOpen"]; onMore: (day: Date) => void; week?: boolean;
+function DayCellView({ cell, onOpen, onMore, week = false }: {
+  cell: DayCell; onOpen: ItemProps["onOpen"]; onMore: (day: Date) => void; week?: boolean;
 }) {
   const shown = week ? cell.items : cell.items.slice(0, PILLS_SHOWN);
   const hidden = cell.items.length - shown.length;
   const cls = [styles.cell, week ? styles.weekCell : "", cell.weekend ? styles.cellWeekend : "", cell.today ? styles.cellToday : ""].join(" ");
-  const num = [styles.num, cell.today ? styles.numToday : !cell.inMonth ? styles.numOut : cell.past ? styles.numPast : ""].join(" ");
+  // Today is marked by its cell alone (CalendarV2.module.css .cellToday): its date reads like any other.
+  const num = [styles.num, !cell.inMonth ? styles.numOut : cell.past ? styles.numPast : ""].join(" ");
   return (
     <div className={cls} data-testid={`calendar-day-${cell.iso}`} aria-current={cell.today ? "date" : undefined}>
       <div className={styles.cellHead}>
         <span className={num}>{week ? `${weekdayShort(cell.day)} ${cell.day.getDate()}` : cell.day.getDate()}</span>
-        {cell.today && <span className={styles.todayWord}>{VIEWS_COPY.today}</span>}
+        {cell.today && <span className="sr-only">{VIEWS_COPY.today}</span>}
       </div>
-      {shown.map((it) => <Pill key={it.id} item={it} today={today} onOpen={onOpen} />)}
+      {shown.map((it) => <Pill key={it.id} item={it} onOpen={onOpen} />)}
       {hidden > 0 && (
         <button type="button" className={styles.moreBtn} onClick={() => onMore(cell.day)}>{VIEWS_COPY.more(hidden)}</button>
       )}
@@ -204,49 +258,38 @@ function DayCellView({ cell, today, onOpen, onMore, week = false }: {
   );
 }
 
-export function KindKey() {
-  return (
-    <div className={styles.legend} aria-label={VIEWS_COPY.key}>
-      <KindLabel kind="Exam" />
-      <KindLabel kind="Quiz" />
-      <KindLabel kind="Homework" />
-    </div>
-  );
-}
-
-export function MonthView({ cells, today, onOpen, onMore }: {
-  cells: DayCell[]; today: Date; onOpen: ItemProps["onOpen"]; onMore: (day: Date) => void;
+export function MonthView({ cells, onOpen, onMore }: {
+  cells: DayCell[]; onOpen: ItemProps["onOpen"]; onMore: (day: Date) => void;
 }) {
   return (
     <div className={styles.gridScroll}>
       <div className={styles.grid} data-testid="calendar-month">
         <div className={styles.gridHead} aria-hidden>{WEEKDAYS.map((d) => <span key={d}>{d}</span>)}</div>
         <div className={styles.cells}>
-          {cells.map((c) => <DayCellView key={c.iso} cell={c} today={today} onOpen={onOpen} onMore={onMore} />)}
+          {cells.map((c) => <DayCellView key={c.iso} cell={c} onOpen={onOpen} onMore={onMore} />)}
         </div>
       </div>
     </div>
   );
 }
 
-export function WeekView({ cells, today, onOpen }: { cells: DayCell[]; today: Date; onOpen: ItemProps["onOpen"] }) {
+export function WeekView({ cells, onOpen }: { cells: DayCell[]; onOpen: ItemProps["onOpen"] }) {
   return (
     <div className={styles.gridScroll}>
       <div className={`${styles.grid} ${styles.weekGrid}`} data-testid="calendar-week">
         <div className={styles.cells}>
-          {cells.map((c) => <DayCellView key={c.iso} cell={c} today={today} onOpen={onOpen} onMore={() => {}} week />)}
+          {cells.map((c) => <DayCellView key={c.iso} cell={c} onOpen={onOpen} onMore={() => {}} week />)}
         </div>
       </div>
     </div>
   );
 }
 
-function SemesterChip({ item, today, onOpen }: { item: CalItem; today: Date; onOpen: ItemProps["onOpen"] }) {
-  const past = daysBetween(today, item.day) < 0;
+function SemesterChip({ item, onOpen }: { item: CalItem; onOpen: ItemProps["onOpen"] }) {
   const name = `${item.title}, ${item.course}, ${item.kind}, ${weekdayShort(item.day)} ${shortDate(item.day)}`;
   return (
-    <button type="button" className={`${styles.ev} ${KIND_CLASS[item.kind]} ${past ? styles.pillPast : ""}`}
-      onClick={(e) => onOpen(item, e.currentTarget)} aria-label={name} title={name} data-testid={`calendar-mark-${item.id}`}>
+    <button type="button" className={`${styles.ev} ${KIND_CLASS[item.kind]}`}
+      style={{ "--course": item.color } as React.CSSProperties} onClick={(e) => onOpen(item, e.currentTarget)} aria-label={name} title={name} data-testid={`calendar-mark-${item.id}`}>
       <KindMark kind={item.kind} />
       <span className={styles.evText}>
         <span className={styles.evTitle}>{item.title}</span>
@@ -291,7 +334,7 @@ export function SemesterView({ weeks, loads, lanes, today, heavyStart, onOpen }:
             <span role="rowheader" className={styles.semCourse}><Swatch color={l.color} />{l.label}</span>
             {l.cells.map((cell, i) => (
               <div key={i} role="cell" className={`${styles.semCell} ${colCls(i)}`}>
-                {cell.map((it) => <SemesterChip key={it.id} item={it} today={today} onOpen={onOpen} />)}
+                {cell.map((it) => <SemesterChip key={it.id} item={it} onOpen={onOpen} />)}
               </div>
             ))}
           </div>

@@ -36,6 +36,7 @@ type Kids = { children?: React.ReactNode };
 const MOTION_PROPS = new Set(["initial", "animate", "exit", "transition", "variants", "layout"]);
 vi.mock("framer-motion", () => ({
   AnimatePresence: ({ children }: Kids) => <>{children}</>,
+  LayoutGroup: ({ children }: Kids) => <>{children}</>,
   motion: new Proxy(
     {},
     {
@@ -122,7 +123,7 @@ vi.mock("@/lib/api", () => ({
 }));
 
 import { Calendar } from "./Calendar";
-import { exportToGoogleCalendar, getAllAssignments, getCalendarStatus, updateAssignment } from "@/lib/api";
+import { exportToGoogleCalendar, getAllAssignments, getCalendarStatus, syncCalendar, updateAssignment } from "@/lib/api";
 
 afterEach(() => {
   cleanup();
@@ -403,6 +404,18 @@ describe("Calendar — undated assignments", () => {
     await waitFor(() => expect(exportToGoogleCalendar).toHaveBeenCalledWith("u1", ["a-nodate", "a-dated"]));
     expect(toastSpies.success).toHaveBeenCalledWith("Exported 1 (1 skipped).");
     expect(await screen.findByText("No date")).toBeInTheDocument();
+  });
+});
+
+describe("Calendar — Google status after a sync", () => {
+  it("a refresh whose status read fails keeps Google connected (unknown is not disconnected)", async () => {
+    vi.mocked(getCalendarStatus).mockResolvedValueOnce({ connected: true }).mockRejectedValueOnce(new Error("offline"));
+    vi.mocked(syncCalendar).mockResolvedValueOnce({ synced_count: 2 } as never);
+    render(<Calendar />);
+    fireEvent.click(await screen.findByRole("button", { name: "Sync" }));
+    await waitFor(() => expect(toastSpies.success).toHaveBeenCalledWith("Synced 2 events to Google."));
+    await waitFor(() => expect(getCalendarStatus).toHaveBeenCalledTimes(2));
+    expect(screen.getByRole("button", { name: "Sync" })).toBeInTheDocument();
   });
 });
 

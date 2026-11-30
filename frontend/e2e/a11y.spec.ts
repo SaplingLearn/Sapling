@@ -861,14 +861,31 @@ test("calendar redesign: every view, an item opened, empty and phone (calendar_v
     await expect(page.getByTestId("calendar-undated")).toContainText("Reading response");
     await expectAccessible(page, "calendar: agenda");
 
+    // an Agenda item opens in its row; Escape leaves editing, then closes the row
     const title = page.getByTestId("calendar-item-cal-mid2").getByRole("button", { name: /Midterm 2/ });
     await title.click();
-    await expect(page.getByRole("heading", { level: 2, name: "Midterm 2" })).toBeFocused();
+    const expanded = page.getByTestId("calendar-expanded-cal-mid2");
+    await expect(expanded).toBeVisible();
+    await expect(title).toHaveAttribute("aria-expanded", "true");
     await expectAccessible(page, "calendar: an item opened");
-    await page.getByTestId("calendar-panel-edit").click();
+    await expanded.getByTestId("calendar-card-edit").click();
+    await expect(expanded.getByTestId("calendar-field-title")).toBeFocused();
     await expectAccessible(page, "calendar: editing an item");
     await page.keyboard.press("Escape");
-    await expect(title).toBeFocused();
+    await expect(expanded.getByTestId("calendar-card-edit")).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(expanded).toHaveCount(0);
+
+    // a Month item opens as a card beside it, led by Prepare in the Tutor (milestones on)
+    await page.getByTestId("calendar-view-month").click();
+    const pill = page.getByTestId("calendar-pill-cal-mid2");
+    await pill.click();
+    const card = page.getByTestId("calendar-popover");
+    await expect(card.getByTestId("calendar-card-prepare")).toHaveAttribute("href", `/learn?course=${courseId}&milestone=cal-mid2`);
+    await expectAccessible(page, "calendar: an item's card");
+    await page.keyboard.press("Escape");
+    await expect(card).toHaveCount(0);
+    await expect(pill).toBeFocused();
 
     for (const view of ["month", "week", "semester"] as const) {
       await page.getByTestId(`calendar-view-${view}`).click();
@@ -896,7 +913,7 @@ test("calendar redesign: every view, an item opened, empty and phone (calendar_v
 // The redesigned calendar, every control clicked once, with motion ON (the
 // other journeys run reduced): the course dropdown, the period header (its
 // name first, then the arrows and Today) in each view, a day in the
-// mini month, every way into the item panel, Add a date, Edit + Save, Delete,
+// mini month, every way into an item's card, Add a date, Edit + Save, Delete,
 // and the More menu. The writes are answered here; what is asserted is the
 // request each control sends.
 test("calendar redesign: every control, with motion on (calendar_v2 on)", async ({ browser }) => {
@@ -989,20 +1006,22 @@ test("calendar redesign: every control, with motion on (calendar_v2 on)", async 
       await page.getByTestId("calendar-today").click();
     }
 
-    // every way into the panel: a semester mark, a month pill, a week pill, an agenda row
+    // every way into an item's card: a semester mark, a month pill, a week pill;
+    // Escape closes it and hands focus back to what opened it
     const panel = page.getByTestId("calendar-panel");
+    const card = page.getByTestId("calendar-popover");
     const opens = [
-      ["semester", page.getByTestId("calendar-mark-cal-mid2")],
-      ["month", page.getByTestId("calendar-pill-cal-q4")],
-      ["week", page.getByTestId("calendar-pill-cal-hw7")],
+      ["semester", page.getByTestId("calendar-mark-cal-mid2"), "Midterm 2"],
+      ["month", page.getByTestId("calendar-pill-cal-q4"), "Quiz 4"],
+      ["week", page.getByTestId("calendar-pill-cal-hw7"), "HW 7"],
     ] as const;
-    for (const [v, opener] of opens) {
+    for (const [v, opener, name] of opens) {
       await page.getByTestId(`calendar-view-${v}`).click();
       await opener.click();
-      await expect(panel).toBeVisible();
-      await expect.poll(() => panel.evaluate((el) => getComputedStyle(el).animationName)).toContain("panelIn");
-      await page.getByTestId("calendar-panel-close").click();
-      await expect(panel).toHaveCount(0);
+      await expect(card.getByTestId("calendar-card-title")).toHaveText(name);
+      await expect.poll(() => card.evaluate((el) => getComputedStyle(el).opacity)).toBe("1");
+      await page.keyboard.press("Escape");
+      await expect(card).toHaveCount(0);
       await expect(opener).toBeFocused();
     }
 
@@ -1015,25 +1034,28 @@ test("calendar redesign: every control, with motion on (calendar_v2 on)", async 
     await expect.poll(() => writes.find((w) => w.method === "PATCH" && w.url.includes("cal-read"))?.body ?? "").toContain("2026-03-25");
     await expect(panel).toHaveCount(0);
 
-    // Edit + Save sends a PATCH; Delete asks once, then sends a DELETE
+    // in an Agenda row: Edit + Save sends a PATCH; Delete (in Edit) asks once, then sends a DELETE
     await page.getByTestId("calendar-view-agenda").click();
     await page.getByTestId("calendar-item-cal-mid2").getByRole("button", { name: /Midterm 2/ }).click();
-    await page.getByTestId("calendar-panel-edit").click();
-    await page.getByTestId("calendar-field-title").fill("Midterm 2 (room 101)");
-    await page.getByTestId("calendar-panel-save").click();
+    const expanded = page.getByTestId("calendar-expanded-cal-mid2");
+    await expanded.getByTestId("calendar-card-edit").click();
+    await expanded.getByTestId("calendar-field-title").fill("Midterm 2 (room 101)");
+    await expanded.getByTestId("calendar-card-save").click();
     await expect.poll(() => writes.find((w) => w.method === "PATCH" && w.url.includes("cal-mid2"))?.body ?? "").toContain("Midterm 2 (room 101)");
-    const del = page.getByTestId("calendar-panel-delete");
+    await expanded.getByTestId("calendar-card-edit").click();
+    const del = expanded.getByTestId("calendar-card-delete");
     await del.click();
-    await expect(del).toHaveText("Click again to delete");
+    await expect(del).toHaveAttribute("aria-label", "Click again to delete");
     await del.click();
     await expect.poll(() => writes.some((w) => w.method === "DELETE" && w.url.includes("cal-mid2"))).toBe(true);
-    await expect(panel).toHaveCount(0);
+    await expect(expanded).toHaveCount(0);
 
     // More: Add a date sends a POST; the menu's other items are there
     await page.getByTestId("calendar-more").click();
     await expect(page.getByTestId("calendar-more-menu")).toContainText("Export as CSV");
     await page.getByTestId("calendar-add-date").click();
-    await expect(page.getByRole("heading", { level: 2, name: "Add a date" })).toBeFocused();
+    await expect(page.getByRole("heading", { name: "Add a date" })).toBeVisible();
+    await expect(panel.getByTestId("calendar-field-title")).toBeFocused();
     await page.getByTestId("calendar-field-title").fill("Reading quiz");
     await page.getByTestId("calendar-field-date").fill("2026-03-18");
     await page.getByTestId("calendar-panel-save").click();

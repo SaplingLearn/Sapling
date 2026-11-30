@@ -2606,6 +2606,7 @@ describe("LoopLearn — no feedback survey mid-learning", () => {
     ["does not ask (the session prompt's cooldown), and the pulse opens", true],
   ])("with the shell's pulse: it never opens over an open check; the wrap-up %s", async (_, cooling) => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"], shouldAdvanceTime: true });
+    flags.feedback_pulse = "on"; // the pulse is behind its flag (default off)
     api.closeLoopSession.mockResolvedValue({ close: closeRecord, model_written: false, close_phase: "check" });
     // A settled student: past the pulse's new-student grace (#849).
     localStorage.setItem(FIRST_SEEN_KEY, String(Date.now() - 30 * 24 * 60 * 60 * 1000));
