@@ -186,7 +186,7 @@ describe("ManageCoursesModal course search (#769)", () => {
           : new Promise<Reply>(res => { pending[q] = res; }),
     );
     renderModal();
-    const input = screen.getByRole("textbox", { name: "Search courses" });
+    const input = screen.getByRole("searchbox", { name: "Search courses" });
 
     fireEvent.change(input, { target: { value: "bio" } });
     await waitFor(() => expect(pending.bio).toBeDefined(), { timeout: 2000 });
