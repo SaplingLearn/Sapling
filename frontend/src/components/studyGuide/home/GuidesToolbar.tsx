@@ -3,6 +3,7 @@ import React from "react";
 
 import { Icon } from "@/components/Icon";
 import { Button } from "@/components/ui";
+import { SearchField } from "@/components/ui/SearchField";
 
 import type { SortKey } from "./guidesModel";
 import s from "./home.module.css";
@@ -21,27 +22,18 @@ export interface GuidesToolbarProps {
 
 /** Search, sort and Saved side by side on the left, "New study guide" on the right. */
 export function GuidesToolbar({ query, onQuery, sort, onSort, savedOnly, onSavedOnly, onNew }: GuidesToolbarProps) {
-  const onKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === "Escape" && query) {
-      e.preventDefault();
-      onQuery("");
-    }
-  };
   return (
     <div className={s.toolbar}>
-      <label className={s.search}>
-        <Icon name="search" size={14} />
-        <input
-          type="search"
-          className={s.searchInput}
-          data-testid="guides-search"
-          placeholder="Search your guides"
-          aria-label="Search your study guides"
-          value={query}
-          onChange={e => onQuery(e.target.value)}
-          onKeyDown={onKeyDown}
-        />
-      </label>
+      {/* Its own row once the toolbar is narrow; sort, Saved and New share the next. */}
+      <SearchField
+        size="lg"
+        className="flex-[0_1_354px] @max-[720px]/guideshome:basis-full"
+        testid="guides-search"
+        placeholder="Search your guides"
+        label="Search your study guides"
+        value={query}
+        onChange={onQuery}
+      />
       <SortMenu value={sort} onChange={onSort} />
       <button
         type="button"

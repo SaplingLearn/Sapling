@@ -79,7 +79,7 @@ describe("the page", () => {
 describe("the toolbar", () => {
   it("has search, sort and Saved on the left, and New study guide last", async () => {
     await home();
-    const toolbar = screen.getByTestId("guides-search").closest("label")?.parentElement as HTMLElement;
+    const toolbar = screen.getByTestId("guides-saved-only").parentElement as HTMLElement;
     const controls = [...toolbar.querySelectorAll("input, button")].map(control => control.getAttribute("data-testid"));
     expect(controls).toEqual(["guides-search", "guides-sort", "guides-saved-only", "guides-new"]);
     expect(screen.getByTestId("guides-search")).toHaveAttribute("placeholder", "Search your guides");
