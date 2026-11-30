@@ -287,12 +287,12 @@ export function AllowlistTab() {
             value={newEmail}
             onChange={(e) => setNewEmail(e.target.value)}
             onKeyDown={(e) => { if (e.key === "Enter") void add(); }}
-            className="w-full py-[7px] px-2.5 border border-border rounded-sm text-md bg-bg-input [font-family:inherit] max-w-60"
+            className="w-full h-9 px-3 border border-border-strong rounded-md text-md bg-bg-input [font-family:inherit] max-w-60"
           />
           <button
             type="button"
             data-testid="allowlist-add"
-            className="btn btn--primary btn--sm"
+            className="btn btn--primary btn--sm h-9"
             onClick={() => void add()}
             disabled={busy || !newEmail.trim()}
           >
