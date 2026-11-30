@@ -249,8 +249,10 @@ def test_delete_takes_only_your_own_artifact(db, guard, writer):
     writer.answers.append(E2E_TUTOR_ARTIFACTS["diagram"])
     mine = _make(kind="diagram", topic="arrays").json()["artifact"]["id"]
     db.rows["tutor_artifacts"].append({"id": "theirs", "user_id": OTHER, "course_id": "course-cs"})
-    assert client.delete("/api/learn/artifacts/theirs", params={"user_id": ME}).status_code == 404
-    assert client.delete(f"/api/learn/artifacts/{mine}", params={"user_id": ME}).json() == {"deleted": True}
+    theirs = client.delete("/api/learn/artifacts/theirs", params={"user_id": ME})
+    assert theirs.status_code == 404
+    own = client.delete(f"/api/learn/artifacts/{mine}", params={"user_id": ME})
+    assert own.json() == {"deleted": True}
     assert [r["id"] for r in db.rows["tutor_artifacts"]] == ["theirs"]
 
 
