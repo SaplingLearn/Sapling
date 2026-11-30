@@ -164,17 +164,12 @@ function useFloatingOpen(pathname: string, rail: React.RefObject<HTMLElement | n
   return { open, setOpen, hover };
 }
 
-/* Floating: over its fixed 64px slot, flush with the window's edge whether
-   closed or open, so it is always one piece with the frame (the same fill):
-   opening only widens it over the page. No inset, corners or shadow: any of
-   them would draw an edge on the frame around it, a seam that slides while
-   the rail opens and closes. */
+/* Floating: over its fixed 64px slot. Closed it is the frame's own edge (no
+   corners); open it is a panel 8px inside the window, like the page. Never a
+   shadow: it would fall on the frame around the panel (the same fill) as a
+   darker band that slides while the rail opens and closes. */
 const RAIL_FLOATING =
-  "absolute inset-y-0 left-0 bg-sidenav-bg flex flex-col gap-px overflow-hidden [transition:width_var(--dur)_var(--ease),_min-width_var(--dur)_var(--ease),_padding_var(--dur)_var(--ease)]";
-
-/* A page corner redrawn at the rail's edge: the page's radius square, moving
-   with the rail's width on the same curve. */
-const FILLET = "pointer-events-none absolute size-(--r-md) [transition:left_var(--dur)_var(--ease)]";
+  "absolute bg-sidenav-bg flex flex-col gap-px overflow-hidden [transition:width_var(--dur)_var(--ease),_min-width_var(--dur)_var(--ease),_padding_var(--dur)_var(--ease),_inset_var(--dur)_var(--ease),_border-radius_var(--dur)_var(--ease)]";
 
 /** The rail's state and outer attributes: closed it is the rail, open it
  *  floats over the page until it is closed again. */
@@ -189,7 +184,7 @@ function useRail(pathname: string, ref: React.RefObject<HTMLElement | null>) {
   return {
     collapsed,
     setCollapsed: (v: boolean) => setOpen(!v),
-    className: RAIL_FLOATING,
+    className: cn(RAIL_FLOATING, collapsed ? "inset-y-0 left-0 rounded-none" : "inset-y-2 left-2 rounded-md"),
     attrs: { "data-floating": collapsed ? "closed" : "open", onKeyDown, ...hover },
     expanded: !collapsed,
   };
@@ -381,17 +376,7 @@ export function SideNav() {
 
   // The rail keeps a fixed 64px slot in the row, so opening it never moves
   // the page. Above the page's own sticky chrome, below popovers.
-  // The two fillets ride the rail's right edge: open, the rail covers the
-  // page's rounded corners, so these redraw them (the frame's fill outside
-  // a quarter circle of the page's radius) where the rail meets the page.
-  // Closed they sit exactly on the page's own corners.
-  return (
-    <div data-sidenav-slot="" className="relative shrink-0 h-full z-40 w-16">
-      {nav}
-      <span aria-hidden data-sidenav-fillet="top" className={cn(FILLET, "top-2 bg-[radial-gradient(circle_at_100%_100%,transparent_calc(var(--r-md)-0.5px),var(--sidenav-bg)_var(--r-md))]")} style={{ left: width }} />
-      <span aria-hidden data-sidenav-fillet="bottom" className={cn(FILLET, "bottom-2 bg-[radial-gradient(circle_at_100%_0%,transparent_calc(var(--r-md)-0.5px),var(--sidenav-bg)_var(--r-md))]")} style={{ left: width }} />
-    </div>
-  );
+  return <div data-sidenav-slot="" className="relative shrink-0 h-full z-40 w-16">{nav}</div>;
 }
 
 function NavLink({ entry, active, collapsed }: { entry: Entry; active: boolean; collapsed: boolean }) {

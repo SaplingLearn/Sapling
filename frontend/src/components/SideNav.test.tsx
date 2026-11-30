@@ -356,19 +356,6 @@ describe("SideNav — floating over the page", () => {
     expect(toggle("Expand sidebar").getAttribute("aria-expanded")).toBe("false");
   });
 
-  it("redraws the page's rounded corners at the rail's edge, open or closed", () => {
-    renderFloating();
-    const fillets = () => Array.from(document.querySelectorAll<HTMLElement>("[data-sidenav-fillet]"));
-    expect(fillets()).toHaveLength(2);
-    for (const f of fillets()) expect(f.style.left).toBe(`${SIDE_NAV_COLLAPSED}px`);
-    act(() => toggle("Expand sidebar").click());
-    for (const f of fillets()) {
-      expect(f.style.left).toBe(`${SIDE_NAV_EXPANDED}px`);
-      expect(f.getAttribute("aria-hidden")).toBe("true");
-      expect(twStyle(f).pointerEvents).toBe("none");
-    }
-  });
-
   it("opens over the page from the toggle", () => {
     const { rail } = renderFloating();
     act(() => toggle("Expand sidebar").click());
