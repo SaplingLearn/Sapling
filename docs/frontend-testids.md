@@ -390,6 +390,7 @@ never collide in the DOM.
 | testid | element |
 | --- | --- |
 | `app-shell` | authed shell root — the scrolling `<main id="main-content">` in `ShellFrame.tsx`, present in both (top-nav and sidebar) layout variants; the Playwright harness smoke spec (#385) anchors on it as the "authed shell mounted" signal |
+| `[data-shell-frame]` / `[data-shell-panel]` / `[data-sidenav-slot]` / `[data-app-sidenav][data-floating="closed"|"open"]` | `shell_frame` on, desktop side-nav layout (`ShellFrame.tsx`, `SideNav.tsx`): the framed shell's root, the page panel (`app-shell`'s parent), the rail's fixed 64px slot, and the rail's floating state; data hooks, not testids, absent with the flag off (`e2e/shell-frame.spec.ts`) |
 | `error-fallback` | root `ErrorFallback` surface (`ErrorBoundary.tsx`) — the whole-app "We hit a snag" page; journeys assert its ABSENCE (#538) so the check survives copy rewording |
 | `nav-link-<route>` | a SideNav destination row (`SideNav.tsx` `NavLink`), `<route>` = its href minus the leading slash (`nav-link-quiz`, `nav-link-course-planner`, `nav-link-settings`); a feature hidden by its `hide_*` flag (#620) renders no row, so journeys assert its count is 0 |
 | `nav-feature-gate` | `NavFeatureGate.tsx` wrapper around every shell page (`display: contents`); carries `data-veiled` while a flagged route waits for flags or is redirecting (#620) |

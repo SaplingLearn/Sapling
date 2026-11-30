@@ -100,22 +100,76 @@ function useCollapsed(): [boolean, (v: boolean) => void] {
   return [collapsed, update];
 }
 
-export function SideNav() {
+/* The framed shell's nav (`shell_frame`, ShellFrame.tsx): always the icon
+ * rail, and opening it floats it over the page rather than pushing the page.
+ * Open is not a stored preference there (a nav left open would cover the
+ * page for good): it lasts until Escape, a press outside the nav, or a
+ * navigation. It is remembered as the path it was opened on, so a new path
+ * reads as closed without an effect. */
+function useFloatingOpen(pathname: string, rail: React.RefObject<HTMLElement | null>): [boolean, (open: boolean) => void] {
+  const [openedOn, setOpenedOn] = React.useState<string | null>(null);
+  const open = openedOn === pathname;
+  React.useEffect(() => {
+    if (!open) return;
+    const onDown = (e: PointerEvent) => {
+      if (!rail.current?.contains(e.target as Node)) setOpenedOn(null);
+    };
+    document.addEventListener("pointerdown", onDown);
+    return () => document.removeEventListener("pointerdown", onDown);
+  }, [open, rail]);
+  return [open, (v) => setOpenedOn(v ? pathname : null)];
+}
+
+const RAIL_IN_FLOW =
+  "h-full bg-sidenav-bg [border-radius:0_var(--r-lg)_var(--r-lg)_0] relative z-1 flex flex-col gap-px overflow-hidden [transition:width_var(--dur)_var(--ease),_min-width_var(--dur)_var(--ease),_padding_var(--dur)_var(--ease)]";
+/* Floating: over its fixed 64px slot. Closed it is the frame's own edge (no
+   corners, no shadow); open it is a panel 8px inside the window, like the page. */
+const RAIL_FLOATING =
+  "absolute bg-sidenav-bg flex flex-col gap-px overflow-hidden [transition:width_var(--dur)_var(--ease),_min-width_var(--dur)_var(--ease),_padding_var(--dur)_var(--ease),_inset_var(--dur)_var(--ease),_border-radius_var(--dur)_var(--ease),_box-shadow_var(--dur)_var(--ease)]";
+
+/** The rail's state and outer attributes in either mode: in the flow with its
+ *  stored collapse preference, or floating with its transient open. */
+function useRail(floating: boolean, pathname: string, ref: React.RefObject<HTMLElement | null>) {
+  const [storedCollapsed, setStoredCollapsed] = useCollapsed();
+  const [open, setOpen] = useFloatingOpen(pathname, ref);
+  if (!floating) {
+    return { collapsed: storedCollapsed, setCollapsed: setStoredCollapsed, className: RAIL_IN_FLOW, attrs: {}, expanded: undefined };
+  }
+  const collapsed = !open;
+  const onKeyDown = (e: React.KeyboardEvent) => {
+    if (e.key !== "Escape" || collapsed) return;
+    e.stopPropagation();
+    setOpen(false);
+  };
+  return {
+    collapsed,
+    setCollapsed: (v: boolean) => setOpen(!v),
+    className: cn(RAIL_FLOATING, collapsed ? "inset-y-0 left-0 rounded-none" : "inset-y-2 left-2 rounded-md shadow-lg"),
+    attrs: { "data-floating": collapsed ? "closed" : "open", onKeyDown },
+    expanded: !collapsed,
+  };
+}
+
+export function SideNav({ floating = false }: { floating?: boolean }) {
   const pathname = usePathname() || "/";
   const { userName, avatarUrl, isAdmin, isAuthenticated } = useUser();
-  const [collapsed, setCollapsed] = useCollapsed();
+  const railRef = React.useRef<HTMLElement | null>(null);
+  const rail = useRail(floating, pathname, railRef);
+  const { collapsed, setCollapsed } = rail;
   const sections = useVisibleNavSections();
   const settingsActive = isActive(pathname, "/settings");
 
   const width = collapsed ? SIDE_NAV_COLLAPSED : SIDE_NAV_EXPANDED;
 
-  return (
+  const nav = (
     <aside
+      ref={railRef}
       role="navigation"
       aria-label="Primary"
       // Hook for the pre-hydration mobile guard in globals.css (#110).
       data-app-sidenav=""
-      className="h-full bg-sidenav-bg [border-radius:0_var(--r-lg)_var(--r-lg)_0] relative z-1 flex flex-col gap-px overflow-hidden [transition:width_var(--dur)_var(--ease),_min-width_var(--dur)_var(--ease),_padding_var(--dur)_var(--ease)]" style={{ width, minWidth: width, padding: `16px ${collapsed ? RAIL_PAD_X.narrow : RAIL_PAD_X.wide}px` }}
+      {...rail.attrs}
+      className={rail.className} style={{ width, minWidth: width, padding: `16px ${collapsed ? RAIL_PAD_X.narrow : RAIL_PAD_X.wide}px` }}
     >
       {/* Wide: the wordmark. Narrow: the Sapling symbol, centred. The two
           cross-fade in one fixed-height slot so nothing below shifts, and the
@@ -208,6 +262,7 @@ export function SideNav() {
       <button
         type="button"
         aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+        aria-expanded={rail.expanded}
         title={collapsed ? "Expand sidebar" : undefined}
         onClick={() => setCollapsed(!collapsed)}
         className="flex items-center gap-2.5 shrink-0 min-h-9.5" style={{ ...rowGeometry(collapsed), borderRadius: "var(--r-xs)", color: "var(--text-dim)", fontSize: 13, textAlign: "left", transition: `background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease), ${GEOMETRY_TRANSITION}` }}
@@ -278,6 +333,12 @@ export function SideNav() {
       </div>
     </aside>
   );
+
+  // Floating: the rail keeps a fixed 64px slot in the row, so opening it never
+  // moves the page. Above the page's own sticky chrome, below popovers.
+  return floating
+    ? <div data-sidenav-slot="" className="relative shrink-0 h-full z-40 w-16">{nav}</div>
+    : nav;
 }
 
 function NavLink({ entry, active, collapsed }: { entry: Entry; active: boolean; collapsed: boolean }) {

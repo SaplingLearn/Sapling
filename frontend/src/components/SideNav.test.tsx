@@ -338,3 +338,73 @@ describe("SideNav — collapsed state", () => {
     expect(screen.queryByRole("button", { name: "Expand sidebar" })).toBeNull();
   });
 });
+
+describe("SideNav — floating (the framed shell, shell_frame)", () => {
+  function renderFloating() {
+    const view = render(<SideNav floating />);
+    return { ...view, rail: document.querySelector("[data-app-sidenav]") as HTMLElement };
+  }
+  const toggle = (name: "Expand sidebar" | "Collapse sidebar") => screen.getByRole("button", { name });
+
+  it("is the rail in a fixed 64px slot, whatever collapse preference is stored", () => {
+    window.localStorage.setItem(COLLAPSE_KEY, "0"); // "expanded" in the plain shell
+    const { rail } = renderFloating();
+    const slot = document.querySelector("[data-sidenav-slot]") as HTMLElement;
+    expect(slot.contains(rail)).toBe(true);
+    expect(twStyle(slot).width).toBe("64px");
+    expect(rail.getAttribute("data-floating")).toBe("closed");
+    expect(rail.style.width).toBe(`${SIDE_NAV_COLLAPSED}px`);
+    expect(twStyle(rail).position).toBe("absolute");
+    expect(toggle("Expand sidebar").getAttribute("aria-expanded")).toBe("false");
+  });
+
+  it("opens over the page from the toggle, and does not store that as the preference", () => {
+    const { rail } = renderFloating();
+    act(() => toggle("Expand sidebar").click());
+    expect(rail.getAttribute("data-floating")).toBe("open");
+    expect(rail.style.width).toBe(`${SIDE_NAV_EXPANDED}px`);
+    // the slot keeps its width: the page beside it never moves
+    expect(twStyle(document.querySelector("[data-sidenav-slot]") as HTMLElement).width).toBe("64px");
+    expect(toggle("Collapse sidebar").getAttribute("aria-expanded")).toBe("true");
+    expect(window.localStorage.getItem(COLLAPSE_KEY)).toBeNull();
+    act(() => toggle("Collapse sidebar").click());
+    expect(rail.getAttribute("data-floating")).toBe("closed");
+  });
+
+  it("Escape closes it and keeps the event from whatever is behind it", () => {
+    const { rail } = renderFloating();
+    act(() => toggle("Expand sidebar").click());
+    const behind = vi.fn();
+    document.addEventListener("keydown", behind);
+    act(() => { toggle("Collapse sidebar").dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
+    document.removeEventListener("keydown", behind);
+    expect(rail.getAttribute("data-floating")).toBe("closed");
+    expect(behind).not.toHaveBeenCalled();
+  });
+
+  it("a press outside the nav closes it; a press inside does not", () => {
+    const { rail } = renderFloating();
+    act(() => toggle("Expand sidebar").click());
+    act(() => { rail.dispatchEvent(new Event("pointerdown", { bubbles: true })); });
+    expect(rail.getAttribute("data-floating")).toBe("open");
+    act(() => { document.body.dispatchEvent(new Event("pointerdown", { bubbles: true })); });
+    expect(rail.getAttribute("data-floating")).toBe("closed");
+  });
+
+  it("navigating closes it", () => {
+    const { rail, rerender } = renderFloating();
+    act(() => toggle("Expand sidebar").click());
+    expect(rail.getAttribute("data-floating")).toBe("open");
+    mockedUsePathname.mockReturnValue("/study");
+    rerender(<SideNav floating />);
+    expect(rail.getAttribute("data-floating")).toBe("closed");
+  });
+
+  it("not floating: no slot, no floating attributes (the plain shell is unchanged)", () => {
+    const rail = renderRail(false);
+    expect(document.querySelector("[data-sidenav-slot]")).toBeNull();
+    expect(rail.hasAttribute("data-floating")).toBe(false);
+    expect(screen.getByRole("button", { name: "Collapse sidebar" }).hasAttribute("aria-expanded")).toBe(false);
+    expect(twStyle(rail).position).toBe("relative");
+  });
+});
