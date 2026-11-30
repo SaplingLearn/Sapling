@@ -31,6 +31,7 @@ import { AdminReauthBanner } from "./admin/AdminReauthBanner";
 import { sentenceCase } from "@/lib/sentenceCase";
 import { cn } from "@/lib/cn";
 import { fieldClass } from "@/components/ui/field";
+import { SearchField } from "@/components/ui/SearchField";
 
 type Tab = "users" | "allowlist" | "email" | "roles" | "flags" | "achievements" | "cosmetics" | "analytics" | "audit" | "feedback";
 
@@ -105,6 +106,8 @@ function UsersTab() {
   const [assignFor, setAssignFor] = React.useState<string | null>(null);
   const [assignRoleId, setAssignRoleId] = React.useState<string>("");
   const [loading, setLoading] = React.useState(true);
+  // Skeleton on the first load only: later loads keep the search mounted.
+  const [loadedOnce, setLoadedOnce] = React.useState(false);
   const [removeFor, setRemoveFor] = React.useState<AdminUser | null>(null);
   const [toolsFor, setToolsFor] = React.useState<AdminUser | null>(null);
 
@@ -122,18 +125,13 @@ function UsersTab() {
       toast.error(`Load failed: ${String(err)}`);
     } finally {
       setLoading(false);
+      setLoadedOnce(true);
     }
   }, [committedQuery, page, pageSize, toast]);
 
   React.useEffect(() => { load(); }, [load]);
 
-  React.useEffect(() => {
-    const id = window.setTimeout(() => {
-      setCommittedQuery(query);
-      setPage(1);
-    }, 350);
-    return () => window.clearTimeout(id);
-  }, [query]);
+  const commitQuery = React.useCallback((q: string) => { setCommittedQuery(q); setPage(1); }, []);
 
   const assign = async (uid: string) => {
     if (!assignRoleId) return;
@@ -175,9 +173,7 @@ function UsersTab() {
 
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
 
-  if (loading && users.length === 0) {
-    return <AdminTableSkeleton />;
-  }
+  if (!loadedOnce) return <AdminTableSkeleton />;
 
   return (
     <>
@@ -187,17 +183,11 @@ function UsersTab() {
       </div>
       <div className="card p-0">
         <div className="flex py-3 px-4 border-b border-b-border items-center gap-3">
-          <div className="relative flex-1 max-w-75">
-            <div className="absolute left-2.5 top-2 text-text-muted">
-              <Icon name="search" size={14} />
-            </div>
-            <input
-              placeholder="Search users…"
-              value={query}
-              onChange={e => setQuery(e.target.value)}
-              className="w-full pt-[7px] pr-3 pb-[7px] pl-8 border border-border rounded-sm text-md bg-bg-input"
-            />
-          </div>
+          <SearchField
+            testid="admin-users-search" label="Search users by name or email" placeholder="Search users…"
+            size="sm" className="max-w-75" loading={loading}
+            value={query} onChange={setQuery} onDebouncedChange={commitQuery} debounceMs={350}
+          />
         </div>
         <div className="overflow-x-auto">
           <table className="w-full border-collapse text-md">
@@ -211,6 +201,13 @@ function UsersTab() {
               </tr>
             </thead>
             <tbody>
+              {users.length === 0 && !loading && (
+                <tr className="border-t border-t-border">
+                  <td colSpan={6} className="py-6 px-4 text-center text-text-muted" data-testid="admin-users-empty">
+                    {committedQuery ? `No users match "${committedQuery}".` : "No users to show."}
+                  </td>
+                </tr>
+              )}
               {users.map(u => (
                 <tr key={u.id} className="border-t border-t-border">
                   <td className="py-2.5 px-4">
