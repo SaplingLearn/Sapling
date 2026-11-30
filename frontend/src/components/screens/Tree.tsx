@@ -4,7 +4,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { TopBar } from "../TopBar";
 import { Icon } from "../Icon";
 import { useScrollLock } from "@/lib/useScrollLock";
-import { FilterPills } from "@/components/ui";
+import { FilterPills, SearchField } from "@/components/ui";
 import { KnowledgeGraph } from "../graph/KnowledgeGraph";
 import { useGraphSize } from "../graph/useGraphSize";
 import { FullHeightScreen } from "../FullHeightScreen";
@@ -370,18 +370,15 @@ export function Tree() {
         data-testid="tree-toolbar"
         className="py-3.5 px-8 flex gap-2.5 border-b border-b-border flex-wrap items-center shrink-0"
       >
-        <div className="relative flex-[0_1_220px]">
-          <input
-            value={query}
-            onChange={e => setQuery(e.target.value)}
-            placeholder="Search concepts…"
-            aria-label="Search concepts"
-            className="w-full pt-[5px] pr-2.5 pb-[5px] pl-7 text-sm border border-border rounded-[var(--r-full)] bg-bg-panel"
-          />
-          <span className="absolute left-2.5 top-1/2 [transform:translateY(-50%)] text-text-muted pointer-events-none">
-            <Icon name="search" size={12} />
-          </span>
-        </div>
+        <SearchField
+          testid="tree-search"
+          size="sm"
+          value={query}
+          onChange={setQuery}
+          label="Search concepts"
+          placeholder="Search concepts…"
+          className="flex-[0_1_220px]"
+        />
         {courseFilter !== "all" && (
           <AddConceptControl
             adding={addingConcept}

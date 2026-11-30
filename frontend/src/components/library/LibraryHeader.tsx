@@ -14,6 +14,7 @@ import { studyGuideHref } from "@/lib/toolHrefs";
 import { Glyph, FolderIcon, MENU_IN, MENU_OUT, MenuDivider, MenuScrim, CONTROL_H } from "./primitives";
 import { TYPE_ORDER, TYPES, SORTS, type SortKey } from "./libraryModel";
 import { cn } from "@/lib/cn";
+import { SearchField } from "@/components/ui/SearchField";
 
 export type HeaderMenu = "upload" | "sort" | "type" | null;
 
@@ -73,7 +74,6 @@ export function LibraryHeader(props: LibraryHeaderProps) {
     query, onQuery, searchRef, fileRef, onFiles, onNewFolder,
     sort, onSort, type, onType, typeCounts, scopedCount, menu, onMenu, menuClosing, canUpload,
   } = props;
-  const [focused, setFocused] = React.useState(false);
   const menuAnim = menuClosing ? MENU_OUT : MENU_IN;
 
   const sortLabel = SORTS.find(([k]) => k === sort)?.[1] ?? "Recently Added";
@@ -86,116 +86,100 @@ export function LibraryHeader(props: LibraryHeaderProps) {
 
       </div>
 
-      <label className={cn("flex-1 min-w-0 max-w-210 ml-6 flex items-center gap-2.5 box-border pt-0 pr-2 pb-0 pl-4 border border-[rgba(42,39,31,0.16)] rounded-[12px] bg-bg-panel cursor-text", focused ? "[box-shadow:0_0_0_3px_rgba(89,117,54,0.22)]" : "shadow-none")} style={{ height: CONTROL_H }}>
-        <Glyph name="search" size={18} fill="#6F6857" />
-        <input
-          data-testid="library-search"
-          ref={searchRef}
-          value={query}
-          onChange={e => onQuery(e.target.value)}
-          onKeyDown={e => { if (e.key === "Escape") onQuery(""); }}
-          onFocus={() => setFocused(true)}
-          onBlur={() => setFocused(false)}
-          placeholder="Search titles, summaries, and concepts"
-          aria-label="Search documents"
-          className="flex-1 min-w-0 h-full border-0 bg-transparent [font-family:inherit] [font-weight:inherit] [font-style:inherit] [font-variant:inherit] [font-stretch:inherit] [line-height:inherit] text-lg text-ink-800 outline-none"
-        />
-
-        <div className="flex items-center gap-0.5 shrink-0">
-          <div className="relative">
-            <button
-              type="button"
-              className={cn("sapHoverWarmest", "inline-flex items-center gap-2 h-8.5 py-0 px-2.5 border-0 rounded-[8px] [font-family:inherit] [font-weight:inherit] [font-style:inherit] [font-variant:inherit] [font-stretch:inherit] [line-height:inherit] text-base text-text-muted whitespace-nowrap cursor-pointer", menu === "sort" ? "[background:#EDE9E0]" : "[background:transparent]")}
-              onClick={() => onMenu(menu === "sort" ? null : "sort")}
-              aria-haspopup="menu"
-              aria-expanded={menu === "sort"}
-            >
-              Sort
-              <span className="font-semibold text-ink-800">{sortLabel}</span>
-              <Glyph name="chevronDown" size={11} fill="#6F6857" />
-            </button>
-            {menu === "sort" && (
-              <>
-                <MenuScrim onClick={() => onMenu(null)} />
-                <div role="menu" aria-label="Sort by" className="absolute right-0 top-11.5 z-31 w-55 [transform-origin:top_right] bg-bg-panel border border-[rgba(42,39,31,0.14)] rounded-[12px] [box-shadow:0_14px_36px_rgba(25,37,11,0.16)] p-1.5 flex flex-col gap-px" style={{ animation: menuAnim }}>
-                  {SORTS.map(([k, label]) => (
-                    <button
-                      key={k}
-                      type="button"
-                      role="menuitemradio"
-                      aria-checked={sort === k}
-                      className={cn("sapHoverMenu", "flex items-center gap-2.5 py-[9px] px-2.5 border-0 rounded-[8px] text-ink-800 [font-family:inherit] [font-style:inherit] [font-variant:inherit] [font-stretch:inherit] [line-height:inherit] text-base font-semibold text-left cursor-pointer", sort === k ? "[background:#F2F6EE]" : "[background:transparent]")}
-                      onClick={() => { onSort(k); onMenu(null); }}
-                    >
-                      <span className="flex-1">{label}</span>
-                      <Glyph name="check" size={12} fill="#445D22" style={{ opacity: sort === k ? 1 : 0 }} />
-                    </button>
-                  ))}
-                </div>
-              </>
-            )}
-          </div>
-
-          <span className="w-px h-5 bg-[rgba(42,39,31,0.14)]" />
-
-          <div className="relative">
-            <button
-              type="button"
-              className={cn("sapHoverWarmest", "inline-flex items-center gap-2 h-8.5 py-0 px-2.5 border-0 rounded-[8px] [font-family:inherit] [font-weight:inherit] [font-style:inherit] [font-variant:inherit] [font-stretch:inherit] [line-height:inherit] text-base text-text-muted whitespace-nowrap cursor-pointer", menu === "type" ? "[background:#EDE9E0]" : "[background:transparent]")}
-              onClick={() => onMenu(menu === "type" ? null : "type")}
-              aria-haspopup="menu"
-              aria-expanded={menu === "type"}
-            >
-              Type
-              <span className="inline-flex items-center gap-1.5 font-semibold text-ink-800">
-                {type !== "all" && (
-                  <span className="w-2 h-2 rounded-[2px]" style={{ background: TYPES[type].color }} />
-                )}
-                {typeLabel}
-              </span>
-              <Glyph name="chevronDown" size={11} fill="#6F6857" />
-            </button>
-            {menu === "type" && (
-              <>
-                <MenuScrim onClick={() => onMenu(null)} />
-                <div role="menu" aria-label="Document type" className="absolute right-0 top-11.5 z-31 w-60 [transform-origin:top_right] bg-bg-panel border border-[rgba(42,39,31,0.14)] rounded-[12px] [box-shadow:0_14px_36px_rgba(25,37,11,0.16)] p-1.5 flex flex-col gap-px" style={{ animation: menuAnim }}>
-                  {(["all", ...TYPE_ORDER] as const).map(k => {
-                    const on = type === k;
-                    const count = k === "all" ? scopedCount : (typeCounts[k] || 0);
-                    return (
+      <SearchField
+        testid="library-search"
+        inputRef={searchRef}
+        value={query}
+        onChange={onQuery}
+        label="Search documents"
+        placeholder="Search titles, summaries, and concepts"
+        shortcut="/"
+        className="flex-1 max-w-210 ml-6"
+        trailing={
+          <>
+            <div className="relative">
+              <button
+                type="button"
+                className={cn("sapHoverWarmest", "inline-flex items-center gap-2 h-8.5 py-0 px-2.5 border-0 rounded-[8px] [font-family:inherit] [font-weight:inherit] [font-style:inherit] [font-variant:inherit] [font-stretch:inherit] [line-height:inherit] text-base text-text-muted whitespace-nowrap cursor-pointer", menu === "sort" ? "[background:#EDE9E0]" : "[background:transparent]")}
+                onClick={() => onMenu(menu === "sort" ? null : "sort")}
+                aria-haspopup="menu"
+                aria-expanded={menu === "sort"}
+              >
+                Sort
+                <span className="font-semibold text-ink-800">{sortLabel}</span>
+                <Glyph name="chevronDown" size={11} fill="#6F6857" />
+              </button>
+              {menu === "sort" && (
+                <>
+                  <MenuScrim onClick={() => onMenu(null)} />
+                  <div role="menu" aria-label="Sort by" className="absolute right-0 top-11.5 z-31 w-55 [transform-origin:top_right] bg-bg-panel border border-[rgba(42,39,31,0.14)] rounded-[12px] [box-shadow:0_14px_36px_rgba(25,37,11,0.16)] p-1.5 flex flex-col gap-px" style={{ animation: menuAnim }}>
+                    {SORTS.map(([k, label]) => (
                       <button
                         key={k}
                         type="button"
                         role="menuitemradio"
-                        aria-checked={on}
-                        className={cn("sapHoverMenu", "flex items-center gap-2.5 py-[9px] px-2.5 border-0 rounded-[8px] text-ink-800 [font-family:inherit] [font-style:inherit] [font-variant:inherit] [font-stretch:inherit] [line-height:inherit] text-base font-semibold text-left cursor-pointer", on ? "[background:#F2F6EE]" : "[background:transparent]")}
-                        onClick={() => { onType(k); onMenu(null); }}
+                        aria-checked={sort === k}
+                        className={cn("sapHoverMenu", "flex items-center gap-2.5 py-[9px] px-2.5 border-0 rounded-[8px] text-ink-800 [font-family:inherit] [font-style:inherit] [font-variant:inherit] [font-stretch:inherit] [line-height:inherit] text-base font-semibold text-left cursor-pointer", sort === k ? "[background:#F2F6EE]" : "[background:transparent]")}
+                        onClick={() => { onSort(k); onMenu(null); }}
                       >
-                        <span className={cn("w-[9px] h-[9px] rounded-[2px] box-border shrink-0", k === "all" ? "border-[1.5px] border-ink-400" : "border-0")} style={{ background: k === "all" ? "transparent" : TYPES[k].color }} />
-                        <span className="flex-1">{k === "all" ? "All Types" : TYPES[k].label}</span>
-                        <span className="font-normal text-md text-text-muted">{count}</span>
-                        <Glyph name="check" size={12} fill="#445D22" style={{ opacity: on ? 1 : 0 }} />
+                        <span className="flex-1">{label}</span>
+                        <Glyph name="check" size={12} fill="#445D22" style={{ opacity: sort === k ? 1 : 0 }} />
                       </button>
-                    );
-                  })}
-                </div>
-              </>
-            )}
-          </div>
-        </div>
+                    ))}
+                  </div>
+                </>
+              )}
+            </div>
 
-        {query ? (
-          <button
-            onClick={() => onQuery("")}
-            aria-label="Clear search"
-            className="w-8 h-8 grid place-items-center border-0 rounded-[8px] bg-ink-50 text-ink-600 cursor-pointer"
-          >
-            <Glyph name="cross" size={12} />
-          </button>
-        ) : (
-          <span title="Press / to search" className="min-w-6 h-6 grid place-items-center mr-1 border border-[rgba(42,39,31,0.18)] rounded-sm font-sans text-sm text-text-muted">/</span>
-        )}
-      </label>
+            <span className="w-px h-5 bg-[rgba(42,39,31,0.14)]" />
+
+            <div className="relative">
+              <button
+                type="button"
+                className={cn("sapHoverWarmest", "inline-flex items-center gap-2 h-8.5 py-0 px-2.5 border-0 rounded-[8px] [font-family:inherit] [font-weight:inherit] [font-style:inherit] [font-variant:inherit] [font-stretch:inherit] [line-height:inherit] text-base text-text-muted whitespace-nowrap cursor-pointer", menu === "type" ? "[background:#EDE9E0]" : "[background:transparent]")}
+                onClick={() => onMenu(menu === "type" ? null : "type")}
+                aria-haspopup="menu"
+                aria-expanded={menu === "type"}
+              >
+                Type
+                <span className="inline-flex items-center gap-1.5 font-semibold text-ink-800">
+                  {type !== "all" && (
+                    <span className="w-2 h-2 rounded-[2px]" style={{ background: TYPES[type].color }} />
+                  )}
+                  {typeLabel}
+                </span>
+                <Glyph name="chevronDown" size={11} fill="#6F6857" />
+              </button>
+              {menu === "type" && (
+                <>
+                  <MenuScrim onClick={() => onMenu(null)} />
+                  <div role="menu" aria-label="Document type" className="absolute right-0 top-11.5 z-31 w-60 [transform-origin:top_right] bg-bg-panel border border-[rgba(42,39,31,0.14)] rounded-[12px] [box-shadow:0_14px_36px_rgba(25,37,11,0.16)] p-1.5 flex flex-col gap-px" style={{ animation: menuAnim }}>
+                    {(["all", ...TYPE_ORDER] as const).map(k => {
+                      const on = type === k;
+                      const count = k === "all" ? scopedCount : (typeCounts[k] || 0);
+                      return (
+                        <button
+                          key={k}
+                          type="button"
+                          role="menuitemradio"
+                          aria-checked={on}
+                          className={cn("sapHoverMenu", "flex items-center gap-2.5 py-[9px] px-2.5 border-0 rounded-[8px] text-ink-800 [font-family:inherit] [font-style:inherit] [font-variant:inherit] [font-stretch:inherit] [line-height:inherit] text-base font-semibold text-left cursor-pointer", on ? "[background:#F2F6EE]" : "[background:transparent]")}
+                          onClick={() => { onType(k); onMenu(null); }}
+                        >
+                          <span className={cn("w-[9px] h-[9px] rounded-[2px] box-border shrink-0", k === "all" ? "border-[1.5px] border-ink-400" : "border-0")} style={{ background: k === "all" ? "transparent" : TYPES[k].color }} />
+                          <span className="flex-1">{k === "all" ? "All Types" : TYPES[k].label}</span>
+                          <span className="font-normal text-md text-text-muted">{count}</span>
+                          <Glyph name="check" size={12} fill="#445D22" style={{ opacity: on ? 1 : 0 }} />
+                        </button>
+                      );
+                    })}
+                  </div>
+                </>
+              )}
+            </div>
+          </>
+        }
+      />
         <div className="flex items-center gap-2.5 shrink-0 ml-auto">
           <GuidesButton />
           <div className="relative shrink-0 flex">

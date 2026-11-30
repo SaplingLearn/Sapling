@@ -106,6 +106,18 @@ const LIBRARY_DESIGN = read("__fixtures__/library-v2.design.html");
  * mono face and forced caps app-wide, so those labels are sentence case at
  * about +2px, and the three declarations that only that style needed go. Each
  * occurs nowhere else in the prototype.
+ *
+ * The search field: the prototype draws its own (a `<label>` frame with
+ * `cursor: text`, a bare input at `height: 100%`, and a 24px `/` key cap:
+ * `min-width: 24px; height: 24px; margin-right: 4px`, a
+ * `1px solid rgba(42,39,31,0.18)` border, 12px type). The Library now uses
+ * the shared `ui/SearchField` (#934), which was modelled on this field but
+ * draws it on tokens: `--r-md` 10px corners, a `--border-strong` border,
+ * 14px type at `md`, the `/` cap at 22px. Those declarations live in
+ * `ui/SearchField.tsx`, outside this folder, so the Library's source no
+ * longer carries the prototype's literals. Each one occurs only on the
+ * search field, except `font-size: 12px`, whose other two uses are the caps
+ * labels above, which already left it.
  */
 const EXPECTED_DEVIATIONS = [
   /^font-family: '(Aleo|SUSE|IBM Plex Mono)'/,
@@ -117,6 +129,8 @@ const EXPECTED_DEVIATIONS = [
   /^transition: transform 200ms cubic-bezier\(0\.2, 0\.7, 0\.2, 1\)$/,
   /^transform: translateY\(0\.5px\)$/, /^width: 104px$/,
   /^text-transform: (uppercase|none)$/, /^letter-spacing: 0\.12em$/,
+  /^cursor: text$/, /^height: 100%$/, /^min-width: 24px$/, /^height: 24px$/,
+  /^margin-right: 4px$/, /^border: 1px solid rgba\(42, ?39, ?31, ?0\.18\)$/, /^font-size: 12px$/,
 ];
 
 /** The rebuild's own source: components, hooks, and the ported stylesheet. */

@@ -15,7 +15,7 @@ import fs from "node:fs";
 import path from "node:path";
 import React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 
 import {
   colors, declares, keyframeNames, keyframesUsed, paths, renderedAnimations,
@@ -147,6 +147,27 @@ describe("the design's measurements are the rebuild's", () => {
     expect(upload).toHaveTwStyle({ borderRadius: "6px" });
     expect(upload).toHaveTwStyle({ background: "rgb(68, 93, 34)" }); // #445D22
     expect(upload).toHaveTwStyle({ fontWeight: "700" });
+  });
+
+  /**
+   * The search field is the shared `ui/SearchField` (#934), which was
+   * modelled on this one. It keeps the design's placement, the Sort and Type
+   * menus inside it and the `/` cap, but draws on tokens rather than the
+   * handoff's literals: `--r-md` 10px corners (not 12), a `--border-strong`
+   * border (not rgba(42,39,31,0.16)), and 14px type at `md` (not 16). Its
+   * height is CONTROL_H, as the Upload button's is.
+   */
+  it("the search field is the shared SearchField at the header's height", async () => {
+    await renderLibrary();
+    const input = screen.getByRole("searchbox", { name: "Search documents" });
+    expect(input).toBe(screen.getByTestId("library-search"));
+    const field = input.parentElement as HTMLElement;
+    expect(twStyle(field).height).toBe(`${CONTROL_H}px`);
+    expect(field.className).toContain("rounded-md");
+    expect(field.className).toContain("border-border-strong");
+    expect(input).toHaveTwStyle({ fontSize: "14px" });
+    expect(within(field).getByRole("button", { name: /^Sort/ })).toBeTruthy();
+    expect(within(field).getByRole("button", { name: /^Type/ })).toBeTruthy();
   });
 
   it("a row's file tile is the design's 30×38 at radius 5", async () => {
