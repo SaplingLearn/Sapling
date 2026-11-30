@@ -999,10 +999,7 @@ function renderLegacyRightPanel({
       </div>
 
       <div className="card p-(--pad-lg)">
-        <div className="flex justify-between items-center mb-3">
-          <div className="label-micro">Learn next</div>
-          <button className="btn btn--ghost btn--sm" onClick={() => navigate("/tree")}>Tree →</button>
-        </div>
+        <div className="label-micro mb-3">Learn next</div>
         {recommendations.length === 0 && (
           <div className="text-sm text-text-muted">Nothing suggested yet — start a session.</div>
         )}

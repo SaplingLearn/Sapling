@@ -1,22 +1,22 @@
 /**
- * What every concept-inspecting surface shares: the Tree page's side panel
- * and the dashboard stage's concept box show the same concept the same way,
- * filter the graph the same way, and read quiz history the same way.
+ * How the dashboard stage's concept card reads a concept: its mastery, its
+ * quiz history, and the graph a search leaves. (The Tree page that shared
+ * this with the card is gone, #950.)
  */
 
 import type { GraphEdge, GraphNode } from "@/lib/data";
 import type { AttemptSummary } from "@/lib/quiz/types";
 import { TIER_COLOR } from "@/lib/mastery";
 
-export type Tier = "all" | "mastered" | "learning" | "struggling" | "unexplored";
+export type Tier = "mastered" | "learning" | "struggling" | "unexplored";
 
 /** One page of history is enough to find a single concept's attempts: the
  *  endpoint has no concept filter (gap G2), so the page is filtered client-side
  *  and 100 rows covers far more than the five we show. */
 export const ATTEMPT_HISTORY_LIMIT = 100;
-/** Rows in the node panel's "Recent quizzes" block. */
+/** Rows in the card's "Recent quizzes" block. */
 export const RECENT_QUIZ_ROWS = 5;
-/** Sessions read for the panel's "Sessions for this concept" block. */
+/** Sessions read for the card's "Sessions" block. */
 export const SESSION_HISTORY_LIMIT = 50;
 
 /** `mastery_delta` is a 0–1 fraction (`routes/quiz.py:1780`,
@@ -37,41 +37,25 @@ export function attemptTime(a: AttemptSummary): number {
 }
 
 // The legend's own words; the colours are lib/mastery's one set.
-export const TIER_META: Record<Exclude<Tier, "all">, { label: string; color: string }> = {
+export const TIER_META: Record<Tier, { label: string; color: string }> = {
   mastered: { label: "Mastered", color: TIER_COLOR.mastered },
   learning: { label: "Learning", color: TIER_COLOR.learning },
   struggling: { label: "Struggling", color: TIER_COLOR.struggling },
   unexplored: { label: "Unexplored", color: TIER_COLOR.unexplored },
 };
 
-/** The mastery filter's options: All, then each tier in its legend colour. */
-export const TIER_OPTIONS: { value: Tier; label: string; color?: string }[] = [
-  { value: "all", label: "All" },
-  ...(Object.keys(TIER_META) as Array<Exclude<Tier, "all">>).map((t) => ({
-    value: t as Tier,
-    label: TIER_META[t].label,
-    color: TIER_META[t].color,
-  })),
-];
-
 /**
- * The graph a search and a mastery filter leave: concepts of another tier
- * drop out (course roots always stay, so the courses keep their place), and
- * so does anything whose name or course doesn't match the search; a link
- * stays only while both its ends do.
+ * The graph a search leaves: anything whose name or course doesn't match
+ * drops out, and a link stays only while both its ends do.
  */
 export function filterGraph(
   nodes: GraphNode[],
   edges: GraphEdge[],
-  { query, tier }: { query: string; tier: Tier },
+  query: string,
 ): { nodes: GraphNode[]; edges: GraphEdge[] } {
   const q = query.trim().toLowerCase();
-  if (!q && tier === "all") return { nodes, edges };
-  const kept = nodes.filter((n) => {
-    if (tier !== "all" && !n.is_subject_root && n.mastery_tier !== tier) return false;
-    if (q && !n.name.toLowerCase().includes(q) && !n.subject.toLowerCase().includes(q)) return false;
-    return true;
-  });
+  if (!q) return { nodes, edges };
+  const kept = nodes.filter((n) => n.name.toLowerCase().includes(q) || n.subject.toLowerCase().includes(q));
   const ids = new Set(kept.map((n) => n.id));
   const keptEdges = edges.filter(
     (e) => ids.has(typeof e.source === "string" ? e.source : "") && ids.has(typeof e.target === "string" ? e.target : ""),

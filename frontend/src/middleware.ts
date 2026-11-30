@@ -132,7 +132,7 @@ export const config = {
   matcher: [
     '/dashboard/:path*', '/learn/:path*', '/quiz/:path*', '/study/:path*',
     '/flashcards/:path*',
-    '/tree/:path*', '/library/:path*',
+    '/library/:path*',
     '/calendar/:path*', '/social/:path*',
     '/settings/:path*', '/achievements/:path*',
     '/admin/:path*',

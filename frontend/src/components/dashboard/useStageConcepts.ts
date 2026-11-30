@@ -37,7 +37,7 @@ export function useStageConcepts({
     focusApplied.current = focusNodeId;
     setSelected(target);
   }, [focusNodeId, nodes]);
-  const graph = React.useMemo(() => filterGraph(nodes, edges, { query, tier: "all" }), [nodes, edges, query]);
+  const graph = React.useMemo(() => filterGraph(nodes, edges, query), [nodes, edges, query]);
 
   // Hover peeks after a short rest on a node; leaving clears it at once.
   const [peek, setPeek] = React.useState<GraphNode | null>(null);

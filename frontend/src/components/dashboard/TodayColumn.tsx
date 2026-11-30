@@ -463,14 +463,6 @@ export function TodayColumn(props: {
               No concepts yet. They appear as you study and upload course material.
             </div>
           )}
-          <button
-            type="button"
-            className="btn btn--ghost btn--sm shrink-0 -mr-2 -mt-0.5 text-sm h-6 py-0 px-2"
-            data-testid="dashboard-mastery-tree"
-            onClick={() => navigate("/tree")}
-          >
-            Open Tree →
-          </button>
         </div>
         {stats.total > 0 && (
           <>

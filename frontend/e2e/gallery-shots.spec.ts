@@ -83,8 +83,9 @@ async function settle(page: Page): Promise<void> {
  * loaded. A bare `goto` photographs skeletons.
  */
 const RECIPES: Record<string, (page: Page) => Promise<void>> = {
+  // The knowledge graph is the dashboard's stage (the Tree page is gone, #950).
   "shot-tree": async (page) => {
-    await page.goto("/tree");
+    await page.goto("/dashboard");
     // The SVG node groups are the thing being photographed; the a11y list
     // mirrors them 1:1 but renders offscreen (see graph.spec.ts).
     const container = page.getByTestId("graph-container");

@@ -1,7 +1,7 @@
 /**
  * Journey #395 — graph render integrity vs the database.
  *
- * Loads /tree (the knowledge-graph view) and asserts the RENDERED graph
+ * Loads /dashboard (whose stage is the knowledge graph) and asserts the RENDERED graph
  * matches what raw SQL says the database holds (support/db.ts::queryRaw):
  *
  *   - counts — one rendered node per `graph_nodes` row plus one synthesized
@@ -14,8 +14,7 @@
  *   - mastery classification — each node's DB `mastery_score` maps through
  *     the canonical thresholds (backend/config.py::get_mastery_tier) to the
  *     class the UI renders: the 2D graph encodes the tier as the node
- *     circle's opacity, and the /tree tier filter partitions nodes by the
- *     same field.
+ *     circle's opacity.
  *
  * DATA assertions only. Force-layout geometry is nondeterministic by nature
  * (#383's test mode seeds the PRNG, but positions stay out of scope) —
@@ -56,8 +55,6 @@ import { USER_ACTIVE } from "./support/stack";
 
 type Tier = "mastered" | "learning" | "struggling" | "unexplored";
 
-const TIERS: Tier[] = ["mastered", "learning", "struggling", "unexplored"];
-
 /** Mirror of backend/config.py::get_mastery_tier — the one score→tier map. */
 function tierFor(score: number): Tier {
   if (score >= 0.75) return "mastered";
@@ -82,14 +79,6 @@ const TIER_OPACITY: Record<Tier, number> = {
   learning: 0.78,
   struggling: 0.55,
   unexplored: 0.28,
-};
-
-/** /tree tier-filter pill labels — the mastery enum surfaced 1:1 (Tree.tsx TIER_META). */
-const TIER_PILL: Record<Tier, string> = {
-  mastered: "Mastered",
-  learning: "Learning",
-  struggling: "Struggling",
-  unexplored: "Unexplored",
 };
 
 /** SVG label for a concept node (KnowledgeGraph2D truncates names >18 chars). */
@@ -211,7 +200,7 @@ test("renders exactly one node per DB graph node plus one subject root per enrol
   const g = await graphExpectations();
   expect(g.nodes.length).toBeGreaterThan(0); // journey guard: seeded graph present
 
-  await page.goto("/tree");
+  await page.goto("/dashboard");
   const { svgNodes, svgEdges, items } = graphLocators(page);
 
   // Node count, at both render layers: the SVG (one graph-node group per
@@ -236,7 +225,7 @@ test("renders every DB concept node exactly once, classified by its DB mastery s
   const g = await graphExpectations();
   expect(g.nodes.length).toBeGreaterThan(0); // journey guard: seeded graph present
 
-  await page.goto("/tree");
+  await page.goto("/dashboard");
   const { svgNodes, svgEdges, items } = graphLocators(page);
 
   // Every DB concept node renders exactly once — in the SVG and in the a11y
@@ -296,34 +285,5 @@ test("renders every DB concept node exactly once, classified by its DB mastery s
       Number(got!.opacity),
       `node ${n.id} ("${n.concept_name}", mastery_score ${n.mastery_score}) must render as "${tier}"`,
     ).toBeCloseTo(TIER_OPACITY[tier], 5);
-  }
-});
-
-test("tier filter partitions nodes exactly by the DB-derived mastery classification", async ({ page }) => {
-  const g = await graphExpectations();
-
-  const byTier = new Map<Tier, NodeRow[]>(TIERS.map((t) => [t, []]));
-  for (const n of g.nodes) byTier.get(tierFor(n.mastery_score))!.push(n);
-  // Journey guard: the rich seed covers every tier; an empty bucket would
-  // make this test vacuous for that class.
-  for (const tier of TIERS) {
-    expect(byTier.get(tier)!.length, `seed has no "${tier}" node`).toBeGreaterThan(0);
-  }
-
-  await page.goto("/tree");
-  const { items } = graphLocators(page);
-
-  // Selecting each tier must show exactly the concepts whose DB score maps
-  // to that tier — and none of the others. Membership is checked by node id.
-  // (Subject-root hubs stay visible by design; concept ids never collide
-  // with the synthetic subject_root__* ids.)
-  for (const tier of TIERS) {
-    await page.getByRole("button", { name: TIER_PILL[tier], exact: true }).click();
-    for (const n of g.nodes) {
-      await expect(
-        byNodeId(items, n.id),
-        `tier filter "${tier}": node ${n.id} ("${n.concept_name}", score ${n.mastery_score})`,
-      ).toHaveCount(tierFor(n.mastery_score) === tier ? 1 : 0);
-    }
   }
 });

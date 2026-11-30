@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { GraphEdge, GraphNode } from "@/lib/data";
 import type { AttemptSummary } from "@/lib/quiz/types";
-import { filterGraph, formatMasteryDelta, recentQuizzesFor, RECENT_QUIZ_ROWS, TIER_OPTIONS } from "./conceptModel";
+import { filterGraph, formatMasteryDelta, recentQuizzesFor, RECENT_QUIZ_ROWS } from "./conceptModel";
 
 const node = (id: string, name: string, tier: GraphNode["mastery_tier"], extra: Partial<GraphNode> = {}): GraphNode => ({
   id, name, subject: "CS101", color: "#4f6bed", mastery_tier: tier, mastery_score: 0.5, course_id: "c1", ...extra,
@@ -15,21 +15,19 @@ const EDGES: GraphEdge[] = [
 ];
 
 describe("filterGraph", () => {
-  it("leaves the graph as it is with no search and all tiers", () => {
-    const g = filterGraph(NODES, EDGES, { query: "", tier: "all" });
+  it("leaves the graph as it is with no search", () => {
+    const g = filterGraph(NODES, EDGES, "  ");
     expect(g.nodes).toBe(NODES);
     expect(g.edges).toBe(EDGES);
   });
 
-  it("keeps a tier's concepts and every course root, and only links whose ends both stay", () => {
-    const g = filterGraph(NODES, EDGES, { query: "", tier: "mastered" });
-    expect(g.nodes.map((n) => n.id)).toEqual(["subject_root__c1", "a"]);
-    expect(g.edges).toEqual([EDGES[0]]);
+  it("matches a search on the concept's name or its course, ignoring case and spaces round it", () => {
+    expect(filterGraph(NODES, EDGES, "  RECUR ").nodes.map((n) => n.id)).toEqual(["a", "c"]);
+    expect(filterGraph(NODES, EDGES, "cs101").nodes).toHaveLength(4);
   });
 
-  it("matches a search on the concept's name or its course, ignoring case and spaces round it", () => {
-    expect(filterGraph(NODES, EDGES, { query: "  RECUR ", tier: "all" }).nodes.map((n) => n.id)).toEqual(["a", "c"]);
-    expect(filterGraph(NODES, EDGES, { query: "cs101", tier: "all" }).nodes).toHaveLength(4);
+  it("keeps only the links whose ends both stay", () => {
+    expect(filterGraph(NODES, EDGES, "recur").edges).toEqual([EDGES[1]]);
   });
 });
 
@@ -61,8 +59,4 @@ it("formats a mastery move in whole percent, and no move as a dash", () => {
   expect(formatMasteryDelta(0.123)).toBe("+12%");
   expect(formatMasteryDelta(-0.05)).toBe("−5%");
   expect(formatMasteryDelta(null)).toBe("—");
-});
-
-it("offers All, then the four tiers, as the mastery filter", () => {
-  expect(TIER_OPTIONS.map((o) => o.value)).toEqual(["all", "mastered", "learning", "struggling", "unexplored"]);
 });

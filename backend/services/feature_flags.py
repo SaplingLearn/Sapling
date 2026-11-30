@@ -62,7 +62,7 @@ class FlagDef:
 #: feature visible. Frontend twin: frontend/src/lib/navFeatures.ts. The API
 #: side is NAV_FEATURE_API at the bottom of this module (#771).
 NAV_FEATURES: tuple[tuple[str, str], ...] = (
-    ("tutor", "Tutor"), ("quiz", "Quiz"), ("tree", "Tree"), ("study", "Study"),
+    ("tutor", "Tutor"), ("quiz", "Quiz"), ("study", "Study"),
     ("library", "Library"), ("calendar", "Calendar"),
     ("social", "Social"), ("achievements", "Achievements"),
     ("grades", "Grades"), ("notetaker", "Notetaker"),
@@ -893,8 +893,7 @@ NAV_FEATURE_API: dict[str, dict[str, tuple[tuple[str, str], ...]]] = {
 
 NAV_FEATURES_NOT_ENFORCED: dict[str, str] = {
     "hide_tutor": "the quiz Ask panel streams through the tutor's chat/session "
-                  "endpoints and the dashboard/tree list sessions",
-    "hide_tree": "/api/graph backs the course list every page loads",
+                  "endpoints and the dashboard lists sessions",
     "hide_library": "/api/documents backs the shared upload modal (Calendar) and "
                     "Study's document list",
     "hide_course_planner": "the page is static; it calls no API",

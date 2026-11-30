@@ -69,7 +69,7 @@ describe("visibleNavSections", () => {
     const out = visibleNavSections((f) => hidden.has(f));
     const hrefs = out.flatMap((s) => s.items.map((i) => i.href));
     expect(hrefs).not.toContain("/study");
-    expect(hrefs).toContain("/tree");
+    expect(hrefs).toContain("/learn");
     expect(out.map((s) => s.label)).toEqual(["Learn", "Organize", "Tools"]);
   });
 

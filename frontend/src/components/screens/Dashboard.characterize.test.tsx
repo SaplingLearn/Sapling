@@ -367,8 +367,8 @@ describe("Dashboard legacy (topnav) wiring", () => {
     await screen.findByText("My courses");
     fireEvent.click(screen.getByText("Calendar →"));
     expect(push).toHaveBeenLastCalledWith("/calendar");
-    fireEvent.click(screen.getByText("Tree →"));
-    expect(push).toHaveBeenLastCalledWith("/tree");
+    // The Tree page is gone (#950): its tools are the graph's concept card.
+    expect(screen.queryByText("Tree →")).toBeNull();
     fireEvent.click(screen.getByText("Study room"));
     expect(push).toHaveBeenLastCalledWith("/social");
     fireEvent.click(screen.getByText("Start learning"));

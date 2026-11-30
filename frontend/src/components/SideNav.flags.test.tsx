@@ -40,10 +40,10 @@ describe("SideNav hide_* flags", () => {
   });
 
   it("drops a hidden destination and keeps the rest", () => {
-    flagState = { flags: { hide_study: "on", hide_tree: "off" }, ready: true };
+    flagState = { flags: { hide_study: "on", hide_library: "off" }, ready: true };
     renderRail();
     expect(screen.queryByTestId("nav-link-study")).toBeNull();
-    expect(screen.getByTestId("nav-link-tree")).toBeTruthy();
+    expect(screen.getByTestId("nav-link-library")).toBeTruthy();
   });
 
   it("drops a section's header when all its destinations are hidden", () => {

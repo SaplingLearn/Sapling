@@ -221,7 +221,7 @@ function CardHistory({ actions, root }: { actions: Actions; root: boolean }) {
           ) : (
             <ul className="m-0 p-0 list-none flex flex-col">
               {actions.recentQuizzes.map((a) => (
-                <li key={a.quiz_id} className="flex justify-between gap-2 py-1 text-sm border-b border-border last:border-b-0">
+                <li key={a.quiz_id} data-testid={`stage-concept-card-quiz-${a.quiz_id}`} className="flex justify-between gap-2 py-1 text-sm border-b border-border last:border-b-0">
                   <span>{relativeStudied(a.completed_at || a.created_at)}</span>
                   <span className="mono text-xs text-text-muted">
                     {a.score ?? "—"}/{a.total ?? "—"} · {formatMasteryDelta(a.mastery_delta)}

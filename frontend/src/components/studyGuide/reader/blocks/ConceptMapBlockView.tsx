@@ -65,7 +65,8 @@ export function ConceptMapBlockView({ block }: { block: ConceptMapBlock }) {
   const { guide } = useReader();
   const [picked, setPicked] = React.useState<number | null>(null);
   const selected = picked === null ? undefined : block.nodes[picked];
-  const treeHref = selected ? `/tree?suggest=${encodeURIComponent(selected.concept)}` : "/tree";
+  // The dashboard's graph; `?suggest=` picks the concept out on it.
+  const graphHref = selected ? `/dashboard?suggest=${encodeURIComponent(selected.concept)}` : "/dashboard";
 
   return (
     <BlockFrame
@@ -75,8 +76,8 @@ export function ConceptMapBlockView({ block }: { block: ConceptMapBlock }) {
       label="Concept map"
       title={block.title}
       actions={
-        <Link href={treeHref} className={s.treeLink}>
-          Open in Tree
+        <Link href={graphHref} className={s.treeLink}>
+          Open in graph
         </Link>
       }
       footer="Left to right is the order to learn them in. Select a concept to ask the tutor about it."
