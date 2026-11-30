@@ -821,7 +821,7 @@ export const RECIPES_PUBLIC: RecipeBook = {
     persona: "public",
     run: async (page) => {
       await openCompanion(page, "/news", "News");
-      await page.getByRole("textbox", { name: "Search posts" }).fill("graph");
+      await page.getByRole("searchbox", { name: "Search posts" }).fill("graph");
       await expect(page.getByRole("button", { name: "Clear search" })).toBeVisible();
       await expect.poll(() => page.locator(NEWS_CARDS).count(), { timeout: T }).toBeLessThan(7);
       await expect(page.locator(NEWS_CARDS).first()).toBeVisible();
@@ -844,7 +844,7 @@ export const RECIPES_PUBLIC: RecipeBook = {
     persona: "public",
     run: async (page) => {
       await openCompanion(page, "/news", "News");
-      await page.getByRole("textbox", { name: "Search posts" }).fill("zzqxv");
+      await page.getByRole("searchbox", { name: "Search posts" }).fill("zzqxv");
       await text(page, /Nothing matches/);
       await expect(page.getByRole("button", { name: "Clear filters" })).toBeVisible();
       await expect(page.locator(NEWS_CARDS)).toHaveCount(0);

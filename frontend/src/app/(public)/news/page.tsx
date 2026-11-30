@@ -21,6 +21,7 @@ import Link from 'next/link';
 import { CompanionShell } from '@/components/companion/CompanionShell';
 import { ArticleArt } from '@/components/journal/ArticleArt';
 import { NEWS_FILTERS, NEWS_POSTS } from '@/lib/landing/companionContent';
+import { SearchField } from '@/components/ui/SearchField';
 import { cn } from "@/lib/cn";
 
 export default function NewsPage() {
@@ -73,30 +74,19 @@ export default function NewsPage() {
           build.
         </p>
 
-        {/* one control: query, clear, divider, category listbox */}
-        <div className="relative z-30 mt-7.5 flex items-center gap-2.5 max-w-140 pt-1.5 pr-1.5 pb-1.5 pl-3.5 rounded-md border border-[rgba(42,39,31,0.16)] bg-ink-0">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#6f6857" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="shrink-0">
-            <circle cx="11" cy="11" r="8" /><path d="M21 21l-4.3-4.3" />
-          </svg>
-          <input
+        {/* one control: query, clear, divider, category listbox. The bar draws
+            the frame, so the field is `bare` and the bar shows the focus ring
+            while the input has focus. */}
+        <div className="relative z-30 mt-7.5 flex items-center gap-2.5 max-w-140 pt-1.5 pr-1.5 pb-1.5 pl-3.5 rounded-md border border-[rgba(42,39,31,0.16)] bg-ink-0 transition-[border-color,box-shadow] duration-[var(--dur-fast)] ease-[var(--ease)] motion-reduce:transition-none has-[input:focus]:border-accent has-[input:focus]:shadow-[0_0_0_3px_color-mix(in_srgb,var(--accent)_22%,transparent)]">
+          <SearchField
             value={query}
-            onChange={(e) => setQuery(e.target.value)}
+            onChange={setQuery}
+            label="Search posts"
             placeholder="Search posts"
-            aria-label="Search posts"
-            className="flex-1 min-w-0 border-0 outline-none bg-transparent font-sans text-base text-ink-800"
+            variant="bare"
+            testid="news-search"
+            landmark
           />
-          {query && (
-            <button
-              onClick={() => setQuery('')}
-              type="button"
-              aria-label="Clear search"
-              className="flex-[0_0_auto] w-5 h-5 rounded-[99px] border-0 bg-[rgba(42,39,31,0.10)] text-text-muted cursor-pointer flex items-center justify-center"
-            >
-              <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round">
-                <path d="M6 6l12 12M18 6L6 18" />
-              </svg>
-            </button>
-          )}
           <span aria-hidden="true" className="flex-[0_0_auto] w-px h-5.5 bg-[rgba(42,39,31,0.14)]" />
 
           <div ref={menuRef} className="flex-[0_0_auto] relative">

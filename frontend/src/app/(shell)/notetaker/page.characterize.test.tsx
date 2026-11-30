@@ -347,7 +347,7 @@ describe("four-rail layout", () => {
 describe("notes list filters", () => {
   it("search matches title / body / course and the course chip filters with a count", async () => {
     await renderPage();
-    const search = screen.getByPlaceholderText("Search notes…");
+    const search = screen.getByRole("searchbox", { name: "Search notes" });
     fireEvent.change(search, { target: { value: "epsilon" } });
     expect(screen.queryByRole("button", { name: /^Recursion/ })).toBeNull();
     expect(screen.getByRole("button", { name: /^Limits/ })).toBeInTheDocument();
@@ -463,6 +463,35 @@ describe("linked concepts", () => {
     fireEvent.click(await within(dialog).findByText("Memoization"));
     await waitFor(() => expect(linkNoteConcept).toHaveBeenCalledWith("n1", "u1", "concept-9"));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
+  it("Esc in the concept search clears its text first; the next Esc closes the picker", async () => {
+    vi.mocked(getGraph).mockResolvedValue({
+      nodes: [graphNode("concept-9", "Memoization")],
+      edges: [],
+      stats: {},
+    });
+    await renderPage();
+    await screen.findByText("Learning");
+    fireEvent.click(screen.getByRole("button", { name: /Link concept/ }));
+    const dialog = screen.getByRole("dialog");
+    const search = within(dialog).getByRole("searchbox", { name: "Search concepts to link" });
+    fireEvent.change(search, { target: { value: "zzz" } });
+    await within(dialog).findByText("No matching concepts.");
+
+    fireEvent.keyDown(search, { key: "Escape" });
+    expect(search).toHaveValue("");
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+
+    // In the app React's root listener is on `document`, beside the page's
+    // own, so the clear can't stop it: the page skips an Esc already spent.
+    const spent = new KeyboardEvent("keydown", { key: "Escape", cancelable: true });
+    spent.preventDefault();
+    document.dispatchEvent(spent);
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+
+    fireEvent.keyDown(search, { key: "Escape" });
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 
   it("unlinks a concept and re-reads the list", async () => {

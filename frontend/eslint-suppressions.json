@@ -14,11 +14,6 @@
       "count": 1
     }
   },
-  "src/app/(public)/wiki/WikiSearch.tsx": {
-    "no-restricted-syntax": {
-      "count": 1
-    }
-  },
   "src/app/(public)/wiki/page.tsx": {
     "no-restricted-syntax": {
       "count": 2
