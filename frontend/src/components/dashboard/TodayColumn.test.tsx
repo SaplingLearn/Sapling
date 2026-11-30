@@ -187,6 +187,22 @@ describe("TodayColumn", () => {
     expect(screen.getByText("Nice work today.")).toBeInTheDocument();
   });
 
+  it("orders the cards streak, courses, plan in the column, and streak, plan, courses on the stage", () => {
+    const order = () =>
+      Array.from(document.querySelectorAll("[data-testid='dashboard-streak'], [data-testid='dashboard-mastery'], [data-testid='dashboard-plan']"))
+        .map((el) => el.getAttribute("data-testid"));
+    const { unmount } = render(<TodayColumn {...props} />);
+    expect(order()).toEqual(["dashboard-streak", "dashboard-mastery", "dashboard-plan"]);
+    // The column stretches the courses card to the graph's height; the stage keeps each card at its own height.
+    expect(screen.getByTestId("dashboard-mastery").className).toContain("flex-1");
+    unmount();
+
+    render(<TodayColumn {...props} variant="stage" />);
+    expect(screen.getByTestId("dashboard-today-column")).toHaveAttribute("data-variant", "stage");
+    expect(order()).toEqual(["dashboard-streak", "dashboard-plan", "dashboard-mastery"]);
+    expect(screen.getByTestId("dashboard-mastery").className).not.toContain("flex-1");
+  });
+
   it("invites a first session when there is no streak yet", () => {
     render(<TodayColumn {...props} nodes={[]} sessions={[]} bestStreak={0} stats={{ ...props.stats, streak: 0, total: 0 }} />);
     expect(screen.getByText("One session today starts your streak.")).toBeInTheDocument();

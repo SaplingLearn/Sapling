@@ -200,6 +200,30 @@ export async function queryRaw(
   return withDb(async (client) => (await client.query(sql, params)).rows);
 }
 
+/**
+ * Switch a feature flag for ONE student (#620's per-user rule) straight in
+ * `feature_flag_targets`, the rule the admin flags API writes, without an
+ * admin session. The flag row is created "off" by default when the per-test
+ * reset left none (it truncates both tables), so only this student is on.
+ * The stack's flag cache TTL is 0, so the next request reads the rule.
+ * Cleanup is the per-test reset.
+ */
+export async function setUserFlag(key: string, userId: string, variant: string): Promise<void> {
+  await withDb(async (client) => {
+    await client.query(
+      `INSERT INTO feature_flags (key, default_variant) VALUES ($1, 'off')
+       ON CONFLICT (key) DO NOTHING`,
+      [key],
+    );
+    await client.query(
+      `INSERT INTO feature_flag_targets (flag_key, target_type, target_id, variant)
+       VALUES ($1, 'user', $2, $3)
+       ON CONFLICT (flag_key, target_type, target_id) DO UPDATE SET variant = EXCLUDED.variant`,
+      [key, userId, variant],
+    );
+  });
+}
+
 
 /**
  * Insert a users row exactly as a first Google sign-in leaves it (#715):

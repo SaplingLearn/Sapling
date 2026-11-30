@@ -32,9 +32,13 @@ import { apiToGraphNode, learnHrefForNode, type GraphNode, type GraphEdge } from
 import { IS_TEST_MODE, now } from "@/lib/testMode";
 import { buildQuizHref } from "@/lib/quiz/source";
 import { DashboardActions, TodayColumn } from "../dashboard/TodayColumn";
+import { DashboardStage } from "../dashboard/DashboardStage";
+import { useFlag } from "@/context/FlagsContext";
 import {
   activeDaysFrom,
   assignmentUrgency,
+  getWeekDays,
+  relativeTime,
   statsFromGraph,
   streakMarkState,
   type DashboardStats,
@@ -191,19 +195,6 @@ function StreakMark({ state, day }: { state: "done" | "today" | "missed" | "futu
       </text>
     </svg>
   );
-}
-
-function getWeekDays(today: Date) {
-  // Monday-first ISO week.
-  const start = new Date(today);
-  start.setHours(0, 0, 0, 0);
-  const dow = (start.getDay() + 6) % 7; // 0=Mon
-  start.setDate(start.getDate() - dow);
-  return Array.from({ length: 7 }, (_, i) => {
-    const d = new Date(start);
-    d.setDate(start.getDate() + i);
-    return d;
-  });
 }
 
 type Navigate = (href: string) => void;
@@ -393,6 +384,8 @@ export function Dashboard() {
   // proper panel on the left. Sidebar layout uses the new 2-column
   // design with the CoursesKey overlay inside the graph panel.
   const useLegacyPanels = layoutPref === "topnav";
+  // dashboard_stage: the graph as the page (DashboardStage), desktop side-nav only.
+  const stage = useFlag("dashboard_stage") === "on" && !useLegacyPanels && !isMobile;
 
   const [coursesOpen, setCoursesOpen] = React.useState(false);
   const [fullscreen, setFullscreen] = React.useState(false);
@@ -523,19 +516,7 @@ export function Dashboard() {
     </div>
   );
 
-  const relTime = (iso: string | null | undefined) => {
-    if (!iso) return "—";
-    const diff = now() - new Date(iso).getTime();
-    const mins = Math.round(diff / 60000);
-    if (mins < 1) return "just now";
-    if (mins < 60) return `${mins}m ago`;
-    const hrs = Math.round(mins / 60);
-    if (hrs < 24) return `${hrs}h ago`;
-    const days = Math.round(hrs / 24);
-    if (days === 1) return "yesterday";
-    if (days < 7) return `${days}d ago`;
-    return new Date(iso).toLocaleDateString();
-  };
+  const relTime = (iso: string | null | undefined) => relativeTime(iso, now());
 
   const courseNameFor = (id: string | null) => {
     if (!id) return null;
@@ -559,6 +540,7 @@ export function Dashboard() {
       relTime={relTime}
       navigate={navigate}
       openCourses={() => setCoursesOpen(true)}
+      variant={stage ? "stage" : "column"}
       courseRows={
         courseProgress.length > 0
           ? courseProgress.map((entry) => <CourseProgressRow key={entry.course.course_id} entry={entry} spacing={0} />)
@@ -619,6 +601,22 @@ export function Dashboard() {
             navigate,
           }),
         })
+      ) : stage ? (
+        <DashboardStage
+          hero={heroBlock}
+          actions={<DashboardActions navigate={navigate} />}
+          suggest={suggestBlock}
+          panels={rightPanel}
+          nodes={nodes}
+          edges={edges}
+          highlightId={highlightId}
+          onNodeClick={(n) => router.push(learnHrefForNode(n))}
+          focus={focus}
+          courseProgress={courseProgress}
+          conceptCount={stats.total || nodes.filter((n) => !n.is_subject_root).length}
+          courseCount={scopedCourses.length}
+          onFullscreen={() => setFullscreen(true)}
+        />
       ) : isMobile ? (
         <div className="pt-2 px-5 pb-4 grid gap-4 grid-cols-[1fr] [align-items:start]">
           {mainColumn}

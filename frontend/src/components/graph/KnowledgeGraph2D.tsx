@@ -24,6 +24,7 @@ import {
 } from "@/lib/graph/nodeStyle";
 import { nodeBlobPath, wobbleFor } from "@/lib/graph/blobShape";
 import { IS_TEST_MODE } from "@/lib/testMode";
+import { GraphZoomControls } from "./GraphZoomControls";
 import {
   ANCHOR_WIDTH,
   ARROW_REF_X,
@@ -113,6 +114,10 @@ type Props = {
   colorMode?: GraphColorMode;
   /** Top offset of the zoom stack (default 12, flush with the corner). */
   zoomControlsTop?: number;
+  /** Render the zoom controls into this element (a host-placed bar) instead
+   *  of the graph's corner; `zoomControlsExtra` follows them there. */
+  zoomControlsSlot?: HTMLElement | null;
+  zoomControlsExtra?: React.ReactNode;
   /**
    * Obsidian-style legibility (preview only for now): hovering a concept
    * fades everything but it and its neighbours, concept labels fade in with
@@ -492,6 +497,8 @@ function KnowledgeGraph2DImpl({
   initialZoom = 1,
   colorMode = "course",
   zoomControlsTop = 12,
+  zoomControlsSlot,
+  zoomControlsExtra,
   legible = false,
   focusCourseId = null,
   onHoverCourse,
@@ -1728,45 +1735,24 @@ function KnowledgeGraph2DImpl({
         </g>
       </svg>
 
-      <div
-        data-testid="graph-zoom-controls"
-        className="absolute right-3 flex flex-col gap-1 bg-bg-panel border border-border rounded-sm p-1 shadow-sm" style={{ top: zoomControlsTop }}
-      >
-        <button
-          data-testid="graph-zoom-in"
-          className="btn btn--ghost btn--sm py-0.5 px-2 font-sans"
-          // About the window's centre in every mode. The plain mode used to
-          // scale about the content origin, so each press slid what you were
-          // looking at toward a corner (quiz home's preview lost its focus
-          // concept off the edge in three presses).
-          onClick={() => {
-            viewTouchedRef.current = true;
-            zoomAbout(1.25, width / 2, height / 2);
-          }}
-          title="Zoom in"
-        >
-          +
-        </button>
-        <button
-          data-testid="graph-zoom-out"
-          className="btn btn--ghost btn--sm py-0.5 px-2 font-sans"
-          onClick={() => {
-            viewTouchedRef.current = true;
-            zoomAbout(1 / 1.25, width / 2, height / 2);
-          }}
-          title="Zoom out"
-        >
-          −
-        </button>
-        <button
-          data-testid="graph-zoom-reset"
-          className="btn btn--ghost btn--sm py-0.5 px-2 text-2xs"
-          onClick={resetView}
-          title="Reset view"
-        >
-          ⟲
-        </button>
-      </div>
+      <GraphZoomControls
+        top={zoomControlsTop}
+        slot={zoomControlsSlot}
+        extra={zoomControlsExtra}
+        // About the window's centre in every mode. The plain mode used to
+        // scale about the content origin, so each press slid what you were
+        // looking at toward a corner (quiz home's preview lost its focus
+        // concept off the edge in three presses).
+        onZoomIn={() => {
+          viewTouchedRef.current = true;
+          zoomAbout(1.25, width / 2, height / 2);
+        }}
+        onZoomOut={() => {
+          viewTouchedRef.current = true;
+          zoomAbout(1 / 1.25, width / 2, height / 2);
+        }}
+        onReset={resetView}
+      />
 
       {hovered && !dragRef.current && renderTooltip(hovered, tooltipRef, tooltipPos, courseColor(hovered), hoveredMastery)}
       {/* The a11y node list doubles as the browser suite's data seam (#395):

@@ -89,6 +89,10 @@ type Props = {
   /** 2D only: top offset of the zoom stack, for a host that puts its own
    *  control (the Tree's Fullscreen icon) in the corner above it. */
   zoomControlsTop?: number;
+  /** 2D only: render the zoom controls into this host element as a compact
+   *  bar (the dashboard stage's corner), with `zoomControlsExtra` after them. */
+  zoomControlsSlot?: HTMLElement | null;
+  zoomControlsExtra?: React.ReactNode;
   /** 2D only: Obsidian-style legibility (hover focus, zoom-faded labels,
    *  importance sizing, arrows, course legend). The Tree turns it on. */
   legible?: boolean;

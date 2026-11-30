@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import type { GraphNode } from "@/lib/data";
-import { activeDaysFrom, assignmentUrgency, statsFromGraph, streakMarkState } from "./dashboardModel";
+import { activeDaysFrom, assignmentUrgency, getWeekDays, relativeTime, statsFromGraph, streakMarkState } from "./dashboardModel";
 
 describe("statsFromGraph", () => {
   it("maps the wire counters, total_nodes → total", () => {
@@ -64,5 +64,31 @@ describe("streakMarkState", () => {
     expect(streakMarkState(day(4), today, new Set())).toBe("today");
     expect(streakMarkState(day(3), today, active)).toBe("missed");
     expect(streakMarkState(day(5), today, active)).toBe("future");
+  });
+});
+
+describe("getWeekDays", () => {
+  it("is the seven days of the week, Monday first, at midnight", () => {
+    const days = getWeekDays(new Date(2026, 10, 11, 15, 30)); // a Wednesday
+    expect(days.map((d) => d.getDate())).toEqual([9, 10, 11, 12, 13, 14, 15]);
+    expect(days[0].getDay()).toBe(1);
+    expect(days.every((d) => d.getHours() === 0 && d.getMinutes() === 0)).toBe(true);
+  });
+
+  it("starts the week on the Monday before a Sunday", () => {
+    expect(getWeekDays(new Date(2026, 10, 15))[0].getDate()).toBe(9);
+  });
+});
+
+describe("relativeTime", () => {
+  const now = new Date(2026, 10, 11, 12, 0).getTime();
+  const ago = (ms: number) => new Date(now - ms).toISOString();
+  it("reads minutes, hours and days ago, and a dash for none", () => {
+    expect(relativeTime(null, now)).toBe("—");
+    expect(relativeTime(ago(20_000), now)).toBe("just now");
+    expect(relativeTime(ago(5 * 60_000), now)).toBe("5m ago");
+    expect(relativeTime(ago(3 * 3_600_000), now)).toBe("3h ago");
+    expect(relativeTime(ago(24 * 3_600_000), now)).toBe("yesterday");
+    expect(relativeTime(ago(4 * 24 * 3_600_000), now)).toBe("4d ago");
   });
 });
