@@ -112,9 +112,9 @@ const nextConfig: NextConfig = {
     return [
       { source: "/auth", destination: "/", permanent: false },
       // The Tree page's tools live on the dashboard's graph now (#950). Old
-      // links keep their query: `?node=` opens that concept's card, and
-      // `?suggest=` is the dashboard's own "Try this next".
-      { source: "/tree", destination: "/dashboard", permanent: true },
+      // links keep their query: `?node=` or `?suggest=` opens that concept's
+      // card. Temporary (307), so browsers don't cache it for good.
+      { source: "/tree", destination: "/dashboard", permanent: false },
       // Stand-in for the trailing-slash redirect `skipTrailingSlashRedirect`
       // turns off (see above): Next's `trailingSlash: false` built-in, for
       // every path except `/ingest/*` (PostHog's endpoints need the slash).

@@ -1,17 +1,21 @@
 "use client";
 /**
  * Concept search, in the stage's bottom bar: a magnifier among the graph's
- * controls. Pressed, a field slides open to its left (the bar grows leftward,
- * away from the Report button) and the graph keeps only what matches; the
- * matching concepts list above the bar. Enter or a click opens the first /
- * that concept's card beside its node, and the list steps aside until the
- * search changes. Escape, or the magnifier again, clears and closes it; so
- * does leaving it empty.
+ * controls. Pressed, the shared search field (`ui/SearchField`, bare: the bar
+ * is its frame) slides open in its place, the button beside it turning into
+ * its close; the bar grows leftward, away from the Report button. The graph
+ * keeps only what matches and the matching concepts list above the bar, by
+ * the same rule (`conceptModel.matchesQuery`: a concept's name or its
+ * course). Enter or a click opens the first / that concept's card beside its
+ * node, and the list steps aside until the search changes. Escape, or the
+ * close button, clears and closes it; so does leaving it empty.
  */
 import React from "react";
 import { Icon } from "../Icon";
+import { SearchField } from "@/components/ui";
 import type { GraphNode } from "@/lib/data";
 import { cn } from "@/lib/cn";
+import { matchesQuery } from "../graph/concept/conceptModel";
 
 /** A button in the stage's bottom bar (the zoom controls draw the same). */
 export const BAR_BUTTON =
@@ -31,10 +35,10 @@ export function StageSearch({ nodes, query, onQuery, onOpen }: {
   // The search a result was picked from: its list stays out of the way.
   const [pickedFrom, setPickedFrom] = React.useState<string | null>(null);
   const input = React.useRef<HTMLInputElement>(null);
-  const q = query.trim().toLowerCase();
+  const searching = query.trim() !== "";
   const results = React.useMemo(
-    () => (q ? nodes.filter((n) => !n.is_subject_root && n.name.toLowerCase().includes(q)).slice(0, MAX_RESULTS) : []),
-    [nodes, q],
+    () => (searching ? nodes.filter((n) => !n.is_subject_root && matchesQuery(n, query)).slice(0, MAX_RESULTS) : []),
+    [nodes, query, searching],
   );
   const close = () => {
     setOpen(false);
@@ -46,7 +50,41 @@ export function StageSearch({ nodes, query, onQuery, onOpen }: {
   };
 
   return (
-    <div className="relative flex items-center">
+    <div data-testid="stage-search" className="relative flex items-center">
+      <div
+        className={cn(
+          "overflow-hidden flex motion-safe:[transition:width_var(--dur)_var(--ease-out)]",
+          open ? "w-48" : "w-0",
+        )}
+      >
+        <SearchField
+          variant="bare"
+          size="sm"
+          label="Search concepts"
+          placeholder="Search concepts…"
+          testid="stage-search-input"
+          clearable={false}
+          inputRef={input}
+          value={query}
+          onChange={onQuery}
+          onKeyDown={(e) => {
+            if (e.key === "Escape") {
+              // Clears AND closes, in one press (the bar has nothing else
+              // for a second Escape to do).
+              e.preventDefault();
+              close();
+            }
+            if (e.key === "Enter" && results[0]) pick(results[0]);
+          }}
+          inputProps={{
+            tabIndex: open ? 0 : -1,
+            onBlur: () => {
+              if (!query.trim()) setOpen(false);
+            },
+          }}
+          className="w-48 shrink-0 h-6.5 pl-1.5 pr-1"
+        />
+      </div>
       <button
         type="button"
         data-testid="stage-search-toggle"
@@ -58,40 +96,12 @@ export function StageSearch({ nodes, query, onQuery, onOpen }: {
           setOpen(true);
           input.current?.focus();
         }}
-        className={cn(BAR_BUTTON, open && "bg-bg-subtle")}
+        className={BAR_BUTTON}
       >
-        <Icon name="search" size={13} />
+        <Icon name={open ? "x" : "search"} size={13} />
       </button>
-      <div
-        className={cn(
-          "overflow-hidden motion-safe:[transition:width_var(--dur)_var(--ease-out)]",
-          open ? "w-48" : "w-0",
-        )}
-      >
-        <input
-          ref={input}
-          type="search"
-          data-testid="stage-search-input"
-          aria-label="Search concepts"
-          placeholder="Search concepts…"
-          tabIndex={open ? 0 : -1}
-          value={query}
-          onChange={(e) => onQuery(e.target.value)}
-          onBlur={() => {
-            if (!query.trim()) setOpen(false);
-          }}
-          onKeyDown={(e) => {
-            if (e.key === "Escape") {
-              e.preventDefault();
-              close();
-            }
-            if (e.key === "Enter" && results[0]) pick(results[0]);
-          }}
-          className="w-48 h-6.5 px-1.5 bg-transparent border-0 outline-none text-sm text-text placeholder:text-text-muted [&::-webkit-search-cancel-button]:hidden"
-        />
-      </div>
 
-      {open && q && pickedFrom !== query && (
+      {open && searching && pickedFrom !== query && (
         <div
           data-testid="stage-search-results"
           className="absolute bottom-full right-0 mb-3 w-72 p-1.5 bg-bg-panel border border-border rounded-md shadow-lg [animation:popover-in_var(--dur-fast)_var(--ease-out)] origin-bottom-right"

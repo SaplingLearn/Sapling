@@ -48,6 +48,13 @@ describe("StageSearch", () => {
     expect(screen.getByTestId("stage-search-results")).toBeInTheDocument();
   });
 
+  it("a course code lists that course's concepts, the same rule the graph filters by", () => {
+    render(<Harness />);
+    fireEvent.click(screen.getByTestId("stage-search-toggle"));
+    fireEvent.change(screen.getByTestId("stage-search-input"), { target: { value: "cs101" } });
+    expect(within(screen.getByTestId("stage-search-results")).getAllByRole("button")).toHaveLength(3);
+  });
+
   it("Enter opens the first match; nothing matching says so", () => {
     const onOpen = vi.fn();
     render(<Harness onOpen={onOpen} />);

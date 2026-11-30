@@ -8,6 +8,7 @@ import { useStageConcepts } from "./useStageConcepts";
 import { BAR_BUTTON, StageSearch } from "./StageSearch";
 import { ConceptCard } from "./ConceptCard";
 import { cardMastery } from "../graph/concept/conceptModel";
+import { useConceptHistory } from "../graph/concept/useConceptActions";
 import { cn } from "@/lib/cn";
 import { MASTERY_PALETTE, TIER_LABEL, TIER_OPACITY, type MasteryTier } from "@/lib/graph/nodeStyle";
 
@@ -195,6 +196,7 @@ export function DashboardStage({
   // Hovering a node peeks its card beside it; a click opens that card (not
   // straight to /learn: Learn this is one press away there).
   const concepts = useStageConcepts({ nodes, edges, focusNodeId });
+  const history = useConceptHistory(userId);
   const toggleLabel = shown ? "Hide panels" : "Show panels";
   const [colorMode, setColorMode] = useGraphColorMode();
   const mastery = colorMode === "mastery";
@@ -258,6 +260,7 @@ export function DashboardStage({
           userId={userId}
           reload={reload}
           onClose={() => concepts.setSelected(null)}
+          history={history}
         />
       )}
 

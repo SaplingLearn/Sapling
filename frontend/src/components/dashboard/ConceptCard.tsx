@@ -1,6 +1,6 @@
 "use client";
 /**
- * The dashboard stage's concept card: one card beside a node, the way the
+ * The dashboard's concept card: one card beside a node, the way the
  * calendar's card sits beside an event (ui/Popover, which flips and shifts
  * it to stay on screen and follows the node as the graph settles or pans).
  *
@@ -21,7 +21,7 @@ import type { GraphNode } from "@/lib/data";
 import { cn } from "@/lib/cn";
 import { relativeStudied } from "@/lib/quiz/relativeTime";
 import { formatMasteryDelta, TIER_META } from "../graph/concept/conceptModel";
-import { useAddConcept, useConceptActions } from "../graph/concept/useConceptActions";
+import { useAddConcept, useConceptActions, type ConceptHistory } from "../graph/concept/useConceptActions";
 
 export type ConceptCardState = "peek" | "open";
 
@@ -31,27 +31,29 @@ export function dashboardConceptHref(conceptId?: string): string {
   return conceptId ? `/dashboard?node=${encodeURIComponent(conceptId)}` : "/dashboard";
 }
 
-/** The stage's drawn node for an id, looked for every frame while the card
- *  is up: the graph mounts after its lane is measured, a filter can take a
- *  node away, and a reload swaps the elements. */
-function useNodeElement(nodeId: string): Element | null {
+/** The drawn node for an id inside the graph named `scope` (a testid),
+ *  looked up again whenever elements come or go: the graph mounts after its
+ *  box is measured, a search can take a node away, and a reload swaps the
+ *  elements. Only added and removed elements wake it, never the layout's
+ *  per-frame moves (those are attributes). */
+function useNodeElement(scope: string, nodeId: string): Element | null {
   const [el, setEl] = React.useState<Element | null>(null);
   React.useEffect(() => {
-    const selector = `[data-testid="dashboard-stage"] [data-testid="graph-node"][data-node-id="${nodeId.replace(/["\\]/g, "\\$&")}"]`;
-    let frame = 0;
+    const selector = `[data-testid="${scope}"] [data-testid="graph-node"][data-node-id="${nodeId.replace(/["\\]/g, "\\$&")}"]`;
     const look = () => {
       const found = document.querySelector(selector);
       setEl((prev) => (prev === found ? prev : found));
-      frame = window.requestAnimationFrame(look);
     };
     look();
-    return () => window.cancelAnimationFrame(frame);
-  }, [nodeId]);
+    const observer = new MutationObserver(look);
+    observer.observe(document.body, { childList: true, subtree: true });
+    return () => observer.disconnect();
+  }, [scope, nodeId]);
   return el;
 }
 
 export function ConceptCard({
-  node, state, mastery, userId, reload, onClose,
+  node, state, mastery, userId, reload, onClose, history, scope = "dashboard-stage",
 }: {
   node: GraphNode;
   state: ConceptCardState;
@@ -60,9 +62,13 @@ export function ConceptCard({
   userId: string | null | undefined;
   reload: () => Promise<unknown> | void;
   onClose: () => void;
+  /** The page's quiz history and sessions (`useConceptHistory`). */
+  history: ConceptHistory;
+  /** The testid of the graph the node is drawn in. */
+  scope?: string;
 }) {
   const open = state === "open";
-  const el = useNodeElement(node.id);
+  const el = useNodeElement(scope, node.id);
   // Radix measures through a ref-shaped object; the dot, not the label.
   const anchorRef = React.useMemo(
     () => ({
@@ -74,7 +80,7 @@ export function ConceptCard({
   );
   const actions = useConceptActions({
     userId, selected: open ? node : null, setSelected: (n) => { if (!n) onClose(); }, reload,
-    source: "dashboard", returnPath: dashboardConceptHref,
+    source: "dashboard", returnPath: dashboardConceptHref, history,
   });
   const courseId = node.course_id || (node.is_subject_root ? node.id.replace(/^subject_root__/, "") : null);
   const add = useAddConcept({ userId, courseId, selected: node.is_subject_root ? null : node, reload });
@@ -107,6 +113,12 @@ export function ConceptCard({
         className={cn("gap-0 p-0 overflow-hidden", !open && "pointer-events-none")}
         onOpenAutoFocus={(e) => e.preventDefault()}
         onEscapeKeyDown={(e) => {
+          // The bar's search handles its own Escape (it clears and closes
+          // the search); the card it opened stays.
+          if ((e.target as Element | null)?.closest?.('[data-testid="stage-search"]')) {
+            e.preventDefault();
+            return;
+          }
           if (add.adding) {
             e.preventDefault();
             add.cancel();

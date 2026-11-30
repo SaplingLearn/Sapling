@@ -44,18 +44,25 @@ export const TIER_META: Record<Tier, { label: string; color: string }> = {
   unexplored: { label: "Unexplored", color: TIER_COLOR.unexplored },
 };
 
+/** Whether a node answers a search: its name or its course contains it,
+ *  ignoring case and the spaces round it. The one rule for the graph a search
+ *  leaves and the results listed for it. */
+export function matchesQuery(node: GraphNode, query: string): boolean {
+  const q = query.trim().toLowerCase();
+  return !q || node.name.toLowerCase().includes(q) || node.subject.toLowerCase().includes(q);
+}
+
 /**
- * The graph a search leaves: anything whose name or course doesn't match
- * drops out, and a link stays only while both its ends do.
+ * The graph a search leaves: anything that doesn't match drops out, and a
+ * link stays only while both its ends do.
  */
 export function filterGraph(
   nodes: GraphNode[],
   edges: GraphEdge[],
   query: string,
 ): { nodes: GraphNode[]; edges: GraphEdge[] } {
-  const q = query.trim().toLowerCase();
-  if (!q) return { nodes, edges };
-  const kept = nodes.filter((n) => n.name.toLowerCase().includes(q) || n.subject.toLowerCase().includes(q));
+  if (!query.trim()) return { nodes, edges };
+  const kept = nodes.filter((n) => matchesQuery(n, query));
   const ids = new Set(kept.map((n) => n.id));
   const keptEdges = edges.filter(
     (e) => ids.has(typeof e.source === "string" ? e.source : "") && ids.has(typeof e.target === "string" ? e.target : ""),

@@ -11,21 +11,66 @@ import { useConfirm } from "@/lib/useConfirm";
 import { useToast } from "../../ToastProvider";
 import { ATTEMPT_HISTORY_LIMIT, SESSION_HISTORY_LIMIT, recentQuizzesFor } from "./conceptModel";
 
+/** Quiz history and tutor sessions for the concept cards, held by the page
+ *  that shows them (not by a card, which remounts per concept): fetched
+ *  LAZILY the first time a card opens (a student who only pans the graph
+ *  never pays for it), once per user, and the quiz history refreshed when a
+ *  quiz submit announces itself. */
+export function useConceptHistory(userId: string | null | undefined) {
+  // `null` = not fetched yet (the block says "Loading…", never the lie "No
+  // quizzes yet"); the ref records which user the cached page belongs to.
+  const [attempts, setAttempts] = React.useState<AttemptSummary[] | null>(null);
+  const [sessions, setSessions] = React.useState<Session[]>([]);
+  const fetchedFor = React.useRef<string | null>(null);
+
+  const loadAttempts = React.useCallback(async () => {
+    if (!userId) return;
+    try {
+      const page = await listAttempts(userId, { limit: ATTEMPT_HISTORY_LIMIT });
+      setAttempts(page.attempts || []);
+    } catch (err) {
+      // History is decoration on a card that already works; a failed read
+      // must never blank it. Keep whatever we hold, and settle `null` to `[]`
+      // so the block stops claiming it is still loading.
+      console.error("concept attempt history load failed", err);
+      setAttempts((prev) => prev ?? []);
+    }
+  }, [userId]);
+
+  const ensure = React.useCallback(() => {
+    if (!userId || fetchedFor.current === userId) return;
+    fetchedFor.current = userId;
+    setAttempts(null);
+    loadAttempts();
+    getSessions(userId, SESSION_HISTORY_LIMIT)
+      .then((res) => setSessions(res.sessions || []))
+      .catch(() => setSessions([]));
+  }, [userId, loadAttempts]);
+
+  // A quiz submit announces itself (`lib/quiz/useQuizSession.ts`), the one
+  // moment the history goes stale on screen. Only refresh a page already
+  // held; `ensure` owns the first fetch.
+  React.useEffect(() => {
+    const onGraphChanged = () => {
+      if (fetchedFor.current) loadAttempts();
+    };
+    window.addEventListener("sapling:graph-changed", onGraphChanged);
+    return () => window.removeEventListener("sapling:graph-changed", onGraphChanged);
+  }, [loadAttempts]);
+
+  return { attempts, sessions, ensure };
+}
+
+export type ConceptHistory = ReturnType<typeof useConceptHistory>;
+
 /**
- * Everything a concept panel does besides drawing itself, for whichever
- * page hosts it (the Tree, the dashboard stage):
- *
- * - Quiz history for "Recent quizzes", fetched LAZILY on the first concept
- *   selected (a student who only pans the graph never pays for it), once per
- *   user, and refreshed when a quiz submit announces itself.
- * - The host's sessions, or, when the host has none to hand
- *   (`sessions === undefined`), the student's last 50, fetched with the
- *   history.
- * - Learn this, Quick quiz and Delete. A quiz comes back to the host
- *   (`returnPath`), on the concept it was about.
+ * Everything a concept card does besides drawing itself: its slice of the
+ * page's history (`useConceptHistory`, asked for once a card opens, a
+ * course's too, for its sessions), and Learn this, Quick quiz and Delete. A
+ * quiz comes back to the host (`returnPath`), on the concept it was about.
  */
 export function useConceptActions({
-  userId, selected, setSelected, reload, source, returnPath, sessions,
+  userId, selected, setSelected, reload, source, returnPath, history,
 }: {
   userId: string | null | undefined;
   selected: GraphNode | null;
@@ -36,57 +81,16 @@ export function useConceptActions({
   source: SourceKind;
   /** The host's path, focused on a concept (or not, for a course quiz). */
   returnPath: (conceptId?: string) => string;
-  sessions?: Session[];
+  history: ConceptHistory;
 }) {
   const router = useRouter();
   const toast = useToast();
-
-  // `null` = not fetched yet (the block says "Loading…", never the lie "No
-  // quizzes yet"); the ref records which user the cached page belongs to.
-  const [attempts, setAttempts] = React.useState<AttemptSummary[] | null>(null);
-  const [ownSessions, setOwnSessions] = React.useState<Session[]>([]);
-  const fetchedFor = React.useRef<string | null>(null);
-  const wantsSessions = sessions === undefined;
-
-  const loadAttempts = React.useCallback(async () => {
-    if (!userId) return;
-    fetchedFor.current = userId;
-    try {
-      const page = await listAttempts(userId, { limit: ATTEMPT_HISTORY_LIMIT });
-      setAttempts(page.attempts || []);
-    } catch (err) {
-      // History is decoration on a panel that already works; a failed read
-      // must never blank the panel. Keep whatever we hold, and settle `null`
-      // to `[]` so the block stops claiming it is still loading.
-      console.error("concept attempt history load failed", err);
-      setAttempts((prev) => prev ?? []);
-    }
-  }, [userId]);
+  const { attempts, sessions: allSessions, ensure } = history;
 
   React.useEffect(() => {
-    if (!userId || !selected || selected.is_subject_root) return;
-    if (fetchedFor.current === userId) return;
-    setAttempts(null);
-    loadAttempts();
-    if (wantsSessions) {
-      getSessions(userId, SESSION_HISTORY_LIMIT)
-        .then((res) => setOwnSessions(res.sessions || []))
-        .catch(() => setOwnSessions([]));
-    }
-  }, [userId, selected, loadAttempts, wantsSessions]);
+    if (selected) ensure();
+  }, [selected, ensure]);
 
-  // A quiz submit announces itself (`lib/quiz/useQuizSession.ts`), the one
-  // moment the history goes stale on screen. Only refresh a page already
-  // held; the lazy path above owns the first fetch.
-  React.useEffect(() => {
-    const onGraphChanged = () => {
-      if (fetchedFor.current) loadAttempts();
-    };
-    window.addEventListener("sapling:graph-changed", onGraphChanged);
-    return () => window.removeEventListener("sapling:graph-changed", onGraphChanged);
-  }, [loadAttempts]);
-
-  const allSessions = sessions ?? ownSessions;
   const sessionsForSelected = React.useMemo(() => {
     if (!selected) return [];
     const name = selected.name.toLowerCase();
@@ -98,7 +102,7 @@ export function useConceptActions({
 
   // Quick quiz (#537 §6): a concept is addressed by ID (a name is only unique
   // within a course), and the link carries where it came from, so every quiz
-  // exit comes back to this concept's open panel. A course root has no single
+  // exit comes back to this concept's open card. A course root has no single
   // topic, but the quiz home takes an abstract `course` and proposes within
   // it; the root carries that id (`subject_root__{course_id}` with `course_id`
   // set), unpicked from the id only as a fallback.

@@ -65,7 +65,7 @@ export function ConceptMapBlockView({ block }: { block: ConceptMapBlock }) {
   const { guide } = useReader();
   const [picked, setPicked] = React.useState<number | null>(null);
   const selected = picked === null ? undefined : block.nodes[picked];
-  // The dashboard's graph; `?suggest=` picks the concept out on it.
+  // The dashboard's graph; `?suggest=` opens the concept's card on it.
   const graphHref = selected ? `/dashboard?suggest=${encodeURIComponent(selected.concept)}` : "/dashboard";
 
   return (

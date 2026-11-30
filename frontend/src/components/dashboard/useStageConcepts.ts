@@ -10,9 +10,11 @@ import type { ConceptCardState } from "./ConceptCard";
 export const PEEK_DELAY_MS = 120;
 
 /**
- * The stage's concepts: which card is open, which one the pointer peeks,
+ * A graph's concepts: which card is open, which one the pointer peeks,
  * the search (the graph keeps only its matches while it is typed) and the
- * graph that leaves.
+ * graph that leaves. Cards are held by id and read off `nodes`, so a reload
+ * (an add, a delete, a quiz) shows the fresh mastery, and a node that is gone
+ * closes its card.
  *
  * `?node=<id>` (a quiz started from a card coming back) opens that card once
  * per link, as a click would: a reload after an add or a delete rebuilds the
@@ -27,27 +29,30 @@ export function useStageConcepts({
   edges: GraphEdge[];
   focusNodeId: string | null;
 }) {
-  const [selected, setSelected] = React.useState<GraphNode | null>(null);
+  const [selectedId, setSelectedId] = React.useState<string | null>(null);
+  const setSelected = React.useCallback((n: GraphNode | null) => setSelectedId(n?.id ?? null), []);
   const [query, setQuery] = React.useState("");
   const focusApplied = React.useRef<string | null>(null);
   React.useEffect(() => {
-    if (!focusNodeId || !nodes.length || focusApplied.current === focusNodeId) return;
-    const target = nodes.find((n) => n.id === focusNodeId);
-    if (!target) return;
+    if (!focusNodeId || focusApplied.current === focusNodeId) return;
+    if (!nodes.some((n) => n.id === focusNodeId)) return;
     focusApplied.current = focusNodeId;
-    setSelected(target);
+    setSelectedId(focusNodeId);
   }, [focusNodeId, nodes]);
+  const byId = React.useCallback((id: string | null) => (id && nodes.find((n) => n.id === id)) || null, [nodes]);
+  const selected = byId(selectedId);
   const graph = React.useMemo(() => filterGraph(nodes, edges, query), [nodes, edges, query]);
 
   // Hover peeks after a short rest on a node; leaving clears it at once.
-  const [peek, setPeek] = React.useState<GraphNode | null>(null);
+  const [peekId, setPeekId] = React.useState<string | null>(null);
   const peekTimer = React.useRef<number | undefined>(undefined);
   React.useEffect(() => () => window.clearTimeout(peekTimer.current), []);
   const hover = React.useCallback((n: GraphNode | null) => {
     window.clearTimeout(peekTimer.current);
-    if (!n) setPeek(null);
-    else peekTimer.current = window.setTimeout(() => setPeek(n), PEEK_DELAY_MS);
+    if (!n) setPeekId(null);
+    else peekTimer.current = window.setTimeout(() => setPeekId(n.id), PEEK_DELAY_MS);
   }, []);
+  const peek = byId(peekId);
   // The card on screen: the open concept's, else the peeked one's.
   const card: { node: GraphNode; state: ConceptCardState } | null = selected
     ? { node: selected, state: "open" }

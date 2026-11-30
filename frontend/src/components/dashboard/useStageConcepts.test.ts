@@ -43,6 +43,19 @@ describe("useStageConcepts", () => {
     expect(result.current.card).toEqual({ node: NODES[2], state: "open" });
   });
 
+  it("an open card reads the node as the graph has it now, and closes when it is gone", () => {
+    const { result, rerender } = renderHook(
+      (p: { nodes: GraphNode[] }) => useStageConcepts({ nodes: p.nodes, edges: EDGES, focusNodeId: null }),
+      { initialProps: { nodes: NODES } },
+    );
+    act(() => result.current.setSelected(NODES[0]));
+    const fresher = { ...NODES[0], mastery_score: 0.9, mastery_tier: "mastered" as const };
+    rerender({ nodes: [fresher, NODES[1], NODES[2]] });
+    expect(result.current.card).toEqual({ node: fresher, state: "open" });
+    rerender({ nodes: [NODES[1], NODES[2]] });
+    expect(result.current.card).toBeNull();
+  });
+
   it("opens ?node= once it is in the graph, once per link", () => {
     const { result, rerender } = renderHook(
       (p: { nodes: GraphNode[] }) => useStageConcepts({ nodes: p.nodes, edges: EDGES, focusNodeId: "b" }),

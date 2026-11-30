@@ -19,6 +19,13 @@ vi.mock("@/lib/quiz/api", () => ({ listAttempts: vi.fn(async () => ({ attempts: 
 import { addGraphNode, deleteGraphNode, getSessions } from "@/lib/api";
 import { listAttempts } from "@/lib/quiz/api";
 import { ConceptCard, dashboardConceptHref, type ConceptCardState } from "./ConceptCard";
+import { useConceptHistory } from "../graph/concept/useConceptActions";
+
+/** The card with its page's history, as DashboardStage hands it one. */
+function Card(props: Omit<React.ComponentProps<typeof ConceptCard>, "history">) {
+  const history = useConceptHistory(props.userId);
+  return <ConceptCard {...props} history={history} />;
+}
 
 const node = (id: string, name: string, extra: Partial<GraphNode> = {}): GraphNode => ({
   id, name, subject: "Linear Algebra", color: "#e0614a", mastery_tier: "learning", mastery_score: 0.5, course_id: "c2", ...extra,
@@ -45,7 +52,7 @@ function renderCard(n: GraphNode, state: ConceptCardState, opts: { onClose?: () 
   const utils = render(
     <>
       <DrawnNode id={n.id} />
-      <ConceptCard node={n} state={state} mastery={0.5} userId="u1" reload={reload} onClose={onClose} />
+      <Card node={n} state={state} mastery={0.5} userId="u1" reload={reload} onClose={onClose} />
     </>,
   );
   return { ...utils, onClose, reload };
@@ -56,7 +63,7 @@ afterEach(() => cleanup());
 
 describe("ConceptCard", () => {
   it("draws nothing until its node is on the stage", () => {
-    render(<ConceptCard node={MATRICES} state="peek" mastery={0.5} userId="u1" reload={vi.fn()} onClose={vi.fn()} />);
+    render(<Card node={MATRICES} state="peek" mastery={0.5} userId="u1" reload={vi.fn()} onClose={vi.fn()} />);
     expect(screen.queryByTestId("stage-concept-card")).toBeNull();
   });
 
@@ -81,7 +88,7 @@ describe("ConceptCard", () => {
     rerender(
       <>
         <DrawnNode id={MATRICES.id} />
-        <ConceptCard node={MATRICES} state="open" mastery={0.5} userId="u1" reload={vi.fn()} onClose={vi.fn()} />
+        <Card node={MATRICES} state="open" mastery={0.5} userId="u1" reload={vi.fn()} onClose={vi.fn()} />
       </>,
     );
     // The same element, now open.
@@ -123,6 +130,31 @@ describe("ConceptCard", () => {
     expect(onClose).toHaveBeenCalledTimes(1);
     fireEvent.keyDown(document.body, { key: "Escape" });
     expect(onClose).toHaveBeenCalledTimes(2);
+  });
+
+  it("Escape in the bar's search is the search's: the card it opened stays", () => {
+    const { onClose } = renderCard(MATRICES, "open");
+    render(<div data-testid="stage-search"><input data-testid="search" /></div>);
+    fireEvent.keyDown(screen.getByTestId("search"), { key: "Escape" });
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("the page's history is read once, however many cards open; a course's card reads it too", async () => {
+    function Page({ n }: { n: GraphNode }) {
+      const history = useConceptHistory("u1");
+      return (
+        <>
+          <DrawnNode id={n.id} />
+          <ConceptCard key={n.id} node={n} state="open" mastery={0.5} userId="u1" reload={vi.fn()} onClose={vi.fn()} history={history} />
+        </>
+      );
+    }
+    const { rerender } = render(<Page n={ROOT} />);
+    await waitFor(() => expect(getSessions).toHaveBeenCalledTimes(1));
+    rerender(<Page n={MATRICES} />);
+    await screen.findByText("None yet");
+    expect(listAttempts).toHaveBeenCalledTimes(1);
+    expect(getSessions).toHaveBeenCalledTimes(1);
   });
 
   it("a peek ignores Escape (only the pointer leaving ends it)", () => {
