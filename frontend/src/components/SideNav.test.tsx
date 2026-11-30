@@ -400,6 +400,42 @@ describe("SideNav — floating (the framed shell, shell_frame)", () => {
     expect(rail.getAttribute("data-floating")).toBe("closed");
   });
 
+  it("coming back to the path it was opened on does not reopen it", () => {
+    const { rail, rerender } = renderFloating();
+    act(() => toggle("Expand sidebar").click());
+    mockedUsePathname.mockReturnValue("/study");
+    rerender(<SideNav floating />);
+    expect(rail.getAttribute("data-floating")).toBe("closed");
+    mockedUsePathname.mockReturnValue("/dashboard");
+    rerender(<SideNav floating />);
+    expect(rail.getAttribute("data-floating")).toBe("closed");
+  });
+
+  it("Escape closes it with focus outside the nav too, unless something above the page took the key", () => {
+    const { rail } = renderFloating();
+    const press = (init: KeyboardEventInit = {}) => {
+      const e = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true, ...init });
+      return e;
+    };
+    // a menu or a select's list handled it first: the nav stays open
+    act(() => toggle("Expand sidebar").click());
+    const taken = press();
+    taken.preventDefault();
+    act(() => { document.body.dispatchEvent(taken); });
+    expect(rail.getAttribute("data-floating")).toBe("open");
+    // a modal dialog is open: its Escape, not the nav's
+    const modal = document.createElement("div");
+    modal.setAttribute("role", "dialog");
+    modal.setAttribute("aria-modal", "true");
+    document.body.appendChild(modal);
+    act(() => { document.body.dispatchEvent(press()); });
+    expect(rail.getAttribute("data-floating")).toBe("open");
+    modal.remove();
+    // otherwise Escape from the page closes it
+    act(() => { document.body.dispatchEvent(press()); });
+    expect(rail.getAttribute("data-floating")).toBe("closed");
+  });
+
   it("not floating: no slot, no floating attributes (the plain shell is unchanged)", () => {
     const rail = renderRail(false);
     expect(document.querySelector("[data-sidenav-slot]")).toBeNull();

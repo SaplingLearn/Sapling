@@ -98,10 +98,20 @@ test("shell_frame on: the nav opens over the page, which keeps its place and siz
   await page.getByTestId("app-shell").click({ position: { x: 600, y: 300 } });
   await expect(nav).toHaveAttribute("data-floating", "closed");
 
-  // a destination closes it too
+  // Escape closes it with focus in the page, too
+  await expand.click();
+  await expect(nav).toHaveAttribute("data-floating", "open");
+  await page.getByTestId("app-shell").focus();
+  await page.keyboard.press("Escape");
+  await expect(nav).toHaveAttribute("data-floating", "closed");
+
+  // a destination closes it, and coming back does not reopen it
   await expand.click();
   await nav.getByTestId("nav-link-calendar").click();
   await expect(page).toHaveURL(/\/calendar/);
+  await expect(nav).toHaveAttribute("data-floating", "closed");
+  await nav.getByTestId("nav-link-dashboard").click();
+  await expect(page).toHaveURL(/\/dashboard/);
   await expect(nav).toHaveAttribute("data-floating", "closed");
 });
 

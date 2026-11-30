@@ -104,20 +104,36 @@ function useCollapsed(): [boolean, (v: boolean) => void] {
  * rail, and opening it floats it over the page rather than pushing the page.
  * Open is not a stored preference there (a nav left open would cover the
  * page for good): it lasts until Escape, a press outside the nav, or a
- * navigation. It is remembered as the path it was opened on, so a new path
- * reads as closed without an effect. */
+ * navigation. A navigation ends it for good: coming back to the path it was
+ * opened on does not reopen it. */
 function useFloatingOpen(pathname: string, rail: React.RefObject<HTMLElement | null>): [boolean, (open: boolean) => void] {
-  const [openedOn, setOpenedOn] = React.useState<string | null>(null);
-  const open = openedOn === pathname;
+  const [state, setState] = React.useState({ open: false, path: pathname });
+  // A new path closes it. Adjusted while rendering (React's pattern for
+  // state that follows a prop), so no frame is drawn open on the new page.
+  if (state.path !== pathname) setState({ open: false, path: pathname });
+  const open = state.open && state.path === pathname;
   React.useEffect(() => {
     if (!open) return;
+    const close = () => setState((s) => ({ ...s, open: false }));
     const onDown = (e: PointerEvent) => {
-      if (!rail.current?.contains(e.target as Node)) setOpenedOn(null);
+      if (!rail.current?.contains(e.target as Node)) close();
+    };
+    // Escape with focus anywhere outside the rail (the rail's own handler
+    // takes it inside). Not when something above the page already took it
+    // (a menu, a select's list: they prevent the default) or a modal is open.
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented) return;
+      if (document.querySelector('[role="dialog"][aria-modal="true"]')) return;
+      close();
     };
     document.addEventListener("pointerdown", onDown);
-    return () => document.removeEventListener("pointerdown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("pointerdown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
   }, [open, rail]);
-  return [open, (v) => setOpenedOn(v ? pathname : null)];
+  return [open, (v) => setState({ open: v, path: pathname })];
 }
 
 const RAIL_IN_FLOW =

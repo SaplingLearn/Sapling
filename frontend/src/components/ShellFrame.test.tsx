@@ -72,14 +72,15 @@ describe("ShellFrame — shell_frame", () => {
   it("on, on a phone or with the top-nav preference: no frame (there is no rail to frame)", () => {
     state.flags = { shell_frame: "on" };
     state.mobile = true;
-    let shell = renderShell();
+    const { main } = renderShell();
     expect(screen.getByTestId("topnav")).toBeTruthy();
     expect(document.querySelector("[data-shell-frame]")).toBeNull();
-    expect(shell.main.className).toBe("flex-1 overflow-y-auto min-w-0 relative z-1");
+    expect(main.className).toBe("flex-1 overflow-y-auto min-w-0 relative z-1");
     cleanup();
     state.mobile = false;
     state.pref = "topnav";
-    shell = renderShell();
+    renderShell();
+    expect(screen.getByTestId("topnav")).toBeTruthy();
     expect(document.querySelector("[data-shell-frame]")).toBeNull();
   });
 
