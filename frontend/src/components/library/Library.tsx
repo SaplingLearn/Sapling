@@ -45,11 +45,11 @@ import { useRowProps } from "./useRowProps";
  */
 const BOOT_MS = 980;
 
-export function Library() {
+export function Library({ initialCourseId }: { initialCourseId?: string } = {}) {
   const toast = useToast();
   const { userId, userReady } = useUser();
   const data = useLibraryData(userId, userReady);
-  const ui = useLibraryUi();
+  const ui = useLibraryUi(initialCourseId ? `c:${initialCourseId}` : "all");
 
   const searchRef = React.useRef<HTMLInputElement>(null);
   const fileRef = React.useRef<HTMLInputElement>(null);
@@ -65,6 +65,14 @@ export function Library() {
   const courseById = React.useMemo(
     () => new Map(courses.map(c => [c.course_id, c])), [courses],
   );
+
+  const { loc, setLoc } = ui;
+  React.useEffect(() => {
+    if (!initialCourseId || data.loading || data.loadError) return;
+    if (loc === `c:${initialCourseId}` && !courseById.has(initialCourseId)) {
+      setLoc("all");
+    }
+  }, [initialCourseId, loc, setLoc, data.loading, data.loadError, courseById]);
 
   const scope = useLibraryScope(
     ui, data.documents, data.trash, data.folders, courses, courseById,

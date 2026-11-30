@@ -31,10 +31,12 @@ import type { GraphNode as ApiNode, GraphEdge as ApiEdge } from "@/lib/types";
 import { apiToGraphNode, learnHrefForNode, type GraphNode, type GraphEdge } from "@/lib/data";
 import { IS_TEST_MODE, now } from "@/lib/testMode";
 import { buildQuizHref } from "@/lib/quiz/source";
+import { FirstStudyChecklist } from "../dashboard/FirstStudyChecklist";
 import { DashboardActions, TodayColumn } from "../dashboard/TodayColumn";
 import {
   activeDaysFrom,
   assignmentUrgency,
+  getWeekDays,
   statsFromGraph,
   streakMarkState,
   type DashboardStats,
@@ -191,19 +193,6 @@ function StreakMark({ state, day }: { state: "done" | "today" | "missed" | "futu
       </text>
     </svg>
   );
-}
-
-function getWeekDays(today: Date) {
-  // Monday-first ISO week.
-  const start = new Date(today);
-  start.setHours(0, 0, 0, 0);
-  const dow = (start.getDay() + 6) % 7; // 0=Mon
-  start.setDate(start.getDate() - dow);
-  return Array.from({ length: 7 }, (_, i) => {
-    const d = new Date(start);
-    d.setDate(start.getDate() + i);
-    return d;
-  });
 }
 
 type Navigate = (href: string) => void;
@@ -595,6 +584,14 @@ export function Dashboard() {
 
   return (
     <div className="min-h-full flex flex-col">
+      <FirstStudyChecklist
+        userId={userId}
+        courses={scopedCourses}
+        hasStudyHistory={activeDays.size > 0 || sessions.some(session => session.message_count > 0)}
+        disabled={loading || Boolean(loadError)}
+        compact={isMobile}
+        onAddCourse={() => setCoursesOpen(true)}
+      />
       {isMobile && useLegacyPanels && renderMobileTabs({ mobileTab, setMobileTab })}
 
       {useLegacyPanels ? (

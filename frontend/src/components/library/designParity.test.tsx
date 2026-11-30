@@ -95,6 +95,24 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
+it("opens Library in the linked course and falls back for an unavailable course", async () => {
+  vi.mocked(getDocuments).mockResolvedValue({ documents: [DOC, {
+    ...DOC, id: "d2", course_id: "c2", file_name: "Physics.pdf",
+  }] });
+  vi.mocked(getCourses).mockResolvedValue({ courses: [COURSE, {
+    ...COURSE, enrollment_id: "e2", course_id: "c2", course_code: "PHYS101",
+  }] });
+
+  const view = render(<ToastProvider><Library initialCourseId="c1" /></ToastProvider>);
+  await screen.findByTestId("library-doc-d1");
+  expect(screen.queryByTestId("library-doc-d2")).toBeNull();
+  view.unmount();
+
+  render(<ToastProvider><Library initialCourseId="missing" /></ToastProvider>);
+  await screen.findByTestId("library-doc-d1");
+  await screen.findByTestId("library-doc-d2");
+});
+
 // ── the palette ─────────────────────────────────────────────────────────────
 
 describe("colours come from the design, not from somewhere else", () => {

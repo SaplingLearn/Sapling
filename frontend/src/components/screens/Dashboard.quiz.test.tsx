@@ -40,6 +40,7 @@ vi.mock("../Icon", () => ({ Icon: () => null }));
 vi.mock("@/lib/api", () => ({
   getGraph: vi.fn(),
   getCourses: vi.fn(),
+  getDocuments: vi.fn(async () => ({ documents: [] })),
   getUpcomingAssignments: vi.fn(),
   getSessions: vi.fn(),
   getRecommendations: vi.fn(),

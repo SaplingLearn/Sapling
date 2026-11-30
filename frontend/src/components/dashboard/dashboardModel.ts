@@ -56,3 +56,16 @@ export function streakMarkState(d: Date, today: Date, activeDays: Set<string>): 
   if (d.getTime() === today.getTime()) return "today";
   return d.getTime() < today.getTime() ? "missed" : "future";
 }
+
+export function getWeekDays(today: Date) {
+  // Monday-first ISO week.
+  const start = new Date(today);
+  start.setHours(0, 0, 0, 0);
+  const dow = (start.getDay() + 6) % 7; // 0=Mon
+  start.setDate(start.getDate() - dow);
+  return Array.from({ length: 7 }, (_, i) => {
+    const d = new Date(start);
+    d.setDate(start.getDate() + i);
+    return d;
+  });
+}

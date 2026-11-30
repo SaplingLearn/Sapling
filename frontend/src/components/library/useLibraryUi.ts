@@ -85,8 +85,8 @@ export interface LibraryUi {
   setBulkConfirm: (v: boolean) => void;
 }
 
-export function useLibraryUi(): LibraryUi {
-  const [loc, setLocState] = React.useState<Loc>("all");
+export function useLibraryUi(initialLoc: Loc = "all"): LibraryUi {
+  const [loc, setLocState] = React.useState<Loc>(initialLoc);
   const [query, setQuery] = React.useState("");
   const [type, setType] = React.useState<Doc["category"] | "all">("all");
   const [sortKey, setSortKey] = React.useState<SortKey>("recent");
