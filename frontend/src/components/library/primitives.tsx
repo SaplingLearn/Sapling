@@ -192,9 +192,11 @@ export const MENU_OUT = "sapMenuOut 130ms cubic-bezier(0.4, 0, 1, 1) both";
  * The header controls' shared height.
  *
  * The handoff draws the search field and Upload at 48px. Owner's call
- * 2026-11-25: too heavy for the row, so both come DOWN to the Study hub tool
- * button's own 40px — that button is unchanged — and the skeleton's matching
- * bars follow. Only the height moves; every padding, radius and type size
- * stays the handoff's. Named once so the three cannot drift apart.
+ * 2026-11-25: too heavy for the row, so they came down to the shared
+ * SearchField's `md` height, and the skeleton's matching bars follow. That
+ * height is 44px since the SearchField sizes went to 36/44/56, so the Study
+ * Guide and Upload buttons match the field beside them. Only the height moves;
+ * every padding, radius and type size stays the handoff's. Named once so the
+ * controls cannot drift apart.
  */
-export const CONTROL_H = 40;
+export const CONTROL_H = 44;

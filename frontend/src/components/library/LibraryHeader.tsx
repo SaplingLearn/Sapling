@@ -1,7 +1,9 @@
 "use client";
 /**
  * The Library's top row: the title, the Upload split button with its New
- * menu, and the search field that carries the Sort and Type dropdowns.
+ * menu, and the search field that carries the Sort and Type dropdowns (the
+ * shared `ui/SearchFieldMenu`, so they are `ui/Menu` rather than the
+ * handoff's hand-drawn popovers).
  *
  * Every value is the design handoff's literal — see `Sapling Library v2.dc.html`.
  */
@@ -15,8 +17,21 @@ import { Glyph, FolderIcon, MENU_IN, MENU_OUT, MenuDivider, MenuScrim, CONTROL_H
 import { TYPE_ORDER, TYPES, SORTS, type SortKey } from "./libraryModel";
 import { cn } from "@/lib/cn";
 import { SearchField } from "@/components/ui/SearchField";
+import { SearchFieldDivider, SearchFieldMenu } from "@/components/ui/SearchFieldMenu";
 
-export type HeaderMenu = "upload" | "sort" | "type" | null;
+/**
+ * The header's one hand-built popover, the Upload split button's New menu.
+ * Sort and Type are `SearchFieldMenu`s (Radix), which own their open state.
+ */
+export type HeaderMenu = "upload" | null;
+
+type TypeFilter = Doc["category"] | "all";
+
+const SORT_OPTIONS = SORTS.map(([value, label]) => ({ value, label }));
+const TYPE_OPTIONS: { value: TypeFilter; label: string }[] = [
+  { value: "all", label: "All Types" },
+  ...TYPE_ORDER.map(k => ({ value: k, label: TYPES[k].label })),
+];
 
 export interface LibraryHeaderProps {
   query: string;
@@ -27,11 +42,8 @@ export interface LibraryHeaderProps {
   onNewFolder: () => void;
   sort: SortKey;
   onSort: (s: SortKey) => void;
-  type: Doc["category"] | "all";
-  onType: (t: Doc["category"] | "all") => void;
-  /** How many documents of each type the current scope holds, before the type filter. */
-  typeCounts: Record<string, number>;
-  scopedCount: number;
+  type: TypeFilter;
+  onType: (t: TypeFilter) => void;
   menu: HeaderMenu;
   /** Null closes the open menu through the exit animation. */
   onMenu: (m: HeaderMenu) => void;
@@ -72,12 +84,9 @@ function GuidesButton() {
 export function LibraryHeader(props: LibraryHeaderProps) {
   const {
     query, onQuery, searchRef, fileRef, onFiles, onNewFolder,
-    sort, onSort, type, onType, typeCounts, scopedCount, menu, onMenu, menuClosing, canUpload,
+    sort, onSort, type, onType, menu, onMenu, menuClosing, canUpload,
   } = props;
   const menuAnim = menuClosing ? MENU_OUT : MENU_IN;
-
-  const sortLabel = SORTS.find(([k]) => k === sort)?.[1] ?? "Recently Added";
-  const typeLabel = type === "all" ? "All Types" : TYPES[type].label;
 
   return (
     <header className="relative z-20 [animation:sapFadeIn_260ms_cubic-bezier(0.2,_0.7,_0.2,_1)_900ms_both] [grid-column:1] [grid-row:1] flex items-center gap-4 mb-6">
@@ -97,86 +106,21 @@ export function LibraryHeader(props: LibraryHeaderProps) {
         className="flex-1 max-w-210 ml-6"
         trailing={
           <>
-            <div className="relative">
-              <button
-                type="button"
-                className={cn("sapHoverWarmest", "inline-flex items-center gap-2 h-8.5 py-0 px-2.5 border-0 rounded-[8px] [font-family:inherit] [font-weight:inherit] [font-style:inherit] [font-variant:inherit] [font-stretch:inherit] [line-height:inherit] text-base text-text-muted whitespace-nowrap cursor-pointer", menu === "sort" ? "[background:#EDE9E0]" : "[background:transparent]")}
-                onClick={() => onMenu(menu === "sort" ? null : "sort")}
-                aria-haspopup="menu"
-                aria-expanded={menu === "sort"}
-              >
-                Sort
-                <span className="font-semibold text-ink-800">{sortLabel}</span>
-                <Glyph name="chevronDown" size={11} fill="#6F6857" />
-              </button>
-              {menu === "sort" && (
-                <>
-                  <MenuScrim onClick={() => onMenu(null)} />
-                  <div role="menu" aria-label="Sort by" className="absolute right-0 top-11.5 z-31 w-55 [transform-origin:top_right] bg-bg-panel border border-[rgba(42,39,31,0.14)] rounded-[12px] [box-shadow:0_14px_36px_rgba(25,37,11,0.16)] p-1.5 flex flex-col gap-px" style={{ animation: menuAnim }}>
-                    {SORTS.map(([k, label]) => (
-                      <button
-                        key={k}
-                        type="button"
-                        role="menuitemradio"
-                        aria-checked={sort === k}
-                        className={cn("sapHoverMenu", "flex items-center gap-2.5 py-[9px] px-2.5 border-0 rounded-[8px] text-ink-800 [font-family:inherit] [font-style:inherit] [font-variant:inherit] [font-stretch:inherit] [line-height:inherit] text-base font-semibold text-left cursor-pointer", sort === k ? "[background:#F2F6EE]" : "[background:transparent]")}
-                        onClick={() => { onSort(k); onMenu(null); }}
-                      >
-                        <span className="flex-1">{label}</span>
-                        <Glyph name="check" size={12} fill="#445D22" style={{ opacity: sort === k ? 1 : 0 }} />
-                      </button>
-                    ))}
-                  </div>
-                </>
-              )}
-            </div>
-
-            <span className="w-px h-5 bg-[rgba(42,39,31,0.14)]" />
-
-            <div className="relative">
-              <button
-                type="button"
-                className={cn("sapHoverWarmest", "inline-flex items-center gap-2 h-8.5 py-0 px-2.5 border-0 rounded-[8px] [font-family:inherit] [font-weight:inherit] [font-style:inherit] [font-variant:inherit] [font-stretch:inherit] [line-height:inherit] text-base text-text-muted whitespace-nowrap cursor-pointer", menu === "type" ? "[background:#EDE9E0]" : "[background:transparent]")}
-                onClick={() => onMenu(menu === "type" ? null : "type")}
-                aria-haspopup="menu"
-                aria-expanded={menu === "type"}
-              >
-                Type
-                <span className="inline-flex items-center gap-1.5 font-semibold text-ink-800">
-                  {type !== "all" && (
-                    <span className="w-2 h-2 rounded-[2px]" style={{ background: TYPES[type].color }} />
-                  )}
-                  {typeLabel}
-                </span>
-                <Glyph name="chevronDown" size={11} fill="#6F6857" />
-              </button>
-              {menu === "type" && (
-                <>
-                  <MenuScrim onClick={() => onMenu(null)} />
-                  <div role="menu" aria-label="Document type" className="absolute right-0 top-11.5 z-31 w-60 [transform-origin:top_right] bg-bg-panel border border-[rgba(42,39,31,0.14)] rounded-[12px] [box-shadow:0_14px_36px_rgba(25,37,11,0.16)] p-1.5 flex flex-col gap-px" style={{ animation: menuAnim }}>
-                    {(["all", ...TYPE_ORDER] as const).map(k => {
-                      const on = type === k;
-                      const count = k === "all" ? scopedCount : (typeCounts[k] || 0);
-                      return (
-                        <button
-                          key={k}
-                          type="button"
-                          role="menuitemradio"
-                          aria-checked={on}
-                          className={cn("sapHoverMenu", "flex items-center gap-2.5 py-[9px] px-2.5 border-0 rounded-[8px] text-ink-800 [font-family:inherit] [font-style:inherit] [font-variant:inherit] [font-stretch:inherit] [line-height:inherit] text-base font-semibold text-left cursor-pointer", on ? "[background:#F2F6EE]" : "[background:transparent]")}
-                          onClick={() => { onType(k); onMenu(null); }}
-                        >
-                          <span className={cn("w-[9px] h-[9px] rounded-[2px] box-border shrink-0", k === "all" ? "border-[1.5px] border-ink-400" : "border-0")} style={{ background: k === "all" ? "transparent" : TYPES[k].color }} />
-                          <span className="flex-1">{k === "all" ? "All Types" : TYPES[k].label}</span>
-                          <span className="font-normal text-md text-text-muted">{count}</span>
-                          <Glyph name="check" size={12} fill="#445D22" style={{ opacity: on ? 1 : 0 }} />
-                        </button>
-                      );
-                    })}
-                  </div>
-                </>
-              )}
-            </div>
+            <SearchFieldMenu
+              label="Sort"
+              testid="library-sort"
+              value={sort}
+              options={SORT_OPTIONS}
+              onChange={onSort}
+            />
+            <SearchFieldDivider />
+            <SearchFieldMenu
+              label="Type"
+              testid="library-type"
+              value={type}
+              options={TYPE_OPTIONS}
+              onChange={onType}
+            />
           </>
         }
       />
