@@ -3,6 +3,7 @@ import { describe, it, expect, vi, afterEach } from "vitest";
 import { render, screen, cleanup, fireEvent, act } from "@testing-library/react";
 import React from "react";
 import { SearchField, type SearchFieldProps } from "./SearchField";
+import { twStyle } from "@/test-utils/twStyle";
 
 afterEach(() => {
   cleanup();
@@ -276,18 +277,54 @@ describe("SearchField", () => {
   });
 
   it("focuses the input when the wrapper's own padding is pressed", () => {
-    const { container } = render(<Host />);
-    const wrapper = container.querySelector(".search-field") as HTMLElement;
-    fireEvent.mouseDown(wrapper);
+    render(<Host />);
+    fireEvent.mouseDown(input().parentElement as HTMLElement);
     expect(document.activeElement).toBe(input());
   });
 
-  it("applies size, variant and layout classes to the wrapper", () => {
-    const { container } = render(
-      <Host size="lg" variant="bare" className="guides-toolbar__search" style={{ maxWidth: 354 }} />,
-    );
-    const wrapper = container.querySelector(".search-field") as HTMLElement;
-    expect(wrapper).toHaveClass("search-field--lg", "search-field--bare", "guides-toolbar__search");
+  describe("read-only and disabled fields never clear", () => {
+    it.each([
+      ["readOnly", { readOnly: true }],
+      ["disabled", { disabled: true }],
+    ])("%s: no clear button, and Esc bubbles untouched", (_name, inputProps) => {
+      const onValue = vi.fn();
+      const outer = vi.fn();
+      render(
+        <div onKeyDown={outer}>
+          <Host initial="cs" inputProps={inputProps} onValue={onValue} />
+        </div>,
+      );
+      expect(screen.queryByRole("button", { name: "Clear search" })).toBeNull();
+      fireEvent.keyDown(input(), { key: "Escape" });
+      expect(onValue).not.toHaveBeenCalled();
+      expect(input().value).toBe("cs");
+      expect(outer).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it.each([
+    ["sm", "32px", "13px"],
+    ["md", "40px", "14px"],
+    ["lg", "50px", "16px"],
+  ] as const)("is %s: %s tall with %s text", (size, height, fontSize) => {
+    render(<Host size={size} />);
+    expect(input().parentElement).toHaveTwStyle({ height });
+    expect(input()).toHaveTwStyle({ fontSize });
+  });
+
+  it("bare drops the frame for its host bar to draw", () => {
+    render(<Host variant="bare" />);
+    const wrapper = input().parentElement as HTMLElement;
+    expect(twStyle(wrapper).height).toBe("");
+    expect(twStyle(wrapper).borderWidth).toBe("");
+    expect(twStyle(wrapper).backgroundColor).toBe("");
+  });
+
+  it("lets the caller's layout class and style win on the wrapper", () => {
+    render(<Host className="flex-[0_1_354px]" style={{ maxWidth: 354 }} />);
+    const wrapper = input().parentElement as HTMLElement;
+    expect(wrapper).toHaveClass("flex-[0_1_354px]");
+    expect(wrapper).not.toHaveClass("flex-auto");
     expect(wrapper.style.maxWidth).toBe("354px");
   });
 });

@@ -169,7 +169,8 @@
 .anim-d7 { animation-delay: 560ms; }
 .anim-d8 { animation-delay: 640ms; }
 
-/* Used by the Gradescope BU SSO modal's "waiting for Duo" spinner. */
+/* A plain full turn: the Gradescope BU SSO modal's "waiting for Duo" spinner
+   and ui/SearchField's loading spinner. */
 @keyframes gs-spin {
   from { transform: rotate(0deg); }
   to   { transform: rotate(360deg); }

@@ -1,6 +1,7 @@
 "use client";
 import React from "react";
 import { Icon } from "@/components/Icon";
+import { cn } from "@/lib/cn";
 
 /**
  * SearchField — the one search input.
@@ -20,7 +21,8 @@ import { Icon } from "@/components/Icon";
  * Esc is two-step. With text in the field, Esc clears it and stops there:
  * `preventDefault` + `stopPropagation`, so a modal, a Sheet or onboarding's
  * window handler does not also close or go Back. With the field empty, Esc
- * is left alone and bubbles to whatever owns it.
+ * is left alone and bubbles to whatever owns it. A field made read-only or
+ * disabled through `inputProps` never clears: no ×, and Esc bubbles.
  *
  * Presentational and controlled: `onChange` fires on every keystroke.
  * Fetching, race guards and matching stay with the caller; a server search
@@ -71,12 +73,30 @@ export interface SearchFieldProps {
   /** On the native <input> (tests fire change on it); the × is `${testid}-clear`. */
   testid?: string;
   /** Layout only — never the field's own look. It fills a flex row by
-   *  default (`flex: 1 1 auto`); narrow it here (e.g. `flex: 0 1 354px`). */
+   *  default (`flex-auto`); narrow it here (e.g. `flex-[0_1_354px]`).
+   *  Merged with `cn`, so a class here wins over the field's own. */
   className?: string;
   style?: React.CSSProperties;
 }
 
 const ICON_SIZE = { sm: 14, md: 16, lg: 18 } as const;
+
+/* The wrapper owns the chrome and the focus ring; the input is bare and
+   fills it. Focus turns the border --accent (about 5:1 on --bg-panel, so it
+   reads on its own) and adds the Library header's 22% ring outside it. */
+const FIELD =
+  "border border-border-strong rounded-md bg-bg-panel " +
+  "focus-within:border-accent focus-within:shadow-[0_0_0_3px_color-mix(in_srgb,var(--accent)_22%,transparent)]";
+/** Gap always; height and padding only when the field draws its own frame. */
+const GAP = { sm: "gap-2", md: "gap-2.5", lg: "gap-2.5" } as const;
+const FRAME = { sm: "h-8 pl-2.5 pr-1", md: "h-10 pl-3.5 pr-1.5", lg: "h-[50px] pl-4 pr-2" } as const;
+const TEXT = { sm: "text-md", md: "text-base", lg: "text-lg" } as const;
+/* The WebKit × is hidden: the field draws its own clear button. */
+const INPUT =
+  "flex-[1_1_0] w-0 min-w-0 h-full p-0 border-0 bg-transparent text-text outline-none " +
+  "focus-visible:outline-none placeholder:text-text-muted " +
+  "[&::-webkit-search-cancel-button]:hidden [&::-webkit-search-cancel-button]:appearance-none " +
+  "[&::-webkit-search-decoration]:hidden [&::-webkit-search-decoration]:appearance-none";
 
 function isEditable(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
@@ -87,6 +107,67 @@ function isEditable(target: EventTarget | null): boolean {
 function assignRef<T>(ref: React.Ref<T> | undefined, value: T | null) {
   if (typeof ref === "function") ref(value);
   else if (ref) (ref as React.MutableRefObject<T | null>).current = value;
+}
+
+/** "/" anywhere outside an editable field focuses the input. */
+function useSlashShortcut(
+  shortcut: "/" | undefined,
+  ref: React.RefObject<HTMLInputElement | null>,
+) {
+  React.useEffect(() => {
+    if (shortcut !== "/") return;
+    const onWindowKey = (e: KeyboardEvent) => {
+      if (e.key !== "/" || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.defaultPrevented || isEditable(e.target)) return;
+      e.preventDefault();
+      ref.current?.focus();
+    };
+    window.addEventListener("keydown", onWindowKey);
+    return () => window.removeEventListener("keydown", onWindowKey);
+  }, [shortcut, ref]);
+}
+
+/** The magnifier, or a spinner of the same footprint while loading. */
+function LeadingIcon({ loading, size }: { loading: boolean; size: number }) {
+  return (
+    <span className="inline-flex shrink-0 pointer-events-none" aria-hidden="true">
+      {loading ? (
+        <span
+          className="block rounded-full border-2 border-current border-r-transparent [animation:gs-spin_700ms_linear_infinite] motion-reduce:animate-none motion-reduce:border-r-current motion-reduce:opacity-50"
+          style={{ width: size - 2, height: size - 2 }}
+        />
+      ) : (
+        <Icon name="search" size={size} />
+      )}
+    </span>
+  );
+}
+
+/** The ×. It keeps focus off itself on press and hands it back to the input. */
+function ClearButton({
+  small,
+  testid,
+  onClear,
+}: {
+  small: boolean;
+  testid: string | undefined;
+  onClear: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      className={cn(
+        "grid place-items-center shrink-0 rounded-sm bg-bg-subtle text-text-dim hover:bg-bg-soft hover:text-text",
+        small ? "size-6" : "size-7",
+      )}
+      aria-label="Clear search"
+      data-testid={testid ? `${testid}-clear` : undefined}
+      onMouseDown={(e) => e.preventDefault()}
+      onClick={onClear}
+    >
+      <Icon name="x" size={small ? 10 : 12} />
+    </button>
+  );
 }
 
 /** Fires `onDebouncedChange` once typing settles; never for the mount value. */
@@ -155,27 +236,20 @@ export function SearchField({
   );
   const emitCleared = useDebouncedEmit(value, onDebouncedChange, debounceMs);
 
+  // The native states make the input immutable; the × and Esc honour them.
+  const locked = Boolean(inputProps?.readOnly || inputProps?.disabled);
+
   const clear = () => {
     onChange("");
     emitCleared();
   };
 
-  React.useEffect(() => {
-    if (shortcut !== "/") return;
-    const onWindowKey = (e: KeyboardEvent) => {
-      if (e.key !== "/" || e.metaKey || e.ctrlKey || e.altKey) return;
-      if (e.defaultPrevented || isEditable(e.target)) return;
-      e.preventDefault();
-      ownRef.current?.focus();
-    };
-    window.addEventListener("keydown", onWindowKey);
-    return () => window.removeEventListener("keydown", onWindowKey);
-  }, [shortcut]);
+  useSlashShortcut(shortcut, ownRef);
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
     onKeyDown?.(e);
     if (e.defaultPrevented) return;
-    if (e.key === "Escape" && escapeClears && value !== "") {
+    if (e.key === "Escape" && escapeClears && !locked && value !== "") {
       e.preventDefault();
       e.stopPropagation();
       clear();
@@ -192,36 +266,31 @@ export function SearchField({
   };
 
   const iconSize = ICON_SIZE[size];
-  const classes = [
-    "search-field",
-    `search-field--${size}`,
-    variant === "bare" ? "search-field--bare" : "",
-    className ?? "",
-  ].filter(Boolean).join(" ");
-  const showClear = clearable && value !== "";
+  const showClear = clearable && !locked && value !== "";
 
   return (
     <div
-      className={classes}
+      className={cn(
+        // Fills a flex row by default (the input's basis is 0, so without
+        // this a field in a toolbar shrinks to its icon).
+        "flex flex-auto items-center min-w-0 cursor-text text-text-muted",
+        "transition-[border-color,box-shadow] duration-[var(--dur-fast)] ease-[var(--ease)] motion-reduce:transition-none",
+        GAP[size],
+        // `bare`: the host draws the border and fill, and must style its own
+        // :focus-within.
+        variant === "field" && [FIELD, FRAME[size]],
+        className,
+      )}
       style={style}
       role={landmark ? "search" : undefined}
       onMouseDown={onWrapperMouseDown}
     >
-      <span className="search-field__icon" aria-hidden="true">
-        {loading ? (
-          <span
-            className="search-field__spinner"
-            style={{ width: iconSize - 2, height: iconSize - 2 }}
-          />
-        ) : (
-          <Icon name="search" size={iconSize} />
-        )}
-      </span>
+      <LeadingIcon loading={loading} size={iconSize} />
       <input
         {...inputProps}
         ref={setRef}
         type="search"
-        className="search-field__input"
+        className={cn(INPUT, TEXT[size])}
         data-testid={testid}
         aria-label={label}
         aria-busy={loading || undefined}
@@ -233,29 +302,26 @@ export function SearchField({
         onChange={(e) => onChange(e.target.value)}
         onKeyDown={handleKeyDown}
       />
-      {trailing != null && <div className="search-field__trailing">{trailing}</div>}
+      {trailing != null && <div className="flex items-center gap-0.5 shrink-0">{trailing}</div>}
       {showClear && (
-        <button
-          type="button"
-          className="search-field__clear"
-          aria-label="Clear search"
-          data-testid={testid ? `${testid}-clear` : undefined}
-          onMouseDown={(e) => e.preventDefault()}
-          onClick={() => {
+        <ClearButton
+          small={size === "sm"}
+          testid={testid}
+          onClear={() => {
             clear();
             ownRef.current?.focus();
           }}
-        >
-          <Icon name="x" size={size === "sm" ? 10 : 12} />
-        </button>
+        />
       )}
       {shortcut && !showClear && (
-        <kbd className="search-field__kbd" aria-hidden="true" title={`Press ${shortcut} to search`}>
+        <kbd
+          className="grid place-items-center shrink-0 min-w-[22px] h-[22px] mr-1 border border-border-strong rounded-xs font-sans text-xs font-medium leading-none tabular-nums text-text-muted"
+          aria-hidden="true" title={`Press ${shortcut} to search`}>
           {shortcut}
         </kbd>
       )}
       {status !== undefined && (
-        <span className="search-field__status" role="status">
+        <span className="sr-only" role="status">
           {status}
         </span>
       )}
