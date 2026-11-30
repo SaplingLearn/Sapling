@@ -4,8 +4,10 @@ import React from "react";
 import { KnowledgeGraph, useGraphColorMode } from "../graph/KnowledgeGraph";
 import { useGraphSize } from "../graph/useGraphSize";
 import type { GraphEdge, GraphNode } from "@/lib/data";
-import type { EnrolledCourse } from "@/lib/api";
-import { ConceptBox, useStageConcepts } from "./ConceptBox";
+import { useStageConcepts } from "./useStageConcepts";
+import { BAR_BUTTON, StageSearch } from "./StageSearch";
+import { ConceptCard } from "./ConceptCard";
+import { cardMastery } from "../graph/concept/conceptModel";
 import { cn } from "@/lib/cn";
 import { MASTERY_PALETTE, TIER_LABEL, TIER_OPACITY, type MasteryTier } from "@/lib/graph/nodeStyle";
 
@@ -89,7 +91,6 @@ export type StageFocus = {
   zoomToCourse: (id: string) => void;
 };
 
-const BAR_BUTTON = "w-7.5 h-6.5 rounded-xs grid place-items-center text-text bg-transparent border-0 cursor-pointer hover:bg-bg-subtle";
 const TIERS: MasteryTier[] = ["mastered", "learning", "struggling", "unexplored"];
 
 /**
@@ -138,8 +139,11 @@ function FrostOval({ className }: { className: string }) {
  * at the top-right; the concept count and the tier key sit at the
  * bottom-left. The key is also the switch for mastery colours: one press
  * colours the nodes (and the key's dots) by tier, shared with every graph.
- * A small bar left of the shell's Report button holds the show/hide button
- * for the three cards and the graph's zoom controls.
+ * A small bar left of the shell's Report button holds concept search, the
+ * show/hide button for the three cards and the graph's zoom controls.
+ *
+ * Every concept has a card beside its node (ConceptCard): hovering peeks
+ * it, clicking opens it in place, with the actions and history.
  *
  * The graph is laid out and fitted in its lane, but draws (and pans) past
  * it to every edge of the stage, behind the greeting, the key and the cards;
@@ -163,7 +167,6 @@ export function DashboardStage({
   conceptCount,
   courseCount,
   userId,
-  courses,
   reload,
   focusNodeId,
 }: {
@@ -179,20 +182,18 @@ export function DashboardStage({
   conceptCount: number;
   courseCount: number;
   userId: string | null | undefined;
-  /** The student's courses this term: the concept box's course filter. */
-  courses: EnrolledCourse[];
-  /** Re-read the dashboard (a concept added or deleted in the box). */
+  /** Re-read the dashboard (a concept added or deleted from a card). */
   reload: () => Promise<unknown> | void;
-  /** `?node=<id>`: open that concept in the box. */
+  /** `?node=<id>`: open that concept's card. */
   focusNodeId: string | null;
 }) {
   const { shown, mounted, animateIn, toggle } = usePanels();
   const [laneRef, size] = useGraphSize<HTMLDivElement>({ w: 720, h: 420 });
   // Where the graph renders its zoom controls (GraphZoomControls).
   const [zoomSlot, setZoomSlot] = React.useState<HTMLDivElement | null>(null);
-  const { setGraphHoverCourse, zoomRequest, zoomedCourse, zoomToCourse } = focus;
-  // A click on the graph opens the concept in the box (not straight to
-  // /learn: Learn this is one press away there).
+  const { setGraphHoverCourse, zoomRequest, zoomedCourse } = focus;
+  // Hovering a node peeks its card beside it; a click opens that card (not
+  // straight to /learn: Learn this is one press away there).
   const concepts = useStageConcepts({ nodes, edges, focusNodeId });
   const toggleLabel = shown ? "Hide panels" : "Show panels";
   const [colorMode, setColorMode] = useGraphColorMode();
@@ -227,6 +228,8 @@ export function DashboardStage({
             height={size.h}
             highlightId={concepts.selected?.id ?? highlightId}
             onNodeClick={concepts.setSelected}
+            onNodeHover={concepts.hover}
+            tooltip={false}
             focusCourseId={zoomedCourse}
             onHoverCourse={setGraphHoverCourse}
             zoomRequest={zoomRequest}
@@ -245,20 +248,18 @@ export function DashboardStage({
         {hero}
       </div>
 
-      <ConceptBox
-        userId={userId}
-        nodes={nodes}
-        courses={courses}
-        selected={concepts.selected}
-        onSelect={concepts.setSelected}
-        query={concepts.query}
-        onQuery={concepts.setQuery}
-        tier={concepts.tier}
-        onTier={concepts.setTier}
-        courseId={zoomedCourse}
-        onPickCourse={zoomToCourse}
-        reload={reload}
-      />
+
+      {concepts.card && (
+        <ConceptCard
+          key={concepts.card.node.id}
+          node={concepts.card.node}
+          state={concepts.card.state}
+          mastery={cardMastery(concepts.card.node, nodes)}
+          userId={userId}
+          reload={reload}
+          onClose={() => concepts.setSelected(null)}
+        />
+      )}
 
       {/* How much the graph holds, and the tier key: how solid a node is per
           tier, or, pressed, each tier's mastery colour. The key is the
@@ -320,12 +321,15 @@ export function DashboardStage({
       </div>
 
       {/* Bottom-right: one bar, left of the shell's Report button (30px,
-          20px up and 24px in: this ends 8px before it, centred on it). The
-          cards' button first, then the graph's zoom controls. */}
+          20px up and 24px in: this ends 8px before it, centred on it):
+          search (it grows leftward), the cards' button, then the graph's
+          zoom controls. */}
       <div
         data-testid="dashboard-stage-bar"
         className="absolute right-15.5 bottom-4.5 flex items-center gap-0.5 bg-bg-panel border border-border rounded-md shadow-md p-0.75"
       >
+        <StageSearch nodes={nodes} query={concepts.query} onQuery={concepts.setQuery} onOpen={concepts.setSelected} />
+        <span aria-hidden="true" className="w-px h-4 mx-0.5 bg-border" />
         <button
           type="button"
           data-testid="dashboard-panels-toggle"

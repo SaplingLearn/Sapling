@@ -600,7 +600,6 @@ export function Dashboard() {
           conceptCount={stats.total || nodes.filter((n) => !n.is_subject_root).length}
           courseCount={scopedCourses.length}
           userId={userId}
-          courses={scopedCourses}
           reload={load}
           focusNodeId={search.get("node")}
         />

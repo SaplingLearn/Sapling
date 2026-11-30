@@ -90,3 +90,11 @@ export function recentQuizzesFor(attempts: AttemptSummary[] | null, node: GraphN
     .sort((a, b) => attemptTime(b) - attemptTime(a))
     .slice(0, RECENT_QUIZ_ROWS);
 }
+
+/** A node's mastery as a card shows it (0–1): a concept's own, or for a
+ *  course root its concepts' average (as the graph's tooltip does). */
+export function cardMastery(node: GraphNode, nodes: GraphNode[]): number {
+  if (!node.is_subject_root) return node.mastery_score || 0;
+  const own = nodes.filter((n) => !n.is_subject_root && n.subject === node.subject);
+  return own.length ? own.reduce((sum, n) => sum + (n.mastery_score || 0), 0) / own.length : 0;
+}
