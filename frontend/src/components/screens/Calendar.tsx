@@ -45,6 +45,16 @@ function dateKey(d: Date) {
  * Agenda, Month, Week and Semester). While the first load is in flight it
  * shows a skeleton; a failed first load shows a banner with a retry.
  */
+/**
+ * One CSV cell. Text a spreadsheet would run as a formula (it starts with
+ * `=`, `+`, `-`, `@`, a tab or a carriage return) gets a leading apostrophe,
+ * so it opens as the text the student typed (OWASP, CSV injection).
+ */
+function csvCell(value: string): string {
+  const text = /^[=+\-@\t\r]/.test(value) ? `'${value}` : value;
+  return `"${text.replace(/"/g, '""')}"`;
+}
+
 export function Calendar() {
   const router = useRouter();
   const search = useSearchParams();
@@ -184,7 +194,7 @@ export function Calendar() {
       ["Title", "Course", "Type", "Due Date", "Notes"],
       ...ids.map(a => [a.title, a.course_code || a.course_name || "", a.assignment_type || "", a.due_date || "", a.notes || ""]),
     ];
-    const csv = rows.map(r => r.map(cell => `"${String(cell).replace(/"/g, '""')}"`).join(",")).join("\n");
+    const csv = rows.map(r => r.map(cell => csvCell(String(cell))).join(",")).join("\n");
     const blob = new Blob([csv], { type: "text/csv" });
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");

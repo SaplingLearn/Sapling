@@ -220,6 +220,41 @@ describe("Calendar — Export as CSV", () => {
     }
   });
 
+  it("text a spreadsheet would run as a formula is exported as text; a date and plain text are untouched", async () => {
+    vi.mocked(getAllAssignments).mockResolvedValueOnce({
+      assignments: [
+        { id: "a-formula", title: '=HYPERLINK("https://example.test","Click")', course_code: "+CS101", due_date: "2026-03-25", assignment_type: "@type", notes: "-1 point if late" },
+        { id: "a-plain", title: "Problem Set 4", course_code: "MATH210", due_date: null, assignment_type: "homework", notes: "\tindented" },
+      ],
+    } as never);
+    const createObjectURL = vi.fn<(blob: Blob) => string>(() => "blob:calendar-csv");
+    vi.stubGlobal("URL", class extends URL {
+      static createObjectURL = createObjectURL;
+      static revokeObjectURL = vi.fn();
+    });
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    try {
+      render(<Calendar />);
+      await screen.findByText("Problem Set 4");
+      fireEvent.click(screen.getByRole("button", { name: "csv" }));
+
+      const blob = createObjectURL.mock.calls[0][0] as Blob;
+      const csv = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result));
+        reader.onerror = () => reject(reader.error);
+        reader.readAsText(blob);
+      });
+      expect(csv.split("\n").slice(1)).toEqual([
+        `"'=HYPERLINK(""https://example.test"",""Click"")","'+CS101","'@type","2026-03-25","'-1 point if late"`,
+        `"Problem Set 4","MATH210","homework","","'\tindented"`,
+      ]);
+    } finally {
+      click.mockRestore();
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("with nothing on the calendar it says so and downloads nothing", async () => {
     const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
     try {
