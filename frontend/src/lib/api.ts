@@ -10,7 +10,7 @@ import type {
   AdminAccountsMeta, AdminSeedAccountResult, AdminWipeAccountResult,
   AdminCopyAccountResult, AccountCopyDirection, AdminAccountSummary, AdminCopyPreview,
   Note, LinkedConcept,
-  GraphUpdate, MasteryChange,
+  GraphUpdate, MasteryChange, GraphMasteryEvent,
   AnalyticsBucket, LlmCostGroupBy,
   UsageSummaryData, UsageByUserData, LlmCostData, ErrorsPageData,
   PublicRoom,
@@ -159,10 +159,9 @@ export const joinWaitlistFromPending = (token: string) =>
     body: JSON.stringify({ token }),
   });
 
-// Graph
-export const getGraph = (userId: string, semester?: string) =>
-  fetchJSON<{ nodes: any[]; edges: any[]; stats: any }>(
-    `/api/graph/${userId}${semester ? `?semester=${encodeURIComponent(semester)}` : ""}`,
+export const getGraph = (userId: string, semester?: string, recent = false) =>
+  fetchJSON<{ nodes: any[]; edges: any[]; stats: any; recent_progress?: GraphMasteryEvent[] | null }>(
+    `/api/graph/${userId}${semester ? `?semester=${encodeURIComponent(semester)}` : ""}${recent ? (semester ? "&recent=true" : "?recent=true") : ""}`,
   );
 
 export const getRecommendations = (userId: string, semester?: string) =>

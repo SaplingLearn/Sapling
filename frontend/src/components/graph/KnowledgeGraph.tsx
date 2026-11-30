@@ -85,6 +85,8 @@ type Props = {
   width?: number;
   height?: number;
   highlightId?: string;
+  focusNodeId?: string;
+  masteryPulses?: import("./masteryPulses").MasteryPulses;
   onNodeClick?: (n: GraphNode) => void;
   /** 2D only: top offset of the zoom stack, for a host that puts its own
    *  control (the Tree's Fullscreen icon) in the corner above it. */
@@ -95,7 +97,7 @@ type Props = {
   /** 2D legible: course focus / hover / zoom, wired to the host's course key. */
   focusCourseId?: string | null;
   onHoverCourse?: (courseId: string | null) => void;
-  zoomRequest?: { courseId: string | null; seq: number } | null;
+  zoomRequest?: { courseId: string | null; nodeId?: string; seq: number } | null;
 };
 
 const TIERS: MasteryTier[] = ["mastered", "learning", "struggling", "unexplored"];

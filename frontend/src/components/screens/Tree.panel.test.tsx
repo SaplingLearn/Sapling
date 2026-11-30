@@ -37,15 +37,24 @@ vi.mock("../graph/KnowledgeGraph", () => ({
     onNodeClick,
     highlightId,
     focusCourseId,
+    focusNodeId,
+    zoomRequest,
+    masteryPulses,
   }: {
     nodes: GraphNode[];
     onNodeClick?: (n: GraphNode) => void;
     highlightId?: string;
     focusCourseId?: string | null;
+    focusNodeId?: string;
+    zoomRequest?: { nodeId?: string } | null;
+    masteryPulses?: ReadonlyMap<string, unknown>;
   }) => (
     <div
       data-testid="stub-graph"
       data-highlight={highlightId ?? ""}
+      data-focus-node={focusNodeId}
+      data-zoom-node={zoomRequest?.nodeId}
+      data-new-concepts={masteryPulses && [...masteryPulses.keys()].join(",")}
       data-focus-course={focusCourseId === undefined ? "undefined" : String(focusCourseId)}
     >
       {nodes.map((n) => (
@@ -185,8 +194,73 @@ describe("loading", () => {
     expect(await screen.findByTestId("stub-graph")).toBeInTheDocument();
     expect(screen.queryByTestId("stub-skeleton")).not.toBeInTheDocument();
     expect(screen.getByTestId("graph-fullscreen")).toBeInTheDocument();
-    expect(mockedGraph).toHaveBeenCalledWith("u1", undefined);
+    expect(mockedGraph).toHaveBeenCalledWith("u1", undefined, true);
     expect(mockedSessions).toHaveBeenCalledWith("u1", 50);
+  });
+});
+
+describe("recent progress", () => {
+  it("groups changes by course and routes new gains and drops to useful follow-ups", async () => {
+    const graph = await getGraph("u1");
+    const { courses } = await getCourses("u1");
+    const math = { ...courses[0], course_id: "course-math210", course_code: "MATH210", course_name: "Linear Algebra" };
+    mockedCourses.mockResolvedValue({ courses: [...courses, math] });
+    const timestamp = new Date().toISOString();
+    mockedGraph.mockResolvedValue({
+      ...graph,
+      nodes: graph.nodes.map(node => node.id === LOOPS ? { ...node, course_id: math.course_id } : node),
+      recent_progress: [
+        { node_id: RECURSION, created_at: timestamp, delta: 0.12 },
+        { node_id: LOOPS, created_at: timestamp, delta: -0.05 },
+      ],
+    });
+    const user = userEvent.setup();
+    const view = renderTree();
+    const group = await screen.findByRole("region", { name: "CS101" });
+    expect(within(group).getByRole("heading", { name: "CS101" })).toBeInTheDocument();
+    expect(screen.getByTestId("stub-graph")).toHaveAttribute("data-new-concepts", `${RECURSION},${LOOPS}`);
+    await user.click(within(group).getByRole("button", { name: "Practice concept: Recursion" }));
+    expect(push).toHaveBeenLastCalledWith(expect.stringContaining(`concept=${RECURSION}`));
+    const mathGroup = screen.getByRole("region", { name: "MATH210" });
+    expect(within(mathGroup).getByRole("heading", { name: "MATH210" })).toBeInTheDocument();
+    await user.click(within(mathGroup).getByRole("button", { name: "Review with tutor: Loops" }));
+    expect(push).toHaveBeenLastCalledWith(expect.stringContaining("topic=Loops"));
+    view.unmount();
+
+    renderTree();
+    await screen.findByRole("region", { name: "CS101" });
+    expect(screen.getByTestId("stub-graph")).toHaveAttribute("data-new-concepts", "");
+  });
+
+  it("opens on recorded changes, focuses the selected concept, and explains the change", async () => {
+    const graph = await getGraph("u1");
+    mockedGraph.mockResolvedValue({
+      ...graph,
+      edges: [{ source: RECURSION, target: POINTERS, strength: 1 }],
+      recent_progress: [{ node_id: RECURSION, created_at: new Date().toISOString(), delta: 0.12, reason: "Explained the base case." }],
+    });
+    const user = userEvent.setup();
+    renderTree();
+    const progress = await screen.findByRole("region", { name: "Recent mastery changes" });
+    await user.click(within(progress).getByTestId(`tree-progress-concept-${RECURSION}`));
+    const map = screen.getByTestId("stub-graph");
+    expect(map).toHaveAttribute("data-zoom-node", RECURSION);
+    expect(map).toHaveAttribute("data-focus-node", RECURSION);
+    expect(graphNodeIds()).toContain(POINTERS);
+    const panel = screen.getByRole("complementary");
+    expect(panel).toHaveTextContent("Mastery increased by 12 points");
+    expect(panel).toHaveTextContent("Explained the base case.");
+    await user.click(within(panel).getByText("Connected concepts (1)"));
+    await user.click(within(panel).getByRole("button", { name: "Pointers" }));
+    expect(map).toHaveAttribute("data-zoom-node", POINTERS);
+    expect(panel).not.toHaveTextContent("Explained the base case.");
+
+    await user.click(within(progress).getByRole("radio", { name: "Yesterday" }));
+    expect(screen.getByRole("status")).toHaveTextContent("No mastery changes yesterday.");
+    await user.click(screen.getByRole("button", { name: "View last 7 days" }));
+    expect(screen.getByRole("radio", { name: "Last 7 days" })).toBeChecked();
+    await user.click(screen.getByRole("radio", { name: "Full map" }));
+    expect(screen.queryByRole("region", { name: "Recent mastery changes" })).not.toBeInTheDocument();
   });
 });
 

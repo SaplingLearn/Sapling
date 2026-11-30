@@ -4,8 +4,11 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { TopBar } from "../TopBar";
 import { Icon } from "../Icon";
 import { useScrollLock } from "@/lib/useScrollLock";
-import { FilterPills } from "@/components/ui";
+import { FilterPills, SegmentedControl } from "@/components/ui";
 import { KnowledgeGraph } from "../graph/KnowledgeGraph";
+import { newMasteryPulses, progressCursor, type MasteryPulses } from "../graph/masteryPulses";
+import { GraphRecentProgress } from "../graph/GraphRecentProgress";
+import { masteryChangeLabel, recentConceptChanges, type ConceptChange, type ProgressRange } from "../graph/recentProgress";
 import { useGraphSize } from "../graph/useGraphSize";
 import { FullHeightScreen } from "../FullHeightScreen";
 import { GraphPanelSkeleton } from "../Skeleton";
@@ -16,13 +19,13 @@ import { getGraph, getCourses, getSessions, addGraphNode, deleteGraphNode, type 
 import { CoursesKey, courseProgressFor } from "../graph/CoursesKey";
 import { useToast } from "../ToastProvider";
 import { useConfirm, type ConfirmHandle } from "@/lib/useConfirm";
-import type { GraphNode as ApiNode, GraphEdge as ApiEdge } from "@/lib/types";
+import type { GraphNode as ApiNode, GraphEdge as ApiEdge, GraphMasteryEvent } from "@/lib/types";
 import { apiToGraphNode, learnHrefForNode, type GraphNode, type GraphEdge } from "@/lib/data";
 import { buildQuizHref } from "@/lib/quiz/source";
 import { listAttempts } from "@/lib/quiz/api";
 import { relativeStudied } from "@/lib/quiz/relativeTime";
 import type { AttemptSummary } from "@/lib/quiz/types";
-import { deleteButtonStyle, highlightIdFor, selectedCourseIdOf } from "./treeHelpers";
+import { connectedConcepts, defaultGraphMode, deleteButtonStyle, highlightIdFor, selectedCourseIdOf } from "./treeHelpers";
 import { TIER_COLOR } from "@/lib/mastery";
 
 type Tier = "all" | "mastered" | "learning" | "struggling" | "unexplored";
@@ -80,6 +83,11 @@ export function Tree() {
   const [tier, setTier] = React.useState<Tier>("all");
   const [query, setQuery] = React.useState("");
   const [selected, setSelected] = React.useState<GraphNode | null>(null);
+  const [progressMode, setProgressMode] = React.useState<"recent" | "map" | null>(null);
+  const [range, setRange] = React.useState<ProgressRange>("week");
+  const progressVisit = React.useRef(new Map<string, number>());
+  const [pulses, setPulses] = React.useState<MasteryPulses>(() => new Map());
+  const [progressEvents, setProgressEvents] = React.useState<GraphMasteryEvent[] | null>(null);
   const [fullscreen, setFullscreen] = React.useState(false);
 
   // Measured before the first paint; the graph waits for it (`useGraphSize`).
@@ -108,9 +116,10 @@ export function Tree() {
 
   const load = React.useCallback(async () => {
     if (!userId) return;
+    const requestedAt = new Date();
     try {
       const [graphRes, coursesRes, sessionsRes] = await Promise.all([
-        getGraph(userId, activeSemester || undefined),
+        getGraph(userId, activeSemester || undefined, true),
         getCourses(userId),
         getSessions(userId, 50).catch(() => ({ sessions: [] })),
       ]);
@@ -125,6 +134,17 @@ export function Tree() {
           relationship_type: e.relationship_type,
         })),
       );
+      const { key, since } = progressCursor(userId, activeSemester, requestedAt);
+      if (!progressVisit.current.has(key)) progressVisit.current.set(key, since);
+      setProgressEvents(graphRes.recent_progress ?? null);
+      setPulses(newMasteryPulses(graphRes.recent_progress ?? [], progressVisit.current.get(key) ?? since, Date.now()));
+      if (graphRes.recent_progress) {
+        try {
+          window.localStorage.setItem(key, String(requestedAt.getTime()));
+        } catch {
+          // A blocked browser store leaves this visit's cues intact.
+        }
+      }
       setSessions(sessionsRes.sessions || []);
     } catch (err) {
       console.error("tree load failed", err);
@@ -209,16 +229,7 @@ export function Tree() {
     if (target) setSelected(target);
   }, [suggest, nodes]);
 
-  // `?node=<id>` focus (#537 §6): select that node exactly as a tap would, so
-  // the detail panel opens on desktop and the bottom sheet slides up on mobile
-  // off the same `selected` state. That IS the whole focus gesture — neither
-  // graph renderer exposes a camera, only `highlightId` (a paint), so there is
-  // nothing here to centre on. An unknown id is ignored in silence: a student
-  // returning from a quiz on a concept they have since deleted should land on
-  // an ordinary tree, not an error.
-  // Applied once per param VALUE, unlike `?suggest=`: a graph reload (add or
-  // delete a concept) rebuilds `nodes`, and re-opening a panel the student
-  // deliberately closed would be a haunting.
+  // Apply a quiz return link once so later graph reloads don't reopen the panel.
   const focusApplied = React.useRef<string | null>(null);
   React.useEffect(() => {
     if (!focusNodeId || !nodes.length) return;
@@ -227,6 +238,7 @@ export function Tree() {
     if (!target) return;
     focusApplied.current = focusNodeId;
     setSelected(target);
+    setZoomRequest(previous => ({ courseId: target.course_id, nodeId: target.id, seq: (previous?.seq ?? 0) + 1 }));
   }, [focusNodeId, nodes]);
 
   useScrollLock(fullscreen);
@@ -251,7 +263,7 @@ export function Tree() {
   );
   // Picking a course in the key centres the graph on it and fades the other
   // courses behind it (they stay on the map); picking it again zooms back out.
-  const [zoomRequest, setZoomRequest] = React.useState<{ courseId: string | null; seq: number } | null>(null);
+  const [zoomRequest, setZoomRequest] = React.useState<{ courseId: string | null; nodeId?: string; seq: number } | null>(null);
   const pickCourse = (courseId: string) => {
     const next = courseFilter === courseId ? "all" : courseId;
     setCourseFilter(next);
@@ -338,14 +350,47 @@ export function Tree() {
     }
   });
 
+  const { recent, inRange } = React.useMemo(() => {
+    const today = new Date();
+    const events = progressEvents ?? [];
+    const recent = recentConceptChanges(events, nodes, "week", today);
+    return { recent, inRange: range === "week" ? recent : recentConceptChanges(events, nodes, range, today) };
+  }, [nodes, progressEvents, range]);
+  const mode = progressMode ?? defaultGraphMode(recent.length, focusNodeId, suggest);
+  const visibleNodesById = new Map(filteredNodes.map(node => [node.id, node]));
+  const progress = inRange.filter(({ node }) => (
+    visibleNodesById.has(node.id) && (courseFilter === "all" || node.course_id === courseFilter)
+  ));
+  const connected = connectedConcepts(selected?.id, filteredEdges, visibleNodesById);
+  const selectedChange = (mode === "recent" ? inRange : recent).find(change => change.node.id === selected?.id);
+
+  const closeDetails = () => {
+    setSelected(null);
+    if (zoomRequest?.nodeId) setZoomRequest(null);
+  };
+  const focusConcept = (node: GraphNode) => {
+    setSelected(node);
+    setZoomRequest(previous => ({ courseId: node.course_id, nodeId: node.id, seq: (previous?.seq ?? 0) + 1 }));
+  };
+  const changeMode = (next: "recent" | "map") => {
+    setProgressMode(next);
+    if (next === "map" && zoomRequest?.nodeId) {
+      setSelected(null);
+      setZoomRequest({ courseId: selectedCourseIdOf(courseFilter), seq: zoomRequest.seq + 1 });
+    }
+  };
+
   const detailPanel = selected && (
     <NodeDetailPanel
       node={selected}
       del={del}
+      change={selectedChange ?? null}
+      connected={connected}
+      onFocusConcept={focusConcept}
       attempts={attempts}
       recentQuizzes={recentQuizzes}
       sessions={sessionsForSelected}
-      onClose={() => setSelected(null)}
+      onClose={closeDetails}
       onLearn={onLearn}
       onQuiz={onQuiz}
       onOpenSession={(id) => router.push(`/learn?resume=${encodeURIComponent(id)}`)}
@@ -370,6 +415,12 @@ export function Tree() {
         data-testid="tree-toolbar"
         className="py-3.5 px-8 flex gap-2.5 border-b border-b-border flex-wrap items-center shrink-0"
       >
+        <SegmentedControl
+          options={[{ value: "recent", label: "Recent progress" }, { value: "map", label: "Full map" }]}
+          value={mode}
+          onChange={changeMode}
+          ariaLabel="Knowledge graph view"
+        />
         <div className="relative flex-[0_1_220px]">
           <input
             value={query}
@@ -411,6 +462,22 @@ export function Tree() {
       </div>
 
 
+      {mode === "recent" && !loading && (
+        <GraphRecentProgress
+          key={range}
+          changes={progress}
+          courses={courses}
+          pulses={pulses}
+          range={range}
+          selectedId={selectedChange?.node.id}
+          unavailable={progressEvents === null}
+          onRange={setRange}
+          onSelect={change => focusConcept(change.node)}
+          onReview={onLearn}
+          onPractice={onQuiz}
+        />
+      )}
+
       {/* The graph row absorbs whatever `<main>` has left after the TopBar and
           the filter row. `flex: 1` + `minHeight: 0` rather than a viewport
           subtraction: this row's child is the ResizeObserver target whose
@@ -429,7 +496,9 @@ export function Tree() {
                 width={size.w}
                 height={size.h}
                 highlightId={highlightId}
-                onNodeClick={(n) => setSelected(n)}
+                masteryPulses={pulses}
+                focusNodeId={zoomRequest?.nodeId === selected?.id ? selected?.id : undefined}
+                onNodeClick={setSelected}
                 zoomControlsTop={FULLSCREEN_BTN.top + FULLSCREEN_BTN.h + 6}
                 legible
                 focusCourseId={keyHoverCourse ?? selectedCourseId}
@@ -478,7 +547,7 @@ export function Tree() {
 
       {selected && isMobile && (
         <div
-          onClick={() => setSelected(null)}
+          onClick={closeDetails}
           className="fixed inset-0 z-90 bg-[rgba(25,_37,_11,0.35)] flex flex-col justify-end"
         >
           <div
@@ -563,10 +632,13 @@ function AddConceptControl({
 /** The selected node's detail panel: the desktop `<aside>` and the mobile
  *  bottom sheet render the same content. */
 function NodeDetailPanel({
-  node, del, attempts, recentQuizzes, sessions, onClose, onLearn, onQuiz, onOpenSession,
+  node, del, change, connected, onFocusConcept, attempts, recentQuizzes, sessions, onClose, onLearn, onQuiz, onOpenSession,
 }: {
   node: GraphNode;
   del: ConfirmHandle;
+  change: ConceptChange | null;
+  connected: GraphNode[];
+  onFocusConcept: (node: GraphNode) => void;
   attempts: AttemptSummary[] | null;
   recentQuizzes: AttemptSummary[];
   sessions: Session[];
@@ -616,6 +688,25 @@ function NodeDetailPanel({
           {node.last_studied_at ? new Date(node.last_studied_at).toLocaleString() : "never"}
         </div>
       </div>
+      {change && (
+        <section aria-label="Mastery change" className="mb-4 border-l-2 border-accent pl-3">
+          <div className="text-base font-semibold">{masteryChangeLabel(change.delta)}</div>
+          <time className="text-sm text-text-dim" dateTime={change.created_at}>{new Date(change.created_at).toLocaleString()}</time>
+          {change.reason && <p className="mt-1 text-base wrap-break-word">{change.reason}</p>}
+        </section>
+      )}
+      {connected.length > 0 && (
+        <details className="mb-4 text-base">
+          <summary className="cursor-pointer font-semibold">Connected concepts ({connected.length})</summary>
+          <ul className="mt-1 list-none p-0">
+            {connected.map(concept => (
+              <li key={concept.id}>
+                <button type="button" data-testid={`tree-connected-concept-${concept.id}`} className="btn btn--link whitespace-normal text-left" onClick={() => onFocusConcept(concept)}>{concept.name}</button>
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
       <button className="btn btn--primary w-full" onClick={() => onLearn(node)}>
         <Icon name="brain" size={14} /> Learn this
       </button>

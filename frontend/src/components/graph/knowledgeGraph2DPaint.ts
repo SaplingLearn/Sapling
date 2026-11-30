@@ -20,8 +20,8 @@ export function inCourseFocus(n: Pick<GraphNode, "course_id">, focusCourseId: st
 }
 
 /** Legible focus: the hovered concept, or nobody outside legible mode. */
-export function hoverFocusId(legible: boolean, hovered: { id: string } | null): string | null {
-  return legible ? hovered?.id ?? null : null;
+export function hoverFocusId(legible: boolean, hovered: { id: string } | null, selectedId?: string): string | null {
+  return (legible ? hovered?.id : null) ?? selectedId ?? null;
 }
 
 /** The mastery the tooltip shows: a course's average, a concept's own score. */

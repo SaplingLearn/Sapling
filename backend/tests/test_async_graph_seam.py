@@ -101,6 +101,25 @@ def test_get_graph_week_delta(wire, monkeypatch, async_mode, history_rows):  # n
 
 
 @pytest.mark.parametrize("async_mode", ["off", "on"])
+def test_recent_progress_is_opt_in_and_includes_changes_outside_the_node_preview(wire, monkeypatch, async_mode):  # noqa: F811
+    from datetime import datetime, timedelta, timezone
+
+    monkeypatch.setenv("SAPLING_FLAG_ASYNC_DB_CLIENT", async_mode)
+    _seed(wire)
+    now = datetime.now(timezone.utc)
+    yesterday = {"node_id": "n1", "delta": -0.02, "created_at": (now - timedelta(days=1)).isoformat(),
+                 "reason": "Mixed up the loop bounds."}
+    today = {"node_id": "n1", "delta": 0.01, "created_at": now.isoformat(), "reason": None}
+    old = {**today, "created_at": (now - timedelta(days=9)).isoformat()}
+    wire.rows[("GET", "node_mastery_events")] = [old, yesterday, *([today] * 6), {**today, "delta": 0}]
+
+    assert "recent_progress" not in client.get("/api/graph/user_andres").json()
+    response = client.get("/api/graph/user_andres?recent=true")
+    assert response.status_code == 200, response.text
+    assert response.json()["recent_progress"] == [yesterday, *([today] * 6)]
+
+
+@pytest.mark.parametrize("async_mode", ["off", "on"])
 def test_get_graph_semester_lookup_runs_off_the_loop(wire, monkeypatch, async_mode):  # noqa: F811
     monkeypatch.setenv("SAPLING_FLAG_ASYNC_DB_CLIENT", async_mode)
     _seed(wire)

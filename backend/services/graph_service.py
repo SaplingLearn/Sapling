@@ -330,7 +330,7 @@ async def _none() -> None:
     return None
 
 
-async def aget_graph(user_id: str, semester: str | None = None) -> dict:
+async def aget_graph(user_id: str, semester: str | None = None, *, recent: bool = False) -> dict:
     """Async twin of :func:`get_graph` (#117): the same reads through the
     ``a*`` seam, the academics term lookup hopped off the loop. The user row
     is ensured first (the streak read depends on it); the five independent
@@ -346,12 +346,36 @@ async def aget_graph(user_id: str, semester: str | None = None) -> dict:
     )
     nodes = _scope_nodes(nodes_raw, allowed_course_ids)
     event_rows = await _anode_events(nodes)
-    week_deltas = _week_deltas(event_rows, _week_cutoff())
-    return _assemble_graph(
+    cutoff = _week_cutoff()
+    graph = _assemble_graph(
         user_id, enrolled_courses, allowed_course_ids, nodes, edges_raw, event_rows or [],
         user_rows,
-        week_deltas=week_deltas,
+        week_deltas=_week_deltas(event_rows, cutoff),
     )
+    if recent:
+        # Include an extra day for clients filtering by local calendar dates.
+        graph["recent_progress"] = (
+            None if event_rows is None else _recent_progress(event_rows, cutoff - timedelta(days=1))
+        )
+    return graph
+
+
+def _recent_progress(event_rows: list, cutoff: datetime) -> list[dict]:
+    changes = []
+    for event in event_rows:
+        try:
+            timestamp = _parse_event_ts(_event_ts(event))
+            delta = float(event["delta"])
+        except (AttributeError, KeyError, TypeError, ValueError):
+            continue
+        if timestamp >= cutoff and 0 < abs(delta) <= 1:
+            changes.append({
+                "node_id": event["node_id"],
+                "created_at": timestamp.isoformat(),
+                "delta": delta,
+                "reason": event.get("reason"),
+            })
+    return changes
 
 
 def _assemble_graph(

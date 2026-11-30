@@ -23,6 +23,8 @@ import {
   type GraphColorMode,
 } from "@/lib/graph/nodeStyle";
 import { nodeBlobPath, wobbleFor } from "@/lib/graph/blobShape";
+import { MasteryPulse } from "./MasteryPulse";
+import { GraphNodeHighlight } from "./GraphNodeHighlight";
 import { IS_TEST_MODE } from "@/lib/testMode";
 import {
   ANCHOR_WIDTH,
@@ -92,6 +94,8 @@ type Props = {
   height?: number;
   variant?: GraphVariant;
   highlightId?: string;
+  focusNodeId?: string;
+  masteryPulses?: import("./masteryPulses").MasteryPulses;
   onNodeClick?: (n: GraphNode) => void;
   /** Pause simulation when graph is off-screen (default: true). */
   pauseWhenOffscreen?: boolean;
@@ -126,7 +130,7 @@ type Props = {
   onHoverCourse?: (courseId: string | null) => void;
   /** Legible: zoom to a course (null = back out to the whole graph); a new
    *  `seq` asks again for the same course. */
-  zoomRequest?: { courseId: string | null; seq: number } | null;
+  zoomRequest?: { courseId: string | null; nodeId?: string; seq: number } | null;
 };
 
 // The pure node-style layer (shade, radius, tier opacity, edge width, label
@@ -411,7 +415,6 @@ function rimToRim(
 // Clearance past a node's radius: half its stroke, so the line meets the rim.
 const rimGap = (n: GraphNode) => (n.is_subject_root ? 1.25 : 0.75);
 /** The hand-drawn highlight ring is drawn at `r + 8`; its pulse is that outline scaled to `r + pad`. */
-const ringScale = (r: number, pad: number) => ((r + pad) / (r + 8)).toFixed(3);
 /**
  * Arrowhead geometry. A hand-drawn link is several units thick, so its head
  * has a fixed size in the graph's units and sits with its base on the line's
@@ -484,6 +487,8 @@ function KnowledgeGraph2DImpl({
   height = 480,
   variant = "organism",
   highlightId,
+  focusNodeId,
+  masteryPulses,
   onNodeClick,
   pauseWhenOffscreen = true,
   comparison = null,
@@ -974,7 +979,7 @@ function KnowledgeGraph2DImpl({
 
   // Legible focus: the hovered concept and its direct neighbours — from the
   // props (concept edges + the course's inner-circle links), never the sim.
-  const focusId = hoverFocusId(legible, hovered);
+  const focusId = hoverFocusId(legible, hovered, focusNodeId);
   // The same plan the simulation uses, recomputed from props for render
   // (each course's plan is remembered, so this costs only the packing).
   const planned = React.useMemo(() => {
@@ -987,8 +992,18 @@ function KnowledgeGraph2DImpl({
   // The host's key asked to zoom to a course (Dashboard: click a row).
   const zoomSeq = zoomRequest?.seq;
   const zoomCourse = zoomRequest?.courseId;
+  const zoomNode = zoomRequest?.nodeId;
+  const focusSize = React.useMemo(() => zoomNode ? { width, height } : null, [zoomNode, width, height]);
   React.useEffect(() => {
     if (zoomSeq == null) return;
+    if (zoomNode && focusSize) {
+      const node = simNodesRef.current.find(n => n.id === zoomNode);
+      if (node?.x == null || node.y == null) return;
+      const scale = Math.max(1.25, viewNowRef.current.scale);
+      viewTouchedRef.current = true;
+      easeView({ tx: focusSize.width / 2 - node.x * scale, ty: focusSize.height / 2 - node.y * scale, scale });
+      return;
+    }
     if (!zoomCourse) {
       // Zoom back out to the whole graph, as the reset button does.
       viewTouchedRef.current = false;
@@ -1014,7 +1029,7 @@ function KnowledgeGraph2DImpl({
     easeView({ tx: width / 2 - mx * scale, ty: height / 2 - my * scale, scale });
     // Only a new request zooms; layout changes alone don't re-zoom.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [zoomSeq, zoomCourse]);
+  }, [zoomSeq, zoomCourse, zoomNode, focusSize]);
   const focusSet = React.useMemo(() => {
     const set = new Set<string>();
     if (!focusId) return set;
@@ -1499,6 +1514,7 @@ function KnowledgeGraph2DImpl({
     const color = fillFor(n);
     const op = nodeOpacity(n, mastery);
     const isHl = highlightId === n.id;
+    const pulse = masteryPulses?.get(n.id);
     const isHovered = hovered?.id === n.id;
     const isPinned = isDragPinned(n);
     // The outline's irregularity follows the resting radius, so a node keeps
@@ -1548,47 +1564,11 @@ function KnowledgeGraph2DImpl({
           // A bigger, invisible hover/click target than the dot itself.
           <circle cx={0} cy={0} r={r + Math.max(4, 10 / view.scale)} fill="transparent" />
         )}
-        {isHl &&
-          (organic ? (
-            // The highlight ring follows the node's own outline and breathes:
-            // out and fainter, then back. The `<animate>` is also what the
-            // browser suite waits on to know a node is highlighted.
-            <path
-              data-testid="graph-node-highlight"
-              d={nodeBlobPath(n.id, r + 8, wobble)}
-              fill="none"
-              stroke={color}
-              strokeWidth={2}
-              opacity={0.7}
-            >
-              <animateTransform
-                attributeName="transform"
-                type="scale"
-                values={`${ringScale(r, 5)};${ringScale(r, 11)};${ringScale(r, 5)}`}
-                dur="2.4s"
-                repeatCount="indefinite"
-              />
-              <animate attributeName="opacity" values="0.7;0.4;0.7" dur="2.4s" repeatCount="indefinite" />
-            </path>
-          ) : (
-            <circle
-              data-testid="graph-node-highlight"
-              cx={0}
-              cy={0}
-              r={r + 7}
-              fill="none"
-              stroke={color}
-              strokeWidth={2}
-              opacity={0.7}
-            >
-              <animate
-                attributeName="r"
-                values={`${r + 5};${r + 11};${r + 5}`}
-                dur="2.4s"
-                repeatCount="indefinite"
-              />
-            </circle>
-          ))}
+        {pulse && <MasteryPulse key={pulse.created_at} radius={r} delta={pulse.delta} />}
+        {(isHl || focusNodeId === n.id) && (
+          <GraphNodeHighlight key={focusNodeId === n.id ? zoomSeq : undefined} id={n.id} radius={r}
+            color={color} organic={organic} wobble={wobble} once={focusNodeId === n.id} />
+        )}
         {(() => {
           const partner = !n.is_subject_root && comparisonByName.get((n.name || "").trim().toLowerCase());
           if (!partner) return null;

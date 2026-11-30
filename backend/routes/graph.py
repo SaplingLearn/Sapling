@@ -43,9 +43,11 @@ router = APIRouter()
 
 
 @router.get("/{user_id}")
-async def get_user_graph(user_id: str, request: Request, semester: str | None = Query(None)):
+async def get_user_graph(
+    user_id: str, request: Request, semester: str | None = Query(None), recent: bool = False,
+):
     await guard_off_loop(require_self, user_id, request)
-    return await aget_graph(user_id, semester)
+    return await aget_graph(user_id, semester, recent=True) if recent else await aget_graph(user_id, semester)
 
 
 @router.get("/{user_id}/recommendations")

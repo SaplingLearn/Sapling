@@ -1,3 +1,10 @@
+export interface GraphMasteryEvent {
+  node_id: string;
+  created_at: string;
+  delta: number;
+  reason?: string | null;
+}
+
 export interface GraphNode {
   id: string;
   concept_name: string;
