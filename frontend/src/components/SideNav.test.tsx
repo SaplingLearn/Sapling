@@ -22,7 +22,7 @@
 
 import React from "react";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { render, screen, cleanup, act, within } from "@testing-library/react";
+import { render, screen, cleanup, act, within, fireEvent } from "@testing-library/react";
 
 vi.mock("next/navigation", () => ({
   usePathname: vi.fn(() => "/dashboard"),
@@ -54,7 +54,7 @@ vi.mock("./Icon", () => ({
   Icon: ({ name }: { name: string }) => <span data-testid={`icon-${name}`} />,
 }));
 
-import { SideNav, SIDE_NAV_EXPANDED, SIDE_NAV_COLLAPSED } from "./SideNav";
+import { SideNav, SIDE_NAV_EXPANDED, SIDE_NAV_COLLAPSED, HOVER_OPEN_MS, HOVER_CLOSE_MS } from "./SideNav";
 import { usePathname } from "next/navigation";
 import { twStyle } from "@/test-utils/twStyle";
 
@@ -433,3 +433,84 @@ describe("SideNav — floating over the page", () => {
     expect(rail.getAttribute("data-floating")).toBe("closed");
   });
 });
+
+describe("SideNav — opens on hover", () => {
+  beforeEach(() => { vi.useFakeTimers(); });
+  afterEach(() => { vi.useRealTimers(); });
+
+  function renderRailOnly() {
+    render(<SideNav />);
+    return document.querySelector("[data-app-sidenav]") as HTMLElement;
+  }
+  const state = (rail: HTMLElement) => rail.getAttribute("data-floating");
+  const wait = (ms: number) => act(() => { vi.advanceTimersByTime(ms); });
+  const enter = (rail: HTMLElement, pointerType = "mouse") => act(() => { fireEvent.pointerEnter(rail, { pointerType }); });
+  const leave = (rail: HTMLElement, pointerType = "mouse") => act(() => { fireEvent.pointerLeave(rail, { pointerType }); });
+
+  it("a pointer resting on the rail opens it; leaving closes it after a grace", () => {
+    const rail = renderRailOnly();
+    enter(rail);
+    wait(HOVER_OPEN_MS - 1);
+    expect(state(rail)).toBe("closed");
+    wait(1);
+    expect(state(rail)).toBe("open");
+    expect(rail.style.width).toBe(`${SIDE_NAV_EXPANDED}px`);
+    // the slot keeps its width: the page beside it never moves
+    expect(twStyle(document.querySelector("[data-sidenav-slot]") as HTMLElement).width).toBe("64px");
+    leave(rail);
+    wait(HOVER_CLOSE_MS - 1);
+    expect(state(rail)).toBe("open");
+    wait(1);
+    expect(state(rail)).toBe("closed");
+  });
+
+  it("a pointer passing over does not open it, and coming back within the grace keeps it open", () => {
+    const rail = renderRailOnly();
+    enter(rail);
+    wait(HOVER_OPEN_MS / 2);
+    leave(rail);
+    wait(HOVER_OPEN_MS * 2);
+    expect(state(rail)).toBe("closed");
+    enter(rail);
+    wait(HOVER_OPEN_MS);
+    leave(rail);
+    wait(HOVER_CLOSE_MS / 2);
+    enter(rail);
+    wait(HOVER_CLOSE_MS * 2);
+    expect(state(rail)).toBe("open");
+  });
+
+  it("touch is not hover", () => {
+    const rail = renderRailOnly();
+    enter(rail, "touch");
+    wait(HOVER_OPEN_MS * 2);
+    expect(state(rail)).toBe("closed");
+  });
+
+  it("opened from the toggle, it stays open when the pointer leaves", () => {
+    const rail = renderRailOnly();
+    act(() => screen.getByRole("button", { name: "Expand sidebar" }).click());
+    leave(rail);
+    wait(HOVER_CLOSE_MS * 2);
+    expect(state(rail)).toBe("open");
+  });
+
+  it("navigating closes a hover-opened rail, and a hover still pending does not open it on the new page", () => {
+    const { rerender } = render(<SideNav />);
+    const rail = document.querySelector("[data-app-sidenav]") as HTMLElement;
+    enter(rail);
+    wait(HOVER_OPEN_MS);
+    expect(state(rail)).toBe("open");
+    mockedUsePathname.mockReturnValue("/study");
+    rerender(<SideNav />);
+    expect(state(rail)).toBe("closed");
+    // the pointer is back on the rail, then a navigation lands before the delay
+    leave(rail);
+    enter(rail);
+    mockedUsePathname.mockReturnValue("/library");
+    rerender(<SideNav />);
+    wait(HOVER_OPEN_MS * 2);
+    expect(state(rail)).toBe("closed");
+  });
+});
+
