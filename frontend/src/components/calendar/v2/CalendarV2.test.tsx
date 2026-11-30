@@ -216,8 +216,9 @@ describe("Agenda (the default)", () => {
 
   it("the header's controls are one height: the view switch's", () => {
     renderCalendar();
+    // 34px is the small Toggle's height (12px type, 5px padding, 3px track).
     for (const id of ["calendar-courses", "calendar-import-syllabus", "calendar-more"]) {
-      expect(screen.getByTestId(id).className, id).toContain("h-8.5");
+      expect(screen.getByTestId(id), id).toHaveTwStyle({ height: "34px" });
     }
   });
 
@@ -343,6 +344,18 @@ describe("an item's card and the form", () => {
     await waitFor(() => expect(screen.queryByTestId("calendar-expanded-mid2")).toBeNull());
   });
 
+  it("Semester marks the busiest week of the period it shows, not of the weeks from today", () => {
+    const may = [a("m1", "Essay", "2026-05-04", "cs"), a("m2", "Lab 9", "2026-05-05", "ma"),
+      a("m3", "Final project", "2026-05-06", "cs", "exam"), a("m4", "Quiz 9", "2026-05-07", "ma", "quiz")];
+    renderCalendar({ assignments: [...ASSIGNMENTS, ...may] });
+    fireEvent.click(screen.getByTestId("calendar-view-semester"));
+    fireEvent.click(screen.getByTestId("calendar-next"));
+    expect(screen.getByTestId("calendar-period").textContent).toBe("Mar 30 – May 24");
+    const heads = within(screen.getByRole("table", { name: "Week by week" })).getAllByTestId("calendar-week-load");
+    expect(heads.filter((h) => h.textContent?.includes(VIEWS_COPY.busiest)).map((h) => h.textContent)).toEqual([expect.stringContaining("4 due")]);
+    expect(screen.getByTestId("calendar-busiest").textContent).toContain(CALENDAR_COPY.busiest("May 4 – 10"));
+  });
+
   it("an Agenda row's Edit makes the row the form; Escape leaves editing, then closes the row", async () => {
     renderCalendar();
     fireEvent.click(within(screen.getByTestId("calendar-item-hw7")).getByRole("button", { name: /HW 7/ }));
@@ -350,8 +363,11 @@ describe("an item's card and the form", () => {
     fireEvent.click(within(open).getByTestId("calendar-card-edit"));
     const field = await within(open).findByTestId("calendar-field-title");
     expect((field as HTMLInputElement).value).toBe("HW 7");
+    await waitFor(() => expect(document.activeElement).toBe(field));
     fireEvent.keyDown(field, { key: "Escape" });
     await waitFor(() => expect(within(open).queryByTestId("calendar-field-title")).toBeNull());
+    // Edit comes back only once the form has left; focus waits for it
+    await waitFor(() => expect(document.activeElement).toBe(within(open).getByTestId("calendar-card-edit")));
     fireEvent.keyDown(within(open).getByTestId("calendar-card-edit"), { key: "Escape" });
     await waitFor(() => expect(screen.queryByTestId("calendar-expanded-hw7")).toBeNull());
   });
@@ -461,6 +477,43 @@ describe("an item's card and the form", () => {
     await new Promise((r) => setTimeout(r, 80));
     expect(document.activeElement).not.toBe(first);
     expect(within(screen.getByTestId("calendar-popover")).getByTestId("calendar-card-title").textContent).toBe("Quiz 4");
+  });
+
+  it("a delete that finishes after another item opened leaves that item's card open and its focus alone", async () => {
+    renderCalendar();
+    let finish!: (v: { deleted: boolean }) => void;
+    api.deleteAssignment.mockImplementationOnce(() => new Promise((r) => { finish = r; }));
+    openCard("hw7");
+    fireEvent.click(await screen.findByTestId("calendar-card-edit"));
+    fireEvent.click(await screen.findByTestId("calendar-card-delete"));
+    await act(async () => { fireEvent.click(screen.getByTestId("calendar-card-delete")); });
+    expect(api.deleteAssignment).toHaveBeenCalledWith("hw7", "u1");
+    // still deleting: the student opens Quiz 4
+    fireEvent.click(screen.getByTestId("calendar-pill-q4"));
+    const card = await screen.findByTestId("calendar-popover");
+    expect(within(card).getByTestId("calendar-card-title").textContent).toBe("Quiz 4");
+    const focused = document.activeElement;
+    await act(async () => { finish({ deleted: true }); });
+    await new Promise((r) => setTimeout(r, 80));
+    expect(within(screen.getByTestId("calendar-popover")).getByTestId("calendar-card-title").textContent).toBe("Quiz 4");
+    expect(document.activeElement).toBe(focused);
+  });
+
+  it("Escape in an open dropdown closes the list, not the side panel holding it", async () => {
+    const undated = { ...a("read", "Reading response", "", "cs"), due_date: null } as unknown as Assignment;
+    renderCalendar({ assignments: [...ASSIGNMENTS, undated] });
+    fireEvent.click(within(screen.getByTestId("calendar-undated")).getByRole("button", { name: /Set a date for Reading response/ }));
+    const panel = screen.getByTestId("calendar-panel");
+    const type = within(panel).getByTestId("calendar-field-type");
+    fireEvent.click(type);
+    const list = within(panel).getByRole("listbox");
+    fireEvent.keyDown(list, { key: "Escape" });
+    expect(within(panel).queryByRole("listbox")).toBeNull();
+    expect(screen.getByTestId("calendar-panel")).toBe(panel);
+    expect(document.activeElement).toBe(type);
+    // with no list open, Escape closes the panel as before
+    fireEvent.keyDown(type, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByTestId("calendar-panel")).toBeNull());
   });
 
   it("Add to Google is Google's G in the card's header; once sent it shows a tick and says On Google Calendar", async () => {

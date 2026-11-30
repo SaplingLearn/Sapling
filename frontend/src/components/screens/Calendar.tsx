@@ -116,11 +116,13 @@ export function Calendar() {
       const [a, c, s] = await Promise.all([
         getAllAssignments(userId),
         getCourses(userId),
-        getCalendarStatus(userId).catch(() => ({ connected: false })),
+        // A failed status read is "unknown", not "disconnected": a refresh
+        // keeps the last answer (a first load stays at the default, off).
+        getCalendarStatus(userId).catch(() => null),
       ]);
       setAssignments(a.assignments || []);
       setCourses(c.courses || []);
-      setGoogleConnected(Boolean(s.connected));
+      if (s) setGoogleConnected(Boolean(s.connected));
       setLoadError(null);
       hasLoadedRef.current = true;
     } catch (err) {

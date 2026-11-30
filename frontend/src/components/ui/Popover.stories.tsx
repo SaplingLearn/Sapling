@@ -36,7 +36,7 @@ const meta = {
     docs: {
       description: {
         component:
-          "A small card that opens beside the thing it is about, like a calendar event's details (Radix Popover: not modal, Escape or a press outside closes it, it flips to stay on screen, it grows out of its anchor). For a menu of actions use `Menu`; for a panel over the page use `Sheet`; for a decision that blocks the page use `Dialog`.",
+          "A small card that opens beside the thing it is about, like a calendar event's details. It is Radix's Popover: not modal, Escape or a press outside closes it, it flips to stay on screen and grows out of its anchor. For a menu of actions use `Menu`; for a panel over the page use `Sheet`; for a decision that blocks the page use `Dialog`.",
       },
     },
   },

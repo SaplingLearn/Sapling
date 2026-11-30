@@ -177,9 +177,10 @@ function MiniMonth({ today, items, onPick }: { today: Date; items: CalItem[]; on
   );
 }
 
-/** The heaviest week ahead, in one quiet line (like the Google status). */
-function BusiestCard({ items, today }: { items: CalItem[]; today: Date }) {
-  const busy = busiestWeek(items, today);
+/** The heaviest week in one quiet line (like the Google status): from this
+ *  week on in the Agenda, or within the period the Semester view shows. */
+function BusiestCard({ items, from, weeks }: { items: CalItem[]; from: Date; weeks?: number }) {
+  const busy = busiestWeek(items, from, weeks);
   if (!busy) return null;
   return (
     <p className="m-0 px-1 text-sm leading-normal text-text-dim" data-testid="calendar-busiest">
@@ -282,11 +283,16 @@ function AgendaDetails({ item, userId, courses, today, googleConnected, onClose,
  *  place) or the side-panel form (`edit`, ItemPanel) for an undated item or a
  *  new date (id null). */
 function useOpenItem(all: CalItem[], undated: CalItem[]) {
-  const [open, setOpen] = React.useState<{ id: string | null; mode: "peek" | "expand" | "edit"; from: HTMLElement | null } | null>(null);
+  type Open = { id: string | null; mode: "peek" | "expand" | "edit"; from: HTMLElement | null };
+  const [open, setOpenState] = React.useState<Open | null>(null);
+  // What is open as of the last call, not the last render: a close that
+  // arrives after another item opened (in the same tick) must see it.
+  const current = React.useRef<Open | null>(null);
+  const setOpen = (next: Open | null) => { current.current = next; setOpenState(next); };
   const opener = React.useRef<HTMLElement | null>(null);
   const item = open?.id ? all.find((i) => i.id === open.id) ?? undated.find((i) => i.id === open.id) ?? null : null;
   const gone = !!open?.id && !item;
-  React.useEffect(() => { if (gone) setOpen(null); }, [gone]);
+  React.useEffect(() => { if (gone) { current.current = null; setOpenState(null); } }, [gone]);
   // Focus goes back to the opener a frame after closing; a calendar that
   // unmounts first cancels it, so it never lands in whatever comes next.
   const refocus = React.useRef<number | null>(null);
@@ -299,14 +305,18 @@ function useOpenItem(all: CalItem[], undated: CalItem[]) {
     if (refocus.current != null) { cancelAnimationFrame(refocus.current); refocus.current = null; }
     opener.current = from ?? null;
     const mode = !it || it.undated ? "edit" : inline ? "expand" : "peek";
-    setOpen((o) => (mode === "expand" && o?.mode === "expand" && o.id === it?.id ? null : { id: it?.id ?? null, mode, from: from ?? null }));
+    const o = current.current;
+    setOpen(mode === "expand" && o?.mode === "expand" && o.id === it?.id ? null : { id: it?.id ?? null, mode, from: from ?? null });
   };
   /** `refocusOpener` false: closed by a press elsewhere; focus stays where it
-   *  went. `id`: the item whose card is closing. A press on another item opens
-   *  that one BEFORE the old card's press-outside close arrives (Radix fires it
-   *  after the click), so a close for an item no longer open is ignored. */
+   *  went. `id`: the item whose card is closing. A close for an item no longer
+   *  open does nothing at all (not even move focus): a press on another item
+   *  opens it BEFORE the old card's press-outside close arrives (Radix fires it
+   *  after the click), and a save or delete can finish after another item
+   *  opened. */
   const closeItem = (refocusOpener = true, id?: string) => {
-    setOpen((o) => (id && o && o.id !== id ? o : null));
+    if (id && current.current?.id !== id) return;
+    setOpen(null);
     if (refocus.current != null) cancelAnimationFrame(refocus.current);
     refocus.current = null;
     if (!refocusOpener) return;
@@ -433,7 +443,7 @@ export function CalendarV2(props: CalendarV2Props) {
                     <AgendaView earlier={agenda.earlier} groups={agenda.groups} undated={undatedShown} {...agendaProps} />
                     <aside className={styles.rail} aria-label="At a glance">
                       <MiniMonth today={today} items={items} onPick={pickDay} />
-                      <BusiestCard items={items} today={today} />
+                      <BusiestCard items={items} from={today} />
                       <GoogleStatus connected={props.googleConnected} assignments={props.assignments} onConnect={props.onConnectGoogle} />
                     </aside>
                   </div>
@@ -446,8 +456,8 @@ export function CalendarV2(props: CalendarV2Props) {
               {view === "semester" && (
                 <>
                   <SemesterView weeks={SEMESTER_WEEKS} loads={weekLoads(semStart, SEMESTER_WEEKS, items)}
-                    lanes={semesterLanes(items, semStart, SEMESTER_WEEKS)} today={today} heavyStart={busiestWeek(items, today)?.start ?? null} onOpen={itemProps.onOpen} />
-                  <BusiestCard items={items} today={today} />
+                    lanes={semesterLanes(items, semStart, SEMESTER_WEEKS)} today={today} heavyStart={busiestWeek(items, semStart, SEMESTER_WEEKS)?.start ?? null} onOpen={itemProps.onOpen} />
+                  <BusiestCard items={items} from={semStart} weeks={SEMESTER_WEEKS} />
                 </>
               )}
             </div>
@@ -458,11 +468,11 @@ export function CalendarV2(props: CalendarV2Props) {
       {peeking && openItemNow && (
         <ItemPopover key={openItemNow.id} item={openItemNow} anchor={anchor} userId={userId} courses={props.courses} today={today}
           googleConnected={props.googleConnected} onClose={(how) => closeItem(how !== "outside", openItemNow.id)}
-          onChanged={(closed) => { props.onReload(); if (closed) closeItem(); }} />
+          onChanged={(closed) => { props.onReload(); if (closed) closeItem(true, openItemNow.id); }} />
       )}
       {editing && (
         <ItemPanel item={openItemNow} userId={userId} courses={props.courses} today={today} onClose={closeItem}
-          onChanged={(closed) => { props.onReload(); if (closed) closeItem(); }} />
+          onChanged={(closed) => { props.onReload(); if (closed) closeItem(true, openItemNow?.id); }} />
       )}
     </>
   );

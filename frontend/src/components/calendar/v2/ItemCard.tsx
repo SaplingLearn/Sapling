@@ -337,18 +337,25 @@ export function ItemCard({ item, userId, courses, today, googleConnected, onChan
   const [draft, setDraft] = React.useState<Draft>(() => draftOf(item, courses, today));
   const set = <K extends keyof Draft>(k: K) => (v: Draft[K]) => setDraft((d) => ({ ...d, [k]: v }));
   // Each switch removes the control just used: focus moves to the title
-  // field, or back to Edit.
-  const titleField = React.useRef<HTMLInputElement>(null);
-  const editButton = React.useRef<HTMLButtonElement>(null);
-  const switched = React.useRef(false);
+  // field, or back to Edit. The swapped body waits for the old one to leave
+  // (AnimatePresence "wait"), so the target may mount after the switch: the
+  // request stays pending until it does (a callback ref), or is met at once
+  // when the target is already there (Edit in the card's header).
+  const pending = React.useRef<"title" | "edit" | null>(null);
+  const targets = React.useRef<{ title: HTMLInputElement | null; edit: HTMLButtonElement | null }>({ title: null, edit: null });
+  const arrived = (k: "title" | "edit", el: HTMLElement | null) => {
+    if (el && pending.current === k) { pending.current = null; el.focus(); }
+  };
+  const titleField = React.useCallback((el: HTMLInputElement | null) => { targets.current.title = el; arrived("title", el); }, []);
+  const editButton = React.useCallback((el: HTMLButtonElement | null) => { targets.current.edit = el; arrived("edit", el); }, []);
   React.useEffect(() => {
-    if (!switched.current) return;
-    switched.current = false;
-    (editing ? titleField.current : editButton.current)?.focus();
+    const k = pending.current;
+    const el = k && targets.current[k];
+    if (el && el.isConnected) { pending.current = null; el.focus(); }
   }, [editing]);
-  const startEdit = () => { setDraft(draftOf(item, courses, today)); switched.current = true; setEditing(true); };
-  const { saving, error, save, reset } = useSave(userId, item, () => { onChanged(false); switched.current = true; setEditing(false); });
-  const stopEdit = () => { reset(); switched.current = true; setEditing(false); };
+  const startEdit = () => { setDraft(draftOf(item, courses, today)); pending.current = "title"; setEditing(true); };
+  const { saving, error, save, reset } = useSave(userId, item, () => { onChanged(false); pending.current = "edit"; setEditing(false); });
+  const stopEdit = () => { reset(); pending.current = "edit"; setEditing(false); };
   React.useImperativeHandle(control, () => ({ editing, stopEdit }));
   const del = useDeleteItem(userId, item, () => onChanged(true));
   const [sent, setSent] = React.useState(false);
