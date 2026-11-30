@@ -24,6 +24,7 @@ import {
 } from "@/lib/graph/nodeStyle";
 import { nodeBlobPath, wobbleFor } from "@/lib/graph/blobShape";
 import { IS_TEST_MODE } from "@/lib/testMode";
+import { bleedBox, NO_BLEED, type Bleed } from "./bleed";
 import { GraphZoomControls } from "./GraphZoomControls";
 import {
   ANCHOR_WIDTH,
@@ -115,9 +116,10 @@ type Props = {
   /** Top offset of the zoom stack (default 12, flush with the corner). */
   zoomControlsTop?: number;
   /** Render the zoom controls into this element (a host-placed bar) instead
-   *  of the graph's corner; `zoomControlsExtra` follows them there. */
+   *  of the graph's corner. */
   zoomControlsSlot?: HTMLElement | null;
-  zoomControlsExtra?: React.ReactNode;
+  /** Draw past the box on each side (`./bleed`). */
+  bleed?: Bleed;
   /**
    * Obsidian-style legibility (preview only for now): hovering a concept
    * fades everything but it and its neighbours, concept labels fade in with
@@ -498,7 +500,7 @@ function KnowledgeGraph2DImpl({
   colorMode = "course",
   zoomControlsTop = 12,
   zoomControlsSlot,
-  zoomControlsExtra,
+  bleed = NO_BLEED,
   legible = false,
   focusCourseId = null,
   onHoverCourse,
@@ -1085,8 +1087,9 @@ function KnowledgeGraph2DImpl({
   }, [nodes]);
 
   // Constrain the pan/zoom transform so the graph can't be dragged off into
-  // empty space: the content's bounding box stays inside the window, or — when
-  // it's larger than the window — always covers it. Applied on pan and zoom.
+  // empty space: the content's bounding box stays inside the window (the box
+  // plus any bleed), or — when it's larger than the window — always covers
+  // it. Applied on pan and zoom.
   const clampView = (tx: number, ty: number, scale: number) => {
     const ns = simNodesRef.current;
     let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
@@ -1104,8 +1107,8 @@ function KnowledgeGraph2DImpl({
       return Math.max(lo, Math.min(hi, v));
     };
     return {
-      tx: clamp(tx, -minX * scale, width - maxX * scale),
-      ty: clamp(ty, -minY * scale, height - maxY * scale),
+      tx: clamp(tx, -bleed.left - minX * scale, width + bleed.right - maxX * scale),
+      ty: clamp(ty, -bleed.top - minY * scale, height + bleed.bottom - maxY * scale),
     };
   };
 
@@ -1164,8 +1167,8 @@ function KnowledgeGraph2DImpl({
     if (!svg) return { x: 0, y: 0 };
     const rect = svg.getBoundingClientRect();
     return {
-      x: (clientX - rect.left - view.tx) / view.scale,
-      y: (clientY - rect.top - view.ty) / view.scale,
+      x: (clientX - rect.left - bleed.left - view.tx) / view.scale,
+      y: (clientY - rect.top - bleed.top - view.ty) / view.scale,
     };
   };
 
@@ -1310,8 +1313,8 @@ function KnowledgeGraph2DImpl({
       // into content coords through the current view transform.
       const r = nodeRadius(n);
       const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
-      n.fx = clamp(x, (r - view.tx) / view.scale, (width - r - view.tx) / view.scale);
-      n.fy = clamp(y, (r - view.ty) / view.scale, (height - r - view.ty) / view.scale);
+      n.fx = clamp(x, (r - bleed.left - view.tx) / view.scale, (width + bleed.right - r - view.tx) / view.scale);
+      n.fy = clamp(y, (r - bleed.top - view.ty) / view.scale, (height + bleed.bottom - r - view.ty) / view.scale);
       const f = flingRef.current;
       const now = performance.now();
       if (f && now > f.t) {
@@ -1398,8 +1401,8 @@ function KnowledgeGraph2DImpl({
   const onWheel = (e: React.WheelEvent) => {
     if (!svgRef.current) return;
     const rect = svgRef.current.getBoundingClientRect();
-    const mx = e.clientX - rect.left;
-    const my = e.clientY - rect.top;
+    const mx = e.clientX - rect.left - bleed.left;
+    const my = e.clientY - rect.top - bleed.top;
     viewTouchedRef.current = true;
     // Exponential, capped per event: a mouse wheel notch (deltaY ~100) and a
     // trackpad's many small deltas both feel even, then ease in.
@@ -1692,13 +1695,13 @@ function KnowledgeGraph2DImpl({
   };
 
   const arrowBox = organic ? ORGANIC_ARROW : THIN_ARROW;
+  const bled = bleedBox(bleed, width, height);
 
   return (
-    <div className="relative overflow-hidden bg-transparent" style={{ width, height }}>
+    <div className="relative overflow-hidden bg-transparent" style={bled.style}>
       <svg
         ref={svgRef}
-        width={width}
-        height={height}
+        {...bled.svg}
         role="img"
         aria-label="Knowledge graph"
         data-color-mode={colorMode}
@@ -1738,7 +1741,6 @@ function KnowledgeGraph2DImpl({
       <GraphZoomControls
         top={zoomControlsTop}
         slot={zoomControlsSlot}
-        extra={zoomControlsExtra}
         // About the window's centre in every mode. The plain mode used to
         // scale about the content origin, so each press slid what you were
         // looking at toward a corner (quiz home's preview lost its focus

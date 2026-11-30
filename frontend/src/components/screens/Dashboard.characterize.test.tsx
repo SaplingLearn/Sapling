@@ -32,7 +32,7 @@ vi.mock("@/lib/useLayoutPref", () => ({ useLayoutPref: () => [layoutState.pref, 
 
 type KGProps = Record<string, unknown> & { onNodeClick?: (n: unknown) => void };
 const kg = vi.hoisted(() => ({ renders: [] as KGProps[] }));
-vi.mock("../graph/KnowledgeGraph", () => ({
+vi.mock("../graph/KnowledgeGraph", () => ({ useGraphColorMode: () => ["course", () => {}],
   KnowledgeGraph: (p: KGProps) => {
     kg.renders.push(p);
     return null;

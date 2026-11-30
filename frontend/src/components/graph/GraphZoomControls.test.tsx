@@ -25,17 +25,17 @@ describe("GraphZoomControls", () => {
     expect(h.onReset).toHaveBeenCalledTimes(1);
   });
 
-  it("with a slot, renders as a bar inside it, out, in, reset, then the host's extra", () => {
+  it("with a slot, renders as a bar inside it: out, in, reset", () => {
     const slot = document.createElement("div");
     slot.setAttribute("data-testid", "host-slot");
     document.body.appendChild(slot);
     const h = handlers();
-    render(<GraphZoomControls top={12} slot={slot} extra={<button type="button">Fullscreen</button>} {...h} />);
+    render(<GraphZoomControls top={12} slot={slot} {...h} />);
 
     const bar = within(slot).getByTestId("graph-zoom-controls");
     expect(bar).toHaveAttribute("data-layout", "bar");
     expect(within(bar).getAllByRole("button").map((b) => b.getAttribute("aria-label") ?? b.textContent)).toEqual([
-      "Zoom out", "Zoom in", "Reset view", "Fullscreen",
+      "Zoom out", "Zoom in", "Reset view",
     ]);
     fireEvent.click(within(bar).getByRole("button", { name: "Zoom in" }));
     expect(h.onZoomIn).toHaveBeenCalledTimes(1);

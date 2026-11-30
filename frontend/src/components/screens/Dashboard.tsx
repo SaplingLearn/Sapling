@@ -618,7 +618,6 @@ export function Dashboard() {
           focus={focus}
           conceptCount={stats.total || nodes.filter((n) => !n.is_subject_root).length}
           courseCount={scopedCourses.length}
-          onFullscreen={() => setFullscreen(true)}
         />
       )}
 

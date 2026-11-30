@@ -9,14 +9,12 @@ import { createPortal } from "react-dom";
  * By default a small vertical stack in the graph's top-right corner. With a
  * `slot` (an element the host owns), the same buttons render there instead,
  * as a compact horizontal bar, so a host can put them anywhere on its page
- * (the dashboard's graph stage pins them to its bottom-right corner, apart
- * from the graph, which moves). `extra` follows the three buttons in the bar
- * (the stage's fullscreen button). The handlers stay the graph's either way.
+ * (the dashboard's graph stage puts them in its bottom bar, apart from the
+ * graph, which moves). The handlers stay the graph's either way.
  */
 export function GraphZoomControls({
   top,
   slot,
-  extra,
   onZoomIn,
   onZoomOut,
   onReset,
@@ -24,7 +22,6 @@ export function GraphZoomControls({
   /** Stack only: the stack's top offset inside the graph. */
   top: number;
   slot?: HTMLElement | null;
-  extra?: React.ReactNode;
   onZoomIn: () => void;
   onZoomOut: () => void;
   onReset: () => void;
@@ -36,7 +33,6 @@ export function GraphZoomControls({
         <button type="button" data-testid="graph-zoom-out" className={btn} onClick={onZoomOut} aria-label="Zoom out" title="Zoom out">−</button>
         <button type="button" data-testid="graph-zoom-in" className={btn} onClick={onZoomIn} aria-label="Zoom in" title="Zoom in">+</button>
         <button type="button" data-testid="graph-zoom-reset" className={btn} onClick={onReset} aria-label="Reset view" title="Reset view">⟲</button>
-        {extra}
       </div>,
       slot,
     );

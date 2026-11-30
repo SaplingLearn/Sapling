@@ -2,10 +2,10 @@
  * Journey — the dashboard as a graph stage.
  *
  * Desktop (side nav): the knowledge graph fills the page; the streak, today's
- * plan and courses cards float at its right; one button in the bottom-right
- * corner hides or shows all three, and the graph moves to the middle of the
- * page when they hide. The graph's zoom controls sit under that button, clear
- * of the panels. Phones keep the one-column dashboard.
+ * plan and courses cards float at its right; one button hides or shows all
+ * three, and the graph moves to the middle of the page when they hide. That
+ * button and the graph's zoom controls share one bar, left of the shell's
+ * Report button and below the panels. Phones keep the one-column dashboard.
  */
 import type { Page } from "@playwright/test";
 
@@ -33,21 +33,28 @@ test("desktop: the panels float beside the graph, and one button hides them all 
   expect(order).toEqual(["dashboard-streak", "dashboard-plan", "dashboard-mastery"]);
   await expect(page.locator("[data-testid='graph-node']").first()).toBeVisible();
 
-  // The zoom controls sit in the bottom-right corner, under the button, below where the panels end.
+  // One bar: the panels button, then the zoom controls; left of Report, on
+  // its line, and below where the panels end.
   const toggle = page.getByTestId("dashboard-panels-toggle");
-  await expect(toggle).toHaveText("Hide panels");
-  const bar = await box(page, "graph-zoom-controls");
-  const panelBox = await box(page, "dashboard-stage-panels");
+  await expect(toggle).toHaveAccessibleName("Hide panels");
+  const bar = await box(page, "dashboard-stage-bar");
+  const zoom = await box(page, "graph-zoom-controls");
   const toggleBox = await box(page, "dashboard-panels-toggle");
-  expect(toggleBox.y + toggleBox.height, "the button sits above the zoom bar").toBeLessThanOrEqual(bar.y + SLACK);
-  expect(panelBox.y + panelBox.height, "the panels end above the button").toBeLessThanOrEqual(toggleBox.y + SLACK);
+  const report = await box(page, "shell-corner-actions");
+  const panelBox = await box(page, "dashboard-stage-panels");
+  expect(toggleBox.x + toggleBox.width, "the panels button comes before the zoom controls").toBeLessThanOrEqual(zoom.x + SLACK);
+  expect(bar.x + bar.width, "the bar ends before the Report button").toBeLessThanOrEqual(report.x + SLACK);
+  expect(Math.abs((bar.y + bar.height / 2) - (report.y + report.height / 2)), "the bar is on Report's line").toBeLessThanOrEqual(SLACK);
+  expect(panelBox.y + panelBox.height, "the panels end above the bar").toBeLessThanOrEqual(bar.y + SLACK);
+  await expect(page.getByTestId("dashboard-stage-fullscreen")).toHaveCount(0);
 
   const shownLane = await box(page, "dashboard-stage-graph");
   const stageBox = await box(page, "dashboard-stage");
 
   await toggle.click();
+  // The cards fade out, then leave the page.
   await expect(panels).toHaveCount(0);
-  await expect(toggle).toHaveText("Show panels");
+  await expect(toggle).toHaveAccessibleName("Show panels");
   const lane = page.getByTestId("dashboard-stage-graph");
   await expect(lane).toHaveAttribute("data-centered", "");
   // The graph keeps its size and lands in the middle of the page.
