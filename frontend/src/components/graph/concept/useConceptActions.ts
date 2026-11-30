@@ -1,0 +1,176 @@
+"use client";
+
+import React from "react";
+import { useRouter } from "next/navigation";
+import { addGraphNode, deleteGraphNode, getSessions, type Session } from "@/lib/api";
+import { learnHrefForNode, type GraphNode } from "@/lib/data";
+import { buildQuizHref } from "@/lib/quiz/source";
+import { listAttempts } from "@/lib/quiz/api";
+import type { AttemptSummary, SourceKind } from "@/lib/quiz/types";
+import { useConfirm } from "@/lib/useConfirm";
+import { useToast } from "../../ToastProvider";
+import { ATTEMPT_HISTORY_LIMIT, SESSION_HISTORY_LIMIT, recentQuizzesFor } from "./conceptModel";
+
+/**
+ * Everything a concept panel does besides drawing itself, for whichever
+ * page hosts it (the Tree, the dashboard stage):
+ *
+ * - Quiz history for "Recent quizzes", fetched LAZILY on the first concept
+ *   selected (a student who only pans the graph never pays for it), once per
+ *   user, and refreshed when a quiz submit announces itself.
+ * - The host's sessions, or, when the host has none to hand
+ *   (`sessions === undefined`), the student's last 50, fetched with the
+ *   history.
+ * - Learn this, Quick quiz and Delete. A quiz comes back to the host
+ *   (`returnPath`), on the concept it was about.
+ */
+export function useConceptActions({
+  userId, selected, setSelected, reload, source, returnPath, sessions,
+}: {
+  userId: string | null | undefined;
+  selected: GraphNode | null;
+  setSelected: (n: GraphNode | null) => void;
+  /** Re-read the graph after a delete. */
+  reload: () => Promise<unknown> | void;
+  /** The quiz's `from`, which names the way back on its exits. */
+  source: SourceKind;
+  /** The host's path, focused on a concept (or not, for a course quiz). */
+  returnPath: (conceptId?: string) => string;
+  sessions?: Session[];
+}) {
+  const router = useRouter();
+  const toast = useToast();
+
+  // `null` = not fetched yet (the block says "Loading…", never the lie "No
+  // quizzes yet"); the ref records which user the cached page belongs to.
+  const [attempts, setAttempts] = React.useState<AttemptSummary[] | null>(null);
+  const [ownSessions, setOwnSessions] = React.useState<Session[]>([]);
+  const fetchedFor = React.useRef<string | null>(null);
+  const wantsSessions = sessions === undefined;
+
+  const loadAttempts = React.useCallback(async () => {
+    if (!userId) return;
+    fetchedFor.current = userId;
+    try {
+      const page = await listAttempts(userId, { limit: ATTEMPT_HISTORY_LIMIT });
+      setAttempts(page.attempts || []);
+    } catch (err) {
+      // History is decoration on a panel that already works; a failed read
+      // must never blank the panel. Keep whatever we hold, and settle `null`
+      // to `[]` so the block stops claiming it is still loading.
+      console.error("concept attempt history load failed", err);
+      setAttempts((prev) => prev ?? []);
+    }
+  }, [userId]);
+
+  React.useEffect(() => {
+    if (!userId || !selected || selected.is_subject_root) return;
+    if (fetchedFor.current === userId) return;
+    setAttempts(null);
+    loadAttempts();
+    if (wantsSessions) {
+      getSessions(userId, SESSION_HISTORY_LIMIT)
+        .then((res) => setOwnSessions(res.sessions || []))
+        .catch(() => setOwnSessions([]));
+    }
+  }, [userId, selected, loadAttempts, wantsSessions]);
+
+  // A quiz submit announces itself (`lib/quiz/useQuizSession.ts`), the one
+  // moment the history goes stale on screen. Only refresh a page already
+  // held; the lazy path above owns the first fetch.
+  React.useEffect(() => {
+    const onGraphChanged = () => {
+      if (fetchedFor.current) loadAttempts();
+    };
+    window.addEventListener("sapling:graph-changed", onGraphChanged);
+    return () => window.removeEventListener("sapling:graph-changed", onGraphChanged);
+  }, [loadAttempts]);
+
+  const allSessions = sessions ?? ownSessions;
+  const sessionsForSelected = React.useMemo(() => {
+    if (!selected) return [];
+    const name = selected.name.toLowerCase();
+    return allSessions.filter((s) => (s.topic || "").toLowerCase() === name);
+  }, [selected, allSessions]);
+  const recentQuizzes = React.useMemo(() => recentQuizzesFor(attempts, selected), [attempts, selected]);
+
+  const onLearn = (n: GraphNode) => router.push(learnHrefForNode(n));
+
+  // Quick quiz (#537 §6): a concept is addressed by ID (a name is only unique
+  // within a course), and the link carries where it came from, so every quiz
+  // exit comes back to this concept's open panel. A course root has no single
+  // topic, but the quiz home takes an abstract `course` and proposes within
+  // it; the root carries that id (`subject_root__{course_id}` with `course_id`
+  // set), unpicked from the id only as a fallback.
+  const onQuiz = (n: GraphNode) => {
+    if (n.is_subject_root) {
+      const courseId = n.course_id || n.id.replace(/^subject_root__/, "");
+      router.push(buildQuizHref({ course: courseId }, { kind: source, returnTo: returnPath() }));
+      return;
+    }
+    router.push(buildQuizHref({ concept: n.id }, { kind: source, returnTo: returnPath(n.id), conceptId: n.id }));
+  };
+
+  const onOpenSession = (id: string) => router.push(`/learn?resume=${encodeURIComponent(id)}`);
+
+  const del = useConfirm(async () => {
+    if (!userId || !selected) return;
+    try {
+      await deleteGraphNode(userId, selected.id);
+      toast.success(`Deleted "${selected.name}".`);
+      setSelected(null);
+      await reload();
+    } catch (err: unknown) {
+      toast.error(`Delete failed: ${String((err as Error)?.message || err)}`);
+    }
+  });
+
+  return { attempts, recentQuizzes, sessionsForSelected, onLearn, onQuiz, onOpenSession, del };
+}
+
+/**
+ * Manual add-concept (#330): create-or-merge server-side (the backend dedups
+ * case/whitespace-insensitively), then reload so the canonical row and its
+ * anchor edge render from DB truth. Only offered with a course picked: "all"
+ * gives no course to attribute the new node to. The selected node anchors
+ * the edge when it belongs to that course; otherwise the course root does,
+ * server-side.
+ */
+export function useAddConcept({
+  userId, courseId, selected, reload,
+}: {
+  userId: string | null | undefined;
+  courseId: string | null;
+  selected: GraphNode | null;
+  reload: () => Promise<unknown> | void;
+}) {
+  const toast = useToast();
+  const [adding, setAdding] = React.useState(false);
+  const [name, setName] = React.useState("");
+  const [saving, setSaving] = React.useState(false);
+
+  const cancel = () => {
+    setAdding(false);
+    setName("");
+  };
+  const submit = async () => {
+    const trimmed = name.trim();
+    if (!trimmed || !courseId || !userId || saving) return;
+    setSaving(true);
+    try {
+      const res = await addGraphNode(userId, {
+        concept_name: trimmed,
+        course_id: courseId,
+        anchor_node_id: selected && selected.course_id === courseId ? selected.id : undefined,
+      });
+      toast.success(res.already_existed ? `Merged into your existing “${trimmed}” node.` : `Added “${trimmed}”.`);
+      cancel();
+      await reload();
+    } catch {
+      toast.error("Couldn't add the concept.");
+    } finally {
+      setSaving(false);
+    }
+  };
+  return { adding, name, saving, setName, open: () => setAdding(true), cancel, submit };
+}

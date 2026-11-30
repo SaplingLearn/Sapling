@@ -4,6 +4,8 @@ import React from "react";
 import { KnowledgeGraph, useGraphColorMode } from "../graph/KnowledgeGraph";
 import { useGraphSize } from "../graph/useGraphSize";
 import type { GraphEdge, GraphNode } from "@/lib/data";
+import type { EnrolledCourse } from "@/lib/api";
+import { ConceptBox, useStageConcepts } from "./ConceptBox";
 import { cn } from "@/lib/cn";
 import { MASTERY_PALETTE, TIER_LABEL, TIER_OPACITY, type MasteryTier } from "@/lib/graph/nodeStyle";
 
@@ -76,7 +78,7 @@ function usePanels() {
   return { shown, mounted, animateIn, toggle };
 }
 
-/** The dashboard's course focus (Dashboard.tsx `useCourseFocus`). */
+/** The dashboard's course focus (`./useCourseFocus`). */
 export type StageFocus = {
   keyHoverCourse: string | null;
   setKeyHoverCourse: (id: string | null) => void;
@@ -157,10 +159,13 @@ export function DashboardStage({
   nodes,
   edges,
   highlightId,
-  onNodeClick,
   focus,
   conceptCount,
   courseCount,
+  userId,
+  courses,
+  reload,
+  focusNodeId,
 }: {
   hero: React.ReactNode;
   actions: React.ReactNode;
@@ -170,16 +175,25 @@ export function DashboardStage({
   nodes: GraphNode[];
   edges: GraphEdge[];
   highlightId: string | undefined;
-  onNodeClick: (n: GraphNode) => void;
   focus: StageFocus;
   conceptCount: number;
   courseCount: number;
+  userId: string | null | undefined;
+  /** The student's courses this term: the concept box's course filter. */
+  courses: EnrolledCourse[];
+  /** Re-read the dashboard (a concept added or deleted in the box). */
+  reload: () => Promise<unknown> | void;
+  /** `?node=<id>`: open that concept in the box. */
+  focusNodeId: string | null;
 }) {
   const { shown, mounted, animateIn, toggle } = usePanels();
   const [laneRef, size] = useGraphSize<HTMLDivElement>({ w: 720, h: 420 });
   // Where the graph renders its zoom controls (GraphZoomControls).
   const [zoomSlot, setZoomSlot] = React.useState<HTMLDivElement | null>(null);
-  const { setGraphHoverCourse, zoomRequest, zoomedCourse } = focus;
+  const { setGraphHoverCourse, zoomRequest, zoomedCourse, zoomToCourse } = focus;
+  // A click on the graph opens the concept in the box (not straight to
+  // /learn: Learn this is one press away there).
+  const concepts = useStageConcepts({ nodes, edges, focusNodeId });
   const toggleLabel = shown ? "Hide panels" : "Show panels";
   const [colorMode, setColorMode] = useGraphColorMode();
   const mastery = colorMode === "mastery";
@@ -207,12 +221,12 @@ export function DashboardStage({
           <KnowledgeGraph
             legible
             bare
-            nodes={nodes}
-            edges={edges}
+            nodes={concepts.graph.nodes}
+            edges={concepts.graph.edges}
             width={size.w}
             height={size.h}
-            highlightId={highlightId}
-            onNodeClick={onNodeClick}
+            highlightId={concepts.selected?.id ?? highlightId}
+            onNodeClick={concepts.setSelected}
             focusCourseId={zoomedCourse}
             onHoverCourse={setGraphHoverCourse}
             zoomRequest={zoomRequest}
@@ -230,6 +244,21 @@ export function DashboardStage({
         <FrostOval className="top-4.5 h-27.5" />
         {hero}
       </div>
+
+      <ConceptBox
+        userId={userId}
+        nodes={nodes}
+        courses={courses}
+        selected={concepts.selected}
+        onSelect={concepts.setSelected}
+        query={concepts.query}
+        onQuery={concepts.setQuery}
+        tier={concepts.tier}
+        onTier={concepts.setTier}
+        courseId={zoomedCourse}
+        onPickCourse={zoomToCourse}
+        reload={reload}
+      />
 
       {/* How much the graph holds, and the tier key: how solid a node is per
           tier, or, pressed, each tier's mastery colour. The key is the

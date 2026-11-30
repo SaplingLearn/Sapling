@@ -15,6 +15,8 @@ vi.mock("../graph/KnowledgeGraph", async (importOriginal) => ({
   ),
 }));
 vi.mock("../Icon", () => ({ Icon: () => null }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
+vi.mock("../ToastProvider", () => ({ useToast: () => ({ success: vi.fn(), error: vi.fn() }) }));
 
 import { DashboardStage, PANELS_EXIT_MS, PANELS_STORAGE_KEY, STAGE_BLEED } from "./DashboardStage";
 import { GRAPH_COLOR_STORAGE_KEY } from "../graph/KnowledgeGraph";
@@ -37,10 +39,13 @@ function renderStage() {
       nodes={[]}
       edges={[]}
       highlightId={undefined}
-      onNodeClick={vi.fn()}
       focus={focus}
       conceptCount={13}
       courseCount={4}
+      userId="u1"
+      courses={[]}
+      reload={vi.fn()}
+      focusNodeId={null}
     />,
   );
 }

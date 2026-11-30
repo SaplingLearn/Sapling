@@ -1,6 +1,6 @@
 "use client";
 import React from "react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import { TopBar } from "../TopBar";
 import { Icon } from "../Icon";
 import { useScrollLock } from "@/lib/useScrollLock";
@@ -12,55 +12,17 @@ import { GraphPanelSkeleton } from "../Skeleton";
 import { useUser } from "@/context/UserContext";
 import { useIsMobile } from "@/lib/useIsMobile";
 import { useActiveSemester, courseInTerm } from "@/lib/useActiveSemester";
-import { getGraph, getCourses, getSessions, addGraphNode, deleteGraphNode, type EnrolledCourse, type Session } from "@/lib/api";
+import { getGraph, getCourses, getSessions, type EnrolledCourse, type Session } from "@/lib/api";
 import { CoursesKey, courseProgressFor } from "../graph/CoursesKey";
-import { useToast } from "../ToastProvider";
-import { useConfirm, type ConfirmHandle } from "@/lib/useConfirm";
 import type { GraphNode as ApiNode, GraphEdge as ApiEdge } from "@/lib/types";
-import { apiToGraphNode, learnHrefForNode, type GraphNode, type GraphEdge } from "@/lib/data";
-import { buildQuizHref } from "@/lib/quiz/source";
-import { listAttempts } from "@/lib/quiz/api";
-import { relativeStudied } from "@/lib/quiz/relativeTime";
-import type { AttemptSummary } from "@/lib/quiz/types";
-import { deleteButtonStyle, highlightIdFor, selectedCourseIdOf } from "./treeHelpers";
-import { TIER_COLOR } from "@/lib/mastery";
-
-type Tier = "all" | "mastered" | "learning" | "struggling" | "unexplored";
-
-/** One page of history is enough to find a single concept's attempts: the
- *  endpoint has no concept filter (gap G2), so the page is filtered client-side
- *  and 100 rows covers far more than the five we show. */
-const ATTEMPT_HISTORY_LIMIT = 100;
-/** Rows in the node panel's "Recent quizzes" block. */
-const RECENT_QUIZ_ROWS = 5;
-
-/** `mastery_delta` is a 0–1 fraction (`routes/quiz.py:1780`,
- *  `mastery_after - mastery_before`); the panel speaks in whole percent, the
- *  same unit as the Mastery tile above it. `null` is "the attempt recorded no
- *  move", not zero — say so with an em dash rather than inventing a number. */
-function formatMasteryDelta(delta: number | null | undefined): string {
-  if (delta === null || delta === undefined || Number.isNaN(delta)) return "—";
-  const pct = Math.round(delta * 100);
-  return `${pct < 0 ? "−" : "+"}${Math.abs(pct)}%`;
-}
-
-/** Completed attempts sort by when they FINISHED; `created_at` is the fallback
- *  for a row whose `completed_at` never landed. */
-function attemptTime(a: AttemptSummary): number {
-  const t = new Date(a.completed_at || a.created_at).getTime();
-  return Number.isNaN(t) ? 0 : t;
-}
-
-// The legend's own words; the colours are lib/mastery's one set.
-const TIER_META: Record<Exclude<Tier, "all">, { label: string; color: string }> = {
-  mastered: { label: "Mastered", color: TIER_COLOR.mastered },
-  learning: { label: "Learning", color: TIER_COLOR.learning },
-  struggling: { label: "Struggling", color: TIER_COLOR.struggling },
-  unexplored: { label: "Unexplored", color: TIER_COLOR.unexplored },
-};
+import { apiToGraphNode, type GraphNode, type GraphEdge } from "@/lib/data";
+import { highlightIdFor, selectedCourseIdOf } from "./treeHelpers";
+import { filterGraph, TIER_OPTIONS, type Tier } from "../graph/concept/conceptModel";
+import { NodeDetailPanel } from "../graph/concept/NodeDetailPanel";
+import { AddConceptControl } from "../graph/concept/AddConceptControl";
+import { useAddConcept, useConceptActions } from "../graph/concept/useConceptActions";
 
 export function Tree() {
-  const router = useRouter();
   const search = useSearchParams();
   const { userId, userReady } = useUser();
   const [activeSemester, , semesterHydrated] = useActiveSemester();
@@ -91,21 +53,6 @@ export function Tree() {
   const [sessions, setSessions] = React.useState<Session[]>([]);
   const [loading, setLoading] = React.useState(true);
 
-  // Quiz history for the node panel's "Recent quizzes" block. `null` = not
-  // fetched yet (the block says "Loading…", never the lie "No quizzes yet");
-  // the ref records which user the cached page belongs to.
-  const [attempts, setAttempts] = React.useState<AttemptSummary[] | null>(null);
-  const attemptsFor = React.useRef<string | null>(null);
-
-  // Manual add-concept composer (#330) — only offered when a course is picked
-  // in the key: "all" gives no course to attribute the new node to.
-  const [addingConcept, setAddingConcept] = React.useState(false);
-  const [newConceptName, setNewConceptName] = React.useState("");
-  const [savingConcept, setSavingConcept] = React.useState(false);
-
-  const toast = useToast();
-
-
   const load = React.useCallback(async () => {
     if (!userId) return;
     try {
@@ -132,69 +79,6 @@ export function Tree() {
       setLoading(false);
     }
   }, [userId, activeSemester]);
-
-  const loadAttempts = React.useCallback(async () => {
-    if (!userId) return;
-    attemptsFor.current = userId;
-    try {
-      const page = await listAttempts(userId, { limit: ATTEMPT_HISTORY_LIMIT });
-      setAttempts(page.attempts || []);
-    } catch (err) {
-      // History is decoration on a panel that already works; a failed read
-      // must never blank the panel. Keep whatever we hold, and settle `null`
-      // to `[]` so the block stops claiming it is still loading.
-      console.error("tree attempt history load failed", err);
-      setAttempts((prev) => prev ?? []);
-    }
-  }, [userId]);
-
-  // Fetched LAZILY, on the first concept-node selection: a student who only
-  // pans the graph never pays for a history page. Once per user for the
-  // screen's lifetime — the panel opens and closes constantly.
-  React.useEffect(() => {
-    if (!userId || !selected || selected.is_subject_root) return;
-    if (attemptsFor.current === userId) return;
-    setAttempts(null);
-    loadAttempts();
-  }, [userId, selected, loadAttempts]);
-
-  // A quiz submit announces itself (`lib/quiz/useQuizSession.ts`), which is the
-  // one moment this page's history goes stale while it is on screen. Only
-  // refresh a page we already hold; the lazy path above still owns the first
-  // fetch.
-  React.useEffect(() => {
-    const onGraphChanged = () => {
-      if (attemptsFor.current) loadAttempts();
-    };
-    window.addEventListener("sapling:graph-changed", onGraphChanged);
-    return () => window.removeEventListener("sapling:graph-changed", onGraphChanged);
-  }, [loadAttempts]);
-
-  // Manual add-concept (#330): create-or-merge server-side (the backend
-  // dedups case/whitespace-insensitively), then reload so the canonical row
-  // and its anchor edge render from DB truth. The selected node anchors the
-  // edge when it belongs to the chosen course; otherwise the course root
-  // does, server-side.
-  const submitAddConcept = async () => {
-    const name = newConceptName.trim();
-    if (!name || courseFilter === "all" || !userId || savingConcept) return;
-    setSavingConcept(true);
-    try {
-      const res = await addGraphNode(userId, {
-        concept_name: name,
-        course_id: courseFilter,
-        anchor_node_id: selected && selected.course_id === courseFilter ? selected.id : undefined,
-      });
-      toast.success(res.already_existed ? `Merged into your existing “${name}” node.` : `Added “${name}”.`);
-      setNewConceptName("");
-      setAddingConcept(false);
-      await load();
-    } catch {
-      toast.error("Couldn't add the concept.");
-    } finally {
-      setSavingConcept(false);
-    }
-  };
 
   React.useEffect(() => {
     // Wait for the active-semester read from localStorage before the first load,
@@ -256,41 +140,13 @@ export function Tree() {
     const next = courseFilter === courseId ? "all" : courseId;
     setCourseFilter(next);
     setZoomRequest((r) => ({ courseId: next === "all" ? null : next, seq: (r?.seq ?? 0) + 1 }));
-    setAddingConcept(false);
-    setNewConceptName("");
+    addConcept.cancel();
   };
 
-  const filteredNodes = React.useMemo(() => {
-    const q = query.trim().toLowerCase();
-    return nodes.filter(n => {
-      if (tier !== "all" && !n.is_subject_root && n.mastery_tier !== tier) return false;
-      if (q && !n.name.toLowerCase().includes(q) && !n.subject.toLowerCase().includes(q)) return false;
-      return true;
-    });
-  }, [nodes, tier, query]);
-
-  const filteredEdges = React.useMemo(() => {
-    const ids = new Set(filteredNodes.map(n => n.id));
-    return edges.filter(e => ids.has(typeof e.source === "string" ? e.source : "") && ids.has(typeof e.target === "string" ? e.target : ""));
-  }, [edges, filteredNodes]);
-
-
-  const sessionsForSelected = React.useMemo(() => {
-    if (!selected) return [];
-    const name = selected.name.toLowerCase();
-    return sessions.filter(s => (s.topic || "").toLowerCase() === name);
-  }, [selected, sessions]);
-
-  // `GET /api/quiz/attempts` is user-scoped and unfiltered (gaps G2/G3), so the
-  // concept and the completed-status filter both happen here. Subject roots
-  // have no attempts of their own — a course is never a `concept_node_id`.
-  const recentQuizzes = React.useMemo(() => {
-    if (!attempts || !selected || selected.is_subject_root) return [];
-    return attempts
-      .filter(a => a.concept_node_id === selected.id && a.status === "completed")
-      .sort((a, b) => attemptTime(b) - attemptTime(a))
-      .slice(0, RECENT_QUIZ_ROWS);
-  }, [attempts, selected]);
+  const { nodes: filteredNodes, edges: filteredEdges } = React.useMemo(
+    () => filterGraph(nodes, edges, { query, tier }),
+    [nodes, edges, query, tier],
+  );
 
   const suggestId = React.useMemo(() => {
     if (!suggest) return undefined;
@@ -298,45 +154,12 @@ export function Tree() {
     return n?.id;
   }, [suggest, nodes]);
 
-  const onLearn = (n: GraphNode) => router.push(learnHrefForNode(n));
-
-  // Quick quiz (#537 §6). Two things changed from the `?topic=<name>` link this
-  // replaces. First, a concept is addressed by ID: a name is only unique within
-  // a course, so the fuzzy link could seed the wrong node. Second, the link now
-  // carries where it came from, which is what lets every quiz exit come BACK
-  // here — to this node's open panel — instead of the hardcoded `/learn` that
-  // #537 found on every exit.
-  //
-  // Subject-root (course) nodes still have no single topic (the #319 fix), but
-  // "open the bare picker" is no longer the only honest answer: the quiz home
-  // takes an abstract `course` and proposes within it. The root carries that id
-  // directly (`graph_service.py` synthesizes `subject_root__{course_id}` with
-  // `course_id` set); the id is only unpicked as a belt-and-braces fallback.
-  const onQuiz = (n: GraphNode) => {
-    if (n.is_subject_root) {
-      const courseId = n.course_id || n.id.replace(/^subject_root__/, "");
-      router.push(buildQuizHref({ course: courseId }, { kind: "tree", returnTo: "/tree" }));
-      return;
-    }
-    router.push(
-      buildQuizHref(
-        { concept: n.id },
-        { kind: "tree", returnTo: `/tree?node=${encodeURIComponent(n.id)}`, conceptId: n.id },
-      ),
-    );
-  };
-
-  const del = useConfirm(async () => {
-    if (!userId || !selected) return;
-    try {
-      await deleteGraphNode(userId, selected.id);
-      toast.success(`Deleted "${selected.name}".`);
-      setSelected(null);
-      await load();
-    } catch (err: any) {
-      toast.error(`Delete failed: ${String(err?.message || err)}`);
-    }
+  const { attempts, recentQuizzes, sessionsForSelected, onLearn, onQuiz, onOpenSession, del } = useConceptActions({
+    userId, selected, setSelected, reload: load, sessions,
+    source: "tree",
+    returnPath: (conceptId) => (conceptId ? `/tree?node=${encodeURIComponent(conceptId)}` : "/tree"),
   });
+  const addConcept = useAddConcept({ userId, courseId: selectedCourseIdOf(courseFilter), selected, reload: load });
 
   const detailPanel = selected && (
     <NodeDetailPanel
@@ -348,7 +171,7 @@ export function Tree() {
       onClose={() => setSelected(null)}
       onLearn={onLearn}
       onQuiz={onQuiz}
-      onOpenSession={(id) => router.push(`/learn?resume=${encodeURIComponent(id)}`)}
+      onOpenSession={onOpenSession}
     />
   );
 
@@ -381,26 +204,19 @@ export function Tree() {
         />
         {courseFilter !== "all" && (
           <AddConceptControl
-            adding={addingConcept}
-            name={newConceptName}
-            saving={savingConcept}
-            onNameChange={setNewConceptName}
-            onSubmit={submitAddConcept}
-            onOpen={() => setAddingConcept(true)}
-            onCancel={() => { setAddingConcept(false); setNewConceptName(""); }}
+            adding={addConcept.adding}
+            name={addConcept.name}
+            saving={addConcept.saving}
+            onNameChange={addConcept.setName}
+            onSubmit={addConcept.submit}
+            onOpen={addConcept.open}
+            onCancel={addConcept.cancel}
           />
         )}
         {/* Right side: the mastery-status filter (its colours are the legend). */}
         <div className="ml-auto">
           <FilterPills
-            options={[
-              { value: "all" as Tier, label: "All" },
-              ...(Object.keys(TIER_META) as Array<Exclude<Tier, "all">>).map((t) => ({
-                value: t as Tier,
-                label: TIER_META[t].label,
-                color: TIER_META[t].color,
-              })),
-            ]}
+            options={TIER_OPTIONS}
             value={tier}
             onChange={setTier}
           />
@@ -507,192 +323,6 @@ export function Tree() {
         </div>
       )}
     </FullHeightScreen>
-  );
-}
-
-/** The toolbar's manual add-concept composer (#330): an opener button, or the
- *  name input + Add once open. Enter submits, Escape cancels. */
-function AddConceptControl({
-  adding, name, saving, onNameChange, onSubmit, onOpen, onCancel,
-}: {
-  adding: boolean;
-  name: string;
-  saving: boolean;
-  onNameChange: (name: string) => void;
-  onSubmit: () => void;
-  onOpen: () => void;
-  onCancel: () => void;
-}) {
-  return adding ? (
-    <span className="inline-flex gap-1.5 items-center">
-      <input
-        data-testid="graph-add-concept-input"
-        autoFocus
-        value={name}
-        placeholder="Concept name"
-        onChange={(e) => onNameChange(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key === "Enter") onSubmit();
-          if (e.key === "Escape") onCancel();
-        }}
-        className="text-sm py-[5px] px-2.5 border border-border rounded-[var(--r-full)] bg-bg-panel w-45"
-      />
-      <button
-        data-testid="graph-add-concept-submit"
-        className="btn btn--sm btn--primary"
-        disabled={!name.trim() || saving}
-        onClick={onSubmit}
-      >
-        Add
-      </button>
-    </span>
-  ) : (
-    <button
-      data-testid="graph-add-concept"
-      className="btn btn--sm"
-      onClick={onOpen}
-    >
-      ＋ Add concept
-    </button>
-  );
-}
-
-/** The selected node's detail panel: the desktop `<aside>` and the mobile
- *  bottom sheet render the same content. */
-function NodeDetailPanel({
-  node, del, attempts, recentQuizzes, sessions, onClose, onLearn, onQuiz, onOpenSession,
-}: {
-  node: GraphNode;
-  del: ConfirmHandle;
-  attempts: AttemptSummary[] | null;
-  recentQuizzes: AttemptSummary[];
-  sessions: Session[];
-  onClose: () => void;
-  onLearn: (n: GraphNode) => void;
-  onQuiz: (n: GraphNode) => void;
-  onOpenSession: (sessionId: string) => void;
-}) {
-  return (
-    <>
-      {/* Course on the left, close in the top-right corner. */}
-      <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2 min-w-0">
-          <span className="w-2.5 h-2.5 rounded-[50%] shrink-0" style={{ background: node.color }} />
-          <span className="label-micro overflow-hidden text-ellipsis whitespace-nowrap">
-            {node.subject}
-          </span>
-        </div>
-        <button
-          className="btn btn--ghost btn--sm shrink-0 -mr-1.5 w-7 h-7 p-0 justify-center"
-          onClick={onClose}
-          aria-label="Close detail panel"
-        >
-          <Icon name="x" size={14} />
-        </button>
-      </div>
-      <h2 className="h-serif text-[24px] mt-1.5 mx-0 mb-3 font-medium">
-        {node.name}
-      </h2>
-      <div className="grid grid-cols-[1fr_1fr] gap-2.5 mb-4">
-        <div className="card p-3">
-          <div className="label-micro">Mastery</div>
-          <div className="mono text-2xl" style={{ color: node.color }}>
-            {Math.round((node.mastery_score || 0) * 100)}%
-          </div>
-        </div>
-        <div className="card p-3">
-          <div className="label-micro">Tier</div>
-          <div className="text-base font-medium mt-1 capitalize">
-            {node.mastery_tier}
-          </div>
-        </div>
-      </div>
-      <div className="mb-3">
-        <div className="label-micro mb-1.5">Last studied</div>
-        <div className="text-md">
-          {node.last_studied_at ? new Date(node.last_studied_at).toLocaleString() : "never"}
-        </div>
-      </div>
-      <button className="btn btn--primary w-full" onClick={() => onLearn(node)}>
-        <Icon name="brain" size={14} /> Learn this
-      </button>
-      <button className="btn w-full mt-2" onClick={() => onQuiz(node)}>
-        <Icon name="bolt" size={14} /> Quick quiz
-      </button>
-      {!node.is_subject_root && (
-        <button
-          onClick={del.trigger}
-          className="btn"
-          style={deleteButtonStyle(del.armed)}
-        >
-          <Icon name="x" size={13} /> {del.armed ? "Click again to confirm" : "Delete concept"}
-        </button>
-      )}
-      {!node.is_subject_root && (
-        <RecentQuizzes attempts={attempts} recentQuizzes={recentQuizzes} />
-      )}
-      {sessions.length > 0 && (
-        <div className="mt-4.5">
-          <div className="label-micro mb-2">Sessions for this concept</div>
-          {sessions.slice(0, 4).map(s => (
-            <button
-              key={s.id}
-              onClick={() => onOpenSession(s.id)}
-              className="flex justify-between items-center w-full py-2 px-2.5 bg-bg-panel border border-border rounded-sm mb-1.5 text-left"
-            >
-              <div className="text-sm min-w-0 overflow-hidden">
-                <div className="font-medium capitalize">{s.mode}</div>
-                <div className="text-2xs text-text-muted">
-                  {s.message_count} msgs · {new Date(s.started_at).toLocaleDateString()}
-                </div>
-              </div>
-              <Icon name="chev" size={12} />
-            </button>
-          ))}
-        </div>
-      )}
-    </>
-  );
-}
-
-/** The node panel's "Recent quizzes" block. `attempts === null` is "not
- *  fetched yet", never "none". */
-function RecentQuizzes({
-  attempts, recentQuizzes,
-}: {
-  attempts: AttemptSummary[] | null;
-  recentQuizzes: AttemptSummary[];
-}) {
-  return (
-    <div data-testid="tree-node-recent-quizzes" className="mt-4.5">
-      <div className="label-micro mb-2">Recent quizzes</div>
-      {attempts === null ? (
-        <div className="text-sm text-text-muted">Loading…</div>
-      ) : recentQuizzes.length === 0 ? (
-        // No second CTA here on purpose: "Quick quiz" is a few pixels up
-        // and is the action this empty state would ask for.
-        <div className="text-sm text-text-muted">No quizzes yet</div>
-      ) : (
-        recentQuizzes.map(a => (
-          <div
-            key={a.quiz_id}
-            data-testid={`tree-node-recent-quiz-${a.quiz_id}`}
-            className="flex justify-between items-center gap-2 py-2 px-2.5 bg-bg-panel border border-border rounded-sm mb-1.5"
-          >
-            {/* Not a link: there is no finished-attempt review endpoint —
-                `GET /attempts/{id}` answers `resumable: false, questions: []`
-                for a completed row (gap G5). A row that navigated nowhere
-                would be a broken promise. */}
-            <span className="text-sm">
-              {relativeStudied(a.completed_at || a.created_at)}
-            </span>
-            <span className="mono text-xs text-text-muted">
-              {a.score ?? "—"}/{a.total ?? "—"} · {formatMasteryDelta(a.mastery_delta)} mastery
-            </span>
-          </div>
-        ))
-      )}
-    </div>
   );
 }
 
