@@ -41,6 +41,8 @@ vi.mock("@/lib/useIsMobile", () => ({ useIsMobile: () => false }));
 const layoutState = vi.hoisted(() => ({ pref: "topnav" }));
 vi.mock("@/lib/useLayoutPref", () => ({ useLayoutPref: () => [layoutState.pref, vi.fn()] }));
 
+// The stage's concept box toasts its add/delete; the app always has the provider.
+vi.mock("../ToastProvider", () => ({ useToast: () => ({ success: vi.fn(), error: vi.fn() }) }));
 vi.mock("../graph/KnowledgeGraph", () => ({ useGraphColorMode: () => ["course", () => {}], KnowledgeGraph: () => null }));
 vi.mock("../ManageCoursesModal", () => ({ ManageCoursesModal: () => null }));
 vi.mock("../Skeleton", () => ({ DashboardSkeleton: () => null }));

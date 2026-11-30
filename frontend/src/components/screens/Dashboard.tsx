@@ -5,7 +5,6 @@ import { TopBar } from "../TopBar";
 import { Icon } from "../Icon";
 import { useScrollLock } from "@/lib/useScrollLock";
 import { MiniStat } from "../MiniStat";
-import { KnowledgeGraph } from "../graph/KnowledgeGraph";
 import { useGraphSize } from "../graph/useGraphSize";
 import { CoursesKey, courseProgressFor, type CourseProgressEntry } from "../graph/CoursesKey";
 import { ManageCoursesModal } from "../ManageCoursesModal";
@@ -28,11 +27,13 @@ import {
   type Assignment,
 } from "@/lib/api";
 import type { GraphNode as ApiNode, GraphEdge as ApiEdge } from "@/lib/types";
-import { apiToGraphNode, learnHrefForNode, type GraphNode, type GraphEdge } from "@/lib/data";
+import { apiToGraphNode, type GraphNode, type GraphEdge } from "@/lib/data";
 import { IS_TEST_MODE, now } from "@/lib/testMode";
 import { buildQuizHref } from "@/lib/quiz/source";
 import { DashboardActions, TodayColumn } from "../dashboard/TodayColumn";
 import { DashboardStage } from "../dashboard/DashboardStage";
+import { ConceptGraph, type ConceptsProps } from "../dashboard/ConceptGraph";
+import { useCourseFocus, type CourseFocus } from "../dashboard/useCourseFocus";
 import {
   activeDaysFrom,
   assignmentUrgency,
@@ -335,25 +336,6 @@ function useDashboardData({
   };
 }
 
-/** The "My courses" key and the graph, wired together: hovering a course row
- *  fades the other courses; hovering a concept lights its course's row;
- *  clicking a row zooms the graph to that course, clicking it again zooms
- *  back out. */
-function useCourseFocus() {
-  const [keyHoverCourse, setKeyHoverCourse] = React.useState<string | null>(null);
-  const [graphHoverCourse, setGraphHoverCourse] = React.useState<string | null>(null);
-  const [zoomRequest, setZoomRequest] = React.useState<{ courseId: string | null; seq: number } | null>(null);
-  const zoomedCourse = zoomRequest?.courseId ?? null;
-  const zoomToCourse = (courseId: string) =>
-    setZoomRequest((r) => ({ courseId: r?.courseId === courseId ? null : courseId, seq: (r?.seq ?? 0) + 1 }));
-  return {
-    keyHoverCourse, setKeyHoverCourse, graphHoverCourse, setGraphHoverCourse,
-    zoomRequest, zoomedCourse, zoomToCourse,
-  };
-}
-
-type CourseFocus = ReturnType<typeof useCourseFocus>;
-
 /** The hero greeting: "<time-of-day>, <first name>" once both are known. */
 function useGreeting(userName: string | null | undefined) {
   const firstName = userName ? userName.split(" ")[0] : "";
@@ -480,6 +462,9 @@ export function Dashboard() {
 
   const navigate: Navigate = (href) => router.push(href);
   const highlightId = suggestNode?.id;
+  // A concept's card opens for `?node=` (a quiz coming back) or `?suggest=`
+  // (a study guide's "Open in graph"), in whichever layout draws the graph.
+  const focusNodeId = search.get("node") ?? highlightId ?? null;
 
   const graphPanel = (
     <div className="flex flex-col gap-4 min-w-0 flex-1 min-h-0">
@@ -505,7 +490,7 @@ export function Dashboard() {
               focus,
               size,
               highlightId,
-              onNodeClick: (n) => router.push(learnHrefForNode(n)),
+              concepts: { userId, reload: load, focusNodeId },
             })}
           </div>
         ),
@@ -614,10 +599,12 @@ export function Dashboard() {
           nodes={nodes}
           edges={edges}
           highlightId={highlightId}
-          onNodeClick={(n) => router.push(learnHrefForNode(n))}
           focus={focus}
           conceptCount={stats.total || nodes.filter((n) => !n.is_subject_root).length}
           courseCount={scopedCourses.length}
+          userId={userId}
+          reload={load}
+          focusNodeId={focusNodeId}
         />
       )}
 
@@ -626,10 +613,7 @@ export function Dashboard() {
         edges,
         highlightId,
         onClose: () => setFullscreen(false),
-        onNodeClick: (n) => {
-          setFullscreen(false);
-          router.push(learnHrefForNode(n));
-        },
+        concepts: { userId, reload: load, focusNodeId: null },
       })}
 
       <ManageCoursesModal
@@ -708,7 +692,7 @@ function renderGraphCard({
 }
 
 function renderGraphLayers({
-  nodes, edges, courseProgress, useLegacyPanels, focus, size, highlightId, onNodeClick,
+  nodes, edges, courseProgress, useLegacyPanels, focus, size, highlightId, concepts,
 }: {
   nodes: GraphNode[];
   edges: GraphEdge[];
@@ -717,7 +701,7 @@ function renderGraphLayers({
   focus: CourseFocus;
   size: { w: number; h: number };
   highlightId: string | undefined;
-  onNodeClick: (n: GraphNode) => void;
+  concepts: ConceptsProps;
 }) {
   const {
     keyHoverCourse, setKeyHoverCourse, graphHoverCourse, setGraphHoverCourse,
@@ -725,14 +709,15 @@ function renderGraphLayers({
   } = focus;
   return (
     <>
-      <KnowledgeGraph
+      <ConceptGraph
+        scope="dashboard-graph"
+        {...concepts}
         legible
         nodes={nodes}
         edges={edges}
         width={size.w}
         height={size.h}
         highlightId={highlightId}
-        onNodeClick={onNodeClick}
         focusCourseId={keyHoverCourse ?? zoomedCourse}
         onHoverCourse={setGraphHoverCourse}
         zoomRequest={zoomRequest}
@@ -1015,10 +1000,7 @@ function renderLegacyRightPanel({
       </div>
 
       <div className="card p-(--pad-lg)">
-        <div className="flex justify-between items-center mb-3">
-          <div className="label-micro">Learn next</div>
-          <button className="btn btn--ghost btn--sm" onClick={() => navigate("/tree")}>Tree →</button>
-        </div>
+        <div className="label-micro mb-3">Learn next</div>
         {recommendations.length === 0 && (
           <div className="text-sm text-text-muted">Nothing suggested yet — start a session.</div>
         )}
@@ -1047,13 +1029,13 @@ function renderLegacyRightPanel({
 }
 
 function renderFullscreenOverlay({
-  nodes, edges, highlightId, onClose, onNodeClick,
+  nodes, edges, highlightId, onClose, concepts,
 }: {
   nodes: GraphNode[];
   edges: GraphEdge[];
   highlightId: string | undefined;
   onClose: () => void;
-  onNodeClick: (n: GraphNode) => void;
+  concepts: ConceptsProps;
 }) {
   return (
     <div
@@ -1072,31 +1054,32 @@ function renderFullscreenOverlay({
         nodes={nodes}
         edges={edges}
         highlightId={highlightId}
-        onNodeClick={onNodeClick}
+        concepts={concepts}
       />
     </div>
   );
 }
 
 function FullscreenGraph({
-  nodes, edges, highlightId, onNodeClick,
+  nodes, edges, highlightId, concepts,
 }: {
   nodes: GraphNode[]; edges: GraphEdge[];
   highlightId?: string;
-  onNodeClick: (n: GraphNode) => void;
+  concepts: ConceptsProps;
 }) {
   const [ref, size] = useGraphSize<HTMLDivElement>({ w: 1200, h: 700 });
   return (
     <div ref={ref} className="flex-1 relative">
       {size && (
-        <KnowledgeGraph
+        <ConceptGraph
+          scope="dashboard-fullscreen-graph"
+          {...concepts}
           legible
           nodes={nodes}
           edges={edges}
           width={size.w}
           height={size.h}
           highlightId={highlightId}
-          onNodeClick={onNodeClick}
         />
       )}
     </div>

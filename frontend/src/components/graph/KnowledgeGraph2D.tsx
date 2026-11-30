@@ -25,6 +25,7 @@ import {
 import { nodeBlobPath, wobbleFor } from "@/lib/graph/blobShape";
 import { IS_TEST_MODE } from "@/lib/testMode";
 import { bleedBox, NO_BLEED, type Bleed } from "./bleed";
+import { renderTooltip } from "./NodeTooltip";
 import { GraphZoomControls } from "./GraphZoomControls";
 import {
   ANCHOR_WIDTH,
@@ -131,6 +132,11 @@ type Props = {
   focusCourseId?: string | null;
   /** Legible: the course of the concept under the pointer, or null on leave. */
   onHoverCourse?: (courseId: string | null) => void;
+  /** The node under the pointer, or null on leave or once a drag moves (a
+   *  host's own hover card, which then turns `tooltip` off). */
+  onNodeHover?: (n: GraphNode | null) => void;
+  /** The built-in hover tooltip (default on). */
+  tooltip?: boolean;
   /** Legible: zoom to a course (null = back out to the whole graph); a new
    *  `seq` asks again for the same course. */
   zoomRequest?: { courseId: string | null; seq: number } | null;
@@ -435,55 +441,6 @@ const THIN_ARROW = { markerWidth: 5, markerHeight: 5, refX: 9 } as const;
 const ARROW_GAP = 2;
 const MAX_ZOOM = 3;
 
-/**
- * The hover tooltip: name, course, mastery bar, tier and last studied. Its
- * position is seeded from `pos` when it mounts; pointer moves then write it
- * directly (see `tooltipRef`).
- */
-function renderTooltip(
-  hovered: GraphNode,
-  ref: React.RefObject<HTMLDivElement | null>,
-  pos: { x: number; y: number },
-  color: string,
-  mastery: number,
-) {
-  return (
-    <div
-      ref={ref}
-      className="fixed bg-bg-panel border border-border-strong rounded-md py-2.5 px-3 shadow-md pointer-events-none z-50 text-sm min-w-50" style={{ left: pos.x + 14, top: pos.y + 14 }}
-    >
-      <div className="font-display text-base mb-1">{hovered.name}</div>
-      <div className="flex items-center gap-1.5 text-text-dim">
-        <span className="w-2 h-2 rounded-[50%]" style={{ background: color }} />
-        {hovered.is_subject_root ? "Course" : hovered.subject}
-      </div>
-      <div className="mt-2">
-        <div
-          className="flex justify-between text-xs text-text-muted mb-1"
-        >
-          <span>{hovered.is_subject_root ? "Avg. mastery" : "Mastery"}</span>
-          <span className="mono text-text">
-            {Math.round(mastery * 100)}%
-          </span>
-        </div>
-        <div
-          className="h-1 bg-bg-soft rounded-[var(--r-full)] overflow-hidden"
-        >
-          <div
-            className="w-full h-full [transform-origin:left] [transition:transform_var(--dur)_var(--ease)]" style={{ background: color, transform: `scaleX(${mastery})` }}
-          />
-        </div>
-      </div>
-      {!hovered.is_subject_root && (
-        <div className="mt-1.5 text-text-dim text-xs capitalize">
-          {hovered.mastery_tier}
-          {hovered.last_studied_at && <> · {hovered.last_studied_at}</>}
-        </div>
-      )}
-    </div>
-  );
-}
-
 function KnowledgeGraph2DImpl({
   nodes,
   edges,
@@ -504,6 +461,8 @@ function KnowledgeGraph2DImpl({
   legible = false,
   focusCourseId = null,
   onHoverCourse,
+  onNodeHover,
+  tooltip = true,
   zoomRequest = null,
 }: Props) {
   const mastery = colorMode === "mastery";
@@ -1297,6 +1256,7 @@ function KnowledgeGraph2DImpl({
     }
     const drag = dragRef.current;
     if (!drag || e.pointerId !== drag.pointerId) return;
+    if (!movedRef.current) onNodeHover?.(null);
     movedRef.current = true;
     // Moving a node is taking the view in hand: the opening frame stops
     // following the layout (⟲ hands it back).
@@ -1542,10 +1502,12 @@ function KnowledgeGraph2DImpl({
           // under the cursor, not at a stale spot.
           setTooltipPos({ x: ev.clientX, y: ev.clientY });
           setHovered(n);
+          onNodeHover?.(n);
           if (legible) onHoverCourse?.(n.course_id);
         }}
         onPointerLeave={() => {
           setHovered((h) => (h?.id === n.id ? null : h));
+          onNodeHover?.(null);
           if (legible) onHoverCourse?.(null);
         }}
         onClick={(ev) => {
@@ -1756,7 +1718,7 @@ function KnowledgeGraph2DImpl({
         onReset={resetView}
       />
 
-      {hovered && !dragRef.current && renderTooltip(hovered, tooltipRef, tooltipPos, courseColor(hovered), hoveredMastery)}
+      {tooltip && hovered && !dragRef.current && renderTooltip(hovered, tooltipRef, tooltipPos, courseColor(hovered), hoveredMastery)}
       {/* The a11y node list doubles as the browser suite's data seam (#395):
           `graph-node-item` mirrors the `nodes` prop 1:1 and carries the node
           id as `data-node-id` so tests assert by identity, never by label

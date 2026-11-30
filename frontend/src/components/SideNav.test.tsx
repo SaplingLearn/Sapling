@@ -112,7 +112,7 @@ describe("SideNav — structure", () => {
     for (const label of ["Learn", "Organize", "Community", "Tools"]) {
       expect(screen.getByText(label)).toBeTruthy();
     }
-    for (const item of ["Dashboard", "Tutor", "Tree", "Study", "Library", "Calendar", "Social", "Achievements", "Grades", "Notetaker", "Course Planner"]) {
+    for (const item of ["Dashboard", "Tutor", "Study", "Library", "Calendar", "Social", "Achievements", "Grades", "Notetaker", "Course Planner"]) {
       expect(screen.getByText(item)).toBeTruthy();
     }
     expect(screen.queryByRole("link", { name: "Quiz" })).toBeNull();
@@ -256,15 +256,15 @@ describe("SideNav — active vs inactive", () => {
     mockedUsePathname.mockReturnValue("/quiz");
     renderRail();
     const study = screen.getByText("Study").closest("a")!;
-    const tree = screen.getByText("Tree").closest("a")!;
+    const tutor = screen.getByText("Tutor").closest("a")!;
 
     // The selected row is a plain neutral fill in the ink scale; an unselected one
     // has no background at all. Asserting the TOKEN rather than a computed
     // colour keeps this honest if the scale is retuned.
     expect(twStyle(study).cssText || "").toMatch(/font-weight:\s*600/);
     expect(twStyle(study).cssText || "").toMatch(/--bg-soft/);
-    expect(twStyle(tree).cssText || "").toMatch(/font-weight:\s*400/);
-    expect(twStyle(tree).cssText || "").not.toMatch(/--bg-soft/);
+    expect(twStyle(tutor).cssText || "").toMatch(/font-weight:\s*400/);
+    expect(twStyle(tutor).cssText || "").not.toMatch(/--bg-soft/);
   });
 
   it.each(["/flashcards", "/flashcards/deck-1", "/study/guide"])(

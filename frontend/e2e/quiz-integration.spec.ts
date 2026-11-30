@@ -4,7 +4,7 @@
  *
  * `quiz.spec.ts` / `quiz-journeys.spec.ts` (D2) pin the quiz's own three
  * screens. This file pins everything the redesign reaches into and could
- * silently break: the tree's node panel and its new `?node=` return path, the
+ * silently break: the graph's concept card and its `?node=` return path, the
  * gamification read that feeds the results screen's XP line, the achievement
  * counter submit bumps, the tutor handoff that used to throw the attempt away,
  * the notetaker's disabled-until-linked gate, and semester scoping over deep
@@ -68,18 +68,20 @@ async function masteryOf(nodeId: string): Promise<number> {
 }
 
 // ───────────────────────────────────────────────────────────────────────────
-// 1. The tree round trip
+// 1. The graph round trip
 // ───────────────────────────────────────────────────────────────────────────
 
 /**
- * The loop the redesign exists to close (R-10 / C1): leave the tree from a
- * node, take the quiz, and come BACK to that node's open panel with the result
- * on it. Before #537 every quiz exit pushed a hardcoded `/learn`.
+ * The loop the redesign exists to close (R-10 / C1): leave the graph from a
+ * concept, take the quiz, and come BACK to that concept's open card with the
+ * result on it. Before #537 every quiz exit pushed a hardcoded `/learn`. (The
+ * Tree page this started from is gone, #950: its tools are the dashboard's
+ * concept card.)
  *
- * Three separate proofs that mastery moved: the DB score, the panel's new
+ * Three separate proofs that mastery moved: the DB score, the card's new
  * Recent-quizzes row, and the results screen the student actually saw.
  */
-test("a quiz launched from the tree moves mastery and returns to the node panel", async ({
+test("a quiz launched from the graph's concept card moves mastery and returns to that card", async ({
   page,
 }) => {
   test.setTimeout(240_000);
@@ -90,31 +92,32 @@ test("a quiz launched from the tree moves mastery and returns to the node panel"
 
   await primeQuizBrowser(page);
 
-  // `?node=<id>` is the focus param C1 added — the tree selects that node
-  // exactly as a tap would, which is what makes it a usable return path.
-  await page.goto(`/tree?node=${NODE_RECURSION}`);
-  await expect(page.getByRole("heading", { name: NODE_RECURSION_NAME })).toBeVisible();
+  // `?node=<id>` is the focus param C1 added — the dashboard opens that
+  // concept's card exactly as a click would, which makes it a return path.
+  await page.goto(`/dashboard?node=${NODE_RECURSION}`);
+  const card = page.getByTestId("stage-concept-card");
+  await expect(card).toHaveAttribute("data-card-state", "open", { timeout: 30_000 });
+  await expect(card.getByRole("heading", { name: NODE_RECURSION_NAME })).toBeVisible();
 
-  const recent = page.getByTestId("tree-node-recent-quizzes");
+  const recent = card.getByTestId("stage-concept-card-quizzes");
   await expect(recent).toBeVisible();
   // The seeded baseline attempt is already there, so "a new row appeared" is a
   // real delta rather than "the block finally rendered".
-  await expect(page.getByTestId(`tree-node-recent-quiz-${SEEDED_RECURSION_ATTEMPT}`)).toBeVisible();
+  await expect(card.getByTestId(`stage-concept-card-quiz-${SEEDED_RECURSION_ATTEMPT}`)).toBeVisible();
 
-  await page.getByRole("button", { name: "Quick quiz" }).click();
+  await card.getByRole("button", { name: "Quick quiz" }).click();
 
-  // The href the panel builds carries the origin AND the way back (§6).
+  // The href the card builds carries the origin AND the way back (§6).
   await expect(page).toHaveURL(/\/quiz\?/);
   const entry = new URL(page.url()).searchParams;
   expect(entry.get("concept")).toBe(NODE_RECURSION);
-  expect(entry.get("from")).toBe("tree");
-  expect(entry.get("return")).toBe(`/tree?node=${NODE_RECURSION}`);
+  expect(entry.get("from")).toBe("dashboard");
+  expect(entry.get("return")).toBe(`/dashboard?node=${NODE_RECURSION}`);
 
-  // Quiz home opens on the deep-linked concept, badged with where it came from.
+  // Quiz home opens on the deep-linked concept.
   const proposal = page.getByTestId("quiz-proposal");
   await expect(proposal).toBeVisible({ timeout: 30_000 });
   await expect(proposal).toContainText(NODE_RECURSION_NAME);
-  await expect(proposal).toContainText("From your tree");
 
   await page.getByTestId("quiz-start").click();
   await answerAtEnd(page, CORRECT_LABELS);
@@ -137,19 +140,21 @@ test("a quiz launched from the tree moves mastery and returns to the node panel"
 
   // ── The exit honours the origin ──────────────────────────────────────────
   const back = page.getByTestId("quiz-back-to-source");
-  await expect(back).toHaveText("Back to your tree");
+  await expect(back).toHaveText("Back to dashboard");
   await back.click();
-  await expect(page).toHaveURL(new RegExp(`/tree\\?node=${NODE_RECURSION}$`));
+  await expect(page).toHaveURL(new RegExp(`/dashboard\\?node=${NODE_RECURSION}$`));
 
-  // ── …and the panel it lands on shows the attempt that just happened ──────
-  await expect(page.getByRole("heading", { name: NODE_RECURSION_NAME })).toBeVisible();
-  const newRow = page.getByTestId(`tree-node-recent-quiz-${attemptId}`);
+  // ── …and the card it lands on shows the attempt that just happened ───────
+  const backCard = page.getByTestId("stage-concept-card");
+  await expect(backCard).toHaveAttribute("data-card-state", "open", { timeout: 30_000 });
+  await expect(backCard.getByRole("heading", { name: NODE_RECURSION_NAME })).toBeVisible();
+  const newRow = backCard.getByTestId(`stage-concept-card-quiz-${attemptId}`);
   await expect(newRow).toBeVisible({ timeout: 30_000 });
   await expect(newRow).toContainText("3/3");
   // `formatMasteryDelta` renders +9% for 0.25 → 0.34. The sign is the point:
   // an all-correct quiz can never render a negative move.
-  await expect(newRow).toContainText("+9% mastery");
-  await expect(page.getByTestId(`tree-node-recent-quiz-${SEEDED_RECURSION_ATTEMPT}`)).toBeVisible();
+  await expect(newRow).toContainText("+9%");
+  await expect(backCard.getByTestId(`stage-concept-card-quiz-${SEEDED_RECURSION_ATTEMPT}`)).toBeVisible();
 });
 
 // ───────────────────────────────────────────────────────────────────────────
@@ -487,7 +492,7 @@ test("screenshots for the lead", async ({ page }) => {
   // screen's missed list has something in it.
   await primeQuizBrowser(page, { feedback: "as-you-go" });
 
-  await page.goto(`/quiz?concept=${NODE_RECURSION}&from=tree&return=%2Ftree`);
+  await page.goto(`/quiz?concept=${NODE_RECURSION}&from=dashboard&return=%2Fdashboard`);
   await expect(page.getByTestId("quiz-proposal")).toBeVisible({ timeout: 30_000 });
   // The definition paragraph arrives from an agent call (R-8), so the card
   // settles a beat after Start becomes clickable. Wait for the function-mode

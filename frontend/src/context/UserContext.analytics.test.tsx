@@ -150,7 +150,7 @@ describe('UserProvider analytics', () => {
     const view = mount();
     await waitFor(() => expect(getAnalyticsState()).toBe('unreadable'));
     expect(fetchSettings).toHaveBeenCalledTimes(1);
-    const paths = ['/learn', '/quiz', '/study', '/tree', '/library'];
+    const paths = ['/learn', '/quiz', '/study', '/calendar', '/library'];
     for (const path of paths) {
       navigate(view, path);
       await settle();

@@ -80,7 +80,7 @@ async function expectFramed(page: Page, at: string) {
 test("the page is a panel 8px inside the window at every desktop size, and nothing overflows", async ({ page }) => {
   for (const { w, h } of SIZES) {
     await page.setViewportSize({ width: w, height: h });
-    for (const route of ["/dashboard", "/tree", "/calendar"]) {
+    for (const route of ["/dashboard", "/calendar"]) {
       await page.goto(route);
       await expectFramed(page, `${route} at ${w}×${h}`);
     }
@@ -118,7 +118,7 @@ test("every signed-in screen is in the frame", async ({ page, browser }) => {
 
   const routes = shellRoutes();
   // The folder was read: the nav's own destinations are among its pages.
-  expect(routes).toEqual(expect.arrayContaining(["/dashboard", "/calendar", "/learn", "/study", "/tree"]));
+  expect(routes).toEqual(expect.arrayContaining(["/dashboard", "/calendar", "/learn", "/study"]));
 
   for (const route of routes) {
     const url = route.replace(/\[[^\]]+\]/g, (segment) => {

@@ -32,6 +32,8 @@ vi.mock("@/lib/useLayoutPref", () => ({ useLayoutPref: () => [layoutState.pref, 
 
 type KGProps = Record<string, unknown> & { onNodeClick?: (n: unknown) => void };
 const kg = vi.hoisted(() => ({ renders: [] as KGProps[] }));
+// The stage's concept box toasts its add/delete; the app always has the provider.
+vi.mock("../ToastProvider", () => ({ useToast: () => ({ success: vi.fn(), error: vi.fn() }) }));
 vi.mock("../graph/KnowledgeGraph", () => ({ useGraphColorMode: () => ["course", () => {}],
   KnowledgeGraph: (p: KGProps) => {
     kg.renders.push(p);
@@ -365,8 +367,8 @@ describe("Dashboard legacy (topnav) wiring", () => {
     await screen.findByText("My courses");
     fireEvent.click(screen.getByText("Calendar →"));
     expect(push).toHaveBeenLastCalledWith("/calendar");
-    fireEvent.click(screen.getByText("Tree →"));
-    expect(push).toHaveBeenLastCalledWith("/tree");
+    // The Tree page is gone (#950): its tools are the graph's concept card.
+    expect(screen.queryByText("Tree →")).toBeNull();
     fireEvent.click(screen.getByText("Study room"));
     expect(push).toHaveBeenLastCalledWith("/social");
     fireEvent.click(screen.getByText("Start learning"));
@@ -378,12 +380,21 @@ describe("Dashboard legacy (topnav) wiring", () => {
     expect(screen.queryByTestId("stub-courses-modal")).toBeNull();
   });
 
-  it("node clicks open the tutor on the node", async () => {
+  it("a node click opens its concept card in place (Learn this is in the card), never a page", async () => {
     render(<Dashboard />);
     await screen.findByText(/concepts across/);
-    act(() => mainGraph().onNodeClick!(((mainGraph().nodes as unknown[])[0])));
-    expect(push).toHaveBeenCalledTimes(1);
-    expect(push.mock.calls[0][0]).toMatch(/^\/learn/);
+    const node = (mainGraph().nodes as { id: string }[])[0];
+    expect(mainGraph().tooltip).toBe(false);
+    act(() => mainGraph().onNodeClick!(node));
+    expect(mainGraph().highlightId).toBe(node.id);
+    expect(push).not.toHaveBeenCalled();
+  });
+
+  it("?node= opens that concept's card in this layout too (a quiz coming back)", async () => {
+    searchParams = new URLSearchParams("node=n1");
+    render(<Dashboard />);
+    await screen.findByText(/concepts across/);
+    await waitFor(() => expect(mainGraph().highlightId).toBe("n1"));
   });
 
   it("mobile shows tabs: My Courses by default, Stats & More swaps the side panel", async () => {
@@ -471,7 +482,7 @@ describe("Dashboard sidebar layout", () => {
 });
 
 describe("Dashboard fullscreen graph", () => {
-  it("opens, closes on Escape and on the close button, and routes a node click", async () => {
+  it("opens, closes on Escape and on the close button, and a node click opens its card there", async () => {
     render(<Dashboard />);
     await screen.findByText(/concepts across/);
     fireEvent.click(screen.getByRole("button", { name: "Fullscreen graph" }));
@@ -489,9 +500,11 @@ describe("Dashboard fullscreen graph", () => {
     expect(screen.queryByText("Press Esc to exit")).toBeNull();
 
     fireEvent.click(screen.getByRole("button", { name: "Fullscreen graph" }));
-    act(() => fullscreenGraph().onNodeClick!((fullscreenGraph().nodes as unknown[])[0]));
-    expect(screen.queryByText("Press Esc to exit")).toBeNull();
-    expect(push.mock.calls.at(-1)![0]).toMatch(/^\/learn/);
+    const node = (fullscreenGraph().nodes as { id: string }[])[0];
+    act(() => fullscreenGraph().onNodeClick!(node));
+    expect(screen.getByText("Press Esc to exit")).toBeInTheDocument();
+    expect(fullscreenGraph().highlightId).toBe(node.id);
+    expect(push).not.toHaveBeenCalled();
   });
 });
 

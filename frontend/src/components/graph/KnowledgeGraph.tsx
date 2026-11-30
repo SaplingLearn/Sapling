@@ -103,6 +103,10 @@ type Props = {
   /** 2D legible: course focus / hover / zoom, wired to the host's course key. */
   focusCourseId?: string | null;
   onHoverCourse?: (courseId: string | null) => void;
+  /** 2D only: the node under the pointer (KnowledgeGraph2D). */
+  onNodeHover?: (n: GraphNode | null) => void;
+  /** 2D only: the built-in hover tooltip (default on). */
+  tooltip?: boolean;
   zoomRequest?: { courseId: string | null; seq: number } | null;
   /** No colour switch and no tier key on the graph: the host draws its own
    *  key (the dashboard stage, under its label). Course colours unless the

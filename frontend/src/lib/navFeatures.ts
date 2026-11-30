@@ -19,7 +19,6 @@ export const NAV_SECTIONS: NavSection[] = [
     items: [
       { href: "/dashboard", label: "Dashboard", icon: "home" },
       { href: "/learn",     label: "Tutor",     icon: "clover", flag: "hide_tutor" },
-      { href: "/tree",      label: "Tree",      icon: "trees",  flag: "hide_tree" },
       { href: "/study",     label: "Study",     icon: "study",  flag: "hide_study" },
     ],
   },

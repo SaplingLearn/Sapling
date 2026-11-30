@@ -4,19 +4,45 @@ import { createPortal } from "react-dom";
 import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
 import { render, screen, cleanup, fireEvent, within, act } from "@testing-library/react";
 
-// The graph itself is d3 and SVG; here only where it puts its zoom controls matters.
+// The graph itself is d3 and SVG; here only what it is handed matters: where
+// it puts its zoom controls, and a drawn node per node that hovers and clicks.
+type StubProps = {
+  zoomControlsSlot?: HTMLElement | null; colorMode?: string; bleed?: object; tooltip?: boolean;
+  nodes: GraphNode[]; onNodeClick?: (n: GraphNode) => void; onNodeHover?: (n: GraphNode | null) => void;
+};
 vi.mock("../graph/KnowledgeGraph", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../graph/KnowledgeGraph")>()),
-  KnowledgeGraph: (p: { zoomControlsSlot?: HTMLElement | null; colorMode?: string; bleed?: object }) => (
+  KnowledgeGraph: (p: StubProps) => (
     <>
-      <div data-testid="graph-stub" data-color-mode={p.colorMode} data-bleed={JSON.stringify(p.bleed)} />
+      <div data-testid="graph-stub" data-color-mode={p.colorMode} data-bleed={JSON.stringify(p.bleed)} data-tooltip={String(p.tooltip)} />
+      {p.nodes.map((n) => (
+        <svg key={n.id}>
+          <g
+            data-testid="graph-node"
+            data-node-id={n.id}
+            onMouseEnter={() => p.onNodeHover?.(n)}
+            onMouseLeave={() => p.onNodeHover?.(null)}
+            onClick={() => p.onNodeClick?.(n)}
+          >
+            <circle data-testid="graph-node-circle" r={8} />
+          </g>
+        </svg>
+      ))}
       {p.zoomControlsSlot ? createPortal(<div data-testid="graph-zoom-controls" />, p.zoomControlsSlot) : null}
     </>
   ),
 }));
+vi.mock("@/lib/api", () => ({
+  addGraphNode: vi.fn(), deleteGraphNode: vi.fn(), getSessions: vi.fn(async () => ({ sessions: [] })),
+}));
+vi.mock("@/lib/quiz/api", () => ({ listAttempts: vi.fn(async () => ({ attempts: [] })) }));
 vi.mock("../Icon", () => ({ Icon: () => null }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
+vi.mock("../ToastProvider", () => ({ useToast: () => ({ success: vi.fn(), error: vi.fn() }) }));
 
+import type { GraphNode } from "@/lib/data";
 import { DashboardStage, PANELS_EXIT_MS, PANELS_STORAGE_KEY, STAGE_BLEED } from "./DashboardStage";
+import { PEEK_DELAY_MS } from "./useStageConcepts";
 import { GRAPH_COLOR_STORAGE_KEY } from "../graph/KnowledgeGraph";
 
 const graphColorMode = () => screen.getByTestId("graph-stub").getAttribute("data-color-mode");
@@ -27,20 +53,22 @@ const focus = {
   zoomRequest: null, zoomedCourse: null, zoomToCourse: vi.fn(),
 };
 
-function renderStage() {
+function renderStage(nodes: GraphNode[] = []) {
   render(
     <DashboardStage
       hero={<h1>Good morning, Rich</h1>}
       actions={<button type="button">Start learning</button>}
       suggest={null}
       panels={<div data-testid="today-column">streak, plan, courses</div>}
-      nodes={[]}
+      nodes={nodes}
       edges={[]}
       highlightId={undefined}
-      onNodeClick={vi.fn()}
       focus={focus}
       conceptCount={13}
       courseCount={4}
+      userId="u1"
+      reload={vi.fn()}
+      focusNodeId={null}
     />,
   );
 }
@@ -167,5 +195,33 @@ describe("DashboardStage", () => {
     const zoom = within(bar).getByTestId("graph-zoom-controls");
     expect(toggle.compareDocumentPosition(zoom) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(screen.queryByTestId("dashboard-stage-fullscreen")).toBeNull();
+  });
+  it("a node peeks its card on hover (the graph's own tooltip off), and a click opens that same card", () => {
+    vi.useFakeTimers();
+    const recursion: GraphNode = {
+      id: "a", name: "Recursion", subject: "CS101", color: "#4f6bed", mastery_tier: "learning", mastery_score: 0.4, course_id: "c1",
+    };
+    renderStage([recursion]);
+    expect(screen.getByTestId("graph-stub")).toHaveAttribute("data-tooltip", "false");
+    const g = screen.getByTestId("graph-node");
+    fireEvent.mouseEnter(g);
+    act(() => vi.advanceTimersByTime(PEEK_DELAY_MS));
+    const card = screen.getByTestId("stage-concept-card");
+    expect(card).toHaveAttribute("data-card-state", "peek");
+    fireEvent.click(g);
+    expect(screen.getByTestId("stage-concept-card")).toBe(card);
+    expect(card).toHaveAttribute("data-card-state", "open");
+    fireEvent.mouseLeave(g);
+    expect(card).toHaveAttribute("data-card-state", "open");
+    fireEvent.click(within(card).getByRole("button", { name: "Close" }));
+    expect(screen.queryByTestId("stage-concept-card")).toBeNull();
+  });
+
+  it("search sits first in the bar", () => {
+    renderStage();
+    const bar = screen.getByTestId("dashboard-stage-bar");
+    const search = within(bar).getByTestId("stage-search-toggle");
+    const toggle = within(bar).getByTestId("dashboard-panels-toggle");
+    expect(search.compareDocumentPosition(toggle) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 });

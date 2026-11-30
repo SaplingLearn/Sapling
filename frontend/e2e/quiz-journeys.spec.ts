@@ -40,8 +40,8 @@
  * why the four exit destinations are still asserted from the runs that already
  * reach those screens rather than from four runs of their own:
  *
- *   Back to your tree  → the leave-and-return journey
- *   Back to dashboard  → the ask-without-abandoning journey
+ *   Back to dashboard  → the leave-and-return journey (to the concept's card)
+ *                        and the ask-without-abandoning journey
  *   Done → /quiz       → the keyboard journey (route) + the Done test (query)
  *   Cancel             → its own test (quiz home only, no generation)
  *
@@ -88,10 +88,11 @@ import {
 /** The whole scripted quiz, answered correctly, in `at-end` order. */
 const ALL_CORRECT = CORRECT_LABELS.map((label, i) => ({ n: i + 1, label }));
 
-/** Where a tree-sourced quiz says it came from (§6, Tree.tsx::onQuiz). */
-const TREE_RETURN = `/tree?node=${NODE_ID}`;
-const TREE_ENTRY =
-  `/quiz?concept=${NODE_ID}&from=tree&return=${encodeURIComponent(TREE_RETURN)}`;
+/** Where a quiz from the graph's concept card says it came from (§6,
+ *  ConceptCard's Quick quiz: the dashboard, with that concept's card open). */
+const CARD_RETURN = `/dashboard?node=${NODE_ID}`;
+const CARD_ENTRY =
+  `/quiz?concept=${NODE_ID}&from=dashboard&return=${encodeURIComponent(CARD_RETURN)}`;
 /** …and a dashboard-sourced one (§6, Dashboard.tsx's quiz CTAs). */
 const DASHBOARD_ENTRY =
   `/quiz?concept=${NODE_ID}&from=dashboard&return=${encodeURIComponent("/dashboard")}`;
@@ -319,13 +320,13 @@ async function otherDeviceVisit(page: Page): Promise<AttemptsPage> {
  *
  *   1. the rail shows question one as unanswered (no verdict came back);
  *   2. the origin falls back to the URL, so a quiz launched from the
- *      dashboard exits to the tree.
+ *      dashboard exits to the nav fallback instead.
  *
- * Symptom 2 is MASKED on a tree-sourced quiz, because the nav fallback
- * (`exits.ts::returnToSource` → `/tree?node=<conceptId>`) happens to produce
- * the same label and the same destination the tree entry would have. A
- * dashboard entry is the case that tells them apart, which is why this test
- * uses one.
+ * Symptom 2 is MASKED on a quiz from the concept card, because the nav
+ * fallback (`exits.ts::returnToSource` → `/dashboard?node=<conceptId>`)
+ * happens to produce the same label and the same destination the card entry
+ * would have. A plain dashboard entry (return `/dashboard`) is the case that
+ * tells them apart, which is why this test uses one.
  */
 test(
   "#537: a resumed quiz restores the verdicts and the origin it was left with",
@@ -364,8 +365,7 @@ test("leave-and-return: leaving saves the attempt, lands on the entry source, an
   test.setTimeout(180_000);
   await preAckDisclaimer(page);
 
-  await openQuizHome(page, TREE_ENTRY);
-  await expect(page.getByTestId("quiz-proposal")).toContainText("From your tree");
+  await openQuizHome(page, CARD_ENTRY);
   await startQuiz(page);
   await answerAtEnd(page, [ALL_CORRECT[0]]);
   await expectOnQuestion(page, 2);
@@ -379,12 +379,13 @@ test("leave-and-return: leaving saves the attempt, lands on the entry source, an
   );
   await page.getByTestId("quiz-leave-confirm").click();
 
-  // Back where the link came from — the tree, focused on the concept (§6/C1).
-  await expectLocation(page, TREE_RETURN);
-  await expect(page.getByRole("button", { name: "Quick quiz" })).toBeVisible({
+  // Back where the link came from — the concept's card, open (§6/C1).
+  await expectLocation(page, CARD_RETURN);
+  const card = page.getByTestId("stage-concept-card");
+  await expect(card.getByRole("button", { name: "Quick quiz" })).toBeVisible({
     timeout: SUBMIT_TIMEOUT,
   });
-  await expect(page.getByRole("heading", { level: 2, name: CONCEPT_NAME }).first()).toBeVisible();
+  await expect(card.getByRole("heading", { name: CONCEPT_NAME })).toBeVisible();
 
   // Return through quiz home (arriving as plain nav) and pick it back up.
   await openQuizHome(page, "/quiz");
@@ -393,15 +394,14 @@ test("leave-and-return: leaving saves the attempt, lands on the entry source, an
   await answerAtEnd(page, ALL_CORRECT.slice(1));
   await expectResults(page);
 
-  // This run also carries the "Back to your tree" EXIT (R-10): the secondary
-  // exit names the tree and lands on the concept that was quizzed. NOTE it
-  // does not prove the tree ORIGIN survived the round trip — the nav fallback
-  // produces the identical label and destination. The dashboard-entry resume
-  // test above owns that distinction.
+  // This run also carries the "Back to dashboard" EXIT (R-10) to the concept
+  // that was quizzed. NOTE it does not prove the card ORIGIN survived the
+  // round trip — the nav fallback produces the identical label and
+  // destination. The dashboard-entry resume test above owns that distinction.
   const backToSource = page.getByTestId("quiz-back-to-source");
-  await expect(backToSource).toHaveText("Back to your tree");
+  await expect(backToSource).toHaveText("Back to dashboard");
   await backToSource.click();
-  await expectLocation(page, TREE_RETURN);
+  await expectLocation(page, CARD_RETURN);
 
   const attempts = await appAttempts();
   expect(attempts).toHaveLength(1);
@@ -490,7 +490,7 @@ test("ask-without-abandoning: the tutor opens over the question, streams, closes
   expect(Number(attempts[0].score)).toBe(QUIZ_LENGTH - 1);
 
   // The dashboard exit (R-10): a quiz reached from the dashboard says so, and
-  // goes back there rather than to the tree — or, as before #537, to /learn.
+  // goes back there rather than to the nav fallback — or, as before #537, to /learn.
   const back = page.getByTestId("quiz-back-to-source");
   await expect(back).toHaveText("Back to dashboard");
   await back.click();
@@ -669,30 +669,34 @@ test("entry points: each link shape arrives in the state it promised", async ({ 
 
   await preAckDisclaimer(page);
 
-  // (a) The tree's node panel — driven through the real page and the real
-  //     link, so `Tree.tsx::onQuiz`'s href is under test too (§6).
-  await page.goto(`/tree?node=${NODE_ID}`);
-  await page.getByRole("button", { name: "Quick quiz" }).click();
+  // (a) The graph's concept card — driven through the real page and the real
+  //     link, so the card's Quick quiz href is under test too (§6).
+  await page.goto(`/dashboard?node=${NODE_ID}`);
+  await page.getByTestId("stage-concept-card").getByRole("button", { name: "Quick quiz" }).click();
   const arrived = new URLSearchParams(
     (await locationContaining(page, `concept=${NODE_ID}`)).split("?")[1] ?? "",
   );
-  expect(arrived.get("from")).toBe("tree");
-  expect(arrived.get("return")).toBe(TREE_RETURN);
+  expect(arrived.get("from")).toBe("dashboard");
+  expect(arrived.get("return")).toBe(CARD_RETURN);
   let proposal = page.getByTestId("quiz-proposal");
   await expect(proposal).toBeVisible({ timeout: SUBMIT_TIMEOUT });
   await expect(proposal).toContainText(CONCEPT_NAME);
-  await expect(proposal).toContainText("From your tree");
 
-  // (b) A tree SUBJECT ROOT — practise the course, as a queue (R-4).
+  // (b) A tree link (an old one: the page is gone, #950) still names its
+  //     origin on a deep-linked concept.
+  await openQuizHome(page, `/quiz?concept=${NODE_ID}&from=tree`);
+  await expect(page.getByTestId("quiz-proposal")).toContainText("From your tree");
+
+  // (c) A course — practise it, as a queue (R-4).
   const csDue = ranking.inCourse(COURSE_ID_CS);
   expect(csDue.length, "CS101 has concepts due").toBeGreaterThan(0);
-  await openQuizHome(page, `/quiz?course=${COURSE_ID_CS}&from=tree`);
+  await openQuizHome(page, `/quiz?course=${COURSE_ID_CS}&from=dashboard`);
   proposal = page.getByTestId("quiz-proposal");
   await expect(proposal).toContainText(`Practice ${COURSE_CODE_CS}`);
   await expect(proposal).toContainText(`${Math.min(csDue.length, QUEUE_MAX)} concepts due`);
   await expect(proposal).toContainText(`${QUEUE_COUNT} questions each`);
 
-  // (c) Existing dashboard-origin due-review links remain supported.
+  // (d) Existing dashboard-origin due-review links remain supported.
   await openQuizHome(page, "/quiz?scope=due&from=dashboard");
   proposal = page.getByTestId("quiz-proposal");
   await expect(proposal).toContainText("Review everything due");
@@ -701,13 +705,13 @@ test("entry points: each link shape arrives in the state it promised", async ({ 
       `starting with the ${Math.min(ranking.count, QUEUE_MAX)} weakest`,
   );
 
-  // (d) A note.
+  // (e) A note.
   await openQuizHome(page, `/quiz?concept=${NODE_ID}&from=notes&note=rich-note-cs-1`);
   proposal = page.getByTestId("quiz-proposal");
   await expect(proposal).toContainText(CONCEPT_NAME);
   await expect(proposal).toContainText("From your note");
 
-  // (e) Plain nav — no target, so the ranked primary is the offer. The name is
+  // (f) Plain nav — no target, so the ranked primary is the offer. The name is
   //     derived from the database through the same rule the client mirrors.
   await openQuizHome(page, "/quiz");
   await expect(page.getByTestId("quiz-proposal")).toContainText(ranking.primary.concept_name);
@@ -716,8 +720,8 @@ test("entry points: each link shape arrives in the state it promised", async ({ 
 // ── 6. Exits ───────────────────────────────────────────────────────────────
 //
 // The three destinations ride on the runs that already reach them (one
-// journey per destination keeps the lane short): "Back to your tree" on
-// leave-and-return, "Back to dashboard" on ask-without-abandoning, and
+// journey per destination keeps the lane short): "Back to dashboard" on
+// leave-and-return and ask-without-abandoning, and
 // "Done → /quiz" on the keyboard pass. Quiz home has no Cancel link since
 // #849 — the sidebar is the way out — so it has no exit journey of its own.
 

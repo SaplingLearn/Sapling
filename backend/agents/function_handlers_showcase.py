@@ -232,7 +232,7 @@ register_function_handler(
 )
 
 
-# ── Concept blurb (/tree) ───────────────────────────────────────────────────
+# ── Concept blurb (the dashboard's concept card) ──────────────────────────────
 
 SHOWCASE_CONCEPT_DESCRIPTION = (
     "A function that solves a problem by calling itself on a smaller piece of "

@@ -59,7 +59,7 @@ describe("NavFeatureGate", () => {
   });
 
   it("another feature's flag does not affect this route", () => {
-    flagState = { flags: { hide_tree: "on" }, ready: true };
+    flagState = { flags: { hide_library: "on" }, ready: true };
     renderGate();
     expect(replace).not.toHaveBeenCalled();
   });
@@ -98,7 +98,7 @@ describe("NavFeatureGate", () => {
     // Every hide flag on at once: /dashboard still renders.
     pathname = "/dashboard";
     flagState = {
-      flags: { hide_study: "on", hide_quiz: "on", hide_tutor: "on", hide_tree: "on" },
+      flags: { hide_study: "on", hide_quiz: "on", hide_tutor: "on", hide_library: "on" },
       ready: true,
     };
     renderGate();

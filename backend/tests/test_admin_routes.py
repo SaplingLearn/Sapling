@@ -1252,7 +1252,7 @@ class TestRoleMutationsClearFlagCaches:
                 m.delete.return_value = [
                     {"flag_key": "hide_quiz", "target_type": "role",
                      "target_id": "r1", "variant": "on"},
-                    {"flag_key": "hide_tree", "target_type": "role",
+                    {"flag_key": "hide_library", "target_type": "role",
                      "target_id": "r1", "variant": "off"},
                 ]
             return m
@@ -1272,7 +1272,7 @@ class TestRoleMutationsClearFlagCaches:
         assert audited == [
             ("hide_quiz", {"key": "hide_quiz", "field": "role:r1",
                                "before": "on", "after": None}),
-            ("hide_tree", {"key": "hide_tree", "field": "role:r1",
+            ("hide_library", {"key": "hide_library", "field": "role:r1",
                                    "before": "off", "after": None}),
         ]
         assert all(c.kwargs["action"] == "flag.update" for c in flag_audit.call_args_list)

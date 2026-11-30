@@ -8,7 +8,6 @@ import { NAV_SECTIONS } from "@/lib/navFeatures";
 const featureIcons = {
   "/dashboard": "home",
   "/learn": "clover",
-  "/tree": "trees",
   "/study": "study",
   "/library": "library",
   "/calendar": "calendar",
