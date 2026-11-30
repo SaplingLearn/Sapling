@@ -457,7 +457,7 @@ _ASKS_FOR = re.compile(
     r"^(?:(?:can|could|will|would) (?:you|u) )?(?:please |pls |plz )?"
     r"(?:(?:show|tell|give|help|teach) (?:me|us)|explain|walk (?:me )?through"
     r"|(?:i )?(?:need|want) (?:a |the |some |more )?(?:hints?|help|answers?|solution)"
-    r"(?=$| (?:with|on|for|about|here|now|please|pls|plz)\b))\b"
+    r"(?=$| (?:with|on|for|about|here|now|please|pls|plz)\b))(?!\w)"
 )
 
 
