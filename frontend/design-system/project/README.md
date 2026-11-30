@@ -55,6 +55,7 @@ Do not use: gradient text, purple-to-blue gradients, neon or cyan accents, "AI-p
 - Motion tokens (`--ease`, `--dur-fast` 140ms, `--dur` 220ms, `--dur-slow` 420ms): no motion family in this format.
 - `--font-gummi`: font plumbing (see Type)
 - `--medium-stroke`: font plumbing (see Type)
+- `--surface-stage`: not a token this format holds
 - `--font-inter`: font plumbing (see Type)
 - `--sp-1`: not a token this format holds
 - `--sp-2`: not a token this format holds

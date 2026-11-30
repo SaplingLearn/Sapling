@@ -9,7 +9,6 @@ vi.mock("../graph/KnowledgeGraph", () => ({
   KnowledgeGraph: (p: { zoomControlsSlot?: HTMLElement | null; zoomControlsExtra?: React.ReactNode }) =>
     p.zoomControlsSlot ? createPortal(<div data-testid="graph-zoom-controls">{p.zoomControlsExtra}</div>, p.zoomControlsSlot) : null,
 }));
-vi.mock("../graph/CoursesKey", () => ({ CoursesKey: () => null }));
 vi.mock("../Icon", () => ({ Icon: () => null }));
 
 import { DashboardStage, PANELS_STORAGE_KEY } from "./DashboardStage";
@@ -31,7 +30,6 @@ function renderStage(onFullscreen = vi.fn()) {
       highlightId={undefined}
       onNodeClick={vi.fn()}
       focus={focus}
-      courseProgress={[]}
       conceptCount={13}
       courseCount={4}
       onFullscreen={onFullscreen}
@@ -48,6 +46,10 @@ describe("DashboardStage", () => {
     renderStage();
     expect(screen.getByRole("heading", { name: "Good morning, Rich" })).toBeInTheDocument();
     expect(screen.getByText("13 concepts across 4 courses")).toBeInTheDocument();
+    // The board's own tier key, under the label: how solid a node is per tier.
+    expect(within(screen.getByTestId("dashboard-stage-tiers")).getAllByRole("listitem").map((li) => li.textContent)).toEqual([
+      "Mastered", "Learning", "Struggling", "Unexplored",
+    ]);
     expect(within(screen.getByTestId("dashboard-stage-panels")).getByTestId("today-column")).toBeInTheDocument();
     const toggle = screen.getByTestId("dashboard-panels-toggle");
     expect(toggle).toHaveTextContent("Hide panels");
@@ -64,8 +66,8 @@ describe("DashboardStage", () => {
     expect(toggle).toHaveAttribute("aria-pressed", "false");
     const lane = screen.getByTestId("dashboard-stage-graph");
     expect(lane).toHaveAttribute("data-centered");
-    // Half the panels' lane (384px): a transform, so the graph is not laid out again.
-    expect(lane.className).toContain("translate-x-48");
+    // Half the cards' column (408px): a transform, so the graph is not laid out again.
+    expect(lane.className).toContain("translate-x-51");
     expect(window.localStorage.getItem(PANELS_STORAGE_KEY)).toBe("hidden");
 
     fireEvent.click(toggle);

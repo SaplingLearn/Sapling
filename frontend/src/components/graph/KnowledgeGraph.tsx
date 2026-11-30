@@ -100,6 +100,9 @@ type Props = {
   focusCourseId?: string | null;
   onHoverCourse?: (courseId: string | null) => void;
   zoomRequest?: { courseId: string | null; seq: number } | null;
+  /** No colour switch and no tier key on the graph: course colours, and the
+   *  host draws its own key (the dashboard stage, under its label). */
+  bare?: boolean;
 };
 
 const TIERS: MasteryTier[] = ["mastered", "learning", "struggling", "unexplored"];
@@ -151,13 +154,15 @@ function GraphCrashFallback({ error, reset }: { error: Error; reset: () => void 
 
 export function KnowledgeGraph(props: Props) {
   const { width = 800, height = 480 } = props;
-  const [colorMode, setColorMode] = useGraphColorMode();
+  const [storedMode, setColorMode] = useGraphColorMode();
+  const colorMode: GraphColorMode = props.bare ? "course" : storedMode;
   const mastery = colorMode === "mastery";
   return (
     <div data-testid="graph-container" className="relative" style={{ width, height }}>
       <ErrorBoundary fallback={(error, reset) => <GraphCrashFallback error={error} reset={reset} />}>
         <KnowledgeGraph2D {...props} colorMode={colorMode} />
       </ErrorBoundary>
+      {!props.bare && (
       <button
         type="button"
         data-testid="graph-color-toggle"
@@ -174,7 +179,8 @@ export function KnowledgeGraph(props: Props) {
         <PaletteGlyph />
         <span>Mastery colors</span>
       </button>
-      {(mastery || props.legible) && (
+      )}
+      {!props.bare && (mastery || props.legible) && (
         // Mastery colors: one colour per tier. Course colors (legible graphs
         // only): the course's colour, with the tier carried by how solid the
         // node is, so the key shows the same dot at each tier's opacity.

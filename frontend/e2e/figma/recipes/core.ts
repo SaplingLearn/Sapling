@@ -211,7 +211,8 @@ async function openDashboard(page: Page): Promise<void> {
 }
 
 async function openCoursesKey(page: Page): Promise<void> {
-  // The key is always open; this just waits for it to mount.
+  // The Courses card shows while the panels are shown (the default); this
+  // just waits for it to mount.
   await visible(page, "dashboard-courses-manage");
 }
 
@@ -583,7 +584,7 @@ export const RECIPES_CORE: RecipeBook = {
     run: async (page) => {
       await openDashboard(page);
       await openCoursesKey(page);
-      await expect(page.getByTestId("dashboard-course-code").first()).toBeVisible();
+      await expect(page.getByTestId("dashboard-course-rows")).toBeVisible();
       await page.waitForTimeout(1_500);
     },
   },

@@ -616,7 +616,6 @@ export function Dashboard() {
           highlightId={highlightId}
           onNodeClick={(n) => router.push(learnHrefForNode(n))}
           focus={focus}
-          courseProgress={courseProgress}
           conceptCount={stats.total || nodes.filter((n) => !n.is_subject_root).length}
           courseCount={scopedCourses.length}
           onFullscreen={() => setFullscreen(true)}
