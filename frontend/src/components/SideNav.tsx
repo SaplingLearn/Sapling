@@ -87,18 +87,35 @@ function isActive(pathname: string, href: string): boolean {
   return pathname === href || pathname.startsWith(href + "/");
 }
 
+/* Hover: a pointer resting on the rail this long opens it (a cursor passing
+ * over on its way to the page's left edge does not), and one that leaves an
+ * opened-by-hover rail closes it after this grace, so a brief slip off the
+ * edge does not snap it shut. */
+export const HOVER_OPEN_MS = 120;
+export const HOVER_CLOSE_MS = 250;
+
+type OpenedBy = "hover" | "toggle";
+
 /* The shell's nav (ShellFrame.tsx): always the icon rail, and opening it
  * floats it over the page rather than pushing the page aside.
  * Open is not a stored preference (a nav left open would cover the
- * page for good): it lasts until Escape, a press outside the nav, or a
- * navigation. A navigation ends it for good: coming back to the path it was
- * opened on does not reopen it. */
-function useFloatingOpen(pathname: string, rail: React.RefObject<HTMLElement | null>): [boolean, (open: boolean) => void] {
-  const [state, setState] = React.useState({ open: false, path: pathname });
+ * page for good). Hovering opens it and leaving closes it; the toggle opens
+ * it until Escape, a press outside the nav, or a navigation. A navigation
+ * ends it for good: coming back to the path it was opened on does not
+ * reopen it. Touch never counts as hover (a tap is a press, not a rest). */
+function useFloatingOpen(pathname: string, rail: React.RefObject<HTMLElement | null>) {
+  const [state, setState] = React.useState<{ open: boolean; path: string; by: OpenedBy }>({ open: false, path: pathname, by: "toggle" });
+  const timer = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+  const clearTimer = React.useCallback(() => {
+    if (timer.current !== null) clearTimeout(timer.current);
+    timer.current = null;
+  }, []);
   // A new path closes it. Adjusted while rendering (React's pattern for
   // state that follows a prop), so no frame is drawn open on the new page.
-  if (state.path !== pathname) setState({ open: false, path: pathname });
+  if (state.path !== pathname) setState({ open: false, path: pathname, by: "toggle" });
   const open = state.open && state.path === pathname;
+  // A pending hover open or close belongs to the page it started on.
+  React.useEffect(() => clearTimer, [pathname, clearTimer]);
   React.useEffect(() => {
     if (!open) return;
     const close = () => setState((s) => ({ ...s, open: false }));
@@ -120,7 +137,31 @@ function useFloatingOpen(pathname: string, rail: React.RefObject<HTMLElement | n
       document.removeEventListener("keydown", onKey);
     };
   }, [open, rail]);
-  return [open, (v) => setState({ open: v, path: pathname })];
+  const setOpen = (v: boolean) => {
+    clearTimer();
+    setState({ open: v, path: pathname, by: "toggle" });
+  };
+  const hover = {
+    onPointerEnter: (e: React.PointerEvent) => {
+      if (e.pointerType === "touch") return;
+      clearTimer();
+      if (open) return;
+      timer.current = setTimeout(() => {
+        timer.current = null;
+        setState({ open: true, path: pathname, by: "hover" });
+      }, HOVER_OPEN_MS);
+    },
+    onPointerLeave: (e: React.PointerEvent) => {
+      if (e.pointerType === "touch") return;
+      clearTimer();
+      if (!open || state.by !== "hover") return;
+      timer.current = setTimeout(() => {
+        timer.current = null;
+        setState((s) => (s.by === "hover" ? { ...s, open: false } : s));
+      }, HOVER_CLOSE_MS);
+    },
+  };
+  return { open, setOpen, hover };
 }
 
 /* Floating: over its fixed 64px slot. Closed it is the frame's own edge (no
@@ -131,7 +172,7 @@ const RAIL_FLOATING =
 /** The rail's state and outer attributes: closed it is the rail, open it
  *  floats over the page until it is closed again. */
 function useRail(pathname: string, ref: React.RefObject<HTMLElement | null>) {
-  const [open, setOpen] = useFloatingOpen(pathname, ref);
+  const { open, setOpen, hover } = useFloatingOpen(pathname, ref);
   const collapsed = !open;
   const onKeyDown = (e: React.KeyboardEvent) => {
     if (e.key !== "Escape" || collapsed) return;
@@ -142,7 +183,7 @@ function useRail(pathname: string, ref: React.RefObject<HTMLElement | null>) {
     collapsed,
     setCollapsed: (v: boolean) => setOpen(!v),
     className: cn(RAIL_FLOATING, collapsed ? "inset-y-0 left-0 rounded-none" : "inset-y-2 left-2 rounded-md shadow-lg"),
-    attrs: { "data-floating": collapsed ? "closed" : "open", onKeyDown },
+    attrs: { "data-floating": collapsed ? "closed" : "open", onKeyDown, ...hover },
     expanded: !collapsed,
   };
 }

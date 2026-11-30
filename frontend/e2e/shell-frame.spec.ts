@@ -181,6 +181,23 @@ test("the nav opens over the page, which keeps its place and size; Escape and a 
   await expect(nav).toHaveAttribute("data-floating", "closed");
 });
 
+test("hovering the rail opens it over the page; moving off closes it", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.goto("/dashboard");
+  const nav = page.locator("[data-app-sidenav]");
+  await expect(nav).toHaveAttribute("data-floating", "closed");
+  await page.mouse.move(600, 300);
+  const before = await boxes(page);
+
+  await nav.hover();
+  await expect(nav).toHaveAttribute("data-floating", "open");
+  await expect.poll(async () => Math.round((await boxes(page)).nav!.width)).toBe(200);
+  expect((await boxes(page)).panel, "the page did not move or resize").toEqual(before.panel);
+
+  await page.mouse.move(600, 300);
+  await expect(nav).toHaveAttribute("data-floating", "closed");
+});
+
 test("on a phone: today's shell, no frame", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/dashboard");
