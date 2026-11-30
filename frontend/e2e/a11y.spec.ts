@@ -912,7 +912,7 @@ test("calendar redesign: every view, an item opened, empty and phone (calendar_v
 
 // The redesigned calendar, every control clicked once, with motion ON (the
 // other journeys run reduced): the course dropdown, the period header (its
-// name first, then the arrows and Today) in each view, a day in the
+// name first, then Today and the arrows) in each view, a day in the
 // mini month, every way into an item's card, Add a date, Edit + Save, Delete,
 // and the More menu. The writes are answered here; what is asserted is the
 // request each control sends.
@@ -983,8 +983,8 @@ test("calendar redesign: every control, with motion on (calendar_v2 on)", async 
     await expect(cal).toHaveAttribute("data-view", "week");
     await expect(page.getByTestId("calendar-period")).toHaveText("Mar 9 – 15");
 
-    // each view's header: the period's name first, then ‹ Today ›
-    const order = async () => page.evaluate(() => ["calendar-period", "calendar-prev", "calendar-today", "calendar-next"]
+    // each view's header, as a calendar app's: the period's name first, then Today ‹ ›
+    const order = async () => page.evaluate(() => ["calendar-period", "calendar-today", "calendar-prev", "calendar-next"]
       .map((id) => document.querySelector(`[data-testid="${id}"]`)!.getBoundingClientRect().left));
     for (const [v, start, back, ahead] of [
       ["week", "Mar 9 – 15", "Mar 2 – 8", "Mar 16 – 22"],
@@ -996,7 +996,7 @@ test("calendar redesign: every control, with motion on (calendar_v2 on)", async 
       const period = page.getByTestId("calendar-period");
       await expect(period).toHaveText(start);
       const xs = await order();
-      expect(xs, `${v}: name, then ‹ Today ›`).toEqual([...xs].sort((a, b) => a - b));
+      expect(xs, `${v}: name, then Today ‹ ›`).toEqual([...xs].sort((a, b) => a - b));
       await page.getByTestId("calendar-prev").click();
       await expect(period).toHaveText(back);
       await page.getByTestId("calendar-today").click();
