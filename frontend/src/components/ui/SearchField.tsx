@@ -22,7 +22,13 @@ import { cn } from "@/lib/cn";
  * `preventDefault` + `stopPropagation`, so a modal, a Sheet or onboarding's
  * window handler does not also close or go Back. With the field empty, Esc
  * is left alone and bubbles to whatever owns it. A field made read-only or
- * disabled through `inputProps` never clears: no ×, and Esc bubbles.
+ * disabled through `inputProps` never clears: no ×, and Esc bubbles. Esc
+ * that ends an IME composition is the IME's, never a clear.
+ *
+ * Inside a Radix layer (`ui/Popover`, `ui/Menu`) the host must cooperate:
+ * Radix catches Esc on `document` in the capture phase, before this field
+ * sees it, so the host's `onEscapeKeyDown` should `preventDefault()` while
+ * the field has text, or the first Esc closes the layer with the text in it.
  *
  * Presentational and controlled: `onChange` fires on every keystroke.
  * Fetching, race guards and matching stay with the caller; a server search
@@ -48,11 +54,13 @@ export interface SearchFieldProps {
   /** "/" anywhere outside an editable field focuses this one; shows a hint. */
   shortcut?: "/";
   /** For server searches: fires `debounceMs` after typing stops, and at
-   *  once when the field is cleared. Not on mount. */
+   *  once when the field becomes empty (×, Esc, deleting, or the parent).
+   *  Not on mount. */
   onDebouncedChange?: (value: string) => void;
   /** Default 200. */
   debounceMs?: number;
-  /** Swaps the magnifier for a spinner and sets `aria-busy`. */
+  /** Swaps the magnifier for a spinner and sets `aria-busy`. Screen readers
+   *  don't announce that on an input: say "Searching…" through `status`. */
   loading?: boolean;
   /** A visually hidden polite live region, e.g. "4 guides found" or the
    *  no-results copy. Pass it from the first render (even as "") so the
@@ -68,7 +76,15 @@ export interface SearchFieldProps {
   onKeyDown?: React.KeyboardEventHandler<HTMLInputElement>;
   inputProps?: Omit<
     React.InputHTMLAttributes<HTMLInputElement>,
-    "value" | "onChange" | "type" | "onKeyDown" | "placeholder" | "autoFocus"
+    | "value"
+    | "onChange"
+    | "type"
+    | "onKeyDown"
+    | "placeholder"
+    | "autoFocus"
+    | "className"
+    | "aria-busy"
+    | "aria-keyshortcuts"
   >;
   /** On the native <input> (tests fire change on it); the × is `${testid}-clear`. */
   testid?: string;
@@ -98,10 +114,29 @@ const INPUT =
   "[&::-webkit-search-cancel-button]:hidden [&::-webkit-search-cancel-button]:appearance-none " +
   "[&::-webkit-search-decoration]:hidden [&::-webkit-search-decoration]:appearance-none";
 
+/** Input types that take no typing: "/" on them is free for the shortcut. */
+const NON_TEXT_INPUTS = new Set([
+  "checkbox", "radio", "button", "submit", "reset", "range", "color", "file", "image",
+]);
+
 function isEditable(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
   if (target.isContentEditable) return true;
-  return /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName);
+  if (target instanceof HTMLInputElement) return !NON_TEXT_INPUTS.has(target.type);
+  if (/^(TEXTAREA|SELECT)$/.test(target.tagName)) return true;
+  return /^(textbox|combobox|searchbox)$/.test(target.getAttribute("role") ?? "");
+}
+
+/** Whether "/" may move focus to `input`: it can take focus, and the key
+ *  didn't come from an open dialog or menu the field is not inside. */
+function canTakeShortcut(input: HTMLInputElement | null, target: EventTarget | null): boolean {
+  if (!input || !input.isConnected || input.disabled) return false;
+  // Hidden (display:none, a closed tab panel): don't eat the key. jsdom has
+  // no checkVisibility, so it counts as visible there.
+  if (typeof input.checkVisibility === "function" && !input.checkVisibility()) return false;
+  if (!(target instanceof Element)) return true;
+  const layer = target.closest('[role="dialog"], [aria-modal="true"], [role="menu"]');
+  return !layer || layer.contains(input);
 }
 
 function assignRef<T>(ref: React.Ref<T> | undefined, value: T | null) {
@@ -119,6 +154,7 @@ function useSlashShortcut(
     const onWindowKey = (e: KeyboardEvent) => {
       if (e.key !== "/" || e.metaKey || e.ctrlKey || e.altKey) return;
       if (e.defaultPrevented || isEditable(e.target)) return;
+      if (!canTakeShortcut(ref.current, e.target)) return;
       e.preventDefault();
       ref.current?.focus();
     };
@@ -186,6 +222,12 @@ function useDebouncedEmit(
 
   React.useEffect(() => {
     if (!latest.current || value === emitted.current) return;
+    // Emptied by typing or by the parent: as prompt as the ×.
+    if (value === "") {
+      emitted.current = "";
+      latest.current("");
+      return;
+    }
     timer.current = setTimeout(() => {
       emitted.current = value;
       latest.current?.(value);
@@ -249,6 +291,7 @@ export function SearchField({
   const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
     onKeyDown?.(e);
     if (e.defaultPrevented) return;
+    if (e.nativeEvent.isComposing) return;
     if (e.key === "Escape" && escapeClears && !locked && value !== "") {
       e.preventDefault();
       e.stopPropagation();

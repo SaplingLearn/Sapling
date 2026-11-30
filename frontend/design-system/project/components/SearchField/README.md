@@ -18,11 +18,11 @@ import { SearchField } from "@/components/ui";
 | `clearable`? | `boolean` | `true` | Show the × while there is text. Default true. |
 | `debounceMs`? | `number` | `200` | Default 200. |
 | `escapeClears`? | `boolean` | `true` | Esc clears when there is text (see above). Default true. |
-| `inputProps`? | `Omit<InputHTMLAttributes<HTMLInputElement>, "value" \| "onChange" \| "type" \| "onKeyDown" \| "placeholder" \| "autoFocus">` |  |  |
+| `inputProps`? | `Omit<InputHTMLAttributes<HTMLInputElement>, "value" \| "onChange" \| "type" \| "onKeyDown" \| "placeholder" \| "autoFocus" \| "className" \| "aria-busy" \| "aria-keyshortcuts">` |  |  |
 | `inputRef`? | `Ref<HTMLInputElement>` |  |  |
 | `landmark`? | `boolean` | `false` | Wrap in `role="search"`: page-level fields only, one per page. |
-| `loading`? | `boolean` | `false` | Swaps the magnifier for a spinner and sets `aria-busy`. |
-| `onDebouncedChange`? | `((value: string) => void)` |  | For server searches: fires `debounceMs` after typing stops, and at once when the field is cleared. Not on mount. |
+| `loading`? | `boolean` | `false` | Swaps the magnifier for a spinner and sets `aria-busy`. Screen readers don't announce that on an input: say "Searching…" through `status`. |
+| `onDebouncedChange`? | `((value: string) => void)` |  | For server searches: fires `debounceMs` after typing stops, and at once when the field becomes empty (×, Esc, deleting, or the parent). Not on mount. |
 | `onKeyDown`? | `KeyboardEventHandler<HTMLInputElement>` |  | Runs before the built-in keys; `preventDefault()` skips them. |
 | `placeholder`? | `string` |  |  |
 | `shortcut`? | `"/"` |  | "/" anywhere outside an editable field focuses this one; shows a hint. |

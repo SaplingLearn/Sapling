@@ -112,6 +112,12 @@ describe("SearchField", () => {
       expect(onDocument).toHaveBeenCalledTimes(1);
     });
 
+    it("leaves an IME's Esc to the IME", () => {
+      render(<Host initial="期末" />);
+      fireEvent.keyDown(input(), { key: "Escape", isComposing: true });
+      expect(input().value).toBe("期末");
+    });
+
     it("can be turned off", () => {
       render(<Host initial="midterm" escapeClears={false} />);
       fireEvent.keyDown(input(), { key: "Escape" });
@@ -160,6 +166,67 @@ describe("SearchField", () => {
       render(<Host shortcut="/" initial="midterm" />);
       expect(screen.queryByText("/")).toBeNull();
       expect(screen.getByRole("button", { name: "Clear search" })).toBeInTheDocument();
+    });
+
+    it("fires from a checkbox, which takes no typing", () => {
+      render(
+        <>
+          <input type="checkbox" data-testid="row" />
+          <Host shortcut="/" />
+        </>,
+      );
+      screen.getByTestId("row").focus();
+      fireEvent.keyDown(screen.getByTestId("row"), { key: "/" });
+      expect(document.activeElement).toBe(input());
+    });
+
+    it("never pulls focus out of an open dialog the field is not in", () => {
+      render(
+        <>
+          <Host shortcut="/" />
+          <div role="dialog" aria-modal="true">
+            <button type="button" data-testid="cancel">Cancel</button>
+          </div>
+        </>,
+      );
+      const cancel = screen.getByTestId("cancel");
+      cancel.focus();
+      const event = new KeyboardEvent("keydown", { key: "/", bubbles: true, cancelable: true });
+      act(() => {
+        cancel.dispatchEvent(event);
+      });
+      expect(document.activeElement).toBe(cancel);
+      expect(event.defaultPrevented).toBe(false);
+    });
+
+    it("still works from a dialog that holds the field", () => {
+      render(
+        <div role="dialog" aria-modal="true">
+          <button type="button" data-testid="inside">inside</button>
+          <Host shortcut="/" />
+        </div>,
+      );
+      screen.getByTestId("inside").focus();
+      fireEvent.keyDown(screen.getByTestId("inside"), { key: "/" });
+      expect(document.activeElement).toBe(input());
+    });
+
+    it("leaves / alone when the field is disabled or hidden", () => {
+      const { rerender } = render(<Host shortcut="/" inputProps={{ disabled: true }} />);
+      const event = new KeyboardEvent("keydown", { key: "/", bubbles: true, cancelable: true });
+      act(() => {
+        document.body.dispatchEvent(event);
+      });
+      expect(event.defaultPrevented).toBe(false);
+
+      rerender(<Host shortcut="/" />);
+      input().checkVisibility = () => false;
+      const again = new KeyboardEvent("keydown", { key: "/", bubbles: true, cancelable: true });
+      act(() => {
+        document.body.dispatchEvent(again);
+      });
+      expect(again.defaultPrevented).toBe(false);
+      expect(document.activeElement).not.toBe(input());
     });
 
     it("does nothing without the prop", () => {
@@ -218,6 +285,20 @@ describe("SearchField", () => {
       act(() => { vi.advanceTimersByTime(1000); });
       expect(onDebounced).toHaveBeenCalledTimes(2);
     });
+  });
+
+  it("reports an emptied field at once, however it was emptied", () => {
+    vi.useFakeTimers();
+    const onDebounced = vi.fn();
+    render(<Host initial="" onDebouncedChange={onDebounced} debounceMs={350} />);
+    fireEvent.change(input(), { target: { value: "rich" } });
+    act(() => { vi.advanceTimersByTime(350); });
+    expect(onDebounced).toHaveBeenLastCalledWith("rich");
+
+    fireEvent.change(input(), { target: { value: "" } });
+    expect(onDebounced).toHaveBeenLastCalledWith("");
+    act(() => { vi.advanceTimersByTime(1000); });
+    expect(onDebounced).toHaveBeenCalledTimes(2);
   });
 
   it("announces `status` in a polite live region that exists from the first render", () => {
