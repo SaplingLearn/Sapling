@@ -1,6 +1,6 @@
 # Inventory — /settings, /settings/connections, /admin, /admin/analytics, pre-shell flows, app chrome, UI primitives
 
-Paths relative to `frontend/src/`. Personas (`e2e/support/stack.ts`): `rich-user-active`, `rich-user-new` (onboarding_completed=false), `rich-user-admin`, `rich-user-second`; sign in via `mintStorageState` (`e2e/support/session.ts`). localStorage: `sapling_layout`, `sapling_sidenav_collapsed=1`, `sapling_onboarding_draft` (JSON incl. `step`), `sapling_disclaimer_ack`, `sapling_last_feedback`, `sapling_last_session_feedback`. Mobile < 768px.
+Paths relative to `frontend/src/`. Personas (`e2e/support/stack.ts`): `rich-user-active`, `rich-user-new` (onboarding_completed=false), `rich-user-admin`, `rich-user-second`; sign in via `mintStorageState` (`e2e/support/session.ts`). localStorage: `sapling_layout`, `sapling_onboarding_draft` (JSON incl. `step`), `sapling_disclaimer_ack`, `sapling_last_feedback`, `sapling_last_session_feedback`. Mobile < 768px.
 
 ## /settings (`components/screens/Settings.tsx`) — tabs `settings-tab-{profile|cosmetics|preferences|notifications|data}`
 | State id | What the user sees | Trigger | File:line | testids |
@@ -62,8 +62,8 @@ no-access · loading (range bar 7d/30d/90d + dates, "—", "Loading…") · popu
 ## App chrome & global
 | State id | What the user sees | Trigger | File:line | testids |
 |---|---|---|---|---|
-| shell/sidebar-expanded | 200px olive rail, groups Learn/Organize/Community/Tools, Collapse, Settings/Admin/avatar footer | default ≥768 | ShellFrame.tsx:24; SideNav.tsx:107 | app-shell, nav-link-* |
-| shell/sidebar-collapsed | 64px icons only | Collapse / localStorage | SideNav.tsx:113-271 | – |
+| shell/sidebar-expanded | the nav open: a 200px olive panel floating over the page (inset, rounded, shadowed), groups Learn/Organize/Community/Tools, Collapse, Settings/Admin/avatar footer; the page keeps its place and size | Expand sidebar (closes on Escape, a press outside, or a navigation; never stored) | ShellFrame.tsx; SideNav.tsx | app-shell, nav-link-*, `[data-app-sidenav][data-floating="open"]` |
+| shell/sidebar-collapsed | the framed shell: 64px icon rail in the nav's colour, the page as one rounded panel 8px inside the window | default ≥768 | ShellFrame.tsx; SideNav.tsx | `[data-shell-frame]`, `[data-shell-panel]`, `[data-app-sidenav][data-floating="closed"]` |
 | shell/nav-item-active / hover | cream wash + bold / half wash | route / hover | SideNav.tsx:87 | – |
 | shell/topnav-desktop / -group-open | 56px bar, group triggers, cog/shield/avatar / dropdown | `sapling_layout=topnav` | TopNav.tsx:49-371 | – |
 | shell/topnav-mobile / -mobile-open | hamburger / X + grouped 44px rows | < 768 | TopNav.tsx:98, 438 | – |
