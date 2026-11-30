@@ -56,7 +56,7 @@ const TIERS: MasteryTier[] = ["mastered", "learning", "struggling", "unexplored"
  *
  * The knowledge graph is the page, on a warm wash. The greeting sits at the
  * top-left; the actions and the streak, today's plan and courses cards stack
- * at the top-right; what the graph is and its tier key sit at the
+ * at the top-right; the concept count and the tier key sit at the
  * bottom-left. One button in the bottom-right corner shows or hides the
  * three cards, and the graph's zoom controls sit under it as a small bar.
  *
@@ -148,9 +148,8 @@ export function DashboardStage({
 
       <div className="absolute left-10 top-8.5 max-w-150">{hero}</div>
 
-      {/* What the graph is, and how solid a node is for each tier. */}
+      {/* How much the graph holds, and how solid a node is for each tier. */}
       <section aria-label="Your knowledge graph" className="absolute left-10 bottom-7 flex flex-col gap-2.5 pointer-events-none">
-        <p className="m-0 text-sm font-medium uppercase tracking-[0.06em] text-text-dim">Your knowledge graph</p>
         <p className="m-0 h-serif text-[20px] leading-[1.2]">
           {conceptCount} concepts across {courseCount} courses
         </p>
