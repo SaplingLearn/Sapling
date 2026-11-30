@@ -2,9 +2,9 @@
 import React from "react";
 
 import Dialog from "@/components/Dialog";
-import { Icon } from "@/components/Icon";
 import { AdminTableSkeleton } from "@/components/Skeleton";
 import { useToast } from "@/components/ToastProvider";
+import { SearchField } from "@/components/ui/SearchField";
 import {
   adminApproveAllowlist,
   adminApproveAllowlistBulk,
@@ -272,18 +272,15 @@ export function AllowlistTab() {
       </div>
       <div className="card p-0">
         <div className="flex flex-wrap py-3 px-4 border-b border-b-border items-center gap-3">
-          <div className="relative flex-1 min-w-45 max-w-75">
-            <div className="absolute left-2.5 top-2 text-text-muted">
-              <Icon name="search" size={14} />
-            </div>
-            <input
-              data-testid="allowlist-search"
-              placeholder="Search emails…"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              className="w-full pt-[7px] pr-3 pb-[7px] pl-8 border border-border rounded-sm text-md bg-bg-input"
-            />
-          </div>
+          <SearchField
+            testid="allowlist-search"
+            label="Search allowlisted emails"
+            placeholder="Search emails…"
+            size="sm"
+            value={query}
+            onChange={setQuery}
+            className="min-w-45 max-w-75"
+          />
           <input
             data-testid="allowlist-add-input"
             placeholder="someone@example.com"
