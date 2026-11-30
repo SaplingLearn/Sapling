@@ -123,7 +123,7 @@ export const NEWS_POSTS = JOURNAL_ARTICLES.map((article) => ({
 }));
 
 export const NEWS_FILTERS = [
-  { key:'all', label:'All articles' },
+  { key:'all', label:'All' },
   { key:'release', label:'Releases' },
   { key:'product', label:'Product' },
   { key:'perspective', label:'Perspective' },
