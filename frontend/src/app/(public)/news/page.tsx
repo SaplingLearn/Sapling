@@ -3,12 +3,12 @@
 /**
  * News.
  *
- * Ported from `News.dc.html`. A responsive card grid over a combined
- * search-and-filter bar, closing on a Journal call-out.
+ * Ported from `News.dc.html`. A responsive card grid under the search
+ * field, closing on a Journal call-out.
  *
- * The filter is a real listbox rather than a row of pills — the source packs
- * the query field, a clear button and the category menu into one rounded
- * control, and the menu marks its active option with a check.
+ * The category filter is a single choice that narrows what the field
+ * searches, so it lives inside the field as a `SearchFieldMenu` rather than
+ * a row of pills beside it.
  *
  * Posts without artwork show a plain tinted panel. The source fills those
  * with its `image-slot` authoring component (a drag-to-fill drop zone), which
@@ -16,27 +16,19 @@
  * six posts.
  */
 
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import Link from 'next/link';
 import { CompanionShell } from '@/components/companion/CompanionShell';
 import { ArticleArt } from '@/components/journal/ArticleArt';
 import { NEWS_FILTERS, NEWS_POSTS } from '@/lib/landing/companionContent';
-import { cn } from "@/lib/cn";
+import { SearchField } from '@/components/ui/SearchField';
+import { SearchFieldMenu } from '@/components/ui/SearchFieldMenu';
+
+type NewsFilterKey = (typeof NEWS_FILTERS)[number]['key'];
 
 export default function NewsPage() {
   const [query, setQuery] = useState('');
-  const [filter, setFilter] = useState('all');
-  const [menuOpen, setMenuOpen] = useState(false);
-  const menuRef = useRef<HTMLDivElement>(null);
-
-  // close the category menu on an outside click, like the source's away handler
-  useEffect(() => {
-    const away = (e: PointerEvent) => {
-      if (!menuRef.current?.contains(e.target as Node)) setMenuOpen(false);
-    };
-    document.addEventListener('pointerdown', away);
-    return () => document.removeEventListener('pointerdown', away);
-  }, []);
+  const [filter, setFilter] = useState<NewsFilterKey>('all');
 
   const q = query.trim().toLowerCase();
   const posts = NEWS_POSTS.filter((p) => {
@@ -45,8 +37,6 @@ export default function NewsPage() {
     // the article body too, not just the card copy (#601)
     return `${p.title} ${p.excerpt} ${p.tag} ${p.text}`.toLowerCase().includes(q);
   });
-
-  const activeLabel = NEWS_FILTERS.find((f) => f.key === filter)?.label ?? 'All articles';
 
   return (
     <CompanionShell current="/news">
@@ -73,70 +63,24 @@ export default function NewsPage() {
           build.
         </p>
 
-        {/* one control: query, clear, divider, category listbox */}
-        <div className="relative z-30 mt-7.5 flex items-center gap-2.5 max-w-140 pt-1.5 pr-1.5 pb-1.5 pl-3.5 rounded-md border border-[rgba(42,39,31,0.16)] bg-ink-0">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#6f6857" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="shrink-0">
-            <circle cx="11" cy="11" r="8" /><path d="M21 21l-4.3-4.3" />
-          </svg>
-          <input
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search posts"
-            aria-label="Search posts"
-            className="flex-1 min-w-0 border-0 outline-none bg-transparent font-sans text-base text-ink-800"
-          />
-          {query && (
-            <button
-              onClick={() => setQuery('')}
-              type="button"
-              aria-label="Clear search"
-              className="flex-[0_0_auto] w-5 h-5 rounded-[99px] border-0 bg-[rgba(42,39,31,0.10)] text-text-muted cursor-pointer flex items-center justify-center"
-            >
-              <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round">
-                <path d="M6 6l12 12M18 6L6 18" />
-              </svg>
-            </button>
-          )}
-          <span aria-hidden="true" className="flex-[0_0_auto] w-px h-5.5 bg-[rgba(42,39,31,0.14)]" />
-
-          <div ref={menuRef} className="flex-[0_0_auto] relative">
-            <button
-              onClick={() => setMenuOpen((o) => !o)}
-              type="button"
-              aria-haspopup="listbox"
-              aria-expanded={menuOpen}
-              className="flex items-center gap-2 py-2 px-3 rounded-[8px] border-0 bg-transparent font-sans text-[13.5px] font-medium text-ink-800 cursor-pointer whitespace-nowrap"
-            >
-              {activeLabel}
-              <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="#6f6857" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" className={cn("shrink-0 [transition:transform_220ms]", menuOpen ? "[transform:rotate(180deg)]" : "[transform:rotate(0deg)]")}>
-                <path d="M6 9l6 6 6-6" />
-              </svg>
-            </button>
-
-            <div
-              role="listbox"
-              className={cn("absolute right-0 top-[calc(100%_+_10px)] min-w-full w-max z-40 rounded-[12px] bg-ink-0 border border-[rgba(42,39,31,0.12)] [box-shadow:0_16px_38px_-18px_rgba(26,24,20,0.4)] p-1.5 flex-col gap-px", menuOpen ? "flex" : "hidden")}
-            >
-              {NEWS_FILTERS.map((f) => (
-                <button
-                  key={f.key}
-                  onClick={() => { setFilter(f.key); setMenuOpen(false); }}
-                  type="button"
-                  role="option"
-                  aria-selected={f.key === filter}
-                  className={cn("cp-menuitem", "flex items-center justify-between gap-3 w-full text-left py-[9px] px-3 rounded-[8px] border-0 [background:transparent] font-sans text-[13.5px] cursor-pointer", f.key === filter ? "text-ink-800" : "text-text-muted", f.key === filter ? "font-semibold" : "font-medium")}
-                >
-                  {f.label}
-                  {f.key === filter && (
-                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#445D22" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" className="shrink-0">
-                      <path d="M20 6L9 17l-5-5" />
-                    </svg>
-                  )}
-                </button>
-              ))}
-            </div>
-          </div>
-        </div>
+        <SearchField
+          value={query}
+          onChange={setQuery}
+          label="Search posts"
+          placeholder="Search posts"
+          testid="news-search"
+          landmark
+          className="mt-7.5 max-w-140"
+          trailing={
+            <SearchFieldMenu
+              label="Category"
+              testid="news-category"
+              value={filter}
+              options={NEWS_FILTERS.map((f) => ({ value: f.key, label: f.label }))}
+              onChange={setFilter}
+            />
+          }
+        />
 
         {posts.length === 0 && (
           <div className="mt-11 py-11 px-0 border-t border-t-[rgba(42,39,31,0.10)] flex flex-col items-center gap-2 text-center">

@@ -4,6 +4,7 @@ import React from "react";
 import { createPortal } from "react-dom";
 import { Icon } from "./Icon";
 import { CustomSelect } from "./CustomSelect";
+import { SearchField } from "@/components/ui/SearchField";
 import { useOverlayBehaviour } from "./Dialog";
 import { useLatestRequest } from "@/lib/useLatestRequest";
 import { useToast } from "./ToastProvider";
@@ -394,12 +395,13 @@ export function DocumentUploadModal({ open, userId, courses, onClose, onComplete
           {allCourses.length < 10 && (
             <div className="mt-4">
               <div className="label-micro mb-1.5">+ Add a course</div>
-              <input
-                data-testid="upload-modal-course-search"
+              <SearchField
+                testid="upload-modal-course-search"
+                label="Search courses to add"
+                size="sm"
                 value={courseQuery}
-                onChange={e => setCourseQuery(e.target.value)}
+                onChange={setCourseQuery}
                 placeholder="Search a course to add"
-                className="w-full py-[7px] px-3 text-md border border-border rounded-sm bg-bg-input"
               />
               {courseResults.length > 0 && (
                 <div className="mt-1.5 border border-border rounded-sm max-h-35 overflow-y-auto">

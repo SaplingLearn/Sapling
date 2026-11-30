@@ -1,7 +1,6 @@
 "use client";
 import React from "react";
 import { BadgeArt } from "@/components/growth/BadgeArt";
-import { Icon } from "@/components/Icon";
 import { CustomSelect } from "@/components/CustomSelect";
 import { AdminTableSkeleton } from "@/components/Skeleton";
 import { useToast } from "@/components/ToastProvider";
@@ -22,6 +21,8 @@ import type {
 import { sentenceCase } from "@/lib/sentenceCase";
 import { cn } from "@/lib/cn";
 import { fieldClass } from "@/components/ui/field";
+import { SearchField } from "@/components/ui/SearchField";
+import { SearchFieldDivider, SearchFieldMenu } from "@/components/ui/SearchFieldMenu";
 
 const RARITIES: RarityTier[] = ["common", "uncommon", "rare", "epic", "legendary"];
 
@@ -120,28 +121,35 @@ export function AchievementWiki() {
       </div>
 
       <div className="card py-3 px-4 mb-6 flex gap-3 flex-wrap items-center">
-        <div className="relative flex-1 min-w-50 max-w-80">
-          <div className="absolute left-2.5 top-2 text-text-muted">
-            <Icon name="search" size={14} />
-          </div>
-          <input
-            placeholder="Search name, slug, description…"
-            value={search}
-            onChange={e => setSearch(e.target.value)}
-            className="w-full pt-[7px] pr-3 pb-[7px] pl-8 border border-border rounded-sm text-md bg-bg-input"
-          />
-        </div>
-        <CustomSelect
+        <SearchField
+          testid="admin-achievements-search"
+          label="Search achievements"
+          placeholder="Search name, slug, description…"
           size="sm"
-          value={categoryFilter}
-          onChange={setCategoryFilter}
-          options={[{ value: "all" as const, label: "All categories" }, ...CAT_ORDER.map(c => ({ value: c, label: CAT_META[c].label }))]}
-        />
-        <CustomSelect
-          size="sm"
-          value={rarityFilter}
-          onChange={setRarityFilter}
-          options={[{ value: "all" as const, label: "All rarities" }, ...RARITIES.map(r => ({ value: r, label: r }))]}
+          value={search}
+          onChange={setSearch}
+          className="min-w-50 max-w-150"
+          trailing={
+            <>
+              <SearchFieldMenu
+                label="Category"
+                size="sm"
+                testid="admin-achievements-category"
+                value={categoryFilter}
+                onChange={setCategoryFilter}
+                options={[{ value: "all" as const, label: "All" }, ...CAT_ORDER.map(c => ({ value: c, label: CAT_META[c].label }))]}
+              />
+              <SearchFieldDivider />
+              <SearchFieldMenu
+                label="Rarity"
+                size="sm"
+                testid="admin-achievements-rarity"
+                value={rarityFilter}
+                onChange={setRarityFilter}
+                options={[{ value: "all" as const, label: "All" }, ...RARITIES.map(r => ({ value: r, label: sentenceCase(r) }))]}
+              />
+            </>
+          }
         />
         {filtersActive && (
           <button

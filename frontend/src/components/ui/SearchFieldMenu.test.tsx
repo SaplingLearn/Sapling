@@ -1,10 +1,16 @@
 // @vitest-environment jsdom
-/** The sort menu from the keyboard. Picking with the mouse is in GuidesHome.test.tsx. */
+/** SearchFieldMenu from the keyboard (Study Guides picks with the mouse in GuidesHome.test.tsx). */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
-import { SortMenu } from "./SortMenu";
+import { SearchFieldMenu } from "./SearchFieldMenu";
+
+const SORTS = [
+  { value: "recent", label: "Most recent" },
+  { value: "oldest", label: "Oldest" },
+  { value: "class", label: "Class" },
+];
 
 const item = (key: string) => screen.getByTestId(`guides-sort-${key}`);
 const button = () => screen.getByTestId("guides-sort");
@@ -13,7 +19,7 @@ async function opened(onChange = vi.fn()) {
   const user = userEvent.setup();
   render(
     <>
-      <SortMenu value="recent" onChange={onChange} />
+      <SearchFieldMenu label="Sort" testid="guides-sort" value="recent" options={SORTS} onChange={onChange} />
       <button type="button">After the menu</button>
     </>,
   );
@@ -23,7 +29,15 @@ async function opened(onChange = vi.fn()) {
 
 afterEach(cleanup);
 
-describe("the sort menu from the keyboard", () => {
+describe("SearchFieldMenu", () => {
+  it("shows its label and the current choice, and is named by both", () => {
+    render(<SearchFieldMenu label="Sort" testid="guides-sort" value="oldest" options={SORTS} onChange={() => {}} />);
+    expect(button()).toHaveTextContent(/^SortOldest$/);
+    expect(button()).toHaveAccessibleName("Sort: Oldest");
+  });
+});
+
+describe("the menu from the keyboard", () => {
   it("opens on its first item, moves with Down and Up, and picks with Enter", async () => {
     const { user, onChange } = await opened();
     expect(item("recent")).toHaveFocus();

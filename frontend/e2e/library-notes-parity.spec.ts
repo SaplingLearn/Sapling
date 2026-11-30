@@ -92,7 +92,9 @@ function designHovers(design: string): Set<string> {
 test.describe("the Library matches the design handoff in a browser", () => {
   test("the ported stylesheet is actually live on the Library", async ({ page }) => {
     await page.goto("/library");
-    await expect(page.getByTestId("library-search")).toBeVisible({ timeout: 30_000 });
+    // The visible one: on a cold first load Next can keep an earlier /library
+    // mounted but hidden beside it, which a bare testid makes a strict-mode clash.
+    await expect(page.getByTestId("library-search").filter({ visible: true })).toBeVisible({ timeout: 30_000 });
 
     // `library-notes.css` scopes its resets to `[data-sap-surface]`. If the
     // @import never resolved, or the scope attribute was dropped, the surface
@@ -113,15 +115,22 @@ test.describe("the Library matches the design handoff in a browser", () => {
 
   test("every hover state the handoff declares is live in the browser", async ({ page }) => {
     await page.goto("/library");
-    await expect(page.getByTestId("library-search")).toBeVisible({ timeout: 30_000 });
+    // The visible one: on a cold first load Next can keep an earlier /library
+    // mounted but hidden beside it, which a bare testid makes a strict-mode clash.
+    await expect(page.getByTestId("library-search").filter({ visible: true })).toBeVisible({ timeout: 30_000 });
 
     // 1. The rebuild must not invent hover colours: every literal the handoff
     //    declares has to exist as a `.sapHover*` rule in the source.
     const declared = new Set(
       hoverRules().flatMap(r => r.decls.map(([p, v]) => `${p}:${v}`)));
     const wanted = designHovers(LIBRARY_DESIGN);
+    // Hovers the handoff declares that now come from a shared component
+    // rather than a `.sapHover*` rule (the same deviation
+    // designCoverage.test.tsx records): the Sort and Type triggers are
+    // ui/SearchFieldMenu since #934, which hovers on --bg-subtle.
+    const NOW_SHARED = new Set(["background:#EDE9E0"]);
     expect(
-      [...wanted].filter(w => !declared.has(w)),
+      [...wanted].filter(w => !declared.has(w) && !NOW_SHARED.has(w)),
       "handoff hover declarations with no .sapHover* rule",
     ).toEqual([]);
 

@@ -15,7 +15,8 @@ import fs from "node:fs";
 import path from "node:path";
 import React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 
 import {
   colors, declares, keyframeNames, keyframesUsed, paths, renderedAnimations,
@@ -55,6 +56,7 @@ import { ToastProvider } from "../ToastProvider";
 import { GLYPHS } from "./glyphs";
 import { CONTROL_H } from "./primitives";
 import { twStyle } from "@/test-utils/twStyle";
+import { SearchField } from "@/components/ui/SearchField";
 
 const read = (p: string) => fs.readFileSync(path.join(__dirname, p), "utf8");
 const LIBRARY_DESIGN = read("__fixtures__/library-v2.design.html");
@@ -149,6 +151,34 @@ describe("the design's measurements are the rebuild's", () => {
     expect(upload).toHaveTwStyle({ fontWeight: "700" });
   });
 
+  /**
+   * The search field is the shared `ui/SearchField` (#934), which was
+   * modelled on this one. It keeps the design's placement, the Sort and Type
+   * menus inside it (`ui/SearchFieldMenu`) and the `/` cap, but draws on
+   * tokens rather than the handoff's literals: `--r-md` 10px corners (not 12),
+   * a `--border-strong` border (not rgba(42,39,31,0.16)), and 14px type at
+   * `md` (not 16). Its height is SearchField's own `md` frame, which the
+   * Library does not override; CONTROL_H is set to that height (44px) so the
+   * buttons beside it match.
+   */
+  it("the search field is the shared SearchField at its own md height", async () => {
+    const alone = render(<SearchField label="alone" value="" onChange={() => {}} />);
+    const mdHeight = twStyle(alone.getByRole("searchbox").parentElement as HTMLElement).height;
+    alone.unmount();
+    expect(mdHeight).toBe(`${CONTROL_H}px`);
+
+    await renderLibrary();
+    const input = screen.getByRole("searchbox", { name: "Search documents" });
+    expect(input).toBe(screen.getByTestId("library-search"));
+    const field = input.parentElement as HTMLElement;
+    expect(twStyle(field).height).toBe(mdHeight);
+    expect(field.className).toContain("rounded-md");
+    expect(field.className).toContain("border-border-strong");
+    expect(input).toHaveTwStyle({ fontSize: "14px" });
+    expect(within(field).getByTestId("library-sort")).toHaveAccessibleName("Sort: Recently Added");
+    expect(within(field).getByTestId("library-type")).toHaveAccessibleName("Type: All Types");
+  });
+
   it("a row's file tile is the design's 30×38 at radius 5", async () => {
     await renderLibrary();
     const row = screen.getByTestId("library-doc-d1");
@@ -199,16 +229,20 @@ describe("the copy is the design's, verbatim", () => {
 
   it("the Type menu's options read as the design writes them", async () => {
     await renderLibrary();
-    fireEvent.click(screen.getByRole("button", { name: /^Type/ }));
+    await userEvent.setup().click(screen.getByTestId("library-type"));
     for (const label of ["All Types", "Lecture Notes", "Slides", "Study Guide"]) {
       expect(declares(LIBRARY_DESIGN, label), `design copy: ${label}`).toBe(true);
-      expect(screen.getByRole("menuitemradio", { name: new RegExp(label) })).toBeTruthy();
+      // Each option is its label, then how many documents in view have it.
+      expect(screen.getByRole("menuitemradio", { name: new RegExp(`^${label}\\s*\\d+$`) })).toBeTruthy();
     }
+    // The fixture has one set of lecture notes and no slides.
+    expect(screen.getByRole("menuitemradio", { name: /^Lecture Notes/ })).toHaveTextContent(/Lecture Notes\s*1$/);
+    expect(screen.getByRole("menuitemradio", { name: /^Slides/ })).toHaveTextContent(/Slides\s*0$/);
   });
 
   it("the Sort menu's options read as the design writes them", async () => {
     await renderLibrary();
-    fireEvent.click(screen.getByRole("button", { name: /^Sort/ }));
+    await userEvent.setup().click(screen.getByTestId("library-sort"));
     for (const label of [
       "Recently Added", "Oldest First", "Name A–Z", "Course", "Type", "Most Pages",
     ]) {

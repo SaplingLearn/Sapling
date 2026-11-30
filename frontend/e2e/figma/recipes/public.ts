@@ -344,9 +344,9 @@ function newsFilter(label: string, n: number): Recipe {
     persona: "public",
     run: async (page) => {
       await openCompanion(page, "/news", "News");
-      await page.locator('button[aria-haspopup="listbox"]').click();
-      await page.getByRole("option", { name: label }).click();
-      await expect(page.locator('button[aria-haspopup="listbox"]')).toHaveText(label, { timeout: T });
+      await page.getByTestId("news-category").click();
+      await page.getByRole("menuitemradio", { name: label }).click();
+      await expect(page.getByTestId("news-category")).toHaveAccessibleName(`Category: ${label}`, { timeout: T });
       await expect(page.locator(NEWS_CARDS)).toHaveCount(n, { timeout: T });
       await page.waitForTimeout(600);
     },
@@ -821,7 +821,7 @@ export const RECIPES_PUBLIC: RecipeBook = {
     persona: "public",
     run: async (page) => {
       await openCompanion(page, "/news", "News");
-      await page.getByRole("textbox", { name: "Search posts" }).fill("graph");
+      await page.getByRole("searchbox", { name: "Search posts" }).fill("graph");
       await expect(page.getByRole("button", { name: "Clear search" })).toBeVisible();
       await expect.poll(() => page.locator(NEWS_CARDS).count(), { timeout: T }).toBeLessThan(7);
       await expect(page.locator(NEWS_CARDS).first()).toBeVisible();
@@ -831,9 +831,9 @@ export const RECIPES_PUBLIC: RecipeBook = {
     persona: "public",
     run: async (page) => {
       await openCompanion(page, "/news", "News");
-      await page.locator('button[aria-haspopup="listbox"]').click();
-      await expect(page.getByRole("listbox")).toBeVisible({ timeout: T });
-      await expect(page.getByRole("option")).toHaveCount(5);
+      await page.getByTestId("news-category").click();
+      await expect(page.getByRole("menu", { name: "Category" })).toBeVisible({ timeout: T });
+      await expect(page.getByRole("menuitemradio")).toHaveCount(5);
     },
   },
   "news/filter-release": newsFilter("Releases", 2),
@@ -844,7 +844,7 @@ export const RECIPES_PUBLIC: RecipeBook = {
     persona: "public",
     run: async (page) => {
       await openCompanion(page, "/news", "News");
-      await page.getByRole("textbox", { name: "Search posts" }).fill("zzqxv");
+      await page.getByRole("searchbox", { name: "Search posts" }).fill("zzqxv");
       await text(page, /Nothing matches/);
       await expect(page.getByRole("button", { name: "Clear filters" })).toBeVisible();
       await expect(page.locator(NEWS_CARDS)).toHaveCount(0);

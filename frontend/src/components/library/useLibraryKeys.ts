@@ -1,7 +1,8 @@
 "use client";
 /**
- * The Library's two keyboard shortcuts: `/` focuses the search, and the arrow
- * keys walk the selection down and up the list.
+ * The Library's arrow keys: they walk the selection down and up the list,
+ * from the page or from the search box. (`/` to focus the search is the
+ * SearchField's own `shortcut`.)
  *
  * The visible order is passed in on every render and kept in a ref, so the
  * handler always steers the list as it is now without re-binding each time it
@@ -26,13 +27,10 @@ export function useLibraryKeys({ ids, searchRef, setSelected }: LibraryKeysInput
       const tag = (target?.tagName || "").toLowerCase();
       const typing = tag === "input" || tag === "select" || tag === "textarea"
         || target?.isContentEditable === true;
-
-      if (e.key === "/" && !typing) {
-        e.preventDefault();
-        searchRef.current?.focus();
-        return;
-      }
       if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+      // An open menu (the Sort and Type SearchFieldMenus are Radix) already
+      // used the arrow to move between its items.
+      if (e.defaultPrevented) return;
       // The search box is the one field the arrows still steer the list from.
       if (typing && target !== searchRef.current) return;
 

@@ -17,3 +17,6 @@ export { PanelModal, type PanelModalProps } from "./PanelModal";
 export { Menu, MenuTrigger, MenuContent, MenuItem, MenuCheckboxItem, MenuRadioGroup, MenuRadioItem, MenuGroup, MenuSeparator } from "./Menu";
 export { fieldClass } from "./field";
 export { Popover, PopoverTrigger, PopoverAnchor, PopoverClose, PopoverContent, type PopoverContentProps } from "./Popover";
+// The one search input; see its doc comment for the audit behind it.
+export { SearchField, type SearchFieldProps } from "./SearchField";
+export { SearchFieldMenu, SearchFieldDivider, type SearchFieldMenuProps, type SearchFieldMenuOption } from "./SearchFieldMenu";

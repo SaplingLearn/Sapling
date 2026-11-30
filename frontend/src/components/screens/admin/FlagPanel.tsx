@@ -3,6 +3,7 @@ import React from "react";
 
 import { Icon } from "@/components/Icon";
 import { useToast } from "@/components/ToastProvider";
+import { SearchField } from "@/components/ui/SearchField";
 import { Sheet } from "@/components/ui/Sheet";
 import { Toggle } from "@/components/ui/Toggle";
 import { InfoTip, Tooltip } from "@/components/ui/Tooltip";
@@ -326,13 +327,13 @@ function Overrides({ flag, roles, onSaved, hideFlag }: {
               {roles.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
             </select>
           ) : (
-            <input
-              className="field"
-              aria-label="Search students"
+            <SearchField
+              label="Search students"
               placeholder="Search students by name or email…"
-              data-testid={`flag-target-user-search-${flag.key}`}
+              size="sm"
+              testid={`flag-target-user-search-${flag.key}`}
               value={picked || search.query}
-              onChange={(e) => { setPicked(""); setTargetId(""); search.setQuery(e.target.value); }}
+              onChange={(v) => { setPicked(""); setTargetId(""); search.setQuery(v); }}
             />
           )}
         </div>
@@ -394,14 +395,15 @@ function CheckStudent({ flag, roles }: { flag: AdminFlag; roles: { id: string; n
           content="See exactly what one student gets right now, and which rule decided it. Search by name or email, or paste a user id and press Enter."
         />
       </div>
-      <input
-        className="field"
-        aria-label="Check a student"
+      <SearchField
+        label="Check a student"
         placeholder="Name, email or user id…"
-        data-testid={`flag-explain-input-${flag.key}`}
+        size="sm"
+        testid={`flag-explain-input-${flag.key}`}
         value={search.query}
-        onChange={(e) => search.setQuery(e.target.value)}
+        onChange={search.setQuery}
         onKeyDown={(e) => { if (e.key === "Enter") void check(search.query, search.query.trim()); }}
+        className="flex-none"
       />
       <StudentResults
         hits={search.hits}
