@@ -28,17 +28,8 @@
 
 /* ── the toolbar ─────────────────────────────────────────────────────────── */
 
-/* Three controls of one height and one corner. */
+/* Search (sort inside it), Saved and New: one height, one corner. */
 .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-
-.sortOwner { position: relative; flex-shrink: 0; }
-.sortOwner .sort {
-  height: 50px; padding: 0 16px; gap: 10px; border-radius: var(--r-md);
-  font-size: var(--fs-base); font-weight: 700; white-space: nowrap; cursor: pointer;
-}
-.sort svg { color: var(--text-dim); }
-.sortChevron { display: grid; transition: transform var(--dur-fast) var(--ease); }
-.sort[aria-expanded="true"] .sortChevron { transform: rotate(180deg); }
 
 /* Saved: pressed, the grid keeps only the guides saved to the Library. */
 .toolbar .savedOnly {
@@ -175,7 +166,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .sortChevron, .savedOnly, .card { transition: none; }
+  .savedOnly, .card { transition: none; }
   .card:hover { transform: none; }
 }
 

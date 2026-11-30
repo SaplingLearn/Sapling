@@ -195,7 +195,7 @@ describe("sort", () => {
   it("shows only the current choice on its button", async () => {
     const user = await home();
     const sort = screen.getByTestId("guides-sort");
-    expect(sort).toHaveTextContent(/^Most recent$/);
+    expect(sort).toHaveTextContent(/^SortMost recent$/);
     expect(screen.queryByRole("menu")).toBeNull();
     await user.click(sort);
     const items = within(screen.getByRole("menu")).getAllByRole("menuitemradio");
@@ -208,12 +208,12 @@ describe("sort", () => {
     await user.click(screen.getByTestId("guides-sort"));
     await user.click(screen.getByTestId("guides-sort-oldest"));
     expect(screen.queryByRole("menu")).toBeNull();
-    expect(screen.getByTestId("guides-sort")).toHaveTextContent(/^Oldest$/);
+    expect(screen.getByTestId("guides-sort")).toHaveTextContent(/^SortOldest$/);
     expect(cardIds()).toEqual(["c", "a", "b"]);
 
     await user.click(screen.getByTestId("guides-sort"));
     await user.click(screen.getByTestId("guides-sort-class"));
-    expect(screen.getByTestId("guides-sort")).toHaveTextContent(/^Class$/);
+    expect(screen.getByTestId("guides-sort")).toHaveTextContent(/^SortClass$/);
     // CS101 before MA225; newest first inside CS101.
     expect(cardIds()).toEqual(["a", "c", "b"]);
 

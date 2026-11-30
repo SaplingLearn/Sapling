@@ -22,6 +22,7 @@ import { sentenceCase } from "@/lib/sentenceCase";
 import { cn } from "@/lib/cn";
 import { fieldClass } from "@/components/ui/field";
 import { SearchField } from "@/components/ui/SearchField";
+import { SearchFieldDivider, SearchFieldMenu } from "@/components/ui/SearchFieldMenu";
 
 const RARITIES: RarityTier[] = ["common", "uncommon", "rare", "epic", "legendary"];
 
@@ -127,19 +128,28 @@ export function AchievementWiki() {
           size="sm"
           value={search}
           onChange={setSearch}
-          className="min-w-50 max-w-80"
-        />
-        <CustomSelect
-          size="sm"
-          value={categoryFilter}
-          onChange={setCategoryFilter}
-          options={[{ value: "all" as const, label: "All categories" }, ...CAT_ORDER.map(c => ({ value: c, label: CAT_META[c].label }))]}
-        />
-        <CustomSelect
-          size="sm"
-          value={rarityFilter}
-          onChange={setRarityFilter}
-          options={[{ value: "all" as const, label: "All rarities" }, ...RARITIES.map(r => ({ value: r, label: r }))]}
+          className="min-w-50 max-w-150"
+          trailing={
+            <>
+              <SearchFieldMenu
+                label="Category"
+                size="sm"
+                testid="admin-achievements-category"
+                value={categoryFilter}
+                onChange={setCategoryFilter}
+                options={[{ value: "all" as const, label: "All" }, ...CAT_ORDER.map(c => ({ value: c, label: CAT_META[c].label }))]}
+              />
+              <SearchFieldDivider />
+              <SearchFieldMenu
+                label="Rarity"
+                size="sm"
+                testid="admin-achievements-rarity"
+                value={rarityFilter}
+                onChange={setRarityFilter}
+                options={[{ value: "all" as const, label: "All" }, ...RARITIES.map(r => ({ value: r, label: sentenceCase(r) }))]}
+              />
+            </>
+          }
         />
         {filtersActive && (
           <button

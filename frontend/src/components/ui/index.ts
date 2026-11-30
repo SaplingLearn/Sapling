@@ -19,3 +19,4 @@ export { fieldClass } from "./field";
 export { Popover, PopoverTrigger, PopoverAnchor, PopoverClose, PopoverContent, type PopoverContentProps } from "./Popover";
 // The one search input; see its doc comment for the audit behind it.
 export { SearchField, type SearchFieldProps } from "./SearchField";
+export { SearchFieldMenu, SearchFieldDivider, type SearchFieldMenuProps } from "./SearchFieldMenu";
