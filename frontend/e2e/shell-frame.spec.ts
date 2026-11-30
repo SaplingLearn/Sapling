@@ -151,8 +151,11 @@ test("the nav opens over the page, which keeps its place and size; Escape and a 
   await expect.poll(async () => Math.round((await boxes(page)).nav!.width)).toBe(200);
   const open = await boxes(page);
   expect(open.panel, "the page did not move or resize").toEqual(before.panel);
-  expect(Math.abs(open.nav!.left - INSET), "the open nav floats 8px inside the window").toBeLessThanOrEqual(SLACK);
-  expect(Math.abs(open.nav!.top - INSET)).toBeLessThanOrEqual(SLACK);
+  // flush with the window, like the closed rail: one piece with the frame, no seam
+  expect(open.nav!.left, "the open nav stays flush with the window's edge").toBeLessThanOrEqual(SLACK);
+  expect(open.nav!.top).toBeLessThanOrEqual(SLACK);
+  expect(Math.abs(open.nav!.height - open.vh), "full height").toBeLessThanOrEqual(SLACK);
+  expect(await page.locator("[data-app-sidenav]").evaluate((el) => getComputedStyle(el).boxShadow), "no shadow on the frame").toBe("none");
   expect(open.nav!.right, "it lies over the page").toBeGreaterThan(open.panel!.left);
 
   await page.keyboard.press("Escape");
