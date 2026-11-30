@@ -88,6 +88,13 @@
   --bg-input:  #fdfcf9;
   --bg-inset:  #f7f3eb;
   --bg-topbar: var(--ink-50);
+  /* The dashboard stage's page: a warm wash under the knowledge graph,
+     peach at its middle, rose at the top-left, sage at the bottom-right. */
+  --surface-stage:
+    radial-gradient(58% 54% at 40% 56%, rgba(244, 205, 160, 0.26) 0%, rgba(244, 214, 180, 0.10) 46%, rgba(255, 255, 255, 0) 76%),
+    radial-gradient(46% 42% at 6% 2%, rgba(226, 190, 196, 0.34) 0%, rgba(255, 255, 255, 0) 72%),
+    radial-gradient(56% 66% at 100% 100%, rgba(197, 215, 178, 0.55) 0%, rgba(255, 255, 255, 0) 72%),
+    linear-gradient(160deg, #fbf7ef 0%, #faf8f3 50%, #f4f3ea 100%);
   --border:    rgba(42, 39, 31, 0.10);
   --border-strong: rgba(42, 39, 31, 0.18);
   --text:      var(--ink-800);

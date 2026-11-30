@@ -26,12 +26,12 @@ test("dashboard defaults to all semesters; picking a term scopes it; All clears"
 }) => {
   await page.goto("/dashboard");
 
-  // The "My courses" key only mounts once enrollments have loaded, so waiting
+  // The Courses card's rows only mount once enrollments have loaded, so waiting
   // for it doubles as the "dashboard data arrived" gate.
-  await expect(page.getByTestId("dashboard-courses-key")).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByTestId("dashboard-course-rows")).toBeVisible({ timeout: 30_000 });
 
   const courseRow = (code: string) =>
-    page.getByTestId("dashboard-course-code").filter({ hasText: code });
+    page.getByTestId("dashboard-course-rows").getByText(code, { exact: true });
 
   // 1. Default = All semesters: cross-term courses are visible TOGETHER.
   await expect(courseRow("MATH210")).toBeVisible(); // Spring 2026 only

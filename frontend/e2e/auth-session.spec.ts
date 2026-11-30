@@ -22,7 +22,7 @@
  * instead of spinning: the same seeded-course assertion `dashboard.spec.ts`
  * (#386) uses, which only renders once `userId` resolved and the course
  * fetch completed. A regression back to the old bootstrap-only-from-
- * localStorage behavior would leave `dashboard-courses-key` unmounted
+ * localStorage behavior would leave `dashboard-course-rows` unmounted
  * forever and this test would time out on the wait below.
  */
 import { expect, test } from "./support/fixtures";
@@ -45,18 +45,18 @@ test("cookie-only session hydrates the dashboard via the /api/auth/me fallback",
     // sign-in or /pending.
     await expect(page).toHaveURL(/\/dashboard$/);
 
-    // The "My courses" key only mounts once enrollments have loaded
+    // The Courses card's rows only mount once enrollments have loaded
     // (dashboard.spec.ts's same gate) — waiting for it doubles as the
     // "dashboard data arrived, skeleton resolved" assertion. Before the
     // #430 fix this timed out: userId never resolved, so `load()` never ran
     // and the skeleton never left.
-    await expect(page.getByTestId("dashboard-courses-key")).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByTestId("dashboard-course-rows")).toBeVisible({ timeout: 30_000 });
 
     // Seeded, user-specific data rendering proves identity actually
     // resolved to rich-user-active (not just that the shell mounted):
     // rich-course-math210 ("MATH210") is this user's seeded enrollment.
     await expect(
-      page.getByTestId("dashboard-course-code").filter({ hasText: "MATH210" }),
+      page.getByTestId("dashboard-course-rows").getByText("MATH210", { exact: true }),
     ).toBeVisible();
   } finally {
     await context.close();

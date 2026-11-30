@@ -290,8 +290,14 @@ export function TodayColumn(props: {
   /** Per-course progress rows, rendered at the foot of the mastery card,
    *  under a "Courses · Manage →" header (the Courses & Semesters hub). */
   courseRows?: React.ReactNode;
+  /** `column` (default): the dashboard's right column, streak, courses, then
+   *  today's plan, stretched to the graph's height. `stage`: the cards float
+   *  on the graph stage at their own heights, streak, today's plan, then
+   *  courses. */
+  variant?: "column" | "stage";
 }) {
   const { sessions, nodes, assignments, hasCourses, stats, bestStreak, xpDays, today, weekDays, nowMs, courseLabel, relTime, navigate, openCourses, courseRows } = props;
+  const stage = props.variant === "stage";
 
   const plan = React.useMemo(
     () => buildTodayPlan({ sessions, nodes, assignments, hasCourses, nowMs, courseLabel, relTime }),
@@ -333,11 +339,14 @@ export function TodayColumn(props: {
     ["new", stats.unexplored, "var(--state-neutral)"],
   ] as const).filter(([, n]) => n > 0);
 
-  return (
-    <div data-testid="dashboard-today-column" className="flex flex-col gap-4 min-w-0 min-h-0">
+  const streakCard = (
+    <>
       {/* Streak */}
       <div
-        className="card py-3.5 px-4.5 [background:linear-gradient(170deg,_color-mix(in_srgb,_var(--warn-soft)_55%,_var(--bg-panel)),_var(--bg-panel)_65%)] border-[color-mix(in_srgb,_var(--warn-soft)_70%,_var(--border))]"
+        className={cn(
+          "card py-3.5 px-4.5 [background:linear-gradient(170deg,_color-mix(in_srgb,_var(--warn-soft)_55%,_var(--bg-panel)),_var(--bg-panel)_65%)] border-[color-mix(in_srgb,_var(--warn-soft)_70%,_var(--border))]",
+          stage && "shadow-md",
+        )}
         data-testid="dashboard-streak"
       >
         <div className="flex items-center gap-3 mb-3">
@@ -395,13 +404,16 @@ export function TodayColumn(props: {
           })}
         </div>
       </div>
-
+    </>
+  );
+  const coursesCard = (
+    <>
       {/* Courses, then mastery */}
       {/* flex: 1 — this card takes the column's spare height, so the column
           runs the full height of the graph beside it (its course rows spread
           into it). Today's plan sits below it, at its natural height. */}
       <div
-        className="card py-4 px-4.5 flex-1 flex flex-col min-h-0"
+        className={cn("card py-4 px-4.5 flex flex-col min-h-0", stage ? "shadow-md" : "flex-1")}
         data-testid="dashboard-mastery"
       >
         {/* The course list's own header, like "Upcoming · Calendar →": a
@@ -478,11 +490,15 @@ export function TodayColumn(props: {
           </>
         )}
       </div>
-
+    </>
+  );
+  const planCard = (
+    <>
       {/* Today's plan */}
-      {/* Last card: 28px at the bottom keeps its last item above the floating
-          report button, which is pinned over the column's bottom-right corner. */}
-      <div className="card pt-4 px-4.5 pb-7" data-testid="dashboard-plan">
+      {/* Last card in the column: 28px at the bottom keeps its last item above
+          the floating report button, which is pinned over the column's
+          bottom-right corner. On the stage it sits mid-column. */}
+      <div className={cn("card pt-4 px-4.5", stage ? "pb-4.5 shadow-md" : "pb-7")} data-testid="dashboard-plan">
         <div className="flex justify-between text-sm text-text-muted">
           <span data-testid="dashboard-plan-progress">{doneCount} of {checkable.length} done today</span>
           <span>{today.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" })}</span>
@@ -501,12 +517,20 @@ export function TodayColumn(props: {
         </div>
         {/* Room for PLAN_SLOTS items whatever today's count, so the cards
             below don't jump as the plan fills up. */}
-        <div className="flex flex-col gap-1.5" style={{ minHeight: PLAN_SLOTS * PLAN_ROW_H + (PLAN_SLOTS - 1) * 6 }}>
+        <div className="flex flex-col gap-1.5" style={{ minHeight: stage ? undefined : PLAN_SLOTS * PLAN_ROW_H + (PLAN_SLOTS - 1) * 6 }}>
           {plan.map((item) => (
             <PlanRow key={item.key} item={item} primary={item.key === primaryKey} onSelect={() => select(item)} />
           ))}
         </div>
       </div>
+    </>
+  );
+
+  return (
+    <div data-testid="dashboard-today-column" data-variant={stage ? "stage" : "column"} className="flex flex-col gap-4 min-w-0 min-h-0">
+      {streakCard}
+      {stage ? planCard : coursesCard}
+      {stage ? coursesCard : planCard}
     </div>
   );
 }

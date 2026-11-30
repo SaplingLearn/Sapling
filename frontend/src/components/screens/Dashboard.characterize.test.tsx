@@ -32,7 +32,7 @@ vi.mock("@/lib/useLayoutPref", () => ({ useLayoutPref: () => [layoutState.pref, 
 
 type KGProps = Record<string, unknown> & { onNodeClick?: (n: unknown) => void };
 const kg = vi.hoisted(() => ({ renders: [] as KGProps[] }));
-vi.mock("../graph/KnowledgeGraph", () => ({
+vi.mock("../graph/KnowledgeGraph", () => ({ useGraphColorMode: () => ["course", () => {}],
   KnowledgeGraph: (p: KGProps) => {
     kg.renders.push(p);
     return null;
@@ -447,12 +447,13 @@ describe("Dashboard legacy (topnav) wiring", () => {
 });
 
 describe("Dashboard sidebar layout", () => {
-  it("desktop: greeting row actions + today column + courses key", async () => {
+  it("desktop: the graph stage, with the actions and today column at the right and no courses key", async () => {
     layoutState.pref = "sidebar";
     render(<Dashboard />);
     expect(await screen.findByTestId("dashboard-today-column")).toBeInTheDocument();
     expect(screen.getByTestId("dashboard-action-start")).toBeInTheDocument();
-    expect(screen.getByTestId("dashboard-courses-key")).toBeInTheDocument();
+    expect(screen.getByTestId("dashboard-stage")).toBeInTheDocument();
+    expect(screen.queryByTestId("dashboard-courses-key")).toBeNull();
     expect(screen.queryByTestId("dashboard-graph-course-chip")).toBeNull();
     expect(screen.queryByText("My courses")).toBeNull();
   });

@@ -6,10 +6,10 @@
  * else is asserted — smoke.spec.ts already owns the URL/shell proof.
  *
  * Selectors anchor on the `dashboard` testid surface (docs/frontend-testids.md,
- * minted with this journey): the "My courses" key on the default sidebar
- * layout is always open, so the spec waits for `dashboard-courses-key`, then
- * asserts the seeded course inside the
- * `dashboard-course-code` row labels. The course itself is asserted by seeded
+ * minted with this journey): the Courses card on the default sidebar
+ * layout shows its rows while the panels are shown (the default), so the
+ * spec waits for `dashboard-course-rows`, then asserts the seeded course
+ * code inside them. The course itself is asserted by seeded
  * DATA, not copy: `rich-course-math210` ("MATH210" — Linear Algebra,
  * db/seed_local_rich.py) is rich-user-active's spring-2026 enrollment, and
  * spring 2026 is the current term under the frozen test-mode clock
@@ -23,14 +23,13 @@ test("seeded session lands on dashboard with a seeded course visible", async ({
 }) => {
   await page.goto("/dashboard");
 
-  // The "My courses" key only mounts once enrollments have loaded, so waiting
+  // The Courses card's rows only mount once enrollments have loaded, so waiting
   // for it doubles as the "dashboard data arrived" gate.
-  await expect(page.getByTestId("dashboard-courses-key")).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByTestId("dashboard-course-rows")).toBeVisible({ timeout: 30_000 });
 
   // One row label carries the seeded course code (course_code wins over
-  // course_name in the row renderer). `dashboard-course-code` repeats per
-  // course, so filter down to the seeded MATH210 row.
+  // course_name in the row renderer).
   await expect(
-    page.getByTestId("dashboard-course-code").filter({ hasText: "MATH210" }),
+    page.getByTestId("dashboard-course-rows").getByText("MATH210", { exact: true }),
   ).toBeVisible();
 });
