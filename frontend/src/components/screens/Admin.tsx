@@ -32,6 +32,7 @@ import { sentenceCase } from "@/lib/sentenceCase";
 import { cn } from "@/lib/cn";
 import { fieldClass } from "@/components/ui/field";
 import { SearchField } from "@/components/ui/SearchField";
+import { UsersEmptyRow } from "./admin/UsersEmptyRow";
 
 type Tab = "users" | "allowlist" | "email" | "roles" | "flags" | "achievements" | "cosmetics" | "analytics" | "audit" | "feedback";
 
@@ -108,11 +109,14 @@ function UsersTab() {
   const [loading, setLoading] = React.useState(true);
   // Skeleton on the first load only: later loads keep the search mounted.
   const [loadedOnce, setLoadedOnce] = React.useState(false);
+  // The last load failed: the empty row says so rather than "no users".
+  const [loadFailed, setLoadFailed] = React.useState(false);
   const [removeFor, setRemoveFor] = React.useState<AdminUser | null>(null);
   const [toolsFor, setToolsFor] = React.useState<AdminUser | null>(null);
 
   const load = React.useCallback(async () => {
     setLoading(true);
+    setLoadFailed(false);
     try {
       const [u, r] = await Promise.all([
         adminFetchUsers({ q: committedQuery || undefined, page, page_size: pageSize }),
@@ -123,6 +127,7 @@ function UsersTab() {
       setRoles(r.roles || []);
     } catch (err) {
       toast.error(`Load failed: ${String(err)}`);
+      setLoadFailed(true);
     } finally {
       setLoading(false);
       setLoadedOnce(true);
@@ -201,13 +206,7 @@ function UsersTab() {
               </tr>
             </thead>
             <tbody>
-              {users.length === 0 && !loading && (
-                <tr className="border-t border-t-border">
-                  <td colSpan={6} className="py-6 px-4 text-center text-text-muted" data-testid="admin-users-empty">
-                    {committedQuery ? `No users match "${committedQuery}".` : "No users to show."}
-                  </td>
-                </tr>
-              )}
+              {users.length === 0 && !loading && <UsersEmptyRow failed={loadFailed} query={committedQuery} onRetry={() => void load()} />}
               {users.map(u => (
                 <tr key={u.id} className="border-t border-t-border">
                   <td className="py-2.5 px-4">

@@ -120,8 +120,13 @@ test.describe("the Library matches the design handoff in a browser", () => {
     const declared = new Set(
       hoverRules().flatMap(r => r.decls.map(([p, v]) => `${p}:${v}`)));
     const wanted = designHovers(LIBRARY_DESIGN);
+    // Hovers the handoff declares that now come from a shared component
+    // rather than a `.sapHover*` rule (the same deviation
+    // designCoverage.test.tsx records): the Sort and Type triggers are
+    // ui/SearchFieldMenu since #934, which hovers on --bg-subtle.
+    const NOW_SHARED = new Set(["background:#EDE9E0"]);
     expect(
-      [...wanted].filter(w => !declared.has(w)),
+      [...wanted].filter(w => !declared.has(w) && !NOW_SHARED.has(w)),
       "handoff hover declarations with no .sapHover* rule",
     ).toEqual([]);
 

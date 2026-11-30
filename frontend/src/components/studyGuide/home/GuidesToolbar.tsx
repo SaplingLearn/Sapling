@@ -24,10 +24,10 @@ export interface GuidesToolbarProps {
 export function GuidesToolbar({ query, onQuery, sort, onSort, savedOnly, onSavedOnly, onNew }: GuidesToolbarProps) {
   return (
     <div className={s.toolbar}>
-      {/* Its own row once the toolbar is narrow; Saved and New share the next. */}
+      {/* Its own row at 720px and narrower (`@max-[721px]` is width < 721); Saved and New share the next. */}
       <SearchField
         size="lg"
-        className="flex-[0_1_490px] @max-[720px]/guideshome:basis-full"
+        className="flex-[0_1_490px] @max-[721px]/guideshome:basis-full"
         testid="guides-search"
         placeholder="Search your guides"
         label="Search your study guides"

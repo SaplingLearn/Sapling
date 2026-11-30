@@ -168,6 +168,19 @@ describe("Admin → Users search", () => {
     expect(await screen.findByText("Ada Lovelace")).toBeTruthy();
     expect(screen.queryByTestId("admin-users-empty")).toBeNull();
   });
+
+  it("says a failed load failed, not that there are no users, and can retry", async () => {
+    api.adminFetchUsers.mockRejectedValueOnce(new Error("500"));
+    render(<Admin />);
+    const empty = await screen.findByTestId("admin-users-empty");
+    expect(empty).toHaveTextContent("Couldn't load users.");
+    expect(empty).not.toHaveTextContent("No users");
+
+    api.adminFetchUsers.mockResolvedValue({ users: [ADA], total: 1, page: 1, page_size: 50 });
+    fireEvent.click(screen.getByTestId("admin-users-retry"));
+    expect(await screen.findByText("Ada Lovelace")).toBeTruthy();
+    expect(screen.queryByTestId("admin-users-empty")).toBeNull();
+  });
 });
 
 describe("Admin → Analytics", () => {

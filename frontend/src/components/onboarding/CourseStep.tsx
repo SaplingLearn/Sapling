@@ -112,10 +112,12 @@ export function CourseStep({ year, courses, later, notice, onYear, onCourses, on
         {/* One box: the search field and its results read as a single control. */}
         <div className="ob-search">
           {/* The box draws the frame and focus ring; the field is its header row. */}
-          <div className="flex h-12 px-5 border-b border-b-[var(--ob-line)] bg-[var(--ob-pan2)] font-medium">
+          <div className="flex h-12 border-b border-b-[var(--ob-line)] bg-[var(--ob-pan2)] font-medium">
+            {/* The side padding is the field's own, so a press anywhere in the row focuses it. */}
             <SearchField
               variant="bare"
               size="lg"
+              className="px-5"
               testid="onboarding-course-search"
               label="Search courses"
               value={query}
