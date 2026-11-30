@@ -16,7 +16,6 @@ type Entry = NavItem;
 
 export const SIDE_NAV_EXPANDED = 200;
 export const SIDE_NAV_COLLAPSED = 64;
-const COLLAPSE_KEY = "sapling_sidenav_collapsed";
 
 /* Collapse/expand geometry.
  *
@@ -88,21 +87,9 @@ function isActive(pathname: string, href: string): boolean {
   return pathname === href || pathname.startsWith(href + "/");
 }
 
-function useCollapsed(): [boolean, (v: boolean) => void] {
-  const [collapsed, setCollapsed] = React.useState(false);
-  React.useEffect(() => {
-    try { setCollapsed(localStorage.getItem(COLLAPSE_KEY) === "1"); } catch {}
-  }, []);
-  const update = (v: boolean) => {
-    setCollapsed(v);
-    try { localStorage.setItem(COLLAPSE_KEY, v ? "1" : "0"); } catch {}
-  };
-  return [collapsed, update];
-}
-
-/* The framed shell's nav (`shell_frame`, ShellFrame.tsx): always the icon
- * rail, and opening it floats it over the page rather than pushing the page.
- * Open is not a stored preference there (a nav left open would cover the
+/* The shell's nav (ShellFrame.tsx): always the icon rail, and opening it
+ * floats it over the page rather than pushing the page aside.
+ * Open is not a stored preference (a nav left open would cover the
  * page for good): it lasts until Escape, a press outside the nav, or a
  * navigation. A navigation ends it for good: coming back to the path it was
  * opened on does not reopen it. */
@@ -136,21 +123,15 @@ function useFloatingOpen(pathname: string, rail: React.RefObject<HTMLElement | n
   return [open, (v) => setState({ open: v, path: pathname })];
 }
 
-const RAIL_IN_FLOW =
-  "h-full bg-sidenav-bg [border-radius:0_var(--r-lg)_var(--r-lg)_0] relative z-1 flex flex-col gap-px overflow-hidden [transition:width_var(--dur)_var(--ease),_min-width_var(--dur)_var(--ease),_padding_var(--dur)_var(--ease)]";
 /* Floating: over its fixed 64px slot. Closed it is the frame's own edge (no
    corners, no shadow); open it is a panel 8px inside the window, like the page. */
 const RAIL_FLOATING =
   "absolute bg-sidenav-bg flex flex-col gap-px overflow-hidden [transition:width_var(--dur)_var(--ease),_min-width_var(--dur)_var(--ease),_padding_var(--dur)_var(--ease),_inset_var(--dur)_var(--ease),_border-radius_var(--dur)_var(--ease),_box-shadow_var(--dur)_var(--ease)]";
 
-/** The rail's state and outer attributes in either mode: in the flow with its
- *  stored collapse preference, or floating with its transient open. */
-function useRail(floating: boolean, pathname: string, ref: React.RefObject<HTMLElement | null>) {
-  const [storedCollapsed, setStoredCollapsed] = useCollapsed();
+/** The rail's state and outer attributes: closed it is the rail, open it
+ *  floats over the page until it is closed again. */
+function useRail(pathname: string, ref: React.RefObject<HTMLElement | null>) {
   const [open, setOpen] = useFloatingOpen(pathname, ref);
-  if (!floating) {
-    return { collapsed: storedCollapsed, setCollapsed: setStoredCollapsed, className: RAIL_IN_FLOW, attrs: {}, expanded: undefined };
-  }
   const collapsed = !open;
   const onKeyDown = (e: React.KeyboardEvent) => {
     if (e.key !== "Escape" || collapsed) return;
@@ -166,11 +147,11 @@ function useRail(floating: boolean, pathname: string, ref: React.RefObject<HTMLE
   };
 }
 
-export function SideNav({ floating = false }: { floating?: boolean }) {
+export function SideNav() {
   const pathname = usePathname() || "/";
   const { userName, avatarUrl, isAdmin, isAuthenticated } = useUser();
   const railRef = React.useRef<HTMLElement | null>(null);
-  const rail = useRail(floating, pathname, railRef);
+  const rail = useRail(pathname, railRef);
   const { collapsed, setCollapsed } = rail;
   const sections = useVisibleNavSections();
   const settingsActive = isActive(pathname, "/settings");
@@ -350,11 +331,9 @@ export function SideNav({ floating = false }: { floating?: boolean }) {
     </aside>
   );
 
-  // Floating: the rail keeps a fixed 64px slot in the row, so opening it never
-  // moves the page. Above the page's own sticky chrome, below popovers.
-  return floating
-    ? <div data-sidenav-slot="" className="relative shrink-0 h-full z-40 w-16">{nav}</div>
-    : nav;
+  // The rail keeps a fixed 64px slot in the row, so opening it never moves
+  // the page. Above the page's own sticky chrome, below popovers.
+  return <div data-sidenav-slot="" className="relative shrink-0 h-full z-40 w-16">{nav}</div>;
 }
 
 function NavLink({ entry, active, collapsed }: { entry: Entry; active: boolean; collapsed: boolean }) {

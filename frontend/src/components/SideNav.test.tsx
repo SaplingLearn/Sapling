@@ -12,6 +12,8 @@
  *   4. Active is marked (weight + brand color), inactive is not
  *   5. Collapsed swaps section labels for separator rules and keeps the
  *      expand/collapse affordances and their aria-labels
+ *   6. The rail floats: a fixed 64px slot, opened over the page from the
+ *      toggle, closed by Escape, a press outside or a navigation
  *
  * Module mocks mirror TopNav.test.tsx: next/navigation, next/link, useUser,
  * and the presentational Avatar/Icon are stubbed so the tests can drive route
@@ -58,15 +60,13 @@ import { twStyle } from "@/test-utils/twStyle";
 
 const mockedUsePathname = vi.mocked(usePathname);
 
-const COLLAPSE_KEY = "sapling_sidenav_collapsed";
-
-/** The rail reads its collapse pref from localStorage in an effect, so the
- *  pref has to be in place BEFORE render for the collapsed-state tests. */
+/** The rail renders closed (the 64px icon rail); `collapsed = false` opens
+ *  it from its toggle, the only way it widens. */
 function renderRail(collapsed = false) {
-  window.localStorage.setItem(COLLAPSE_KEY, collapsed ? "1" : "0");
   act(() => {
     render(<SideNav />);
   });
+  if (!collapsed) act(() => screen.getByRole("button", { name: "Expand sidebar" }).click());
   return document.querySelector("[data-app-sidenav]") as HTMLElement;
 }
 
@@ -87,7 +87,6 @@ beforeEach(() => {
   mockedUsePathname.mockReturnValue("/dashboard");
   mockUser.isAdmin = false;
   mockUser.isAuthenticated = true;
-  window.localStorage.clear();
 });
 
 afterEach(() => {
@@ -339,15 +338,14 @@ describe("SideNav — collapsed state", () => {
   });
 });
 
-describe("SideNav — floating (the framed shell, shell_frame)", () => {
+describe("SideNav — floating over the page", () => {
   function renderFloating() {
-    const view = render(<SideNav floating />);
+    const view = render(<SideNav />);
     return { ...view, rail: document.querySelector("[data-app-sidenav]") as HTMLElement };
   }
   const toggle = (name: "Expand sidebar" | "Collapse sidebar") => screen.getByRole("button", { name });
 
-  it("is the rail in a fixed 64px slot, whatever collapse preference is stored", () => {
-    window.localStorage.setItem(COLLAPSE_KEY, "0"); // "expanded" in the plain shell
+  it("is the rail in a fixed 64px slot", () => {
     const { rail } = renderFloating();
     const slot = document.querySelector("[data-sidenav-slot]") as HTMLElement;
     expect(slot.contains(rail)).toBe(true);
@@ -358,7 +356,7 @@ describe("SideNav — floating (the framed shell, shell_frame)", () => {
     expect(toggle("Expand sidebar").getAttribute("aria-expanded")).toBe("false");
   });
 
-  it("opens over the page from the toggle, and does not store that as the preference", () => {
+  it("opens over the page from the toggle", () => {
     const { rail } = renderFloating();
     act(() => toggle("Expand sidebar").click());
     expect(rail.getAttribute("data-floating")).toBe("open");
@@ -366,7 +364,6 @@ describe("SideNav — floating (the framed shell, shell_frame)", () => {
     // the slot keeps its width: the page beside it never moves
     expect(twStyle(document.querySelector("[data-sidenav-slot]") as HTMLElement).width).toBe("64px");
     expect(toggle("Collapse sidebar").getAttribute("aria-expanded")).toBe("true");
-    expect(window.localStorage.getItem(COLLAPSE_KEY)).toBeNull();
     act(() => toggle("Collapse sidebar").click());
     expect(rail.getAttribute("data-floating")).toBe("closed");
   });
@@ -396,7 +393,7 @@ describe("SideNav — floating (the framed shell, shell_frame)", () => {
     act(() => toggle("Expand sidebar").click());
     expect(rail.getAttribute("data-floating")).toBe("open");
     mockedUsePathname.mockReturnValue("/study");
-    rerender(<SideNav floating />);
+    rerender(<SideNav />);
     expect(rail.getAttribute("data-floating")).toBe("closed");
   });
 
@@ -404,10 +401,10 @@ describe("SideNav — floating (the framed shell, shell_frame)", () => {
     const { rail, rerender } = renderFloating();
     act(() => toggle("Expand sidebar").click());
     mockedUsePathname.mockReturnValue("/study");
-    rerender(<SideNav floating />);
+    rerender(<SideNav />);
     expect(rail.getAttribute("data-floating")).toBe("closed");
     mockedUsePathname.mockReturnValue("/dashboard");
-    rerender(<SideNav floating />);
+    rerender(<SideNav />);
     expect(rail.getAttribute("data-floating")).toBe("closed");
   });
 
@@ -434,13 +431,5 @@ describe("SideNav — floating (the framed shell, shell_frame)", () => {
     // otherwise Escape from the page closes it
     act(() => { document.body.dispatchEvent(press()); });
     expect(rail.getAttribute("data-floating")).toBe("closed");
-  });
-
-  it("not floating: no slot, no floating attributes (the plain shell is unchanged)", () => {
-    const rail = renderRail(false);
-    expect(document.querySelector("[data-sidenav-slot]")).toBeNull();
-    expect(rail.hasAttribute("data-floating")).toBe(false);
-    expect(screen.getByRole("button", { name: "Collapse sidebar" }).hasAttribute("aria-expanded")).toBe(false);
-    expect(twStyle(rail).position).toBe("relative");
   });
 });

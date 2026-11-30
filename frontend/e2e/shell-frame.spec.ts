@@ -1,7 +1,7 @@
 /**
- * Journey — the framed shell (`shell_frame`).
+ * Journey — the framed shell.
  *
- * On for one student: on desktop the page is one rounded panel 8px inside
+ * On desktop the page is one rounded panel 8px inside
  * the window, the nav is the 64px rail, and opening the nav floats it over
  * the page without moving or resizing the page. Under the phone breakpoint
  * nothing changes. Geometry, deliberately: the frame IS layout.
@@ -11,7 +11,6 @@ import path from "node:path";
 
 import type { Page } from "@playwright/test";
 
-import { setUserFlag } from "./support/db";
 import { expect, test } from "./support/fixtures";
 import { mintStorageState } from "./support/session";
 import { FRONTEND_URL, USER_ACTIVE } from "./support/stack";
@@ -78,8 +77,7 @@ async function expectFramed(page: Page, at: string) {
   expect(b.mainOverflowX, `${at}: the page never scrolls sideways`).toBeLessThanOrEqual(SLACK);
 }
 
-test("shell_frame on: the page is a panel 8px inside the window at every desktop size, and nothing overflows", async ({ page }) => {
-  await setUserFlag("shell_frame", USER_ACTIVE, "on");
+test("the page is a panel 8px inside the window at every desktop size, and nothing overflows", async ({ page }) => {
   for (const { w, h } of SIZES) {
     await page.setViewportSize({ width: w, height: h });
     for (const route of ["/dashboard", "/tree", "/calendar"]) {
@@ -113,10 +111,8 @@ const PARAMS: Record<string, string> = {
   "[guideId]": "rich-guide-cs-f25-mid",
 };
 
-test("shell_frame on: every signed-in screen is in the frame", async ({ page, browser }) => {
+test("every signed-in screen is in the frame", async ({ page, browser }) => {
   test.setTimeout(180_000);
-  await setUserFlag("shell_frame", USER_ACTIVE, "on");
-  await setUserFlag("shell_frame", USER_ADMIN, "on");
   const adminContext = await browser.newContext({ storageState: await mintStorageState(USER_ADMIN, "Ada Admin") });
   const adminPage = await adminContext.newPage();
 
@@ -139,8 +135,7 @@ test("shell_frame on: every signed-in screen is in the frame", async ({ page, br
   await adminContext.close();
 });
 
-test("shell_frame on: the nav opens over the page, which keeps its place and size; Escape and a press outside close it", async ({ page }) => {
-  await setUserFlag("shell_frame", USER_ACTIVE, "on");
+test("the nav opens over the page, which keeps its place and size; Escape and a press outside close it", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 720 });
   await page.goto("/dashboard");
   const nav = page.locator("[data-app-sidenav]");
@@ -186,22 +181,9 @@ test("shell_frame on: the nav opens over the page, which keeps its place and siz
   await expect(nav).toHaveAttribute("data-floating", "closed");
 });
 
-test("shell_frame on, on a phone: today's shell, no frame; and off: no frame on desktop either", async ({ page }) => {
-  await setUserFlag("shell_frame", USER_ACTIVE, "on");
+test("on a phone: today's shell, no frame", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/dashboard");
   await expect(page.getByTestId("app-shell")).toBeVisible();
   expect((await boxes(page)).framed).toBe(false);
-
-  await setUserFlag("shell_frame", USER_ACTIVE, "off");
-  await page.setViewportSize({ width: 1280, height: 720 });
-  await page.goto("/dashboard");
-  await expect(page.getByTestId("app-shell")).toBeVisible();
-  // A reload starts from this browser's last-known flags (so a framed student
-  // never sees the plain shell flash by); the fresh read then switches it off.
-  await expect(page.locator("[data-shell-frame]")).toHaveCount(0);
-  const b = await boxes(page);
-  expect(b.framed).toBe(false);
-  expect(b.main!.top, "the plain shell's page starts at the window's top").toBeLessThanOrEqual(SLACK);
-  await expect(page.locator("[data-sidenav-slot]")).toHaveCount(0);
 });

@@ -95,17 +95,6 @@ REGISTRY: dict[str, FlagDef] = {f.key: f for f in (
     # "on", so analytics stays on wherever it already was.
     FlagDef("product_analytics", ("off", "on"),
             "PostHog product analytics, frontend + backend (ADR 0028).", True),
-    # The app shell's frame (owner request 2026-11-30): the desktop side-nav
-    # layout only. The page floats as one rounded panel inside the nav's
-    # colour, the nav is always the icon rail, and opening it floats it over
-    # the page instead of pushing the page aside. Frontend only
-    # (components/ShellFrame.tsx, SideNav.tsx); phones and the top-nav layout
-    # preference are untouched.
-    FlagDef("shell_frame", ("off", "on"),
-            "The framed app shell on desktop: the page is one rounded panel "
-            "inside the side nav's colour, the nav stays an icon rail, and "
-            "opening it floats over the page (Escape, a click outside or a "
-            "navigation closes it). Off: the shell as before.", True),
     # #119: cross-provider LLM fallback (agents/_providers.py). Resolved
     # GLOBALLY (user_id=None — the model layer never sees a student), so only
     # the stored default and SAPLING_FLAG_LLM_FALLBACK (the kill switch)
