@@ -39,6 +39,15 @@ def _signed_state(monkeypatch):
     set_auth_session_secret(monkeypatch, "test-secret-key")
 
 
+def _encode_cal_cookie(payload: dict) -> str:
+    """A calendar state cookie, signed with the calendar flow's own key (P1-10)."""
+    return auth_module._encode_oauth_cookie(payload, key_label=cal.CALENDAR_OAUTH_STATE_KEY_LABEL)
+
+
+def _decode_cal_cookie(value):
+    return auth_module._decode_oauth_cookie(value, key_label=cal.CALENDAR_OAUTH_STATE_KEY_LABEL)
+
+
 IDENTITY = list(auth_module.AUTH_SCOPES)
 CALENDAR = list(cal.GOOGLE_SCOPES)
 
@@ -103,7 +112,7 @@ class TestCalendarAuthUrlNext:
             f"/api/calendar/auth-url?user_id=user_a{query}", follow_redirects=False,
         )
         assert r.status_code in (302, 307)
-        return auth_module._decode_oauth_cookie(r.cookies.get(cal.CALENDAR_OAUTH_STATE_COOKIE))
+        return _decode_cal_cookie(r.cookies.get(cal.CALENDAR_OAUTH_STATE_COOKIE))
 
     @pytest.mark.parametrize("path", ["/dashboard", "/gradebook", "/calendar"])
     def test_an_allowlisted_next_is_sealed_in_the_cookie(self, monkeypatch, path):
@@ -138,7 +147,7 @@ class TestCalendarCallback:
             f"/api/calendar/auth-url?user_id=user_a{query}", follow_redirects=False
         )
         cookie_val = r1.cookies.get(cal.CALENDAR_OAUTH_STATE_COOKIE)
-        payload = auth_module._decode_oauth_cookie(cookie_val)
+        payload = _decode_cal_cookie(cookie_val)
         state = auth_module._encode_state(
             {"action": "calendar", "n": payload["n"]}
         )
@@ -197,7 +206,7 @@ class TestCalendarCallback:
         _mock_flow(monkeypatch)
         self._upserts(monkeypatch)
         client = TestClient(_app)
-        client.cookies.set(cal.CALENDAR_OAUTH_STATE_COOKIE, auth_module._encode_oauth_cookie(
+        client.cookies.set(cal.CALENDAR_OAUTH_STATE_COOKIE, _encode_cal_cookie(
             {"n": "n1", "cv": "v", "uid": "user_a", "next": "https://evil.example"}))
         state = auth_module._encode_state({"action": "calendar", "n": "n1"})
         r = client.get(f"/api/calendar/callback?code=xyz&state={state}", follow_redirects=False)
@@ -231,7 +240,7 @@ class TestCalendarCallback:
         _mock_flow(monkeypatch)
         self._upserts(monkeypatch)
         client = TestClient(_app)
-        client.cookies.set(cal.CALENDAR_OAUTH_STATE_COOKIE, auth_module._encode_oauth_cookie(
+        client.cookies.set(cal.CALENDAR_OAUTH_STATE_COOKIE, _encode_cal_cookie(
             {"n": "n1", "cv": "v", "uid": "user_a", "next": "https://evil.example"}))
         state = auth_module._encode_state({"action": "calendar", "n": "n1"})
         r = client.get(
