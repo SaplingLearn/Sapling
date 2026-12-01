@@ -87,6 +87,32 @@ def session_cookie_name(secure: bool) -> str:
     served over https: `__Host-sapling_session` or the plain name."""
     return HOST_SESSION_COOKIE_NAME if secure else SESSION_COOKIE_NAME
 
+
+# ── Per-purpose keys derived from SESSION_SECRET (P1-10) ──────────────────────
+# Only a session (and its `typ=handoff` sibling, which the frontend BFF also
+# verifies) is signed with the RAW secret. Anything else signed off
+# SESSION_SECRET uses `derived_key(<its own label>)`, so a value signed for one
+# purpose can never verify as another — above all, never as a session, whatever
+# fields it grows. The labels in use (each one distinct; a new purpose takes a
+# new label, and changing one invalidates every value signed under it):
+#
+#   b"sapling-pending-v1"                services/auth/pending.py (the /pending token)
+#   b"sapling-email-v1"                  services/email_service.py (recipient_hash)
+#   b"sapling-email-unsubscribe-v1"      services/email_service.py (unsubscribe links)
+#   b"sapling-oauth-state-v1"            services/auth/oauth_state.py (sign-in state cookie)
+#   b"sapling-calendar-oauth-state-v1"   services/auth/oauth_state.py (calendar connect cookie)
+
+
+def derived_key(label: bytes, *, secret: str | None = None) -> bytes:
+    """``HMAC-SHA256(SESSION_SECRET, label)``: the key for one signing purpose.
+
+    `secret` defaults to the live ``config.SESSION_SECRET`` (read at call time);
+    callers that hold their own imported copy pass it. An empty secret is NOT
+    refused here: each caller already decides what a missing secret means."""
+    key = secret if secret is not None else (config.SESSION_SECRET or "")
+    return hmac.new(key.encode("utf-8"), label, hashlib.sha256).digest()
+
+
 DEFAULT_TTL_SECONDS = 3600
 
 # The longest a session may live, whatever ttl a caller asks for: the guard
