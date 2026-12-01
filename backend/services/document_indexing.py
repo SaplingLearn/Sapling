@@ -195,6 +195,27 @@ def index_document(
 DOCUMENT_INDEX_JOB = "document.index"
 
 
+@runs_as_service  # #115: index_* are this module's columns, not granted to `authenticated`
+async def requeue_document(doc_id: str, user_id: str) -> None:
+    """Put one of ``user_id``'s documents back in the indexing queue:
+    ``pending``, a fresh attempt budget, no lease, no error.
+
+    For a document coming back out of the Trash (``library.restore_document``),
+    whose chunks the delete withdrew. The caller has already checked that the
+    student owns the row; the ``user_id`` filter keeps this to that row anyway.
+    """
+    await table("documents").aupdate(
+        {
+            "index_status": PENDING,
+            "index_attempts": 0,
+            "index_leased_at": None,
+            "index_error": None,
+        },
+        filters={"id": f"eq.{doc_id}", "user_id": f"eq.{user_id}"},
+        prefer_return_minimal=True,
+    )
+
+
 def schedule_document_index(doc_id: str, user_id: str | None = None) -> None:
     """The upload paths' first indexing attempt for a freshly stored document.
 
