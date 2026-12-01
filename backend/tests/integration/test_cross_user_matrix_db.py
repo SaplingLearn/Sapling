@@ -63,7 +63,8 @@ def _requires_function_mode():
 def matrix_world(_reset_between_tests, db_conn, seeded_user):
     """On top of the rich baseline: a private room A owns that B is not in
     (with one message by A), a public room A owns, a pending friend request
-    A -> C, a flashcard set, a Library folder and a saved tutor reply of A's, and one private
+    A -> C, a flashcard set, a Library folder, a saved tutor reply and a
+    lesson artifact of A's, and one private
     chunk of A's. Inserted with the service-role
     `table()`, like the seed; the autouse reset wipes them between tests.
     Returns A's id for every ID_SOURCES param, resolved over psycopg."""
@@ -127,6 +128,23 @@ def matrix_world(_reset_between_tests, db_conn, seeded_user):
         "id": m.SAVED_ITEM_ID, "user_id": m.USER_A, "session_id": a_session["id"],
         "course_id": a_node["course_id"], "title": _sealed("title", "Saved reply"),
         "content": _sealed("content", m.SAVED_ITEM_TEXT),
+    })
+    # A lesson artifact the Tutor made for A (the seed has none): what
+    # `artifact_id` probes. Title, topic and body are 🔒 columns, sealed to the
+    # row like services/tutor_artifacts/store.py does.
+
+    def _artifact_bind(column: str):
+        return encryption.bind("tutor_artifacts", column, {"id": m.ARTIFACT_ID})
+
+    table("tutor_artifacts").insert({
+        "id": m.ARTIFACT_ID, "user_id": m.USER_A, "course_id": a_node["course_id"],
+        "session_id": a_session["id"], "kind": "sheet",
+        "title": encryption.encrypt_if_present("Cheat sheet", bind=_artifact_bind("title")),
+        "topic": encryption.encrypt_if_present(m.ARTIFACT_TOPIC, bind=_artifact_bind("topic")),
+        "content": encryption.encrypt_json(
+            {"takeaways": ["A recursive function needs a base case."], "columns": [], "rows": [], "traps": []},
+            bind=_artifact_bind("content"),
+        ),
     })
 
     codes = {cid: code for cid, code, *_ in seed._COURSES}

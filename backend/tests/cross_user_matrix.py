@@ -85,6 +85,9 @@ FOLDER_NAME = "MATRIX-FOLDER-0d5e only A filed this"
 #: A tutor reply A saved from their session (the Tutor's Saved tab).
 SAVED_ITEM_ID = "rich-matrix-saved-item-a"
 SAVED_ITEM_TEXT = "MATRIX-SAVED-ITEM-7c3a only A saved this reply"
+#: A lesson artifact the Tutor made for A (the Tutor's artifacts pane, §13 A154).
+ARTIFACT_ID = "rich-matrix-artifact-a"
+ARTIFACT_TOPIC = "MATRIX-ARTIFACT-5e2d only A asked for this sheet"
 #: A check question in A's seeded study guide (db/seed_local_rich
 #: GUIDE_CS_MIDTERM, "rich-guide-cs-f25-mid"; "s3-i3" is its other one). The
 #: block routes are probed with a block that exists, so only the guide's
@@ -122,6 +125,7 @@ A_PRIVATE_MARKERS: tuple[str, ...] = (
     FLASHCARD_SET_NAME,                                  # flashcard_sets.name
     FOLDER_NAME,                                         # document_folders.name
     SAVED_ITEM_TEXT,                                     # tutor_saved_items.content
+    ARTIFACT_TOPIC,                                      # tutor_artifacts.topic
 )
 
 
