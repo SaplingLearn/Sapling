@@ -30,6 +30,7 @@ from services.encryption import bind, encrypt
 # These are pure helpers with no request state, so importing them keeps the
 # calendar connect flow DRY without duplicating the security-critical bits.
 from services.auth.oauth_state import (
+    CALENDAR_OAUTH_STATE_KEY_LABEL,
     _consume_oauth_nonce,
     _google_client_config,
     _encode_state,
@@ -138,7 +139,8 @@ def calendar_auth_url(
     resp = RedirectResponse(auth_url)
     resp.set_cookie(
         key=CALENDAR_OAUTH_STATE_COOKIE,
-        value=_encode_oauth_cookie(cookie),
+        # Its own derived key (P1-10): a sign-in state cookie is not a calendar one.
+        value=_encode_oauth_cookie(cookie, key_label=CALENDAR_OAUTH_STATE_KEY_LABEL),
         max_age=_CALENDAR_OAUTH_COOKIE_MAX_AGE,
         httponly=True,
         secure=SECURE_COOKIES,
@@ -165,7 +167,9 @@ def calendar_callback(
     ``calendar_error=<code>``: a failed connect keeps onboarding's hand-off
     (``next=/gradebook`` for Gradescope), and /calendar may be hidden
     (``hide_calendar``)."""
-    cookie_payload = _decode_oauth_cookie(request.cookies.get(CALENDAR_OAUTH_STATE_COOKIE))
+    cookie_payload = _decode_oauth_cookie(
+        request.cookies.get(CALENDAR_OAUTH_STATE_COOKIE), key_label=CALENDAR_OAUTH_STATE_KEY_LABEL,
+    )
     landing = (
         _clean_calendar_next(cookie_payload.get("next")) if cookie_payload else None
     ) or _CALENDAR_DEFAULT_NEXT

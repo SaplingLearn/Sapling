@@ -24,6 +24,7 @@ from config import (
     IS_LOCAL,
 )
 from services import pg_lease
+from services.session_tokens import derived_key
 
 logger = logging.getLogger(__name__)
 
@@ -203,12 +204,42 @@ def _clean_return_to(s: str | None) -> str | None:
     return s if _PREVIEW_ORIGIN_RE.fullmatch(s) else None
 
 
-def _encode_oauth_cookie(payload: dict) -> str:
+# ── State cookie signing keys (P1-10) ─────────────────────────────────────────
+# Each state cookie is signed with its own key derived from SESSION_SECRET
+# (services/session_tokens.py::derived_key), never with the raw secret, which
+# signs sessions: with the same construction and key, a state cookie that one
+# day carried `user_id`/`exp` would have verified as a session. The two flows
+# also get a key each, so one flow's cookie never verifies as the other's.
+OAUTH_STATE_KEY_LABEL = b"sapling-oauth-state-v1"
+CALENDAR_OAUTH_STATE_KEY_LABEL = b"sapling-calendar-oauth-state-v1"
+
+# TODO(remove after 2027-01-31): the deploy transition. A cookie the previous
+# build signed with the RAW secret may come back to this one for its 10-minute
+# life, so VERIFY still accepts that signature until this instant (it refuses
+# it by itself after, even if this block is never deleted). SIGNING always uses
+# the derived key. A legacy-signed payload that carries a session's fields is
+# refused even now: that is a session token, not a state cookie.
+_LEGACY_STATE_SIG_ACCEPT_UNTIL = 1801440000  # 2027-02-01T00:00:00Z
+_SESSION_ONLY_FIELDS = ("user_id", "exp", "typ")
+
+
+def _sign_b64(key: bytes, payload_b64: str) -> str:
+    sig = _hmac.new(key, payload_b64.encode(), hashlib.sha256).digest()
+    return base64.urlsafe_b64encode(sig).decode().rstrip("=")
+
+
+def _legacy_state_sig_accepted() -> bool:
+    return _time.time() < _LEGACY_STATE_SIG_ACCEPT_UNTIL
+
+
+def _encode_oauth_cookie(payload: dict, *, key_label: bytes = OAUTH_STATE_KEY_LABEL) -> str:
+    """The signed state cookie for `payload`. `key_label` names the flow:
+    ``OAUTH_STATE_KEY_LABEL`` (sign-in) or ``CALENDAR_OAUTH_STATE_KEY_LABEL``;
+    the decode must name the same one."""
     raw = json.dumps(payload, separators=(",", ":")).encode()
     payload_b64 = base64.urlsafe_b64encode(raw).decode().rstrip("=")
     if SESSION_SECRET:
-        sig_bytes = _hmac.new(SESSION_SECRET.encode(), payload_b64.encode(), hashlib.sha256).digest()
-        sig_b64 = base64.urlsafe_b64encode(sig_bytes).decode().rstrip("=")
+        sig_b64 = _sign_b64(derived_key(key_label, secret=SESSION_SECRET), payload_b64)
         return f"{payload_b64}.{sig_b64}"
     # #174: the unsigned in-memory fallback is local-dev only. Outside local it
     # is a silent, insecure degradation (unsigned OAuth state) — fail closed.
@@ -241,7 +272,10 @@ def clear_oauth_cookie(response, *, secure: bool):
     return response
 
 
-def _decode_oauth_cookie(cookie_value: str | None) -> dict | None:
+def _decode_oauth_cookie(
+    cookie_value: str | None, *, key_label: bytes = OAUTH_STATE_KEY_LABEL
+) -> dict | None:
+    """The payload of a state cookie signed for `key_label`'s flow, or None."""
     if not cookie_value:
         return None
     if SESSION_SECRET:
@@ -251,16 +285,28 @@ def _decode_oauth_cookie(cookie_value: str | None) -> dict | None:
             payload_b64, sig_b64 = cookie_value.rsplit(".", 1)
         except ValueError:
             return None
-        expected = _hmac.new(SESSION_SECRET.encode(), payload_b64.encode(), hashlib.sha256).digest()
-        expected_b64 = base64.urlsafe_b64encode(expected).decode().rstrip("=")
-        if not _hmac.compare_digest(expected_b64, sig_b64):
+        derived_ok = _hmac.compare_digest(
+            _sign_b64(derived_key(key_label, secret=SESSION_SECRET), payload_b64), sig_b64
+        )
+        # TODO(remove after 2027-01-31): the legacy raw-secret signature (see
+        # _LEGACY_STATE_SIG_ACCEPT_UNTIL). Verify only; constant-time as above.
+        legacy_ok = (
+            not derived_ok
+            and _legacy_state_sig_accepted()
+            and _hmac.compare_digest(_sign_b64(SESSION_SECRET.encode(), payload_b64), sig_b64)
+        )
+        if not (derived_ok or legacy_ok):
             return None
         try:
             padded = payload_b64 + "=" * (-len(payload_b64) % 4)
             payload = json.loads(base64.urlsafe_b64decode(padded.encode()).decode())
         except Exception:
             return None
-        return payload if isinstance(payload, dict) else None
+        if not isinstance(payload, dict):
+            return None
+        if legacy_ok and any(field in payload for field in _SESSION_ONLY_FIELDS):
+            return None
+        return payload
     # #174: the unsigned in-memory path is local-dev only. Outside local,
     # refuse to accept unsigned OAuth state (symmetric with the encode-side
     # guard) so no unsigned cookie is ever honored in production.
