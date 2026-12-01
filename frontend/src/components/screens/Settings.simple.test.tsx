@@ -134,6 +134,29 @@ describe("Settings: the Profile fields save when you leave them", () => {
     expect(updateProfile).not.toHaveBeenCalled();
   });
 
+  it("emptied while a new name is still saving, the field shows that new name", async () => {
+    let finish: (v: { updated: boolean }) => void = () => {};
+    vi.mocked(updateProfile).mockReturnValue(new Promise((resolve) => { finish = resolve; }));
+    await open();
+    await screen.findByLabelText("Display name");
+    leave("Display name", "Ada Byron");
+    const field = leave("Display name", "");
+    expect(field.value).toBe("Ada Byron");
+    finish({ updated: true });
+    await waitFor(() => expect(user.refreshProfile).toHaveBeenCalled());
+    expect(field.value).toBe("Ada Byron");
+    expect(updateProfile).toHaveBeenCalledTimes(1);
+  });
+
+  it("after a name fails to save, an emptied field goes back to the saved name", async () => {
+    vi.mocked(updateProfile).mockRejectedValue(new Error("nope"));
+    await open();
+    await screen.findByLabelText("Display name");
+    leave("Display name", "Ada Byron");
+    await waitFor(() => expect(toast.error).toHaveBeenCalled());
+    expect(leave("Display name", "").value).toBe("Rich Active");
+  });
+
   it("clears a bio by sending it empty", async () => {
     vi.mocked(updateProfile).mockResolvedValue({ updated: true });
     await open();

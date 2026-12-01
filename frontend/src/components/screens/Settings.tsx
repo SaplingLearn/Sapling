@@ -227,6 +227,9 @@ export function Settings() {
     }
   };
 
+  // The display name most recently sent to the server, saved or still saving.
+  const nameSentRef = React.useRef<string | null>(null);
+
   const patchProfile = async (updates: { username?: string; display_name?: string; bio?: string; location?: string; website?: string }) => {
     if (!userId || !settings) return;
     const keys = Object.keys(updates);
@@ -238,6 +241,8 @@ export function Settings() {
       // The name is shown outside this page too (the nav, the avatar's initial).
       if (updates.display_name) void refreshProfile();
     } catch (err) {
+      // A name that did not save is no longer the one to go back to.
+      if (updates.display_name && nameSentRef.current === updates.display_name) nameSentRef.current = null;
       toast.error(humanizeError(err, "Couldn't save your settings. Try again."));
     } finally {
       trackSaving(keys, -1);
@@ -413,11 +418,14 @@ export function Settings() {
                   onBlur: (e: React.FocusEvent<HTMLInputElement | HTMLTextAreaElement>) => {
                     const v = e.target.value.trim();
                     if (v === (settings[key] ?? "")) return;
-                    // A name is required: an emptied field goes back to the saved one.
+                    // A name is required: an emptied field goes back to the name
+                    // last sent, which may still be saving (the saved one would be
+                    // stale once that save lands, and this field is uncontrolled).
                     if (key === "display_name" && !v) {
-                      e.target.value = settings.display_name ?? "";
+                      e.target.value = nameSentRef.current ?? settings.display_name ?? "";
                       return;
                     }
+                    if (key === "display_name") nameSentRef.current = v;
                     // "" is sent as it is: that is how a bio, location or website is cleared.
                     patchProfile({ [key]: v });
                   },
