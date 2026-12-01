@@ -190,6 +190,37 @@ def test_mastery_band_is_per_turn_not_per_session(db_conn):
     assert after == pytest.approx(min(1.0, start + 0.9), abs=1e-6)
 
 
+def test_parallel_tool_calls_hold_the_turn_caps(db_conn):
+    """pydantic-ai runs one response's tool calls concurrently; the caps must
+    hold for calls issued in parallel, not only one after another (P4I: a
+    real Sonnet turn added 15 concepts against the cap of 10 this way)."""
+    from agents.tools.graph import (
+        MAX_NEW_CONCEPTS_PER_TURN, GraphUpdateInput, MasteryUpdateInput,
+        apply_graph_update_tool, update_mastery_tool,
+    )
+
+    start = _victim_graph(db_conn)["rich-node-cs-pointers"][1]
+    ctx = _ctx(USER_ACTIVE)
+
+    async def turn():
+        await asyncio.gather(*[
+            update_mastery_tool(ctx, MasteryUpdateInput.model_validate(
+                {"updates": [{"concept_name": "Pointers and Memory", "mastery_delta": 0.3}]}))
+            for _ in range(4)
+        ], *[
+            apply_graph_update_tool(ctx, GraphUpdateInput(concepts=[f"Par {j} {i}" for i in range(5)]))
+            for j in range(3)
+        ])
+
+    _run(turn())
+    assert _victim_graph(db_conn)["rich-node-cs-pointers"][1] == pytest.approx(start + 0.3, abs=1e-6)
+    added = db_conn.execute(
+        "SELECT COUNT(*) AS n FROM graph_nodes WHERE user_id = %s AND concept_name ILIKE 'par %%'",
+        (USER_ACTIVE,),
+    ).fetchone()["n"]
+    assert added == MAX_NEW_CONCEPTS_PER_TURN
+
+
 def test_tool_schemas_expose_no_identity_argument():
     """No model-facing tool takes a user, course, session or note id."""
     from agents.chat_tutor import socratic_agent
