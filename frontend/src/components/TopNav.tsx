@@ -25,6 +25,7 @@
 import React from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { TourNavigationContext } from "./onboarding/tour/tourNavigation";
 import { Avatar } from "./Avatar";
 import { Icon } from "./Icon";
 import { ShellActions } from "./ShellActions";
@@ -56,6 +57,7 @@ export function TopNav() {
   const { userName, avatarUrl, isAdmin, isAuthenticated } = useUser();
   const isMobile = useIsMobile();
   const groups = useVisibleNavSections();
+  const tourDestination = React.useContext(TourNavigationContext);
   const [mobileOpen, setMobileOpen] = React.useState(false);
   const mobileRef = React.useRef<HTMLDivElement | null>(null);
 
@@ -110,6 +112,13 @@ export function TopNav() {
       <Link href="/dashboard" aria-label="Sapling — home" className="flex items-center no-underline">
         <SaplingWordmark width={isMobile ? 88 : 104} decorative />
       </Link>
+
+      {tourDestination && (
+        <Link href={tourDestination.href} className="btn btn--ghost shrink-0 no-underline" data-testid={`nav-link-${tourDestination.href.slice(1)}`}>
+          <Icon name={tourDestination.icon} size={16} />
+          {tourDestination.label}
+        </Link>
+      )}
 
       {/* Desktop group row — hover/focus reveals each group's items */}
       {!isMobile && <DesktopGroups pathname={pathname} groups={groups} />}

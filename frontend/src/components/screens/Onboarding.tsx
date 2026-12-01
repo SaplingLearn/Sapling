@@ -34,6 +34,7 @@ import {
 import { useOnboardingDraft } from "@/components/onboarding/useOnboardingDraft";
 import { useStage } from "@/components/onboarding/useStage";
 import { useHiddenConnections, visibleChoices } from "@/components/onboarding/useHiddenConnections";
+import { queueProductTour } from "@/components/onboarding/tour/productTour";
 import { classifySaveError, handoffFor, saveProfile, type Handoff, type SaveFailure } from "@/components/onboarding/profile";
 import {
   BirthdayScreen, ConnectScreen, FeaturesScreen, NameScreen, SchoolScreen, TourScreen, type Dob,
@@ -330,6 +331,7 @@ export function Onboarding() {
       void saved.then(ok => {
         if (!ok) return;
         // Before leaving: the shell would otherwise send a still-"new" student back here.
+        queueProductTour(userId);
         markOnboarded();
         // A choice whose feature is switched off (since it was made) is dropped.
         go(handoffFor(userId, visibleChoices(final.conn, hiddenNow())));

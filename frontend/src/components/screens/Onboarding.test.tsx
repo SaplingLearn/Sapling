@@ -709,6 +709,7 @@ describe("Onboarding: Finish", () => {
     expect(refreshProfile).toHaveBeenCalled();
     // Marked onboarded before leaving, so the shell doesn't send them back.
     expect(markOnboarded).toHaveBeenCalled();
+    expect(window.localStorage.getItem("sapling.product-tour.v1:user_a")).toBe('{"step":"start"}');
     expect(markOnboarded.mock.invocationCallOrder[0]).toBeLessThan(replace.mock.invocationCallOrder[0]);
     expect(storedDraft()).toBeNull();
   });
