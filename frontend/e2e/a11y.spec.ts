@@ -122,10 +122,10 @@ async function withFields(route: Route, extra: Record<string, unknown>) {
 test("dashboard", async ({ page }) => {
   await page.goto("/dashboard");
   await expect(page.getByTestId("dashboard-plan")).toBeVisible();
-  // #803: the course key is always open (it has no toggle), so the one scan
-  // covers it, once its rows are in.
-  await expect(page.getByTestId("dashboard-courses-key")).toBeVisible();
-  await expect(page.getByTestId("dashboard-course-code").first()).toBeVisible();
+  // The desktop dashboard is the graph stage (#949): scan it once its graph
+  // and mastery key are in.
+  await expect(page.getByTestId("dashboard-stage-graph")).toBeVisible();
+  await expect(page.getByTestId("dashboard-stage-key")).toBeVisible();
   await expectAccessible(page, "dashboard");
 });
 
@@ -157,7 +157,9 @@ test("library", async ({ page }) => {
   await doc.getByRole("button", { name: "Details and actions" }).click();
   await expect(page.getByTestId("library-doc-menu")).toBeVisible();
   await expectAccessible(page, "library: document details");
-  await page.mouse.click(5, 5); // the dialog's scrim
+  // Top edge, clear of the side rail: the framed shell's rail (z 40) sits
+  // over the dialog's scrim (z 30) in the left corner.
+  await page.mouse.click(700, 5);
   await expect(page.getByTestId("library-doc-menu")).toBeHidden();
   // The Upload button opens a menu (the picker and the uploader's dialog sit
   // behind a native file chooser).

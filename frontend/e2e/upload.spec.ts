@@ -304,7 +304,9 @@ test("upload → SSE → document appears in library and Postgres", async ({
   // W8.1: where to go next with it — its concepts on the Tree.
   await expect(details.getByTestId("library-next-tree")).toBeVisible();
   // The dialog closes on a click on its scrim (fixed, the whole viewport).
-  await page.mouse.click(5, 5);
+  // Top edge, clear of the side rail: the framed shell's rail (z 40) sits
+  // over the dialog's scrim (z 30) in the left corner.
+  await page.mouse.click(700, 5);
   await expect(details).toBeHidden();
 
   // ── Library course scope matches the seeded course (#435) ─────────────
