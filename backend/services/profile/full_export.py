@@ -102,7 +102,8 @@ SECTIONS: tuple[Section, ...] = tuple(
 ) + (
     Section("room_messages", order="created_at,id"),
     Section("room_members", order="room_id"),
-    Section("gradescope_course_links"),
+    # Keyed by the student's enrollments since 0027 (it has no user_id).
+    Section("gradescope_course_links", key="enrollment_id", parent="enrollments"),
     Section("feedback"),
     Section("issue_reports"),
 )
