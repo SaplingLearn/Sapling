@@ -213,23 +213,18 @@ def _clean_return_to(s: str | None) -> str | None:
 OAUTH_STATE_KEY_LABEL = b"sapling-oauth-state-v1"
 CALENDAR_OAUTH_STATE_KEY_LABEL = b"sapling-calendar-oauth-state-v1"
 
-# TODO(remove after 2027-01-31): the deploy transition. A cookie the previous
-# build signed with the RAW secret may come back to this one for its 10-minute
-# life, so VERIFY still accepts that signature until this instant (it refuses
-# it by itself after, even if this block is never deleted). SIGNING always uses
-# the derived key. A legacy-signed payload that carries a session's fields is
-# refused even now: that is a session token, not a state cookie.
-_LEGACY_STATE_SIG_ACCEPT_UNTIL = 1801440000  # 2027-02-01T00:00:00Z
-_SESSION_ONLY_FIELDS = ("user_id", "exp", "typ")
+# No transition window for the old raw-secret signature, deliberately. These
+# cookies live _OAUTH_COOKIE_MAX_AGE (600 s), and only two callbacks read them:
+# Google sign-in (routes/auth.py) and calendar connect (routes/calendar_connect.py).
+# The only thing a grace period would save is a sign-in or calendar connect that
+# is mid-flight across the deploy; that user sees the usual "sign-in expired"
+# answer and clicks again. Accepting the session-signing key here for any
+# window would keep the cross-use this change removes.
 
 
 def _sign_b64(key: bytes, payload_b64: str) -> str:
     sig = _hmac.new(key, payload_b64.encode(), hashlib.sha256).digest()
     return base64.urlsafe_b64encode(sig).decode().rstrip("=")
-
-
-def _legacy_state_sig_accepted() -> bool:
-    return _time.time() < _LEGACY_STATE_SIG_ACCEPT_UNTIL
 
 
 def _encode_oauth_cookie(payload: dict, *, key_label: bytes = OAUTH_STATE_KEY_LABEL) -> str:
@@ -285,28 +280,16 @@ def _decode_oauth_cookie(
             payload_b64, sig_b64 = cookie_value.rsplit(".", 1)
         except ValueError:
             return None
-        derived_ok = _hmac.compare_digest(
+        if not _hmac.compare_digest(
             _sign_b64(derived_key(key_label, secret=SESSION_SECRET), payload_b64), sig_b64
-        )
-        # TODO(remove after 2027-01-31): the legacy raw-secret signature (see
-        # _LEGACY_STATE_SIG_ACCEPT_UNTIL). Verify only; constant-time as above.
-        legacy_ok = (
-            not derived_ok
-            and _legacy_state_sig_accepted()
-            and _hmac.compare_digest(_sign_b64(SESSION_SECRET.encode(), payload_b64), sig_b64)
-        )
-        if not (derived_ok or legacy_ok):
+        ):
             return None
         try:
             padded = payload_b64 + "=" * (-len(payload_b64) % 4)
             payload = json.loads(base64.urlsafe_b64decode(padded.encode()).decode())
         except Exception:
             return None
-        if not isinstance(payload, dict):
-            return None
-        if legacy_ok and any(field in payload for field in _SESSION_ONLY_FIELDS):
-            return None
-        return payload
+        return payload if isinstance(payload, dict) else None
     # #174: the unsigned in-memory path is local-dev only. Outside local,
     # refuse to accept unsigned OAuth state (symmetric with the encode-side
     # guard) so no unsigned cookie is ever honored in production.
