@@ -56,7 +56,7 @@
   },
   "src/components/Skeleton.tsx": {
     "no-restricted-syntax": {
-      "count": 11
+      "count": 10
     }
   },
   "src/components/TopNav.test.tsx": {
@@ -262,11 +262,8 @@
     }
   },
   "src/components/screens/Settings.tsx": {
-    "@next/next/no-location-assign-relative-destination": {
-      "count": 2
-    },
     "no-restricted-syntax": {
-      "count": 15
+      "count": 10
     }
   },
   "src/components/screens/Social.tsx": {
@@ -300,11 +297,6 @@
   "src/lib/api.ts": {
     "@typescript-eslint/no-explicit-any": {
       "count": 21
-    }
-  },
-  "src/lib/reauth.ts": {
-    "@next/next/no-location-assign-relative-destination": {
-      "count": 1
     }
   },
   "src/lib/useActiveSemester.ts": {

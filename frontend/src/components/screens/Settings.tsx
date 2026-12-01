@@ -1,16 +1,21 @@
 "use client";
+import { PanelModal } from "@/components/ui/PanelModal";
+import { Toggle } from "@/components/ui/Toggle";
 import React from "react";
 import Link from "next/link";
-import { AnimatePresence, motion, type Variants } from "framer-motion";
 import { TopBar } from "../TopBar";
 import { FullHeightScreen } from "../FullHeightScreen";
 import { Icon } from "../Icon";
-import { useOverlayBehaviour } from "@/components/Dialog";
 import { Avatar } from "../Avatar";
-import { CustomSelect } from "../CustomSelect";
 import { ProfileView } from "../ProfileView";
 import { SettingsFormSkeleton } from "../Skeleton";
 import { useToast } from "../ToastProvider";
+import { SettingsNav, isSettingsTab, type SettingsTab } from "../settings/SettingsNav";
+import { SettingSwitch } from "../settings/SettingSwitch";
+import { AnalyticsPreference } from "../settings/AnalyticsPreference";
+import { CosmeticsManager } from "../settings/CosmeticsManager";
+import { DeleteAccountDialog } from "../settings/DeleteAccountDialog";
+import { QuizPrefsSection } from "./QuizPrefsSection";
 import { useUser } from "@/context/UserContext";
 import {
   updateSettings,
@@ -19,13 +24,9 @@ import {
   checkUsername,
   fetchPublicProfile,
   uploadAvatar,
-  fetchCosmetics,
-  fetchCosmeticsCatalog,
-  equipCosmetic,
   exportData,
-  type CatalogCosmetic,
 } from "@/lib/api";
-import type { UserSettings, UserProfile, UserCosmetic, CosmeticType, EquippedCosmetics } from "@/lib/types";
+import type { UserSettings, UserProfile } from "@/lib/types";
 import { useLayoutPref, type LayoutPref } from "@/lib/useLayoutPref";
 import { useLatestRequest } from "@/lib/useLatestRequest";
 import { readAccountSettings } from "@/lib/accountSettings";
@@ -38,48 +39,18 @@ import {
 } from "./settingsUsername";
 import { humanizeError } from "@/lib/errorMessage";
 import { sentenceCase } from "@/lib/sentenceCase";
-import { QuizPrefsSection } from "./QuizPrefsSection";
-import { Toggle } from "./SettingsToggle";
-import { AnalyticsPreference } from "./AnalyticsPreference";
-import { useMotionPresets, type MotionPreset } from "@/lib/motion";
-import styles from "./Settings.module.css";
-
-/** A lib/motion preset as variants: spreading its target objects straight
- *  onto a motion element fails framer 11's prop types (TS2590), variants do not. */
-function presetVariants(p: MotionPreset) {
-  const variants: Variants = { initial: p.initial, animate: p.animate, exit: p.exit };
-  return { variants, initial: "initial", animate: "animate", exit: "exit", transition: p.transition } as const;
-}
-
-/** Accent presets. These are stored values (`user_settings.accent_color`,
- *  painted onto `--accent`), i.e. data a student picks, not design colours,
- *  so they stay literal; the first is the default. */
-const ACCENT_SWATCHES = ["#2b5221", "#2b8c96", "#e8a33a", "#8a63d2", "#dc2626"] as const;
-const DEFAULT_ACCENT = ACCENT_SWATCHES[0];
-
-/** Image sizes handed to <Avatar>/<img> (px): the profile card's avatar, and a
- *  frame preview with the avatar inside it. */
-const PROFILE_AVATAR_PX = 72;
-const FRAME_PX = 64;
-const FRAME_AVATAR_PX = 52;
-const BANNER_PREVIEW_W = 180;
-const BANNER_PREVIEW_H = 48;
-/** Username availability check debounce. */
-const USERNAME_CHECK_DEBOUNCE_MS = 400;
-
-type Tab = "profile" | "cosmetics" | "preferences" | "notifications" | "data";
+import { cn } from "@/lib/cn";
 
 export function Settings() {
   const toast = useToast();
   const { userId, userName, avatarUrl, userReady, signOut, setAvatarUrl } = useUser();
-  const [tab, setTabState] = React.useState<Tab>("profile");
-  // The open tab's panel fades in on a switch, never on the first paint.
-  const [tabSwitched, setTabSwitched] = React.useState(false);
-  const setTab = (t: Tab) => {
-    setTabSwitched(true);
-    setTabState(t);
-  };
-  const m = useMotionPresets();
+  const [tab, setTab] = React.useState<SettingsTab>("profile");
+  // `/settings?tab=data` opens on that section: the section list on
+  // /settings/connections links back here this way.
+  React.useEffect(() => {
+    const wanted = new URLSearchParams(window.location.search).get("tab");
+    if (isSettingsTab(wanted)) setTab(wanted);
+  }, []);
   const [settings, setSettings] = React.useState<UserSettings | null>(null);
   const [layoutPref, setLayoutPref] = useLayoutPref();
   // Per-field in-flight saves (#769): a count per settings key, so the
@@ -294,7 +265,7 @@ export function Settings() {
       } catch {
         if (run.isCurrent()) setUsernameState({ status: "idle" });
       }
-    }, USERNAME_CHECK_DEBOUNCE_MS);
+    }, 400);
     return () => {
       if (usernameTimer.current) clearTimeout(usernameTimer.current);
       usernameReq.cancel();
@@ -312,677 +283,386 @@ export function Settings() {
     }
   };
 
-  const handleDelete = async () => {
+  const [deleteOpen, setDeleteOpen] = React.useState(false);
+  const handleDelete = async (word: string) => {
     if (!userId) return;
-    const conf = window.prompt(
-      'Type "DELETE" to delete your account. It is hidden now and its personal data is erased in 30 days.',
-    );
-    if (conf !== "DELETE") return;
     try {
-      await deleteAccount(userId, conf);
+      await deleteAccount(userId, word);
       await signOut();
       window.location.href = "/";
     } catch (err) {
-      // Was a bare `alert(String(err))`: a browser dialog showing the raw
-      // response body. This screen has a toaster like every other one.
       toast.error(humanizeError(err, "Couldn't delete your account. Try again."));
     }
   };
 
-  const tabs: Tab[] = ["profile", "cosmetics", "preferences", "notifications", "data"];
+  const handleSignOut = async () => {
+    await signOut();
+    window.location.href = "/";
+  };
+
+  const handleExport = async () => {
+    if (!userId) return;
+    try {
+      const data = await exportData(userId);
+      const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `sapling-export.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+      toast.success("Data exported.");
+    } catch (err) {
+      toast.error(humanizeError(err, "Couldn't export your data. Try again."));
+    }
+  };
 
   return (
     <FullHeightScreen>
       <TopBar
         title="Settings"
-        subtitle="Profile, preferences, and account"
         actions={
-          <>
-            {saving && (
-              <motion.span
-                className="chip chip--accent"
-                {...presetVariants(m.fade)}
-              >
-                saving…
-              </motion.span>
-            )}
-            <button className="btn btn--sm" onClick={openPreview} disabled={!userId}>
-              <Icon name="search" size={12} /> Preview profile
-            </button>
-          </>
+          <span className="text-sm text-text-muted" role="status" data-testid="settings-save-status">
+            {saving ? "Saving…" : "Changes save automatically"}
+          </span>
         }
       />
       {/* Fills whatever `<main>` leaves below TopBar. `minHeight: 0` lets this
-          shrink past its content so the panes below scroll internally rather
-          than pushing the screen taller than `<main>`. */}
-      <div className={styles.screen}>
-        <div className={styles.main}>
+          shrink past its content so the pane below scrolls internally rather
+          than pushing the screen taller than `<main>`. The section list is on
+          the left; on a phone it becomes a scrolling row above the form. */}
+      <div className="flex flex-col md:flex-row flex-1 min-h-0">
+        <SettingsNav active={tab} onSelect={setTab} onSignOut={handleSignOut} />
+        <div className="flex-1 min-w-0 py-6 px-5 md:px-8 overflow-y-auto">
           {!settings && tab !== "cosmetics" && <SettingsFormSkeleton />}
-          <motion.div
-            key={tab}
-            {...presetVariants(m.fade)}
-            initial={tabSwitched ? "initial" : false}
-          >
-            {tab === "profile" && settings && (
-              <div className={styles.section}>
-                <div className={`h-serif ${styles.sectionTitle}`}>Profile</div>
-                <div className={`card ${styles.avatarCard}`}>
-                  <Avatar name={userName || "?"} size={PROFILE_AVATAR_PX} img={avatarUrl || undefined} />
-                  <div className={styles.grow}>
-                    <div className={styles.userName}>
-                      {userName}
-                    </div>
-                    <div className={styles.hint}>PNG or JPG, up to 5 MB.</div>
-                  </div>
+          {tab === "profile" && settings && (
+            <div className="max-w-150">
+              <SectionHeader
+                title="Profile"
+                lead="What classmates see when they open your profile."
+                action={
+                  <button type="button" className="btn btn--sm" onClick={openPreview} disabled={!userId}>
+                    Preview profile
+                  </button>
+                }
+              />
+              <div className="flex gap-4.5 items-center mb-5">
+                <Avatar name={userName || "?"} size={72} img={avatarUrl || undefined} />
+                <div className="flex flex-col items-start gap-1.5">
                   <input
                     ref={avatarFileRef}
                     type="file"
                     accept="image/*"
-                    className={styles.fileInput}
+                    className="hidden"
                     onChange={e => handleAvatarFile(e.target.files?.[0] ?? null)}
                   />
-                  <button className="btn btn--sm" onClick={() => avatarFileRef.current?.click()} disabled={uploadingAvatar}>
+                  <button type="button" className="btn btn--sm" onClick={() => avatarFileRef.current?.click()} disabled={uploadingAvatar}>
                     <Icon name="pencil" size={12} /> {uploadingAvatar ? "Uploading…" : "Change avatar"}
                   </button>
+                  <div className="text-sm text-text-muted">PNG or JPG, up to 5 MB.</div>
                 </div>
-                <div className="settings-field-row">
-                  <label className="label-micro" htmlFor="settings-field-username">Username</label>
-                  <div>
-                    <div className={styles.usernameWrap}>
-                      <span aria-hidden className={styles.at}>@</span>
-                      <input
-                        id="settings-field-username"
-                        value={usernameDraft}
-                        onChange={e => setUsernameDraft(e.target.value)}
-                        onBlur={async () => {
-                          const v = usernameDraft.trim().toLowerCase();
-                          // Save only the draft that was actually verified (#769).
-                          if (
-                            v && v !== (settings.username || "")
-                            && usernameState.status === "available" && usernameState.checked === v
-                          ) {
-                            await patchProfile({ username: v });
-                          } else if (!v && settings.username) {
-                            setUsernameDraft(settings.username || "");
-                          }
-                        }}
-                        placeholder="your-handle"
-                        className={`${styles.input} ${styles.usernameInput}`}
-                        style={{ "--username-border": usernameBorderColor(usernameState.status) } as React.CSSProperties}
-                      />
-                    </div>
-                    {usernameState.message && (
-                      <motion.div
-                        key={usernameState.status}
-                        {...presetVariants(m.fade)}
-                        className={styles.usernameMsg}
-                        style={{ "--username-msg": usernameMessageColor(usernameState.status) } as React.CSSProperties}
-                      >
-                        {usernameMessageText(usernameState)}
-                      </motion.div>
-                    )}
-                  </div>
-                </div>
-
-                {(
-                  [
-                    ["Display name", "display_name"],
-                    ["Bio", "bio"],
-                    ["Location", "location"],
-                    ["Website", "website"],
-                  ] as const
-                ).map(([label, key]) => (
-                  <div key={key} className="settings-field-row">
-                    <label className="label-micro" htmlFor={`settings-field-${key}`}>{label}</label>
+              </div>
+              <div className="settings-field-row">
+                <label className="label-micro" htmlFor="settings-username">Username</label>
+                <div>
+                  <div className="relative">
+                    <span className="absolute left-2.5 top-[9px] text-md text-text-muted">@</span>
                     <input
-                      id={`settings-field-${key}`}
-                      defaultValue={settings[key] ?? ""}
-                      onBlur={(e) => {
-                        const v = e.target.value.trim();
-                        if (v !== (settings[key] ?? "")) {
-                          patchProfile({ [key]: v || undefined });
+                      id="settings-username"
+                      value={usernameDraft}
+                      onChange={e => setUsernameDraft(e.target.value)}
+                      onBlur={async () => {
+                        const v = usernameDraft.trim().toLowerCase();
+                        // Save only the draft that was actually verified (#769).
+                        if (
+                          v && v !== (settings.username || "")
+                          && usernameState.status === "available" && usernameState.checked === v
+                        ) {
+                          await patchProfile({ username: v });
+                        } else if (!v && settings.username) {
+                          setUsernameDraft(settings.username || "");
                         }
                       }}
-                      className={styles.input}
+                      placeholder="your-handle"
+                      autoComplete="off"
+                      autoCapitalize="none"
+                      spellCheck={false}
+                      className="pt-2 pr-3 pb-2 pl-6.5 bg-bg-input border border-solid rounded-sm text-md w-full" style={{ borderColor: usernameBorderColor(usernameState.status) }}
                     />
                   </div>
-                ))}
-
-                <div className={`${styles.row} ${styles.signOutRow}`}>
-                  <div>
-                    <div className={styles.rowLabel}>Sign out</div>
-                    <div className={styles.rowHint}>
-                      End your session on this device.
+                  {usernameState.message && (
+                    <div className="text-xs mt-1" style={{ color: usernameMessageColor(usernameState.status) }}>
+                      {usernameMessageText(usernameState)}
                     </div>
-                  </div>
-                  <button
-                    className="btn btn--sm"
-                    onClick={async () => {
-                      await signOut();
-                      window.location.href = "/";
-                    }}
-                  >
-                    <Icon name="logout" size={12} /> Sign out
-                  </button>
+                  )}
                 </div>
               </div>
-            )}
 
-            {tab === "cosmetics" && userId && (
-              <CosmeticsManager userId={userId} />
-            )}
+              {(
+                [
+                  ["Display name", "display_name"],
+                  ["Bio", "bio"],
+                  ["Location", "location"],
+                  ["Website", "website"],
+                ] as const
+              ).map(([label, key]) => {
+                const field = {
+                  id: `settings-${key}`,
+                  defaultValue: settings[key] ?? "",
+                  onBlur: (e: React.FocusEvent<HTMLInputElement | HTMLTextAreaElement>) => {
+                    const v = e.target.value.trim();
+                    if (v !== (settings[key] ?? "")) {
+                      patchProfile({ [key]: v || undefined });
+                    }
+                  },
+                };
+                return (
+                  <div key={key} className="settings-field-row">
+                    <label className="label-micro" htmlFor={field.id}>{label}</label>
+                    {key === "bio" ? (
+                      <textarea {...field} rows={3} className={cn(FIELD, "resize-y leading-normal")} />
+                    ) : (
+                      <input {...field} className={FIELD} />
+                    )}
+                  </div>
+                );
+              })}
 
-            {tab === "preferences" && settings && (
-              <div className={styles.section}>
-                <div className={`h-serif ${styles.sectionTitle}`}>Preferences</div>
-                <div className={`${styles.row} ${styles.ruled}`}>
-                  <div>
-                    <div className={styles.rowLabel}>Layout</div>
-                    <div className={styles.rowHint}>
-                      Choose between a top navigation bar or a full-height sidebar.
-                      Falls back to top nav on small screens.
-                    </div>
-                  </div>
-                  <div className={styles.select}>
-                    <CustomSelect
-                      ariaLabel="Layout"
-                      size="sm"
-                      value={layoutPref}
-                      onChange={(v) => setLayoutPref(v as LayoutPref)}
-                      options={[
-                        { value: "sidebar", label: "Sidebar (default)" },
-                        { value: "topnav",  label: "Top nav" },
-                      ]}
-                    />
-                  </div>
-                </div>
-                {(
-                  [
-                    ["Theme", "theme", ["light"]],
-                    ["Font size", "font_size", ["small", "medium", "large"]],
-                    ["Profile visibility", "profile_visibility", ["public", "school", "private"]],
-                  ] as const
-                ).map(([label, key, options]) => (
-                  <div key={key} className={`${styles.row} ${styles.ruled}`}>
-                    <div className={styles.rowLabel}>{label}</div>
-                    <div className={styles.select}>
-                      <CustomSelect
-                        ariaLabel={label}
-                        size="sm"
-                        value={(settings[key] as string) ?? options[0]}
-                        onChange={(v) => patch({ [key]: v } as Partial<UserSettings>)}
-                        options={options.map(o => ({ value: o, label: o[0].toUpperCase() + o.slice(1) }))}
-                      />
-                    </div>
-                  </div>
-                ))}
-                <div className={`${styles.row} ${styles.ruled}`}>
-                  <div>
-                    <div className={styles.rowLabel}>Accent color</div>
-                    <div className={styles.rowHint}>
-                      Hue used for highlights and active states.
-                    </div>
-                  </div>
-                  <div className={styles.swatches}>
-                    {ACCENT_SWATCHES.map(c => {
-                      const active = (settings.accent_color ?? DEFAULT_ACCENT) === c;
-                      return (
-                        <button
-                          key={c}
-                          onClick={() => {
-                            document.documentElement.style.setProperty("--accent", c);
-                            patch({ accent_color: c });
-                          }}
-                          aria-label={`Accent ${c}`}
-                          className={`${styles.swatch} ${active ? styles.swatchActive : ""}`}
-                          style={{ "--swatch": c } as React.CSSProperties}
-                        />
-                      );
-                    })}
-                    <label className={`${styles.swatch} ${styles.swatchCustom}`} title="Custom color">
-                      <input
-                        type="color"
-                        value={settings.accent_color ?? DEFAULT_ACCENT}
-                        onChange={e => {
-                          document.documentElement.style.setProperty("--accent", e.target.value);
-                          patch({ accent_color: e.target.value });
-                        }}
-                        className={styles.colorInput}
-                      />
-                    </label>
-                  </div>
-                </div>
-                <QuizPrefsSection />
+              {/* A phone shows the section list as a scrolling row, where a
+                  Sign out at its end would be easy to miss. */}
+              <div className="md:hidden mt-6 pt-5 border-t border-t-border">
+                <button type="button" className="btn" onClick={handleSignOut}>
+                  <Icon name="logout" size={12} /> Sign out
+                </button>
               </div>
-            )}
+            </div>
+          )}
 
-            {tab === "notifications" && settings && (
-              <div className={styles.section}>
-                <div className={`h-serif ${styles.sectionTitle}`}>Notifications</div>
-                {(
-                  [
-                    ["Email", "notification_email"],
-                    ["Push", "notification_push"],
-                    ["In-app", "notification_in_app"],
-                    ["Activity status visible", "activity_status_visible"],
-                  ] as const
-                ).map(([label, key]) => (
-                  <div key={key} className={styles.toggleRow}>
-                    <div className={styles.toggleLabel} id={`settings-toggle-${key}-label`}>{label}</div>
-                    <Toggle
-                      on={Boolean(settings[key])}
-                      onChange={(v) => patch({ [key]: v } as Partial<UserSettings>)}
-                      disabled={Boolean(savingFields[key])}
-                      ariaLabelledBy={`settings-toggle-${key}-label`}
-                      testId={`settings-toggle-${key}`}
-                    />
-                  </div>
-                ))}
-              </div>
-            )}
+          {tab === "cosmetics" && userId && (
+            <CosmeticsManager userId={userId} />
+          )}
 
-            {tab === "data" && (
-              <div className={styles.section}>
-                <div className={`h-serif ${styles.sectionTitle}`}>Your Data</div>
-                <div className={`card ${styles.card}`}>
-                  <div className={styles.cardTitle}>Export your data</div>
-                  <div className={styles.cardBody}>
-                    Download a JSON bundle of your sessions, notes, and knowledge graph.
-                  </div>
-                  <button
-                    className="btn btn--sm"
-                    onClick={async () => {
-                      if (!userId) return;
-                      try {
-                        const data = await exportData(userId);
-                        const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
-                        const url = URL.createObjectURL(blob);
-                        const a = document.createElement("a");
-                        a.href = url;
-                        a.download = `sapling-export.json`;
-                        a.click();
-                        URL.revokeObjectURL(url);
-                        toast.success("Data exported.");
-                      } catch (err) {
-                        toast.error(humanizeError(err, "Couldn't export your data. Try again."));
-                      }
-                    }}
-                  >
-                    Export
-                  </button>
-                </div>
-
-                <AnalyticsPreference
-                  onChange={(enabled) => void setAnalyticsPreference(enabled)}
-                  onRetry={() => void setAnalyticsPreference(false)}
-                  onReload={() => {
-                    // Feeds the switch through lib/accountSettings.ts; a failure
-                    // shows as `unreadable` again, with this button.
-                    if (userId) readAccountSettings(userId).catch(() => {});
-                  }}
-                  saving={analyticsSaving}
+          {tab === "preferences" && settings && (
+            <div className="max-w-150">
+              <SectionHeader title="Preferences" lead="How Sapling looks, and who can find you." />
+              <SettingRow id="settings-layout-label" label="Layout" help="Small screens always use the top bar." first>
+                <Toggle
+                  size="sm"
+                  labelledBy="settings-layout-label"
+                  testid="settings-layout"
+                  value={layoutPref}
+                  onChange={(v) => setLayoutPref(v as LayoutPref)}
+                  options={[
+                    { value: "sidebar", label: "Sidebar" },
+                    { value: "topnav", label: "Top bar" },
+                  ]}
                 />
+              </SettingRow>
+              <SettingRow id="settings-font-size-label" label="Text size">
+                <Toggle
+                  size="sm"
+                  labelledBy="settings-font-size-label"
+                  testid="settings-font-size"
+                  value={settings.font_size ?? "medium"}
+                  onChange={(v) => patch({ font_size: v })}
+                  options={FONT_SIZES.map(o => ({ value: o, label: sentenceCase(o) }))}
+                />
+              </SettingRow>
+              <SettingRow id="settings-accent-label" label="Accent color" help="Used for highlights and selected items.">
+                <div className="flex items-center gap-2">
+                  {ACCENT_SWATCHES.map(c => {
+                    const active = (settings.accent_color ?? DEFAULT_ACCENT) === c;
+                    return (
+                      <button
+                        key={c}
+                        type="button"
+                        onClick={() => {
+                          document.documentElement.style.setProperty("--accent", c);
+                          patch({ accent_color: c });
+                        }}
+                        aria-label={`Accent ${c}`}
+                        aria-pressed={active}
+                        className={cn("w-6 h-6 rounded-[50%] cursor-pointer p-0 [transition:transform_var(--dur)_var(--ease)]", active ? "border-2 border-text outline-2 outline-offset-2" : "border-2 border-transparent outline-none")} style={{ background: c, outlineColor: c }}
+                      />
+                    );
+                  })}
+                  <label
+                    className="relative w-6 h-6 rounded-[50%] [background:conic-gradient(from_0deg,_#ff6b6b,_#f9d423,_#6bcf7f,_#4dabf7,_#b197fc,_#ff6b6b)] cursor-pointer border-2 border-transparent"
+                    title="Custom color"
+                  >
+                    <input
+                      type="color"
+                      aria-label="Custom accent color"
+                      value={settings.accent_color ?? DEFAULT_ACCENT}
+                      onChange={e => {
+                        document.documentElement.style.setProperty("--accent", e.target.value);
+                        patch({ accent_color: e.target.value });
+                      }}
+                      className="absolute inset-0 opacity-0 cursor-pointer"
+                    />
+                  </label>
+                </div>
+              </SettingRow>
+              <SettingRow
+                id="settings-visibility-label"
+                label="Profile visibility"
+                help={visibilityHelp(settings.profile_visibility)}
+              >
+                <Toggle
+                  size="sm"
+                  labelledBy="settings-visibility-label"
+                  testid="settings-visibility"
+                  value={settings.profile_visibility ?? "public"}
+                  onChange={(v) => patch({ profile_visibility: v })}
+                  options={VISIBILITIES.map(o => ({ value: o, label: sentenceCase(o) }))}
+                />
+              </SettingRow>
+              {/* Quiz defaults (hidden under hide_quiz): its own titled block. */}
+              <QuizPrefsSection />
+            </div>
+          )}
 
-                <div className={`h-serif ${styles.dangerTitle}`}>
-                  Danger Zone
+          {tab === "notifications" && settings && (
+            <div className="max-w-150">
+              <SectionHeader title="Notifications" lead="Where Sapling can reach you." />
+              {NOTIFICATION_ROWS.map(([label, key, help], i) => (
+                <SettingRow key={key} id={`settings-toggle-${key}-label`} label={label} help={help} first={i === 0}>
+                  <SettingSwitch
+                    on={Boolean(settings[key])}
+                    onChange={(v) => patch({ [key]: v } as Partial<UserSettings>)}
+                    disabled={Boolean(savingFields[key])}
+                    ariaLabelledBy={`settings-toggle-${key}-label`}
+                    testId={`settings-toggle-${key}`}
+                  />
+                </SettingRow>
+              ))}
+            </div>
+          )}
+
+          {tab === "data" && (
+            <div className="max-w-150">
+              <SectionHeader title="Your data" lead="Take a copy, choose what you share, or close your account." />
+              <SettingRow
+                id="settings-export-label"
+                label="Export your data"
+                help="A JSON file of your sessions, notes and knowledge graph."
+                first
+              >
+                <button type="button" className="btn btn--sm" onClick={handleExport}>
+                  Export
+                </button>
+              </SettingRow>
+
+              <AnalyticsPreference
+                onChange={(enabled) => void setAnalyticsPreference(enabled)}
+                onRetry={() => void setAnalyticsPreference(false)}
+                onReload={() => {
+                  // Feeds the switch through lib/accountSettings.ts; a failure
+                  // shows as `unreadable` again, with this button.
+                  if (userId) readAccountSettings(userId).catch(() => {});
+                }}
+                saving={analyticsSaving}
+              />
+
+              <div className="mt-7 pt-6 border-t border-t-border">
+                <h3 className="text-md font-semibold m-0 mb-1">Delete account</h3>
+                <div className="text-sm text-text-dim mb-3">
+                  Your account is hidden and you are signed out right away, and your Google and
+                  Gradescope connections are removed. Your personal data is permanently erased
+                  30 days later. Records without your content (AI usage and cost, usage
+                  telemetry) are kept; see section 5 of the{" "}
+                  <Link href="/privacy" className="text-accent">
+                    Privacy Policy
+                  </Link>
+                  .
                 </div>
-                <div className={`card ${styles.dangerCard}`}>
-                  <div className={styles.cardTitle}>Delete account</div>
-                  <div className={styles.cardBody}>
-                    Your account is hidden and you are signed out right away, and your Google and
-                    Gradescope connections are removed. Your personal data is permanently erased
-                    30 days later. Records without your content (AI usage and cost, usage
-                    telemetry) are kept; see section 5 of the{" "}
-                    <Link href="/privacy" className={styles.link}>
-                      Privacy Policy
-                    </Link>
-                    .
-                  </div>
-                  <button className="btn btn--sm btn--danger" onClick={handleDelete}>Delete my account</button>
-                </div>
+                <button type="button" className="btn btn--sm btn--danger" data-testid="settings-delete-open" onClick={() => setDeleteOpen(true)}>
+                  Delete my account…
+                </button>
               </div>
-            )}
-          </motion.div>
-        </div>
-        <div className={styles.rail}>
-          {tabs.map((t) => (
-            <button
-              key={t}
-              data-testid={`settings-tab-${t}`}
-              aria-current={tab === t ? "true" : undefined}
-              onClick={() => setTab(t)}
-              className={styles.railTab}
-            >
-              {t}
-            </button>
-          ))}
-          {/* Connected accounts lives at its own route so we can list providers
-              independently of the in-page tab state. Styled like a tab button
-              for visual continuity with the rest of the sidebar. */}
-          <Link href="/settings/connections" className={styles.railLink}>
-            Connected accounts ↗
-          </Link>
+            </div>
+          )}
         </div>
       </div>
 
-      <AnimatePresence>
-        {previewOpen && preview && (
-          <PreviewModal key="preview" profile={preview} onClose={() => setPreviewOpen(false)} />
-        )}
-      </AnimatePresence>
+      {previewOpen && preview && (
+        <PreviewModal profile={preview} onClose={() => setPreviewOpen(false)} />
+      )}
+      <DeleteAccountDialog open={deleteOpen} onCancel={() => setDeleteOpen(false)} onConfirm={handleDelete} />
     </FullHeightScreen>
   );
 }
 
-const COSMETIC_TAB_LABELS: Record<CosmeticType, string> = {
-  avatar_frame: "Frames",
-  banner: "Banners",
-  name_color: "Name colors",
-  title: "Titles",
+const FIELD = "py-2 px-3 bg-bg-input border border-border rounded-sm text-md w-full";
+// The accent colours a student can pick; the first is the default.
+const ACCENT_SWATCHES = ["#2b5221", "#2b8c96", "#e8a33a", "#8a63d2", "#dc2626"] as const;
+const DEFAULT_ACCENT = ACCENT_SWATCHES[0];
+const FONT_SIZES = ["small", "medium", "large"] as const;
+const VISIBILITIES = ["public", "school", "private"] as const;
+/** What each visibility choice means, said under the row for the one picked. */
+const VISIBILITY_HELP: Record<string, string> = {
+  public: "Anyone on Sapling can find you and open your profile.",
+  school: "Only people at your school can find you and open your profile.",
+  private: "You are left out of the directory and of matching.",
 };
 
-type CosmeticView = "owned" | "catalog";
+const visibilityHelp = (value: string | null | undefined) => VISIBILITY_HELP[value ?? "public"] ?? VISIBILITY_HELP.public;
 
-function CosmeticsManager({ userId }: { userId: string }) {
-  const toast = useToast();
-  const { userName, avatarUrl, refreshProfile } = useUser();
-  const [subTab, setSubTab] = React.useState<CosmeticType>("avatar_frame");
-  const [view, setView] = React.useState<CosmeticView>("owned");
-  const [owned, setOwned] = React.useState<Record<CosmeticType, UserCosmetic[]>>({
-    avatar_frame: [], banner: [], name_color: [], title: [],
-  });
-  const [catalog, setCatalog] = React.useState<Record<CosmeticType, CatalogCosmetic[]>>({
-    avatar_frame: [], banner: [], name_color: [], title: [],
-  });
-  const [equipped, setEquipped] = React.useState<EquippedCosmetics>({});
-  const [busy, setBusy] = React.useState(false);
+const NOTIFICATION_ROWS = [
+  ["Email", "notification_email", "Sent to the address you sign in with."],
+  ["Push", "notification_push", "On this device, even when Sapling is closed."],
+  ["In-app", "notification_in_app", "Shown inside Sapling while you use it."],
+  ["Show when I'm active", "activity_status_visible", "Other people can see that you are on Sapling right now."],
+] as const;
 
-  const load = React.useCallback(async () => {
-    try {
-      const [r, c] = await Promise.all([
-        fetchCosmetics(userId),
-        fetchCosmeticsCatalog(userId),
-      ]);
-      setOwned(r.cosmetics);
-      setEquipped(r.equipped as EquippedCosmetics);
-      setCatalog(c.catalog);
-    } catch (err) {
-      console.error("cosmetics load", err);
-    }
-  }, [userId]);
-
-  React.useEffect(() => { load(); }, [load]);
-
-  const equippedId = equipped[subTab]?.id ?? null;
-
-  const equip = async (cosmeticId: string | null) => {
-    setBusy(true);
-    try {
-      await equipCosmetic(userId, subTab, cosmeticId);
-      await load();
-      await refreshProfile();
-      toast.success(cosmeticId ? "Equipped" : "Unequipped");
-    } catch (err) {
-      toast.error(humanizeError(err, "Couldn't update that. Try again."));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const ownedList = owned[subTab] || [];
-  const catalogList = catalog[subTab] || [];
-  const lockedCount = catalogList.filter(c => !c.owned).length;
-  const m = useMotionPresets();
-  // Each grid is keyed by what it lists, so a new sub-tab, view or a load
-  // staggers its cards in.
-  const gridKey = `${subTab}-${view}-${view === "owned" ? ownedList.length : catalogList.length}`;
-
+/** A section's title, one line about it, and at most one action beside them. */
+function SectionHeader({ title, lead, action }: { title: string; lead: string; action?: React.ReactNode }) {
   return (
-    <div className={styles.sectionWide}>
-      <div className={`h-serif ${styles.sectionTitleTight}`}>Cosmetics</div>
-      <div className={styles.cosmeticBar}>
-        <div className={styles.cosmeticTabs}>
-          {(Object.keys(COSMETIC_TAB_LABELS) as CosmeticType[]).map(t => (
-            <button
-              key={t}
-              onClick={() => setSubTab(t)}
-              className={`${styles.cosmeticTab} ${subTab === t ? styles.cosmeticTabActive : ""}`}
-            >
-              {COSMETIC_TAB_LABELS[t]}
-            </button>
-          ))}
-        </div>
-        <div className={styles.viewSwitch}>
-          {(["owned", "catalog"] as const).map(v => (
-            <button
-              key={v}
-              onClick={() => setView(v)}
-              className={`${styles.viewBtn} ${view === v ? styles.viewBtnActive : ""}`}
-            >
-              {v === "catalog" ? `Catalog · ${catalogList.length}` : `Owned · ${ownedList.length}`}
-            </button>
-          ))}
-        </div>
+    <div className="flex items-start justify-between gap-3 flex-wrap mb-5">
+      <div>
+        <h2 className="h-serif text-2xl m-0">{title}</h2>
+        <p className="text-sm text-text-dim mt-1 mb-0">{lead}</p>
       </div>
-
-      {view === "owned" ? (
-        ownedList.length === 0 ? (
-          <div className={`card ${styles.empty}`}>
-            No {COSMETIC_TAB_LABELS[subTab].toLowerCase()} unlocked yet.
-            {catalogList.length > 0 && (
-              <div className={styles.emptyAction}>
-                <button className="btn btn--sm" onClick={() => setView("catalog")}>
-                  Browse catalog ({catalogList.length})
-                </button>
-              </div>
-            )}
-          </div>
-        ) : (
-          <motion.div
-            key={gridKey}
-            className={styles.grid}
-            variants={m.list.container}
-            initial="hidden"
-            animate="shown"
-          >
-            {ownedList.map(uc => {
-              const c = uc.cosmetic;
-              const isEquipped = equippedId === c.id;
-              return (
-                <CosmeticCard
-                  key={c.id}
-                  cosmetic={c}
-                  userName={userName}
-                  avatarUrl={avatarUrl}
-                  isEquipped={isEquipped}
-                  locked={false}
-                  disabled={busy}
-                  onClick={() => equip(isEquipped ? null : c.id)}
-                />
-              );
-            })}
-          </motion.div>
-        )
-      ) : (
-        <>
-          {catalogList.length === 0 ? (
-            <div className={`card ${styles.empty}`}>
-              Nothing in the catalog yet.
-            </div>
-          ) : (
-            <motion.div
-              key={gridKey}
-              className={styles.grid}
-              variants={m.list.container}
-              initial="hidden"
-              animate="shown"
-            >
-              {catalogList.map(c => {
-                const isEquipped = equippedId === c.id;
-                return (
-                  <CosmeticCard
-                    key={c.id}
-                    cosmetic={c}
-                    userName={userName}
-                    avatarUrl={avatarUrl}
-                    isEquipped={isEquipped}
-                    locked={!c.owned}
-                    unlockSource={c.unlock_source}
-                    disabled={busy}
-                    onClick={c.owned ? () => equip(isEquipped ? null : c.id) : undefined}
-                  />
-                );
-              })}
-            </motion.div>
-          )}
-          {lockedCount > 0 && (
-            <div className={styles.lockedNote}>
-              {lockedCount} locked · earn achievements or unlock via the ways shown on each card.
-            </div>
-          )}
-        </>
-      )}
+      {action}
     </div>
   );
 }
 
-function CosmeticCard({
-  cosmetic, userName, avatarUrl, isEquipped, locked, unlockSource, disabled, onClick,
+/**
+ * One setting: its name and a line of help on the left, its control on the
+ * right. `id` lands on the name, so the control can be labelled by it alone
+ * (the help line is not part of the control's name).
+ */
+function SettingRow({
+  id,
+  label,
+  help,
+  first = false,
+  children,
 }: {
-  cosmetic: UserCosmetic["cosmetic"];
-  userName: string;
-  avatarUrl: string;
-  isEquipped: boolean;
-  locked: boolean;
-  unlockSource?: string | null;
-  disabled: boolean;
-  onClick?: () => void;
+  id: string;
+  label: string;
+  help?: string;
+  first?: boolean;
+  children: React.ReactNode;
 }) {
-  const m = useMotionPresets();
   return (
-    <motion.div
-      variants={m.list.item}
-      className={[
-        "card",
-        styles.cosmeticCard,
-        isEquipped ? styles.cosmeticEquipped : "",
-        locked ? styles.cosmeticLocked : "",
-      ].join(" ")}
-      style={{ "--rarity-color": `var(--rarity-${cosmetic.rarity}, var(--border))` } as React.CSSProperties}
-    >
-      {locked && (
-        <span
-          className={`chip ${styles.lockChip}`}
-          title={unlockSource || "Locked"}
-        >
-          🔒 locked
-        </span>
-      )}
-      <CosmeticPreview cosmetic={cosmetic} userName={userName} avatarUrl={avatarUrl} />
-      <div className={styles.cosmeticName}>{cosmetic.name}</div>
-      <div className={styles.rarity}>{sentenceCase(cosmetic.rarity)}</div>
-      {locked ? (
-        <div className={styles.unlock}>
-          {unlockSource ? `Unlock: ${unlockSource}` : "Locked"}
-        </div>
-      ) : (
-        <button
-          className={`btn btn--sm ${isEquipped ? "" : "btn--primary"} ${styles.fullWidth}`}
-          onClick={onClick}
-          disabled={disabled || !onClick}
-        >
-          {isEquipped ? "Unequip" : "Equip"}
-        </button>
-      )}
-    </motion.div>
+    <div className={cn("flex justify-between items-center gap-x-5 gap-y-2.5 flex-wrap py-3.5", !first && "border-t border-t-border")}>
+      <div className="flex-[1_1_200px] min-w-0">
+        <div className="text-md font-medium" id={id}>{label}</div>
+        {help && <div className="text-xs text-text-dim mt-0.5">{help}</div>}
+      </div>
+      {children}
+    </div>
   );
 }
 
-function CosmeticPreview({
-  cosmetic, userName, avatarUrl,
-}: {
-  cosmetic: UserCosmetic["cosmetic"];
-  userName: string;
-  avatarUrl: string;
-}) {
-  if (cosmetic.type === "avatar_frame") {
-    return (
-      <div className={styles.frame}>
-        <Avatar name={userName || "?"} size={FRAME_AVATAR_PX} img={avatarUrl || undefined} />
-        {cosmetic.asset_url && (
-          <img
-            src={cosmetic.asset_url}
-            alt=""
-            width={FRAME_PX}
-            height={FRAME_PX}
-            loading="lazy"
-            decoding="async"
-            className={styles.frameImg}
-          />
-        )}
-      </div>
-    );
-  }
-  if (cosmetic.type === "banner" && cosmetic.asset_url) {
-    return (
-      <div className={styles.banner}>
-        <img
-          src={cosmetic.asset_url}
-          alt=""
-          width={BANNER_PREVIEW_W}
-          height={BANNER_PREVIEW_H}
-          loading="lazy"
-          decoding="async"
-          className={styles.bannerImg}
-        />
-      </div>
-    );
-  }
-  if (cosmetic.type === "name_color") {
-    const css = cosmetic.css_value || "var(--text)";
-    const isGradient = /gradient\(/i.test(css);
-    return (
-      <div
-        className={`h-serif ${isGradient ? styles.nameGradient : styles.nameColor}`}
-        style={{ "--name-color": css } as React.CSSProperties}
-      >
-        {userName || "Preview"}
-      </div>
-    );
-  }
-  if (cosmetic.type === "title") {
-    return (
-      <span className={`chip ${styles.titleChip}`}>
-        {cosmetic.css_value || cosmetic.name}
-      </span>
-    );
-  }
-  return null;
-}
-
 function PreviewModal({ profile, onClose }: { profile: UserProfile; onClose: () => void }) {
-  // Dialog's modal engine (scroll lock, focus, Escape, Tab trap), own chrome.
-  const { panelRef, onKeyDown } = useOverlayBehaviour({ open: true, onClose });
-
-  const m = useMotionPresets();
   return (
-    <motion.div onClick={onClose} onKeyDown={onKeyDown} className={styles.backdrop} {...presetVariants(m.fade)}>
-      <motion.div
-        ref={panelRef} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby="profile-preview-title"
-        onClick={e => e.stopPropagation()}
-        className={styles.dialog}
-        {...presetVariants(m.scaleIn)}
-      >
-        <div className={styles.dialogHead}>
-          <div id="profile-preview-title" className="label-micro">Profile preview</div>
-          <button className="btn btn--sm btn--ghost" onClick={onClose} aria-label="Close">
-            <Icon name="x" size={12} /> Close
-          </button>
-        </div>
-        <div className={styles.dialogBody}>
+    <PanelModal label="Profile preview" onClose={onClose} maxWidth="max-w-230" maxHeight="max-h-[88vh]">
+        <div className="p-5">
           <ProfileView profile={profile} embedded />
         </div>
-      </motion.div>
-    </motion.div>
+    </PanelModal>
   );
 }

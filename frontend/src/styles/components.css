@@ -400,21 +400,12 @@
   --accent:      #faf8f3;
 }
 
-/* Settings' "label on the left, control on the right" profile rows. */
+/* Settings' profile fields: the label sits above its field. */
 .settings-field-row {
   display: grid;
-  grid-template-columns: 180px minmax(0, 1fr);
-  gap: var(--sp-8);
-  padding: var(--sp-6) 0;
-  border-bottom: 1px solid var(--border);
-  align-items: center;
-}
-@media (max-width: 599px) {
-  .settings-field-row {
-    grid-template-columns: minmax(0, 1fr);
-    gap: var(--sp-3);
-    align-items: stretch;
-  }
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--sp-3);
+  padding: 0 0 var(--sp-8);
 }
 
 /* Distribution-bar segment reveal — each solid fill scales up from 0 to

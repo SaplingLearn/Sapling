@@ -77,3 +77,18 @@ describe("ConnectedAccounts Gradescope card", () => {
     expect(screen.queryByText("Not connected")).not.toBeInTheDocument();
   });
 });
+
+describe("ConnectedAccounts sits inside Settings", () => {
+  it("draws the Settings section list, with Connected accounts as the current one", async () => {
+    vi.mocked(getGradescopeStatus).mockResolvedValue({
+      has_credentials: false, auth_mode: null, last_synced_at: null,
+      state: "disconnected", needs_reauth: false, connected: false, last_sync_error: null,
+    });
+    render(<ConnectedAccounts />);
+    const nav = screen.getByRole("navigation", { name: "Settings" });
+    expect(nav).toHaveTextContent("Profile");
+    expect(nav).toHaveTextContent("Connected accounts");
+    expect(screen.getByRole("heading", { name: "Connected accounts" })).toBeInTheDocument();
+    expect(await screen.findByText("Not connected")).toBeInTheDocument();
+  });
+});

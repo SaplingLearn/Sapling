@@ -276,31 +276,30 @@ const SETTINGS: RecipeBook = {
       await mockCosmetics(page, { owned: true, catalog: true });
       await openSettings(page, "cosmetics");
       await text(page, "Sprout Ring");
-      await text(page, "Owned · 3");
+      await text(page, "Yours");
     },
   },
   "settings/cosmetics-owned-empty": {
     run: async (page) => {
       await mockCosmetics(page, { owned: false, catalog: true });
       await openSettings(page, "cosmetics");
-      await text(page, "No frames unlocked yet.");
+      await text(page, /You haven't unlocked any frames yet/);
     },
   },
   "settings/cosmetics-catalog": {
     run: async (page) => {
       await mockCosmetics(page, { owned: true, catalog: true, equipped: "fx-frame-canopy" });
       await openSettings(page, "cosmetics");
-      await page.getByRole("button", { name: /^Catalog · / }).click();
-      await text(page, "🔒 locked");
-      await text(page, /2 locked · earn achievements/);
+      // One list since the Settings simplification: locked items sit under "Still to unlock".
+      await text(page, "Still to unlock");
+      await text(page, /^Unlock: |^Locked$/);
     },
   },
   "settings/cosmetics-catalog-empty": {
     run: async (page) => {
       await mockCosmetics(page, { owned: false, catalog: false });
       await openSettings(page, "cosmetics");
-      await page.getByRole("button", { name: /^Catalog · / }).click();
-      await text(page, "Nothing in the catalog yet.");
+      await text(page, "There are no frames to unlock yet.");
     },
   },
   "settings/cosmetics-equipped": {

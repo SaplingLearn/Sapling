@@ -10,7 +10,6 @@
     "src/components/screens/Dashboard.tsx": 961,
     "src/components/screens/Gradebook/Course.tsx": 1274,
     "src/components/screens/Learn.tsx": 1934,
-    "src/components/screens/Settings.tsx": 882,
     "src/components/screens/Social.tsx": 1444,
     "src/lib/api.ts": 2004,
     "src/lib/graph/radialLayout.ts": 1022
