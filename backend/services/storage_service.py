@@ -386,6 +386,33 @@ def _svg_is_square(data: bytes) -> bool:
     return width > 0 and abs(width - height) < 0.01
 
 
+#: SVG that can run or fetch something when the file is opened as a document.
+#: Icons are stored in the PUBLIC avatars bucket as image/svg+xml, so opening
+#: the object URL directly renders it as a document, where script runs. The
+#: app itself draws icons through SVG <image href>, where it never does; this
+#: closes the direct-URL case. `&#` is refused because a character reference
+#: can spell `javascript:` or an `on…=` handler past a plain pattern, and a
+#: SMIL `attributeName` naming a handler or an href would set one at runtime.
+_SVG_ACTIVE_CONTENT = re.compile(
+    rb"<\s*(?:script|foreignobject|iframe|embed|object|handler|listener)\b"
+    rb"|[\s/\"']on[a-z]+\s*="
+    rb"|attributename\s*=\s*[\"']\s*(?:on|(?:xlink:)?href\b)"
+    rb"|<!\s*(?:doctype|entity)"
+    rb"|javascript\s*:"
+    rb"|&#",
+    re.IGNORECASE,
+)
+#: An href may only point inside the icon (`#id`) or at an inline raster.
+_SVG_EXTERNAL_HREF = re.compile(
+    rb"\bhref\s*=\s*[\"']\s*(?!#|data:image/(?:png|jpeg|gif|webp)[;,])",
+    re.IGNORECASE,
+)
+
+
+def _svg_has_active_content(data: bytes) -> bool:
+    return bool(_SVG_ACTIVE_CONTENT.search(data) or _SVG_EXTERNAL_HREF.search(data))
+
+
 def validate_icon(file_bytes: bytes, content_type: str) -> None:
     """Reject anything that would render badly in the badge grid.
 
@@ -401,6 +428,12 @@ def validate_icon(file_bytes: bytes, content_type: str) -> None:
         raise HTTPException(status_code=400, detail="Icon must be 512 KB or smaller")
 
     if content_type == "image/svg+xml":
+        if _svg_has_active_content(file_bytes):
+            raise HTTPException(
+                status_code=400,
+                detail="SVG icons may not contain scripts, event handlers, embedded "
+                       "HTML, entities or links to other resources",
+            )
         if not _svg_is_square(file_bytes):
             raise HTTPException(
                 status_code=400,
