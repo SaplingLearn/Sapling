@@ -2,7 +2,9 @@
 //
 // Builds public/sapling-word-icon.png: the Sapling symbol beside the wordmark,
 // the lockup for headers and documents (design-system/assets.json lists it
-// under Logos).
+// under Logos). Also public/sapling-word-icon-white.png, the same lockup in
+// white for dark grounds (the README shows it in GitHub's dark theme), white
+// the way the nav rail whitens the symbol.
 //
 // Both drawings are the originals in public/design/sapling/originals/. The
 // lockup sets them the way the brand boards do:
@@ -26,6 +28,7 @@ import { chromium } from "playwright";
 const FRONTEND = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const ORIGINALS = join(FRONTEND, "public", "design", "sapling", "originals");
 const OUT = join(FRONTEND, "public", "sapling-word-icon.png");
+const OUT_WHITE = join(FRONTEND, "public", "sapling-word-icon-white.png");
 
 // Each drawing's own frame (its viewBox) and where to load it from.
 function original(file) {
@@ -82,10 +85,12 @@ try {
     await tab.goto(pathToFileURL(html).href);
     await tab.waitForFunction(() => [...document.images].every((img) => img.complete && img.naturalWidth > 0));
     await tab.locator("#lockup").screenshot({ path: OUT, type: "png", omitBackground: true });
+    await tab.addStyleTag({ content: "#lockup img { filter: brightness(0) invert(1); }" });
+    await tab.locator("#lockup").screenshot({ path: OUT_WHITE, type: "png", omitBackground: true });
   } finally {
     await browser.close();
   }
-  console.log(`wrote ${OUT} (${W * 2}x${H * 2})`);
+  console.log(`wrote ${OUT} and ${OUT_WHITE} (${W * 2}x${H * 2})`);
 } finally {
   rmSync(dir, { recursive: true, force: true });
 }
