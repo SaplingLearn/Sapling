@@ -65,36 +65,6 @@ from learning.turn_shape import (
 # resets the knob, so in-process pytest runs stay unpaced.
 set_function_stream_delay_ms(150)
 
-# Asserted verbatim by frontend/e2e/tutor.spec.ts (rendered reply + decrypted
-# messages.content readback). Keep the two literals in sync.
-E2E_TUTOR_REPLY = (
-    "[e2e-function-model] Deterministic tutor reply: every recursive function "
-    "needs a base case so it can stop calling itself."
-)
-
-# Slow lane for mid-stream journeys (#356). A tutor message carrying the
-# trigger substring streams this LONG reply instead — ~1000 chars ≈ 40+ paced
-# chunks ≈ a 6-second window to press Stop or switch sessions inside.
-# Asserted verbatim by frontend/e2e/streaming.spec.ts (including the final
-# sentence as the completion sentinel). Keep the literals in sync.
-E2E_SLOW_STREAM_TRIGGER = "E2E_SLOW_STREAM"
-E2E_TUTOR_SLOW_REPLY = (
-    "[e2e-function-model] Deterministic SLOW tutor reply for mid-stream "
-    "journeys. Recursion solves a problem by reducing it to a smaller copy "
-    "of itself, and every recursive function needs two ingredients: a base "
-    "case that stops the descent, and a recursive step that makes real "
-    "progress toward that base case on every call. Picture the call stack "
-    "as a tower of postponed promises: each frame waits for the smaller "
-    "problem beneath it to resolve before it can finish its own work. When "
-    "the base case finally answers, the tower unwinds in reverse order and "
-    "every waiting frame completes with the value it was promised. If the "
-    "recursive step ever fails to shrink the problem, the tower grows "
-    "without bound until the runtime refuses to add another frame and the "
-    "program crashes with a stack overflow. That is the whole discipline in "
-    "one sentence: shrink toward a base case you are certain to reach. This "
-    "is the final sentence of the slow deterministic reply."
-)
-
 
 def _last_user_prompt_text(messages) -> str:
     """The most recent user-prompt text in a pydantic-ai message history.
@@ -116,23 +86,14 @@ def _last_user_prompt_text(messages) -> str:
     return ""
 
 
-def _chat_tutor_handler(messages, info) -> ModelResponse:
-    if E2E_SLOW_STREAM_TRIGGER in _last_user_prompt_text(messages):
-        return ModelResponse(parts=[TextPart(content=E2E_TUTOR_SLOW_REPLY)])
-    return ModelResponse(parts=[TextPart(content=E2E_TUTOR_REPLY)])
-
-
-register_function_handler("chat_tutor", _chat_tutor_handler)
-
-
 # ── Quiz (#393) ────────────────────────────────────────────────────────────
 #
 # Fixed three-question quiz. The correct options sit at indexes 1, 2, 0;
 # routes/quiz.py assigns wire labels in options order, so the correct labels
 # are B, C, A. frontend/e2e/quiz.spec.ts clicks exactly that sequence and
 # backend/tests/test_e2e_function_handlers.py pins it — KEEP ALL THREE IN
-# SYNC (E2E_QUIZ_CORRECT_LABELS is that contract, exported like
-# E2E_TUTOR_REPLY above). The count deliberately ignores the requested
+# SYNC (E2E_QUIZ_CORRECT_LABELS is that contract, exported like the
+# other E2E_* constants). The count deliberately ignores the requested
 # num_questions: the route stores whatever the agent returns, and a fixed
 # count keeps the journey's mastery math (3 correct × +0.03 = +0.09)
 # byte-stable across runs. The `concept` field is fixed too (the route
@@ -315,9 +276,7 @@ def _e2e_planned(prompt: str) -> dict:
 # The SSE /api/documents/upload journey runs: classifier → (summary ∥
 # concepts) → graph merge → persist. The classifier is scripted as a
 # NON-syllabus category so syllabus extraction never runs and no assignment
-# side effects fire. `course_summary` covers the post-roll
-# update_course_context task so it completes through the real agent instead
-# of its template fallback.
+# side effects fire.
 #
 # These agents have structured `output_type`s, so each handler emits its
 # fixed payload through the agent's OUTPUT tool (`info.output_tools[0]`) —
@@ -406,17 +365,6 @@ register_function_handler(
         ],
     }),
 )
-register_function_handler(
-    "course_summary",
-    _structured_output({
-        "summary": (
-            "Scripted E2E course summary: the class is progressing "
-            "steadily; review the struggling concepts listed above."
-        ),
-    }),
-)
-
-
 # ── Concept description (#446) ──────────────────────────────────────────────
 #
 # `POST /api/graph/{user}/concept-description` (routes/graph.py) runs
@@ -1042,7 +990,6 @@ E2E_LOOP_TUTOR_TURN = {
 E2E_LOOP_TUTOR_REPLY = render_turn(E2E_LOOP_TUTOR_TURN)
 
 
-
 # ── Learning loop tutor by phase (PKG-13) ──────────────────────────────────
 #
 # One handler, fixed turns keyed on the PHASE of the run: the hint turn, the
@@ -1502,6 +1449,7 @@ E2E_TUTOR_ARTIFACTS: dict[str, dict] = {
             {"title": "Recursive step", "math": "sum([2, 3, 4]) = 2 + sum([3, 4])", "why": "Take the first item off and sum the rest."},
             {"title": "Unwind", "math": "2 + (3 + (4 + 0)) = 9", "why": "Each call returns to the one that made it."},
         ],
+        "result": "sum([2, 3, 4]) returns 9.",
     },
     "trace": {
         "title": "[e2e-function-model] fact(2), step by step",
@@ -1511,6 +1459,7 @@ E2E_TUTOR_ARTIFACTS: dict[str, dict] = {
             {"line": 3, "frames": [{"call": "fact(2)", "state": "waiting"}, {"call": "fact(1)", "state": "running"}], "caption": "fact(2) waits on fact(1)."},
             {"line": 2, "frames": [{"call": "fact(2)", "state": "waiting"}, {"call": "fact(1)", "state": "waiting"}, {"call": "fact(0)", "state": "returned", "value": "1"}], "caption": "fact(0) is the base case and returns 1."},
         ],
+        "tags": {"1": "base case", "3": "recursive step"},
     },
     "diagram": {
         "title": "[e2e-function-model] Finding 7: array against linked list",
@@ -1530,6 +1479,11 @@ E2E_TUTOR_ARTIFACTS: dict[str, dict] = {
         "takeaways": ["Every recursive function needs a base case.", "Each call works on a smaller input."],
         "columns": [], "rows": [],
         "traps": [{"title": "No base case", "fix": "Write the base case first, then the step."}],
+        "template": {
+            "title": "Recursive function",
+            "code": "def f(n):\n    if n == 0:\n        return base\n    return combine(n, f(n - 1))",
+            "tags": {"1": "base case", "3": "recursive step"},
+        },
     },
 }
 

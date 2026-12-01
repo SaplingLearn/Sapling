@@ -11,7 +11,6 @@ from datetime import datetime, timezone
 from pydantic_ai.messages import ModelRequest, ModelResponse, TextPart, UserPromptPart
 
 from db.connection import table
-from models import ChatBody
 from services.agent_events import SaplingEvent, sapling_event_to_sse
 from services.encryption import bind, decrypt_if_present, encrypt_if_present
 from services.tutor_sessions import (
@@ -201,38 +200,3 @@ async def _replay_events(replay: dict):
         SaplingEvent(type="done", step="reply", message="Complete.", data=replay),
     ):
         yield sapling_event_to_sse(ev)
-
-
-def _turn_row_ids(body: ChatBody) -> tuple[str | None, str | None]:
-    """(user row id, assistant row id) for this turn: deterministic when the
-    client sent a ``turn_id``, else (None, None) — fresh random ids."""
-    if not body.turn_id:
-        return None, None
-    return (
-        _turn_message_id(body.session_id, body.turn_id, "user"),
-        _turn_message_id(body.session_id, body.turn_id, "assistant"),
-    )
-
-
-async def _save_turn_rows(
-    body: ChatBody, reply: str, graph_update: dict | None,
-    *, user_row_id: str | None, assistant_row_id: str | None,
-) -> None:
-    """Persist one chat turn: the user row, then the assistant row.
-
-    Partial persistence (#761): the two rows are two writes, so the second
-    can fail after the first landed. With a ``turn_id`` both writes are
-    idempotent (turn-derived ids, duplicates ignored), so a retry re-writes
-    nothing it already has — and the retry's history load skips the orphan
-    user row. WITHOUT one a retry would duplicate the user row, so the
-    failure is stamped ``sapling_wrote`` — the same flag the agent helpers
-    use for tool writes — and the stream reports ``retryable: False``.
-    """
-    await save_message(body.session_id, "user", body.message, message_id=user_row_id)
-    try:
-        await save_message(body.session_id, "assistant", reply, graph_update,
-                           message_id=assistant_row_id, store_check=False)
-    except Exception as exc:
-        if not body.turn_id:
-            exc.sapling_wrote = True
-        raise

@@ -8,9 +8,10 @@ with `review.session_started`, never `session.started` (canopy_metrics'
 
 from __future__ import annotations
 
+from contextlib import nullcontext
+from unittest.mock import MagicMock
 import asyncio
 from datetime import datetime, timezone
-from unittest.mock import MagicMock
 
 import pytest
 
@@ -184,7 +185,7 @@ def test_probe_next_on_a_review_session_id_writes_nothing(monkeypatch):
     setattr_loop(monkeypatch, "_update_loop_state", lambda *a, **k: writes.append(a) or {})
     with (
         patch_loop("require_self", return_value=None),
-        patch_loop("learning_loop_for_request", return_value=True),
+        nullcontext(MagicMock()),
         patch_loop("_probe_plan_read_limit", return_value=None),
         patch_loop("_consume_pending", return_value=None),
     ):
@@ -208,7 +209,7 @@ def test_review_routes_never_consult_the_loop_phase():
             if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 bodies.setdefault(n.name, n)
     tree = ast.Module(body=list(bodies.values()), type_ignores=[])
-    handlers = {"review_next", "review_answer", "review_summary", "review_active"}
+    handlers = {"review_next", "review_answer", "review_summary"}
     lock = {
         "_loop_phase",
         "_require_teaching",
@@ -296,13 +297,10 @@ def legacy(monkeypatch):
     async def save_message(*a, **k):
         rec.writes.append(("messages", "insert"))
 
-    # #117/#118 (spec §13 A149): the bodies live in services/tutor/; the gate
-    # stays on the route
+    # #117/#118 (spec §13 A149): the bodies live in services/tutor/
     setattr_tutor(monkeypatch, "table", with_async_twins(rec))
     setattr_tutor(monkeypatch, "require_self", lambda *a, **k: None)
-    monkeypatch.setattr(learn, "learning_loop_for_request", lambda uid: False)
     setattr_tutor(monkeypatch, "save_message", save_message)
-    setattr_tutor(monkeypatch, "get_user_name", lambda uid: "Andres")
     setattr_tutor(monkeypatch, "_consume_pending", lambda *a, **k: None)
     return learn, rec
 
@@ -321,16 +319,6 @@ def _refused(call, rec, *, filtered=True):
         assert rec.filters and rec.filters[-1].get("mode") == "neq.review"
 
 
-def test_end_session_refuses_a_review_session(legacy):
-    from models import EndSessionBody
-
-    learn, rec = legacy
-    _refused(
-        lambda: learn.end_session(
-            EndSessionBody(session_id="sess-review", user_id=USER), MagicMock()
-        ),
-        rec,
-    )
 
 
 def test_delete_session_refuses_a_review_session(legacy):
@@ -352,18 +340,6 @@ def test_rename_session_refuses_a_review_session(legacy):
     )
 
 
-def test_mode_switch_refuses_a_review_session(legacy):
-    from models import ModeSwitchBody
-
-    learn, rec = legacy
-    _refused(
-        lambda: asyncio.run(learn.mode_switch(
-            ModeSwitchBody(session_id="sess-review", user_id=USER, new_mode="expository"),
-            MagicMock(),
-        )),
-        rec,
-        filtered=False,
-    )
 
 
 def test_shared_tutor_ownership_never_accepts_a_review_row(monkeypatch):

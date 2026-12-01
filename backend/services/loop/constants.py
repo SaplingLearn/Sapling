@@ -1,4 +1,4 @@
-"""The loop's fixed texts and details: the 404/429 bodies, the feedback lines,
+"""The loop's fixed texts and details: the 429 body, the feedback lines,
 the refusal and unavailable replies, the 409 details and the probe-phase
 opener template (moved verbatim from routes/learn_loop.py, #118).
 """
@@ -6,9 +6,6 @@ from __future__ import annotations
 
 from learning.ladder import Rung
 from learning.turn_shape import LOOP_PROBE_OPENER
-
-
-_NOT_ENABLED = "learning loop not enabled"
 
 
 _BUDGET_DETAIL = "ai budget reached"  # spec §3.5 hard-level body (A20)

@@ -92,7 +92,6 @@ def _chat(message: str = "go on", *, out: dict | None = None):
 @pytest.fixture
 def v2_on(seams):
     """The `loop_tutor_v2` flag on for this student."""
-    seams.v2.return_value = True
     return seams
 
 
@@ -350,18 +349,16 @@ def test_the_probe_phase_opener_teaches_nothing_and_asks_nothing(gate_on, seams,
 
 
 def test_the_teach_turn_that_poses_a_check_is_served_without_its_question(gate_on, seams):
-    """Flag off: the request is unchanged (the model still writes a question)
-    and the render drops it; the check card is the one open prompt."""
+    """The turn is planned without a question (spec §13 A121) and the render
+    drops any the model wrote; the check card is the one open prompt."""
     seams.store["doc"] = _plan_state(teach_turns=params.LOOP_TEACH_TURNS_BEFORE_CHECK - 1)
     seams.list_items.return_value = [ITEM]
     body, seen = _chat()
     assert body["check"]["question_hash"] == ITEM.question_hash, "the check is posed"
     assert "?" not in body["reply"] and not body["reply"].endswith(OUT["question"])
     assert body["reply"] == f"Key idea: {OUT['key_idea']}\n\n{OUT['body']}"
-    # decided before the model ran, without touching the request
-    assert "exactly 1 question" in seen["msg"] and "leave it empty" not in seen["msg"]
+    # decided before the model ran
     assert seen["kw"]["deps"].loop_turn.question is False
-    assert not {"output_type", "instructions", "metadata"} & set(seen["kw"])
     # the activation trial ran on a copy: the run's own loop state has no item yet
     assert not seen["kw"]["deps"].loop_state.get("current")
     doc = seams.store["doc"]
@@ -476,7 +473,15 @@ def test_a_template_turn_leaves_no_open_question(gate_on, seams):
     seams.ai_budget.check.return_value = SimpleNamespace(**{**vars(_routes.HARD), "pause_novice": False})
     r = client.post("/api/learn/loop/check/answer", json=_routes._answer(answer="it calls factorial(-1)"))
     assert r.status_code == 200 and r.json()["tier"] == "none"
-    assert "?" not in r.json()["reply"]
+    reply = r.json()["reply"]
+    # spec §13 A139: the released answer's self-explanation prompt is the one
+    # question it may close on — never the tutor's own open question
+    from learning import self_explain as se
+
+    if r.json().get("self_explain"):
+        assert reply.endswith(se.RELEASED_ANSWER_PROMPT)
+        reply = reply[: -len(se.RELEASED_ANSWER_PROMPT)]
+    assert "?" not in reply
     assert seams.store["doc"]["open_question"] is False
 
 
@@ -495,26 +500,8 @@ def test_the_open_question_flag_follows_what_was_served(gate_on, seams):
 # ── flag off: no v2, no new framing — the served text is 7fa9cd0e's ──
 
 
-def test_flag_off_never_asks_for_or_serves_a_verdict(gate_on, seams):
-    seams.store["doc"] = _plan_state(open_question=True)
-    body, seen = _chat("B goes into the next free slot.", out={"answer_verdict": "correct", **OUT})
-    assert "[ANSWER CHECK]" not in seen["msg"] and seen["kw"]["deps"].loop_turn.answer_check is False
-    assert body["reply"] == render_turn(OUT), "the 7fa9cd0e render: label, no verdict line"
 
 
-@pytest.mark.parametrize("verdict", ["correct", "not_yet", "idk"])
-def test_flag_off_feedback_turns_keep_their_7fa9cd0e_framing(gate_on, seams, verdict):
-    from services.loop.served import LOW_RUNG_KEY_IDEAS, released_lead
-
-    seams.store["doc"] = _graded(verdict)
-    body, seen = _chat("ok")
-    assert "[VERDICT: " + verdict + "]" in seen["msg"]
-    if verdict == "correct":
-        assert body["reply"].startswith(KEY_IDEA_PREFIX)
-    else:
-        assert body["reply"] == released_lead(ITEM.reference_answer) + render_turn(OUT)
-    assert not body["reply"].startswith(("Correct.", "Not yet.", "No problem"))
-    assert LOW_RUNG_KEY_IDEAS["feedback_correct"] == "Your answer was graded correct."
 
 
 # ── 3. flag on: knowledge of results ─────────────────────────────────────────
@@ -681,14 +668,13 @@ def test_an_action_is_no_reply_to_the_tutors_question(gate_on, v2_on, action):
     assert "[ANSWER CHECK]" not in seen["msg"] and not r.json()["reply"].startswith("That's right")
 
 
-@pytest.mark.parametrize("v2", [False, True])
+@pytest.mark.parametrize("v2", [True])
 def test_a_low_rung_correct_feedback_turn_serves_its_key_idea_by_variant(gate_on, seams, v2):
     """At H0/H1 code serves a correct-verdict feedback turn's key idea (fix round
     2). Off it is LOW_RUNG_KEY_IDEAS' line under the label, exactly as at
     7fa9cd0e; on, the grader's verdict line leads and no key idea follows."""
     from services.loop.served import LOW_RUNG_KEY_IDEAS
 
-    seams.v2.return_value = v2
     seams.p_known["node-1"] = 0.95  # profic, and "ok" is no shown work: served at H1
     seams.store["doc"] = _graded("correct")
     with patch_loop("_genuine", return_value=False):
@@ -732,11 +718,6 @@ def test_a_teach_turn_is_labelled_only_when_its_rung_brings_content(gate_on, v2_
     assert OUT["key_idea"] in body["reply"]
 
 
-def test_flag_off_labels_every_turn_as_7fa9cd0e_did(gate_on, seams):
-    seams.p_known["node-1"] = 0.95  # profic: an H1 teach turn
-    seams.store["doc"] = _plan_state(teach_turns=0)
-    body, _ = _chat()
-    assert body["reply"].startswith(KEY_IDEA_PREFIX)
 
 
 def test_served_render_labels_by_phase_and_rung_in_the_variant():
@@ -936,14 +917,6 @@ def test_the_plan_focus_rides_teach_turns_only(gate_on, v2_on):
     assert body["phase"] == "feedback" and "[PLAN FOCUS]" not in seen["msg"]
 
 
-def test_flag_off_a_teach_turn_names_no_plan_focus(gate_on, seams):
-    """Off the variant no concept name is even read (a read error would be
-    swallowed as "no focus", so the read itself is what is asserted)."""
-    seams.store["doc"] = _plan_state()
-    with _names({"node-1": "Hash Tables"}) as read:
-        _, seen = _chat()
-    read.assert_not_called()
-    assert "[PLAN FOCUS]" not in seen["msg"] and "source=plan_concept" not in seen["msg"]
 
 
 @pytest.mark.parametrize("names", [None, {}, {"node-1": "  "}])

@@ -36,10 +36,10 @@ SHEET_MISTAKES = 6
 FAILED_DETAIL = "Couldn't make that just now. Try again."
 
 
-def open_guard(user_id: str, texts: list[str], *, loop_on: bool) -> integrity_guard.Guard:
+def open_guard(user_id: str, texts: list[str]) -> integrity_guard.Guard:
     """The A125 guard for this surface: one read of the student's posed items
     and the check of what they typed; a refusal is a 409 before anything runs."""
-    guard = integrity_guard.open_guard(user_id, surface=SURFACE, texts=texts, active=loop_on,
+    guard = integrity_guard.open_guard(user_id, surface=SURFACE, texts=texts,
                                        request_id=current_request_id())
     if guard.refused:
         raise TutorArtifactError(409, integrity_guard.REFUSED_DETAIL)
@@ -85,13 +85,13 @@ def _served_text(title: str, body: dict) -> str:
 
 
 def make_artifact(user_id: str, *, course_id: str, kind: str, topic: str,
-                  session_id: str | None = None, loop_on: bool) -> dict:
+                  session_id: str | None = None) -> dict:
     topic = (topic or "").strip()[:TOPIC_MAX]
     if kind not in KINDS:
         raise TutorArtifactError(422, "Unknown artifact")
     if not topic:
         raise TutorArtifactError(422, "Say what the artifact is about")
-    guard = open_guard(user_id, [topic], loop_on=loop_on)
+    guard = open_guard(user_id, [topic])
     if not enrolled_offering_for_course(user_id, course_id):
         raise TutorArtifactError(404, COURSE_NOT_ENROLLED_DETAIL)
     store.assert_room(user_id, course_id)

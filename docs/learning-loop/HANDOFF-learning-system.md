@@ -9,6 +9,8 @@
 **Scope of THIS handoff:** the **AI learning system** only — loop tutor, flags, evals, learner model spine, W0–W5–W8 learning work.  
 **Out of scope here:** quiz shell / kit UI / DC polish / Bloom chips / Exam Twin timer / Hint ladder chrome (already landed or tracked separately in [`HANDOFF.md`](./HANDOFF.md)).
 
+> **Note (2026-11-30):** superseded on flags. The learning loop is now always on for every student: the `learning_loop` flag, every flag under it (`loop_tutor_v2`, the quiz flags, the prompt flags, `next_probe_hint`, `tutor_chat` and the rest) and the `LEARNING_LOOP_ENABLED` kill switch were deleted, so the enable steps, flag-off digests and kill-switch / flag-off lanes below no longer apply. The rest is kept as the record of the handoff.
+
 ---
 
 ## Mission

@@ -27,7 +27,6 @@ from agents.note_summary import note_summary_agent
 from agents.tools.graph import apply_concepts_to_graph
 from agents.usage import record_agent_usage
 from db.connection import table
-from learning.gate import learning_loop_for_request
 from models import CHAT_MESSAGE_MAX, Id
 from services import crisis_support, events_service, integrity_guard
 from services.note_guard import note_chat_texts, note_texts, open_note_guard
@@ -386,10 +385,8 @@ def _note_user_prompt(note: dict) -> str:
 
 
 async def _integrity_guard(user_id: str, surface: str, texts: Iterable[str | None]) -> integrity_guard.Guard:
-    """Spec §13 A125 (services/note_guard.py): 409 when the text quotes a posed check.
-    Off with the loop (kill switch, or the student's `learning_loop` flag), read once."""
-    active = await asyncio.to_thread(learning_loop_for_request, user_id)
-    guard = await open_note_guard(user_id, surface, texts, active=active)
+    """Spec §13 A125 (services/note_guard.py): 409 when the text quotes a posed check."""
+    guard = await open_note_guard(user_id, surface, texts)
     if guard.refused:
         raise HTTPException(status_code=409, detail=integrity_guard.REFUSED_DETAIL)
     return guard
@@ -504,8 +501,7 @@ async def note_chat(note_id: str, body: NoteChatBody, request: Request):
         await aenforce_abuse_limit(abuse_limits.NOTE_AI_ACTION, body.user_id)
         # spec §13 A125: the message and the note the agent grounds in (deps.note, which
         # read_active_note serves) are checked before any model call; the reply after
-        active = await asyncio.to_thread(learning_loop_for_request, body.user_id)  # read once (Z26: the rule too)
-        guard = await open_note_guard(body.user_id, "note_chat", note_chat_texts(body.message, note), active=active)
+        guard = await open_note_guard(body.user_id, "note_chat", note_chat_texts(body.message, note))
         if guard.refused:
             return {"reply": integrity_guard.REFUSED_REPLY, "degraded": False, "integrity": "refused"}
         course_id = offering_course_id(note.get("offering_id"))
@@ -515,7 +511,7 @@ async def note_chat(note_id: str, body: NoteChatBody, request: Request):
         deps.concept_context = [body.message, note.get("title") or "", note.get("body") or ""]
         try:
             result = record_agent_usage(
-                await note_chat_agent.run(body.message, deps=deps, usage_limits=ORCHESTRATOR_LIMITS, **integrity_run_args(active)),
+                await note_chat_agent.run(body.message, deps=deps, usage_limits=ORCHESTRATOR_LIMITS, **integrity_run_args()),
                 feature="notes", task="note_chat", user_id=body.user_id,
             )
         except UsageLimitExceeded as e:

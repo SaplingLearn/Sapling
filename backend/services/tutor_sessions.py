@@ -239,11 +239,6 @@ def _store_stash(session_id: str, payload: dict) -> None:
 
 
 @runs_as_service
-async def _astore_stash(session_id: str, payload: dict) -> None:
-    await arpc("stash_tutor_session", _stash_params(session_id, payload))
-
-
-@runs_as_service
 def _store_discard(session_id: str, user_id: str, reason: str, *, only_if_pending: bool) -> bool:
     out = rpc("discard_tutor_session", {
         "p_session_id": session_id,
@@ -345,14 +340,6 @@ async def aget_pending(session_id: str | None) -> dict | None:
     if pending is None and session_id and await astored():
         pending = _view(await _astore_row(session_id))[0]
     return pending
-
-
-async def astash_pending(session_id: str, payload: dict) -> None:
-    """:func:`stash_pending` for event-loop callers."""
-    if await astored():
-        await _astore_stash(session_id, payload)
-    else:
-        stash_pending(session_id, payload)
 
 
 def row_may_exist(pending: dict | None) -> bool:
@@ -588,38 +575,12 @@ async def araise_if_discarded(session_id: str | None, user_id: str | None = None
     _raise_for(await adiscarded_reason(session_id, user_id))
 
 
-def _raise_unless_open(rows: list) -> None:
-    if not rows:
-        raise HTTPException(status_code=404, detail=SESSION_NOT_FOUND)
-    if rows[0].get("ended_at"):
-        raise session_ended_error()
 
 
-def require_session_open(session_id: str) -> None:
-    """Before a turn runs on a materialised session: 409 SESSION_ENDED if it
-    has ended, 404 if its row is gone (deleted since the ownership check)."""
-    _raise_unless_open(table("sessions").select(
-        "ended_at", filters={"id": f"eq.{session_id}"}, limit=1
-    ))
 
 
-async def arequire_session_open(session_id: str) -> None:
-    """:func:`require_session_open` over the async seam (#117 wave 3)."""
-    _raise_unless_open(await table("sessions").aselect(
-        "ended_at", filters={"id": f"eq.{session_id}"}, limit=1
-    ))
 
 
-async def arequire_owned_open(session_id: str, user_id: str) -> None:
-    """One ``sessions`` read: 404 unless the row is ``user_id``'s, 409
-    SESSION_ENDED if it has ended. For a session known not to be pending."""
-    rows = await table("sessions").aselect(
-        # a daily review session is never a tutor session (learning loop A73)
-        "user_id,ended_at", filters={"id": f"eq.{session_id}", **NOT_REVIEW}, limit=1
-    )
-    if not _row_owned_by(rows, user_id):
-        raise HTTPException(status_code=404, detail=SESSION_NOT_FOUND)
-    _raise_unless_open(rows)
 
 
 async def aowned_live_row(session_id: str, user_id: str) -> bool:
@@ -639,26 +600,6 @@ async def aowned_live_row(session_id: str, user_id: str) -> bool:
     return True
 
 
-async def aopen_stored(session_id: str, user_id: str) -> None:
-    """A turn's entry check with the flag on, for a session not pending in
-    this process. The ``sessions`` row first (the turn needs it anyway): a
-    live session — every turn after the first — answers in that one read,
-    404 unless it is ``user_id``'s, 409 SESSION_ENDED once ended. Only a
-    session with no row yet costs the ``materialize_tutor_session`` call,
-    which answers its tombstones (ended 409 / deleted 404) or writes it; a
-    turn that lost the materialisation race re-reads the row the winner
-    wrote. A discard landing after this check is caught by the turn's write
-    (``routes/learn.py::save_message``)."""
-    rows = await table("sessions").aselect(
-        "user_id,ended_at", filters={"id": f"eq.{session_id}", **NOT_REVIEW}, limit=1
-    )
-    if rows:
-        if not _row_owned_by(rows, user_id):
-            raise HTTPException(status_code=404, detail=SESSION_NOT_FOUND)
-        _raise_unless_open(rows)
-        return
-    if not await amaterialize_stored(session_id, user_id):
-        await arequire_owned_open(session_id, user_id)
 
 
 # Per-session locks serialising every pending -> materialised/discarded

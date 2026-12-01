@@ -463,7 +463,6 @@ def _deps(**over) -> SaplingDeps:
         request_id="r1",
         session_id="s1",
         feature="tutor",
-        learning_loop=True,
     )
     kw.update(over)
     return SaplingDeps(**kw)

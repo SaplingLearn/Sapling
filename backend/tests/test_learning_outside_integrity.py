@@ -179,20 +179,10 @@ def test_a_stem_under_three_tokens_is_never_quoted():
 # ── the guard (services/integrity_guard.py) ──────────────────────────────────
 
 
-def test_the_guard_is_inert_with_the_loop_off(posed, records):
-    """The kill switch (§11.6): no read, no refusal, nothing withheld or written."""
-    guard = open_guard("u1", surface="note_chat", texts=[PASTE], active=False)
-    assert not guard.refused
-    assert guard.screen(LEAKING_REPLY) is True
-    assert guard.screen_each([LEAKING_REPLY, "x"]) == [True, True]
-    posed.assert_not_called()
-    records.help.assert_not_called()
-    records.unscanned.assert_not_called()
-    records.event.assert_not_called()
 
 
 def test_a_quoted_item_is_refused_with_a_help_row_and_one_request_event(posed, records):
-    guard = open_guard("u1", surface="note_chat", texts=[PASTE], active=True, request_id="rq")
+    guard = open_guard("u1", surface="note_chat", texts=[PASTE], request_id="rq")
     assert guard.refused and guard.quoted == ["qh-1"]
     records.help.assert_called_once_with("u1", "qh-1", params.INTEGRITY_HELP_RUNG, source="outside")
     assert params.INTEGRITY_HELP_RUNG >= params.RUNG_NO_CREDIT_MIN  # no unassisted credit later
@@ -209,7 +199,7 @@ def test_a_quoted_item_is_refused_with_a_help_row_and_one_request_event(posed, r
 
 def test_a_failed_help_write_still_refuses(posed, records, caplog):
     records.help.side_effect = RuntimeError("pg down")
-    guard = open_guard("u1", surface="note_chat", texts=[PASTE], active=True)
+    guard = open_guard("u1", surface="note_chat", texts=[PASTE])
     assert guard.refused  # the accepted DB-down rule: the refusal stands
     assert records.event.call_args.kwargs["help_recorded"] is False
     assert "not recorded" in caplog.text
@@ -217,7 +207,7 @@ def test_a_failed_help_write_still_refuses(posed, records, caplog):
 
 def test_the_reply_scan_withholds_a_stated_key_with_a_help_row(posed, records):
     guard = open_guard(
-        "u1", surface="note_chat", texts=["How do I study for the midterm?"], active=True
+        "u1", surface="note_chat", texts=["How do I study for the midterm?"]
     )
     assert not guard.refused
     assert guard.screen(LEAKING_REPLY) is False
@@ -230,14 +220,14 @@ def test_restating_the_students_own_words_is_not_withheld(posed, records):
     """Served mode's provenance rule: a run copied from what the student wrote
     (and reaching past the key) reveals nothing they do not already have."""
     note = "My note: the base case returns 1 when n equals 0, which ends the recursion."
-    guard = open_guard("u1", surface="note_summary", texts=[note], active=True)
+    guard = open_guard("u1", surface="note_summary", texts=[note])
     assert guard.screen("The note says the base case returns 1 when n equals 0.") is True
     records.help.assert_not_called()
 
 
 def test_unreadable_posed_items_serve_under_one_unscanned_marker(records):
     with patch("services.loop.posed.posed_items", return_value=None):
-        guard = open_guard("u1", surface="note_chat", texts=[PASTE], active=True)
+        guard = open_guard("u1", surface="note_chat", texts=[PASTE])
         assert not guard.refused and guard.unreadable
         assert guard.screen(LEAKING_REPLY) is True
         assert guard.screen("again") is True
@@ -251,7 +241,7 @@ def test_unreadable_posed_items_serve_under_one_unscanned_marker(records):
 def test_items_beyond_the_window_mark_the_edge_only_when_text_is_served(records):
     edge = datetime(2026, 11, 1, tzinfo=timezone.utc)
     with patch("services.loop.posed.posed_items", return_value=([(ITEM, POSED)], edge)):
-        guard = open_guard("u1", surface="flashcards", texts=["topic"], active=True)
+        guard = open_guard("u1", surface="flashcards", texts=["topic"])
         assert guard.screen_each([LEAKING_REPLY]) == [False]
         records.unscanned.assert_not_called()  # nothing was served
         assert guard.screen("A clean card.") is True
@@ -298,49 +288,6 @@ def test_the_409_details_are_toast_prose(detail):
     assert "learning check" in detail and "counts as helped" in detail
 
 
-def test_an_inactive_guard_loads_no_pkg06_module():
-    """The inertness sanction (tests/test_learning_zpd_policy.py): the guard
-    reaches the PKG-06 layer only on an ACTIVE guard. In a clean interpreter,
-    importing it and running a whole inactive request (the kill switch) loads
-    neither learning.leak nor learning.zpd_events."""
-    import os
-    import pathlib
-    import subprocess
-    import sys
-
-    env = {
-        k: v for k, v in os.environ.items() if k not in ("GEMINI_API_KEY", "LEARNING_LOOP_ENABLED")
-    }
-    env.update(
-        {
-            "ENCRYPTION_KEY": "0" * 64,
-            "APP_ENV": "test",
-            "SUPABASE_URL": "https://dummy.supabase.co",
-            "SUPABASE_SERVICE_KEY": "dummy-service-key",
-            "SESSION_SECRET": "dummy-session-secret",
-        }
-    )
-    program = (
-        "import dotenv; dotenv.load_dotenv = lambda *a, **k: False\n"
-        "import sys\n"
-        "from services import integrity_guard as g\n"
-        "guard = g.open_guard('u1', surface='note_chat', texts=['What stops factorial(0)?'], active=False)\n"
-        "assert not guard.refused and guard.screen('The base case returns 1') is True\n"
-        "assert guard.screen_each(['a', 'b'], own=guard.own_text) == [True, True]\n"
-        "print('LOADED=' + ','.join(sorted(m for m in sys.modules if m in (\n"
-        "    'learning.leak', 'learning.zpd_events', 'learning.served_scan', 'learning.stem_match',\n"
-        "    'routes.learn_loop', 'services.loop.posed'))))\n"
-    )
-    proc = subprocess.run(
-        [sys.executable, "-c", program],
-        cwd=pathlib.Path(__file__).resolve().parents[1],
-        env=env,
-        capture_output=True,
-        text=True,
-        timeout=120,
-    )
-    assert proc.returncode == 0, proc.stderr
-    assert proc.stdout.strip() == "LOADED=", proc.stdout
 
 
 def test_the_notes_chat_agents_graph_writes_are_screened(posed, records):
@@ -354,7 +301,7 @@ def test_the_notes_chat_agents_graph_writes_are_screened(posed, records):
     from agents.tools.graph import GraphUpdateInput, apply_graph_update_tool
 
     guard = open_guard(
-        "u2", surface="note_chat", texts=["My note: recursion uses frames."], active=True
+        "u2", surface="note_chat", texts=["My note: recursion uses frames."]
     )
     applied: list = []
 
@@ -387,7 +334,6 @@ def test_the_notes_chat_agents_graph_writes_are_screened(posed, records):
         "u2",
         surface="note_chat",
         texts=["Each call pushes a frame on the call stack."],
-        active=True,
     )
     run(own)
     filed = applied.pop()
@@ -403,7 +349,7 @@ def test_the_ledger_source_and_surfaces_are_declared():
 
     assert integrity_guard.SOURCE in help_ledger.SOURCES
     with pytest.raises(ValueError):
-        open_guard("u1", surface="study_guide", texts=[], active=True)
+        open_guard("u1", surface="study_guide", texts=[])
 
 
 # ── the notes chat (/api/notes/{id}/chat) ────────────────────────────────────
@@ -457,32 +403,6 @@ def test_another_students_items_never_match(posed, records):
     records.help.assert_not_called()
 
 
-def test_the_kill_switch_turns_the_guard_off(posed, records):
-    with patch("routes.notes.learning_loop_for_request", return_value=False) as gate:
-        r, run = _note_chat(PASTE, reply=LEAKING_REPLY)
-    assert r.json() == {"reply": LEAKING_REPLY, "degraded": False}
-    gate.assert_called_once_with("u1")
-    posed.assert_not_called()
-    records.help.assert_not_called()
-
-
-@pytest.mark.parametrize("loop_off", ["kill_switch", "flag_off"])
-def test_the_real_gate_turns_the_guard_off_both_ways(posed, records, monkeypatch, loop_off):
-    """The real gate, not a patched one: the env kill switch, or the student's
-    `learning_loop` flag off under an open switch — either way no posed-item
-    scan, nothing refused or withheld, no help row."""
-    import config
-
-    if loop_off == "kill_switch":
-        monkeypatch.setattr(config, "LEARNING_LOOP_ENABLED", False)
-    else:
-        monkeypatch.setenv("SAPLING_FLAG_LEARNING_LOOP", "off")
-    r, run = _note_chat(PASTE, reply=LEAKING_REPLY)
-    assert r.json() == {"reply": LEAKING_REPLY, "degraded": False}
-    posed.assert_not_called()
-    records.help.assert_not_called()
-
-
 def test_the_agent_reads_the_screened_note_snapshot(posed, records):
     """The route hands the agent the note it screened (deps.note), and
     read_active_note serves it without reading the note again — an edit landing
@@ -520,14 +440,14 @@ def test_the_agent_reads_the_screened_note_snapshot(posed, records):
 
 
 def test_note_chat_instructions_carry_the_integrity_rule():
-    """(g) defence in depth, on a loop run only (#866 Z26: the static system
-    prompt is the pre-loop one; tests/test_note_chat_loop_gate.py)."""
+    """(g) defence in depth: per-run instructions on every route run; the
+    agent's static system prompt carries none of it."""
     from agents.note_chat import _PROMPT, integrity_run_args
 
-    rule = integrity_run_args(True)["instructions"]
+    rule = integrity_run_args()["instructions"]
     assert "ACADEMIC INTEGRITY" in rule
     assert "learning session" in rule and "one step at a time" in rule
-    assert "ACADEMIC INTEGRITY" not in _PROMPT and integrity_run_args(False) == {}
+    assert "ACADEMIC INTEGRITY" not in _PROMPT
 
 
 # ── summarize and extract-concepts ───────────────────────────────────────────

@@ -22,7 +22,7 @@ _HOUR = 60 * 60
 
 # ── AI tutor (routes/learn.py) ──────────────────────────────────────────────
 
-#: Tutor turns — /chat, /chat/stream, /action, /mode-switch share one budget.
+#: Tutor turns — /chat, /chat/stream and the loop's turn routes share one budget.
 #: A fast typist sends a turn every few seconds; 20 a minute is far past that.
 TUTOR_TURN = abuse_limit(
     "tutor-turn", limit=20, window_sec=_MINUTE,

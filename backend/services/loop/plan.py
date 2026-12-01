@@ -13,7 +13,6 @@ from learning.params import BKT_L0, PLAN_ORDER
 from models import PlanApproveBody
 from services import events_service
 
-from services.loop.flags import _prequestion_on
 from services.loop.state import (
     _gate,
     _load_loop_state,
@@ -34,7 +33,7 @@ from services.loop.planning import (
     _require_phase,
     _update_if_changed,
 )
-from services.loop.pose import _NO_POSE, _pose_prequestion, _posed_prequestion
+from services.loop.pose import _pose_prequestion, _posed_prequestion
 
 #: Every module of the package logs as the route always did (the ops-log
 #: mirror and the tests key on this logger name).
@@ -155,8 +154,7 @@ def plan_approve(body: PlanApproveBody, request: Request) -> dict:
     chosen = list(body.concept_ids)
     out: dict = {}
     # spec §13 A138: the first concept's segment starts here — its prequestion
-    # is posed (or skipped) in the approval's own write; flag read once
-    pq_on = _prequestion_on(body.user_id)
+    # is posed (or skipped) in the approval's own write
 
     def approve(doc: dict) -> None:
         _require_phase(doc, "plan")
@@ -195,7 +193,7 @@ def plan_approve(body: PlanApproveBody, request: Request) -> dict:
         doc["teach_turns"] = 0
         doc["concept_checks"] = 0
         doc["phase"] = "teach"
-        out["pose"] = _pose_prequestion(body.user_id, course_id, doc, now=_now_s()) if pq_on else _NO_POSE
+        out["pose"] = _pose_prequestion(body.user_id, course_id, doc, now=_now_s())
 
     _update_loop_state(body.session_id, approve, require_open=bool(snapshot.get("goal")))
     prequestion = _posed_prequestion(body.user_id, body.session_id, _request_id(request), out["pose"])

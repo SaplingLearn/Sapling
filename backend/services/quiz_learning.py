@@ -1,5 +1,5 @@
-"""The quiz in the learning system: the reads and model calls behind the five
-quiz flags (learning loop spec §13 A143-A147). The decisions are pure and live
+"""The quiz in the learning system: its reads and model calls (learning loop
+spec §13 A143-A147). The decisions are pure and live
 in learning/quiz_plan.py and learning/quiz_gates.py; this module reads the
 student's state for them, runs the item checks, and writes misconceptions.
 
@@ -33,8 +33,6 @@ import httpx
 from db.connection import page_all, pg_quote_value, table
 from db.scope import runs_as_service
 from learning import item_keys, quiz_gates, quiz_plan
-from learning.gate import LEARNING_LOOP_FLAG
-from learning.gate import learning_loop_for_request
 from learning.evidence import PREREQ_RELATIONSHIP_TYPE
 from learning.learner_state import planning_p, read_states
 from learning.params import (
@@ -45,40 +43,11 @@ from learning.params import (
     RUNG_NO_CREDIT_MIN,
 )
 from services import events_service, prompt_dimensions
-from services.feature_flags import flag_on
 
 logger = logging.getLogger("sapling.quiz_learning")
 
-#: The five flags (services/feature_flags.py REGISTRY).
-CONCEPT_PLAN_FLAG = "quiz_concept_plan"
-PLANNED_QUESTIONS_FLAG = "quiz_planned_questions"
-ITEM_GATES_FLAG = "quiz_item_gates"
-MISCONCEPTIONS_FLAG = "quiz_misconceptions"
-RESULTS_ROUTING_FLAG = "quiz_results_routing"
 #: Decimal places of p_known on the wire (the concept plan and learner-next).
 P_KNOWN_WIRE_DIGITS = 4
-
-
-
-def quiz_flags(user_id: str | None, *keys: str) -> tuple[bool, ...]:
-    """The quiz learning flags `keys` for this student, resolved once for the
-    request (a route-entry helper: the routes call it first thing, in the
-    threadpool). Each is on only when the learning loop is on for the student
-    too — the env kill switch, then their `learning_loop` flag — and that gate
-    is read first: off, no quiz flag is read and every answer is False, so the
-    quiz is the pre-loop quiz (tests/test_quiz_learning_flags_off.py)."""
-    if not learning_loop_for_request(user_id):
-        return tuple(False for _ in keys)
-    return tuple(flag_on(key, user_id) for key in keys)
-
-
-def stated_confidence_on(user_id: str | None) -> bool:
-    """A132's "How sure are you?" has no flag of its own: it is the learning
-    system's, asked for and kept only while the loop is on for the student
-    (owner decision 2026-11-18, #866 K46). `quiz_flags` on the loop's own flag:
-    the gate first, so the kill switch reads nothing."""
-    (on,) = quiz_flags(user_id, LEARNING_LOOP_FLAG)
-    return on
 
 
 #: The model slot every quiz check runs on (agents/_providers.py).
@@ -246,12 +215,12 @@ def concept_plan(user_id: str, course_id: str | None = None, now: datetime | Non
 @dataclass(frozen=True)
 class PrereqGuidance:
     """What `/generate` should pose, and the session banner when a requested
-    concept waits on a weak prerequisite (`quiz_concept_plan`).
+    concept waits on a weak prerequisite.
 
     `pose_node_id` is the concept the attempt is written under (the weak
     parent when redirected, else the request). `banner` is the wire block the
     question screen renders; None when there is nothing to say (ready, or no
-    edges — upload graphs without `upload_prereq_edges`)."""
+    prerequisite edges)."""
 
     pose_node_id: str
     banner: dict | None  # prereq_id/name, dependent_id/name, course_id, redirected
@@ -259,8 +228,7 @@ class PrereqGuidance:
 
 def prereq_guidance(user_id: str, requested_node_id: str, course_id: str | None) -> PrereqGuidance | None:
     """W7.6: Learn's fringe/repair preference for one generate. None on a
-    failed read (caller keeps the request as-is); never raises. Call only
-    when `quiz_concept_plan` is on for the student (`quiz_flags`)."""
+    failed read (caller keeps the request as-is); never raises."""
     try:
         nodes = _nodes(user_id, course_id)
         by_id = {n.id: n for n in nodes}
@@ -648,7 +616,7 @@ def record_generation_dimensions(plan: GenerationPlan | None, gate) -> None:
 
 
 def ungated_practice(questions: Iterable[dict]) -> None:
-    """A145: under the gates flag, a question that reaches an attempt without
+    """A145: a question that reaches an attempt without
     a gate of its own (a re-served one stored before the gates) is served as
     practice — never evidence — rather than checked again."""
     for question in questions:

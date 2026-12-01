@@ -16,9 +16,7 @@ response: the integrity guard never opens, so a student in crisis is never
 answered with an integrity refusal, and no posed-items read is made.
 
 Moved out of routes/notes.py with the #118 layout (spec §13 A149), which keeps
-every route file at 600 lines or fewer. The route still evaluates the
-learning-loop gate (owner decision 00: only routes/ reads it) and maps a
-refusal to its 409.
+every route file at 600 lines or fewer. The route maps a refusal to its 409.
 """
 from __future__ import annotations
 
@@ -44,17 +42,15 @@ def note_chat_texts(message: str, note: dict) -> tuple[str | None, ...]:
 
 
 async def open_note_guard(
-    user_id: str, surface: str, texts: Iterable[str | None], *, active: bool
+    user_id: str, surface: str, texts: Iterable[str | None]
 ) -> integrity_guard.Guard:
     """Spec §13 A125: the request's integrity guard — ONE read of the student's
     posed items and the pre-call check of everything the model will read that
-    the student wrote, off the event loop (the reads are DB calls). `active` is
-    the route-entry gate: off with the loop (the kill switch)."""
+    the student wrote, off the event loop (the reads are DB calls)."""
     return await asyncio.to_thread(
         integrity_guard.open_guard,
         user_id,
         surface=surface,
         texts=list(texts),
-        active=active,
         request_id=current_request_id(),
     )

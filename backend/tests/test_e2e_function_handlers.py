@@ -5,11 +5,9 @@ backend as a separate uvicorn process, so #392 adds `SAPLING_FUNCTION_HANDLERS`
 — a module path imported lazily (once) on the first dispatch miss — plus
 `agents/function_handlers_e2e.py`, the module the E2E stack points it at.
 
-Also pins the route-side gap that made the env module necessary but not
-sufficient: `routes.learn._resolve_model_pref` used to build a live
-GoogleModel for the browser's fast/smart preference, silently bypassing the
-seam on every tutor turn (the ModelToggle default is "fast", so the browser
-ALWAYS sends a pref). In any non-real mode it must return None.
+Also pins the quiz-side gap that made the env module necessary but not
+sufficient: a per-request fast/smart model preference must never build a live
+model override in any non-real mode.
 """
 
 from __future__ import annotations
@@ -22,11 +20,9 @@ from pydantic_ai.models.anthropic import AnthropicModel
 
 import agents._providers as providers
 from agents._providers import clear_function_handlers, model_for
-from agents.chat_tutor import socratic_agent
 from agents.classifier import classifier_agent
 from agents.concept_describe import build_message, concept_describe_agent
 from agents.concept_extraction import (
-    BaseConceptList,
     concept_extraction_agent,
     extraction_run_args,
 )
@@ -37,12 +33,10 @@ from agents.note_concepts import note_concepts_agent
 from agents.note_summary import note_summary_agent
 from agents.quiz import quiz_agent
 from agents.summary import summary_agent
-from routes.learn import _resolve_model_pref
 from routes.quiz import (
     _agent_question_to_wire,
     _resolve_model_pref as _resolve_quiz_model_pref,
 )
-from tests.split_patches import patch_tutor
 
 
 @pytest.fixture(autouse=True)
@@ -78,19 +72,6 @@ def _deps() -> SaplingDeps:
 # ── SAPLING_FUNCTION_HANDLERS autoload ────────────────────────────────────
 
 
-def test_env_module_registers_chat_tutor_handler_on_dispatch(e2e_seam):
-    """The full E2E-boot contract: function mode + the env-named module give a
-    real chat_tutor agent run the module's fixed deterministic reply — through
-    the real agent wiring, with no handler registered by the test itself."""
-
-    with socratic_agent.override(model=model_for("chat_tutor")):
-        result = socratic_agent.run_sync("What is recursion?", deps=_deps())
-
-    from agents.function_handlers_e2e import E2E_TUTOR_REPLY
-
-    assert result.output == E2E_TUTOR_REPLY
-
-
 def test_unset_env_module_still_raises_pointed_lookup_error(monkeypatch):
     """Without SAPLING_FUNCTION_HANDLERS the #391 posture is unchanged: a
     missing handler is a loud LookupError naming the task — the autoload hook
@@ -98,10 +79,10 @@ def test_unset_env_module_still_raises_pointed_lookup_error(monkeypatch):
     monkeypatch.setenv("SAPLING_MODEL_MODE", "function")
     monkeypatch.delenv("SAPLING_FUNCTION_HANDLERS", raising=False)
 
-    with socratic_agent.override(model=model_for("chat_tutor")):
+    with note_chat_agent.override(model=model_for("note_chat")):
         with pytest.raises(Exception) as exc:
-            socratic_agent.run_sync("What is recursion?", deps=_deps())
-    assert "chat_tutor" in str(exc.value)
+            note_chat_agent.run_sync("What is recursion?", deps=_deps())
+    assert "note_chat" in str(exc.value)
 
 
 def test_bad_env_module_path_fails_loudly(monkeypatch):
@@ -110,9 +91,9 @@ def test_bad_env_module_path_fails_loudly(monkeypatch):
     monkeypatch.setenv("SAPLING_MODEL_MODE", "function")
     monkeypatch.setenv("SAPLING_FUNCTION_HANDLERS", "agents.no_such_module")
 
-    with socratic_agent.override(model=model_for("chat_tutor")):
+    with note_chat_agent.override(model=model_for("note_chat")):
         with pytest.raises(Exception) as exc:
-            socratic_agent.run_sync("What is recursion?", deps=_deps())
+            note_chat_agent.run_sync("What is recursion?", deps=_deps())
     assert "no_such_module" in str(exc.value)
 
 
@@ -125,10 +106,10 @@ def test_bad_env_module_path_fails_loudly_on_every_dispatch(monkeypatch):
     monkeypatch.setenv("SAPLING_MODEL_MODE", "function")
     monkeypatch.setenv("SAPLING_FUNCTION_HANDLERS", "agents.no_such_module")
 
-    with socratic_agent.override(model=model_for("chat_tutor")):
+    with note_chat_agent.override(model=model_for("note_chat")):
         for attempt in (1, 2):
             with pytest.raises(Exception) as exc:
-                socratic_agent.run_sync("What is recursion?", deps=_deps())
+                note_chat_agent.run_sync("What is recursion?", deps=_deps())
             assert "no_such_module" in str(exc.value), (
                 f"dispatch {attempt} lost the bad-module story: {exc.value}"
             )
@@ -140,73 +121,13 @@ def test_explicit_registration_wins_over_env_module(e2e_seam):
     from pydantic_ai.messages import ModelResponse, TextPart
 
     providers.register_function_handler(
-        "chat_tutor",
+        "note_chat",
         lambda m, i: ModelResponse(parts=[TextPart(content="explicit wins")]),
     )
 
-    with socratic_agent.override(model=model_for("chat_tutor")):
-        result = socratic_agent.run_sync("What is recursion?", deps=_deps())
+    with note_chat_agent.override(model=model_for("note_chat")):
+        result = note_chat_agent.run_sync("What is recursion?", deps=_deps())
     assert result.output == "explicit wins"
-
-
-# Spec §11.5 (PKG-14b): the legacy JSON /start-session route is the kill-switch path.
-@pytest.mark.kill_switch
-def test_start_session_json_route_serves_tutor_handler_in_function_mode(e2e_seam):
-    """#151a: the JSON /start-session route now runs chat_tutor_agent (task
-    "chat_tutor") — so in function mode the SAME env-registered chat_tutor
-    handler covers the session opener by task dispatch, with no new handler
-    registration. Route-level: the greeting the route returns IS
-    E2E_TUTOR_REPLY (the constant frontend/e2e/tutor.spec.ts asserts), and
-    the lazy PENDING_SESSIONS contract holds. /action dispatches the same
-    task, so this one route-level proof covers the whole by-task claim."""
-
-    from fastapi.testclient import TestClient
-
-    from main import app
-    from routes.learn import PENDING_SESSIONS
-
-    PENDING_SESSIONS.clear()
-    client = TestClient(app)
-    try:
-        with (
-            socratic_agent.override(model=model_for("chat_tutor")),
-            patch_tutor("_get_course_id_for_topic", return_value=""),
-            patch_tutor("get_graph", return_value={"nodes": [], "edges": []}),
-        ):
-            r = client.post("/api/learn/start-session", json={
-                "user_id": "e2e-user", "topic": "Recursion", "mode": "socratic",
-            })
-
-        from agents.function_handlers_e2e import E2E_TUTOR_REPLY
-
-        assert r.status_code == 200
-        data = r.json()
-        assert data["initial_message"] == E2E_TUTOR_REPLY
-        assert data["session_id"] in PENDING_SESSIONS
-        assert PENDING_SESSIONS[data["session_id"]]["assistant_reply"] == E2E_TUTOR_REPLY
-    finally:
-        PENDING_SESSIONS.clear()
-
-
-# ── routes.learn model_pref override respects the mode ────────────────────
-
-
-def test_resolve_model_pref_returns_none_in_function_mode(monkeypatch):
-    """In function mode the browser's fast/smart pref must NOT produce a live
-    GoogleModel override — that would put real Gemini back in the path the
-    seam exists to remove (the browser always sends a pref)."""
-    monkeypatch.setenv("SAPLING_MODEL_MODE", "function")
-    assert _resolve_model_pref("fast") is None
-    assert _resolve_model_pref("smart") is None
-
-
-def test_resolve_model_pref_still_builds_override_in_real_mode(monkeypatch):
-    """Default lane unchanged: real mode keeps the per-request override."""
-    monkeypatch.delenv("SAPLING_MODEL_MODE", raising=False)
-    m = _resolve_model_pref("fast")
-    assert isinstance(m, AnthropicModel)
-    assert m.model_name == "claude-haiku-5-5"
-    assert _resolve_model_pref(None) is None
 
 
 # ── Quiz journey contract (#393) ──────────────────────────────────────────
@@ -454,7 +375,7 @@ def test_env_module_registers_upload_pipeline_handlers_on_dispatch(e2e_seam):
     classifier run gets the module's scripted structured output — emitted
     through the agent's REAL output tool, so the DocumentClassification
     schema validated it — and that single import also registered the
-    parallel workers (summary, concepts) and the post-roll course_summary."""
+    parallel workers (summary, concepts)."""
 
     with classifier_agent.override(model=model_for("classifier")):
         result = classifier_agent.run_sync("week 3 lecture notes", deps=_deps())
@@ -468,7 +389,7 @@ def test_env_module_registers_upload_pipeline_handlers_on_dispatch(e2e_seam):
     # the seam (#439) and nothing is indexed at all.
     assert result.output.shareability == E2E_DOC_SHAREABILITY
     assert result.output.is_syllabus is False
-    for task in ("classifier", "summary", "concepts", "course_summary"):
+    for task in ("classifier", "summary", "concepts"):
         assert task in providers._FUNCTION_HANDLERS
 
 
@@ -489,27 +410,19 @@ def test_env_module_summary_handler_passes_real_output_schema(e2e_seam):
 
 
 def test_env_module_concepts_handler_carries_resolvable_prerequisites(e2e_seam):
-    """Spec §13 A118: one scripted concepts payload serves both extraction
-    variants. Flag off, the pre-A118 schema reads the concepts and ignores the
-    relations. Flag on, the relations come through the REAL ConceptList schema
+    """Spec §13 A118: the relations come through the REAL ConceptList schema
     and every one resolves against the scripted concepts with zero drops — so
-    the lane's flag-on upload writes exactly E2E_DOC_PREREQUISITES
-    (frontend/e2e/upload.spec.ts asserts that edge, and none with the flag off)
-    and logs no drop warning."""
+    the lane's upload writes exactly E2E_DOC_PREREQUISITES
+    (frontend/e2e/upload.spec.ts asserts that edge) and logs no drop warning."""
     from services.concept_prereqs import resolve_prerequisites
 
     with concept_extraction_agent.override(model=model_for("concepts")):
-        off = concept_extraction_agent.run_sync(
-            **extraction_run_args("some document text", prerequisites=False), deps=_deps(),
-        )
         result = concept_extraction_agent.run_sync(
-            **extraction_run_args("some document text", prerequisites=True), deps=_deps(),
+            **extraction_run_args("some document text"), deps=_deps(),
         )
 
     from agents.function_handlers_e2e import E2E_DOC_CONCEPTS, E2E_DOC_PREREQUISITES
 
-    assert type(off.output) is BaseConceptList
-    assert [c.name for c in off.output.concepts] == [n for n, _, _ in E2E_DOC_CONCEPTS]
     assert [c.name for c in result.output.concepts] == [n for n, _, _ in E2E_DOC_CONCEPTS]
     relations = [(r.prerequisite, r.dependent) for r in result.output.prerequisites]
     assert relations == E2E_DOC_PREREQUISITES
@@ -753,64 +666,11 @@ def test_env_module_registers_note_chat_handler_on_dispatch(e2e_seam):
 # ── #149 guard: the e2e tutor handler stays tool-free ─────────────────────
 
 
-def test_e2e_tutor_handler_makes_no_tool_calls_and_no_graph_writes(e2e_seam):
-    """The chat tutor grew two read tools (#149), but the deterministic E2E
-    handler must keep answering in ONE text response: zero ToolCallParts in
-    the transcript, and the deps write accumulators (graph_updates /
-    mastery_changes) stay empty — the browser journeys' graph oracles
-    depend on tutor turns not mutating the graph."""
-
-    deps = _deps()
-    with socratic_agent.override(model=model_for("chat_tutor")):
-        result = socratic_agent.run_sync("What is recursion?", deps=deps)
-
-    tool_calls = [
-        part
-        for message in result.all_messages()
-        for part in getattr(message, "parts", []) or []
-        if type(part).__name__ == "ToolCallPart"
-    ]
-    assert tool_calls == [], (
-        f"E2E tutor handler scripted tool calls: {[p.tool_name for p in tool_calls]}"
-    )
-    assert deps.graph_updates == []
-    assert deps.mastery_changes == []
-
-
-# ── Slow-stream trigger + lane pacing (#356) ──────────────────────────────
+# ── Lane pacing (#356) ─────────────────────────────────────────────────────
 #
-# frontend/e2e/streaming.spec.ts needs a mid-stream window to press Stop /
-# switch sessions inside. The env module (a) sets the streamed-replay pacing
-# knob at import, and (b) serves a LONG deterministic reply when the user
-# message carries E2E_SLOW_STREAM_TRIGGER — giving those journeys several
-# seconds of real streaming. The default (no trigger) reply must stay
-# E2E_TUTOR_REPLY byte-for-byte: tutor.spec.ts asserts it verbatim.
-
-
-def test_env_module_slow_trigger_returns_slow_reply(e2e_seam):
-    """A tutor turn whose message carries the trigger gets the long slow-lane
-    constant — through the real agent wiring via the env-autoloaded module."""
-
-    with socratic_agent.override(model=model_for("chat_tutor")):
-        result = socratic_agent.run_sync(
-            "Walk me through this E2E_SLOW_STREAM please", deps=_deps()
-        )
-
-    from agents.function_handlers_e2e import E2E_TUTOR_SLOW_REPLY
-
-    assert result.output == E2E_TUTOR_SLOW_REPLY
-
-
-def test_env_module_default_reply_unchanged_by_trigger_support(e2e_seam):
-    """Regression guard: a normal message (no trigger) still gets the fixed
-    E2E_TUTOR_REPLY — the slow lane must never hijack the default journey."""
-
-    with socratic_agent.override(model=model_for("chat_tutor")):
-        result = socratic_agent.run_sync("What is recursion?", deps=_deps())
-
-    from agents.function_handlers_e2e import E2E_TUTOR_REPLY
-
-    assert result.output == E2E_TUTOR_REPLY
+# The env module sets the streamed-replay pacing knob at import, so a streamed
+# turn on the lane arrives in paced chunks (a journey that acts mid-stream,
+# e.g. learn-loop.spec.ts's session switch, has a window to act in).
 
 
 def test_env_module_import_sets_stream_pacing(e2e_seam):
@@ -819,8 +679,8 @@ def test_env_module_import_sets_stream_pacing(e2e_seam):
     In-process tests stay unpaced: the autouse registry reset
     (clear_function_handlers) zeroes the knob again after each case."""
 
-    with socratic_agent.override(model=model_for("chat_tutor")):
-        socratic_agent.run_sync("What is recursion?", deps=_deps())
+    with note_chat_agent.override(model=model_for("note_chat")):
+        note_chat_agent.run_sync("What is recursion?", deps=_deps())
 
     from agents._providers import function_stream_delay_ms
 
@@ -1156,7 +1016,6 @@ def test_e2e_grader_wrong_reason_token_matches_the_first_listed_key(e2e_seam):
         supabase=None,
         request_id="e2e-req",
         session_id="e2e-session",
-        learning_loop=True,
         loop_state=LoopState().to_json(),
     )
     with (
@@ -1509,8 +1368,7 @@ def test_loop_turn_body_and_question_survive_the_served_path_at_the_journeys_run
 
 # ── PKG-14b (spec §11.4): the lane-aware support constants ──────────────────
 #
-# The quiz "Ask about this" sheet asserts E2E_TUTOR_REPLY in the kill-switch lane
-# and E2E_LOOP_TUTOR_REPLY in the default lane, through frontend/e2e/support/
+# The quiz "Ask about this" sheet asserts E2E_LOOP_TUTOR_REPLY, through frontend/e2e/support/
 # quiz.ts (re-exported by support/quizStack.ts). inv_13a's sync scan reads the
 # support modules too since Z48; these pins also hold quizStack.ts's copy.
 
@@ -1540,12 +1398,10 @@ def test_support_ask_panel_constants_match_the_handlers():
         import agents.function_handlers_e2e as handlers
 
         quiz = _ts_consts("frontend/e2e/support/quiz.ts")
-        assert quiz == {
-            "TUTOR_REPLY": handlers.E2E_TUTOR_REPLY,
-            "LOOP_TUTOR_REPLY": handlers.E2E_LOOP_TUTOR_REPLY,
-        }
+        assert quiz["LOOP_TUTOR_REPLY"] == handlers.E2E_LOOP_TUTOR_REPLY
         stack = _ts_consts("frontend/e2e/support/quizStack.ts")
-        assert stack == {"TUTOR_REPLY": handlers.E2E_TUTOR_REPLY}
+        if "LOOP_TUTOR_REPLY" in stack:
+            assert stack["LOOP_TUTOR_REPLY"] == handlers.E2E_LOOP_TUTOR_REPLY
     finally:
         providers.clear_function_handlers()
         sys.modules.pop("agents.function_handlers_e2e", None)

@@ -17,7 +17,6 @@ from agents.deps import SaplingDeps
 from agents.document import DocumentProcessingResult
 from services import document_jobs, document_pipeline, events_service
 from services.agent_events import SaplingEvent, sapling_event_to_sse
-from services.concept_prereqs import upload_prereqs_on
 from services.documents.page_count import page_count_of
 from services.documents.persistence import (
     _existing_doc_by_request_id,
@@ -178,15 +177,9 @@ async def upload_event_stream(
         # classify -> summary/concepts(/syllabus) in parallel -> graph
         # merge, each boundary relayed as its progress events (#835: the
         # same steps and events a queued upload's worker records).
-        # Spec §13 A118: upload_prereq_edges, resolved ONCE for this upload
-        # and this student. It picks the extraction variant and gates the
-        # edge write after the merge (agents.document). Off: the pre-A118
-        # request, and no read of the course's concepts. Threaded: a cold
-        # flag cache reads.
-        prereqs_on = await asyncio.to_thread(upload_prereqs_on, user_id)
         final_output: DocumentProcessingResult | None = None
         async with aclosing(document_pipeline.run_document_agents(
-            extracted_text, deps, prerequisites=prereqs_on,
+            extracted_text, deps,
         )) as steps:
             async for step in steps:
                 for ev in document_pipeline.step_events(step):

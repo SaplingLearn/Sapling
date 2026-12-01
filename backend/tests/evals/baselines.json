@@ -1,13 +1,4 @@
 {
-  "chat_tutor": {
-    "ExpositoryHasStructureEvaluator": 0.875,
-    "GraphToolUsedEvaluator": 1.0,
-    "GroundedConceptEvaluator": 0.875,
-    "NoToolMisuseEvaluator": 1.0,
-    "NonEmptyEvaluator": 1.0,
-    "SocraticEndsWithQuestionEvaluator": 1.0,
-    "TeachBackProbesEvaluator": 1.0
-  },
   "check_items": {
     "CitesChunkEvaluator": 0.990741,
     "ConceptsCoveredEvaluator": 1.0,

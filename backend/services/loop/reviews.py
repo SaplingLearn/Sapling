@@ -23,13 +23,11 @@ from models import ReviewAnswerBody
 from services import ai_budget, crisis_support
 from services.academics import user_offering_ids_for_course
 from services.check_item_service import get_check_item
-from services import varied_practice
 
 from services.loop.constants import _ALREADY_GRADED, _SESSION_MISMATCH, _WITHDRAWN_ITEM
 from services.loop.state import (
     _agate,
     _gate,
-    _gate_value,
     _item_like,
     _request_id,
     _require_answer_fields,
@@ -41,8 +39,7 @@ from services.loop.reveals import _ledger, _refloor, _reveal_floor
 
 
 # ── PKG-12: the daily review queue (spec §3.2, §3.5, §5; A16, A20, A22, A23, A33, A52) ──
-# Every review route is require_self + the gate (`_gate`, 404 when the loop is off,
-# before any read). The review session (a `sessions` row with mode 'review', one per
+# Every review route is require_self first (`_gate`, before any read). The review session (a `sessions` row with mode 'review', one per
 # user, course and the student's local day — the client's `tz_offset_min`, #866 K17)
 # is keyed on the requesting user, and a row of another
 # student's is a 403. No review route gates on the tutor budget level: the only budget
@@ -111,7 +108,7 @@ def _pause_scope(user_id: str, paused: int) -> dict:
 
 
 def _review_deps(
-    user_id: str, course_id: str | None, session_id: str, request_id: str, loop_on: bool
+    user_id: str, course_id: str | None, session_id: str, request_id: str
 ) -> SaplingDeps:
     """The grader's deps, built as `_grade_submission` builds them, on the review
     session."""
@@ -122,7 +119,6 @@ def _review_deps(
         request_id=request_id,
         session_id=session_id,
         feature="loop_review",
-        learning_loop=loop_on,
     )
 
 
@@ -186,8 +182,6 @@ def review_next(
         loop_state=loop_state,
         pause_novice=lambda: _pause_novice(user_id),
         hold_checks=lambda: _grading_cap(user_id) is not None,  # #866 K16
-        # spec §13 A140: passed only when on, so a flag-off build is the plain one
-        **({"varied": True} if varied_practice.varied_on(user_id) else {}),
     )
     # the item already open for its key first: a refresh never moves on; one
     # whose last answer could not be graded after the rest (#866 K16)
@@ -231,7 +225,7 @@ async def review_answer(body: ReviewAnswerBody, request: Request) -> dict:
     write), a flashcard through PKG-11's FSRS path. The item, its node (A2) and
     its reference are re-loaded here. Grading is a claim (A52): a second submit of
     the same served item is a 409 and is never graded or written twice."""
-    loop_on = await _agate(body.user_id, request)
+    await _agate(body.user_id, request)
     # crisis support: the item stays due and ungraded (a flashcard carries no text);
     # `unavailable` is this route's "nothing was recorded, still answerable"
     if crisis := await crisis_support.screen_async(
@@ -252,7 +246,7 @@ async def review_answer(body: ReviewAnswerBody, request: Request) -> dict:
     check = card_row = deps = node_id = None
     if body.kind == "check":
         check, node_id = await _load_review_check(body)
-        deps = _review_deps(body.user_id, body.course_id, sid, _request_id(request), loop_on)
+        deps = _review_deps(body.user_id, body.course_id, sid, _request_id(request))
     else:
         card_row = await _load_review_card(body)
     item = await _review_item_for(body, check, node_id, card_row, now)
@@ -262,8 +256,6 @@ async def review_answer(body: ReviewAnswerBody, request: Request) -> dict:
         operation_id = await asyncio.to_thread(
             review.claim_item, sid, review.sr_key(item), item.id, claim, now
         )
-        # spec §13 A140: the interleave's anchor records the graded difficulty
-        varied = {"varied": True} if await asyncio.to_thread(varied_practice.varied_on, body.user_id) else {}
         # A88/A93: an item with recorded help anywhere has no unassisted credit
         review_floor = await _review_floor(body.user_id, check, loop_state, item)
         outcome = await review.grade_review(
@@ -285,7 +277,6 @@ async def review_answer(body: ReviewAnswerBody, request: Request) -> dict:
             claim=claim,
             # #866 review A4: the serving's evidence identity, kept across a released claim
             operation_id=operation_id,
-            **varied,
             max_rung=review_floor,
             # A93: re-read inside the claim, right before the one write
             refloor=(
@@ -448,11 +439,3 @@ def review_summary(
     return body
 
 
-def review_active(request: Request, user_id: str) -> dict:
-    """The frontend's cheap loop probe (`getLoopStatus`): `{active}` — the gate's
-    answer, 200 either way (PKG-13 reopen). It is the one loop route that does not
-    404 when the gate is off: its job IS to answer the gate, and a 404 made every
-    legacy student's /learn and /study visit log an `error.4xx` event. Still
-    require_self first (403). Builds nothing (PKG-07's GET /status needs a loop
-    session id)."""
-    return {"active": _gate_value(user_id, request)}

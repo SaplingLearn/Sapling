@@ -20,7 +20,7 @@ _STAGES = {
         # one llm_usage write path, events_service._warn_zero_token_usage)
         "agent_retry_observability",
     ),
-    "services.chat_stream": ("legacy_stream_usage", "structured_stream_usage"),
+    "services.chat_stream": ("structured_stream_usage",),
     "routes.learn_loop": ("loop_continuation_usage",),
 }
 _RECORDS = {

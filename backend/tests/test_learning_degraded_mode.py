@@ -773,10 +773,8 @@ def test_a_call_over_failed_index_passages_is_unsourced():
 @pytest.fixture
 def documents(monkeypatch):
     """The documents table as check_item_service writes and reads it."""
-    import config
     from services import check_item_service as svc
 
-    monkeypatch.setattr(config, "LEARNING_LOOP_ENABLED", True)
     writes: list[tuple[dict, dict]] = []
     reads: list[dict] = []
     state = {"rows": []}
@@ -830,16 +828,6 @@ def test_a_drafting_run_that_raises_records_failed_and_re_raises(documents, monk
             "doc-1", user_id="u1", course_id="c1", concept_names=["A"], flex=True
         )
     assert _statuses(documents) == ["failed"]
-
-
-def test_the_loop_off_records_nothing(documents, monkeypatch):
-    import config
-
-    monkeypatch.setattr(config, "LEARNING_LOOP_ENABLED", False)
-    documents.svc.generate_for_document(
-        "doc-1", user_id="u1", course_id="c1", concept_names=["A"], flex=True
-    )
-    assert documents.writes == []
 
 
 def test_a_status_write_that_fails_never_fails_drafting(monkeypatch, caplog):

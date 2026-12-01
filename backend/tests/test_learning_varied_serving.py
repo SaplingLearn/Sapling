@@ -162,30 +162,11 @@ def test_the_isomorph_re_ask_prefers_the_least_familiar_surface_among_equals():
 # ── A140: in-session activation ──────────────────────────────────────────────
 
 
-def test_flag_off_activation_reads_no_surface_and_picks_as_before(seams, monkeypatch):
-    from services.loop.practice import _activate_next_item
-    from services import varied_practice
-
-    surfaces = MagicMock()
-    monkeypatch.setattr("services.check_item_service.concept_surfaces", surfaces)
-    monkeypatch.setattr(varied_practice, "varied_on", lambda u: False)
-    monkeypatch.setattr(varied_practice, "multi_concept_on", lambda u: False)
-    old = _iso("qh-old")
-    new = _iso("qh-new").model_copy(update={"created_at": "2026-11-05T00:00:00+00:00"})
-    old = old.model_copy(update={"created_at": "2026-09-01T00:00:00+00:00"})
-    seams.list_items.return_value = [new, old]
-    st = _plan_state()
-    assert _activate_next_item("u1", "c1", st, now=NOW) == "qh-old"
-    surfaces.assert_not_called()
-    assert seams.select_item.call_args.kwargs["familiarity"] is None
-
-
 def test_varied_activation_prefers_the_surface_the_student_has_not_met(seams, monkeypatch):
     from services.loop.practice import _activate_next_item
     from services import varied_practice
 
-    monkeypatch.setattr(varied_practice, "varied_on", lambda u: True)
-    monkeypatch.setattr(varied_practice, "multi_concept_on", lambda u: False)
+    monkeypatch.setattr(varied_practice, "multi_concept_pick", lambda *a, **k: None)
     seen = _iso("qh-seen")
     old = _iso("qh-old").model_copy(update={"created_at": "2026-09-01T00:00:00+00:00"})
     new = _iso("qh-new").model_copy(update={"created_at": "2026-11-05T00:00:00+00:00"})
@@ -213,8 +194,7 @@ def test_a_failed_surface_read_keeps_the_plain_order(seams, monkeypatch):
     from services.loop.practice import _activate_next_item
     from services import varied_practice
 
-    monkeypatch.setattr(varied_practice, "varied_on", lambda u: True)
-    monkeypatch.setattr(varied_practice, "multi_concept_on", lambda u: False)
+    monkeypatch.setattr(varied_practice, "multi_concept_pick", lambda *a, **k: None)
     monkeypatch.setattr(
         "services.check_item_service.concept_surfaces", MagicMock(side_effect=RuntimeError("down"))
     )
@@ -227,7 +207,7 @@ def test_a_failed_surface_read_keeps_the_plain_order(seams, monkeypatch):
 # ── A140: review ─────────────────────────────────────────────────────────────
 
 
-def _review_pick(monkeypatch, pool, *, seen=(), band="develop", varied=False, surfaces=None):
+def _review_pick(monkeypatch, pool, *, seen=(), band="develop", surfaces=None):
     from learning import review
 
     monkeypatch.setattr(review, "list_items", lambda *_a: pool)
@@ -236,7 +216,7 @@ def _review_pick(monkeypatch, pool, *, seen=(), band="develop", varied=False, su
     monkeypatch.setattr(review, "reported_hashes", lambda _u: set())
     reads = MagicMock(return_value=surfaces or {})
     monkeypatch.setattr("services.check_item_service.concept_surfaces", reads)
-    selector = review._Selector("u1", served_today=set(), opened={}, varied=varied)
+    selector = review._Selector("u1", served_today=set(), opened={})
     concept = review._Concept(
         node={"id": "n1", "course_id": "c1", "concept_name": "k1"},
         row={"streak_unassisted": 0},
@@ -248,23 +228,21 @@ def _review_pick(monkeypatch, pool, *, seen=(), band="develop", varied=False, su
     return (picked.question_hash if picked is not None else None), reads
 
 
-def test_review_prefers_an_unmet_surface_in_its_fallback_pass_only_with_the_flag(monkeypatch):
-    """Every item is seen, so the fallback pass serves a seen one: with the
-    flag on, the one whose surface the student met least."""
+def test_review_prefers_an_unmet_surface_in_its_fallback_pass(monkeypatch):
+    """Every item is seen, so the fallback pass serves a seen one: the one
+    whose surface the student met least."""
     reserve = _item("f2", "free", 2)  # the post-test reserve (A23): never a review pick
     a = _item("a", "mc_reason", 2, created="2026-09-01T00:00:00+00:00")
     b = _item("b", "mc_reason", 2, created="2026-11-05T00:00:00+00:00")
     surfaces = {"a": Surface("applied", "x"), "b": None, "c": Surface("applied", "x")}
     pool = [reserve, a, b]
-    picked, reads = _review_pick(monkeypatch, pool, seen={"a", "b", "c"})
-    assert picked == "a" and not reads.called  # flag off: the oldest, nothing read
-    # with the flag: b's unknown surface (1) before a's met one (2)
-    picked, reads = _review_pick(monkeypatch, pool, seen={"a", "b", "c"}, varied=True, surfaces=surfaces)
+    # b's unknown surface (1) before a's met one (2)
+    picked, reads = _review_pick(monkeypatch, pool, seen={"a", "b", "c"}, surfaces=surfaces)
     assert picked == "b" and reads.call_args.args == ("c1", "k1")
     # a seen item's own surface is met: once b states one, both are fully met
     # (2) and the oldest serves — a re-serve never pretends to vary the cues
     surfaces["b"] = Surface("visual", "y")
-    picked, _ = _review_pick(monkeypatch, pool, seen={"a", "b", "c"}, varied=True, surfaces=surfaces)
+    picked, _ = _review_pick(monkeypatch, pool, seen={"a", "b", "c"}, surfaces=surfaces)
     assert picked == "a"
 
 
@@ -274,7 +252,7 @@ def test_review_novelty_and_difficulty_still_come_first(monkeypatch):
     seen_new_surface = _item("s", "mc_reason", 2)
     surfaces = {"u": Surface("applied", "x"), "s": Surface("visual", "y"), "z": Surface("applied", "x")}
     picked, _ = _review_pick(
-        monkeypatch, [reserve, unseen, seen_new_surface], seen={"s", "z"}, varied=True, surfaces=surfaces
+        monkeypatch, [reserve, unseen, seen_new_surface], seen={"s", "z"}, surfaces=surfaces
     )
     assert picked == "u"  # the strict pass (unseen) before any surface preference
 
@@ -309,7 +287,7 @@ def _queue(*specs):
     return out
 
 
-def _interleaved(monkeypatch, queue, last=None, *, varied):
+def _interleaved(monkeypatch, queue, last=None):
     from learning import review
 
     # a, b and c share the prerequisite parent p (siblings: confusable)
@@ -318,23 +296,16 @@ def _interleaved(monkeypatch, queue, last=None, *, varied):
     )
     monkeypatch.setattr(review, "open_for", lambda u, nodes: [])
     state = {"review": {"last_graded": last}} if last else {}
-    return [i.node_id for i in review._interleaved("u1", queue, state, varied=varied)]
-
-
-def test_the_interleave_is_a114s_with_the_flag_off(monkeypatch):
-    queue = _queue(("a", 1), ("x", 2), ("b", 2), ("y", 2), ("c", 1))
-    # A114 pulls a's sibling b (a definitional a included) right after a
-    assert _interleaved(monkeypatch, queue, varied=False) == ["a", "b", "c", "x", "y"]
+    return [i.node_id for i in review._interleaved("u1", queue, state)]
 
 
 def test_a_definitional_item_is_never_pulled_forward_nor_pulls_one(monkeypatch):
     # a (difficulty 1) heads the queue but pairs with nothing; b and c (2, 3) pair
     queue = _queue(("a", 1), ("x", 2), ("b", 2), ("y", 2), ("c", 3))
-    assert _interleaved(monkeypatch, queue, varied=True) == ["a", "x", "b", "c", "y"]
+    assert _interleaved(monkeypatch, queue) == ["a", "x", "b", "c", "y"]
     # a definitional sibling is never pulled after a non-definitional one
     queue = _queue(("b", 2), ("x", 2), ("a", 1), ("c", 2))
-    assert _interleaved(monkeypatch, queue, varied=True) == ["b", "c", "x", "a"]
-    assert _interleaved(monkeypatch, queue, varied=False) == ["b", "a", "c", "x"]
+    assert _interleaved(monkeypatch, queue) == ["b", "c", "x", "a"]
 
 
 def test_a_definitional_anchor_pulls_nothing_even_when_its_concepts_queue_item_could(monkeypatch):
@@ -344,11 +315,10 @@ def test_a_definitional_anchor_pulls_nothing_even_when_its_concepts_queue_item_c
     # pulls b
     queue = _queue(("x", 2), ("a", 2), ("b", 2))
     anchor = {"key": "a", "course_id": "c1", "difficulty": 1}
-    assert _interleaved(monkeypatch, queue, anchor, varied=True) == ["x", "a", "b"]
-    assert _interleaved(monkeypatch, queue, anchor, varied=False) == ["b", "a", "x"]
-    # an anchor graded with the flag off carries no difficulty: A114's anchor
+    assert _interleaved(monkeypatch, queue, anchor) == ["x", "a", "b"]
+    # an anchor graded before A140 carries no difficulty: A114's anchor
     plain = {"key": "a", "course_id": "c1"}
-    assert _interleaved(monkeypatch, queue, plain, varied=True) == ["b", "a", "x"]
+    assert _interleaved(monkeypatch, queue, plain) == ["b", "a", "x"]
 
 
 def test_a_definitional_queue_item_is_never_pulled_even_by_its_concepts_applied_anchor(monkeypatch):
@@ -357,8 +327,7 @@ def test_a_definitional_queue_item_is_never_pulled_even_by_its_concepts_applied_
     # a's definitional item ahead of x
     queue = _queue(("b", 2), ("x", 2), ("a", 1))
     anchor = {"key": "a", "course_id": "c1", "difficulty": 2}
-    assert _interleaved(monkeypatch, queue, anchor, varied=True) == ["b", "x", "a"]
-    assert _interleaved(monkeypatch, queue, anchor, varied=False) == ["b", "a", "x"]
+    assert _interleaved(monkeypatch, queue, anchor) == ["b", "x", "a"]
 
 
 def test_the_lead_replaces_only_the_first_steps_partners():
@@ -373,15 +342,12 @@ def test_the_lead_replaces_only_the_first_steps_partners():
     assert serve_order(["a", "x"], partners, previous="a", lead={"a"}) == [1, 0]
 
 
-def test_the_graded_anchor_records_its_difficulty_only_with_the_flag():
+def test_the_graded_anchor_records_its_difficulty():
     from learning.review import _apply_grade
 
     (item,) = _queue(("a", 1))
     doc: dict = {}
     _apply_grade(doc, item, correct=True, session_id="s", retention=0.9)
-    assert doc["review"]["last_graded"] == {"key": "a", "course_id": "c1"}
-    doc = {}
-    _apply_grade(doc, item, correct=True, session_id="s", retention=0.9, varied=True)
     assert doc["review"]["last_graded"] == {"key": "a", "course_id": "c1", "difficulty": 1}
 
 
@@ -476,19 +442,6 @@ def test_a_failed_read_gives_no_combination(monkeypatch):
     )
 
 
-def test_flag_off_activation_never_reads_a_combination(seams, monkeypatch):
-    from services.loop.practice import _activate_next_item
-    from services import varied_practice
-
-    pick = MagicMock()
-    monkeypatch.setattr(varied_practice, "multi_concept_pick", pick)
-    monkeypatch.setattr(varied_practice, "varied_on", lambda u: False)
-    monkeypatch.setattr(varied_practice, "multi_concept_on", lambda u: False)
-    seams.list_items.return_value = [_iso("qh-a")]
-    assert _activate_next_item("u1", "c1", _plan_state(), now=NOW) == "qh-a"
-    pick.assert_not_called()
-
-
 def test_multi_concept_activation_poses_the_combination_and_marks_its_step(seams, monkeypatch):
     from services.loop.practice import _activate_next_item
     from services import varied_practice
@@ -501,8 +454,6 @@ def test_multi_concept_activation_poses_the_combination_and_marks_its_step(seams
         return combo
 
     monkeypatch.setattr(varied_practice, "multi_concept_pick", pick)
-    monkeypatch.setattr(varied_practice, "varied_on", lambda u: False)
-    monkeypatch.setattr(varied_practice, "multi_concept_on", lambda u: True)
     seams.list_items.return_value = [_iso("qh-a")]
     st = _plan_state()
     assert _activate_next_item("u1", "c1", st, now=NOW) == "qh-combo"
@@ -546,7 +497,7 @@ def test_grade_answer_records_a_multi_concept_answer_on_the_apex_at_the_partial_
 
     monkeypatch.setattr(check_tool, "apply_misconception_rule", _no_rule)
     item = _combo("qh-combo")
-    deps = SaplingDeps(user_id="u1", course_id="c1", supabase=None, request_id="r", learning_loop=True)
+    deps = SaplingDeps(user_id="u1", course_id="c1", supabase=None, request_id="r")
     out = asyncio.run(
         grade_answer(
             item,
@@ -559,7 +510,7 @@ def test_grade_answer_records_a_multi_concept_answer_on_the_apex_at_the_partial_
     (row,) = deps.pending_evidence
     assert row["node_id"] == "n-apex" and row["multi_concept"] is True
     assert row["weight"] == params.WEIGHT_MULTI_CONCEPT and out.correct is False
-    deps = SaplingDeps(user_id="u1", course_id="c1", supabase=None, request_id="r", learning_loop=True)
+    deps = SaplingDeps(user_id="u1", course_id="c1", supabase=None, request_id="r")
     asyncio.run(grade_answer(ITEM, CheckAnswer(question_hash="qh-1", idk=True), deps=deps, node_id="n"))
     (row,) = deps.pending_evidence
     assert "multi_concept" not in row and row["weight"] == 1.0
@@ -588,7 +539,7 @@ def test_planning_reads_a_combination_as_the_apexs_observation_never_a_prerequis
 
     def journal_row(qh, answer):
         item = _combo(qh)
-        deps = SaplingDeps(user_id="u1", course_id="c1", supabase=None, request_id="r", learning_loop=True)
+        deps = SaplingDeps(user_id="u1", course_id="c1", supabase=None, request_id="r")
         asyncio.run(grade_answer(item, answer, deps=deps, node_id="n-apex", multi_concept=True))
         _tag_planning_evidence(deps.pending_evidence, item, synthetic_idk=False, previously_seen=False)
         (row,) = deps.pending_evidence

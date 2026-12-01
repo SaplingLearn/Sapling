@@ -47,7 +47,6 @@ def set_daily_goal(user_id: str, body: DailyGoalBody, request: Request):
 def get_next(user_id: str, request: Request, course_id: str | None = None):
     """W8.3: FSRS-due / misconception / ready buckets for Hub Focus and Quick
     Reviews. Same wire entries as ``GET /api/quiz/plan`` concepts, uncapped.
-    404 while ``learning_loop`` or ``quiz_concept_plan`` is off; 503 when the
-    student's state could not be read."""
+    503 when the student's state could not be read."""
     require_self(user_id, request)
     return study_service.get_next(user_id, course_id)

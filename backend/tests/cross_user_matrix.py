@@ -209,8 +209,6 @@ ID_SOURCES: dict[str, IdSource] = {
     "doc_id": _owned(_DOCUMENT),            # /api/gradebook/syllabus/apply
     "card_id": _owned("SELECT id::text FROM flashcards WHERE user_id = %(a)s ORDER BY id LIMIT 1"),
     "set_id": _owned("SELECT id::text FROM flashcard_sets WHERE user_id = %(a)s ORDER BY id LIMIT 1"),
-    # /api/learn/saved/{saved_item_id} (the Tutor's Saved tab)
-    "saved_item_id": _owned("SELECT id::text FROM tutor_saved_items WHERE user_id = %(a)s ORDER BY id LIMIT 1"),
     # /api/learn/artifacts/{artifact_id} (the Tutor's lesson artifacts, §13 A154)
     "artifact_id": _owned("SELECT id::text FROM tutor_artifacts WHERE user_id = %(a)s ORDER BY id LIMIT 1"),
     "node_id": _owned(_NODE),
@@ -246,9 +244,6 @@ ID_SOURCES: dict[str, IdSource] = {
     # through the caller's own review session).
     "quiz_attempt_id": _owned(_ATTEMPT),
     "concept_ids": _owned(_NODE, many=True),
-    # /api/learn/setup/exclude-concepts (the Tutor's course setup): the
-    # concepts the student unticked are their own graph nodes.
-    "node_ids": _owned(_NODE, many=True),
     "prompt_id": _owned(
         "SELECT id::text FROM learning_self_explanations WHERE user_id = %(a)s "
         "ORDER BY id LIMIT 1"
@@ -389,10 +384,6 @@ RESOURCE_EXPECT: dict[tuple[str, str], tuple[tuple[int, ...], str]] = {
     ("POST", "/api/learn/loop/posttest/shown"):
         ((200,), "{'served': false}: the stamp looks for B's own open pose (user_id = B) and "
                  "B has none on A's node, the same answer as an unknown node id"),
-    ("POST", "/api/learn/setup/exclude-concepts"):
-        ((200, 404), "404 while course_setup is off for B; on, {'removed': [], 'kept': []}: the "
-                     "nodes are re-read by user_id = B and course_id, so A's ids name nothing "
-                     "B can remove and nothing is written"),
     ("POST", "/api/learn/loop/review/answer"):
         ((409,), "the stale-day 409: a review session id is derived from (B, course, UTC day) "
                  "(learning/review.py::review_session_id), so any other id, A's or unknown, "
@@ -452,7 +443,6 @@ BODY_OVERRIDES: dict[tuple[str, str], dict[str, Any]] = {
     # before the assignment's ownership is looked at.
     ("POST", "/api/study-guide/{user_id}/guides"): {"scope_kind": "exam"},
     ("PATCH", "/api/learn/sessions/{session_id}"): {"user_id": SELF, "topic": "matrix"},
-    ("POST", "/api/learn/mode-switch"): {"new_mode": "socratic"},
     # #866 K12: a chat turn may name the quiz question it quotes; the matrix's
     # A attempt id rides with its index, as the Ask panel sends them
     ("POST", "/api/learn/chat"): {"message": "matrix probe", "quiz_question_index": 0},

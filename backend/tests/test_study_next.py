@@ -1,7 +1,6 @@
 """W8.3: Study Hub learner-next (GET /api/study/{user_id}/next).
 
 Thin route over ``services.study.get_next`` → ``services.learner_next``.
-Gated like the quiz plan (``learning_loop`` + ``quiz_concept_plan``).
 """
 from __future__ import annotations
 
@@ -48,28 +47,14 @@ BUCKETS = {
 
 def test_get_next_returns_learner_next_buckets():
     with (
-        patch("services.study.next.quiz_learning.quiz_flags", return_value=(True,)),
         patch("services.study.next.ln.learner_next", return_value=BUCKETS) as ln,
     ):
         assert get_next("u1", "c1") == BUCKETS
     ln.assert_called_once_with("u1", "c1")
 
 
-def test_get_next_404_when_flags_off():
-    with patch("services.study.next.quiz_learning.quiz_flags", return_value=(False,)):
-        from fastapi import HTTPException
-
-        try:
-            get_next("u1", "c1")
-            raise AssertionError("expected 404")
-        except HTTPException as exc:
-            assert exc.status_code == 404
-            assert "not enabled" in exc.detail
-
-
 def test_get_next_503_when_state_read_fails():
     with (
-        patch("services.study.next.quiz_learning.quiz_flags", return_value=(True,)),
         patch("services.study.next.ln.learner_next", side_effect=RuntimeError("db")),
     ):
         from fastapi import HTTPException
@@ -84,7 +69,6 @@ def test_get_next_503_when_state_read_fails():
 def test_next_route_shape_and_course_id():
     with (
         patch("routes.study.require_self", return_value=None),
-        patch("services.study.next.quiz_learning.quiz_flags", return_value=(True,)),
         patch("services.study.next.ln.learner_next", return_value=BUCKETS) as ln,
     ):
         r = client.get("/api/study/u1/next?course_id=c1")

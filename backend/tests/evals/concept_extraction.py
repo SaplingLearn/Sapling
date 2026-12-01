@@ -427,7 +427,7 @@ def _relations_args(case_input: str) -> dict:
 
     case = _RELATIONS_BY_INPUT[case_input]
     return extraction_run_args(
-        wrap_document_input(case_input), prerequisites=True,
+        wrap_document_input(case_input),
         existing_concepts=case.metadata["existing"],
     )
 

@@ -5,7 +5,6 @@ check-answer handler, once per flushed grade (A16, invariant 26)."""
 
 from __future__ import annotations
 
-from unittest.mock import patch
 
 import pytest
 
@@ -28,17 +27,6 @@ gate_on, no_rate_limit, seams = _routes.gate_on, _routes.no_rate_limit, _routes.
 
 N = params.ZPD_RATING_EVERY_N_CHECKS
 RATING = "/api/learn/loop/rating"
-
-
-@pytest.fixture
-def gate_off():
-    # The rating route is rate-limited: `_kill_switch_first` resolves the gate
-    # for the session student (through learning.gate) before the handler does.
-    with (
-        patch_loop("learning_loop_for_request", return_value=False) as g,
-        patch("learning.gate.learning_loop_for_request", g),
-    ):
-        yield g
 
 
 @pytest.fixture
@@ -87,13 +75,6 @@ def run_chat_turn(gate_on, seams):
 # ── POST /rating ────────────────────────────────────────────────────────────
 
 
-def test_rating_404_when_gate_false(gate_off, seams):
-    r = client.post(RATING, json={"session_id": "s1", "rating": "too_easy"})
-    assert r.status_code == 404 and r.json()["detail"] == "learning loop not enabled"
-    seams.zpd.emit_zpd_rating.assert_not_called()
-    seams.save.assert_not_called()
-
-
 def test_rating_emits_event_and_resets_counter(gate_on, session_row, seams):
     _doc(session_row)["checks_since_rating"] = N
     r = client.post(RATING, json={"session_id": "s1", "user_id": "u1", "rating": "too_hard"})
@@ -109,15 +90,8 @@ def test_rating_emits_event_and_resets_counter(gate_on, session_row, seams):
 
 def test_rating_user_comes_from_the_session_when_absent(session_row, seams):
     _doc(session_row)["checks_since_rating"] = N
-    with (
-        patch_loop("learning_loop_for_request", return_value=True) as gate,
-        patch("learning.gate.learning_loop_for_request", gate),
-    ):
-        r = client.post(RATING, json={"session_id": "s1", "rating": "appropriate"})
+    r = client.post(RATING, json={"session_id": "s1", "rating": "appropriate"})
     assert r.status_code == 200
-    # read once, by `_kill_switch_first`, for the session student
-    # (tests/conftest.py's session stub); the handler uses the carried answer
-    gate.assert_called_once_with("user_andres")
     assert seams.zpd.emit_zpd_rating.call_args.kwargs["user_id"] == "user_andres"
 
 

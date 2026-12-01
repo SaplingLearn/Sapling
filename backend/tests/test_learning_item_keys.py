@@ -136,11 +136,9 @@ def _generate(
     check_items table, the drafting call answered by `drafts`, the A119 check
     passing, the solve and the key match stubbed. Returns (outcome, table,
     log_event mock, {"solve": [...], "match": [...]} calls, top-up calls)."""
-    import config
     from services import check_item_service as svc
     from tests.alignment_fakes import aligned_as_drafted
 
-    monkeypatch.setattr(config, "LEARNING_LOOP_ENABLED", True)
     monkeypatch.setattr(svc, "CHECK_ITEM_MC_MIN_PER_CONCEPT", mc_floor)
     monkeypatch.setattr(svc, "_align_screened", aligned_as_drafted)
     table_ = items if items is not None else _ItemsTable()

@@ -12,9 +12,14 @@ or decrypts them.
 from datetime import date, datetime, timedelta, timezone
 from unittest.mock import patch
 
+import pytest
+
 from services.exam_proximity import days_until_next_exam, is_exam
 from tests.db_fakes import with_async_twins
 from tests.split_patches import patch_quiz
+from tests.quiz_flow_harness import unplanned_generation  # noqa: F401  (fixture)
+
+pytestmark = pytest.mark.usefixtures("unplanned_generation")
 
 
 def _due(days_from_today: int) -> str:

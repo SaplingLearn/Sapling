@@ -9,6 +9,8 @@ here, on real loop-state documents."""
 
 from __future__ import annotations
 
+from contextlib import nullcontext
+from unittest.mock import MagicMock
 from unittest.mock import patch
 
 import pytest
@@ -130,7 +132,7 @@ def gate_on():
     """The loop gate on, and the student ENROLLED only in the earlier term — so a
     route that looked sessions up by enrollment would find none of them."""
     with (
-        patch_loop("learning_loop_for_request", return_value=True) as g,
+        nullcontext(MagicMock()) as g,
         patch_loop("user_offering_ids_for_course", return_value=[OFF_ENROLLED]) as enrolled,
     ):
         yield g, enrolled
@@ -141,14 +143,6 @@ def _get(db):
 
     with patch_loop("table", db), patch.object(academics, "table", db):
         return client.get(URL)
-
-
-def test_404_when_gate_false_and_no_read():
-    db = _Db([_row("s1")])
-    with patch_loop("learning_loop_for_request", return_value=False):
-        r = _get(db)
-    assert r.status_code == 404 and r.json()["detail"] == "learning loop not enabled"
-    assert db.calls == []
 
 
 def test_sessions_are_found_on_the_current_term_offering_they_are_stamped_with(gate_on):
@@ -184,7 +178,7 @@ def test_another_students_sessions_are_refused_before_any_read():
     db = _Db([_row("s1")])
     with (
         patch_loop("require_self", _refuse),
-        patch_loop("learning_loop_for_request") as gate,
+        nullcontext(MagicMock()) as gate,
     ):
         r = _get(db)
     assert r.status_code == 403
@@ -269,7 +263,7 @@ def test_phase_is_the_status_routes_phase_for_the_document(gate_on, state, phase
 
 
 def test_course_id_is_required():
-    with patch_loop("learning_loop_for_request", return_value=True):
+    with nullcontext(MagicMock()):
         assert client.get(f"{LOOP}/sessions?user_id={UID}").status_code == 422
 
 
@@ -408,8 +402,4 @@ def test_no_drafting_is_scheduled_when_the_course_cannot_be_told(gate_on):
     with patch_loop("draft_missing_for_course") as draft:
         assert _get(_Db([], offerings_fail=True)).status_code == 503
         assert _get(_Db([], offerings=())).status_code == 200
-    draft.assert_not_called()
-    with patch_loop("draft_missing_for_course") as draft, \
-         patch_loop("learning_loop_for_request", return_value=False):
-        assert _get(_Db([])).status_code == 404
     draft.assert_not_called()

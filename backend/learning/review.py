@@ -511,7 +511,7 @@ def _pick_item(
     """Rule 1 / A23: the strict exclusions in every format first; only when
     that finds nothing, the fallback exclusions. select_item itself falls back
     to the nearest difficulty and never returns an item without a final answer
-    (A34). `familiarity` (spec §13 A140, varied_isomorphs on): select_item's
+    (A34). `familiarity` (spec §13 A140): select_item's
     cue-familiarity tie-break, after its difficulty and quality keys."""
     difficulty = REVIEW_DIFFICULTY_BY_BAND[band_name]
     for exclude in (strict, fallback):
@@ -662,10 +662,9 @@ class _Selector:
     item."""
 
     def __init__(
-        self, user_id: str, served_today: set[str], opened: dict[str, str], *, varied: bool = False
+        self, user_id: str, served_today: set[str], opened: dict[str, str]
     ):
         self.user_id, self.served_today, self.opened = user_id, served_today, opened
-        self.varied = varied  # spec §13 A140: the cue-familiarity dial for this student
         self.history: dict[str, set[str]] = {}
 
     def item(self, c: _Concept, now: datetime) -> ReviewItem | None:
@@ -696,12 +695,10 @@ class _Selector:
             # one; A23/A126: so are both post-test reserves
             fallback = self.history["revealed"] | reported | posttest_reserves(pool)
             strict = self.served_today | self.history["seen"] | fallback
-            familiarity = None
-            if self.varied:
-                # A140: the surfaces this student has met on the concept —
-                # served today, seen, revealed, reported (never a reserve)
-                met = self.served_today | answered_elsewhere
-                familiarity = familiarity_for(node["course_id"], key, met)
+            # A140: the surfaces this student has met on the concept —
+            # served today, seen, revealed, reported (never a reserve)
+            met = self.served_today | answered_elsewhere
+            familiarity = familiarity_for(node["course_id"], key, met)
             chosen = _pick_item(pool, c.band, strict, fallback, familiarity)
         if chosen is None:
             return None
@@ -788,7 +785,7 @@ def _definitional(difficulty) -> bool:
 
 
 def _interleaved(
-    user_id: str, queue: list[ReviewItem], loop_state: dict | None, *, varied: bool = False
+    user_id: str, queue: list[ReviewItem], loop_state: dict | None
 ) -> list[ReviewItem]:
     """A114: the budgeted DASH queue in serve order (`interleave.serve_order`),
     anchored on the item this session graded last, so the order survives the
@@ -796,7 +793,7 @@ def _interleaved(
     costs one graph_edges and one misconceptions read, made only when two
     concepts could pair; the set never changes.
 
-    `varied` (spec §13 A140, varied_isomorphs on): a definitional check item —
+    Spec §13 A140: a definitional check item —
     recall or definition, INTERLEAVE_DEFINITIONAL_DIFFICULTY — is treated as
     flashcards always were: it is never pulled forward as a partner and never
     anchors one (the last graded item's difficulty rides `last_graded`). The
@@ -805,15 +802,15 @@ def _interleaved(
     whose queue item is definitional leaves every partner set and pulls
     nothing once served, and the first step pulls only after a
     non-definitional anchor (`serve_order`'s `lead`; the same-concept guard
-    holds either way). Off: exactly the A114 order."""
+    holds either way)."""
     last = _last_graded(loop_state)
     previous = last.get("key")
     courses = {
         i.node_id: i.course_id
         for i in queue
-        if i.kind == "check" and i.node_id and not (varied and _definitional(i.difficulty))
+        if i.kind == "check" and i.node_id and not _definitional(i.difficulty)
     }
-    anchors = not (varied and _definitional(last.get("difficulty")))
+    anchors = not _definitional(last.get("difficulty"))
     if previous and not previous.startswith(_FLASHCARD_KEY_PREFIX) and anchors:
         courses.setdefault(previous, last.get("course_id"))
     partners: dict[str, frozenset[str]] = {}
@@ -823,9 +820,6 @@ def _interleaved(
         for row in open_for(user_id, nodes):  # PKG-10's reader: [] on a DB error
             wrong.setdefault(row["node_id"], set()).add(row["wrong_key"])
         partners = confusable_partners(courses, _prerequisite_parents(user_id, nodes), wrong)
-    if not varied:
-        order = serve_order([sr_key(i) for i in queue], partners, previous=previous)
-        return [queue[i] for i in order]
     plain = {
         i.node_id for i in queue if i.kind == "check" and i.node_id and _definitional(i.difficulty)
     }
@@ -853,7 +847,6 @@ def due_queue_with_stats(
     loop_state: dict | None = None,
     pause_novice: bool | Callable[[], bool] = False,
     interleave: bool = True,
-    varied: bool = False,
     hold_checks: bool | Callable[[], bool] = False,
 ) -> tuple[list[ReviewItem], dict]:
     """Rule 1. Returns (the ordered, budgeted queue, stats).
@@ -867,8 +860,8 @@ def due_queue_with_stats(
     budget, and a concept whose key has an open item re-uses it. The budgeted
     queue is then put in serve order (`_interleaved`, A114) — the same items;
     `interleave=False` (the summary, which reports counts only) skips its reads.
-    `varied` (spec §13 A140): the student's varied_isomorphs — the pick's
-    cue-familiarity tie-break and the interleave's definitional-item rule.
+    Spec §13 A140: the pick's cue-familiarity tie-break and the interleave's
+    definitional-item rule always apply.
     `hold_checks` (#866 K16): the grader cap is hard, so every due concept is
     held back (read once, only when a concept is due).
 
@@ -895,7 +888,7 @@ def due_queue_with_stats(
         )
         if not _target_met(sr.get(c.node["id"]))
     ]
-    selector = _Selector(user_id, served_today, open_item_ids(state, now), varied=varied)
+    selector = _Selector(user_id, served_today, open_item_ids(state, now))
     remaining = remaining_budget_s(state)
     queue: list[ReviewItem] = []
     due = dict.fromkeys(_KINDS, 0)
@@ -925,7 +918,7 @@ def due_queue_with_stats(
     stats["new"] = sum(c.due_at is None for c in cards)  # #866 K14: never rated
     stats["in_budget"] = len(queue)
     if interleave:
-        queue = _interleaved(user_id, queue, state, varied=varied)
+        queue = _interleaved(user_id, queue, state)
     return queue, stats
 
 
@@ -1187,12 +1180,11 @@ def _apply_grade(
     retention: float,
     claim: str | None = None,
     now_s: float | None = None,
-    varied: bool = False,
 ) -> dict | None:
     """The record of one graded answer. With a `claim`, only while that claim
     holds the item's open entry (else nothing), and it closes the entry.
-    `varied` (spec §13 A140): the interleave's anchor also records the graded
-    item's difficulty, so a definitional anchor pairs nothing."""
+    Spec §13 A140: the interleave's anchor also records the graded item's
+    difficulty, so a definitional anchor pairs nothing."""
     if claim is not None:
         opened = (doc.get("open") or {}).get(sr_key(item))
         if not isinstance(opened, dict) or opened.get("claim") != claim:
@@ -1219,9 +1211,9 @@ def _apply_grade(
     review["spent_s"] = (review.get("spent_s") or 0) + item.cost_s
     review["retention"] = retention
     # A114: the interleave's anchor — the next queue build continues from here
-    review["last_graded"] = {"key": sr_key(item), "course_id": item.course_id}
-    if varied:
-        review["last_graded"]["difficulty"] = item.difficulty
+    review["last_graded"] = {
+        "key": sr_key(item), "course_id": item.course_id, "difficulty": item.difficulty,
+    }
     return entry
 
 
@@ -1316,7 +1308,6 @@ def _record(
     retention: float,
     claim: str | None = None,
     now: datetime | None = None,
-    varied: bool = False,
 ) -> tuple[dict, bool]:
     """Both kinds, after the grade is written: SR + budget, persisted (under the
     answer claim, which this write closes), then `review.graded` — only when the
@@ -1324,7 +1315,6 @@ def _record(
     and emits nothing). Returns (the SR view, whether the record was saved)."""
     entry = _apply_grade(
         loop_state, item, correct=correct, session_id=session_id, retention=retention,
-        varied=varied,
     )
     now_s = now.timestamp() if now is not None else None
     saved = _persist_loop_state(
@@ -1337,7 +1327,6 @@ def _record(
             retention=retention,
             claim=claim,
             now_s=now_s,
-            varied=varied,
         ),
     )
     if saved is None:
@@ -1492,7 +1481,6 @@ async def grade_review(
     operation_id: str | None = None,
     max_rung: int = 0,
     refloor=None,
-    varied: bool = False,
 ) -> ReviewOutcome:
     """Rule 6. A check item is graded by grade_answer ONCE (unassisted:
     max_rung 0; a re-check only when it is the next graded item on its concept
@@ -1610,7 +1598,6 @@ async def grade_review(
         request_id=request_id,
         retention=retention,
         claim=claim,
-        varied=varied,
         now=now,
     )
     if saved:

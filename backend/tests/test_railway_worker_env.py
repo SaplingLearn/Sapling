@@ -95,7 +95,6 @@ EXCLUDED = {
 
 #: Agent tasks a worker runs (document.process, page OCR, course context).
 WORKER_AGENT_TASKS = {"classifier", "summary", "concepts", "syllabus", "ocr_vision",
-                      "course_summary",
                       # learning loop: check_items.document drafts and checks items
                       "check_items", "check_items_verify", "check_items_solve"}
 

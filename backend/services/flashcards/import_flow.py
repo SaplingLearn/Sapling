@@ -126,7 +126,7 @@ def _ocr_filename(file_bytes: bytes) -> str:
 
 
 def _parse_file(
-    source: str, file_bytes: bytes, user_id: str, loop_on: bool,
+    source: str, file_bytes: bytes, user_id: str,
 ) -> tuple[list[dict], int]:
     """The file's cards and how many the integrity guard withheld (OCR only)."""
     # Before the try: its refusal is the student's file, not a parser error.
@@ -142,7 +142,7 @@ def _parse_file(
         cards = extract_cards_from_image(
             file_bytes,
             filename=ocr_name,
-            screen=lambda text: guards.append(card_guard(user_id, (text,), active=loop_on)),
+            screen=lambda text: guards.append(card_guard(user_id, (text,))),
         )
         return screened(guards[0], cards) if guards else (cards, 0)
     except FlashcardError:
@@ -170,19 +170,16 @@ def import_parse(
     source: str,
     payload: str,
     options: dict | None = None,
-    *,
-    loop_on: bool = False,
 ) -> dict:
     """Cards read out of an upload (``anki`` / ``xlsx`` / ``ocr``: base64 file
     bytes) or a Quizlet page (``url``). Nothing is saved. Charged to the
     import limiter like its siblings: every source parses an attacker-shaped
     file or fetches a page, and ``ocr`` runs OCR and the flashcard agent.
-    ``loop_on`` (the route's learning-loop gate) guards the OCR text (spec
-    §13 A125)."""
+    The OCR text is guarded (spec §13 A125)."""
     _claim_rate_slot(user_id)
     withheld = 0
     if source in ("anki", "xlsx", "ocr"):
-        cards, withheld = _parse_file(source, _decode_upload(payload), user_id, loop_on)
+        cards, withheld = _parse_file(source, _decode_upload(payload), user_id)
     elif source == "url":
         cards = _scrape(payload)
     else:
@@ -214,17 +211,16 @@ def import_generate(
     document_id: str | None = None,
     count: int = 25,
     difficulty: str = "recall",
-    loop_on: bool = False,
 ) -> dict:
     """Cards generated from pasted text or one of the user's library
     documents, for review (nothing is saved until ``import_commit``).
 
-    Spec §13 A125 (``loop_on``: the route's learning-loop gate): pasted text is
+    Spec §13 A125: pasted text is
     guarded both ways; a library document is stored course material, not
     request text, so it is not."""
     _claim_rate_slot(user_id)
     source_text = _source_text(user_id, source, text, document_id)
-    guard = card_guard(user_id, (source_text,), active=loop_on) if source == "paste" else None
+    guard = card_guard(user_id, (source_text,)) if source == "paste" else None
     try:
         cards = gemini_generate_cards(source_text, count=count, difficulty=difficulty)
     except Exception as e:
@@ -253,7 +249,7 @@ def import_generate(
     return with_withheld({"cards": cards}, withheld)
 
 
-def import_cleanup(user_id: str, cards: list[dict], *, loop_on: bool = False) -> dict:
+def import_cleanup(user_id: str, cards: list[dict]) -> dict:
     """The cards, rewritten by the flashcard agent. Spec §13 A125: the cards'
     own text is what this request sends the model (guarded); a cleaned card
     stating a posed check's key withholds the cleanup whole, and the student's
@@ -262,7 +258,7 @@ def import_cleanup(user_id: str, cards: list[dict], *, loop_on: bool = False) ->
     if sum(len(c["front"]) + len(c["back"]) for c in cards) > CLEANUP_MAX_CHARS:
         raise PayloadTooLarge("Too many cards to clean up at once. Clean up a smaller part of the deck.")
     _claim_rate_slot(user_id)
-    guard = card_guard(user_id, [t for c in cards for t in (c["front"], c["back"])], active=loop_on)
+    guard = card_guard(user_id, [t for c in cards for t in (c["front"], c["back"])])
     try:
         out = gemini_cleanup_cards(cards)
     except Exception as e:
@@ -271,10 +267,10 @@ def import_cleanup(user_id: str, cards: list[dict], *, loop_on: bool = False) ->
     return {"cards": cards, "withheld": withheld} if withheld else {"cards": out}
 
 
-def import_cloze(user_id: str, paragraph: str, *, loop_on: bool = False) -> dict:
+def import_cloze(user_id: str, paragraph: str) -> dict:
     """Cloze cards made from one paragraph (guarded both ways, spec §13 A125)."""
     _claim_rate_slot(user_id)
-    guard = card_guard(user_id, (paragraph,), active=loop_on)
+    guard = card_guard(user_id, (paragraph,))
     try:
         cards = gemini_cloze(paragraph)
     except Exception as e:

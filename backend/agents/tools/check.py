@@ -68,6 +68,8 @@ CHANNEL_FOR_FORMAT: dict[str, str] = {
     "mc_reason": "mc_reasoned",
 }
 _MC_REASON = "mc_reason"
+#: An mc_reason answer with no reason (`option_only`): a plain multiple-choice observation.
+OPTION_ONLY_CHANNEL = "mc"
 _NUMERIC = "numeric"
 
 
@@ -120,6 +122,22 @@ def _norm(text: str | None) -> str:
 
 def _option_matches(selected: str | None, correct_option: str | None) -> bool:
     return bool(_norm(selected)) and _norm(selected) == _norm(correct_option)
+
+
+def option_only(item, answer: CheckAnswer) -> bool:
+    """An mc_reason answer that names an option and gives no reason, on an item
+    whose key letter is stored. The Tutor's question card has no reason field
+    (the owner's 2026-12 design), so this is the ordinary mc_reason submission
+    there. It is graded on the letter alone in code (`grade_answer`): no grader
+    run, no llm_usage row, on the plain `mc` channel (params.CHANNELS: G 0.25,
+    not strong), because a bare letter is guessable and says nothing about why.
+    An item with no stored key keeps the grader path (fail closed)."""
+    return (
+        item.format == _MC_REASON
+        and not (answer.reason or "").strip()
+        and bool(_norm(answer.selected_option))
+        and bool(_norm(getattr(item, "correct_option", None)))
+    )
 
 
 def _parse_number(text: str | None) -> float | None:
@@ -266,10 +284,10 @@ async def apply_misconception_rule(
     row, but the confrontation marker is never set or cleared — the probe stays
     a diagnostic (no teaching or feedback turn depends on it); a later check on
     the concept that matches the key again confronts it.
-    None (inert, nothing read or written) unless the loop is on and the caller
+    None (inert, nothing read or written) unless the caller
     loaded a loop state (the check route and the probe do; the review passes
     none)."""
-    if not deps.learning_loop or deps.loop_state is None:
+    if deps.loop_state is None:
         return None
     log = attempts_of(deps.loop_state)
     node_id = evidence.node_id  # the student's graph node; items are course assets (A2)
@@ -381,8 +399,6 @@ async def grade_answer(
     `node_id` its apex concept's node; the Evidence carries the flag, so its
     weight is WEIGHT_MULTI_CONCEPT's partial observation.
     """
-    if not deps.learning_loop:
-        return GradeOutcome(unavailable=True)
     if not 0 <= max_rung <= LADDER_MAX_RUNG:
         raise ValueError(f"max_rung {max_rung} is off the ladder (0..{LADDER_MAX_RUNG})")
     base = dict(
@@ -408,6 +424,17 @@ async def grade_answer(
             item=item,
             confront=confront,
         )
+
+    if option_only(item, answer):
+        # The letter against the stored key, in code: nothing for a model to judge
+        # (no reason), so no grader run and no wrong-reason match (A22: the
+        # option -> key map alone never records a key). Weaker channel: `mc`.
+        correct = _option_matches(answer.selected_option, item.correct_option)
+        outcome = GradeOutcome(correct=correct, grader_backend="deterministic")
+        ev = Evidence(
+            correct=correct, grader_backend="deterministic", **{**base, "channel": OPTION_ONLY_CHANNEL}
+        )
+        return await _record(deps, outcome, ev, item=item, confront=confront)
 
     if item.format == _MC_REASON:  # the reason check runs for BOTH option outcomes (A22)
         result, backend = await _reason_grade(

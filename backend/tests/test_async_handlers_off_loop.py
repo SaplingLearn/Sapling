@@ -172,8 +172,13 @@ def test_quiz_generate(wire):
         question="Q?", type="multiple_choice", difficulty="easy",
         options=["a", "b", "c", "d"], correct_answer="a", explanation="x", concept="Loops",
     )])
+    # The plan's reads and the item gates' model runs are their own tests'
+    # (tests/test_quiz_learning_routes.py): here the plan is unavailable (the
+    # plain writer runs) and the gates are stubbed out.
     with patch("services.quiz.generation.quiz_agent.run",
-               new=AsyncMock(return_value=SimpleNamespace(output=quiz))):
+               new=AsyncMock(return_value=SimpleNamespace(output=quiz))), \
+         patch("services.quiz_learning.generation_plan", return_value=None), \
+         patch("services.quiz.generation._item_gate", return_value=None):
         r = client.post("/api/quiz/generate", json={
             "user_id": "user_andres", "concept_node_id": "node1", "num_questions": 1,
             "difficulty": "easy", "use_shared_context": False,

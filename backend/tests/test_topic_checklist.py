@@ -171,10 +171,8 @@ def state(monkeypatch):
     monkeypatch.setattr(checklist_budget, "admit", admit)
     monkeypatch.setattr(checklist_budget, "reconcile", reconcile)
     monkeypatch.setattr(svc, "_generate", generate)
-    # These tests drive a learning-loop student's refresh, the budgeted path
-    # (the route passes the gate's answer). A loop-off student's refresh, the
-    # one before the loop, has its own tests (`loop_off` below).
-    monkeypatch.setattr(svc, "refresh_checklist", functools.partial(svc.refresh_checklist, learning_loop=True))
+    # Every refresh is the budgeted path (the learning loop is always on).
+    monkeypatch.setattr(svc, "refresh_checklist", functools.partial(svc.refresh_checklist))
     return db, calls
 
 
@@ -819,84 +817,12 @@ def test_failed_generation_preserves_original_model_failure(monkeypatch, cancell
     assert result.error is original
 
 
-# ── A loop-off student's refresh: as before the loop (owner decision 2026-11-18) ──
 
 
-@pytest.fixture
-def loop_off(state, monkeypatch):
-    """The `state` course for a student with the learning loop off. Every AI
-    budget read, spend hold and budgeted generation fails the test."""
-    db, calls = state
-
-    async def generate(payload, user_id):
-        assert user_id == "u"
-        calls.append(payload)
-        return outline()
-
-    def no_budget(*args, **kwargs):
-        pytest.fail("a loop-off refresh read the AI budget or took a spend hold")
-
-    monkeypatch.setattr(svc, "_generate_unbudgeted", generate)
-    monkeypatch.setattr(svc, "_generate", no_budget)
-    for name in ("admit", "start", "reconcile", "read"):
-        monkeypatch.setattr(checklist_budget, name, no_budget)
-    for name in ("check", "_usage", "_load_rows", "enforce_rate_limit_for"):
-        monkeypatch.setattr(ai_budget, name, no_budget)
-    return db, calls, functools.partial(svc.refresh_checklist.func, learning_loop=False)
 
 
-def test_loop_off_refresh_is_the_pre_loop_refresh_with_no_budget(loop_off):
-    """No AI budget read and no spend hold, even past the loop's daily cap: the
-    run, its cache write (sealed to the enrollment) and a free cache hit after."""
-    db, calls, refresh = loop_off
-    db["llm_usage"] = [{"id": "spent", "user_id": "u", "task": "chat_tutor", "created_at": NOW.isoformat(),
-                        "cost_usd": config.STUDENT_DAILY_BUDGET_USD * 10, "total_tokens": config.STUDENT_DAILY_TOKENS}]
-    result = refresh("u", "course")
-    assert not result["needs_refresh"] and [t["name"] for t in result["topics"]] == ["Recursion", "Functions"]
-    stored = db["topic_checklists"][0]
-    assert decrypt_json(stored["content"], bind=bind("topic_checklists", "content", stored)) == outline().model_dump()
-    assert refresh("u", "course")["topics"] == result["topics"]
-    assert len(calls) == 1 and svc._generation_locks == {}
 
 
-def test_loop_off_refresh_keeps_the_rate_limit_and_failure_answers(loop_off, monkeypatch):
-    db, calls, refresh = loop_off
-    for index in range(6):
-        db["courses"][0]["description"] += f" Topic {index}."
-        refresh("u", "course")
-    db["courses"][0]["description"] += " New topic."
-    with pytest.raises(HTTPException) as err:
-        refresh("u", "course")
-    assert err.value.status_code == 429 and "Retry-After" in err.value.headers
-    assert len(calls) == 6
-
-    async def broken(payload, user_id):
-        raise RuntimeError("provider unavailable")
-
-    monkeypatch.setattr(svc, "check_rate_limit", lambda *args, **kwargs: None)
-    monkeypatch.setattr(svc, "_generate_unbudgeted", broken)
-    stored = copy.deepcopy(db["topic_checklists"])
-    with pytest.raises(HTTPException) as err:
-        refresh("u", "course")
-    assert err.value.status_code == 503 and db["topic_checklists"] == stored
-
-
-def test_loop_off_generation_records_its_usage_row(monkeypatch):
-    """The pre-loop run: WORKER_LIMITS, and one usage row for the student."""
-    recorded = []
-
-    def handler(messages, info):
-        return ModelResponse(parts=[ToolCallPart(info.output_tools[0].name, {"topics": []})])
-
-    def record(result, **kwargs):
-        recorded.append(kwargs)
-        return result
-
-    monkeypatch.setattr(svc, "record_agent_usage", record)
-    with topic_checklist_agent.override(model=FunctionModel(handler)):
-        result = asyncio.run(svc._generate_unbudgeted({"sources": [], "assessments": []}, "u"))
-    assert result == TopicOutline(topics=[])
-    assert recorded == [{"feature": "topic_checklist", "task": "topic_checklist", "user_id": "u"}]
 
 
 # ── B1: the budget path on the slot's real model (the Claude default) ────────
@@ -981,35 +907,3 @@ def test_a_learning_loop_refresh_runs_and_settles_on_the_real_claude_slot(state,
     assert decrypt_json(stored["content"], bind=bind("topic_checklists", "content", stored)) == outline().model_dump()
 
 
-def test_a_loop_off_run_sends_mains_output_ceiling_and_timeout(monkeypatch):
-    """#866 review (b1-budget, defect 3): main's checklist agent had no
-    model_settings, so a Claude slot ran at the model's own max_tokens and the
-    slot timeout. The loop-off path restates those over the loop agent's
-    8192-token / 60 s spend-hold bounds."""
-    import asyncio
-    import json
-
-    from anthropic.resources.beta.messages.messages import AsyncMessages
-    from anthropic.types.beta import BetaMessage, BetaTextBlock, BetaUsage
-
-    from agents._providers import ANTHROPIC_MAX_TOKENS, timeout_for
-    from services import topic_checklist_service as svc
-
-    sent = []
-
-    async def create(self, **kwargs):
-        sent.append((kwargs["max_tokens"], kwargs.get("timeout")))
-        return BetaMessage(
-            id="m", type="message", role="assistant", model=kwargs["model"],
-            content=[BetaTextBlock(type="text", text=json.dumps({"topics": []}))],
-            stop_reason="end_turn", stop_sequence=None,
-            usage=BetaUsage(input_tokens=10, output_tokens=5,
-                            cache_creation_input_tokens=0, cache_read_input_tokens=0),
-        )
-
-    monkeypatch.delenv("SAPLING_MODEL_MODE", raising=False)
-    monkeypatch.setattr(AsyncMessages, "create", create)
-    monkeypatch.setattr(svc, "record_agent_usage", lambda r, **k: r)
-    asyncio.run(svc._generate_unbudgeted({"sources": [], "assessments": []}, "u"))
-    assert [max_tokens for max_tokens, _ in sent] == [ANTHROPIC_MAX_TOKENS]
-    assert svc._main_run_settings()["timeout"] == timeout_for("topic_checklist")

@@ -195,8 +195,8 @@ def _lint_gate(
     for question, result, ev in zip(questions, results, evidence):
         flags = quiz_evidence.question_lint_flags(question)
         # Spec §13 A145: a question its item gate did not verify is no
-        # evidence either ([] for a question stored without a gate: every one
-        # while quiz_item_gates is off).
+        # evidence either ([] for a question stored without a gate: one stored
+        # before the gates shipped).
         excluded_by = quiz_evidence.evidence_exclusion(flags) + quiz_gates.evidence_exclusion(question)
         if not excluded_by:
             kept.append(ev)
@@ -607,20 +607,12 @@ def submit_quiz(body: SubmitQuizBody, background_tasks: BackgroundTasks, request
     # misconceptions, no Ask (refused at quiz_ask).
     session_mode = quiz_session_mode.parse(attempt.get("session_mode"))
     exam_twin = not quiz_session_mode.writes_mastery(session_mode)
-    # Learning-loop spec §13 A146/A147: each flag resolved ONCE for this
-    # submit, for the student. Off (the default), nothing below changes. What
-    # they need from before the evidence write is read here: the skill meters
-    # the results compare against, and what the journal said about the
-    # attempt's questions and the concept (A127's first attempt, A76).
-    # Each needs the learning loop on for the student too (quiz_flags).
-    misconceptions_on, routing_on = quiz_learning.quiz_flags(
-        user_id, quiz_learning.MISCONCEPTIONS_FLAG, quiz_learning.RESULTS_ROUTING_FLAG
-    )
-    if exam_twin or not quiz_session_mode.allows_misconceptions(session_mode):
-        misconceptions_on = False
-    skills_before = (
-        quiz_learning.skill_snapshot(user_id, concept_node_id) if routing_on else None
-    )
+    # Learning-loop spec §13 A146/A147: what they need from before the
+    # evidence write is read here: the skill meters the results compare
+    # against, and what the journal said about the attempt's questions and
+    # the concept (A127's first attempt, A76).
+    misconceptions_on = not exam_twin and quiz_session_mode.allows_misconceptions(session_mode)
+    skills_before = quiz_learning.skill_snapshot(user_id, concept_node_id)
     exposure = (
         quiz_learning.exposure_before(
             user_id,
@@ -857,17 +849,12 @@ def submit_quiz(body: SubmitQuizBody, background_tasks: BackgroundTasks, request
     )
 
     # Spec §13 A147, additive: how each skill meter moved, what is due, the
-    # next step. Present only with quiz_results_routing on and a block that
-    # could be built.
-    learning = (
-        quiz_learning.results_block(
-            user_id,
-            {"id": concept_node_id, "course_id": node.get("course_id"), "concept_name": concept_name},
-            skills_before,
-            tz_offset_min=body.tz_offset_min,  # #866 K17: Study's review day is local
-        )
-        if routing_on
-        else None
+    # next step. Present only when a block could be built.
+    learning = quiz_learning.results_block(
+        user_id,
+        {"id": concept_node_id, "course_id": node.get("course_id"), "concept_name": concept_name},
+        skills_before,
+        tz_offset_min=body.tz_offset_min,  # #866 K17: Study's review day is local
     )
     return {
         "score": score,

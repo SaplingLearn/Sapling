@@ -31,7 +31,6 @@ def _deps(**over) -> SaplingDeps:
         request_id="req-zz9",
         session_id="sess-zz9",
         feature="tutor",
-        learning_loop=True,
     )
     return SaplingDeps(**{**kw, **over})
 

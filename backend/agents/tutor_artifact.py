@@ -31,7 +31,8 @@ KIND_SPECS: dict[str, str] = {
         "A WORKED EXAMPLE: one concrete problem from the course, solved in 2 to 6 steps.\n"
         'JSON: {"title": str, "problem": str, "steps": [{"title": str, "math": str, "why": str}]}\n'
         "`math` is the step's working in one line (code or LaTeX without $ delimiters); "
-        "`why` says in a sentence why the step is taken."
+        "`why` says in a sentence why the step is taken. Optional `\"result\": str`: the answer "
+        "the last step arrives at, in one short sentence (\"sum(3) returns 6.\")."
     ),
     "trace": (
         "A STEP-THROUGH: a short piece of code (at most 30 lines) run one step at a time, "
@@ -40,7 +41,9 @@ KIND_SPECS: dict[str, str] = {
         'JSON: {"title": str, "code": str, "steps": [{"line": int, "frames": '
         '[{"call": str, "state": "running"|"waiting"|"returned", "value": str|null}], "caption": str}]}\n'
         "`line` is the 0-based index of the line of `code` that runs at that step. 2 to 16 steps, "
-        "at most 8 frames, the innermost call last. `value` only once a frame has returned."
+        "at most 8 frames, the innermost call last. `value` only once a frame has returned. "
+        'Optional `"tags": {"<line>": str}`: up to 6 lines named by what they are '
+        '("base case", "recursive step"), at most 24 characters each.'
     ),
     "diagram": (
         "A DIAGRAM: one to three tracks of cells (an array, a list, a queue...) stepped through "
@@ -57,7 +60,9 @@ KIND_SPECS: dict[str, str] = {
         '"cells": [str], "emphasis": bool}], "traps": [{"title": str, "fix": str}]}\n'
         "1 to 6 takeaways of one sentence each. An optional comparison (2 or 3 columns, one cell "
         "per column, `emphasis` on the one row most tested). Up to 4 traps: take them from the "
-        "student's quiz mistakes when the material lists any, otherwise the usual ones."
+        "student's quiz mistakes when the material lists any, otherwise the usual ones. "
+        'Optional for a topic about code: `"template": {"title": str, "code": str, "tags": '
+        '{"<line>": str}}`, the skeleton to start from (at most 16 lines), lines tagged as above.'
     ),
 }
 

@@ -663,3 +663,30 @@ def test_the_close_band_reads_the_first_measurement_not_the_prior(monkeypatch):
     )
     asyncio.run(sc.run_session_close(_walkthrough(), user_id="u", request_id="r"))
     assert bands == ["novice"]
+
+
+def test_session_stats_count_graded_checks_first_time_rights_and_hints():
+    """The session summary's three readouts, from the loop document's steps."""
+    from services.loop.closing import session_stats
+
+    doc = {"steps": {
+        "a": {"graded_at": 1.0, "first_attempt_correct": True, "rungs": []},
+        "b": {"graded_at": 2.0, "first_attempt_correct": False, "rungs": [{"rung": 1, "at": 1.5}]},
+        "c": {"graded_at": 3.0, "first_attempt_correct": True, "rungs": [{"rung": 1, "at": 2.5}, {"rung": 2, "at": 2.7}]},
+        "open": {"rungs": [{"rung": 1, "at": 4.0}]},  # posed, hinted, not graded yet
+        "junk": "x",
+    }}
+    assert session_stats(doc) == {"graded_checks": 3, "right_first_time": 2, "hints_used": 4}
+    assert session_stats(None) == {"graded_checks": 0, "right_first_time": 0, "hints_used": 0}
+
+
+def test_the_close_route_reports_the_session_stats(monkeypatch):
+    from services.loop.closing import session_stats
+    from tests.test_learning_close_brief import UID, _close_out, _fake_run, client
+
+    _wire_walkthrough(monkeypatch)
+    setattr_loop(monkeypatch, "run_session_close", _fake_run(_close_out(), []))
+    r = client.post("/api/learn/loop/close", json={"session_id": SID, "user_id": UID})
+    assert r.status_code == 200, r.text
+    assert set(r.json()["stats"]) == {"graded_checks", "right_first_time", "hints_used"}
+    assert r.json()["stats"] == session_stats(LOOP_STATE)

@@ -1,5 +1,5 @@
-"""The request's loop state: the route-entry gate (require_self + the loop
-gate, A38 00), the session's scope and arm, the budget pause, the PKG-06 loop
+"""The request's loop state: the route-entry ownership check (require_self),
+the session's scope and arm, the budget pause, the PKG-06 loop
 state document (read, compare-and-set update), its phase and the guards a
 handler checks before it writes (open, teaching, closing, grading in flight).
 """
@@ -15,7 +15,6 @@ from db.connection import table
 from learning import grade_checkpoint
 from learning import prequestion as prequestion_rules
 from learning.checks import CheckItem
-from learning.gate import learning_loop_for_request
 from learning.loop_state_store import (
     LoopStateConflict,
     LoopSessionClosed,
@@ -27,7 +26,6 @@ from learning.policy import LoopState, StepState
 from services.academics import offering_course_id
 from services.agent_events import SaplingEvent
 from services.auth_guard import guard_off_loop, require_self
-from starlette.concurrency import run_in_threadpool
 from services.request_context import current_request_id
 from services.session_modes import NOT_REVIEW
 
@@ -37,7 +35,6 @@ from services.loop.constants import (
     _MC_REASON,
     _NEEDS_ANSWER,
     _NEEDS_SELECTED_OPTION,
-    _NOT_ENABLED,
     _STATE_CONFLICT,
 )
 from services.loop.flags import _ANSWER_CLAIM, _CLOSE_CLAIM, _GRADING_CLAIM
@@ -47,53 +44,15 @@ from services.loop.flags import _ANSWER_CLAIM, _CLOSE_CLAIM, _GRADING_CLAIM
 logger = logging.getLogger("routes.learn_loop")
 
 
-def _gate(user_id: str, request: Request) -> bool:
-    """require_self, then the learning-loop gate — the env kill switch, then the
-    student's `learning_loop` flag — read ONCE per request (A38 00): a rate-limited
-    route's `_kill_switch_first` (routes/learn_loop.py) or a delegating legacy
-    route (routes/learn.py) has already resolved it in a worker thread and
-    carries it on `request.state.learning_loop` (`_gate_carried`); otherwise it
-    is read here, in the threadpool (a sync handler, or `_agate`). Returns the
-    gate for `SaplingDeps.learning_loop`; False is the spec §7 404."""
-    loop_on = _gate_value(user_id, request)
-    if not loop_on:
-        raise HTTPException(status_code=404, detail=_NOT_ENABLED)
-    return loop_on
-
-
-def _gate_carried(user_id: str, request: Request) -> bool | None:
-    """The gate already resolved for `user_id` on this request, or None. Carried
-    as `(user_id, answer)` by `_kill_switch_first` (routes/learn_loop.py) and the
-    legacy routes' `_loop_for` (routes/learn.py); `(None, False)` is the kill
-    switch, off for everyone; a bare bool is a delegating tutor body's mark."""
-    carried = getattr(request.state, "learning_loop", None)
-    if isinstance(carried, tuple) and len(carried) == 2:
-        carried_for, loop_on = carried
-        if carried_for is None or carried_for == user_id:
-            return bool(loop_on)
-        return None
-    return carried if isinstance(carried, bool) else None
-
-
-async def _agate(user_id: str, request: Request) -> bool:
-    """`_gate` from an `async def` handler. Inline (no I/O: the session guard's
-    cache hit, a carried gate) only when the gate is carried for this user;
-    otherwise the whole of `_gate` — the `learning_loop` flag read included —
-    runs in the threadpool, never on the event loop."""
-    if _gate_carried(user_id, request) is not None:
-        return await guard_off_loop(_gate, user_id, request)
-    return await run_in_threadpool(_gate, user_id, request)
-
-
-def _gate_value(user_id: str, request: Request) -> bool:
-    """require_self, then the gate's value (read once per request, A38 00). The
-    carried `(user_id, answer)` is used when it is this user's (require_self has
-    just proved the session user is `user_id`, so in production it always is);
-    resolving here is only for a caller that carried nothing for this user (a
-    direct call, or a unit test whose stub session names another user)."""
+def _gate(user_id: str, request: Request) -> None:
+    """require_self: the requesting session user must be `user_id` (403)."""
     require_self(user_id, request)
-    carried = _gate_carried(user_id, request)
-    return carried if carried is not None else learning_loop_for_request(user_id)
+
+
+async def _agate(user_id: str, request: Request) -> None:
+    """`_gate` from an `async def` handler: inline on the session guard's cache
+    hit, otherwise in the threadpool (services/auth_guard.py::guard_off_loop)."""
+    await guard_off_loop(_gate, user_id, request)
 
 
 def _now_s() -> float:

@@ -80,15 +80,14 @@ def test_health_labels_prefix_as_such_not_full_artifact_identity():
 @pytest.mark.parametrize(
     "status,body", [(401, {}), (403, {}), (404, {"detail": "Not Found"}), (200, {"active": False})]
 )
-def test_unauthenticated_or_missing_route_is_not_kill_switch_proof(status, body):
+def test_unauthenticated_or_missing_route_is_not_loop_proof(status, body):
     with pytest.raises(verify.VerificationError):
-        verify.probe_loop(lambda url: (status, body), "https://stage.example", "qa", "disabled")
+        verify.probe_loop(lambda url: (status, body), "https://stage.example", "qa", "enabled")
 
 
 @pytest.mark.parametrize(
     "expectation,status,body",
     [
-        ("disabled", 404, {"detail": "learning loop not enabled"}),
         ("enabled", 200, {"active": True}),
     ],
 )
@@ -327,10 +326,7 @@ ACCOUNTING_HOOK_SOURCES = {
         "agent_usage_capture",
         "agent_retry_observability",
     ),
-    "services/chat_stream.py": (
-        "legacy_stream_usage",
-        "structured_stream_usage",
-    ),
+    "services/chat_stream.py": ("structured_stream_usage",),
     "services/loop/continuation.py": ("loop_continuation_usage",),  # #118: the loop's split
 }
 #: one stage per emitting module: the message is the same template everywhere

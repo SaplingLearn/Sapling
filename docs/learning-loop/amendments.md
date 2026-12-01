@@ -476,3 +476,25 @@ in §13:
   (worked example, step-through, diagram, cheat sheet; slot `tutor_artifact`,
   table `tutor_artifacts`) and a read-only mistake log, all crisis-screened and
   integrity-guarded. Code: `services/tutor_artifacts/`, `routes/tutor_artifacts.py`.
+
+### Owner decision: the loop is a clean swap (2026-11-30)
+
+- **A155**: the learning loop is always on for every student. The
+  `learning_loop` flag, the `LEARNING_LOOP_ENABLED` kill switch (and
+  `SAPLING_FLAG_LEARNING_LOOP`), `backend/learning/gate.py` and every flag
+  that sat under the loop (the wave-4 and quiz flags, `item_reports`,
+  `retention_due_badge`, `probe_matched_pretest`, `upload_prereq_edges`,
+  `loop_tutor_v2`, `help_gate_strict`, `next_probe_hint`, the tutor redesign
+  flags through `tutor_chat`, and `course_setup`) are deleted; each behaves
+  as it did with its flag on. The legacy tutor path behind `/api/learn` is
+  gone, and no loop route answers 404 for "learning loop not enabled".
+  Migration `20261201050014_drop_loop_flags.sql` deletes the stored
+  flag rows. Rollback is a code revert and redeploy. Supersedes the gate in
+  spec §7 and the kill switch of A14 and §11.6.
+  The same day the owner dropped Course setup from the product:
+  `/api/learn/setup` and `services/course_setup.py` are deleted, and
+  `apply_graph_update` no longer reads `course_concept_exclusions` (the table
+  stays, unread). Four routes the new frontend no longer calls are deleted:
+  `GET /api/learn/loop/review/active`, `POST /api/learn/end-session` (its body
+  still ends a session for `POST /close`), `POST /api/learn/action` (the
+  loop's own `/action` stays) and `POST /api/learn/mode-switch`.

@@ -30,9 +30,7 @@ pytestmark = pytest.mark.integration
 
 @pytest.fixture(autouse=True)
 def _active_loop(monkeypatch):
-    import config
-
-    monkeypatch.setattr(config, "LEARNING_LOOP_ENABLED", True)
+    pass
 
 
 def _scenario(client):
@@ -121,8 +119,7 @@ def _cold_answer(body):
     """Fresh process/import/client with no route caches and no possible grader."""
     code = textwrap.dedent("""
         import json, sys
-        import config
-        config.LEARNING_LOOP_ENABLED = True
+        import config  # noqa: F401  (loads backend/.env first)
         from fastapi.testclient import TestClient
         from main import app
         from tests.split_patches import LOOP_MODULES

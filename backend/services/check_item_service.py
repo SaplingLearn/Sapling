@@ -76,7 +76,6 @@ from concurrent.futures import Future, ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from typing import NamedTuple, cast
 
-import config
 import httpx
 from agents._run import run_agent_sync
 from agents.check_items import CheckItemsUnavailable, draft_items
@@ -1066,8 +1065,7 @@ def concept_surfaces(course_id: str, concept_key: str) -> dict[str, Surface | No
     """Spec §13 A140: question_hash → surface descriptor (learning.surface.
     Surface, None without one) of EVERY stored item of one course concept —
     held ones too: a surface a student met stays met when its item is held —
-    the contexts decrypted. The cue-familiarity dial's one read per pick, made
-    only for a student with varied_isomorphs on. Raises on a failed read (the
+    the contexts decrypted. The cue-familiarity dial's one read per pick. Raises on a failed read (the
     caller degrades to its plain order)."""
     rows = table(_TABLE).select(
         "id,question_hash,surface_representation,surface_context",
@@ -1087,7 +1085,7 @@ def multi_concept_items(course_id: str, apex_key: str) -> list[CheckItem]:
     """Spec §13 A141: the course's multi-concept items whose apex is this
     concept, that a student may be served (A124/A123: no held one),
     decrypted, oldest first. Reads the apex_key column (migration
-    20261108185101): called only for a student with multi_concept_items on."""
+    20261108185101)."""
     rows = table(_TABLE).select(
         _COLUMNS,
         filters={"course_id": f"eq.{course_id}", "apex_key": f"eq.{apex_key}"},
@@ -1866,9 +1864,7 @@ def source_chunks(doc_row: dict) -> list[dict]:
 
 # ── withdrawal (A23): consent stays answerable for items ──────────────────
 #
-# NOT gated on the loop (the LEARNING_LOOP_ENABLED kill switch, or the
-# uploader's learning_loop flag): withdrawal must hold with the loop off too,
-# and with no items it is one cheap no-op delete.
+# With no items it is one cheap no-op delete.
 
 #: Document ids per `ov.{…}` filter. The filter rides in the query string, so
 #: an unbounded list is an unbounded URL; the same bound and rationale as
@@ -2778,28 +2774,6 @@ def used_surfaces(course_id: str, keys: Iterable[str]) -> dict[str, list[tuple[s
     return out
 
 
-class DraftingFlags(NamedTuple):
-    """One drafting run's flags, resolved ONCE for the student the run is
-    attributed to (spec §13 A140, A141)."""
-
-    varied: bool = False  # varied_isomorphs: the varied drafter and top-up
-    multi_concept: bool = False  # multi_concept_items: the combination drafter
-
-
-def drafting_flags(user_id: str | None) -> DraftingFlags:
-    """The uploader's varied_isomorphs and multi_concept_items, read once per
-    drafting run; no student (the backfill, the system actor) → both off,
-    whatever the stored default — so every backfill request is the plain one."""
-    if not user_id:
-        return DraftingFlags()
-    from services.feature_flags import flag_on
-
-    return DraftingFlags(
-        varied=flag_on("varied_isomorphs", user_id),
-        multi_concept=flag_on("multi_concept_items", user_id),
-    )
-
-
 def _report_topup(
     user_id: str | None,
     document_id: str | None,
@@ -3431,14 +3405,13 @@ def generate_for_concepts(
 ) -> GenerationOutcome:
     """Draft items for the course concepts that still lack them, from `chunks`.
 
-    `varied` (spec §13 A140: the uploader's `varied_isomorphs` flag, resolved
-    once by the caller, `drafting_flags`): the varied drafter and top-up write
-    the items — surface-varied isomorphs, each with its surface descriptor,
-    told the surfaces the concepts' stored items already use — and the A41
-    fingerprint covers their prompts. Off: every request is the plain one.
+    `varied` (spec §13 A140; every upload's run, `_generate_for_document`): the
+    varied drafter and top-up write the items — surface-varied isomorphs, each
+    with its surface descriptor, told the surfaces the concepts' stored items
+    already use — and the A41 fingerprint covers their prompts. False (the
+    backfill): the plain drafter.
 
-    Inert (zeros, no read, no agent) when LEARNING_LOOP_ENABLED is off or
-    there is nothing to write from. Otherwise: names de-duplicated by
+    Inert (zeros, no read, no agent) when there is nothing to write from. Otherwise: names de-duplicated by
     concept_key (first name wins), the first `max_concepts` kept, every key
     already at CHECK_ITEM_INITIAL_PER_CONCEPT items skipped BEFORE any agent
     call, every key no passage scores >= `min_chunk_score` for dropped
@@ -3459,8 +3432,6 @@ def generate_for_concepts(
     A concept at CHECK_ITEM_REDRAFT_MAX_FAILURES failed passes on an unchanged
     source is skipped too, within CHECK_ITEM_REDRAFT_FAILURE_TTL_DAYS of its
     last failure (counted in concepts_skipped; `_DraftFailures`)."""
-    if not config.LEARNING_LOOP_ENABLED:
-        return _NOTHING
     if not chunks:
         logger.info("check items: no source passages for course %s; nothing to draft", course_id)
         return _NOTHING
@@ -3707,7 +3678,7 @@ def generate_combos_for_document(
     flex: bool,
     document_id: str | None = None,
 ) -> GenerationOutcome:
-    """Spec §13 A141 (the uploader's `multi_concept_items` on): draft the
+    """Spec §13 A141 (every upload's run): draft the
     multi-concept items of this document's concepts, after their own items.
 
     The apexes are the document's concepts (its first
@@ -3725,10 +3696,10 @@ def generate_combos_for_document(
     drafts go through the same write as the concepts' own — repair and
     validation, the multi-concept alignment check (every component needed),
     the A124 blind solve and A23's source re-checks — and are stored under the
-    combination's key with its apex and components. Inert when the loop is
-    off or there is nothing to write from; a failed graph read drafts no
+    combination's key with its apex and components. Inert when there is
+    nothing to write from; a failed graph read drafts no
     combination (logged)."""
-    if not config.LEARNING_LOOP_ENABLED or not chunks or not user_id:
+    if not chunks or not user_id:
         return _NOTHING
     try:
         names, parents = _uploader_graph(user_id, course_id)
@@ -3813,15 +3784,11 @@ def generate_for_document(
     course_id: str,
     concept_names: Iterable[str],
     flex: bool,
-    flags: DraftingFlags = DraftingFlags(),
 ) -> GenerationOutcome:
-    """The upload hook's generation (scheduled only when the loop is on for the
-    uploader, `learning.gate.learning_loop_for_uploader`; the kill-switch check
-    below is the belt to that brace): the document's source passages (A23 —
+    """The upload hook's generation: the document's source passages (A23 —
     shared course material only), then at most CHECK_ITEM_MAX_CONCEPTS_PER_DOC
-    of its concepts. Usage is attributed to the uploader. `flags` are the
-    uploader's (drafting_flags, resolved once by the hook): A140's varied
-    drafting, A141's combinations after the concepts' own items.
+    of its concepts. Usage is attributed to the uploader. A140's varied
+    drafting, then A141's combinations after the concepts' own items.
 
     Runs as the service role (Z14): the upload's post-roll and the drafting
     pool carry the upload request's scope, and the run reads and writes the
@@ -3833,8 +3800,6 @@ def generate_for_document(
     model or check was unavailable for some concept: a later run drafts it),
     or `failed` (an exception escaped — re-raised). The upload hook set
     `pending` first (`mark_drafting`); `drafting_pending` reads it."""
-    if not config.LEARNING_LOOP_ENABLED:
-        return _NOTHING
     try:
         outcome = _generate_for_document(
             document_id,
@@ -3842,7 +3807,6 @@ def generate_for_document(
             course_id=course_id,
             concept_names=concept_names,
             flex=flex,
-            flags=flags,
         )
     except BaseException:
         mark_drafting(document_id, DRAFTING_FAILED)
@@ -3858,7 +3822,6 @@ def _generate_for_document(
     course_id: str,
     concept_names: Iterable[str],
     flex: bool,
-    flags: DraftingFlags = DraftingFlags(),
 ) -> GenerationOutcome:
     rows = table("documents").select(
         # index_status: A128 — an unindexed source drafts `unsourced` items
@@ -3882,10 +3845,8 @@ def _generate_for_document(
         flex=flex,
         document_id=document_id,
         max_concepts=CHECK_ITEM_MAX_CONCEPTS_PER_DOC,
-        varied=flags.varied,
+        varied=True,
     )
-    if not flags.multi_concept:
-        return outcome
     # A141: then the document's multi-concept items, its concepts' own drafted
     combos = generate_combos_for_document(
         user_id=user_id,
@@ -4006,8 +3967,8 @@ def drafting_pending(user_id: str, course_id: str | None) -> bool:
 
 def clear_drafting(document_id: str) -> None:
     """Take a `pending` mark back to NULL (never drafted): a drafting run that
-    will not run after all (its uploader's loop gate turned off between the
-    claim and the run). The student is then no longer told "preparing", and a
+    will not run after all (the uploader's generation budget, or a full
+    drafting queue). The student is then no longer told "preparing", and a
     later enable claims the document again. Never raises (bookkeeping)."""
     _write_drafting(
         document_id,
@@ -4245,13 +4206,10 @@ def queue_generation_for_document(
     user_id: str,
     course_id: str,
     concept_names: Iterable[str],
-    flags: DraftingFlags = DraftingFlags(),
 ) -> Future | None:
     """Queue the upload hook's drafting (background prefill, Flex) on this
     module's own bounded pool and return at once. The caller's context
-    (request id) rides along; a failure is logged, never raised. `flags`: the
-    uploader's drafting flags, resolved once by the hook (A140, A141); with
-    both off the queued call is exactly the one it always was. None when the
+    (request id) rides along; a failure is logged, never raised. None when the
     uploader is at CHECK_ITEM_DRAFT_QUEUE_PER_USER (Z21): nothing is queued
     and the document's mark is taken back, so draft on enable claims it."""
     future = submit_drafting(
@@ -4263,7 +4221,6 @@ def queue_generation_for_document(
         course_id=course_id,
         concept_names=list(concept_names),
         flex=True,
-        **({"flags": flags} if any(flags) else {}),
     )
     if future is None:
         logger.info(

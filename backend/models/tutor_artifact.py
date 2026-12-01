@@ -15,9 +15,9 @@ free prose is clipped, lists are clipped, and labels keep a strict length.
 from __future__ import annotations
 
 import json
-from typing import Annotated, Literal, get_args
+from typing import Annotated, Any, Literal, get_args
 
-from pydantic import BaseModel, Field, ValidationError, field_validator, model_validator
+from pydantic import BaseModel, BeforeValidator, Field, ValidationError, field_validator, model_validator
 
 from agents._bounded import clip_list, clip_prose
 from models.study_guide import ComparisonRow, WorkedStep
@@ -43,6 +43,8 @@ class ExampleBody(BaseModel):
 
     problem: Annotated[str, _prose(500, "example.problem")] = Field(max_length=500, min_length=1)
     steps: Annotated[list[WorkedStep], _items(6, "example.steps")] = Field(min_length=2, max_length=6)
+    # the answer the last step arrives at, in one sentence (the pane's result bar)
+    result: Annotated[str | None, _prose(160, "example.result")] = Field(default=None, max_length=160)
 
 
 class Frame(BaseModel):
@@ -57,11 +59,40 @@ class TraceStep(BaseModel):
     caption: Annotated[str, _prose(200, "trace.caption")] = Field(max_length=200, min_length=1)
 
 
+#: A line tag ("base case", "recursive step") is a short label.
+LINE_TAG_MAX = 24
+#: At most this many lines of a piece of code carry a tag.
+LINE_TAGS_MAX = 6
+
+
+def _as_dict(value: Any) -> dict:
+    """Tags in any other shape are no tags (a nicety never fails an artifact)."""
+    return value if isinstance(value, dict) else {}
+
+
+def _line_tags(tags: dict, lines: int) -> dict[str, str]:
+    """The tags that name a real line ("0".."lines-1") with a non-empty label,
+    in line order, at most LINE_TAGS_MAX, each clipped to LINE_TAG_MAX. A tag
+    the code cannot hold is dropped, never an error: tags are a nicety."""
+    out: dict[int, str] = {}
+    for key, label in (tags or {}).items():
+        try:
+            line = int(str(key).strip())
+        except ValueError:
+            continue
+        text = " ".join(str(label or "").split())[:LINE_TAG_MAX].strip()
+        if 0 <= line < lines and text:
+            out[line] = text
+    return {str(k): out[k] for k in sorted(out)[:LINE_TAGS_MAX]}
+
+
 class TraceBody(BaseModel):
     """Code run one step at a time, with its call stack after each step."""
 
     code: str = Field(max_length=2000, min_length=1)
     steps: Annotated[list[TraceStep], _items(16, "trace.steps")] = Field(min_length=2, max_length=16)
+    # 0-based line -> what that line is ("base case"), shown beside the code
+    tags: Annotated[dict[str, Any], BeforeValidator(_as_dict)] = Field(default_factory=dict)
 
     @model_validator(mode="after")
     def _lines_exist(self) -> TraceBody:
@@ -71,6 +102,7 @@ class TraceBody(BaseModel):
         bad = [s.line for s in self.steps if s.line >= len(lines)]
         if bad:
             raise ValueError(f"step lines {bad} are past the code's last line ({len(lines) - 1})")
+        self.tags = _line_tags(self.tags, len(lines))
         return self
 
 
@@ -116,6 +148,27 @@ class Trap(BaseModel):
     fix: Annotated[str, _prose(320, "sheet.fix")] = Field(max_length=320, min_length=1)
 
 
+#: A cheat sheet's template is a short skeleton, not a program.
+TEMPLATE_CODE_LINES_MAX = 16
+
+
+class Template(BaseModel):
+    """The skeleton a student starts from on the exam (a recursive function's
+    shape), with its lines tagged as a step-through's are."""
+
+    title: str = Field(max_length=80, min_length=1)
+    code: str = Field(max_length=1200, min_length=1)
+    tags: Annotated[dict[str, Any], BeforeValidator(_as_dict)] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def _fits(self) -> Template:
+        lines = self.code.split("\n")
+        if len(lines) > TEMPLATE_CODE_LINES_MAX:
+            raise ValueError(f"template code has {len(lines)} lines; keep it to {TEMPLATE_CODE_LINES_MAX}")
+        self.tags = _line_tags(self.tags, len(lines))
+        return self
+
+
 class SheetBody(BaseModel):
     """One page for an exam: takeaways, a comparison and the traps."""
 
@@ -123,6 +176,7 @@ class SheetBody(BaseModel):
     columns: Annotated[list[str], _items(3, "sheet.columns")] = Field(default_factory=list, max_length=3)
     rows: Annotated[list[ComparisonRow], _items(6, "sheet.rows")] = Field(default_factory=list, max_length=6)
     traps: Annotated[list[Trap], _items(4, "sheet.traps")] = Field(default_factory=list, max_length=4)
+    template: Template | None = None
 
     @field_validator("takeaways", mode="after")
     @classmethod

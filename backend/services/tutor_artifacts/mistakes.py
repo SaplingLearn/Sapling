@@ -8,8 +8,8 @@ Only FINISHED attempts are read: an attempt in progress keeps its key
 are left out: their key is a rubric, not a line to show. Loop check items are
 never listed: their keys stay course assets the loop poses again.
 
-Read-only. Every line is screened by the integrity guard before it is served
-(the route passes the loop gate), so a quiz question that happens to state
+Read-only. Every line is screened by the integrity guard before it is served,
+so a quiz question that happens to state
 the key of one of the student's open loop checks is dropped, as a flashcard
 stating one is.
 """
@@ -54,6 +54,8 @@ def _line(attempt: dict, question: dict, selected: int | None, concept: str, ind
         "yours": _option_text(options[selected]),
         "right": _option_text(right),
         "why": str(question.get("explanation") or "").strip() or None,
+        # where the miss was made (the log's "· from Quiz"); quizzes are its only source today
+        "source": "quiz",
     }
 
 

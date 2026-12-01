@@ -55,6 +55,7 @@ from services import varied_practice
 
 from services.loop.constants import (
     _ANSWER_REFUSED_REPLY,
+    _MC_REASON as _MC_REASON_FORMAT,
     _DETERMINISTIC_RUNGS,
     _GRADE_UNAVAILABLE_REPLY,
     _SUBMISSION_KINDS,
@@ -63,9 +64,6 @@ from services.loop.constants import (
 from services.loop.flags import (
     _ANSWER_CLAIM,
     OPEN_QUESTION_KEY,
-    _prequestion_on,
-    _self_explain_on,
-    _tutor_v2_on,
 )
 from services.loop.state import (
     _arm_for,
@@ -230,7 +228,6 @@ class _LoopTurn:
         state: dict | None = None,
         verdict: str | None = None,
         scope: tuple[str, str] | None = None,
-        loop_on: bool,
         refused: bool = False,
     ):
         self.user_id, self.session_id = body.user_id, body.session_id
@@ -242,7 +239,7 @@ class _LoopTurn:
         # an [ACTION: ...] turn's message is server text (so is the prequestion
         # cue, spec §13 A138); every other is the student's
         self.trusted, self.instruction = kind in ("action", "prequestion"), None
-        self.loop_on, self.refused = loop_on, refused
+        self.refused = refused
         self.request_id = _request_id(request)
         # PKG-14 (A20): an arm session is never downgraded; it pauses at hard
         self.arm = _arm_for(body.user_id, request)
@@ -318,11 +315,6 @@ class _LoopTurn:
         self.answer_check = False
         # Spec §13 A121 (v2): a teach turn's (concept name, cursor reason), set in _plan
         self.focus: tuple[str, str] | None = None
-        # Spec §13 A121: the v2 variant, resolved ONCE for the turn
-        self.v2 = _tutor_v2_on(self.user_id)
-        # Spec §13 A138 / A139: their flags, each resolved ONCE for the turn
-        self.pq_on = _prequestion_on(self.user_id)
-        self.se_on = _self_explain_on(self.user_id)
         # A138: the plan concept's answered prequestion this teach turn explains
         self.pq_record, self.pq_item = self._prequestion_to_explain()
         # A138: this feedback turn hands the student to the next segment's
@@ -335,7 +327,7 @@ class _LoopTurn:
         # about the next concept's guess, so the acknowledgement is dropped
         # (this turn consumes it; the card already said "Saved")
         explains = self.pq_record is not None or self.kind == "prequestion"
-        self.se_ack = self_explain.ack_due(self.state) if self.se_on and not explains else None
+        self.se_ack = self_explain.ack_due(self.state) if not explains else None
 
     def _prequestion_to_explain(self) -> tuple[dict | None, object | None]:
         """Spec §13 A138: (record, item) of the plan concept's ANSWERED
@@ -344,7 +336,7 @@ class _LoopTurn:
         explanation is owed until a turn serves it, so a failed explaining turn
         is retried by the next one. A withdrawn item (A23) has nothing left to
         explain: (record, None), and the turn closes the record."""
-        if not getattr(self, "pq_on", False) or self.phase != _TEACH or self.item is not None:
+        if self.phase != _TEACH or self.item is not None:
             return None, None
         if self.withdrawn_feedback or self.kind not in ("chat", "action", "prequestion"):
             return None, None
@@ -369,7 +361,7 @@ class _LoopTurn:
         no reply box), and never on a confronting turn (PKG-10): a recorded
         misconception's contradiction needs the turn's question, and the
         prompt then waits for the concept's next juncture."""
-        if not self.se_on or self.item is None or self.withdrawn_feedback or self.paused:
+        if self.item is None or self.withdrawn_feedback or self.paused:
             return None
         if self.phase not in _ITEM_PHASES or not _auto_poses_checks(self.state):
             return None
@@ -410,7 +402,7 @@ class _LoopTurn:
         concept just finished and comes first; the next segment's prequestion is
         posed when the prompt closes. A failed read plans the turn with its
         question."""
-        if not self.pq_on or self.phase != _FEEDBACK or self.withdrawn_feedback or self.se_prompt:
+        if self.phase != _FEEDBACK or self.withdrawn_feedback or self.se_prompt:
             return False
         entry = (self.state.get("steps") or {}).get(self.active)
         if not isinstance(entry, dict):
@@ -427,14 +419,13 @@ class _LoopTurn:
 
     def _answer_check_due(self) -> bool:
         """Spec §13 A121: this turn answers the student's reply to the tutor's
-        own question — with the v2 variant on, a student chat
+        own question — a student chat
         message in the teach phase (no active item: a check item is graded only
         by the grader, A16) right after a served turn that ended with the
         tutor's open question (OPEN_QUESTION_KEY). Read from loop state, never
         from the text."""
         return (
-            self.v2
-            and self.kind == "chat"
+            self.kind == "chat"
             and not self.trusted
             and self.phase == _TEACH
             and self.item is None
@@ -502,12 +493,12 @@ class _LoopTurn:
             return True
 
     def _plan_focus(self) -> tuple[str, str] | None:
-        """Spec §13 A121 (`loop_tutor_v2`): (the plan's current concept NAME, why
+        """Spec §13 A121 (the plan's current concept NAME, why
         the cursor is on it) for a teach turn — concept and reason from loop
         state (`plan_focus`), the name from the student's graph. None off the
         variant, outside the teach phase, with no plan concept, or when the
         name cannot be read (the turn is then served without it, never failed)."""
-        if not self.v2 or self.phase != _TEACH:
+        if self.phase != _TEACH:
             return None
         focus = plan_focus(self.state)
         if focus is None:
@@ -715,7 +706,7 @@ class _LoopTurn:
             # §3.3 novice rows (spec §13 A122): worked example first when the
             # prerequisite is not known — policy.attempt_first decides
             attempt_first=policy.attempt_first(self.learner_view),
-            v2=self.v2,
+            v2=True,
             poses_check=self.poses_check,
             answer_check=self.answer_check,
             plan_reason=self.focus[1] if self.focus else None,
@@ -759,19 +750,17 @@ class _LoopTurn:
             tier=self.tier,
             context=context,
             item=context_item,
-            learning_loop=self.loop_on,
             loop_turn=turn_limits(
                 self.phase,
                 model_ceiling,
                 self.answer_released,
                 question=not self.poses_check,
                 answer_check=self.answer_check,
-                v2=self.v2,
+                v2=True,
             ),
             trusted=self.trusted,
             instruction=self.instruction,
             nonce=nonce,
-            v2=self.v2,
             focus_block=plan_focus_block(self.focus[0]) if self.focus else None,
             extra_blocks=extra_blocks,
             out=assembly,
@@ -944,7 +933,7 @@ class _LoopTurn:
     def _lead_verdict(self) -> str | None:
         """The grader verdict whose plain line code serves first: a feedback
         turn's, with the v2 variant on (spec §13 A121)."""
-        return self.verdict if self.phase == _FEEDBACK and self.v2 else None
+        return self.verdict if self.phase == _FEEDBACK else None
 
     def _leak_guard(self) -> _LeakGuard | None:
         """deps.loop_leak for an unreleased active item (fix round 2, N1)."""
@@ -991,7 +980,7 @@ class _LoopTurn:
             "verdict": self.verdict,
             "poses_check": self.poses_check or self.pq_follows,
             "answer_check": self.answer_check,
-            "v2": self.v2,
+            "v2": True,  # spec §13 A121: the tutor's only variant
         }
         if self.se_prompt is not None:
             kwargs["question_text"] = self_explain.prompt_text(self.se_prompt)
@@ -1242,7 +1231,7 @@ class _LoopTurn:
                 records[node] = {**rec, "status": prequestion_rules.RESOLVED, "resolved_at": self._now}
                 state[prequestion_rules.KEY] = records
                 out["pq_resolved"] = node
-        if self.phase == _FEEDBACK and self.pq_on and self.se_prompt is None and not self.withdrawn_feedback:
+        if self.phase == _FEEDBACK and self.se_prompt is None and not self.withdrawn_feedback:
             pose = _pose_prequestion(self.user_id, self.course_id, state, now=self._now)
             if pose.item is not None and not self.pq_follows:
                 _undo_pose(state, pose)
@@ -1498,7 +1487,27 @@ class _LoopTurn:
             extra["feedback_dwell_ms"] = dwell
         if self.kind == "feedback" and self.verdict == _CORRECT:
             extra.update(_credit_for(self.entry))  # #866 K07
+        letter = self._graded_correct_option()
+        if letter:
+            extra["correct_option"] = letter
         return extra
+
+    def _graded_correct_option(self) -> str | None:
+        """The key letter of the mc_reason item this submission GRADED, so the
+        card can mark the right row after a miss. Only on a graded turn
+        (`feedback`, the step's `graded_at` set): A16 releases the reference on
+        a wrong or idk grade, and the letter says no more than that release.
+        Never on a pose, a hint request, a refusal or an outage, where the item
+        is still open. An isomorph re-ask is another item (its own hash, surface
+        and key, policy.next_isomorph) drawn from candidates that exclude
+        revealed hashes and the post-test reserve, so this letter answers
+        nothing the student is asked later."""
+        if self.kind != "feedback" or self.item is None or self.item.format != _MC_REASON_FORMAT:
+            return None
+        if self.entry.get("graded_at") is None:
+            return None
+        letter = (self.item.correct_option or "").strip().upper()
+        return letter or None
 
 
 # ── _LoopTurn._apply_turn's steps (module functions: they take the turn) ──

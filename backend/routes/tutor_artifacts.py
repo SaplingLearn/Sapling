@@ -1,7 +1,5 @@
 """`/api/learn/artifacts`: the Tutor's lesson artifacts and mistake log (the
-chat-first Tutor's artifacts pane; learning-loop spec §13 A154). Behind the
-`tutor_chat` flag, which the learning loop gates: 404 unless the loop and the
-flag are both on for the student. Thin handlers over
+chat-first Tutor's artifacts pane; learning-loop spec §13 A154). Thin handlers over
 services/tutor_artifacts, whose `TutorArtifactError` carries the HTTP answer.
 """
 from __future__ import annotations
@@ -13,11 +11,9 @@ from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
-from learning.gate import learning_loop_for_request
 from models import Id
 from services import abuse_limits, crisis_support
 from services.auth_guard import require_self
-from services.feature_flags import flag_on
 from services.request_limits import aenforce_abuse_limit
 from services.tutor_artifacts import (
     TutorArtifactError,
@@ -30,16 +26,9 @@ from services.tutor_artifacts import (
 
 router = APIRouter()
 
-TUTOR_CHAT_FLAG = "tutor_chat"
-
-
 def _own(user_id: str, request: Request) -> None:
-    """The caller is the student (403 otherwise), then the loop and
-    `tutor_chat` are on for them (404 otherwise). In that order, so another
-    student's request learns nothing about either."""
+    """The caller is the student (403 otherwise)."""
     require_self(user_id, request)
-    if not (learning_loop_for_request(user_id) and flag_on(TUTOR_CHAT_FLAG, user_id)):
-        raise HTTPException(status_code=404, detail="Not Found")
 
 
 @contextmanager
@@ -67,9 +56,8 @@ def get_artifacts(user_id: str, course_id: str, request: Request):
 @router.get("/{user_id}/mistakes")
 def get_mistakes(user_id: str, course_id: str, request: Request):
     _own(user_id, request)
-    loop_on = learning_loop_for_request(user_id)
     with _errors():
-        return {"mistakes": mistake_log(user_id, course_id, open_guard(user_id, [], loop_on=loop_on))}
+        return {"mistakes": mistake_log(user_id, course_id, open_guard(user_id, []))}
 
 
 @router.post("")
@@ -88,7 +76,7 @@ async def _make(body: MakeArtifactBody, request: Request) -> dict:
         with _errors():
             return {"artifact": make_artifact(
                 body.user_id, course_id=body.course_id, kind=body.kind, topic=body.topic,
-                session_id=body.session_id, loop_on=learning_loop_for_request(body.user_id),  # spec §13 A125
+                session_id=body.session_id,
             )}
 
     return await run_in_threadpool(run)

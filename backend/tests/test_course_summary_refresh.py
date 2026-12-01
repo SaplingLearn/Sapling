@@ -11,8 +11,8 @@ writes the class numbers and no prose at all (NULL text and hash), and nothing
 else writes it: no `course_summary` call on the answer path or off it. (The
 first fix moved the prose to a lifespan refresher; the review of that fix
 showed it still paid about one call per offering per active interval, per
-instance, for text nothing reads.) With the loop off, the pre-series behaviour
-is byte-identical (pinned below).
+instance, for text nothing reads.) The pre-loop regime, and its course_summary
+agent, were deleted with the loop's flags (2026-11-30).
 
 The graph math and class aggregation run for real here, on small in-memory
 table/RPC stand-ins; the model call is mocked. This is a side-effect test, not
@@ -28,7 +28,6 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
-import config
 from learning import bkt
 from learning.params import BKT_L0
 from learning.evidence import flush_pending
@@ -195,19 +194,13 @@ def _world(db: _DB, agent_run: AsyncMock):
         patch("services.academics.table", side_effect=db.table),
         patch("services.graph_service.touch_streak_safe"),
         patch("services.achievement_service.check_achievements"),
-        patch.object(ccs.course_summary_agent, "run", new=agent_run),
     ):
         yield atomic
 
 
 @pytest.fixture
-def loop_on(monkeypatch):
-    monkeypatch.setattr(config, "LEARNING_LOOP_ENABLED", True)
-
-
-@pytest.fixture
-def loop_off(monkeypatch):
-    monkeypatch.setattr(config, "LEARNING_LOOP_ENABLED", False)
+def loop_on():
+    """The loop is always on (owner decision 2026-11-30); kept as a no-op name."""
 
 
 def _flush(db: _DB, *evidence: dict) -> float:
@@ -272,43 +265,6 @@ def test_the_loop_era_row_drops_prose_it_can_no_longer_keep_true(loop_on):
     assert row["summary_text"] is None and row["summary_hash"] is None
     assert row["student_count"] == 1 and row["top_struggling_concepts"] == ["Recursion"]
     assert row["avg_class_mastery"] == pytest.approx((0.2 + 0.97 + 0.6 + 0.05) / 4, abs=1e-4)
-
-
-def test_the_loop_era_writes_the_same_numbers_as_the_legacy_regime(monkeypatch):
-    """The regimes differ in the prose alone."""
-    numbers = (
-        "offering_id",
-        "student_count",
-        "avg_class_mastery",
-        "top_struggling_concepts",
-        "top_mastered_concepts",
-    )
-    rows = {}
-    for loop in (False, True):
-        monkeypatch.setattr(config, "LEARNING_LOOP_ENABLED", loop)
-        db = _world_db()
-        with _world(db, _agent()):
-            ccs.update_course_context("off-a")
-        row = db.one("offering_summary", offering_id="off-a")
-        rows[loop] = {k: row[k] for k in numbers}
-        assert set(row) == set(numbers) | {"summary_text", "summary_hash", "updated_at"}
-    assert rows[True] == rows[False]
-
-
-def test_the_kill_switch_writes_the_prose_again_once(monkeypatch):
-    """Turning the loop off returns to the pre-series regime: the cleared hash
-    differs from the stats hash, so the next refresh writes the prose once."""
-    db = _world_db()
-    run = _agent("legacy prose")
-    with _world(db, run):
-        monkeypatch.setattr(config, "LEARNING_LOOP_ENABLED", True)
-        ccs.update_course_context("off-a")
-        run.assert_not_awaited()
-        monkeypatch.setattr(config, "LEARNING_LOOP_ENABLED", False)
-        ccs.update_course_context("off-a")
-        ccs.update_course_context("off-a")
-    assert run.await_count == 1
-    assert db.one("offering_summary", offering_id="off-a")["summary_text"] == "legacy prose"
 
 
 # ── the course-context failure is logged, never swallowed ────────────────────
@@ -383,57 +339,7 @@ def test_every_other_failed_course_context_refresh_is_logged_not_raised(
     assert sorted(r.getMessage().split("offering=")[1].split()[0] for r in hits) == sorted(offerings)
 
 
-# ── legacy: byte-identical with the loop off ─────────────────────────────────
-
-
-def test_legacy_regenerates_on_every_score_change_with_the_precise_average(loop_off):
-    """The pre-series behaviour, pinned as it was before A35: the hash keys on
-    the raw per-concept stats, so every score change regenerates, synchronously,
-    with the average to 0.1%."""
-    db = _world_db()
-    run = _agent("legacy prose")
-    with _world(db, run):
-        ccs.update_course_context("off-a")
-        assert run.await_count == 1
-        ccs.update_course_context("off-a")
-        assert run.await_count == 1, "unchanged stats: no call"
-        db.one("graph_nodes", id="n1")["mastery_score"] = 0.22  # same tier
-        ccs.update_course_context("off-a")
-        assert run.await_count == 2
-    (message,) = run.await_args.args
-    assert "Average class mastery: 46.0%" in message
-    row = db.one("offering_summary", offering_id="off-a")
-    expected_hash = ccs._generate_data_hash(
-        [
-            {
-                "concept": name,
-                "avg_mastery": score,
-                "pct_struggling": 1.0 if tier == "struggling" else 0.0,
-                "pct_mastered": 1.0 if tier == "mastered" else 0.0,
-            }
-            for name, score, tier in (
-                ("Recursion", 0.22, "struggling"),
-                ("Variables", 0.97, "mastered"),
-                ("Loops", 0.6, "learning"),
-                ("Pointers", 0.05, "unexplored"),
-            )
-        ]
-    )
-    assert row["summary_hash"] == expected_hash
-    assert row["summary_text"] == "legacy prose"
-    assert set(row) == {
-        "offering_id",
-        "student_count",
-        "avg_class_mastery",
-        "top_struggling_concepts",
-        "top_mastered_concepts",
-        "summary_text",
-        "summary_hash",
-        "updated_at",
-    }
-
-
-def test_legacy_graph_update_calls_the_refresh_with_the_offering_only(loop_off):
+def test_graph_update_calls_the_refresh_with_the_offering_only():
     from services.graph_service import apply_graph_update
 
     db = _world_db()
@@ -441,8 +347,7 @@ def test_legacy_graph_update_calls_the_refresh_with_the_offering_only(loop_off):
         _world(db, _agent()) as atomic,
         patch("services.course_context_service.update_course_context") as refresh,
     ):
-        # PKG-14b: graded evidence is the one mastery-moving payload left;
-        # "legacy" names the class-summary regime (loop off), not the payload.
+        # PKG-14b: graded evidence is the one mastery-moving payload left
         apply_graph_update(
             USER, {"evidence": [{"node_id": "n1", "channel": "mc", "correct": True}]}, COURSE
         )

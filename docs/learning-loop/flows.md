@@ -15,10 +15,15 @@ them.
 4. [Spaced review and confusable interleaving](#4-spaced-review-and-confusable-interleaving)
 5. [The post-test windows and the learning-gain report](#5-the-post-test-windows-and-the-learning-gain-report)
 6. [Voids after a staff retire](#6-voids-after-a-staff-retire)
-7. [The kill switch and the `learning_loop` flag](#7-the-kill-switch-and-the-learning_loop-flag)
+7. [The loop is always on (the retired gate)](#7-the-loop-is-always-on-the-retired-gate)
 8. [The quiz in the learning system](#8-the-quiz-in-the-learning-system) —
    the concept plan, planned questions, item gates, misconceptions and the
-   results block (A143–A147, five flags)
+   results block (A143–A147)
+
+Flag names in brackets below (`varied_isomorphs`, `segment_prequestion` and
+the rest) name the behaviours by the flags that once gated them. Every one of
+those flags was retired on 2026-11-30: each behaviour is always on, for every
+student (§7).
 
 Cross-surface CTAs (Tutor wrap-up ↔ Study Hub ↔ Quiz results ↔ Retention):
 [w3-handoffs.md](w3-handoffs.md) (W3.4 / W8.5 copy + deep links; hide_* safe).
@@ -60,11 +65,7 @@ sequenceDiagram
 1. **Trigger.** `backend/routes/documents.py::upload_document` (SSE) and
    `upload_document_sync` schedule
    `backend/services/documents/post_roll.py::_index_then_check_items` after the upload
-   commits — only when the loop is on for the UPLOADER (the
-   `LEARNING_LOOP_ENABLED` kill switch, then their `learning_loop` flag,
-   resolved once per upload by `backend/learning/gate.py::learning_loop_for_uploader`;
-   off, the upload only indexes, so a flag-off student's upload spends no
-   drafting call). The items it drafts are course assets all the same. It marks
+   commits, for every upload. The items it drafts are course assets. It marks
    the document `pending` (`check_item_service.mark_drafting`; while it is
    pending, the uploader's loop says it is "preparing" — A128), indexes the passages
    (`backend/services/document_indexing.py::index_document`), then hands the
@@ -129,13 +130,10 @@ sequenceDiagram
 10. **Status.** The document is marked `done`, `unavailable` (some concept
     could not be drafted) or `failed`; the "preparing" notice ends.
 
-### Two drafting variants behind flags (wave 4)
+### Two drafting variants (wave 4)
 
-Both flags are read once per drafting run for the **uploader**
-(`backend/services/check_item_service.py::drafting_flags`; the backfill has no
-student, so it is always plain). Off, every drafting request, fingerprint,
-stored row and pick is byte-identical to before wave 4 (pinned by
-`backend/tests/test_learning_varied_drafting.py` and
+Both shipped behind per-uploader flags; since 2026-11-30 both run on every
+upload (tests: `backend/tests/test_learning_varied_drafting.py` and
 `backend/tests/test_learning_varied_serving.py`).
 
 - **Surface-varied isomorphs** (`varied_isomorphs`, A140). The drafter and the
@@ -164,8 +162,8 @@ stored row and pick is byte-identical to before wave 4 (pinned by
   check then runs as for any item. The item is stored under a joined concept
   key with `apex_key` and `component_keys`, so no single concept's read,
   probe, review, H4 sibling or post-test ever meets it. Combinations come only
-  from prerequisite edges, so this does nothing unless the uploader also has
-  `upload_prereq_edges` (A118).
+  from prerequisite edges, which every upload now extracts and writes
+  (`upload_prereq_edges`, A118).
 
 ### Holds and what readers do with them
 
@@ -250,7 +248,7 @@ sequenceDiagram
 
 ### 2.1 Start
 
-`start_session` / `start_session_stream` run the kill switch, the crisis
+`start_session` / `start_session_stream` run the crisis
 screen (with the `crisis_support` flag on, a crisis message gets a resources
 card and opens no session) and the rate limit. A new session's opener is a
 **template**, not a model turn: the probe opener, or the plan opener when the
@@ -292,7 +290,7 @@ encrypted. Goals come from ADR 0033 and have no §13 row.
   least-observed strand first; harder after a correct answer, easier after a
   miss, bisecting between observed bounds; expected success within
   `PROBE_TARGET_LO`–`PROBE_TARGET_HI` (0.50–0.62); ties broken by item quality.
-  Behind `probe_matched_pretest`, a concept's first item is a form parallel
+  A concept's first item (`probe_matched_pretest`) is a form parallel
   to its post-test reserves (A130).
 - **Stop** (`probe_done`): the session cap (`PROBE_SESSION_CAP`, 12 items),
   the novice floor (enough misses or "I don't know"s), observed boundaries
@@ -326,8 +324,7 @@ commits.
 
 ### The segment prequestion (flag `segment_prequestion`, A138)
 
-Off by default; off, nothing is posed and every request is byte-identical
-(`backend/tests/test_learning_teach_prompts_flag_off.py`). On, each teaching
+Always on. Each teaching
 **segment** — the plan's cursor reaching a concept whose teaching has not
 begun this session — opens on one **ungraded** guess, and the answer and an
 explanation follow at once (prequestions help "provided the correct answer
@@ -416,7 +413,7 @@ turns) run one `_LoopTurn`:
    (`LOOP_TEACH_TURNS_BEFORE_CHECK`) — item activation. Then events and
    message rows.
 
-Behind `loop_tutor_v2` (A121) the turn opens with a plain verdict on the
+The turn (A121, the v2 template once behind `loop_tutor_v2`) opens with a plain verdict on the
 student's reply, labels only new content "Key idea:" and names the plan's
 current concept and why.
 
@@ -437,7 +434,7 @@ close. The pose is template text, never a model turn, and is recorded in the
 help ledger as posed.
 
 Two wave-4 dials change which item is chosen, each behind a per-student flag
-that is off by default (`backend/services/varied_practice.py`):
+(`backend/services/varied_practice.py`):
 
 - **Cue familiarity** (`varied_isomorphs`, A140). Among items the picker's own
   rules and the quality order leave equal, it prefers one whose surface
@@ -463,8 +460,8 @@ that is off by default (`backend/services/varied_practice.py`):
 **Attempts.** `POST /step/attempt` records a hint-unlocking attempt; it is
 never graded and its text is never stored. It counts if
 `gates.is_genuine_attempt` holds (non-empty text that is not a plea alone,
-after the band's independent time) and it is new for this rung. Behind
-`help_gate_strict` the stricter rule applies: time alone with the **latest**
+after the band's independent time) and it is new for this rung. The
+stricter rule (A134, once `help_gate_strict`) always applies: time alone with the **latest**
 hint, novelty against earlier attempts, and no paste of the question (A134).
 
 **Hints.** `POST /hint` grants the next rung only if all of these hold, and
@@ -537,7 +534,7 @@ on the answer. A novice who answered wrong is offered a hint.
 
 ### Self-explanation prompts (flag `self_explanation_prompts`, A139)
 
-Off by default and byte-identical off. On, at a **juncture decided in code**
+Always on. At a **juncture decided in code**
 (`backend/learning/self_explain.py::juncture`, never by the model) the turn's
 one question becomes an interrogative prompt such as "Why does each step of
 that worked example follow from the one before it?":
@@ -566,13 +563,13 @@ admin report's `self_explanation` block.
 
 ### 2.6 Close
 
-`POST /close` (`close` → `close_session`), or the legacy end-session route
-delegating to `end_session`:
+`POST /close` (`close` → `close_session`; it then ends the session through
+`services/tutor/sessions.py::end_session`, which has no route of its own since
+2026-11-30):
 
 - One close per session, by a claim on `loop_state`; a grade in flight makes
-  the close wait (409). The legacy end-session route passes that 409 on (and
-  a 503 for a close it could not confirm) instead of setting `ended_at`
-  (ADR 0038; A142 corrects A60). A grading claim with no saved grade goes
+  the close wait (409) instead of setting `ended_at` (ADR 0038; A142
+  corrects A60). A grading claim with no saved grade goes
   stale after `LOOP_GRADING_CLAIM_STALE_S`; a saved grade is finished by the
   student's explicit retry; so a session can always be ended.
 - `learning/session_close.build_close` assembles a bounded draft: the last
@@ -625,7 +622,7 @@ sequenceDiagram
 ```
 
 1. **Before grading.** `backend/services/loop/grading.py::_grade_submission`
-   checks the kill switch, the crisis screen and the rate limit, that the
+   checks the crisis screen and the rate limit, that the
    item is the current one and still servable (a held item answers 409
    "check item withdrawn"), and that it is not already graded. A plea with no
    answer is treated as a hint request, never graded. It takes a **grading
@@ -695,8 +692,7 @@ sequenceDiagram
 **The quiz** writes `mc` evidence through the same writer
 (`backend/services/quiz/submission.py::submit_quiz`), at most once per (student, question) per rolling
 24 hours, decided by an atomic claim (A94, A100), never for an item
-flagged with an item-writing flaw (A132), and — behind `quiz_item_gates` —
-only for a question its item gate verified (A145; see
+flagged with an item-writing flaw (A132), and only for a question its item gate verified (A145; see
 [§8](#8-the-quiz-in-the-learning-system)). **Review** passes its retention
 target to the writer (`backend/learning/review.py::grade_review`).
 
@@ -764,7 +760,7 @@ sequenceDiagram
    when there is one. Confusable means two different concepts of the same
    course that share a prerequisite parent or carry the same open
    misconception wrong key. The day's set and budget never change; flashcards
-   are never pulled forward. With `varied_isomorphs` on (A140), a
+   are never pulled forward. A
    difficulty-1 check item — recall or definition, word-like material where
    interleaving does not help — is treated like a flashcard (never pulled
    forward, never an anchor), and a concept's review item prefers a surface
@@ -781,8 +777,7 @@ sequenceDiagram
    FSRS state (`learning/flashcard_fsrs.flashcard_fsrs_update`) — it is not
    evidence about a concept.
 
-`GET /review/summary` is read-only (it never creates the review session), and
-`GET /review/active` is the frontend's loop status probe.
+`GET /review/summary` is read-only (it never creates the review session).
 
 ## 5. The post-test windows and the learning-gain report
 
@@ -828,9 +823,8 @@ sequenceDiagram
   since the pose removes unassisted credit), and its outcome, latency and
   page-visibility telemetry are written to the pose before the evidence
   commits.
-- **Push or pull.** Without the `retention_due_badge` flag the student finds
-  the retention check on Study; with it, a badge says one is due (A126; a
-  protocol change, so it is switched at a trial boundary).
+- **Push, not pull.** A badge says a retention check is due, and the check
+  is on Study (A126; once the `retention_due_badge` flag, now always on).
 
 **The report** is the `learning_gain` block of
 `GET /api/admin/analytics/learning-loop`
@@ -929,64 +923,29 @@ Prequestion and self-explanation rows are not evidence, so a retire leaves
 them as they are; the item they used stays revealed for the student who saw
 its answer.
 
-## 7. The kill switch and the `learning_loop` flag
+## 7. The loop is always on (the retired gate)
 
-```mermaid
-flowchart LR
-  ENV["LEARNING_LOOP_ENABLED<br/>(read at process start)"] --> GATE["learning.gate.learning_loop_for_request<br/>(once per request, off the event loop)"]
-  FLAG["learning_loop flag<br/>(per student, default off)"] --> GATE
-  GATE -->|false| LEG["routes/learn.py: legacy tutor<br/>(no mastery writer)"]
-  GATE -->|false| F404["/api/learn/loop/* → 404<br/>'learning loop not enabled'"]
-  GATE -->|false| ACT["/review/active → 200 {active: false}"]
-  FLAG -->|off| FE["frontend: legacy Learn screen,<br/>no DueQueue, no RetentionCheck,<br/>no loop call at all"]
-  ACT --> FE
-  GATE -->|true| LOOP["routes/learn.py delegates to learn_loop.py"]
-```
+Until 2026-11-30 the loop sat behind a gate: the env kill switch
+`LEARNING_LOOP_ENABLED`, then the per-student `learning_loop` flag
+(`backend/learning/gate.py`), with a legacy tutor and a pre-loop app for a
+student it answered "off" for, and a further flag for each newer behaviour.
+The owner retired all of it: the gate, the kill switch, the `learning_loop`
+flag and every flag under it were deleted, and migration
+`20261201050014_drop_loop_flags.sql` removed their stored rows.
 
-- The gate (`backend/learning/gate.py::learning_loop_active`) reads the env
-  kill switch first — thrown, it answers false with no read of any kind —
-  then the student's `learning_loop` flag
-  (`backend/services/feature_flags.py`, default off). It is evaluated once
-  per request at route entry and never on the event loop: the rate-limited
-  loop routes' `_kill_switch_first` dependency and the legacy routes'
-  `_loop_for` resolve it in a worker thread and carry it on
-  `request.state.learning_loop`; any other `async def` loop handler reads it
-  through `services/loop/state.py::_agate`, in the threadpool. Agents,
-  tools and services read the answer from `SaplingDeps.learning_loop`, never
-  the gate (`backend/tests/test_learning_gate_route_entry.py`); the quiz's
-  `quiz_flags` and the upload post-rolls (`learning_loop_for_uploader`, the
-  uploader's gate) are the named exceptions.
-- Off — the switch for everyone, or the flag for one student — is the same
-  app: the legacy tutor routes run their legacy bodies (the five that call a
-  model carry a rate limit and a budget check, A91), every loop route except
-  `/review/active` answers the gate's 404 — the rate-limited routes before
-  the rate limiter runs, and under the switch before authentication too
-  (`backend/tests/test_kill_switch_gate_first.py`), the others after the
-  ownership check — the quiz learning flags read as off, the integrity guard
-  on notes and flashcards is off, and the student's uploads draft nothing.
-  No request reaches the tutoring policy: that layer is reachable only
-  through the gated loop router and a few sanctioned single imports (the
-  inertness scan in `backend/tests/test_learning_zpd_policy.py`).
-  `backend/tests/test_learning_loop_flag.py` compares every loop route's
-  answer under the two; a `kill_switch` test that takes `loop_off_via` runs
-  both ways, the rest run once under the kill switch.
-- The frontend reads the flag first (`useLoopStatus`): an "off" read this
-  visit renders the legacy screen with no probe. Otherwise the probe decides,
-  and the legacy screen renders only on a definite "inactive" answer; an
-  error or timeout shows a retry state, never the legacy tree (a half-loop,
-  half-legacy screen would grade nothing). A flag map without the key (flags
-  unreadable, nothing remembered), or a remembered "on", defers to the probe.
-  A remembered "off" (the read failed) renders the legacy screen at once, as
-  on main, and asks the probe in the background: the page goes to the loop
-  only on an "active" answer, and a failed probe leaves the legacy screen. The server reads the gate per request and a tab
-  re-reads its flags each minute, so a flag turned on in between still shows
-  the legacy screen: an answer only the loop gives there (a budget pause, a
-  phase 409, a `phase` stream event) makes it ask the probe in the
-  background, and the page goes to the loop if the server says so (#866 K49,
-  `frontend/src/components/screens/learn/turns.ts`).
-- On again: the same sessions, goals and evidence are there; nothing is
-  migrated either way. The drill — and what it does not prove — is in the
-  readiness record, "Kill-switch and rollback drill".
+Now:
+
+- the routes in `backend/routes/learn.py` always hand off to
+  `backend/routes/learn_loop.py`, and no loop route answers 404 for "learning
+  loop not enabled";
+- the frontend always renders the loop's Learn screen, Study's review queue
+  and the retention check;
+- the quiz always runs every part of §8, the integrity guard on notes,
+  flashcards and tutor artifacts always runs, and every upload drafts check
+  items (§1);
+- every behaviour this page names by a former flag runs for every student.
+
+Rolling the loop back is a code revert and redeploy.
 
 ## 8. The quiz in the learning system
 
@@ -994,10 +953,9 @@ The quiz (`backend/routes/quiz.py` over `backend/services/quiz/`, the Study scre
 low-stakes retrieval practice on one concept per attempt. Its answers have
 always been `mc` evidence through the single writer (§3). A143–A147 make the
 learner model choose what it asks, check its questions as the loop checks
-its items, and send its results back into the loop. Each part is behind its
-own per-student flag, all **off** by default; off, every quiz request,
-served question, evidence row and stored row is byte-identical to 50e9ded8
-(`backend/tests/test_quiz_learning_flags_off.py`). The quiz serves no check
+its items, and send its results back into the loop. Each part once sat
+behind its own per-student flag; since 2026-11-30 every part runs for every
+student. The quiz serves no check
 item: the bank lends it only its misconception keys (A145 (b)).
 
 ```mermaid
@@ -1081,16 +1039,12 @@ sequenceDiagram
    lists each skill meter that moved (the concept and the neighbours its
    evidence reached), what is due, and the next step; the results screen
    (`frontend/src/components/quiz/results/LearningBlock.tsx`) links to the
-   review queue (only where the loop is on) or to Learn on the weakest
+   review queue or to Learn on the weakest
    concept the student is ready for.
 
 What stays as it was: the farm guard (A94, A100), "Ask about this" (A99),
 the stated confidence and the lint gate (A132), and the integrity guard. The
-stated confidence ("How sure?") is asked, and kept, only while the
-learning loop is on for the student (#866 K46): with the loop off the quiz
-question screen is the pre-loop one. The quiz reads that through
-`useLoopStatus` with `{ reuse: true }`: a probe answer Learn or Study got in
-the last five minutes is reused, so the quiz sends no second probe. When no
+stated confidence ("How sure?") is always asked and kept (#866 K46). When no
 question of a submit could move the mastery, submit says why
 (`mastery_unmoved`: `not_verified`, `already_counted`, `helped`,
 `write_failed`, or `exam_twin`, `backend/services/quiz/unmoved.py`), and only

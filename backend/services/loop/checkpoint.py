@@ -100,7 +100,7 @@ def grading_failure_http(exc: BaseException) -> HTTPException | None:
     return None
 
 
-def grading_deps(body, course_id, request, *, kind: str, loop_on: bool, state: dict) -> SaplingDeps:
+def grading_deps(body, course_id, request, *, kind: str, state: dict) -> SaplingDeps:
     """The deps one graded answer runs grade_answer under: billed to its kind's
     feature, with a copy of the loop state for the grade hook's attempt log
     (its change rides the checkpoint into the claimed save)."""
@@ -111,7 +111,6 @@ def grading_deps(body, course_id, request, *, kind: str, loop_on: bool, state: d
         request_id=_request_id(request),
         session_id=body.session_id,
         feature=_FEATURE_FOR_KIND[kind],
-        learning_loop=loop_on,
         loop_state=copy.deepcopy(state),
     )
 
@@ -332,7 +331,7 @@ def _committed_receipt(checkpoint):
     return receipt
 
 
-def _flush_grade_checkpoint(checkpoint, request, *, loop_on, deps=None):
+def _flush_grade_checkpoint(checkpoint, request, *, deps=None):
     guard, orphan = _flush_guard(checkpoint)
     # The durable claim excludes goal changes and close. A conditional write
     # also checks ended_at/close_json before any replay can write evidence.
@@ -343,7 +342,6 @@ def _flush_grade_checkpoint(checkpoint, request, *, loop_on, deps=None):
         user_id=checkpoint.user_id, course_id=checkpoint.course_id, supabase=None,
         request_id=_request_id(request), session_id=checkpoint.session_id,
         feature=_FEATURE_FOR_KIND[CHECK_KIND if checkpoint.kind == CHECK_KIND else PROBE_KIND],
-        learning_loop=loop_on,
     )
     deps.pending_evidence = copy.deepcopy(checkpoint.evidence)
     try:
@@ -644,8 +642,8 @@ def _check_dwell_ms(c) -> int:
     )
 
 
-def _finish_check_checkpoint(checkpoint, scope, request, *, loop_on, deps=None, difficulty=None):
-    receipt = _check_receipt(_flush_grade_checkpoint(checkpoint, request, loop_on=loop_on, deps=deps))
+def _finish_check_checkpoint(checkpoint, scope, request, *, deps=None, difficulty=None):
+    receipt = _check_receipt(_flush_grade_checkpoint(checkpoint, request, deps=deps))
     c = checkpoint.continuation
     graded = copy.deepcopy(c["graded"])
     committed = _committed_grade_observation(checkpoint, receipt, graded["node_id"])

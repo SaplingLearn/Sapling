@@ -147,7 +147,6 @@ def _deps():
         request_id="r",
         session_id="s",
         retrieval=retrieval,
-        learning_loop=True,
         feature="loop_tutor",
     )
 

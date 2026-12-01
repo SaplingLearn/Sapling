@@ -8,10 +8,8 @@ decimals; ``pytest.approx(abs=5e-5)`` throughout.
 
 from __future__ import annotations
 
-import ast
 import copy
 import math
-import pathlib
 import random
 from datetime import datetime, timedelta, timezone
 
@@ -581,97 +579,6 @@ def test_budget_select_never_exceeds_budget():
         assert len(chosen) <= n
         assert chosen == items[: len(chosen)]
     assert budget_select(list(range(40))) == list(range(16))
-
-
-# --- flag-off inertness -----------------------------------------------------
-
-
-def _imports_fsrs(source: str) -> bool:
-    """True when `source` imports learning.fsrs in any spelling: `import
-    learning.fsrs`, `from learning.fsrs import x`, `from learning import bkt,
-    fsrs`, parenthesised lists, or an import inside a function (ast, not regex)."""
-    for node in ast.walk(ast.parse(source)):
-        if isinstance(node, ast.Import):
-            if any(
-                a.name == "learning.fsrs" or a.name.startswith("learning.fsrs.") for a in node.names
-            ):
-                return True
-        elif isinstance(node, ast.ImportFrom) and not node.level:
-            module = node.module or ""
-            if module == "learning.fsrs" or module.startswith("learning.fsrs."):
-                return True
-            if module == "learning" and any(a.name == "fsrs" for a in node.names):
-                return True
-    return False
-
-
-#: The gate a route may call: `learning_loop_active`, or its route-entry form
-#: `learning_loop_for_request` (owner decision 00, A38 — the loop routes read the
-#: gate once at entry through it; tests/test_learning_gate_route_entry.py).
-_GATE_FUNCS = frozenset({"learning_loop_active", "learning_loop_for_request"})
-
-
-def _calls_gate(source: str) -> bool:
-    """True when `source` CALLS a gate function (bare or as an attribute).
-    A comment, a string, or an import of the name alone is not a call."""
-    for node in ast.walk(ast.parse(source)):
-        if isinstance(node, ast.Call):
-            func = node.func
-            if isinstance(func, ast.Name) and func.id in _GATE_FUNCS:
-                return True
-            if isinstance(func, ast.Attribute) and func.attr in _GATE_FUNCS:
-                return True
-    return False
-
-
-def _route_violates_gate_rule(source: str) -> bool:
-    """Behaviour 10's standing rule for a route module: importing learning.fsrs
-    requires a learning_loop_active(...) call in the same module.
-
-    It checks gate PRESENCE per module, not DOMINANCE: a module that calls the
-    gate in one handler and uses fsrs ungated in another, or at import time,
-    passes. It is a tripwire for a route that forgot the gate entirely, not a
-    proof that every fsrs use sits under it."""
-    return _imports_fsrs(source) and not _calls_gate(source)
-
-
-def test_routes_import_fsrs_only_behind_the_gate():
-    """Every module under routes/ that imports learning.fsrs calls learning_loop_active.
-
-    This pins the standing rule, not the PKG-02 state "nothing imports fsrs":
-    PKG-03 (services/graph_service.py), PKG-11 (routes/flashcards.py) and
-    PKG-12 (its review service) add sanctioned importers, and PKG-03/PKG-11 may
-    not edit this module. The zero-importer state is acceptance 8's grep.
-    Limits (HANDOFF-02 Known gaps): only routes/ is scanned, so a service that
-    imports fsrs with no gate passes, and the rule is gate presence per module
-    (see ``_route_violates_gate_rule``), so flag-off inertness rests on that
-    grep and on the upstream gates, not on this test.
-    """
-    routes = pathlib.Path(__file__).resolve().parents[1] / "routes"
-    paths = sorted(routes.rglob("*.py"))
-    assert paths, "routes/ not found"
-    offenders = [
-        str(path.relative_to(routes))
-        for path in paths
-        if _route_violates_gate_rule(path.read_text())
-        and str(path.relative_to(routes)) not in UNGATED_FSRS_ROUTES
-    ]
-    assert offenders == [], f"routes import learning.fsrs without calling the gate: {offenders}"
-    # The exemption is exact, not a blanket: each listed module really is an
-    # fsrs importer that reads no gate (else the entry is stale).
-    for rel in UNGATED_FSRS_ROUTES:
-        src = (routes / rel).read_text()
-        assert _imports_fsrs(src) and not _calls_gate(src), rel
-
-
-#: PKG-14b (spec §11.2): flashcards are FSRS-scheduled for every student after
-#: the cutover — their FSRS use reads no gate, by design, and the kill switch
-#: does not bring the legacy list order back (spec §11.6). Spec §13 A125:
-#: routes/flashcards.py reads the gate again — for the integrity guard of its
-#: generators, not for FSRS — so it meets this per-module PRESENCE rule and its
-#: exemption ("flashcards.py") was retired as stale; the rule never proved that
-#: every fsrs use sits under the gate (HANDOFF-02 Known gaps), and still does not.
-UNGATED_FSRS_ROUTES: frozenset[str] = frozenset()
 
 
 # --- successive relearning --------------------------------------------------

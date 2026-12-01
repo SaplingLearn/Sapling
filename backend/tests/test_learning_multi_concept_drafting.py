@@ -73,11 +73,9 @@ def test_align_components_keeps_a_combination_only_when_every_component_is_neede
 
 @pytest.fixture
 def svc(monkeypatch):
-    import config
     from services import check_item_service as service
     from tests.key_check_fakes import install_key_passthrough
 
-    monkeypatch.setattr(config, "LEARNING_LOOP_ENABLED", True)
     install_key_passthrough(monkeypatch)
     with patch("services.check_item_service._withdrawn_sources", return_value=[]):
         yield service
@@ -350,13 +348,11 @@ def test_a_validation_failure_of_several_combinations_reruns_each_alone(svc):
     assert out.concepts_attempted == 3 and out.items_created == 9
 
 
-def test_with_the_flag_off_no_combination_is_ever_drafted(monkeypatch):
-    import config
+def test_every_upload_drafts_varied_items_then_its_combinations(monkeypatch):
     from services import check_item_service as service
 
-    monkeypatch.setattr(config, "LEARNING_LOOP_ENABLED", True)
     factory, _ = _cached_tables({"documents": [{"id": "doc-1", "shareability": "course_material"}]})
-    combos = MagicMock()
+    combos = MagicMock(return_value=service.GenerationOutcome(3, 1, 0, 1, 0))
     concepts = MagicMock(return_value=service.GenerationOutcome(2, 1, 0, 0, 0))
     with (
         patch("services.check_item_service.table", side_effect=factory),
@@ -365,17 +361,11 @@ def test_with_the_flag_off_no_combination_is_ever_drafted(monkeypatch):
         patch("services.check_item_service.generate_combos_for_document", combos),
         patch("services.check_item_service.mark_drafting"),
     ):
-        off = service.generate_for_document(
+        out = service.generate_for_document(
             "doc-1", user_id="u1", course_id="course-1", concept_names=["Learning Rate"], flex=True
         )
-        assert off == (2, 1, 0, 0, 0) and not combos.called
-        assert concepts.call_args.kwargs["varied"] is False
-        combos.return_value = service.GenerationOutcome(3, 1, 0, 1, 0)
-        on = service.generate_for_document(
-            "doc-1", user_id="u1", course_id="course-1", concept_names=["Learning Rate"], flex=True,
-            flags=service.DraftingFlags(multi_concept=True),
-        )
-    assert on == (5, 2, 0, 1, 0)
+    assert out == (5, 2, 0, 1, 0)
+    assert concepts.call_args.kwargs["varied"] is True
     assert combos.call_args.kwargs["concept_names"] == ["Learning Rate"]
 
 

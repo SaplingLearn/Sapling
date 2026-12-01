@@ -37,7 +37,6 @@ DATASETS = [
     "concept_extraction",
     "syllabus_extraction",
     "quiz_generation",
-    "chat_tutor",
     # PKG-07: one dataset per evaluated loop tutor tier slot, exposed as the
     # module's VARIANTS (loop_tutor_deep only: the one tier production serves;
     # baselines key on the slot), plus its recorded __v2 namespace.

@@ -9,7 +9,6 @@ same session. PKG-14b (spec §11.2): the ONE tier function is now
 These tests pin the agreement rather than the numbers, so the thresholds stay
 movable in ONE place.
 """
-import asyncio
 from unittest.mock import patch
 
 import pytest
@@ -34,29 +33,6 @@ def test_predicates_agree_with_the_tier_they_describe(score):
     assert is_weak(score) is (tier in {"struggling", "unexplored"})
 
 
-@pytest.mark.parametrize("score", SCORES)
-def test_the_tutor_classifies_a_concept_the_same_way_the_tree_labels_it(score):
-    """The user-visible invariant, and the whole point of #557: whatever the
-    Tree calls a concept, the tutor must count it as the same thing.
-
-    Driven through the real tool rather than through its constants, so
-    reintroducing a local threshold anywhere in that path fails here.
-    """
-    from agents.tools import chat_context
-
-    with patch.object(
-        chat_context, "table",
-    ) as t:
-        t.return_value.select.return_value = [{"mastery_score": score}]
-        progress = asyncio.run(
-            chat_context.read_user_progress("u1", "c1")
-        )
-
-    tier = tier_for(score)
-    assert progress.total_concepts == 1
-    assert progress.mastered_count == (1 if tier == "mastered" else 0)
-    assert progress.weak_count == (1 if tier in {"struggling", "unexplored"} else 0)
-    assert progress.in_progress_count == (1 if tier == "learning" else 0)
 
 
 def test_no_module_redefines_the_thresholds_locally():
@@ -96,7 +72,6 @@ _REPO = __import__("pathlib").Path(__file__).resolve().parents[2]
 #: (file, function name). Each is parsed with the same regex and compared to
 #: learning.params, so the graph and the Learn screen never disagree.
 FRONTEND_TIER_MIRRORS = (
-    ("frontend/src/components/screens/Learn.tsx", "tierForScore"),
     ("frontend/src/lib/graph/nodeStyle.ts", "tierFor"),
     ("frontend/e2e/graph.spec.ts", "tierFor"),
 )
@@ -106,8 +81,6 @@ FRONTEND_TIER_MIRRORS = (
 def test_the_frontend_mirror_matches_the_backend_thresholds(rel, fn):
     """The copies that cannot import.
 
-    `Learn.tsx::tierForScore` classifies a STREAMED mastery delta client-side
-    so the live Tree matches what a full graph refetch would show;
     `nodeStyle.ts::tierFor` labels a quiz result's `mastery_after`;
     `e2e/graph.spec.ts::tierFor` is the E2E judge. They are deliberate
     cross-language mirrors — but silent ones: move a threshold in

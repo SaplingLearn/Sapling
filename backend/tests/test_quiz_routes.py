@@ -23,7 +23,9 @@ from tests.db_fakes import fake_table, with_async_twins
 from tests.split_patches import patch_quiz
 
 # #117: a sync PostgREST call reached on the event loop raises here.
-pytestmark = pytest.mark.usefixtures("no_sync_db_on_loop")
+from tests.quiz_flow_harness import unplanned_generation  # noqa: F401,E402  (fixture)
+
+pytestmark = pytest.mark.usefixtures("no_sync_db_on_loop", "unplanned_generation")
 
 client = TestClient(app)
 

@@ -106,20 +106,4 @@ def test_a_run_without_context_is_not_grounding_checked():
     assert concept_is_grounded(deps, "Anything")
 
 
-def test_the_tutor_turn_sets_the_grounding_context():
-    """services/tutor/run.py seeds the context with the message and blocks."""
-    from services.tutor import run as tutor_run
-
-    with patch.object(tutor_run, "_get_course_info", return_value={}), \
-            patch("services.graph_context.build_graph_context_block",
-                  return_value="GRAPH CONTEXT: Recursion"):
-        _agent, _msg, _kw, deps = tutor_run._prepare_chat_run(
-            user_id="u1", session_id="s1", course_id="c1", mode="socratic",
-            user_message="What is tail recursion?", message_history=[],
-            use_shared_context=True, request_id="r1",
-        )
-    assert deps.concept_context is not None
-    assert concept_is_grounded(deps, "Tail Recursion")
-    assert concept_is_grounded(deps, "Recursion")
-    assert not concept_is_grounded(deps, "Blockchain")
 

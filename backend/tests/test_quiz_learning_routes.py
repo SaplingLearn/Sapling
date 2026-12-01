@@ -1,7 +1,7 @@
-"""The quiz in the learning system, flags on (learning-loop spec §13
+"""The quiz in the learning system (learning-loop spec §13
 A143-A147): the plan endpoint, planned questions, the item gates, the
 misconception record and resolve, and the results block — through the real
-route on the function-mode handlers (tests/test_quiz_learning_flags_off.py's
+route on the function-mode handlers (tests/quiz_flow_harness.py's
 flow harness), and the service's reads on fakes."""
 
 from __future__ import annotations
@@ -15,15 +15,10 @@ import pytest
 
 from learning import params, quiz_plan
 from services import quiz_learning as ql
-from tests.test_quiz_learning_flags_off import QUIZ_FLAGS, _flow, client
+from tests.quiz_flow_harness import _flow, client
 
 NOW = datetime(2026, 11, 8, 12, 0, tzinfo=timezone.utc)
 SURE = params.STUDENT_CONFIDENCE_LEVELS["sure"]
-
-
-def _flags(monkeypatch, *on):
-    for key in QUIZ_FLAGS:
-        monkeypatch.setenv(f"SAPLING_FLAG_{key.upper()}", "on" if key in on else "off")
 
 
 def _plan(count, requested, question_format, *, open_keys=(("rate_is_loss_value", 2),), p=0.5):
@@ -61,14 +56,7 @@ def _stored(flow):
 # ── A143: the concept plan ──────────────────────────────────────────────────
 
 
-def test_the_plan_404s_while_its_flag_is_off(monkeypatch):
-    _flags(monkeypatch)
-    r = client.get("/api/quiz/plan", params={"user_id": "user_andres"})
-    assert r.status_code == 404
-
-
 def test_the_plan_returns_the_learner_models_order(monkeypatch):
-    _flags(monkeypatch, "quiz_concept_plan")
     concepts = [{"node_id": "n1", "reason": "due"}]
     with patch.object(ql, "concept_plan", return_value=concepts) as plan:
         r = client.get("/api/quiz/plan", params={"user_id": "user_andres", "course_id": "c1"})
@@ -77,7 +65,6 @@ def test_the_plan_returns_the_learner_models_order(monkeypatch):
 
 
 def test_an_unreadable_plan_is_503(monkeypatch):
-    _flags(monkeypatch, "quiz_concept_plan")
     with patch.object(ql, "concept_plan", side_effect=RuntimeError("down")):
         r = client.get("/api/quiz/plan", params={"user_id": "user_andres"})
     assert r.status_code == 503
@@ -176,7 +163,6 @@ def test_prereq_guidance_degrades_on_a_failed_read():
 
 
 def test_planned_questions_carry_the_plan_and_its_tags_and_serve_none_of_it(monkeypatch, service_reads):
-    _flags(monkeypatch, "quiz_planned_questions")
     flow = _flow(monkeypatch, question_format="multiple_choice")
     stored = _stored(flow)
     assert [q["planned"]["slot"] for q in stored] == [1, 2, 3]
@@ -192,8 +178,8 @@ def test_planned_questions_carry_the_plan_and_its_tags_and_serve_none_of_it(monk
     for question in flow["generate"]["questions"]:
         assert "planned" not in question and "gate" not in question
         assert all(set(o) == {"label", "text"} for o in question["options"])
-    # no gate ran: the questions carry none, and every answer is evidence
-    assert all("gate" not in q for q in stored)
+    # the gates ran too (always on): every planned question verified, every answer evidence
+    assert all(q["gate"]["status"] == "verified" for q in stored)
     assert len(flow["evidence"][0]["update"]["evidence"]) == 3
 
 
@@ -257,7 +243,6 @@ def test_a_concept_name_cannot_open_a_plan_line():
 
 
 def test_gated_planned_questions_are_verified_and_only_they_are_evidence(monkeypatch, service_reads):
-    _flags(monkeypatch, "quiz_planned_questions", "quiz_item_gates")
     flow = _flow(monkeypatch, question_format="multiple_choice")
     stored = _stored(flow)
     assert [q["gate"] for q in stored] == [
@@ -271,8 +256,9 @@ def test_gated_planned_questions_are_verified_and_only_they_are_evidence(monkeyp
 
 def test_a_plain_quiz_under_the_gates_is_practice_and_moves_no_mastery(monkeypatch, service_reads):
     """The plain E2E items' keys are not solvable without passages: served,
-    never evidence, each answer counted as excluded by its gate."""
-    _flags(monkeypatch, "quiz_item_gates")
+    never evidence, each answer counted as excluded by its gate. (Every quiz
+    is planned now; a plan read answering "no plan" is the plain quiz.)"""
+    monkeypatch.setattr(ql, "generation_plan", lambda *a, **k: None)
     flow = _flow(monkeypatch, question_format="multiple_choice")
     stored = _stored(flow)
     assert {json.dumps(q["gate"], sort_keys=True) for q in stored} == {
@@ -469,7 +455,7 @@ def _hanging_gate_run(monkeypatch, *, bound: float, run_took: float | None = Non
 
     from services.quiz import generation as quiz_route
     from tests.split_patches import patch_quiz
-    from tests.test_quiz_learning_flags_off import _context_patches
+    from tests.quiz_flow_harness import _context_patches
 
     outputs = list(runs or [_written(*(f"Question {n}?" for n in range(1, num_questions + 1)))])
     started, events, calls = [], [], []
@@ -750,7 +736,6 @@ def test_exposure_reads_releases_and_seen_questions():
 
 
 def test_the_misconception_step_runs_after_the_write_on_the_route(monkeypatch, service_reads):
-    _flags(monkeypatch, "quiz_planned_questions", "quiz_item_gates", "quiz_misconceptions")
     flow = _flow(monkeypatch, question_format="multiple_choice")
     # question 1 (answered right, first, unassisted) closes the keys it lists
     (call,) = service_reads["resolve"].call_args_list
@@ -764,7 +749,6 @@ def test_the_misconception_step_runs_after_the_write_on_the_route(monkeypatch, s
 
 
 def test_the_results_block_rides_the_submit_response(monkeypatch):
-    _flags(monkeypatch, "quiz_results_routing")
     block = {"changes": [], "review": {"due_count": 0, "next_due_at": None}, "next_step": "none", "learn": None}
     with (
         patch.object(ql, "skill_snapshot", return_value=ql.SkillSnapshot(("node1",), {"node1": 0.35})) as before,
@@ -781,7 +765,6 @@ def test_the_submit_passes_the_students_day_to_the_results_block(monkeypatch):
     """#866 K17: the submit body's `tz_offset_min` reaches the results block, so
     its 'Review what's due (N)' peeks Study's review session for the student's
     local day."""
-    _flags(monkeypatch, "quiz_results_routing")
     block = {"changes": [], "review": {"due_count": 0, "next_due_at": None}, "next_step": "none", "learn": None}
     with (
         patch.object(ql, "skill_snapshot", return_value=ql.SkillSnapshot(("node1",), {"node1": 0.35})),

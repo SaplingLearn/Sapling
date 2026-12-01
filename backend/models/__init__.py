@@ -719,14 +719,6 @@ class ExportBody(BaseModel):
     assignment_ids: list[Id] = Field(max_length=ASSIGNMENTS_PER_SAVE_MAX)
 
 
-# ── Learn (mode switch) ─────────────────────────────────────────────────────
-
-class ModeSwitchBody(BaseModel):
-    session_id: Id
-    user_id: Id = "user_andres"
-    new_mode: TutorMode
-
-
 # ── Feedback ──────────────────────────────────────────────────────────────────
 
 class SubmitFeedbackBody(BaseModel):

@@ -10,8 +10,7 @@ today — that path shares the same pure ranking via
 Dashboard / a future Quiz launcher that wants the three buckets separately
 call `learner_next` here so Hub and Quiz cannot diverge on the set or order.
 
-No flag gate of its own: callers decide (e.g. `quiz_concept_plan`,
-`learning_loop`, or Study's own surface). Reads only; raises on a failed
+Reads only; raises on a failed
 node or state read so a route can answer 503.
 """
 

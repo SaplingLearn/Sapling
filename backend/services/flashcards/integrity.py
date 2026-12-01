@@ -11,8 +11,7 @@ and a card stating one's key is withheld. A library document is the student's
 stored course material, not request text (the loop treats course material as
 open-book), so the library_doc source is not guarded.
 
-The route evaluates the learning-loop gate (owner decision 00) and passes it
-down as `loop_on`; the service functions (generation.py, import_flow.py) open
+The service functions (generation.py, import_flow.py) open
 the guard with `card_guard` and screen with `screened`. A refusal is an
 `IntegrityRefused`, which routes/flashcards.py answers with its 409; nothing
 here imports fastapi.
@@ -28,15 +27,13 @@ from services.request_context import current_request_id
 _CLOZE_BLANK = re.compile(r"\{\{.*?\}\}")
 
 
-def open_card_guard(user_id: str, texts, *, active: bool) -> integrity_guard.Guard:
+def open_card_guard(user_id: str, texts) -> integrity_guard.Guard:
     """One read of the student's posed items and the pre-call check of the
-    text they sent (`guard.refused` when it quotes one). `active` is the
-    route-entry gate: off with the loop."""
+    text they sent (`guard.refused` when it quotes one)."""
     return integrity_guard.open_guard(
         user_id,
         surface="flashcards",
         texts=list(texts),
-        active=active,
         request_id=current_request_id(),
     )
 
@@ -46,10 +43,10 @@ class IntegrityRefused(FlashcardError):
     the guard withheld every card (nothing is left to serve)."""
 
 
-def card_guard(user_id: str, texts, *, active: bool) -> integrity_guard.Guard:
+def card_guard(user_id: str, texts) -> integrity_guard.Guard:
     """`open_card_guard`, refusing (`IntegrityRefused`, nothing generated)
     when the text the student sent quotes one of their posed checks."""
-    guard = open_card_guard(user_id, texts, active=active)
+    guard = open_card_guard(user_id, texts)
     if guard.refused:
         raise IntegrityRefused(integrity_guard.REFUSED_DETAIL)
     return guard

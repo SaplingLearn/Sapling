@@ -9,8 +9,6 @@ from unittest.mock import patch
 import pytest
 from fastapi.testclient import TestClient
 
-import config
-from learning import gate as loop_gate
 from main import app
 from routes import learn_loop
 from services import abuse_limits, ai_budget, crisis_support, request_limits
@@ -20,7 +18,7 @@ client = TestClient(app)
 #: The conftest's session stub for a body-only request.
 SESSION_USER = "user_andres"
 
-#: Routes whose budget is a route dependency (they carry the kill switch).
+#: Routes whose budget is a route dependency.
 EXPECTED = {
     ("POST", "/start-session"): abuse_limits.TUTOR_SESSION_START,
     ("POST", "/start-session/stream"): abuse_limits.TUTOR_SESSION_START,
@@ -33,7 +31,7 @@ EXPECTED = {
 }
 
 #: Routes without a dependency: the handler charges its budget inline, after
-#: its gate (a gate-off student gets the 404) and after any inline crisis
+#: its ownership check (`_gate`: require_self) and after any inline crisis
 #: screen (a crisis turn consumes no unit). (key, budget name, what precedes it)
 INLINE = {
     ("POST", "/probe/answer"): ("TUTOR_TURN", "crisis_support.screen_async"),
@@ -50,7 +48,7 @@ INLINE = {
 #: (`_probe_plan_read_limit`, `_posttest_light_limit`).
 UNCHARGED = {
     ("GET", "/status"), ("GET", "/sessions"), ("GET", "/plan"), ("GET", "/posttest/due"),
-    ("GET", "/review/active"), ("POST", "/goal"), ("POST", "/probe/next"),
+    ("POST", "/goal"), ("POST", "/probe/next"),
     ("POST", "/posttest/shown"),
 }
 
@@ -73,13 +71,12 @@ def test_every_loop_route_is_charged_or_named_exempt():
 
 
 @pytest.mark.parametrize("key", sorted(EXPECTED), ids=lambda k: f"{k[0]} {k[1]}")
-def test_the_route_charges_its_budget_after_the_gate_and_screen(key):
+def test_the_route_charges_its_budget_after_the_screen(key):
     route = dict(_routes())[key]
     calls, charges = _charge_of(route)
     assert len(charges) == 1, key
     assert charges[0].abuse_limit is EXPECTED[key], key
     at = calls.index(charges[0])
-    assert calls.index(learn_loop._kill_switch_first) < at, key
     screens = [i for i, c in enumerate(calls) if crisis_support.is_screen(c) or c.__name__ == "crisis_screen"]
     assert all(i < at for i in screens), key
     if ai_budget.enforce_rate_limit in calls:
@@ -117,12 +114,6 @@ def _exhaust(limit, subject):
         ) is None
 
 
-@pytest.fixture
-def gate_on(monkeypatch):
-    monkeypatch.setattr(config, "LEARNING_LOOP_ENABLED", True)
-    monkeypatch.setattr(loop_gate, "learning_loop_for_request", lambda uid: True)
-
-
 SPENT = [
     (abuse_limits.TUTOR_SESSION_START, "post", "/start-session", {"user_id": SESSION_USER, "topic": "Recursion"}),
     (abuse_limits.TUTOR_TURN, "post", "/check/answer",
@@ -134,7 +125,7 @@ SPENT = [
 
 
 @pytest.mark.parametrize("limit,method,path,body", SPENT, ids=[p for _, _, p, _ in SPENT])
-def test_a_spent_budget_is_a_429_before_the_handler(gate_on, limit, method, path, body):
+def test_a_spent_budget_is_a_429_before_the_handler(limit, method, path, body):
     _exhaust(limit, SESSION_USER)
 
     def _no_a20(_request):
@@ -150,7 +141,7 @@ def test_a_spent_budget_is_a_429_before_the_handler(gate_on, limit, method, path
     assert all("feature_flag" in p for p in touched), touched
 
 
-def test_budgets_are_per_student(gate_on):
+def test_budgets_are_per_student():
     _exhaust(abuse_limits.LOOP_ACTION, "someone-else")
     with patch("services.loop.review_next", return_value={"item": None}) as handler:
         r = client.get(f"/api/learn/loop/review/next?user_id={SESSION_USER}")

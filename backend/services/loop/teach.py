@@ -16,22 +16,22 @@ from services.loop.runner import _json_turn, _sse
 
 
 async def chat(body: ChatBody, request: Request):
-    loop_on = await _agate(body.user_id, request)
+    await _agate(body.user_id, request)
     await _consume_pending_off_loop(body.session_id, body.user_id)
     await asyncio.to_thread(_teaching_open, body.session_id, body.user_id)  # #117: off the loop
     return await _json_turn(
-        lambda: _LoopTurn(body=body, request=request, message=body.message, loop_on=loop_on),
+        lambda: _LoopTurn(body=body, request=request, message=body.message),
         "loop chat agent",
     )
 
 
 async def chat_stream(body: ChatBody, request: Request):
-    loop_on = await _agate(body.user_id, request)
+    await _agate(body.user_id, request)
     await _consume_pending_off_loop(body.session_id, body.user_id)
     await asyncio.to_thread(_teaching_open, body.session_id, body.user_id)  # #117: off the loop
     # #117: building the turn reads the session's state; off the event loop
     turn = await asyncio.to_thread(
-        _LoopTurn, body=body, request=request, message=body.message, loop_on=loop_on
+        _LoopTurn, body=body, request=request, message=body.message
     )
     return _sse(turn)
 
@@ -40,7 +40,7 @@ async def action(body: ActionBody, request: Request):
     """An "[ACTION: ...]" turn: in the check phase a hint at the item's current
     rung, otherwise the current phase. Assistant-only persistence; never graded
     (invariant 26)."""
-    loop_on = await _agate(body.user_id, request)
+    await _agate(body.user_id, request)
     await _consume_pending_off_loop(body.session_id, body.user_id)
     await asyncio.to_thread(_teaching_open, body.session_id, body.user_id)  # #117: off the loop
     message = f"[ACTION: {_ACTION_PROMPTS.get(body.action_type, '')}]"
@@ -58,7 +58,6 @@ async def action(body: ActionBody, request: Request):
             message=message,
             kind="action",
             persist_user_row=False,
-            loop_on=loop_on,
         ),
         "loop action agent",
     )
@@ -67,9 +66,9 @@ async def action(body: ActionBody, request: Request):
 # crisis support: a crisis topic or goal opens no session (nothing is stashed or
 # written). The legacy /api/learn routes that delegate here screen first themselves.
 async def start_session(body: StartSessionBody, request: Request):
-    loop_on = await _agate(body.user_id, request)
+    await _agate(body.user_id, request)
     result = await _json_turn(
-        lambda: _LoopOpener(body=body, request=request, loop_on=loop_on),
+        lambda: _LoopOpener(body=body, request=request),
         "loop start-session agent",
     )
     out = {
@@ -87,6 +86,6 @@ async def start_session(body: StartSessionBody, request: Request):
 
 
 async def start_session_stream(body: StartSessionBody, request: Request):
-    loop_on = await _agate(body.user_id, request)
+    await _agate(body.user_id, request)
     # #117: the opener's reads, off the event loop
-    return _sse(await asyncio.to_thread(_LoopOpener, body=body, request=request, loop_on=loop_on))
+    return _sse(await asyncio.to_thread(_LoopOpener, body=body, request=request))

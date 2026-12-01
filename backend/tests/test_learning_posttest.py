@@ -7,6 +7,8 @@ REAL flush_pending persists it through the patched apply_graph_update."""
 
 from __future__ import annotations
 
+from contextlib import nullcontext
+from unittest.mock import MagicMock
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -90,13 +92,7 @@ def no_rate_limit():
 
 @pytest.fixture
 def gate_on():
-    with patch_loop("learning_loop_for_request", return_value=True) as g:
-        yield g
-
-
-@pytest.fixture
-def gate_off():
-    with patch_loop("learning_loop_for_request", return_value=False) as g:
+    with nullcontext(MagicMock()) as g:
         yield g
 
 
@@ -325,15 +321,6 @@ def _answer(**kw):
 
 
 # ── the gate ─────────────────────────────────────────────────────────────────
-
-
-def test_posttest_404_when_gate_false(gate_off):
-    r = client.post(START, json={"course_id": "c", "user_id": "u"})
-    assert r.status_code == 404 and r.json()["detail"] == "learning loop not enabled"
-    r = client.post(
-        ANSWER, json={"node_id": "n", "question_hash": "q", "answer": "x", "user_id": "u"}
-    )
-    assert r.status_code == 404 and r.json()["detail"] == "learning loop not enabled"
 
 
 def test_both_posttest_routes_are_rate_limited():
@@ -1618,13 +1605,6 @@ def test_the_shown_route_stamps_and_never_fails_the_student(gate_on, freeze_now)
     assert r.status_code == 422  # extra="forbid"
 
 
-def test_the_shown_route_is_gated(gate_off):
-    r = client.post(
-        "/api/learn/loop/posttest/shown", json={"user_id": "u", "node_id": "n1", "question_hash": "q1"}
-    )
-    assert r.status_code == 404
-
-
 # ── "a retention check is due" (GET /posttest/due) ───────────────────────────
 
 DUE = "/api/learn/loop/posttest/due?user_id=u"
@@ -1660,22 +1640,10 @@ def due_reads(tables):
         return out
 
     with (
-        patch_loop("flag_on", return_value=True) as flag,
         patch_loop("posttest_anchors", side_effect=_anchors),
         patch_loop("_read_student_poses", side_effect=_poses),
     ):
-        yield SimpleNamespace(calls=calls, flag=flag)
-
-
-def test_due_is_404_while_the_flag_is_off(gate_on, tables, due_reads):
-    due_reads.flag.return_value = False
-    assert client.get(DUE).status_code == 404
-    assert due_reads.calls["anchors"] == 0
-    due_reads.flag.assert_called_with("retention_due_badge", "u")
-
-
-def test_due_is_404_with_the_loop_off(gate_off, tables, due_reads):
-    assert client.get(DUE).status_code == 404
+        yield SimpleNamespace(calls=calls)
 
 
 def test_due_says_yes_for_an_open_window_with_an_item(gate_on, tables, freeze_now, seen_revealed, due_reads):

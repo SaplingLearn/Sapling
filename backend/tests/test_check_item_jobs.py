@@ -232,48 +232,8 @@ def test_the_worker_loads_the_check_items_job():
 # ── the uploader's loop gate, at run time ───────────────────────────────────
 
 
-def test_with_the_loop_off_a_failed_indexing_raises_for_the_queue_to_retry():
-    from services import check_item_service, document_indexing
-
-    with patch.object(cij, "learning_loop_for_uploader", return_value=False), \
-         patch.object(document_indexing, "index_document", side_effect=RuntimeError("down")), \
-         patch.object(check_item_service, "clear_drafting") as clear:
-        with pytest.raises(RuntimeError):
-            cij._run_check_items_document_job({"doc_id": "doc-1", "user_id": "u1", "course_id": "c-1"})
-    clear.assert_called_once_with("doc-1")  # the mark is back before anything can fail
 
 
-def test_the_handler_rereads_the_loop_gate_and_drafts_nothing_when_it_is_off():
-    """A kill switch thrown (or the uploader's flag turned off) after the
-    enqueue: the job indexes the document — indexing is the upload's — takes
-    its `pending` mark back, and drafts nothing."""
-    from services import check_item_service, document_indexing
-    from services import documents as rd
-
-    with patch.object(cij, "learning_loop_for_uploader", return_value=False) as gate, \
-         patch.object(document_indexing, "index_document") as idx, \
-         patch.object(check_item_service, "clear_drafting") as clear, \
-         patch.object(cij, "table") as table, \
-         patch.object(rd, "_index_then_draft") as chain:
-        cij._run_check_items_document_job({"doc_id": "doc-1", "user_id": "u1", "course_id": "c-1"})
-    gate.assert_called_once_with("u1")
-    idx.assert_called_once_with("doc-1")
-    clear.assert_called_once_with("doc-1")
-    chain.assert_not_called()
-    table.assert_not_called()  # not even the concept names are read
-
-
-def test_the_kill_switch_reaches_a_job_enqueued_before_it_was_thrown(monkeypatch):
-    import config
-    from services import check_item_service, document_indexing
-    from services import documents as rd
-
-    monkeypatch.setattr(config, "LEARNING_LOOP_ENABLED", False)
-    with patch.object(document_indexing, "index_document"), \
-         patch.object(check_item_service, "clear_drafting"), \
-         patch.object(rd, "_index_then_draft") as chain:
-        cij._run_check_items_document_job({"doc_id": "doc-1", "user_id": "u1", "course_id": "c-1"})
-    chain.assert_not_called()
 
 
 def test_clear_drafting_takes_only_a_pending_mark_back():

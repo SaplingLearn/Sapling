@@ -14,6 +14,7 @@ from services.tutor_artifacts.errors import TutorArtifactError
 from services.tutor_artifacts.generation import make_artifact, open_guard
 from services.tutor_artifacts.mistakes import mistake_log
 from services.tutor_artifacts.store import delete as delete_artifact
-from services.tutor_artifacts.store import list_artifacts
+from services.tutor_artifacts.store import akinds_by_session, list_artifacts
 
-__all__ = ["TutorArtifactError", "make_artifact", "open_guard", "mistake_log", "delete_artifact", "list_artifacts"]
+__all__ = ["TutorArtifactError", "make_artifact", "open_guard", "mistake_log", "delete_artifact", "list_artifacts",
+           "akinds_by_session"]

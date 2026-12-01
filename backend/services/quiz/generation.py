@@ -1233,25 +1233,19 @@ async def _generate_remainder(
     concept_name: str,
     request_id: str,
     slot,
-    planned_on: bool,
-    gates_on: bool,
 ) -> tuple[list[dict], int | None]:
     """Generate the `missing` questions G5 did not re-serve: (the quiz's
     questions, exam days away). A failed generation re-raises, unless there
     is a recovered quiz to serve short."""
-    plan = (
-        await run_in_threadpool(
-            quiz_learning.generation_plan,
-            body.user_id,
-            concept_node_id,
-            course_id=course_id,
-            concept_name=concept_name,
-            count=missing,
-            requested=body.difficulty,
-            question_format=body.question_format,
-        )
-        if planned_on
-        else None
+    plan = await run_in_threadpool(
+        quiz_learning.generation_plan,
+        body.user_id,
+        concept_node_id,
+        course_id=course_id,
+        concept_name=concept_name,
+        count=missing,
+        requested=body.difficulty,
+        question_format=body.question_format,
     )
     try:
         generated = await _generate_or_502(
@@ -1263,16 +1257,12 @@ async def _generate_remainder(
             count=missing,
             slot=slot,
             plan=plan,
-            gate=(
-                _item_gate(
-                    body.user_id,
-                    course_id,
-                    concept_name,
-                    request_id,
-                    _writer_model_name(body.model_pref),
-                )
-                if gates_on
-                else None
+            gate=_item_gate(
+                body.user_id,
+                course_id,
+                concept_name,
+                request_id,
+                _writer_model_name(body.model_pref),
             ),
             concept_node_id=concept_node_id,
         )
@@ -1450,8 +1440,7 @@ def _generate_response(
         # W7.8: echoed only for Exam Twin so Practice generate digests stay
         # byte-identical (client already knows Practice is the default).
         **mode_fields,
-        # W7.6: additive under quiz_concept_plan only — flags-off digests stay
-        # byte-identical. `concept_node_id` when the pose redirected to a
+        # W7.6: `concept_node_id` when the pose redirected to a
         # weak prerequisite; `prereq` is the session banner block.
         **(
             {"concept_node_id": concept_node_id}
@@ -1485,7 +1474,7 @@ async def generate_quiz(body: GenerateQuizBody, request: Request):
     course_id = node.get("course_id") or None
     concept_name = node.get("concept_name") or ""
     # The attempt is written under the posed concept; W7.6 may rewrite this
-    # to a weak prerequisite when `quiz_concept_plan` is on.
+    # to a weak prerequisite.
     concept_node_id = body.concept_node_id
     prereq_banner: dict | None = None
 
@@ -1532,18 +1521,10 @@ async def generate_quiz(body: GenerateQuizBody, request: Request):
     # for the lookup on a path that makes no model call, purely to fill a
     # column nothing reads back on the request path, is the trade not taken.
     exam_days_away = None
-    # Learning-loop spec §13 A143/A144/A145 + W7.6: each flag resolved ONCE
-    # for this request, for the student, and its answer carried down; each
-    # needs the learning loop on for the student too (quiz_learning.quiz_flags).
-    # Off (the default), nothing below changes.
-    concept_plan_on, planned_on, gates_on = await run_in_threadpool(
-        quiz_learning.quiz_flags,
-        body.user_id,
-        quiz_learning.CONCEPT_PLAN_FLAG,
-        quiz_learning.PLANNED_QUESTIONS_FLAG,
-        quiz_learning.ITEM_GATES_FLAG,
-    )
-    if concept_plan_on and reserved is None:
+    # Learning-loop spec §13 A143/A144/A145 + W7.6: the learner model plans
+    # the quiz (a weak prerequisite first), plans each question, and every
+    # generated question passes the item gates before it is served.
+    if reserved is None:
         # Practise-missed keeps the source concept (those items belong there).
         node, concept_node_id, course_id, concept_name, prereq_banner = await _prereq_pose(
             body, node, course_id, concept_name
@@ -1559,13 +1540,10 @@ async def generate_quiz(body: GenerateQuizBody, request: Request):
             concept_name=concept_name,
             request_id=request_id,
             slot=slot,
-            planned_on=planned_on,
-            gates_on=gates_on,
         )
     regenerated_count = len(questions) - len(recovered)
-    if gates_on:
-        # A145: a re-served question stored before the gates is practice.
-        quiz_learning.ungated_practice(questions)
+    # A145: a re-served question stored before the gates is practice.
+    quiz_learning.ungated_practice(questions)
     _renumber(questions)
     _lint_questions(questions)
 

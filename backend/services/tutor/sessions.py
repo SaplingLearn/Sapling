@@ -1,5 +1,5 @@
 """Tutor session lifecycle (#118, moved verbatim from routes/learn.py): end,
-list, rename, delete, resume and mode-switch, plus the end-of-session summary.
+list, rename, delete and resume, plus the end body the loop's /close runs.
 The handler bodies keep their names; routes/learn.py wraps them.
 """
 from __future__ import annotations
@@ -9,24 +9,24 @@ import json
 import logging
 from datetime import datetime, timezone
 
+import httpx
+
 from starlette.concurrency import run_in_threadpool
 from starlette.requests import Request
 
 from db.connection import like_literal, pg_quote_value, rpc, table
 from db.scope import runs_as_service
-from models import EndSessionBody, ModeSwitchBody, RenameSessionBody
+from models import EndSessionBody, RenameSessionBody
 from services import events_service
 from services.academics import offering_course_id
 from services.auth_guard import get_session_user_id, guard_off_loop, require_self
-from services import abuse_limits
-from services.request_limits import aenforce_abuse_limit
 from services.graph_service import _normalize_concept
 from services.encryption import bind, decrypt_if_present, decrypt_json_column, encrypt_json
 from services.session_modes import NOT_REVIEW, REVIEW_MODE
 from services.streak_service import touch_streak_safe
 from services.tutor.errors import HTTPException
-from services.tutor.messages import save_message
-from services.tutor.pending import _open_turn_session, get_user_name
+from services.tutor.summary_line import summary_line
+from services.tutor_artifacts import akinds_by_session
 from services.tutor_sessions import (
     SESSION_NOT_FOUND as _SESSION_NOT_FOUND,
     aget_pending,
@@ -46,11 +46,6 @@ from services.xp_service import award_xp_safe
 logger = logging.getLogger("routes.learn")
 
 
-MODE_DISPLAY_NAMES = {
-    "socratic": "Socratic (question-based)",
-    "expository": "Expository (direct explanation)",
-    "teachback": "Teach-back (you explain to me)",
-}
 
 
 #: The `sessions` columns `_session_summary` reads its own concept from.
@@ -136,7 +131,7 @@ def _session_summary(
 
 
 def _stored_session_summary(session_id: str) -> dict:
-    """What a repeat /end-session returns (#761): the summary the closing
+    """What a repeat end returns (#761): the summary the closing
     call stored, or — if that call hasn't written it yet — the same summary
     recomputed up to the stored ended_at. Never writes."""
     rows = table("sessions").select(
@@ -158,7 +153,7 @@ def _stored_session_summary(session_id: str) -> dict:
     return _session_summary(session_id, row.get("started_at") or "", row.get("ended_at"), session=row)
 
 
-def end_session(body: EndSessionBody, request: Request, loop_handler=None):
+def end_session(body: EndSessionBody, request: Request):
     if body.user_id:
         require_self(body.user_id, request)
     else:
@@ -168,15 +163,6 @@ def end_session(body: EndSessionBody, request: Request, loop_handler=None):
     ended_while_pending = discarded_reason(body.session_id, body.user_id) == "ended"
     if not ended_while_pending:
         require_session_owner(body.session_id, body.user_id)
-        # Learning loop (spec §7): `loop_handler` is the loop's handler when the
-        # route-entry gate is on for this student (routes/learn.py evaluates it,
-        # owner decision 00; the `learning_loop` flag defaults off); below is
-        # the legacy path (spec §11.6). No model runs here, so no budget check.
-        if loop_handler is not None:
-            request.state.learning_loop = True  # A38 00: the loop handler reads no second gate
-            loop = loop_handler(body, request)
-            if loop is not None:
-                return loop
     empty = {
         "concepts_covered": [],
         "time_spent_minutes": 0,
@@ -308,6 +294,11 @@ async def list_sessions(user_id: str, request: Request, limit: int = 10):
                 "id", filters={"session_id": f"eq.{sid}"}, limit=1))[1]
 
     counts = await asyncio.gather(*(message_count(s["id"]) for s in sessions))
+    try:
+        made = await akinds_by_session(user_id, [s["id"] for s in sessions])
+    except (httpx.HTTPError, RuntimeError, ValueError):  # a nicety: a failed read lists the sessions without it
+        logger.warning("session list: artifact kinds unavailable")
+        made = {}
     # Sessions key on the offering; the frontend speaks abstract course ids.
     # Map each offering → its abstract course once.
     offering_to_course: dict[str, str | None] = {}
@@ -329,6 +320,8 @@ async def list_sessions(user_id: str, request: Request, limit: int = 10):
             # recents mark it "in progress" (a loop close writes close_json,
             # never ended_at, so is_active alone reads a wrapped-up one as open).
             "loop_open": bool(s.get("loop_phase")) and s.get("ended_at") is None and s.get("close_json") is None,
+            # one plaintext-safe line for the course page's session rows (code-built)
+            "summary_line": summary_line(s, made.get(s["id"], [])),
         })
     return {"sessions": result}
 
@@ -474,31 +467,3 @@ async def resume_session(session_id: str, request: Request):
     }
 
 
-async def mode_switch(body: ModeSwitchBody, request: Request):
-    await guard_off_loop(require_self, body.user_id, request)
-    await aenforce_abuse_limit(abuse_limits.TUTOR_TURN, body.user_id)
-    # `new_mode` is a TutorMode Literal, so the body validation has already
-    # refused anything sessions.mode's CHECK constraint would (422).
-    await _open_turn_session(body.session_id, body.user_id)
-    # #761: the switch is a session state change, not just a message — the
-    # stored mode is what the session list and resume report.
-    await table("sessions").aupdate(
-        {"mode": body.new_mode},
-        filters={"id": f"eq.{body.session_id}", "ended_at": "is.null"},
-    )
-    student_name = (await run_in_threadpool(get_user_name, body.user_id)).split()[0]
-    session_rows = await table("sessions").aselect(
-        "topic,mode", filters={"id": f"eq.{body.session_id}"}, limit=1
-    )
-    if session_rows and session_rows[0].get("mode") == REVIEW_MODE:  # never a tutor session (A73)
-        raise HTTPException(status_code=404, detail="Session not found")
-    topic = session_rows[0]["topic"] if session_rows else "this topic"
-    
-    mode_label = MODE_DISPLAY_NAMES.get(body.new_mode, body.new_mode)
-
-    reply = (
-        f"Got it, {student_name}! Switching to {mode_label} mode. "
-        f"We'll continue with {topic}, let's keep going!"
-    )
-    await save_message(body.session_id, "assistant", reply)
-    return {"reply": reply}

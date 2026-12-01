@@ -256,8 +256,6 @@ ALLOWLIST: dict[tuple[str, str, str], str] = {
         "#117 stateless_tutor_sessions: the async twin of _store_row",
     ("services/tutor_sessions.py", "_store_stash", "runs_as_service"):
         "#117 stateless_tutor_sessions: stash_tutor_session() is service_role-only",
-    ("services/tutor_sessions.py", "_astore_stash", "runs_as_service"):
-        "#117 stateless_tutor_sessions: the async twin of _store_stash",
     ("services/tutor_sessions.py", "_store_discard", "runs_as_service"):
         "#117 stateless_tutor_sessions: discard_tutor_session() is service_role-only",
     ("services/tutor_sessions.py", "_store_rename", "runs_as_service"):

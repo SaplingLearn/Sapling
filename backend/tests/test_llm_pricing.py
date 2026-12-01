@@ -170,16 +170,13 @@ def test_every_default_task_model_is_priced():
     """A configured model missing from MODEL_PRICING records `cost_usd = NULL`
     for every call on it — the per-task rollups in /api/admin/analytics then
     under-count spend with only a one-time warning to show for it. Covers the
-    per-task `_DEFAULTS`, the health probe, and the tutor/quiz fast/smart maps
+    per-task `_DEFAULTS`, the health probe, and the quiz fast/smart map
     (which bypass `_DEFAULTS`). It checks CONFIGURED names only: a served
     `model_version` that differs from the configured id is not covered here."""
     from agents._providers import HEALTH_PROBE_MODEL, _DEFAULTS
-    from routes.learn import _PREF_MODEL_NAMES as learn_prefs
     from routes.quiz import _PREF_MODEL_NAMES as quiz_prefs
 
-    configured = {
-        *_DEFAULTS.values(), HEALTH_PROBE_MODEL, *learn_prefs.values(), *quiz_prefs.values(),
-    }
+    configured = {*_DEFAULTS.values(), HEALTH_PROBE_MODEL, *quiz_prefs.values()}
     unpriced = sorted(m for m in configured if m not in llm_pricing.MODEL_PRICING)
     assert not unpriced, f"default models with no MODEL_PRICING entry: {unpriced}"
 

@@ -267,10 +267,8 @@ def _checks_pass(monkeypatch):
 
 @pytest.fixture
 def loop_on(monkeypatch):
-    import config
     from services import check_item_service as svc
 
-    monkeypatch.setattr(config, "LEARNING_LOOP_ENABLED", True)
     monkeypatch.setattr(svc, "CHECK_ITEM_MC_MIN_PER_CONCEPT", 0)  # no top-up here
 
 
@@ -358,11 +356,9 @@ def test_varied_drafts_with_the_varied_drafter_and_stores_each_descriptor(loop_o
 
 
 def test_a_varied_top_up_runs_the_varied_top_up(monkeypatch):
-    import config
     from services import check_item_service as svc
     from tests.test_learning_check_items import _mc_draft
 
-    monkeypatch.setattr(config, "LEARNING_LOOP_ENABLED", True)
     factory, mocks = _cached_tables({"check_items": []})
 
     async def varied(names, passages, *, used, deps, flex):
@@ -464,49 +460,20 @@ def test_used_surfaces_reads_decrypts_and_lists_each_once():
     assert used_surfaces("c", []) == {}
 
 
-def test_drafting_flags_are_off_without_a_student_and_read_once_with_one():
-    from services.check_item_service import DraftingFlags, drafting_flags
-
-    with patch("services.feature_flags.flag_on") as flag_on:
-        assert drafting_flags(None) == DraftingFlags(False, False)
-        flag_on.assert_not_called()
-        flag_on.side_effect = lambda key, user: key == "varied_isomorphs"
-        assert drafting_flags("u1") == DraftingFlags(varied=True, multi_concept=False)
-        assert [c.args for c in flag_on.call_args_list] == [
-            ("varied_isomorphs", "u1"),
-            ("multi_concept_items", "u1"),
-        ]
-
-
-def test_the_flags_are_server_only_and_off_unconfigured(monkeypatch):
-    from services import feature_flags as ff
-    from tests.test_feature_flags import _tables
-
-    for key in ("varied_isomorphs", "multi_concept_items"):
-        monkeypatch.delenv(f"SAPLING_FLAG_{key.upper()}", raising=False)
-        fd = ff.REGISTRY[key]
-        assert fd.variants == ("off", "on") and not fd.client_visible
-        with patch("services.feature_flags.table", side_effect=_tables()):
-            assert ff.flag_on(key, "u1") is False
-
-
-@pytest.mark.parametrize("flags_on", [False, True])
-def test_the_upload_hook_passes_the_flags_only_when_one_is_on(monkeypatch, flags_on):
+def test_the_upload_hook_drafts_every_upload_with_the_varied_and_combo_drafters(monkeypatch):
+    """Spec §13 A140/A141, always on: the upload hook calls the drafting run
+    with no flags; the run drafts varied items, then the combinations."""
     from services.documents import post_roll as documents  # spec §13 A149: the chain lives here
-    from services.check_item_service import DraftingFlags
 
-    flags = DraftingFlags(varied=flags_on, multi_concept=False)
-    monkeypatch.setattr(documents, "drafting_flags", lambda user_id: flags)
     monkeypatch.setattr(documents, "mark_drafting", lambda *a, **k: None)
     monkeypatch.setattr(documents, "index_document", lambda doc_id: None)
     monkeypatch.setattr(documents, "model_mode", lambda: "function")
     gen = MagicMock()
     monkeypatch.setattr(documents, "generate_for_document", gen)
     documents._index_then_check_items("doc-1", "u1", "course-1", ["Learning Rate"])
-    expected = {"user_id": "u1", "course_id": "course-1", "concept_names": ["Learning Rate"], "flex": True}
-    if flags_on:
-        expected["flags"] = flags
-    gen.assert_called_once_with("doc-1", **expected)
+    gen.assert_called_once_with(
+        "doc-1", user_id="u1", course_id="course-1", concept_names=["Learning Rate"], flex=True,
+    )
 
 
 def test_a_plain_draft_names_no_new_column_and_a_varied_one_both():

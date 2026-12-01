@@ -57,7 +57,7 @@ def status(request: Request, user_id: str, session_id: str) -> dict:
         except HTTPException as exc:
             if exc.status_code != 404:
                 raise
-            state = {}  # no session yet: a fresh loop (never the gate's 404)
+            state = {}  # no session yet: a fresh loop
     active = state.get("current")
     entry = (state.get("steps") or {}).get(active) if active else None
     pending_grade = _pending_grade(state)

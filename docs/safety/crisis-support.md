@@ -44,7 +44,7 @@ screens the learning loop's routes the same way: see "Surfaces covered".)
    The learning loop's routes whose rate limit is a ROUTE DEPENDENCY
    (`routes/learn_loop.py::_RATE_LIMITED`) cannot screen in the handler,
    which runs after that dependency: their screen is a dependency placed
-   right after the loop's kill switch and before the rate limit
+   before the rate limit
    (`crisis_support.screened`, via `learn_loop._screened`). On a match it
    authenticates the caller (the body's `user_id`, else the session user),
    reads the flag and raises `CrisisAnswered`, whose finished response
@@ -197,8 +197,7 @@ never an integrity refusal.
 
 **Checked and not covered** (no student-written text reaches a model there):
 
-- `/api/learn/action`, `/api/learn/loop/action`, `/hint` and `/mode-switch`
-  carry no free text.
+- `/api/learn/loop/action` and `/hint` carry no free text.
 - Quiz generation takes a concept id; quiz answers (multiple choice and
   written) are graded deterministically (`services/quiz/grading.py`).
   Written answers do reach the post-submit `quiz_context` agent as a
@@ -267,7 +266,7 @@ never an integrity refusal.
   `CrisisAnswered` exception handler in `main.py`), as the learning loop's
   `_RATE_LIMITED` routes use it.
   `test_a_screen_dependency_precedes_every_rate_limit_dependency` pins those
-  (after the kill switch, before the rate limit), and
+  (before the rate limit), and
   `test_an_inline_loop_screen_precedes_every_inline_limiter` the loop routes
   that limit inline.
 
@@ -455,9 +454,8 @@ points at it).
   rates, eval spend, and a latency budget on every turn. It would also send
   the student's crisis text to a model provider, which this path never does.
   It would be a separate decision.
-- **Only auth (and on the loop, its kill switch) comes first.** A loop
-  route while the loop is switched off (404) is refused before the screen
-  too. An unauthenticated or foreign request gets its
+- **Only auth comes first.** (The loop's kill switch once came first too; it
+  was retired on 2026-11-30.) An unauthenticated or foreign request gets its
   401/403 (and a hidden nav feature its 404, `nav_feature_gate`) before the
   card. Those refusals say who you are and whether the feature exists, never
   that you used too much.

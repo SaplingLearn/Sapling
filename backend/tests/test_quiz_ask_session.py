@@ -22,7 +22,6 @@ from fastapi import HTTPException
 
 from learning import params
 from tests import test_learn_loop_routes as _routes
-from tests.agent_run_fakes import run_result
 from tests.test_learn_loop_routes import client
 from tests.split_patches import patch_tutor
 from tests.db_fakes import with_async_twins
@@ -347,55 +346,6 @@ def test_the_materialised_quiz_ask_row_carries_its_teach_doc_so_chat_is_open():
     assert exc.value.status_code == 409
 
 
-# ── the kill-switch path: the legacy tutor, the same help row ─────────────────
-
-
-@pytest.mark.kill_switch
-@pytest.mark.parametrize("path", ["/api/learn/start-session", "/api/learn/start-session/stream"])
-def test_the_kill_switch_quiz_ask_records_the_same_help_row(path):
-    from routes.learn import PENDING_SESSIONS
-
-    agent = MagicMock()
-    agent.run = AsyncMock(return_value=run_result("Here is why."))
-    tables: dict = {}
-
-    def factory(name):
-        tables.setdefault(name, MagicMock(select=MagicMock(return_value=[])))
-        return tables[name]
-
-    with (
-        patch_tutor("table", side_effect=with_async_twins(factory)),
-        patch_tutor("agent_for_mode", return_value=agent),
-        patch_tutor("_get_course_id_for_topic", return_value="c1"),
-        patch_tutor("resolve_offering", return_value="off-1"),
-        patch_tutor("get_graph", return_value={"nodes": [], "edges": []}),
-        patch("services.quiz_ask.table", side_effect=_tables(owner="user_andres")),
-        patch("services.quiz_ask.record_help") as record,
-    ):
-        r = client.post(path, json={"user_id": "user_andres", "topic": "Recursion", **ASK})
-    assert r.status_code == 200, r.text
-    record.assert_called_once()
-    args, kwargs = record.call_args
-    assert args[:3] == ("user_andres", QH, params.RUNG_NO_CREDIT_MIN) and kwargs["source"] == "quiz"
-    assert kwargs["session_id"]
-    PENDING_SESSIONS.clear()
-
-
-@pytest.mark.kill_switch
-def test_a_kill_switch_quiz_ask_whose_help_write_fails_runs_no_model():
-    agent = MagicMock()
-    agent.run = AsyncMock(side_effect=AssertionError("the model ran"))
-    with (
-        patch_tutor("agent_for_mode", return_value=agent),
-        patch("services.quiz_ask.table", side_effect=_tables(owner="user_andres")),
-        patch("services.quiz_ask.record_help", side_effect=RuntimeError("down")),
-    ):
-        r = client.post(
-            "/api/learn/start-session", json={"user_id": "user_andres", "topic": "Recursion", **ASK}
-        )
-    assert r.status_code == 503
-
-
 def test_the_e2e_mirror_of_the_help_rung_is_pinned():
     """frontend/e2e/support/quiz.ts asserts the quiz-ask help row's rung on the
     database; its constant is this module's."""
@@ -448,38 +398,6 @@ def test_the_loop_opener_never_falls_back_to_the_clients_course(gate_on, seams):
         )
     assert r.status_code == 422
     record.assert_not_called()
-
-
-@pytest.mark.kill_switch
-@pytest.mark.parametrize("path", ["/api/learn/start-session", "/api/learn/start-session/stream"])
-def test_the_kill_switch_quiz_ask_runs_on_the_quiz_nodes_course(path):
-    from routes.learn import PENDING_SESSIONS
-
-    agent = MagicMock()
-    agent.run = AsyncMock(return_value=run_result("Here is why."))
-
-    def factory(name):
-        return MagicMock(select=MagicMock(return_value=[]))
-
-    with (
-        patch_tutor("table", side_effect=with_async_twins(factory)),
-        patch_tutor("agent_for_mode", return_value=agent),
-        patch_tutor("_get_course_id_for_topic", return_value="c-topic"),
-        patch_tutor("resolve_offering", return_value="off-1") as offering,
-        # #115: the session's (now the quiz node's) course passes main's gate
-        patch_tutor("require_course_enrollment", return_value="off-1") as gate,
-        patch_tutor("get_graph", return_value={"nodes": [], "edges": []}),
-        patch("services.quiz_ask.table", side_effect=_tables(owner="user_andres")),
-        patch("services.quiz_ask.record_help"),
-    ):
-        r = client.post(
-            path,
-            json={"user_id": "user_andres", "topic": "Recursion", "course_id": "c-client", **ASK},
-        )
-    assert r.status_code == 200, r.text
-    assert {c.args[1] for c in gate.call_args_list} == {"c-node"}
-    assert {c.args[0] for c in offering.call_args_list} <= {"c-node"}  # never the client's
-    PENDING_SESSIONS.clear()
 
 
 def test_quiz_ask_session_ids_reads_the_origin_marker():

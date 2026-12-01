@@ -531,7 +531,7 @@ def test_sql_coalesced_hit_precedes_legacy_budget_failure(monkeypatch, reservati
     monkeypatch.setattr(svc.ai_budget, "check", lambda *args: pytest.fail("Free coalesced cache hit reached budget preflight"))
     monkeypatch.setattr(svc, "_cache", lambda *args: {"input_hash": "a" * 64})
     monkeypatch.setattr(svc, "present", lambda *args: "cached")
-    assert svc.refresh_checklist("owner", "course", learning_loop=True) == "cached"
+    assert svc.refresh_checklist("owner", "course") == "cached"
 
 
 def test_pre_generation_denial_releases_only_prepared_hold(monkeypatch, reservation):
@@ -546,7 +546,7 @@ def test_pre_generation_denial_releases_only_prepared_hold(monkeypatch, reservat
     monkeypatch.setattr(svc.ai_budget, "check", unavailable)
     monkeypatch.setattr(svc, "_generate", lambda *args: pytest.fail("Denial entered generation"))
     with pytest.raises(HTTPException) as error:
-        svc.refresh_checklist("owner", "course", learning_loop=True)
+        svc.refresh_checklist("owner", "course")
     assert error.value.status_code == 503
     assert calls == [{"no_dispatch": True}]
 

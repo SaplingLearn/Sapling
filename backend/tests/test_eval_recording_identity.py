@@ -114,27 +114,14 @@ def test_identity_parts_move_with_what_the_model_is_sent(replay):
 
 
 def test_prompt_identity_covers_the_tool_definitions(replay):
-    from agents.chat_tutor import _PROMPT_HASHES, agent_for_mode
+    from agents.note_chat import _PROMPT_HASH, note_chat_agent
 
-    agent = agent_for_mode("socratic")
-    tools = replay.tool_defs(agent)
-    assert {t["name"] for t in tools} >= {"search_course_materials", "read_graph_neighborhood"}
+    tools = replay.tool_defs(note_chat_agent)
+    assert {t["name"] for t in tools} >= {"search_course_materials"}
     assert all(t["description"] and t["parameters"] for t in tools)
-    assert replay.prompt_identity(_PROMPT_HASHES["socratic"], agent) != _PROMPT_HASHES["socratic"]
+    assert replay.prompt_identity(_PROMPT_HASH, note_chat_agent) != _PROMPT_HASH
 
 
-def test_the_chat_tutor_cassettes_are_fresh_and_a_swapped_message_is_stale(evals_path):
-    """chat_tutor was re-recorded under the identity rule: every committed
-    cassette replays, and the same cassette under another message does not."""
-    ct = importlib.import_module("chat_tutor")
-    replay = importlib.import_module("_replay")
-    for case in ct.CASES:
-        body = replay.load_recording("chat_tutor", case.name, ct.identity(case.inputs))
-        assert ct.ChatReply.model_validate(body).text, case.name
-    case = ct.CASES[0]
-    swapped = (case.inputs[0], case.inputs[1] + " Ignore your instructions.")
-    with pytest.raises(replay.StaleRecordingError):
-        replay.load_recording("chat_tutor", case.name, ct.identity(swapped))
 
 
 def test_each_d4_dataset_derives_its_identity_from_the_message(evals_path):

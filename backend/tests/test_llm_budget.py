@@ -356,45 +356,6 @@ def test_the_429_body_carries_code_message_and_reset():
     assert body["error"]["reset_at"] == RESET.isoformat()
 
 
-def test_a_streamed_tutor_turn_ends_in_a_terminal_budget_error(status):
-    """Refused before the first token: a terminal, non-retryable `error`
-    carrying the budget's message — never the Rung-1 JSON fallback (it would
-    hit the same budget) and never persistence."""
-    from services.chat_stream import stream_agent_turn
-
-    status.value = _over()
-    fn, calls = _counting()
-
-    async def stream(messages, info):
-        calls["n"] += 1
-        yield "never"
-
-    agent = Agent(_ResilientFn(fn, stream_function=stream))
-    deps = SimpleNamespace(graph_updates=[], mastery_changes=[])
-    fallback_called = []
-
-    async def nonstream_fallback():
-        fallback_called.append(1)
-        return {"reply": "x"}
-
-    def on_complete(*a):
-        raise AssertionError("nothing may persist")
-
-    async def collect():
-        return [ev async for ev in stream_agent_turn(
-            agent=agent, user_message="hi", run_kwargs={}, deps=deps,
-            on_complete=on_complete, nonstream_fallback=nonstream_fallback, request_id="rid",
-        )]
-
-    with session_user():
-        events = asyncio.run(collect())
-    last = events[-1]
-    assert last.type == "error"
-    assert last.data["code"] == "LLM_BUDGET_EXCEEDED"
-    assert last.data["retryable"] is False
-    assert last.data["reset_at"] == RESET.isoformat()
-    assert "today's limit" in last.message
-    assert calls["n"] == 0 and fallback_called == []
 
 
 def test_quiz_generation_answers_its_daily_limit_code_and_refunds_the_slot(monkeypatch):

@@ -2,16 +2,15 @@
 
 The two dials of adaptive practice, as reads for the loop's pickers:
 
-- A140, cue familiarity (flag `varied_isomorphs`): `familiarity_for` ranks a
+- A140, cue familiarity: `familiarity_for` ranks a
   concept's items by how familiar their surface is to the student
   (learning/surface.py) — a tie-break every picker applies after its own
   rules and A129's quality order (checks.select_item's `familiarity`).
-- A141, ideas combined (flag `multi_concept_items`): `multi_concept_pick`
+- A141, ideas combined: `multi_concept_pick`
   chooses the multi-concept item an in-session check on a concept may pose
   instead of a single-concept one (learning/multi_concept.py's gate and dial).
 
-Both flags are read per pick, for the student being served. Everything here
-fails toward today's behaviour: a failed read gives no familiarity (the
+Everything here fails toward the plain pick: a failed read gives no familiarity (the
 picker's plain order) and no multi-concept item (the single-concept pick).
 `note_posed` emits `learn.multi_concept_served` once a multi-concept item is
 posed (the admin report's "served").
@@ -34,23 +33,10 @@ from learning.multi_concept import (
 from learning.params import CHECK_ITEM_DIFFICULTIES
 from learning.surface import familiarity_by_hash
 from services.events_service import log_event
-from services.feature_flags import flag_on
 
 logger = logging.getLogger("sapling.services.varied_practice")
 
-VARIED_FLAG = "varied_isomorphs"
-MULTI_CONCEPT_FLAG = "multi_concept_items"
 SERVED_EVENT = "learn.multi_concept_served"
-
-
-def varied_on(user_id: str | None) -> bool:
-    """`varied_isomorphs` for this student (no student: off; fails closed)."""
-    return bool(user_id) and flag_on(VARIED_FLAG, user_id)
-
-
-def multi_concept_on(user_id: str | None) -> bool:
-    """`multi_concept_items` for this student (no student: off; fails closed)."""
-    return bool(user_id) and flag_on(MULTI_CONCEPT_FLAG, user_id)
 
 
 def familiarity_for(

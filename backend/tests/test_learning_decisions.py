@@ -38,7 +38,6 @@ def _deps(**over) -> SaplingDeps:
         request_id="r1",
         session_id="s1",
         feature="tutor",
-        learning_loop=True,
     )
     return SaplingDeps(**{**kw, **over})
 
@@ -797,7 +796,7 @@ def test_grade_answer_mc_reason_goes_through_reason_is_correct(seam, monkeypatch
     assert (out.correct, out.grader_backend) == (True, "gemini")
 
 
-def test_grade_answer_unavailable_or_loop_off_writes_nothing(seam, monkeypatch, events):
+def test_grade_answer_unavailable_writes_nothing(seam, monkeypatch, events):
     import agents.tools.check as c
 
     async def _none(*a, **k):
@@ -809,16 +808,6 @@ def test_grade_answer_unavailable_or_loop_off_writes_nothing(seam, monkeypatch, 
         c.grade_answer(_pkg05("_item", format="free"), _pkg05("_answer"), deps=deps, node_id=NODE)
     )
     assert out.unavailable is True and out.evidence is None and deps.pending_evidence == []
-    monkeypatch.setattr(seam, "grade_rubric_items", _must_not_run)
-    off = asyncio.run(
-        c.grade_answer(
-            _pkg05("_item", format="free"),
-            _pkg05("_answer"),
-            deps=_pkg05("_deps", learning_loop=False),
-            node_id=NODE,
-        )
-    )
-    assert off.unavailable is True and events == []
 
 
 def test_grade_answer_sends_the_grader_the_same_messages(seam, monkeypatch):

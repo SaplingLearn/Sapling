@@ -10,17 +10,14 @@ from starlette.concurrency import run_in_threadpool
 
 from db.connection import table
 from services import events_service
-from services.profiles import get_display_name
 from services.tutor.errors import HTTPException
 from services.tutor.messages import save_message_sync
 from services.tutor_sessions import (
     PENDING_SESSIONS,
     SESSION_NOT_FOUND as _SESSION_NOT_FOUND,
     amaterialize_stored,
-    aopen_stored,
     aowned_live_row,
     araise_if_discarded,
-    arequire_session_open,
     arequire_session_owner,
     astored,
     materialization_lock,
@@ -36,9 +33,6 @@ from services.tutor_sessions import (
 # services/tutor_sessions.py so other routes can share the ownership rule.
 
 
-def get_user_name(user_id: str) -> str:
-    # Display name lives on user_profiles (0024); resolve + decrypt via helper.
-    return get_display_name(user_id) or "Student"
 
 
 def _consume_pending(session_id: str, user_id: str) -> bool:
@@ -170,30 +164,6 @@ async def _consume_pending_off_loop(session_id: str, user_id: str) -> bool:
     return await run_in_threadpool(_consume_pending, session_id, user_id)
 
 
-async def _open_turn_session(session_id: str, user_id: str) -> None:
-    """The entry checks every turn route (/chat, /chat/stream, /action,
-    /mode-switch) runs before touching a session (#761): not discarded,
-    owned by the caller, materialised if still pending, and — once
-    materialised — not ended (409).
-
-    The tombstone check comes first so a session ended while still pending
-    answers 409 SESSION_ENDED rather than the bare 404 the ownership check
-    would give a session that has no row and no pending entry. A ready
-    session never reaches `_consume_pending` (pinned in
-    test_learn_session_ownership.py).
-
-    With `stateless_tutor_sessions` on (#117) a session not pending in THIS
-    process goes to `aopen_stored` (one `sessions` read when live). This
-    process's own tombstones are checked first on both paths (no I/O).
-    """
-    raise_if_discarded_here(session_id, user_id)
-    if session_id not in PENDING_SESSIONS and await astored():
-        return await aopen_stored(session_id, user_id)
-    await araise_if_discarded(session_id, user_id)
-    await arequire_session_owner(session_id, user_id)
-    if await _consume_pending_off_loop(session_id, user_id):
-        return  # materialised just now, with ended_at NULL
-    await arequire_session_open(session_id)
 
 
 async def _require_turn_session(session_id: str, user_id: str) -> None:
@@ -213,18 +183,3 @@ async def _require_turn_session(session_id: str, user_id: str) -> None:
         return
     await araise_if_discarded(session_id, user_id)
     await arequire_session_owner(session_id, user_id)
-
-
-async def _materialize_turn_session(session_id: str, user_id: str) -> None:
-    """The second half of `_open_turn_session`: materialise if pending, then
-    refuse an ended session (409). No handler calls it any more (#866 B2: the
-    legacy turn path opens through `_open_turn_session`, the loop path checks
-    through `_require_turn_session` and materialises in the loop handler); it
-    is kept only for routes/learn.py's re-export (#118). With
-    `stateless_tutor_sessions` on, a session not pending in this process
-    opens through `aopen_stored` (#117)."""
-    if session_id not in PENDING_SESSIONS and await astored():
-        return await aopen_stored(session_id, user_id)
-    if await _consume_pending_off_loop(session_id, user_id):
-        return  # materialised just now, with ended_at NULL
-    await arequire_session_open(session_id)

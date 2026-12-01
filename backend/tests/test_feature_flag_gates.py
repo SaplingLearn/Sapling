@@ -144,9 +144,7 @@ def test_admin_and_auth_routes_are_never_gated(monkeypatch):
 
 
 def test_flags_route_says_when_the_store_is_unreadable(monkeypatch):
-    # the suite turns the learning_loop flag on by env override (conftest); this
-    # test reads every flag off the (down) store
-    monkeypatch.delenv("SAPLING_FLAG_LEARNING_LOOP", raising=False)
+    # this test reads every flag off the (down) store
     with patch("services.feature_flags.read_config", side_effect=httpx.ConnectError("down")):
         r = client.get("/api/flags")
     assert r.status_code == 200
@@ -308,9 +306,8 @@ def test_warned_set_is_bounded(monkeypatch):
 #
 # Study's daily review (DueQueue) and retention check (RetentionCheck) call
 # /api/learn/loop, which other visible surfaces share, so hide_study gates
-# only those paths (NAV_FEATURE_PATHS). The loop's own gate answers 404 while
-# the loop is off, so these probes turn it on: a visible path then answers the
-# auth guard's 401, never the gate's 404.
+# only those paths (NAV_FEATURE_PATHS). A visible path answers the auth
+# guard's 401.
 
 #: (method, path) only Study calls.
 LOOP_STUDY_CALLS = [
@@ -331,15 +328,8 @@ LOOP_SHARED_CALLS = [
 ]
 
 
-@pytest.fixture
-def loop_on(monkeypatch):
-    monkeypatch.delenv("LEARNING_LOOP_ENABLED", raising=False)
-    monkeypatch.setenv("SAPLING_FLAG_LEARNING_LOOP", "on")
-    monkeypatch.setenv("SAPLING_FLAG_RETENTION_DUE_BADGE", "on")
-
-
 @pytest.mark.parametrize("method,path", LOOP_STUDY_CALLS)
-def test_hide_study_gates_the_loops_study_paths(monkeypatch, loop_on, method, path):
+def test_hide_study_gates_the_loops_study_paths(monkeypatch, method, path):
     monkeypatch.setenv("SAPLING_FLAG_HIDE_STUDY", "on")
     assert _gated(_call(method, path)), f"{method} {path} served while hide_study hides Study"
     monkeypatch.setenv("SAPLING_FLAG_HIDE_STUDY", "off")
@@ -348,7 +338,7 @@ def test_hide_study_gates_the_loops_study_paths(monkeypatch, loop_on, method, pa
 
 
 @pytest.mark.parametrize("method,path", LOOP_SHARED_CALLS)
-def test_hide_study_leaves_the_loops_shared_paths(monkeypatch, loop_on, method, path):
+def test_hide_study_leaves_the_loops_shared_paths(monkeypatch, method, path):
     monkeypatch.setenv("SAPLING_FLAG_HIDE_STUDY", "on")
     r = _call(method, path)
     assert not _gated(r) and r.status_code != 405, f"{method} {path} is used by another surface"

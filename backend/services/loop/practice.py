@@ -235,7 +235,7 @@ def _isomorph_after_unknown(
     attempt's item (policy.next_isomorph) among the site's own candidates —
     everything `exclude` leaves (seen, revealed, session hashes, the post-test
     reserve; A23), servable only (A34) — else None (the normal pick).
-    `familiarity` (spec §13 A140, varied_isomorphs on): among isomorphs of
+    `familiarity` (spec §13 A140): among isomorphs of
     equal quality, the one whose surface the student has met least first."""
     tail = attempts_for_node(attempts_of(state), node_id)
     if not tail or slip_or_misconception(tail) != "unknown":
@@ -286,16 +286,13 @@ def _activate_next_item(
     if not concept:
         return None
     excluded = _excluded_hashes(user_id, state)
-    # spec §13 A140 / A141: the student's two varied-practice dials, read once
-    # per activation; both off → every pick below is exactly the plain one
-    varied, combos = varied_practice.varied_on(user_id), varied_practice.multi_concept_on(user_id)
     while True:
         item = learner = band = None
         items, exclude = _concept_pool(user_id, course_id, concept, excluded, state)
         if items:
             item, learner, band = _pick_item(
                 user_id, course_id, state, concept, items, exclude, excluded,
-                varied=varied, combos=combos, session_id=session_id,
+                session_id=session_id,
             )
         if item is not None:
             return _open_step(user_id, state, concept, item, learner, band, now)
@@ -311,7 +308,7 @@ _PRACTICE_UNAVAILABLE = "Practice availability unavailable; retry"
 def _excluded_hashes(user_id: str, state: dict) -> set:
     """Everything the student has seen, had revealed or reported (A23, A113),
     every hash already keyed in this session and (spec §13 A138) every item
-    this session posed as a prequestion (empty with the flag off) — its
+    this session posed as a prequestion — its
     answer is shown, or its stem was seen. A goal session's failed read is a
     503 (retry); otherwise it propagates."""
     try:
@@ -347,8 +344,6 @@ def _pick_item(
     exclude: set,
     excluded: set,
     *,
-    varied: bool,
-    combos: bool,
     session_id: str | None,
 ):
     """(item or None, learner state, band) for a concept with items: the
@@ -357,18 +352,14 @@ def _pick_item(
     format."""
     # A140: how familiar each item's surface is to the student on this
     # concept (met = seen, revealed, reported, posed this session)
-    familiarity = (
-        varied_practice.familiarity_for(course_id, items[0].concept_key, excluded)
-        if varied
-        else None
-    )
+    familiarity = varied_practice.familiarity_for(course_id, items[0].concept_key, excluded)
     item = _isomorph_after_unknown(state, concept, items, exclude, familiarity=familiarity)
     learner = _learner_state(user_id, concept)
     band, _ = _band_of(learner)
     # W1.3: rotation + segment-close generative-core preference
     formats = policy.practice_formats(int(state.get("concept_checks") or 0))
     target = _target_difficulty(state, concept, band)
-    if item is None and combos:
+    if item is None:
         # A141: the ideas-combined dial — a multi-concept item whose
         # apex is this concept, when its gate and the session dial allow
         item = varied_practice.multi_concept_pick(
@@ -378,9 +369,9 @@ def _pick_item(
     # W2.4b: low-trust next-probe hint among already-eligible items:
     # select_item's own pool (not excluded, is_servable — A34, K16,
     # A124), so the hint never poses what the ordinary pick refuses.
-    # Flag off → None (no decrypt, no-op). Flag on → open the latest
-    # graded step's reasoning_encrypted under the session bind and
-    # prefer(); a returned hash wins only in its own format's pass.
+    # It opens the latest graded step's reasoning_encrypted under the
+    # session bind and prefer()s; a returned hash wins only in its own
+    # format's pass.
     eligible = [i for i in items if i.question_hash not in exclude and is_servable(i)]
     hint_qh = preferred_next_question_hash(
         user_id,

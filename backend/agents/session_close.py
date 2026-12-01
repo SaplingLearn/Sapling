@@ -253,9 +253,7 @@ async def run_session_close(
         request_id=request_id,
         session_id=session_id,
         feature="session_close",
-        # reached only through services.loop.closing.close_session, behind the gate
-        # read once at route entry (A38 00); the close agent has no tools
-        learning_loop=True,
+        # reached only through services.loop.closing.close_session; the close agent has no tools
     )
     usage = RunUsage()
     result = None

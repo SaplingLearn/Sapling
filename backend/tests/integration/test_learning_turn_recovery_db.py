@@ -14,11 +14,9 @@ pytestmark = pytest.mark.integration
 
 
 def test_interrupted_tutor_timing_survives_a_cold_worker(authed_client, db_conn, monkeypatch):
-    import config
     from learning import turn_activity
     from services.agent_events import SaplingEvent
 
-    monkeypatch.setattr(config, "LEARNING_LOOP_ENABLED", True)
     session = _session(state={"phase": "teach", "served_at": 1})
     setattr_loop(monkeypatch, "_context_blocks", lambda **kwargs: [])
 

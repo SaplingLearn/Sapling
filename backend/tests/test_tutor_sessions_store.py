@@ -29,7 +29,7 @@ from tests.split_patches import patch_tutor
 #: #117 wave 3: a sync PostgREST call on the event loop raises here. Spec §11.5
 #: (learning loop PKG-14b): these drive the legacy /api/learn/* tutor, so they
 #: run as kill-switch tests (with the loop on, the routes hand the turn to it).
-pytestmark = [pytest.mark.kill_switch, pytest.mark.usefixtures("no_sync_db_on_loop")]
+pytestmark = pytest.mark.usefixtures("no_sync_db_on_loop")
 
 client = TestClient(app)
 
@@ -250,132 +250,22 @@ def _started_events(db):
     return [c for c in db.log_event.call_args_list if c.args[0] == "session.started"]
 
 
-def test_a_session_started_on_one_replica_continues_on_the_other(db):
-    sid = _start()
-    assert ts.PENDING_SESSIONS == {}, "flag on: nothing pending in process memory"
-    row = db.store(sid)
-    assert row["state"] == "pending" and row["topic"] == "Recursion"
-    assert row["assistant_reply"] != GREETING, "the stored greeting is ciphertext"
-    assert db.rows["sessions"] == [], "still lazy: no sessions row before the first turn"
-
-    _replica_hop()
-    r = _chat(sid)
-    assert r.status_code == 200, r.text
-    assert [s["id"] for s in db.rows["sessions"]] == [sid]
-    # The greeting was sealed for messages.content of this session before the
-    # SQL copy, so it opens in its new row (AES-GCM AAD keyed on session_id).
-    roles = [(m["role"], decrypt_if_present(m["content"], bind=bind("messages", "content", m)))
-             for m in db.rows["messages"]]
-    assert roles[0] == ("assistant", GREETING)
-    assert [role for role, _ in roles] == ["assistant", "user", "assistant"]
-    assert db.store(sid) is None, "materialised: the pending row is gone"
-    assert len(_started_events(db)) == 1
-
-    _replica_hop()
-    assert _chat(sid).status_code == 200
-    assert len(db.rows["sessions"]) == 1 and len(_started_events(db)) == 1
 
 
-@pytest.mark.parametrize("reason,status", [("ended", 409), ("deleted", 404)])
-def test_a_discard_on_one_replica_stops_turns_on_the_other(db, reason, status):
-    sid = _start()
-    _replica_hop()
-    if reason == "ended":
-        r = client.post("/api/learn/end-session", json={"session_id": sid, "user_id": USER})
-        assert r.status_code == 200 and r.json()["summary"]["time_spent_minutes"] == 0
-    else:
-        assert client.delete(f"/api/learn/sessions/{sid}?user_id={USER}").status_code == 200
-    assert db.store(sid)["state"] == reason
-    assert db.store(sid)["assistant_reply"] is None, "a tombstone keeps no content"
-
-    _replica_hop()
-    r = _chat(sid)
-    assert r.status_code == status, r.text
-    if reason == "ended":
-        assert r.json()["error"]["code"] == ts.SESSION_ENDED_CODE
-        again = client.post("/api/learn/end-session", json={"session_id": sid, "user_id": USER})
-        assert again.status_code == 200, "a repeat end is still answered"
-    assert db.rows["sessions"] == [] and db.rows["messages"] == []
 
 
-def test_the_materialised_greeting_sorts_before_the_turns_user_row(db):
-    """The greeting is stamped on the app clock at the turn, before the turn's
-    own rows (finding: a DB-clock stamp could sort after a skewed user row)."""
-    sid = _start()
-    _replica_hop()
-    assert _chat(sid).status_code == 200
-    stamps = [(m["role"], datetime.fromisoformat(m["created_at"])) for m in db.rows["messages"]]
-    assert [r for r, _ in stamps] == ["assistant", "user", "assistant"]
-    assert stamps[0][1] <= stamps[1][1] <= stamps[2][1]
 
 
-def test_another_students_stored_session_is_404_and_left_intact(db):
-    sid = _start()
-    _replica_hop()
-    assert _chat(sid, uid=OTHER).status_code == 404
-    assert client.get(f"/api/learn/sessions/{sid}/resume?user_id={OTHER}").status_code == 404
-    assert db.store(sid)["state"] == "pending"
-    assert db.rows["sessions"] == []
 
 
-def test_resume_and_rename_of_a_stored_pending_session(db):
-    sid = _start()
-    _replica_hop()
-    r = client.get(f"/api/learn/sessions/{sid}/resume?user_id={USER}")
-    assert r.status_code == 200, r.text
-    assert r.json()["messages"][0]["content"] == GREETING
-
-    r = client.patch(f"/api/learn/sessions/{sid}", json={"user_id": USER, "topic": "Trees"})
-    assert r.status_code == 200, r.text
-    assert db.rows["sessions"] == [], "renaming a pending session writes no row"
-    assert db.store(sid)["topic"] == "Trees"
-    _replica_hop()
-    assert _chat(sid).status_code == 200
-    assert db.rows["sessions"][0]["topic"] == "Trees"
 
 
-def test_an_expired_stored_session_answers_like_an_unknown_one(db):
-    sid = _start()
-    db.store(sid)["stashed_at"] = (_now() - timedelta(seconds=ts.PENDING_TTL_SECONDS + 5)).isoformat()
-    _replica_hop()
-    assert _chat(sid).status_code == 404
-    assert db.rows["sessions"] == []
 
 
-def test_mode_switch_materialises_a_stored_session(db):
-    sid = _start()
-    _replica_hop()
-    r = client.post("/api/learn/mode-switch", json={
-        "session_id": sid, "user_id": USER, "new_mode": "expository",
-    })
-    assert r.status_code == 200, r.text
-    assert db.rows["sessions"][0]["mode"] == "expository"
 
 
-def test_a_session_pending_in_memory_finishes_there_after_the_flag_turns_on(db, monkeypatch):
-    monkeypatch.setenv("SAPLING_FLAG_STATELESS_TUTOR_SESSIONS", "off")
-    sid = _start()
-    assert sid in ts.PENDING_SESSIONS and db.store(sid) is None
-    monkeypatch.setenv("SAPLING_FLAG_STATELESS_TUTOR_SESSIONS", "on")
-    assert _chat(sid).status_code == 200
-    assert "materialize_tutor_session" not in db.rpcs
-    assert [s["id"] for s in db.rows["sessions"]] == [sid]
 
 
-def test_a_memory_tombstone_answers_409_with_the_flag_on(db, monkeypatch):
-    """A session pending in memory when the flag went on is ENDED in memory
-    (discard_if_pending pops it here). Its next turn must still be the 409
-    SESSION_ENDED, not the bare 404 the table path gives an unknown id."""
-    monkeypatch.setenv("SAPLING_FLAG_STATELESS_TUTOR_SESSIONS", "off")
-    sid = _start()
-    monkeypatch.setenv("SAPLING_FLAG_STATELESS_TUTOR_SESSIONS", "on")
-    assert client.post("/api/learn/end-session",
-                       json={"session_id": sid, "user_id": USER}).status_code == 200
-    assert sid in ts._DISCARDED and db.store(sid) is None
-    r = _chat(sid)
-    assert r.status_code == 409, r.text
-    assert r.json()["error"]["code"] == ts.SESSION_ENDED_CODE
-    assert "materialize_tutor_session" not in db.rpcs, "answered from memory, no I/O"
 
 
 def _live_session(db) -> str:
@@ -388,49 +278,12 @@ def _live_session(db) -> str:
     return sid
 
 
-def test_a_turn_on_a_live_stored_session_skips_the_materialise_call(db):
-    """#117 review: every turn used to call materialize_tutor_session first
-    and read the tombstone table once per written row. A live session now
-    answers from its sessions row, and the turn reads the store once."""
-    sid = _live_session(db)
-    assert _chat(sid).status_code == 200
-    assert "materialize_tutor_session" not in db.rpcs
-    assert db.reads.count("sessions") >= 1
-    assert db.reads.count("tutor_pending_sessions") == 1
 
 
-def test_a_live_session_ended_on_the_other_replica_still_refuses(db):
-    sid = _live_session(db)
-    r = client.post("/api/learn/end-session", json={"session_id": sid, "user_id": USER})
-    assert r.status_code == 200
-    _replica_hop()
-    r = _chat(sid)
-    assert r.status_code == 409 and r.json()["error"]["code"] == ts.SESSION_ENDED_CODE
-    assert _chat(sid, uid=OTHER).status_code == 404
 
 
-def test_a_delete_tombstone_written_mid_turn_still_stops_the_write(db):
-    """The delete's tombstone lands before its row delete: a turn that saw the
-    row is refused at its write (the one store read), as before."""
-    sid = _live_session(db)
-    db.rows["tutor_pending_sessions"].append({
-        "session_id": sid, "user_id": USER, "state": "deleted",
-        "discarded_at": _now().isoformat(), "stashed_at": _now().isoformat(),
-    })
-    before = len(db.rows["messages"])
-    assert _chat(sid).status_code == 404
-    assert len(db.rows["messages"]) == before
 
 
-def test_flag_off_never_touches_the_store(db, monkeypatch):
-    monkeypatch.setenv("SAPLING_FLAG_STATELESS_TUTOR_SESSIONS", "off")
-    sid = _start()
-    assert _chat(sid).status_code == 200
-    assert client.post("/api/learn/end-session",
-                       json={"session_id": sid, "user_id": USER}).status_code == 200
-    assert client.delete(f"/api/learn/sessions/{sid}?user_id={USER}").status_code == 200
-    assert db.rpcs == []
-    assert "tutor_pending_sessions" not in db.touched
 
 
 def test_the_stash_carries_the_bounds():
@@ -543,63 +396,10 @@ def test_a_close_that_wins_leaves_a_tombstone_until_its_row_is_stored(monkeypatc
     assert ts.discarded_reason("s-won", "u1") is None
 
 
-def test_the_table_claim_is_one_locked_call_and_a_racing_turn_reads_it_as_ended(db):
-    """Table mode: claim_tutor_session returns the payload and leaves the
-    tombstone in one call (no separate read, no snapshot to go stale); the
-    racing turn's materialisation answers 409."""
-    from fastapi import HTTPException
-
-    ts.stash_pending("s-tab", {
-        "user_id": "u1", "mode": "socratic", "topic": "Recursion", "course_id": "",
-        "offering_id": "", "use_shared_context": True, "assistant_reply": GREETING,
-        "graph_update": {},
-    })
-    _replica_hop()
-    db.rpcs.clear()
-    claimed = ts.claim_pending("s-tab", "u1")
-    assert claimed["topic"] == "Recursion" and db.rpcs == ["claim_tutor_session"]
-    assert db.store("s-tab")["state"] == "ended" and db.store("s-tab")["topic"] is None
-    with pytest.raises(HTTPException) as exc:
-        ts.materialize_stored("s-tab", "u1")
-    assert exc.value.status_code == 409
-
-    ts.release_claim_tombstone("s-tab", "u1")
-    assert db.store("s-tab") is None
 
 
-def test_a_table_claim_at_the_ttl_edge_trusts_the_databases_clock(db, monkeypatch):
-    """The RPC decided liveness on the DATABASE clock, under its lock, and has
-    already tombstoned the row. The app must not re-check `stashed_at` with
-    its own clock: a few seconds of skew at the TTL's edge would read the row
-    it just claimed as expired, and the close of a real session would 404
-    (C7)."""
-    ts.stash_pending("s-edge", {
-        "user_id": "u1", "mode": "socratic", "topic": "Recursion", "course_id": "",
-        "offering_id": "", "use_shared_context": True, "assistant_reply": GREETING,
-        "graph_update": {},
-    })
-    _replica_hop()
-    # The database still calls the row live; this process's clock is past the TTL.
-    monkeypatch.setattr(ts, "_within", lambda _ts, _seconds: False)
-    claimed = ts.claim_pending("s-edge", "u1")
-    assert claimed is not None and claimed["topic"] == "Recursion"
-    assert claimed["assistant_reply"] == GREETING
-    assert db.store("s-edge")["state"] == "ended"
 
 
-def test_a_table_claim_of_another_students_session_is_404_and_changes_nothing(db):
-    from fastapi import HTTPException
-
-    ts.stash_pending("s-foreign", {
-        "user_id": "u2", "mode": "socratic", "topic": "T", "course_id": "",
-        "offering_id": "", "use_shared_context": True, "assistant_reply": GREETING,
-        "graph_update": {},
-    })
-    _replica_hop()
-    with pytest.raises(HTTPException) as exc:
-        ts.claim_pending("s-foreign", "u1")
-    assert exc.value.status_code == 404
-    assert db.store("s-foreign")["state"] == "pending"
 
 
 def test_claim_pending_refuses_another_students_session(monkeypatch):

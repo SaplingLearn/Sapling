@@ -79,6 +79,7 @@ def _reshape_enrollment(r: dict) -> dict:
             "course_code": course.get("course_code", ""),
             "course_name": course.get("course_name", ""),
             "department": course.get("department", ""),
+            "description": course.get("description"),
             # Free-text school retired in the academics split; school_id is unpopulated.
             "school": "",
         },
@@ -88,7 +89,7 @@ def _reshape_enrollment(r: dict) -> dict:
 _ENROLLED_COURSES_SELECT = (
     "id,offering_id,color,nickname,enrolled_at,"
     "course_offerings!inner(course_id,"
-    "courses!inner(course_code,course_name,department),terms!inner(label))"
+    "courses!inner(course_code,course_name,department,description),terms!inner(label))"
 )
 
 
@@ -368,9 +369,9 @@ def _skill_node_ids(graph: dict) -> list[str]:
 
 
 def get_graph(user_id: str, semester: str | None = None, *, skill: bool = False) -> dict:
-    """The student's graph. `skill` (the route's learning-loop gate, resolved
-    once at entry; owner decision 00) adds each concept's skill; off, the
-    response is the pre-loop one, byte for byte."""
+    """The student's graph. `skill` (the graph route always asks for it) adds
+    each concept's learner-model skill; internal readers leave it off and skip
+    the learner-state read."""
     ensure_user_exists(user_id)
     enrolled_courses = _user_enrolled_courses(user_id)
     allowed_course_ids = _semester_course_ids(user_id, semester)
@@ -681,6 +682,8 @@ def _course_entry(group: tuple[str, dict, list[str], list[str]], node_count: int
         "course_name": course.get("course_name", ""),
         "school": course.get("school", ""),
         "department": course.get("department", ""),
+        # the catalog's one-line blurb (courses.description; plaintext catalog data)
+        "description": (course.get("description") or "").strip() or None,
         "color": r.get("color"),
         "nickname": r.get("nickname"),
         "term": r.get("term", ""),
@@ -1460,22 +1463,6 @@ def _existing_nodes_by_name(existing_rows: list[dict]) -> dict[str, dict]:
     return by_name
 
 
-def _without_excluded(user_id: str, course_id: str | None, new_nodes: list[NewNode]) -> list[NewNode]:
-    """The batch less the concepts the student removed from that course in the
-    Tutor's course setup (services/course_setup.py), so an upload never brings
-    one back. Flag `course_setup` off for the student (or their loop): the
-    batch as it came, and no exclusion read.
-    An edge naming a dropped concept then has no endpoint and is skipped."""
-    if not new_nodes:
-        return new_nodes
-    from services import course_setup
-
-    if not course_setup.course_setup_on(user_id):
-        return new_nodes
-    excluded = course_setup.excluded_keys(user_id, (course_id or n.course_id for n in new_nodes))
-    if not excluded:
-        return new_nodes
-    return [n for n in new_nodes if ((course_id or n.course_id), _normalize_concept(n.concept_name)) not in excluded]
 
 
 def _upsert_new_nodes(
@@ -1571,11 +1558,8 @@ def _refresh_touched_course_contexts(user_id: str, touched_courses: set) -> None
     Best-effort — the graph is already written — but a failure is logged, not
     swallowed.
     """
-    # Function-level on purpose: course_context_service runs the course-summary
-    # agent, so a top-level import drags the agents stack into every
-    # graph_service importer and closes a loop (agents.tools.graph ->
-    # graph_service -> course_context_service -> agents.course_summary). It
-    # sits OUTSIDE the try below: an ImportError is a bug and propagates; only
+    # Function-level, as it always was (course_context_service imports
+    # graph_service's neighbours; a top-level import risks a cycle). It sits OUTSIDE the try below: an ImportError is a bug and propagates; only
     # the refresh's runtime failure is logged and passed over.
     from services import course_context_service
 
@@ -1715,7 +1699,7 @@ def apply_graph_update(
     existing_rows = _existing_node_rows(user_id, course_id)
     by_name = _existing_nodes_by_name(existing_rows)
     inserted_in_batch = _upsert_new_nodes(
-        user_id, _without_excluded(user_id, course_id, update.new_nodes), course_id, by_name, touched_courses,
+        user_id, update.new_nodes, course_id, by_name, touched_courses,
     )
 
     def _lookup(name: str) -> dict | None:

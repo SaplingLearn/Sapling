@@ -242,9 +242,7 @@ async def soft_delete_document(document_id: str, user_id: str) -> None:
 
 async def _withdraw_check_items(document_id: str, user_id: str) -> None:
     """Learning loop PKG-04 (A23): check items drafted from this document's
-    text leave the class pool with it. Never gated on the loop (withdrawal
-    holds under the kill switch, and for a student whose learning_loop flag
-    is off) and never fails the delete — but a failure is reported (Z34),
+    text leave the class pool with it. Never fails the delete — but a failure is reported (Z34),
     never only logged: an operator re-runs the idempotent withdrawal."""
     try:
         await run_in_threadpool(retire_items_for_documents, [document_id])

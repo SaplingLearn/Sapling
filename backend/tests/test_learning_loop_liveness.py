@@ -35,7 +35,7 @@ STALE_AT = routes.NOW - LOOP_GRADING_CLAIM_STALE_S - 1
 def submit(answer="The base case returns 1"):
     return asyncio.run(services.loop.grading._grade_submission(
         LoopCheckAnswerBody(**routes._answer(answer=answer)),
-        Request({"type": "http", "headers": []}), loop_on=True,
+        Request({"type": "http", "headers": []}),
     ))
 
 

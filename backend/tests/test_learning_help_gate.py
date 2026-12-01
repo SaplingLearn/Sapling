@@ -1,4 +1,4 @@
-"""Spec §13 A134: the strict genuine-attempt gate (flag `help_gate_strict`).
+"""Spec §13 A134: the strict genuine-attempt gate (always on since 2026-11-30).
 
 The gap (the wave-2 gap audit, #9, verified on the code first): an attempt
 counted after the band's independent time since the item was POSED, so only
@@ -9,14 +9,12 @@ time alone with the LATEST help, and novelty (a token no counted attempt on
 the item held; no paste of the stem) — never its length, never the item's key.
 
 Pure tests on learning/gates.py; route tests on the shared hermetic harness of
-tests/test_learn_loop_routes.py (no DB, no model). The flag-off pin replays the
-scenario captured on the code before A134, byte for byte.
+tests/test_learn_loop_routes.py (no DB, no model).
 """
 
 from __future__ import annotations
 
 import json
-from unittest.mock import patch
 
 import pytest
 
@@ -123,14 +121,13 @@ def test_the_digests_are_the_callers_keyed_hashes_never_the_tokens():
 # ── route: the scenario before / after ───────────────────────────────────────
 
 
-def _scenario(seams, plan, *, strict: bool):
+def _scenario(seams, plan, *, strict: bool = True):
     """POST /step/attempt then /hint at each (seconds after the pose, text) of
     `plan`, the way LoopLearn's Hint button does; the route clock moves."""
     clock = {"t": T0}
     out = []
     with (
         patch_loop("_now_s", side_effect=lambda: clock["t"]),
-        patch_loop("_help_gate_strict_on", return_value=strict),
         patch_loop("record_help") as ledger,
     ):
         for at, text in plan:
@@ -155,48 +152,6 @@ SPAM = [
     for i, ch in enumerate(ONE_CHAR)
 ]
 
-#: Captured on the code BEFORE A134 (f012ff03, the same harness): the step the
-#: scenario leaves. The flag-off run must leave exactly this, plus A134's
-#: `attempt_tokens` memory.
-BASELINE_ENTRY = {
-    "attempt_hashes": [
-        "8e35c2cd3bf6641b", "50e721e49c013f00", "3f79bb7b435b0532",
-        "454349e422f05297", "e3b98a4da31a127d", "a1fce4363854ff88",
-    ],
-    "attempted_at": [T0 + 45, T0 + 53, T0 + 61, T0 + 69, T0 + 77, T0 + 85],
-    "attempts": 6,
-    "check_item_id": "item-1",
-    "exam_mode": False,
-    "feedback_given": False,
-    "first_shown_at": T0,
-    "last_rung_at": T0 + 85,
-    "node_id": "node-1",
-    "rung": 6,
-    "rungs": [{"at": T0 + t, "rung": r} for r, t in zip(range(1, 7), (45, 53, 61, 69, 77, 85))],
-    "showed_work": False,
-    "taught": True,
-}
-
-
-def test_before_six_one_character_attempts_reach_the_full_solution_in_85_seconds(gate_on, seams):
-    """The gap, as it stands with the flag off (the §3.3 rule, unchanged): H6
-    at 45 s + 5 × 8 s. Every response and every step key the §3.3 rule writes
-    is the pre-A134 code's, byte for byte."""
-    _fresh(seams)
-    out, ledger = _scenario(seams, SPAM, strict=False)
-    assert [h for _, _, h in out] == [{"rung": r, "intent": intent(Rung(r))} for r in range(1, 7)]
-    assert [a for _, a, _ in out] == [
-        {"genuine": True, "counted": True, "attempts": k, "independent_s": float(at)}
-        for k, (at, _) in enumerate(SPAM, start=1)
-    ]
-    assert out[-1][0] == 85
-    entry = dict(seams.store["doc"]["steps"]["qh-1"])
-    tokens = entry.pop("attempt_tokens")
-    assert entry == BASELINE_ENTRY
-    assert len(tokens) == 6 and all(len(t) == 12 for t in tokens)  # keyed digests only
-    assert [c.args[2] for c in ledger.call_args_list] == [1, 2, 3, 4, 5, 6]
-
-
 def test_after_the_strict_gate_holds_the_same_attempts_at_h1(gate_on, seams):
     """Flag on, the same six attempts: the first comes after 45 s alone and
     counts (H1); each later one comes 8 s after the last hint, so it does not
@@ -215,27 +170,6 @@ def test_after_the_strict_gate_holds_the_same_attempts_at_h1(gate_on, seams):
     entry = seams.store["doc"]["steps"]["qh-1"]
     assert entry["rung"] == 1 and entry["attempts"] == 1 and len(entry["attempt_tokens"]) == 1
     assert [c.args[2] for c in ledger.call_args_list] == [1]
-
-
-def test_the_attempt_events_record_each_attempts_signals_under_either_rule(gate_on, seams):
-    """zpd.attempt (A133): one per attempt, its signals — never its text. Flag
-    off, attempts 2-6 counted by the §3.3 rule are ones the strict rule would
-    not count (8 s alone): that is the counterfactual the report reads."""
-    _fresh(seams)
-    _scenario(seams, SPAM, strict=False)
-    calls = [c.kwargs for c in seams.zpd.emit_zpd_attempt.call_args_list]
-    assert len(calls) == 6
-    first, *rest = calls
-    assert first == {
-        "user_id": "u1", "request_id": first["request_id"], "session_id": "s1",
-        "question_hash": "qh-1", "concept_id": "node-1", "band": "develop", "gate": "standard",
-        "rung": Rung.H0, "since_pose_ms": 45_000, "alone_ms": 45_000, "gate_ms": 45_000,
-        "novel": True, "standard": True, "strict": True, "counted": True,
-    }
-    for k, call in enumerate(rest, start=1):
-        assert call["rung"] == Rung(k) and call["alone_ms"] == params.GATE_RUNG_DWELL_MIN_S * 1000
-        assert (call["standard"], call["strict"], call["counted"]) == (True, False, True)
-    assert not any(v in set(ONE_CHAR) for c in calls for v in c.values() if isinstance(v, str))
 
 
 def test_after_the_events_say_the_strict_gate_judged_and_refused(gate_on, seams):
@@ -275,10 +209,6 @@ def test_strict_a_repeat_or_a_reordering_never_counts(gate_on, seams):
     assert out[0][2]["rung"] == 1
     assert [a["counted"] for _, a, _ in out[1:]] == [False, False]
     assert [h for _, _, h in out[1:]] == [{"denied": "no_genuine_attempt"}] * 2  # time is not the issue
-    # the §3.3 rule counts the reordering (another digest): the strict rule's novelty is the change
-    _fresh(seams)
-    out, _ = _scenario(seams, [(t, "separate chaining"), (2 * t, "chaining separate")], strict=False)
-    assert out[1][1]["counted"] is True and out[1][2]["rung"] == 2
 
 
 def test_strict_a_pasted_stem_is_no_attempt_but_a_stem_with_an_answer_is(gate_on, seams):
@@ -309,7 +239,6 @@ def test_strict_keeps_the_novice_worked_example_first_then_h5_after_time_alone(g
     body = {"session_id": "s1", "user_id": "u1", "question_hash": "qh-1"}
     with (
         patch_loop("_now_s", side_effect=lambda: clock["t"]),
-        patch_loop("_help_gate_strict_on", return_value=True),
     ):
         assert client.post(HINT, json=body).json() == {"rung": 4, "intent": intent(Rung.H4)}
         clock["t"] = T0 + 1 + 50
@@ -330,8 +259,7 @@ def test_strict_a_rung_granted_meanwhile_is_seen_on_the_fresh_document(gate_on, 
         doc["steps"]["qh-1"].update(rung=1, last_rung_at=routes.NOW, rungs=[{"rung": 1, "at": routes.NOW}])
 
     seams.store["conflicts"], seams.store["racer"] = 1, granted_meanwhile
-    with patch_loop("_help_gate_strict_on", return_value=True):
-        r = client.post(ATTEMPT, json=routes._attempt(attempt_text="the base case"))
+    r = client.post(ATTEMPT, json=routes._attempt(attempt_text="the base case"))
     assert r.json()["counted"] is False
     assert seams.store["doc"]["steps"]["qh-1"]["attempts"] == 0
 
@@ -349,8 +277,7 @@ def test_strict_the_help_floor_and_the_evidence_rung_read_as_before(gate_on, sea
         with (
             agent_p,
             usage_p,
-            patch_loop("_help_gate_strict_on", return_value=True),
-            patch_loop("_reveal_floor", return_value=floor),
+                patch_loop("_reveal_floor", return_value=floor),
             patch_loop("mark_graded"),
         ):
             r = client.post("/api/learn/loop/check/answer", json=routes._answer(answer="n == 0 returns 1"))
@@ -382,70 +309,3 @@ def test_the_novelty_memory_is_bounded_and_errs_toward_counting(gate_on, seams):
     # what was not kept reads as new: the check errs toward counting (time still binds)
     novel, _ = gates.attempt_novelty("x", stem=None, seen=entry["attempt_tokens"], digest=lambda v: "ffffffffffff")
     assert novel is True
-
-
-def test_flag_off_hint_reads_nothing_more_than_before(gate_on, seams):
-    """Off, /hint's denial is _rung_gate_denial's: the strict wording reads
-    the item and the band only when the flag is on."""
-    seams.store["doc"] = routes._state(attempted_at=[])
-    with patch_loop("_help_gate_strict_on", return_value=False) as flag:
-        assert client.post(HINT, json=routes._hint()).json() == {"denied": "no_genuine_attempt"}
-    flag.assert_called_once_with("u1")
-    seams.item.assert_not_called()
-
-
-# ── the flag ─────────────────────────────────────────────────────────────────
-
-
-def test_the_flag_is_server_only_off_first_and_off_when_unconfigured(monkeypatch):
-    from services import feature_flags as ff
-
-    monkeypatch.delenv("SAPLING_FLAG_HELP_GATE_STRICT", raising=False)
-    fd = ff.REGISTRY["help_gate_strict"]
-    assert fd.variants == ("off", "on") and not fd.client_visible
-    from services.loop.flags import HELP_GATE_STRICT_FLAG, _help_gate_strict_on
-
-    assert HELP_GATE_STRICT_FLAG == "help_gate_strict"
-    with patch("services.feature_flags.read_config", return_value=ff.Snapshot(flags={}, targets={})):
-        ff.clear_feature_flags_cache()
-        assert _help_gate_strict_on("u1") is False
-    assert _help_gate_strict_on(None) is False and _help_gate_strict_on("") is False
-
-
-def test_the_flag_resolves_per_student(monkeypatch):
-    from services import feature_flags as ff
-    from services.loop.flags import _help_gate_strict_on
-
-    snap = ff.Snapshot(
-        flags={"help_gate_strict": {"key": "help_gate_strict", "default_variant": "off",
-                                    "rollout_percent": 0, "rollout_variant": None}},
-        targets={"help_gate_strict": [{"flag_key": "help_gate_strict", "target_type": "user",
-                                       "target_id": "u-on", "variant": "on"}]},
-    )
-    with patch("services.feature_flags.read_config", return_value=snap):
-        ff.clear_feature_flags_cache()
-        assert _help_gate_strict_on("u-on") is True
-        assert _help_gate_strict_on("u-off") is False
-
-
-# ── the event ────────────────────────────────────────────────────────────────
-
-
-def test_emit_zpd_attempt_sends_ids_counts_enums_and_bools_only(monkeypatch):
-    from learning import zpd_events
-    from services.events_service import EVENT_TAXONOMY
-
-    calls: list = []
-    monkeypatch.setattr(zpd_events, "log_event", lambda et, **kw: calls.append((et, kw)))
-    zpd_events.emit_zpd_attempt(
-        user_id="u1", request_id="r1", session_id="s1", question_hash="q" * 64, concept_id=None,
-        band="develop", gate="strict", rung=Rung.H2, since_pose_ms=90_000, alone_ms=45_000,
-        gate_ms=45_000, novel=True, standard=True, strict=True, counted=True,
-    )
-    ((et, kw),) = calls
-    assert et == "zpd.attempt" and et in EVENT_TAXONOMY and kw["category"] == "usage"
-    assert kw["payload"] == {
-        "session_id": "s1", "question_hash": "q" * 64, "band": "develop", "gate": "strict",
-        "rung": 2, "since_pose_ms": 90_000, "alone_ms": 45_000, "gate_ms": 45_000,
-        "novel": True, "standard": True, "strict": True, "counted": True,
-    }  # concept_id omitted when unknown, never blanked

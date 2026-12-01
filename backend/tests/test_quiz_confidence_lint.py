@@ -39,8 +39,11 @@ from tests.test_quiz_answers_c import (
 )
 from tests.split_patches import patch_quiz
 from tests.db_fakes import with_async_twins
+from tests.quiz_flow_harness import unplanned_generation  # noqa: F401  (fixture)
 
 LEVELS = params.STUDENT_CONFIDENCE_LEVELS
+
+pytestmark = pytest.mark.usefixtures("unplanned_generation")
 
 
 def _q(qid, stem, texts, correct, **extra):
@@ -191,18 +194,6 @@ def test_a_label_is_stored_as_its_level(label):
 
 def test_a_skip_is_stored_as_absent_never_a_default():
     r, rows = _answer({"question_index": 0, "selected_index": 0})
-    assert r.status_code == 200, r.text
-    assert rows[0]["confidence"] is None
-
-
-@pytest.mark.kill_switch
-@pytest.mark.parametrize("label", list(LEVELS))
-def test_with_the_loop_off_a_stated_label_is_not_kept(label, loop_off_via):
-    """#866 K46: the stated confidence is the learning system's. With the loop
-    off for the student (the kill switch, or their flag off) the quiz is main's,
-    which keeps none: a label a client still sends is answered past and dropped,
-    so no confidence reaches the response row or, at submit, the evidence."""
-    r, rows = _answer({"question_index": 0, "selected_index": 0, "confidence": label})
     assert r.status_code == 200, r.text
     assert rows[0]["confidence"] is None
 

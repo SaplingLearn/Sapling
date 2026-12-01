@@ -15,14 +15,12 @@ from fastapi import HTTPException
 from pydantic_ai.settings import ModelSettings
 from pydantic_ai.usage import RunUsage
 
-from agents import WORKER_LIMITS
 from agents._resilience import SINGLE_ATTEMPT_SETTING
 from agents._run import run_agent_sync
 from agents.topic_checklist import (
     CHECKLIST_LIMITS, PROMPT_VERSION, TopicOutline, checklist_model_names, normalized_name,
     topic_checklist_agent,
 )
-from agents.usage import record_agent_usage
 from db.connection import page_all, table
 from learning.bkt import in_mastered_tier, is_weak, stored_score
 from services.academics import (
@@ -472,84 +470,15 @@ def _needs_generation(snapshot: dict, cache: dict | None) -> bool:
     return bool(snapshot["payload"]["sources"]) and (cache is None or cache["input_hash"] != snapshot["hash"])
 
 
-#: Gemini's own output ceiling for the 2.5 models (what a request with no
-#: max_output_tokens gets), for a slot pointed back at a gemini-* model.
-_GEMINI_DEFAULT_MAX_OUTPUT_TOKENS = 65_536
-
-
-def _main_run_settings() -> ModelSettings:
-    """The bounds main's checklist run had (#866 review of b1-budget, defect 3).
-    Main's agent carried NO model_settings, so a request went out at the slot
-    model's own ceiling and the resilience layer's per-slot timeout. The loop's
-    agent adds a fixed 8192-token cap and a 60 s timeout for its spend hold;
-    those cannot be unset per run, so a loop-off run restates main's values on
-    top: Claude's ceiling (adaptive thinking counts against it, so 8192 could
-    cut a long outline and turn it into validation retries and a 503 main never
-    gave), Gemini's own default, and the slot timeout."""
-    from agents._providers import ANTHROPIC_MAX_TOKENS, slot_provider, timeout_for
-
-    ceiling = (
-        ANTHROPIC_MAX_TOKENS
-        if slot_provider("topic_checklist") == "anthropic"
-        else _GEMINI_DEFAULT_MAX_OUTPUT_TOKENS
-    )
-    return ModelSettings(max_tokens=ceiling, timeout=timeout_for("topic_checklist"))
-
-
-async def _generate_unbudgeted(payload: dict, user_id: str) -> TopicOutline:
-    result = await asyncio.wait_for(topic_checklist_agent.run(
-        json.dumps(payload), deps=payload, usage_limits=WORKER_LIMITS,
-        model_settings=_main_run_settings(),
-    ), timeout=GENERATION_TIMEOUT_SECONDS)
-    # Attribute the usage row to the student explicitly: the per-user cost
-    # rollups and the $ai_generation mirror both key on it.
-    return record_agent_usage(
-        result, feature="topic_checklist", task="topic_checklist", user_id=user_id,
-    ).output
-
-
-def _refresh_unbudgeted(user_id: str, now: datetime, scope: dict, snapshot: dict, cache: dict | None) -> dict:
-    """A loop-off student's paid refresh, as before the learning loop: the
-    per-student rate limit, the run, its usage row, the cache write. No AI
-    budget and no spend hold (owner decision 2026-11-18)."""
-    retry = check_rate_limit(f"topic-checklist:{user_id}", limit=6, window_sec=60)
-    if retry is not None:
-        raise HTTPException(429, "Please wait before generating another checklist.", headers={"Retry-After": str(retry)})
-    try:
-        prior = TopicOutline.model_validate(_outline_json(cache)) if cache else None
-        outline = run_agent_sync(_generate_unbudgeted({**snapshot["payload"],
-            "existing_topic_names": [t.name for t in prior.topics] if prior else [],
-        }, user_id))
-        validate_evidence(outline, snapshot["payload"])
-    except Exception:
-        logger.exception("Topic checklist generation failed")
-        raise HTTPException(503, "Topic generation is temporarily unavailable. Please try again.") from None
-    cache = {
-        "enrollment_id": scope["enrollment_id"], "input_hash": snapshot["hash"],
-        "content": encrypt_json(outline.model_dump(), bind=bind(
-            "topic_checklists", "content", scope["enrollment_id"])),
-        "generated_at": now.isoformat(),
-    }
-    table("topic_checklists").upsert(cache, on_conflict="enrollment_id")
-    return present(scope, snapshot, cache, now)
-
-
-def refresh_checklist(
-    user_id: str, course_id: str, semester: str | None = None, *, learning_loop: bool = False,
-) -> dict:
+def refresh_checklist(user_id: str, course_id: str, semester: str | None = None) -> dict:
     """Regenerate the checklist when its evidence changed (a cache hit is free).
 
-    `learning_loop` is the route-entry gate's answer for this student
-    (learning/gate.py, owner decision 00: the route evaluates it once). Only a
-    learning-loop student's paid refresh reads the AI budget and takes a
-    durable spend hold (owner decision 2026-11-18: caps only when the loop is
-    on); with the loop off it is the refresh as it was before the loop.
+    A paid refresh reads the AI budget and takes a durable spend hold (owner
+    decision 2026-11-18).
     """
     now, scope, snapshot, cache = _current_checklist(user_id, course_id, semester)
     if not _needs_generation(snapshot, cache):
         return present(scope, snapshot, cache, now)
-    if not learning_loop:
-        return _refresh_unbudgeted(user_id, now, scope, snapshot, cache)
     with _generation_slot(user_id):
         # Another request may have filled this cache or changed the evidence
         # while we waited. Recheck owned scope, material and cache before any

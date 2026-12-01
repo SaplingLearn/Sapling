@@ -1,5 +1,4 @@
-"""Spec §13 A138 / A139 through the loop routes, flags ON (the flag-off loop is
-pinned byte-identical to f9eca612 by test_learning_teach_prompts_flag_off.py):
+"""Spec §13 A138 / A139 through the loop routes (always on since 2026-11-30):
 the segment prequestion — posed at a segment start (the plan approval, a
 feedback turn that moves the cursor, a self-explanation prompt closing),
 skipped with its reason, answered (stored encrypted, revealed, never graded),
@@ -14,6 +13,7 @@ from __future__ import annotations
 import json
 
 import pytest
+from unittest.mock import patch
 
 from agents.loop_tutor import PREQUESTION_LINE, SELF_EXPLAIN_ACK_LINE
 from learning import prequestion as pq
@@ -76,9 +76,25 @@ _CHAT = {"session_id": "s1", "user_id": "u1"}
 
 @pytest.fixture
 def on(seams):
-    """Both flags on, the bank above for every concept, the real reserves rule."""
-    seams.pq_flag.return_value = True
-    seams.se_flag.return_value = True
+    """The bank above for every concept, the real reserves rule. A test that
+    isolates one of A138 / A139 switches the other's posing off through
+    `pq_flag` / `se_flag` (the retired flags' names, kept as test seams):
+    False makes the prequestion pose find nothing / no juncture prompt."""
+    from unittest.mock import MagicMock
+
+    from services.loop import pose as pose_mod
+    from services.loop.turn import _LoopTurn
+
+    seams.pq_flag = MagicMock(return_value=True)
+    seams.se_flag = MagicMock(return_value=True)
+    real_pose, real_juncture = pose_mod._pose_prequestion, _LoopTurn._self_explain_juncture
+
+    def pose(*a, **k):
+        return real_pose(*a, **k) if seams.pq_flag() else pose_mod._NO_POSE
+
+    def juncture(self):
+        return real_juncture(self) if seams.se_flag() else None
+
     seams.list_items.return_value = list(BANK)
     seams.item.side_effect = lambda cid: _BY_ID.get(cid, ITEM)
     from learning.checks import posttest_reserves as real_reserves
@@ -102,6 +118,8 @@ def on(seams):
         patch_loop("record_posed") as posed_rows,
         patch_loop("mark_graded") as closed_rows,
         patch_loop("store_brief"),
+        patch_loop("_pose_prequestion", side_effect=pose),
+        patch.object(_LoopTurn, "_self_explain_juncture", juncture),
     ):
         seams.pq_store, seams.se_record, seams.se_close, seams.help_rows = store, se_record, se_close, help_rows
         seams.pq_read_back, seams.posed_rows, seams.closed_rows = read_back, posed_rows, closed_rows
@@ -315,14 +333,6 @@ def test_no_open_prequestion_is_a_409(gate_on, on, doc, body):
     on.pq_store.assert_not_called()
 
 
-def test_the_flag_off_answers_409_and_stores_nothing(gate_on, on):
-    on.pq_flag.return_value = False
-    on.store["doc"] = _posed()
-    r, _ = _run(on, "/prequestion/answer", _answer(no_idea=True))
-    assert r.status_code == 409
-    on.pq_store.assert_not_called()
-
-
 def test_a_retry_keeps_the_stored_guess_and_serves_the_explanation_again(gate_on, on):
     st = _posed()
     st["prequestion"]["node-1"].update(status="answered", answered_at=NOW - 5, no_idea=True)
@@ -512,9 +522,6 @@ def test_status_restores_an_open_card_and_an_owed_explanation(gate_on, on):
     on.store["doc"]["prequestion"]["node-1"]["status"] = "answered"
     r = client.get("/api/learn/loop/status?user_id=u1&session_id=s1")
     assert r.json()["prequestion"]["answered"] is True
-    on.pq_flag.return_value = False
-    r = client.get("/api/learn/loop/status?user_id=u1&session_id=s1")
-    assert "prequestion" not in r.json()
 
 
 # ── A138: a feedback turn that starts the next segment ──────────────────────
@@ -630,7 +637,8 @@ def test_a_released_solution_asks_why_the_answer_follows(gate_on, on):
     r, _ = _run(on, "/chat", {**_CHAT, "message": "ok"})
     body = r.json()
     assert body["self_explain"]["juncture"] == "released_solution"
-    assert body["reply"].startswith("The answer: ") and body["reply"].endswith(se.RELEASED_ANSWER_PROMPT)
+    # A121: the grader's verdict leads, then the released answer from code
+    assert body["reply"].startswith("Not yet.\n\nThe answer: ") and body["reply"].endswith(se.RELEASED_ANSWER_PROMPT)
 
 
 def test_a_template_feedback_turn_at_the_hard_level_closes_on_the_prompt(gate_on, on):
@@ -782,13 +790,6 @@ def test_a_reply_committed_twice_is_written_to_the_transcript_once(gate_on, on):
         assert client.post("/api/learn/loop/self-explain", json=body).status_code == 200
     assert [s for s in _saved(on) if s[0] == "user"] == [("user", "because")]
     assert [e["status"] for e in _events(on, "learn.self_explanation")] == ["replied"]
-
-
-def test_the_reply_route_is_off_with_its_flag(gate_on, on):
-    on.se_flag.return_value = False
-    on.store["doc"] = _open_prompt()
-    r = client.post("/api/learn/loop/self-explain", json={**_CHAT, "prompt_id": "p1", "reply": "x"})
-    assert r.status_code == 409
 
 
 def test_the_next_served_turn_closes_an_unanswered_prompt(gate_on, on):

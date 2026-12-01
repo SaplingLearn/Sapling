@@ -144,12 +144,10 @@ def _prepare_loop_run(
     tier: str,
     context,
     item,
-    learning_loop: bool,
     loop_turn,
     trusted: bool = False,
     instruction: str | None = None,
     nonce: str | None = None,
-    v2: bool = False,
     focus_block: str | None = None,
     extra_blocks: list[str] | None = None,
     out: dict | None = None,
@@ -159,9 +157,9 @@ def _prepare_loop_run(
     line) — the student's words, which reach the model only inside the nonce
     envelope (review round 3, C1(a)); `instruction` is server text placed
     verbatim before it. The history's user rows are the student's words too
-    (enveloped by the caller, `_guard_history`). `v2` adds the
-    v2 variant's run arguments (spec §13 A121, `variant_run_args`):
-    none when off. `focus_block` (v2 teach turns only) is the plan concept's
+    (enveloped by the caller, `_guard_history`). Every run carries the
+    v2 variant's run arguments (spec §13 A121, `variant_run_args`).
+    `focus_block` (teach turns only) is the plan concept's
     untrusted block (`plan_focus_block`), first among the context blocks.
     `extra_blocks` (spec §13 A138: the prequestion's answer block) follow the
     context blocks. `out` receives what the context assembly found (A128:
@@ -173,7 +171,6 @@ def _prepare_loop_run(
         request_id=request_id,
         session_id=session_id,
         feature="loop_tutor",
-        learning_loop=learning_loop,
         loop_state=state,
         loop_turn=loop_turn,
     )
@@ -202,6 +199,6 @@ def _prepare_loop_run(
         "message_history": message_history,
         "usage_limits": LOOP_LIMITS,
         **tier_run_kwargs(tier, tool_choice=context.tool_choice),
-        **variant_run_args(v2),
+        **variant_run_args(True),
     }
     return loop_tutor_agent, assembled, run_kwargs, deps

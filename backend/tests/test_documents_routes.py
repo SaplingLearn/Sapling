@@ -22,11 +22,9 @@ from tests.db_fakes import fake_table, with_async_twins
 from tests.split_patches import patch_documents
 from tests.upload_fixtures import docx_bytes, pptx_bytes
 
-# Spec §11.5 (PKG-14b): this module drives the legacy /api/learn/* path (or the
-# upload hook's flag-off branch), so it runs as an explicit kill-switch test.
 # #117: the converted handlers run on the async seam; a sync PostgREST call
 # creeping back onto the event loop raises instead of only logging.
-pytestmark = [pytest.mark.kill_switch, pytest.mark.usefixtures("no_sync_db_on_loop")]
+pytestmark = [pytest.mark.usefixtures("no_sync_db_on_loop")]
 
 client = TestClient(app)
 
@@ -535,7 +533,7 @@ class TestUploadDocumentOrchestrator:
             patch_documents("save_assignments_to_db"),
             patch_documents("apply_graph_update"),
             patch_documents("table", return_value=fake_table()) as t,
-            patch_documents("schedule_document_index") as idx,
+            patch_documents("_index_then_check_items") as idx,
         ):
             t.return_value.select.return_value = []
             t.return_value.insert.return_value = [
@@ -544,9 +542,10 @@ class TestUploadDocumentOrchestrator:
             r = _make_upload(filename="syllabus.pdf")
 
         assert r.status_code == 200
-        # #116: through schedule_document_index, which (flag off) calls
-        # index_document(doc_id) inline — pinned in test_document_upload_jobs.
-        idx.assert_called_once_with("doc-sync-1", "u1")
+        # Learning loop PKG-04: indexing, then check-item drafting, as one
+        # ordered task keyed on the persisted row (index_document inside).
+        idx.assert_called_once()
+        assert idx.call_args.args[:2] == ("doc-sync-1", "u1")
 
     def test_returns_persisted_row_for_lecture_notes(self):
         result = _make_orchestrator_result(
@@ -927,7 +926,9 @@ class TestUploadDocumentStreaming:
                 r.read()
 
         tasks = {task[0]: task[1:] for task in spawn.call_args.args}
-        assert tasks["index_document"] == (documents.schedule_document_index, "stream-1", "u1")
+        # Learning loop PKG-04: the index-then-draft chain, keyed on the row
+        chain = tasks["index_then_check_items"]
+        assert chain[0] is documents._index_then_check_items and chain[1:3] == ("stream-1", "u1")
         assert "index_document_chunks" not in tasks
 
     def test_includes_syllabus_event_when_is_syllabus(self):

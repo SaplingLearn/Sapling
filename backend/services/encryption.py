@@ -243,7 +243,8 @@ ENCRYPTED_COLUMNS: tuple[ColumnSpec, ...] = tuple([
                note="one row per (attempt, question): the natural key"),
     # Study.
     *_cols("flashcards", {"front": TEXT, "back": TEXT}),
-    # The Tutor's Saved tab (services/saved_items.py mints the id first).
+    # The Tutor's former Saved tab: no route writes it any more, but the
+    # account bundle still re-seals its rows.
     *_cols("tutor_saved_items", {"title": TEXT, "content": TEXT}),
     # The Tutor's lesson artifacts (services/tutor_artifacts/store.py mints the id first).
     *_cols("tutor_artifacts", {"title": TEXT, "topic": TEXT, "content": JSON}),

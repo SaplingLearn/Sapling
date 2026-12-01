@@ -1,6 +1,5 @@
 """The Tutor's lesson artifacts and mistake log (`/api/learn/artifacts`,
-services/tutor_artifacts; learning-loop spec §13 A154), behind `tutor_chat`
-and the learning loop.
+services/tutor_artifacts; learning-loop spec §13 A154).
 
 Driven through the real routes against an in-memory PostgREST stand-in that
 honours the filters, order and limit the services send. The writer runs on a
@@ -137,11 +136,9 @@ class StubGuard:
 
 @pytest.fixture
 def db(monkeypatch):
-    monkeypatch.setenv("SAPLING_FLAG_TUTOR_CHAT", "on")
     fake = FakeDB()
     for module in (store, mistakes):
         monkeypatch.setattr(module, "table", fake.table)
-    monkeypatch.setattr("routes.tutor_artifacts.learning_loop_for_request", lambda _uid: True)
     monkeypatch.setattr(generation, "enrolled_offering_for_course", lambda uid, cid: "off-cs" if cid == "course-cs" else None)
     monkeypatch.setattr(generation, "session_owned_by", lambda sid, uid, **_: sid == "ses-mine" and uid == ME)
     monkeypatch.setattr(generation.rag_service, "retrieve_chunks_detailed",
@@ -261,7 +258,7 @@ def test_delete_takes_only_your_own_artifact(db, guard, writer):
     assert [r["id"] for r in db.rows["tutor_artifacts"]] == ["theirs"]
 
 
-def test_every_route_checks_the_caller_and_the_flag(db, guard, monkeypatch):
+def test_every_route_checks_the_caller(db, guard, monkeypatch):
     with patch("routes.tutor_artifacts.require_self", side_effect=HTTPException(403, "Forbidden")):
         assert client.get(f"/api/learn/artifacts/{ME}", params={"course_id": "course-cs"}).status_code == 403
         assert client.get(f"/api/learn/artifacts/{ME}/mistakes", params={"course_id": "course-cs"}).status_code == 403
@@ -269,13 +266,6 @@ def test_every_route_checks_the_caller_and_the_flag(db, guard, monkeypatch):
         assert res.status_code == 403
         res = client.delete("/api/learn/artifacts/x", params={"user_id": ME})
         assert res.status_code == 403
-    monkeypatch.setenv("SAPLING_FLAG_TUTOR_CHAT", "off")
-    assert client.get(f"/api/learn/artifacts/{ME}", params={"course_id": "course-cs"}).status_code == 404
-    res = _make()
-    assert res.status_code == 404
-    monkeypatch.setenv("SAPLING_FLAG_TUTOR_CHAT", "on")
-    monkeypatch.setattr("routes.tutor_artifacts.learning_loop_for_request", lambda _uid: False)
-    assert client.get(f"/api/learn/artifacts/{ME}/mistakes", params={"course_id": "course-cs"}).status_code == 404
     assert db.rows["tutor_artifacts"] == []
 
 
@@ -309,7 +299,7 @@ def test_the_mistake_log_lists_wrong_answers_of_finished_quizzes_only(db, guard)
     assert r.status_code == 200, r.text
     assert r.json()["mistakes"] == [{
         "id": "qa1:0", "concept": "Recursion", "when": "2026-11-29T10:00:00Z", "question": "What stops recursion?",
-        "yours": "C. opt C", "right": "B. opt B", "why": "Because.",
+        "yours": "C. opt C", "right": "B. opt B", "why": "Because.", "source": "quiz",
     }]
     assert guard.screened  # screened before it was served
 
@@ -320,3 +310,37 @@ def test_a_mistake_stating_an_open_checks_key_is_dropped(db, monkeypatch):
     db.rows["graph_nodes"].append({"id": "n-rec", "user_id": ME, "course_id": "course-cs", "concept_name": "Recursion"})
     _quiz(db, "qa1", node="n-rec", finished=True, questions=[_mc("Q", 0)], answers=[(0, 1, False)])
     assert client.get(f"/api/learn/artifacts/{ME}/mistakes", params={"course_id": "course-cs"}).json() == {"mistakes": []}
+
+
+def test_optional_artifact_fields_are_kept_and_cleaned():
+    """A worked example's result, a step-through's line tags and a cheat
+    sheet's template (the design's result bar, tagged code, template block):
+    optional; a tag on a line the code lacks, an empty or non-string-shaped
+    tag set, and an over-long label are cleaned, never an error."""
+    import json as _json
+
+    from models.tutor_artifact import LINE_TAG_MAX, parse_artifact
+
+    _, example = parse_artifact("example", _json.dumps({
+        "problem": "p", "steps": [{"title": "a", "math": "1", "why": "w"}, {"title": "b", "math": "2", "why": "w"}],
+        "result": "It returns 2."}), fallback_title="t")
+    assert example["result"] == "It returns 2."
+    _, trace = parse_artifact("trace", _json.dumps({
+        "code": "a\nb\nc", "steps": [{"line": 0, "frames": [{"call": "f()", "state": "running"}], "caption": "x"},
+                                     {"line": 2, "frames": [{"call": "f()", "state": "returned", "value": "1"}], "caption": "y"}],
+        "tags": {"2": "x" * 40, "0": "base case", "9": "past the end", "one": "not a line", "1": "  "}}), fallback_title="t")
+    assert trace["tags"] == {"0": "base case", "2": "x" * LINE_TAG_MAX}
+    _, bare = parse_artifact("trace", _json.dumps({
+        "code": "a\nb", "steps": [{"line": 0, "frames": [{"call": "f()", "state": "running"}], "caption": "x"},
+                                  {"line": 1, "frames": [{"call": "f()", "state": "running"}], "caption": "y"}],
+        "tags": ["not", "a", "dict"]}), fallback_title="t")
+    assert bare["tags"] == {}
+    _, sheet = parse_artifact("sheet", _json.dumps({
+        "takeaways": ["one"], "template": {"title": "Shape", "code": "def f(n):\n    return f(n - 1)", "tags": {"1": "step"}}}),
+        fallback_title="t")
+    assert sheet["template"] == {"title": "Shape", "code": "def f(n):\n    return f(n - 1)", "tags": {"1": "step"}}
+    _, plain = parse_artifact("sheet", _json.dumps({"takeaways": ["one"]}), fallback_title="t")
+    assert "template" not in plain
+    with pytest.raises(ValueError):
+        parse_artifact("sheet", _json.dumps({"takeaways": ["one"], "template": {
+            "title": "Long", "code": "\n".join(["x"] * 17)}}), fallback_title="t")

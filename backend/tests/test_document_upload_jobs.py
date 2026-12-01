@@ -502,16 +502,14 @@ def test_process_job_refuses_a_payload_without_an_upload_id(payload):
         dj._run_document_process_job(payload)
 
 
-#: The upload's loop decision is the UPLOADER's gate: off by the env kill
-#: switch, or by the uploader's `learning_loop` flag under an open switch —
-#: both must be the pre-loop upload — and on.
-LOOP_MODES = ("kill_switch", "flag_off", "on")
+#: The learning loop is always on (2026-11-30): every upload runs the
+#: index-then-draft chain. Kept as a one-mode parameter so the tests' shape
+#: (and their ids) stay.
+LOOP_MODES = ("on",)
 
 
 def _set_loop(monkeypatch, config, loop: str) -> bool:
-    monkeypatch.setattr(config, "LEARNING_LOOP_ENABLED", loop != "kill_switch")
-    monkeypatch.setenv("SAPLING_FLAG_LEARNING_LOOP", "off" if loop == "flag_off" else "on")
-    return loop == "on"
+    return True
 
 
 @pytest.mark.parametrize("loop", LOOP_MODES)
@@ -555,20 +553,18 @@ def test_process_job_runs_the_pipeline_and_records_every_stage(monkeypatch, loop
         out.chain.assert_not_called()
 
 
-@pytest.mark.parametrize("prereqs_on", [False, True])
-def test_process_job_resolves_upload_prereq_edges_once_like_the_route(prereqs_on):
-    """Learning-loop spec §13 A118 on the worker path: upload_prereq_edges is
-    resolved once for the uploader; off, the extraction request is the pre-A118
-    one and nothing reads the course's concepts; on, the course's concepts ride
-    in the message and the validated edges are written once the nodes exist."""
+@pytest.mark.parametrize("prereqs_on", [True])
+def test_process_job_extracts_and_writes_prerequisite_edges_like_the_route(prereqs_on):
+    """Learning-loop spec §13 A118 on the worker path: the course's concepts
+    ride in the message and the validated edges are written once the nodes
+    exist."""
     from agents.concept_extraction import ConceptList
 
     agents = list(_agent_patches())
     # #835/#118 (spec §13 A149): the worker runs the one pipeline
     # (agents.document.run_document_agents), which reads the concepts and
-    # writes the edges; the worker resolves the flag
-    with patch("services.concept_prereqs.upload_prereqs_on", return_value=prereqs_on) as flag, \
-         patch("agents.document.course_concept_names",
+    # writes the edges
+    with patch("agents.document.course_concept_names",
                return_value=["Chain Rule"]) as names, \
          patch("agents.document.write_document_prerequisites") as write:
         concept_run = agents[2]
@@ -578,7 +574,6 @@ def test_process_job_resolves_upload_prereq_edges_once_like_the_route(prereqs_on
         finally:
             concept_run.stop()
     assert out.uploads.row["stage"] == "done"
-    flag.assert_called_once_with("u1")
     (prompt,), kwargs = mock.call_args  # the prompt positionally, as every worker's
     if prereqs_on:
         names.assert_called_once_with("u1", "c-1")

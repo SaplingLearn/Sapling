@@ -11,13 +11,11 @@ grades nothing:
   (spec §13 A121, `services/loop/turn.py::_asks_open_question`).
 
 What the tutor reveals of a check item is still recorded by the served-text
-scan, as on every loop turn. Gated per student by the `just_ask` flag (read at
-the session's start only; a session opened while it was on stays ungraded).
+scan, as on every loop turn.
 """
 from __future__ import annotations
 
 JUST_ASK_ORIGIN = "just_ask"
-JUST_ASK_FLAG = "just_ask"
 UNGRADED_DETAIL = "This session isn't graded: start a session to be checked"
 
 
@@ -29,4 +27,3 @@ def just_ask_state() -> dict:
 
 def is_just_ask(state: dict | None) -> bool:
     return isinstance(state, dict) and state.get("origin") == JUST_ASK_ORIGIN
-

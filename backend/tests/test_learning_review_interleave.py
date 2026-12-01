@@ -9,6 +9,8 @@ anchor, the same set and stats, and the route serving a sibling next."""
 
 from __future__ import annotations
 
+from contextlib import nullcontext
+from unittest.mock import MagicMock
 import copy
 import functools
 import itertools
@@ -17,7 +19,6 @@ import random
 from collections import Counter
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
-from unittest.mock import MagicMock
 
 import pytest
 
@@ -568,10 +569,10 @@ def test_a_grade_records_the_anchor_and_a_lost_claim_does_not():
     doc: dict = {}
     check = _review_item("check", id="ci-a", node_id="a")
     review._apply_grade(doc, check, correct=True, session_id="s", retention=0.9)
-    assert doc["review"]["last_graded"] == {"key": "a", "course_id": COURSE}
+    assert doc["review"]["last_graded"] == {"key": "a", "course_id": COURSE, "difficulty": check.difficulty}
     card = _review_item("flashcard", id="f1", course_id=None)
     review._apply_grade(doc, card, correct=False, session_id="s", retention=0.9)
-    assert doc["review"]["last_graded"] == {"key": "fc:f1", "course_id": None}
+    assert doc["review"]["last_graded"] == {"key": "fc:f1", "course_id": None, "difficulty": card.difficulty}
     # a record whose claim no longer holds writes nothing — the anchor included
     held = {"open": {"a": {"item_id": "ci-a", "claim": "other"}}}
     assert (
@@ -635,7 +636,7 @@ def test_review_next_serves_the_sibling_of_the_concept_just_graded(queue_env, mo
     setattr_loop(monkeypatch, "get_check_item", lambda item_id: _check_item(item_id.removeprefix("ci-")))
     with (
         patch_loop("require_self", return_value=None),
-        patch_loop("learning_loop_for_request", return_value=True),
+        nullcontext(MagicMock()),
     ):
         r = TestClient(app).get(f"/api/learn/loop/review/next?user_id={USER}&course_id={COURSE}")
     assert r.status_code == 200, r.text
@@ -752,7 +753,7 @@ def test_review_next_never_re_serves_a_reported_open_item_as_the_partner(
     def served() -> dict:
         with (
             patch_loop("require_self", return_value=None),
-            patch_loop("learning_loop_for_request", return_value=True),
+            nullcontext(MagicMock()),
         ):
             r = TestClient(app).get(f"/api/learn/loop/review/next?user_id={USER}&course_id={COURSE}")
         assert r.status_code == 200, r.text

@@ -13,10 +13,9 @@ from learning.checks import is_servable, posttest_reserves, pretest_form
 from learning.goals import goal_version
 from learning.loop_state_store import reported_hashes, revealed_hashes, seen_hashes
 from learning.help_ledger import record_posed
-from learning.params import BKT_L0, PROBE_MAX_SKILLS, PROBE_SESSION_CAP
+from learning.params import BKT_L0, PROBE_ITEMS_PER_SKILL_MAX, PROBE_MAX_SKILLS, PROBE_SESSION_CAP
 from models import ProbeNextBody
 from services.tutor import _consume_pending
-from services.feature_flags import flag_on
 
 from services.loop.flags import _GRADING_CLAIM
 from services.loop.state import (
@@ -43,7 +42,6 @@ from services.loop.planning import (
     _probe_doc,
     _probe_history,
     _probe_items,
-    PROBE_MATCHED_PRETEST_FLAG,
     _probe_plan_read_limit,
     _require_phase,
     _unanchored_skills,
@@ -150,14 +148,11 @@ def _probe_bank(body: ProbeNextBody, state: dict, course_id, fixed, version) -> 
         for qh in posttest_reserves([it for it in items if it.node_id == n])
     }
     by_hash = {it.question_hash: it for it in items}
-    # spec §13 A130 (flag probe_matched_pretest, off by default): the skills
-    # whose next graded answer is their pretest — no graded probe answer in
-    # this session and no anchor in the journal — start on a form parallel to
-    # their post-test reserves. Off: no anchors read, nothing steered.
+    # spec §13 A130: the skills whose next graded answer is their pretest —
+    # no graded probe answer in this session and no anchor in the journal —
+    # start on a form parallel to their post-test reserves.
     unanchored = (
-        _unanchored_skills(body.user_id, skills, _probe_history(state))
-        if items and flag_on(PROBE_MATCHED_PRETEST_FLAG, body.user_id)
-        else frozenset()
+        _unanchored_skills(body.user_id, skills, _probe_history(state)) if items else frozenset()
     )
     return _ProbeBank(
         version=version, now=_now_s(), skills=skills, scope=scope, states=states, items=items,
@@ -284,6 +279,31 @@ def _pose_next(pr: dict, item, bank: _ProbeBank, out: dict) -> None:
     out["new"] = True
 
 
+def _question_bound(pr: dict, bank: _ProbeBank, practice_hashes: set, current_hash: str) -> tuple[int, int]:
+    """(this question's number, an upper bound on how many the check-in asks),
+    for the card's "Question N of up to M". N counts answered questions plus
+    the one posed. M adds what could still follow it, the least of: the
+    session cap's room, the per-skill caps' room and the fresh servable items
+    left. The probe may stop sooner (its stop rules); never later. Code only."""
+    asked = {h.get("question_hash") for h in pr["history"]}
+    spent = set(pr["presented"]) | asked | set(pr["unavailable"]) | {current_hash}
+    per_node = Counter(h.get("node_id") for h in pr["history"])
+    cur_node = (pr.get("current") or {}).get("node_id")
+    if cur_node:
+        per_node[cur_node] += 1
+    never = bank.reserves | practice_hashes | bank.revealed | spent
+    fresh = Counter(
+        it.node_id for it in bank.items
+        if it.node_id in pr["skills"] and it.question_hash not in never and is_servable(it)
+    )
+    skill_room = sum(
+        min(fresh[n], max(0, PROBE_ITEMS_PER_SKILL_MAX - per_node[n])) for n in pr["skills"]
+    )
+    room = min(max(0, PROBE_SESSION_CAP - len(spent)), skill_room)
+    number = len(asked) + 1
+    return number, number + room
+
+
 def _start_probe_doc(doc: dict, bank: _ProbeBank) -> dict:
     """The checks every selection write makes first, and the probe document
     with its skill set, scope and presented list in place."""
@@ -317,6 +337,7 @@ def _select(doc: dict, bank: _ProbeBank, out: dict) -> None:
     practice_hashes = set(practice.values())
     pr["available_difficulties"] = _available_difficulties(pr, bank, practice_hashes)
     if _serve_current_again(pr, cur, bank, out):
+        out["bound"] = _question_bound(pr, bank, practice_hashes, out["item"].question_hash)
         return
     asked = {h.get("question_hash") for h in pr["history"]}
     if len(set(pr["presented"]) | asked | set(pr["unavailable"])) >= PROBE_SESSION_CAP:
@@ -327,11 +348,14 @@ def _select(doc: dict, bank: _ProbeBank, out: dict) -> None:
         _end_probe(doc, pr, out, _exhausted_reason(pr))
         return
     _pose_next(pr, item, bank, out)
+    out["bound"] = _question_bound(pr, bank, practice_hashes, item.question_hash)
 
 
-def _pose_response(body: ProbeNextBody, item, saved: dict) -> dict:
+def _pose_response(body: ProbeNextBody, item, saved: dict, bound: tuple[int, int] | None = None) -> dict:
     pose = _pose_payload(item)  # prompt + letter/text options only (A22), never the key
+    number = {"number": bound[0], "max_questions": bound[1]} if bound else {}
     return {
+        **number,
         "done": False,
         "check_item_id": item.id,
         "question_hash": pose["question_hash"],
@@ -382,4 +406,4 @@ def probe_next(body: ProbeNextBody, request: Request) -> dict:
     item = out["item"]
     if out.get("new"):  # A93: posed — in the scan set until graded
         _ledger(record_posed, body.user_id, item.question_hash, source=_LEDGER_SOURCE, session_id=body.session_id)
-    return _pose_response(body, item, saved)
+    return _pose_response(body, item, saved, out.get("bound"))

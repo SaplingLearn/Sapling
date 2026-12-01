@@ -127,7 +127,6 @@ def generate(
     session_id: str | None = None,
     semester: str | None = None,
     course_id: str | None = None,
-    loop_on: bool = False,
 ) -> dict:
     """Generate AI flashcards grounded in the student's actual course material
     (their library documents for the course, term-scoped when a ``semester`` is
@@ -137,12 +136,11 @@ def generate(
     ``UpstreamError`` when the model call fails and ``StorageError`` when the
     cards cannot be saved.
 
-    ``loop_on`` is the route's learning-loop gate (spec §13 A125): the topic is
-    the text this request sends the model, so one quoting a posed check is
+    Spec §13 A125: the topic is the text this request sends the model, so one quoting a posed check is
     ``IntegrityRefused`` before anything else, and a card stating one's key is
     withheld before anything is stored (``withheld`` counts them).
     """
-    guard = card_guard(user_id, (topic,), active=loop_on)
+    guard = card_guard(user_id, (topic,))
     # Generated for a course: file the cards under it, or the list cannot say
     # which course they belong to. Resolved first, so a course the student is
     # not enrolled in (or a failed lookup) costs no reads and no generation.

@@ -237,7 +237,6 @@ def _deps(**over):
         request_id="r",
         session_id="s1",
         feature="loop_check",
-        learning_loop=True,
         loop_state={},
     )
     kw.update(over)

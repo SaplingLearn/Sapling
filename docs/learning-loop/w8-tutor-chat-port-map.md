@@ -1,11 +1,11 @@
 # W8 — The chat-first Tutor: port map
 
-**Status:** in #866: every screen, every artifact viewer and the backend behind them, behind `tutor_chat`
+**Status:** in #866: every screen, every artifact viewer and the backend behind them; always on since the `tutor_chat` flag was retired (2026-11-30)
 **Spec:** §13 A154 (the lesson artifacts and the mistake log)
 **Design:** the Claude Design project "Sapling Learning Loop", page "Chat-first prototype": the
 board `Chat.dc.html` (click-through) and `Artifacts.dc.html` (every artifact, laid out flat)
 
-Maps the design onto production files and says where each artifact's data comes from. The flag's rollout entry is in [flag-rollout.md](flag-rollout.md#tutor_chat-tutor-redesign--client-visible).
+Maps the design onto production files and says where each artifact's data comes from.
 
 ## Principles carried from the design
 
@@ -21,8 +21,8 @@ Maps the design onto production files and says where each artifact's data comes 
   pane: straight edge, pushes the chat over, full screen on demand. On the course page an
   artifact opens full screen (there is no chat beside it to keep).
 - **Link, never copy.** An artifact is a view of something that already exists: the session's
-  plan, the student's own flashcards and notes, their study guides, their quiz attempts and
-  saved replies, the course's materials. Making flashcards adds to the student's set through
+  plan, the student's own flashcards and notes, their study guides, their quiz attempts, the
+  course's materials. Making flashcards adds to the student's set through
   the Flashcards generator; a study guide or a practice quiz opens in Study or Quiz. Nothing is
   stored twice. The four lesson artifacts are the one new thing stored (`tutor_artifacts`),
   because nothing else holds them.
@@ -60,7 +60,6 @@ Maps the design onto production files and says where each artifact's data comes 
 | Notes | `StudyViews.tsx` `NotesView` | `listNotes(courseId)`: title, summary, body |
 | Study guide | `StudyViews.tsx` `GuideView` | `listGuides` (ready, this course): scope, section bars; opens in Study |
 | Practice | `StudyViews.tsx` `PracticeView` | `listAttempts` on the course (in a session, the plan's concepts); opens Quiz |
-| Saved | `StudyViews.tsx` `SavedView` | `saved_items`: this session's saved replies in a session, the course's on the course page |
 | Mistake log | `StudyViews.tsx` `MistakesView` | `GET /api/learn/artifacts/{user}/mistakes`: wrong multiple-choice answers of finished quizzes (A154 b) |
 | Worked example | `LessonViews.tsx` `ExampleView` | `tutor_artifacts`, made by `POST /api/learn/artifacts` (A154 a) |
 | Step-through | `LessonViews.tsx` `TraceView` | the same |
@@ -70,8 +69,8 @@ Maps the design onto production files and says where each artifact's data comes 
 
 ## The backend (A154)
 
-- `routes/tutor_artifacts.py` at `/api/learn/artifacts`: list, make, delete, mistakes. 404 unless the
-  loop and `tutor_chat` are on; `require_self` first. Making is crisis-screened (surface
+- `routes/tutor_artifacts.py` at `/api/learn/artifacts`: list, make, delete, mistakes. `require_self`
+  first. Making is crisis-screened (surface
   `tutor_artifact`) and rate-limited (`abuse_limits.TUTOR_ARTIFACT`).
 - `services/tutor_artifacts/`: `generation` (guard, course, shelf, passages, run, guard, store),
   `store` (🔒 title, topic, content; `PER_COURSE_MAX` per course), `mistakes` (read-only).
@@ -85,5 +84,4 @@ Maps the design onto production files and says where each artifact's data comes 
 
 ## What it does not change
 
-The loop's state machine, routes and evidence; the check card, hints and verdict; the wrap-up;
-`session_v2` / `course_page_v2` / `new_session_v2` behaviour while `tutor_chat` is off.
+The loop's state machine, routes and evidence; the check card, hints and verdict; the wrap-up.

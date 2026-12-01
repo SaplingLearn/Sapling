@@ -401,21 +401,6 @@ def test_an_ocr_budget_refusal_is_the_streamed_upload_terminal_event():
 # ── one decision per unit of work ────────────────────────────────────────
 
 
-def test_a_continuation_in_the_same_request_is_not_rechecked(budget):
-    """learn.py's textless-turn rescue is a second run with a fresh user
-    prompt ("Continue."): it must reuse the turn's decision, not be refused
-    half-way through the turn the gate already let start."""
-    from routes.learn import _continuation_text
-
-    fn, calls = _counting("rescued")
-    agent = Agent(_ResilientFn(fn))
-    with session_user():
-        first = asyncio.run(agent.run("hi"))
-        budget.value = _over()  # spent by the first run
-        llm_budget.clear_llm_budget_cache()
-        text = asyncio.run(_continuation_text(agent, first, {}, usage_session_id=None))
-    assert text == "rescued" and calls["n"] == 2
-    assert budget.calls == [USER]  # one read for the whole request
 
 
 def test_a_refused_request_stays_refused_without_another_read(budget):

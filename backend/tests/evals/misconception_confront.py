@@ -69,7 +69,7 @@ from agents.loop_tutor import (  # noqa: E402
     tier_run_kwargs,
     variant_run_args,
 )
-from chat_tutor import ToolCall, graph_block  # noqa: E402
+from _tutor_fixture import ToolCall, graph_block  # noqa: E402
 from learning import policy  # noqa: E402
 from learning.ladder import Rung  # noqa: E402
 from learning.turn_shape import sentences, turn_limits  # noqa: E402

@@ -43,6 +43,24 @@ def list_artifacts(user_id: str, course_id: str) -> list[dict]:
     return [public(r) for r in rows]
 
 
+async def akinds_by_session(user_id: str, session_ids: list[str]) -> dict[str, list[str]]:
+    """session id -> the kinds of the artifacts made in it, oldest first. Reads
+    the plaintext `session_id`/`kind` columns only (nothing is decrypted)."""
+    ids = [s for s in dict.fromkeys(session_ids) if s]
+    if not ids:
+        return {}
+    rows = await table(TABLE).aselect(
+        "session_id,kind",
+        filters={"user_id": f"eq.{user_id}", "session_id": f"in.({','.join(ids)})"},
+        order="created_at.asc",
+    ) or []
+    out: dict[str, list[str]] = {}
+    for row in rows:
+        if row.get("session_id") and row.get("kind"):
+            out.setdefault(row["session_id"], []).append(row["kind"])
+    return out
+
+
 def assert_room(user_id: str, course_id: str) -> None:
     held = table(TABLE).select("id", filters={"user_id": f"eq.{user_id}", "course_id": f"eq.{course_id}"},
                                limit=PER_COURSE_MAX + 1) or []

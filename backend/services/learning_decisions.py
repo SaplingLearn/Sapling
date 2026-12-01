@@ -48,8 +48,7 @@ a `Refused` verdict from the `deterministic` backend: no model verdict is used,
 nothing may be recorded for either outcome, and grade_answer turns it into
 GradeOutcome.refused.
 
-The seam reads no learning-loop gate: its only caller, grade_answer, returns
-before any seam call when `deps.learning_loop` is False. Nothing under
+Its only caller is grade_answer (the loop's grading route helper). Nothing under
 backend/learning/ imports this module (spec §12: no LLM inside learning/).
 """
 

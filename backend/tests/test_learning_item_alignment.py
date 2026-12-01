@@ -168,10 +168,8 @@ def _generate(
     """generate_for_concepts over a stateful check_items table: only the keys
     in `drafted` lack items (the rest are full and skipped), `drafts(concepts)`
     answers the drafting call, `verify` is the stubbed alignment check."""
-    import config
     from services import check_item_service as svc
 
-    monkeypatch.setattr(config, "LEARNING_LOOP_ENABLED", True)
     monkeypatch.setattr(svc, "CHECK_ITEM_MC_MIN_PER_CONCEPT", mc_floor)
     table_ = items if items is not None else _ItemsTable()
     factory, mocks = _cached_tables({})
@@ -261,7 +259,6 @@ def _grade(monkeypatch, item: CheckItem):
         request_id="r1",
         session_id="s1",
         feature="tutor",
-        learning_loop=True,
     )
     answer = c.CheckAnswer(
         question_hash=item.question_hash,

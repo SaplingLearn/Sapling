@@ -293,10 +293,6 @@ def _plan_prereq_edges(user_id: str, node_ids: list[str]) -> list[tuple[str, str
     return out
 
 
-#: Spec §13 A130: the matched pretest probe start (services/feature_flags.py).
-PROBE_MATCHED_PRETEST_FLAG = "probe_matched_pretest"
-
-
 def _probe_history(doc: dict) -> list:
     """The probe's recorded observations, read without touching the document
     (`_probe_doc` fills defaults in place; this reads only)."""

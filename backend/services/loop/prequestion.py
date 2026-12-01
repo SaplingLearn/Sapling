@@ -25,7 +25,6 @@ from services.loop.flags import (
     _GUESS_IN_FLIGHT,
     _NO_OPEN_PREQUESTION,
     _PREQUESTION_CUE,
-    _prequestion_on,
 )
 from services.loop.state import (
     _agate,
@@ -82,12 +81,10 @@ def _validated_guess(body: PrequestionAnswerBody, item) -> tuple[bool, dict | No
 async def _prequestion_answer(body: PrequestionAnswerBody, request: Request) -> tuple[dict, tuple[str, str]]:
     """Record the guess (a stored one stands) and return (loop state, scope)
     for the explaining turn. 409 when no prequestion with this hash is open on
-    the plan's current concept — or the flag is off for the student."""
+    the plan's current concept."""
     scope = await asyncio.to_thread(_session_scope, body.session_id, body.user_id)  # #117
     course_id = scope[1]
     # #117: every sync PostgREST read and write below hops off the event loop
-    if not await asyncio.to_thread(_prequestion_on, body.user_id):
-        raise HTTPException(status_code=409, detail=_NO_OPEN_PREQUESTION)
     state = await asyncio.to_thread(_load_loop_state, body.session_id)
     _require_teaching(state)
     if _pending_grade(state):
@@ -288,7 +285,7 @@ def _give_back_quietly(session_id: str, give_back: Callable[[dict], None]) -> No
 
 
 def _prequestion_turn(
-    state: dict, scope: tuple[str, str], body: PrequestionAnswerBody, request: Request, *, loop_on: bool
+    state: dict, scope: tuple[str, str], body: PrequestionAnswerBody, request: Request
 ) -> _LoopTurn:
     """The turn that explains the answered prequestion: a teach turn on the
     plan's concept, its message the route's cue (trusted server text; the
@@ -302,24 +299,23 @@ def _prequestion_turn(
         persist_user_row=False,
         state=state,
         scope=scope,
-        loop_on=loop_on,
     )
 
 
 async def prequestion_answer(body: PrequestionAnswerBody, request: Request):
-    loop_on = await _agate(body.user_id, request)
+    await _agate(body.user_id, request)
     await _consume_pending_off_loop(body.session_id, body.user_id)
     state, scope = await _agent_turn_or_http_error(_prequestion_answer(body, request), what="loop prequestion")
     return await _json_turn(
-        lambda: _prequestion_turn(state, scope, body, request, loop_on=loop_on), "loop prequestion agent"
+        lambda: _prequestion_turn(state, scope, body, request), "loop prequestion agent"
     )
 
 
 async def prequestion_answer_stream(body: PrequestionAnswerBody, request: Request):
-    loop_on = await _agate(body.user_id, request)
+    await _agate(body.user_id, request)
     await _consume_pending_off_loop(body.session_id, body.user_id)
     state, scope = await _agent_turn_or_http_error(_prequestion_answer(body, request), what="loop prequestion")
     # #117: building the turn reads the session's state; off the event loop
     return _sse(
-        await asyncio.to_thread(_prequestion_turn, state, scope, body, request, loop_on=loop_on)
+        await asyncio.to_thread(_prequestion_turn, state, scope, body, request)
     )

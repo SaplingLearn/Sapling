@@ -544,6 +544,21 @@ class TestGetCourses:
         assert result[0]["term"] == "Spring 2026"      # term surfaced
         assert result[0]["node_count"] == 2
 
+    def test_carries_the_catalog_description(self):
+        """The Tutor's course page shows the catalog blurb (courses.description)."""
+        row = _enrollment_row("c1", "CS112", "Intro CS")
+        row["course_offerings"]["courses"]["description"] = "  Data structures in Python.  "
+        bare = _enrollment_row("c2", "CS113", "More CS")
+
+        def factory(name):
+            mock = MagicMock()
+            mock.select.return_value = [row, bare] if name == "enrollments" else []
+            return mock
+
+        with patch("services.graph_service.table", side_effect=factory):
+            result = get_courses("u1")
+        assert [c["description"] for c in result] == ["Data structures in Python.", None]
+
     def test_collapses_duplicate_course_across_terms(self):
         """#449 (findings F1/F3): a user enrolled in the SAME abstract course in
         two terms (CS101 Fall 2025 + CS101 Spring 2026) has two enrollments/

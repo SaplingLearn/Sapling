@@ -43,7 +43,6 @@ from learning.params import (
 from models import PosttestAnswerBody, PosttestShownBody, PosttestStartBody
 from services.auth_guard import get_session_user_id, guard_off_loop
 from services.check_item_service import items_for_concepts
-from services.feature_flags import flag_on
 from services.graph_service import _normalize_concept
 from services.request_limits import check_rate_limit
 
@@ -216,7 +215,7 @@ async def posttest_answer(body: PosttestAnswerBody, request: Request):
     (learning_gain.clamp_visibility), and never read by the grade."""
     if not body.user_id:
         body.user_id = await guard_off_loop(get_session_user_id, request)
-    loop_on = await _agate(body.user_id, request)
+    await _agate(body.user_id, request)
     course_id, item = await _answerable_posttest_item(body)
     now = _posttest_now()
     claim = str(uuid.uuid4())
@@ -231,7 +230,7 @@ async def posttest_answer(body: PosttestAnswerBody, request: Request):
             _posttest_floor, body.user_id, body.node_id, item, _ts(pose.get("posed_at"))
         ))
         band, p_before = await asyncio.to_thread(_band_for, body.user_id, body.node_id)
-        deps = _posttest_deps(body, request, course_id, loop_on)
+        deps = _posttest_deps(body, request, course_id)
         # A76: every grading caller decides the re-check through the one helper
         # (no session log here: the node's journal decides)
         recheck = await asyncio.to_thread(
@@ -326,7 +325,7 @@ async def _answerable_posttest_item(body: PosttestAnswerBody):
     return course_id, item
 
 
-def _posttest_deps(body: PosttestAnswerBody, request: Request, course_id: str, loop_on: bool) -> SaplingDeps:
+def _posttest_deps(body: PosttestAnswerBody, request: Request, course_id: str) -> SaplingDeps:
     """The grader's deps for a post-test answer: no session."""
     return SaplingDeps(
         user_id=body.user_id,
@@ -335,7 +334,6 @@ def _posttest_deps(body: PosttestAnswerBody, request: Request, course_id: str, l
         request_id=_request_id(request),
         session_id=None,
         feature="loop_posttest",
-        learning_loop=loop_on,
     )
 
 
@@ -450,13 +448,6 @@ def posttest_shown(body: PosttestShownBody, request: Request) -> dict:
 
 # ── "A retention check is due" (spec §13 A126) ───────────────────────────────
 
-#: Client-visible flag (services/feature_flags.py): off → GET /posttest/due
-#: 404s and the app shows no badge. Pushing students toward the retention check
-#: changes the measurement protocol (pull → push), so it is switched on
-#: deliberately — at a trial boundary — not by a deploy.
-RETENTION_DUE_FLAG = "retention_due_badge"
-
-
 #: user id → (monotonic expiry, payload): a per-process TTL cache (CLAUDE.md
 #: #98): POSTTEST_DUE_CACHE_S, cleared for the student by /posttest/start and
 #: /posttest/answer (the routes that change what is due); other workers and
@@ -554,15 +545,12 @@ def _retention_due(user_id: str, now: datetime) -> dict:
 def posttest_due(request: Request, user_id: str = "") -> dict:
     """A126: {due, course_ids} — whether the student has a retention check to
     take now (`_retention_due`), for the app's "retention check due" badge on
-    Study and the Dashboard. Behind the `retention_due_badge` flag (off → 404)
-    and the loop gate; cached per student for POSTTEST_DUE_CACHE_S. Read-only:
+    Study and the Dashboard. require_self first; cached per student for POSTTEST_DUE_CACHE_S. Read-only:
     it never opens a pose. A failed read is a 503 (the badge stays hidden),
     never a "nothing due" it cannot vouch for."""
     if not user_id:
         user_id = get_session_user_id(request)
     _gate(user_id, request)
-    if not flag_on(RETENTION_DUE_FLAG, user_id):
-        raise HTTPException(status_code=404, detail="Not found")
     cached = _due_cache_get(user_id)
     if cached is not None:
         return cached

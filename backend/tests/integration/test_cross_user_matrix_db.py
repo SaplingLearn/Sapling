@@ -115,7 +115,8 @@ def matrix_world(_reset_between_tests, db_conn, seeded_user):
         "id": m.FOLDER_ID, "user_id": m.USER_A, "course_id": m.COURSE_SHARED,
         "name": m.FOLDER_NAME,
     })
-    # A tutor reply A saved (the seed has none): what `saved_item_id` probes.
+    # A tutor reply A saved (the seed has none). No route serves the table
+    # any more (saved replies left the Tutor); its text stays a leak probe.
     # Title and text are 🔒 columns, sealed to the row like the service does.
     from services import encryption
 

@@ -466,20 +466,16 @@ def probe_health(fetch, base: str, expected_commit: str, expected_mode: str) -> 
 def probe_loop(fetch, base: str, user_id: str, expectation: str) -> dict:
     query = urlencode({"user_id": user_id, "session_id": PROBE_SESSION_ID})
     status, body = fetch(base + "/api/learn/loop/status?" + query)
-    matched = (expectation == "enabled" and status == 200 and body.get("active") is True) or (
-        expectation == "disabled"
-        and status == 404
-        and body.get("detail") == "learning loop not enabled"
-    )
+    matched = expectation == "enabled" and status == 200 and body.get("active") is True
     if not matched:
         raise VerificationError(
-            "Authenticated loop state did not match; 401 or generic 404 is not flag proof"
+            "Authenticated loop state did not match; 401 or 404 is not loop proof"
         )
     return {
         "status": "passed",
         "expected_loop": expectation,
         "http_status": status,
-        "scope": "Authenticated read-only status for this user (the kill switch and their learning_loop flag); does not certify other users, browser fallback, old sessions or zero model writes.",
+        "scope": "Authenticated read-only status for this user (the loop answers for them); does not certify other users, browser fallback, old sessions or zero model writes.",
     }
 
 
@@ -736,12 +732,10 @@ def _parse_args(argv) -> argparse.Namespace:
     parser.add_argument("--user-id")
     parser.add_argument(
         "--expect-loop",
-        choices=("enabled", "disabled"),
+        choices=("enabled",),
         help=(
-            "The loop's state for --user-id: enabled = the LEARNING_LOOP_ENABLED kill "
-            "switch is open AND that user's learning_loop flag is on (it ships off: give "
-            "the QA account a user rule first); disabled = either is off. The probe "
-            "cannot tell which one turned it off."
+            "The loop's state for --user-id: enabled = the loop's status route answers "
+            "for that user (the loop is always on; there is no flag or kill switch)."
         ),
     )
     parser.add_argument(

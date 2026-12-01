@@ -21,13 +21,9 @@ review's `grade_review`; invariant 26). The reference answer of the active
 check item lives only on the turn object — never in deps, the prefix, a log
 line, or an event payload.
 
-The gate (`learning.gate.learning_loop_for_request`: the env kill switch, then
-the student's `learning_loop` flag) is read ONCE per request, at route entry
-(A38 00) and off the event loop: a rate-limited route's `_kill_switch_first`
-dependency, or a delegating legacy route, carries it in on
-`request.state.learning_loop` (an `async def` handler without either reads it
-in the threadpool, `state._agate`), and the result rides on
-`SaplingDeps.learning_loop`.
+Every handler checks ownership first (`state._gate`: require_self; the
+session's owner for a session route). The loop is the only tutor: there is no
+per-student gate.
 
 Loop state: PKG-06's `learning.loop_state_store` returns the typed `LoopState`;
 the loop reads its JSON document (`LoopState.to_json()`) and writes ONLY
@@ -55,11 +51,10 @@ Modules, lowest first (each imports only the ones above it):
   feedback lines, the refusal and unavailable replies, the 409 details and the
   probe-phase opener template (moved verbatim from routes/learn_loop.py,
   #118).
-- ``flags``: The loop's per-student feature flags (`loop_tutor_v2`,
-  `help_gate_strict`, `segment_prequestion`, `self_explanation_prompts`), the
-  loop_state keys they gate, and the server-side `[ACTION: ...]` cues.
-- ``state``: The request's loop state: the route-entry gate (require_self +
-  the loop gate, A38 00), the session's scope and arm, the budget pause, the
+- ``flags``: The loop_state keys and claims, the fixed 409 details and the
+  server-side `[ACTION: ...]` cues.
+- ``state``: The request's loop state: the ownership check (require_self),
+  the session's scope and arm, the budget pause, the
   PKG-06 loop state document (read, compare-and-set update), its phase and the
   guards a handler checks before it writes (open, teaching, closing, grading
   in flight).
@@ -145,7 +140,6 @@ from __future__ import annotations
 import importlib
 
 _PUBLIC = {
-    "_NOT_ENABLED": "constants",
     "action": "teach",
     "chat": "teach",
     "chat_stream": "teach",
@@ -153,7 +147,6 @@ _PUBLIC = {
     "check_answer_stream": "grading",
     "check_next": "next_check",
     "close": "closing",
-    "end_session": "closing",
     "hint": "attempts",
     "list_open_sessions": "sessions",
     "plan_approve": "plan",
@@ -169,7 +162,6 @@ _PUBLIC = {
     "probe_next": "probe",
     "rating": "reports",
     "report_item": "reports",
-    "review_active": "reviews",
     "review_answer": "reviews",
     "review_next": "reviews",
     "review_summary": "reviews",

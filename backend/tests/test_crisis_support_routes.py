@@ -1805,9 +1805,7 @@ def test_every_covered_loop_route_is_pinned():
 
 def test_a_screen_dependency_precedes_every_rate_limit_dependency():
     """Structural pin: on every loop route that carries both, the crisis screen
-    comes before the rate limit, and after only the kill switch."""
-    from routes import learn_loop
-
+    comes first, before the rate limit."""
     screened_paths = set()
     for path, route in _loop_routes():
         calls = [d.call for d in route.dependant.dependencies]
@@ -1817,9 +1815,7 @@ def test_a_screen_dependency_precedes_every_rate_limit_dependency():
         screened_paths.add(path)
         assert len(screens) == 1, path
         assert ai_budget.enforce_rate_limit in calls, path
-        assert calls.index(learn_loop._kill_switch_first) < screens[0] < calls.index(
-            ai_budget.enforce_rate_limit
-        ), path
+        assert screens[0] == 0 and screens[0] < calls.index(ai_budget.enforce_rate_limit), path
     assert screened_paths == SCREENED_BY_DEPENDENCY
 
 
@@ -2255,26 +2251,18 @@ def test_the_event_never_reaches_posthog(monkeypatch, sink):
     assert len(_crisis_rows(sink)) == 1  # our own row is kept
 
 
-# ── The function-mode seam ──────────────────────────────────────────────────
-
-
 def test_function_mode_the_scripted_model_is_never_called_on_a_crisis_message(monkeypatch, flag):
     """Under SAPLING_MODEL_MODE=function a crisis turn needs no handler: the
     path makes no model call, so the scripted model is never reached. A
-    handler is registered for EVERY task, counting calls; the control turn
-    (a tutor session opener with the learning loop off, the shortest real
-    model path) proves the harness does see a model call when one is made."""
+    handler is registered for EVERY task, counting calls."""
     from typing import get_args
 
-    import config
 
     from pydantic_ai.messages import ModelResponse, TextPart
 
     from agents._providers import (
-        AgentTask, clear_function_handlers, model_for, register_function_handler,
+        AgentTask, clear_function_handlers, register_function_handler,
     )
-    from agents.chat_tutor import socratic_agent
-
     monkeypatch.setenv("SAPLING_MODEL_MODE", "function")
     monkeypatch.delenv("SAPLING_FUNCTION_HANDLERS", raising=False)
     flag("on")
@@ -2292,7 +2280,6 @@ def test_function_mode_the_scripted_model_is_never_called_on_a_crisis_message(mo
         register_function_handler(task, handler_for(task))
     try:
         with (
-            socratic_agent.override(model=model_for("chat_tutor")),
             patch("services.tutor.course._get_course_id_for_topic", AsyncMock(return_value="")),
             patch("routes.notes.get_note", AsyncMock(return_value=_note(None, CRISIS) | {"body": CRISIS})),
         ):
@@ -2300,13 +2287,9 @@ def test_function_mode_the_scripted_model_is_never_called_on_a_crisis_message(mo
                 r = client.post(case.path, json=case.body(CRISIS))
                 assert r.status_code == 200 and "crisis_support" in r.text, case.path
             assert calls == [], "the scripted model must never run on a crisis message"
-
-            # with the loop on, the tutor start delegates to the loop's opener
-            monkeypatch.setattr(config, "LEARNING_LOOP_ENABLED", False)
-            r = client.post("/api/learn/start-session", json={"user_id": "u1", "topic": "Recursion"})
-            assert r.status_code == 200, r.text
-            assert r.json()["initial_message"] == "scripted reply"
-            assert calls == ["chat_tutor"], "control: the seam is observed when a model runs"
     finally:
         clear_function_handlers()
         PENDING_SESSIONS.clear()
+
+
+# ── The function-mode seam ──────────────────────────────────────────────────

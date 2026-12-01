@@ -5,7 +5,6 @@ from agents.deps import SaplingDeps
 
 def test_defaults_are_inert():
     d = SaplingDeps(user_id="u", course_id=None, supabase=None, request_id="r")
-    assert d.learning_loop is False
     assert d.loop_state is None
     assert d.pending_evidence == []
 

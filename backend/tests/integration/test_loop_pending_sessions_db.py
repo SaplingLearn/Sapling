@@ -30,9 +30,7 @@ def _other_worker() -> None:
 
 @pytest.fixture(autouse=True)
 def _loop_on_and_stateless(monkeypatch):
-    import config
 
-    monkeypatch.setattr(config, "LEARNING_LOOP_ENABLED", True)
     monkeypatch.setenv("SAPLING_FLAG_STATELESS_TUTOR_SESSIONS", "on")
     _other_worker()
     yield

@@ -8,6 +8,12 @@
   it), ADR 0028 (PostHog, whose `product_analytics` flag lands with it)
 - Supersedes: none
 
+> **Note (2026-11-30).** The `learning_loop` flag (#673) and every
+> learning-loop flag registered under it, with the `LEARNING_LOOP_ENABLED`
+> kill switch, were retired: the learning loop is always on for every
+> student, and migration `20261201050014_drop_loop_flags.sql`
+> removed their stored rows. The flag system itself is unchanged.
+
 ## Context
 
 Every toggle in this codebase so far has been an env var (`SAPLING_DECISIONS_BACKEND`,

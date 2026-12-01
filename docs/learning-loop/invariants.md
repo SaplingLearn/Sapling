@@ -68,13 +68,13 @@ effect on grading is indirect and deliberate: its answer is shown, so the
 item is revealed and A76 makes the concept's next graded item a half-weight
 re-check.
 
-**The quiz (A145).** With `quiz_item_gates` on, a quiz answer is evidence
+**The quiz (A145).** A quiz answer is evidence
 only when its question passed the item gates (A119's concept check and an
 independent A124 blind solve); an unverified question is served as practice
 and its answer, right or wrong, writes nothing
 (`backend/learning/quiz_gates.py::evidence_exclusion`, run inside the A132
-lint gate). A question stored without a gate (the flag off when it was
-generated) counts as before.
+lint gate). A question stored without a gate (generated while the
+`quiz_item_gates` flag was off, before its retirement) counts as before.
 
 **Why.** Grading chat would reward talking, and the tutor would grade its own
 teaching. Recording only one side of an outage (say, only the wrong answers
@@ -257,53 +257,24 @@ module; the tutor uses `instructions=`);
 `backend/tests/test_learning_turn_template.py`,
 `backend/tests/test_learning_close_brief.py`.
 
-## 9. The kill switch and the flags
+## 9. The loop is always on (the kill switch and the flags were retired)
 
-**Rule.** The loop runs for a student only when the `LEARNING_LOOP_ENABLED`
-kill switch is open (read at process start; thrown, it is off for everyone
-with no read of any kind) AND the student's `learning_loop` flag is on (it
-ships off). The gate is evaluated **once per request, at route entry**, never
-on the event loop, its answer carried on `SaplingDeps.learning_loop` —
-agents, tools and services never call the gate (the quiz's `quiz_flags` and
-the upload post-rolls' uploader gate are the named route-entry exceptions).
-Off either way is the same pre-loop app for that student. With it off, every loop
-route answers 404 (the rate-limited ones before authentication and the rate
-limiter even run; the others after the ownership check), except the status
-probe `/review/active`, which answers `{"active": false}`; and no request
-reaches the tutoring policy layer. Feature flags resolve fail-closed to
-`off`, and the loop's flags all ship `off`. With a flag off, its feature must
-leave every model request, served text, response and stored row exactly as
-before it existed: wave 4's four flags are pinned that way against
-`f9eca612` (`backend/tests/test_learning_teach_prompts_flag_off.py`,
-`backend/tests/test_learning_varied_drafting.py`,
-`backend/tests/test_learning_varied_serving.py`), and the quiz's five
-(A143–A147) against `50e9ded8` (`backend/tests/test_quiz_learning_flags_off.py`:
-the quiz agent's request on four variants, and the whole generate, answer and
-submit flow).
+**Rule.** Since 2026-11-30 the loop runs for every student. There is no
+`LEARNING_LOOP_ENABLED` kill switch, no `learning_loop` flag and no flag
+under it (`backend/learning/gate.py` was deleted; migration
+`20261201050014_drop_loop_flags.sql` removed the stored rows), so
+there is no pre-loop app: the `/api/learn` routes always hand off to the
+loop, no loop route answers 404 for "learning loop not enabled", and every
+behaviour a retired loop flag once gated runs as it did with that flag on.
+The tutoring policy layer is still reachable only through the loop router
+and a few sanctioned single imports. Feature flags that remain still resolve
+fail-closed to `off`.
 
-**What still differs with the loop off** (deliberate, reviewed 2026-11-19).
-The legacy tutor routes and the topic checklist run exactly as on `main` (no
-AI budget reads, no tutor-call count; the checklist restates main's output
-bounds, `services/topic_checklist_service.py::_main_run_settings`). The
-differences a loop-off student can see are UI only: the legacy session-rating
-dialog renders the shared `learn/SessionRatingScale` (accessible names such as
-"4 – Great session"), and its cross-session cooldown lives in
-`frontend/src/lib/feedbackPacing.ts`.
+**Why.** The owner chose a clean swap: one learning system, with no second
+path to keep byte-identical. Rolling back is a code revert and redeploy.
 
-**Why.** A kill switch must work even when the database is down and must not
-leave a half-loop running; a flag that fails open would change pedagogy or
-the measurement protocol without anyone deciding to.
-
-**Enforced by.** `inv_11_gate_false_when_env_unset` (the parse table; no
-table read), `inv_15_gate_never_inside_chat_stream`,
-`backend/tests/test_learning_gate_route_entry.py`,
-`backend/tests/test_kill_switch_gate_first.py`,
-`backend/tests/test_kill_switch_spelling_warning.py`,
-`backend/tests/test_learning_loop_flag.py` (flag off answers every loop route
-as the kill switch does; a `kill_switch` test taking `loop_off_via` runs
-both ways), the
-inertness scan in `backend/tests/test_learning_zpd_policy.py`, and the E2E
-kill-switch lane.
+**Enforced by.** The inertness scan in
+`backend/tests/test_learning_zpd_policy.py`.
 
 ## 10. Models: frozen mode, routed tiers, budget first, the function seam
 

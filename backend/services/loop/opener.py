@@ -22,9 +22,8 @@ from services.tutor_sessions import stash_pending
 from services.academics import require_course_enrollment, resolve_offering
 from services.check_item_jobs import draft_missing_for_course
 from services.graph_service import get_graph
-from services.feature_flags import flag_on
 from services.guide_ask import GUIDE_ASK_ORIGIN, guide_ask_node, guide_ask_state
-from services.just_ask import JUST_ASK_FLAG, JUST_ASK_ORIGIN, just_ask_state
+from services.just_ask import JUST_ASK_ORIGIN, just_ask_state
 from services.quiz_ask import QUIZ_ASK_ORIGIN, open_quiz_ask
 
 from services.loop.constants import _LOOP_OPENER_TEMPLATE
@@ -86,24 +85,21 @@ class _LoopOpener(_LoopTurn):
         *,
         body: StartSessionBody,
         request: Request,
-        loop_on: bool,
         session_id: str | None = None,
     ):
         self.start = body
         self.user_id, self.session_id = body.user_id, session_id or str(uuid.uuid4())
         self.mode = body.mode
         self.kind, self.persist_user_row = "opener", False
-        self.loop_on, self.refused = loop_on, False
+        self.refused = False
         self.request_id = _request_id(request)
         self.arm = _arm_for(body.user_id, request)  # PKG-14 (A20), as _LoopTurn
         # A99: a quiz-ask session names its quiz question; the help row is written
         # here, before any tutor text exists (a failed write is a 503)
         if body.goal is not None and body.origin in ("quiz_ask", GUIDE_ASK_ORIGIN, JUST_ASK_ORIGIN):
             raise HTTPException(status_code=422, detail="Choose a goal in a course learning session")
-        # Tutor redesign: an ungraded chat, only while the student's flag is on
+        # Tutor redesign: an ungraded chat
         self.just_ask = body.origin == JUST_ASK_ORIGIN
-        if self.just_ask and not flag_on(JUST_ASK_FLAG, body.user_id):
-            raise HTTPException(status_code=422, detail="Start a learning session")
         self.quiz_ask = open_quiz_ask(body, session_id=self.session_id)
         # A106 (review m2): a quiz-ask session runs on the quiz node's course only
         # (resolve_quiz_ask 422s when it has none) — never the client's course_id
@@ -126,9 +122,9 @@ class _LoopOpener(_LoopTurn):
             )
         if body.goal is not None:
             _validate_goal(body.goal, _plan_states(self.user_id, self.course_id or ""))
-        if loop_on and self.course_id:
+        if self.course_id:
             # Draft on enable (PR #866 C3): the student's uploads here that the
-            # loop never drafted (made while it was off for them) are scheduled
+            # loop never drafted (made while it was behind its flag) are scheduled
             # now, claimed `pending` first, so the probe says "preparing" (A128)
             # rather than "no check items". Throttled, off this thread, never
             # raises.

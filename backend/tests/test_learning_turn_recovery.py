@@ -193,7 +193,7 @@ def test_cancelled_real_route_turn_keeps_durable_interruption(gate_on, seams):
             turn = services.loop.turn._LoopTurn(
                 body=ChatBody(session_id="s1", user_id="u1", message="hello"),
                 request=Request({"type": "http", "headers": []}),
-                message="hello", loop_on=True,
+                message="hello",
             )
 
             async def consume():
