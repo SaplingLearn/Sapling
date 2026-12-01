@@ -33,10 +33,19 @@ logger = logging.getLogger(__name__)
 router = APIRouter()
 
 _BRAND = "#445D22"
+#: The confirm page is a one-button form that acts on the token in its URL, so
+#: it must never render inside another site's frame (a clickjacked
+#: "Unsubscribe"). The page is static apart from that form: no script, no
+#: images, its own inline <style>, and a POST back to this same path.
+_CSP = ("default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; "
+        "frame-ancestors 'none'; base-uri 'none'")
 _HEADERS = {
     "Cache-Control": "no-store",
     "X-Robots-Tag": "noindex, nofollow",
     "Referrer-Policy": "no-referrer",
+    "Content-Security-Policy": _CSP,
+    "X-Frame-Options": "DENY",
+    "X-Content-Type-Options": "nosniff",
 }
 
 
