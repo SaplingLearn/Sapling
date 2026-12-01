@@ -103,6 +103,16 @@ describe("Settings: the section list", () => {
     expect(screen.getByTestId("settings-tab-notifications")).toHaveAttribute("aria-current", "page");
   });
 
+  it("keeps the open section in the address, so a remount (changing Layout) comes back to it", async () => {
+    await open("preferences");
+    expect(window.location.search).toBe("?tab=preferences");
+    cleanup();
+    render(<Settings />);
+    expect(await screen.findByTestId("settings-font-size")).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("settings-tab-profile"));
+    expect(window.location.pathname + window.location.search).toBe("/settings");
+  });
+
   it("says once, at the top, that changes save on their own", async () => {
     await open();
     expect(screen.getByTestId("settings-save-status")).toHaveTextContent("Changes save automatically");

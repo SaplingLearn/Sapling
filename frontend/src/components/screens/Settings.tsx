@@ -44,12 +44,18 @@ export function Settings() {
   const toast = useToast();
   const { userId, userName, avatarUrl, userReady, signOut, setAvatarUrl } = useUser();
   const [tab, setTab] = React.useState<SettingsTab>("profile");
-  // `/settings?tab=data` opens on that section: the section list on
-  // /settings/connections links back here this way.
+  // The open section lives in the address (`/settings?tab=data`). The section
+  // list on /settings/connections links back here this way, and it is what
+  // keeps you on Preferences when changing Layout swaps the shell around this
+  // screen and mounts it afresh.
   React.useEffect(() => {
     const wanted = new URLSearchParams(window.location.search).get("tab");
     if (isSettingsTab(wanted)) setTab(wanted);
   }, []);
+  const selectTab = (next: SettingsTab) => {
+    setTab(next);
+    window.history.replaceState(null, "", next === "profile" ? "/settings" : `/settings?tab=${next}`);
+  };
   const [settings, setSettings] = React.useState<UserSettings | null>(null);
   const [layoutPref, setLayoutPref] = useLayoutPref();
   // Per-field in-flight saves (#769): a count per settings key, so the
@@ -331,7 +337,7 @@ export function Settings() {
           than pushing the screen taller than `<main>`. The section list is on
           the left; on a phone it becomes a scrolling row above the form. */}
       <div className="flex flex-col md:flex-row flex-1 min-h-0">
-        <SettingsNav active={tab} onSelect={setTab} onSignOut={handleSignOut} />
+        <SettingsNav active={tab} onSelect={selectTab} onSignOut={handleSignOut} />
         <div className="flex-1 min-w-0 py-6 px-5 md:px-8 overflow-y-auto">
           {!settings && tab !== "cosmetics" && <SettingsFormSkeleton />}
           {tab === "profile" && settings && (
