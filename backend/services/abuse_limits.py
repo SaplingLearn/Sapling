@@ -134,6 +134,14 @@ SOCIAL_MESSAGE_EDIT = abuse_limit(
     "social-edit", limit=30, window_sec=_MINUTE,
     detail="You're editing messages too quickly.",
 )
+#: Invite-code joins (POST /rooms/join), per student. A code is the only key
+#: to a private room, so this caps how fast anyone can guess one. Every
+#: attempt counts, found or not: a budget on successful joins alone would
+#: never stop a guesser. Ten in ten minutes is past any real student's pace.
+ROOM_JOIN = abuse_limit(
+    "room-join", limit=10, window_sec=10 * _MINUTE,
+    detail="You've tried a lot of invite codes in a short time.",
+)
 #: Reaction toggles (each is a write and a live update for the room).
 SOCIAL_REACTION = abuse_limit(
     "social-react", limit=60, window_sec=_MINUTE,
