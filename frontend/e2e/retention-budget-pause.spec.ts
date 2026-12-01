@@ -3,7 +3,7 @@
  * learning loop's AI budget. The loop answers /posttest/start (and /answer)
  * past its per-minute rate limit with the 429 its handler builds —
  * `{detail: "ai budget reached", reset_at, scope, session_capped}` plus
- * Retry-After. The card used to print the raw "ai budget reached" under the
+ * Retry-After. The check (Study's rail row, opening a modal) used to print the raw "ai budget reached" under the
  * review queue's own pause banner; it now shows the same banner with the
  * reset time, and the next Open that gets through clears it.
  *
@@ -13,14 +13,12 @@
  * backend/services/ai_budget.py::budget_exceeded_handler writes.
  */
 import { expect, test } from "./support/fixtures";
-import { loopOffLane } from "./support/lane";
 import { mintStorageState } from "./support/session";
 import { USER_LOOP } from "./support/stack";
 
 const START = "/api/learn/loop/posttest/start";
 
 test("retention check: a budget pause on Open shows the pause banner with its reset time (#866 K13)", async ({ browser }) => {
-  test.skip(loopOffLane, "loop path: default lane only");
   const context = await browser.newContext({ storageState: await mintStorageState(USER_LOOP, "Lou Loop") });
   const page = await context.newPage();
   await page.addInitScript(() => {
@@ -43,6 +41,8 @@ test("retention check: a budget pause on Open shows the pause banner with its re
     });
 
     await page.goto("/study");
+    // the retention check opens in the hub's modal, from its rail row
+    await page.getByTestId("study-rail-retention").click();
     await expect(page.getByTestId("retention-open")).toBeEnabled();
     await page.getByTestId("retention-open").click();
     const banner = page.getByTestId("retention-budget-paused");

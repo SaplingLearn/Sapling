@@ -13,6 +13,8 @@
 import { spawn } from "node:child_process";
 import path from "node:path";
 
+import { SUPABASE_URL } from "./db";
+
 const PY_SAVE_TUTOR_ROW = String.raw`
 import json, os, sys
 from urllib.parse import urlsplit
@@ -31,8 +33,12 @@ export function saveTutorRow(sessionId: string, text: string): Promise<void> {
   const backendDir = path.resolve(__dirname, "..", "..", "..", "backend");
   const python = process.env.E2E_SEED_PYTHON?.trim() || path.join(backendDir, "venv", "bin", "python");
   return new Promise((resolve, reject) => {
-    // The cycle exports the slot's SUPABASE_URL; backend/.env never overrides it.
-    const child = spawn(python, ["-c", PY_SAVE_TUTOR_ROW], { cwd: backendDir, timeout: 45_000 });
+    // The stack's PostgREST, explicitly: left to backend/.env (a run that did
+    // not source .e2e/env.sh), the fixture would write to the dev database.
+    if (!SUPABASE_URL) return reject(new Error("tutor-row fixture: no E2E stack (no SUPABASE_URL)"));
+    const child = spawn(python, ["-c", PY_SAVE_TUTOR_ROW], {
+      cwd: backendDir, timeout: 45_000, env: { ...process.env, SUPABASE_URL },
+    });
     let err = "";
     child.stderr.on("data", (d) => (err += d));
     child.on("error", reject);

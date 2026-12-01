@@ -26,7 +26,6 @@ import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 
 import { GALLERY_SHOTS } from "../src/lib/landing/companionContent";
-import { loopOffLane } from "./support/lane";
 import { FRONTEND_URL } from "./support/stack";
 
 const OUT_DIR = process.env.GALLERY_SHOTS_DIR?.trim();
@@ -102,13 +101,13 @@ const RECIPES: Record<string, (page: Page) => Promise<void>> = {
     });
   },
 
-  // /learn lands on "Start a session", not on a conversation. The seeded
-  // sessions are in the sidebar, so open one — a tutor screenshot with no
-  // tutoring in it is not a picture of the tutor.
+  // /learn lands on New session, not on a conversation. The seeded sessions
+  // are in the sidebar, so open one (a past session opens as its transcript)
+  // — a tutor screenshot with no tutoring in it is not a picture of the tutor.
   "shot-learn": async (page) => {
     await page.goto("/learn");
-    await page.getByRole("button", { name: /Recursion socratic/ }).click();
-    await expect(page.getByTestId("tutor-input")).toBeVisible({ timeout: 30_000 });
+    await page.getByTestId("tutor-sidebar").getByRole("button", { name: /Recursion/ }).first().click();
+    await expect(page.getByTestId("loop-readonly-transcript")).toBeVisible({ timeout: 30_000 });
   },
 
   // The one shot that drives generation rather than viewing seeded state: a
@@ -236,13 +235,6 @@ test("every gallery slot has a capture recipe, and every recipe a slot", () => {
 for (const shot of GALLERY_SHOTS) {
   test(`gallery shot — ${shot.slot} (${shot.route})`, async ({ page }) => {
     test.skip(!OUT_DIR, "set GALLERY_SHOTS_DIR=<output dir> to capture");
-    // PKG-14b (spec §11.4): the /learn recipe photographs the LEGACY tutor
-    // screen, which exists only while the loop is off (kill switch or flag
-    // off), and the showcase handlers register no loop slot. Z49: a capture
-    // photographs production's default — scripts/gallery-shots.sh boots the
-    // flag-off lane — and refuses a loop-on lane instead of skipping
-    // shot-learn and leaving its old PNG behind as if it were captured.
-    expect(loopOffLane, "the gallery is captured with the learning loop off: run scripts/gallery-shots.sh").toBe(true);
     test.setTimeout(120_000);
 
     // A screenshot tool drives a signed-in session through real product

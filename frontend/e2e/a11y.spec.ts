@@ -9,27 +9,26 @@
  *  - the shell's top-navigation layout, wide and on a phone with its menu open;
  *  - dashboard (and its courses key open), library (documents, a document's
  *    details dialog, the upload menu), study (the Study hub with the loop's
- *    due reviews, its course picker open, the deadlines pop-up, the dates
+ *    review rows, its course picker open, the deadlines pop-up, the dates
  *    editor, a concept's actions menu, the daily goal editor; the Study Guides
  *    home, the New study guide dialog with its class list open and with a
  *    class chosen, a guide open; flashcards), notes, settings (every tab),
  *    another student's profile, quiz (the AI
  *    notice, home, the adjust dialog, a multiple-choice question, its checked
- *    answer, the ask panel, a written answer, results; with the quiz's
- *    learning-system flags on for the student (spec §13 A143–A147), home with
- *    the plan's reason and results with the learning block), the admin
- *    check-item queue and key audit — in both lanes;
- *  - the learning loop (default lane only, spec §11.4): the check-in question,
- *    the answer shown after a miss, the plan, a teaching turn, a check card
- *    with its worked-example hint, a refused hint, feedback after an answer, a
- *    multiple-choice check card, the wrap-up, the budget pause with the
- *    degraded-mode notes, the review queue (a flashcard, its answer, the
- *    rated result, a multiple-choice check) and the retention check (its entry,
- *    opened with nothing eligible); with `segment_prequestion` and
- *    `self_explanation_prompts` on for the student (spec §13 A138, A139), a
- *    segment's ungraded guess (multiple choice, after the check-in) and the
- *    worked example's "why" prompt;
- *  - the legacy tutor screen (kill-switch lane only).
+ *    answer, the ask panel, a written answer, results; the learning system's
+ *    home with the plan's reason and results with the learning block, spec
+ *    §13 A143–A147), the admin check-item queue and key audit;
+ *  - the learning loop (on for every student): New session (ChatHome), the
+ *    check-in question, an answered one kept in the conversation, the plan, a
+ *    teaching turn with the session's artifacts pane, a check card with its
+ *    hint ladder (its worked steps), the verdict, a multiple-choice check card,
+ *    the wrap-up and the course page; an exam (New session's Prepare, the
+ *    course page's Coming up); Just ask; the budget pause with the degraded-mode
+ *    notes; the review queue in its Study modal (a flashcard, its answer, the
+ *    rated result, a multiple-choice check) and the retention check in its
+ *    modal (its entry, opened with nothing eligible); a segment's ungraded
+ *    guess (multiple choice, after the check-in) and the worked example's
+ *    "why" prompt (spec §13 A138, A139); the calendar.
  *
  * Determinism: function mode (agents/function_handlers_e2e.py) supplies every
  * model's text; scans run with reduced motion and wait for animations to end.
@@ -45,14 +44,14 @@
 import type { Browser, Page, Route } from "@playwright/test";
 
 import { expectAccessible } from "./support/a11y";
-import { queryRaw, seedTeachPromptItems, setUserFlag } from "./support/db";
+import { queryRaw, seedTeachPromptItems } from "./support/db";
 import { expect, test } from "./support/fixtures";
-import { loopOffLane } from "./support/lane";
 import { learningParams } from "./support/params";
 import { showsAnotherItem } from "./support/probe";
 import { expectAskReply, STREAM_TIMEOUT } from "./support/quiz";
 import { mintStorageState } from "./support/session";
-import { USER_ACTIVE, USER_CAPPED, USER_LOOP } from "./support/stack";
+import { USER_CAPPED, USER_LOOP } from "./support/stack";
+import { liveCheck, liveCheckCard, liveProbe, sendInComposer, startTyped } from "./support/tutor";
 
 const USER_ADMIN = "rich-user-admin"; // seeded with the admin role
 const USER_SECOND = "rich-user-second";
@@ -170,7 +169,7 @@ test("library", async ({ page }) => {
 
 /**
  * The Study hub (components/study/StudyHub.tsx) on the student's first course,
- * CS101, with the loop's due queue above it (screens/Study.tsx), and each
+ * CS101, with the loop's review rows in its rail (screens/Study.tsx), and each
  * panel it opens. Its exam tabs and its course field are checked from the
  * keyboard on the way.
  */
@@ -178,8 +177,9 @@ async function scanStudyHub(page: Page) {
   await page.goto("/study");
   await expect(page.getByTestId("readiness-pct")).toHaveText(/^\d+%$/, { timeout: 30_000 });
   await expect(page.getByRole("region", { name: "Roadmap" }).getByTestId(`tile-${QUIZ_NODE}`)).toBeVisible();
-  if (!loopOffLane) await expect(page.getByTestId("review-due-panel")).toBeVisible();
-  await expectAccessible(page, "study: hub with due reviews");
+  await expect(page.getByTestId("study-rail-review")).toBeVisible();
+  await expect(page.getByTestId("study-rail-retention")).toBeVisible();
+  await expectAccessible(page, "study: hub with its review rows");
 
   // The course field (study/CoursePicker.tsx, the page's only listbox
   // trigger), opened from the keyboard; Escape closes it and focus stays on it.
@@ -373,7 +373,7 @@ test("quiz: notice, home, a multiple-choice question, its verdict, the ask panel
 
     for (let n = 2; n <= 3; n += 1) {
       await page.getByTestId("quiz-next").click();
-      await expect(page.getByTestId("quiz-panel")).toContainText(`E2E deterministic question ${n}`, { timeout: 30_000 });
+      await expect(page.getByTestId("quiz-panel")).toContainText(`E2E planned question ${n} [e2e-function-model]`, { timeout: 30_000 });
       await page.getByTestId("quiz-answer-option-A").click();
       await page.getByTestId("quiz-submit-answer").click();
       await expect(page.getByTestId("quiz-review-verdict")).toBeVisible({ timeout: 30_000 });
@@ -408,13 +408,8 @@ test("quiz: a written answer", async ({ page }) => {
   await expectAccessible(page, "quiz: numeric answer read back");
 });
 
-test("quiz, learning system on: home with the plan's reason, results with the learning block", async ({ page }) => {
-  // #884: the quiz learning flags need the learning loop, which is off in these lanes
-  test.skip(loopOffLane, "the quiz learning flags need the learning loop: default lane only");
+test("quiz, learning system: home with the plan's reason, results with the learning block", async ({ page }) => {
   test.setTimeout(QUIZ_TIMEOUT_MS);
-  for (const key of ["quiz_concept_plan", "quiz_planned_questions", "quiz_item_gates", "quiz_results_routing"]) {
-    await setUserFlag(key, USER_ACTIVE, "on");
-  }
   await page.addInitScript(() => {
     window.localStorage.setItem(
       "sapling_quiz_prefs",
@@ -455,94 +450,94 @@ test("admin: check-item review queue and key audit", async ({ browser }) => {
   }
 });
 
-test("legacy tutor screen (loop off)", async ({ page }) => {
-  test.skip(!loopOffLane, "loop-off lanes only: the loop replaces this screen by default");
-  await page.goto("/learn");
-  await expect(page.getByTestId("tutor-topic-picker")).toBeVisible();
-  await expectAccessible(page, "legacy tutor: start");
-  await page.getByRole("button", { name: /Recursion socratic/ }).click();
-  await expect(page.getByTestId("tutor-input")).toBeVisible({ timeout: 30_000 });
-  await expectAccessible(page, "legacy tutor: a resumed session");
-});
-
-/** Probe → plan, scanning the check-in question, an answer shown after a miss,
- *  and the plan. Easy items are answered right, harder ones missed, as the loop
- *  journey does (learn-loop.spec.ts::walkProbeAndPlan). */
+/** Probe → plan, scanning the check-in question, an answered one kept in the
+ *  conversation, and the plan. Easy items are answered right, harder ones
+ *  missed, as the loop journey does (learn-loop.spec.ts::walkProbeAndPlan); a
+ *  written answer is sent from the composer. Approving sends the first teach
+ *  message. */
 async function walkCheckInAndPlan(page: Page, cap: number, { approve = true }: { approve?: boolean } = {}) {
   const phase = page.getByTestId("loop-phase");
-  const probeItem = page.getByTestId("loop-probe-item");
+  const probeItem = liveProbe(page);
   await expect(probeItem).toContainText(LOOP_PROBE_PROMPT);
   await expectAccessible(page, "learn loop: check-in question");
   let answered = 0;
-  let referenceScanned = false;
   while ((await phase.getAttribute("data-phase")) === "probe" && answered < cap) {
     const qh = await probeItem.getAttribute("data-question-hash");
     const difficulty = Number(await probeItem.getAttribute("data-difficulty"));
-    await page.getByTestId("loop-probe-input").fill(difficulty === 1 ? GRADER_CORRECT_TOKEN : WORKING_ATTEMPT);
-    await page.getByTestId("loop-probe-submit").click();
+    await sendInComposer(page, difficulty === 1 ? GRADER_CORRECT_TOKEN : WORKING_ATTEMPT);
     answered += 1;
     await expect
-      .poll(async () => {
-        if ((await phase.getAttribute("data-phase")) !== "probe") return true;
-        if (!(await probeItem.isVisible())) return false;
-        return (await page.getByTestId("loop-probe-reference").isVisible()) || (await showsAnotherItem(probeItem, qh));
-      })
+      .poll(async () => (await phase.getAttribute("data-phase")) !== "probe" || (await showsAnotherItem(probeItem, qh)))
       .toBe(true);
-    if (await page.getByTestId("loop-probe-reference").isVisible()) {
-      if (!referenceScanned) {
-        await expectAccessible(page, "learn loop: check-in answer shown");
-        referenceScanned = true;
-      }
-      await page.getByTestId("loop-probe-next").click();
-      await expect
-        .poll(async () => (await phase.getAttribute("data-phase")) !== "probe" || (await showsAnotherItem(probeItem, qh)))
-        .toBe(true);
+    if (answered === 1 && (await phase.getAttribute("data-phase")) === "probe") {
+      await expect(page.locator('[data-testid="loop-probe-item"][data-answered="true"]')).toHaveCount(1);
+      await expectAccessible(page, "learn loop: an answered check-in question in the conversation");
     }
   }
-  expect(referenceScanned, "the check-in missed a harder item, so its answer was shown").toBe(true);
   await expect(phase).toHaveAttribute("data-phase", "plan");
-  await expect(page.locator("[data-testid^='loop-plan-concept-']").first()).toBeVisible();
+  await expect(page.locator("[data-testid^='tutor-plan-pill-']").first()).toBeVisible();
   await expectAccessible(page, "learn loop: plan");
   if (!approve) return;
   await page.getByTestId("loop-plan-approve").click();
   await expect(phase).toHaveAttribute("data-phase", "teach");
 }
 
-test("learning loop: check-in, plan, teaching, a check with hints, feedback, a multiple-choice check and the wrap-up", async ({ browser }) => {
-  test.skip(loopOffLane, "loop path: default lane only");
+test("learning loop: New session, check-in, plan, teaching with the artifacts pane, the hint ladder, the verdict, a multiple-choice check, the wrap-up and the course page", async ({ browser }) => {
   test.setTimeout(LOOP_TIMEOUT_MS);
   const P = await learningParams(["PROBE_SESSION_CAP"]);
   const { context, page } = await signIn(browser, USER_LOOP, "Lou Loop");
   try {
     await page.goto("/learn");
-    // Wireframe T1: the Tutor home, before anything starts
-    await expect(page.getByTestId("tutor-home")).toBeVisible();
-    await expectAccessible(page, "learn loop: tutor home");
-    await page.getByTestId("loop-start-guided").click();
-    await walkCheckInAndPlan(page, Number(P.PROBE_SESSION_CAP));
+    // New session: the message box, with the course's own starts under it
+    await expect(page.getByTestId("chat-home")).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1 })).toBeVisible(); // its focus: learn-keyboard.spec.ts
+    await expect(page.getByTestId("chat-home-box")).toBeVisible();
+    await expectAccessible(page, "learn loop: New session");
+    // the whole-course session
+    await startTyped(page);
+    await walkCheckInAndPlan(page, Number(P.PROBE_SESSION_CAP), { approve: false });
+    await expect(page.getByTestId("loop-plan-v2")).toBeVisible();
+    await expect(page.getByTestId("loop-plan-intro")).toBeFocused();
+    await expect(page.getByTestId("loop-set-goal")).toHaveCount(1); // Change goal, in the plan
     const phase = page.getByTestId("loop-phase");
+    // Start this plan sends the first teach message itself
+    await page.getByTestId("loop-plan-approve").click();
+    await expect(phase).toHaveAttribute("data-phase", "teach");
+    await expect(page.getByTestId("loop-check-me")).toBeEnabled({ timeout: 30_000 });
+    await expect(page.getByTestId("tutor-stop")).toHaveCount(0);
+    // the session panel: the artifacts pane, today's plan open in it
+    const pane = page.getByTestId("artifact-pane");
+    await expect(pane).toBeVisible();
+    await expect(pane.getByTestId("artifact-plan")).toBeVisible();
+    await expectAccessible(page, "learn loop: teaching, with the artifacts pane");
+    // every artifact, then the knowledge map: it shows once opened
+    await pane.getByTestId("artifact-pane-back").click();
+    await expect(pane.getByTestId("artifact-row-plan")).toBeVisible();
+    await pane.getByTestId("artifact-row-map").click();
+    await expect(pane.getByTestId("artifact-pane-back")).toBeVisible();
+    await expectAccessible(page, "learn loop: the artifacts pane, the concept map open");
+    await pane.getByTestId("artifact-pane-back").click();
 
-    await page.getByTestId("loop-teach-start").click();
-    await expect(page.getByTestId("tutor-stop")).toHaveCount(0, { timeout: 30_000 });
-    await expect(page.getByTestId("loop-check-me")).toBeEnabled();
-    await expectAccessible(page, "learn loop: teaching");
-
-    // spec §13 A122: this novice's first check opens on its worked example (a hint).
+    // spec §13 A122: this novice's first check opens on its worked example: the ladder's first step.
     await page.getByTestId("loop-check-me").click();
-    await expect(page.getByTestId("loop-check-prompt")).toContainText(LOOP_PROBE_PROMPT);
-    await expect(page.getByTestId("loop-hint-reply")).toContainText(LOOP_HINT_BODY, { timeout: 30_000 });
-    await expect(page.getByTestId("loop-hint-button")).toBeEnabled();
-    await expectAccessible(page, "learn loop: check with a hint");
-    await page.getByTestId("loop-hint-button").click();
-    await expect(page.getByTestId("loop-hint-denied")).toBeVisible();
-    await expectAccessible(page, "learn loop: hint refused");
+    await expect(liveCheck(page)).toContainText(LOOP_PROBE_PROMPT);
+    const card = liveCheckCard(page);
+    await expect(card.getByTestId("loop-hint-ladder")).toContainText(LOOP_HINT_BODY, { timeout: 30_000 });
+    await expect(card.getByTestId("loop-hint-reply")).toHaveAttribute("data-rung", /^[4-6]$/);
+    await expect(card.getByTestId("question-credit")).toBeVisible(); // what this answer can still earn
+    // the worked steps end the design's ladder: "No more hints"
+    await expect(page.getByTestId("loop-hint-button")).toHaveText("No more hints");
+    await expectAccessible(page, "learn loop: a check with the hint ladder");
 
-    await page.getByTestId("loop-attempt-input").fill(`working: ${GRADER_CORRECT_TOKEN}`);
-    await page.getByTestId("loop-attempt-submit").click();
+    await sendInComposer(page, `working: ${GRADER_CORRECT_TOKEN}`);
     await expect(phase).toHaveAttribute("data-phase", "feedback");
     await expect(page.getByTestId("loop-messages")).toContainText(LOOP_FEEDBACK_BODY, { timeout: 30_000 });
     await expect(page.getByTestId("tutor-stop")).toHaveCount(0);
-    await expectAccessible(page, "learn loop: feedback");
+    // the answered card stays in the conversation, the verdict at its foot
+    const verdict = page.getByTestId("loop-verdict").last();
+    await expect(verdict).toBeVisible();
+    await expect(verdict).toContainText(/Correct|Not quite/);
+    await expectAccessible(page, "learn loop: the verdict");
 
     // A multiple-choice card, from a routed pose (the seeded items are free
     // text). Fulfilled without reaching the server, so no item is posed there.
@@ -563,102 +558,31 @@ test("learning loop: check-in, plan, teaching, a check with hints, feedback, a m
 
     await page.getByTestId("loop-close-button").click();
     await expect(phase).toHaveAttribute("data-phase", "close");
-    await expect(page.getByTestId("loop-close-done")).toBeVisible();
-    await expectAccessible(page, "learn loop: wrap-up");
-    // Wireframes T2 and T3: a course page and every session, from the tutor sidebar
-    await page.locator('[data-testid^="tutor-course-"]').first().click();
-    await expect(page.getByTestId("tutor-course-page")).toBeVisible();
-    await expectAccessible(page, "learn loop: course page");
-    await page.getByTestId("tutor-view-all").click();
-    await expect(page.getByTestId("tutor-all-sessions")).toBeVisible();
-    await expectAccessible(page, "learn loop: all sessions");
-  } finally {
-    await context.close();
-  }
-});
-
-// Tutor redesign phase 4: the rebuilt surfaces are student surfaces too (spec
-// §13 A135), scanned in their own states with their flags on for this student.
-test("learning loop: the rebuilt New session, plan, session panel, hint ladder, verdict, wrap-up and course page (new_session_v2, plan_v2, session_v2, hint_ladder, verdict_v2, wrapup_v2, course_page_v2 on)", async ({ browser }) => {
-  test.skip(loopOffLane, "loop path: default lane only");
-  test.setTimeout(LOOP_TIMEOUT_MS);
-  await setUserFlag("hint_ladder", USER_LOOP, "on");
-  await setUserFlag("verdict_v2", USER_LOOP, "on");
-  await setUserFlag("wrapup_v2", USER_LOOP, "on");
-  await setUserFlag("plan_v2", USER_LOOP, "on");
-  await setUserFlag("new_session_v2", USER_LOOP, "on");
-  await setUserFlag("session_v2", USER_LOOP, "on");
-  await setUserFlag("course_page_v2", USER_LOOP, "on");
-  const P = await learningParams(["PROBE_SESSION_CAP"]);
-  const { context, page } = await signIn(browser, USER_LOOP, "Lou Loop");
-  try {
-    await page.goto("/learn");
-    await expect(page.getByTestId("tutor-new-session-v2")).toBeVisible();
-    await expect(page.getByRole("heading", { name: "What are we working on?" })).toBeFocused();
-    await expectAccessible(page, "learn loop: the rebuilt New session");
-    // the whole-course session is picked first, as the old home's one CTA
-    await expect(page.getByTestId("loop-start-guided")).toHaveAttribute("data-intent", "course");
-    await page.getByTestId("loop-start-guided").click();
-    // the walker scans the plan it lands on: here the rebuilt one
-    await walkCheckInAndPlan(page, Number(P.PROBE_SESSION_CAP), { approve: false });
-    await expect(page.getByTestId("loop-plan-v2")).toBeVisible();
-    await expect(page.getByTestId("loop-plan-intro")).toBeFocused();
-    await expect(page.getByTestId("loop-set-goal")).toHaveCount(1); // Change goal, in the plan
-    const phase = page.getByTestId("loop-phase");
-    await page.getByTestId("loop-plan-approve").click();
-    await expect(phase).toHaveAttribute("data-phase", "teach");
-    await page.getByTestId("loop-teach-start").click();
-    await expect(page.getByTestId("tutor-stop")).toHaveCount(0, { timeout: 30_000 });
-    // the rebuilt panel: one list, each concept's level in its row; Review in the sidebar
-    await expect(page.getByTestId("tutor-panel-v2")).toBeVisible();
-    await expect(page.locator("[data-testid^='tutor-panel-concept-'][aria-current='step']")).toHaveCount(1);
-    await expect(page.getByTestId("tutor-map-key")).toHaveCount(0);
-    await expectAccessible(page, "learn loop: the rebuilt session panel");
-
-    // spec §13 A122: the first check opens on its worked example: the ladder's first step.
-    await page.getByTestId("loop-check-me").click();
-    await expect(page.getByTestId("loop-hint-ladder")).toContainText(LOOP_HINT_BODY, { timeout: 30_000 });
-    await expect(page.getByTestId("loop-hint-reply")).toHaveAttribute("data-rung", /^[4-6]$/);
-    await expect(page.getByTestId("loop-hint-cost")).toContainText("Worked steps: no credit");
-    await expectAccessible(page, "learn loop: the hint ladder");
-    await page.getByTestId("loop-hint-button").click();
-    await expect(page.getByTestId("loop-hint-denied")).toBeVisible();
-    await expectAccessible(page, "learn loop: the hint ladder, a step refused");
-
-    await page.getByTestId("loop-attempt-input").fill(`working: ${GRADER_CORRECT_TOKEN}`);
-    await page.getByTestId("loop-attempt-submit").click();
-    await expect(phase).toHaveAttribute("data-phase", "feedback");
-    await expect(page.getByTestId("tutor-stop")).toHaveCount(0, { timeout: 30_000 });
-    const verdict = page.getByTestId("loop-verdict");
-    await expect(verdict).toBeVisible();
-    await expect(verdict).not.toContainText("Not yet"); // the rebuilt card's words
-    await expectAccessible(page, "learn loop: the rebuilt verdict");
-
-    await page.getByTestId("loop-close-button").click();
-    await expect(phase).toHaveAttribute("data-phase", "close");
     await expect(page.getByTestId("loop-wrapup-v2")).toBeVisible();
     await expect(page.getByTestId("loop-close-headline")).toBeFocused();
-    await expectAccessible(page, "learn loop: the rebuilt wrap-up");
-
-    // the course page, from the tutor sidebar
-    await page.locator('[data-testid^="tutor-course-"]').first().click();
-    await expect(page.getByTestId("tutor-course-v2")).toBeVisible();
-    await expect(page.getByRole("heading", { name: "Ready to learn" })).toBeFocused();
-    await expectAccessible(page, "learn loop: the rebuilt course page");
+    // the rating (when asked), then the way on
+    await expect(page.getByTestId("loop-close-rating").or(page.getByTestId("loop-close-done"))).toBeVisible();
+    await expect(page.getByTestId("artifact-summary")).toBeVisible(); // the summary, open in the pane
+    await expectAccessible(page, "learn loop: wrap-up");
+    // a course page, from the tutor sidebar (shown first if the open pane hid it)
+    const courseRow = page.locator('[data-testid^="tutor-course-"]').first();
+    if (!(await courseRow.isVisible())) await page.getByTestId("tutor-sidebar-show").first().click();
+    await courseRow.click();
+    await expect(page.getByTestId("chat-course")).toBeVisible();
+    await expectAccessible(page, "learn loop: course page");
   } finally {
     await context.close();
   }
 });
 
-// Milestones in the Tutor (`milestones`): the sidebar's countdown, a
-// milestone's page and New session's "Prepare for <exam>". The seed links no
-// topic to an exam (its checklist content is encrypted at rest), so the exam
-// and its links are the server's own answers with one routed in: the scans
-// check the markup, and nothing is written.
-test("learning loop: milestones in the Tutor (milestones, course_page_v2, new_session_v2 on)", async ({ browser }) => {
-  test.skip(loopOffLane, "loop path: default lane only");
+// An exam in the Tutor: New session's "Prepare for <exam>" and the course
+// page's Coming up (the milestone page and the sidebar's countdown are not in
+// the final design). The seed links no topic
+// to an exam (its checklist content is encrypted at rest), so the exam and
+// its links are the server's own answers with one routed in: the scans check
+// the markup, and nothing is written.
+test("learning loop: an exam in the Tutor (Prepare, Coming up)", async ({ browser }) => {
   test.setTimeout(LOOP_TIMEOUT_MS);
-  for (const flag of ["milestones", "course_page_v2", "new_session_v2"]) await setUserFlag(flag, USER_LOOP, "on");
   const nodes = (await queryRaw(
     `SELECT id, course_id FROM graph_nodes WHERE user_id = $1 AND course_id IS NOT NULL ORDER BY id`,
     [USER_LOOP],
@@ -681,49 +605,35 @@ test("learning loop: milestones in the Tutor (milestones, course_page_v2, new_se
     } }));
     await page.goto("/learn");
     // New session offers the exam first
-    await expect(page.getByTestId("tutor-new-intent-prepare")).toBeVisible();
-    await expect(page.getByTestId("loop-start-guided")).toHaveAttribute("data-intent", "prepare");
+    const prepare = page.getByTestId("chat-suggest-prepare");
+    await expect(prepare).toHaveText(/^Prepare for Midterm 2/);
+    await expect(page.getByTestId("chat-suggestions").getByRole("button").first()).toHaveAttribute("data-testid", "chat-suggest-prepare");
     await expectAccessible(page, "milestones: New session's Prepare for the exam");
-    // the sidebar's countdown opens the milestone's page
-    const row = page.getByTestId(`tutor-milestone-${exam.id}`);
-    await expect(row).toContainText("13 days");
-    await row.click();
-    await expect(page.getByTestId("tutor-milestone")).toBeVisible();
-    // the TopBar names it under the course's crumb; the page opens on how ready, with its one primary step
-    await expect(page.getByRole("heading", { level: 1, name: "Midterm 2 in 13 days" })).toBeVisible();
-    await expect(page.getByTestId("tutor-course-start")).toHaveCount(0);
-    await expect(page.locator("#tutor-milestone-ready")).toBeFocused();
-    await expect(page.getByTestId("tutor-milestone-prepare")).toBeEnabled();
-    await expectAccessible(page, "milestones: a milestone's page");
-    // back on the course page (the TopBar's crumb), Coming up says how ready
-    await page.getByTestId("tutor-crumb-course").click();
-    await expect(page.getByTestId(`tutor-course-due-ready-${exam.id}`)).toContainText("ready");
+    // the course page's Coming up lists it
+    await page.getByTestId(`tutor-course-${courseId}`).click();
+    await expect(page.getByTestId("chat-course")).toBeVisible();
+    await expect(page.getByTestId(`chat-course-due-${exam.id}`)).toContainText("Midterm 2");
     await expectAccessible(page, "milestones: the course page's Coming up");
   } finally {
     await context.close();
   }
 });
 
-// Just ask a question (`just_ask`): an ungraded chat from New session. It
-// starts teaching at once on the server's own just_ask session (no check-in,
-// no Check me), and the tutor answers the student's first message.
-test("learning loop: Just ask a question, an ungraded chat (just_ask, new_session_v2 on)", async ({ browser }) => {
-  test.skip(loopOffLane, "loop path: default lane only");
+// Just ask a question: an ungraded chat from New session. It starts teaching
+// at once on the server's own just_ask session (no check-in, no Check me), and
+// the tutor answers the student's first message.
+test("learning loop: Just ask a question, an ungraded chat", async ({ browser }) => {
   test.setTimeout(LOOP_TIMEOUT_MS);
-  for (const flag of ["just_ask", "new_session_v2"]) await setUserFlag(flag, USER_LOOP, "on");
   const { context, page } = await signIn(browser, USER_LOOP, "Lou Loop");
   try {
     await page.goto("/learn");
-    await page.getByRole("radio", { name: /Just ask a question/ }).check();
-    await expect(page.getByTestId("loop-start-guided")).toHaveText("Start chatting");
-    await page.getByTestId("loop-start-guided").click();
+    await page.getByTestId("chat-suggest-ask").click();
     const phase = page.getByTestId("loop-phase");
     await expect(phase).toHaveAttribute("data-phase", "teach");
     await expect(page.getByTestId("tutor-messages")).toContainText("Nothing here is graded.");
     await expect(page.getByTestId("loop-check-me")).toHaveCount(0);
     await expect(page.getByTestId("loop-probe-item")).toHaveCount(0);
-    await page.getByTestId("tutor-input").fill("What is a bit?");
-    await page.getByTestId("tutor-send").click();
+    await sendInComposer(page, "What is a bit?");
     await expect(page.getByTestId("tutor-stop")).toHaveCount(0, { timeout: 30_000 });
     await expect(page.getByTestId("tutor-messages")).toContainText("What is a bit?");
     await expect(page.getByTestId("loop-check-me")).toHaveCount(0); // still nothing to grade
@@ -733,110 +643,12 @@ test("learning loop: Just ask a question, an ungraded chat (just_ask, new_sessio
   }
 });
 
-// Saved (`saved_items`): Save under a tutor reply, then the session panel's
-// Saved tab lists it. A just-ask session is the shortest way to a real reply.
-test("learning loop: saving a tutor reply and the Saved tab (saved_items, session_v2, just_ask on)", async ({ browser }) => {
-  test.skip(loopOffLane, "loop path: default lane only");
-  test.setTimeout(LOOP_TIMEOUT_MS);
-  for (const flag of ["saved_items", "session_v2", "just_ask", "new_session_v2"]) await setUserFlag(flag, USER_LOOP, "on");
-  const { context, page } = await signIn(browser, USER_LOOP, "Lou Loop");
-  try {
-    await page.goto("/learn");
-    await page.getByRole("radio", { name: /Just ask a question/ }).check();
-    await page.getByTestId("loop-start-guided").click();
-    await expect(page.getByTestId("loop-phase")).toHaveAttribute("data-phase", "teach");
-    await page.getByTestId("tutor-input").fill("What is a bit?");
-    await page.getByTestId("tutor-send").click();
-    await expect(page.getByTestId("tutor-stop")).toHaveCount(0, { timeout: 30_000 });
-    const save = page.getByTestId("tutor-save-reply").last();
-    await expect(save).toHaveText("Save");
-    await save.click();
-    await expect(save).toHaveText("Saved");
-    // a just-ask chat has no plan: its panel is Saved alone, no tabs (PR #866 review)
-    const rail = page.getByTestId("loop-rail");
-    await expect(rail.getByRole("heading", { name: "Saved (1)" })).toBeVisible();
-    await expect(rail.getByRole("tab")).toHaveCount(0);
-    await expect(page.getByTestId("tutor-saved-list").getByRole("listitem")).toHaveCount(1);
-    await expect(page.getByTestId("tutor-save-reply")).toHaveCount(1); // the opening greeting has none
-    await expectAccessible(page, "saved: the session panel's Saved list");
-    const rows = (await queryRaw("SELECT title, content FROM tutor_saved_items WHERE user_id = $1", [USER_LOOP])) as { title: string; content: string }[];
-    expect(rows).toHaveLength(1);
-    expect(rows[0].content).not.toContain("bit"); // sealed at rest
-  } finally {
-    await context.close();
-  }
-});
-
-// Course setup (`course_setup`, from the rebuilt course page): Skip the upload
-// (the upload's pipeline is the gradebook flow's, covered elsewhere), review
-// the course's dates and concepts, add and remove a date row, untick a
-// concept nobody has started, Confirm. The concept is a throwaway node, so
-// the seeded graph the other journeys read is untouched; the backend records
-// it as excluded and deletes it.
-test("learning loop: course setup, reviewing dates and unticking a concept (course_setup, course_page_v2 on)", async ({ browser }) => {
-  test.skip(loopOffLane, "loop path: default lane only");
-  test.setTimeout(LOOP_TIMEOUT_MS);
-  for (const flag of ["course_setup", "course_page_v2"]) await setUserFlag(flag, USER_LOOP, "on");
-  const [{ course_id: courseId }] = (await queryRaw(
-    `SELECT course_id FROM graph_nodes WHERE user_id = $1 AND course_id IS NOT NULL ORDER BY id LIMIT 1`,
-    [USER_LOOP],
-  )) as { course_id: string }[];
-  const nodeId = "a11y-setup-node";
-  await queryRaw(`DELETE FROM course_concept_exclusions WHERE user_id = $1 AND concept_key = 'setup probe concept'`, [USER_LOOP]);
-  await queryRaw(
-    `INSERT INTO graph_nodes (id, user_id, course_id, concept_name, mastery_score) VALUES ($1, $2, $3, 'Setup probe concept', 0)
-     ON CONFLICT DO NOTHING`,
-    [nodeId, USER_LOOP, courseId],
-  );
-  const { context, page } = await signIn(browser, USER_LOOP, "Lou Loop");
-  try {
-    await page.goto("/learn");
-    await page.getByTestId(`tutor-course-${courseId}`).click();
-    await page.getByTestId("tutor-course-setup").click();
-    const setup = page.getByTestId("tutor-setup");
-    await expect(setup).toHaveAttribute("data-step", "syllabus");
-    await expect(page.getByRole("heading", { level: 2, name: /^Upload your .* syllabus$/ })).toBeFocused();
-    await expectAccessible(page, "course setup: the syllabus step");
-    await page.getByTestId("tutor-setup-skip").click();
-    await expect(setup).toHaveAttribute("data-step", "review");
-    await expect(page.getByRole("heading", { level: 2, name: /^Review / })).toBeFocused();
-    await page.getByTestId("tutor-setup-add-date").click();
-    await expect(page.getByRole("textbox", { name: "Name", exact: true })).toBeFocused();
-    await page.keyboard.type("Quiz 9");
-    const chip = page.getByTestId(`tutor-setup-concept-${nodeId}`);
-    await expect(chip.getByRole("checkbox")).toBeChecked();
-    await expectAccessible(page, "course setup: the review");
-    // Remove the new row again (nothing to clean up on the calendar); focus moves to Add a date.
-    await page.getByRole("button", { name: "Remove Quiz 9" }).click();
-    await expect(page.getByTestId("tutor-setup-add-date")).toBeFocused();
-    await chip.getByRole("checkbox").uncheck();
-    await page.getByTestId("tutor-setup-confirm").click();
-    await expect(setup).toHaveAttribute("data-step", "done");
-    await expect(page.getByRole("heading", { level: 2, name: / is set up$/ })).toBeFocused();
-    await expectAccessible(page, "course setup: done");
-    expect(await queryRaw(`SELECT id FROM graph_nodes WHERE id = $1`, [nodeId])).toHaveLength(0);
-    const excluded = (await queryRaw(
-      `SELECT course_id, concept_key FROM course_concept_exclusions WHERE user_id = $1`, [USER_LOOP],
-    )) as { course_id: string; concept_key: string }[];
-    expect(excluded).toContainEqual({ course_id: courseId, concept_key: "setup probe concept" });
-    await page.getByTestId("tutor-setup-start").click();
-    await expect(page.getByTestId("loop-phase")).toBeVisible();
-  } finally {
-    await context.close();
-    await queryRaw(`DELETE FROM course_concept_exclusions WHERE user_id = $1 AND concept_key = 'setup probe concept'`, [USER_LOOP]);
-    await queryRaw(`DELETE FROM graph_nodes WHERE id = $1`, [nodeId]);
-  }
-});
-
-// The calendar (redesigned; `milestones` on for an exam's
-// Prepare): Agenda, an item opened, Month, Week, Semester, the empty state and
+// The calendar (redesigned, with an exam's Prepare): Agenda, an item opened, Month, Week, Semester, the empty state and
 // the phone layout, each scanned. The dates are the design boards' own (the
 // frozen test clock is Mar 11 2026), routed so no seeded row changes; an edit
 // is routed too.
-test("calendar redesign: every view, an item opened, empty and phone (milestones on)", async ({ browser }) => {
-  test.skip(loopOffLane, "loop path: default lane only");
+test("calendar redesign: every view, an item opened, empty and phone", async ({ browser }) => {
   test.setTimeout(LOOP_TIMEOUT_MS);
-  await setUserFlag("milestones", USER_LOOP, "on");
   const [{ course_id: courseId }] = (await queryRaw(
     `SELECT o.course_id FROM enrollments e JOIN course_offerings o ON o.id = e.offering_id WHERE e.user_id = $1 ORDER BY o.course_id LIMIT 1`,
     [USER_LOOP],
@@ -878,7 +690,7 @@ test("calendar redesign: every view, an item opened, empty and phone (milestones
     await page.keyboard.press("Escape");
     await expect(expanded).toHaveCount(0);
 
-    // a Month item opens as a card beside it, led by Prepare in the Tutor (milestones on)
+    // a Month item opens as a card beside it, led by Prepare in the Tutor
     await page.getByTestId("calendar-view-month").click();
     const pill = page.getByTestId("calendar-pill-cal-mid2");
     await pill.click();
@@ -918,7 +730,6 @@ test("calendar redesign: every view, an item opened, empty and phone (milestones
 // and the More menu. The writes are answered here; what is asserted is the
 // request each control sends.
 test("calendar redesign: every control, with motion on", async ({ browser }) => {
-  test.skip(loopOffLane, "loop path: default lane only");
   test.setTimeout(LOOP_TIMEOUT_MS);
   const [{ course_id: courseId }] = (await queryRaw(
     `SELECT o.course_id FROM enrollments e JOIN course_offerings o ON o.id = e.offering_id WHERE e.user_id = $1 ORDER BY o.course_id LIMIT 1`,
@@ -1066,17 +877,13 @@ test("calendar redesign: every control, with motion on", async ({ browser }) => 
   }
 });
 
-test("learning loop: a segment's ungraded guess and a self-explanation prompt (A138, A139 on)", async ({ browser }) => {
-  test.skip(loopOffLane, "loop path: default lane only");
+test("learning loop: a segment's ungraded guess and a self-explanation prompt (A138, A139)", async ({ browser }) => {
   test.setTimeout(LOOP_TIMEOUT_MS);
-  // Both flags on for this student only (feature_flag_targets; the reset wipes them).
-  await setUserFlag("segment_prequestion", USER_LOOP, "on");
-  await setUserFlag("self_explanation_prompts", USER_LOOP, "on");
   const P = await learningParams(["PROBE_SESSION_CAP"]);
   const { context, page } = await signIn(browser, USER_LOOP, "Lou Loop");
   try {
     await page.goto("/learn");
-    await page.getByTestId("loop-start-guided").click();
+    await startTyped(page);
     await walkCheckInAndPlan(page, Number(P.PROBE_SESSION_CAP), { approve: false });
     // a fresh multiple-choice pool for the segment's guess, added after the check-in
     await seedTeachPromptItems();
@@ -1092,7 +899,7 @@ test("learning loop: a segment's ungraded guess and a self-explanation prompt (A
     // spec §13 A122: the first check opens on its worked example, whose hint asks "why"
     await page.getByTestId("loop-check-me").click();
     await expect(page.getByTestId("loop-self-explain")).toBeVisible({ timeout: 30_000 });
-    await expect(page.getByTestId("loop-hint-button")).toBeEnabled();
+    await expect(page.getByTestId("loop-hint-button")).toBeVisible();
     await expectAccessible(page, "learn loop: a self-explanation prompt");
   } finally {
     await context.close();
@@ -1119,13 +926,12 @@ async function stubDegradedNotes(page: Page) {
 // (components/ui/StatusSlot): the pause, then the preparing note, then the
 // materials note. Each is scanned as the one on screen.
 test("learning loop: the budget pause and the degraded-mode notes", async ({ browser }) => {
-  test.skip(loopOffLane, "loop path: default lane only");
   const capped = await signIn(browser, USER_CAPPED, "Casey Cap");
   try {
     const { page } = capped;
     await stubDegradedNotes(page);
     await page.goto("/learn");
-    await page.getByTestId("loop-start-guided").click();
+    await startTyped(page);
     await expect(page.getByTestId("loop-budget-paused")).toBeVisible();
     await expect(page.getByTestId("loop-notices")).toHaveAttribute("data-notice", "paused");
     await expect(page.getByTestId("loop-materials-unavailable")).toHaveCount(0);
@@ -1140,7 +946,7 @@ test("learning loop: the budget pause and the degraded-mode notes", async ({ bro
     const { page } = loop;
     await stubDegradedNotes(page);
     await page.goto("/learn");
-    await page.getByTestId("loop-start-guided").click();
+    await startTyped(page);
     await expect(page.getByTestId("loop-preparing-items")).toBeVisible();
     await expect(page.getByTestId("loop-notices")).toHaveAttribute("data-notice", "preparing");
     await expect(page.getByTestId("loop-materials-unavailable")).toHaveCount(0);
@@ -1150,18 +956,29 @@ test("learning loop: the budget pause and the degraded-mode notes", async ({ bro
   }
 });
 
-test("review queue: a flashcard, its answer, the rated result and a multiple-choice check", async ({ browser }) => {
-  test.skip(loopOffLane, "loop path: default lane only");
+// Review in Study: the queue and the retention check are two rows in the hub's
+// rail, under Quick Reviews; each opens in the hub's modal, with the review
+// head (the title, a chip per course and All courses, "n of m").
+test("review queue: the rail rows, then in its modal a flashcard, its answer, the rated result and a multiple-choice check", async ({ browser }) => {
   const { context, page } = await signIn(browser, USER_CAPPED, "Casey Cap");
   try {
     await page.goto("/study");
-    await expect(page.getByTestId("review-item")).toBeVisible();
-    await expectAccessible(page, "review: a flashcard");
-    await page.getByTestId("review-flip").click();
-    await expect(page.getByTestId("review-rate-3")).toBeVisible();
+    const review = page.getByTestId("study-rail-review");
+    await expect(review).toBeVisible();
+    await expect(page.getByTestId("study-rail-retention")).toBeVisible();
+    await expect(page.getByTestId("review-due-panel")).toHaveCount(0); // nothing on top of the hub
+    await expectAccessible(page, "review: the hub with its rail rows");
+    await review.click();
+    const dialog = page.getByRole("dialog", { name: "Review" });
+    await expect(dialog.getByTestId("review-item")).toBeVisible();
+    await expect(dialog.getByRole("heading", { name: "Review", exact: true })).toBeVisible();
+    await expect(dialog.getByTestId("review-progress")).toHaveText(/^1 of \d+$/);
+    await expectAccessible(page, "review: a flashcard, the queue in its modal");
+    await dialog.getByTestId("review-flip").click();
+    await expect(dialog.getByTestId("review-rate-3")).toBeVisible();
     await expectAccessible(page, "review: the flashcard's answer");
-    await page.getByTestId("review-rate-3").click();
-    await expect(page.getByTestId("review-hint")).toBeVisible();
+    await dialog.getByTestId("review-rate-3").click();
+    await expect(dialog.getByTestId("review-hint")).toBeVisible();
     await expectAccessible(page, "review: rated");
 
     // A multiple-choice check, from a routed item (the seeded items are free
@@ -1181,65 +998,37 @@ test("review queue: a flashcard, its answer, the rated result and a multiple-cho
         },
       }),
     );
-    await page.getByTestId("review-next").click();
-    await expect(page.getByTestId("review-option-B")).toBeVisible();
-    await page.getByTestId("review-option-B").check();
-    await page.getByTestId("review-confidence-sure").click();
+    await dialog.getByTestId("review-next").click();
+    await expect(dialog.getByTestId("review-option-B")).toBeVisible();
+    await dialog.getByTestId("review-option-B").check();
+    await dialog.getByTestId("review-confidence-sure").click();
     // #866 Z29: under Tailwind's preflight an unstyled textarea has no border or
     // fill; the reason box is a visible, labelled field
-    const reasonBox = page.getByRole("textbox", { name: "In one sentence: why?" });
+    const reasonBox = dialog.getByRole("textbox", { name: "In one sentence: why?" });
     await expect(reasonBox).toBeVisible();
     expect(await reasonBox.evaluate((el) => getComputedStyle(el).borderTopWidth)).toBe("1px");
     await expectAccessible(page, "review: a multiple-choice check");
-  } finally {
-    await context.close();
-  }
-});
-
-// Tutor redesign phase 4: Review in Study, rebuilt (review_v2): the queue and
-// the retention check leave the top of the hub for two rows in its rail, under
-// Quick Reviews; each opens in the hub's modal, with the rebuilt head (the
-// title, a chip per course and All courses, "n of m").
-test("review queue, rebuilt: the rail rows and the queue in its modal (review_v2 on)", async ({ browser }) => {
-  test.skip(loopOffLane, "loop path: default lane only");
-  await setUserFlag("review_v2", USER_CAPPED, "on");
-  const { context, page } = await signIn(browser, USER_CAPPED, "Casey Cap");
-  try {
-    await page.goto("/study");
-    const review = page.getByTestId("study-rail-review");
-    await expect(review).toBeVisible();
-    await expect(page.getByTestId("study-rail-retention")).toBeVisible();
-    await expect(page.getByTestId("review-due-panel")).toHaveCount(0); // nothing on top of the hub
-    await expectAccessible(page, "review, rebuilt: the hub with its rail rows");
-    await review.click();
-    const dialog = page.getByRole("dialog", { name: "Review" });
-    await expect(dialog.getByTestId("review-item")).toBeVisible();
-    await expect(dialog.getByRole("heading", { name: "Review", exact: true })).toBeVisible();
-    await expect(dialog.getByTestId("review-budget")).toHaveCount(0);
-    await expect(dialog.getByTestId("review-progress")).toHaveText(/^1 of \d+$/);
-    await expectAccessible(page, "review, rebuilt: the queue in its modal");
+    await page.unroute("**/api/learn/loop/review/next*");
     await page.keyboard.press("Escape");
     await expect(dialog).toHaveCount(0);
     await expect(review).toBeFocused(); // focus returns to the row
-    await page.getByTestId("study-rail-retention").click();
-    await expect(page.getByRole("dialog", { name: "Retention check" }).getByTestId("retention-open")).toBeVisible();
-    await expectAccessible(page, "review, rebuilt: the retention check in its modal");
   } finally {
     await context.close();
   }
 });
 
 test("retention check: opened with nothing eligible yet", async ({ browser }) => {
-  test.skip(loopOffLane, "loop path: default lane only");
   const { context, page } = await signIn(browser, USER_LOOP, "Lou Loop");
   try {
     await page.goto("/study");
-    await expect(page.getByTestId("retention-open")).toBeEnabled();
+    await page.getByTestId("study-rail-retention").click();
+    const dialog = page.getByRole("dialog", { name: "Retention check" });
+    await expect(dialog.getByTestId("retention-open")).toBeEnabled();
     // #866 Z29: the course picker is a visible field, not a borderless select
     expect(await page.getByTestId("retention-course").evaluate((el) => getComputedStyle(el).borderTopWidth)).toBe("1px");
-    await expectAccessible(page, "review: retention check entry");
-    await page.getByTestId("retention-open").click();
-    await expect(page.getByTestId("retention-empty")).toBeVisible();
+    await expectAccessible(page, "review: retention check entry, in its modal");
+    await dialog.getByTestId("retention-open").click();
+    await expect(dialog.getByTestId("retention-empty")).toBeVisible();
     await expectAccessible(page, "review: retention check, none eligible");
   } finally {
     await context.close();

@@ -58,7 +58,6 @@ import { DISMISSED_KEY, STORAGE_KEY } from "@/lib/quiz/session";
 import type { AttemptsPage } from "@/lib/quiz/types";
 import { queryRaw } from "./support/db";
 import { expect, test } from "./support/fixtures";
-import { loopOffLane } from "./support/lane";
 import { USER_ACTIVE } from "./support/stack";
 import {
   CONCEPT_NAME,
@@ -98,7 +97,7 @@ import {
 const ALL_CORRECT = CORRECT_LABELS.map((label, i) => ({ n: i + 1, label }));
 
 /** Where a quiz from the graph's concept card says it came from (§6,
- *  ConceptCard's Quick quiz: the dashboard, with that concept's card open). */
+ *  ConceptCard's Quiz: the dashboard, with that concept's card open). */
 const CARD_RETURN = `/dashboard?node=${NODE_ID}`;
 const CARD_ENTRY =
   `/quiz?concept=${NODE_ID}&from=dashboard&return=${encodeURIComponent(CARD_RETURN)}`;
@@ -468,11 +467,10 @@ test("ask-without-abandoning: the tutor opens over the question, streams, closes
   await expect(seed).toContainText(optionTextOf(1, correct));
   await expect(seed).toContainText(explanationOf(1, correct));
 
-  // The streamed reply, byte-for-byte the function-mode constant of THIS lane
-  // (spec §11.4): the loop opener's turn by default, the legacy tutor's under
-  // the kill switch.
+  // The streamed reply, byte-for-byte the function-mode constant: the loop
+  // opener's turn.
   await expectAskReply(sheet, STREAM_TIMEOUT);
-  // Spec §13 A99: a quiz-ask session (help recorded; default lane: teach, no probe).
+  // Spec §13 A99: a quiz-ask session (help recorded; teach, no probe).
   const askedHash = await expectQuizAskSession(USER_ACTIVE);
 
   await page.getByTestId("quiz-ask-panel-close").click();
@@ -692,7 +690,7 @@ test("entry points: each link shape arrives in the state it promised", async ({ 
   await preAckDisclaimer(page);
 
   // (a) The graph's concept card — driven through the real page and the real
-  //     link, so the card's Quick quiz href is under test too (§6).
+  //     link, so the card's Quiz href is under test too (§6).
   await page.goto(`/dashboard?node=${NODE_ID}`);
   await page.getByTestId("stage-concept-card").getByTestId("tree-node-action-quiz").click();
   const arrived = new URLSearchParams(
@@ -916,8 +914,6 @@ function isAnswerPost(request: { method(): string; url(): string }): boolean {
 test("stated confidence: a level rides its answer to the response and the evidence, survives leave-and-resume, and a skip stores none", async ({
   page,
 }) => {
-  // The control is the learning system's (#866 K46): the default lane, where the loop is on.
-  test.skip(loopOffLane, "the loop off asks no confidence: the journey below");
   test.setTimeout(180_000);
   let answerPosts = 0;
   page.on("request", request => {
@@ -1011,37 +1007,4 @@ test("stated confidence: a level rides its answer to the response and the eviden
     null,
   ]);
   for (const e of evidence) expect(e.confidence).toBeNull();
-});
-
-test("stated confidence, loop off: the quiz asks none, sends none and stores none (#866 K46)", async ({ page }) => {
-  // Owner decision 2026-11-18: with the loop off the quiz is main's, which has
-  // no "How sure are you?" (it is A132's, the learning system's).
-  test.skip(!loopOffLane, "the pre-loop quiz: the kill-switch and flag-off lanes");
-  test.setTimeout(180_000);
-  const bodies: Record<string, unknown>[] = [];
-  page.on("request", request => {
-    if (isAnswerPost(request)) bodies.push(request.postDataJSON() as Record<string, unknown>);
-  });
-  await preAckDisclaimer(page);
-  await openQuizHome(page, CARD_ENTRY);
-  await startQuiz(page);
-  for (let n = 1; n <= QUIZ_LENGTH; n += 1) {
-    await expectOnQuestion(page, n);
-    await expect(page.getByTestId("quiz-confidence")).toHaveCount(0);
-    await chooseAndSubmit(page, CORRECT_LABELS[n - 1]);
-  }
-  await expectResults(page);
-  expect(bodies).toHaveLength(QUIZ_LENGTH);
-  for (const body of bodies) expect("confidence" in body).toBe(false);
-
-  const [{ id: attemptId }] = await appAttempts();
-  const responses = await queryRaw("SELECT confidence FROM quiz_responses WHERE attempt_id = $1", [attemptId]);
-  expect(responses).toHaveLength(QUIZ_LENGTH);
-  for (const r of responses) expect(r.confidence).toBeNull();
-  const evidence = await queryRaw(
-    "SELECT student_confidence FROM node_mastery_events WHERE node_id = $1 AND event_type = 'evidence'",
-    [NODE_ID],
-  );
-  expect(evidence).toHaveLength(QUIZ_LENGTH);
-  for (const e of evidence) expect(e.student_confidence).toBeNull();
 });

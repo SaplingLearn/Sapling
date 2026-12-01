@@ -511,7 +511,7 @@ test("a guide is made in the dialog, written, read, answered, saved and found ag
   expect([...written.material_ids].sort()).toEqual([...documentIds].sort());
   expect(written.generated_at).not.toBeNull();
   // Ciphertext, not JSON: a string, and none of the guide's words in it. Both
-  // halves are needed, as in tutor.spec.ts: the decrypt helper echoes
+  // halves are needed: the decrypt helper echoes
   // plaintext back, so decrypt-equality alone would not prove encryption.
   expect(written.content_type).toBe("string");
   expect(written.content_cipher).not.toContain(GUIDE_TITLE);

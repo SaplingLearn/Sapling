@@ -21,8 +21,7 @@
  *
  * The scripted quiz is a fixed three questions whose correct labels are B, C, A
  * (`agents/function_handlers_e2e.py::E2E_QUIZ_CORRECT_LABELS`) and the tutor
- * answers `E2E_TUTOR_REPLY` (kill-switch lane) or the loop's `E2E_LOOP_TUTOR_REPLY`
- * (default lane — PKG-14b, spec §11.4). The constants are mirrored in
+ * answers the loop's `E2E_LOOP_TUTOR_REPLY`. The constants are mirrored in
  * `support/quizStack.ts` — KEEP IN SYNC. Every journey asserts the scripted stem
  * before it answers, which doubles as the loud guard that the stack really is in
  * function mode rather than talking to live Gemini.
@@ -48,11 +47,11 @@ import {
   primeQuizBrowser,
   scriptedStem,
 } from "./support/quizStack";
-import { bktAfterCorrect } from "./support/quiz";
+import { bktAfterCorrect, explanationOf, optionTextOf } from "./support/quiz";
 import { USER_ACTIVE } from "./support/stack";
 
 /** PKG-14b (spec §11.2): 3 unassisted `mc` corrects from the node's stored
- *  score (no learner_state row: BKT starts from it, #866 K03), in both lanes —
+ *  score (no learner_state row: BKT starts from it, #866 K03) —
  *  the quiz has no legacy path after the cutover. */
 const ALL_CORRECT_AFTER = bktAfterCorrect(SEEDED_RECURSION_MASTERY, 3);
 
@@ -290,20 +289,17 @@ test("Ask about this seeds the tutor, streams, and leaves the attempt intact", a
   const seed = page.getByTestId("quiz-ask-seed");
   await expect(seed).toContainText(scriptedStem(1));
   await expect(seed).toContainText("You chose A ·");
-  await expect(seed).toContainText("Q1 option A");
+  await expect(seed).toContainText(optionTextOf(1, "A"));
   await expect(seed).toContainText("The answer is B ·");
-  await expect(seed).toContainText("Q1 option B");
-  await expect(seed).toContainText(
-    "Scripted E2E fixture: option B is the marked answer for question 1.",
-  );
+  await expect(seed).toContainText(optionTextOf(1, "B"));
+  await expect(seed).toContainText(explanationOf(1, "B"));
 
-  // The streamed reply, byte-for-byte the function-mode constant of THIS lane
-  // (spec §11.4): the loop opener's turn by default, the legacy tutor's under
-  // the kill switch.
+  // The streamed reply, byte-for-byte the function-mode constant: the loop
+  // opener's turn.
   await expectAskReply(sheet, 60_000);
   await expect(sheet.getByText(ASK_PANEL_REPLY_TAIL)).toHaveCount(1, { timeout: 60_000 });
   // Spec §13 A99: a quiz-ask session — the help on question 1 is recorded, and
-  // (default lane) the session teaches from the first turn instead of probing,
+  // the session teaches from the first turn instead of probing,
   // which is why the follow-up below is served rather than 409'd.
   const askedHash = await expectQuizAskSession(USER_ACTIVE);
 

@@ -1,18 +1,15 @@
 /**
- * Journeys (learning-loop spec §13 A140, A141) — varied practice, both flags
- * default off and turned on per student through `feature_flag_targets`
- * (support/db.ts::setUserFlag):
+ * Journeys (learning-loop spec §13 A140, A141) — varied practice, on for every
+ * student:
  *
- *  1. drafting — with upload_prereq_edges, varied_isomorphs and
- *     multi_concept_items on for the uploader, an upload drafts each concept's
+ *  1. drafting — an upload drafts each concept's
  *     items with a surface descriptor (the representation in plaintext, the
  *     context encrypted, a different surface per item) and the combination of
  *     the apex "Learning Rate" with its prerequisite "Gradient Descent" (the
  *     scripted relation) under its own key, apex and components;
  *  2. the cue-familiarity dial — after the student answered S, the next check
  *     on the concept poses T2 (a surface not met) over T1 (S's surface, the
- *     older item) with varied_isomorphs on, and T1 with it off (the plain
- *     order, unchanged);
+ *     older item);
  *  3. the ideas-combined dial — once the student has answered the
  *     prerequisite and the apex right this session (each component proficient
  *     with a strong unassisted answer: the seeded 0.99 prior is a test input,
@@ -30,12 +27,12 @@
 import type { APIRequestContext, Browser, Page } from "@playwright/test";
 import path from "node:path";
 
-import { queryRaw, seedVariedPractice, setUserFlag } from "./support/db";
+import { queryRaw, seedVariedPractice } from "./support/db";
 import { decryptTexts } from "./support/decrypt";
-import { expect, loopOffLane, test } from "./support/fixtures";
+import { expect, test } from "./support/fixtures";
 import { learningParams } from "./support/params";
 import { mintStorageState } from "./support/session";
-import { BACKEND_URL, FRONTEND_URL, USER_ACTIVE, USER_LOOP } from "./support/stack";
+import { BACKEND_URL, FRONTEND_URL, USER_LOOP } from "./support/stack";
 
 const FIXTURE_PDF = path.join(__dirname, "fixtures", "upload-journey.pdf");
 const FIXTURE_NAME = "upload-journey.pdf";
@@ -50,8 +47,6 @@ const E2E_SURFACES: [string, string][] = [
 const GRADER_CORRECT_TOKEN = "E2E_GRADER_CORRECT";
 /** learning/multi_concept.py::SEP — the ASCII unit separator a combination's key joins with */
 const SEP = "\u001f";
-
-test.skip(loopOffLane, "the learning loop is off in the kill-switch and flag-off lanes");
 
 async function expectFunctionMode(): Promise<void> {
   const health = (await (await fetch(`${BACKEND_URL}/api/health`)).json()) as { model_mode?: string };
@@ -113,13 +108,10 @@ async function answerRight(request: APIRequestContext, sessionId: string, pose: 
   expect(body.verdict).toBe("correct");
 }
 
-test("an upload with the varied-practice flags on drafts surfaces and the combination (A140, A141)", async ({
+test("an upload drafts surfaces and the combination (A140, A141)", async ({
   page,
 }) => {
   await expectFunctionMode();
-  for (const flag of ["upload_prereq_edges", "varied_isomorphs", "multi_concept_items"]) {
-    await setUserFlag(flag, USER_ACTIVE, "on");
-  }
   const docId = await uploadFixture(page);
 
   // A140: every item of the upload's concepts states its surface — the
@@ -167,35 +159,29 @@ test("an upload with the varied-practice flags on drafts surfaces and the combin
   expect(combos.map((c) => c.format).sort()).toEqual(["free", "mc_reason", "teachback"]);
 });
 
-for (const varied of [true, false]) {
-  test(`the next check prefers an unmet surface only with varied_isomorphs on (A140, ${varied ? "on" : "off"})`, async ({
-    browser,
-  }) => {
-    await expectFunctionMode();
-    if (varied) await setUserFlag("varied_isomorphs", USER_LOOP, "on");
-    const seeded = (await seedVariedPractice("varied")) as {
-      session_id: string;
-      hashes: { S: string; T1: string; T2: string };
-    };
-    const context = await loopContext(browser);
-    try {
-      const first = await checkNext(context.request, seeded.session_id);
-      expect(first.question_hash).toBe(seeded.hashes.S); // the oldest; no surface met yet
-      await answerRight(context.request, seeded.session_id, first);
-      const second = await checkNext(context.request, seeded.session_id);
-      // on: T2, whose surface the student has not met; off: T1, the plain order
-      expect(second.question_hash).toBe(varied ? seeded.hashes.T2 : seeded.hashes.T1);
-    } finally {
-      await context.close();
-    }
-  });
-}
+test("the next check prefers an unmet surface (A140)", async ({ browser }) => {
+  await expectFunctionMode();
+  const seeded = (await seedVariedPractice("varied")) as {
+    session_id: string;
+    hashes: { S: string; T1: string; T2: string };
+  };
+  const context = await loopContext(browser);
+  try {
+    const first = await checkNext(context.request, seeded.session_id);
+    expect(first.question_hash).toBe(seeded.hashes.S); // the oldest; no surface met yet
+    await answerRight(context.request, seeded.session_id, first);
+    const second = await checkNext(context.request, seeded.session_id);
+    // T2, whose surface the student has not met, over T1 (the older item)
+    expect(second.question_hash).toBe(seeded.hashes.T2);
+  } finally {
+    await context.close();
+  }
+});
 
 test("a proficient student is posed the combination once and its answer is a partial observation on the apex (A141)", async ({
   browser,
 }) => {
   await expectFunctionMode();
-  await setUserFlag("multi_concept_items", USER_LOOP, "on");
   const seeded = (await seedVariedPractice("multi")) as {
     session_id: string;
     pre_node: string;

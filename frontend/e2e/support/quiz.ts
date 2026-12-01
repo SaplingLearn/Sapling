@@ -27,7 +27,6 @@
 import { expect, type Locator, type Page } from "@playwright/test";
 
 import { queryRaw } from "./db";
-import { loopOffLane } from "./lane";
 
 // ── The seeded concept every journey quizzes ──────────────────────────────
 //
@@ -46,14 +45,15 @@ export const COURSE_CODE_CS = "CS101";
  *  (correct options at indexes 1, 2, 0 → wire labels B, C, A). */
 export const CORRECT_LABELS = ["B", "C", "A"] as const;
 
-/** The scripted quiz is always three questions, whatever `num_questions` asked
- *  for — the handler ignores the count so the mastery math stays byte-stable. */
+/** Every quiz is planned by the learner model (spec §13 A144), one QUESTION
+ *  line per requested question, so the length is the one `preAckDisclaimer`
+ *  pins in `sapling_quiz_prefs` (unless a journey pins its own). */
 export const QUIZ_LENGTH = CORRECT_LABELS.length;
 
 /** learning/params.py mirror (pinned by backend/tests/test_quiz_evidence_only.py).
  *  PKG-14b (spec §11.2): a quiz moves mastery ONLY through graded evidence —
  *  one unassisted `mc` Evidence per question through the BKT update — for every
- *  student, in both E2E lanes (the quiz has no legacy path after the cutover). */
+ *  student (the quiz has no legacy path after the cutover). */
 export const BKT_L0 = 0.35;
 export const BKT_T = 0.15;
 export const MC_G = 0.25;
@@ -85,21 +85,30 @@ export function wrongLabelFor(n: number): string {
   return CORRECT_LABELS[n - 1] === "A" ? "B" : "A";
 }
 
-// ── The scripted quiz's own copy ──────────────────────────────────────────
+// ── The planned quiz's own copy ───────────────────────────────────────────
+//
+// backend/agents/function_handlers_e2e.py::_e2e_planned answers every planned
+// multiple-choice slot: E2E_PLANNED_STEM (its tail names the concept the plan
+// posed), E2E_CHECK_ITEM_FINAL_ANSWER at the slot's correct label among the
+// E2E_CHECK_ITEM_OPTIONS distractors, and E2E_PLANNED_EXPLANATION.
 
-export const stemOf = (n: number) =>
-  `E2E deterministic question ${n}: which option is marked correct?`;
+/** Question `n`'s stem, up to the concept tag (`toContainText` matches it). */
+export const stemOf = (n: number) => `E2E planned question ${n} [e2e-function-model]`;
 
-export const optionTextOf = (n: number, label: string) => `Q${n} option ${label}`;
+/** E2E_CHECK_ITEM_FINAL_ANSWER, then the distractors in their order. */
+const PLANNED_CORRECT = "The size of each parameter update step";
+const PLANNED_DISTRACTORS = ["The number of iterations to run", "The value of the loss", "The sign of the gradient"];
 
-export const explanationOf = (n: number, label: string) =>
-  `Scripted E2E fixture: option ${label} is the marked answer for question ${n}.`;
+export const optionTextOf = (n: number, label: string) => {
+  const at = "ABCD".indexOf(label);
+  const correctAt = "ABCD".indexOf(CORRECT_LABELS[(n - 1) % CORRECT_LABELS.length]);
+  if (at === correctAt) return PLANNED_CORRECT;
+  return PLANNED_DISTRACTORS[at < correctAt ? at : at - 1];
+};
 
-/** Must match backend/agents/function_handlers_e2e.py::E2E_TUTOR_REPLY — the
- *  same constant tutor.spec.ts and streaming.spec.ts assert on. */
-export const TUTOR_REPLY =
-  "[e2e-function-model] Deterministic tutor reply: every recursive function " +
-  "needs a base case so it can stop calling itself.";
+/** E2E_PLANNED_EXPLANATION: one explanation for every planned question. */
+export const explanationOf = (_n: number, _label: string) =>
+  "Scripted planned fixture: the learning rate sets the size of each update step.";
 
 /** Must match backend/agents/function_handlers_e2e.py::E2E_LOOP_TUTOR_REPLY — the
  *  loop tutor's rendered turn (learn-loop.spec.ts asserts the same constant). */
@@ -108,17 +117,16 @@ export const LOOP_TUTOR_REPLY =
   "Try writing the base case for factorial before anything else.\n\n" +
   "Which input should stop the recursion?";
 
-/** The quiz "Ask about this" sheet's streamed reply in THIS lane (spec §11.4):
- *  /api/learn/start-session/stream delegates to the loop opener in the default
- *  lane, and runs the legacy chat_tutor in the kill-switch and flag-off lanes. */
-export const ASK_PANEL_REPLY = loopOffLane ? TUTOR_REPLY : LOOP_TUTOR_REPLY;
+/** The quiz "Ask about this" sheet's streamed reply: /api/learn/start-session/stream
+ *  delegates to the loop opener. */
+export const ASK_PANEL_REPLY = LOOP_TUTOR_REPLY;
 
 /** Its last paragraph. The loop turn renders as separate paragraphs (split on
  *  a blank line), so a whole-reply getByText cannot match one element; the last
- *  paragraph is one rendered block in both lanes and can be counted per reply. */
+ *  paragraph is one rendered block and can be counted per reply. */
 export const ASK_PANEL_REPLY_TAIL = ASK_PANEL_REPLY.split("\n\n").at(-1) as string;
 
-/** Every paragraph of this lane's Ask reply is on the sheet. */
+/** Every paragraph of the Ask reply is on the sheet. */
 export async function expectAskReply(sheet: Locator, timeout: number): Promise<void> {
   for (const paragraph of ASK_PANEL_REPLY.split("\n\n")) {
     await expect(sheet).toContainText(paragraph, { timeout });
@@ -132,11 +140,10 @@ export const QUIZ_ASK_HELP_RUNG = 4;
 
 /**
  * Spec §13 A99, asserted on the database after the "Ask about this" sheet has
- * streamed its reply, in BOTH lanes: the sheet's session is a `quiz_ask` one —
- * exactly one help row (source `quiz`, the reveal rung) for this student on the
- * asked question — and, in the default lane, the session row materialised in
- * `teach` (no probe: the follow-up chat would otherwise 409). Under the kill
- * switch the legacy tutor serves it; its row carries no loop document.
+ * streamed its reply: the sheet's session is a `quiz_ask` one — exactly one
+ * help row (source `quiz`, the reveal rung) for this student on the asked
+ * question — and the session row materialised in `teach` (no probe: the
+ * follow-up chat would otherwise 409).
  * Returns the asked question's hash.
  */
 export async function expectQuizAskSession(userId: string, timeout = 10_000): Promise<string> {
@@ -159,11 +166,7 @@ export async function expectQuizAskSession(userId: string, timeout = 10_000): Pr
     [rows[0].session_id, userId],
   );
   expect(session).toHaveLength(1);
-  if (loopOffLane) {
-    expect(session[0].phase).toBeNull();
-  } else {
-    expect(session[0]).toEqual({ phase: "teach", origin: "quiz_ask" });
-  }
+  expect(session[0]).toEqual({ phase: "teach", origin: "quiz_ask" });
   return String(rows[0].question_hash);
 }
 
@@ -171,7 +174,7 @@ export async function expectQuizAskSession(userId: string, timeout = 10_000): Pr
  * Spec §13 A99 as amended by #866 K20 (owner decision 2026-11-19): "Ask about
  * this" opens only on an answer already locked, so help asked AFTER it does
  * not floor that answer — its evidence row (one per question, the A100 claim)
- * keeps full credit (max_rung 0), in both lanes. The help row itself is
+ * keeps full credit (max_rung 0). The help row itself is
  * recorded at QUIZ_ASK_HELP_RUNG (`expectQuizAskSession`), so a later answer to the same
  * question is floored.
  */
@@ -204,12 +207,18 @@ export const STREAM_TIMEOUT = 30_000;
  * `DisclaimerModal` is a fixed overlay over every authed screen for a browser
  * that has never acknowledged it, and it swallows the clicks these journeys
  * make. It is unrelated chrome, not part of any quiz behaviour — the same
- * pre-ack tutor.spec.ts and the pre-#537 quiz journey used.
+ * pre-ack the pre-#537 quiz journey used.
  */
 export async function preAckDisclaimer(page: Page): Promise<void> {
-  await page.addInitScript(() => {
+  await page.addInitScript((length) => {
     window.localStorage.setItem("sapling_disclaimer_ack", "true");
-  });
+    // The planned quiz asks for as many questions as the prefs say (the
+    // server's default is five): pin the journeys' three, unless a journey
+    // already pinned its own.
+    if (window.localStorage.getItem("sapling_quiz_prefs") === null) {
+      window.localStorage.setItem("sapling_quiz_prefs", JSON.stringify({ count: length, feedback: "at-end" }));
+    }
+  }, QUIZ_LENGTH);
 }
 
 /** Land on quiz home with its proposal card resolved (the graph, the course
@@ -222,7 +231,7 @@ export async function openQuizHome(page: Page, url = "/quiz"): Promise<void> {
 /**
  * Press the card's Start and wait for the first question.
  *
- * The stem assertion is a LOUD MODE GUARD: the scripted fixture's text proves
+ * The stem assertion is a LOUD MODE GUARD: the planned fixture's text proves
  * the backend booted in function mode. A stack accidentally in `real` mode
  * would serve a live-Gemini quiz and fail HERE with a clear signal, rather
  * than three steps later on a coin-flip verdict.
@@ -237,7 +246,7 @@ export async function startQuiz(page: Page): Promise<void> {
   await expectOnQuestion(page, 1);
 }
 
-/** The question screen is showing question `n` of the scripted quiz. */
+/** The question screen is showing question `n` of the planned quiz. */
 export async function expectOnQuestion(page: Page, n: number): Promise<void> {
   await expect(page.getByTestId("quiz-panel")).toContainText(stemOf(n), {
     timeout: GENERATE_TIMEOUT,

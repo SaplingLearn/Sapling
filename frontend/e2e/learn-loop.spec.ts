@@ -1,20 +1,13 @@
 /**
  * Journeys (learning loop, PKG-13) — the launch UI (spec §11.3, §13 A26):
  *  1. a loop user walks probe → plan → teach/check (explicit submission, the
- *     worked example first then a gated hint, spec §13 A122) → feedback → close,
+ *     worked example first — the design's ladder ends there, spec §13 A122) →
+ *     feedback → close,
  *     and every belief change lands in the database through apply_graph_update;
  *  2. a reload mid-session resumes the same session and calls no probe route;
  *  3. a capped user (today's spend past the novice allowance) sees tutor chat
  *     paused on /learn while review still serves and grades on /study;
- *  4. every student gets the loop by default (default lane), and the kill switch
- *     restores the legacy Learn screen (kill-switch lane) — PKG-14b, spec §11.4.
- *
- * Lanes (support/lane.ts, spec §11.4): journeys 1–3 and "every student gets
- * the loop by default" run in the default lane only (no LEARNING_LOOP_ENABLED
- * at all — the code default — and the learning_loop flag on), skipped by
- * `loopOffLane` in the kill-switch and flag-off lanes; "kill switch restores
- * the legacy Learn screen" runs under LEARNING_LOOP_ENABLED=false only
- * (`killSwitchLane`).
+ *  4. every student gets the loop: it is not behind a flag or a kill switch.
  *
  * Determinism: function mode (SAPLING_MODEL_MODE=function,
  * SAPLING_FUNCTION_HANDLERS=agents.function_handlers_e2e) plus
@@ -34,19 +27,19 @@
  */
 import type { Browser, Page, Response } from "@playwright/test";
 
-import { expect, killSwitchLane, test } from "./support/fixtures";
-import { loopOffLane } from "./support/lane";
-import { queryRaw, seedCheckBeats, seedCloseBeatItems, seedGoalContinuationItems, seedTeachPromptItems, setUserFlag } from "./support/db";
+import { expect, test } from "./support/fixtures";
+import { queryRaw, seedCheckBeats, seedCloseBeatItems, seedGoalContinuationItems, seedTeachPromptItems } from "./support/db";
 import { decryptNestedText, decryptText, decryptTexts } from "./support/decrypt";
 import { learningParams } from "./support/params";
 import { runOracle } from "./support/oracle";
 import { showsAnotherItem } from "./support/probe";
 import { LOOP_STREAM_CAPTURE_SCRIPT, loopStreamCompleted, markLoopStream, readLoopStream, type LoopStreamTicket } from "./support/loop-streams";
 import { mintStorageState } from "./support/session";
-import { FRONTEND_URL, USER_ACTIVE, USER_CAPPED, USER_LOOP } from "./support/stack";
+import { USER_CAPPED, USER_LOOP } from "./support/stack";
+import {
+  answeredChecks, idkThroughCheckIn, liveCheck, liveCheckCard, liveProbe, sendInComposer, startGoalSession, startTyped, typeInComposer,
+} from "./support/tutor";
 import { saveTutorRow } from "./support/tutorRows";
-
-const USER_ADMIN = "rich-user-admin"; // seeded with the admin role (feature-flags.spec.ts)
 
 /** Must match backend/agents/function_handlers_e2e.py::E2E_LOOP_PROBE_PROMPT */
 const LOOP_PROBE_PROMPT =
@@ -56,14 +49,15 @@ const LOOP_TUTOR_REPLY =
   "Key idea: [e2e-function-model] A recursive function needs a base case it is guaranteed to reach.\n\n" +
   "Try writing the base case for factorial before anything else.\n\n" +
   "Which input should stop the recursion?";
+/** The turn's body: a teach turn that also poses the concept's
+ *  check is served without its question (E2E_LOOP_CHECK_POSING_REPLY), so a
+ *  journey that cannot know whether its turn poses one asserts the body (a
+ *  goal session's turn leads with its plan focus, not this key idea). */
+const LOOP_TUTOR_LEAD = LOOP_TUTOR_REPLY.split("\n\n")[1];
 /** Must match backend/agents/function_handlers_e2e.py::E2E_LOOP_PROBE_OPENER */
 const LOOP_PROBE_OPENER =
   "Welcome! We'll start with a quick check-in to see where you are, then plan " +
   "your session together.";
-/** Must match backend/agents/function_handlers_e2e.py::E2E_LOOP_CHECK_POSING_REPLY */
-const LOOP_CHECK_POSING_REPLY =
-  "Key idea: [e2e-function-model] A recursive function needs a base case it is guaranteed to reach.\n\n" +
-  "Try writing the base case for factorial before anything else.";
 /** Must match backend/agents/function_handlers_e2e.py::E2E_LOOP_ANSWER_REPLY */
 const LOOP_ANSWER_REPLY =
   "That's right.\n\n" +
@@ -73,8 +67,6 @@ const LOOP_ANSWER_REPLY =
 const CHAT_ANSWER_TOKEN = "E2E_CHAT_ANSWER_RIGHT";
 /** Must match backend/agents/function_handlers_e2e.py::E2E_LOOP_HINT_BODY */
 const LOOP_HINT_BODY = "Reread the item and name the one thing it wants you to state.";
-/** Must match backend/agents/function_handlers_e2e.py::E2E_LOOP_HINT_QUESTION */
-const LOOP_HINT_QUESTION = "What is the first thing you need before you can answer this?";
 /** Must match backend/agents/function_handlers_e2e.py::E2E_LOOP_FEEDBACK_BODY */
 const LOOP_FEEDBACK_BODY = "Look at which part of the item your answer addressed.";
 /** Must match backend/agents/function_handlers_e2e.py::E2E_LOOP_FEEDBACK_QUESTION */
@@ -111,7 +103,7 @@ function prequestionAnswerLead(checkItemId: string): string {
   return `The answer: B. ${PREQUESTION_ANSWER} ${m[1]}-pq${m[2]}`;
 }
 /** Must match backend/agents/function_handlers_e2e.py::E2E_LOOP_SELF_EXPLAIN_ACK_BODY
- *  (spec §13 A139: the turn after a reply acknowledges it, flag on). */
+ *  (spec §13 A139: the turn after a reply acknowledges it). */
 const LOOP_SELF_EXPLAIN_ACK_BODY = "Thanks for putting that step into your own words.";
 /** Spec §13 A139: the worked example's "why" prompt, served by code. */
 const WORKED_EXAMPLE_PROMPT = "Why does each step of that worked example follow from the one before it?";
@@ -146,11 +138,12 @@ async function signIn(browser: Browser, userId: string, name: string) {
   return { context, page };
 }
 
-/** Wireframe T1: with no open session, /learn is the Tutor home; its
- * "New session" (the home's CTA) starts the session and its check-in. */
+/** With no open session, /learn is the Tutor's New session (ChatHome); what
+ * is typed in its box starts a whole-course session and its check-in. */
 async function openLearn(page: Page) {
   await page.goto("/learn");
-  await page.getByTestId("loop-start-guided").click();
+  await expect(page.getByTestId("chat-home")).toBeVisible();
+  await startTyped(page);
 }
 
 /** A structured turn renders as separate paragraphs: assert each one. */
@@ -162,11 +155,14 @@ async function expectTurn(page: Page, text: string) {
 /** Probe → plan → approve. The fixture succeeds independently at level1 and
  * misses harder items, so the diagnostic observes a real boundary/limit and
  * still has meaningful frontier work to plan. All-correct can validly skip an
- * empty coursewide plan once every concept is proficient. */
+ * empty coursewide plan once every concept is proficient. A written check-in
+ * answer is typed in the composer; the next question follows at once (no
+ * right or wrong is shown during the check-in). Approving sends the first
+ * teach turn (`firstTeachTurn`). */
 async function walkProbeAndPlan(page: Page, P: Params, approve = true): Promise<number> {
   const phase = page.getByTestId("loop-phase");
   await expect(phase).toHaveAttribute("data-phase", "probe");
-  const probeItem = page.getByTestId("loop-probe-item");
+  const probeItem = liveProbe(page);
   await expect(probeItem).toContainText(LOOP_PROBE_PROMPT);
 
   let answered = 0;
@@ -174,44 +170,21 @@ async function walkProbeAndPlan(page: Page, P: Params, approve = true): Promise<
     const qh = await probeItem.getAttribute("data-question-hash");
     const difficulty = Number(await probeItem.getAttribute("data-difficulty"));
     expect([1, 2, 3]).toContain(difficulty);
-    await page.getByTestId("loop-probe-input").fill(difficulty === 1 ? GRADER_CORRECT_TOKEN : WORKING_ATTEMPT);
-    await page.getByTestId("loop-probe-submit").click();
+    await sendInComposer(page, difficulty === 1 ? GRADER_CORRECT_TOKEN : WORKING_ATTEMPT);
     answered += 1;
-    // A correct answer advances; a miss shows corrective feedback until Next.
-    // Neither case bypasses the diagnostic or assumes a posterior means mastery.
+    // Right or wrong, the check-in moves on: the next question or the plan.
     await expect
       .poll(
-        async () => {
-          if ((await phase.getAttribute("data-phase")) !== "probe") return true;
-          if (!(await probeItem.isVisible())) return false;
-          return (await page.getByTestId("loop-probe-reference").isVisible()) || (await showsAnotherItem(probeItem, qh));
-        },
+        async () => (await phase.getAttribute("data-phase")) !== "probe" || (await showsAnotherItem(probeItem, qh)),
         // Grader + state CAS can exceed the default 5s expect timeout under load.
         { timeout: GATE_POLL_MARGIN_MS },
       )
       .toBe(true);
-    if (await page.getByTestId("loop-probe-reference").isVisible()) {
-      expect(difficulty).toBeGreaterThan(1);
-      await page.getByTestId("loop-probe-next").click();
-      await expect.poll(async () => (await phase.getAttribute("data-phase")) !== "probe" ||
-        (await showsAnotherItem(probeItem, qh))).toBe(true);
-    } else {
-      expect(difficulty).toBe(1);
-      await expect(page.getByTestId("loop-probe-reference")).toHaveCount(0);
-    }
   }
 
   await expect(phase).toHaveAttribute("data-phase", "plan");
-  await expect(page.locator("[data-testid^='loop-plan-concept-']").first()).toBeVisible();
-  if (approve) {
-    await page.getByTestId("loop-plan-approve").click();
-    await expect(phase).toHaveAttribute("data-phase", "teach");
-    // PR #866 review U2: the history stays true — the approved plan stands in
-    // the opener's row, which no longer promises a check-in that is done.
-    const log = page.getByTestId("tutor-messages");
-    await expect(log).toContainText("Here's today's plan.");
-    await expect(log).not.toContainText(LOOP_PROBE_OPENER);
-  }
+  await expect(page.locator("[data-testid^='tutor-plan-pill-']").first()).toBeVisible();
+  if (approve) await firstTeachTurn(page);
   return answered;
 }
 
@@ -219,7 +192,7 @@ async function walkProbeAndPlan(page: Page, P: Params, approve = true): Promise<
  * actual terminal payload as well as the separately asserted rendered reply. */
 async function expectCompletedLoopTurn(page: Page, ticket: LoopStreamTicket, replyParts: string[]) {
   const result = await readLoopStream(page, ticket, replyParts);
-  expect(loopStreamCompleted(result, replyParts.length)).toBe(true);
+  expect(loopStreamCompleted(result, replyParts.length), JSON.stringify(result)).toBe(true);
   expect(result.status).toBe(200);
   expect(result.is_sse).toBe(true);
   expect(result.inspection_error).toBeNull();
@@ -235,17 +208,35 @@ async function expectCompletedLoopTurn(page: Page, ticket: LoopStreamTicket, rep
   return result;
 }
 
-/** The first teach turn after the plan: the student starts it (/plan/approve runs no turn). */
-async function firstTeachTurn(page: Page) {
-  const completed = await markLoopStream(page, "/api/learn/loop/chat/stream");
-  await page.getByTestId("loop-teach-start").click();
-  await expectCompletedLoopTurn(page, completed, [LOOP_TUTOR_REPLY]);
-  await expectTurn(page, LOOP_TUTOR_REPLY);
-  await expect(page.getByTestId("tutor-stop")).toHaveCount(0);
+/** A feedback turn may close on a "why" prompt (spec §13 A139), which stands
+ *  in for Continue / Check me until it is answered or skipped: skip it. */
+async function skipSelfExplain(page: Page) {
+  const prompt = page.getByTestId("loop-self-explain");
+  await expect(page.getByTestId("loop-check-me").or(page.getByTestId("loop-continue")).or(prompt).first()).toBeVisible();
+  if (await prompt.isVisible()) {
+    await page.getByTestId("loop-self-explain-skip").click();
+    await expect(prompt).toHaveCount(0);
+  }
 }
 
-test("loop user completes probe → plan → check (explicit submission) with a gated hint → close, and the loop writes land", async ({ browser }) => {
-  test.skip(loopOffLane, "loop path: default lane only");
+/** Approve the plan: the client sends the first teach message itself
+ * ("Teach me about <first concept>.") and the tutor's turn streams in. */
+async function firstTeachTurn(page: Page) {
+  const phase = page.getByTestId("loop-phase");
+  const completed = await markLoopStream(page, "/api/learn/loop/chat/stream");
+  await page.getByTestId("loop-plan-approve").click();
+  await expect(phase).toHaveAttribute("data-phase", "teach");
+  await expectCompletedLoopTurn(page, completed, LOOP_TUTOR_LEAD.split("\n\n"));
+  await expectTurn(page, LOOP_TUTOR_LEAD);
+  await expect(page.getByTestId("tutor-stop")).toHaveCount(0);
+  // PR #866 review U2: the history stays true — the approved plan stands in
+  // the opener's row, which no longer promises a check-in that is done.
+  const log = page.getByTestId("tutor-messages");
+  await expect(log).toContainText("Here's today's plan.");
+  await expect(log).not.toContainText(LOOP_PROBE_OPENER);
+}
+
+test("loop user completes probe → plan → check (explicit submission) after the worked example → close, and the loop writes land", async ({ browser }) => {
   test.setTimeout(LOOP_JOURNEY_TIMEOUT_MS);
   const P = await learningParams([
     "PROBE_ITEMS_PER_SKILL_MIN",
@@ -264,13 +255,11 @@ test("loop user completes probe → plan → check (explicit submission) with a 
   const phase = page.getByTestId("loop-phase");
   const answered = await walkProbeAndPlan(page, P);
   expect(answered).toBeGreaterThanOrEqual(Number(P.PROBE_ITEMS_PER_SKILL_MIN));
-  // spec §13 A138: the segment prequestion is off by default — approval opens no guess
+  // spec §13 A138: no multiple-choice pool is seeded for this walk, so approval opens no guess
   await expect(page.getByTestId("loop-prequestion")).toHaveCount(0);
-  await expect(page.getByTestId("loop-tree-link")).toHaveAttribute("href", /^\/dashboard/); // the map stays reachable
   await expect(page.getByRole("radiogroup", { name: "Tutor model" })).toHaveCount(0); // no model toggle (A26)
 
-  // ── Teach / check ─────────────────────────────────────────────────────────
-  await firstTeachTurn(page);
+  // ── Teach / check (approving the plan above sent the first teach turn) ────
   // spec §13 A27: PKG-07 activates the concept's next item after LOOP_TEACH_TURNS_BEFORE_CHECK
   // teach turns, or on "Check me" (POST /check/next, no model call).
   // spec §13 A122: the diagnostic leaves this learner a NOVICE on Binary Numbers, a
@@ -278,12 +267,13 @@ test("loop user completes probe → plan → check (explicit submission) with a 
   // proficient — so §3.3's "novice, prerequisite not known" row puts the worked
   // example FIRST: the pose says `worked_first` and the client asks for it at once
   // (/hint grants H4 with no attempt before it; the hint turn serves it).
-  const check = page.getByTestId("loop-check-prompt");
+  const check = liveCheck(page);
   const hintButton = page.getByTestId("loop-hint-button");
-  const hintReply = page.getByTestId("loop-hint-reply");
+  const hintReply = liveCheckCard(page).getByTestId("loop-hint-reply");
   const posed = page.waitForResponse((r) => new URL(r.url()).pathname === "/api/learn/loop/check/next");
   const workedGrant = page.waitForResponse((r) => new URL(r.url()).pathname === "/api/learn/loop/hint");
   const workedTurn = page.waitForResponse((r) => new URL(r.url()).pathname === "/api/learn/loop/action");
+  await skipSelfExplain(page);
   await page.getByTestId("loop-check-me").click();
   expect((await (await posed).json()).check).toMatchObject({ worked_first: true });
   await expect(check).toBeVisible();
@@ -296,64 +286,19 @@ test("loop user completes probe → plan → check (explicit submission) with a 
   expect((await workedTurn).status()).toBe(200);
   // No same-shape sibling is seeded, so the deep tier writes H4 (spec §3.5) under
   // the served leak guards (the oracle below re-reads the transcript for leaks).
+  // The hint ladder: the worked example is the latest step, labelled as such.
+  await expect(hintReply).toContainText("Worked steps.");
   await expect(hintReply).toContainText(LOOP_HINT_BODY);
-  await expect(hintButton).toBeEnabled();
-  // spec §13 A139: self-explanation prompts are off by default — the worked example asks no "why"
-  await expect(page.getByTestId("loop-self-explain")).toHaveCount(0);
-
-  // Nothing after the worked example is free: H5 keeps the attempt gate, so a hint
-  // with no attempt since → denied with a reason from learning/gates.py.
-  await hintButton.click();
-  const denied = page.getByTestId("loop-hint-denied");
-  await expect(denied).toBeVisible();
-  await expect(denied).toHaveAttribute("data-reason", "no_genuine_attempt");
-
-  // The student's working is posted as /step/attempt when they ask for a hint (the
-  // gate judges the TEXT) and lands in sessions.loop_state (steps[qh].attempted_at).
-  // The independent-time gate (GATE_INDEPENDENT_MIN_S_NOVICE †, × the lane's time
-  // scale) is server-side: poll the Hint button until the rung unlocks. No client
-  // timer exists to skip it; the bound below is the UNSCALED gate, so the poll is
-  // honest whatever the lane scale is.
-  await page.getByTestId("loop-attempt-input").fill(WORKING_ATTEMPT);
-  // #866 K32: with an answer in the box, a denial is never "write what you think"
-  // — before the independent time it says to stay with the question (too_soon)
-  const deniedReasons: string[] = [];
-  await expect
-    .poll(
-      async () => {
-        await hintButton.click();
-        await expect(hintButton).toBeEnabled();
-        if (await denied.isVisible()) deniedReasons.push((await denied.getAttribute("data-reason")) ?? "");
-        return (await hintReply.isVisible()) ? ((await hintReply.textContent()) ?? "") : "";
-      },
-      {
-        timeout: Number(P.GATE_INDEPENDENT_MIN_S_NOVICE) * 1000 + GATE_POLL_MARGIN_MS,
-        intervals: [500, 1_000, 2_000],
-      },
-    )
-    .toContain(LOOP_HINT_BODY);
-  expect(deniedReasons).not.toContain("no_genuine_attempt");
-  await expect(hintReply).toContainText(LOOP_HINT_QUESTION);
-  const sessionRows = async () =>
-    (await queryRaw(`SELECT id, loop_state FROM sessions WHERE user_id = $1 AND mode <> 'review'`, [
-      USER_LOOP,
-    ])) as { id: string; loop_state: { steps?: Record<string, { attempted_at?: unknown[]; rung?: number }> } }[];
-  await expect
-    .poll(
-      async () =>
-        (await sessionRows()).some((r) => {
-          const step = r.loop_state?.steps?.[checkHash!];
-          // H4 (the worked example, first) then H5, earned with the attempt
-          return (step?.attempted_at?.length ?? 0) >= 1 && (step?.rung ?? 0) >= 5;
-        }),
-      { timeout: DB_POLL_TIMEOUT_MS },
-    )
-    .toBe(true);
+  // The design's ladder ends at the worked steps: "No more hints", and the
+  // card says a right answer now earns no credit.
+  await expect(hintButton).toHaveText("No more hints");
+  await expect(hintButton).toHaveAttribute("aria-disabled", "true");
+  await expect(liveCheckCard(page).getByTestId("question-credit")).toHaveText("No credit");
 
   // Correct attempt → the explicit-submission route (spec §13 A16), never a chat turn.
   const submitted = page.waitForRequest((r) => r.url().includes("/api/learn/loop/check/answer/stream"));
   const gradedStream = await markLoopStream(page, "/api/learn/loop/check/answer/stream");
-  await page.getByTestId("loop-attempt-input").fill(`working: ${GRADER_CORRECT_TOKEN}`);
+  await typeInComposer(page, `working: ${GRADER_CORRECT_TOKEN}`);
   // The learner chip appears only after grading. Read this active session's
   // concept directly, after the earned hint and immediately before submission.
   const checkedSessionId = await phase.getAttribute("data-session-id");
@@ -372,7 +317,7 @@ test("loop user completes probe → plan → check (explicit submission) with a 
   expect(Number.isFinite(beforeCheckKnown)).toBe(true);
   expect(beforeCheckKnown).toBeGreaterThan(0);
   expect(beforeCheckKnown).toBeLessThan(1);
-  await page.getByTestId("loop-attempt-submit").click();
+  await page.getByTestId("tutor-send").click();
   const body = JSON.parse((await submitted).postData() ?? "{}");
   expect(body).toMatchObject({ question_hash: checkHash, idk: false, answer: `working: ${GRADER_CORRECT_TOKEN}` });
   const graded = await expectCompletedLoopTurn(page, gradedStream, [LOOP_FEEDBACK_BODY, LOOP_FEEDBACK_QUESTION]);
@@ -383,9 +328,13 @@ test("loop user completes probe → plan → check (explicit submission) with a 
   await expect(phase).toHaveAttribute("data-phase", "feedback");
   // #866 K07: a correct answer after the worked example earns nothing (weight 0,
   // asserted on the journal below) — the verdict never says it counted
-  const verdictBanner = page.getByTestId("loop-verdict");
-  await expect(verdictBanner).toHaveAttribute("data-credit", "none");
-  await expect(verdictBanner).not.toContainText("That answer counts toward this concept.");
+  // The answered card stays in the log as the record, the verdict at its foot.
+  const answeredCard = answeredChecks(page).last();
+  await expect(answeredCard.getByTestId("loop-check-prompt")).toHaveAttribute("data-question-hash", checkHash!);
+  const verdictCard = answeredCard.getByTestId("loop-verdict");
+  await expect(verdictCard).toHaveAttribute("data-credit", "none");
+  await expect(verdictCard).toContainText("Correct");
+  await expect(answeredCard.getByTestId("loop-verdict-credit")).toContainText("No skill change this time");
   await expect(page.getByTestId("loop-messages")).toContainText(LOOP_FEEDBACK_BODY);
   await expect(page.getByTestId("loop-messages")).toContainText(LOOP_FEEDBACK_QUESTION);
   await expect(page.getByTestId("tutor-stop")).toHaveCount(0);
@@ -451,23 +400,22 @@ test("loop user completes probe → plan → check (explicit submission) with a 
 
   // ── Close ─────────────────────────────────────────────────────────────────
   await page.getByTestId("loop-close-button").click();
-  await expect(phase).toHaveAttribute("data-phase", "close");
-  await expect(page.getByTestId("loop-close-summary")).toContainText(CLOSE_SUMMARY);
+  await expect(phase).toHaveAttribute("data-phase", "close", { timeout: 30_000 }); // the close runs the summary model
+  // the close's own summary is the summary artifact's recap, open in the pane
+  await expect(page.getByTestId("artifact-summary-recap")).toContainText(CLOSE_SUMMARY);
   await expect(page.getByTestId("loop-close-if-then")).toContainText(CLOSE_IF_THEN);
-  // The Tutor redesign cut A60's reflection prompt and W3.5a's mini-map (nothing saved).
-  await expect(page.getByTestId("loop-close-self-eval")).toHaveCount(0);
-  await expect(page.getByTestId("loop-close-minimap")).toHaveCount(0);
-  await expect(page.getByTestId("loop-close-done")).toBeVisible();
-  // PR #866 review U9: "How was that session?" is asked on the wrap-up itself,
-  // its scale's ends labelled — never later, over the page the student went to.
+  await expect(page.getByTestId("loop-wrapup-v2")).toBeVisible();
+  await expect(page.getByTestId("loop-close-headline")).not.toBeEmpty();
+  // PR #866 review U9: "How was that session?" is asked on the wrap-up itself
+  // (1 · Frustrating … 4 · Great) — never later, over the page the student
+  // went to. One click sends it; the way on (New session · Back) follows.
   const rating = page.getByTestId("loop-close-rating");
-  await expect(rating).toContainText("1 = Frustrating");
-  await expect(rating).toContainText("4 = Great session");
-  await rating.getByRole("button", { name: "4 – Great session" }).click();
-  // …then the legacy dialog's follow-ups on the same card, sent as one row
-  await rating.getByRole("button", { name: "Right pace" }).click();
-  await page.getByTestId("loop-close-rating-send").click();
+  await expect(rating).toContainText("1 · Frustrating");
+  await expect(rating).toContainText("4 · Great");
+  await expect(page.getByTestId("loop-close-done")).toHaveCount(0);
+  await page.getByTestId("loop-close-rating-4").click();
   await expect(page.getByTestId("loop-close-rating-sent")).toBeVisible();
+  await expect(page.getByTestId("loop-close-done")).toBeVisible();
 
   // ── Database: the loop's writes, through apply_graph_update ──────────────
   const states = (await queryRaw(`SELECT node_id, p_known FROM learner_state WHERE user_id = $1`, [
@@ -552,9 +500,6 @@ test("loop user completes probe → plan → check (explicit submission) with a 
     expect(concept.baseline).toBe(start.baseline);
     expect(concept.p_before).toBeCloseTo(start.p, 9);
     expect(concept.p_after).toBeCloseTo(start.end, 9);
-    const item = page.getByTestId(`loop-close-concept-${concept.node_id}`);
-    await expect(item).toHaveAttribute("data-baseline", start.baseline);
-    await expect(item).toHaveAttribute("data-direction", moved(start));
     // Nothing in this walk lowered a concept after its first measurement.
     expect(moved(start)).not.toBe("down");
   }
@@ -614,13 +559,11 @@ test("loop user completes probe → plan → check (explicit submission) with a 
 });
 
 test("a reload mid-session resumes the same loop session and calls no probe route", async ({ browser }) => {
-  test.skip(loopOffLane, "loop path: default lane only");
   test.setTimeout(LOOP_JOURNEY_TIMEOUT_MS);
   const P = await learningParams(["PROBE_SESSION_CAP"]);
   const { context, page } = await signIn(browser, USER_LOOP, "Lou Loop");
   await openLearn(page);
   await walkProbeAndPlan(page, P);
-  await firstTeachTurn(page);
   const phase = page.getByTestId("loop-phase");
   const sessionId = await phase.getAttribute("data-session-id");
   expect(sessionId).toBeTruthy();
@@ -678,7 +621,6 @@ test("a reload mid-session resumes the same loop session and calls no probe rout
 for (const width of [1440, 390]) {
   for (const resumedPhase of ["probe", "plan"] as const) {
     test(`rapid New session waits for the resumed ${resumedPhase} at ${width}px`, async ({ browser }) => {
-      test.skip(loopOffLane, "loop path: default lane only");
       test.setTimeout(LOOP_JOURNEY_TIMEOUT_MS);
       const P = await learningParams(["PROBE_SESSION_CAP"]);
       const { context, page } = await signIn(browser, USER_LOOP, "Lou Loop");
@@ -686,7 +628,7 @@ for (const width of [1440, 390]) {
       try {
         await page.setViewportSize({ width, height: 950 });
         await openLearn(page);
-        await expect(page.getByTestId("loop-probe-item")).toBeVisible();
+        await expect(liveProbe(page)).toBeVisible();
         if (resumedPhase === "plan") await walkProbeAndPlan(page, P, false);
         const phase = page.getByTestId("loop-phase");
         const oldSession = await phase.getAttribute("data-session-id");
@@ -742,11 +684,12 @@ for (const width of [1440, 390]) {
 
         const closed = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/learn/loop/close");
         const started = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/learn/loop/start-session");
-        // Wireframe T1: New session opens the Tutor home (no write); its CTA
-        // wraps up the open session and starts the new one.
+        // New session opens the Tutor's New session (no write); its whole-course
+        // suggestion wraps up the open session and starts the new one.
         await button.click();
+        await expect(page.getByTestId("chat-home")).toBeVisible();
         expect(mutations).toEqual([]);
-        await page.getByTestId("loop-start-guided").click();
+        await startTyped(page);
         const closeResponse = await closed;
         expect(closeResponse.status()).toBe(200);
         expect(closeResponse.request().postDataJSON()).toMatchObject({ session_id: oldSession, user_id: USER_LOOP });
@@ -758,7 +701,7 @@ for (const width of [1440, 390]) {
         expect(typeof freshSession).toBe("string");
         expect(freshSession).not.toBe(oldSession);
         await expect(phase).toHaveAttribute("data-session-id", freshSession);
-        await expect(page.getByTestId("loop-probe-item")).toBeVisible();
+        await expect(liveProbe(page)).toBeVisible();
         await expect(button).toBeEnabled();
         await expect(page.getByTestId("loop-goal-summary")).toHaveCount(0); // the whole-course default says nothing
         expect(mutations).toEqual(["/api/learn/loop/close", "/api/learn/loop/start-session"]);
@@ -795,7 +738,6 @@ for (const width of [1440, 390]) {
 for (const recovery of [{ width: 390, pending: false }, { width: 1440, pending: true }, { width: 390, pending: true }]) {
 for (const action of ["retry", "end"] as const) {
   test(`pending feedback can ${action} at ${recovery.width}px with ${recovery.pending ? "durable interrupted-worker" : "legacy"} state`, async ({ browser }) => {
-    test.skip(loopOffLane, "loop path: default lane only");
     test.setTimeout(LOOP_JOURNEY_TIMEOUT_MS);
     // Explicitly synthetic, already-graded-but-undelivered starting state.
     // Installed BEFORE browser activity: no learner outcome/evidence is forged
@@ -860,8 +802,9 @@ for (const action of ["retry", "end"] as const) {
         const request = page.waitForRequest((request) => new URL(request.url()).pathname === "/api/learn/loop/chat/stream");
         await retry.click();
         expect((await request).postDataJSON()).toMatchObject({ session_id: sessionId, user_id: USER_LOOP, message: "Let's continue." });
-        const recovered = await expectCompletedLoopTurn(page, ticket, [LOOP_FEEDBACK_BODY, LOOP_FEEDBACK_QUESTION]);
+        const recovered = await expectCompletedLoopTurn(page, ticket, [LOOP_FEEDBACK_BODY]);
         expect(recovered.phase).toBe("feedback");
+        await skipSelfExplain(page);
         await expect(retry).toHaveText("Continue");
         await expect(page.getByTestId("loop-check-me")).toBeEnabled();
         const after = (await queryRaw("SELECT loop_state FROM sessions WHERE id = $1", [sessionId]))[0].loop_state as {
@@ -874,10 +817,11 @@ for (const action of ["retry", "end"] as const) {
         expect(after.turn_activity.state).toBe("complete");
         expect(after.turn_activity.id).not.toBe("worker-that-no-longer-exists");
         const next = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/learn/loop/check/next");
+        await skipSelfExplain(page);
         await page.getByTestId("loop-check-me").click();
         expect((await next).status()).toBe(200);
-        await expect(page.getByTestId("loop-check-prompt")).toBeVisible();
-        await expect(page.getByTestId("loop-check-prompt")).not.toHaveAttribute("data-question-hash", hash);
+        await expect(liveCheck(page)).toBeVisible();
+        await expect(liveCheck(page)).not.toHaveAttribute("data-question-hash", hash);
         expect(chatPosts).toBe(1);
       } else {
         const closed = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/learn/loop/close");
@@ -911,32 +855,30 @@ async function walkToTheCheckPosingTurn(page: Page, reply: string, served: strin
   await openLearn(page);
   // (1) The probe-phase opener is a template: a welcome and the check-in's
   // intro — no model turn, nothing taught, no question before the pretest.
-  const greeting = page.getByTestId("loop-probe-greeting");
+  const greeting = page.getByTestId("tutor-messages").getByTestId("tutor-turn").first();
   await expect(greeting).toContainText(LOOP_PROBE_OPENER);
   expect(await greeting.textContent()).not.toContain("?");
-  await expect(page.getByTestId("loop-probe-item")).toBeVisible();
+  await expect(liveProbe(page)).toBeVisible();
   expect(await page.getByText("[e2e-function-model]").count()).toBe(0);
 
   await walkProbeAndPlan(page, P);
-  await firstTeachTurn(page); // ends with the tutor's own question (LOOP_TUTOR_REPLY)
   const phase = page.getByTestId("loop-phase");
   const sessionId = await phase.getAttribute("data-session-id");
   expect(sessionId).toBeTruthy();
-  await expect(page.getByTestId("loop-check-prompt")).toHaveCount(0);
+  await expect(liveCheck(page)).toHaveCount(0);
 
   // (2) The second teach turn poses the check, so it asks nothing itself: the
   // check card is the one open prompt.
   const turn = await markLoopStream(page, "/api/learn/loop/chat/stream");
-  await page.getByTestId("tutor-input").fill(reply);
-  await page.getByTestId("tutor-send").click();
+  await sendInComposer(page, reply);
   await expectCompletedLoopTurn(page, turn, [served]);
-  await expect(page.getByTestId("loop-check-prompt")).toBeVisible();
-  await expect(page.getByTestId("loop-check-prompt")).toContainText(LOOP_PROBE_PROMPT);
+  await expect(liveCheck(page)).toBeVisible();
+  await expect(liveCheck(page)).toContainText(LOOP_PROBE_PROMPT);
   await expect(phase).toHaveAttribute("data-phase", "check");
   await expectTurn(page, served);
 
   // The persisted turns, decrypted (polled: the rows land with the turn's
-  // completion, see tutor.spec.ts).
+  // completion).
   let rows: { content: string }[] = [];
   await expect
     .poll(async () => {
@@ -962,37 +904,8 @@ async function walkToTheCheckPosingTurn(page: Page, reply: string, served: strin
   return texts;
 }
 
-test("spec §13 A121 (flag off, the default): the check-in opens without teaching, and the turn that poses a check asks no question of its own", async ({ browser }) => {
-  test.skip(loopOffLane, "loop path: default lane only");
+test("spec §13 A121: the check-in opens without teaching, and the reply to the tutor's question gets its verdict first, from the turn that poses the check", async ({ browser }) => {
   test.setTimeout(LOOP_JOURNEY_TIMEOUT_MS);
-  const { context, page } = await signIn(browser, USER_LOOP, "Lou Loop");
-  try {
-    // Flag off the model is asked as at 7fa9cd0e and writes its question; the
-    // render drops it. No verdict line, ever: even a reply carrying the seam's
-    // "right answer" token is answered by the plain (question-less) teach turn.
-    const texts = await walkToTheCheckPosingTurn(
-      page, `It needs an input that stops it. ${CHAT_ANSWER_TOKEN}`, LOOP_CHECK_POSING_REPLY,
-    );
-    expect(texts.some((text) => text.startsWith("That's right."))).toBe(false);
-  } finally {
-    await context.close();
-  }
-});
-
-test("spec §13 A121 (loop_tutor_v2 on): the reply to the tutor's question gets its verdict first, from the turn that poses the check", async ({ browser }) => {
-  test.skip(loopOffLane, "loop path: default lane only");
-  test.setTimeout(LOOP_JOURNEY_TIMEOUT_MS);
-  // The flag on for this student only, through the API the /admin flags tab uses
-  // (the per-test reset wipes the rule; the stack's flag cache TTL is 0).
-  const adminCtx = await browser.newContext({ storageState: await mintStorageState(USER_ADMIN, "Ada Admin") });
-  try {
-    const rule = await adminCtx.request.put(`${FRONTEND_URL}/api/admin/flags/loop_tutor_v2/targets`, {
-      data: { target_type: "user", target_id: USER_LOOP, variant: "on" },
-    });
-    expect(rule.ok()).toBeTruthy();
-  } finally {
-    await adminCtx.close();
-  }
   const { context, page } = await signIn(browser, USER_LOOP, "Lou Loop");
   try {
     // (3) The student answers the first teach turn's question in chat, so the
@@ -1019,11 +932,8 @@ async function evidenceCount(userId: string): Promise<number> {
   return Number(row.n);
 }
 
-test("spec §13 A138 (segment_prequestion on): a new segment opens on an ungraded guess, its answer follows at once, and nothing is graded", async ({ browser }) => {
-  test.skip(loopOffLane, "loop path: default lane only");
+test("spec §13 A138: a new segment opens on an ungraded guess, its answer follows at once, and nothing is graded", async ({ browser }) => {
   test.setTimeout(LOOP_JOURNEY_TIMEOUT_MS);
-  // The flag on for this student only (feature_flag_targets; the per-test reset wipes it).
-  await setUserFlag("segment_prequestion", USER_LOOP, "on");
   const P = await learningParams(["PROBE_SESSION_CAP"]);
   const { context, page } = await signIn(browser, USER_LOOP, "Lou Loop");
   try {
@@ -1046,7 +956,6 @@ test("spec §13 A138 (segment_prequestion on): a new segment opens on an ungrade
     await expect(card).toHaveAttribute("data-answered", "false");
     await expect(card).toContainText("Not graded");
     await expect(card).toHaveAttribute("data-graded", "false");
-    await expect(page.getByTestId("loop-teach-start")).toHaveCount(0);
     await expect(page.getByTestId("loop-prequestion-option-B")).toContainText(PREQUESTION_ANSWER);
     const guessHash = await card.getAttribute("data-question-hash");
     expect(guessHash).toBeTruthy();
@@ -1112,10 +1021,11 @@ test("spec §13 A138 (segment_prequestion on): a new segment opens on an ungrade
     // The segment's checks never serve the guessed item.
     await expect(page.getByTestId("loop-check-me")).toBeEnabled();
     const checkNext = page.waitForResponse((r) => new URL(r.url()).pathname === "/api/learn/loop/check/next");
+    await skipSelfExplain(page);
     await page.getByTestId("loop-check-me").click();
     const next = await (await checkNext).json();
     expect(next.check, JSON.stringify(next)).toBeTruthy();
-    const check = page.getByTestId("loop-check-prompt");
+    const check = liveCheck(page);
     await expect(check).toBeVisible();
     expect(await check.getAttribute("data-question-hash")).not.toBe(guessHash);
 
@@ -1128,24 +1038,22 @@ test("spec §13 A138 (segment_prequestion on): a new segment opens on an ungrade
   }
 });
 
-test("spec §13 A139 (self_explanation_prompts on): the worked example asks why its steps follow; the reply is stored and never graded", async ({ browser }) => {
-  test.skip(loopOffLane, "loop path: default lane only");
+test("spec §13 A139: the worked example asks why its steps follow; the reply is stored and never graded", async ({ browser }) => {
   test.setTimeout(LOOP_JOURNEY_TIMEOUT_MS);
-  await setUserFlag("self_explanation_prompts", USER_LOOP, "on");
   const P = await learningParams(["PROBE_SESSION_CAP"]);
   const { context, page } = await signIn(browser, USER_LOOP, "Lou Loop");
   try {
     await openLearn(page);
     await walkProbeAndPlan(page, P);
-    await firstTeachTurn(page);
 
     // spec §13 A122: this novice's first check opens on its worked example (H4),
-    // asked for at once — and with the flag on, that hint's question is the
+    // asked for at once — and that hint's question is the
     // "why" prompt, served by code (juncture worked_example).
+    await skipSelfExplain(page);
     await page.getByTestId("loop-check-me").click();
-    const check = page.getByTestId("loop-check-prompt");
+    const check = liveCheck(page);
     await expect(check).toBeVisible();
-    const hintReply = page.getByTestId("loop-hint-reply");
+    const hintReply = liveCheckCard(page).getByTestId("loop-hint-reply");
     await expect(hintReply).toContainText(LOOP_HINT_BODY);
     await expect(hintReply).toContainText(WORKED_EXAMPLE_PROMPT);
     expect(((await hintReply.textContent()) ?? "").trim().endsWith(WORKED_EXAMPLE_PROMPT)).toBe(true);
@@ -1153,7 +1061,7 @@ test("spec §13 A139 (self_explanation_prompts on): the worked example asks why 
     await expect(prompt).toBeVisible();
     await expect(prompt).toHaveAttribute("data-juncture", "worked_example");
     await expect(page.getByTestId("loop-self-explain-prompt")).toHaveText(WORKED_EXAMPLE_PROMPT);
-    await expect(page.locator("section", { has: page.getByTestId("loop-check-prompt") }).getByTestId("loop-self-explain")).toHaveCount(1);
+    await expect(liveCheckCard(page).getByTestId("loop-self-explain")).toHaveCount(1); // inside the check's card
 
     const sessionId = await page.getByTestId("loop-phase").getAttribute("data-session-id");
     expect(sessionId).toBeTruthy();
@@ -1181,11 +1089,10 @@ test("spec §13 A139 (self_explanation_prompts on): the worked example asks why 
     })).toBe(reply);
     expect(await evidenceCount(USER_LOOP)).toBe(evidenceBefore);
 
-    // The next tutor turn acknowledges the reply (flag-on prompt; the function-mode
+    // The next tutor turn acknowledges the reply (the function-mode
     // seam answers with its fixed line), and asks no second "why" on the concept.
     const graded = await markLoopStream(page, "/api/learn/loop/check/answer/stream");
-    await page.getByTestId("loop-attempt-input").fill(`working: ${GRADER_CORRECT_TOKEN}`);
-    await page.getByTestId("loop-attempt-submit").click();
+    await sendInComposer(page, `working: ${GRADER_CORRECT_TOKEN}`);
     const result = await expectCompletedLoopTurn(page, graded, [LOOP_SELF_EXPLAIN_ACK_BODY]);
     expect(result.graded).toBe(true);
     await expect(page.getByTestId("loop-messages")).toContainText(LOOP_SELF_EXPLAIN_ACK_BODY);
@@ -1197,19 +1104,18 @@ test("spec §13 A139 (self_explanation_prompts on): the worked example asks why 
 });
 
 test("budget cap: tutor chat pauses on /learn; review still serves and grades on /study", async ({ browser }) => {
-  test.skip(loopOffLane, "loop path: default lane only");
   test.setTimeout(LOOP_JOURNEY_TIMEOUT_MS);
   const { context, page } = await signIn(browser, USER_CAPPED, "Casey Cap");
 
   // ── /learn: the tutor pauses (spec §3.5 hard level; §13 A20/A26) ─────────
   await openLearn(page);
-  await expect(page.getByTestId("loop-phase")).toBeVisible(); // the loop tree, not the legacy one
+  await expect(page.getByTestId("loop-phase")).toBeVisible();
   const banner = page.getByTestId("loop-budget-paused");
   // spec §13 A27: at the hard level PKG-07's opener is a template (tier none, no model call)
   // that carries the pause notice — never a 429 — so the banner shows AND the probe still
   // runs (spec §3.5: the probe keeps working at the hard level; grading has its own cap).
   await expect(banner).toBeVisible();
-  await expect(page.getByTestId("loop-probe-item")).toBeVisible();
+  await expect(liveProbe(page)).toBeVisible();
   // #866 K35: a $ cap holds checks on novice-band concepts too (A20), and says so
   await expect(banner).toContainText("Review keeps working, but checks on concepts you're just starting are paused too");
   await expect(banner).toContainText("Tutor chat paused until"); // the daily copy (A39: not session-capped)
@@ -1219,7 +1125,9 @@ test("budget cap: tutor chat pauses on /learn; review still serves and grades on
   expect(await page.getByText("[e2e-function-model]").count()).toBe(0); // no model turn ran
 
   // ── /study: review keeps working at the hard level ───────────────────────
+  // The queue is the Study hub's Review row, opened in its modal.
   await page.goto("/study");
+  await page.getByTestId("study-rail-review").click();
   await expect(page.getByTestId("review-due-panel")).toBeVisible();
   await expect(page.getByTestId("review-item")).toContainText(CAPPED_CARD_FRONT);
   await page.getByTestId("review-flip").click();
@@ -1248,7 +1156,6 @@ test("budget cap: tutor chat pauses on /learn; review still serves and grades on
 });
 
 test("Study: a never-rated card is a new card, and the queue keeps the student's local day (#866 K14, K17)", async ({ browser }) => {
-  test.skip(loopOffLane, "loop path: default lane only");
   // The capped user's one seeded card, never rated: due_at NULL enters the review
   // pool (spec §13 A74) as a NEW card, not a review that is due.
   await queryRaw(
@@ -1256,8 +1163,10 @@ test("Study: a never-rated card is a new card, and the queue keeps the student's
     [CAPPED_CARD_ID],
   );
   const { context, page } = await signIn(browser, USER_CAPPED, "Casey Cap");
-  const served = page.waitForResponse((r) => new URL(r.url()).pathname === "/api/learn/loop/review/next");
   await page.goto("/study");
+  // The queue is the Study hub's Review row, opened in its modal.
+  const served = page.waitForResponse((r) => new URL(r.url()).pathname === "/api/learn/loop/review/next");
+  await page.getByTestId("study-rail-review").click();
   const response = await served;
   // K17: the review is keyed on the student's local day (JS getTimezoneOffset)
   const offset = await page.evaluate(() => new Date().getTimezoneOffset());
@@ -1278,7 +1187,6 @@ test("Study: a never-rated card is a new card, and the queue keeps the student's
 });
 
 test("Study: a check the grader could not grade moves on and comes back with what was typed (#866 K16)", async ({ browser }) => {
-  test.skip(loopOffLane, "loop path: default lane only");
   test.setTimeout(LOOP_JOURNEY_TIMEOUT_MS);
   // The real queue (no stubs): one due concept with a seeded check item and the
   // capped user's due card. The concept's R is the lower, so DASH serves its check
@@ -1298,6 +1206,7 @@ test("Study: a check the grader could not grade moves on and comes back with wha
   const { context, page } = await signIn(browser, USER_CAPPED, "Casey Cap");
   try {
     await page.goto("/study");
+    await page.getByTestId("study-rail-review").click();
     await expect(page.getByTestId("review-item")).toContainText("Binary Numbers");
     // The function-mode grader is unsure on this token on both slots: unavailable
     const typed = `a binary digit ${GRADER_UNSURE_TOKEN}`;
@@ -1333,107 +1242,42 @@ test("Study: a check the grader could not grade moves on and comes back with wha
   }
 });
 
-// PKG-14b (spec §11.2, §11.4): the loop is every student's default — the
-// build-phase "legacy user" split is gone (no journey depends on the retired
-// staff/QA toggle; test_inv_13b).
-test("every student gets the loop by default", async ({ page }) => {
-  test.skip(loopOffLane, "loop path: default lane only");
+// The loop is every student's Tutor: no flag, no kill switch, no legacy screen.
+test("every student gets the loop", async ({ page }) => {
   await page.addInitScript(() => {
     localStorage.setItem("sapling_disclaimer_ack", "true");
   });
-  const probe = page.waitForResponse((r) => r.url().includes("/api/learn/loop/review/active"));
   await page.goto("/learn");
   // The default fixture user is an ordinary seeded student (rich-user-active).
-  const answered = await probe;
-  expect(answered.status()).toBe(200);
-  expect(await answered.json()).toEqual({ active: true });
   await expect(page.getByTestId("loop-phase")).toBeVisible();
-  await expect(page.getByTestId("tutor-topic-picker")).toHaveCount(0);
-  await expect(page.getByTestId("loop-status-error")).toHaveCount(0);
-});
-
-test("kill switch restores the legacy Learn screen", async ({ page }) => {
-  test.skip(!killSwitchLane, "kill-switch lane only");
-  await page.addInitScript(() => {
-    localStorage.setItem("sapling_disclaimer_ack", "true");
-  });
-  // The loop routes 404 (spec §7) — /status needs a session id; a fresh one is fine.
-  const status = await page.request.get(
-    `/api/learn/loop/status?user_id=${USER_ACTIVE}&session_id=e2e-kill-switch-probe`,
-  );
-  expect(status.status()).toBe(404);
-  const probe = page.waitForResponse((r) => r.url().includes("/api/learn/loop/review/active"));
-  await page.goto("/learn");
-  // The probe ANSWERS the gate (200 {active: false}), so a legacy visit logs no error.4xx.
-  const answered = await probe;
-  expect(answered.status()).toBe(200);
-  expect(await answered.json()).toEqual({ active: false });
-  await expect(page.getByTestId("tutor-topic-picker")).toBeVisible();
-  await expect(page.getByTestId("loop-phase")).toHaveCount(0);
-  await expect(page.getByTestId("loop-status-error")).toHaveCount(0);
-  const errors = (await queryRaw(
-    `SELECT count(*)::int AS n FROM events
-      WHERE event_type = 'error.4xx' AND payload->>'path' = '/api/learn/loop/review/active'`,
-  )) as { n: number }[];
-  expect(errors[0].n).toBe(0);
-});
-
-// Z08 (review): with the loop off, the legacy Tutor still lists and resumes a
-// student's loop sessions; their saved class material is drawn inert there too,
-// while every other session renders exactly as main does.
-test("with the loop off, a resumed loop session's class material is drawn inert", async ({ page }) => {
-  test.skip(!loopOffLane, "kill-switch and flag-off lanes only");
-  await page.addInitScript(() => {
-    localStorage.setItem("sapling_disclaimer_ack", "true");
-  });
-  await queryRaw(
-    `INSERT INTO sessions (id, user_id, mode, topic, started_at, loop_state) VALUES
-       ('e2e-z08-loop', $1, 'socratic', 'A loop session', now(), '{"phase": "teach"}'::jsonb),
-       ('e2e-z08-legacy', $1, 'socratic', 'A legacy tutor chat', now(), '{}'::jsonb)`,
-    [USER_ACTIVE],
-  );
-  await saveTutorRow("e2e-z08-loop", CLASS_MATERIAL_ROW);
-  await saveTutorRow("e2e-z08-legacy", CLASS_MATERIAL_ROW);
-
-  const transcript = page.getByTestId("tutor-messages");
-  await page.goto("/learn?resume=e2e-z08-loop");
-  await expect(transcript).toContainText("Open the lab handout (evil.example)");
-  await expect(transcript).toContainText("https://lab4-portal.example/login");
-  await expect(transcript).toContainText("::geogebra{id=abc123}");
-  await expect(transcript.locator('a[href*="example"], img[src*="example"], iframe')).toHaveCount(0);
-
-  await page.goto("/learn?resume=e2e-z08-legacy");
-  await expect(transcript.locator('a[href="https://evil.example/handout"]')).toHaveCount(1);
 });
 
 // UI regression coverage; the deterministic function model supplies all lesson
 // and grading text. This exercises navigation/forms at a real phone width,
 // rather than inferring mobile usability from the component's desktop tests.
 test("phone learner can check in, answer a check and reach wrap-up without horizontal overflow", async ({ browser }) => {
-  test.skip(loopOffLane, "loop path: default lane only");
   test.setTimeout(LOOP_JOURNEY_TIMEOUT_MS);
   const P = await learningParams(["PROBE_SESSION_CAP"]);
   const { context, page } = await signIn(browser, USER_LOOP, "Lou Loop");
   await page.setViewportSize({ width: 320, height: 740 });
   await openLearn(page);
   const phase = page.getByTestId("loop-phase");
-  await expect(page.getByRole("textbox", { name: "Your answer" })).toBeVisible();
-  await expect(page.getByTestId("loop-tree-link")).toBeVisible();
-  await expect(page.getByTestId("loop-rail")).toHaveCount(0);
+  await expect(liveProbe(page)).toBeVisible();
+  await expect(page.getByTestId("tutor-input")).toHaveAttribute("placeholder", "Type your answer…");
+  await expect(page.getByTestId("artifact-pane")).toHaveCount(0);
   expect(await phase.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
   await walkProbeAndPlan(page, P);
-  await firstTeachTurn(page);
   const posed = page.waitForResponse((r) => new URL(r.url()).pathname === "/api/learn/loop/check/next");
+  await skipSelfExplain(page);
   await page.getByTestId("loop-check-me").click();
-  await expect(page.getByTestId("loop-check-prompt")).toBeVisible();
+  await expect(liveCheck(page)).toBeVisible();
   if ((await (await posed).json()).check?.worked_first) {
     // spec §13 A122: the worked example is asked for first; read it before answering
     // (a learner does — and the answer's feedback turn then never races its turn)
-    await expect(page.getByTestId("loop-hint-reply")).toBeVisible();
-    await expect(page.getByTestId("loop-hint-button")).toBeEnabled();
+    await expect(liveCheckCard(page).getByTestId("loop-hint-reply")).toBeVisible();
+    await expect(page.getByTestId("tutor-input")).toBeEnabled();
   }
-  await page.getByRole("textbox", { name: "Your answer", exact: true }).fill(`working: ${GRADER_CORRECT_TOKEN}`);
-  await page.getByTestId("loop-attempt-submit").click();
+  await sendInComposer(page, `working: ${GRADER_CORRECT_TOKEN}`);
   await expect(phase).toHaveAttribute("data-phase", "feedback");
   await expect(page.getByTestId("loop-messages")).toContainText(LOOP_FEEDBACK_BODY);
   expect(await phase.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
@@ -1441,34 +1285,16 @@ test("phone learner can check in, answer a check and reach wrap-up without horiz
   // before `done`); a close inside that window lost the turn to a 409 (logscan)
   await expect(page.getByTestId("loop-close-button")).toBeEnabled();
   await page.getByTestId("loop-close-button").click();
+  await expect(page.getByTestId("loop-wrapup-v2")).toBeVisible();
+  // The way on follows the rating (when one is asked): New session.
+  if (await page.getByTestId("loop-close-rating").isVisible()) await page.getByTestId("loop-close-rating-3").click();
   await expect(page.getByTestId("loop-close-done")).toBeVisible();
-  // Course-scoped Study handoff when the session has a course (learningHandoffs).
-  await expect(page.getByTestId("loop-close-study-link")).toHaveAttribute("href", /^\/study(\?course=.+)?$/);
-  await context.close();
-});
-
-test("a failed daily-review status read offers recovery without removing the Study hub", async ({ browser }) => {
-  test.skip(loopOffLane, "loop path: default lane only");
-  const { context, page } = await signIn(browser, USER_CAPPED, "Casey Cap");
-  let first = true;
-  await page.route("**/api/learn/loop/review/active?*", async (route) => {
-    if (first) {
-      first = false;
-      await route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ detail: "temporarily unavailable" }) });
-    } else await route.continue();
-  });
-  await page.goto("/study");
-  await expect(page.getByTestId("review-status-retry")).toBeVisible();
-  // The due queue sits above the Study hub (screens/Study.tsx): the hub stays.
-  await expect(page.getByRole("heading", { name: "Study", exact: true })).toBeVisible();
-  await page.getByTestId("review-status-retry").click();
-  await expect(page.getByTestId("review-due-panel")).toBeVisible();
-  await expect(page.getByTestId("review-status-retry")).toHaveCount(0);
+  await expect(page.getByTestId("loop-close-new-session")).toBeVisible();
+  expect(await phase.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
   await context.close();
 });
 
 test("switching sessions cancels a pending tutor stream and retains the chosen session", async ({ browser }) => {
-  test.skip(loopOffLane, "loop path: default lane only");
   test.setTimeout(LOOP_JOURNEY_TIMEOUT_MS);
   const P = await learningParams(["PROBE_SESSION_CAP"]);
   const { context, page } = await signIn(browser, USER_LOOP, "Lou Loop");
@@ -1505,8 +1331,7 @@ test("switching sessions cancels a pending tutor stream and retains the chosen s
       // Chromium can discard the intercepted request after AbortController.
     }
   });
-  await page.getByTestId("tutor-input").fill("Explain this concept");
-  await page.getByTestId("tutor-send").click();
+  await sendInComposer(page, "Explain this concept");
   await requested;
   const aborted = page.waitForEvent("requestfailed", (request) => request.url().includes("/api/learn/loop/chat/stream"));
   await page.getByTestId("loop-session-e2e-loop-other-session").click();
@@ -1520,13 +1345,15 @@ test("switching sessions cancels a pending tutor stream and retains the chosen s
 });
 
 test("a phone learner confirms a goal, sees prerequisite planning and retains it after reload", async ({ browser }) => {
-  test.skip(loopOffLane, "loop path: default lane only");
   test.setTimeout(LOOP_JOURNEY_TIMEOUT_MS);
   const P = await learningParams(["PROBE_SESSION_CAP"]);
   const { context, page } = await signIn(browser, USER_LOOP, "Lou Loop");
   await page.setViewportSize({ width: 320, height: 740 });
   await openLearn(page);
   const phase = page.getByTestId("loop-phase");
+  // The goal is set at the plan ("Set goal" beside "Start this plan").
+  await idkThroughCheckIn(page, Number(P.PROBE_SESSION_CAP));
+  await expect(phase).toHaveAttribute("data-phase", "plan");
   await expect(page.getByTestId("loop-set-goal")).toBeEnabled();
   await page.getByTestId("loop-set-goal").click();
   const editor = page.getByRole("form", { name: "Learning goal" });
@@ -1540,26 +1367,18 @@ test("a phone learner confirms a goal, sees prerequisite planning and retains it
   expect(scoped.goal.text).toBe(objective);
   expect(scoped.goal.target_node_ids).toHaveLength(1);
   expect(scoped.goal_version).toBeGreaterThan(0);
-  await expect(page.getByTestId("loop-goal-summary")).toContainText(objective);
   expect(await phase.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
 
   // Honest unknown answers produce foundational work; they do not pretend the
   // learner mastered the target just to make a goal-specific plan appear.
-  let answered = 0;
-  while ((await phase.getAttribute("data-phase")) === "probe" && answered < Number(P.PROBE_SESSION_CAP)) {
-    await expect(page.getByTestId("loop-probe-idk")).toBeVisible();
-    await page.getByTestId("loop-probe-idk").click();
-    answered += 1;
-    await expect.poll(async () => (await phase.getAttribute("data-phase")) !== "probe" || await page.getByTestId("loop-probe-reference").isVisible()).toBe(true);
-    if (await page.getByTestId("loop-probe-next").isVisible()) await page.getByTestId("loop-probe-next").click();
-    await expect.poll(async () => (await phase.getAttribute("data-phase")) !== "probe" || await page.getByTestId("loop-probe-idk").isVisible()).toBe(true);
-  }
+  await idkThroughCheckIn(page, Number(P.PROBE_SESSION_CAP));
   await expect(phase).toHaveAttribute("data-phase", "plan");
-  await expect(page.getByTestId("loop-diagnosis")).toBeVisible();
-  await expect(page.getByTestId("loop-diagnosis")).toContainText(/covered some concepts|hasn't covered these concepts/);
-  const prerequisite = page.locator('[data-testid^="loop-plan-concept-"]').filter({ hasText: "Binary Numbers" });
-  await expect(prerequisite).toContainText("Prerequisite for your goal");
-  await expect(page.locator('[data-testid^="loop-plan-concept-"]').filter({ hasText: "Two's Complement" })).toHaveCount(0);
+  // The plan turn says where the check-in left the student; today's plan
+  // plans the goal's prerequisite.
+  await expect(page.getByTestId("loop-plan-intro")).toBeVisible();
+  const prerequisite = page.locator('[data-testid^="tutor-plan-pill-"]').filter({ hasText: "Binary Numbers" });
+  await expect(prerequisite).toBeVisible();
+  await expect(page.locator('[data-testid^="tutor-plan-pill-"]').filter({ hasText: "Two's Complement" })).toHaveCount(0);
   expect(await phase.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
 
   const sessionId = await phase.getAttribute("data-session-id");
@@ -1568,8 +1387,7 @@ test("a phone learner confirms a goal, sees prerequisite planning and retains it
   await page.reload();
   await expect(phase).toHaveAttribute("data-session-id", sessionId!);
   await expect(phase).toHaveAttribute("data-phase", "plan");
-  await expect(page.getByTestId("loop-goal-summary")).toContainText(objective);
-  await expect(prerequisite).toContainText("Prerequisite for your goal");
+  await expect(prerequisite).toBeVisible();
   const approval = page.waitForRequest((request) => request.url().includes("/api/learn/loop/plan/approve"));
   await page.getByTestId("loop-plan-approve").click();
   expect((await approval).postDataJSON().goal_version).toBe(scoped.goal_version);
@@ -1585,7 +1403,6 @@ test("an answer waits for an earned hint in flight, and a graded check shows no 
   // what the UI now promises: the answer controls hold while the hint loads,
   // the hint arrives on the open check, and "I don't know" then grades it with
   // no hint left behind on the graded check.
-  test.skip(loopOffLane, "loop path: default lane only");
   test.setTimeout(LOOP_JOURNEY_TIMEOUT_MS);
   const P = await learningParams(["PROBE_SESSION_CAP", "GATE_INDEPENDENT_MIN_S_NOVICE"]);
   const { context, page } = await signIn(browser, USER_LOOP, "Lou Loop");
@@ -1604,10 +1421,9 @@ test("an answer waits for an earned hint in flight, and a graded check shows no 
     await walkProbeAndPlan(page, P);
     // Probe keeps one practice reserve; refill so Check me still has an item.
     await seedCloseBeatItems();
-    await firstTeachTurn(page);
+    await skipSelfExplain(page);
     await page.getByTestId("loop-check-me").click();
-    await expect(page.getByTestId("loop-check-prompt")).toBeVisible();
-    await page.getByTestId("loop-attempt-input").fill(WORKING_ATTEMPT);
+    await expect(liveCheck(page)).toBeVisible();
     const hint = page.getByTestId("loop-hint-button");
     // The server must grant the hint — for this novice on a concept with no
     // prerequisite edge that is the worked example, granted first and asked for
@@ -1619,20 +1435,20 @@ test("an answer waits for an earned hint in flight, and a graded check shows no 
     }, { timeout: Number(P.GATE_INDEPENDENT_MIN_S_NOVICE) * 1000 + GATE_POLL_MARGIN_MS, intervals: [100, 500] }).toBe(true);
     // K09: the charged hint is in flight, so the answer controls wait for it.
     await expect(page.getByTestId("loop-attempt-idk")).toBeDisabled();
-    await expect(page.getByTestId("loop-attempt-submit")).toBeDisabled();
+    await expect(page.getByTestId("tutor-send")).toBeDisabled();
     const delivered = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/learn/loop/action");
     release();
     await (await delivered).finished();
     // The hint lands on the check it was earned for, while that check is open.
-    await expect(page.getByTestId("loop-check-prompt")).toBeVisible();
-    await expect(page.getByTestId("loop-hint-reply")).toBeVisible();
+    await expect(liveCheck(page)).toBeVisible();
+    await expect(liveCheckCard(page).getByTestId("loop-hint-reply")).toBeVisible();
     await expect(page.getByTestId("loop-attempt-idk")).toBeEnabled();
     await page.getByTestId("loop-attempt-idk").click();
     await expect(page.getByTestId("loop-phase")).toHaveAttribute("data-phase", "feedback");
     await expect(page.getByTestId("loop-continue")).toBeVisible();
     // The graded check is closed for good: neither it nor its hint comes back.
-    await expect(page.getByTestId("loop-check-prompt")).toHaveCount(0);
-    await expect(page.getByTestId("loop-hint-reply")).toHaveCount(0);
+    await expect(liveCheck(page)).toHaveCount(0);
+    await expect(liveCheckCard(page)).toHaveCount(0);
   } finally {
     release();
     await context.close();
@@ -1640,12 +1456,13 @@ test("an answer waits for an earned hint in flight, and a graded check shows no 
 });
 
 test("phone retention entry creates no pose until requested and respects real delayed eligibility", async ({ browser }) => {
-  test.skip(loopOffLane, "loop path: default lane only");
   const { context, page } = await signIn(browser, USER_LOOP, "Lou Loop");
   await page.setViewportSize({ width: 320, height: 844 });
   let opens = 0;
   page.on("request", (request) => { if (new URL(request.url()).pathname === "/api/learn/loop/posttest/start") opens += 1; });
   await page.goto("/study");
+  // The retention check is the Study hub's rail row, opened in its modal.
+  await page.getByTestId("study-rail-retention").click();
   await expect(page.getByTestId("retention-open")).toBeEnabled();
   expect(opens).toBe(0);
   const response = page.waitForResponse((result) => new URL(result.url()).pathname === "/api/learn/loop/posttest/start");
@@ -1663,7 +1480,6 @@ test("phone retention entry creates no pose until requested and respects real de
 });
 
 test("phone explicit goal warns before teaching when only protected practice remains and offers source review", async ({ browser }) => {
-  test.skip(loopOffLane, "loop path: default lane only");
   // Synthetic asset-only starting state, installed BEFORE browser activity.
   // Retain the actual protected post-test items; do not reset exposure, seed
   // mastery or fabricate an attempt to make an exhausted goal look complete.
@@ -1677,7 +1493,8 @@ test("phone explicit goal warns before teaching when only protected practice rem
     { id: "rich-check-binary-free-d2", format: "free", difficulty: 2 },
     { id: "rich-check-bitwise-free-d2", format: "free", difficulty: 2 },
   ]);
-  // A clearly synthetic, unopened probe container avoids the normal session
+  // A clearly synthetic, unopened plan-phase container (the goal is set at the
+  // plan, "Set goal") avoids the normal session
   // opener model (covered by the full journeys) and its queued usage write.
   // Install it AFTER the pristine asset guard, before any browser activity.
   // Every goal, probe, plan and refresh below still uses the actual routes;
@@ -1686,7 +1503,7 @@ test("phone explicit goal warns before teaching when only protected practice rem
   await queryRaw(
     `INSERT INTO sessions (id, user_id, mode, topic, offering_id, started_at, loop_state)
      VALUES ($1, $2, 'socratic', 'Synthetic unopened practice preflight fixture', 'rich-off-cs101-s26', now(), $3::jsonb)`,
-    [sessionId, USER_LOOP, JSON.stringify({ phase: "probe" })],
+    [sessionId, USER_LOOP, JSON.stringify({ phase: "plan" })],
   );
   const counts = async () => (await queryRaw(
     `SELECT
@@ -1735,20 +1552,21 @@ test("phone explicit goal warns before teaching when only protected practice rem
         remaining_target_node_ids: [bitwise], attempted_node_ids: [] },
     });
     await expect(phase).toHaveAttribute("data-phase", "teach");
-    await expect(page.getByTestId("loop-goal-summary")).toContainText(objective);
     const warning = page.getByTestId("loop-practice-unavailable");
     await expect(warning).toBeVisible();
-    for (const text of ["Fresh practice questions are unavailable", "Binary Numbers",
-      "source review does not assess or complete your goal", "Starting another session will not replenish"]) {
+    // one notice: the blocked practice and the goal's progress (PracticeGoalNotice)
+    for (const text of ["No new practice questions for", "Binary Numbers",
+      "does not assess or complete your goal", "Starting another session will not replenish"]) {
       await expect(warning).toContainText(text);
     }
     const progress = page.getByTestId("loop-goal-progress");
-    await expect(progress).toContainText("Your goal still needs prerequisite practice");
-    await expect(progress).toContainText("Prerequisites needing practice: Binary Numbers");
-    await expect(progress).toContainText("Goal concepts remaining: Bitwise Operators");
+    await expect(progress).toContainText("Your goal needs prerequisite practice first");
+    await expect(progress).toContainText("Practice first:");
+    await expect(progress).toContainText("Binary Numbers");
+    await expect(progress).toContainText("1 concept left in your goal");
+    await expect(progress).toContainText("Bitwise Operators"); // in the closed details, still in the DOM
     await expect(page.getByTestId("loop-plan-approve")).toHaveCount(0);
-    await expect(page.getByTestId("loop-teach-start")).toHaveCount(0);
-    await expect(page.getByTestId("loop-check-prompt")).toHaveCount(0);
+    await expect(liveCheck(page)).toHaveCount(0);
     expect(approvals).toBe(0);
     expect(checks).toBe(0); // availability was disclosed before a check request
     expect(modelPosts).toEqual([]);
@@ -1792,7 +1610,6 @@ test("phone explicit goal warns before teaching when only protected practice rem
 });
 
 test("independent prerequisite recovery unlocks a fresh goal plan requiring approval in the same session", async ({ browser }) => {
-  test.skip(loopOffLane, "loop path: default lane only");
   test.setTimeout(LOOP_JOURNEY_TIMEOUT_MS);
   await seedGoalContinuationItems("diagnostic");
   const P = await learningParams(["PROBE_SESSION_CAP", "LOOP_CHECKS_PER_CONCEPT"]);
@@ -1802,56 +1619,44 @@ test("independent prerequisite recovery unlocks a fresh goal plan requiring appr
   page.on("request", (request) => { if (new URL(request.url()).pathname === "/api/learn/loop/plan/approve") approvals += 1; });
   try {
     await page.setViewportSize({ width: 390, height: 844 });
-    await openLearn(page);
-    await expect(page.getByTestId("loop-set-goal")).toBeEnabled();
-    await page.getByTestId("loop-set-goal").click();
-    const editor = page.getByRole("form", { name: "Learning goal" });
-    const objective = "Understand bitwise operations after checking binary foundations";
-    await editor.getByTestId("loop-goal-text").fill(objective);
-    await editor.getByRole("checkbox", { name: "Bitwise Operators", exact: true }).check();
-    const goalResponse = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/learn/loop/goal");
-    await editor.getByTestId("loop-goal-save").click();
-    const goal = await (await goalResponse).json();
+    // A goal session on Bitwise Operators, started from its Learn link.
+    await startGoalSession(page, "rich-course-cs101", "Bitwise Operators", ["rich-node-loop-bitwise"]);
     const phase = page.getByTestId("loop-phase");
+    await expect(phase).toHaveAttribute("data-phase", "probe");
+    await expect(liveProbe(page)).toBeVisible(); // the first /probe/next materialises the session row
+    const startedId = await phase.getAttribute("data-session-id");
+    const [{ v: startedVersion }] = await queryRaw("SELECT (loop_state->>'goal_version')::int AS v FROM sessions WHERE id = $1", [startedId]) as { v: number }[];
+    const goal = { goal_version: Number(startedVersion) };
     let missedFoundation = false;
     let answered = 0;
     while (await phase.getAttribute("data-phase") === "probe" && answered < Number(P.PROBE_SESSION_CAP)) {
-      const probe = page.getByTestId("loop-probe-item");
-      await expect(page.getByTestId("loop-probe-submit")).toBeVisible();
+      const probe = liveProbe(page);
+      await expect(probe).toBeVisible();
       const hash = await probe.getAttribute("data-question-hash");
       const difficulty = Number(await probe.getAttribute("data-difficulty"));
       const foundation = (await probe.textContent())?.includes("Binary Numbers") === true;
       const miss = foundation && difficulty === 3 && !missedFoundation;
-      await page.getByTestId("loop-probe-input").fill(miss ? WORKING_ATTEMPT : GRADER_CORRECT_TOKEN);
-      await page.getByTestId("loop-probe-submit").click();
+      await sendInComposer(page, miss ? WORKING_ATTEMPT : GRADER_CORRECT_TOKEN);
       answered += 1;
       if (miss) missedFoundation = true;
       await expect.poll(async () => (await phase.getAttribute("data-phase")) !== "probe" ||
-        await page.getByTestId("loop-probe-reference").isVisible() ||
         (await showsAnotherItem(probe, hash))).toBe(true);
-      if (await page.getByTestId("loop-probe-reference").isVisible()) {
-        expect(miss).toBe(true);
-        await page.getByTestId("loop-probe-next").click();
-        await expect.poll(async () => (await phase.getAttribute("data-phase")) !== "probe" ||
-          (await showsAnotherItem(probe, hash))).toBe(true);
-      }
     }
     expect(missedFoundation).toBe(true);
     await expect(phase).toHaveAttribute("data-phase", "plan");
-    await expect(page.getByTestId("loop-plan-concept-rich-node-loop-binary")).toContainText("Prerequisite for your goal");
-    await expect(page.getByTestId("loop-plan-concept-rich-node-loop-bitwise")).toHaveCount(0);
-    await expect(page.getByTestId("loop-plan-concept-rich-node-loop-twos")).toHaveCount(0);
+    await expect(page.getByTestId("tutor-plan-pill-rich-node-loop-binary")).toBeVisible();
+    await expect(page.getByTestId("tutor-plan-pill-rich-node-loop-bitwise")).toHaveCount(0);
+    await expect(page.getByTestId("tutor-plan-pill-rich-node-loop-twos")).toHaveCount(0);
     // Add fresh authored questions, never evidence. Only actual grader/writer
     // responses below may establish the independent recovery needed to unlock.
     await seedGoalContinuationItems("practice");
     const sessionId = await phase.getAttribute("data-session-id");
-    await page.getByTestId("loop-plan-approve").click();
-    await expect(phase).toHaveAttribute("data-phase", "teach");
     await firstTeachTurn(page);
     const hashes: string[] = [];
     for (const expectedFormat of ["free", "teachback"]) {
+      await skipSelfExplain(page);
       await page.getByTestId("loop-check-me").click();
-      const check = page.getByTestId("loop-check-prompt");
+      const check = liveCheck(page);
       await expect(check).toBeVisible();
       await expect(check).toHaveAttribute("data-format", expectedFormat);
       const hash = await check.getAttribute("data-question-hash");
@@ -1859,8 +1664,7 @@ test("independent prerequisite recovery unlocks a fresh goal plan requiring appr
       const rows = await queryRaw("SELECT difficulty FROM check_items WHERE question_hash = $1", [hash]);
       expect(Number(rows[0].difficulty)).toBe(3);
       hashes.push(hash!);
-      await page.getByTestId("loop-attempt-input").fill(GRADER_CORRECT_TOKEN);
-      await page.getByTestId("loop-attempt-submit").click();
+      await sendInComposer(page, GRADER_CORRECT_TOKEN);
       await expect(phase).toHaveAttribute("data-phase", "feedback");
       await expect(page.getByTestId("tutor-stop")).toHaveCount(0);
     }
@@ -1872,22 +1676,22 @@ test("independent prerequisite recovery unlocks a fresh goal plan requiring appr
     expect(first).toMatchObject({ same_session_recheck: true, independent: false, difficulty: 3 });
     expect(second).toMatchObject({ same_session_recheck: false, independent: true, max_rung: 0, previously_seen: false, difficulty: 3 });
     const continued = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/learn/loop/check/next");
+    await skipSelfExplain(page);
     await page.getByTestId("loop-check-me").click();
     expect(await (await continued).json()).toMatchObject({ phase: "plan", plan_done: false, goal_progress: { status: "continue_available" } });
-    await expect(page.getByTestId("loop-plan-concept-rich-node-loop-bitwise")).toContainText("Your selected goal");
-    await expect(page.getByTestId("loop-plan-concept-rich-node-loop-binary")).toHaveCount(0);
-    await expect(page.getByTestId("loop-plan-concept-rich-node-loop-twos")).toHaveCount(0);
+    await expect(page.getByTestId("tutor-plan-pill-rich-node-loop-bitwise")).toBeVisible();
+    await expect(page.getByTestId("tutor-plan-pill-rich-node-loop-binary")).toHaveCount(0);
+    await expect(page.getByTestId("tutor-plan-pill-rich-node-loop-twos")).toHaveCount(0);
     expect(approvals).toBe(1); // a fresh frontier never silently approves itself
     await page.reload();
     await expect(phase).toHaveAttribute("data-session-id", sessionId!);
-    await expect(page.getByTestId("loop-goal-summary")).toContainText(objective);
-    await expect(page.getByTestId("loop-plan-concept-rich-node-loop-bitwise")).toBeVisible();
+    await expect(page.getByTestId("tutor-plan-pill-rich-node-loop-bitwise")).toBeVisible();
     const approved = page.waitForRequest((request) => new URL(request.url()).pathname === "/api/learn/loop/plan/approve");
-    await page.getByTestId("loop-plan-approve").click();
-    expect((await approved).postDataJSON()).toMatchObject({ goal_version: goal.goal_version, concept_ids: ["rich-node-loop-bitwise"] });
-    await expect(phase).toHaveAttribute("data-phase", "teach");
-    await expect(page.getByTestId("loop-teach-start")).toContainText("Bitwise Operators");
+    const taught = page.waitForRequest((request) => new URL(request.url()).pathname === "/api/learn/loop/chat/stream");
     await firstTeachTurn(page);
+    expect((await approved).postDataJSON()).toMatchObject({ goal_version: goal.goal_version, concept_ids: ["rich-node-loop-bitwise"] });
+    // Start this plan sends the first teach message on the plan's first concept.
+    expect((await taught).postDataJSON()).toMatchObject({ message: "Teach me about Bitwise Operators." });
     await expect(page.getByTestId("tutor-stop")).toHaveCount(0);
     const [active] = await queryRaw("SELECT loop_state->>'concept' AS concept FROM sessions WHERE id = $1 AND user_id = $2", [sessionId, USER_LOOP]);
     expect(active.concept).toBe("rich-node-loop-bitwise");
@@ -1896,7 +1700,6 @@ test("independent prerequisite recovery unlocks a fresh goal plan requiring appr
 });
 
 test("a new goal session respects an earlier helped prerequisite miss even when its check-in omits that prerequisite", async ({ browser }) => {
-  test.skip(loopOffLane, "loop path: default lane only");
   test.setTimeout(LOOP_JOURNEY_TIMEOUT_MS);
   // Entirely synthetic inputs, installed before activity. Every subsequent
   // attempt, hint, grade, posterior and session transition uses real app routes.
@@ -1919,49 +1722,34 @@ test("a new goal session respects an earlier helped prerequisite miss even when 
   const { context, page } = await signIn(browser, USER_LOOP, "Lou Loop");
   const phase = page.getByTestId("loop-phase");
 
-  async function setTargets(names: string[], text: string) {
-    await expect(page.getByTestId("loop-set-goal")).toBeEnabled();
-    await page.getByTestId("loop-set-goal").click();
-    const editor = page.getByRole("form", { name: "Learning goal" });
-    await editor.getByTestId("loop-goal-text").fill(text);
-    // New sessions begin coursewide, so selection order is the explicit order
-    // confirmed by this learner. Do not rely on alphabetical graph ordering.
-    for (const name of names) await editor.getByRole("checkbox", { name, exact: true }).check();
-    const response = page.waitForResponse((r) => new URL(r.url()).pathname === "/api/learn/loop/goal");
-    await editor.getByTestId("loop-goal-save").click();
-    const saved = await response;
-    expect(saved.status()).toBe(200);
-    const goal = await saved.json();
-    await expect(editor).toBeHidden();
-    await expect(page.getByTestId("loop-goal-summary")).toContainText(text);
-    return goal;
+  /** A goal session on `ids`, in that order, from its Learn link (the goal
+   *  editor is offered only at the plan): the explicit order the learner chose. */
+  async function setTargets(ids: string[]) {
+    const started = page.waitForResponse((r) => new URL(r.url()).pathname === "/api/learn/loop/start-session");
+    await startGoalSession(page, "rich-course-cs101", "Goal session", ids);
+    expect((await started).status()).toBe(200);
+    await expect(phase).toHaveAttribute("data-phase", "probe");
+    await expect(liveProbe(page)).toBeVisible(); // the first /probe/next materialises the session row
+    const sid = await phase.getAttribute("data-session-id");
+    const [{ v }] = await queryRaw("SELECT (loop_state->>'goal_version')::int AS v FROM sessions WHERE id = $1", [sid]) as { v: number }[];
+    return { target_node_ids: ids, goal_version: Number(v) };
   }
 
   async function completeCheckIn(correct: boolean) {
-    const item = page.getByTestId("loop-probe-item");
+    const item = liveProbe(page);
     let answered = 0;
     while (await phase.getAttribute("data-phase") === "probe" && answered < Number(P.PROBE_SESSION_CAP)) {
-      await expect(page.getByTestId("loop-probe-submit")).toBeVisible();
+      await expect(item).toBeVisible();
       const hash = await item.getAttribute("data-question-hash");
       const result = page.waitForResponse((r) => new URL(r.url()).pathname === "/api/learn/loop/probe/answer");
-      if (correct) {
-        await page.getByTestId("loop-probe-input").fill(GRADER_CORRECT_TOKEN);
-        await page.getByTestId("loop-probe-submit").click();
-      } else {
-        await page.getByTestId("loop-probe-idk").click();
-      }
+      if (correct) await sendInComposer(page, GRADER_CORRECT_TOKEN);
+      else await item.getByTestId("loop-probe-idk").click();
       const graded = await result;
       expect(graded.status()).toBe(200);
       expect(await graded.json()).toMatchObject({ graded: true, correct });
       answered += 1;
       await expect.poll(async () => await phase.getAttribute("data-phase") !== "probe" ||
-        await page.getByTestId("loop-probe-reference").isVisible() ||
         await showsAnotherItem(item, hash)).toBe(true);
-      if (await page.getByTestId("loop-probe-reference").isVisible()) {
-        await page.getByTestId("loop-probe-next").click();
-        await expect.poll(async () => await phase.getAttribute("data-phase") !== "probe" ||
-          await showsAnotherItem(item, hash)).toBe(true);
-      }
     }
     expect(answered).toBeGreaterThan(0);
     await expect(phase).toHaveAttribute("data-phase", "plan");
@@ -1969,21 +1757,19 @@ test("a new goal session respects an earlier helped prerequisite miss even when 
 
   try {
     await page.setViewportSize({ width: 390, height: 844 });
-    await openLearn(page);
-    await setTargets(["Binary Numbers"], "Check binary foundations first");
+    await setTargets([binary]);
     await completeCheckIn(true);
-    await expect(page.getByTestId(`loop-plan-concept-${binary}`)).toBeVisible();
-    await expect(page.getByTestId(`loop-plan-concept-${bitwise}`)).toHaveCount(0);
+    await expect(page.getByTestId(`tutor-plan-pill-${binary}`)).toBeVisible();
+    await expect(page.getByTestId(`tutor-plan-pill-${bitwise}`)).toHaveCount(0);
     // Add questions only, using the existing sanctioned asset fixture at the
     // real plan. No new learner state, releases or history are installed.
     await seedGoalContinuationItems("practice");
-    await page.getByTestId("loop-plan-approve").click();
-    await expect(phase).toHaveAttribute("data-phase", "teach");
     await firstTeachTurn(page);
     const firstSession = await phase.getAttribute("data-session-id");
     expect(firstSession).toBeTruthy();
+    await skipSelfExplain(page);
     await page.getByTestId("loop-check-me").click();
-    const check = page.getByTestId("loop-check-prompt");
+    const check = liveCheck(page);
     await expect(check).toBeVisible();
     await expect(check).toHaveAttribute("data-format", "free");
     const hash = await check.getAttribute("data-question-hash");
@@ -1994,7 +1780,7 @@ test("a new goal session respects an earlier helped prerequisite miss even when 
     // Earn each actual rung with new work and normal server dwell gates. Poll
     // denials only; once a rung grants, wait for its real hint action to finish.
     for (const rung of [1, 2]) {
-      await page.getByTestId("loop-attempt-input").fill(`${WORKING_ATTEMPT}; revision ${rung}`);
+      await typeInComposer(page, `${WORKING_ATTEMPT}; revision ${rung}`);
       const button = page.getByTestId("loop-hint-button");
       const hintActions: Response[] = [];
       const captureHintAction = (response: Response) => {
@@ -2028,14 +1814,15 @@ test("a new goal session respects an earlier helped prerequisite miss even when 
         await expect(check).toHaveAttribute("data-question-hash", hash!);
         // H1 may use the asset's deterministic source anchor and H2 its hint
         // question. Assert the actual served response, not a generic model body.
-        await expect(page.getByTestId("loop-hint-reply")).toHaveText(served.reply);
+        // The hint ladder labels the latest step ("Hint 1.", "Hint 2.") before its text.
+        await expect(liveCheckCard(page).getByTestId("loop-hint-reply")).toContainText(`Hint ${rung}.`);
+        await expect(liveCheckCard(page).getByTestId("loop-hint-reply")).toContainText(served.reply.trim());
       } finally {
         page.off("response", captureHintAction);
       }
     }
     const submitted = page.waitForResponse((r) => new URL(r.url()).pathname === "/api/learn/loop/check/answer/stream");
-    await page.getByTestId("loop-attempt-input").fill(WORKING_ATTEMPT);
-    await page.getByTestId("loop-attempt-submit").click();
+    await sendInComposer(page, WORKING_ATTEMPT);
     expect((await submitted).status()).toBe(200);
     await expect(phase).toHaveAttribute("data-phase", "feedback");
     await expect(page.getByTestId("tutor-stop")).toHaveCount(0);
@@ -2053,9 +1840,8 @@ test("a new goal session respects an earlier helped prerequisite miss even when 
     expect(Number(failure.p_known)).toBeGreaterThan(Number(P.BKT_PROFICIENT));
     await page.getByTestId("loop-close-button").click();
     await expect(phase).toHaveAttribute("data-phase", "close");
-    await page.getByTestId("loop-new-session").click();
-    await page.getByTestId("loop-start-guided").click(); // wireframe T1: the home's CTA starts it
-    await expect(phase).toHaveAttribute("data-phase", "probe");
+    // A new goal session from the Learn link (the first one is closed).
+    const goal = await setTargets([bitwise, twos, placeValue]);
     await expect.poll(async () => {
       const id = await phase.getAttribute("data-session-id");
       return !!id && id !== firstSession;
@@ -2063,9 +1849,6 @@ test("a new goal session respects an earlier helped prerequisite miss even when 
     const secondSession = await phase.getAttribute("data-session-id");
     expect(secondSession).toBeTruthy();
     expect(secondSession).not.toBe(firstSession);
-    const objective = "Work toward bitwise and two's complement with place value review";
-    const goal = await setTargets(["Bitwise Operators", "Two's Complement", "Binary Place Value"], objective);
-    expect(goal.goal.target_node_ids).toEqual([bitwise, twos, placeValue]);
     await completeCheckIn(false);
 
     // This fresh check-in cannot itself explain the prerequisite block: none
@@ -2075,7 +1858,7 @@ test("a new goal session respects an earlier helped prerequisite miss even when 
     })}`);
     expect(current.status()).toBe(200);
     const plan = await current.json();
-    expect(plan.goal).toEqual(goal.goal);
+    expect(plan.goal).toMatchObject({ target_node_ids: goal.target_node_ids });
     expect(plan.goal_version).toBe(goal.goal_version);
     // The full goal scope still honestly lists the prerequisite as untested;
     // it is absent from the three served strands, not erased from the scope.
@@ -2091,13 +1874,12 @@ test("a new goal session respects an earlier helped prerequisite miss even when 
     expect(Number(stillHigh.p_known)).toBeGreaterThan(Number(P.BKT_PROFICIENT));
     expect(plan.concepts.map((c: { node_id: string }) => c.node_id)).not.toContain(bitwise);
     expect(plan.goal_progress.unresolved_prerequisite_ids).toContain(binary);
-    await expect(page.getByTestId(`loop-plan-concept-${binary}`)).toContainText("Prerequisite for your goal");
-    await expect(page.getByTestId(`loop-plan-concept-${bitwise}`)).toHaveCount(0);
+    await expect(page.getByTestId(`tutor-plan-pill-${binary}`)).toBeVisible();
+    await expect(page.getByTestId(`tutor-plan-pill-${bitwise}`)).toHaveCount(0);
     await page.reload();
     await expect(phase).toHaveAttribute("data-session-id", secondSession!);
-    await expect(page.getByTestId("loop-goal-summary")).toContainText(objective);
-    await expect(page.getByTestId(`loop-plan-concept-${binary}`)).toBeVisible();
-    await expect(page.getByTestId(`loop-plan-concept-${bitwise}`)).toHaveCount(0);
+    await expect(page.getByTestId(`tutor-plan-pill-${binary}`)).toBeVisible();
+    await expect(page.getByTestId(`tutor-plan-pill-${bitwise}`)).toHaveCount(0);
     // Neither closing nor opening another session erased the immutable miss.
     const rows = await queryRaw("SELECT planning_observation FROM node_mastery_events WHERE node_id = $1 AND question_hash = $2 AND event_type = 'evidence'", [binary, hash]);
     expect(rows).toHaveLength(1);
@@ -2155,27 +1937,33 @@ async function resumeBeatSession(page: Page, sessionId: string) {
 
 /** Check me → the pose the server activated, rendered as the check card. */
 async function poseCheck(page: Page): Promise<BeatPose> {
+  await skipSelfExplain(page);
   const next = page.waitForResponse((r) => new URL(r.url()).pathname === "/api/learn/loop/check/next");
+  await skipSelfExplain(page);
   await page.getByTestId("loop-check-me").click();
   const res = await next;
   expect(res.status()).toBe(200);
   const pose = (await res.json()).check as BeatPose | null;
   expect(pose, "a check is posed").toBeTruthy();
-  const card = page.getByTestId("loop-check-prompt");
+  const card = liveCheck(page);
   await expect(card).toHaveAttribute("data-question-hash", pose!.question_hash);
   await expect(card).toHaveAttribute("data-format", pose!.format);
   // spec §13 A122: a novice's first item on a concept opens on its worked example
-  if (pose!.worked_first) await expect(page.getByTestId("loop-hint-reply")).toBeVisible();
+  if (pose!.worked_first) await expect(liveCheckCard(page).getByTestId("loop-hint-reply")).toBeVisible();
   return pose!;
 }
 
-/** Submit the open check and wait for its graded feedback turn. */
-async function submitGraded(page: Page) {
+/** Submit the open check and wait for its graded feedback turn: a written
+ *  answer (`written`) is sent from the composer, a multiple-choice one with
+ *  the card's Submit. */
+async function submitGraded(page: Page, written?: string) {
   const graded = await markLoopStream(page, "/api/learn/loop/check/answer/stream");
   const submitted = page.waitForRequest((r) => new URL(r.url()).pathname === "/api/learn/loop/check/answer/stream");
-  await page.getByTestId("loop-attempt-submit").click();
+  if (written === undefined) await page.getByTestId("loop-attempt-submit").click();
+  else await sendInComposer(page, written);
   const body = JSON.parse((await submitted).postData() ?? "{}") as Record<string, unknown>;
-  const result = await expectCompletedLoopTurn(page, graded, [LOOP_FEEDBACK_BODY, LOOP_FEEDBACK_QUESTION]);
+  // the feedback's body (its question is dropped when the turn poses the next check)
+  const result = await expectCompletedLoopTurn(page, graded, [LOOP_FEEDBACK_BODY]);
   expect(result.graded).toBe(true);
   expect(result.unavailable).toBe(false);
   expect(result.refused).toBe(false);
@@ -2204,7 +1992,6 @@ async function userTurns(sessionId: string): Promise<{ raw: string[]; plain: str
  *  is the only thing that closes the segment: after check 1 the concept stays,
  *  after the graded close beat the cursor moves to the plan's next concept. */
 test("W1.3 close beat: the segment's last check is a generative item over a servable mc_reason, and only the graded check closes the segment", async ({ browser }) => {
-  test.skip(loopOffLane, "loop path: default lane only");
   test.setTimeout(LOOP_JOURNEY_TIMEOUT_MS);
   const P = await learningParams(["LOOP_CHECKS_PER_CONCEPT"]);
   // The seed's F1 → F2 walk is shaped for a two-check segment.
@@ -2219,8 +2006,7 @@ test("W1.3 close beat: the segment's last check is a generative item over a serv
     const first = await poseCheck(page);
     expect(first.question_hash).toBe(F1);
     expect(first.format).toBe("free");
-    await page.getByTestId("loop-attempt-input").fill(`working: ${GRADER_CORRECT_TOKEN}`);
-    await submitGraded(page);
+    await submitGraded(page, `working: ${GRADER_CORRECT_TOKEN}`);
     // One graded check is not the segment's close: the concept stays.
     let { state } = await beatState(seeded.session_id);
     expect(state.concept).toBe(seeded.node_id);
@@ -2233,13 +2019,13 @@ test("W1.3 close beat: the segment's last check is a generative item over a serv
     expect(close.question_hash).toBe(F2);
     expect(close.format).toBe("free");
     expect(close.question_hash).not.toBe(M);
-    await expect(page.getByTestId("loop-attempt-input")).toBeVisible();
+    // a written check: answered in the composer, no options on the card
+    await expect(page.getByTestId("tutor-input")).toHaveAttribute("placeholder", "Type your answer…");
     await expect(page.getByTestId("loop-attempt-options")).toHaveCount(0);
     ({ state } = await beatState(seeded.session_id));
     expect(state.concept).toBe(seeded.node_id); // posing the close beat closes nothing
     expect(Object.keys(state.steps ?? {})).not.toContain(M);
-    await page.getByTestId("loop-attempt-input").fill(`working: ${GRADER_CORRECT_TOKEN}`);
-    await submitGraded(page);
+    await submitGraded(page, `working: ${GRADER_CORRECT_TOKEN}`);
 
     // The graded close beat closes the segment: the cursor moves on.
     ({ state } = await beatState(seeded.session_id));
@@ -2264,10 +2050,10 @@ test("W1.3 close beat: the segment's last check is a generative item over a serv
  *  (steps[F].reasoning_encrypted, nested AES-GCM bound to the session) and
  *  never grades it — it carries the grader's correct token, the answer does
  *  not, and the check grades not yet. Check 2 (M, the close beat with no
- *  generative item left): the graded one-sentence reason is required before
- *  Submit, and a `reasoning` field a client adds anyway is dropped. */
-test("W2.3 reason-before-submit: a free check is the answer alone, client reasoning is sealed and never evidence; mc_reason needs its reason before Submit", async ({ browser }) => {
-  test.skip(loopOffLane, "loop path: default lane only");
+ *  generative item left): the design's multiple-choice card is the option
+ *  and Submit (no reason field) — graded on the option alone — and a
+ *  `reasoning` field a client adds anyway is dropped. */
+test("W2.3 reason-before-submit: a free check is the answer alone, client reasoning is sealed and never evidence; mc_reason is graded on its option alone", async ({ browser }) => {
   test.setTimeout(LOOP_JOURNEY_TIMEOUT_MS);
   const seeded = (await seedCheckBeats("reason")) as BeatSession & { mc_correct_text: string };
   const { F, M } = seeded.hashes;
@@ -2280,12 +2066,14 @@ test("W2.3 reason-before-submit: a free check is the answer alone, client reason
     // Check 1 (free): no reasoning box; the answer alone is sent.
     const free = await poseCheck(page);
     expect(free.question_hash).toBe(F);
-    const submit = page.getByTestId("loop-attempt-submit");
+    // the written answer is typed in the composer: no box, no Submit on the card
+    const send = page.getByTestId("tutor-send");
     await expect(page.getByTestId("loop-attempt-reasoning")).toHaveCount(0);
     await expect(page.getByTestId("loop-attempt-reason")).toHaveCount(0);
-    await expect(submit).toBeDisabled();
-    await page.getByTestId("loop-attempt-input").fill(WORKING_ATTEMPT);
-    await expect(submit).toBeEnabled();
+    await expect(page.getByTestId("loop-attempt-submit")).toHaveCount(0);
+    await expect(send).toBeDisabled();
+    await typeInComposer(page, WORKING_ATTEMPT);
+    await expect(send).toBeEnabled();
     const evidenceBefore = await evidenceCount(USER_LOOP);
     // A client that adds W2.3's reasoning: the server's contract still holds.
     // The UI's own body is read here, before the route adds the field
@@ -2296,7 +2084,7 @@ test("W2.3 reason-before-submit: a free check is the answer alone, client reason
       uiBody = body;
       await route.continue({ postData: JSON.stringify({ ...body, reasoning }) });
     });
-    await submitGraded(page);
+    await submitGraded(page, WORKING_ATTEMPT);
     await page.unroute("**/api/learn/loop/check/answer/stream");
     expect(uiBody).toMatchObject({ question_hash: F, answer: WORKING_ATTEMPT, idk: false });
     expect(uiBody).not.toHaveProperty("reasoning"); // what the UI itself sent
@@ -2327,19 +2115,13 @@ test("W2.3 reason-before-submit: a free check is the answer alone, client reason
     expect(mc.question_hash).toBe(M);
     expect(mc.format).toBe("mc_reason");
     await expect(page.getByTestId("loop-attempt-reasoning")).toHaveCount(0);
-    await expect(page.getByTestId("loop-attempt-input")).toHaveCount(0);
-    const reasonBox = page.getByTestId("loop-attempt-reason");
-    await expect(reasonBox).toBeVisible();
+    await expect(page.getByTestId("loop-attempt-reason")).toHaveCount(0); // the design has no reason field
+    const submit = page.getByTestId("loop-attempt-submit");
     await expect(submit).toBeDisabled();
     const letter = mc.options?.find((o) => o.text === seeded.mc_correct_text)?.letter;
     expect(letter, JSON.stringify(mc.options)).toBeTruthy();
     await page.getByTestId(`loop-attempt-option-${letter}`).click();
     await expect(page.getByTestId(`loop-attempt-option-${letter}`)).toHaveAttribute("aria-checked", "true");
-    await expect(submit).toBeDisabled(); // K02: an option without its reason
-    await reasonBox.fill("   ");
-    await expect(submit).toBeDisabled(); // a blank reason is no reason
-    const reason = `${GRADER_CORRECT_TOKEN} it scales each update step`;
-    await reasonBox.fill(reason);
     await expect(submit).toBeEnabled();
     // A client that sends the optional field on mc_reason anyway: the server drops it.
     const injected = "injected reasoning the server must drop";
@@ -2352,34 +2134,31 @@ test("W2.3 reason-before-submit: a free check is the answer alone, client reason
     const mcBody = await submitGraded(page);
     await page.unroute("**/api/learn/loop/check/answer/stream");
     expect(injectedSent).toBe(true);
-    expect(mcBody).toMatchObject({ question_hash: M, option: letter, reason });
+    expect(mcBody).toMatchObject({ question_hash: M, option: letter });
+    // graded on the option alone: the right option is credited with no reason
     expect(await evidenceOn(M)).toEqual([{ correct: true }]);
     const after = await beatState(sessionId);
     expect(after.state.steps?.[M]?.last_verdict).toBe("correct");
     expect(after.state.steps?.[M]).not.toHaveProperty("reasoning_encrypted");
     expect(after.raw).not.toContain(injected);
-    expect(after.raw).not.toContain(reason);
-    // The graded reason is the submission's own text: stored encrypted in the transcript.
+    // The pick is the submission's own text, stored encrypted in the transcript.
     turns = await userTurns(sessionId);
-    const chose = turns.plain.indexOf(`(${letter}) ${reason}`);
+    const chose = turns.plain.indexOf(`(${letter})`);
     expect(chose, JSON.stringify(turns.plain)).toBeGreaterThan(answered);
-    expect(turns.raw[chose]).not.toContain(reason);
     for (const text of turns.plain) expect(text).not.toContain(injected);
   } finally {
     await context.close();
   }
 });
 
-/** W3.1 / W3.1b (plan dependency block): a goal on Bitwise Operators scopes the
- *  plan to it and its prerequisite Binary Numbers (the rich seed's
- *  prerequisite edge binary → bitwise), so GET /plan's prereq_edges is
- *  non-empty by construction. The plan card's "How these connect" lists exactly
- *  those edges, one row per edge, as structure only (names and an arrow — no
- *  mastery); the session panel's twin is hidden while the plan is up and shows
- *  the same rows once the plan is approved. Wide viewport: the rail is
- *  wide-screen only. */
-test("W3.1 plan dependencies: the plan card and, after approve, the session panel list the goal plan's prerequisite edges", async ({ browser }) => {
-  test.skip(loopOffLane, "loop path: default lane only");
+/** W3.1 (plan dependencies): a goal on Bitwise Operators scopes the plan to it
+ *  and its prerequisite Binary Numbers (the rich seed's prerequisite edge
+ *  binary → bitwise), so GET /plan's prereq_edges is non-empty by construction.
+ *  The rebuilt plan card (PlanV2) has no separate dependency block: a planned
+ *  concept whose prerequisite comes earlier in today's plan says so in its own
+ *  label ("New, after Binary Numbers"). Once the plan is approved, the session
+ *  panel (the artifacts pane, wide screens only) holds today's plan. */
+test("W3.1 plan dependencies: GET /plan carries the goal plan's prerequisite edges, the plan lists the prerequisite first, and the session panel holds the approved plan", async ({ browser }) => {
   test.setTimeout(LOOP_JOURNEY_TIMEOUT_MS);
   const P = await learningParams(["PROBE_SESSION_CAP"]);
   const binary = "rich-node-loop-binary";
@@ -2387,59 +2166,37 @@ test("W3.1 plan dependencies: the plan card and, after approve, the session pane
   const { context, page } = await signIn(browser, USER_LOOP, "Lou Loop");
   try {
     await page.setViewportSize({ width: 1440, height: 900 });
-    await openLearn(page);
+    // A goal session on Bitwise Operators, from its Learn link.
+    await startGoalSession(page, "rich-course-cs101", "Bitwise Operators", [bitwise]);
     const phase = page.getByTestId("loop-phase");
-    await expect(page.getByTestId("loop-set-goal")).toBeEnabled();
-    await page.getByTestId("loop-set-goal").click();
-    const editor = page.getByRole("form", { name: "Learning goal" });
-    await editor.getByRole("textbox", { name: /Your goal in your own words/ }).fill("Use bitwise operators on binary numbers");
-    await editor.getByRole("checkbox", { name: "Bitwise Operators", exact: true }).check();
-    const goalSaved = page.waitForResponse((r) => r.url().includes("/api/learn/loop/goal") && r.request().method() === "POST");
-    await editor.getByTestId("loop-goal-save").click();
-    expect((await goalSaved).status()).toBe(200);
+    await expect(phase).toHaveAttribute("data-phase", "probe");
 
     // The check-in, answered "I don't know" (the phone goal journey's walk).
     const planRead = page.waitForResponse((r) => new URL(r.url()).pathname === "/api/learn/loop/plan" && r.request().method() === "GET");
-    let answered = 0;
-    while ((await phase.getAttribute("data-phase")) === "probe" && answered < Number(P.PROBE_SESSION_CAP)) {
-      await expect(page.getByTestId("loop-probe-idk")).toBeVisible();
-      await page.getByTestId("loop-probe-idk").click();
-      answered += 1;
-      await expect.poll(async () => (await phase.getAttribute("data-phase")) !== "probe" || await page.getByTestId("loop-probe-reference").isVisible()).toBe(true);
-      if (await page.getByTestId("loop-probe-next").isVisible()) await page.getByTestId("loop-probe-next").click();
-      await expect.poll(async () => (await phase.getAttribute("data-phase")) !== "probe" || await page.getByTestId("loop-probe-idk").isVisible()).toBe(true);
-    }
+    await idkThroughCheckIn(page, Number(P.PROBE_SESSION_CAP));
     await expect(phase).toHaveAttribute("data-phase", "plan");
     const plan = (await (await planRead).json()) as {
-      concepts: { node_id: string }[];
+      concepts: { node_id: string; kind: string }[];
       prereq_edges: { prerequisite: string; dependent: string }[];
     };
     // The edges are the student's own prerequisite edges, oriented (prerequisite, dependent).
     expect(plan.prereq_edges).toEqual([{ prerequisite: binary, dependent: bitwise }]);
     expect(plan.concepts.map((c) => c.node_id)).toContain(binary);
 
-    // The plan card: one row per edge, structure only.
-    const deps = page.getByTestId("loop-plan-deps");
-    await expect(deps).toBeVisible();
-    await expect(deps).toContainText("How these connect");
-    const rows = deps.locator("[data-testid^='loop-plan-dep-']");
-    await expect(rows).toHaveCount(1);
-    const row = page.getByTestId(`loop-plan-dep-${binary}-${bitwise}`);
-    await expect(row).toHaveText("Binary Numbers → Bitwise Operators");
-    await expect(row).toHaveAttribute("aria-label", "Binary Numbers is a prerequisite for Bitwise Operators");
-    expect(await deps.textContent()).not.toMatch(/\d|%|mastery|known/i);
-    // The rail's twin waits while the plan is up (the rail plan is hidden).
-    await expect(page.getByTestId("loop-rail")).toBeVisible();
-    await expect(page.getByTestId("session-plan-deps")).toHaveCount(0);
+    // The plan (the header's pills and the plan open in the artifacts pane)
+    // lists the prerequisite, before its dependent when both are planned.
+    await expect(page.getByTestId(`tutor-plan-pill-${binary}`)).toBeVisible();
+    const pane = page.getByTestId("artifact-pane");
+    await expect(pane.getByTestId("artifact-plan")).toBeVisible();
+    await expect(pane.getByTestId(`artifact-plan-${binary}`)).toBeVisible();
+    const order = plan.concepts.map((c) => c.node_id);
+    if (order.includes(bitwise)) expect(order.indexOf(binary)).toBeLessThan(order.indexOf(bitwise));
 
     await page.getByTestId("loop-plan-approve").click();
     await expect(phase).toHaveAttribute("data-phase", "teach");
-    await expect(page.getByTestId("loop-plan-deps")).toHaveCount(0);
-    const railDeps = page.getByTestId("loop-rail").getByTestId("session-plan-deps");
-    await expect(railDeps).toBeVisible();
-    await expect(railDeps.locator("[data-testid^='session-plan-dep-']")).toHaveCount(1);
-    await expect(page.getByTestId(`session-plan-dep-${binary}-${bitwise}`)).toHaveText("Binary Numbers → Bitwise Operators");
-    expect(await railDeps.textContent()).not.toMatch(/\d|%|mastery|known/i);
+    // The session panel: the artifacts pane still holds today's plan.
+    await expect(pane).toBeVisible();
+    await expect(pane.getByTestId(`artifact-plan-${binary}`)).toBeVisible();
   } finally {
     await context.close();
   }
