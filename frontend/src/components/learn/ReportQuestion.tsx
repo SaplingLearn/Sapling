@@ -1,7 +1,6 @@
 "use client";
 // "Report this question" (learning-loop spec §13 A113; GitHub #695). The loop's
-// check card (LoopLearn) and Study's review queue (DueQueue) render it while the
-// `item_reports` flag is on. A check item's key comes from a classmate's upload
+// check card (LoopLearn) and Study's review queue (DueQueue) render it. A check item's key comes from a classmate's upload
 // and no instructor reviews it, so a student can say what is wrong with one —
 // a reason from this short list, never free text (the server stores enums only).
 // The parent sends the report and moves the student on; this control only asks

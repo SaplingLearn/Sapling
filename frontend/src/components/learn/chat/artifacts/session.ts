@@ -1,9 +1,9 @@
-// The session's own artifacts (`tutor_chat`), built from what the session
+// The session's own artifacts, built from what the session
 // panel already reads: the plan and its cursor, each concept's measured
 // skill, where each planned concept started (`/plan`'s `starting`), the map,
 // and the course's materials. Pure: LoopLearn's state in, artifacts out.
 import type { LoopPanelConcept, LoopPlanStarting } from "@/lib/api";
-import type { Artifact, ConceptRow } from "./model";
+import type { Artifact, ConceptRow, SummaryStats } from "./model";
 
 export type SessionArtifactsInput = {
   plan: readonly LoopPanelConcept[] | null;
@@ -16,7 +16,12 @@ export type SessionArtifactsInput = {
   /** The session has wrapped up: the summary joins the plan. */
   closed: boolean;
   hasMap: boolean;
-  materials: readonly { id: string; file_name: string; category?: string | null }[] | null;
+  materials: readonly { id: string; file_name: string; category?: string | null; page_count?: number | null;
+    summary?: string | null; concept_notes?: { name: string; description?: string | null }[] | null }[] | null;
+  /** The wrap-up's close (POST /loop/close): its readouts (`stats`), the
+   *  if-then plan (`close.if_then`) and its one-paragraph summary. Optional:
+   *  without it the summary shows the rows and the fixed "Next time" line. */
+  close?: { stats?: { graded_checks: number; right_first_time: number; hints_used: number } | null; close?: { if_then?: string; summary?: string } | null } | null;
 };
 
 /** The plan's rows: before the concept being taught are done, it is now, the rest next. */
@@ -32,6 +37,18 @@ export function planRows(input: Pick<SessionArtifactsInput, "plan" | "currentNod
   }));
 }
 
+/** The summary's parts the close carries; absent ones are left out. */
+export function closeParts(close: SessionArtifactsInput["close"]): { stats?: SummaryStats; nextTime?: string; recap?: string } {
+  const out: { stats?: SummaryStats; nextTime?: string; recap?: string } = {};
+  const st = close?.stats;
+  if (st) out.stats = { graded: st.graded_checks, firstTime: st.right_first_time, hints: st.hints_used };
+  const ifThen = close?.close?.if_then?.trim();
+  if (ifThen) out.nextTime = ifThen;
+  const recap = close?.close?.summary?.trim();
+  if (recap) out.recap = recap;
+  return out;
+}
+
 export function sessionArtifacts(input: SessionArtifactsInput): Artifact[] {
   const out: Artifact[] = [];
   const rows = planRows(input);
@@ -39,9 +56,10 @@ export function sessionArtifacts(input: SessionArtifactsInput): Artifact[] {
   if (input.closed && input.starting.length > 0 && rows.length > 0) {
     const start = new Map(input.starting.map((s) => [s.node_id, s.p_known]));
     const moved = rows.filter((r) => start.has(r.id)).map((r) => ({ ...r, start: start.get(r.id) ?? null }));
-    if (moved.length > 0) out.push({ kind: "summary", id: "summary", title: "Session summary", rows: moved, ladder: input.ladder });
+    if (moved.length > 0) out.push({ kind: "summary", id: "summary", title: "Session summary", rows: moved, ladder: input.ladder, ...closeParts(input.close) });
   }
   if (input.hasMap) out.push({ kind: "map", id: "map", title: "Concept map" });
-  for (const m of input.materials ?? []) out.push({ kind: "material", id: `material:${m.id}`, title: m.file_name, category: m.category ?? null });
+  for (const m of input.materials ?? []) out.push({ kind: "material", id: `material:${m.id}`, title: m.file_name, category: m.category ?? null, pages: m.page_count ?? null,
+    summary: m.summary ?? null, concepts: m.concept_notes ?? null });
   return out;
 }

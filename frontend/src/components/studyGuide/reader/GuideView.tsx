@@ -39,6 +39,8 @@ export interface GuideViewProps {
   onToggleRead: (sectionId: string) => void;
   onSave: () => void;
   onFeedback: (feedback: Feedback) => void;
+  /** Inside the Tutor's artifacts pane (GuideReader's `embedded`). */
+  embedded?: boolean;
 }
 
 interface ArticleProps extends Pick<GuideViewProps, "guide" | "onToggleRead" | "onSave" | "onFeedback"> {
@@ -76,7 +78,7 @@ function Article({ guide, phases, days, generating, onToggleRead, onSave, onFeed
 }
 
 /** A loaded guide: the article, the rail, and the generation that fills them. */
-export function GuideView({ userId, guide, mode, today, update, onToggleRead, onSave, onFeedback }: GuideViewProps) {
+export function GuideView({ userId, guide, mode, today, update, onToggleRead, onSave, onFeedback, embedded = false }: GuideViewProps) {
   const generation = useGeneration(userId, guide.id, guide.status, update);
   const block = useBlockRegenerate(userId, guide.id, update);
   const tutor = useTutorHandoff(userId, guide.course_id);
@@ -91,6 +93,7 @@ export function GuideView({ userId, guide, mode, today, update, onToggleRead, on
     regenerateBlock: block.regenerate,
     askTutor: tutor.ask,
     tutorBusy: tutor.busy,
+    embedded,
   };
   // A generation that ended with nothing written leaves no guide to draw:
   // the error and its Retry are the page.

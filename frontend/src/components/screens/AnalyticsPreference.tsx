@@ -1,23 +1,15 @@
 "use client";
+/** Settings → Your Data: the product-analytics switch (moved out of
+ *  Settings.tsx to keep that file under its size ceiling). */
 import React from "react";
 import Link from "next/link";
-import { motion, type Variants } from "framer-motion";
 import {
   getAnalyticsState,
   getServerAnalyticsState,
   subscribeAnalytics,
   type AnalyticsState,
 } from "@/lib/analytics";
-import { useMotionPresets, type MotionPreset } from "@/lib/motion";
-import { Toggle } from "./SettingsToggle";
-import styles from "./AnalyticsPreference.module.css";
-
-/** A lib/motion preset as variants: spreading its target objects straight
- *  onto a motion element fails framer 11's prop types (TS2590), variants do not. */
-function presetVariants(p: MotionPreset) {
-  const variants: Variants = { initial: p.initial, animate: p.animate, exit: p.exit };
-  return { variants, initial: "initial", animate: "animate", exit: "exit", transition: p.transition } as const;
-}
+import { Switch } from "@/components/ui/Switch";
 
 /** The status line under the analytics switch, per state — what is actually true. */
 const ANALYTICS_NOTES: Record<AnalyticsState, string> = {
@@ -64,16 +56,15 @@ export function AnalyticsPreference({
   );
   const on = state === "on" || state === "on_browser_blocked" || state === "on_not_running";
   const loaded = state !== "unknown" && state !== "unreadable";
-  const m = useMotionPresets();
 
   return (
-    <div className={`card ${styles.card}`} data-testid="settings-analytics">
-      <div className={styles.row}>
+    <div className="card p-(--pad-lg) mt-4" data-testid="settings-analytics">
+      <div className="flex justify-between items-start gap-5">
         <div>
-          <div className={styles.title} id="settings-analytics-label">
+          <div className="font-semibold mb-1" id="settings-analytics-label">
             Product analytics
           </div>
-          <div className={styles.body}>
+          <div className="text-sm text-text-dim">
             Share how you use Sapling with PostHog, our analytics provider, so we can see what to
             improve: the app pages you view (with basic browser and device details, but not your IP
             address), actions you take (like starting a quiz, messaging the
@@ -82,24 +73,18 @@ export function AnalyticsPreference({
             never your name or email, and never what you type or the text of your notes, documents,
             messages or AI replies. Turning it off stops all of this within about a minute.{" "}
             {/* Underlined: a link inside running text must not rely on colour alone (WCAG 1.4.1). */}
-            <Link href="/privacy" className={styles.link}>Privacy Policy</Link>
+            <Link href="/privacy" className="text-accent underline">Privacy Policy</Link>
           </div>
-          {/* Re-keyed per state: a new status line fades in, so the change is seen. */}
-          <motion.div
-            key={state}
-            {...presetVariants(m.fade)}
-            className={styles.note}
-            data-testid="settings-analytics-note"
-          >
+          <div className="text-xs text-text-muted mt-1.5" data-testid="settings-analytics-note">
             {ANALYTICS_NOTES[state]}
             {state === "unreadable" && (
               <>
                 {" "}
                 <button
                   type="button"
+                  className="btn btn--sm ml-1"
                   data-testid="settings-analytics-reload"
                   onClick={onReload}
-                  className={`btn btn--sm ${styles.noteAction}`}
                 >
                   Try again
                 </button>
@@ -110,23 +95,23 @@ export function AnalyticsPreference({
                 {" "}
                 <button
                   type="button"
+                  className="btn btn--sm ml-1"
                   data-testid="settings-analytics-retry"
                   disabled={saving}
                   onClick={onRetry}
-                  className={`btn btn--sm ${styles.noteAction}`}
                 >
                   Retry saving
                 </button>
               </>
             )}
-          </motion.div>
+          </div>
         </div>
-        <Toggle
-          on={on}
+        <Switch
+          checked={on}
           onChange={onChange}
           disabled={!loaded || saving}
-          ariaLabelledBy="settings-analytics-label"
-          testId="settings-analytics-toggle"
+          label="Product analytics"
+          testid="settings-analytics-toggle"
         />
       </div>
     </div>

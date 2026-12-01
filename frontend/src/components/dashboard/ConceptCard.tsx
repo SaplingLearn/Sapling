@@ -25,7 +25,6 @@ import { formatMasteryDelta, TIER_META } from "../graph/concept/conceptModel";
 import { useAddConcept, useConceptActions, type ConceptHistory } from "../graph/concept/useConceptActions";
 import { useRouter } from "next/navigation";
 import { useFlag } from "@/context/FlagsContext";
-import { LEARNING_LOOP_FLAG } from "@/lib/learningLoopFlag";
 import { graphUsesSkill, tierWord } from "@/lib/levels";
 import { treeNodeActions, type TreeNodeAction } from "@/lib/treeNodeActions";
 
@@ -177,8 +176,8 @@ const ACTION_ICON: Record<TreeNodeAction["key"], string> = {
   guide: "doc",
 };
 
-/** The card's study actions (`lib/treeNodeActions`, W8.2): Learn this and
- *  Quick quiz; with the learning loop on, Teach, Quiz, Cards and Guide. Teach
+/** The card's study actions (`lib/treeNodeActions`, W8.2): Learn, Quiz,
+ *  Cards and Guide. Teach
  *  and Quiz go through the card's own handlers, so a quiz comes back to this
  *  card; Cards and Guide follow their links. Hidden destinations (hide_quiz,
  *  hide_study) are left out. */
@@ -187,10 +186,9 @@ function CardActions({ node, actions }: {
   actions: ReturnType<typeof useConceptActions>;
 }) {
   const router = useRouter();
-  const loopOn = useFlag(LEARNING_LOOP_FLAG) === "on";
   const quizShown = useFlag("hide_quiz") !== "on";
   const studyShown = useFlag("hide_study") !== "on";
-  const list = treeNodeActions(node, { loopOn, quizShown, studyShown });
+  const list = treeNodeActions(node, { quizShown, studyShown });
   const run = (a: TreeNodeAction) => {
     if (a.key === "teach") actions.onLearn(node);
     else if (a.key === "quiz") actions.onQuiz(node);

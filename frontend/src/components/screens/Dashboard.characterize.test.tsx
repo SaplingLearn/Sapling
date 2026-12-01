@@ -26,7 +26,6 @@ vi.mock("@/context/UserContext", () => ({
   useUser: () => ({ userId: "u1", userReady: true, userName: "Ada Lovelace" }),
 }));
 
-// W8.7: Learn-next source flips when learning_loop + quiz_concept_plan are on.
 const flagState = vi.hoisted(() => ({ flags: {} as Record<string, string> }));
 vi.mock("@/context/FlagsContext", async (original) => ({
   ...await original<typeof import("@/context/FlagsContext")>(),
@@ -57,9 +56,8 @@ vi.mock("../ManageCoursesModal", () => ({
 }));
 vi.mock("../Skeleton", () => ({ DashboardSkeleton: () => <div data-testid="stub-skeleton" /> }));
 vi.mock("../MiniStat", () => ({
-  // The value is a node (an AnimatedNumber) since #866.
-  MiniStat: ({ label, value, sub }: { label: string; value: React.ReactNode; sub?: string }) => (
-    <div data-testid={`stub-ministat-${label}`}>{value}{`|${sub ?? ""}`}</div>
+  MiniStat: ({ label, value, sub }: { label: string; value: number; sub?: string }) => (
+    <div data-testid={`stub-ministat-${label}`}>{`${value}|${sub ?? ""}`}</div>
   ),
 }));
 vi.mock("../Icon", () => ({ Icon: () => null }));
@@ -77,10 +75,6 @@ vi.mock("@/lib/studyApi", () => ({
   getStudyNext: vi.fn(),
   getStudyDaily: vi.fn(),
   setStudyDailyGoal: vi.fn(),
-}));
-// LearnNextCard probes loop status when a row names node_id + course_id (#866 K05).
-vi.mock("@/components/learn/useLoopStatus", () => ({
-  useLoopStatus: () => ({ status: true, retry: () => {} }),
 }));
 
 import { Dashboard } from "./Dashboard";
@@ -260,7 +254,8 @@ describe("Dashboard load → screen", () => {
     expect(chip).toHaveClass("chip--info");
   });
 
-  it("shows up to three Learn next recommendations and opens the tutor on one", async () => {
+  it("learner-next failing, shows up to three of the graph's recommendations and opens the tutor on one", async () => {
+    vi.mocked(getStudyNext).mockRejectedValue(new Error("503"));
     vi.mocked(getRecommendations).mockResolvedValue({
       recommendations: [
         { concept_name: "Graphs & Trees", reason: "builds on Recursion" },
@@ -279,14 +274,14 @@ describe("Dashboard load → screen", () => {
   });
 
   it("a failed recommendations fetch is swallowed: the rest of the dashboard renders", async () => {
+    vi.mocked(getStudyNext).mockRejectedValue(new Error("503"));
     vi.mocked(getRecommendations).mockRejectedValue(new Error("recs down"));
     render(<Dashboard />);
     expect(await screen.findByText("Nothing suggested yet — start a session.")).toBeInTheDocument();
     expect(screen.queryByText("Couldn't load dashboard")).toBeNull();
   });
 
-  it("with learning_loop + quiz_concept_plan, Learn next follows learner-next due/ready", async () => {
-    flagState.flags = { learning_loop: "on", quiz_concept_plan: "on" };
+  it("Learn next follows learner-next due/ready", async () => {
     const planned = (node_id: string, concept_name: string, reason: "due" | "ready") => ({
       node_id, concept_name, course_id: "c-CS-101", reason, p_known: 0.4, band: "develop" as const,
       due_at: reason === "due" ? "2026-03-01T00:00:00Z" : null, open_misconceptions: 0,
@@ -309,8 +304,7 @@ describe("Dashboard load → screen", () => {
     expect(href).toContain("course=c-CS-101");
   });
 
-  it("with the flags on but study next failing, Learn next falls back to the graph recommendations", async () => {
-    flagState.flags = { learning_loop: "on", quiz_concept_plan: "on" };
+  it("with study next failing, Learn next falls back to the graph recommendations", async () => {
     vi.mocked(getStudyNext).mockRejectedValue(new Error("503"));
     vi.mocked(getRecommendations).mockResolvedValue({
       recommendations: [{ concept_name: "Legacy Rec" }],
@@ -320,16 +314,6 @@ describe("Dashboard load → screen", () => {
     expect(getStudyNext).toHaveBeenCalledWith("u1");
   });
 
-  it("never asks study next while learning_loop or quiz_concept_plan is off", async () => {
-    flagState.flags = { learning_loop: "on" }; // plan sibling still off
-    vi.mocked(getRecommendations).mockResolvedValue({
-      recommendations: [{ concept_name: "Legacy Rec" }],
-    });
-    render(<Dashboard />);
-    expect(await screen.findByText("Legacy Rec")).toBeInTheDocument();
-    expect(getStudyNext).not.toHaveBeenCalled();
-    expect(getRecommendations).toHaveBeenCalled();
-  });
 });
 
 describe("Dashboard loading + error branches", () => {
@@ -418,7 +402,7 @@ describe("Dashboard legacy (topnav) wiring", () => {
 
     fireEvent.pointerEnter(chips[2]);
     expect(mainGraph().focusCourseId).toBe("c-C");
-    expect(chips[2]).toHaveAttribute("data-lit", "true");
+    expect(chips[2]).toHaveTwStyle({ fontWeight: "600" });
     fireEvent.pointerLeave(chips[2]);
     expect(mainGraph().focusCourseId).toBe("c-B");
 
@@ -535,16 +519,15 @@ describe("Dashboard sidebar layout", () => {
     expect(screen.queryByText("My courses")).toBeNull();
   });
 
-  it("Today's plan quizzes the graph's weakest concept with the learner-next flags off", async () => {
+  it("Today's plan quizzes the graph's weakest concept when learner-next fails", async () => {
     layoutState.pref = "sidebar";
+    vi.mocked(getStudyNext).mockRejectedValue(new Error("503"));
     render(<Dashboard />);
     expect(await screen.findByTestId("dashboard-plan-quiz")).toHaveTextContent("Quiz: Recursion");
-    expect(getStudyNext).not.toHaveBeenCalled();
   });
 
-  it("Today's plan quizzes learner-next's first concept with learning_loop + quiz_concept_plan on", async () => {
+  it("Today's plan quizzes learner-next's first concept", async () => {
     layoutState.pref = "sidebar";
-    flagState.flags = { learning_loop: "on", quiz_concept_plan: "on" };
     vi.mocked(getStudyNext).mockResolvedValue({
       due: [],
       misconceptions: [],

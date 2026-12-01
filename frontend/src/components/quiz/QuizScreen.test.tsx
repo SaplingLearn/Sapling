@@ -14,7 +14,6 @@ import React from "react";
 import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AnswerResult, GenerateResult, SubmitResult } from "@/lib/quiz/types";
-import { __resetLoopStatusMemoForTests } from "../learn/useLoopStatus";
 
 // ── next/navigation ────────────────────────────────────────────────────────
 let searchParams = new URLSearchParams();
@@ -40,6 +39,8 @@ const quizApi = vi.hoisted(() => ({
   getAttempt: vi.fn(),
   listAttempts: vi.fn(),
   describeConcept: vi.fn(),
+  // No learner-model plan: the home keeps the graph's tier ranking.
+  getQuizPlan: vi.fn(async () => { throw new Error("no plan"); }),
 }));
 vi.mock("@/lib/quiz/api", () => quizApi);
 
@@ -47,7 +48,6 @@ const coreApi = vi.hoisted(() => ({
   getCourses: vi.fn(),
   getGraph: vi.fn(),
   fetchGamificationMe: vi.fn(),
-  getLoopStatus: vi.fn(),
 }));
 vi.mock("@/lib/api", async importActual => {
   const actual = await importActual<typeof import("@/lib/api")>();
@@ -120,8 +120,6 @@ const realReplaceState = window.history.replaceState.bind(window.history);
 const realPushState = window.history.pushState.bind(window.history);
 
 beforeEach(() => {
-  // A probe answer from an earlier test would be reused (#866 K46).
-  __resetLoopStatusMemoForTests();
   // Put jsdom where the student actually is. `exit` reads
   // `window.location.pathname` to tell "same route" from "real navigation", so a
   // test left on jsdom's default "/" would exercise the wrong branch. Done
@@ -182,7 +180,6 @@ beforeEach(() => {
   coreApi.getCourses.mockResolvedValue({ courses: COURSES });
   coreApi.getGraph.mockResolvedValue({ nodes: NODES, edges: [], stats: {} });
   coreApi.fetchGamificationMe.mockRejectedValue(new Error("not under test"));
-  coreApi.getLoopStatus.mockResolvedValue({ active: false });
 });
 
 afterEach(() => {
@@ -333,20 +330,12 @@ describe("QuizScreen — the stated confidence follows the learning loop (#866 K
     await screen.findByTestId("quiz-answer-option-A", undefined, { timeout: 3000 });
   }
 
-  it("asks nothing while the loop is off for the student: the pre-loop question screen", async () => {
-    await openFirstQuestion();
-    await waitFor(() => expect(coreApi.getLoopStatus).toHaveBeenCalledWith("u1"));
-    expect(screen.queryByTestId("quiz-confidence")).toBeNull();
-  });
-
-  it("asks 'How sure are you?' while the loop is on", async () => {
-    coreApi.getLoopStatus.mockResolvedValue({ active: true });
+  it("asks 'How sure are you?'", async () => {
     await openFirstQuestion();
     expect(await screen.findByTestId("quiz-confidence")).toBeTruthy();
   });
 
-  it("W7.4: SessionTop and A132 confidence coexist when the loop is on", async () => {
-    coreApi.getLoopStatus.mockResolvedValue({ active: true });
+  it("W7.4: SessionTop and A132 confidence coexist", async () => {
     await openFirstQuestion();
     const top = await screen.findByTestId("quiz-session-top");
     const confidence = await screen.findByTestId("quiz-confidence");

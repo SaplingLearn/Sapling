@@ -44,10 +44,6 @@
     overflow-wrap: anywhere;
   }
 
-  .planItem {
-    flex-wrap: wrap;
-  }
-
   .sessionStrip {
     flex-shrink: 0;
     padding: var(--sp-5) var(--sp-8) !important;
@@ -122,38 +118,17 @@
 }
 
 .scopeSummary {
-  padding: var(--sp-5) var(--tutor-gutter);
+  padding: var(--sp-5) var(--tutor-gutter, var(--sp-16));
   color: var(--text-dim);
   border-bottom: 1px solid var(--border);
   font-size: var(--fs-md);
   overflow-wrap: anywhere;
 }
 
-.diagnosis {
-  padding: var(--sp-5) var(--sp-6);
-  background: var(--bg-soft);
-  border-radius: var(--r-md);
-  overflow-wrap: anywhere;
-}
-
-.diagnosisList {
-  margin: var(--sp-4) 0 0;
-  padding-left: var(--sp-9);
-  display: flex;
-  flex-direction: column;
-  gap: var(--sp-5);
-  font-size: var(--fs-sm);
-}
-
 @media (max-width: 767px) {
   .scopeEditor { padding: var(--sp-8); }
   .scopeCard { padding: var(--sp-8); }
-  .scopeSummary { padding: var(--sp-4) var(--sp-8); }
-}
-
-/* ── The loop's own pieces (moved out of LoopLearn.tsx's inline styles) ── */
-.selfCenter {
-  align-self: center;
+  .scopeSummary { padding-block: var(--sp-4); }
 }
 
 /* A column that takes the rest of its column: the conversation, a phase's body. */
@@ -165,40 +140,18 @@
   flex-direction: column;
 }
 
-.chatHeader {
-  display: flex;
-  flex-direction: column;
-  gap: var(--sp-5);
-}
-
-/* A status line under the check card (a close that must wait, a saved
-   explanation): it arrives with a short fade, as it is announced. */
-.statusNote {
-  font-size: var(--fs-md);
-  color: var(--text-muted);
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  .statusNote {
-    animation: loop-note-in var(--dur) var(--ease-out);
-  }
-}
-
 @keyframes loop-note-in {
   from { opacity: 0; }
 }
 
 /* A centred card's heading and copy (an error, no course, the saved-grade recovery). */
 .cardTitle {
-  /* Between the scale's 18 and 22: the stand-in card's own heading size. */
-  --card-title-size: 20px;
   margin: 0 0 var(--sp-3);
-  font-size: var(--card-title-size);
+  font-size: var(--fs-2xl);
 }
 
 .cardTitleLg {
   margin-bottom: var(--sp-4);
-  font-size: var(--fs-2xl);
 }
 
 .cardText {
@@ -226,11 +179,6 @@
   min-height: var(--tap-min);
   max-width: 100%;
   white-space: normal;
-}
-
-.railEmpty {
-  font-size: var(--fs-sm);
-  color: var(--text-muted);
 }
 
 /* The learner chip above the conversation when the session panel is hidden,

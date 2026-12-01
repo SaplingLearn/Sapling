@@ -43,7 +43,7 @@ const meta = {
     docs: {
       description: {
         component:
-          "A centred modal for a decision or a short form that blocks the page. Handles focus, Escape, the Tab trap and scroll lock. For a side panel use `Sheet`; for a custom overlay (a read-mostly list, say) build on `useOverlayBehaviour`. Never hand-build a `fixed inset-0` overlay.",
+          "A centred modal for a decision or a short form that blocks the page. Handles focus, Escape, the Tab trap and scroll lock. For a side panel use `Sheet`; for a read-mostly list use `PanelModal`; for a custom overlay build on `useOverlayBehaviour`. Never hand-build a `fixed inset-0` overlay.",
       },
     },
   },

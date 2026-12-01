@@ -3,7 +3,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { useMotionPresets } from "@/lib/motion";
-import type { LoopDiagnosis, LoopGoal, LoopGoalProgress } from "@/lib/api";
+import type { LoopGoal } from "@/lib/api";
 import type { GraphNode } from "@/lib/data";
 import styles from "./LoopLearn.module.css";
 import own from "./LearningScope.module.css";
@@ -25,21 +25,6 @@ export function ScopeSummary({ error, ready, goal, names, onRetry }: {
       {error ? <><span>Couldn&apos;t load your goal. </span>
         <button type="button" data-testid="loop-goal-retry" className={`btn btn--sm ${own.press}`} onClick={onRetry}>Try again</button></>
         : goal && <><strong>Goal: </strong>{goal.text || goal.target_node_ids.map((id) => names.get(id) ?? "Selected concept").join(", ")}</>}
-    </div>
-  );
-}
-
-/** Where a goal session stands once its planned practice is done. */
-export function GoalProgressNote({ progress, names }: { progress: LoopGoalProgress; names: Map<string, string> }) {
-  return (
-    <div data-testid="loop-goal-progress" role="status" className={styles.scopeSummary}>
-      {progress.status === "continue_available"
-        ? "The next step toward your goal is ready to review. Approve the new plan before continuing."
-        : progress.status === "needs_more_practice"
-          ? "Your goal still needs prerequisite practice. Review source material; more practice is needed before the goal can continue."
-          : "You finished the practice planned for this session. This does not establish mastery; check what you retain after time away."}
-      {progress.unresolved_prerequisite_ids.length > 0 && <span> Prerequisites needing practice: {progress.unresolved_prerequisite_ids.map((id) => names.get(id) ?? "A prerequisite").join(", ")}.</span>}
-      {progress.remaining_target_node_ids.length > 0 && <span> Goal concepts remaining: {progress.remaining_target_node_ids.map((id) => names.get(id) ?? "A selected concept").join(", ")}.</span>}
     </div>
   );
 }
@@ -128,60 +113,5 @@ export function GoalEditor({ goal, nodes, busy, error, onSave, onCancel, loading
         </p>
       </form>
     </div>
-  );
-}
-
-// Plain words for the check-in's result (the redesign's banned-terms rule: no
-// "bounded", "independent", "observations" or "assessed" in student copy).
-const STOP_COPY: Record<string, string> = {
-  session_cap: "The check-in reached its question limit.",
-  per_skill_cap: "Some concepts reached their question limit.",
-  session_limit: "The check-in reached its question limit.",
-  skill_limit: "Some concepts reached their question limit.",
-  coverage_limit: "The check-in couldn't cover every concept.",
-  item_bank_exhausted: "Some concepts ran out of questions.",
-  no_items: "Some concepts don't have questions yet.",
-  no_check_items: "Some concepts don't have questions yet.",
-  novice_floor: "We'll start with the basics.",
-};
-
-const STATUS_COPY: Record<string, string> = {
-  bracketed: "Here's where you're starting. It's a first estimate and it changes as you practise.",
-  limited: "The check-in covered some concepts. The rest start from the beginning.",
-  in_progress: "The check-in is still going.",
-  not_assessed: "The check-in hasn't covered these concepts yet.",
-};
-const SKILL_COPY: Record<string, string> = {
-  bracketed: "found your starting level",
-  partial: "still finding your level",
-  above_range: "right even on the hardest questions",
-  below_range: "starting with the basics",
-  inconsistent: "mixed results so far",
-  untested: "not checked yet",
-};
-
-export function DiagnosisSummary({ diagnosis, names }: { diagnosis: LoopDiagnosis | null; names: Map<string, string> }) {
-  if (!diagnosis) return null;
-  return (
-    <section aria-label="What the check-in showed" data-testid="loop-diagnosis" className={styles.diagnosis}>
-      <h3 className={own.diagnosisTitle}>What the check-in showed</h3>
-      <p className={own.status}>{STATUS_COPY[diagnosis.status] ?? "The check-in is incomplete."}</p>
-      {diagnosis.stop_reason && STOP_COPY[diagnosis.stop_reason] && <p className={own.stop}>{STOP_COPY[diagnosis.stop_reason]}</p>}
-      {diagnosis.skills.length > 0 && (
-        <details className={own.details}>
-          <summary>By concept ({diagnosis.skills.length})</summary>
-          <ul className={styles.diagnosisList}>
-            {diagnosis.skills.map((skill) => (
-              <li key={skill.node_id} data-testid={`loop-diagnosis-${skill.node_id}`}>
-                <strong>{names.get(skill.node_id) ?? "Concept"}</strong>: {SKILL_COPY[skill.status] ?? "not clear yet"}
-                {skill.independent_observations > 0 && (
-                  <div>{skill.independent_correct} of {skill.independent_observations} right on your own</div>
-                )}
-              </li>
-            ))}
-          </ul>
-        </details>
-      )}
-    </section>
   );
 }

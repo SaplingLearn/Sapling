@@ -94,15 +94,8 @@ describe("treeGuideHref", () => {
 });
 
 describe("treeNodeActions", () => {
-  it("offers Learn this + Quick quiz when the loop is off", () => {
-    expect(treeNodeActions(concept, { loopOn: false, quizShown: true, studyShown: true }).map(a => a.key))
-      .toEqual(["teach", "quiz"]);
-    expect(treeNodeActions(concept, { loopOn: false, quizShown: true, studyShown: true }).map(a => a.label))
-      .toEqual(["Learn this", "Quick quiz"]);
-  });
-
-  it("adds Cards + Guide when learning_loop is on and Study is shown", () => {
-    const actions = treeNodeActions(concept, { loopOn: true, quizShown: true, studyShown: true });
+  it("offers Learn, Quiz, Cards and Guide when Study is shown", () => {
+    const actions = treeNodeActions(concept, { quizShown: true, studyShown: true });
     expect(actions.map(a => a.key)).toEqual(["teach", "quiz", "cards", "guide"]);
     expect(actions.map(a => a.label)).toEqual(["Learn", "Quiz", "Cards", "Guide"]);
     expect(actions.find(a => a.key === "cards")!.href).toBe(treeCardsHref(concept));
@@ -110,12 +103,12 @@ describe("treeNodeActions", () => {
   });
 
   it("hides Quiz under hide_quiz", () => {
-    expect(treeNodeActions(concept, { loopOn: true, quizShown: false, studyShown: true }).map(a => a.key))
+    expect(treeNodeActions(concept, { quizShown: false, studyShown: true }).map(a => a.key))
       .toEqual(["teach", "cards", "guide"]);
   });
 
   it("hides Cards and Guide when Study is hidden", () => {
-    expect(treeNodeActions(concept, { loopOn: true, quizShown: true, studyShown: false }).map(a => a.key))
+    expect(treeNodeActions(concept, { quizShown: true, studyShown: false }).map(a => a.key))
       .toEqual(["teach", "quiz"]);
   });
 });

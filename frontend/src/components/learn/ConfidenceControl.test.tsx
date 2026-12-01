@@ -2,18 +2,14 @@
 /**
  * ConfidenceControl (learning-loop spec §13 A127): the optional "How sure are
  * you?" control on the loop's check and probe cards and the review card.
- *   - a radio group labelled by its visible question, three levels in scale
+ *   - a radio group named "How sure?" (the design's seg), three levels in scale
  *     order, none chosen until the student chooses (a skip is absent);
  *   - one tab stop (the chosen level, else the first); the arrow keys move AND
  *     choose, wrapping, Home / End go to the ends; Space / Enter choose;
- *   - "Clear" takes a choice back (skipping stays possible) and keeps the
- *     keyboard in the group;
- *   - every level carries a visible focus ring (`.option:focus-visible`);
+ *   - clicking the chosen level again takes it back (skipping stays possible);
  *   - every testid comes from the caller's prefix.
  */
 import React from "react";
-import fs from "node:fs";
-import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -76,7 +72,6 @@ describe("ConfidenceControl", () => {
     screen.getByTestId("answer").focus();
     await userEvent.tab();
     expect(document.activeElement).toBe(option("fairly_sure"));
-    await userEvent.tab(); // past "Clear"
     await userEvent.tab();
     expect(document.activeElement).toBe(screen.getByTestId("submit"));
   });
@@ -117,15 +112,13 @@ describe("ConfidenceControl", () => {
     expect(checked()).toEqual(["sure"]);
   });
 
-  it("clears a choice back to none and keeps the keyboard in the group", async () => {
+  it("clicking the chosen level again takes it back (a skip stays possible)", async () => {
     const onChange = vi.fn();
     render(<Card onChange={onChange} />);
     await userEvent.click(option("guessing"));
-    await userEvent.click(screen.getByTestId("x-confidence-clear"));
+    await userEvent.click(option("guessing"));
     expect(onChange).toHaveBeenLastCalledWith(null);
     expect(checked()).toEqual([]);
-    expect(screen.queryByTestId("x-confidence-clear")).toBeNull();
-    expect(document.activeElement).toBe(option("guessing"));
   });
 
   it("is disabled while the card is busy", () => {
@@ -133,13 +126,9 @@ describe("ConfidenceControl", () => {
     for (const radio of screen.getAllByRole("radio")) expect((radio as HTMLButtonElement).disabled).toBe(true);
   });
 
-  it("draws a visible focus ring on every level", () => {
-    const css = fs.readFileSync(path.resolve(__dirname, "ConfidenceControl.module.css"), "utf8");
-    const rule = css.match(/\.option:focus-visible[^{]*\{([^}]*)\}/);
-    expect(rule).not.toBeNull();
-    expect(rule![1]).toMatch(/outline:\s*2px solid var\(--accent\)/);
-    expect(css).not.toMatch(/outline:\s*(none|0)\b/);
+  it("is the design's seg: label-micro levels, the group named \"How sure?\"", () => {
     render(<Card />);
-    for (const radio of screen.getAllByRole("radio")) expect(radio.className).toMatch(/option/);
+    expect(screen.getByTestId("x-confidence").className).toBe("seg");
+    for (const radio of screen.getAllByRole("radio")) expect(radio.className).toBe("seg__opt label-micro");
   });
 });

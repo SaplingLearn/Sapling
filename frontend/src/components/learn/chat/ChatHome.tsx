@@ -1,56 +1,65 @@
 "use client";
-// New session in the chat-first Tutor (`tutor_chat`): one centred column, the
-// greeting, one message box and the suggestions under it (the course page puts
-// its sections under them, `ChatCourse`). The suggestions are New session's own starts
-// (`intentsFor`); what is typed names the session and the check-in picks its
-// concepts, as a whole-course start does (prose never sets a goal's concepts).
-// Courses, sessions and reviews are the sidebar's, so they are not here again.
-import React, { useLayoutEffect, useRef } from "react";
+// New session in the chat-first Tutor (Chat.dc.html's first screen): the
+// greeting, one message box with the course it starts in, the starts under it
+// as pills, and the recent artifacts card. What is typed names the session and
+// the check-in picks its concepts, as a whole-course start does (prose never
+// sets a goal's concepts).
+import React, { useLayoutEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import type { LoopGoal } from "@/lib/api";
 import type { GraphNode } from "@/lib/data";
-import { useFlag } from "@/context/FlagsContext";
-import { intentsFor, usePrepare, type Intent } from "../tutor/NewSessionV2";
-import { MessageBox, Suggestions } from "./MessageBox";
+import { SidebarGlyph } from "../tutor/TutorIcons";
+import { intentsFor, usePrepare, type Intent } from "./intents";
+import { MessageBox, Suggestions, type BoxCourse } from "./MessageBox";
+import { cn } from "@/lib/cn";
+import { TUTOR_GUTTER } from "../tutor/gutter";
 
 export const CHAT_HOME_COPY = {
-  greeting: (name: string | null) => (name ? `What are we working on, ${name}?` : "What are we working on?"),
-  line: "Tell your tutor what's coming up or what you're stuck on. It checks where you are with a couple of questions, then you work through it together.",
-  placeholder: "e.g. recursion and linked lists for the midterm",
-  wrapsUp: (title: string) => `Starting wraps up your open session, ${title}.`,
+  greeting: (name: string | null, hour: number) => {
+    const part = hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
+    return name ? `${part}, ${name}` : part;
+  },
+  line: "Tell Clov what’s coming up, or what you’re stuck on. It asks a couple of quick questions, then you work through it together.",
+  placeholder: "What are we working on? e.g. recursion and the linked list stuff for the midterm",
+  showSessions: "Show sessions",
 };
 
+/** The design's back link (`.x-back`): Show sessions while the sidebar is hidden. */
+export function ShowSessions({ onClick }: { onClick: () => void }) {
+  return (
+    <button type="button" data-testid="tutor-sidebar-show" aria-label="Show tutor sidebar" onClick={onClick}
+      className="inline-flex cursor-pointer items-center gap-1 border-0 bg-transparent px-0 pt-0 pb-1 font-sans text-md text-text-muted hover:text-text">
+      <SidebarGlyph size={12} /> {CHAT_HOME_COPY.showSessions}
+    </button>
+  );
+}
+
 export function ChatHome({
-  firstName, courseName, courseCode, continueTitle, startWith, dueCount, dueHref, busy, closesCurrent,
-  onContinue, onStart, onStartWith, onGoal, courseId, nodes, onStartGoal, onAsk, onType, children,
+  firstName, course, startWith, dueCount, dueHref, busy, onStartWith, courseId, nodes, onStartGoal, onAsk, onType, onShowSide, children,
 }: {
   firstName: string | null;
-  courseName: string | null;
-  courseCode: string | null;
-  continueTitle: string | null;
+  /** The course the box starts in (its picker). */
+  course: BoxCourse | null;
   startWith: { id: string; name: string } | null;
   dueCount: number | null;
   dueHref: string | null;
   busy: boolean;
-  closesCurrent: string | null;
-  onContinue: () => void;
-  onStart: () => void;
   onStartWith: (concept: { id: string; name: string }) => void;
-  /** The goal editor; absent where there is none (the course page). */
-  onGoal?: () => void;
   courseId: string | null;
   nodes: readonly GraphNode[];
   onStartGoal: (topic: string, goal: LoopGoal) => void;
   onAsk?: () => void;
   /** What the student typed: starts a session named for it. */
   onType: (text: string) => void;
-  /** What sits under the box (the course page's sections). */
+  /** Present while the sidebar is hidden. */
+  onShowSide?: (() => void) | null;
+  /** What sits under the box (the recent artifacts). */
   children?: React.ReactNode;
 }) {
   const router = useRouter();
   const prep = usePrepare(courseId, nodes);
-  const askOn = useFlag("just_ask") === "on" && !!onAsk;
-  const intents = intentsFor({ prepare: prep, ask: askOn, continueTitle, startWith, courseName, dueCount, dueHref });
+  const [hour] = useState(() => new Date().getHours());
+  const intents = intentsFor({ prepare: prep, ask: !!onAsk, startWith, dueCount, dueHref });
   const heading = useRef<HTMLHeadingElement>(null);
   useLayoutEffect(() => {
     if (document.querySelector('[role="dialog"][aria-modal="true"]')) return;
@@ -58,23 +67,30 @@ export function ChatHome({
   }, []);
   const pick = (i: Intent) => {
     if (i.id === "prepare" && prep) onStartGoal(prep.plan.topic, prep.plan.goal);
-    else if (i.id === "continue") onContinue();
     else if (i.id === "concept" && startWith) onStartWith(startWith);
-    else if (i.id === "goal" && onGoal) onGoal();
     else if (i.id === "ask" && onAsk) onAsk();
     else if (i.id === "review" && dueHref) router.push(dueHref);
-    else onStart();
   };
   return (
-    <div className="mx-auto flex w-full max-w-[860px] flex-col gap-3.5 px-8 pt-16 pb-8" data-testid="chat-home">
-      <header className="flex flex-col items-center gap-2 text-center">
-        <h1 ref={heading} tabIndex={-1} className="h-serif m-0 text-[42px] focus:outline-none leading-[1.15] font-semibold tracking-[-0.02em]">{CHAT_HOME_COPY.greeting(firstName)}</h1>
-        <p className="body-serif m-0 max-w-[560px] text-base text-text-dim italic">{CHAT_HOME_COPY.line}</p>
+    <div className="flex min-h-0 flex-1 flex-col" data-testid="chat-home">
+      <header className={cn("flex shrink-0 justify-center bg-bg pt-16 pb-1.5 text-center", TUTOR_GUTTER)}>
+        <div className="flex w-full min-w-0 flex-col items-center">
+          {onShowSide && <ShowSessions onClick={onShowSide} />}
+          <h1 ref={heading} tabIndex={-1} className="h-serif m-0 max-w-full truncate text-6xl leading-[1.15] tracking-[-0.02em] focus:outline-none max-md:text-4xl">
+            {CHAT_HOME_COPY.greeting(firstName, hour)}
+          </h1>
+          <p className="body-serif mt-2 mb-0 max-w-[560px] text-base leading-[1.55] text-text-dim italic">{CHAT_HOME_COPY.line}</p>
+        </div>
       </header>
-      <MessageBox placeholder={CHAT_HOME_COPY.placeholder} busy={busy} onSend={onType} chip={courseCode} testId="chat-home-box" />
-      <Suggestions items={intents.filter((i) => (i.id !== "review" || !!dueHref) && (i.id !== "goal" || !!onGoal)).map((i) => ({ id: i.id, label: i.title, go: () => pick(i) }))} disabled={busy} center />
-      {closesCurrent && <p className="m-0 text-center text-md text-text-muted">{CHAT_HOME_COPY.wrapsUp(closesCurrent)}</p>}
-      {children}
+      <div className={cn("min-h-0 flex-1 overflow-y-auto pt-3.5 pb-10", TUTOR_GUTTER)}>
+        <div className="mx-auto flex max-w-[860px] flex-col gap-3.5">
+          <div className="flex flex-col gap-2">
+            <MessageBox placeholder={CHAT_HOME_COPY.placeholder} busy={busy} onSend={onType} course={course} testId="chat-home-box" />
+            <Suggestions items={intents.map((i) => ({ id: i.id, label: i.title, go: () => pick(i) }))} disabled={busy} center />
+          </div>
+          {children}
+        </div>
+      </div>
     </div>
   );
 }

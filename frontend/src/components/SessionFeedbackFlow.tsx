@@ -3,14 +3,14 @@
 import React, { useCallback, useState } from "react";
 import { submitFeedback } from "@/lib/api";
 import { useUser } from "@/context/UserContext";
-import { useOverlayBehaviour } from "@/components/Dialog";
+import Dialog from "@/components/Dialog";
 import { useToast } from "./ToastProvider";
 import { LONG_TEXT_MAX } from "@/lib/inputLimits";
 // Numeric scale — the brand's tone is "quiet library," not emoji reactions —
 // with its two ends labelled under it (shared with the Tutor's wrap-up).
 import { SessionRatingScale } from "./learn/SessionRatingScale";
 import { ChipPicker, FRICTION, HELPFULNESS, toggled } from "./sessionFeedbackOptions";
-import styles from "./FeedbackFlow.module.css";
+import { cn } from "@/lib/cn";
 
 /** The follow-up's steps: rating, what worked, friction, a note. */
 const STEPS = [0, 1, 2, 3];
@@ -73,38 +73,41 @@ export function SessionFeedbackFlow({ open, context, onClose }: SessionFeedbackF
     }
   };
 
-  // Dialog's modal engine (scroll lock, focus in and back out, Escape, the
-  // Tab trap) under this flow's own card.
-  const { panelRef, onKeyDown } = useOverlayBehaviour({ open, onClose: () => { if (!submitting) close(); } });
-
-  if (!open) return null;
-
   const canNext = step === 0 ? rating !== null : true;
 
   return (
-    <div className={styles.backdrop} onClick={() => !submitting && close()} onKeyDown={onKeyDown}>
-      <div ref={panelRef} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby="session-feedback-title" onClick={e => e.stopPropagation()} className={styles.card}>
-        <div className={styles.header}>
-          <div id="session-feedback-title" className={`h-serif ${styles.sessionTitle}`}>How was that session?</div>
+    <Dialog
+      open={open}
+      onClose={() => { if (!submitting) close(); }}
+      labelledBy="session-feedback-title"
+      width="440px"
+      zIndex={200}
+      showCloseButton={false}
+    >
+        <div className="flex justify-between items-center mb-3">
+          <div id="session-feedback-title" className="h-serif text-2xl">How was that session?</div>
           <button className="btn btn--ghost btn--sm" onClick={() => close()} aria-label="Close">×</button>
         </div>
 
         {context?.topic && (
-          <div className={styles.topic}>
-            on <span className={styles.topicName}>{context.topic}</span>
+          <div className="text-sm text-text-muted mb-4">
+            on <span className="text-text-dim">{context.topic}</span>
           </div>
         )}
 
-        <div className={styles.steps}>
+        <div className="flex gap-1.5 mb-5">
           {STEPS.map(i => (
-            <div key={i} className={styles.stepSegment} data-done={i <= step} />
+            <div
+              key={i}
+              className={cn("flex-1 h-1 rounded-[var(--r-full)]", i <= step ? "bg-accent" : "bg-bg-soft")}
+            />
           ))}
         </div>
 
-        <div key={step} className={styles.stepBody}>
+        <div>
           {step === 0 && (
             <div>
-              <div className={`label-micro ${styles.stepLabel}`}>How did it feel?</div>
+              <div className="label-micro mb-2">How did it feel?</div>
               <SessionRatingScale value={rating} onSelect={setRating} />
             </div>
           )}
@@ -129,20 +132,20 @@ export function SessionFeedbackFlow({ open, context, onClose }: SessionFeedbackF
 
           {step === 3 && (
             <div>
-              <div className={`label-micro ${styles.fieldLabel}`}>Anything else to add?</div>
+              <div className="label-micro mb-1.5">Anything else to add?</div>
               <textarea
                 value={comment}
                 maxLength={LONG_TEXT_MAX}
                 onChange={e => setComment(e.target.value)}
                 placeholder="Optional note…"
                 rows={4}
-                className={styles.textarea}
+                className="w-full py-2.5 px-3.5 text-md border border-border rounded-sm bg-bg-input [font-family:inherit] resize-y"
               />
             </div>
           )}
         </div>
 
-        <div className={`${styles.footer} ${styles.footerSplit}`}>
+        <div className="flex gap-2 justify-between mt-4.5">
           {step > 0 ? (
             <button className="btn" onClick={() => setStep(step - 1)} disabled={submitting}>Back</button>
           ) : (
@@ -158,7 +161,6 @@ export function SessionFeedbackFlow({ open, context, onClose }: SessionFeedbackF
             </button>
           )}
         </div>
-      </div>
-    </div>
+    </Dialog>
   );
 }

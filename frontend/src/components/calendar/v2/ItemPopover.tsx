@@ -25,7 +25,7 @@ export function ItemPopover({ item, anchor, userId, courses, today, googleConnec
   onClose: (how?: "outside") => void;
   /** Something was written: reload the calendar (and close on a delete). */
   onChanged: (closed: boolean) => void;
-  /** With `milestones` on: where an upcoming exam's Prepare goes. */
+  /** Where an upcoming exam's Prepare goes. */
   prepareHref?: string | null;
 }) {
   // Radix measures the anchor through a ref-shaped object.

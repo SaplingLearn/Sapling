@@ -4,8 +4,7 @@
  * renders an explicit "Interrupted" marker, and offers Retry. Nothing is
  * persisted server-side for such a turn (routes/learn.py persists only on
  * completion), so Retry re-dispatching the same turn is safe — that wiring
- * lives in Learn.tsx; this test pins the ChatPanel rendering contract the
- * streaming journey (frontend/e2e/streaming.spec.ts) anchors on:
+ * lives in LoopLearn.tsx; this test pins the ChatPanel rendering contract:
  *   - tutor-interrupted marker on interrupted bubbles only
  *   - tutor-retry only when a retryText + onRetry are present
  *   - the partial content stays visible (never blanked)
@@ -16,7 +15,6 @@ import { describe, it, expect, vi, afterEach } from "vitest";
 import { render, screen, cleanup, fireEvent } from "@testing-library/react";
 
 import { ChatPanel, tutorStepLabel, type ChatMsg } from "./ChatPanel";
-import styles from "./ChatPanel.module.css";
 import crisisFixture from "@/test-utils/crisisSupport.json";
 import { crisisSupportOf } from "@/lib/crisisSupport";
 import { MATERIALS_GROUNDED_HINT, MATERIALS_GROUNDED_LABEL } from "@/lib/loopTrustChrome";
@@ -128,20 +126,7 @@ describe("ChatPanel interrupted-turn treatment (ADR 0020)", () => {
 });
 
 describe("ChatPanel streaming status (ADR 0030)", () => {
-  it("shows what the tutor is doing in place of Thinking… before the first word", () => {
-    render(
-      <ChatPanel
-        messages={[]}
-        onSend={noop}
-        streamingText=""
-        streamingStatus="Searching your course materials…"
-      />,
-    );
-    expect(screen.getByText("Searching your course materials…")).toBeTruthy();
-    expect(screen.queryByText("Thinking…")).toBeNull();
-  });
-
-  it("falls back to Thinking… with no status, and hides the status once text arrives", () => {
+  it("shows Thinking… before the first word, and the text once it arrives", () => {
     const { rerender } = render(<ChatPanel messages={[]} onSend={noop} streamingText="" />);
     expect(screen.getByText("Thinking…")).toBeTruthy();
     rerender(
@@ -149,11 +134,10 @@ describe("ChatPanel streaming status (ADR 0030)", () => {
         messages={[]}
         onSend={noop}
         streamingText="The chain rule says"
-        streamingStatus="Searching your course materials…"
       />,
     );
     expect(screen.getByText("The chain rule says")).toBeTruthy();
-    expect(screen.queryByText("Searching your course materials…")).toBeNull();
+    expect(screen.queryByText("Thinking…")).toBeNull();
   });
 });
 
@@ -219,7 +203,7 @@ describe("ChatPanel — keyboard and screen reader (spec §13 A135)", () => {
     const row = screen.getByText("Why does it stop?");
     const wrapper = row.closest("[data-visually-hidden]") as HTMLElement;
     expect(wrapper).not.toBeNull();
-    expect(wrapper.className).toContain(styles.visuallyHidden);
+    expect(wrapper.className).toContain("sr-only");
     expect(screen.getByRole("log")).toContainElement(row);
     rerender(<ChatPanel messages={[msg("p", "Why does it stop?")]} onSend={noop} />);
     expect(screen.getByText("Why does it stop?")).toBe(row);
@@ -264,5 +248,17 @@ describe("ChatPanel — keyboard and screen reader (spec §13 A135)", () => {
       </>,
     );
     expect(screen.getByTestId("elsewhere")).toHaveFocus();
+  });
+});
+
+describe("ChatPanel composer", () => {
+  it("is described by what the parent names (the open question a written answer is typed for)", () => {
+    render(
+      <>
+        <p id="the-question">What stops the recursion?</p>
+        <ChatPanel messages={[]} onSend={vi.fn()} describedBy="the-question" />
+      </>,
+    );
+    expect(screen.getByTestId("tutor-input").getAttribute("aria-describedby")).toBe("the-question");
   });
 });

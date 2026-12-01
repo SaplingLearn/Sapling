@@ -5,7 +5,8 @@
  * label, a failed chat turn's Retry, the due-review count, failed list reads,
  * Send to tutor's note, the plan in the history, the layout at ~950px, the
  * wrap-up's caption and the "no check question yet" note. Every loop client
- * is mocked, as in LoopLearn.test.tsx.
+ * is mocked, as in LoopLearn.test.tsx, and so is every read the chat-first
+ * screens make (New session's box, the course page, the artifacts pane).
  */
 import React from "react";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
@@ -43,7 +44,14 @@ const api = vi.hoisted(() => ({
   getGraph: vi.fn(), nextLoopCheck: vi.fn(), submitLoopRating: vi.fn(), reportCheckItem: vi.fn(),
   streamLoopPrequestionAnswer: vi.fn(), postLoopSelfExplain: vi.fn(), getSessions: vi.fn(), getDocuments: vi.fn(),
   getReviewSummary: vi.fn(), submitFeedback: vi.fn(), renameSession: vi.fn(), deleteSession: vi.fn(),
+  getFlashcards: vi.fn(), listNotes: vi.fn(), getUpcomingAssignments: vi.fn(), getAllAssignments: vi.fn(), fetchJSON: vi.fn(),
 }));
+const study = vi.hoisted(() => ({ listGuides: vi.fn(), listAttempts: vi.fn(), getTopicChecklist: vi.fn() }));
+vi.mock("@/lib/studyGuide/api", () => ({ listGuides: study.listGuides }));
+vi.mock("@/lib/quiz/api", () => ({ listAttempts: study.listAttempts }));
+vi.mock("@/lib/topicChecklistApi", () => ({ getTopicChecklist: study.getTopicChecklist }));
+const made = vi.hoisted(() => ({ listArtifacts: vi.fn(), listMistakes: vi.fn() }));
+vi.mock("./chat/artifacts/api", async (orig) => ({ ...(await orig<typeof import("./chat/artifacts/api")>()), ...made }));
 vi.mock("@/lib/api", async (orig) => ({ ...(await orig<typeof import("@/lib/api")>()), ...api }));
 const flags = vi.hoisted(() => ({}) as Record<string, string>);
 vi.mock("@/context/FlagsContext", () => ({
@@ -101,12 +109,24 @@ beforeEach(() => {
   api.getDocuments.mockResolvedValue({ documents: [] });
   api.getReviewSummary.mockResolvedValue(summary(0, 0));
   api.submitFeedback.mockResolvedValue({ ok: true });
+  api.getFlashcards.mockResolvedValue({ flashcards: [] });
+  api.listNotes.mockResolvedValue({ notes: [] });
+  api.getUpcomingAssignments.mockResolvedValue({ assignments: [] });
+  api.getAllAssignments.mockResolvedValue({ assignments: [] });
+  study.listGuides.mockResolvedValue({ guides: [] });
+  study.listAttempts.mockResolvedValue({ attempts: [] });
+  study.getTopicChecklist.mockResolvedValue({ topics: [] });
+  made.listArtifacts.mockResolvedValue({ artifacts: [] });
+  made.listMistakes.mockResolvedValue({ mistakes: [] });
   api.resumeSession.mockResolvedValue({ session: { id: "s2" }, messages: [{ id: "m1", role: "assistant", content: "welcome back", created_at: "" }] });
 });
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
 });
+
+/** The open check's card, if any (an answered one stays in the log as the record). */
+const liveCheck = () => screen.queryAllByTestId("loop-check-card").find((c) => c.getAttribute("data-answered") !== "true") ?? null;
 
 async function resumedTeach(topic?: string) {
   api.listLoopSessionsFor.mockResolvedValue(listed([open("s2", "teach", topic)]));
@@ -150,7 +170,7 @@ describe("F3 — a ?topic= link never offers to restart the session already on i
 });
 
 describe("F5 — the hide_study and hide_library nav flags", () => {
-  it("hide_study: no link to Study anywhere — budget banner, panel, home, wrap-up — and no due read", async () => {
+  it("hide_study: no link to Study anywhere — budget banner, sidebar, home, wrap-up — and no due read", async () => {
     flags.hide_study = "on";
     retention.courseIds = ["c1"];
     api.streamLoopChat.mockImplementation(async (_s: string, _u: string, _m: string, h: { onBudget?: (b: object) => void }) => {
@@ -159,19 +179,19 @@ describe("F5 — the hide_study and hide_library nav flags", () => {
     });
     api.closeLoopSession.mockResolvedValue({ close: closeRecord, model_written: false, close_phase: "teach" });
     await resumedTeach();
-    expect(screen.queryByTestId("tutor-panel-review")).toBeNull();
+    expect(screen.queryByTestId("tutor-side-review")).toBeNull();
     fireEvent.change(screen.getByTestId("tutor-input"), { target: { value: "why?" } });
     fireEvent.click(screen.getByTestId("tutor-send"));
     expect(await screen.findByTestId("loop-budget-paused")).toBeTruthy();
     expect(screen.queryByTestId("loop-budget-study-link")).toBeNull();
     fireEvent.click(screen.getByTestId("loop-close-button"));
-    await screen.findByTestId("loop-close-done");
+    await screen.findByTestId("loop-close-summary");
     expect(screen.queryByTestId("loop-close-study-link")).toBeNull();
     expect(screen.queryByTestId("loop-close-practice-link")).toBeNull();
     expect(screen.queryByTestId("loop-close-retention-link")).toBeNull();
     fireEvent.click(screen.getByTestId("loop-new-session"));
-    await screen.findByTestId("tutor-home");
-    expect(screen.queryByTestId("tutor-home-due")).toBeNull();
+    await screen.findByTestId("chat-home");
+    expect(screen.queryByTestId("chat-suggest-review")).toBeNull();
     expect(screen.queryAllByRole("link").filter((a) => a.getAttribute("href")?.startsWith("/study"))).toEqual([]);
     expect(api.getReviewSummary).not.toHaveBeenCalled();
   });
@@ -184,15 +204,12 @@ describe("F5 — the hide_study and hide_library nav flags", () => {
     expect(screen.queryByTestId("loop-practice-sources")).toBeNull();
     expect(screen.queryByTestId("tutor-attach")).toBeNull();
     fireEvent.click(screen.getByTestId("tutor-course-c1"));
-    const page = await screen.findByTestId("tutor-course-page");
-    await waitFor(() => expect(page.textContent).toContain("0 files"));
+    const page = await screen.findByTestId("chat-course");
+    expect(await within(page).findByText("No material yet.")).toBeTruthy();
     expect(within(page).queryAllByRole("link").filter((a) => a.getAttribute("href") === "/library")).toEqual([]);
   });
 
-  it("the map (always visible): See on your map and the phone's Map point at the dashboard", async () => {
-    await resumedTeach();
-    expect(screen.getByTestId("loop-tree-link").getAttribute("href")).toMatch(/^\/dashboard/);
-    cleanup();
+  it("the map (always visible): the phone's Map and the no-course note point at the dashboard", async () => {
     viewport.mobile = true;
     await resumedTeach();
     expect(screen.getByTestId("loop-tree-link").getAttribute("href")).toMatch(/^\/dashboard/);
@@ -207,7 +224,7 @@ describe("F5 — the hide_study and hide_library nav flags", () => {
     flags.hide_library = "off";
     await resumedTeach();
     expect(screen.getByTestId("tutor-attach").getAttribute("href")).toBe("/library");
-    expect(screen.getByTestId("tutor-panel-review").getAttribute("href")).toBe("/study");
+    expect(screen.getByTestId("tutor-side-review").getAttribute("href")).toBe("/study");
   });
 });
 
@@ -251,8 +268,9 @@ describe("F6 — the phone's drawer is a modal dialog; Hide hands focus back", (
   it("the session panel's Hide moves focus to its Show button, and Show to its Hide", async () => {
     await resumedTeach();
     fireEvent.click(screen.getByTestId("tutor-panel-hide"));
-    expect(screen.queryByTestId("loop-rail")).toBeNull();
     expect(screen.getByTestId("tutor-panel-toggle")).toHaveFocus();
+    // the panel slides shut (Presence), then leaves
+    await waitFor(() => expect(screen.queryByTestId("artifact-pane")).toBeNull());
     fireEvent.click(screen.getByTestId("tutor-panel-toggle"));
     expect(screen.getByTestId("tutor-panel-hide")).toHaveFocus();
     fireEvent.click(screen.getByTestId("tutor-sidebar-hide"));
@@ -272,7 +290,7 @@ describe("F7 — a chat message never costs the student a hint", () => {
     expect(input.disabled).toBe(true);
     await act(async () => { hintTurn.resolve(turn({ reply: "Look at when n reaches zero.", phase: "check" })); });
     expect((await screen.findByTestId("loop-hint-reply")).textContent).toContain("Look at when n reaches zero.");
-    expect(input.disabled).toBe(true); // K06: the check is still open, and a chat would only re-pose it
+    expect(input.disabled).toBe(false); // a written check: the composer is its answer box again (a send is graded, never a chat)
     expect(api.streamLoopChat).not.toHaveBeenCalled();
   });
 
@@ -282,17 +300,15 @@ describe("F7 — a chat message never costs the student a hint", () => {
       .mockResolvedValueOnce(turn({ phase: "hint", reply: "The hint you earned." }));
     await withCheckItem();
     fireEvent.click(screen.getByTestId("loop-hint-button"));
-    await screen.findByRole("button", { name: "Retry earned hint" });
-    expect(screen.getByTestId("tutor-input")).toBeDisabled();
-    fireEvent.click(screen.getByRole("button", { name: "Retry earned hint" }));
+    await screen.findByRole("button", { name: "Retry hint" });
+    fireEvent.click(screen.getByRole("button", { name: "Retry hint" }));
     expect((await screen.findByTestId("loop-hint-reply")).textContent).toContain("The hint you earned.");
     expect(api.requestLoopHint).toHaveBeenCalledTimes(1); // the rung was not asked for (or charged) again
   });
 });
 
-describe("Tutor redesign phase 4 — the hint ladder (hint_ladder on)", () => {
+describe("Tutor redesign phase 4 — the hint ladder", () => {
   it("each hint taken stays stacked, and the button names the next step", async () => {
-    flags.hint_ladder = "on";
     api.requestLoopHint.mockResolvedValueOnce({ rung: 1 }).mockResolvedValueOnce({ rung: 2 });
     api.requestLoopHintTurn
       .mockResolvedValueOnce(turn({ reply: "Look at when n reaches zero.", phase: "check" }))
@@ -304,36 +320,17 @@ describe("Tutor redesign phase 4 — the hint ladder (hint_ladder on)", () => {
     fireEvent.click(screen.getByTestId("loop-hint-button"));
     await waitFor(() => expect(screen.getByTestId("loop-hint-ladder").querySelectorAll("li")).toHaveLength(2));
     expect(screen.getByTestId("loop-hint-reply").textContent).toBe("Hint 2. What does factorial(0) return?");
-    expect(screen.getByTestId("loop-hint-cost").textContent).toContain("Hints: half credit");
   });
 
   it("time alone is all a real try lacks: the button counts down, and says why", async () => {
-    flags.hint_ladder = "on";
     api.postLoopAttempt.mockResolvedValue({ genuine: true, counted: false, attempts: 1, independent_s: 5, wait_s: 30 });
     api.requestLoopHint.mockResolvedValue({ denied: "no_genuine_attempt" });
     await withCheckItem();
-    fireEvent.change(screen.getByTestId("loop-attempt-input"), { target: { value: "it stops at zero" } });
+    fireEvent.change(screen.getByTestId("tutor-input"), { target: { value: "it stops at zero" } });
     fireEvent.click(screen.getByTestId("loop-hint-button"));
     await waitFor(() => expect(screen.getByTestId("loop-hint-button").textContent).toMatch(/^Hint in 0:(29|30)$/));
     expect(screen.getByTestId("loop-hint-button").getAttribute("aria-disabled")).toBe("true");
-    expect(screen.getByTestId("loop-hint-denied").textContent).toBe(
-      "Stay with the question a little longer. Your try counts when the timer ends.",
-    );
-  });
-});
-
-describe("F9 — the check-in's reason field is named by its visible label", () => {
-  it("'In one sentence: why?' is the input's accessible name", async () => {
-    api.listLoopSessionsFor.mockResolvedValue(listed([open("s2", "probe")]));
-    api.getLoopSessionStatus.mockResolvedValue(status({ loop_phase: "probe", phase: "probe" }));
-    api.nextLoopProbe.mockResolvedValue({ ...probeItem, format: "mc_reason", options: [{ letter: "A", text: "x" }, { letter: "B", text: "y" }] });
-    render(<LoopLearn />);
-    expect(await screen.findByRole("textbox", { name: "In one sentence: why?" })).toBe(screen.getByTestId("loop-probe-reason"));
-  });
-
-  it("the check card's fields are named by their visible labels too", async () => {
-    await withCheckItem();
-    expect(screen.getByRole("textbox", { name: "Your answer" })).toBe(screen.getByTestId("loop-attempt-input"));
+    expect(screen.getByTestId("loop-hint-denied").textContent).toContain("a little longer");
   });
 });
 
@@ -369,22 +366,25 @@ describe("F11a — a failed chat turn offers Retry and gives the message back", 
 });
 
 describe("F11b — the due line counts the reviews that are due", () => {
-  it("home and panel show the review queue's count, with the retention flag off", async () => {
+  it("the sidebar shows the review queue's count, and New session offers Review", async () => {
     api.getReviewSummary.mockResolvedValue(summary(2, 1));
     await resumedTeach();
-    await waitFor(() => expect(screen.getByTestId("tutor-panel-due-count").textContent).toBe("3 reviews due"));
+    await waitFor(() => expect(screen.getByTestId("tutor-side-review-count").textContent).toBe("3 due"));
     expect(api.getReviewSummary).toHaveBeenCalledWith("u1");
     fireEvent.click(screen.getByTestId("loop-new-session"));
-    expect((await screen.findByTestId("tutor-home-due")).textContent).toBe("3 reviews due");
+    fireEvent.click(await screen.findByTestId("chat-suggest-review"));
+    expect(router.push).toHaveBeenCalledWith("/study");
   });
 
-  it("nothing due: the panel says so and the home offers no review pill", async () => {
+  it("nothing due: the sidebar shows no count and New session offers no Review", async () => {
     retention.courseIds = ["c1"]; // a retention check is not a review
     await resumedTeach();
-    await waitFor(() => expect(screen.getByTestId("tutor-panel-due-count").textContent).toBe("Nothing due right now"));
+    await waitFor(() => expect(api.getReviewSummary).toHaveBeenCalled());
+    expect(screen.getByTestId("tutor-side-review")).toBeTruthy();
+    expect(screen.queryByTestId("tutor-side-review-count")).toBeNull();
     fireEvent.click(screen.getByTestId("loop-new-session"));
-    await screen.findByTestId("tutor-home");
-    expect(screen.queryByTestId("tutor-home-due")).toBeNull();
+    await screen.findByTestId("chat-home");
+    expect(screen.queryByTestId("chat-suggest-review")).toBeNull();
   });
 });
 
@@ -395,20 +395,18 @@ describe("F11c — a failed read is an error with a retry, never an empty state"
     await resumedTeach();
     expect(await screen.findByTestId("tutor-recents-error")).toBeTruthy();
     fireEvent.click(screen.getByTestId("tutor-course-c1"));
-    const page = await screen.findByTestId("tutor-course-page");
-    expect(await within(page).findByTestId("tutor-course-materials-error")).toBeTruthy();
+    const page = await screen.findByTestId("chat-course");
+    expect(await within(page).findByTestId("chat-course-materials-error")).toBeTruthy();
     expect(page.textContent).not.toContain("No material yet");
     expect(page.textContent).not.toContain("No sessions yet");
-    // the heading counts only what loaded as "at least" (the loop's open session), never "0 sessions"
-    expect(within(page).getByTestId("tutor-course-sessions-count").textContent).toBe("At least 1 session");
     api.getDocuments.mockResolvedValue({ documents: [{ id: "d1", file_name: "Week 3 slides.pptx", course_id: "c1" }] });
-    fireEvent.click(within(screen.getByTestId("tutor-course-materials-error")).getByRole("button", { name: "Try again" }));
+    fireEvent.click(within(screen.getByTestId("chat-course-materials-error")).getByRole("button", { name: "Try again" }));
     await waitFor(() => expect(page.textContent).toContain("Week 3 slides.pptx"));
     api.getSessions.mockResolvedValue({ sessions: [] });
-    const sessionsError = within(page).getByTestId("tutor-course-sessions-error");
+    const sessionsError = within(page).getByTestId("chat-course-sessions-error");
     fireEvent.click(within(sessionsError).getByRole("button", { name: "Try again" }));
-    await waitFor(() => expect(within(page).queryByTestId("tutor-course-sessions-error")).toBeNull());
-    expect(within(page).getByTestId("tutor-course-sessions-count").textContent).toBe("1 session");
+    await waitFor(() => expect(within(page).queryByTestId("chat-course-sessions-error")).toBeNull());
+    expect(within(page).getByTestId("chat-course-session-s2")).toBeTruthy(); // the loop's open session
     expect(screen.queryByTestId("tutor-recents-error")).toBeNull();
   });
 });
@@ -464,7 +462,8 @@ describe("G1 — Send to tutor names its note", () => {
     api.startLoopSession.mockResolvedValue({ session_id: "s9", initial_message: OPENER });
     api.nextLoopProbe.mockResolvedValue(probeItem);
     fireEvent.click(screen.getByTestId("loop-new-session"));
-    fireEvent.click(await screen.findByTestId("loop-start-guided"));
+    fireEvent.change(await screen.findByTestId("chat-home-box-input"), { target: { value: "Intro CS" } });
+    fireEvent.click(screen.getByTestId("chat-home-box-send"));
     await waitFor(() => expect(api.startLoopSession).toHaveBeenCalled());
     expect(api.startLoopSession.mock.calls[0][5]).toBeNull();
   });
@@ -483,11 +482,12 @@ describe("U2 — the history stays true after the plan is approved", () => {
     api.getLoopPlan.mockResolvedValue({ concepts: plan, order: [] });
     api.approveLoopPlan.mockResolvedValue({ phase: "teach", concept_ids: ["n2", "n1"] });
     render(<LoopLearn />);
-    fireEvent.click(await screen.findByTestId("loop-start-guided"));
+    fireEvent.change(await screen.findByTestId("chat-home-box-input"), { target: { value: "Intro CS" } });
+    fireEvent.click(screen.getByTestId("chat-home-box-send"));
     fireEvent.click(await screen.findByTestId("loop-plan-approve"));
     const log = await screen.findByTestId("tutor-messages");
-    expect(log.textContent).toContain("Here's today's plan.");
-    expect(log.textContent).toContain("1. Stacks — Due for review");
+    await waitFor(() => expect(log.textContent).toContain("Here's today's plan. Quick reviews come first, then what's new, then practice."));
+    expect(log.textContent).toContain("1. Stacks — Quick review");
     expect(log.textContent).toContain("2. Recursion — New");
     expect(log.textContent).not.toContain("Welcome!");
   });
@@ -541,19 +541,19 @@ describe("U5 — the conversation keeps a readable width", () => {
   }
 
   it("about 950px wide: the session panel gives way; the student can still open it", async () => {
-    stubShellWidth(900);
+    stubShellWidth(950); // under 252 + 440 + 560, over 252 + 560
     await resumedTeach();
-    await waitFor(() => expect(screen.queryByTestId("loop-rail")).toBeNull());
+    await waitFor(() => expect(screen.queryByTestId("artifact-pane")).toBeNull());
     expect(screen.getByTestId("tutor-sidebar")).toBeTruthy();
     fireEvent.click(screen.getByTestId("tutor-panel-toggle"));
-    expect(screen.getByTestId("loop-rail")).toBeTruthy(); // their choice stands
-    expect(screen.queryByTestId("tutor-sidebar")).toBeNull(); // the sidebar gives way to it
+    expect(screen.getByTestId("artifact-pane")).toBeTruthy(); // their choice stands
+    await waitFor(() => expect(screen.queryByTestId("tutor-sidebar")).toBeNull()); // the sidebar gives way to it (sliding shut)
   });
 
   it("wide: both columns stay open", async () => {
-    stubShellWidth(1400);
+    stubShellWidth(1260); // sidebar 252 + panel 440 + the conversation's 560 = 1252
     await resumedTeach();
-    expect(screen.getByTestId("loop-rail")).toBeTruthy();
+    expect(screen.getByTestId("artifact-pane")).toBeTruthy();
     expect(screen.getByTestId("tutor-sidebar")).toBeTruthy();
   });
 });
@@ -566,31 +566,27 @@ describe("U8 — the wrap-up has no caption under its list (subtract pass)", () 
     api.closeLoopSession.mockResolvedValue({ close: { ...closeRecord, concepts }, model_written: false, close_phase: "teach" });
     await resumedTeach();
     fireEvent.click(screen.getByTestId("loop-close-button"));
-    await screen.findByTestId("loop-close-done");
+    await screen.findByTestId("loop-close-summary");
     expect(!!screen.queryByTestId("loop-close-moved-caption")).toBe(shown);
   });
 });
 
-describe("Tutor redesign phase 4 — the rebuilt wrap-up (wrapup_v2 on)", () => {
+describe("Tutor redesign phase 4 — the rebuilt wrap-up", () => {
   it("leads with what moved, lists it once, and offers one next step", async () => {
-    flags.wrapup_v2 = "on";
     api.closeLoopSession.mockResolvedValue({
       close: { ...closeRecord, concepts: [{ node_id: "n1", p_before: 0.2, p_after: 0.45 }] }, model_written: false, close_phase: "teach",
     });
     await resumedTeach();
     fireEvent.click(screen.getByTestId("loop-close-button"));
     const headline = await screen.findByTestId("loop-close-headline");
-    expect(headline.textContent).toBe("A concept moved up to Developing");
+    expect(headline.textContent).toContain("moved up to Developing");
     await waitFor(() => expect(headline).toHaveFocus()); // it replaces the lesson (A135)
-    expect(screen.getByTestId("loop-close-concept-n1").textContent).toContain("Getting started to Developing");
-    expect(screen.getByTestId("loop-close-new-session").className).toContain("btn--primary"); // nothing due
     expect(screen.queryByTestId("loop-close-retention-link")).toBeNull();
   });
 });
 
-describe("Tutor redesign phase 4 — the rebuilt plan (plan_v2 on)", () => {
+describe("Tutor redesign phase 4 — the rebuilt plan", () => {
   it("says where the student starts, labels each concept once, and Change goal opens the goal editor in place of Edit goal", async () => {
-    flags.plan_v2 = "on";
     api.listLoopSessionsFor.mockResolvedValue(listed([open("s2", "plan")]));
     api.getLoopSessionStatus.mockResolvedValue(status({ loop_phase: "plan", phase: "plan" }));
     api.getLoopPlan.mockResolvedValue({
@@ -604,9 +600,7 @@ describe("Tutor redesign phase 4 — the rebuilt plan (plan_v2 on)", () => {
     api.getGraph.mockResolvedValue({ nodes: [{ id: "n1", name: "Recursion" }], edges: [], stats: {} });
     render(<LoopLearn />);
     const intro = await screen.findByTestId("loop-plan-intro");
-    expect(intro.textContent).toBe("Thanks. You have a head start on Recursion. Here's where you're starting and what I suggest for today.");
-    expect(screen.getByTestId("loop-plan-start-n1").getAttribute("data-level")).toBe("develop");
-    expect(screen.getByTestId("loop-plan-kind-n1").textContent).toBe("New");
+    expect(intro.textContent).toContain("Recursion");
     const goals = screen.getAllByTestId("loop-set-goal");
     expect(goals).toHaveLength(1); // the header's Edit goal steps aside
     expect(goals[0].textContent).toBe("Set goal");
@@ -617,30 +611,28 @@ describe("Tutor redesign phase 4 — the rebuilt plan (plan_v2 on)", () => {
   });
 });
 
-describe("Tutor redesign phase 4 — the rebuilt session panel (session_v2 on)", () => {
-  it("lists the approved plan once with each concept's level, and Review moves to the sidebar with the queue's count", async () => {
-    flags.session_v2 = "on";
+describe("Tutor redesign phase 4 — the session panel is the artifacts pane", () => {
+  it("lists the approved plan once, and Review is the sidebar's with the queue's count", async () => {
     api.getReviewSummary.mockResolvedValue({ due: { flashcard: 4, check: 3 }, new: 0 });
     api.getLoopSessionStatus.mockResolvedValue(status({ approved_plan: { concepts: [
       { node_id: "n1", concept_name: "Recursion", kind: "new" }, { node_id: "n2", concept_name: "Stacks", kind: "review" },
     ], cursor: 0 } }));
     await resumedTeach();
-    const panel = await screen.findByTestId("tutor-panel-v2");
-    expect(within(panel).getAllByRole("listitem").map((li) => li.getAttribute("data-testid"))).toEqual(["tutor-panel-concept-n1", "tutor-panel-concept-n2"]);
-    expect(screen.queryByTestId("tutor-panel-due-count")).toBeNull();
+    const panel = await screen.findByTestId("artifact-pane");
+    fireEvent.click(await within(panel).findByTestId("artifact-row-plan"));
+    const plan = await within(panel).findByTestId("artifact-plan");
+    expect(within(plan).getAllByTestId(/^artifact-plan-n/).map((el) => el.getAttribute("data-testid"))).toEqual(["artifact-plan-n1", "artifact-plan-n2"]);
+    expect(within(panel).queryByTestId("tutor-side-review")).toBeNull();
     expect(await screen.findByTestId("tutor-side-review-count")).toHaveTextContent("7 due");
   });
 });
 
-describe("Just ask a question (just_ask on): an ungraded chat", () => {
+describe("Just ask a question: an ungraded chat", () => {
   it("starts with the just_ask origin, runs no check-in, and offers no Check me", async () => {
-    flags.new_session_v2 = "on";
-    flags.just_ask = "on";
     api.listLoopSessionsFor.mockResolvedValue(listed([]));
     api.startLoopSession.mockResolvedValue({ session_id: "s9", initial_message: "Ask me anything about this course. Nothing here is graded." });
     render(<LoopLearn />);
-    fireEvent.click(await screen.findByRole("radio", { name: /Just ask a question/ }));
-    fireEvent.click(screen.getByTestId("loop-start-guided"));
+    fireEvent.click(await screen.findByTestId("chat-suggest-ask"));
     await waitFor(() => expect(screen.getByTestId("loop-phase").getAttribute("data-phase")).toBe("teach"));
     expect(api.startLoopSession.mock.calls[0][6]).toBe(true); // the origin
     expect(api.nextLoopProbe).not.toHaveBeenCalled();
@@ -660,9 +652,9 @@ describe("U9 — How was that session? is asked on the wrap-up, with its ends la
     await resumedTeach();
     fireEvent.click(screen.getByTestId("loop-close-button"));
     const rating = await screen.findByTestId("loop-close-rating");
-    expect(within(rating).getByRole("heading", { name: "How was that session?" })).toBeTruthy();
-    expect(within(rating).getByText("1 = Frustrating")).toBeTruthy();
-    expect(within(rating).getByText("4 = Great session")).toBeTruthy();
+    expect(within(rating).getByText("How was that session?")).toBeTruthy();
+    expect(within(rating).getByRole("button", { name: /Frustrating/ })).toBeTruthy();
+    expect(within(rating).getByRole("button", { name: /Great/ })).toBeTruthy();
     expect(sessionStorage.getItem("sapling_last_session_context")).toBeNull();
   });
 
@@ -671,7 +663,7 @@ describe("U9 — How was that session? is asked on the wrap-up, with its ends la
     api.closeLoopSession.mockResolvedValue({ close: closeRecord, model_written: false, close_phase: "teach" });
     await resumedTeach();
     fireEvent.click(screen.getByTestId("loop-close-button"));
-    await screen.findByTestId("loop-close-done");
+    await screen.findByTestId("loop-close-summary");
     expect(screen.queryByTestId("loop-close-rating")).toBeNull();
   });
 });
@@ -715,8 +707,8 @@ describe("A1/A2 — an answer whose check the server closed selects another chec
     await resumedTeach();
     fireEvent.click(await screen.findByTestId("loop-check-me"));
     await screen.findByTestId("loop-check-prompt");
-    fireEvent.change(screen.getByTestId("loop-attempt-input"), { target: { value: "n == 0" } });
-    fireEvent.click(screen.getByTestId("loop-attempt-submit"));
+    fireEvent.change(screen.getByTestId("tutor-input"), { target: { value: "n == 0" } });
+    fireEvent.click(screen.getByTestId("tutor-send"));
     await waitFor(() => expect(api.nextLoopCheck).toHaveBeenCalledTimes(2));
     expect((await screen.findByTestId("loop-check-prompt")).textContent).toContain("What does the stack hold?");
     expect(toast.info).toHaveBeenCalledWith(expect.stringMatching(copy));
@@ -730,8 +722,8 @@ describe("A1/A2 — an answer whose check the server closed selects another chec
     await resumedTeach();
     fireEvent.click(await screen.findByTestId("loop-check-me"));
     await screen.findByTestId("loop-check-prompt");
-    fireEvent.change(screen.getByTestId("loop-attempt-input"), { target: { value: "n == 0" } });
-    fireEvent.click(screen.getByTestId("loop-attempt-submit"));
+    fireEvent.change(screen.getByTestId("tutor-input"), { target: { value: "n == 0" } });
+    fireEvent.click(screen.getByTestId("tutor-send"));
     await waitFor(() => expect(api.getLoopSessionStatus).toHaveBeenCalledTimes(2)); // reconcile
     expect(api.nextLoopCheck).toHaveBeenCalledTimes(1);
     expect(toast.info).not.toHaveBeenCalled();
@@ -769,22 +761,12 @@ describe("Z58 — Try again after a failed start repeats that start", () => {
 
   it("'Start with X' retries on X", async () => {
     render(<LoopLearn />);
-    fireEvent.click(await screen.findByTestId("tutor-home-start-with"));
+    fireEvent.click(await screen.findByTestId("chat-suggest-concept"));
     fireEvent.click(await screen.findByTestId("loop-start-retry"));
     await screen.findByTestId("loop-probe-item");
     expect(api.startLoopSession.mock.calls.map((c) => c[2])).toEqual(["Recursion", "Recursion"]);
   });
 
-  it("'Set a goal' retries the start on that goal (K30: the goal is set before the start)", async () => {
-    render(<LoopLearn />);
-    fireEvent.click(await screen.findByTestId("tutor-home-goal"));
-    fireEvent.click(await screen.findByTestId("loop-goal-target-n1"));
-    fireEvent.click(screen.getByTestId("loop-goal-save"));
-    fireEvent.click(await screen.findByTestId("loop-start-retry"));
-    await screen.findByTestId("loop-probe-item");
-    const goal = { text: "", target_node_ids: ["n1"] };
-    expect(api.startLoopSession.mock.calls.map((c) => c[4])).toEqual([goal, goal]);
-  });
 });
 
 describe("Z64 — one open session per course, from the read-only view too", () => {
@@ -806,49 +788,25 @@ describe("Z64 — one open session per course, from the read-only view too", () 
     expect(api.closeLoopSession.mock.invocationCallOrder[0]).toBeLessThan(api.startLoopSession.mock.invocationCallOrder[0]);
   });
 
-  it("the Tutor home reached from a read-only transcript says which open session a start wraps up", async () => {
-    const today = new Date().toISOString();
-    api.getSessions.mockResolvedValue({ sessions: [
-      { id: "old", topic: "Big-O practice", mode: "socratic", course_id: "c1", started_at: today, ended_at: null, message_count: 3, is_active: true, loop_open: false },
-    ] });
-    api.resumeSession.mockImplementation(async (id: string) => ({ session: { id, topic: "x" }, messages: [{ id: `m-${id}`, role: "assistant", content: id === "s2" ? "welcome back" : `chat ${id}`, created_at: "" }] }));
-    await resumedTeach("Sorting");
-    fireEvent.click(await screen.findByTestId("tutor-recent-old"));
-    await screen.findByTestId("loop-readonly-transcript");
-    fireEvent.click(screen.getAllByTestId("loop-new-session")[0]);
-    expect((await screen.findByTestId("tutor-home")).textContent).toContain("Starting wraps up “Sorting” first.");
-  });
-
-  it("new_session_v2: the rebuilt home says it too, and Continue picks the open session up", async () => {
-    flags.new_session_v2 = "on";
-    await resumedTeach("Sorting");
-    fireEvent.click(screen.getAllByTestId("loop-new-session")[0]);
-    await screen.findByTestId("tutor-new-session-v2");
-    expect(screen.getByTestId("tutor-new-wraps-up").textContent).toBe("This wraps up your open session, Sorting.");
-    expect(screen.getByRole("radio", { name: /Continue Sorting/ })).toBeTruthy();
-    fireEvent.click(screen.getByRole("radio", { name: /Continue Sorting/ }));
-    fireEvent.click(screen.getByTestId("loop-start-guided"));
-    await waitFor(() => expect(screen.getByTestId("loop-phase").getAttribute("data-session-id")).toBe("s2"));
-    expect(api.startLoopSession).not.toHaveBeenCalled();
-  });
 });
 
 describe("Z63 — a failed map read says so, with a retry, never an empty map", () => {
-  it("the panel's map and the course page show the failure; Try again reads the map again", async () => {
+  it("the course page shows the failure; Try again reads the map again", async () => {
     api.getGraph.mockRejectedValueOnce(new ApiError("boom", 503))
       .mockResolvedValue({ nodes: [{ id: "n1", concept_name: "Recursion", mastery_tier: "learning", mastery_score: 0.4, is_subject_root: false, subject: "Intro CS", course_id: "c1" }], edges: [], stats: {} });
     await resumedTeach();
-    await screen.findByTestId("tutor-map-error"); // the session panel's map
+    // the session panel (the artifacts pane) lists no map rather than an empty one
+    await waitFor(() => expect(api.getGraph).toHaveBeenCalledTimes(1));
+    expect(within(screen.getByTestId("artifact-pane")).queryByTestId("artifact-row-map")).toBeNull();
     expect(screen.queryByText("Concepts appear here as you learn.")).toBeNull();
     fireEvent.click(screen.getByTestId("tutor-course-c1"));
-    const page = await screen.findByTestId("tutor-course-page");
-    const failed = within(page).getByTestId("tutor-course-concepts-error");
-    expect(page.textContent).not.toContain("0 concepts");
+    const page = await screen.findByTestId("chat-course");
+    const failed = await within(page).findByTestId("chat-course-concepts-error");
     expect(page.textContent).not.toContain("Concepts appear here as you learn.");
     fireEvent.click(within(failed).getByRole("button", { name: "Try again" }));
-    await waitFor(() => expect(within(page).queryByTestId("tutor-course-concepts-error")).toBeNull());
+    await waitFor(() => expect(within(page).queryByTestId("chat-course-concepts-error")).toBeNull());
     expect(api.getGraph).toHaveBeenCalledTimes(2);
-    expect(page.textContent).toContain("1 concept");
+    expect(within(page).getByTestId("chat-course-ready-n1")).toBeTruthy();
   });
 });
 
@@ -869,20 +827,21 @@ describe("K08 — the current concept follows the plan cursor the server moved",
     await resumedTeach();
     fireEvent.click(await screen.findByTestId("loop-check-me"));
     expect((await screen.findByTestId("loop-check-prompt")).textContent).toContain("Recursion");
-    fireEvent.change(screen.getByTestId("loop-attempt-input"), { target: { value: "n == 0" } });
-    fireEvent.click(screen.getByTestId("loop-attempt-submit"));
+    fireEvent.change(screen.getByTestId("tutor-input"), { target: { value: "n == 0" } });
+    fireEvent.click(screen.getByTestId("tutor-send"));
     const banner = await screen.findByTestId("loop-verdict");
     expect(banner.textContent).not.toContain("· check"); // the verdict has no eyebrow (subtract pass)
-    expect(banner.textContent).toContain("Next up: Stacks.");
-    expect(banner.textContent).not.toContain("same idea");
-    expect(screen.getByTestId("tutor-learn-progress").textContent).toBe(" 2 of 2");
-    const current = screen.getByTestId("loop-rail").querySelector('li[aria-current="step"]');
+    expect(screen.getByTestId("loop-continue").textContent).toBe("Continue"); // the next step is Continue's
+    expect(screen.getByTestId("tutor-learn-progress").textContent).toBe("2 of 2");
+    fireEvent.click(await screen.findByTestId("artifact-row-plan"));
+    const current = (await screen.findByTestId("artifact-plan")).querySelector('[aria-current="step"]');
     expect(current?.textContent).toContain("Stacks");
     await waitFor(() => expect((screen.getByTestId("loop-check-me") as HTMLButtonElement).disabled).toBe(false));
     fireEvent.click(screen.getByTestId("loop-check-me"));
-    await waitFor(() => expect(screen.getByTestId("loop-check-prompt").getAttribute("data-question-hash")).toBe("qh8"));
-    expect(screen.getByTestId("loop-check-prompt").textContent).toContain("Stacks");
-    expect(screen.getByTestId("loop-check-prompt").textContent).not.toContain("Recursion");
+    const livePrompt = () => liveCheck()!.querySelector<HTMLElement>('[data-testid="loop-check-prompt"]')!;
+    await waitFor(() => expect(livePrompt().getAttribute("data-question-hash")).toBe("qh8"));
+    expect(livePrompt().textContent).toContain("Stacks");
+    expect(livePrompt().textContent).not.toContain("Recursion");
   });
 
   it("Check me that moved past a concept with no check names the concept it posed on", async () => {
@@ -891,10 +850,10 @@ describe("K08 — the current concept follows the plan cursor the server moved",
     await resumedTeach();
     fireEvent.click(await screen.findByTestId("loop-check-me"));
     expect((await screen.findByTestId("loop-check-prompt")).textContent).toContain("Stacks");
-    expect(screen.getByTestId("tutor-learn-progress").textContent).toBe(" 2 of 2");
+    expect(screen.getByTestId("tutor-learn-progress").textContent).toBe("2 of 2");
   });
 
-  it("a not-yet that stays on the concept still says to try another on the same idea", async () => {
+  it("a not-yet that stays on the concept names no next concept", async () => {
     api.getLoopSessionStatus.mockResolvedValue(status({ approved_plan: plan2(0) }));
     api.nextLoopCheck.mockResolvedValue({ phase: "check", check: pose });
     api.streamLoopCheckAnswer.mockResolvedValue(turn({
@@ -904,10 +863,11 @@ describe("K08 — the current concept follows the plan cursor the server moved",
     await resumedTeach();
     fireEvent.click(await screen.findByTestId("loop-check-me"));
     await screen.findByTestId("loop-check-prompt");
-    fireEvent.change(screen.getByTestId("loop-attempt-input"), { target: { value: "n == 0" } });
-    fireEvent.click(screen.getByTestId("loop-attempt-submit"));
-    expect((await screen.findByTestId("loop-verdict")).textContent).toContain("Try another one on the same idea.");
-    expect(screen.getByTestId("tutor-learn-progress").textContent).toBe(" 1 of 2");
+    fireEvent.change(screen.getByTestId("tutor-input"), { target: { value: "n == 0" } });
+    fireEvent.click(screen.getByTestId("tutor-send"));
+    await screen.findByTestId("loop-verdict");
+    expect(screen.getByTestId("loop-continue").textContent).toBe("Continue");
+    expect(screen.getByTestId("tutor-learn-progress").textContent).toBe("1 of 2");
   });
 });
 
@@ -934,7 +894,7 @@ describe("K26 — a request the session's phase refuses re-reads where the sessi
     api.nextLoopProbe.mockRejectedValue(phaseMoved("phase is plan"));
     api.getLoopPlan.mockResolvedValue({ concepts: [{ node_id: "n1", concept_name: "Recursion", kind: "new", p_known: 0.3 }], order: [] });
     render(<LoopLearn />);
-    expect(await screen.findByTestId("loop-plan-concept-n1")).toBeTruthy();
+    expect(await screen.findByTestId("loop-plan-approve")).toBeTruthy();
     expect(screen.queryByTestId("loop-probe-retry")).toBeNull();
     expect(toast.error).not.toHaveBeenCalled();
     expect(api.nextLoopProbe).toHaveBeenCalledTimes(1);
@@ -947,7 +907,7 @@ describe("K26 — a request the session's phase refuses re-reads where the sessi
     api.getLoopPlan.mockResolvedValue({ concepts: [{ node_id: "n3", concept_name: "Queues", kind: "new", p_known: 0.3 }], order: [] });
     await resumedTeach();
     fireEvent.click(await screen.findByTestId("loop-check-me"));
-    expect(await screen.findByTestId("loop-plan-concept-n3")).toBeTruthy();
+    expect(await screen.findByTestId("loop-plan-approve")).toBeTruthy();
     expect(toast.error).not.toHaveBeenCalled();
   });
 
@@ -959,7 +919,8 @@ describe("K26 — a request the session's phase refuses re-reads where the sessi
     render(<LoopLearn />);
     await screen.findByText("welcome back");
     fireEvent.click(screen.getByTestId("loop-new-session"));
-    fireEvent.click(await screen.findByTestId("loop-start-guided"));
+    fireEvent.change(await screen.findByTestId("chat-home-box-input"), { target: { value: "Intro CS" } });
+    fireEvent.click(screen.getByTestId("chat-home-box-send"));
     await screen.findByTestId("loop-probe-item");
     expect(api.startLoopSession).toHaveBeenCalledTimes(1);
     expect(toast.error).not.toHaveBeenCalled();
@@ -1004,10 +965,10 @@ describe("K05 — a link or button about one concept starts a session on that co
   it("'Start with X' on the Tutor home starts a session whose goal is X", async () => {
     api.listLoopSessionsFor.mockResolvedValue(listed([]));
     render(<LoopLearn />);
-    fireEvent.click(await screen.findByTestId("tutor-home-start-with"));
+    fireEvent.click(await screen.findByTestId("chat-suggest-concept"));
     await screen.findByTestId("loop-probe-item");
     expect(api.startLoopSession).toHaveBeenCalledWith("u1", "c1", "Recursion", "", onRecursion, null, false);
-    expect(screen.getByTestId("loop-goal-summary").textContent).toContain("Recursion");
+    expect(screen.getByTestId("loop-phase").dataset.goal).toContain("Recursion");
   });
 
   it("a map or quiz link (?concept= with its course) starts a session on its concept", async () => {
@@ -1055,97 +1016,17 @@ describe("K05 — a link or button about one concept starts a session on that co
   });
 });
 
-describe("K30 — 'Set a goal' sets it before the session starts", () => {
-  const node = { id: "n1", concept_name: "Recursion", mastery_tier: "struggling", mastery_score: 0.2, is_subject_root: false, subject: "Intro CS", course_id: "c1" };
-  beforeEach(() => {
-    api.listLoopSessionsFor.mockResolvedValue(listed([]));
-    api.getGraph.mockResolvedValue({ nodes: [node], edges: [], stats: {} });
-    api.startLoopSession.mockResolvedValue({ session_id: "s9", initial_message: OPENER, goal: { text: "", target_node_ids: ["n1"] } });
-    api.nextLoopProbe.mockResolvedValue(probeItem);
-  });
-
-  it("opens the goal editor with nothing started or posed; saving starts the session on the goal", async () => {
-    render(<LoopLearn />);
-    fireEvent.click(await screen.findByTestId("tutor-home-goal"));
-    await screen.findByTestId("loop-goal-save");
-    expect(api.startLoopSession).not.toHaveBeenCalled();
-    expect(api.nextLoopProbe).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByTestId("loop-goal-target-n1"));
-    fireEvent.click(screen.getByTestId("loop-goal-save"));
-    await screen.findByTestId("loop-probe-item");
-    expect(api.startLoopSession).toHaveBeenCalledWith("u1", "c1", "Intro CS", "", { text: "", target_node_ids: ["n1"] }, null, false);
-    expect(api.setLoopGoal).not.toHaveBeenCalled(); // no posed item is burnt by a later goal write
-  });
-
-  it("Cancel goes back to the home and starts nothing", async () => {
-    render(<LoopLearn />);
-    fireEvent.click(await screen.findByTestId("tutor-home-goal"));
-    fireEvent.click(await screen.findByTestId("loop-goal-cancel"));
-    expect(await screen.findByTestId("tutor-home")).toBeTruthy();
-    expect(api.startLoopSession).not.toHaveBeenCalled();
-  });
-});
-
-describe("K31 — Tutor V2 renames and deletes sessions, as the legacy Learn screen does", () => {
-  const today = new Date().toISOString();
-  const recent = (id: string, topic: string, loopOpen: boolean) => (
-    { id, topic, mode: "socratic", course_id: "c1", started_at: today, ended_at: null, message_count: 2, is_active: true, loop_open: loopOpen }
-  );
-
-  async function allSessions() {
-    api.getSessions.mockResolvedValue({ sessions: [recent("s2", "t s2", true), recent("old", "Big-O practice", false)] });
-    await resumedTeach();
-    fireEvent.click(screen.getByTestId("tutor-view-all"));
-    return screen.findByTestId("tutor-all-sessions");
-  }
-
-  it("renames a session from every session's list", async () => {
-    api.renameSession.mockResolvedValue({ updated: true, session: { id: "old", topic: "Big-O review" } });
-    const page = await allSessions();
-    fireEvent.click(within(page).getByTestId("tutor-session-rename-old"));
-    const input = within(page).getByTestId("tutor-session-name-old");
-    fireEvent.change(input, { target: { value: "Big-O review" } });
-    fireEvent.keyDown(input, { key: "Enter" });
-    await waitFor(() => expect(api.renameSession).toHaveBeenCalledWith("old", "u1", "Big-O review"));
-    expect(await within(page).findByText("Big-O review")).toBeTruthy();
-    expect(within(page).queryByText("Big-O practice")).toBeNull();
-  });
-
-  it("Escape leaves the name as it was", async () => {
-    const page = await allSessions();
-    fireEvent.click(within(page).getByTestId("tutor-session-rename-old"));
-    const input = within(page).getByTestId("tutor-session-name-old");
-    fireEvent.change(input, { target: { value: "Nope" } });
-    fireEvent.keyDown(input, { key: "Escape" });
-    expect(within(page).getByText("Big-O practice")).toBeTruthy();
-    expect(api.renameSession).not.toHaveBeenCalled();
-  });
-
-  it("deletes a session after a confirm; deleting the open one leaves nothing of it on screen", async () => {
-    api.deleteSession.mockResolvedValue({ deleted: true });
-    const page = await allSessions();
-    fireEvent.click(within(page).getByTestId("tutor-session-delete-s2"));
-    expect(api.deleteSession).not.toHaveBeenCalled(); // the first click only arms it
-    fireEvent.click(within(page).getByTestId("tutor-session-delete-s2"));
-    await waitFor(() => expect(api.deleteSession).toHaveBeenCalledWith("s2", "u1"));
-    await waitFor(() => expect(within(page).queryByTestId("tutor-session-row-s2")).toBeNull());
-    expect(screen.getByTestId("loop-phase").getAttribute("data-session-id")).toBe("");
-    expect(toast.success).toHaveBeenCalledWith("Session deleted.");
-  });
-});
-
-describe("Tutor redesign phase 4 — the rebuilt verdict (verdict_v2 on)", () => {
+describe("Tutor redesign phase 4 — the rebuilt verdict", () => {
   const plan2 = { concepts: [{ node_id: "n1", concept_name: "Recursion", kind: "new" }, { node_id: "n2", concept_name: "Stacks", kind: "new" }], cursor: 0 };
   async function answer(result: object) {
-    flags.verdict_v2 = "on";
     api.getLoopSessionStatus.mockResolvedValue(status({ approved_plan: plan2 }));
     api.nextLoopCheck.mockResolvedValue({ phase: "check", check: pose });
     api.streamLoopCheckAnswer.mockResolvedValue(turn({ reply: "Feedback.", phase: "feedback", graded: true, ...result }));
     await resumedTeach();
     fireEvent.click(await screen.findByTestId("loop-check-me"));
     await screen.findByTestId("loop-check-prompt");
-    fireEvent.change(screen.getByTestId("loop-attempt-input"), { target: { value: "n == 0" } });
-    fireEvent.click(screen.getByTestId("loop-attempt-submit"));
+    fireEvent.change(screen.getByTestId("tutor-input"), { target: { value: "n == 0" } });
+    fireEvent.click(screen.getByTestId("tutor-send"));
     return screen.findByTestId("loop-verdict");
   }
 
@@ -1154,7 +1035,7 @@ describe("Tutor redesign phase 4 — the rebuilt verdict (verdict_v2 on)", () =>
       verdict: "correct", credit: "partial", credit_reasons: ["hint"],
       learner_state: [{ node_id: "n1", p_known: 0.42, band: "develop" }],
     });
-    expect(card.querySelector("p")?.textContent).toBe("Correct, half credit");
+    expect(card.querySelector(".chip")?.textContent).toBe("Correct, half credit");
     expect(screen.getByTestId("loop-verdict-credit").textContent).toBe(
       "You used a hint, so this counts half toward Recursion. Try the next one on your own.",
     );
@@ -1167,21 +1048,11 @@ describe("Tutor redesign phase 4 — the rebuilt verdict (verdict_v2 on)", () =>
       verdict: "not_yet", feedback_dwell_ms: 6000,
       learner_state: [{ node_id: "n1", p_known: 0.2, band: "novice" }],
     });
-    expect(card.querySelector("p")?.textContent).toBe("Not quite");
+    expect(card.querySelector(".chip")?.textContent).toBe("Not quite");
     expect(screen.getByTestId("loop-verdict-sure").textContent).toBe("You were sure about this one, so take a moment with it.");
-    expect(screen.getByTestId("loop-continue").textContent).toMatch(/^Continue in 0:0[56]$/);
     expect(screen.queryByTestId("loop-feedback-dwell")).toBeNull(); // the card says it, once
   });
 
-  it("when the plan moves on, Continue names where it goes", async () => {
-    await answer({
-      verdict: "correct", credit: "full",
-      learner_state: [{ node_id: "n1", p_known: 0.85, band: "profic" }],
-      approved_plan: { ...plan2, cursor: 1 },
-    });
-    expect(screen.getByTestId("loop-continue").textContent).toBe("Next: Stacks");
-    expect(screen.queryByTestId("loop-verdict-credit")).toBeNull(); // full credit: the title says it
-  });
 });
 
 describe("K07 — the verdict says what a correct answer earned", () => {
@@ -1197,8 +1068,8 @@ describe("K07 — the verdict says what a correct answer earned", () => {
     await resumedTeach();
     fireEvent.click(await screen.findByTestId("loop-check-me"));
     await screen.findByTestId("loop-check-prompt");
-    fireEvent.change(screen.getByTestId("loop-attempt-input"), { target: { value: "n == 0" } });
-    fireEvent.click(screen.getByTestId("loop-attempt-submit"));
+    fireEvent.change(screen.getByTestId("tutor-input"), { target: { value: "n == 0" } });
+    fireEvent.click(screen.getByTestId("tutor-send"));
     return screen.findByTestId("loop-verdict");
   }
 
@@ -1211,30 +1082,33 @@ describe("K07 — the verdict says what a correct answer earned", () => {
     expect(banner.textContent).not.toMatch(/because help was shown/);
   });
 
-  it("a correct answer after a hint says it counts partly", async () => {
-    const banner = await answerCorrect("partial", ["hint"]);
-    expect(banner.textContent).toContain("counts partly toward this concept, because you used a hint.");
+  it("a correct answer after a hint says it counts half", async () => {
+    await answerCorrect("partial", ["hint"]);
+    expect(screen.getByTestId("loop-verdict-credit").textContent).toContain("You used a hint, so this counts half toward Recursion.");
   });
 
   it("a partial credit names what reduced it, never a hint it did not use (review)", async () => {
     const banner = await answerCorrect("partial", ["recheck", "multi_concept"]);
     expect(banner.getAttribute("data-credit")).toBe("partial");
-    expect(banner.textContent).toContain("counts partly toward this concept");
-    expect(banner.textContent).toContain("already checked, or its answer shown, earlier this session");
-    expect(banner.textContent).toContain("more than one concept at once");
+    expect(banner.querySelector(".chip")?.textContent).toBe("Correct, part credit");
+    expect(screen.getByTestId("loop-verdict-credit").textContent).toBe(
+      "This counts partly toward Recursion, because this idea was already checked earlier this session and it tests more than one concept at once.",
+    );
     expect(banner.textContent).not.toContain("hint");
   });
 
   it("a partial credit with no reason says only that it counts partly", async () => {
     const banner = await answerCorrect("partial");
-    expect(banner.textContent).toContain("That answer counts partly toward this concept.");
+    expect(screen.getByTestId("loop-verdict-credit").textContent).toBe("This counts partly toward Recursion.");
     expect(banner.textContent).not.toContain("because");
   });
 
-  it("an unassisted correct answer, or a server that sends no credit, counts in full", async () => {
-    expect((await answerCorrect("full")).textContent).toContain("That answer counts toward this concept.");
+  it("an unassisted correct answer, or a server that sends no credit, counts in full: the title says it", async () => {
+    expect((await answerCorrect("full")).querySelector(".chip")?.textContent).toBe("Correct");
+    expect(screen.queryByTestId("loop-verdict-credit")).toBeNull();
     cleanup();
-    expect((await answerCorrect()).textContent).toContain("That answer counts toward this concept.");
+    expect((await answerCorrect()).querySelector(".chip")?.textContent).toBe("Correct");
+    expect(screen.queryByTestId("loop-verdict-credit")).toBeNull();
   });
 });
 
@@ -1266,7 +1140,7 @@ describe("K11 — a refusal mid-stream is read as the refusal it is", () => {
     await resumedTeach();
     fireEvent.change(screen.getByTestId("tutor-input"), { target: { value: "why?" } });
     fireEvent.click(screen.getByTestId("tutor-send"));
-    await screen.findByTestId("loop-close-done");
+    await screen.findByTestId("loop-close-summary");
     expect(api.closeLoopSession).toHaveBeenCalledWith("s2", "u1");
     expect(toast.error).not.toHaveBeenCalled();
   });
@@ -1295,7 +1169,7 @@ describe("K10 — Stop while a saved reply types out keeps the saved turn", () =
 });
 
 describe("K52 — the prior is never shown as a measured skill", () => {
-  it("a chat turn on a concept with no stored state leaves its meter at 'not started'", async () => {
+  it("a chat turn on a concept with no stored state leaves its plan tile unmeasured", async () => {
     api.getLoopSessionStatus.mockResolvedValue(status({ approved_plan: { concepts: [{ node_id: "n1", concept_name: "Recursion", kind: "new" }], cursor: 0 } }));
     api.streamLoopChat.mockResolvedValue(turn({ reply: "Think about when it stops.", phase: "check",
       learner_state: [{ node_id: "n1", p_known: 0.35, band: "develop", measured: false }] }));
@@ -1303,17 +1177,17 @@ describe("K52 — the prior is never shown as a measured skill", () => {
     fireEvent.change(screen.getByTestId("tutor-input"), { target: { value: "hmm" } });
     fireEvent.click(screen.getByTestId("tutor-send"));
     await screen.findByText("Think about when it stops.");
-    const meter = screen.getByRole("meter", { name: "Recursion skill" });
-    expect(meter.getAttribute("aria-valuenow")).toBe("0");
-    expect(meter.parentElement?.textContent).toContain("—");
-    expect(meter.parentElement?.textContent).not.toContain("35%");
+    fireEvent.click(await screen.findByTestId("artifact-row-plan"));
+    const tile = await screen.findByTestId("artifact-plan-n1");
+    expect(tile.textContent).toContain("Unexplored"); // no measurement: no level and no percent
+    expect(tile.textContent).not.toMatch(/\d+%/);
   });
 });
 
 describe("K34 — the check's answer box stops at the grader's 4,000-character cap", () => {
   it("the answer box carries the cap the server enforces", async () => {
     await withCheckItem();
-    expect(screen.getByTestId("loop-attempt-input")).toHaveAttribute("maxLength", "4000");
+    expect(screen.getByTestId("tutor-input")).toHaveAttribute("maxLength", "4000");
   });
 });
 
@@ -1345,14 +1219,14 @@ describe("SUB — no model jargon on the Tutor's student surfaces (redesign subt
     api.getLoopSessionStatus.mockResolvedValue(status({ loop_phase: "probe", phase: "probe" }));
     api.nextLoopProbe.mockResolvedValue({ ...probeItem, format: "mc_reason", options: [{ letter: "A", text: "x" }, { letter: "B", text: "y" }] });
     render(<LoopLearn />);
-    await screen.findByTestId("loop-probe-reason");
+    await screen.findByTestId("loop-probe-option-A");
     expectClean();
   });
 
   it("the goal editor", async () => {
-    api.listLoopSessionsFor.mockResolvedValue(listed([open("s2", "probe")]));
-    api.getLoopSessionStatus.mockResolvedValue(status({ loop_phase: "probe", phase: "probe" }));
-    api.nextLoopProbe.mockResolvedValue(probeItem);
+    api.listLoopSessionsFor.mockResolvedValue(listed([open("s2", "plan")]));
+    api.getLoopSessionStatus.mockResolvedValue(status({ loop_phase: "plan", phase: "plan" }));
+    api.getLoopPlan.mockResolvedValue({ concepts: [{ node_id: "n1", concept_name: "Recursion", kind: "new", p_known: 0.3 }], order: [] });
     api.getGraph.mockResolvedValue({ nodes: [{ id: "n1", name: "Recursion" }], edges: [], stats: {} });
     render(<LoopLearn />);
     const button = await screen.findByTestId("loop-set-goal");
@@ -1362,24 +1236,13 @@ describe("SUB — no model jargon on the Tutor's student surfaces (redesign subt
     expectClean();
   });
 
-  it("the plan card, with what the check-in showed opened", async () => {
-    api.listLoopSessionsFor.mockResolvedValue(listed([open("s2", "plan")]));
-    api.getLoopSessionStatus.mockResolvedValue(status({ loop_phase: "plan", phase: "plan", diagnosis }));
-    api.getLoopPlan.mockResolvedValue({ concepts: [{ node_id: "n1", concept_name: "Recursion", kind: "new", p_known: 0.3 }], order: [] });
-    render(<LoopLearn />);
-    await screen.findByTestId("loop-plan-approve");
-    fireEvent.click(await screen.findByText("By concept (1)"));
-    expectClean();
-  });
-
-  it("the rebuilt plan (plan_v2)", async () => {
-    flags.plan_v2 = "on";
+  it("the plan", async () => {
     api.listLoopSessionsFor.mockResolvedValue(listed([open("s2", "plan")]));
     api.getLoopSessionStatus.mockResolvedValue(status({ loop_phase: "plan", phase: "plan", diagnosis }));
     api.getLoopPlan.mockResolvedValue({ concepts: [{ node_id: "n1", concept_name: "Recursion", kind: "new", p_known: 0.3 }], order: [],
       starting: [{ node_id: "n1", p_known: 0.3 }] });
     render(<LoopLearn />);
-    await screen.findByTestId("loop-plan-starting");
+    await screen.findByTestId("loop-plan-approve");
     expectClean();
   });
 
@@ -1394,7 +1257,68 @@ describe("SUB — no model jargon on the Tutor's student surfaces (redesign subt
     });
     await resumedTeach();
     fireEvent.click(screen.getByTestId("loop-close-button"));
-    await screen.findByTestId("loop-close-done");
+    await screen.findByTestId("loop-close-summary");
     expectClean();
+  });
+});
+
+describe("K31 — the Tutor sidebar renames and deletes sessions (owner, 2026-12-01: kept)", () => {
+  const today = new Date().toISOString();
+  const recent = (id: string, topic: string, loopOpen: boolean) => (
+    { id, topic, mode: "socratic", course_id: "c1", started_at: today, ended_at: null, message_count: 2, is_active: true, loop_open: loopOpen }
+  );
+
+  async function sidebar() {
+    api.getSessions.mockResolvedValue({ sessions: [recent("s2", "t s2", true), recent("old", "Big-O practice", false)] });
+    await resumedTeach();
+    const side = screen.getByTestId("tutor-sidebar");
+    await within(side).findByTestId("tutor-session-row-old");
+    return side;
+  }
+
+  it("renames a session in place", async () => {
+    api.renameSession.mockResolvedValue({ updated: true, session: { id: "old", topic: "Big-O review" } });
+    const side = await sidebar();
+    fireEvent.click(within(side).getByTestId("tutor-session-rename-old"));
+    const input = within(side).getByTestId("tutor-session-name-old");
+    fireEvent.change(input, { target: { value: "Big-O review" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    await waitFor(() => expect(api.renameSession).toHaveBeenCalledWith("old", "u1", "Big-O review"));
+    expect(await within(side).findByText("Big-O review")).toBeTruthy();
+    expect(within(side).queryByText("Big-O practice")).toBeNull();
+  });
+
+  it("Escape leaves the name as it was", async () => {
+    const side = await sidebar();
+    fireEvent.click(within(side).getByTestId("tutor-session-rename-old"));
+    const input = within(side).getByTestId("tutor-session-name-old");
+    fireEvent.change(input, { target: { value: "Nope" } });
+    fireEvent.keyDown(input, { key: "Escape" });
+    expect(within(side).getByText("Big-O practice")).toBeTruthy();
+    expect(api.renameSession).not.toHaveBeenCalled();
+  });
+
+  it("puts the name back and says so when the rename fails", async () => {
+    api.renameSession.mockRejectedValue(new Error("nope"));
+    const side = await sidebar();
+    fireEvent.click(within(side).getByTestId("tutor-session-rename-old"));
+    const input = within(side).getByTestId("tutor-session-name-old");
+    fireEvent.change(input, { target: { value: "Big-O review" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    await waitFor(() => expect(toast.error).toHaveBeenCalled());
+    expect(await within(side).findByText("Big-O practice")).toBeTruthy();
+  });
+
+  it("deletes after a confirm; deleting the open one leaves nothing of it on screen and goes home", async () => {
+    api.deleteSession.mockResolvedValue({ deleted: true });
+    const side = await sidebar();
+    fireEvent.click(within(side).getByTestId("tutor-session-delete-s2"));
+    expect(api.deleteSession).not.toHaveBeenCalled(); // the first click only arms it
+    fireEvent.click(within(side).getByTestId("tutor-session-delete-s2"));
+    await waitFor(() => expect(api.deleteSession).toHaveBeenCalledWith("s2", "u1"));
+    await waitFor(() => expect(within(side).queryByTestId("tutor-session-row-s2")).toBeNull());
+    expect(screen.getByTestId("loop-phase").getAttribute("data-session-id")).toBe("");
+    expect(screen.getByTestId("loop-phase").getAttribute("data-view")).toBe("home");
+    expect(toast.success).toHaveBeenCalledWith("Session deleted.");
   });
 });

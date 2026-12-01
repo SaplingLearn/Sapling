@@ -87,22 +87,20 @@ export type TreeNodeAction = {
 /**
  * Actions offered for a selected tree node.
  *
- * Always: Learn (the loop-off app keeps "Learn this") + Quiz (when quiz is shown).
- * When `learning_loop` is on and Study is shown: Cards + Guide — the W8.2 spine.
+ * Always: Learn + Quiz (when quiz is shown).
+ * When Study is shown: Cards + Guide — the W8.2 spine.
  */
 export function treeNodeActions(
   node: TreeNodeRef,
-  opts: { loopOn: boolean; quizShown: boolean; studyShown: boolean },
+  opts: { quizShown: boolean; studyShown: boolean },
 ): TreeNodeAction[] {
-  const teachLabel = opts.loopOn ? LEARNING_COPY.learn : "Learn this";
-  const quizLabel = opts.loopOn ? "Quiz" : "Quick quiz";
   const out: TreeNodeAction[] = [
-    { key: "teach", label: teachLabel, href: treeTeachHref(node), primary: true },
+    { key: "teach", label: LEARNING_COPY.learn, href: treeTeachHref(node), primary: true },
   ];
   if (opts.quizShown) {
-    out.push({ key: "quiz", label: quizLabel, href: treeQuizHref(node) });
+    out.push({ key: "quiz", label: "Quiz", href: treeQuizHref(node) });
   }
-  if (opts.loopOn && opts.studyShown) {
+  if (opts.studyShown) {
     out.push({ key: "cards", label: "Cards", href: treeCardsHref(node) });
     out.push({ key: "guide", label: "Guide", href: treeGuideHref(node) });
   }

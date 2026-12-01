@@ -31,7 +31,7 @@ export const VIEWS_COPY = {
   course: "Course",
   nothingInSpan: "Nothing is due in these weeks.",
   exam: "Exam",
-  /** With `milestones` on (a loop flag): an upcoming exam's readiness, and the way into its milestone. */
+  /** An upcoming exam's readiness, and the way into its milestone. */
   ready: (r: Pick<ExamReadiness, "ready" | "total">) => `${r.ready} of ${plural(r.total, "concept")} ready`,
   prepare: "Prepare",
   quiz: "Quiz",
@@ -68,7 +68,7 @@ export function Swatch({ color, label }: { color: string; label?: string }) {
 export type ItemProps = {
   today: Date;
   onOpen: (item: CalItem, from: HTMLElement) => void;
-  /** With `milestones` on: each upcoming exam's readiness, and where Prepare goes (null: no Prepare). */
+  /** Each upcoming exam's readiness, and where Prepare goes (null: no Prepare). */
   readiness?: ReadonlyMap<string, ExamReadiness>;
   prepareHref?: (item: CalItem) => string | null;
   /** Agenda: the row opened in place, and what it opens into. */

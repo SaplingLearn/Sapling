@@ -15,9 +15,9 @@ const summary = (flashcard: number, check: number, extra: object = {}) => ({
 afterEach(() => { cleanup(); vi.resetAllMocks(); });
 
 describe("useTutorLists — the due count (#866 K14)", () => {
-  const lists = () => renderHook(() => useTutorLists({
-    userId: "u1", sessionId: null, sessionClosed: false, wantMaterials: false, studyVisible: true,
-  }));
+  const lists = () => (api.getDocuments.mockResolvedValue({ documents: [] }), renderHook(() => useTutorLists({
+    userId: "u1", sessionId: null, sessionClosed: false, studyVisible: true,
+  })));
 
   it("counts the reviews that are due, never the never-rated cards among them", async () => {
     api.getSessions.mockResolvedValue({ sessions: [] });

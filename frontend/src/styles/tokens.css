@@ -50,18 +50,15 @@
   --brand-forest-bright-hover: #4B6627;
   /* The SideNav rail's fill; read by the rail and the ShellFrame corners.
      A light olive, a step above --brand-forest-bright, so the rail sits back
-     from the forest CTAs — and AA for the rail's text: pure white is 4.85:1
-     here and the 96% cream labels 4.61:1 (spec §13 A135; it was #688443, where
-     white was 4.23:1). Going lighter means dark rail text. */
+     from the forest CTAs. Dark enough for WCAG AA (A135): pure white is
+     4.85:1 here and the rail's 0.96 white tint 4.61:1. Going lighter means
+     dark rail text. */
   --sidenav-bg: #5f7a3b;
   /* Text, chips and secondary buttons on that olive where it is a fill
-     outside the rail (the Study hub's Up Next block; the rail's own scoped
-     tokens, [data-app-sidenav] below, do not reach it). White is the light
-     text that clears AA for small type there, 4.85:1: --sap-100 is 3.96:1 and
-     an 86% white 4.06:1. A chip or a secondary button is a DARK wash, as the
-     rail's selected row is: a white wash lightens the fill under white text
-     (13%: 3.77:1), a dark one darkens it (white on the wash 6.11:1, on the
-     strong wash 7.05:1) — spec §13 A135. */
+     outside the rail (the Study hub, Library and Flashcards heroes; the rail's
+     own scoped tokens, [data-app-sidenav] in components.css, do not reach
+     it). Text is white, as on the rail; a chip or a secondary button is a
+     dark wash, which darkens the fill under that white text. */
   --sidenav-fg: #ffffff;
   --sidenav-wash: rgba(18, 17, 13, 0.16);
   --sidenav-wash-strong: rgba(18, 17, 13, 0.26);
@@ -111,28 +108,19 @@
   --border-strong: rgba(42, 39, 31, 0.18);
   --text:      var(--ink-800);
   --text-dim:  var(--ink-600);
-  /* WCAG AA: ≥4.5:1 on every surface token — paper, panel, subtle, inset,
-     --bg-soft and the four -soft tints (4.51:1 on --err-soft, the darkest).
-     Was #6f6857, which missed on --bg-soft (4.45:1); spec §13 A135. */
-  --text-muted:#696252;
+  --text-muted:#696252;  /* WCAG AA (A135): ≥4.5:1 on every surface, 4.51:1 on --err-soft; --ink-400 was 3.4:1 */
   /* --accent (sage) is a distinct ROLE (highlights/focus), NOT a primary green.
-     Do not consolidate into --brand-forest. As text (links, the current step)
-     it is AA on every surface token, the -soft tints included (4.57:1 on
-     --err-soft); it was --brand-forest-bright (#597536), which missed on the
-     tints (4.29:1 on --warn-soft) — spec §13 A135. */
-  --accent:    #4e6a2d;
+     Do not consolidate into --brand-forest. */
+  --accent:    #4e6a2d;  /* A135: a step under --brand-forest-bright (4.29:1 on --warn-soft) so it is AA (≥4.57:1) on every surface */
   --accent-fg: #ffffff;
   --accent-soft: var(--sap-50);
   --accent-border: var(--sap-200);
 
-  /* Each status colour is AA text on its own -soft fill (the .chip--* pairs):
-     --warn 4.77:1, --err 4.70:1, --info 4.82:1. --warn (was #b4562c, 4.01:1)
-     and --info (was #3e6f8a, 4.43:1) were darkened for it — spec §13 A135. */
-  --warn: #a34c26;
+  --warn: #a34c26;  /* A135: AA on --warn-soft, so .chip--warn is AA */
   --warn-soft: #f7e6d8;
   --err:  #a83a3a;
   --err-soft: #f5d8d3;
-  --info: #3a6984;
+  --info: #3a6984;  /* A135: AA on --info-soft, so .chip--info is AA */
   --info-soft: #dfe9ef;
 
   /* Knowledge-status palette (mastery/progress/struggle legend + graph dots).
@@ -151,7 +139,7 @@
   --fallback-muted: #9a9a9a;
 
   /* Dashboard alert one-offs (streak shield / notification dot). Kept distinct
-     from --warn (#a34c26) / --err (#a83a3a), whose values differ. */
+     from --warn (#b4562c) / --err (#a83a3a), whose values differ. */
   --alert-warn: #e87734;
   --alert-err:  #e94b5c;
 
@@ -278,6 +266,7 @@
   --fs-3xl:  26px;
   --fs-4xl:  30px;   /* screen title — matches TopBar */
   --fs-5xl:  32px;
+  --fs-6xl:  42px;   /* page title — Dashboard, Study, the Tutor home and course page */
 
   --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
   --dur-fast: 140ms;

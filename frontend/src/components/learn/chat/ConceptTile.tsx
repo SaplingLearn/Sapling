@@ -1,17 +1,17 @@
 "use client";
-// One concept as the Study hub's roadmap draws it: a ring filled to the skill,
-// a check once mastered, the name, and the level in its tier's colour. The
-// tones and words are the map's (`masteryTone`, `tierWord`), so a tile, the
-// map and its key never disagree.
+// One concept as Chat.dc.html's `.x-ctile` draws it: a ring filled to the
+// skill in its tier's state colour, a check once mastered, the name, and the
+// level in the tier's ink. The tiers and words are the map's (`meterTier`,
+// `tierWord`), so a tile and the map never disagree on the level.
 import React from "react";
 import { cn } from "@/lib/cn";
 import { tierWord } from "@/lib/levels";
-import { masteryTone, meterTier } from "../tutor/TutorPages";
+import { meterTier } from "../tutor/TutorPages";
 
 const CIRCUMFERENCE = 72.3; // 2π × 11.5, the ring's radius
-/** The level line's colour: the ring's pastel tones fail AA as text (spec §13
- *  A135), so the words take the matching state token. */
-const TEXT: Record<string, string> = { mastered: "text-sap-700", learning: "text-warn", struggling: "text-err" };
+/** The ring's colour per tier, and the level line's (the design's `tone`/`ink`). */
+export const TIER_TONE: Record<string, string> = { mastered: "var(--state-mastery)", learning: "var(--state-progress)", struggling: "var(--state-struggle)" };
+const TEXT: Record<string, string> = { mastered: "text-sap-600", learning: "text-warn", struggling: "text-err" };
 
 export function conceptStatus(score: number | null, ladder: boolean): string {
   const word = tierWord(meterTier(score, ladder), ladder);
@@ -32,7 +32,7 @@ export function ConceptTile({ name, score, ladder, tag, current = false, status,
   testId?: string;
 }) {
   const tier = meterTier(score, ladder);
-  const tone = masteryTone(score, ladder);
+  const tone = TIER_TONE[tier] ?? "var(--state-neutral)";
   const fill = score == null ? 0 : Math.max(0, Math.min(1, score));
   const mastered = tier === "mastered";
   const body = (
@@ -52,10 +52,10 @@ export function ConceptTile({ name, score, ladder, tag, current = false, status,
       </span>
       <span className="flex min-w-0 flex-1 flex-col">
         <span className="text-md leading-tight font-semibold text-text">{name}</span>
-        <span className={cn("truncate text-xs", TEXT[tier] ?? "text-text-muted")}>{status ?? conceptStatus(score, ladder)}</span>
+        <span className={cn("truncate text-sm", TEXT[tier] ?? "text-text-muted")}>{status ?? conceptStatus(score, ladder)}</span>
       </span>
       {tag && (
-        <span className={cn("inline-flex h-[18px] flex-none items-center rounded-full px-2 text-xs font-semibold whitespace-nowrap",
+        <span className={cn("inline-flex h-[18px] flex-none items-center rounded-full px-2 text-sm font-semibold whitespace-nowrap",
           current ? "bg-brand-forest text-white" : "bg-bg-soft text-text-dim")}>{tag}</span>
       )}
     </>

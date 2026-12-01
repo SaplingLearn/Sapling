@@ -79,9 +79,8 @@ export function cardModeFor(pickedId: string | null, arrival: Arrival): CardMode
 }
 
 /**
- * A `?course=` arrival's queue: the tier ranking's, or with
- * `quiz_concept_plan` the learner model's order for that course (spec §13
- * A143), falling back to the tier ranking when the plan proposes none of the
+ * A `?course=` arrival's queue: the learner model's order for that course
+ * (spec §13 A143), falling back to the tier ranking when the plan proposes none of the
  * course's concepts (`plannedCourseQueue`). The due queue needs no such choice
  * here: the hook decides it, so the card and the queue agree.
  */

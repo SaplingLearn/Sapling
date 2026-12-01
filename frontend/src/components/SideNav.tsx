@@ -12,7 +12,6 @@ import type { NavItem } from "@/lib/navFeatures";
 import { useVisibleNavSections } from "@/lib/useNavSections";
 import { RETENTION_NAV_HREF, RetentionDueDot } from "./RetentionDueDot";
 import { STUDY_TOOL_PATHS } from "@/lib/toolHrefs";
-import styles from "./SideNav.module.css";
 import { cn } from "@/lib/cn";
 
 type Entry = NavItem;
@@ -46,25 +45,29 @@ const ROW = {
    space below it before the first row. Kept tight so the groups read as one
    list with light dividers, not as separate blocks. */
 const HEADER = { above: 12, line: 17, below: 6 };
-/* Narrow-rail header slot: room for the group hairline (drawn at --sp-9,
-   18px, in SideNav.module.css) with even space around it. */
+/* Narrow-rail header slot: room for the group hairline with even space around it. */
 const RULE_SLOT_HEIGHT = 29;
+/* A row's vertical padding (6px) and the rail's (16px). */
 const ROW_PAD_Y = "var(--sp-3)";
+const RAIL_PAD_Y = "var(--sp-8)";
 /* The profile block's avatar, px; the narrow rail centres it like an icon. */
 const AVATAR_SIZE = 30;
 /* A fade in waits this beat (see `fade`); a fade out never waits. */
-const FADE_IN_DELAY = "var(--dur-instant)";
-const NO_DELAY = "0s";
+const FADE_IN_DELAY = "90ms";
 
-function rowGeometry(collapsed: boolean, padX = (collapsed ? ROW.narrow : ROW.wide).padX): React.CSSProperties {
+const GEOMETRY_TRANSITION =
+  "margin var(--dur) var(--ease), padding var(--dur) var(--ease), height var(--dur) var(--ease)";
+
+function rowGeometry(collapsed: boolean): React.CSSProperties {
   const r = collapsed ? ROW.narrow : ROW.wide;
   return {
     marginLeft: r.inset,
     marginRight: r.inset,
     paddingTop: ROW_PAD_Y,
     paddingBottom: ROW_PAD_Y,
-    paddingLeft: padX,
-    paddingRight: padX,
+    paddingLeft: r.padX,
+    paddingRight: r.padX,
+    overflow: "hidden",
   };
 }
 
@@ -75,9 +78,21 @@ function fade(collapsed: boolean): React.CSSProperties {
   return {
     opacity: collapsed ? 0 : 1,
     whiteSpace: "nowrap",
-    transition: `opacity var(--dur-fast) var(--ease) ${collapsed ? NO_DELAY : FADE_IN_DELAY}`,
+    transition: `opacity var(--dur-fast) var(--ease) ${collapsed ? "0ms" : FADE_IN_DELAY}`,
   };
 }
+
+/* Active/hover surfaces.
+ *
+ * A plain neutral highlight. The selected row is a flat `--bg-soft` fill,
+ * which inside the olive rail resolves to a translucent cream wash (see
+ * [data-app-sidenav] in globals.css), with the label in bold cream.
+ * No rail, no hue on the label: the fill IS the treatment.
+ *
+ * Hover is the same colour at half strength, so it is unmistakably the
+ * weaker, transient state and never reads as a second selection. */
+const NAV_ACTIVE_BG = "var(--bg-soft)";
+const NAV_HOVER_BG = "color-mix(in srgb, var(--bg-soft) 50%, transparent)";
 
 function isActive(pathname: string, href: string): boolean {
   if (href === "/dashboard") return pathname === "/" || pathname.startsWith("/dashboard");
@@ -209,8 +224,7 @@ export function SideNav() {
       // Hook for the pre-hydration mobile guard in globals.css (#110).
       data-app-sidenav=""
       {...rail.attrs}
-      className={cn(styles.rail, rail.className, "pt-(--sp-8) pb-(--sp-8)")}
-      style={{ width, minWidth: width, paddingLeft: collapsed ? RAIL_PAD_X.narrow : RAIL_PAD_X.wide, paddingRight: collapsed ? RAIL_PAD_X.narrow : RAIL_PAD_X.wide }}
+      className={rail.className} style={{ width, minWidth: width, paddingTop: RAIL_PAD_Y, paddingBottom: RAIL_PAD_Y, paddingLeft: collapsed ? RAIL_PAD_X.narrow : RAIL_PAD_X.wide, paddingRight: collapsed ? RAIL_PAD_X.narrow : RAIL_PAD_X.wide }}
     >
       {/* Wide: the wordmark. Narrow: the Sapling symbol, centred. The two
           cross-fade in one fixed-height slot so nothing below shifts, and the
@@ -219,14 +233,13 @@ export function SideNav() {
         href="/dashboard"
         aria-label="Sapling — home"
         data-sidenav-logo=""
-        className={styles.logo}
-        style={{ height: LOGO_SLOT_HEIGHT }}
+        className="relative block pb-3.5 box-content overflow-hidden border-b border-b-border mb-2 no-underline" style={{ height: LOGO_SLOT_HEIGHT }}
       >
         <SaplingWordmark
           width={112}
           decorative
           tone="light"
-          className={styles.wordmark}
+          className="absolute left-1.5 top-0"
           style={fade(collapsed)}
         />
         <img
@@ -237,14 +250,20 @@ export function SideNav() {
           width={SYMBOL_WIDTH}
           height={LOGO_SLOT_HEIGHT}
           draggable={false}
-          className={cn(styles.symbol, collapsed ? "opacity-100" : "opacity-0")}
-          style={{ left: (RAIL_INNER_NARROW - SYMBOL_WIDTH) / 2, width: SYMBOL_WIDTH, height: LOGO_SLOT_HEIGHT, transition: `opacity var(--dur-fast) var(--ease) ${collapsed ? FADE_IN_DELAY : NO_DELAY}` }}
+          className={cn("absolute top-0 [filter:brightness(0)_invert(1)]", collapsed ? "opacity-100" : "opacity-0", collapsed ? "[transition:opacity_var(--dur-fast)_var(--ease)_90ms]" : "[transition:opacity_var(--dur-fast)_var(--ease)_0ms]")} style={{ left: (RAIL_INNER_NARROW - SYMBOL_WIDTH) / 2, width: SYMBOL_WIDTH, height: LOGO_SLOT_HEIGHT }}
         />
       </Link>
 
       {/* The destinations scroll on their own when the viewport is too short
-          for them, scrollbar hidden (SideNav.module.css `.scroll`). */}
-      <div data-sidenav-scroll="" className={styles.scroll}>
+          for them, with the scrollbar hidden (`scrollbarWidth` here, the
+          WebKit pseudo-element in globals.css) — a 10px gutter in a 200px
+          rail read as clutter, and wheel/trackpad/keyboard scrolling all
+          still work. `minHeight: 0` is what lets a flex child shrink below
+          its content and scroll at all. */}
+      <div
+        data-sidenav-scroll=""
+        className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden [scrollbar-width:none] flex flex-col gap-px"
+      >
       {sections.map((section, i) => (
         <React.Fragment key={section.label}>
           {/* Header slot. Wide: the group label. Narrow: a hairline (none
@@ -254,13 +273,10 @@ export function SideNav() {
               Spacing lives in HEADER. */}
           <div
             aria-hidden={collapsed || undefined}
-            className={styles.header}
-            style={{
-              height: collapsed ? (i === 0 ? 0 : RULE_SLOT_HEIGHT) : HEADER.above + HEADER.line + HEADER.below,
-            }}
+            className="relative shrink-0 overflow-hidden [transition:margin_var(--dur)_var(--ease),_padding_var(--dur)_var(--ease),_height_var(--dur)_var(--ease)]" style={{ height: collapsed ? (i === 0 ? 0 : RULE_SLOT_HEIGHT) : HEADER.above + HEADER.line + HEADER.below }}
           >
             <div
-              className={cn(`label-micro ${styles.groupLabel}`, "bottom-1.5 leading-[17px]")}
+              className="label-micro absolute left-2.5 bottom-1.5 leading-[17px]"
               style={{ ...fade(collapsed) }}
             >
               {section.label}
@@ -269,7 +285,7 @@ export function SideNav() {
               <div
                 data-sidenav-group-rule=""
                 aria-hidden
-                className={cn(styles.groupRule, collapsed ? "opacity-100" : "opacity-0")}
+                className={cn("absolute left-2 right-2 top-4.5 h-px bg-border [transition:opacity_var(--dur-fast)_var(--ease)]", collapsed ? "opacity-100" : "opacity-0")}
               />
             )}
           </div>
@@ -291,7 +307,10 @@ export function SideNav() {
           under one full-width rule, the same line as the logo's, so the pair
           frames the rail top and bottom and the account cluster reads as split
           off from the main nav. Pinned: it never scrolls with the list above. */}
-      <div data-sidenav-footer="" className={styles.footer}>
+      <div
+        data-sidenav-footer=""
+        className="flex flex-col gap-px shrink-0 mt-1 pt-2.5 border-t border-t-border"
+      >
       {/* Collapse/expand opens the footer, just under its rule and above the
           account block, and is built like a nav row: panel icon + "Collapse" in the wide rail, the
           bare icon in the narrow one — the usual sidebar toggle.
@@ -303,11 +322,18 @@ export function SideNav() {
         aria-expanded={rail.expanded}
         title={collapsed ? "Expand sidebar" : undefined}
         onClick={() => setCollapsed(!collapsed)}
-        className={cn(styles.row, "min-h-9.5")}
-        style={{ ...rowGeometry(collapsed) }}
+        className="flex items-center gap-2.5 shrink-0 min-h-9.5 text-md" style={{ ...rowGeometry(collapsed), borderRadius: "var(--r-xs)", color: "var(--text-dim)", textAlign: "left", transition: `background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease), ${GEOMETRY_TRANSITION}` }}
+        onMouseEnter={(e) => {
+          e.currentTarget.style.background = NAV_HOVER_BG;
+          e.currentTarget.style.color = "var(--text)";
+        }}
+        onMouseLeave={(e) => {
+          e.currentTarget.style.background = "transparent";
+          e.currentTarget.style.color = "var(--text-dim)";
+        }}
       >
         <PanelToggleIcon collapsed={collapsed} />
-        <span aria-hidden className={styles.label} style={fade(collapsed)}>Collapse</span>
+        <span aria-hidden className="flex-1" style={{ ...fade(collapsed) }}>Collapse</span>
       </button>
 
       {isAdmin && (
@@ -323,27 +349,38 @@ export function SideNav() {
           avatar in. The whole block is the Settings button: avatar + name +
           a trailing gear, one link to /settings. */}
       {isAuthenticated && (
-        <div className={styles.profile}>
-          <div className={styles.profileRow}>
+        <div className="pt-2.5 px-0 pb-1">
+          <div
+            className="flex items-center w-full"
+          >
             <Link
               href="/settings"
               data-testid="nav-link-settings"
               aria-label="Settings"
               aria-current={settingsActive ? "page" : undefined}
               title={collapsed ? "Settings" : undefined}
-              data-active={settingsActive}
-              className={`${styles.row} ${styles.settings}`}
-              // Wide: 12px in. Narrow: centred (computed, so it tweens).
-              style={rowGeometry(collapsed, collapsed ? (RAIL_INNER_NARROW - AVATAR_SIZE) / 2 : ROW.wide.padX)}
+              className={cn("flex items-center gap-2.5 flex-1 min-w-0 rounded-sm text-left overflow-hidden no-underline [transition:background_var(--dur-fast)_var(--ease),_color_var(--dur-fast)_var(--ease),_margin_var(--dur)_var(--ease),_padding_var(--dur)_var(--ease),_height_var(--dur)_var(--ease)]", settingsActive ? "text-text" : "text-text-dim", settingsActive ? "bg-bg-soft" : "bg-transparent")} style={{ paddingTop: ROW_PAD_Y, paddingBottom: ROW_PAD_Y, paddingLeft: collapsed ? (RAIL_INNER_NARROW - AVATAR_SIZE) / 2 : ROW.wide.padX, paddingRight: collapsed ? (RAIL_INNER_NARROW - AVATAR_SIZE) / 2 : ROW.wide.padX }}
+              onMouseEnter={(e) => {
+                if (settingsActive) return;
+                e.currentTarget.style.background = NAV_HOVER_BG;
+                e.currentTarget.style.color = "var(--text)";
+              }}
+              onMouseLeave={(e) => {
+                if (settingsActive) return;
+                e.currentTarget.style.background = "transparent";
+                e.currentTarget.style.color = "var(--text-dim)";
+              }}
             >
               <Avatar name={userName || "?"} size={AVATAR_SIZE} img={avatarUrl || undefined} />
-                <div aria-hidden={collapsed || undefined} className={styles.who} style={fade(collapsed)}>
-                  <div className={styles.userName}>
+                <div aria-hidden={collapsed || undefined} className="min-w-0 flex-1" style={{ ...fade(collapsed) }}>
+                  <div
+                    className="text-md font-semibold text-text overflow-hidden text-ellipsis whitespace-nowrap"
+                  >
                     {userName || "You"}
                   </div>
-                  <div className={styles.userSub}>Account</div>
+                  <div className="text-xs text-text-muted">Account</div>
                 </div>
-                <span aria-hidden className={styles.gear} style={fade(collapsed)}>
+                <span aria-hidden className="inline-flex shrink-0" style={{ ...fade(collapsed) }}>
                   <Icon name="setting" size={ICON_SIZE} />
                 </span>
             </Link>
@@ -353,7 +390,6 @@ export function SideNav() {
       </div>
     </aside>
   );
-
 
   // The rail keeps a fixed 64px slot in the row, so opening it never moves
   // the page. Above the page's own sticky chrome, below popovers.
@@ -370,16 +406,24 @@ function NavLink({ entry, active, collapsed, retentionDue = false }: {
       data-testid={`nav-link-${entry.href.slice(1)}`}
       title={collapsed ? label : undefined}
       aria-label={collapsed || retentionDue ? label : undefined}
-      data-active={active}
-      className={cn(styles.row, "min-h-9.5")}
-      style={{ ...rowGeometry(collapsed) }}
+      className="flex items-center gap-2.5 min-h-9.5 text-md" style={{ ...rowGeometry(collapsed), borderRadius: "var(--r-xs)", background: active ? NAV_ACTIVE_BG : "transparent", color: active ? "var(--text)" : "var(--text-dim)", fontWeight: active ? 600 : 400, transition: `background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease), ${GEOMETRY_TRANSITION}`, textDecoration: "none" }}
+      onMouseEnter={(e) => {
+        if (active) return;
+        e.currentTarget.style.background = NAV_HOVER_BG;
+        e.currentTarget.style.color = "var(--text)";
+      }}
+      onMouseLeave={(e) => {
+        if (active) return;
+        e.currentTarget.style.background = "transparent";
+        e.currentTarget.style.color = "var(--text-dim)";
+      }}
     >
       {/* A126: the dot rides the icon, so the narrow rail shows it too. */}
-      <span className={styles.iconWrap}>
+      <span className="relative inline-flex shrink-0">
         <Icon name={entry.icon} size={ICON_SIZE} />
         {retentionDue && <RetentionDueDot testid="nav-retention-due" overlay />}
       </span>
-      <span aria-hidden={collapsed || undefined} className={styles.label} style={fade(collapsed)}>
+      <span aria-hidden={collapsed || undefined} className="flex-1" style={{ ...fade(collapsed) }}>
         {entry.label}
       </span>
     </Link>
@@ -390,7 +434,7 @@ function NavLink({ entry, active, collapsed, retentionDue = false }: {
    chevron in the open area. Only the chevron moves — it points in (close)
    when the rail is wide and flips to point out (open) when narrow, turning
    about its own centre on the rail's duration so it animates with the
-   collapse (SideNav.module.css). Stroke weight and caps match `Icon`. */
+   collapse. Stroke weight and caps match `Icon`. */
 function PanelToggleIcon({ collapsed }: { collapsed: boolean }) {
   return (
     <svg
@@ -403,12 +447,14 @@ function PanelToggleIcon({ collapsed }: { collapsed: boolean }) {
       strokeLinecap="round"
       strokeLinejoin="round"
       aria-hidden
-      data-collapsed={collapsed}
-      className={styles.toggleIcon}
+      className="shrink-0"
     >
       <rect x="3" y="3" width="18" height="18" rx="2.5" />
       <path d="M9 3v18" />
-      <path d="M16 9l-3 3 3 3" className={styles.toggleChevron} />
+      <path
+        d="M16 9l-3 3 3 3"
+        className={cn("[transform-box:fill-box] origin-center [transition:transform_var(--dur)_var(--ease)]", collapsed ? "[transform:rotate(180deg)]" : "[transform:none]")}
+      />
     </svg>
   );
 }

@@ -5,7 +5,7 @@ import { usePathname, useSearchParams } from "next/navigation";
 import { submitFeedback } from "@/lib/api";
 import { useUser } from "@/context/UserContext";
 import { useFlag } from "@/context/FlagsContext";
-import { useOverlayBehaviour } from "@/components/Dialog";
+import Dialog from "@/components/Dialog";
 import {
   currentLearningSession,
   mayPrompt,
@@ -17,7 +17,7 @@ import {
 } from "@/lib/feedbackPacing";
 import { useToast } from "./ToastProvider";
 import { LONG_TEXT_MAX } from "@/lib/inputLimits";
-import styles from "./FeedbackFlow.module.css";
+import { cn } from "@/lib/cn";
 
 /** How long a page is open before the pulse comes due. */
 export const PULSE_DELAY_MS = 2 * 60_000;
@@ -72,7 +72,6 @@ export function FeedbackFlow({ passive = true, open: openProp, onClose }: Feedba
   const [selected, setSelected] = useState<string[]>([]);
   const [comment, setComment] = useState("");
   const [submitting, setSubmitting] = useState(false);
-
 
   useEffect(() => {
     if (!passive) return;
@@ -148,69 +147,72 @@ export function FeedbackFlow({ passive = true, open: openProp, onClose }: Feedba
     }
   };
 
-  // Dialog's modal engine (scroll lock, focus in and back out, Escape, the
-  // Tab trap) under this flow's own card.
-  const { panelRef, onKeyDown } = useOverlayBehaviour({ open, onClose: () => { if (!submitting) close(); } });
-
-  if (!open) return null;
-
   return (
-    <div className={styles.backdrop} onClick={() => !submitting && close()} onKeyDown={onKeyDown}>
-      <div ref={panelRef} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby="feedback-pulse-title" onClick={e => e.stopPropagation()} className={styles.card}>
-        <div className={styles.header}>
-          <div id="feedback-pulse-title" className={`h-serif ${styles.pulseTitle}`}>What's clicking?</div>
+    <Dialog
+      open={open}
+      onClose={() => { if (!submitting) close(); }}
+      labelledBy="feedback-pulse-title"
+      width="440px"
+      zIndex={200}
+      showCloseButton={false}
+    >
+        <div className="flex justify-between items-center mb-3">
+          <div id="feedback-pulse-title" className="h-serif text-[24px]">What's clicking?</div>
           <button className="btn btn--ghost btn--sm" onClick={() => close()} aria-label="Close">×</button>
         </div>
-        <div className={`body-serif ${styles.lede}`}>
+        <div className="body-serif text-base text-text-dim mb-4">
           A quick pulse. Nothing is a wrong answer.
         </div>
 
-        <div className={styles.ratings}>
-          {RATINGS.map(r => (
-            <button
-              key={r.value}
-              onClick={() => setRating(r.value)}
-              aria-label={r.label}
-              title={r.label}
-              data-selected={rating === r.value}
-              className={`h-serif ${styles.rating}`}
-            >
-              {r.value}
-            </button>
-          ))}
+        <div className="flex justify-between gap-1.5 mb-5">
+          {RATINGS.map(r => {
+            const selectedRating = rating === r.value;
+            return (
+              <button
+                key={r.value}
+                onClick={() => setRating(r.value)}
+                aria-label={r.label}
+                title={r.label}
+                className={cn(cn("h-serif", "flex-1 py-3.5 px-1 text-2xl font-medium rounded-md [transition:background_var(--dur-fast)_var(--ease),_color_var(--dur-fast)_var(--ease)]", selectedRating ? "text-accent" : "text-text-dim", selectedRating ? "bg-accent-soft" : "bg-bg-panel"), selectedRating ? "border border-accent-border" : "border border-border")}
+              >
+                {r.value}
+              </button>
+            );
+          })}
         </div>
 
-        <div className={`label-micro ${styles.fieldLabel}`}>What stood out?</div>
-        <div className={styles.chips}>
-          {OPTIONS.map(o => (
-            <button
-              key={o}
-              onClick={() => toggleOption(o)}
-              data-selected={selected.includes(o)}
-              className={styles.chip}
-            >
-              {o}
-            </button>
-          ))}
+        <div className="label-micro mb-1.5">What stood out?</div>
+        <div className="flex flex-wrap gap-1.5 mb-3.5">
+          {OPTIONS.map(o => {
+            const isSel = selected.includes(o);
+            return (
+              <button
+                key={o}
+                onClick={() => toggleOption(o)}
+                className={cn(cn("py-[5px] px-[11px] text-sm rounded-[var(--r-full)]", isSel ? "bg-accent-soft" : "bg-transparent", isSel ? "text-accent" : "text-text-dim"), isSel ? "border border-accent-border" : "border border-border")}
+              >
+                {o}
+              </button>
+            );
+          })}
         </div>
 
-        <div className={`label-micro ${styles.fieldLabel}`}>Anything else? (optional)</div>
+        <div className="label-micro mb-1.5">Anything else? (optional)</div>
         <textarea
           value={comment}
           maxLength={LONG_TEXT_MAX}
           onChange={e => setComment(e.target.value)}
           placeholder="Share a thought…"
           rows={3}
-          className={styles.textarea}
+          className="w-full py-2.5 px-3.5 text-md border border-border rounded-sm bg-bg-input [font-family:inherit] resize-y"
         />
 
-        <div className={styles.footer}>
+        <div className="flex gap-2 justify-end mt-4">
           <button className="btn" onClick={() => close()} disabled={submitting}>Not now</button>
           <button className="btn btn--primary" onClick={submit} disabled={rating === null || submitting}>
             {submitting ? "Sending…" : "Submit"}
           </button>
         </div>
-      </div>
-    </div>
+    </Dialog>
   );
 }

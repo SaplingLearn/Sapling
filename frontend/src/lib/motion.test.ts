@@ -29,7 +29,7 @@ afterEach(() => {
 
 describe("full motion", () => {
   const m = motionPresets(false);
-  const presets: Record<string, MotionPreset> = { fade: m.fade, fadeUp: m.fadeUp, scaleIn: m.scaleIn, collapse: m.collapse };
+  const presets: Record<string, MotionPreset> = { fade: m.fade, fadeUp: m.fadeUp, scaleIn: m.scaleIn, collapse: m.collapse, collapseX: m.collapseX };
 
   it.each(Object.entries(presets))("%s rests on identity", (_name, p) => {
     const rest = p.animate as Record<string, unknown>;
@@ -37,6 +37,7 @@ describe("full motion", () => {
     if ("y" in rest) expect(rest.y).toBe(0);
     if ("scale" in rest) expect(rest.scale).toBe(1);
     if ("height" in rest) expect(rest.height).toBe("auto");
+    if ("width" in rest) expect(rest.width).toBe("auto");
   });
 
   it("takes its timing from MOTION", () => {
@@ -60,7 +61,7 @@ describe("full motion", () => {
 describe("reduced motion", () => {
   const m = motionPresets(true);
 
-  it.each(["fade", "fadeUp", "scaleIn"] as const)("%s only fades", (name) => {
+  it.each(["fade", "fadeUp", "scaleIn", "collapseX"] as const)("%s only fades", (name) => {
     const p = m[name];
     expect(moves(p.initial)).toEqual([]);
     expect(moves(p.animate)).toEqual([]);

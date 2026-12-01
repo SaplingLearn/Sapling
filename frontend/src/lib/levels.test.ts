@@ -2,8 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
-import { BAND_DEVELOP_MAX, BAND_NOVICE_MAX, LEVEL_TONE, LEVEL_WORDS, bandFor, levelFor, levelPhrase } from "./levels";
-import { MASTERY_PALETTE } from "./graph/nodeStyle";
+import { BAND_DEVELOP_MAX, BAND_NOVICE_MAX, LEVEL_WORDS, bandFor, levelFor, levelPhrase } from "./levels";
 import { BAND_WORDS } from "./quiz/proposals";
 
 describe("the one skill ladder", () => {
@@ -36,10 +35,6 @@ describe("the one skill ladder", () => {
     expect(BAND_WORDS).toEqual({ novice: "getting started", develop: "developing", profic: "proficient" });
   });
 
-  it("colours low to high from the app's mastery palette", () => {
-    expect(LEVEL_TONE.profic).toBe(MASTERY_PALETTE.mastered);
-    expect(LEVEL_TONE.not_started).toBe(MASTERY_PALETTE.unexplored);
-  });
 });
 
 import { applySkill, carriesSkill, graphUsesSkill, nodeStateWord, tierWord } from "./levels";

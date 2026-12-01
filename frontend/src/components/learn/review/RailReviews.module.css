@@ -38,13 +38,4 @@
   background: var(--brand-forest);
 }
 
-.failed {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: var(--sp-4);
-  font-size: var(--fs-md);
-  color: var(--text-dim);
-}
-
 }

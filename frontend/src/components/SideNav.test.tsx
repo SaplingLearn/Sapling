@@ -55,20 +55,6 @@ vi.mock("./Icon", () => ({
 }));
 
 import { SideNav, SIDE_NAV_EXPANDED, SIDE_NAV_COLLAPSED, HOVER_OPEN_MS, HOVER_CLOSE_MS } from "./SideNav";
-import styles from "./SideNav.module.css";
-import fs from "node:fs";
-import path from "node:path";
-
-/* The rail's static styling (every rule but the collapse geometry) lives in
-   SideNav.module.css, which jsdom does not apply: assert the class an element
-   carries and what that class's rule declares. */
-const MODULE_CSS = fs.readFileSync(path.join(__dirname, "SideNav.module.css"), "utf8");
-function ruleFor(selector: string): string {
-  const at = MODULE_CSS.indexOf(`\n${selector} {`);
-  if (at < 0) throw new Error(`no rule for ${selector} in SideNav.module.css`);
-  return MODULE_CSS.slice(at, MODULE_CSS.indexOf("}", at));
-}
-const hasClass = (el: Element, name: string) => el.classList.contains(styles[name]);
 import { usePathname } from "next/navigation";
 import { twStyle } from "@/test-utils/twStyle";
 
@@ -219,19 +205,12 @@ describe("SideNav — the account footer", () => {
   it("opens the account footer with one full-width rule", () => {
     const rail = renderRail();
     const footer = footerOf(rail);
-    expect(hasClass(footer, "footer")).toBe(true);
-    expect(ruleFor(".footer")).toMatch(/border-top: 1px solid var\(--border\)/);
+    expect(footer).toHaveTwStyle({ borderTop: "1px solid var(--border)" });
 
-    // The profile block (the one holding the avatar) owns no rule of its own:
-    // nothing between the avatar and the footer draws a top border.
-    const ruled = MODULE_CSS.split("}")
-      .filter((r) => /border-top:/.test(r))
-      .map((r) => r.split("{")[0].split("*/").pop()!.trim());
-    expect(ruled).toEqual([".footer"]);
-    let node: HTMLElement | null = screen.getByTestId("avatar").parentElement;
+    // The profile block (the one holding the avatar) owns no rule of its own.
+    let node: HTMLElement | null = screen.getByTestId("avatar").closest("div");
     while (node && node !== footer) {
-      expect(twStyle(node).borderTop).toBe("");
-      expect(hasClass(node, "footer")).toBe(false);
+      expect(twStyle(node).borderTopWidth).toBe("");
       node = node.parentElement;
     }
     expect(node).toBe(footer);
@@ -263,12 +242,10 @@ describe("SideNav — the account footer", () => {
 
   it("pins the footer and scrolls only the destinations, scrollbar hidden", () => {
     const rail = renderRail();
-    expect(hasClass(rail, "rail")).toBe(true);
     expect(rail).toHaveTwStyle({ overflow: "hidden" });
     const scroller = rail.querySelector<HTMLElement>("[data-sidenav-scroll]")!;
-    expect(hasClass(scroller, "scroll")).toBe(true);
-    expect(ruleFor(".scroll")).toMatch(/overflow-y: auto/);
-    expect(ruleFor(".scroll")).toMatch(/scrollbar-width: none/);
+    expect(scroller).toHaveTwStyle({ overflowY: "auto" });
+    expect(twStyle(scroller).cssText || "").toMatch(/scrollbar-width:\s*none/);
     expect(scroller.contains(screen.getByText("Tutor"))).toBe(true);
     expect(scroller.contains(footerOf(rail))).toBe(false);
   });
@@ -284,14 +261,10 @@ describe("SideNav — active vs inactive", () => {
     // The selected row is a plain neutral fill in the ink scale; an unselected one
     // has no background at all. Asserting the TOKEN rather than a computed
     // colour keeps this honest if the scale is retuned.
-    expect(study).toHaveAttribute("data-active", "true");
-    expect(tutor).toHaveAttribute("data-active", "false");
-    const activeRule = ruleFor('.row[data-active="true"]');
-    expect(activeRule).toMatch(/font-weight: 600/);
-    expect(activeRule).toMatch(/background: var\(--sidenav-active-bg\)/);
-    expect(ruleFor(".rail")).toMatch(/--sidenav-active-bg: var\(--bg-soft\)/);
-    expect(ruleFor(".row")).toMatch(/font-weight: 400/);
-    expect(ruleFor(".row")).toMatch(/background: transparent/);
+    expect(twStyle(study).cssText || "").toMatch(/font-weight:\s*600/);
+    expect(twStyle(study).cssText || "").toMatch(/--bg-soft/);
+    expect(twStyle(tutor).cssText || "").toMatch(/font-weight:\s*400/);
+    expect(twStyle(tutor).cssText || "").not.toMatch(/--bg-soft/);
   });
 
   it.each(["/flashcards", "/flashcards/deck-1", "/study/guide"])(
@@ -300,7 +273,8 @@ describe("SideNav — active vs inactive", () => {
       mockedUsePathname.mockReturnValue(path);
       renderRail();
       const study = screen.getByText("Study").closest("a")!;
-      expect(study).toHaveAttribute("data-active", "true");
+      expect(twStyle(study).cssText || "").toMatch(/font-weight:\s*600/);
+      expect(twStyle(study).cssText || "").toMatch(/--bg-soft/);
     },
   );
 
@@ -308,7 +282,7 @@ describe("SideNav — active vs inactive", () => {
     mockedUsePathname.mockReturnValue("/");
     renderRail();
     const dashboard = screen.getByText("Dashboard").closest("a")!;
-    expect(dashboard).toHaveAttribute("data-active", "true");
+    expect(twStyle(dashboard).cssText || "").toMatch(/font-weight:\s*600/);
   });
 });
 
@@ -322,7 +296,7 @@ describe("SideNav — collapsed state", () => {
       expect(twStyle(r).justifyContent).toBe("");
       expect(r).toHaveTwStyle({ marginLeft: "0px" });
       expect(r).toHaveTwStyle({ paddingLeft: "12px" });
-      expect(hasClass(r, "row")).toBe(true);
+      expect(twStyle(r).transition).toMatch(/padding/);
     }
     cleanup();
     renderRail(true);
@@ -349,7 +323,7 @@ describe("SideNav — collapsed state", () => {
     const rules = Array.from(rail.querySelectorAll<HTMLElement>("[data-sidenav-group-rule]"));
     expect(rules).toHaveLength(3);
     for (const r of rules) expect(r).toHaveTwStyle({ opacity: "1" });
-    expect(hasClass(rail.querySelector<HTMLElement>("[data-sidenav-footer]")!, "footer")).toBe(true);
+    expect(rail.querySelector<HTMLElement>("[data-sidenav-footer]")!).toHaveTwStyle({ borderTop: "1px solid var(--border)" });
 
     expect(screen.getByRole("button", { name: "Expand sidebar" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Collapse sidebar" })).toBeNull();

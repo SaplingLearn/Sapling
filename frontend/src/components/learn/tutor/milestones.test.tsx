@@ -1,21 +1,16 @@
 // @vitest-environment jsdom
 /**
- * Milestones in the Tutor (`milestones`), against the Claude Design boards
- * (learn/__fixtures__/milestone.design.html, new-session.design.html,
- * sidebar.design.html): the Study hub's exams and their concept links, read
- * the Tutor's way. Words and structure, not pixels.
+ * Milestones in the Tutor: the Study hub's exams and their concept links,
+ * read the Tutor's way (the course page's Prepare).
  */
-import fs from "node:fs";
-import path from "node:path";
 import React from "react";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const { flags, api } = vi.hoisted(() => ({
-  flags: {} as Record<string, string>,
+const { api } = vi.hoisted(() => ({
   api: { all: vi.fn(), upcoming: vi.fn(), checklist: vi.fn(), guides: vi.fn() },
 }));
-vi.mock("@/context/FlagsContext", () => ({ useFlag: (k: string) => flags[k] ?? "off", useFlagMap: () => ({ flags, ready: true }) }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 vi.mock("@/context/UserContext", () => ({ useUser: () => ({ userId: "u1", userReady: true }) }));
 vi.mock("@/lib/api", async (orig) => ({
   ...(await orig<typeof import("@/lib/api")>()),
@@ -31,13 +26,9 @@ vi.mock("next/link", () => ({
 
 import type { EnrolledCourse } from "@/lib/api";
 import type { GraphNode } from "@/lib/data";
-import { CourseSlot } from "./CourseV2";
-import { MILESTONE_COPY, MilestonePage, levelBreakdown } from "./MilestonePage";
-import { __resetMilestonesForTests, countdown, coveredConcepts, daysUntil, milestoneHeadline, milestonesOf, prepareGoal, readinessOf } from "./milestones";
-import { NewSessionV2 } from "./NewSessionV2";
-import { TutorSidebar } from "./TutorSidebar";
+import { ChatCourse } from "../chat/ChatCourse";
+import { __resetMilestonesForTests, coveredConcepts, daysUntil, milestonesOf, prepareGoal, readinessOf } from "./milestones";
 
-const read = (f: string) => fs.readFileSync(path.join(__dirname, "../__fixtures__", f), "utf8").replace(/&#39;|&rsquo;|’/g, "'");
 const TODAY = new Date(2026, 10, 26, 12);
 const iso = (days: number) => {
   const d = new Date(); d.setDate(d.getDate() + days);
@@ -69,17 +60,13 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
-  for (const k of Object.keys(flags)) delete flags[k];
 });
 
 describe("the milestone model", () => {
-  it("every course's dated work still ahead, soonest first, with its countdown", () => {
+  it("every course's dated work still ahead, soonest first", () => {
     const ms = milestonesOf(ASSIGNMENTS as never, new Date());
     expect(ms.map((m) => [m.id, m.courseId, m.type, m.days])).toEqual([["hw", "c1", "Homework", 6], ["mid", "c1", "Exam", 13], ["ma", "c2", "Exam", 20]]);
     expect(daysUntil("2026-12-09", TODAY)).toBe(13);
-    expect([countdown(0), countdown(1), countdown(13)]).toEqual(["Today", "Tomorrow", "13 days"]);
-    expect(milestoneHeadline({ title: "Midterm 2", days: 13 })).toBe("Midterm 2 in 13 days");
-    expect(milestoneHeadline({ title: "Midterm 2", days: 1 })).toBe("Midterm 2 is tomorrow");
   });
 
   it("readiness: Proficient is exam-ready; the levels present, high to low", () => {
@@ -89,7 +76,7 @@ describe("the milestone model", () => {
     ]);
     const r = readinessOf(covered);
     expect([r.ready, r.total]).toEqual([1, 4]);
-    expect(levelBreakdown(r.counts)).toBe("1 Proficient, 1 Developing, 1 Getting started, 1 Not started");
+    expect(r.counts).toEqual({ profic: 1, develop: 1, novice: 1, not_started: 1 });
   });
 
   it("Prepare: a goal on the concepts not ready yet, weakest first, within the goal's cap; none when all are ready", () => {
@@ -103,109 +90,15 @@ describe("the milestone model", () => {
   });
 });
 
-describe("parity with the design boards", () => {
-  it.each([
-    ["milestone.design.html", MILESTONE_COPY.prepare], ["milestone.design.html", MILESTONE_COPY.covers],
-    ["milestone.design.html", MILESTONE_COPY.sessions("Midterm 2")], ["milestone.design.html", MILESTONE_COPY.saved("Midterm 2")],
-    ["milestone.design.html", MILESTONE_COPY.ready(3, 8)], ["sidebar.design.html", countdown(13)],
-    ["new-session.design.html", "Prepare for Midterm 2"], ["new-session.design.html", "Start preparing"],
-  ])("%s says %j", (file, text) => {
-    expect(read(file)).toContain(text);
-  });
-});
-
-describe("the milestone page", () => {
-  const props = (over: Partial<React.ComponentProps<typeof MilestonePage>> = {}) => ({
-    course: COURSE, milestone: { id: "mid", courseId: "c1", title: "Midterm 2", iso: iso(13), days: 13, type: "Exam" as const },
-    conceptIds: ["st", "ht", "cr", "q"], nodes: NODES,
-    sessions: [{ id: "s1", topic: "Prepare for Midterm 2", courseId: "c1", startedAt: new Date().toISOString(), open: true },
-      { id: "s2", topic: "Recursion", courseId: "c1", startedAt: new Date().toISOString(), open: false }],
-    onOpen: vi.fn(), onLearn: vi.fn(), onStartGoal: vi.fn(), ...over,
-  });
-
-  it("opens on how ready (focused), what it covers, its sessions and saved guides; Prepare starts the goal", async () => {
-    const p = props();
-    render(<MilestonePage {...p} />);
-    // the TopBar names the milestone ("Midterm 2 in 13 days"); the page has no header of its own
-    expect(screen.queryByRole("heading", { name: "Midterm 2 in 13 days" })).toBeNull();
-    expect(screen.getByRole("heading", { name: "1 of 4 concepts are exam-ready" })).toHaveFocus();
-    const levels = screen.getByTestId("tutor-milestone-levels");
-    expect(levels.getAttribute("aria-label")).toBe("1 Proficient, 1 Developing, 1 Getting started, 1 Not started");
-    expect(within(levels).getAllByRole("listitem").map((li) => li.textContent)).toEqual(["1 Proficient", "1 Developing", "1 Getting started", "1 Not started"]);
-    expect(screen.getByTestId("tutor-milestone-concept-q").getAttribute("data-level")).toBe("not_started");
-    const sessions = screen.getByRole("heading", { name: "Sessions for Midterm 2" }).parentElement!;
-    expect(within(sessions).getAllByRole("button").map((b) => b.textContent)).toEqual([expect.stringContaining("Prepare for Midterm 2")]);
-    expect(await screen.findByTestId("tutor-milestone-guide-g1")).toBeTruthy();
-    expect(screen.queryByTestId("tutor-milestone-guide-g2")).toBeNull(); // the course's guide, not the exam's
-    fireEvent.click(screen.getByTestId("tutor-milestone-prepare"));
-    expect(p.onStartGoal).toHaveBeenCalledWith("Prepare for Midterm 2", { text: "Prepare for Midterm 2", target_node_ids: ["q", "cr", "ht"] });
-    expect(screen.getAllByRole("button", { name: MILESTONE_COPY.prepare })).toHaveLength(1); // one primary step
-  });
-
-  it("nothing linked to it: says so, and Prepare waits", () => {
-    render(<MilestonePage {...props({ conceptIds: [] })} />);
-    expect(screen.getByTestId("tutor-milestone-unlinked").textContent).toBe("No topics are linked to Midterm 2 yet.");
-    expect((screen.getByTestId("tutor-milestone-prepare") as HTMLButtonElement).disabled).toBe(true);
-  });
-});
-
-describe("where milestones show (milestones on)", () => {
-  const slot = (over: Partial<React.ComponentProps<typeof CourseSlot>> = {}) => (
-    <CourseSlot course={COURSE} sessions={[]} concepts={NODES} edges={[]} materials={[]} retentionDue={false} dueCount={0}
-      dueHref={null} libraryHref={null} onOpen={() => {}} onAll={() => {}} onLearn={() => {}}
-      onMilestone={vi.fn()} onStartGoal={vi.fn()} {...over} />
-  );
-
-  it("the course page's Coming up: each row says how ready and opens its milestone", async () => {
-    flags.course_page_v2 = "on";
-    flags.milestones = "on";
-    const onMilestone = vi.fn();
-    render(slot({ onMilestone }));
-    expect((await screen.findByTestId("tutor-course-due-ready-mid")).textContent).toBe("1 of 4 ready");
-    fireEvent.click(within(screen.getByTestId("tutor-course-due-mid")).getByRole("button"));
-    expect(onMilestone).toHaveBeenCalledWith("mid");
-  });
-
-  it("a milestone picked: its page, in the course view", async () => {
-    flags.milestones = "on";
-    render(slot({ milestoneId: "mid" }));
-    expect(await screen.findByTestId("tutor-milestone")).toBeTruthy();
-    expect(screen.getByRole("heading", { name: "1 of 4 concepts are exam-ready" })).toBeTruthy();
-  });
-
-  it("milestones off: the course page, whatever is picked", () => {
-    flags.course_page_v2 = "on";
-    render(slot({ milestoneId: "mid" }));
-    expect(screen.getByTestId("tutor-course-v2")).toBeTruthy();
-    expect(api.all).not.toHaveBeenCalled();
-  });
-
-  it("the sidebar: a course's next dated work within a month, under it, with its countdown", async () => {
-    flags.milestones = "on";
-    const onMilestone = vi.fn();
-    render(<TutorSidebar courses={[COURSE, { course_id: "c2", course_code: "MA 242", course_name: "Linear Algebra" } as EnrolledCourse]}
-      courseId="c1" sessions={[]} currentSessionId={null} currentCourseView={null} query="" setQuery={() => {}} newDisabled={false}
-      showNew onNew={() => {}} onCourse={() => {}} onOpen={() => {}} onAll={() => {}} onHide={() => {}} onMilestone={onMilestone} />);
-    const mid = await screen.findByTestId("tutor-milestone-mid");
-    expect(mid.textContent).toBe("Midterm 213 days");
-    expect(screen.getByTestId("tutor-milestone-hw").textContent).toBe("HW 76 days");
-    expect(screen.getByTestId("tutor-milestone-ma").textContent).toBe("Exam 320 days");
-    expect(screen.queryByTestId("tutor-milestone-old")).toBeNull(); // already sat
-    fireEvent.click(mid);
-    expect(onMilestone).toHaveBeenCalledWith("c1", "mid");
-  });
-
-  it("New session: Prepare for the next exam with concepts linked, picked first; it starts the goal", async () => {
-    flags.milestones = "on";
+describe("where milestones show", () => {
+  it("the course page: Prepare for the next exam with concepts linked, first; it starts the goal", async () => {
     const onStartGoal = vi.fn();
-    render(<NewSessionV2 courseName="CS 112" continueTitle={null} startWith={null} dueCount={0} dueHref={null} busy={false}
-      starting={false} closesCurrent={null} onContinue={() => {}} onStart={() => {}} onStartWith={() => {}} onGoal={() => {}}
-      courseId="c1" nodes={NODES} onStartGoal={onStartGoal} />);
-    const prepare = await screen.findByRole("radio", { name: /Prepare for Midterm 2/ });
-    expect(prepare).toBeChecked();
-    expect(screen.getByTestId("tutor-new-intent-prepare").textContent).toContain("4 concepts. Starts with a short check-in.");
-    fireEvent.click(screen.getByTestId("loop-start-guided"));
+    render(<ChatCourse course={COURSE} color="#207a5c" sessions={[]} concepts={NODES} materials={[]} dueCount={0} dueHref={null}
+      libraryHref={null} busy={false} onShowSide={null} onOpen={() => {}} onLearn={() => {}} onStartGoal={onStartGoal} onType={() => {}} />);
+    const prepare = await screen.findByTestId("chat-suggest-prepare");
+    expect(prepare.textContent).toBe("Prepare for Midterm 2");
+    expect(screen.getByTestId("chat-suggestions").firstElementChild).toBe(prepare);
+    fireEvent.click(prepare);
     expect(onStartGoal).toHaveBeenCalledWith("Prepare for Midterm 2", { text: "Prepare for Midterm 2", target_node_ids: ["q", "cr", "ht"] });
-    await waitFor(() => expect(screen.getByTestId("loop-start-guided").textContent).toBe("Start preparing"));
   });
 });

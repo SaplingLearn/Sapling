@@ -5,7 +5,6 @@ import type { EnrolledCourse, LoopGoal, LoopPanelConcept, LoopPhase, LoopPlanCon
 import type { GraphNode } from "@/lib/data";
 import { retentionHref } from "@/context/RetentionDueContext";
 import { sessionTitle, type TutorSessionRow } from "./sessions";
-export { useCourseSub } from "./milestones";
 
 /** An approved plan as the server reports it: its concepts and the cursor. */
 export type ApprovedPlan = { concepts: LoopPanelConcept[]; cursor: number };
@@ -86,24 +85,17 @@ export function isOpenPhase(phase: LoopPhase): boolean {
   return phase !== "close";
 }
 
-/** A page opened from a course page: a milestone's page, or the course setup.
- *  The TopBar then names it under the course's crumb, so the page carries no
- *  header of its own (PR #866 review: one header, one primary step). */
-export type CourseSub = { kind: "milestone"; headline: string } | { kind: "setup" } | null;
-
-/** The TopBar's title for the view on screen (a session's: its row's name;
- *  an ungraded `just_ask` chat's: "Just ask"). */
+/** The header's title for the view on screen (a session's: its row's name;
+ *  an ungraded chat's: "Just ask"). */
 export function tutorTopTitle(
   view: string,
   course: EnrolledCourse | null,
   readOnly: { topic: string } | null,
   sessionRow: TutorSessionRow | null,
   sessionId: string | null,
-  more: { sub?: CourseSub; ungraded?: boolean } = {},
+  more: { ungraded?: boolean } = {},
 ): string {
   if (view === "home" || view === "goal") return "New session";
-  if (view === "all") return "All sessions";
-  if (view === "course" && more.sub) return more.sub.kind === "milestone" ? more.sub.headline : `Set up ${course?.course_code || course?.course_name || "this course"}`;
   if (view === "course") return course ? `${course.course_code ? `${course.course_code} · ` : ""}${course.course_name}` : "Course";
   if (readOnly) return readOnly.topic || "Earlier session";
   if (more.ungraded && sessionId) return "Just ask";

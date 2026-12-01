@@ -1,5 +1,5 @@
 "use client";
-// Review in Study, rebuilt (Tutor redesign phase 4, behind `review_v2`;
+// Review in Study, rebuilt (Tutor redesign phase 4;
 // design: learn/__fixtures__/review.design.html, the Claude Design board).
 // The queue's head: the title "Review", which course the queue serves (one
 // chip per course and "All courses", the only chips on the page because they

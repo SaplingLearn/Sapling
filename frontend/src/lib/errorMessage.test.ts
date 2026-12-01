@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { errorCodeOf, extractErrorDetail, humanizeError, isNotFound, readableError, statusOf } from './errorMessage';
+import { errorCodeOf, extractErrorDetail, humanizeError, readableError, statusOf } from './errorMessage';
 import { ApiError } from './api';
 
 const FALLBACK = "Couldn't load that.";
@@ -170,48 +170,14 @@ describe('humanizeError — server detail', () => {
   });
 });
 
-describe('isNotFound', () => {
-  it('recognizes the study-guide 404, whose status fetchJSON discards', () => {
-    expect(isNotFound(new Error('{"detail":"Exam not found."}'))).toBe(true);
-    expect(isNotFound(new Error('{"detail":"Exam not found. It may have been deleted."}'))).toBe(true);
-  });
-
-  it('recognizes a bare HTTP 404', () => {
-    expect(isNotFound(new Error('HTTP 404'))).toBe(true);
-    expect(isNotFound({ status: 404 })).toBe(true);
-  });
-
-  it('recognizes not-found wording on a plain error', () => {
-    expect(isNotFound(new Error('Exam not found'))).toBe(true);
-    expect(isNotFound('Course Not Found')).toBe(true);
-  });
-
-  it('lets an explicit status override the wording', () => {
-    expect(isNotFound({ detail: 'Exam not found.', status: 500 })).toBe(false);
-  });
-
-  it('is false for every other failure', () => {
-    expect(isNotFound(new Error('{"detail":"Study guide generation failed."}'))).toBe(false);
-    expect(isNotFound(new Error('HTTP 502'))).toBe(false);
-    expect(isNotFound('Failed to fetch')).toBe(false);
-    expect(isNotFound(null)).toBe(false);
-    expect(isNotFound(undefined)).toBe(false);
-    expect(isNotFound({})).toBe(false);
-  });
-});
-
 describe('ApiError integration', () => {
-  it('branches on the status even when the wording gives nothing away', () => {
-    // The whole point of ApiError carrying `status`: a 404 whose copy never
-    // says "not found" must still route to guidance rather than a red toast.
+  it('reads the status even when the wording gives nothing away', () => {
     const err = new ApiError('{"detail":"That exam is no longer available."}', 404);
-    expect(isNotFound(err)).toBe(true);
     expect(statusOf(err)).toBe(404);
   });
 
-  it('does not treat a non-404 as missing just because it says not found', () => {
+  it('shows a non-404 that says not found as its own detail', () => {
     const err = new ApiError('{"detail":"Course material not found for this exam."}', 502);
-    expect(isNotFound(err)).toBe(false);
     expect(humanizeError(err, FALLBACK)).toBe('Course material not found for this exam.');
   });
 

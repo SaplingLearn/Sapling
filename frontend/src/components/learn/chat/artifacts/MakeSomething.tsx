@@ -1,127 +1,193 @@
 "use client";
-// "Make something" in the artifacts pane: flashcards through the Flashcards
-// generator (they join the student's own set), and the four lesson artifacts
-// through /api/learn/artifacts (§13 A154); a study guide, a quiz and notes
-// open where they are made. Every kind takes a topic: the plan's concepts are
-// offered, and anything can be typed.
+// "Make something" in the session's artifacts pane (Chat.dc.html): a pill per
+// kind. A kind made here opens its set-up (Artifacts.dc.html "Set-up"): what
+// Clov picked, the student's to change, then Make it. Flashcards go through
+// the Flashcards generator (they join the student's own set), the four lesson
+// kinds through /api/learn/artifacts (§13 A154). Notes, a practice set and a
+// study guide are made where they live, so their pills go there; the mistake
+// log is opened, never made.
 import React, { useState } from "react";
-import { cn } from "@/lib/cn";
 import { generateFlashcards } from "@/lib/api";
 import { humanizeError } from "@/lib/errorMessage";
 import { CrisisSupportCard } from "@/components/safety/CrisisSupportCard";
 import type { CrisisSupport } from "@/lib/crisisSupport";
-import { SegmentedControl } from "@/components/ui";
-import { Block, Body } from "./Block";
+import { Actions, Block, Body, Callout } from "./Block";
 import { makeArtifact, type LessonKind } from "./api";
 import type { ArtifactLinks } from "./ArtifactView";
+import { PILL } from "./ArtifactTile";
+import { KIND, type Artifact } from "./model";
+import { Thumb } from "./Thumb";
+
+export type Mode = "flashcards" | LessonKind;
+const MODES: readonly Mode[] = ["flashcards", "example", "trace", "diagram", "sheet"];
+const isMode = (s: string): s is Mode => (MODES as readonly string[]).includes(s);
+
+/** The pane's id for a kind's set-up; `setupOf` reads it back. */
+export const setupId = (m: Mode) => `setup:${m}`;
+export const setupOf = (id: string | null): Mode | null => {
+  const m = id?.startsWith("setup:") ? id.slice(6) : null;
+  return m && isMode(m) ? m : null;
+};
+export const setupTitle = (m: Mode) => `New ${KIND[m].label.toLowerCase()}`;
 
 export const MAKE_COPY = {
   make: "Make something",
-  line: "Made from this course's material. Study guides and quizzes open where they live.",
-  topic: "Topic",
+  line: "Clov fills it in, you adjust",
+  covers: "What it covers",
   count: "How many",
   cancel: "Cancel",
-  cardsMade: (n: number, topic: string) => `Added ${n} ${n === 1 ? "card" : "cards"} to ${topic}.`,
+  go: "Make it",
+  busy: "Making…",
+  picks: "These are Clov’s picks",
+  changed: (n: number) => `${n} ${n === 1 ? "change" : "changes"} from Clov’s picks`,
+  reset: "Reset to Clov’s picks",
+  lead: (topic: string) => `You’re on ${topic}, so I’ve set this up around that. Change anything before I make it.`,
+  leadNone: "Pick what it covers, then I’ll make it.",
+  coverWhy: (topic: string) => `Clov’s pick: ${topic}, because it’s what you’re on.`,
+  countWhy: "Clov’s pick: 5, enough for one pass through.",
+  secondCopy: "Not a second copy",
+  existing: (topic: string, n: number) => `You already have “${topic}” in Flashcards: ${n} ${n === 1 ? "card" : "cards"}. I’ll add to that set and skip any card you already have.`,
+  openSet: "Open the set",
   cardsNone: "No cards came back for that topic. Try a narrower one.",
   failed: "Couldn't make that just now. Try again.",
   withheld: (n: number) => `${n} held back because ${n === 1 ? "it gives" : "they give"} away a check you haven't answered.`,
   made: (label: string) => `Made your ${label.toLowerCase()}.`,
+  cardsMade: (n: number, topic: string) => `Added ${n} ${n === 1 ? "card" : "cards"} to ${topic}.`,
 };
 
-type Mode = "cards" | LessonKind;
-const LABEL: Record<Mode, string> = {
-  cards: "Flashcards", example: "Worked example", trace: "Step-through", diagram: "Diagram", sheet: "Cheat sheet",
-};
-const GO: Record<Mode, string> = {
-  cards: "Make cards", example: "Make the example", trace: "Make the step-through", diagram: "Make the diagram", sheet: "Make the cheat sheet",
-};
-const MODES: Mode[] = ["cards", "example", "trace", "diagram", "sheet"];
+/** The pills, in the design's order. A pill whose kind can't be made here is absent. */
+export function MakeSomething({ courseId, links, hasMistakes, topics, onSetup, onOpen }: {
+  courseId: string | null;
+  links: ArtifactLinks;
+  hasMistakes: boolean;
+  topics: string[];
+  onSetup: (m: Mode) => void;
+  onOpen: (id: string) => void;
+}) {
+  const made = (m: Mode) => topics.length > 0 && (m === "flashcards" || !!courseId);
+  const pill = (m: Mode) => made(m) && (
+    <button key={m} type="button" className={PILL} title={KIND[m].line} onClick={() => onSetup(m)} data-testid={`artifact-make-${m === "flashcards" ? "cards" : m}`}>{KIND[m].label}</button>
+  );
+  return (
+    <div className="flex flex-col gap-2.5 rounded-[14px] border border-border bg-bg-panel px-4 py-[15px] shadow-sm" data-testid="artifact-make">
+      <div className="flex items-center justify-between gap-2">
+        <span className="label-micro">{MAKE_COPY.make}</span>
+        <span className="text-sm text-text-muted">{MAKE_COPY.line}</span>
+      </div>
+      <div className="flex flex-wrap items-center gap-1.5">
+        <a className={PILL} href="/notetaker" title={KIND.notes.line}>Notes</a>
+        {pill("flashcards")}
+        {links.quiz && <a className={PILL} href={links.quiz} title={KIND.practice.line}>{KIND.practice.label}</a>}
+        {pill("example")}{pill("trace")}{pill("diagram")}{pill("sheet")}
+        {hasMistakes && <button type="button" className={PILL} title={KIND.mistakes.line} onClick={() => onOpen("mistakes")} data-testid="artifact-make-mistakes">{KIND.mistakes.label}</button>}
+        {links.newGuide && <a className={PILL} href={links.newGuide} title={KIND.guide.line}>{KIND.guide.label}</a>}
+      </div>
+    </div>
+  );
+}
 
-const PILL = "rounded-full border px-3.5 py-1.5 text-sm font-medium";
-const PILL_OFF = "border-border bg-bg-subtle text-text-dim hover:text-text";
-const PILL_ON = "border-accent bg-accent text-accent-fg";
+/** What a set-up previews before anything is made: the kind's own artifact, or an empty one on the topic. */
+function preview(mode: Mode, topic: string, have: readonly Artifact[]): Artifact {
+  const mine = have.find((a) => a.kind === mode);
+  if (mine) return mine;
+  const head = { id: "preview", title: topic };
+  switch (mode) {
+    case "flashcards": return { kind: "flashcards", ...head, topic, cards: [{ id: "q", front: topic, back: "", topic }] };
+    case "example": return { kind: "example", ...head, problem: topic, steps: [] };
+    case "trace": return { kind: "trace", ...head, code: "", steps: [] };
+    case "diagram": return { kind: "diagram", ...head, columns: [], rows: [], tracks: [] };
+    case "sheet": return { kind: "sheet", ...head, takeaways: [], columns: [], rows: [], traps: [] };
+  }
+}
 
-export function MakeSomething({ userId, courseId, sessionId = null, topics, links, onMade }: {
+function Group({ label, why, children }: { label: string; why: string; children: React.ReactNode }) {
+  return (
+    <div className="flex flex-col gap-2">
+      <strong>{label}</strong>
+      <div className="flex flex-wrap items-center gap-1.5">{children}</div>
+      <span className="text-md text-text-muted">{why}</span>
+    </div>
+  );
+}
+
+/** A kind's set-up: Clov's picks (the topic it is on; five cards), the student's to change. */
+export function SetupView({ mode, userId, courseId, sessionId, topics, have, onMade, onCancel, onOpen }: {
+  mode: Mode;
   userId: string;
   courseId: string | null;
-  sessionId?: string | null;
+  sessionId: string | null;
   topics: string[];
-  links: ArtifactLinks;
-  /** Something was made: a line to show, and the artifact to open (lesson kinds). */
+  /** What the course already holds (an existing deck on the topic is added to, not copied). */
+  have: readonly Artifact[];
   onMade: (note: string, openId?: string) => void;
+  onCancel: () => void;
+  onOpen: (id: string) => void;
 }) {
-  const [mode, setMode] = useState<Mode | null>(null);
-  const [topic, setTopic] = useState(topics[0] ?? "");
+  const pick = topics[0] ?? "";
+  const [topic, setTopic] = useState(pick);
   const [count, setCount] = useState<5 | 10>(5);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   const [crisis, setCrisis] = useState<CrisisSupport | null>(null);
-  const t = topic.trim();
+  const changed = (topic !== pick ? 1 : 0) + (mode === "flashcards" && count !== 5 ? 1 : 0);
+  const deck = mode === "flashcards" ? have.find((a) => a.kind === "flashcards" && a.topic === topic) : undefined;
 
-  const makeCards = () => generateFlashcards(userId, t, count, undefined, courseId ?? undefined).then((r) => {
+  const makeCards = () => generateFlashcards(userId, topic, count, undefined, courseId ?? undefined).then((r) => {
     if (r.crisis_support) { setCrisis(r.crisis_support); return; }
     const n = r.flashcards?.length ?? 0;
-    const line = n ? MAKE_COPY.cardsMade(n, t) : MAKE_COPY.cardsNone;
+    const line = n ? MAKE_COPY.cardsMade(n, topic) : MAKE_COPY.cardsNone;
     setNote(line + (r.withheld ? ` ${MAKE_COPY.withheld(r.withheld)}` : ""));
-    if (n) { onMade(line); setMode(null); }
+    if (n) onMade(line, `cards:${topic}`);
   });
-  const makeLesson = (kind: LessonKind) => makeArtifact(userId, courseId!, kind, t, sessionId).then((r) => {
+  const makeLesson = (kind: LessonKind) => makeArtifact(userId, courseId!, kind, topic, sessionId).then((r) => {
     if (r.crisis_support) { setCrisis(r.crisis_support); return; }
     if (!r.artifact) { setNote(MAKE_COPY.failed); return; }
-    onMade(MAKE_COPY.made(LABEL[kind]), `made:${r.artifact.id}`);
-    setMode(null);
+    onMade(MAKE_COPY.made(KIND[kind].label), `made:${r.artifact.id}`);
   });
   const go = () => {
-    if (!mode || !t || busy || (mode !== "cards" && !courseId)) return;
+    if (!topic || busy || (mode !== "flashcards" && !courseId)) return;
     setBusy(true); setNote(null);
-    (mode === "cards" ? makeCards() : makeLesson(mode))
+    (mode === "flashcards" ? makeCards() : makeLesson(mode))
       .catch((err: unknown) => setNote(humanizeError(err, MAKE_COPY.failed)))
       .finally(() => setBusy(false));
   };
 
   if (crisis) return <CrisisSupportCard support={crisis} onDismiss={() => setCrisis(null)} />;
   return (
-    <Block tone="accent" glyph="M12 5v14M5 12h14" label={MAKE_COPY.make} testId="artifact-make">
+    <Block tone="accent" icon="art-sliders" label="Set-up" title="Clov filled this in" testId="artifact-setup"
+      footer={<>
+        <span role="status">{note ?? (changed ? MAKE_COPY.changed(changed) : MAKE_COPY.picks)}</span>
+        {changed > 0 && <button type="button" className="btn btn--sm btn--ghost whitespace-nowrap" onClick={() => { setTopic(pick); setCount(5); }} data-testid="artifact-make-reset">{MAKE_COPY.reset}</button>}
+      </>}>
       <Body>
-        <span className="text-md text-text-dim">{MAKE_COPY.line}</span>
-        <div className="flex flex-wrap gap-1.5">
-          {MODES.filter((m) => m === "cards" || courseId).map((m) => (
-            <button key={m} type="button" className={cn(PILL, mode === m ? PILL_ON : PILL_OFF)} aria-pressed={mode === m}
-              onClick={() => setMode((cur) => (cur === m ? null : m))} data-testid={`artifact-make-${m}`}>{LABEL[m]}</button>
-          ))}
-          {links.newGuide && <a className={cn(PILL, PILL_OFF)} href={links.newGuide}>Study guide</a>}
-          {links.quiz && <a className={cn(PILL, PILL_OFF)} href={links.quiz}>Practice quiz</a>}
-          <a className={cn(PILL, PILL_OFF)} href="/notetaker">Notes</a>
+        <div className="flex items-start gap-3.5">
+          <Thumb a={preview(mode, topic, have)} className="h-[88px] w-[132px] flex-none px-2.5 py-2" />
+          <span className="mt-1 text-md leading-normal text-text-dim">{pick ? MAKE_COPY.lead(pick) : MAKE_COPY.leadNone}</span>
         </div>
-        {mode && (
-          <div className="flex flex-col gap-3 border-t border-border pt-3.5">
-            <strong className="text-md">{MAKE_COPY.topic}</strong>
-            {topics.length > 0 && (
-              <div className="flex flex-wrap gap-1.5">
-                {topics.map((x) => (
-                  <button key={x} type="button" aria-pressed={topic === x} onClick={() => setTopic(x)} data-testid={`artifact-make-topic-${x}`}
-                    className={cn(PILL, topic === x ? PILL_ON : "border-border bg-bg-subtle text-text-dim")}>{x}</button>
-                ))}
-              </div>
-            )}
-            <input aria-label={MAKE_COPY.topic} className="h-9 rounded-md border border-border bg-bg-input px-3 text-base" value={topic}
-              onChange={(e) => setTopic(e.target.value)} data-testid="artifact-make-topic" maxLength={300} />
-            {mode === "cards" && (
-              <>
-                <strong className="text-md">{MAKE_COPY.count}</strong>
-                <SegmentedControl ariaLabel="How many cards" options={[{ value: 5, label: "5 cards" }, { value: 10, label: "10 cards" }]}
-                  value={count} onChange={(v) => setCount(v as 5 | 10)} />
-              </>
-            )}
-            <div className="flex flex-wrap gap-2">
-              <button type="button" className="btn btn--primary" aria-disabled={busy || !t} onClick={go} data-testid={`artifact-make-${mode}-go`}>
-                {busy ? "Making…" : GO[mode]}
-              </button>
-              <button type="button" className="btn" onClick={() => setMode(null)} data-testid="artifact-make-cancel">{MAKE_COPY.cancel}</button>
-            </div>
-          </div>
+        {deck?.kind === "flashcards" && (
+          <Callout label={MAKE_COPY.secondCopy}>
+            <p className="m-0">{MAKE_COPY.existing(topic, deck.cards.length)}</p>
+            <Actions className="mt-1.5"><button type="button" className="btn btn--sm" onClick={() => onOpen(deck.id)} data-testid="artifact-make-open-set">{MAKE_COPY.openSet}</button></Actions>
+          </Callout>
         )}
-        {note && <span role="status" className="text-md text-text-dim">{note}</span>}
+        <Group label={MAKE_COPY.covers} why={MAKE_COPY.coverWhy(pick)}>
+          {topics.map((x) => (
+            <button key={x} type="button" className={PILL} aria-pressed={topic === x} onClick={() => setTopic(x)} data-testid={`artifact-make-topic-${x}`}>{x}</button>
+          ))}
+        </Group>
+        {mode === "flashcards" && (
+          <Group label={MAKE_COPY.count} why={MAKE_COPY.countWhy}>
+            {([5, 10] as const).map((n) => (
+              <button key={n} type="button" className={PILL} aria-pressed={count === n} onClick={() => setCount(n)} data-testid={`artifact-make-count-${n}`}>{n} cards</button>
+            ))}
+          </Group>
+        )}
+        <Actions>
+          <button type="button" className="btn btn--primary whitespace-nowrap" aria-disabled={busy || !topic} onClick={go} data-testid={`artifact-make-${mode === "flashcards" ? "cards" : mode}-go`}>
+            {busy ? MAKE_COPY.busy : MAKE_COPY.go}
+          </button>
+          <button type="button" className="btn" onClick={onCancel} data-testid="artifact-make-cancel">{MAKE_COPY.cancel}</button>
+        </Actions>
       </Body>
     </Block>
   );

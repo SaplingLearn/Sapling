@@ -197,7 +197,7 @@ export function canGoTo(index: number, cursor: number, total: number, navigable:
  * key, no Ask seed, no loop `/hint` session.
  *
  * Full Bastani H-ladder (loop `POST /hint` + leak-cut `/action`) stays
- * deferred: that API requires a learning-loop session and `learning_loop`,
+ * deferred: that API requires a learning-loop session,
  * and the quiz Ask panel seeds the correct answer so it cannot be the pre-
  * check Hint. See `docs/learning-loop/w7-5-hint-scaffold.md`.
  */

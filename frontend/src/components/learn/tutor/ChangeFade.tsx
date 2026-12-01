@@ -3,6 +3,9 @@ import React, { useState } from "react";
 import { motion } from "framer-motion";
 import { useMotionPresets } from "@/lib/motion";
 
+// The Tutor's motion, one import: the side columns' presence lives in Presence.tsx.
+export { Presence, SideSlide } from "./Presence";
+
 /**
  * Fades its content in when `changeKey` changes: the Tutor's page (home, a
  * course, all sessions, the session) and the session's step (Check-in → Plan

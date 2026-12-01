@@ -10,11 +10,10 @@
  *   quiz history ....... listAttempts                        useStudyRecords
  *   study guides ....... listGuides                          useStudyRecords
  *   daily minutes/goal . getStudyDaily / setStudyDailyGoal   useStudyRecords
- *   learner-next ....... getStudyNext (W8.3, flag-gated)     useStudyNext
+ *   learner-next ....... getStudyNext (W8.3)                 useStudyNext
  *   course outline ..... getTopicChecklist (+ refresh)       useCourseOutline
  */
 import React from "react";
-import { useFlag } from "@/context/FlagsContext";
 import {
   getAllAssignments,
   getFlashcards,
@@ -22,7 +21,6 @@ import {
   type Assignment,
 } from "@/lib/api";
 import { humanizeError } from "@/lib/errorMessage";
-import { LEARNING_LOOP_FLAG } from "@/lib/learningLoopFlag";
 import { listAttempts } from "@/lib/quiz/api";
 import type { AttemptSummary } from "@/lib/quiz/types";
 import { getStudyDaily, getStudyNext, setStudyDailyGoal, type StudyDaily, type StudyNext } from "@/lib/studyApi";
@@ -253,19 +251,14 @@ export function useCourseOutline(
 }
 
 /**
- * W8.3: learner-next for Hub Focus / Quick Reviews. Asked only when both
- * `learning_loop` and `quiz_concept_plan` are on (same sibling gate as the
- * quiz home). `null` while flags are off, still loading, or the read failed —
- * the hub keeps its graph-tier ranking.
+ * W8.3: learner-next for Hub Focus / Quick Reviews. `null` while still
+ * loading or when the read failed — the hub keeps its graph-tier ranking.
  */
 export function useStudyNext(userId: string, courseId: string): StudyNext | null {
-  const loopOn = useFlag(LEARNING_LOOP_FLAG) === "on";
-  const planOn = useFlag("quiz_concept_plan") === "on";
-  const enabled = loopOn && planOn;
   const [next, setNext] = React.useState<StudyNext | null>(null);
 
   React.useEffect(() => {
-    if (!userId || !courseId || !enabled) {
+    if (!userId || !courseId) {
       setNext(null);
       return;
     }
@@ -280,7 +273,7 @@ export function useStudyNext(userId: string, courseId: string): StudyNext | null
         setNext(null);
       });
     return () => { live = false; };
-  }, [userId, courseId, enabled]);
+  }, [userId, courseId]);
 
-  return enabled ? next : null;
+  return next;
 }

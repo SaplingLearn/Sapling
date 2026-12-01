@@ -104,7 +104,7 @@ function PanelBody({ flag, roles, onSaved }: {
   };
 
   const variantOptions = flag.variants.map((v) => ({ value: v, label: variantLabel(flag, v) }));
-  const forced = forcedNote(flag); // #866 K24: the server decides above these settings
+  const forced = forcedNote(flag); // an env override decides above these settings
   const m = useMotionPresets();
 
   return (

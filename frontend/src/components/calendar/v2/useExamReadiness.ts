@@ -3,7 +3,7 @@
 // Tutor's milestone rules (learn/tutor/milestones.ts): an exam covers the
 // concepts its course's topic outline links to it, and a concept is ready at
 // Proficient. One graph read and one outline read per course that has an
-// exam. Only with `milestones` on (a loop flag: off whenever the loop is).
+// exam.
 import { useEffect, useMemo, useState } from "react";
 import { getGraph, type EnrolledCourse } from "@/lib/api";
 import { apiToGraphNode, type GraphNode } from "@/lib/data";
@@ -22,14 +22,14 @@ export interface ExamReadiness {
 
 type Outline = Parameters<typeof conceptIdsForExam>[0];
 
-export function useExamReadiness(exams: readonly CalItem[], courses: readonly EnrolledCourse[], enabled: boolean) {
+export function useExamReadiness(exams: readonly CalItem[], courses: readonly EnrolledCourse[]) {
   const { userId } = useUser();
   const courseKey = [...new Set(exams.map((e) => e.courseId).filter((c): c is string => !!c))].sort().join(",");
   const [nodes, setNodes] = useState<GraphNode[] | null>(null);
   const [outlines, setOutlines] = useState<Map<string, Outline>>(new Map());
 
   useEffect(() => {
-    if (!enabled || !userId || !courseKey) return;
+    if (!userId || !courseKey) return;
     let live = true;
     getGraph(userId)
       .then((g) => { if (live) setNodes(((g.nodes ?? []) as ApiNode[]).map((n) => apiToGraphNode(n, [...courses]))); })
@@ -41,11 +41,11 @@ export function useExamReadiness(exams: readonly CalItem[], courses: readonly En
     return () => { live = false; };
     // courses only names the nodes' colours; re-reading on a new array would loop
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [enabled, userId, courseKey]);
+  }, [userId, courseKey]);
 
   return useMemo(() => {
     const out = new Map<string, ExamReadiness>();
-    if (!enabled || !nodes) return out;
+    if (!nodes) return out;
     for (const e of exams) {
       const outline = e.courseId ? outlines.get(e.courseId) : undefined;
       if (!outline) continue;
@@ -55,5 +55,5 @@ export function useExamReadiness(exams: readonly CalItem[], courses: readonly En
       out.set(e.id, { concepts, ready, total });
     }
     return out;
-  }, [enabled, nodes, outlines, exams]);
+  }, [nodes, outlines, exams]);
 }

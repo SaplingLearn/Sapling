@@ -193,6 +193,7 @@ export interface EnrolledCourse {
   nickname: string | null;
   node_count: number;
   enrolled_at: string;
+  description?: string | null; // the catalog's blurb (courses.description)
   // Human term label of the offering the enrollment hangs off, e.g. "Fall 2025".
   // The backend emits "" when the offering has no term joined — treat it as unknown,
   // never as a past term. This is the REPRESENTATIVE (most-recent) term of a course
@@ -323,7 +324,7 @@ export interface GraphDelta {
   mastery_changes: MasteryChange[];
 }
 
-export interface ChatResult extends WithCrisisSupport {
+interface ChatResult extends WithCrisisSupport {
   reply: string;
   graph_update: GraphUpdate;
   mastery_changes: MasteryChange[];
@@ -582,38 +583,6 @@ export const startSessionStream = (
   );
 };
 
-/** PKG-14b (spec §11.2): the three always-empty lists are gone from the wire. */
-export interface SessionSummaryData {
-  concepts_covered: string[];
-  time_spent_minutes: number;
-}
-
-export const endSession = (sessionId: string, userId: string) =>
-  fetchJSON<{ summary: SessionSummaryData }>('/api/learn/end-session', {
-    method: 'POST',
-    body: JSON.stringify({ session_id: sessionId, user_id: userId }),
-  });
-
-export const learnAction = (
-  sessionId: string,
-  userId: string,
-  actionType: 'hint' | 'confused' | 'skip',
-  mode: string,
-  useSharedContext = true,
-  modelPref?: ModelPref,
-) =>
-  fetchJSON<{ reply: string; graph_update: any }>('/api/learn/action', {
-    method: 'POST',
-    body: JSON.stringify({
-      session_id: sessionId,
-      user_id: userId,
-      action_type: actionType,
-      mode,
-      use_shared_context: useSharedContext,
-      ...(modelPref ? { model_pref: modelPref } : {}),
-    }),
-  });
-
 export interface Session {
   id: string;
   topic: string;
@@ -625,16 +594,11 @@ export interface Session {
   is_active: boolean;
   /** A learning-loop session the student can still resume (no close yet). */
   loop_open?: boolean;
+  summary_line?: string | null; // code-built row line ("Reached Proficient")
 }
 
 export const getSessions = (userId: string, limit = 10) =>
   fetchJSON<{ sessions: Session[] }>(`/api/learn/sessions/${userId}?limit=${limit}`);
-
-export const switchMode = (sessionId: string, userId: string, newMode: string) =>
-  fetchJSON<{ reply: string }>('/api/learn/mode-switch', {
-    method: 'POST',
-    body: JSON.stringify({ session_id: sessionId, user_id: userId, new_mode: newMode }),
-  });
 
 export const deleteSession = (sessionId: string, userId: string) =>
   fetchJSON<{ deleted: boolean }>(
@@ -1079,28 +1043,10 @@ export const answerReview = (body: ReviewAnswerBody) =>
 export const getReviewSummary = (userId: string, courseId?: string) =>
   fetchJSON<ReviewSummaryResponse>(`/api/learn/loop/review/summary?${reviewDayQuery(userId, courseId)}`);
 
-/** Is the learning loop on for this student? Probes GET /review/active — a
- *  gate-only route that builds nothing (PKG-07's /status needs a loop session id).
- *  It answers `{active}` with 200 either way (PKG-13 fix round: a 404 for "off"
- *  logged an error.4xx on every legacy visit); a 404 from an older backend still
- *  reads as inactive. Any other failure rejects — the caller decides (useLoopStatus
- *  times out and retries). */
-export const getLoopStatus = async (userId: string): Promise<{ active: boolean }> => {
-  try {
-    return await fetchJSON<{ active: boolean }>(
-      `/api/learn/loop/review/active?${reviewQuery(userId)}`,
-    );
-  } catch (err) {
-    if (err instanceof ApiError && err.status === 404) return { active: false };
-    throw err;
-  }
-};
-
 // ── Learning loop (PKG-13) ──────────────────────────────────────────────────
 // Clients for the loop tutor routes (backend/routes/learn_loop.py; shapes from
 // the code and HANDOFF-07/08/09, which override the PKG-13 prompt's table).
-// Every route 404s while the loop is off for the student (spec §7); only
-// getLoopStatus (above) swallows that. No loop client takes or sends
+// No loop client takes or sends
 // model_pref: the tier is chosen in code (spec §13 A15/A26). The attempt box
 // submits ONLY through streamLoopCheckAnswer, never as a chat turn (A16).
 export type LoopPhase = 'probe' | 'plan' | 'teach' | 'check' | 'feedback' | 'close';
@@ -1167,12 +1113,9 @@ export interface LoopCheckItem {
    *  no drawable asset yet (honest empty). Never invents SVG client-side. */
   figure?: { status: "withheld" | "illustrative" };
 }
-export interface LoopProbeItem extends LoopCheckItem {
-  check_item_id: string;
-  node_id: string;
-  prompt: string;
-}
-/** Spec §13 A138 (`segment_prequestion` on): the ungraded guess that opens a
+/** `number`/`max_questions` (/probe/next): this question's N (1-based) and an upper bound M. */
+export interface LoopProbeItem extends LoopCheckItem { check_item_id: string; node_id: string; prompt: string; number?: number; max_questions?: number }
+/** Spec §13 A138: the ungraded guess that opens a
  *  teaching segment — a vetted item of the concept, asked before any teaching
  *  on it; "No idea" is always allowed and nothing is graded. Served options
  *  are never marked correct (A22). `text` is the exact assistant row the
@@ -1196,7 +1139,7 @@ export interface LoopPrequestionGuess {
   reason?: string;
   no_idea: boolean;
 }
-/** Spec §13 A139 (`self_explanation_prompts` on): the turn's single question is
+/** Spec §13 A139: the turn's single question is
  *  a "why does this follow?" prompt at a juncture code chose. `prompt` is the
  *  turn's last line (already in the turn's reply text). The reply is stored for
  *  diagnosis only: never graded, never evidence. */
@@ -1249,7 +1192,7 @@ export interface LoopPlan extends LoopLearningScope {
   /** Nothing to plan: the server moved the session straight to `teach`. */
   empty?: boolean;
   phase?: LoopPhase;
-  /** W3.1 prerequisite edges; `starting`: the planner's belief per concept the check-in answered (`plan_v2`). */
+  /** W3.1 prerequisite edges; `starting`: the planner's belief per concept the check-in answered. */
   prereq_edges?: LoopPlanPrereqEdge[]; starting?: LoopPlanStarting[];
 }
 export interface LoopPlanStarting { node_id: string; p_known: number }
@@ -1292,6 +1235,7 @@ export interface LoopTurnResult extends ChatResult, LoopPlanMoved, LoopCreditFie
   ask_rating?: boolean;
   /** W2.5: ms Continue must wait after high-confidence wrong feedback (present only then). */
   feedback_dwell_ms?: number;
+  correct_option?: string; // a GRADED mc item's key letter (never before the grade)
   /** Spec §13 A138: this turn opened a new segment on its ungraded guess (present only then). */
   prequestion?: LoopPrequestion | null;
   /** Spec §13 A139: this turn's question is a self-explanation prompt (present only then). */
@@ -1342,7 +1286,7 @@ export interface LoopCloseRecord {
   misconceptions: string[];
   model_written: boolean;
 }
-export interface LoopCloseResponse { close: LoopCloseRecord; model_written: boolean; close_phase: string | null }
+export interface LoopCloseResponse { close: LoopCloseRecord; model_written: boolean; close_phase: string | null; stats?: { graded_checks: number; right_first_time: number; hints_used: number } }
 /** Spec §13 A127: the student's stated confidence ("Guessing" / "Fairly sure" /
  *  "Sure") — the answer bodies' enum (backend learning.evidence.StudentConfidence).
  *  Optional: a skip sends nothing, never a default. */
@@ -1418,7 +1362,7 @@ export const startLoopSession = (userId: string, courseId: string, topic: string
     user_id: userId,
     topic,
     course_id: courseId,
-    ...(ask ? { origin: 'just_ask' } : {}), // `just_ask`: an ungraded chat (backend services/just_ask.py)
+    ...(ask ? { origin: 'just_ask' } : {}), // "Just ask": an ungraded chat (backend services/just_ask.py)
     ...(mode && (LOOP_DEEP_LINK_MODES as readonly string[]).includes(mode) ? { mode } : {}),
     ...(goal !== undefined ? { goal } : {}),
     ...(fromNoteId ? { from_note_id: fromNoteId } : {}),
@@ -1522,7 +1466,7 @@ export const closeLoopSession = (sessionId: string, userId: string) =>
   loopPost<LoopCloseResponse>('/close', { session_id: sessionId, user_id: userId });
 
 /** "Report this question" (spec §13 A113; #695): enums only — no free text is
- *  ever sent or stored. Behind the `item_reports` flag (404 while it is off). */
+ *  ever sent or stored. */
 export type LoopReportReason = 'wrong_answer' | 'unclear' | 'not_from_my_course';
 export type LoopReportBody =
   // the loop's check card: the session's posed check, by its hash
@@ -1559,7 +1503,7 @@ export const answerRetentionCheck = (body: {
 export const markRetentionShown = (body: { user_id: string; node_id: string; question_hash: string }) =>
   loopPost<{ served: boolean }>('/posttest/shown', body);
 /** A126: whether a retention check is due now (read-only, cached by the
- *  server; 404 while the `retention_due_badge` flag is off). */
+ *  server). */
 export interface RetentionDue { due: boolean; course_ids: string[] }
 export const fetchRetentionDue = (userId: string) =>
   fetchJSON<RetentionDue>(`/api/learn/loop/posttest/due?${new URLSearchParams({ user_id: userId })}`);

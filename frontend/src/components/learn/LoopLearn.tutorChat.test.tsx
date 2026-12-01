@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 /**
- * The chat-first Tutor in LoopLearn (`tutor_chat` on; port map
- * docs/learning-loop/w8-tutor-chat-port-map.md): the tutor's turns sit in
+ * The chat-first Tutor in LoopLearn (port map
+ * docs/learning-loop/w8-tutor-chat-port-map.md; the only Tutor since the
+ * learning flags' clean swap): the tutor's turns sit in
  * boxes, the session panel's column holds the artifacts pane (full screen
  * hides the conversation, it does not end it), New session and the course
  * page open on one message box, and what is typed starts a session named for
@@ -43,11 +44,12 @@ const api = vi.hoisted(() => ({
   getGraph: vi.fn(), nextLoopCheck: vi.fn(), submitLoopRating: vi.fn(), reportCheckItem: vi.fn(),
   streamLoopPrequestionAnswer: vi.fn(), postLoopSelfExplain: vi.fn(), getSessions: vi.fn(), getDocuments: vi.fn(),
   getReviewSummary: vi.fn(), submitFeedback: vi.fn(), renameSession: vi.fn(), deleteSession: vi.fn(),
-  getFlashcards: vi.fn(), listNotes: vi.fn(), getUpcomingAssignments: vi.fn(),
+  getFlashcards: vi.fn(), listNotes: vi.fn(), getUpcomingAssignments: vi.fn(), getAllAssignments: vi.fn(), fetchJSON: vi.fn(),
 }));
-const study = vi.hoisted(() => ({ listGuides: vi.fn(), listAttempts: vi.fn() }));
+const study = vi.hoisted(() => ({ listGuides: vi.fn(), listAttempts: vi.fn(), getTopicChecklist: vi.fn() }));
 vi.mock("@/lib/studyGuide/api", () => ({ listGuides: study.listGuides }));
 vi.mock("@/lib/quiz/api", () => ({ listAttempts: study.listAttempts }));
+vi.mock("@/lib/topicChecklistApi", () => ({ getTopicChecklist: study.getTopicChecklist }));
 const made = vi.hoisted(() => ({ listArtifacts: vi.fn(), listMistakes: vi.fn() }));
 vi.mock("./chat/artifacts/api", async (orig) => ({ ...(await orig<typeof import("./chat/artifacts/api")>()), ...made }));
 vi.mock("@/lib/api", async (orig) => ({ ...(await orig<typeof import("@/lib/api")>()), ...api }));
@@ -96,11 +98,12 @@ beforeEach(() => {
   api.getFlashcards.mockResolvedValue({ flashcards: [{ id: "f1", topic: "Recursion", course_id: "c1", front: "Base case?", back: "Where it stops." }] });
   api.listNotes.mockResolvedValue({ notes: [] });
   api.getUpcomingAssignments.mockResolvedValue({ assignments: [] });
+  api.getAllAssignments.mockResolvedValue({ assignments: [] });
+  study.getTopicChecklist.mockResolvedValue({ topics: [] });
   study.listGuides.mockResolvedValue({ guides: [] });
   study.listAttempts.mockResolvedValue({ attempts: [] });
   made.listArtifacts.mockResolvedValue({ artifacts: [] });
   made.listMistakes.mockResolvedValue({ mistakes: [] });
-  flags.tutor_chat = "on";
   api.resumeSession.mockResolvedValue({ session: { id: "s2" }, messages: [{ id: "m1", role: "assistant", content: "welcome back", created_at: "" }] });
 });
 afterEach(() => {
@@ -115,10 +118,10 @@ async function resumedTeach(topic?: string) {
 }
 
 
-describe("tutor_chat — the session", () => {
+describe("the chat-first Tutor — the session", () => {
   it("boxes the tutor's turns and docks the artifacts pane in the panel's place", async () => {
     await resumedTeach();
-    expect(screen.getByText("welcome back").closest("[data-boxed='true']")).not.toBeNull();
+    expect(screen.getByText("welcome back").closest('[data-testid="tutor-turn"]')).not.toBeNull();
     expect(screen.queryByTestId("loop-rail")).toBeNull();
     const pane = screen.getByTestId("artifact-pane");
     expect(pane.dataset.wide).toBe("false");
@@ -132,12 +135,13 @@ describe("tutor_chat — the session", () => {
     expect(screen.getByTestId("artifact-pane").dataset.wide).toBe("true");
     expect(screen.getByText("welcome back")).toBeTruthy(); // hidden by the shell's CSS, still mounted
     fireEvent.click(screen.getByTestId("tutor-panel-hide"));
-    expect(screen.queryByTestId("artifact-pane")).toBeNull();
+    // it slides shut (Presence), then leaves
+    await waitFor(() => expect(screen.queryByTestId("artifact-pane")).toBeNull());
     await waitFor(() => expect(document.activeElement?.getAttribute("data-testid")).toBe("tutor-panel-toggle"));
   });
 });
 
-describe("tutor_chat — one way in", () => {
+describe("the chat-first Tutor — one way in", () => {
   it("New session: what is typed starts a session on that topic, with no goal", async () => {
     api.listLoopSessionsFor.mockResolvedValue(listed([]));
     api.startLoopSession.mockResolvedValue({ session_id: "s9", initial_message: OPENER });

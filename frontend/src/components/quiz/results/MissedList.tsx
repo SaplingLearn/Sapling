@@ -90,8 +90,9 @@ export function missedLabel(count: number): string {
 export interface MissedListProps {
   items: MissedItem[];
   /** Opens the AskPanel seeded from this row. The trigger is handed back so the
-   *  screen can hold it as the panel's `returnFocusTo`. */
-  onAsk: (item: MissedItem, trigger: HTMLElement) => void;
+   *  screen can hold it as the panel's `returnFocusTo`. Absent (the Tutor's
+   *  embedded run, where the tutor's chat is beside the quiz): no Ask. */
+  onAsk?: (item: MissedItem, trigger: HTMLElement) => void;
   testid?: string;
 }
 
@@ -149,13 +150,15 @@ export function MissedList({ items, onAsk, testid = "quiz-missed-list" }: Missed
                   {open ? "Hide explanation" : "Show explanation"}
                 </Button>
               )}
-              <Button
-                size="sm"
-                data-testid={`quiz-missed-ask-${item.questionId}`}
-                onClick={event => onAsk(item, event.currentTarget)}
-              >
-                Ask about this
-              </Button>
+              {onAsk && (
+                <Button
+                  size="sm"
+                  data-testid={`quiz-missed-ask-${item.questionId}`}
+                  onClick={event => onAsk(item, event.currentTarget)}
+                >
+                  Ask about this
+                </Button>
+              )}
             </div>
             {/* Always in the DOM so `aria-controls` never points at nothing —
                 an IDREF to a missing element is invalid ARIA and some screen

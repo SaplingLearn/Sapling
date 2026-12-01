@@ -20,8 +20,6 @@
     "src/components/ReportIssueFlow.tsx::color": 1,
     "src/components/RoleBadge.tsx::inline-style": 1,
     "src/components/Skeleton.tsx::inline-style": 7,
-    "src/components/chat/ModelToggle.tsx::color": 6,
-    "src/components/chat/ModelToggle.tsx::inline-style": 5,
     "src/components/flashcards/tabs/UrlTab.tsx::url": 1,
     "src/components/graph/CoursesKey.tsx::color": 1,
     "src/components/graph/CoursesKey.tsx::inline-style": 9,

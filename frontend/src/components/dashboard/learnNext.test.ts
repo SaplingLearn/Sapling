@@ -15,24 +15,10 @@ const due = {
 afterEach(() => vi.clearAllMocks());
 
 describe("fetchLearnNext (W8.6/W8.7)", () => {
-  it("flags off: the graph recommendations, scoped to the semester, and no buckets", async () => {
-    vi.mocked(getRecommendations).mockResolvedValue({ recommendations: [{ concept_name: "Legacy" }] });
-    const out = await fetchLearnNext("u1", "Fall 2026", false);
-    expect(out).toEqual({ recommendations: [{ concept_name: "Legacy" }], next: null });
-    expect(getRecommendations).toHaveBeenCalledWith("u1", "Fall 2026");
-    expect(getStudyNext).not.toHaveBeenCalled();
-  });
-
-  it("flags off: an unscoped read, and a failed one is an empty card", async () => {
-    vi.mocked(getRecommendations).mockRejectedValue(new Error("down"));
-    expect(await fetchLearnNext("u1", "", false)).toEqual({ recommendations: [], next: null });
-    expect(getRecommendations).toHaveBeenCalledWith("u1", undefined);
-  });
-
-  it("flags on: one learner-next read feeds both Learn-next and the buckets", async () => {
+  it("one learner-next read feeds both Learn-next and the buckets", async () => {
     const next = { due: [due], misconceptions: [], ready: [] };
     vi.mocked(getStudyNext).mockResolvedValue(next);
-    const out = await fetchLearnNext("u1", "Fall 2026", true);
+    const out = await fetchLearnNext("u1", "Fall 2026");
     expect(out.next).toBe(next);
     expect(out.recommendations).toEqual([
       expect.objectContaining({ concept_name: "Arrays", node_id: "n1", course_id: "c1" }),
@@ -41,12 +27,20 @@ describe("fetchLearnNext (W8.6/W8.7)", () => {
     expect(getRecommendations).not.toHaveBeenCalled();
   });
 
-  it("flags on but the read failed: the flag-off recommendations, no buckets", async () => {
+  it("the read failed: the graph recommendations, scoped to the semester, no buckets", async () => {
     vi.mocked(getStudyNext).mockRejectedValue(new Error("503"));
     vi.mocked(getRecommendations).mockResolvedValue({ recommendations: [{ concept_name: "Legacy" }] });
-    expect(await fetchLearnNext("u1", "", true)).toEqual({
+    expect(await fetchLearnNext("u1", "Fall 2026")).toEqual({
       recommendations: [{ concept_name: "Legacy" }],
       next: null,
     });
+    expect(getRecommendations).toHaveBeenCalledWith("u1", "Fall 2026");
+  });
+
+  it("both reads failed: an empty card, unscoped", async () => {
+    vi.mocked(getStudyNext).mockRejectedValue(new Error("503"));
+    vi.mocked(getRecommendations).mockRejectedValue(new Error("down"));
+    expect(await fetchLearnNext("u1", "")).toEqual({ recommendations: [], next: null });
+    expect(getRecommendations).toHaveBeenCalledWith("u1", undefined);
   });
 });

@@ -3,6 +3,7 @@
 // multiple choice, the written formats, and the W7.2 kits on a short_answer.
 import React, { useRef } from "react";
 import { AnswerOption } from "@/components/ui";
+import { ANSWER_ROWS_CLASS } from "@/components/learn/OptionList";
 import type { QuizActions } from "@/lib/quiz/useQuizSession";
 import type { QuestionType, QuizItem } from "@/lib/quiz/types";
 import { asBuildInteraction } from "@/lib/quiz/buildInteraction";
@@ -80,7 +81,7 @@ function ChoiceAnswer({ view, shown, selectable, actions }: AnswerFieldProps) {
       </p>
       <div
         ref={optionsRef}
-        className="quiz-question__options"
+        className={`quiz-question__options ${ANSWER_ROWS_CLASS}`}
         role="radiogroup"
         aria-label="Answer choices"
         aria-describedby="quiz-keyboard-hint"

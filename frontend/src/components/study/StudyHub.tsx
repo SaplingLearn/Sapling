@@ -13,7 +13,7 @@
  *   flashcards ......... getFlashcards
  *   study guides ....... listGuides
  *   daily minutes/goal . getStudyDaily / setStudyDailyGoal (routes/study.py)
- *   learner-next ....... getStudyNext (W8.3; learning_loop + quiz_concept_plan)
+ *   learner-next ....... getStudyNext (W8.3)
  *   roadmap categories . getTopicChecklist, and refreshTopicChecklist when the
  *                        course has no current outline (routes/topic_checklist.py)
  *   exam coverage ...... the same checklist (a topic's assessment_ids + node_id)
@@ -60,16 +60,12 @@ export interface StudyHubProps {
   isMobile: boolean;
   /** Test seam: a fixed "now". */
   today?: Date;
-  /** The learning loop's review cards (Study.tsx's LoopReviews), drawn under
-   *  the page header across both columns, so they sit below the title and the
-   *  course picker rather than above them. */
-  reviews?: React.ReactNode;
-  /** `review_v2`: the same reviews as compact rows in the rail, under Quick
+  /** The learning loop's reviews as compact rows in the rail, under Quick
    *  Reviews (each opens in a modal), so the hub keeps its layout. */
   railReviews?: React.ReactNode;
 }
 
-export function StudyHub({ courses, coursesReady = true, semester, semesterReady, initialCourseId, isMobile, today: todayProp, reviews, railReviews }: StudyHubProps) {
+export function StudyHub({ courses, coursesReady = true, semester, semesterReady, initialCourseId, isMobile, today: todayProp, railReviews }: StudyHubProps) {
   // hide_quiz (#620) hides Quiz everywhere it is offered:
   // shown only once the flags are in and it is not hidden.
   const { flags, ready: flagsReady } = useFlagMap();
@@ -95,14 +91,14 @@ export function StudyHub({ courses, coursesReady = true, semester, semesterReady
   // their concepts: without this it rendered the "Add a course" empty state,
   // then the chrome, then the roadmap, in three visible steps.
   if (!coursesReady || !semesterReady) return <StudyHubSkeleton isMobile={isMobile} />;
-  if (!course) return <NoCourses reviews={reviews ?? railReviews} />;
+  if (!course) return <NoCourses reviews={railReviews} />;
   if (!graph) return <StudyHubSkeleton isMobile={isMobile} />;
 
   return (
     <HubPage courses={courses} course={course} onPickCourse={pickCourse} userId={userId} today={today} isMobile={isMobile} quizShown={quizShown}
       tutorShown={tutorShown}
       graph={graph} cards={cards} records={records} outline={outline} outlineReady={outlineReady} reloadOutline={reloadOutline}
-      learnerNext={learnerNext} st={st} set={set} closeTileMenu={closeTileMenu} reviews={reviews} railReviews={railReviews} />
+      learnerNext={learnerNext} st={st} set={set} closeTileMenu={closeTileMenu} railReviews={railReviews} />
   );
 }
 
@@ -140,12 +136,11 @@ function HubPage(props: {
   outlineReady: boolean;
   /** Re-reads a course's outline after its exams changed. */
   reloadOutline: (courseId: string) => void;
-  /** W8.3 learner-next; null while flags off or the read has not settled. */
+  /** W8.3 learner-next; null while the read has not settled. */
   learnerNext: StudyNext | null;
   st: HubState;
   set: SetHub;
   closeTileMenu: (conceptId: string) => void;
-  reviews?: React.ReactNode;
   railReviews?: React.ReactNode;
 }) {
   const { course, userId, today, isMobile, quizShown, tutorShown, records, st, set } = props;
@@ -177,8 +172,8 @@ function HubPage(props: {
     if (view.byId.has(id)) set({ topic: id, recentOpen: false });
   };
   const reviewsHref = nav.cardsHref(view.reviews.map(x => x.t.name));
-  // W8.3b: Due Reviews offer Quiz beside Flashcards when learner-next is on
-  // and quiz is shown. Flag-off / hide_quiz keeps the single Flashcards CTA.
+  // W8.3b: Due Reviews offer Quiz beside Flashcards when learner-next has a due
+  // bucket and quiz is shown; else the single Flashcards CTA.
   const dueQuizHref = view.reviewsQuizHref && quizShown ? view.reviewsQuizHref : null;
   const { focus } = view;
   // A change of exam moves the band and the Up Next block to their new state
@@ -191,7 +186,6 @@ function HubPage(props: {
       <div className={nav.leaving ? `${s.hub} ${s.hubType} ${s.leaving}` : `${s.hub} ${s.hubType}`}>
         <HubHeader courses={props.courses} courseId={cid} onPickCourse={props.onPickCourse} upcomingIn={upcomingIn}
           isMobile={isMobile} quizShown={quizShown} onTool={tool => nav.leaveTo(nav.toolHome(tool))} />
-        {props.reviews && <div className={s.areaReviews}>{props.reviews}</div>}
 
         <ExamTabs courseId={cid} courseLabel={view.label} exams={view.exams} exam={view.exam} upcoming={view.upcoming} soon={view.soon} today={today}
           bellOpen={st.menu === "bell"} onBell={open => set({ menu: open ? "bell" : null })}

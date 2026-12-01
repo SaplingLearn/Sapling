@@ -181,9 +181,7 @@ export const listAttempts = (
  * `GET /api/quiz/plan` — learning-loop spec §13 A143: the concepts the learner
  * model proposes, in its order (reviews due by FSRS first, then open
  * misconceptions, then concepts ready to learn), each with its reason and skill
- * meter. 404 while the `quiz_concept_plan` flag is off, so call it only when
- * `useFlag("quiz_concept_plan")` is on; any failure leaves the home on its own
- * ranking. `courseId` scopes the plan to one course (the home's `?course=`
+ * meter. Any failure leaves the home on its own ranking. `courseId` scopes the plan to one course (the home's `?course=`
  * queue); without it the plan spans every course, at most
  * QUIZ_PLAN_MAX_CONCEPTS of each.
  */

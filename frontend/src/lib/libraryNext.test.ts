@@ -1,15 +1,13 @@
 import { describe, expect, it } from "vitest";
 import {
-  conceptIdsFromNames,
   conceptIdsFromNotes,
   libraryNext,
   libraryQuizHref,
   libraryTreeHref,
-  normalizeConceptName,
   quizReady,
 } from "./libraryNext";
 
-describe("conceptIdsFromNotes / conceptIdsFromNames", () => {
+describe("conceptIdsFromNotes", () => {
   it("reads stamped node ids off concept notes in note order", () => {
     expect(conceptIdsFromNotes(null)).toEqual([]);
     expect(conceptIdsFromNotes([])).toEqual([]);
@@ -23,21 +21,6 @@ describe("conceptIdsFromNotes / conceptIdsFromNames", () => {
     ).toEqual(["n1", "n3"]);
   });
 
-  it("maps names to graph node ids with the same normalize as the backend", () => {
-    expect(normalizeConceptName("  Linear   Regression ")).toBe("linear regression");
-    const nodes = [
-      { id: "n-rec", concept_name: "Recursion", course_id: "c1" },
-      { id: "n-other", concept_name: "Recursion", course_id: "c2" },
-      { id: "n-loops", concept_name: "  Loops ", course_id: "c1" },
-    ];
-    expect(conceptIdsFromNames(["recursion", "Loops"], nodes, "c1")).toEqual([
-      "n-rec",
-      "n-loops",
-    ]);
-    expect(conceptIdsFromNames(["Recursion"], nodes, "c2")).toEqual(["n-other"]);
-    expect(conceptIdsFromNames(["Missing"], nodes, "c1")).toEqual([]);
-    expect(conceptIdsFromNames(["Recursion"], nodes, null)).toEqual([]);
-  });
 });
 
 describe("libraryTreeHref / libraryQuizHref", () => {
@@ -69,7 +52,6 @@ describe("libraryNext", () => {
   const base = {
     courseId: "c1",
     conceptCount: 3,
-    loopOn: true,
     treeHidden: false,
     quizHidden: false,
   };
@@ -111,16 +93,6 @@ describe("libraryNext", () => {
   it("hides Tree / Quiz when their nav flags are on", () => {
     expect(libraryNext({ ...base, checkItemsStatus: "done", treeHidden: true }).treeHref).toBeNull();
     expect(libraryNext({ ...base, checkItemsStatus: "done", quizHidden: true }).quizHref).toBeNull();
-  });
-
-  it("omits drafting copy when the learning loop is off", () => {
-    const next = libraryNext({
-      ...base,
-      loopOn: false,
-      checkItemsStatus: "pending",
-    });
-    expect(next.statusLine).toBe("3 concepts added");
-    expect(quizReady({ ...base, loopOn: false, checkItemsStatus: "pending" })).toBe(true);
   });
 
   it("needs a course for Quiz", () => {

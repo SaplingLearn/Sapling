@@ -9,23 +9,6 @@
   padding: var(--sp-8);
 }
 
-.head {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-4);
-}
-
-/* 17px, between --fs-lg and --fs-xl: rounded up a px to --fs-xl, the size
-   the app's other card titles use. */
-.title {
-  margin: 0;
-  font-size: var(--fs-xl);
-}
-
-.spacer {
-  flex: 1;
-}
-
 .note {
   font-size: var(--fs-md);
   color: var(--text-muted);

@@ -22,7 +22,7 @@ export const readDeepLink = (p: { get(name: string): string | null }): DeepLink 
 export const hasDeepLink = (d: DeepLink) => !!(d.resume || d.topic || d.course || d.mode || d.suggest || d.note || d.concept || d.milestone);
 
 /** `?course=…&milestone=…`: once the student's courses are in and the course is
- *  theirs, open that course's milestone page (the Tutor's `milestones`), once. */
+ *  theirs, open that course's milestone, once. */
 export function useMilestoneLink(d: DeepLink, courses: readonly { course_id: string }[] | null, show: (courseId: string, milestone: string) => void) {
   const done = useRef(false);
   useEffect(() => {

@@ -30,6 +30,8 @@ export const LEARNING_COPY = {
   learnConcept: (name: string) => `Learn ${name}`,
   /** Opens the Tutor home (no concept, no session). */
   openTutor: "Open Tutor",
+  /** Starts a session on a lecture file (the Material artifact; Artifacts.dc.html). */
+  startOnMaterial: "Start a session on this",
   /** Approves the plan and starts teaching it. */
   startPlan: "Start this plan",
   /** The place FSRS reviews live (Study's review queue and flashcards). */

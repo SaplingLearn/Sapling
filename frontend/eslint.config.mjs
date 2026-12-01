@@ -360,9 +360,8 @@ const eslintConfig = [
       // controls are baselined in eslint-suppressions.json, so the rule
       // covers new elements only. Shrink that baseline as testids are added.
       "src/components/screens/Settings.tsx",
-      // Settings' switch and its analytics card, moved out of Settings.tsx.
+      // Settings' analytics card, moved out of Settings.tsx.
       // Every control already carries a testid: no backlog.
-      "src/components/screens/SettingsToggle.tsx",
       "src/components/screens/AnalyticsPreference.tsx",
     ],
     rules: {

@@ -64,10 +64,8 @@ describe("mergeSessions — a capped open list (#866 K29)", () => {
 
 describe("tutorTopTitle (PR #866 review: one header per page)", () => {
   const course = { course_id: "c1", course_code: "CS101", course_name: "Introduction to Computer Science" } as EnrolledCourse;
-  it("a course page names the course; a page opened on it names itself under the course's crumb", () => {
+  it("a course page names the course", () => {
     expect(tutorTopTitle("course", course, null, null, null)).toBe("CS101 · Introduction to Computer Science");
-    expect(tutorTopTitle("course", course, null, null, null, { sub: { kind: "milestone", headline: "Midterm 2 in 9 days" } })).toBe("Midterm 2 in 9 days");
-    expect(tutorTopTitle("course", course, null, null, null, { sub: { kind: "setup" } })).toBe("Set up CS101");
   });
   it("an ungraded just-ask chat is \"Just ask\", never a guided session", () => {
     expect(tutorTopTitle("session", course, null, null, "s1", { ungraded: true })).toBe("Just ask");

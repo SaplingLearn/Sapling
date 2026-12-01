@@ -9,6 +9,8 @@ export type TutorSessionRow = {
   startedAt: string;
   /** Still open: it resumes. Otherwise it was wrapped up and opens read-only. */
   open: boolean;
+  /** The list's code-built second line ("Reached Proficient"; `Session.summary_line`). */
+  summaryLine?: string | null;
 };
 
 export type WhenGroup = "Today" | "Yesterday" | "Previous 7 days" | "Older";
@@ -64,6 +66,7 @@ export function mergeSessions(
       courseId: s.course_id,
       startedAt: s.started_at,
       open: !!s.loop_open,
+      summaryLine: s.summary_line ?? null,
     });
   }
   // The course on screen: its open list decides which of its rows are open —
@@ -82,6 +85,7 @@ export function mergeSessions(
         courseId,
         startedAt: s.started_at || prev?.startedAt || "",
         open: true,
+        summaryLine: prev?.summaryLine ?? null,
       });
     }
   }

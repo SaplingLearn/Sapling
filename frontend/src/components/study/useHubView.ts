@@ -49,9 +49,8 @@ export function useHubView(input: {
   st: HubState;
   today: Date;
   /**
-   * W8.3: learner-next buckets when `learning_loop` + `quiz_concept_plan`
-   * are on. `null` = flags off or the read failed → graph-tier Focus /
-   * Quick Reviews. Settled empty buckets still mean the loop is on.
+   * W8.3: learner-next buckets. `null` = not read yet or the read failed →
+   * graph-tier Focus / Quick Reviews.
    */
   learnerNext?: StudyNext | null;
 }) {
@@ -129,7 +128,7 @@ export function useHubView(input: {
     reviews,
     /** True when Quick Reviews is the FSRS-due set from learner-next. */
     reviewsFsrsDue: learnerNext != null,
-    /** W8.3b: Quiz deep link for Due Reviews; null while flags off / empty. */
+    /** W8.3b: Quiz deep link for Due Reviews; null while unread / empty. */
     reviewsQuizHref,
     recent,
   };

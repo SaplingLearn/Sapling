@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useCallback, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
-import styles from "./CustomSelect.module.css";
+import { cn } from "@/lib/cn";
 
 export interface CustomSelectOption<T extends string = string> {
   value: T;
@@ -33,7 +33,7 @@ interface CustomSelectProps<T extends string = string> {
   testId?: string;
 }
 
-/** The open list's height bounds (px), and its gap from the trigger: --sp-2 in CustomSelect.module.css. */
+/** The open list's height bounds (px), and its gap from the trigger. */
 const LIST_MAX = 280;
 const LIST_MIN = 120;
 const LIST_GAP = 4;
@@ -214,7 +214,8 @@ export function CustomSelect<T extends string = string>({
     }
   };
 
-  const cx = (...names: (string | false | undefined)[]) => names.filter(Boolean).join(" ");
+  const padding = size === "sm" ? "5px 10px" : "8px 12px";
+  const fontSize = size === "sm" ? 12 : 13;
 
   return (
     <div
@@ -228,8 +229,8 @@ export function CustomSelect<T extends string = string>({
         e.stopPropagation();
         close(true);
       }}
-      className={cx(styles.root, size === "sm" && styles.sm, className)}
-      style={style}
+      className={cn(className, "relative inline-block")}
+      style={{ ...style }}
     >
       <span id={labelId} hidden>{ariaLabel}</span>
       <button
@@ -247,13 +248,12 @@ export function CustomSelect<T extends string = string>({
           else openList();
         }}
         onKeyDown={onButtonKey}
-        className={cx(styles.trigger, !selected && styles.placeholder)}
-        style={triggerStyle}
+        className={cn("inline-flex items-center justify-between gap-2 w-full rounded-sm border border-border bg-bg-input text-left [transition:border-color_var(--dur-fast)_var(--ease)]", selected ? "text-text" : "text-text-muted", disabled ? "cursor-not-allowed" : "cursor-pointer", disabled ? "opacity-60" : "opacity-100")} style={{ padding, fontSize, ...triggerStyle }}
       >
-        <span id={valueId} className={styles.value}>
+        <span id={valueId} className="overflow-hidden text-ellipsis whitespace-nowrap">
           {selected ? selected.label : placeholder}
         </span>
-        <span aria-hidden className={cx(styles.chevron, open && styles.chevronOpen)}>▾</span>
+        <span aria-hidden className={cn("text-2xs text-text-muted [transition:transform_var(--dur-fast)_var(--ease)]", open ? "[transform:rotate(180deg)]" : "[transform:none]")}>▾</span>
       </button>
       {open && (
         <ul
@@ -264,8 +264,8 @@ export function CustomSelect<T extends string = string>({
           aria-labelledby={labelId}
           aria-activedescendant={highlighted >= 0 ? optionId(highlighted) : undefined}
           onKeyDown={onListKey}
-          className={cx("fade-in", styles.list, place.up && styles.listUp, align === "right" && styles.listRight)}
-          style={{ "--select-list-max": `${place.max}px` } as React.CSSProperties}
+          className={cn("fade-in", "absolute z-100 min-w-full m-0 p-1 list-none [background:var(--bg-panel)] border border-border-strong rounded-md shadow-lg overflow-y-auto", align === "left" ? "left-0" : "left-auto", align === "right" ? "right-0" : "right-auto")}
+          style={{ top: place.up ? "auto" : `calc(100% + ${LIST_GAP}px)`, bottom: place.up ? `calc(100% + ${LIST_GAP}px)` : "auto", maxHeight: place.max }}
         >
           {options.map((opt, idx) => {
             const active = idx === highlighted;
@@ -281,15 +281,15 @@ export function CustomSelect<T extends string = string>({
                 aria-disabled={opt.disabled}
                 onMouseEnter={() => setHighlighted(idx)}
                 onClick={() => commit(idx, true)}
-                className={cx(styles.option, active && !opt.disabled && styles.optionActive, opt.disabled && styles.optionDisabled)}
+                className={cn("py-[7px] px-2.5 rounded-sm flex items-center gap-1.5", opt.disabled ? "cursor-not-allowed" : "cursor-pointer", opt.disabled ? "text-text-muted" : "text-text", active && !opt.disabled ? "bg-bg-subtle" : "bg-transparent")} style={{ fontSize }}
               >
-                <span className={styles.optionBody}>
+                <span className="flex-1 min-w-0">
                   <span>{opt.label}</span>
                   {opt.description && (
-                    <span className={styles.description}>{opt.description}</span>
+                    <span className="block text-xs text-text-muted">{opt.description}</span>
                   )}
                 </span>
-                {isSelected && <span aria-hidden className={styles.check}>✓</span>}
+                {isSelected && <span aria-hidden className="text-accent text-sm">✓</span>}
               </li>
             );
           })}

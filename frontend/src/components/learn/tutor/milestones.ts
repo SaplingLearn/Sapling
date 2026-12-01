@@ -1,5 +1,5 @@
 "use client";
-// Milestones in the Tutor (Tutor redesign, behind `milestones`): a course's
+// Milestones in the Tutor (Tutor redesign): a course's
 // dated exams, quizzes and homework, each with the concepts it covers and how
 // ready the student is. No new data: the same reads and rules as the Study
 // hub's exam tabs (components/study/hubModel.ts, studyModel.ts):
@@ -11,21 +11,19 @@
 //   - ready means Proficient on the skill ladder (or the map's mastered tier
 //     where the graph carries no skill), each concept's level as the rest of
 //     the Tutor reads it.
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { getAllAssignments, type Assignment, type LoopGoal } from "@/lib/api";
 import type { GraphNode } from "@/lib/data";
 import { LOOP_GOAL_MAX_TARGETS } from "@/lib/inputLimits";
 import { carriesSkill, LEVEL_TIER, type SkillLevel } from "@/lib/levels";
 import { getTopicChecklist } from "@/lib/topicChecklistApi";
 import { useUser } from "@/context/UserContext";
-import { useFlag } from "@/context/FlagsContext";
 import { assessmentsForCourse } from "../../study/hubModel";
 import { conceptIdsForExam } from "../../study/studyModel";
 import { meterTier } from "./TutorPages";
-import type { CourseSub } from "./sessionView";
 
-export type MilestoneType = "Exam" | "Quiz" | "Homework";
-export type Milestone = { id: string; courseId: string; title: string; iso: string; days: number; type: MilestoneType };
+type MilestoneType = "Exam" | "Quiz" | "Homework";
+type Milestone = { id: string; courseId: string; title: string; iso: string; days: number; type: MilestoneType };
 
 const DAY_MS = 86_400_000;
 
@@ -35,16 +33,6 @@ export function daysUntil(iso: string, today: Date = new Date()): number {
   const day = new Date(y, (m || 1) - 1, d || 1).getTime();
   const now = new Date(today.getFullYear(), today.getMonth(), today.getDate()).getTime();
   return Math.round((day - now) / DAY_MS);
-}
-
-/** "Today", "Tomorrow", "13 days": the sidebar's countdown. */
-export function countdown(days: number): string {
-  return days <= 0 ? "Today" : days === 1 ? "Tomorrow" : `${days} days`;
-}
-
-/** "Midterm 2 is today" / "Midterm 2 is tomorrow" / "Midterm 2 in 13 days". */
-export function milestoneHeadline(m: Pick<Milestone, "title" | "days">): string {
-  return m.days <= 0 ? `${m.title} is today` : m.days === 1 ? `${m.title} is tomorrow` : `${m.title} in ${m.days} days`;
 }
 
 /** Every course's dated work still ahead (today counts), soonest first. */
@@ -58,12 +46,12 @@ export function milestonesOf(assignments: Assignment[], today: Date = new Date()
     .sort((a, b) => a.iso.localeCompare(b.iso) || a.title.localeCompare(b.title));
 }
 
-// One read for the whole Tutor (the sidebar, the course page, New session and
-// the milestone page all ask): shared per student, kept a minute.
+// One read for the whole Tutor (New session and the course page both ask):
+// shared per student, kept a minute.
 const KEEP_MS = 60_000;
 let cache: { userId: string; at: number; data: Promise<Assignment[]> } | null = null;
-function readAssignments(userId: string, fresh = false): Promise<Assignment[]> {
-  if (!fresh && cache && cache.userId === userId && Date.now() - cache.at < KEEP_MS) return cache.data;
+function readAssignments(userId: string): Promise<Assignment[]> {
+  if (cache && cache.userId === userId && Date.now() - cache.at < KEEP_MS) return cache.data;
   const data = getAllAssignments(userId).then((r) => r.assignments ?? []);
   cache = { userId, at: Date.now(), data };
   data.catch(() => { if (cache?.data === data) cache = null; });
@@ -72,44 +60,20 @@ function readAssignments(userId: string, fresh = false): Promise<Assignment[]> {
 /** Test seam. */
 export function __resetMilestonesForTests() { cache = null; }
 
-const listeners = new Set<() => void>();
-/** The dates changed (course setup saved them): drop the shared read and
- *  have every mounted reader read again. */
-export function invalidateMilestones() {
-  cache = null;
-  listeners.forEach((l) => l());
-}
-
-/** The student's upcoming milestones, every course; null while loading. */
+/** The student's upcoming milestones, every course; null while loading or
+ *  when the read fails (Prepare is then not offered). */
 export function useMilestones(enabled: boolean) {
   const { userId } = useUser();
-  const [state, setState] = useState<{ items: Milestone[] | null; failed: boolean }>({ items: null, failed: false });
-  const [attempt, setAttempt] = useState(0);
-  useEffect(() => {
-    const again = () => setAttempt((n) => n + 1);
-    listeners.add(again);
-    return () => { listeners.delete(again); };
-  }, []);
+  const [items, setItems] = useState<Milestone[] | null>(null);
   useEffect(() => {
     if (!enabled || !userId) return;
     let live = true;
-    readAssignments(userId, attempt > 0)
-      .then((a) => { if (live) setState({ items: milestonesOf(a), failed: false }); })
-      .catch(() => { if (live) setState({ items: null, failed: true }); });
+    readAssignments(userId)
+      .then((a) => { if (live) setItems(milestonesOf(a)); })
+      .catch(() => { if (live) setItems(null); });
     return () => { live = false; };
-  }, [enabled, userId, attempt]);
-  const retry = useCallback(() => { setState({ items: null, failed: false }); setAttempt((n) => n + 1); }, []);
-  return { ...state, retry };
-}
-
-/** The page open on top of a course page, for the TopBar: the course setup,
- *  or the milestone on screen (its headline is the TopBar's title). */
-export function useCourseSub(courseId: string | null, milestoneId: string | null, setupOpen: boolean): CourseSub {
-  const on = useFlag("milestones") === "on";
-  const { items } = useMilestones(on && !!milestoneId);
-  if (setupOpen) return { kind: "setup" };
-  const m = on && milestoneId ? items?.find((x) => x.id === milestoneId && x.courseId === courseId) : undefined;
-  return m ? { kind: "milestone", headline: milestoneHeadline(m) } : null;
+  }, [enabled, userId]);
+  return { items };
 }
 
 /** Which concepts each of a course's milestones covers (the topic checklist's

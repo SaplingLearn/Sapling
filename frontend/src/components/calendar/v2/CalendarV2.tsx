@@ -7,7 +7,6 @@
 import React from "react";
 import { useUser } from "@/context/UserContext";
 import { useFlag } from "@/context/FlagsContext";
-import { LEARNING_LOOP_FLAG } from "@/lib/learningLoopFlag";
 import type { Assignment, EnrolledCourse } from "@/lib/api";
 import { TopBar } from "../../TopBar";
 import { Button, EmptyState, Menu, MenuCheckboxItem, MenuContent, MenuItem, MenuSeparator, MenuTrigger, Toggle } from "@/components/ui";
@@ -186,7 +185,7 @@ function MiniMonth({ today, items, onPick }: { today: Date; items: CalItem[]; on
 function BusiestCard({ items, from, weeks, prepareHref }: { items: CalItem[]; from: Date; weeks?: number; prepareHref?: (i: CalItem) => string | null }) {
   const busy = busiestWeek(items, from, weeks);
   if (!busy) return null;
-  // With milestones on, the week's exam is one click from its milestone.
+  // The week's exam is one click from its milestone.
   const exam = busy.items.find((i) => i.kind === "Exam");
   const href = exam && prepareHref ? prepareHref(exam) : null;
   return (
@@ -395,15 +394,11 @@ export function CalendarV2(props: CalendarV2Props) {
   React.useEffect(() => { if (focusPeriod.current) { focusPeriod.current = false; periodHeading.current?.focus(); } });
   const pickDay = (d: Date) => { focusPeriod.current = true; period.setCursor(d); setView("week"); };
 
-  // `milestones` is a loop flag, and /api/flags does not apply the loop's gate:
-  // the calendar (outside the loop) checks the loop itself.
-  const loopOn = useFlag(LEARNING_LOOP_FLAG) === "on";
-  const milestones = useFlag("milestones") === "on" && loopOn;
   const tutorShown = useFlag("hide_tutor") !== "on";
   const upcomingExams = React.useMemo(
-    () => (milestones ? all.filter((i) => i.kind === "Exam" && i.day >= today) : []), [milestones, all, today]);
-  const readiness = useExamReadiness(upcomingExams, props.courses, milestones);
-  const prepareHref = (i: CalItem) => (milestones && tutorShown && i.courseId && i.kind === "Exam" && i.day >= today
+    () => all.filter((i) => i.kind === "Exam" && i.day >= today), [all, today]);
+  const readiness = useExamReadiness(upcomingExams, props.courses);
+  const prepareHref = (i: CalItem) => (tutorShown && i.courseId && i.kind === "Exam" && i.day >= today
     ? `/learn?course=${encodeURIComponent(i.courseId)}&milestone=${encodeURIComponent(i.id)}` : null);
 
   const agenda = agendaOf(items, today);

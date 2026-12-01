@@ -7,7 +7,7 @@ import { studyGuideHref } from "@/lib/toolHrefs";
 
 import type { ViewMode } from "./readerModel";
 
-const MODES: { value: ViewMode; label: string; title: string }[] = [
+export const MODES: { value: ViewMode; label: string; title: string }[] = [
   { value: "read", label: "Read", title: "The full guide" },
   { value: "skim", label: "Skim", title: "One line per passage, blocks kept" },
 ];

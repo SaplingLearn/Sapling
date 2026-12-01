@@ -92,8 +92,8 @@ export function QuickReviews({ reviews, courseLabel, reviewHref, quizHref = null
   reviewHref: string;
   /**
    * W8.3b / W3.3b: Practice secondary for Due Reviews (learner-next due[] →
-   * Quiz). Null while flags off, quiz hidden, or the due bucket is empty —
-   * flag-off UI unchanged.
+   * Quiz). Null while learner-next is unread, quiz hidden, or the due bucket
+   * is empty.
    */
   quizHref?: string | null;
   /** A plain click on an action: the hub's leave (fade, then navigate). */

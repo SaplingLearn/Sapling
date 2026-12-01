@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 /**
- * PR #866 U7b: the phase stepper at the top of the conversation (wireframe D):
- * Check-in · Plan · Learn · Wrap-up, from the loop's phase — passed steps
- * ticked, the current one numbered and marked `aria-current="step"`, later
- * ones dimmed; an ordered list a screen reader reads in order.
+ * The phase steps in the session's header (wf-session): Check-in · Plan ·
+ * Learn · Wrap-up, from the loop's phase — passed steps say "done" to a screen
+ * reader, the current one is marked `aria-current="step"`; an ordered list a
+ * screen reader reads in order.
  */
 import { afterEach, describe, expect, it } from "vitest";
 import { cleanup, render, screen, within } from "@testing-library/react";
@@ -37,14 +37,9 @@ describe("PhaseStepper", () => {
       const state = i < at ? "done" : i === at ? "current" : "todo";
       expect(li.dataset.state).toBe(state);
       expect(li.getAttribute("aria-current")).toBe(i === at ? "step" : null);
-      const mark = li.querySelector("[aria-hidden]")!;
-      // a tick before the current step, a number from it on
-      if (state === "done") {
-        expect(mark.querySelector("svg")).not.toBeNull();
-        expect(li.textContent?.trim()).toBe(`${LABELS[i]} (done)`);
-      } else {
-        expect(mark.textContent).toBe(String(i + 1));
-      }
+      // a dot and the name; a passed step says so
+      expect(li.querySelector("[aria-hidden]")!.textContent).toBe("");
+      expect(li.textContent?.trim()).toBe(state === "done" ? `${LABELS[i]} (done)` : LABELS[i]);
     });
   });
 
@@ -52,6 +47,14 @@ describe("PhaseStepper", () => {
     render(<PhaseStepper phase="teach" />);
     const current = steps().filter((li) => li.getAttribute("aria-current") === "step");
     expect(current).toHaveLength(1);
-    expect(current[0].textContent).toBe("3Learn");
+    expect(current[0].textContent).toBe("Learn");
+  });
+
+  it("says where Learn is in the plan, under it, while it is current", () => {
+    render(<PhaseStepper phase="check" learnProgress="2 of 3" />);
+    expect(screen.getByTestId("tutor-learn-progress").textContent).toBe("2 of 3");
+    cleanup();
+    render(<PhaseStepper phase="plan" learnProgress="2 of 3" />);
+    expect(screen.queryByTestId("tutor-learn-progress")).toBeNull();
   });
 });

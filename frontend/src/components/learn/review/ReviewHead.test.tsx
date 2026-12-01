@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * Review in Study, rebuilt (Tutor redesign phase 4, `review_v2`) against its
+ * Review in Study, rebuilt (Tutor redesign phase 4) against its
  * design board, `../__fixtures__/review.design.html`, kept verbatim: the
  * title, one chip per course and "All courses", "3 of 9", and a retention
  * check that names the course it is ready for (words and structure, not
@@ -65,8 +65,7 @@ describe("parity with the design board", () => {
     expect(DESIGN).toContain(text);
   });
 
-  it("review_v2 on: Review, a chip per course and All courses, the queue over every course first; a pick serves that course", async () => {
-    flags.review_v2 = "on";
+  it("Review, a chip per course and All courses, the queue over every course first; a pick serves that course", async () => {
     mockNext.mockImplementation(async (_u: string, courseId?: string) => next(FREE(courseId ?? "all"), 3));
     render(<ReviewSlot userId="u1" courses={COURSES} />);
     expect(screen.getByRole("heading", { name: "Review" })).toBeTruthy();
@@ -83,7 +82,6 @@ describe("parity with the design board", () => {
   });
 
   it("an answer recorded moves the count on with the next item", async () => {
-    flags.review_v2 = "on";
     mockNext.mockResolvedValueOnce(next(FREE("a"), 3)).mockResolvedValueOnce(next(FREE("b"), 2));
     mockAnswer.mockResolvedValue({ correct: true, hint: "Nice.", next_due_at: null, rating: 3, remaining_budget_s: 500, sr: SR, unavailable: false, refused: false });
     render(<ReviewSlot userId="u1" courses={COURSES} />);
@@ -97,26 +95,14 @@ describe("parity with the design board", () => {
     await waitFor(() => expect(screen.getByTestId("review-progress").textContent).toBe("2 of 3"));
   });
 
-  it("review_v2 off: Due today, as before, over every course", async () => {
-    mockNext.mockResolvedValue(next(null, 0));
-    render(<ReviewSlot userId="u1" courses={COURSES} />);
-    expect(screen.getByRole("heading", { name: "Due today" })).toBeTruthy();
-    expect(screen.queryByTestId("review-scope")).toBeNull();
-    await waitFor(() => expect(mockNext).toHaveBeenCalledWith("u1", undefined));
-  });
 });
 
 describe("the retention check beside the queue", () => {
-  it("review_v2 on: a check due for the course on screen names it; another course's says only Retention check", () => {
-    flags.review_v2 = "on";
+  it("a check due for the course on screen names it; another course's says only Retention check", () => {
     render(<RetentionCheck userId="u1" courses={COURSES} initialCourseId="c2" />);
     expect(screen.getByTestId("retention-title").textContent).toBe("Retention check ready for MA 242");
     fireEvent.change(screen.getByTestId("retention-course"), { target: { value: "c1" } });
     expect(screen.getByTestId("retention-title").textContent).toBe("Retention check");
   });
 
-  it("review_v2 off: Retention check, as before", () => {
-    render(<RetentionCheck userId="u1" courses={COURSES} initialCourseId="c2" />);
-    expect(screen.getByTestId("retention-title").textContent).toBe("Retention check");
-  });
 });

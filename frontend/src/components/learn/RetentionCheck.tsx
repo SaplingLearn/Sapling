@@ -60,8 +60,8 @@ export function RetentionCheck({ userId, courses, initialCourseId = "" }: {
   // The link's course is not one of the student's: say which course shows instead.
   const fellBack = !!initialCourseId && selected === initialCourseId && !!courseId && courseId !== selected;
   const shown = courses.find((course) => course.course_id === courseId);
-  // review_v2 (the Review board): a check due for the course names it
-  const readyHere = useFlag("review_v2") === "on" && !!shown && dueCourseIds.includes(courseId);
+  // The Review board: a check due for the course names it
+  const readyHere = !!shown && dueCourseIds.includes(courseId);
   return (
     <section aria-label="Retention check" className={`card ${styles.retention} ${own.flush}`}>
       <h2 className={own.title} data-testid="retention-title">

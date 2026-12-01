@@ -134,18 +134,7 @@ describe("Agenda (the default)", () => {
     expect(screen.getByTestId("calendar-google-connect").textContent).toBe(CALENDAR_COPY.connectGoogle);
   });
 
-  it("milestones off: no readiness and no Prepare anywhere", async () => {
-    renderCalendar();
-    await act(async () => {});
-    expect(screen.queryByTestId("calendar-prepare-mid2")).toBeNull();
-    expect(screen.queryByTestId("calendar-readiness")).toBeNull();
-    expect(screen.queryByTestId("calendar-busiest-prepare")).toBeNull();
-    expect(api.getGraph).not.toHaveBeenCalled();
-  });
-
-  it("with milestones on, an exam shows its readiness and Prepare opens its milestone in the Tutor", async () => {
-    flags.milestones = "on";
-    flags.learning_loop = "on";
+  it("an exam shows its readiness and Prepare opens its milestone in the Tutor", async () => {
     renderCalendar();
     const row = screen.getByTestId("calendar-item-mid2");
     await waitFor(() => expect(row.textContent).toMatch(/\d of 3 concepts ready/));
@@ -169,18 +158,7 @@ describe("Agenda (the default)", () => {
     expect(coverage.textContent).not.toMatch(/Mastered|mastered/);
   });
 
-  it("milestones is a loop flag: with the loop off the calendar shows no readiness and no Prepare, and reads no graph", async () => {
-    flags.milestones = "on"; // stored on, but /api/flags does not apply the loop's gate
-    renderCalendar();
-    await act(async () => {});
-    expect(screen.queryByTestId("calendar-prepare-mid2")).toBeNull();
-    expect(screen.getByTestId("calendar-item-mid2").textContent).not.toContain("concepts ready");
-    expect(api.getGraph).not.toHaveBeenCalled();
-  });
-
-  it("with milestones on, an exam's card leads with Prepare in the Tutor; with the Tutor hidden there is none", async () => {
-    flags.milestones = "on";
-    flags.learning_loop = "on";
+  it("an exam's card leads with Prepare in the Tutor; with the Tutor hidden there is none", async () => {
     renderCalendar();
     fireEvent.click(screen.getByTestId("calendar-view-month"));
     fireEvent.click(screen.getByTestId("calendar-pill-mid2"));

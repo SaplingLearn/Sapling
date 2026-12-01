@@ -701,3 +701,25 @@ describe("QuizResults", () => {
     expect(after.r).toBeCloseTo(markRadius(0.46, false, 2.5), 5);
   });
 });
+
+describe("embedded (the Tutor's practice run)", () => {
+  it("keeps the score, the missed item and Done, without a source to go back to or an Ask sheet", () => {
+    render(
+      <QuizResults session={session()} actions={actions()} concept={CONCEPT} embedded prefersReducedMotion
+        neighbourhood={{ siblings: [] }} />,
+    );
+    expect(screen.getByTestId("quiz-results-score").textContent).toBe("2 of 3 correct");
+    expect(screen.getByTestId("quiz-missed-102")).toBeTruthy();
+    expect(screen.queryByTestId("quiz-missed-ask-102")).toBeNull();
+    expect(screen.queryByTestId("quiz-back-to-source")).toBeNull();
+    expect(screen.getByTestId("quiz-done")).toBeTruthy();
+  });
+
+  it("still offers Ask on /quiz", () => {
+    render(
+      <QuizResults session={session()} actions={actions()} concept={CONCEPT} prefersReducedMotion neighbourhood={{ siblings: [] }} />,
+    );
+    expect(screen.getByTestId("quiz-missed-ask-102")).toBeTruthy();
+    expect(screen.getByTestId("quiz-back-to-source")).toBeTruthy();
+  });
+});

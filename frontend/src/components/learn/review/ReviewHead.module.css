@@ -12,7 +12,6 @@
 .title {
   margin: 0;
   font-size: var(--fs-2xl);
-  font-weight: 600;
 }
 
 .chips {

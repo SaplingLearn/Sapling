@@ -208,8 +208,27 @@ interface InFlight {
   timedOut: boolean;
 }
 
-export function useQuizSession(userId: string, entry: EntryRequest): QuizSessionHandle {
+/**
+ * `embedded`: the session runs inside another surface (the Tutor's artifacts
+ * pane). The attempts are the same real ones (generate, answer, submit), but
+ * the session is not written to this tab's stored quiz (it would replace a
+ * quiz the /quiz page has in progress), and leaving or finishing goes back to
+ * the session's own start (`home`) instead of navigating anywhere.
+ */
+export interface QuizSessionOptions {
+  embedded?: boolean;
+}
+
+export function useQuizSession(userId: string, entry: EntryRequest, options: QuizSessionOptions = {}): QuizSessionHandle {
+  const embedded = options.embedded ?? false;
   const router = useRouter();
+  // Embedded, the stored session is a no-op, so every chain below reads the same.
+  const store = useMemo(
+    () => (embedded
+      ? { persist: () => {}, clear: () => {}, load: () => null }
+      : { persist: persistSession, clear: clearSession, load: loadSession }),
+    [embedded],
+  );
   const { config } = useQuizConfig();
   const gamification = useGamificationDelta(userId);
 
@@ -302,10 +321,10 @@ export function useQuizSession(userId: string, entry: EntryRequest): QuizSession
       // the screen still has to leave a resumable session behind. Only the
       // render is skipped.
       if (mountedRef.current) setSession(next);
-      persistSession(next);
+      store.persist(next);
     }
     return next;
-  }, []);
+  }, [store]);
 
   // Once `/config` lands, adopt its defaults — but only while nothing is in
   // flight and only if the student hasn't already chosen. The first paint uses
@@ -327,14 +346,14 @@ export function useQuizSession(userId: string, entry: EntryRequest): QuizSession
   // resumable even though no transition fired on the way out.
   useEffect(() => {
     mountedRef.current = true;
-    const flush = () => persistSession(sessionRef.current);
+    const flush = () => store.persist(sessionRef.current);
     window.addEventListener("beforeunload", flush);
     return () => {
       mountedRef.current = false;
       window.removeEventListener("beforeunload", flush);
       flush();
     };
-  }, []);
+  }, [store]);
 
   const runGenerate = useCallback(
     async (from: QuizSession) => {
@@ -415,7 +434,7 @@ export function useQuizSession(userId: string, entry: EntryRequest): QuizSession
         // so (409 → already scored) rather than this landing under them.
         if (!isLive(request)) return;
         apply({ type: "SUBMITTED", result, xp });
-        clearSession();
+        store.clear();
         announceGraphChanged(from.conceptId, result);
       } catch (err) {
         if (!isLive(request)) return;
@@ -432,7 +451,7 @@ export function useQuizSession(userId: string, entry: EntryRequest): QuizSession
         end(request);
       }
     },
-    [apply, begin, end, gamification, isLive],
+    [apply, begin, end, gamification, isLive, store],
   );
 
   const runResume = useCallback(
@@ -452,7 +471,7 @@ export function useQuizSession(userId: string, entry: EntryRequest): QuizSession
           });
           return;
         }
-        const stored = loadSession();
+        const stored = store.load();
         apply({ type: "RESUME", detail, stored });
         void gamification.snapshotBefore();
       } catch (err) {
@@ -462,7 +481,7 @@ export function useQuizSession(userId: string, entry: EntryRequest): QuizSession
         end(request);
       }
     },
-    [apply, begin, end, gamification, isLive],
+    [apply, begin, end, gamification, isLive, store],
   );
 
   const submitAnswer = useCallback(async () => {
@@ -579,6 +598,12 @@ export function useQuizSession(userId: string, entry: EntryRequest): QuizSession
       confirmLeave: () => {
         const next = apply({ type: "CONFIRM_LEAVE" });
         if (next.phase !== "paused") return;
+        // Embedded, the attempt stays unfinished on the server (Quiz offers
+        // it to resume) and the session goes back to its start.
+        if (embedded) {
+          apply({ type: "EXIT" });
+          return;
+        }
         // `apply` already persisted it; the navigation is what makes the answers
         // recoverable from anywhere the student lands next.
         goTo(returnToSource(next), router);
@@ -617,8 +642,8 @@ export function useQuizSession(userId: string, entry: EntryRequest): QuizSession
         // Exitable mid-generate (#760): the request is abandoned, not awaited.
         abandonRequests("generate");
         apply({ type: "EXIT" });
-        clearSession();
-        goTo(destination, router);
+        store.clear();
+        if (!embedded) goTo(destination, router);
       },
 
       cancel: () => {
@@ -670,7 +695,7 @@ export function useQuizSession(userId: string, entry: EntryRequest): QuizSession
         } else if (back === "active") void submitAnswer();
       },
     };
-  }, [abandonRequests, apply, config, router, runGenerate, runResume, runSubmit, submitAnswer]);
+  }, [abandonRequests, apply, config, embedded, router, runGenerate, runResume, runSubmit, store, submitAnswer]);
 
   return { session, pending, config, actions };
 }

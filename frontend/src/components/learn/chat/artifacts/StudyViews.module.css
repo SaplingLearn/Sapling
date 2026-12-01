@@ -1,0 +1,161 @@
+@layer components {
+/* Notes and the mistake log in the Tutor's artifacts pane (StudyViews.tsx).
+
+   Both read like the study guide's reader (studyGuide/reader/reader.module.css):
+   straight on the pane, no card around them, parts told apart by hairlines and
+   whitespace; reading text is the serif role, everything you act on the sans
+   role. The pane is resizable (360px to most of the screen), so each view is
+   its own inline-size container and lays out by ITS width, never the
+   viewport's. `--hue` is the kind's colour (Thumb.tsx HUE), echoed as an accent. */
+
+.view {
+  container-type: inline-size;
+  display: flex; flex-direction: column; gap: var(--sp-12);
+  color: var(--text);
+}
+
+/* ── the head both views share ───────────────────────────────────────────── */
+
+.head { display: flex; flex-direction: column; gap: var(--sp-4); }
+.headBar {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-4);
+  font-family: var(--font-sans);
+}
+.eyebrow {
+  display: inline-flex; align-items: center; gap: var(--sp-3);
+  font-family: var(--font-sans); font-size: var(--fs-md); font-weight: 600; color: var(--text-muted);
+}
+.eyebrow::before {
+  content: ""; flex: none; width: 8px; height: 8px; border-radius: var(--r-full); background: var(--hue);
+}
+.title {
+  margin: 0; overflow-wrap: anywhere;
+  font-size: clamp(var(--fs-3xl), 6cqi, var(--fs-6xl)); line-height: 1.08;
+}
+.deck {
+  margin: 0; max-width: 58ch;
+  font-family: var(--font-serif); font-style: italic; font-size: var(--fs-lg); line-height: 1.5; color: var(--text-dim);
+}
+
+/* ── notes ───────────────────────────────────────────────────────────────── */
+
+/* The summary, set apart as the note's takeaway: a soft wash of the kind's
+   colour, like the reader's "Key takeaways" sits above its sections. */
+.lead {
+  display: flex; flex-direction: column; gap: var(--sp-4);
+  width: fit-content; max-width: 100%;
+  padding: var(--sp-8) var(--sp-9);
+  border-radius: var(--r-md);
+  background: color-mix(in srgb, var(--hue) 9%, var(--bg-panel));
+  border: 1px solid color-mix(in srgb, var(--hue) 18%, transparent);
+}
+.leadText {
+  font-family: var(--font-serif); font-size: var(--fs-lg); line-height: 1.6; color: var(--text);
+}
+.leadText p { margin: 0; max-width: 62ch; }
+.leadText p + p { margin-top: var(--sp-5); }
+
+/* The body: the reader's prose (17px serif, 1.7, a 66ch measure). */
+.body {
+  display: flex; flex-direction: column;
+  font-family: var(--font-serif); font-size: var(--fs-lg); line-height: 1.7;
+}
+.body > div { display: flex; flex-direction: column; gap: var(--sp-8); }
+.paragraph { margin: 0; max-width: 66ch; }
+.list { margin: 0; padding: 0 0 0 var(--sp-11); max-width: 66ch; list-style: disc; }
+ol.list { list-style: decimal; }
+.list > li + li { margin-top: var(--sp-3); }
+.list > li::marker { color: var(--text-muted); }
+.list .paragraph { display: inline; }
+.sectionHead {
+  margin: var(--sp-6) 0 0; padding-top: var(--sp-10);
+  border-top: 1px solid var(--border-strong);
+  font-family: var(--font-serif); font-size: clamp(var(--fs-xl), 3.4cqi, var(--fs-3xl)); font-weight: 600; line-height: 1.25;
+}
+.subHead {
+  margin: var(--sp-4) 0 0;
+  font-family: var(--font-sans); font-size: var(--fs-base); font-weight: 700; line-height: 1.3; color: var(--text-dim);
+}
+.code {
+  margin: 0; padding: var(--sp-6) var(--sp-7); overflow-x: auto;
+  border: 1px solid var(--border); border-radius: var(--r-md); background: var(--bg-subtle);
+  font-family: var(--font-code); font-size: var(--fs-md); line-height: 1.55;
+}
+.code > code { padding: 0; background: transparent; }
+.empty { margin: 0; font-family: var(--font-sans); font-size: var(--fs-base); color: var(--text-muted); }
+
+/* ── the mistake log ─────────────────────────────────────────────────────── */
+
+.filters { display: flex; flex-wrap: wrap; gap: var(--sp-3); font-family: var(--font-sans); }
+.filter {
+  display: inline-flex; align-items: baseline; gap: var(--sp-3);
+  padding: var(--sp-2) var(--sp-5);
+  border: 1px solid var(--border-strong); border-radius: var(--r-full);
+  background: var(--bg-panel); color: var(--text-dim);
+  font: inherit; font-size: var(--fs-md); line-height: 1.3; cursor: pointer;
+  transition: background-color var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out);
+}
+.filter:hover { background: var(--bg-soft); color: var(--text); }
+.filter:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.filter[aria-pressed="true"] { border-color: var(--text); background: var(--text); color: var(--bg); }
+.filterCount { font-variant-numeric: tabular-nums; opacity: 0.8; }
+
+.group { display: flex; flex-direction: column; gap: var(--sp-6); }
+.groupHead {
+  display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--sp-4);
+  margin: 0; padding-top: var(--sp-10); border-top: 1px solid var(--border-strong);
+}
+.groupTitle {
+  margin: 0; overflow-wrap: anywhere;
+  font-family: var(--font-serif); font-size: clamp(var(--fs-xl), 3.4cqi, var(--fs-2xl)); font-weight: 600; line-height: 1.25;
+}
+.groupCount { font-family: var(--font-sans); font-size: var(--fs-md); color: var(--text-muted); }
+
+.misses { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--sp-8); }
+.miss {
+  display: flex; flex-direction: column; gap: var(--sp-6);
+  padding: var(--sp-8) var(--sp-9);
+  border: 1px solid var(--border); border-radius: var(--r-lg); background: var(--bg-panel);
+}
+.question {
+  margin: 0; max-width: 66ch;
+  font-family: var(--font-serif); font-size: var(--fs-lg); font-weight: 600; line-height: 1.45;
+}
+
+/* Yours against the right one. Each says which it is in words and with a mark
+   (a cross, a tick), never by colour alone; side by side when there is room. */
+.answers { margin: 0; display: grid; grid-template-columns: 1fr; gap: var(--sp-4); }
+@container (min-width: 560px) {
+  .answers { grid-template-columns: 1fr 1fr; }
+}
+.answer {
+  display: flex; flex-direction: column; gap: var(--sp-2);
+  padding: var(--sp-5) var(--sp-6);
+  border-radius: var(--r-md); border: 1px solid transparent;
+}
+.answer dt {
+  display: inline-flex; align-items: center; gap: var(--sp-3);
+  font-family: var(--font-sans); font-size: var(--fs-sm); font-weight: 700; line-height: 1.3;
+}
+.answer dd { margin: 0; font-family: var(--font-sans); font-size: var(--fs-base); line-height: 1.5; overflow-wrap: anywhere; }
+.yours { background: color-mix(in srgb, var(--err) 6%, var(--bg-panel)); border-color: color-mix(in srgb, var(--err) 22%, transparent); }
+.yours dt { color: var(--err); }
+.yours dd { color: var(--text-dim); }
+.right { background: color-mix(in srgb, var(--positive) 8%, var(--bg-panel)); border-color: color-mix(in srgb, var(--positive) 26%, transparent); }
+.right dt { color: var(--positive); }
+.right dd { color: var(--text); font-weight: 600; }
+
+.why { margin: 0; max-width: 66ch; font-family: var(--font-serif); font-size: var(--fs-base); line-height: 1.65; color: var(--text); }
+.whyLabel { font-family: var(--font-sans); font-size: var(--fs-sm); font-weight: 700; color: var(--text-muted); margin-right: var(--sp-3); }
+.meta {
+  margin: 0; font-family: var(--font-sans); font-size: var(--fs-sm); line-height: 1.8; color: var(--text-muted);
+}
+.concept {
+  display: inline-block; margin-right: var(--sp-1); padding: 0 var(--sp-4); border-radius: var(--r-full);
+  background: color-mix(in srgb, var(--hue) 9%, var(--bg-subtle)); color: var(--text-dim); font-weight: 600;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .filter { transition: none; }
+}
+}

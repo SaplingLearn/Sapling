@@ -101,13 +101,9 @@ export interface QuizQuestionProps {
    * Optional so the current render keeps compiling until it reads this.
    */
   pending?: boolean;
-  /**
-   * Learning-loop spec §13 A132's "How sure are you?" is the learning system's:
-   * asked only while the loop is on for the student (`QuizScreen` reads the loop
-   * status). Off — the default — the question screen is the pre-loop one, and an
-   * answer states no confidence (#866 K46).
-   */
-  askConfidence?: boolean;
+  /** Inside the Tutor's artifacts pane: no "Ask about this" (the tutor's chat
+   *  is beside it). Everything else is the quiz as it is on /quiz. */
+  embedded?: boolean;
 }
 
 /** `A`…`F` — the answer shortcuts. Six covers every count `/config` offers and
@@ -481,8 +477,7 @@ function QuestionAside({
 }
 
 /**
- * Learning-loop spec §13 A132 / W7.4: optional "How sure are you?" while the
- * loop is on (`askConfidence`). Kit Certain/Unsure + mid-session XP wager stay
+ * Learning-loop spec §13 A132 / W7.4: "How sure are you?". Kit Certain/Unsure + mid-session XP wager stay
  * deferred on purpose — same Guessing / Fairly sure / Sure store as CheckCard;
  * no second confidence API, no XP stakes (W7.D1). Choosing makes no request —
  * the level rides `/answer` — and Check never waits on it.
@@ -571,7 +566,7 @@ export function QuizQuestion({
   userId,
   courseId,
   pending = false,
-  askConfidence = false,
+  embedded = false,
 }: QuizQuestionProps) {
   const toast = useToast();
   const askRef = useRef<HTMLButtonElement>(null);
@@ -749,9 +744,7 @@ export function QuizQuestion({
         <div className="quiz-question__body" key={view.item?.question.id ?? cursor}>
           <QuestionPrompt item={view.item} format={view.format} />
           <AnswerFieldFor view={view} shown={shown} selectable={selectable} actions={actions} primary={primary} />
-          {askConfidence && (
-            <QuestionConfidence confidenceRef={confidenceRef} item={view.item} selectable={selectable} actions={actions} />
-          )}
+          <QuestionConfidence confidenceRef={confidenceRef} item={view.item} selectable={selectable} actions={actions} />
           {hintShown && (
             <HintPanel hint={scaffold} onOpenGuide={openGuide} />
           )}
@@ -764,7 +757,7 @@ export function QuizQuestion({
           <QuestionAside
             flagged={view.item?.flagged ?? false}
             onFlag={() => flagItem(view.item, actions, toast)}
-            canAsk={canAskAbout(phase, sessionMode)}
+            canAsk={!embedded && canAskAbout(phase, sessionMode)}
             askRef={askRef}
             onAsk={() => {
               setGuideOpen(false);

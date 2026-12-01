@@ -71,6 +71,8 @@ export const MOTION = {
     nudge: 4,
     /** How far an entrance rises into place. */
     rise: 8,
+    /** How far a view slides in sideways as you move into it or back out. */
+    slide: 16,
     /** The scale an entrance grows from. */
     scaleFrom: 0.96,
     /** The peak of a feedback pulse. */

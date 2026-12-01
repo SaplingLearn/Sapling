@@ -1,8 +1,7 @@
 /**
  * The pure halves of the Tutor V2 fixes (PR #866 review): which side columns
  * fit (U5), the plan in the history (U2), the "Check me" note (NC), the chat
- * Retry's log edit (F11a), the due line (F11b) and the course page's session
- * count after a failed read (F11c).
+ * Retry's log edit (F11a).
  */
 import { describe, expect, it } from "vitest";
 import type { ChatMsg } from "../chat/ChatPanel";
@@ -11,8 +10,6 @@ import { MIN_CHAT_W, PANEL_W, SIDEBAR_W, tutorColumns } from "./tutor/useTutorLa
 import { EMPTY_PLAN_COPY, PROBE_PHASE_OPENERS, planTurnText, withPlanHistory } from "./loopHistory";
 import { NO_ITEM_COPY, PLAN_DONE_COPY, PREPARING_COPY, checkMeNote } from "./checkNote";
 import { dropInterruptedTurn } from "./chatRetry";
-import { dueCountText } from "./tutor/SessionPanel";
-import { sessionsCount } from "./tutor/TutorPages";
 
 describe("tutorColumns (U5)", () => {
   const both = MIN_CHAT_W + SIDEBAR_W + PANEL_W;
@@ -44,7 +41,7 @@ describe("withPlanHistory (U2)", () => {
     const out = withPlanHistory([msg("m0", "assistant", PROBE_PHASE_OPENERS[0]), msg("m1", "user", "hi")], plan);
     expect(out.map((m) => m.id)).toEqual(["m0", "m1"]);
     expect(out[0].content).toBe(planTurnText(plan));
-    expect(out[0].content).toContain("1. Big\\-O \\(worst case\\) — Due for review"); // markdown-escaped
+    expect(out[0].content).toContain("1. Big\\-O \\(worst case\\) — Quick review"); // markdown-escaped
     expect(out[0].content).toContain("2. Heaps — Your selected goal");
   });
   it("an empty plan says so; an unknown one drops the opener", () => {
@@ -89,22 +86,3 @@ describe("dropInterruptedTurn (F11a)", () => {
   });
 });
 
-describe("dueCountText (F11b)", () => {
-  it("counts reviews, not courses", () => {
-    expect(dueCountText(null)).toBe("Flashcards and retention checks");
-    expect(dueCountText(0)).toBe("Nothing due right now");
-    expect(dueCountText(1)).toBe("1 review due");
-    expect(dueCountText(4)).toBe("4 reviews due");
-  });
-});
-
-describe("sessionsCount (F11c)", () => {
-  it("counts a list that loaded", () => {
-    expect(sessionsCount(0, false)).toBe("0 sessions");
-    expect(sessionsCount(1, false)).toBe("1 session");
-  });
-  it("a failed read is never a count: not loaded, or at least what did load", () => {
-    expect(sessionsCount(0, true)).toBe("Not loaded");
-    expect(sessionsCount(2, true)).toBe("At least 2 sessions");
-  });
-});

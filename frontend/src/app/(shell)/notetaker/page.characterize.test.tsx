@@ -13,7 +13,6 @@ import React from "react";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, cleanup, fireEvent, waitFor, within } from "@testing-library/react";
 import type { EnrolledCourse } from "@/lib/api";
-import styles from "./notetaker.module.css";
 import type { Note as ApiNote, LinkedConcept as ApiLinkedConcept } from "@/lib/types";
 
 const { push, toastError } = vi.hoisted(() => ({ push: vi.fn(), toastError: vi.fn() }));
@@ -66,6 +65,7 @@ import {
   unlinkNoteConcept,
   getGraph,
 } from "@/lib/api";
+import { twStyle } from "@/test-utils/twStyle";
 
 const COURSE: EnrolledCourse = {
   enrollment_id: "e-cs",
@@ -167,10 +167,9 @@ describe("loading and empty states", () => {
     vi.mocked(getCourses).mockReturnValue(new Promise(() => {}));
     const { container } = render(<NotetakerPage />);
     expect(screen.getByText("Loading notes…")).toBeInTheDocument();
-    // Styled by the screen's CSS module (#866), not inline.
-    const loading = container.firstElementChild as HTMLElement;
-    expect(loading.className).toBe(styles.loading);
-    expect(loading.getAttribute("style")).toBeNull();
+    expect(container.firstElementChild as HTMLElement).toHaveTwStyle({
+      display: "flex", alignItems: "center", justifyContent: "center", height: "100%", color: "var(--text-muted)", fontSize: "13px",
+    });
     expect(screen.queryByPlaceholderText("Untitled note")).toBeNull();
   });
 
@@ -223,8 +222,7 @@ describe("loading and empty states", () => {
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     expect(screen.queryByRole("dialog")).toBeNull();
     fireEvent.click(create);
-    // The backdrop is the dialog's parent: the panel itself carries the role.
-    fireEvent.click(screen.getByRole("dialog").parentElement!);
+    fireEvent.click(screen.getByRole("dialog"));
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 });
@@ -241,8 +239,7 @@ describe("four-rail layout", () => {
       "false",
     ],
     editor: [
-      // The editor slot is styled by the CSS module (#866); its frame stays inline.
-      null,
+      "flex: 1 1 0%; min-width: 0px; display: flex; justify-content: center;",
       "width: 100%; max-width: none; display: flex; transition: max-width var(--dur-slow) var(--ease);",
     ],
     detail: [
@@ -261,8 +258,7 @@ describe("four-rail layout", () => {
       "true",
     ],
     editor: [
-      // The editor slot is styled by the CSS module (#866); its frame stays inline.
-      null,
+      "flex: 1 1 0%; min-width: 0px; display: flex; justify-content: center;",
       "width: 100%; max-width: min(1200px, 96%); display: flex; transition: max-width var(--dur-slow) var(--ease);",
     ],
     detail: [
@@ -278,14 +274,14 @@ describe("four-rail layout", () => {
   it("pins rail styles and inert in normal and fullscreen modes, toggled by the button and Escape", async () => {
     const { container } = await renderPage();
     const snapshot = (l: ReturnType<typeof layout>) => ({
-      row: l.row.getAttribute("style"),
-      list: [l.list.getAttribute("style"), String(l.list.hasAttribute("inert"))],
+      row: twStyle(l.row).cssText,
+      list: [twStyle(l.list).cssText, String(l.list.hasAttribute("inert"))],
       editor: [
-        l.editor.getAttribute("style"),
+        twStyle(l.editor).cssText,
         (l.editor.firstElementChild as HTMLElement).getAttribute("style"),
       ],
-      detail: [l.detail.getAttribute("style"), String(l.detail.hasAttribute("inert"))],
-      chat: [l.chat.getAttribute("style"), String(l.chat.hasAttribute("inert"))],
+      detail: [twStyle(l.detail).cssText, String(l.detail.hasAttribute("inert"))],
+      chat: [twStyle(l.chat).cssText, String(l.chat.hasAttribute("inert"))],
     });
     const normal = layout(container);
     expect(snapshot(normal)).toEqual(NORMAL);

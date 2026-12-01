@@ -1,5 +1,5 @@
 "use client";
-import { useOverlayBehaviour } from "@/components/Dialog";
+import Dialog from "@/components/Dialog";
 import React, { Suspense } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Icon } from "@/components/Icon";
@@ -27,9 +27,6 @@ import type {
   GraphNode,
 } from "@/lib/types";
 import { now } from "@/lib/testMode";
-import { motion } from "framer-motion";
-import { useMotionPresets } from "@/lib/motion";
-import styles from "./notetaker.module.css";
 import { useToast } from "@/components/ToastProvider";
 import { humanizeError } from "@/lib/errorMessage";
 import { withheldNotice } from "@/lib/integrityNotice";
@@ -47,6 +44,7 @@ import {
   chatRailStyle,
 } from "@/lib/notes/notetakerLayout";
 import { sentenceCase } from "@/lib/sentenceCase";
+import { cn } from "@/lib/cn";
 
 type Mastery = "mastered" | "learning" | "struggling" | "unexplored";
 
@@ -73,15 +71,6 @@ type Note = {
   lastSummary: string | null;
 };
 
-/** A course with no colour of its own: the brand green. */
-const COURSE_FALLBACK_COLOR = "var(--sap-400)";
-
-/** A modal card's click stays inside it (the backdrop's click closes). */
-const stopClick = (e: React.MouseEvent) => e.stopPropagation();
-
-/** A dot's colour, as the `--dot-color` the module's `.dot` reads. */
-const dotColor = (color: string) => ({ "--dot-color": color }) as React.CSSProperties;
-
 const MASTERY_COLOR: Record<Mastery, string> = {
   mastered: "var(--state-mastery)",
   learning: "var(--state-progress)",
@@ -106,6 +95,9 @@ function relTime(d: Date) {
   if (days < 7) return `${days}d ago`;
   return d.toLocaleDateString();
 }
+
+/** A course with no colour of its own (#74a25d before the tokens, now the ramp's step). */
+const COURSE_FALLBACK_COLOR = "var(--sap-400)";
 
 function enrolledToCourse(e: EnrolledCourse): Course {
   return {
@@ -528,9 +520,12 @@ function NotetakerScreen() {
     return () => document.removeEventListener("keydown", onKey);
   }, [pickerOpen, conceptPickerOpen]);
 
+
   if (!userReady || loading) {
     return (
-      <div className={styles.loading}>
+      <div
+        className="flex items-center justify-center h-full text-text-muted text-md"
+      >
         Loading notes…
       </div>
     );
@@ -547,7 +542,7 @@ function NotetakerScreen() {
   }
 
   return (
-    <div className={styles.screen}>
+    <div className="flex flex-col h-full">
       <div style={layoutRowStyle(fullscreen)}>
         {/* A collapsed pane is `inert`, not just aria-hidden: its controls stay
             in the DOM for the width transition, and inert also takes them out
@@ -569,7 +564,9 @@ function NotetakerScreen() {
           />
         </div>
 
-        <div className={styles.editorSlot}>
+        <div
+          className="flex-1 min-w-0 flex justify-center"
+        >
           <div style={editorFrameStyle(fullscreen)}>
             <NoteEditor
               note={active}
@@ -646,26 +643,32 @@ function renderEmptyState({
 }) {
   return (
     <>
-      <div className={styles.empty}>
-        <div className={styles.emptyHeader}><div className="label-micro">Notetaker</div></div>
-        <div className={styles.emptyBody}>
-        <h2 className={`h-serif ${styles.emptyTitle}`}>
+      <div
+        className="flex flex-col h-full p-8 gap-3"
+      >
+        <div className="flex w-full items-center justify-between gap-4"><div className="label-micro">Notetaker</div></div>
+        <div className="flex-1 flex flex-col items-center justify-center text-center gap-3">
+        <h2
+          className="h-serif m-0 text-[28px] font-medium tracking-[-0.015em]"
+        >
           No notes yet
         </h2>
-        <p className={styles.emptyCopy}>
+        <p
+          className="m-0 max-w-105 text-text-dim text-base leading-[1.6]"
+        >
           Pick a course to start — Sapling will link the concepts you write to its
           knowledge graph.
         </p>
         <button
           type="button"
           onClick={onOpenPicker}
+          className="btn btn--primary mt-2"
           disabled={courses.length === 0}
-          className={`btn btn--primary ${styles.emptyCta}`}
         >
           <Icon name="plus" size={13} /> Create your first note
         </button>
         {courses.length === 0 && (
-          <p className={styles.hint}>
+          <p className="m-0 text-sm text-text-muted">
             Add a course first to start taking notes.
           </p>
         )}
@@ -708,11 +711,15 @@ function NotesList({
   onCreate: () => void;
 }) {
   return (
-    <aside className={`card ${styles.listCard}`}>
-      <div className={styles.listHead}>
-        <div className={styles.listTitleRow}>
+    <aside
+      className="card p-0 flex flex-col min-h-0 overflow-hidden"
+    >
+      <div className="pt-3.5 px-4 pb-2.5 border-b border-b-border">
+        <div
+          className="flex items-center justify-between mb-2.5"
+        >
           <div className="label-micro">All notes</div>
-          <span className={`mono ${styles.count}`}>
+          <span className="mono text-xs text-text-muted">
             {notes.length}
             {courseFilter ? ` / ${totalCount}` : ""}
           </span>
@@ -727,7 +734,7 @@ function NotesList({
           className="mb-2.5"
         />
         {courses.length > 0 && (
-          <div className={styles.chips}>
+          <div className="flex flex-wrap gap-1">
             <CourseFilterChip
               active={courseFilter === null}
               label="All"
@@ -748,9 +755,11 @@ function NotesList({
         )}
       </div>
 
-      <div className={styles.listScroll}>
+      <div className="flex-1 overflow-y-auto p-1.5">
         {notes.length === 0 ? (
-          <div className={styles.listEmpty}>
+          <div
+            className="py-5 px-3 text-sm text-text-muted text-center"
+          >
             No notes match the current filters.
           </div>
         ) : (
@@ -762,13 +771,19 @@ function NotesList({
                 key={n.id}
                 type="button"
                 onClick={() => onSelect(n.id)}
-                className={`${styles.noteRow} ${isActive ? styles.noteRowActive : ""}`}
+                className={cn("block w-full text-left py-2.5 px-3 mb-0.5 rounded-sm border-0 cursor-pointer [transition:background_var(--dur-fast)_var(--ease)]", isActive ? "bg-bg-soft" : "bg-transparent", isActive ? "text-text" : "text-text-dim", isActive ? "font-semibold" : "font-normal")}
               >
-                <div className={styles.noteTitle}>
+                <div
+                  className="text-md overflow-hidden text-ellipsis whitespace-nowrap mb-1"
+                >
                   {n.title || "Untitled note"}
                 </div>
-                <div className={styles.noteMeta}>
-                  <span className={styles.dot} style={dotColor(c.color)} />
+                <div
+                  className="flex items-center gap-1.5 text-xs text-text-muted font-normal"
+                >
+                  <span
+                    className="w-[7px] h-[7px] rounded-[50%] shrink-0" style={{ background: c.color }}
+                  />
                   <span>{c.code}</span>
                   <span aria-hidden>·</span>
                   <span>{relTime(n.updatedAt)}</span>
@@ -779,11 +794,11 @@ function NotesList({
         )}
       </div>
 
-      <div className={styles.listFoot}>
+      <div className="p-2.5 border-t border-t-border">
         <button
           type="button"
           onClick={onCreate}
-          className={`btn btn--primary ${styles.blockBtn}`}
+          className="btn btn--primary w-full justify-center inline-flex"
         >
           <Icon name="plus" size={13} /> New note
         </button>
@@ -807,9 +822,13 @@ function CourseFilterChip({
     <button
       type="button"
       onClick={onClick}
-      className={`chip ${styles.filterChip} ${active ? styles.filterChipActive : ""}`}
+      className={cn("chip", "cursor-pointer border border-transparent inline-flex items-center gap-[5px]", active ? "bg-accent-soft" : "bg-bg-soft", active ? "text-accent" : "text-text-dim", active ? "border-accent-border" : "border-transparent")}
     >
-      {color && <span className={`${styles.dot} ${styles.dotInline}`} style={dotColor(color)} />}
+      {color && (
+        <span
+          className="w-[7px] h-[7px] rounded-[50%] inline-block" style={{ background: color }}
+        />
+      )}
       {label}
     </button>
   );
@@ -830,53 +849,63 @@ function NoteEditor({
   fullscreen: boolean;
   onToggleFullscreen: () => void;
 }) {
-  // Fullscreen is one modifier class: every size, inset and surface change
-  // below tweens through the module's --dur-slow transitions.
+
   return (
-    <section className={`${styles.editor} ${fullscreen ? styles.editorFull : ""}`}>
-      <div className={styles.editorHead}>
+    <section
+      className={cn("p-0 flex flex-col min-h-0 overflow-hidden w-full border border-current [transition:background_var(--dur-slow)_var(--ease),_border-color_var(--dur-slow)_var(--ease),_box-shadow_var(--dur-slow)_var(--ease),_border-radius_var(--dur-slow)_var(--ease)]", fullscreen ? "bg-transparent" : "bg-bg-panel", fullscreen ? "border-transparent" : "border-border", fullscreen ? "rounded-none" : "rounded-lg", fullscreen ? "shadow-none" : "shadow-sm")}
+    >
+      <div
+        className={cn("border-b border-b-current flex items-start gap-3 [transition:padding_var(--dur-slow)_var(--ease),_border-color_var(--dur-slow)_var(--ease)]", fullscreen ? "pt-12 px-14 pb-5" : "pt-5 px-7 pb-4", fullscreen ? "border-transparent" : "border-border")}
+      >
         <input
           value={note.title}
           maxLength={NOTE_TITLE_MAX}
           onChange={(e) => onChange({ title: e.target.value })}
           placeholder="Untitled note"
-          className={`h-serif ${styles.titleInput}`}
+          className={cn("h-serif", "flex-1 min-w-0 font-medium tracking-[-0.015em] leading-[1.2] text-text bg-transparent border-0 p-0 [transition:font-size_var(--dur-slow)_var(--ease)]", fullscreen ? "text-[42px]" : "text-4xl")}
         />
         <button
           type="button"
+          className="btn btn--ghost btn--sm shrink-0"
           onClick={onToggleFullscreen}
           title={fullscreen ? "Exit fullscreen (Esc)" : "Fullscreen editor"}
-          className={`btn btn--ghost btn--sm ${styles.noShrink}`}
         >
           <Icon name={fullscreen ? "x" : "max"} size={12} />
         </button>
       </div>
 
-      <div className={styles.editorBody}>
+      <div
+        className={cn("flex-1 min-h-0 overflow-y-auto [transition:padding_var(--dur-slow)_var(--ease)]", fullscreen ? "py-6 px-14" : "py-5 px-7")}
+      >
         <textarea
           value={note.body}
           maxLength={NOTE_BODY_MAX}
           onChange={(e) => onChange({ body: e.target.value })}
           placeholder="Start writing — Sapling will pick up concepts as you go."
-          className={`body-serif ${styles.bodyInput}`}
+          className={cn("body-serif", "w-full border-0 resize-none [background:transparent] leading-[1.7] text-text font-serif [transition:font-size_var(--dur-slow)_var(--ease)]", fullscreen ? "min-h-[calc(100vh_-_280px)]" : "min-h-80", fullscreen ? "text-base" : "text-[15px]")}
         />
       </div>
 
-      <div className={styles.editorFoot}>
+      <div
+        className={cn("border-t border-t-current flex items-center justify-between gap-3 text-xs text-text-muted font-sans tracking-[0.04em] [transition:padding_var(--dur-slow)_var(--ease),_background_var(--dur-slow)_var(--ease),_border-color_var(--dur-slow)_var(--ease)]", fullscreen ? "py-3.5 px-14" : "py-2.5 px-5.5", fullscreen ? "border-transparent" : "border-border", fullscreen ? "bg-transparent" : "bg-bg-inset")}
+      >
         {saveStatus === "error" ? (
-          <span role="status" className={`${styles.inlineRow} ${styles.saveError}`}>
+          <span
+            role="status"
+            className="inline-flex items-center gap-1.5 text-state-struggle"
+          >
             <Icon name="x" size={11} />
             Couldn&apos;t save ·
             <button
               type="button"
-              className={`btn btn--ghost btn--sm ${styles.retryBtn}`}
+              className="btn btn--ghost btn--sm py-0 px-1.5 text-xs text-inherit"
               onClick={onRetrySave}
             >
               Retry
             </button>
           </span>
         ) : (
-          <span className={styles.inlineRow}>
+          <span className="inline-flex items-center gap-1.5">
             <Icon name={saveStatus === "saved" ? "check" : "pencil"} size={11} />
             {saveStatus === "saving"
               ? "Saving…"
@@ -885,7 +914,7 @@ function NoteEditor({
                 : `Saved · ${relTime(note.updatedAt)}`}
           </span>
         )}
-        <span className={`${styles.inlineRow} ${styles.inlineRowWide}`}>
+        <span className="inline-flex items-center gap-3">
           <span>{note.body.split(/\s+/).filter(Boolean).length} words</span>
           <span>{note.body.length} chars</span>
           {fullscreen && <span>Esc to exit</span>}
@@ -937,30 +966,41 @@ function NoteDetail({
   };
 
   return (
-    <aside className={styles.detail}>
-      <div className={`card ${styles.detailCard}`}>
-        <div className={`label-micro ${styles.cardLabel}`}>
+    <aside
+      className="flex flex-col gap-4 min-h-0 overflow-y-auto"
+    >
+      <div className="card p-(--pad-lg)">
+        <div className="label-micro mb-2.5">
           Linked concepts
         </div>
         {note.linkedConcepts.length === 0 ? (
-          <div className={styles.muted}>
+          <div className="text-sm text-text-muted">
             No concepts linked yet. Sapling will surface them as you write.
           </div>
         ) : (
-          <div className={styles.stack}>
+          <div className="flex flex-col gap-1">
             {note.linkedConcepts.map((c) => (
-              <div key={c.id} className={styles.conceptRow}>
-                <span className={`${styles.dot} ${styles.dotMd}`} style={dotColor(MASTERY_COLOR[c.mastery])} />
-                <span className={styles.conceptName}>
+              <div
+                key={c.id}
+                className="flex items-center gap-2.5 py-2 px-2.5 rounded-sm bg-bg-subtle w-full"
+              >
+                <span
+                  className="w-2 h-2 rounded-[50%] shrink-0" style={{ background: MASTERY_COLOR[c.mastery] }}
+                />
+                <span className="flex-1 text-md text-text">
                   {c.name}
                 </span>
-                <span className={`mono ${styles.tier}`}>{sentenceCase(c.mastery)}</span>
+                <span
+                  className="mono text-sm text-text-muted"
+                >
+                  {sentenceCase(c.mastery)}
+                </span>
                 <button
                   type="button"
                   onClick={() => onUnlinkConcept(c.id)}
                   title="Unlink concept"
                   aria-label={`Unlink ${c.name}`}
-                  className={styles.iconBtn}
+                  className="bg-transparent border-0 cursor-pointer text-text-muted p-0.5 inline-flex"
                 >
                   <Icon name="x" size={11} />
                 </button>
@@ -970,20 +1010,20 @@ function NoteDetail({
         )}
         <button
           type="button"
-          className={`btn btn--ghost btn--sm ${styles.blockBtn} ${styles.cardAction}`}
+          className="btn btn--ghost btn--sm mt-2.5 w-full justify-center inline-flex"
           onClick={onOpenConceptPicker}
         >
           <Icon name="plus" size={11} /> Link concept
         </button>
       </div>
 
-      <div className={`card ${styles.detailCard}`}>
-        <div className={`label-micro ${styles.cardLabel}`}>
+      <div className="card p-(--pad-lg)">
+        <div className="label-micro mb-2.5">
           Tags
         </div>
-        <div className={styles.tags}>
+        <div className="flex flex-wrap gap-1.5">
           {note.tags.length === 0 && !adding && (
-            <span className={styles.muted}>No tags.</span>
+            <span className="text-sm text-text-muted">No tags.</span>
           )}
           {note.tags.map((t) => (
             <button
@@ -991,7 +1031,7 @@ function NoteDetail({
               type="button"
               onClick={() => onRemoveTag(t)}
               title={`Remove ${t}`}
-              className={`chip ${styles.tagChip}`}
+              className="chip cursor-pointer inline-flex items-center gap-[5px] border border-transparent"
             >
               {t}
               <Icon name="x" size={9} />
@@ -1014,13 +1054,13 @@ function NoteDetail({
                 }
               }}
               placeholder="tag"
-              className={`chip ${styles.tagInput}`}
+              className="chip bg-bg-input border border-dashed border-border-strong text-text w-20"
             />
           ) : (
             <button
               type="button"
               onClick={() => setAdding(true)}
-              className={`chip ${styles.tagAdd}`}
+              className="chip bg-transparent border border-dashed border-border-strong cursor-pointer"
             >
               + Add
             </button>
@@ -1028,14 +1068,14 @@ function NoteDetail({
         </div>
       </div>
 
-      <div className={`card ${styles.detailCard}`}>
-        <div className={`label-micro ${styles.cardLabel}`}>
+      <div className="card p-(--pad-lg)">
+        <div className="label-micro mb-2.5">
           Sapling actions
         </div>
-        <div className={`${styles.stack} ${styles.stackLoose}`}>
+        <div className="flex flex-col gap-1.5">
           <button
             type="button"
-            className={`btn btn--ghost ${styles.actionBtn}`}
+            className="btn btn--ghost justify-start text-left"
             onClick={onSummarize}
             disabled={busy !== null}
           >
@@ -1044,7 +1084,7 @@ function NoteDetail({
           </button>
           <button
             type="button"
-            className={`btn btn--ghost ${styles.actionBtn}`}
+            className="btn btn--ghost justify-start text-left"
             onClick={onExtract}
             disabled={busy !== null}
           >
@@ -1053,7 +1093,7 @@ function NoteDetail({
           </button>
           <button
             type="button"
-            className={`btn btn--ghost ${styles.actionBtn}`}
+            className="btn btn--ghost justify-start text-left"
             onClick={onGenerateQuiz}
             disabled={busy !== null || note.linkedConcepts.length === 0}
           >
@@ -1062,7 +1102,7 @@ function NoteDetail({
           </button>
           <button
             type="button"
-            className={`btn btn--ghost ${styles.actionBtn}`}
+            className="btn btn--ghost justify-start text-left"
             onClick={onSendToTutor}
             disabled={busy !== null}
           >
@@ -1071,8 +1111,12 @@ function NoteDetail({
           </button>
         </div>
         {note.lastSummary && (
-          <div className={styles.summary}>
-            <div className={`label-micro ${styles.summaryLabel}`}>
+          <div
+            className="mt-3 p-2.5 rounded-sm bg-bg-subtle text-sm leading-[1.6] text-text-dim"
+          >
+            <div
+              className="label-micro mb-1 text-2xs"
+            >
               Last summary
             </div>
             {note.lastSummary}
@@ -1080,17 +1124,19 @@ function NoteDetail({
         )}
       </div>
 
-      <div className={`card ${styles.detailCard}`}>
-        <div className={`label-micro ${styles.cardLabel}`}>
+      <div className="card p-(--pad-lg)">
+        <div className="label-micro mb-2.5">
           Note info
         </div>
-        <dl className={styles.info}>
-          <dt>Course</dt>
-          <dd>{course.name}</dd>
-          <dt>Updated</dt>
-          <dd>{relTime(note.updatedAt)}</dd>
-          <dt>Concepts</dt>
-          <dd className="mono">
+        <dl
+          className="m-0 grid grid-cols-[auto_1fr] gap-y-1.5 gap-x-3 text-sm"
+        >
+          <dt className="text-text-muted">Course</dt>
+          <dd className="m-0 text-text">{course.name}</dd>
+          <dt className="text-text-muted">Updated</dt>
+          <dd className="m-0 text-text">{relTime(note.updatedAt)}</dd>
+          <dt className="text-text-muted">Concepts</dt>
+          <dd className="mono m-0 text-text">
             {note.linkedConcepts.length}
           </dd>
         </dl>
@@ -1098,7 +1144,7 @@ function NoteDetail({
           type="button"
           onClick={onDelete}
           disabled={busy !== null}
-          className={`btn btn--danger btn--sm ${styles.blockBtn} ${styles.deleteBtn}`}
+          className="btn btn--danger btn--sm mt-3 w-full justify-center inline-flex"
         >
           <Icon name="x" size={11} />{" "}
           {busy === "delete" ? "Deleting…" : "Delete note"}
@@ -1117,36 +1163,31 @@ function CoursePickerModal({
   onPick: (courseId: string) => void;
   onClose: () => void;
 }) {
-  const m = useMotionPresets();
-  // Dialog's modal engine: scroll lock, focus in and back out, Tab trap.
-  const { panelRef, onKeyDown } = useOverlayBehaviour({ open: true, onClose });
   return (
-    <motion.div
-      onClick={onClose} onKeyDown={onKeyDown}
-      className={styles.backdrop}
-      {...m.fade}
-    >
-      <motion.div
-        ref={panelRef} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby="course-picker-title"
-        onClick={stopClick}
-        className={`card ${styles.modal}`}
-        {...m.scaleIn}
-      >
-        <div className={styles.modalHead}>
-          <div className={`label-micro ${styles.modalEyebrow}`}>
+    <Dialog open onClose={onClose} padding="0" width="520px" zIndex={200} showCloseButton={false} labelledBy="course-picker-title">
+      <div className="overflow-hidden">
+        <div
+          className="pt-5 px-6 pb-3 border-b border-b-border"
+        >
+          <div className="label-micro mb-1.5">
             New note
           </div>
-          <h2 id="course-picker-title" className={`h-serif ${styles.modalTitle}`}>
+          <h2
+            id="course-picker-title"
+            className="h-serif m-0 text-2xl font-medium tracking-[-0.01em]"
+          >
             Which course is this for?
           </h2>
-          <p className={styles.modalCopy}>
+          <p className="mt-1.5 mx-0 mb-0 text-md text-text-dim">
             Pick a course so Sapling can link concepts to the right knowledge graph.
           </p>
         </div>
 
-        <div className={styles.modalList}>
+        <div className="p-2.5 flex flex-col gap-1">
           {courses.length === 0 ? (
-            <div className={styles.modalEmpty}>
+            <div
+              className="py-5 px-3.5 text-sm text-text-muted text-center"
+            >
               No courses enrolled yet.
             </div>
           ) : (
@@ -1155,14 +1196,24 @@ function CoursePickerModal({
                 key={c.id}
                 type="button"
                 onClick={() => onPick(c.id)}
-                className={styles.pickRow}
+                className="flex items-center gap-3 py-3 px-3.5 rounded-md border border-border bg-bg-panel cursor-pointer text-left [transition:background_var(--dur-fast)_var(--ease)]"
+                onMouseEnter={(e) => {
+                  e.currentTarget.style.background = "var(--bg-soft)";
+                }}
+                onMouseLeave={(e) => {
+                  e.currentTarget.style.background = "var(--bg-panel)";
+                }}
               >
-                <span className={`${styles.dot} ${styles.dotLg}`} style={dotColor(c.color)} />
-                <div className={styles.pickBody}>
-                  <div className={styles.pickName}>
+                <span
+                  className="w-3 h-3 rounded-[50%] shrink-0" style={{ background: c.color }}
+                />
+                <div className="flex-1 min-w-0">
+                  <div className="text-base font-semibold text-text">
                     {c.name}
                   </div>
-                  <div className={`mono ${styles.pickCode}`}>
+                  <div
+                    className="mono text-xs text-text-muted mt-0.5"
+                  >
                     {c.code}
                   </div>
                 </div>
@@ -1172,16 +1223,18 @@ function CoursePickerModal({
           )}
         </div>
 
-        <div className={styles.modalFoot}>
-          <span className={styles.muted}>
+        <div
+          className="py-3 px-4 border-t border-t-border flex justify-between items-center bg-bg-subtle"
+        >
+          <span className="text-sm text-text-muted">
             You can change this later.
           </span>
           <button type="button" className="btn btn--ghost btn--sm" onClick={onClose}>
             Cancel
           </button>
         </div>
-      </motion.div>
-    </motion.div>
+      </div>
+    </Dialog>
   );
 }
 
@@ -1230,30 +1283,23 @@ function ConceptPickerModal({
       return n.concept_name.toLowerCase().includes(q);
     });
   }, [nodes, query, alreadyLinkedIds]);
-  const m = useMotionPresets();
-  // Dialog's modal engine: scroll lock, focus in and back out, Tab trap.
-  const { panelRef, onKeyDown } = useOverlayBehaviour({ open: true, onClose });
 
   return (
-    <motion.div
-      onClick={onClose} onKeyDown={onKeyDown}
-      className={styles.backdrop}
-      {...m.fade}
-    >
-      <motion.div
-        ref={panelRef} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby="concept-picker-title"
-        onClick={stopClick}
-        className={`card ${styles.modal} ${styles.modalTall}`}
-        {...m.scaleIn}
-      >
-        <div className={styles.modalHead}>
-          <div className={`label-micro ${styles.modalEyebrow}`}>
+    <Dialog open onClose={onClose} padding="0" width="520px" zIndex={200} showCloseButton={false} labelledBy="concept-picker-title">
+      <div className="overflow-hidden flex flex-col max-h-[80vh]">
+        <div
+          className="pt-5 px-6 pb-3 border-b border-b-border"
+        >
+          <div className="label-micro mb-1.5">
             Link concept
           </div>
-          <h2 id="concept-picker-title" className={`h-serif ${styles.modalTitle}`}>
+          <h2
+            id="concept-picker-title"
+            className="h-serif m-0 text-2xl font-medium tracking-[-0.01em]"
+          >
             Pick a concept to link
           </h2>
-          <p className={styles.modalCopy}>
+          <p className="mt-1.5 mx-0 mb-0 text-md text-text-dim">
             From your knowledge graph for this course.
           </p>
         </div>
@@ -1270,32 +1316,44 @@ function ConceptPickerModal({
           />
         </div>
 
-        <div className={styles.modalScroll}>
+        <div className="flex-1 overflow-y-auto p-2.5">
           {nodes === null ? (
-            <div className={styles.modalEmpty}>
+            <div
+              className="py-5 px-3.5 text-sm text-text-muted text-center"
+            >
               Loading…
             </div>
           ) : visible.length === 0 ? (
-            <div className={styles.modalEmpty}>
+            <div
+              className="py-5 px-3.5 text-sm text-text-muted text-center"
+            >
               No matching concepts.
             </div>
           ) : (
-            <div className={styles.stack}>
+            <div className="flex flex-col gap-1">
               {visible.map((n) => (
                 <button
                   key={n.id}
                   type="button"
                   onClick={() => onPick(n.id)}
-                  className={`${styles.pickRow} ${styles.pickRowTight}`}
+                  className="flex items-center gap-2.5 py-2.5 px-3 rounded-md border border-border bg-bg-panel cursor-pointer text-left [transition:background_var(--dur-fast)_var(--ease)]"
+                  onMouseEnter={(e) => {
+                    e.currentTarget.style.background = "var(--bg-soft)";
+                  }}
+                  onMouseLeave={(e) => {
+                    e.currentTarget.style.background = "var(--bg-panel)";
+                  }}
                 >
                   <span
-                    className={`${styles.dot} ${styles.dotMd}`}
-                    style={dotColor(MASTERY_COLOR[normalizeMastery(n.mastery_tier)])}
+                    className="w-2 h-2 rounded-[50%] shrink-0" style={{ background:
+                        MASTERY_COLOR[normalizeMastery(n.mastery_tier)] }}
                   />
-                  <span className={styles.conceptName}>
+                  <span className="flex-1 text-md text-text">
                     {n.concept_name}
                   </span>
-                  <span className={`mono ${styles.tier}`}>
+                  <span
+                    className="mono text-sm text-text-muted"
+                  >
                     {sentenceCase(n.mastery_tier)}
                   </span>
                 </button>
@@ -1304,13 +1362,15 @@ function ConceptPickerModal({
           )}
         </div>
 
-        <div className={`${styles.modalFoot} ${styles.modalFootEnd}`}>
+        <div
+          className="py-3 px-4 border-t border-t-border flex justify-end bg-bg-subtle"
+        >
           <button type="button" className="btn btn--ghost btn--sm" onClick={onClose}>
             Cancel
           </button>
         </div>
-      </motion.div>
-    </motion.div>
+      </div>
+    </Dialog>
   );
 }
 
@@ -1322,7 +1382,6 @@ function AIChatPanel({ noteId, userId }: { noteId: string; userId: string }) {
   const [sending, setSending] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
   const scrollRef = React.useRef<HTMLDivElement>(null);
-  const m = useMotionPresets();
 
   // Stale-reply guard (#768). The parent keys this panel on the note id, so a
   // note switch mounts a fresh thread; this ref additionally pins which note a
@@ -1383,46 +1442,60 @@ function AIChatPanel({ noteId, userId }: { noteId: string; userId: string }) {
   };
 
   return (
-    <aside className={styles.chat}>
-      <div className={styles.chatHead}>
+    <aside
+      className="flex flex-col h-full bg-bg-panel border border-border rounded-lg shadow-sm overflow-hidden"
+    >
+      <div
+        className="py-3.5 px-4 border-b border-b-border flex items-center gap-2"
+      >
         <Icon name="sparkle" size={13} />
         <span className="label-micro">Quick questions</span>
       </div>
 
-      <div ref={scrollRef} className={styles.thread}>
+      <div
+        ref={scrollRef}
+        className="flex-1 min-h-0 overflow-y-auto py-3.5 px-4 flex flex-col gap-2.5"
+      >
         {messages.length === 0 ? (
-          <div className={styles.chatHint}>
+          <div
+            className="text-sm text-text-muted leading-[1.6]"
+          >
             Ask Sapling anything about what you&apos;re writing — clarify a concept,
             check a definition, or surface related ideas.
           </div>
         ) : (
-          // Each message mounts once, when it is sent or answered: it rises in.
-          messages.map((msg, i) => msg.crisis ? (
-            <CrisisSupportCard key={i} support={msg.crisis} />
+          messages.map((m, i) => m.crisis ? (
+            <CrisisSupportCard key={i} support={m.crisis} />
           ) : (
-            <motion.div
+            <div
               key={i}
-              className={`${styles.bubble} ${msg.role === "user" ? styles.bubbleUser : ""}`}
-              {...m.fadeUp}
+              className={cn("max-w-[85%] py-2 px-[11px] rounded-md text-md leading-[1.5] whitespace-pre-wrap", m.role === "user" ? "self-end" : "self-start", m.role === "user" ? "bg-accent-soft" : "bg-bg-subtle", m.role === "user" ? "text-accent" : "text-text")}
             >
-              {msg.text}
-            </motion.div>
+              {m.text}
+            </div>
           ))
         )}
         {sending && (
-          <motion.div className={styles.thinking} {...m.fade}>
+          <div
+            className="self-start text-sm text-text-muted italic"
+          >
             Sapling is thinking…
-          </motion.div>
+          </div>
         )}
         {error && (
-          <motion.div role="alert" className={styles.chatError} {...m.fadeUp}>
+          <div
+            role="alert"
+            className="self-stretch flex items-center gap-1.5 py-2 px-[11px] rounded-md border border-state-struggle text-state-struggle text-sm leading-[1.5]"
+          >
             <Icon name="x" size={11} />
             {error}
-          </motion.div>
+          </div>
         )}
       </div>
 
-      <div className={styles.composer}>
+      <div
+        className="p-2.5 border-t border-t-border flex gap-1.5"
+      >
         <input
           value={input}
           maxLength={CHAT_MESSAGE_MAX}
@@ -1435,12 +1508,12 @@ function AIChatPanel({ noteId, userId }: { noteId: string; userId: string }) {
           }}
           placeholder="Ask a quick question…"
           disabled={sending}
-          className={`${styles.field} ${styles.composerField}`}
+          className="flex-1 min-w-0 py-2 px-2.5 text-md font-sans bg-bg-input border border-border rounded-sm text-text"
         />
         <button
           type="button"
           onClick={send}
-          className={`btn btn--sm btn--primary ${styles.noShrink}`}
+          className="btn btn--sm btn--primary shrink-0"
           disabled={!input.trim() || sending}
         >
           <Icon name="bolt" size={12} />

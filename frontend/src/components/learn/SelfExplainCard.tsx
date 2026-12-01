@@ -1,5 +1,5 @@
 "use client";
-// Spec §13 A139 (`self_explanation_prompts` on): the student's answer to the
+// Spec §13 A139: the student's answer to the
 // turn's "why does this follow?" question — asked by code at a key juncture
 // (after a worked example, after a shown solution, after a first unaided
 // correct answer), at most once per concept a session. The reply is stored for
@@ -13,10 +13,10 @@
 // feedback — where LoopLearn moves lost focus to `inputRef` (spec §13 A135).
 import React, { useEffect, useState } from "react";
 import type { LoopSelfExplain } from "@/lib/api";
-import { AnswerField, NOT_GRADED, QuestionActions, QuestionCard } from "./question/QuestionCard";
+import { AnswerField, QuestionActions, QuestionCard } from "./question/QuestionCard";
 
-/** The card's one meta line (its heading): the reply is never graded. */
-export const SELF_EXPLAIN_HEADING = NOT_GRADED;
+/** The line beside the card's "Not graded" chip (wf-verdict note 3). */
+export const SELF_EXPLAIN_HEADING = "Explain it back";
 
 export function SelfExplainCard({
   prompt,
@@ -58,7 +58,13 @@ export function SelfExplainCard({
       key={prompt.prompt_id}
       graded={false}
       nested={nested}
+      dashed={!nested}
       meta={SELF_EXPLAIN_HEADING}
+      headAction={
+        <button type="button" data-testid="loop-self-explain-skip" className="btn btn--sm btn--ghost underline" disabled={busy} onClick={onSkip}>
+          Skip
+        </button>
+      }
       prompt={prompt.prompt}
       promptTestId="loop-self-explain-prompt"
       testId="loop-self-explain"
@@ -69,16 +75,13 @@ export function SelfExplainCard({
         name="reply"
         testId="loop-self-explain-input"
         inputRef={inputRef}
-        placeholder="Because…"
         value={reply}
         disabled={busy}
         onChange={setReply}
         onSubmit={send}
       />
       <QuestionActions
-        size="sm"
         submit={{ label: "Send", busyLabel: "Saving…", busy: saving, disabled: !canSend, onClick: send, testId: "loop-self-explain-send" }}
-        optOut={{ label: "Skip", disabled: busy, onClick: onSkip, testId: "loop-self-explain-skip" }}
       />
     </QuestionCard>
   );

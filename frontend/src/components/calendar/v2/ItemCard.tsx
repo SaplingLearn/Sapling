@@ -59,7 +59,7 @@ export const CARD_COPY = {
   more: (n: number) => `+ ${n} more`,
   reading: "Checking what it covers…",
   studyThese: "Study these",
-  /** With `milestones` on: an upcoming exam's way into its milestone in the Tutor. */
+  /** An upcoming exam's way into its milestone in the Tutor. */
   prepare: "Prepare in the Tutor",
   goStudy: "Go study",
 } as const;
@@ -239,7 +239,7 @@ function CardEdit({ draft, set, courses, error, saving, onSave, onCancel, delete
  *  Edit and Google sit at the bottom instead of beside a title. */
 function CardView({ item, today, userId, onGoogle, inline, actions, prepareHref }: {
   item: CalItem; today: Date; userId: string; onGoogle: boolean; inline: boolean; actions: React.ReactNode;
-  /** An upcoming exam's milestone (milestones on); the Agenda's row carries its own. */
+  /** An upcoming exam's milestone; the Agenda's row carries its own. */
   prepareHref: string | null;
 }) {
   const coverage = useCoverage(userId, item);
@@ -342,7 +342,7 @@ export function ItemCard({ item, userId, courses, today, googleConnected, onChan
   /** In an Agenda row rather than a card. */
   inline?: boolean;
   control?: React.Ref<CardControl>;
-  /** With `milestones` on: where an upcoming exam's Prepare goes. */
+  /** Where an upcoming exam's Prepare goes. */
   prepareHref?: string | null;
 }) {
   const reduced = useReducedMotion();

@@ -34,4 +34,9 @@ export function hintDenial(denied: string, lifts: LoopHintResponse["lifts"], att
 
 /** Focus the first answer control of a check-in or check card: the textarea, or
  *  the options' tab stop (each is marked `data-answer-start`). */
+/** The open question whose answer is typed in the composer: its prompt's id,
+ *  which describes the composer (spec §13 A135: the answer box is described
+ *  by the question). One open question at a time. */
+export const OPEN_QUESTION_ID = "loop-open-question";
+
 export const focusAnswerStart = (card: HTMLElement | null) => card?.querySelector<HTMLElement>("[data-answer-start]")?.focus();

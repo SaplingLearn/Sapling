@@ -2,8 +2,8 @@
  * W8.4 — honest microcopy for generate / review.
  *
  * Flashcards are retrieval practice (self-rated; card FSRS only). Concept
- * mastery / learner_state / Study-next live on the learner model when
- * `learning_loop` is on — never implied from cards alone. Tier words on the
+ * mastery / learner_state / Study-next live on the learner model — never
+ * implied from cards alone. Tier words on the
  * deck bar (`mastered` / `learning` / `struggling`) stay Study's language;
  * the label says they are map status, not a score from this deck.
  */

@@ -13,6 +13,8 @@ const quizApi = vi.hoisted(() => ({
   listAttempts: vi.fn(),
   abandonAttempt: vi.fn(),
   describeConcept: vi.fn(),
+  // No learner-model plan: the home keeps the graph's tier ranking.
+  getQuizPlan: vi.fn(async () => { throw new Error("no plan"); }),
 }));
 vi.mock("./api", () => quizApi);
 

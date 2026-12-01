@@ -1,11 +1,10 @@
 "use client";
+import { PanelModal } from "@/components/ui/PanelModal";
 import React from "react";
 import Link from "next/link";
-import { AnimatePresence, motion, type Variants } from "framer-motion";
 import { TopBar } from "../TopBar";
 import { FullHeightScreen } from "../FullHeightScreen";
 import { Icon } from "../Icon";
-import { useOverlayBehaviour } from "@/components/Dialog";
 import { Avatar } from "../Avatar";
 import { CustomSelect } from "../CustomSelect";
 import { ProfileView } from "../ProfileView";
@@ -38,18 +37,10 @@ import {
 } from "./settingsUsername";
 import { humanizeError } from "@/lib/errorMessage";
 import { sentenceCase } from "@/lib/sentenceCase";
+import { cn } from "@/lib/cn";
+import { Switch } from "@/components/ui/Switch";
 import { QuizPrefsSection } from "./QuizPrefsSection";
-import { Toggle } from "./SettingsToggle";
 import { AnalyticsPreference } from "./AnalyticsPreference";
-import { useMotionPresets, type MotionPreset } from "@/lib/motion";
-import styles from "./Settings.module.css";
-
-/** A lib/motion preset as variants: spreading its target objects straight
- *  onto a motion element fails framer 11's prop types (TS2590), variants do not. */
-function presetVariants(p: MotionPreset) {
-  const variants: Variants = { initial: p.initial, animate: p.animate, exit: p.exit };
-  return { variants, initial: "initial", animate: "animate", exit: "exit", transition: p.transition } as const;
-}
 
 /** Accent presets. These are stored values (`user_settings.accent_color`,
  *  painted onto `--accent`), i.e. data a student picks, not design colours,
@@ -57,29 +48,12 @@ function presetVariants(p: MotionPreset) {
 const ACCENT_SWATCHES = ["#2b5221", "#2b8c96", "#e8a33a", "#8a63d2", "#dc2626"] as const;
 const DEFAULT_ACCENT = ACCENT_SWATCHES[0];
 
-/** Image sizes handed to <Avatar>/<img> (px): the profile card's avatar, and a
- *  frame preview with the avatar inside it. */
-const PROFILE_AVATAR_PX = 72;
-const FRAME_PX = 64;
-const FRAME_AVATAR_PX = 52;
-const BANNER_PREVIEW_W = 180;
-const BANNER_PREVIEW_H = 48;
-/** Username availability check debounce. */
-const USERNAME_CHECK_DEBOUNCE_MS = 400;
-
 type Tab = "profile" | "cosmetics" | "preferences" | "notifications" | "data";
 
 export function Settings() {
   const toast = useToast();
   const { userId, userName, avatarUrl, userReady, signOut, setAvatarUrl } = useUser();
-  const [tab, setTabState] = React.useState<Tab>("profile");
-  // The open tab's panel fades in on a switch, never on the first paint.
-  const [tabSwitched, setTabSwitched] = React.useState(false);
-  const setTab = (t: Tab) => {
-    setTabSwitched(true);
-    setTabState(t);
-  };
-  const m = useMotionPresets();
+  const [tab, setTab] = React.useState<Tab>("profile");
   const [settings, setSettings] = React.useState<UserSettings | null>(null);
   const [layoutPref, setLayoutPref] = useLayoutPref();
   // Per-field in-flight saves (#769): a count per settings key, so the
@@ -294,7 +268,7 @@ export function Settings() {
       } catch {
         if (run.isCurrent()) setUsernameState({ status: "idle" });
       }
-    }, USERNAME_CHECK_DEBOUNCE_MS);
+    }, 400);
     return () => {
       if (usernameTimer.current) clearTimeout(usernameTimer.current);
       usernameReq.cancel();
@@ -338,14 +312,7 @@ export function Settings() {
         subtitle="Profile, preferences, and account"
         actions={
           <>
-            {saving && (
-              <motion.span
-                className="chip chip--accent"
-                {...presetVariants(m.fade)}
-              >
-                saving…
-              </motion.span>
-            )}
+            {saving && <span className="chip chip--accent">saving…</span>}
             <button className="btn btn--sm" onClick={openPreview} disabled={!userId}>
               <Icon name="search" size={12} /> Preview profile
             </button>
@@ -355,303 +322,311 @@ export function Settings() {
       {/* Fills whatever `<main>` leaves below TopBar. `minHeight: 0` lets this
           shrink past its content so the panes below scroll internally rather
           than pushing the screen taller than `<main>`. */}
-      <div className={styles.screen}>
-        <div className={styles.main}>
+      <div className="flex flex-1 min-h-0">
+        <div className="flex-1 min-w-0 py-6 px-8 overflow-y-auto">
           {!settings && tab !== "cosmetics" && <SettingsFormSkeleton />}
-          <motion.div
-            key={tab}
-            {...presetVariants(m.fade)}
-            initial={tabSwitched ? "initial" : false}
-          >
-            {tab === "profile" && settings && (
-              <div className={styles.section}>
-                <div className={`h-serif ${styles.sectionTitle}`}>Profile</div>
-                <div className={`card ${styles.avatarCard}`}>
-                  <Avatar name={userName || "?"} size={PROFILE_AVATAR_PX} img={avatarUrl || undefined} />
-                  <div className={styles.grow}>
-                    <div className={styles.userName}>
-                      {userName}
-                    </div>
-                    <div className={styles.hint}>PNG or JPG, up to 5 MB.</div>
+          {tab === "profile" && settings && (
+            <div className="max-w-160 my-0 mx-auto">
+              <div className="h-serif text-2xl mb-5">Profile</div>
+              <div
+                className="card p-(--pad-lg) flex gap-5 items-center mb-4"
+              >
+                <Avatar name={userName || "?"} size={72} img={avatarUrl || undefined} />
+                <div className="flex-1">
+                  <div className="text-xl font-semibold font-display">
+                    {userName}
                   </div>
-                  <input
-                    ref={avatarFileRef}
-                    type="file"
-                    accept="image/*"
-                    className={styles.fileInput}
-                    onChange={e => handleAvatarFile(e.target.files?.[0] ?? null)}
-                  />
-                  <button className="btn btn--sm" onClick={() => avatarFileRef.current?.click()} disabled={uploadingAvatar}>
-                    <Icon name="pencil" size={12} /> {uploadingAvatar ? "Uploading…" : "Change avatar"}
-                  </button>
+                  <div className="text-sm text-text-muted mt-0.5">PNG or JPG, up to 5 MB.</div>
                 </div>
-                <div className="settings-field-row">
-                  <label className="label-micro" htmlFor="settings-field-username">Username</label>
-                  <div>
-                    <div className={styles.usernameWrap}>
-                      <span aria-hidden className={styles.at}>@</span>
-                      <input
-                        id="settings-field-username"
-                        value={usernameDraft}
-                        onChange={e => setUsernameDraft(e.target.value)}
-                        onBlur={async () => {
-                          const v = usernameDraft.trim().toLowerCase();
-                          // Save only the draft that was actually verified (#769).
-                          if (
-                            v && v !== (settings.username || "")
-                            && usernameState.status === "available" && usernameState.checked === v
-                          ) {
-                            await patchProfile({ username: v });
-                          } else if (!v && settings.username) {
-                            setUsernameDraft(settings.username || "");
-                          }
-                        }}
-                        placeholder="your-handle"
-                        className={`${styles.input} ${styles.usernameInput}`}
-                        style={{ "--username-border": usernameBorderColor(usernameState.status) } as React.CSSProperties}
-                      />
-                    </div>
-                    {usernameState.message && (
-                      <motion.div
-                        key={usernameState.status}
-                        {...presetVariants(m.fade)}
-                        className={styles.usernameMsg}
-                        style={{ "--username-msg": usernameMessageColor(usernameState.status) } as React.CSSProperties}
-                      >
-                        {usernameMessageText(usernameState)}
-                      </motion.div>
-                    )}
-                  </div>
-                </div>
-
-                {(
-                  [
-                    ["Display name", "display_name"],
-                    ["Bio", "bio"],
-                    ["Location", "location"],
-                    ["Website", "website"],
-                  ] as const
-                ).map(([label, key]) => (
-                  <div key={key} className="settings-field-row">
-                    <label className="label-micro" htmlFor={`settings-field-${key}`}>{label}</label>
+                <input
+                  ref={avatarFileRef}
+                  type="file"
+                  accept="image/*"
+                  className="hidden"
+                  onChange={e => handleAvatarFile(e.target.files?.[0] ?? null)}
+                />
+                <button className="btn btn--sm" onClick={() => avatarFileRef.current?.click()} disabled={uploadingAvatar}>
+                  <Icon name="pencil" size={12} /> {uploadingAvatar ? "Uploading…" : "Change avatar"}
+                </button>
+              </div>
+              <div className="settings-field-row">
+                <label className="label-micro" htmlFor="settings-field-username">Username</label>
+                <div>
+                  <div className="relative">
+                    <span aria-hidden className="absolute left-2.5 top-[9px] text-md text-text-muted">@</span>
                     <input
-                      id={`settings-field-${key}`}
-                      defaultValue={settings[key] ?? ""}
-                      onBlur={(e) => {
-                        const v = e.target.value.trim();
-                        if (v !== (settings[key] ?? "")) {
-                          patchProfile({ [key]: v || undefined });
+                      id="settings-field-username"
+                      value={usernameDraft}
+                      onChange={e => setUsernameDraft(e.target.value)}
+                      onBlur={async () => {
+                        const v = usernameDraft.trim().toLowerCase();
+                        // Save only the draft that was actually verified (#769).
+                        if (
+                          v && v !== (settings.username || "")
+                          && usernameState.status === "available" && usernameState.checked === v
+                        ) {
+                          await patchProfile({ username: v });
+                        } else if (!v && settings.username) {
+                          setUsernameDraft(settings.username || "");
                         }
                       }}
-                      className={styles.input}
+                      placeholder="your-handle"
+                      className="pt-2 pr-3 pb-2 pl-6.5 bg-bg-input rounded-sm text-md w-full border border-solid" style={{ borderColor: usernameBorderColor(usernameState.status) }}
                     />
                   </div>
-                ))}
-
-                <div className={`${styles.row} ${styles.signOutRow}`}>
-                  <div>
-                    <div className={styles.rowLabel}>Sign out</div>
-                    <div className={styles.rowHint}>
-                      End your session on this device.
+                  {usernameState.message && (
+                    <div className="text-xs mt-1" style={{ color: usernameMessageColor(usernameState.status) }}>
+                      {usernameMessageText(usernameState)}
                     </div>
-                  </div>
-                  <button
-                    className="btn btn--sm"
-                    onClick={async () => {
-                      await signOut();
-                      window.location.href = "/";
-                    }}
-                  >
-                    <Icon name="logout" size={12} /> Sign out
-                  </button>
+                  )}
                 </div>
               </div>
-            )}
 
-            {tab === "cosmetics" && userId && (
-              <CosmeticsManager userId={userId} />
-            )}
-
-            {tab === "preferences" && settings && (
-              <div className={styles.section}>
-                <div className={`h-serif ${styles.sectionTitle}`}>Preferences</div>
-                <div className={`${styles.row} ${styles.ruled}`}>
-                  <div>
-                    <div className={styles.rowLabel}>Layout</div>
-                    <div className={styles.rowHint}>
-                      Choose between a top navigation bar or a full-height sidebar.
-                      Falls back to top nav on small screens.
-                    </div>
-                  </div>
-                  <div className={styles.select}>
-                    <CustomSelect
-                      ariaLabel="Layout"
-                      size="sm"
-                      value={layoutPref}
-                      onChange={(v) => setLayoutPref(v as LayoutPref)}
-                      options={[
-                        { value: "sidebar", label: "Sidebar (default)" },
-                        { value: "topnav",  label: "Top nav" },
-                      ]}
-                    />
-                  </div>
-                </div>
-                {(
-                  [
-                    ["Theme", "theme", ["light"]],
-                    ["Font size", "font_size", ["small", "medium", "large"]],
-                    ["Profile visibility", "profile_visibility", ["public", "school", "private"]],
-                  ] as const
-                ).map(([label, key, options]) => (
-                  <div key={key} className={`${styles.row} ${styles.ruled}`}>
-                    <div className={styles.rowLabel}>{label}</div>
-                    <div className={styles.select}>
-                      <CustomSelect
-                        ariaLabel={label}
-                        size="sm"
-                        value={(settings[key] as string) ?? options[0]}
-                        onChange={(v) => patch({ [key]: v } as Partial<UserSettings>)}
-                        options={options.map(o => ({ value: o, label: o[0].toUpperCase() + o.slice(1) }))}
-                      />
-                    </div>
-                  </div>
-                ))}
-                <div className={`${styles.row} ${styles.ruled}`}>
-                  <div>
-                    <div className={styles.rowLabel}>Accent color</div>
-                    <div className={styles.rowHint}>
-                      Hue used for highlights and active states.
-                    </div>
-                  </div>
-                  <div className={styles.swatches}>
-                    {ACCENT_SWATCHES.map(c => {
-                      const active = (settings.accent_color ?? DEFAULT_ACCENT) === c;
-                      return (
-                        <button
-                          key={c}
-                          onClick={() => {
-                            document.documentElement.style.setProperty("--accent", c);
-                            patch({ accent_color: c });
-                          }}
-                          aria-label={`Accent ${c}`}
-                          className={`${styles.swatch} ${active ? styles.swatchActive : ""}`}
-                          style={{ "--swatch": c } as React.CSSProperties}
-                        />
-                      );
-                    })}
-                    <label className={`${styles.swatch} ${styles.swatchCustom}`} title="Custom color">
-                      <input
-                        type="color"
-                        value={settings.accent_color ?? DEFAULT_ACCENT}
-                        onChange={e => {
-                          document.documentElement.style.setProperty("--accent", e.target.value);
-                          patch({ accent_color: e.target.value });
-                        }}
-                        className={styles.colorInput}
-                      />
-                    </label>
-                  </div>
-                </div>
-                <QuizPrefsSection />
-              </div>
-            )}
-
-            {tab === "notifications" && settings && (
-              <div className={styles.section}>
-                <div className={`h-serif ${styles.sectionTitle}`}>Notifications</div>
-                {(
-                  [
-                    ["Email", "notification_email"],
-                    ["Push", "notification_push"],
-                    ["In-app", "notification_in_app"],
-                    ["Activity status visible", "activity_status_visible"],
-                  ] as const
-                ).map(([label, key]) => (
-                  <div key={key} className={styles.toggleRow}>
-                    <div className={styles.toggleLabel} id={`settings-toggle-${key}-label`}>{label}</div>
-                    <Toggle
-                      on={Boolean(settings[key])}
-                      onChange={(v) => patch({ [key]: v } as Partial<UserSettings>)}
-                      disabled={Boolean(savingFields[key])}
-                      ariaLabelledBy={`settings-toggle-${key}-label`}
-                      testId={`settings-toggle-${key}`}
-                    />
-                  </div>
-                ))}
-              </div>
-            )}
-
-            {tab === "data" && (
-              <div className={styles.section}>
-                <div className={`h-serif ${styles.sectionTitle}`}>Your Data</div>
-                <div className={`card ${styles.card}`}>
-                  <div className={styles.cardTitle}>Export your data</div>
-                  <div className={styles.cardBody}>
-                    Download a JSON bundle of your sessions, notes, and knowledge graph.
-                  </div>
-                  <button
-                    className="btn btn--sm"
-                    onClick={async () => {
-                      if (!userId) return;
-                      try {
-                        const data = await exportData(userId);
-                        const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
-                        const url = URL.createObjectURL(blob);
-                        const a = document.createElement("a");
-                        a.href = url;
-                        a.download = `sapling-export.json`;
-                        a.click();
-                        URL.revokeObjectURL(url);
-                        toast.success("Data exported.");
-                      } catch (err) {
-                        toast.error(humanizeError(err, "Couldn't export your data. Try again."));
+              {(
+                [
+                  ["Display name", "display_name"],
+                  ["Bio", "bio"],
+                  ["Location", "location"],
+                  ["Website", "website"],
+                ] as const
+              ).map(([label, key]) => (
+                <div key={key} className="settings-field-row">
+                  <label className="label-micro" htmlFor={`settings-field-${key}`}>{label}</label>
+                  <input
+                    id={`settings-field-${key}`}
+                    defaultValue={settings[key] ?? ""}
+                    onBlur={(e) => {
+                      const v = e.target.value.trim();
+                      if (v !== (settings[key] ?? "")) {
+                        patchProfile({ [key]: v || undefined });
                       }
                     }}
-                  >
-                    Export
-                  </button>
+                    className="py-2 px-3 bg-bg-input border border-border rounded-sm text-md"
+                  />
                 </div>
+              ))}
 
-                <AnalyticsPreference
-                  onChange={(enabled) => void setAnalyticsPreference(enabled)}
-                  onRetry={() => void setAnalyticsPreference(false)}
-                  onReload={() => {
-                    // Feeds the switch through lib/accountSettings.ts; a failure
-                    // shows as `unreadable` again, with this button.
-                    if (userId) readAccountSettings(userId).catch(() => {});
-                  }}
-                  saving={analyticsSaving}
-                />
-
-                <div className={`h-serif ${styles.dangerTitle}`}>
-                  Danger Zone
-                </div>
-                <div className={`card ${styles.dangerCard}`}>
-                  <div className={styles.cardTitle}>Delete account</div>
-                  <div className={styles.cardBody}>
-                    Your account is hidden and you are signed out right away, and your Google and
-                    Gradescope connections are removed. Your personal data is permanently erased
-                    30 days later. Records without your content (AI usage and cost, usage
-                    telemetry) are kept; see section 5 of the{" "}
-                    <Link href="/privacy" className={styles.link}>
-                      Privacy Policy
-                    </Link>
-                    .
+              <div
+                className="flex justify-between items-center py-4 px-0 gap-5 mt-2"
+              >
+                <div>
+                  <div className="text-md font-medium">Sign out</div>
+                  <div className="text-xs text-text-dim mt-0.5">
+                    End your session on this device.
                   </div>
-                  <button className="btn btn--sm btn--danger" onClick={handleDelete}>Delete my account</button>
+                </div>
+                <button
+                  className="btn btn--sm"
+                  onClick={async () => {
+                    await signOut();
+                    window.location.href = "/";
+                  }}
+                >
+                  <Icon name="logout" size={12} /> Sign out
+                </button>
+              </div>
+            </div>
+          )}
+
+          {tab === "cosmetics" && userId && (
+            <CosmeticsManager userId={userId} />
+          )}
+
+          {tab === "preferences" && settings && (
+            <div className="max-w-160 my-0 mx-auto">
+              <div className="h-serif text-2xl mb-5">Preferences</div>
+              <div
+                className="flex justify-between items-center py-4 px-0 border-b border-b-border gap-5"
+              >
+                <div>
+                  <div className="text-md font-medium">Layout</div>
+                  <div className="text-xs text-text-dim mt-0.5">
+                    Choose between a top navigation bar or a full-height sidebar.
+                    Falls back to top nav on small screens.
+                  </div>
+                </div>
+                <div className="min-w-45">
+                  <CustomSelect
+                    ariaLabel="Layout"
+                    size="sm"
+                    value={layoutPref}
+                    onChange={(v) => setLayoutPref(v as LayoutPref)}
+                    options={[
+                      { value: "sidebar", label: "Sidebar (default)" },
+                      { value: "topnav",  label: "Top nav" },
+                    ]}
+                  />
                 </div>
               </div>
-            )}
-          </motion.div>
+              {(
+                [
+                  ["Theme", "theme", ["light"]],
+                  ["Font size", "font_size", ["small", "medium", "large"]],
+                  ["Profile visibility", "profile_visibility", ["public", "school", "private"]],
+                ] as const
+              ).map(([label, key, options]) => (
+                <div
+                  key={key}
+                  className="flex justify-between items-center py-4 px-0 border-b border-b-border gap-5"
+                >
+                  <div className="text-md font-medium">{label}</div>
+                  <div className="min-w-45">
+                    <CustomSelect
+                      ariaLabel={label}
+                      size="sm"
+                      value={(settings[key] as string) ?? options[0]}
+                      onChange={(v) => patch({ [key]: v } as Partial<UserSettings>)}
+                      options={options.map(o => ({ value: o, label: o[0].toUpperCase() + o.slice(1) }))}
+                    />
+                  </div>
+                </div>
+              ))}
+              <div
+                className="flex justify-between items-center py-4 px-0 border-b border-b-border gap-5"
+              >
+                <div>
+                  <div className="text-md font-medium">Accent color</div>
+                  <div className="text-xs text-text-dim mt-0.5">
+                    Hue used for highlights and active states.
+                  </div>
+                </div>
+                <div className="flex items-center gap-2">
+                  {ACCENT_SWATCHES.map(c => {
+                    const active = (settings.accent_color ?? DEFAULT_ACCENT) === c;
+                    return (
+                      <button
+                        key={c}
+                        onClick={() => {
+                          document.documentElement.style.setProperty("--accent", c);
+                          patch({ accent_color: c });
+                        }}
+                        aria-label={`Accent ${c}`}
+                        className={cn("w-6 h-6 rounded-[50%] cursor-pointer p-0 outline-offset-2 [transition:transform_var(--dur)_var(--ease)]", active ? "border-2 border-text outline-2 outline-solid" : "border-2 border-transparent outline-none")} style={{ background: c, outlineColor: active ? c : undefined }}
+                      />
+                    );
+                  })}
+                  <label
+                    className="relative w-6 h-6 rounded-[50%] [background:conic-gradient(from_0deg,_#ff6b6b,_#f9d423,_#6bcf7f,_#4dabf7,_#b197fc,_#ff6b6b)] cursor-pointer border-2 border-transparent"
+                    title="Custom color"
+                  >
+                    <input
+                      type="color"
+                      value={settings.accent_color ?? DEFAULT_ACCENT}
+                      onChange={e => {
+                        document.documentElement.style.setProperty("--accent", e.target.value);
+                        patch({ accent_color: e.target.value });
+                      }}
+                      className="absolute inset-0 opacity-0 cursor-pointer"
+                    />
+                  </label>
+                </div>
+              </div>
+              <QuizPrefsSection />
+            </div>
+          )}
+
+          {tab === "notifications" && settings && (
+            <div className="max-w-160 my-0 mx-auto">
+              <div className="h-serif text-2xl mb-5">Notifications</div>
+              {(
+                [
+                  ["Email", "notification_email"],
+                  ["Push", "notification_push"],
+                  ["In-app", "notification_in_app"],
+                  ["Activity status visible", "activity_status_visible"],
+                ] as const
+              ).map(([label, key]) => (
+                <div
+                  key={key}
+                  className="flex justify-between items-center py-3.5 px-0 border-b border-b-border"
+                >
+                  <div className="text-md">{label}</div>
+                  <Switch
+                    checked={Boolean(settings[key])}
+                    onChange={(v) => patch({ [key]: v } as Partial<UserSettings>)}
+                    disabled={Boolean(savingFields[key])}
+                    label={label}
+                    testid={`settings-toggle-${key}`}
+                  />
+                </div>
+              ))}
+            </div>
+          )}
+
+          {tab === "data" && (
+            <div className="max-w-160 my-0 mx-auto">
+              <div className="h-serif text-2xl mb-5">Your Data</div>
+              <div className="card p-(--pad-lg)">
+                <div className="font-semibold mb-1">Export your data</div>
+                <div className="text-sm text-text-dim mb-3">
+                  Download a JSON bundle of your sessions, notes, and knowledge graph.
+                </div>
+                <button
+                  className="btn btn--sm"
+                  onClick={async () => {
+                    if (!userId) return;
+                    try {
+                      const data = await exportData(userId);
+                      const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+                      const url = URL.createObjectURL(blob);
+                      const a = document.createElement("a");
+                      a.href = url;
+                      a.download = `sapling-export.json`;
+                      a.click();
+                      URL.revokeObjectURL(url);
+                      toast.success("Data exported.");
+                    } catch (err) {
+                      toast.error(humanizeError(err, "Couldn't export your data. Try again."));
+                    }
+                  }}
+                >
+                  Export
+                </button>
+              </div>
+
+              <AnalyticsPreference
+                onChange={(enabled) => void setAnalyticsPreference(enabled)}
+                onRetry={() => void setAnalyticsPreference(false)}
+                onReload={() => {
+                  // Feeds the switch through lib/accountSettings.ts; a failure
+                  // shows as `unreadable` again, with this button.
+                  if (userId) readAccountSettings(userId).catch(() => {});
+                }}
+                saving={analyticsSaving}
+              />
+
+              <div
+                className="h-serif text-xl mt-7 mx-0 mb-3 text-err"
+              >
+                Danger Zone
+              </div>
+              <div className="card p-(--pad-lg) border-err">
+                <div className="font-semibold mb-1">Delete account</div>
+                <div className="text-sm text-text-dim mb-3">
+                  Your account is hidden and you are signed out right away, and your Google and
+                  Gradescope connections are removed. Your personal data is permanently erased
+                  30 days later. Records without your content (AI usage and cost, usage
+                  telemetry) are kept; see section 5 of the{" "}
+                  <Link href="/privacy" className="text-accent underline">
+                    Privacy Policy
+                  </Link>
+                  .
+                </div>
+                <button className="btn btn--sm btn--danger" onClick={handleDelete}>Delete my account</button>
+              </div>
+            </div>
+          )}
         </div>
-        <div className={styles.rail}>
+        <div
+          className="w-50 shrink-0 border-l border-l-border py-4.5 px-3 bg-bg-subtle overflow-y-auto"
+        >
           {tabs.map((t) => (
             <button
               key={t}
               data-testid={`settings-tab-${t}`}
               aria-current={tab === t ? "true" : undefined}
               onClick={() => setTab(t)}
-              className={styles.railTab}
+              className={cn("block w-full text-left py-2 px-3 text-md rounded-sm mb-0.5 capitalize [transition:background_var(--dur-fast)_var(--ease),_color_var(--dur-fast)_var(--ease)]", tab === t ? "bg-bg-soft" : "bg-transparent", tab === t ? "text-text" : "text-text-dim", tab === t ? "font-semibold" : "font-normal")}
             >
               {t}
             </button>
@@ -659,17 +634,18 @@ export function Settings() {
           {/* Connected accounts lives at its own route so we can list providers
               independently of the in-page tab state. Styled like a tab button
               for visual continuity with the rest of the sidebar. */}
-          <Link href="/settings/connections" className={styles.railLink}>
+          <Link
+            href="/settings/connections"
+            className="block w-full text-left py-2 px-3 text-md text-text-dim rounded-sm mt-1.5 no-underline border-t border-t-border pt-3.5 [transition:background_var(--dur-fast)_var(--ease),_color_var(--dur-fast)_var(--ease)]"
+          >
             Connected accounts ↗
           </Link>
         </div>
       </div>
 
-      <AnimatePresence>
-        {previewOpen && preview && (
-          <PreviewModal key="preview" profile={preview} onClose={() => setPreviewOpen(false)} />
-        )}
-      </AnimatePresence>
+      {previewOpen && preview && (
+        <PreviewModal profile={preview} onClose={() => setPreviewOpen(false)} />
+      )}
     </FullHeightScreen>
   );
 }
@@ -732,32 +708,28 @@ function CosmeticsManager({ userId }: { userId: string }) {
   const ownedList = owned[subTab] || [];
   const catalogList = catalog[subTab] || [];
   const lockedCount = catalogList.filter(c => !c.owned).length;
-  const m = useMotionPresets();
-  // Each grid is keyed by what it lists, so a new sub-tab, view or a load
-  // staggers its cards in.
-  const gridKey = `${subTab}-${view}-${view === "owned" ? ownedList.length : catalogList.length}`;
 
   return (
-    <div className={styles.sectionWide}>
-      <div className={`h-serif ${styles.sectionTitleTight}`}>Cosmetics</div>
-      <div className={styles.cosmeticBar}>
-        <div className={styles.cosmeticTabs}>
+    <div className="max-w-180 my-0 mx-auto">
+      <div className="h-serif text-2xl mb-3">Cosmetics</div>
+      <div className="flex justify-between items-center border-b border-b-border mb-4">
+        <div className="flex gap-1">
           {(Object.keys(COSMETIC_TAB_LABELS) as CosmeticType[]).map(t => (
             <button
               key={t}
               onClick={() => setSubTab(t)}
-              className={`${styles.cosmeticTab} ${subTab === t ? styles.cosmeticTabActive : ""}`}
+              className={cn("py-2 px-3.5 text-md", subTab === t ? "font-semibold" : "font-normal", subTab === t ? "text-text" : "text-text-dim", subTab === t ? "border-b-2 border-b-text" : "border-b-2 border-b-transparent")}
             >
               {COSMETIC_TAB_LABELS[t]}
             </button>
           ))}
         </div>
-        <div className={styles.viewSwitch}>
+        <div className="flex gap-1 py-1 px-0">
           {(["owned", "catalog"] as const).map(v => (
             <button
               key={v}
               onClick={() => setView(v)}
-              className={`${styles.viewBtn} ${view === v ? styles.viewBtnActive : ""}`}
+              className={cn("py-1 px-2.5 text-xs rounded-[var(--r-full)] border border-border capitalize", view === v ? "bg-bg-soft" : "bg-transparent", view === v ? "text-text" : "text-text-dim")}
             >
               {v === "catalog" ? `Catalog · ${catalogList.length}` : `Owned · ${ownedList.length}`}
             </button>
@@ -767,10 +739,10 @@ function CosmeticsManager({ userId }: { userId: string }) {
 
       {view === "owned" ? (
         ownedList.length === 0 ? (
-          <div className={`card ${styles.empty}`}>
+          <div className="card p-7 text-center text-text-muted">
             No {COSMETIC_TAB_LABELS[subTab].toLowerCase()} unlocked yet.
             {catalogList.length > 0 && (
-              <div className={styles.emptyAction}>
+              <div className="mt-2">
                 <button className="btn btn--sm" onClick={() => setView("catalog")}>
                   Browse catalog ({catalogList.length})
                 </button>
@@ -778,13 +750,7 @@ function CosmeticsManager({ userId }: { userId: string }) {
             )}
           </div>
         ) : (
-          <motion.div
-            key={gridKey}
-            className={styles.grid}
-            variants={m.list.container}
-            initial="hidden"
-            animate="shown"
-          >
+          <div className="grid grid-cols-[repeat(auto-fill,_minmax(180px,_1fr))] gap-3">
             {ownedList.map(uc => {
               const c = uc.cosmetic;
               const isEquipped = equippedId === c.id;
@@ -801,22 +767,16 @@ function CosmeticsManager({ userId }: { userId: string }) {
                 />
               );
             })}
-          </motion.div>
+          </div>
         )
       ) : (
         <>
           {catalogList.length === 0 ? (
-            <div className={`card ${styles.empty}`}>
+            <div className="card p-7 text-center text-text-muted">
               Nothing in the catalog yet.
             </div>
           ) : (
-            <motion.div
-              key={gridKey}
-              className={styles.grid}
-              variants={m.list.container}
-              initial="hidden"
-              animate="shown"
-            >
+            <div className="grid grid-cols-[repeat(auto-fill,_minmax(180px,_1fr))] gap-3">
               {catalogList.map(c => {
                 const isEquipped = equippedId === c.id;
                 return (
@@ -833,10 +793,10 @@ function CosmeticsManager({ userId }: { userId: string }) {
                   />
                 );
               })}
-            </motion.div>
+            </div>
           )}
           {lockedCount > 0 && (
-            <div className={styles.lockedNote}>
+            <div className="text-xs text-text-muted mt-3 text-center">
               {lockedCount} locked · earn achievements or unlock via the ways shown on each card.
             </div>
           )}
@@ -858,43 +818,36 @@ function CosmeticCard({
   disabled: boolean;
   onClick?: () => void;
 }) {
-  const m = useMotionPresets();
   return (
-    <motion.div
-      variants={m.list.item}
-      className={[
-        "card",
-        styles.cosmeticCard,
-        isEquipped ? styles.cosmeticEquipped : "",
-        locked ? styles.cosmeticLocked : "",
-      ].join(" ")}
-      style={{ "--rarity-color": `var(--rarity-${cosmetic.rarity}, var(--border))` } as React.CSSProperties}
+    <div
+      className={cn("card", "p-3 flex flex-col items-center gap-2 [outline-offset:-1px] relative border-t-3", isEquipped ? "[outline:2px_solid_var(--accent)]" : "outline-none", locked ? "opacity-60" : "opacity-100")}
+      style={{ borderTopColor: `var(--rarity-${cosmetic.rarity}, var(--border))` }}
     >
       {locked && (
         <span
-          className={`chip ${styles.lockChip}`}
+          className="chip absolute top-2 right-2 text-xs"
           title={unlockSource || "Locked"}
         >
           🔒 locked
         </span>
       )}
       <CosmeticPreview cosmetic={cosmetic} userName={userName} avatarUrl={avatarUrl} />
-      <div className={styles.cosmeticName}>{cosmetic.name}</div>
-      <div className={styles.rarity}>{sentenceCase(cosmetic.rarity)}</div>
+      <div className="text-sm font-semibold text-center">{cosmetic.name}</div>
+      <div className="text-sm text-text-muted">{sentenceCase(cosmetic.rarity)}</div>
       {locked ? (
-        <div className={styles.unlock}>
+        <div className="text-2xs text-text-muted text-center min-h-3.5">
           {unlockSource ? `Unlock: ${unlockSource}` : "Locked"}
         </div>
       ) : (
         <button
-          className={`btn btn--sm ${isEquipped ? "" : "btn--primary"} ${styles.fullWidth}`}
+          className={cn(`btn btn--sm ${isEquipped ? "" : "btn--primary"}`, "w-full")}
           onClick={onClick}
           disabled={disabled || !onClick}
         >
           {isEquipped ? "Unequip" : "Equip"}
         </button>
       )}
-    </motion.div>
+    </div>
   );
 }
 
@@ -907,17 +860,17 @@ function CosmeticPreview({
 }) {
   if (cosmetic.type === "avatar_frame") {
     return (
-      <div className={styles.frame}>
-        <Avatar name={userName || "?"} size={FRAME_AVATAR_PX} img={avatarUrl || undefined} />
+      <div className="relative w-16 h-16">
+        <Avatar name={userName || "?"} size={52} img={avatarUrl || undefined} />
         {cosmetic.asset_url && (
           <img
             src={cosmetic.asset_url}
             alt=""
-            width={FRAME_PX}
-            height={FRAME_PX}
+            width={64}
+            height={64}
             loading="lazy"
             decoding="async"
-            className={styles.frameImg}
+            className="absolute inset-0 w-full h-full pointer-events-none object-contain"
           />
         )}
       </div>
@@ -925,34 +878,22 @@ function CosmeticPreview({
   }
   if (cosmetic.type === "banner" && cosmetic.asset_url) {
     return (
-      <div className={styles.banner}>
-        <img
-          src={cosmetic.asset_url}
-          alt=""
-          width={BANNER_PREVIEW_W}
-          height={BANNER_PREVIEW_H}
-          loading="lazy"
-          decoding="async"
-          className={styles.bannerImg}
-        />
+      <div className="w-full h-12 rounded-sm overflow-hidden border border-border">
+        <img src={cosmetic.asset_url} alt="" width={180} height={48} loading="lazy" decoding="async" className="w-full h-full object-cover" />
       </div>
     );
   }
   if (cosmetic.type === "name_color") {
     const css = cosmetic.css_value || "var(--text)";
     const isGradient = /gradient\(/i.test(css);
-    return (
-      <div
-        className={`h-serif ${isGradient ? styles.nameGradient : styles.nameColor}`}
-        style={{ "--name-color": css } as React.CSSProperties}
-      >
-        {userName || "Preview"}
-      </div>
-    );
+    const style: React.CSSProperties = isGradient
+      ? { backgroundImage: css, WebkitBackgroundClip: "text", backgroundClip: "text", color: "transparent" }
+      : { color: css };
+    return <div className="h-serif text-xl font-semibold" style={{ ...style }}>{userName || "Preview"}</div>;
   }
   if (cosmetic.type === "title") {
     return (
-      <span className={`chip ${styles.titleChip}`}>
+      <span className="chip text-sm">
         {cosmetic.css_value || cosmetic.name}
       </span>
     );
@@ -961,28 +902,11 @@ function CosmeticPreview({
 }
 
 function PreviewModal({ profile, onClose }: { profile: UserProfile; onClose: () => void }) {
-  // Dialog's modal engine (scroll lock, focus, Escape, Tab trap), own chrome.
-  const { panelRef, onKeyDown } = useOverlayBehaviour({ open: true, onClose });
-
-  const m = useMotionPresets();
   return (
-    <motion.div onClick={onClose} onKeyDown={onKeyDown} className={styles.backdrop} {...presetVariants(m.fade)}>
-      <motion.div
-        ref={panelRef} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby="profile-preview-title"
-        onClick={e => e.stopPropagation()}
-        className={styles.dialog}
-        {...presetVariants(m.scaleIn)}
-      >
-        <div className={styles.dialogHead}>
-          <div id="profile-preview-title" className="label-micro">Profile preview</div>
-          <button className="btn btn--sm btn--ghost" onClick={onClose} aria-label="Close">
-            <Icon name="x" size={12} /> Close
-          </button>
-        </div>
-        <div className={styles.dialogBody}>
+    <PanelModal label="Profile preview" onClose={onClose} maxWidth="max-w-230" maxHeight="max-h-[88vh]">
+        <div className="p-5">
           <ProfileView profile={profile} embedded />
         </div>
-      </motion.div>
-    </motion.div>
+    </PanelModal>
   );
 }

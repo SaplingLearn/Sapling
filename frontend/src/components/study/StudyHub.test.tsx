@@ -89,7 +89,8 @@ beforeEach(() => {
   // against, and no exam has concepts of its own.
   vi.mocked(getTopicChecklist).mockResolvedValue({ topics: [], needs_refresh: false } as never);
   vi.mocked(refreshTopicChecklist).mockResolvedValue({ topics: [], needs_refresh: false } as never);
-  vi.mocked(getStudyNext).mockResolvedValue({ due: [], misconceptions: [], ready: [] });
+  // No learner-next unless a case gives one: the graph-tier Focus / Quick Reviews.
+  vi.mocked(getStudyNext).mockRejectedValue(new Error("no learner-next"));
   vi.mocked(api.getGraph).mockResolvedValue({
     nodes: [
       node("var", "Variables", "mastered", 0.96),
@@ -170,19 +171,8 @@ describe("StudyHub", () => {
     expect(screen.getByText("1 card")).toBeTruthy();
   });
 
-  it("draws the loop's reviews (the reviews slot) under the page header, before the exam tabs (U10)", async () => {
-    renderHub({ reviews: <div data-testid="reviews-slot">due</div> });
-    await waitFor(() => expect(screen.getByTestId("readiness-pct").textContent).toBe("47%"));
-    const slot = screen.getByTestId("reviews-slot");
-    const title = screen.getByRole("heading", { name: "Study" });
-    const firstTab = screen.getAllByRole("tab")[0];
-    expect(title.compareDocumentPosition(slot) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(slot.compareDocumentPosition(firstTab) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(slot.parentElement?.className).toContain("areaReviews");
-  });
-
   it("keeps the reviews for a student with no course this term", async () => {
-    renderHub({ courses: [], reviews: <div data-testid="reviews-slot">due</div> });
+    renderHub({ courses: [], railReviews: <div data-testid="reviews-slot">due</div> });
     expect(await screen.findByTestId("reviews-slot")).toBeTruthy();
     expect(screen.getByRole("heading", { name: "Study" })).toBeTruthy();
   });
@@ -1295,8 +1285,7 @@ describe("StudyHub shows only what its data backs", () => {
     expect(within(list).getByText("Recursion")).toBeTruthy();
   });
 
-  it("with learning_loop + quiz_concept_plan, Focus and Due Reviews follow learner-next due[]", async () => {
-    flagState.flags = { learning_loop: "on", quiz_concept_plan: "on" };
+  it("Focus and Due Reviews follow learner-next due[]", async () => {
     const planned = (node_id: string, concept_name: string, reason: "due" | "ready") => ({
       node_id, concept_name, course_id: "c1", reason, p_known: 0.5, band: "develop" as const,
       due_at: reason === "due" ? "2026-11-07T12:00:00Z" : null, open_misconceptions: 0,
@@ -1328,7 +1317,6 @@ describe("StudyHub shows only what its data backs", () => {
   });
 
   it("Due Reviews keep Flashcards-only while hide_quiz is on", async () => {
-    flagState.flags = { learning_loop: "on", quiz_concept_plan: "on" };
     flagState.hideQuiz = true;
     vi.mocked(getStudyNext).mockResolvedValue({
       due: [{
@@ -1347,14 +1335,7 @@ describe("StudyHub shows only what its data backs", () => {
     expect(within(dueDlg).queryByTestId("due-reviews-quiz")).toBeNull();
   });
 
-  it("never asks for study next while learning_loop or quiz_concept_plan is off", async () => {
-    flagState.flags = { learning_loop: "on" }; // plan sibling still off
-    renderHub();
-    await hubLoaded();
-    expect(getStudyNext).not.toHaveBeenCalled();
-  });
-
-  it("flag-off Quick Reviews stay Flashcards-only (no Quiz secondary)", async () => {
+  it("without learner-next, Quick Reviews stay Flashcards-only (no Quiz secondary)", async () => {
     renderHub();
     await hubLoaded();
     const row = screen.getByRole("button", { name: /quick reviews?/ });

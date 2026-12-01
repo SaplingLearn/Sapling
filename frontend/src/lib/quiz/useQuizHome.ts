@@ -19,9 +19,7 @@
 
 import { nodeStateWord } from "@/lib/levels";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useFlag } from "@/context/FlagsContext";
 import { getCourses, getGraph, type EnrolledCourse } from "@/lib/api";
-import { LEARNING_LOOP_FLAG } from "@/lib/learningLoopFlag";
 import { courseInTerm } from "@/lib/useActiveSemester";
 import type { GraphEdge, GraphNode } from "@/lib/types";
 import { abandonAttempt, getAttempt, getQuizPlan, listAttempts } from "./api";
@@ -72,8 +70,8 @@ export interface QuizHome {
   dueQueue: string[];
   /**
    * Learning-loop spec §13 A143: the proposals, the card's suggestion and the
-   * due queue come from the learner model's plan (`quiz_concept_plan` on and
-   * `GET /api/quiz/plan` answered). False: the graph-tier ranking above.
+   * due queue come from the learner model's plan (`GET /api/quiz/plan`
+   * answered). False: the graph-tier ranking above.
    */
   planned: boolean;
   /**
@@ -198,19 +196,11 @@ const EMPTY_LOAD = {
   coursePlan: null as QuizPlan | null,
 };
 
-/** `quiz_concept_plan` for this student. Like every quiz learning flag it needs
- *  the student's `learning_loop` flag on as well (the server 404s the plan
- *  otherwise), so a flag-off student never asks for it. */
-function useQuizPlanFlag(): boolean {
-  const planFlag = useFlag("quiz_concept_plan");
-  const loopFlag = useFlag(LEARNING_LOOP_FLAG);
-  return planFlag === "on" && loopFlag === "on";
-}
 
-/** The course whose own plan a planned `?course=` arrival also reads, or "".
- *  The load's key carries it, so only a planned home re-reads on a new course. */
-function planCourseFor(planOn: boolean, entry: EntryRequest | undefined): string {
-  return planOn ? entry?.course ?? "" : "";
+/** The course whose own plan a `?course=` arrival also reads, or "". The
+ *  load's key carries it, so the home re-reads on a new course. */
+function planCourseFor(entry: EntryRequest | undefined): string {
+  return entry?.course ?? "";
 }
 
 /**
@@ -233,10 +223,6 @@ export function useQuizHome(
     null,
   );
   const [nonce, setNonce] = useState(0);
-  // Spec §13 A143: the learner model's plan replaces the tier ranking. Read
-  // once per load; while the flags are still loading this is "off", and the
-  // load re-runs when it turns on.
-  const planOn = useQuizPlanFlag();
 
   const refresh = useCallback(() => setNonce(n => n + 1), []);
 
@@ -289,10 +275,11 @@ export function useQuizHome(
   // NUL-delimited so no id or term label can forge a collision. Written as an
   // ESCAPE, never a literal byte: a raw NUL makes git treat the whole file as
   // binary, and this one hid the resume-discovery hook from every diff.
-  const planCourse = planCourseFor(planOn, entry);
+  // Spec §13 A143: the learner model's plan replaces the tier ranking.
+  const planCourse = planCourseFor(entry);
   const key = semester === null || !userId
     ? ""
-    : `${nonce}\u0000${userId}\u0000${semester}\u0000${planOn ? "plan" : ""}\u0000${planCourse}`;
+    : `${nonce}\u0000${userId}\u0000${semester}\u0000${planCourse}`;
   const current = loaded?.key === key ? loaded : null;
   const status: QuizHome["status"] = !key || !current
     ? "loading"
@@ -315,7 +302,7 @@ export function useQuizHome(
             () => ({ total: 0, limit: HISTORY_LIMIT, offset: 0, attempts: [] as AttemptSummary[] }),
           ),
           // A failed plan costs nothing but the plan: the tier ranking stands in.
-          planOn ? getQuizPlan(userId).catch(() => null) : Promise.resolve(null),
+          getQuizPlan(userId).catch(() => null),
           // The arrival's course on its own; a failure leaves the plan above.
           planCourse ? getQuizPlan(userId, planCourse).catch(() => null) : Promise.resolve(null),
         ]);
@@ -347,7 +334,7 @@ export function useQuizHome(
     return () => {
       cancelled = true;
     };
-  }, [key, userId, semester, planOn, planCourse]);
+  }, [key, userId, semester, planCourse]);
 
   const { nodes, edges, courses, attempts, plan, coursePlan } = current ?? EMPTY_LOAD;
   const error = current?.error ?? null;

@@ -150,6 +150,7 @@
   --text-3xl: var(--fs-3xl);
   --text-4xl: var(--fs-4xl);
   --text-5xl: var(--fs-5xl);
+  --text-6xl: var(--fs-6xl);
 
   --radius-xs: var(--r-xs);
   --radius-sm: var(--r-sm);

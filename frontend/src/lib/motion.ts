@@ -84,6 +84,9 @@ export interface MotionPresets {
   scaleIn: MotionPreset;
   /** Height from 0 to its natural height and back: an expand/collapse region. */
   collapse: MotionPreset;
+  /** Width from 0 to its natural width and back: a side panel or column opening
+   *  beside the page (its content keeps its own width, so it slides out, not squeezes). */
+  collapseX: MotionPreset;
   /** `variants` for a staggered list: `container` on the parent, `item` on each child. */
   list: { container: Variants; item: Variants };
   /** A one-shot confirmation of a right (a pulse) or wrong (a shake) answer. */
@@ -125,6 +128,12 @@ function fullMotion(): MotionPresets {
       initial: { height: 0, opacity: 0, overflow: "hidden" },
       animate: { height: "auto", opacity: 1, transitionEnd: { overflow: "visible" } },
       exit: { height: 0, opacity: 0, overflow: "hidden", transition: { duration: D.base, ease: E.inOut } },
+      transition: { duration: D.base, ease: E.inOut },
+    },
+    collapseX: {
+      initial: { width: 0, opacity: 0, overflow: "hidden" },
+      animate: { width: "auto", opacity: 1, transitionEnd: { overflow: "visible" } },
+      exit: { width: 0, opacity: 0, overflow: "hidden", transition: { duration: D.base, ease: E.inOut } },
       transition: { duration: D.base, ease: E.inOut },
     },
     list: {
@@ -173,6 +182,13 @@ function reducedMotion(): MotionPresets {
       animate: { height: "auto", opacity: 1, transitionEnd: { overflow: "visible" } },
       exit: { height: 0, opacity: 0, overflow: "hidden", transition: instant },
       transition: instant,
+    },
+    // No movement: the column appears and goes at once, with a short fade.
+    collapseX: {
+      initial: { opacity: 0 },
+      animate: { opacity: 1 },
+      exit: { opacity: 0, transition: { duration: D.fast } },
+      transition: { duration: D.fast, ease: E.standard },
     },
     list: {
       container: { hidden: {}, shown: {} },

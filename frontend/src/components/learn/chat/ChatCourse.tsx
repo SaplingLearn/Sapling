@@ -1,194 +1,223 @@
 "use client";
-// The course page in the chat-first Tutor (`tutor_chat`): the message box
-// first (ChatHome's head, with the course's own starts under it), then the
-// course's sessions and artifacts on the left and what is ready to learn, what
-// is coming up and its materials on the right. An artifact opens full screen
-// in place of the page: there is no conversation here to keep beside it.
-// Each fact shows once: a ready concept is a tile (so the suggestions do not
-// offer it again), a due review is the sidebar's, the course is the TopBar's.
+// The course page in the chat-first Tutor (design Chat.dc.html, Course page):
+// the course's head, then two columns. On the left the message box with the
+// course's starts under it, the course's sessions and its artifacts; on the
+// right where the student is on the course's concepts, what is coming up and
+// the course's materials. An artifact opens full screen in place of the page:
+// there is no conversation here to keep beside it.
 import React, { useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useUser } from "@/context/UserContext";
 import { carriesSkill, tierWord } from "@/lib/levels";
 import type { EnrolledCourse, LoopGoal } from "@/lib/api";
-import type { GraphEdge, GraphNode } from "@/lib/data";
-import { Icon } from "../../Icon";
+import type { GraphNode } from "@/lib/data";
 import { LoadFailed, meterTier } from "../tutor/TutorPages";
-import { dueWhen, readyConcepts, useCourseUpcoming } from "../tutor/CourseV2";
-import { sessionTitle, shortWhen, type TutorSessionRow } from "../tutor/sessions";
-import { ChatHome } from "./ChatHome";
+import { sessionDay, useCourseUpcoming, weakestStarted, whereYouAre } from "../tutor/course";
+import { sessionTitle, type TutorSessionRow } from "../tutor/sessions";
+import { usePrepare } from "./intents";
+import { MessageBox, Suggestions } from "./MessageBox";
 import { ConceptTile } from "./ConceptTile";
 import { ArtifactPane, ArtifactTile } from "./artifacts/ArtifactPane";
+import { materialCount } from "./artifacts/SessionViews";
 import { courseArtifactsOf, useCourseArtifacts } from "./artifacts/useCourseArtifacts";
 import { useArtifactLinks } from "./artifacts/links";
-import { removeArtifact } from "./artifacts/api";
-import { useFlag } from "@/context/FlagsContext";
-import { sortArtifacts, type Artifact } from "./artifacts/model";
+import { type Artifact, varietyFirst } from "./artifacts/model";
+import { CourseHead } from "./course/CourseHead";
+import { CARD_LINK, CourseCard, CourseNote, CourseRow, CourseRows, CourseSection } from "./course/CourseCard";
+import { ComingUpCard } from "./course/ComingUpCard";
+import { cn } from "@/lib/cn";
+import { TUTOR_GUTTER } from "../tutor/gutter";
+import { useShellAside } from "@/components/ShellAside";
+import { Presence } from "../tutor/Presence";
+import { ArtifactWindow } from "./ArtifactWindow";
 
 export const CHAT_COURSE_COPY = {
+  placeholder: (code: string) => `Start a session in ${code}. What are you working on?`,
+  prepare: (title: string) => `Prepare for ${title}`,
+  weakest: (name: string) => `Start with my weakest: ${name}`,
+  goOver: (file: string) => `Go over ${file.replace(/\.[a-z0-9]+$/i, "")}`,
+  review: "Review what’s due",
+  helpPrepare: (title: string) => `Help me prepare for ${title}`,
   sessions: "Sessions",
-  allSessions: "All sessions",
-  noSessions: "No sessions yet. Type above to start one.",
+  noSessions: (code: string) => `No sessions in ${code} yet. Type above to start the first one.`,
   artifacts: "Artifacts",
   allArtifacts: "All artifacts",
   noArtifacts: "Flashcards, notes, study guides and practice for this course show up here.",
-  ready: "Ready to learn",
-  readyNone: "Concepts appear here as you learn.",
-  comingUp: "Coming up",
-  nothingUp: "Nothing coming up.",
+  where: "Where you are",
+  whereNone: "Concepts appear here as you learn.",
   materials: "Materials",
   upload: "Upload",
   noMaterials: "No material yet.",
-  open: "Open",
 };
 
-/** How many artifact tiles the page shows; the rest are in the pane. */
-const TILES = 4;
+/** How many artifact tiles, sessions and materials the page shows; the rest
+ *  are in the artifacts pane and the sidebar. */
+const TILES = 9;
+const SESSIONS = 6;
+const MATERIALS = 6;
 
-type Material = { id: string; file_name: string; category?: string | null };
+type Material = { id: string; file_name: string; category?: string | null; page_count?: number | null;
+  summary?: string | null; concept_notes?: { name: string; description?: string | null }[] | null };
 
-function Section({ id, title, action, children }: { id: string; title: string; action?: React.ReactNode; children: React.ReactNode }) {
-  return (
-    <section aria-labelledby={id} className="flex flex-col gap-2.5">
-      <div className="flex items-baseline justify-between gap-3">
-        <h2 id={id} className="h-serif m-0 text-xl font-semibold">{title}</h2>
-        {action}
-      </div>
-      {children}
-    </section>
-  );
+/** A material's right-hand meta (design "14 slides"): its counted pages, as
+ *  slides for a slide deck; nothing when the count is unknown. */
+export function materialMeta(m: Material): string | null {
+  return materialCount({ category: m.category ?? null, pages: m.page_count });
+}
+type Start = { id: string; label: string; go: () => void };
+
+/** The design's starts under the box: the next exam, the weakest concept, the
+ *  course's first material that is not its syllabus, and what is due. */
+function courseStarts({ prep, next, weakest, material, review, onStartGoal, onType, onLearn, openMaterial, go }: {
+  prep: ReturnType<typeof usePrepare>;
+  next: { title: string } | null;
+  weakest: { id: string; name: string } | null;
+  material: Material | null;
+  review: string | null;
+  onStartGoal: (topic: string, goal: LoopGoal) => void;
+  onType: (text: string) => void;
+  onLearn: (concept: { id: string; name: string }) => void;
+  openMaterial: (id: string) => void;
+  go: (href: string) => void;
+}): Start[] {
+  const prepare: Start | null = prep ? { id: "prepare", label: CHAT_COURSE_COPY.prepare(prep.title), go: () => onStartGoal(prep.plan.topic, prep.plan.goal) }
+    : next ? { id: "prepare", label: CHAT_COURSE_COPY.prepare(next.title), go: () => onType(CHAT_COURSE_COPY.helpPrepare(next.title)) } : null;
+  return [
+    prepare,
+    weakest ? { id: "concept", label: CHAT_COURSE_COPY.weakest(weakest.name), go: () => onLearn(weakest) } : null,
+    material ? { id: "material", label: CHAT_COURSE_COPY.goOver(material.file_name), go: () => openMaterial(material.id) } : null,
+    review ? { id: "review", label: CHAT_COURSE_COPY.review, go: () => go(review) } : null,
+  ].filter((s): s is Start => s !== null);
 }
 
-const ROW_LINK = "inline-flex items-center gap-1 text-md font-medium text-text-dim hover:text-text";
-const LIST = "m-0 list-none divide-y divide-border overflow-hidden rounded-lg border border-border bg-bg-panel p-0";
-const ROW = "flex w-full items-center gap-2.5 px-4 py-2.5 text-left text-base hover:bg-bg-soft";
-
 export function ChatCourse({
-  course, sessions, concepts, edges, materials, dueCount, libraryHref, busy,
-  onRetrySessions, onRetryMaterials, onRetryConcepts, onOpen, onAll, onLearn, onStartCourse, onStartGoal, onType,
+  course, color, sessions, concepts, materials, dueCount, dueHref, libraryHref, busy, onShowSide,
+  onRetrySessions, onRetryMaterials, onRetryConcepts, onOpen, onLearn, onStartGoal, onType,
 }: {
   course: EnrolledCourse;
+  /** The course's dot colour, as the sidebar paints it. */
+  color: string;
   sessions: TutorSessionRow[];
   concepts: GraphNode[];
-  edges: GraphEdge[];
   materials: Material[] | null;
   dueCount: number | null;
+  /** Where "Review what's due" goes; null when the Study hub is hidden. */
+  dueHref: string | null;
   libraryHref: string | null;
   busy: boolean;
+  /** Shows the hidden sidebar ("Show sessions"); null while it is shown. */
+  onShowSide: (() => void) | null;
   onRetrySessions?: (() => void) | null;
   onRetryMaterials?: (() => void) | null;
   onRetryConcepts?: (() => void) | null;
   onOpen: (row: TutorSessionRow) => void;
-  onAll: () => void;
   onLearn: (concept: { id: string; name: string }) => void;
-  onStartCourse: () => void;
   onStartGoal: (topic: string, goal: LoopGoal) => void;
+  /** What the student typed: starts a session named for it. */
   onType: (text: string) => void;
 }) {
   const { userId } = useUser();
+  const router = useRouter();
   const courseId = course.course_id;
+  const code = course.course_code || course.course_name;
   const [pane, setPane] = useState<{ openId: string | null } | null>(null);
+  const aside = useShellAside();
   const ladder = concepts.some(carriesSkill);
-  const ready = readyConcepts(concepts, edges);
+  const where = whereYouAre(concepts);
+  const weakest = weakestStarted(concepts);
+  const prep = usePrepare(courseId, concepts);
   const upcoming = useCourseUpcoming(courseId);
-  const held = useCourseArtifacts(userId, courseId, true, useFlag("saved_items") === "on");
+  const held = useCourseArtifacts(userId, courseId);
   const links = useArtifactLinks(courseId);
   const mats = materials ?? [];
   const artifacts: Artifact[] = [
     ...courseArtifactsOf(held.data, courseId),
-    ...mats.map((m): Artifact => ({ kind: "material", id: `material:${m.id}`, title: m.file_name, category: m.category ?? null })),
+    ...mats.map((m): Artifact => ({ kind: "material", id: `material:${m.id}`, title: m.file_name, category: m.category ?? null, pages: m.page_count ?? null,
+      summary: m.summary ?? null, concepts: m.concept_notes ?? null })),
   ];
-  const tiles = sortArtifacts(artifacts).filter((a) => a.kind !== "material").slice(0, TILES);
-  const openRow = sessions.find((s) => s.open) ?? null;
-  const openTitle = openRow ? sessionTitle(openRow, course) : null;
+  const tiles = varietyFirst(artifacts.filter((a) => a.kind !== "material"), TILES);
   const word = (score: number | null) => tierWord(meterTier(score, ladder), ladder);
+  const openMaterial = (id: string) => setPane({ openId: `material:${id}` });
 
-  if (pane) {
-    return (
-      <ArtifactPane artifacts={artifacts} label={course.course_code || course.course_name} openId={pane.openId}
-        setOpenId={(id) => setPane({ openId: id })} wide setWide={() => {}} canDock={false} onClose={() => setPane(null)}
-        userId={userId} courseId={courseId} topics={ready.map((c) => c.name)} links={links} word={word}
-        onConcept={(id) => { const c = concepts.find((n) => n.id === id); if (c) onLearn({ id: c.id, name: c.name }); }}
-        onStartMaterial={(title) => onType(title)} failed={held.data?.failed}
-        onMade={(_note, id) => { held.refresh(); if (id) setPane({ openId: id }); }}
-        onDelete={(a) => removeArtifact(userId, a).then(held.refresh)} />
-    );
-  }
+  const paneProps = {
+    artifacts, label: code, openId: pane?.openId ?? null, setOpenId: (id: string | null) => setPane({ openId: id }),
+    onClose: () => setPane(null), userId, courseId, topics: where.map((c) => c.name), links, word,
+    onConcept: (id: string) => { const c = concepts.find((n) => n.id === id); if (c) onLearn({ id: c.id, name: c.name }); },
+    onStartMaterial: (title: string) => onType(title), failed: held.data?.failed,
+    onMade: (_note: string, id?: string) => { held.refresh(); if (id) setPane({ openId: id }); },
+  };
+  // No window beside the page (top nav, phone): the artifact takes the page.
+  if (pane && !aside) return <ArtifactPane {...paneProps} wide setWide={() => {}} canDock={false} />;
+
+  const starts = courseStarts({
+    prep, next: upcoming.items?.[0] ?? null, weakest, material: mats.find((m) => m.category !== "syllabus") ?? null, review: (dueCount ?? 0) > 0 ? dueHref : null,
+    onStartGoal, onType, onLearn, openMaterial, go: (href) => router.push(href),
+  });
 
   return (
-    <ChatHome firstName={null} courseName={course.course_name} courseCode={course.course_code || null}
-      continueTitle={openTitle} startWith={null} dueCount={dueCount} dueHref={null} busy={busy} closesCurrent={openTitle}
-      onContinue={() => { if (openRow) onOpen(openRow); }} onStart={onStartCourse} onStartWith={onLearn}
-      courseId={courseId} nodes={concepts} onStartGoal={onStartGoal} onType={onType}>
-      <div className="mt-10 grid grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)] items-start gap-8 text-left max-md:grid-cols-1" data-testid="chat-course" data-course-id={courseId}>
-        <div className="flex flex-col gap-8">
-          <Section id="chat-course-sessions" title={CHAT_COURSE_COPY.sessions}
-            action={sessions.length > 0 && <button type="button" className={ROW_LINK} onClick={onAll} data-testid="chat-course-sessions-all">{CHAT_COURSE_COPY.allSessions}</button>}>
+    <>
+    {/* An artifact opens in the artifacts window beside the page, which keeps the course page. */}
+    <Presence show={!!pane && !!aside}><ArtifactWindow key="course-artifacts" {...paneProps} /></Presence>
+    <div className="@container flex flex-col" data-testid="chat-course" data-course-id={courseId}>
+      <CourseHead course={course} color={color} onShowSide={onShowSide} />
+      <div className={cn("mx-auto grid w-full max-w-7xl grid-cols-1 items-start gap-5 pt-4 pb-10 @5xl:grid-cols-[minmax(0,1fr)_340px]", TUTOR_GUTTER)}>
+        <div className="flex min-w-0 flex-col gap-6">
+          <div className="flex flex-col gap-2.5">
+            <MessageBox placeholder={CHAT_COURSE_COPY.placeholder(code)} busy={busy} onSend={onType} testId="chat-home-box" />
+            <Suggestions items={starts} disabled={busy} />
+          </div>
+          <CourseSection label={CHAT_COURSE_COPY.sessions} labelId="chat-course-sessions">
             {onRetrySessions ? <LoadFailed testId="chat-course-sessions-error" what="your past sessions" onRetry={onRetrySessions} />
               : sessions.length > 0 ? (
-                <ul className={LIST}>
-                  {sessions.slice(0, 4).map((s) => (
-                    <li key={s.id}>
-                      <button type="button" className={ROW} onClick={() => onOpen(s)} data-testid={`chat-course-session-${s.id}`}>
-                        <span className="min-w-0 flex-1 font-semibold">{sessionTitle(s, course)}</span>
-                        {s.open ? <span className="chip">{CHAT_COURSE_COPY.open}</span> : <span className="text-md text-text-muted">{shortWhen(s.startedAt)}</span>}
-                      </button>
-                    </li>
+                <CourseRows>
+                  {sessions.slice(0, SESSIONS).map((s) => (
+                    <CourseRow key={s.id} name={sessionTitle(s, course)} sub={s.summaryLine} note={sessionDay(s.startedAt)} onClick={() => onOpen(s)}
+                      testId={`chat-course-session-${s.id}`} />
                   ))}
-                </ul>
-              ) : <p className="m-0 text-md text-text-dim">{CHAT_COURSE_COPY.noSessions}</p>}
-          </Section>
-          <Section id="chat-course-artifacts" title={CHAT_COURSE_COPY.artifacts}
-            action={<button type="button" className={ROW_LINK} onClick={() => setPane({ openId: null })} data-testid="chat-course-artifacts-all">{CHAT_COURSE_COPY.allArtifacts}</button>}>
+                </CourseRows>
+              ) : <CourseNote>{CHAT_COURSE_COPY.noSessions(code)}</CourseNote>}
+          </CourseSection>
+          <CourseSection label={CHAT_COURSE_COPY.artifacts} labelId="chat-course-artifacts"
+            action={tiles.length > 0 && (
+              <button type="button" className={CARD_LINK} onClick={() => setPane({ openId: null })} data-testid="chat-course-all-artifacts">
+                {CHAT_COURSE_COPY.allArtifacts}
+              </button>
+            )}>
             {tiles.length > 0 ? (
-              <div className="grid grid-cols-2 gap-2.5" data-testid="chat-course-artifact-tiles">
+              <div className="grid grid-cols-[repeat(auto-fill,minmax(11rem,1fr))] gap-3" data-testid="chat-course-artifact-tiles">
                 {tiles.map((a) => <ArtifactTile key={a.id} a={a} onOpen={() => setPane({ openId: a.id })} />)}
               </div>
-            ) : held.loading ? null : <p className="m-0 text-md text-text-dim">{CHAT_COURSE_COPY.noArtifacts}</p>}
-          </Section>
+            ) : held.loading ? null : <CourseNote>{CHAT_COURSE_COPY.noArtifacts}</CourseNote>}
+          </CourseSection>
         </div>
-        <div className="flex flex-col gap-8">
-          <Section id="chat-course-ready" title={CHAT_COURSE_COPY.ready}>
+        <div className="flex min-w-0 flex-col gap-5">
+          <CourseCard label={CHAT_COURSE_COPY.where} labelId="chat-course-where">
             {onRetryConcepts ? <LoadFailed testId="chat-course-concepts-error" what="your concepts" onRetry={onRetryConcepts} />
-              : ready.length > 0 ? (
+              : where.length > 0 ? (
                 <div className="flex flex-col gap-1.5">
-                  {ready.map((c) => (
+                  {where.map((c) => (
                     <ConceptTile key={c.id} name={c.name} score={c.score} ladder={ladder} onClick={() => onLearn({ id: c.id, name: c.name })}
                       testId={`chat-course-ready-${c.id}`} />
                   ))}
                 </div>
-              ) : <p className="m-0 text-md text-text-dim">{CHAT_COURSE_COPY.readyNone}</p>}
-          </Section>
-          <Section id="chat-course-coming" title={CHAT_COURSE_COPY.comingUp}>
-            {upcoming.failed ? <LoadFailed testId="chat-course-upcoming-error" what="what's coming up" onRetry={upcoming.retry} />
-              : upcoming.items === null ? null : upcoming.items.length > 0 ? (
-                <ul className={LIST}>
-                  {upcoming.items.map((a) => (
-                    <li key={a.id} className="flex items-baseline justify-between gap-3 px-4 py-2.5 text-base" data-testid={`chat-course-due-${a.id}`}>
-                      <span className="min-w-0 flex-1 font-semibold">{a.title}</span>
-                      <span className="text-md text-text-muted">{dueWhen(a.due_date)}</span>
-                    </li>
-                  ))}
-                </ul>
-              ) : <p className="m-0 text-md text-text-dim">{CHAT_COURSE_COPY.nothingUp}</p>}
-          </Section>
-          <Section id="chat-course-materials" title={CHAT_COURSE_COPY.materials}
-            action={libraryHref && <Link href={libraryHref} className={ROW_LINK}><Icon name="up" size={13} /> {CHAT_COURSE_COPY.upload}</Link>}>
+              ) : <CourseNote>{CHAT_COURSE_COPY.whereNone}</CourseNote>}
+          </CourseCard>
+          <ComingUpCard upcoming={upcoming} onPrepare={(title) => onType(CHAT_COURSE_COPY.helpPrepare(title))} />
+          <CourseCard label={CHAT_COURSE_COPY.materials} labelId="chat-course-materials"
+            action={libraryHref && <Link href={libraryHref} className={CARD_LINK} data-testid="chat-course-upload">{CHAT_COURSE_COPY.upload}</Link>}>
             {onRetryMaterials ? <LoadFailed testId="chat-course-materials-error" what="this course's material" onRetry={onRetryMaterials} />
               : materials === null ? null : mats.length > 0 ? (
-                <ul className={LIST}>
-                  {mats.slice(0, 6).map((m) => (
-                    <li key={m.id}>
-                      <button type="button" className={ROW} onClick={() => setPane({ openId: `material:${m.id}` })} data-testid={`chat-course-material-${m.id}`}>
-                        <span className="min-w-0 flex-1 font-semibold break-words">{m.file_name}</span>
-                      </button>
-                    </li>
+                <CourseRows>
+                  {mats.slice(0, MATERIALS).map((m) => (
+                    <CourseRow key={m.id} name={m.file_name} note={materialMeta(m)} onClick={() => openMaterial(m.id)} testId={`chat-course-material-${m.id}`} />
                   ))}
-                </ul>
-              ) : <p className="m-0 text-md text-text-dim">{CHAT_COURSE_COPY.noMaterials}</p>}
-          </Section>
+                </CourseRows>
+              ) : <CourseNote>{CHAT_COURSE_COPY.noMaterials}</CourseNote>}
+          </CourseCard>
         </div>
       </div>
-    </ChatHome>
+    </div>
+    </>
   );
 }

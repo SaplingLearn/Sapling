@@ -48,26 +48,4 @@
   }
 }
 
-/* What the check-in showed. The heading was 15px, between --fs-base and --fs-lg:
-   rounded up a px to --fs-lg. */
-.diagnosisTitle {
-  margin: 0 0 var(--sp-3);
-  font-size: var(--fs-lg);
-}
-
-.status {
-  margin: 0;
-  font-size: var(--fs-md);
-  line-height: 1.5;
-}
-
-.stop {
-  margin: var(--sp-3) 0 0;
-  font-size: var(--fs-md);
-}
-
-.details {
-  margin-top: var(--sp-4);
-}
-
 }

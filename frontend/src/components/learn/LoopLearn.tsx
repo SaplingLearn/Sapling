@@ -11,7 +11,7 @@
 // never as a chat turn (A16). Spec:
 // docs/superpowers/specs/2026-09-26-learning-loop-design.md §9, §11.3; routes:
 // backend/routes/learn_loop.py.
-import { VerdictSlot, holdUntil, nextStepLabel, useVerdictSkill } from "./verdict/VerdictCard";
+import { VerdictSlot, useVerdictSkill } from "./verdict/VerdictCard";
 import { useHintSteps } from "./question/HintLadder";
 import { graphUsesSkill } from "@/lib/levels";
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
@@ -20,7 +20,9 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 
 import { FullHeightScreen } from "../FullHeightScreen";
 import { DisclaimerModal } from "../DisclaimerModal";
-import { ChatPanel, type ChatMsg } from "../chat/ChatPanel";
+import { ChatIndent, ChatPanel, type ChatMsg } from "../chat/ChatPanel";
+import { Icon } from "../Icon";
+import { cn } from "@/lib/cn";
 import { useToast } from "../ToastProvider";
 import { useUser } from "@/context/UserContext";
 import { useIsMobile } from "@/lib/useIsMobile";
@@ -41,7 +43,6 @@ import {
   nextLoopProbe,
   postLoopAttempt,
   postLoopSelfExplain,
-  reportCheckItem,
   requestLoopHint,
   requestLoopHintTurn,
   resumeSession,
@@ -50,7 +51,6 @@ import {
   streamLoopChat,
   streamLoopCheckAnswer,
   streamLoopPrequestionAnswer,
-  submitLoopRating,
   type EnrolledCourse,
   type LoopCheckAnswer,
   type LoopCheckItem,
@@ -58,20 +58,16 @@ import {
   type LoopGoal,
   type LoopGoalProgress,
   type LoopDiagnosis,
-  type LoopLearnerState,
   type LoopLearningScope,
   type LoopOpenSession,
   type LoopPendingGrade,
   type LoopPhase,
   type LoopPlanConcept,
-  type LoopPlanPrereqEdge,
   type LoopPlanStarting,
   type LoopPrequestion,
   type LoopPrequestionGuess,
   type LoopProbeItem,
   type LoopProbeAnswerResult,
-  type LoopRating,
-  type LoopReportReason,
   type LoopSelfExplain,
   type LoopSessionStatus,
   type LoopTurnResult,
@@ -79,35 +75,35 @@ import {
 } from "@/lib/api";
 import { useFlag } from "@/context/FlagsContext";
 import { useStudyNavShown } from "../useRetentionNav";
+import { LOOP_ANSWER_MAX } from "@/lib/inputLimits";
 import { forgetEndedSession, noteLearningSession, useFeedbackHold } from "@/lib/feedbackPacing";
 import { type DwellArm, dwellArm, useHypercorrectionDwell } from "@/lib/hypercorrectionDwell";
 import { checkIsOpen, hintTurnEvents, initialLoopState, isGradedTurn, reduceLoopEvent } from "./loopState";
 import { hasDeepLink, readDeepLink, useMilestoneLink } from "./deepLink";
 import styles from "./LoopLearn.module.css";
-import { GoalEditor, GoalProgressNote, ScopeSummary } from "./LearningScope";
+import { GoalEditor, ScopeSummary } from "./LearningScope";
 import { CrisisSupportCard, useCrisisSupport } from "../safety/CrisisSupportCard";
 import { crisisSupportIn, crisisSupportInError, takeNoteCardShown, type CrisisSupport } from "@/lib/crisisSupport";
 import { PrequestionCard, renderGuess } from "./PrequestionCard";
 import { SelfExplainCard } from "./SelfExplainCard";
 import { useRetentionDue } from "@/context/RetentionDueContext";
-import { Icon } from "../Icon";
 import { TutorSidebar } from "./tutor/TutorSidebar";
-import { LoadFailed, TutorAllSessions, type SessionFilter } from "./tutor/TutorPages";
-import { CourseChatSlot, HomeSlot, RailSlot, useChatShell } from "./chat/ChatSlots";
-import type { PanelConcept } from "./tutor/SessionPanel";
+import { HomeSlot, RailSlot, useSessionArtifacts, type PanelConcept } from "./chat/ChatSlots";
+import { ShowSessions } from "./chat/ChatHome";
+import { ArtifactCard } from "./chat/artifacts/ArtifactCard";
+import { ChatCourse } from "./chat/ChatCourse";
 import { SessionMap } from "./tutor/SessionMap";
-import { PhaseStepper, stepOf } from "./tutor/PhaseStepper";
+import { PhaseStepper } from "./tutor/PhaseStepper";
 import { TutorDrawer } from "./tutor/TutorDrawer";
-import { ChangeFade } from "./tutor/ChangeFade";
+import { ChangeFade, Presence, SideSlide } from "./tutor/ChangeFade";
 import { useTutorLayout } from "./tutor/useTutorLayout";
+import { answerLine, poseRow, useAnsweredChecks, useAnsweredProbes, useTypedAnswerFocus, type AnsweredProbe } from "./tutor/answered";
 import { useTutorCourses, useTutorLists } from "./tutor/useTutorLists";
 import { useSessionEdits } from "./tutor/useSessionEdits";
-import { SidebarGlyph } from "./tutor/TutorIcons";
-import { listedOpenTitle, mergeSessions, sessionTitle, sessionToLeave, type TutorSessionRow } from "./tutor/sessions";
+import { courseColor, mergeSessions, sessionToLeave, type TutorSessionRow } from "./tutor/sessions";
 import tutorStyles from "./tutor/tutor.module.css";
 import { CenteredCard } from "./CenteredCard";
 import { ClosePanel } from "./ClosePanel";
-import { RatingPrompt } from "./RatingPrompt";
 import { claimWrapUpAsk, useWrapUpAsk } from "./WrapUpRating";
 import { checkMeFailure, checkMeNote, FEEDBACK_PENDING_COPY } from "./checkNote";
 import { TeachActions } from "./TeachActions";
@@ -115,125 +111,26 @@ import { SESSION_CLOSED_DETAIL, sessionRefusal } from "./sessionErrors";
 import { withPlanHistory } from "./loopHistory";
 import { dropInterruptedTurn } from "./chatRetry";
 import { modalOpen } from "./modalOpen";
-import { LOOP_GOAL_MAX_TARGETS, LOOP_GOAL_TEXT_MAX, hintDenial, type Draft, type HintView } from "./loopShared";
-import { ProbePanel } from "./ProbePanel";
-import { PlanSlot, goalLocked } from "./plan/PlanV2";
-import { useSaveAction } from "./tutor/saved";
+import { LOOP_GOAL_MAX_TARGETS, LOOP_GOAL_TEXT_MAX, OPEN_QUESTION_ID, hintDenial, type Draft, type HintView } from "./loopShared";
+import { ProbeCard, ProbePanel } from "./ProbePanel";
+import { PlanV2, goalLocked } from "./plan/PlanV2";
 import { CheckCard } from "./CheckCard";
 import { LoopNotices } from "./LoopNotices";
 import { ReadOnlyTranscript } from "./ReadOnlyTranscript";
 import {
-  conceptAt, conceptGoal, currentConcept, dueLink, findRow, isOpenPhase, linkGoal, nextAfterVerdict, panelPlanOf, learnProgressOf,
-  tutorTopTitle, useCourseSub,
+  conceptAt, conceptGoal, currentConcept, dueLink, findRow, isOpenPhase, linkGoal, panelPlanOf, learnProgressOf,
+  tutorTopTitle,
   weakestConcept, type ApprovedPlan,
 } from "./tutor/sessionView";
+import { TUTOR_GUTTER } from "./tutor/gutter";
+import { PlanPills } from "./tutor/PlanPills";
 
-// ── Copy ─────────────────────────────────────────────────────────────────
-const PROBE_UNAVAILABLE_COPY = "Couldn't grade that one — here's another.";
-const PROBE_REFUSED_COPY = "Answer in your own words — that read as instructions to the grader.";
-const CLOSED_ELSEWHERE_COPY = "This session was closed — start a new one to keep learning.";
-/** K26: a request the session's phase refused (another tab or device moved it). */
-const MOVED_ELSEWHERE_COPY = "This session moved on in another tab — here's where it is now.";
-const CONTINUE_MESSAGE = "Let's continue.";
-// spec §13 A113 (#695): the check card's "Report this question" went through
-const REPORTED_COPY = "Thanks — that question is reported and won't be shown to you again. Use Check me for another.";
-const WITHDRAWN_DETAIL = "check item withdrawn";
-// spec §13 A139: a self-explanation reply was saved (a polite live region)
-const SELF_EXPLAIN_SAVED_COPY = "Saved — thanks.";
-/** Spec §13 A138: the composer's placeholder while the guess card is open. */
-const PREQUESTION_COMPOSER_COPY ="Answer the question above first, or choose “No idea”.";
-/** K06: a chat while a check is open only re-poses it (never graded, no reply), so the check's card is the way to answer. */
-const CHECK_OPEN_COMPOSER_COPY = "Answer the question above, ask for a hint, or choose “I don't know”.";
-/** routes/learn_loop.py: the prompt was superseded (a later turn closed it). */
-const SELF_EXPLAIN_GONE_DETAIL = "no open self-explanation prompt";
-
-
-/** 409s from POST /close while a claim is live (A60): the student retries. */
-const CLOSE_RETRY_COPY: Record<string, string> = {
-  "a check is being graded; close again in a moment": "A check is still being graded — close again in a moment.",
-  "session close in progress": "This session is already closing — try again in a moment.",
-};
-/** routes/learn_loop.py `_ALREADY_GRADED`: the submission was graded (maybe by an earlier request). */
-const ALREADY_GRADED_DETAIL = "already graded";
-/** POST /check/answer(/stream) 409s (#866 A1/A2): the check this answer was for
- *  is closed and nothing was recorded (a late grade found it moved past, or the
- *  store refused the saved grade for good); the server's next step is another
- *  check, so the client selects one (/check/next). */
-const CHECK_CLOSED_COPY: Record<string, string> = {
-  "This check was closed while your answer was graded. Select another check to continue.":
-    "That check closed while your answer was being graded, so nothing was recorded.",
-  "This answer could not be recorded. Select another check to continue.":
-    "Your answer to that check couldn't be recorded.",
-};
-/** What to tell the student when a submission's error is one of those 409s, else null. */
-function checkClosedCopy(submission: boolean, status: number | undefined, detail: string | undefined): string | null {
-  if (!submission || status !== 409 || !detail) return null;
-  return CHECK_CLOSED_COPY[detail] ?? null;
-}
-/** setTimeout's ceiling (2^31 − 1 ms): a later reset time is never armed early. */
-const MAX_TIMER_MS = 2_147_483_647;
-
-const TEACHING: readonly LoopPhase[] = ["teach", "check", "feedback"];
-
-
-let msgSeq = 0;
-const msgId = (prefix: string) => `${prefix}-${Date.now()}-${++msgSeq}`;
-const asMsg = (role: "user" | "assistant", content: string, extra?: Partial<ChatMsg>): ChatMsg => ({
-  id: msgId(role), role, content, ...extra,
-});
-/** W4.3: calm grounded chrome only when the server says passages were in the prompt. */
-const groundedExtra = (res: { materials_grounded?: boolean }): Partial<ChatMsg> =>
-  res.materials_grounded ? { materialsGrounded: true } : {};
-const toChat = (rows: { id: string; role: string; content: string }[] | undefined): ChatMsg[] =>
-  (rows ?? [])
-    .filter((m) => m.role === "user" || m.role === "assistant")
-    .map((m) => ({ id: m.id, role: m.role as "user" | "assistant", content: m.content }));
-const EMPTY_DRAFT: Draft = { answer: "", option: "", reason: "", confidence: null };
-
-/** The answer fields a draft submits: `confidence` only when chosen (A127).
- *  W2.3's optional "show your reasoning" box was cut in the Tutor redesign:
- *  a free answer is the answer alone. */
-function draftAnswer(draft: Draft, format: string): LoopCheckAnswer {
-  const a: LoopCheckAnswer = format === "mc_reason"
-    ? { option: draft.option, reason: draft.reason, idk: false }
-    : { answer: draft.answer, idk: false };
-  return draft.confidence ? { ...a, confidence: draft.confidence } : a;
-}
-/** The Tutor's main column: a session (T4–T15), the Tutor home (T1), a course
- *  page (T2), every session (T3), or the home's goal editor before a start (K30). */
-type TutorView = "session" | "home" | "course" | "all" | "goal";
-
-
-/** The phase GET /status reports for a document, in the UI's vocabulary. */
-const statusPhase = (st: LoopSessionStatus) => (st.loop_phase === "teach" ? st.phase : st.loop_phase);
-
-// ── Keyboard focus (spec §13 A135) ────────────────────────────────────────
-// Every focus move runs in a layout effect, synchronously with the commit that
-// shows the new content. A passive effect could still be pending when the next
-// input event arrives; React then flushes it inside that event, and the focus
-// change it makes dispatches a nested event that restores the controlled field
-// before its new value has rendered.
-/** Where focus goes once an action settles without new content of its own (see
- *  `focusAfter` in LoopLearn): after an answer (Continue, else the card's
- *  answer, else Check me), after a tutor turn (the chat composer), after Check
- *  me found nothing (Check me), after the plan is approved ("Start with …", else
- *  the composer), and after a check-in answer that left the item up (its answer). */
-type FocusAfter = "answered" | "turn" | "check-me" | "teaching" | "probe-answer";
-
-/** True when any flag is set: the screen's busy and visibility unions. */
-const anyOf = (...flags: boolean[]): boolean => flags.some(Boolean);
-/** True when every flag is set. */
-const allOf = (...flags: boolean[]): boolean => flags.every(Boolean);
-
-/** The current concept's belief as a state hook only (data-* for the E2E
- *  lanes and tests, docs/frontend-testids.md): the redesign removed the
- *  visible learner chip, which restated the concept and its band. */
-function LearnerStateHook({ learner }: { learner: LoopLearnerState | undefined }) {
-  return (
-    <span hidden data-testid="loop-learner-state" data-node-id={learner?.node_id ?? ""}
-      data-p-known={learner ? String(learner.p_known) : ""} data-band={learner?.band ?? ""} />
-  );
-}
+import {
+  ALREADY_GRADED_DETAIL, CHAT_NOTE, CLOSED_ELSEWHERE_COPY, CLOSE_RETRY_COPY, CONTINUE_MESSAGE, EMPTY_DRAFT, EXPLAIN_AGAIN_MESSAGE,
+  LearnerStateHook, MAX_TIMER_MS, MOVED_ELSEWHERE_COPY, PREQUESTION_COMPOSER_COPY, PROBE_REFUSED_COPY, PROBE_UNAVAILABLE_COPY,
+  SELF_EXPLAIN_GONE_DETAIL, SELF_EXPLAIN_SAVED_COPY, TEACHING, allOf, anyOf, asMsg, checkClosedCopy, draftAnswer, groundedExtra,
+  statusPhase, toChat, type FocusAfter, type TutorView,
+} from "./loopLearnParts";
 
 export function LoopLearn() {
   const { userId } = useUser();
@@ -249,8 +146,6 @@ export function LoopLearn() {
   const router = useRouter();
   const pathname = usePathname();
   const isMobile = useIsMobile();
-  // spec §13 A113 (#695): "Report this question" on the check card
-  const reportsOn = useFlag("item_reports") === "on";
   const [state, dispatch] = useReducer(reduceLoopEvent, undefined, initialLoopState);
   const [deepLink] = useState(() => readDeepLink(searchParams));
 
@@ -258,12 +153,9 @@ export function LoopLearn() {
   // the tutor sidebar, the session panel, and the sessions they list.
   const [view, setView] = useState<TutorView>("session");
   const [courseView, setCourseView] = useState<string | null>(null);
-  const [milestoneId, setMilestoneId] = useState<string | null>(null); // `milestones`: the course view's milestone
-  const [setupOpen, setSetupOpen] = useState(false); // `course_setup`: the course view's setup
-  const [ungraded, setUngraded] = useState(false); // `just_ask`: the session grades nothing (no Check me)
+  const [ungraded, setUngraded] = useState(false); // "Just ask": the session grades nothing (no Check me)
   const [sideQuery, setSideQuery] = useState("");
-  const [allQuery, setAllQuery] = useState("");
-  const [allFilter, setAllFilter] = useState<SessionFilter>("all");
+  const [paneOpenId, setPaneOpenId] = useState<string | null>(null); // the artifact open in the session's pane
   const { courseIds: dueCourseIds } = useRetentionDue();
   // A link to a page a `hide_*` flag hides would only land on the dashboard
   // (NavFeatureGate): with Study or the Library hidden, those links are not shown.
@@ -274,9 +166,7 @@ export function LoopLearn() {
   // The map is the dashboard's graph (the Tree page and hide_tree are gone, #950).
   const treeVisible = true;
   const quizVisible = useFlag("hide_quiz") !== "on";
-  const chat = useChatShell(); // `tutor_chat`, the chat-first Tutor: learn/chat/ChatSlots.tsx
   // tutor: this screen is Tutor; hide_tutor would not render LoopLearn
-  const handoffVisibility = { study: studyVisible, tutor: true, quiz: quizVisible, tree: treeVisible };
   // A session picked in another course: resumed once that course's sessions list.
   const pendingResume = useRef<string | null>(null);
 
@@ -288,7 +178,6 @@ export function LoopLearn() {
   const [openComplete, setOpenComplete] = useState(true); // K29: it lists every open session
   const [sessionsError, setSessionsError] = useState(false);
   const [sessionId, setSessionId] = useState<string | null>(null);
-  const saveAction = useSaveAction(sessionId); // `saved_items`: Save under each tutor reply
   const [readOnly, setReadOnly] = useState<{ id: string; topic: string; messages: ChatMsg[] } | null>(null);
   const [starting, setStarting] = useState(false);
   // A route the current view is waiting on failed (not a budget pause): the
@@ -320,11 +209,9 @@ export function LoopLearn() {
   // Probe
   const [probeItem, setProbeItem] = useState<LoopProbeItem | null>(null);
   const [probeDraft, setProbeDraft] = useState<Draft>(EMPTY_DRAFT);
-  const [probeReference, setProbeReference] = useState<string | null>(null);
   const [probeNote, setProbeNote] = useState<string | null>(null);
   const [probeCount, setProbeCount] = useState(0);
   const [probeBusy, setProbeBusy] = useState(false);
-  const [probeFinished, setProbeFinished] = useState(false); // the last answer ended the probe
   // A26: the course has no check items — or (A128) none YET: the student's upload is being drafted
   const [noCheckItems, setNoCheckItems] = useState<"none" | "preparing" | null>(null);
   // A128: this session's course materials could not be retrieved (served once per session)
@@ -333,12 +220,10 @@ export function LoopLearn() {
   // Plan
   const [plan, setPlan] = useState<LoopPlanConcept[] | null>(null);
   // W3.1: GET /plan prereq pairs — kept through approve for SessionPanel
-  const [planPrereqEdges, setPlanPrereqEdges] = useState<LoopPlanPrereqEdge[]>([]);
-  const [planStarting, setPlanStarting] = useState<LoopPlanStarting[]>([]); // plan_v2
+  const [planStarting, setPlanStarting] = useState<LoopPlanStarting[]>([]); 
   const [planBusy, setPlanBusy] = useState(false);
   const [planLoading, setPlanLoading] = useState(false);
   const [planGoalVersion, setPlanGoalVersion] = useState<number | undefined>(undefined);
-  const [planJustApproved, setPlanJustApproved] = useState(false);
   // The approved plan as GET /status reports it: the session panel's list after a reload
   const [approvedPlan, setApprovedPlan] = useState<ApprovedPlan | null>(null);
 
@@ -355,9 +240,8 @@ export function LoopLearn() {
   const [feedbackPending, setFeedbackPending] = useState(false);
   const [pendingGrade, setPendingGrade] = useState<LoopPendingGrade | null>(null);
   // PKG-14: the session a graded check asked to rate (done.ask_rating); one click hides it
-  const [askRating, setAskRating] = useState<string | null>(null);
   // Wireframe T9: the last graded check's verdict, shown over the feedback turn
-  const [verdict, setVerdict] = useState<{ verdict: string; nodeId: string | null; credit?: LoopTurnResult["credit"]; reasons?: LoopTurnResult["credit_reasons"]; holdUntil?: number | null } | null>(null);
+  const [verdict, setVerdict] = useState<{ verdict: string; nodeId: string | null; credit?: LoopTurnResult["credit"]; reasons?: LoopTurnResult["credit_reasons"]; correctOption?: string | null } | null>(null);
   // W2.5: ms Continue / probe Next holds after high-confidence wrong (server-scaled)
   const [feedbackDwellMs, setFeedbackDwellMs] = useState<DwellArm>(null);
   const hypercorrectionHold = useHypercorrectionDwell(feedbackDwellMs);
@@ -413,11 +297,10 @@ export function LoopLearn() {
   const rootRef = useRef<HTMLDivElement>(null);
   // The sidebar and the session panel: collapse when the conversation would
   // be too narrow, keep the student's own Show/Hide, return focus (U5, F6).
-  const layout = useTutorLayout(rootRef, isMobile, allOf(view === "session", !!sessionId, !readOnly), chat.panelW);
+  const layout = useTutorLayout(rootRef, isMobile, allOf(view === "session", !!sessionId, !readOnly));
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const continueRef = useRef<HTMLButtonElement>(null);
   const checkMeRef = useRef<HTMLButtonElement>(null);
-  const teachStartRef = useRef<HTMLButtonElement>(null);
   // spec §13 A139: the reply box of a "why" prompt that replaced the Continue row
   const selfExplainRef = useRef<HTMLTextAreaElement>(null);
   const invalidateHint = useCallback(() => {
@@ -488,9 +371,9 @@ export function LoopLearn() {
   const paused = state.budgetPause;
   const item = state.item;
   const hintLadder = useHintSteps(item);
-  const verdictV2 = useFlag("verdict_v2") === "on"; // Tutor redesign phase 4
-  const planV2 = useFlag("plan_v2") === "on"; // the plan's own Change goal replaces the header's
   const verdictSkill = useVerdictSkill();
+  const answeredChecks = useAnsweredChecks<NonNullable<typeof verdict>>();
+  const answeredProbes = useAnsweredProbes();
   const checkOpen = checkIsOpen(state);
   const exhaustedPracticeAttempt = practiceUnavailable.some((id) => goalProgress?.attempted_node_ids.includes(id));
 
@@ -588,7 +471,7 @@ export function LoopLearn() {
   /** Apply GET /status: the phase, and the open item's pose or none. */
   const applyStatus = useCallback((sid: string, st: LoopSessionStatus) => {
     invalidateHint();
-    applyLearningScope(st); setUngraded(st.ungraded === true); // a resumed `just_ask` session stays ungraded
+    applyLearningScope(st); setUngraded(st.ungraded === true); // a resumed "Just ask" session stays ungraded
     if (st.approved_plan) setApprovedPlan(st.approved_plan);
     if (st.practiced_node_ids) dispatch({ type: "practiced", nodeIds: st.practiced_node_ids }); // W3.2
     setPendingGrade(st.pending_grade ?? null);
@@ -626,6 +509,8 @@ export function LoopLearn() {
     streamAbort.current?.abort();
     streamAbort.current = null;
     dispatch({ type: "reset" });
+    answeredChecks.clear();
+    answeredProbes.clear();
     setReadOnly(null);
     setGoal(null);
     setGoalProgress(null);
@@ -642,16 +527,12 @@ export function LoopLearn() {
     setStartCrisis(null);
     setProbeItem(null);
     setProbeDraft(EMPTY_DRAFT);
-    setProbeReference(null);
     setProbeNote(null);
     setProbeCount(0);
     setProbeBusy(false);
-    setProbeFinished(false);
     setNoCheckItems(null);
     setMaterialsNote(false);
     setPlan(null);
-    setPlanPrereqEdges([]);
-    setPlanJustApproved(false);
     setApprovedPlan(null);
     setPlanGoalVersion(undefined);
     setPlanBusy(false);
@@ -666,7 +547,6 @@ export function LoopLearn() {
     setCheckBusy(false);
     setFeedbackPending(false);
     setPendingGrade(null);
-    setAskRating(null);
     setVerdict(null);
     setPrequestion(null);
     setPrequestionBusy(false);
@@ -677,14 +557,13 @@ export function LoopLearn() {
     setCloseBusy(false);
     setCloseNote(null);
     countedAttempt.current = null;
-  }, [invalidateHint]);
+  }, [invalidateHint, answeredChecks, answeredProbes]);
 
   const loadPlan = useCallback(async (sid: string, g: number) => {
     if (g !== gen.current) return;
     setPlanLoading(true);
     setLoadError(null);
     setPlan(null);
-    setPlanPrereqEdges([]);
     setPlanStarting([]);
     setPlanGoalVersion(undefined);
     try {
@@ -695,7 +574,6 @@ export function LoopLearn() {
       setScopeError(false);
       setPlanGoalVersion(r.goal_version);
       setPlan(r.concepts ?? []);
-      setPlanPrereqEdges(r.prereq_edges ?? []);
       setPlanStarting(r.starting ?? []);
       if (r.phase) dispatch({ type: "phase", phase: r.phase }); // an empty plan teaches at once
     } catch (err) {
@@ -715,7 +593,6 @@ export function LoopLearn() {
       const r = await nextLoopProbe(sid, userId);
       if (g !== gen.current) return;
       applyLearningScope(r);
-      setProbeReference(null);
       if (r.done) {
         setPendingGrade(null);
         setProbeItem(null);
@@ -897,7 +774,7 @@ export function LoopLearn() {
       // K05/K30: a session on chosen concepts starts on them (StartSessionBody.goal)
       const r = await startLoopSession(userId, courseId, title, mode, goal, fromNoteId, !!ask);
       if (g !== gen.current || !adoptStarted(r, cardShown)) return;
-      setUngraded(!!ask); // `just_ask` (ungraded chat) skips the check-in: it teaches from the first message
+      setUngraded(!!ask); // "Just ask" (ungraded chat) skips the check-in: it teaches from the first message
       if (ask) dispatch({ type: "phase", phase: "teach" }); else await nextProbe(r.session_id, g);
       if (g !== gen.current) return;
       // the first /probe/next materialised the session row: list it
@@ -1030,40 +907,23 @@ export function LoopLearn() {
   // T3), a course page's material (read once, when one first opens) and the
   // reviews due — each read failure shown as one, with a retry (F11).
   const lists = useTutorLists({
-    userId, sessionId, sessionClosed: state.phase === "close", wantMaterials: chat.wantMaterials(view), studyVisible,
+    userId, sessionId, sessionClosed: state.phase === "close", studyVisible,
   });
   const sessionRows = useMemo(
     () => mergeSessions(lists.recent, openSessions, courseId, openComplete), [lists.recent, openSessions, courseId, openComplete],
   );
-  // K31: rename and delete, from every session's list; a deleted session on
-  // screen (or read-only) is let go of, so nothing of it stays behind the list
-  const edits = useSessionEdits({
-    userId, toast, renameRecent: lists.renameRecent, dropRecent: lists.dropRecent, setOpenSessions,
-    onDeleted: useCallback((id: string) => {
-      if (id !== sessionRef.current && id !== readOnly?.id) return;
-      ++gen.current;
-      clearSessionView();
-      setSessionId(null);
-      sessionRef.current = null;
-    }, [readOnly, clearSessionView]),
-  });
-
+  /** Let go of the session on screen (its turns, its id). */
+  const letGo = () => { ++gen.current; clearSessionView(); setSessionId(null); sessionRef.current = null; };
+  // K31: rename and delete a recent; deleting the one on screen lets go of it and goes home.
+  const edits = useSessionEdits({ userId, toast, lists, setOpenSessions,
+    onDeleted: (id) => { if (id === sessionRef.current || id === readOnly?.id) { letGo(); setView("home"); } } });
   /** Show another course: its sessions load (and an open one resumes) behind the page. */
-  const switchCourse = (v: string) => {
-    if (v === courseId) return;
-    ++gen.current;
-    clearSessionView();
-    setSessionId(null);
-    sessionRef.current = null;
-    setOpenSessions(null);
-    setCourseId(v);
-  };
+  const switchCourse = (v: string) => { if (v !== courseId) { letGo(); setOpenSessions(null); setCourseId(v); } };
   const { closeDrawer } = layout;
   const showHome = () => { setView("home"); closeDrawer(); };
-  /** A course's page, or (`milestones`) one of its milestones' pages. */
-  const showCourse = (id: string, milestone: string | null = null) => { switchCourse(id); setCourseView(id); setMilestoneId(milestone); setSetupOpen(false); setView("course"); closeDrawer(); };
+  /** A course's page (a milestone link opens its course). */
+  const showCourse = (id: string) => { switchCourse(id); setCourseView(id); setView("course"); closeDrawer(); };
   useMilestoneLink(deepLink, courses, showCourse);
-  const showAll = () => { setView("all"); closeDrawer(); };
   /** A listed session: an open one resumes; a wrapped-up one opens read-only (T14). */
   const openRow = (row: TutorSessionRow) => {
     setView("session");
@@ -1093,15 +953,12 @@ export function LoopLearn() {
     return newSession({ closeCurrent: true, topic: opts.topic, mode: deepLink.mode, goal: opts.goal, ask: opts.ask });
   };
   const retryStart = () => newSession(lastStart.current);
-  /** K30: the home's "Set a goal" sets it before anything starts or is posed. */
-  const showStartGoal = () => { setStartGoal(null); setGoalError(null); setView("goal"); };
 
   // ── Probe ──────────────────────────────────────────────────────────────
   /** After a graded answer: the probe's last answer already moved the session
    *  to `plan` (a /probe/next now would 409), otherwise the next item. */
   const advanceProbe = async (done: boolean, g: number) => {
     if (!sessionId || hypercorrectionHold) return;
-    setProbeReference(null);
     setFeedbackDwellMs(null);
     if (done) {
       setProbeItem(null);
@@ -1118,12 +975,7 @@ export function LoopLearn() {
       setPendingGrade(null);
       void refreshGraph();
       setProbeCount((n) => n + 1);
-      if (r.probe_done) setProbeFinished(true);
-      if (r.reference_answer) {
-        setProbeReference(r.reference_answer);
-        setFeedbackDwellMs(dwellArm(r.feedback_dwell_ms));
-        return;
-      }
+      // no right or wrong during the check-in (Chat.dc.html): on to the next
       await advanceProbe(r.probe_done, g);
       return;
     }
@@ -1135,19 +987,27 @@ export function LoopLearn() {
     if (sessionId) await nextProbe(sessionId, g);
   };
 
-  const submitProbe = async (idk: boolean) => {
+  /** A check-in answer: the card's pick, or (`typed`) a written one sent from the composer. */
+  const submitProbe = async (idk: boolean, typed?: string) => {
     if (!sessionId || !probeItem || probeBusy || pendingGrade) return;
     focusAfter.current = "probe-answer"; // a new item, the answer or the plan takes focus first
     ++turnEpoch.current;
     const g = gen.current;
     // an idk states no confidence (spec §13 A127)
-    const a: LoopCheckAnswer = idk ? { idk: true } : draftAnswer(probeDraft, probeItem.format);
+    const draft = typed === undefined ? probeDraft : { ...probeDraft, answer: typed };
+    const a: LoopCheckAnswer = idk ? { idk: true } : draftAnswer(draft, probeItem.format);
+    // once answered, the card stays in the log after the row it followed, then the answer's bubble
+    const asked = { anchor: messages[messages.length - 1]?.id ?? null, item: probeItem, draft, number: probeCount + 1 };
     setProbeBusy(true);
     setProbeNote(null);
     try {
       const r = await answerLoopProbe(sessionId, userId, probeItem.question_hash, a);
       if (g !== gen.current) return;
       if (interceptCrisis(r)) { setProbeDraft(EMPTY_DRAFT); return; } // still posed, ungraded
+      if (r.graded) {
+        answeredProbes.add(asked);
+        setMessages((prev) => [...prev, asMsg("user", answerLine(asked.item, draft, idk))]);
+      }
       await applyProbeAnswer(r, g);
     } catch (err) {
       if (g === gen.current) {
@@ -1182,12 +1042,9 @@ export function LoopLearn() {
       setGoalEditor(false);
       setProbeItem(null);
       setProbeDraft(EMPTY_DRAFT);
-      setProbeReference(null);
       setProbeCount(0);
-      setProbeFinished(false);
       setNoCheckItems(null);
       setPlan(null);
-      setPlanPrereqEdges([]);
       setPlanGoalVersion(undefined);
       setLoadError(null);
       dispatch({ type: "phase", phase: response.phase });
@@ -1236,12 +1093,13 @@ export function LoopLearn() {
         : await approveLoopPlan(sessionId, userId, ids, planGoalVersion);
       if (g === gen.current) {
         dispatch({ type: "phase", phase: r.phase });
-        setPlanJustApproved(true);
         // the panel and the phase line follow the approved order from its first concept
         setApprovedPlan({ concepts: plan, cursor: 0 });
         setGoalProgress((current) => current?.status === "continue_available" ? null : current);
-        // spec §13 A138: the first segment opens on its ungraded guess
+        // spec §13 A138: the first segment opens on its ungraded guess; with
+        // none, the tutor starts teaching the plan's first concept at once
         showPrequestion(r.prequestion);
+        if (!r.prequestion?.question_hash && plan[0]) send(`Teach me about ${plan[0].concept_name}.`);
       }
     } catch (err) {
       if (g !== gen.current) return;
@@ -1251,7 +1109,6 @@ export function LoopLearn() {
       if (g !== gen.current) return;
       if (stale) {
         setPlan(null);
-        setPlanPrereqEdges([]);
         setLoadError("plan");
         await retryLearningScope();
       }
@@ -1281,7 +1138,7 @@ export function LoopLearn() {
    *  the budget. */
   const applyServedTurn = useCallback((
     res: LoopTurnResult,
-    { submission, sid, streamed, hardSeen }: { submission: boolean; sid: string | null; streamed: string; hardSeen: boolean },
+    { submission, streamed, hardSeen }: { submission: boolean; streamed: string; hardSeen: boolean },
   ) => {
     // done.reply is always the final, leak-stripped text (A46) — never the tokens
     const text = res.reply ?? streamed;
@@ -1293,7 +1150,7 @@ export function LoopLearn() {
     if (res.replayed) return;
     if (res.approved_plan) setApprovedPlan(res.approved_plan); // K08: the server moved the plan's cursor
     if (submission && res.graded) {
-      setVerdict(res.verdict ? { verdict: res.verdict, nodeId: res.learner_state?.[0]?.node_id ?? state.focusNodeId, credit: res.credit, reasons: res.credit_reasons, holdUntil: holdUntil(res.feedback_dwell_ms) } : null);
+      setVerdict(res.verdict ? { verdict: res.verdict, nodeId: res.learner_state?.[0]?.node_id ?? state.focusNodeId, credit: res.credit, reasons: res.credit_reasons, correctOption: res.correct_option ?? null } : null);
       setFeedbackDwellMs(dwellArm(res.feedback_dwell_ms));
       setPendingGrade(null);
       // graded — correct, not yet, idk, or a refusal the server graded as idk:
@@ -1302,7 +1159,6 @@ export function LoopLearn() {
       setAttempt(EMPTY_DRAFT);
       setHint(null);
     }
-    if (submission && res.ask_rating && sid) setAskRating(sid);
     if (res.materials_unavailable) setMaterialsNote(true); // A128: the server sends it once per session
     if (res.phase) dispatch({ type: "phase", phase: res.phase });
     setFeedbackPending(false); // only a successful done means feedback was served
@@ -1445,7 +1301,7 @@ export function LoopLearn() {
         setCheckNote(null);
         return res;
       }
-      applyServedTurn(res, { submission, sid, streamed, hardSeen });
+      applyServedTurn(res, { submission, streamed, hardSeen });
       return res;
     } catch (err) {
       if (!ownsTurn()) return null;
@@ -1471,7 +1327,6 @@ export function LoopLearn() {
     // would be lost (F7).
     if (!sessionId || starting || scopeLoading || pendingGrade || hintBusy) return;
     focusAfter.current = "turn"; // a check the turn poses takes focus first
-    setPlanJustApproved(false);
     const userMsg = asMsg("user", text);
     setMessages((prev) => [...prev, userMsg]);
     void runTurn((h) => streamLoopChat(sessionId, userId, text, h), {
@@ -1494,24 +1349,17 @@ export function LoopLearn() {
     send(text);
   };
 
-  const rate = (rating: LoopRating) => {
-    const sid = askRating;
-    setAskRating(null); // one click answers it
-    if (sid) submitLoopRating(sid, rating).catch((err) => reportError(err, "Couldn't save your rating."));
-  };
-
-  const submitAttempt = async (idk: boolean) => {
+  /** A check's answer: the card's pick, or (`typed`) a written answer sent from the composer. */
+  const submitAttempt = async (idk: boolean, typed?: string) => {
     if (!sessionId || !item || attemptBusy || pendingGrade || hintBusy) return;
     focusAfter.current = "answered";
     const g = gen.current;
+    const draft = typed === undefined ? attempt : { ...attempt, answer: typed };
     // an idk states no confidence (spec §13 A127)
-    const a: LoopCheckAnswer = idk ? { idk: true } : draftAnswer(attempt, item.format);
-    const shown = idk
-      ? "I don't know."
-      : item.format === "mc_reason"
-        ? `${attempt.option}${attempt.reason.trim() ? ` — ${attempt.reason.trim()}` : ""}`
-        : attempt.answer;
-    setMessages((prev) => [...prev, asMsg("user", shown)]);
+    const a: LoopCheckAnswer = idk ? { idk: true } : draftAnswer(draft, item.format);
+    setMessages((prev) => [...prev, asMsg("user", answerLine(item, draft, idk))]);
+    // the card stays in the log under its pose, as the record, once graded
+    answeredChecks.posed({ anchor: poseRow(messages, item.prompt), item, draft, ladder: hintLadder.view, concept: conceptAt(conceptNames, currentNodeId, null), idk });
     verdictSkill.snapshot(state.learnerState); // the skill change's "before"
     setAttemptBusy(true);
     let checkClosed = false;
@@ -1520,6 +1368,8 @@ export function LoopLearn() {
       { submission: true, onCheckClosed: () => { checkClosed = true; } },
     );
     if (g === gen.current) setAttemptBusy(false);
+    // not graded (stopped, refused, failed): a written answer goes back into the composer
+    if (!res && typed !== undefined && g === gen.current) setChatDraft((d) => ({ text: typed, key: d.key + 1 }));
     if (res?.graded) void refreshGraph();
     if (checkClosed && g === gen.current) void checkMe({ afterClosedCheck: true });
   };
@@ -1536,7 +1386,6 @@ export function LoopLearn() {
     const pq = prequestion;
     const body: LoopPrequestionGuess = guess === "explain" ? { no_idea: false } : guess;
     if (guess !== "explain") setMessages((prev) => [...prev, asMsg("user", renderGuess(guess))]);
-    setPlanJustApproved(false); // the explanation is the segment's first teaching turn
     setPrequestionBusy(true);
     await runTurn(
       (h) => streamLoopPrequestionAnswer(sessionId, userId, pq.question_hash, body, h),
@@ -1616,12 +1465,15 @@ export function LoopLearn() {
     }
   };
 
+  /** A written answer's composer, held while a hint loads, takes focus back after (if lost). */
+  const holdComposerFocus = () => { focusAfter.current ??= "turn"; };
   const askHint = async () => {
     if (!sessionId || !item || hintBusy) return;
     const g = gen.current;
     const request = ++hintEpoch.current;
     const ownsHint = () => mounted.current && g === gen.current && request === hintEpoch.current;
     const qh = item.question_hash;
+    holdComposerFocus();
     setHintBusy(true);
     setHint(null);
     try {
@@ -1693,37 +1545,6 @@ export function LoopLearn() {
     void askHint();
   });
 
-  /** "Report this question" (spec §13 A113): the server records the reason and
-   *  takes the check off this session — it is never served to this student
-   *  again — so the card goes and "Check me" brings another. */
-  const reportItem = async (reason: LoopReportReason): Promise<boolean> => {
-    if (!sessionId || !item || attemptBusy || pendingGrade) return false;
-    const g = gen.current;
-    try {
-      await reportCheckItem({
-        surface: "loop", user_id: userId, session_id: sessionId, question_hash: item.question_hash, reason,
-      });
-    } catch (err) {
-      if (g !== gen.current) return false;
-      const { status, detail } = extractErrorDetail(err);
-      // already withdrawn for the whole course (other students reported it): gone either way
-      if (!(status === 409 && detail === WITHDRAWN_DETAIL)) {
-        reportError(err, "Couldn't report that question. Try again.");
-        return false;
-      }
-    }
-    if (g !== gen.current) return true;
-    focusAfter.current = "check-me"; // the card goes; "Check me" brings another
-    invalidateHint();
-    setSelfExplain(null);
-    dispatch({ type: "check", item: null });
-    dispatch({ type: "phase", phase: "teach" });
-    setAttempt(EMPTY_DRAFT);
-    setHint(null);
-    setCheckNote(REPORTED_COPY);
-    return true;
-  };
-
   /** "Check me" (/check/next). `afterClosedCheck`: the server just closed the
    *  check an answer was for (CHECK_CLOSED_COPY), so a saved grade this render
    *  still shows is already gone and does not hold the next check back. */
@@ -1746,14 +1567,12 @@ export function LoopLearn() {
         return;
       }
       if (r.check && r.goal_progress === undefined) setGoalProgress(null);
-      setPlanJustApproved(false);
       if (r.phase === "plan") {
         // A completed goal frontier may unlock a fresh prerequisite/target.
         // Drop the old plan before reading the new one; approval stays explicit.
         invalidateHint();
         dispatch({ type: "check", item: null });
         setPlan(null);
-        setPlanPrereqEdges([]);
         setPlanGoalVersion(undefined);
         dispatch({ type: "phase", phase: "plan" });
         await loadPlan(sessionId, g);
@@ -1846,8 +1665,9 @@ export function LoopLearn() {
   // they arrive, and reads them in order later; un-hiding them after the grade
   // adds no node, so nothing is announced twice.
   const logMessages = useMemo(() => {
-    // U2: the opener's row shows the approved plan, never steps already done
-    const history = withPlanHistory(messages, panelPlanOf(state.phase, plan, approvedPlan), planV2);
+    // U2: the opener's row shows the approved plan, never steps already done;
+    // during the check-in it is the greeting the answered questions follow
+    const history = state.phase === "probe" ? messages : withPlanHistory(messages, panelPlanOf(state.phase, plan, approvedPlan));
     const inCard = new Set<string>();
     if (item?.prompt) inCard.add(item.prompt);
     if (item && hint && "reply" in hint) inCard.add(hint.reply);
@@ -1856,7 +1676,7 @@ export function LoopLearn() {
     return inCard.size === 0
       ? history
       : history.map((m) => (m.role === "assistant" && inCard.has(m.content) ? { ...m, visuallyHidden: true } : m));
-  }, [messages, state.phase, plan, approvedPlan, item, hint, prequestion, planV2]);
+  }, [messages, state.phase, plan, approvedPlan, item, hint, prequestion]);
 
   // spec §13 A135: apply `focusAfter` once the screen has settled — no reply
   // streaming, the target rendered and enabled. Only a lost focus (left on the
@@ -1871,17 +1691,22 @@ export function LoopLearn() {
       return;
     }
     if (streaming) return;
-    // Lost: on the page itself, or still on the control the action disabled.
+    // Lost: on the page itself, or still on the control the action disabled
+    // (or, after a written answer sent from it, the composer's own refocus).
     const active = document.activeElement;
-    const lost = !active || active === document.body || active.matches(":disabled");
-    const answer = rootRef.current?.querySelector<HTMLElement>("[data-answer-start]") ?? null;
+    const lost = !active || active === document.body || active.matches(":disabled") || (want === "answered" && active === composerRef.current);
     const composer = composerRef.current;
+    // a written answer's box is the composer (Chat.dc.html)
+    const typed = item && item.format !== "mc_reason" ? composer : null;
+    const answer = rootRef.current?.querySelector<HTMLElement>("[data-answer-start]") ?? typed;
     const target =
       // spec §13 A139: a "why" prompt that replaced the Continue row takes it first
       want === "answered" ? selfExplainRef.current ?? continueRef.current ?? answer ?? checkMeRef.current
         : want === "turn" ? composer
-          : want === "check-me" ? checkMeRef.current
-            : want === "teaching" ? teachStartRef.current ?? composer
+          // a posed written check: its box is the composer, once enabled (the
+          // worked example a novice's check opens on holds it while it loads)
+          : want === "check-me" ? typed ?? checkMeRef.current
+            : want === "teaching" ? composer
               : answer;
     if (!target) {
       if (!lost) focusAfter.current = null; // the target is gone and focus is held elsewhere: settled
@@ -1918,11 +1743,61 @@ export function LoopLearn() {
   const sessionRow = findRow(sessionRows, sessionId);
   const panelPlan = panelPlanOf(state.phase, plan, approvedPlan);
   const learner = state.focusNodeId ? state.learnerState[state.focusNodeId] : undefined;
-  /** "2 of 4" beside the stepper's Learn step (the TopBar has no phase line). */
+  /** "2 of 4" beside the stepper's Learn step. */
   const learnProgress = learnProgressOf(state.phase, panelPlan, currentNodeId);
-  const courseSub = useCourseSub(courseView, milestoneId, setupOpen);
-  const topTitle = () => tutorTopTitle(view, course, readOnly, sessionRow, sessionId, { sub: view === "course" ? courseSub : null, ungraded });
-  const showPanel = allOf(inSession, !isMobile, layout.panelOpen, !!sessionId, !readOnly, !sessionsError, !noCourses);
+  const topTitle = tutorTopTitle(view, course, readOnly, sessionRow, sessionId, { ungraded });
+  const liveSession = allOf(inSession, !!sessionId, !readOnly, !sessionsError, !noCourses);
+  const showPanel = allOf(liveSession, !isMobile, layout.panelOpen);
+  // a graded check's verdict files its card: it stays in the log as the record
+  useTypedAnswerFocus([probeItem, item], composerRef);
+  const settleAnswered = answeredChecks.settle;
+  useEffect(() => {
+    if (verdict) settleAnswered(verdict, verdictSkill.before, state.learnerState);
+  }, [verdict, settleAnswered, verdictSkill.before, state.learnerState]);
+
+  /** Skill per concept in today's plan (else the concept being taught): the
+   *  session's latest estimate when it has one, else the graph's — with the
+   *  loop on, the learner model's skill too (`lib/levels.ts::applySkill`). */
+  const panelSkills = (): PanelConcept[] => {
+    const ids = panelPlan && panelPlan.length > 0 ? panelPlan.map((c) => c.node_id) : mapNodeId ? [mapNodeId] : [];
+    return ids.map((id) => {
+      // measured only: the loop's estimate once this session observed the
+      // concept, else the map's mastery. The plan's p_known for an untested
+      // concept is the prior, not a measurement — it reads "Not started".
+      const live = state.learnerState[id]?.p_known;
+      const node = railGraph.nodes.find((n) => n.id === id);
+      const mapScore = node && node.mastery_tier !== "unexplored" ? node.mastery_score : null;
+      return { nodeId: id, name: conceptNames.get(id) ?? "Concept", score: live ?? mapScore };
+    });
+  };
+  const dueHref = studyVisible ? dueLink(dueCourseIds) : null;
+  const hasMap = railGraph.nodes.some((n) => !n.is_subject_root);
+  const sessionArtsInput = (): Parameters<typeof useSessionArtifacts>[0] => ({
+    courseId, starting: planStarting, closed: state.phase === "close", plan: panelPlan, hasMap,
+    materials: lists.materials && lists.materials.filter((m) => m.course_id === courseId),
+    currentNodeId: teaching ? currentNodeId : null, skills: panelSkills(), skillWords: graphUsesSkill(railGraph.nodes),
+    close,
+  });
+  const arts = useSessionArtifacts(sessionArtsInput());
+  /** An artifact a card in the chat opens: in the pane, opened if it was hidden. */
+  const openArtifact = (id: string) => { setPaneOpenId(id); layout.revealPanel(); };
+  // Chat.dc.html opens the plan in the pane when it lands, and the summary at the wrap-up.
+  const landingArtifact = (): string | null => {
+    if (state.phase === "plan") return plan ? "plan" : null;
+    return state.phase === "close" && close ? "summary" : null;
+  };
+  const shownOnLanding = landingArtifact();
+  const revealPanel = layout.revealPanel;
+  useEffect(() => {
+    if (!shownOnLanding || isMobile) return;
+    setPaneOpenId(shownOnLanding);
+    revealPanel();
+  }, [shownOnLanding, isMobile]); // eslint-disable-line react-hooks/exhaustive-deps -- revealPanel is a fresh closure each render; it only sets a choice
+  const artifactCard = (id: string) => {
+    const a = arts.artifacts.find((x) => x.id === id);
+    return a ? <ArtifactCard a={a} open={showPanel && paneOpenId === id} onOpen={() => openArtifact(id)} /> : null;
+  };
+
   // A phone has no sidebar or panel on screen: the map and New session sit here.
   const renderMobileActions = () => (
     <>
@@ -1931,69 +1806,53 @@ export function LoopLearn() {
         disabled={!courseId || sessionTransitionBusy}>+ New</button>
     </>
   );
-  // The goal editor's opener: the header's Edit goal, or the rebuilt plan's Change goal (plan_v2).
+  // The goal editor's opener: the plan's Set goal.
   const goalButtonDisabled = goalLocked([starting, probeBusy, planBusy, goalBusy, !scopeReady, !!pendingGrade]);
   const openGoalEditor = () => { setGoalEditor(true); setGoalError(null); };
-  const renderTopActions = () => (
-    <div className={tutorStyles.topActs}>
-      {view === "course" && !courseSub && !chat.on && (
-        <button type="button" className="btn btn--primary" data-testid="tutor-course-start"
-          disabled={!courseId || sessionTransitionBusy} onClick={showHome}>
-          <Icon name="sparkle" size={14} /> Start a session
-        </button>
-      )}
-      {inSession && sessionId && !readOnly && (state.phase === "probe" || (state.phase === "plan" && !planV2)) && (
-        <button ref={goalButton} type="button" className="btn btn--sm" data-testid="loop-set-goal"
-          disabled={goalButtonDisabled} onClick={openGoalEditor}>
-          {goal ? "Edit goal" : "Set goal"}
-        </button>
-      )}
-      {inSession && teaching && sessionId && (
-        <button
-          data-testid="loop-close-button"
-          className="btn btn--sm"
-          onClick={() => void doClose()}
-          disabled={closeBusy || !!pendingGrade || streaming}
-          title="Wrap up this session"
-        >
-          {closeBusy ? "Wrapping up…" : "Wrap up"}
-        </button>
-      )}
-      {isMobile && renderMobileActions()}
-      {/* Show only: while the panel is open its own head carries Hide. */}
-      {allOf(inSession, !isMobile, !!sessionId, !readOnly, !layout.panelOpen) && (
-        <button type="button" className={tutorStyles.iconBtn} data-testid="tutor-panel-toggle"
-          aria-label="Show session panel"
-          onClick={layout.showPanel}>
-          <SidebarGlyph side="right" />
-        </button>
-      )}
-    </div>
-  );
+  /** The session's header (Chat.dc.html `.x-head`, wf-session's steps): Back to
+   *  the course, the title (a guided session says so), the course's name; the
+   *  phase steps, Artifacts and Wrap up on the right. */
   const renderHeader = () => (
-    <header className={tutorStyles.topbar}>
-      {(!layout.sideOpen || isMobile) && (
-        <button type="button" className={`${tutorStyles.iconBtn} ${styles.selfCenter}`}
-          data-testid="tutor-sidebar-show" aria-label="Show tutor sidebar" onClick={layout.showSide}>
-          <SidebarGlyph />
-        </button>
-      )}
-      <div className={tutorStyles.topTitle}>
-        {course && (view === "session" || (view === "course" && courseSub)) ? (
-          <button type="button" className={tutorStyles.crumb} data-testid="tutor-crumb-course"
-            onClick={() => showCourse(course.course_id)}>
-            {course.nickname || course.course_name}
+    <header data-testid="tutor-topbar" className={cn("flex shrink-0 flex-wrap items-end justify-between gap-x-4 gap-y-3 border-b border-b-border bg-bg pt-8 pb-5", TUTOR_GUTTER)}>
+      <div className="min-w-0">
+        {(!layout.sideOpen || isMobile) && <span className="mr-3"><ShowSessions onClick={layout.showSide} /></span>}
+        {course && (
+          <button type="button" data-testid="tutor-crumb-course" onClick={() => showCourse(course.course_id)}
+            className="inline-flex cursor-pointer items-center gap-1 border-0 bg-transparent px-0 pt-0 pb-1 font-sans text-md text-text-muted hover:text-text">
+            <Icon name="chev-left" size={12} /> Back to {course.course_code || course.nickname || course.course_name}
           </button>
-        ) : null}
-        <h1 className="h-serif" title={topTitle()}>{topTitle()}</h1>
+        )}
+        <div className="flex min-w-0 items-center gap-2.5">
+          <h1 className="h-serif m-0 truncate text-4xl leading-[1.15] font-medium" title={topTitle}>{topTitle}</h1>
+          {liveSession && !ungraded && <span className="chip shrink-0" data-testid="tutor-session-kind">Guided</span>}
+        </div>
+        {course && <div className="mt-1 text-md text-text-dim">{course.course_name}</div>}
       </div>
-      {/* the session's phase, in the TopBar beside its title (design T4-T10); an ungraded chat has none */}
-      {allOf(inSession, !!sessionId, !readOnly, !ungraded) && <PhaseStepper phase={state.phase} learnProgress={learnProgress} />}
-      {renderTopActions()}
+      <div className="flex min-w-0 max-w-full flex-wrap items-center justify-end gap-2">
+        {liveSession && !ungraded && <PhaseStepper phase={state.phase} learnProgress={learnProgress} />}
+        {liveSession && !isMobile && (
+          <button type="button" className="btn btn--sm" data-testid="tutor-panel-toggle" aria-pressed={showPanel}
+            onClick={showPanel ? layout.hidePanel : () => { setPaneOpenId(null); layout.showPanel(); }}>
+            Artifacts{arts.artifacts.length > 0 ? ` · ${arts.artifacts.length}` : ""}
+          </button>
+        )}
+        {inSession && teaching && sessionId && (
+          <button data-testid="loop-close-button" type="button" className="btn btn--sm" onClick={() => void doClose()}
+            disabled={closeBusy || !!pendingGrade || streaming} title="Wrap up this session">
+            {closeBusy ? "Wrapping up…" : "Wrap up"}
+          </button>
+        )}
+        {isMobile && renderMobileActions()}
+      </div>
     </header>
   );
-  const header = renderHeader();
-
+  /** The plan's concepts under the header (Chat.dc.html `.x-toolbar`): done
+   *  ones ticked, the current one filled. */
+  const renderPlanPills = () => (
+    <PlanPills concepts={liveSession && !ungraded && state.phase !== "probe" ? panelPlan ?? [] : []}
+      cursor={approvedPlan && state.phase !== "plan" ? approvedPlan.cursor : -1}
+      currentNodeId={teaching ? currentNodeId : null} names={conceptNames} />
+  );
 
   // docs/safety/crisis-support.md × spec §13 A128: while a crisis-support card is
   // on screen (the start card, the dialog, or the latest reply in the
@@ -2015,7 +1874,7 @@ export function LoopLearn() {
       noCheckItems={noCheckItems}
       preparing={noCheckItems === "preparing" && !crisisOnScreen}
       materialsNote={materialsNote && !crisisOnScreen}
-      practiceUnavailable={practiceUnavailable}
+      practiceUnavailable={practiceUnavailable} goalProgress={goal ? goalProgress : null}
       names={conceptNames}
       exhaustedPracticeAttempt={exhaustedPracticeAttempt}
       libraryVisible={libraryVisible}
@@ -2033,141 +1892,220 @@ export function LoopLearn() {
   );
   const notices = renderNotices();
 
-
-  /** Between checks: Continue (after feedback), Check me, the plan's first
-   *  concept, and the check's status line. A render call, not a component. */
-  const renderTeachActions = (firstConcept: LoopPlanConcept | undefined) => (
+  /** Between checks: Continue (after feedback), Check me, and the check's
+   *  status line. A render call, not a component. */
+  const renderTeachActions = () => (
     <TeachActions
       feedback={state.phase === "feedback"}
       feedbackPending={feedbackPending}
-      hold={hypercorrectionHold}
-      next={verdictV2 && verdict ? { label: nextStepLabel(nextAfterVerdict(approvedPlan, verdict.nodeId, conceptNames)), holdUntil: verdict.holdUntil ?? null } : null}
       continueDisabled={anyOf(!!paused, streaming, starting, scopeLoading, hypercorrectionHold)}
       checkMeDisabled={anyOf(checkBusy, streaming, feedbackPending, starting, scopeLoading, hypercorrectionHold)} ungraded={ungraded}
       pendingNote={allOf(feedbackPending, !streaming, !checkNote)}
-      teachStart={allOf(messages.length <= 1 || planJustApproved, state.phase === "teach", !paused) ? firstConcept : undefined}
       streaming={streaming}
       checkNote={checkNote}
-      checkNoteReported={checkNote === REPORTED_COPY}
       continueRef={continueRef}
       checkMeRef={checkMeRef}
-      teachStartRef={teachStartRef}
       onContinue={() => { setFeedbackDwellMs(null); send(CONTINUE_MESSAGE); }}
       onCheckMe={() => void checkMe()}
-      onTeachStart={(concept) => send(`Teach me about ${concept.concept_name}.`)}
+      onExplainAgain={state.phase === "teach" ? () => send(EXPLAIN_AGAIN_MESSAGE) : undefined}
     />
   );
 
-  const renderChatHeader = (firstConcept: LoopPlanConcept | undefined) => (
-    <div className={styles.chatHeader}>
-      {askRating && askRating === sessionId && <RatingPrompt onRate={rate} />}
-      {item ? (
-        <CheckCard
-          item={item}
-          conceptName={conceptAt(conceptNames, currentNodeId, null)}
-          draft={attempt}
-          setDraft={setAttempt}
-          busy={attemptBusy || streaming}
-          hint={hint}
-          hintBusy={hintBusy}
-          hintRetry={hintRetry}
-          ladder={hintLadder.view}
-          onSubmit={() => void submitAttempt(false)}
-          onIdk={() => void submitAttempt(true)}
-          onHint={() => void askHint()}
-          onReport={reportsOn ? reportItem : undefined}
-          selfExplain={
-            // spec §13 A139: the worked example's (or shown solution's) "why"
-            // prompt, under the hint — the Hint button keeps focus here
-            selfExplain ? (
-              <SelfExplainCard
-                key={selfExplain.prompt_id}
-                prompt={selfExplain}
-                nested
-                busy={selfExplainBusy || attemptBusy || streaming} saving={selfExplainBusy} onDraft={setExplainDraft}
-                onSend={(reply) => void sendSelfExplain(reply)}
-                onSkip={() => void sendSelfExplain(null)}
-              />
-            ) : null
-          }
-        />
-      ) : prequestion ? (
-        // spec §13 A138: the segment opens on its ungraded guess (one open prompt)
-        <PrequestionCard
-          key={prequestion.question_hash}
-          prequestion={prequestion}
-          busy={prequestionBusy || streaming || starting || scopeLoading}
-          onGuess={(guess) => void submitPrequestion(guess)}
-          onExplain={() => void submitPrequestion("explain")}
-        />
-      ) : selfExplain ? (
-        // spec §13 A139: the feedback's "why" prompt stands in for Continue / Check me
-        <SelfExplainCard
-          key={selfExplain.prompt_id}
-          prompt={selfExplain}
-          inputRef={selfExplainRef}
-          busy={selfExplainBusy || streaming || starting || scopeLoading} saving={selfExplainBusy} onDraft={setExplainDraft}
-          onSend={(reply) => void sendSelfExplain(reply)}
-          onSkip={() => void sendSelfExplain(null)}
-        />
-      ) : (
-        <>
-          {state.phase === "feedback" && verdict && <VerdictSlot v2={verdictV2} verdict={verdict} next={nextAfterVerdict(approvedPlan, verdict.nodeId, conceptNames)}
-            concept={conceptAt(conceptNames, verdict.nodeId, approvedPlan)} before={verdictSkill.before} after={state.learnerState} held={hypercorrectionHold} />}
-          {renderTeachActions(firstConcept)}
-        </>
-      )}
-      {/* Always in the DOM, so a close that must wait is announced (spec §13 A135). */}
-      <div aria-live="polite">
-        {closeNote && <div role="status" className={styles.statusNote}>{closeNote}</div>}
-      </div>
-      {/* Always in the DOM, so a saved explanation is announced (spec §13 A139, A135). */}
-      <div aria-live="polite">
-        {selfExplainSaved && (
-          <div role="status" data-testid="loop-self-explain-saved" className={styles.statusNote}>
-            {SELF_EXPLAIN_SAVED_COPY}
-          </div>
-        )}
-      </div>
-    </div>
+  /** The open check (Chat.dc.html: in the log under the turn that posed it;
+   *  a written answer is typed in the composer). */
+  const renderCheckCard = () => item && (
+    <ChatIndent>
+      <CheckCard
+        item={item}
+        conceptName={conceptAt(conceptNames, currentNodeId, null)}
+        draft={attempt}
+        setDraft={setAttempt}
+        busy={attemptBusy || streaming}
+        hint={hint}
+        hintBusy={hintBusy}
+        hintRetry={hintRetry}
+        ladder={hintLadder.view}
+        answerInComposer
+        onSubmit={() => void submitAttempt(false)}
+        onIdk={() => void submitAttempt(true)}
+        onHint={() => void askHint()}
+        selfExplain={
+          // spec §13 A139: the worked example's (or shown solution's) "why"
+          // prompt, under the hint — the Hint button keeps focus here
+          selfExplain ? (
+            <SelfExplainCard
+              key={selfExplain.prompt_id}
+              prompt={selfExplain}
+              nested
+              busy={selfExplainBusy || attemptBusy || streaming} saving={selfExplainBusy} onDraft={setExplainDraft}
+              onSend={(reply) => void sendSelfExplain(reply)}
+              onSkip={() => void sendSelfExplain(null)}
+            />
+          ) : null
+        }
+      />
+    </ChatIndent>
+  );
+  /** An answered check, kept in the log as the record. */
+  const renderAnswered = (r: (typeof answeredChecks.list)[number]) => (
+    <ChatIndent key={r.key}>
+      <CheckCard item={r.item} conceptName={r.concept} draft={r.draft} setDraft={() => {}} busy={false} hint={null}
+        hintBusy={false} hintRetry={false} ladder={r.ladder} onSubmit={() => {}} onIdk={() => {}} onHint={() => {}}
+        answered={{ outcome: r.outcome, correctOption: r.verdict.correctOption ?? null, verdict: <VerdictSlot verdict={r.verdict} concept={r.concept} before={r.before} after={r.after}
+          held={hypercorrectionHold && r === answeredChecks.list[answeredChecks.list.length - 1]} /> }} />
+    </ChatIndent>
+  );
+  /** A check-in question already answered: the record, no right or wrong. */
+  const renderProbeRecord = (r: AnsweredProbe) => (
+    <ChatIndent key={r.key}>
+      <ProbeCard item={r.item} number={r.number} draft={r.draft} setDraft={() => {}} busy={false} onSubmit={() => {}} onIdk={() => {}} answered animateIn={false} />
+    </ChatIndent>
+  );
+  const checkAnchor = poseRow(messages, item?.prompt);
+  const afterMessage = (m: ChatMsg): React.ReactNode => {
+    const probes = answeredProbes.list.filter((r) => r.anchor === m.id);
+    const kept = answeredChecks.list.filter((r) => r.anchor === m.id);
+    const live = checkAnchor === m.id ? renderCheckCard() : null;
+    return probes.length + kept.length > 0 || live ? <>{probes.map(renderProbeRecord)}{kept.map(renderAnswered)}{live}</> : null;
+  };
+  /** Kept cards whose row is not in the log (a reload): at the top of the tail. */
+  const unanchored = () => (
+    <>
+      {answeredProbes.list.filter((r) => r.anchor === null).map(renderProbeRecord)}
+      {answeredChecks.list.filter((r) => r.anchor === null).map(renderAnswered)}
+    </>
   );
 
-  /** Teach, check and feedback: the conversation, with the check card (or the
-   *  open prompt, or the actions between checks) above it. */
-  const renderTeach = () => {
-    const firstConcept = plan?.[0];
+  /** The end of the log: the check-in, the plan, the open prompt, the actions
+   *  between checks, or the wrap-up. */
+  const renderTail = (): React.ReactNode => {
+    if (state.phase === "probe") {
+      return (
+        <>{unanchored()}<ProbePanel
+          item={probeItem}
+          count={probeCount}
+          draft={probeDraft}
+          setDraft={setProbeDraft}
+          note={probeNote}
+          busy={probeBusy}
+          loadFailed={loadError === "probe"}
+          answerInComposer
+          onSubmit={() => void submitProbe(false)}
+          onIdk={() => void submitProbe(true)}
+          onRetry={() => { if (sessionId) void nextProbe(sessionId, gen.current); }}
+        /></>
+      );
+    }
+    if (state.phase === "plan") {
+      return (
+        <PlanV2 diagnosis={diagnosis} names={conceptNames} plan={plan} starting={planStarting}
+          busy={planBusy} loadFailed={loadError === "plan"} onApprove={() => void approvePlan()}
+          onRetry={() => { if (sessionId) void loadPlan(sessionId, gen.current); }}
+          goal={{ has: !!goal, disabled: goalButtonDisabled, open: openGoalEditor }} goalRef={goalButton} artifact={artifactCard("plan")} />
+      );
+    }
+    if (state.phase === "close") {
+      return <ClosePanel close={close} note={closeNote} names={conceptNames} onNew={showHome}
+        rating={wrapUpAsk?.sessionId === sessionId ? wrapUpAsk : null} summary={artifactCard("summary")}
+        back={course ? { label: `Back to ${course.course_code || course.nickname || course.course_name}`, onClick: () => showCourse(course.course_id) } : null} />;
+    }
     return (
-      <div data-testid="loop-messages" className={styles.fill}>
-        <ChatPanel
-          messages={logMessages} messageAction={saveAction}
-          composerRef={composerRef}
-          onSend={send}
-          footer={renderChatHeader(firstConcept)}
-          streamingText={streamingText}
-          onStop={stop}
-          onRetry={retryTurn}
-          // spec §13 A138 (review fix): the open guess card is the turn's one
-          // open prompt (A121) — answer it, or "No idea", before the chat; F7: a
-          // hint that is loading holds it too; K06: so does an open check; Z60: so
-          // does an unsent self-explanation
-          disabled={anyOf(starting, scopeLoading, guessCardOpen, hintBusy, checkOpen, explainDraft && !!selfExplain)}
-          placeholder={
-            checkOpen ? CHECK_OPEN_COMPOSER_COPY : guessCardOpen
-              ? PREQUESTION_COMPOSER_COPY
-              : paused
-                ? paused.aiLimit ? "AI features are paused until today's limit resets." : "Tutor chat is paused — check answers still count."
-                : "Ask your AI tutor anything…"
-          }
-          attachHref={libraryVisible ? "/library" : undefined}
-          // Z08: code serves class material verbatim here (a check pose, an H2
-          // passage, a worked sibling, a reference): drawn inert, never a live link
-          turnStyle={chat.turnStyle} markdown="inert"
-          draftSeed={chatDraft.text}
-          draftSeedKey={chatDraft.key}
-        />
-      </div>
+      <>
+        {unanchored()}
+        {item && !checkAnchor && renderCheckCard()}
+        {!item && (prequestion ? (
+          // spec §13 A138: the segment opens on its ungraded guess (one open prompt)
+          <ChatIndent>
+            <PrequestionCard
+              key={prequestion.question_hash}
+              prequestion={prequestion}
+              busy={prequestionBusy || streaming || starting || scopeLoading}
+              onGuess={(guess) => void submitPrequestion(guess)}
+              onExplain={() => void submitPrequestion("explain")}
+            />
+          </ChatIndent>
+        ) : selfExplain ? (
+          // spec §13 A139: the feedback's "why" prompt stands in for Continue / Check me
+          <ChatIndent>
+            <SelfExplainCard
+              key={selfExplain.prompt_id}
+              prompt={selfExplain}
+              inputRef={selfExplainRef}
+              busy={selfExplainBusy || streaming || starting || scopeLoading} saving={selfExplainBusy} onDraft={setExplainDraft}
+              onSend={(reply) => void sendSelfExplain(reply)}
+              onSkip={() => void sendSelfExplain(null)}
+            />
+          </ChatIndent>
+        ) : !streaming && renderTeachActions())}
+        {/* Always in the DOM, so a close that must wait, or a saved explanation, is announced (spec §13 A135, A139). */}
+        <div aria-live="polite">
+          {closeNote && <div role="status" className="pl-11 text-sm text-text-muted">{closeNote}</div>}
+          {selfExplainSaved && (
+            <div role="status" data-testid="loop-self-explain-saved" className="pl-11 text-sm text-text-muted">{SELF_EXPLAIN_SAVED_COPY}</div>
+          )}
+        </div>
+      </>
     );
   };
+
+  /** What the composer is for right now (Chat.dc.html's placeholders): a
+   *  written answer to the open check-in question or check is typed here. */
+  type Composer = { placeholder: string; send: (text: string) => void; off: boolean; draft?: (text: string) => void; max?: number; describedBy?: string };
+  const composerOf = (): Composer => {
+    const probeTyped = !!probeItem && probeItem.format !== "mc_reason";
+    const checkTyped = !!item && item.format !== "mc_reason";
+    // a written answer: the composer is its box (the card has none), and what is
+    // typed is the draft a Hint records as the attempt (K32)
+    if (state.phase === "probe") {
+      return {
+        placeholder: probeTyped ? "Type your answer…" : "Or answer in your own words…", off: anyOf(!probeTyped, probeBusy),
+        send: (t) => void submitProbe(false, t), draft: (t) => setProbeDraft((d) => ({ ...d, answer: t })), max: LOOP_ANSWER_MAX, describedBy: probeTyped ? OPEN_QUESTION_ID : undefined,
+      };
+    }
+    if (checkTyped) {
+      return {
+        placeholder: "Type your answer…", off: anyOf(attemptBusy, hintBusy),
+        send: (t) => void submitAttempt(false, t), draft: (t) => setAttempt((d) => ({ ...d, answer: t })), max: LOOP_ANSWER_MAX, describedBy: OPEN_QUESTION_ID,
+      };
+    }
+    return {
+      placeholder: checkOpen ? "Ask about the question…" : guessCardOpen ? PREQUESTION_COMPOSER_COPY : state.phase === "plan" ? "Say what to change, or start the plan…"
+        : paused ? paused.aiLimit ? "AI features are paused until today's limit resets." : "Tutor chat is paused — check answers still count." : "Reply to Clov…",
+      send,
+      // spec §13 A138: the open guess card is the turn's one open prompt (A121);
+      // F7: a loading hint holds it too; K06: so does an open check (a chat
+      // would only re-pose it); Z60: so does an unsent self-explanation
+      off: anyOf(guessCardOpen, hintBusy, checkOpen, explainDraft && !!selfExplain, state.phase === "close"),
+    };
+  };
+  const composer = composerOf();
+  /** The session's conversation: every phase is one chat (Chat.dc.html). */
+  const renderChat = () => (
+    <div data-testid="loop-messages" className={styles.fill}>
+      <ChatPanel
+        messages={logMessages}
+        composerRef={composerRef}
+        onSend={composer.send}
+        onDraft={composer.draft}
+        maxLength={composer.max}
+        describedBy={composer.describedBy}
+        afterMessage={afterMessage}
+        tail={renderTail()}
+        streamingText={streamingText}
+        onStop={stop}
+        onRetry={retryTurn}
+        disabled={anyOf(starting, scopeLoading, composer.off)}
+        placeholder={composer.placeholder}
+        note={anyOf(!!item, state.phase === "probe") ? null : CHAT_NOTE}
+        attachHref={libraryVisible ? "/library" : undefined}
+        // Z08: code serves class material verbatim here (a check pose, an H2
+        // passage, a worked sibling, a reference): drawn inert, never a live link
+        markdown="inert"
+        draftSeed={chatDraft.text}
+        draftSeedKey={chatDraft.key}
+      />
+    </div>
+  );
 
   const renderBody = (): React.ReactNode => {
     if (sessionsError) {
@@ -2187,7 +2125,7 @@ export function LoopLearn() {
         <CenteredCard testId="loop-no-course">
           <h2 className={`h-serif ${styles.cardTitle}`}>Add a course to start learning</h2>
           <p className={`${styles.cardText} ${styles.flush}`}>
-            {/* Z61: courses are added in the Dashboard's course manager (the Tree has no control for it) */}
+            {/* Z61: courses are added in the Dashboard's course manager */}
             The tutor works course by course — add one from your{" "}
             <Link data-testid="loop-no-course-link" href="/dashboard">dashboard</Link>.
           </p>
@@ -2237,167 +2175,86 @@ export function LoopLearn() {
         nodes={railGraph.nodes.filter((node) => !node.is_subject_root)} busy={goalBusy} error={goalError}
         loadingNodes={graphLoading} nodesError={graphError} onRetryNodes={() => void refreshGraph()}
         onSave={(next) => void saveGoal(next)} onCancel={() => { setGoalEditor(false); requestAnimationFrame(() => goalButton.current?.focus()); }} />;
-    } else if (state.phase === "probe") {
-      return (
-        <ProbePanel
-          item={probeItem}
-          count={probeCount}
-          draft={probeDraft}
-          setDraft={setProbeDraft}
-          reference={probeReference}
-          note={probeNote}
-          busy={probeBusy}
-          nextHeld={hypercorrectionHold}
-          loadFailed={loadError === "probe"}
-          greeting={messages.find((m) => m.role === "assistant")?.content ?? null}
-          onSubmit={() => void submitProbe(false)}
-          onIdk={() => void submitProbe(true)}
-          onNext={() => void advanceProbe(probeFinished, gen.current)}
-          onRetry={() => { if (sessionId) void nextProbe(sessionId, gen.current); }}
-        />
-      );
-    } else if (state.phase === "plan") {
-      return (
-        <PlanSlot diagnosis={diagnosis} names={conceptNames} plan={plan} prereqEdges={planPrereqEdges} starting={planStarting}
-          busy={planBusy} loadFailed={loadError === "plan"} onApprove={() => void approvePlan()}
-          onRetry={() => { if (sessionId) void loadPlan(sessionId, gen.current); }}
-          goal={{ has: !!goal, disabled: goalButtonDisabled, open: openGoalEditor }} goalRef={goalButton} />
-      );
-    } else if (state.phase === "close") {
-      return <ClosePanel close={close} note={closeNote} names={conceptNames} courseId={courseId} onNew={showHome}
-        visibility={handoffVisibility} rating={wrapUpAsk?.sessionId === sessionId ? wrapUpAsk : null} planned={approvedPlan?.concepts.map((c) => c.node_id)} dueCount={lists.dueReviews} />;
     }
-    return renderTeach();
+    return renderChat();
   };
-  const body = renderBody();
 
-  /** Skill per concept in today's plan (else the concept being taught): the
-   *  session's latest estimate when it has one, else the graph's — with the
-   *  loop on, the learner model's skill too (`lib/levels.ts::applySkill`). */
-  const panelSkills = (): PanelConcept[] => {
-    const ids = panelPlan && panelPlan.length > 0 ? panelPlan.map((c) => c.node_id) : mapNodeId ? [mapNodeId] : [];
-    return ids.map((id) => {
-      // measured only: the loop's estimate once this session observed the
-      // concept, else the map's mastery. The plan's p_known for an untested
-      // concept is the prior, not a measurement — it reads "Not started".
-      const live = state.learnerState[id]?.p_known;
-      const node = railGraph.nodes.find((n) => n.id === id);
-      const mapScore = node && node.mastery_tier !== "unexplored" ? node.mastery_score : null;
-      return { nodeId: id, name: conceptNames.get(id) ?? "Concept", score: live ?? mapScore };
-    });
-  };
-  const dueHref = studyVisible ? dueLink(dueCourseIds) : null;
   const renderRail = () => (
-    <RailSlot courseId={courseId} starting={planStarting} closed={state.phase === "close"} materials={lists.materials && lists.materials.filter((m) => m.course_id === courseId)}
-      plan={state.phase === "plan" ? null : panelPlan}
-      prereqEdges={planPrereqEdges}
-      names={conceptNames}
-      currentNodeId={teaching ? currentNodeId : null}
-      skills={panelSkills()}
-      skillWords={graphUsesSkill(railGraph.nodes)}
-      dueCount={lists.dueReviews}
-      dueHref={dueHref}
-      treeHref={treeHref} sessionId={readOnly ? null : sessionId} planless={ungraded}
-      showTreeLink={allOf(!isMobile, treeVisible)}
-      onHide={layout.hidePanel}
-      map={railGraph.nodes.some((n) => !n.is_subject_root) ? (
+    <RailSlot key="rail" arts={arts} courseId={courseId} plan={panelPlan} skillWords={graphUsesSkill(railGraph.nodes)}
+      sessionId={readOnly ? null : sessionId} openId={paneOpenId} setOpenId={setPaneOpenId} onAsk={send} onHide={layout.hidePanel}
+      map={hasMap ? (
         <SessionMap
           nodes={railGraph.nodes}
           edges={railGraph.edges}
           highlightId={mapNodeId ?? undefined}
           practicedNodeIds={state.practiced}
         />
-      ) : graphError ? <LoadFailed testId="tutor-map-error" what="your map" onRetry={() => void refreshGraph()} /> : (
-        <div className={styles.railEmpty}>Concepts appear here as you learn.</div>
-      )}
+      ) : undefined}
     />
   );
 
-  const renderHome = () => {
-    const openHere = sessionRows.find((r) => r.open && r.courseId === courseId) ?? null;
-    const leaving = allOf(!!sessionId, !readOnly, isOpenPhase(state.phase));
-    return (
-      <div className={tutorStyles.scroll}>
-        <HomeSlot onType={(text) => void startGuided({ topic: text })}
-          courseName={course?.course_name ?? null}
-          continueRow={openHere}
-          continueTitle={openHere ? sessionTitle(openHere, course ?? undefined) : undefined}
-          dueCount={lists.dueReviews}
-          dueHref={dueHref}
-          startWith={weakestConcept(railGraph.nodes)}
-          busy={anyOf(!courseId, sessionTransitionBusy, openSessions === null)} starting={starting}
-          closesCurrent={leaving ? sessionTitle(sessionRow ?? { topic: "" }, course ?? undefined) : listedOpenTitle(sessionId, openSessions, course ?? undefined)}
-          onContinue={() => { if (openHere) openRow(openHere); }}
-          onStart={() => void startGuided()}
-          onStartWith={(c) => void startGuided({ topic: c.name, goal: conceptGoal(c.id) })}
-          onGoal={showStartGoal} courseId={courseId} nodes={railGraph.nodes} onStartGoal={(topic, goal) => void startGuided({ topic, goal })} onAsk={() => void startGuided({ ask: true })}
-        />
-      </div>
-    );
-  };
+  const renderHome = () => (
+    <HomeSlot onType={(text) => void startGuided({ topic: text })}
+      courses={listedCourses ?? []} onCourse={switchCourse}
+      dueCount={lists.dueReviews}
+      dueHref={dueHref}
+      startWith={weakestConcept(railGraph.nodes)}
+      busy={anyOf(!courseId, sessionTransitionBusy, openSessions === null)}
+      onStartWith={(c) => void startGuided({ topic: c.name, goal: conceptGoal(c.id) })}
+      courseId={courseId} nodes={railGraph.nodes} onStartGoal={(topic, goal) => void startGuided({ topic, goal })} onAsk={() => void startGuided({ ask: true })}
+      onShowSide={layout.sideOpen && !isMobile ? null : layout.showSide}
+    />
+  );
   const renderCourse = (c: EnrolledCourse) => (
     <div className={tutorStyles.scroll}>
-      <CourseChatSlot onType={(text) => void startGuided({ topic: text })} busy={!courseId || sessionTransitionBusy}
-        course={c} edges={railGraph.edges} retentionDue={dueCourseIds.includes(c.course_id)} dueCount={lists.dueReviews}
+      <ChatCourse onType={(text) => void startGuided({ topic: text })} busy={!courseId || sessionTransitionBusy}
+        course={c} color={courseColor(c, (listedCourses ?? []).findIndex((x) => x.course_id === c.course_id))} dueCount={lists.dueReviews} dueHref={dueHref}
         sessions={sessionRows.filter((r) => r.courseId === c.course_id)}
         concepts={railGraph.nodes.filter((n) => !n.is_subject_root)}
         materials={lists.materials && lists.materials.filter((m) => m.course_id === c.course_id)}
-        dueHref={dueHref}
         libraryHref={libraryVisible ? "/library" : null}
+        onShowSide={layout.sideOpen ? null : layout.showSide}
         onRetrySessions={lists.retryRecent}
-        onRetryMaterials={lists.retryMaterials} onRetryConcepts={graphError ? () => void refreshGraph() : null} onConceptsChanged={refreshGraph}
+        onRetryMaterials={lists.retryMaterials} onRetryConcepts={graphError ? () => void refreshGraph() : null}
         onOpen={openRow}
-        onAll={showAll} onLearn={(k) => void startGuided({ topic: k.name, goal: conceptGoal(k.id) })} onStartCourse={() => void startGuided()}
-        milestoneId={milestoneId} onMilestone={(m) => showCourse(c.course_id, m)} setupOpen={setupOpen} onSetupOpen={setSetupOpen} onStartGoal={(topic, goal) => void startGuided({ topic, goal })}
+        onLearn={(k) => void startGuided({ topic: k.name, goal: conceptGoal(k.id) })}
+        onStartGoal={(topic, goal) => void startGuided({ topic, goal })}
       />
     </div>
   );
-  const renderAll = () => (
-    <div className={tutorStyles.scroll}>
-      <TutorAllSessions
-        sessions={sessionRows}
-        courses={courses ?? []}
-        query={allQuery}
-        setQuery={setAllQuery}
-        filter={allFilter}
-        setFilter={setAllFilter}
-        onRetry={lists.retryRecent}
-        onOpen={openRow}
-        onRename={(row, topic) => void edits.rename(row, topic)}
-        onDelete={(row) => void edits.remove(row)}
-      />
-    </div>
+  const renderSession = () => (
+    <>
+      {liveSession && <LearnerStateHook learner={learner} />}
+      {liveSession && state.phase !== "close" && scopeError && (
+        <ScopeSummary error={scopeError} ready={scopeReady} goal={goal} names={conceptNames} onRetry={() => void retryLearningScope()} />
+      )}
+      {notices}
+      <ChangeFade changeKey="session" className={styles.fill}>{renderBody()}</ChangeFade>
+    </>
   );
-  const renderSession = () => {
-    const live = allOf(!!sessionId, !readOnly);
-    return (
-      <>
-        {live && <LearnerStateHook learner={learner} />}
-        {live && state.phase !== "close" && (
-          <ScopeSummary error={scopeError} ready={scopeReady} goal={goal} names={conceptNames} onRetry={() => void retryLearningScope()} />
-        )}
-        {goalProgress && goal && <GoalProgressNote progress={goalProgress} names={conceptNames} />}
-        {notices}
-        <ChangeFade changeKey={`step-${stepOf(state.phase)}`} className={styles.fill}>{body}</ChangeFade>
-      </>
-    );
-  };
-  /** K30: the home's goal editor — saving starts the session on that goal. */
+  /** K30: New session's goal editor after a refused start — saving starts the session on that goal. */
   const renderStartGoal = () => (
     <GoalEditor key={`start:${courseId}`} goal={startGoal} nodes={railGraph.nodes.filter((node) => !node.is_subject_root)}
       busy={starting} error={goalError} loadingNodes={graphLoading} nodesError={graphError} onRetryNodes={() => void refreshGraph()}
       onSave={(next) => void startGuided({ goal: next ?? undefined })} onCancel={showHome} />
   );
-  /** The main column's page: T1 home, T2 course, T3 all sessions, else the session. */
+  /** The main column's page: New session, a course, the goal editor, else the session. */
   const renderPage = (): React.ReactNode => {
     const pageable = !sessionsError && !noCourses;
     if (view === "home" && pageable) return renderHome();
     if (view === "goal" && pageable) return renderStartGoal();
     if (view === "course" && course) return renderCourse(course);
-    if (view === "all") return renderAll();
     return renderSession();
   };
+  // A phone: New session, a course and the goal editor keep a bar for the drawer.
+  const renderTop = () => inSession ? <>{renderHeader()}{renderPlanPills()}</> : isMobile ? (
+    <header className="flex shrink-0 items-center gap-3 border-b border-b-border bg-bg px-4 py-3">
+      <ShowSessions onClick={layout.showSide} />
+      <div className="ml-auto flex items-center gap-2">{renderMobileActions()}</div>
+    </header>
+  ) : null;
 
+  const goalLabel = () => (goal ? goal.text || goal.target_node_ids.map((id) => conceptNames.get(id) ?? "Selected concept").join(", ") : "");
   const renderSidebar = () => (
     <TutorSidebar
       courses={listedCourses}
@@ -2411,10 +2268,9 @@ export function LoopLearn() {
       showNew={!isMobile}
       onNew={showHome}
       onCourse={showCourse}
-      onOpen={openRow}
-      onAll={showAll}
+      onOpen={openRow} onRename={edits.rename} onDelete={edits.remove}
       onHide={layout.hideSide}
-      onRetryRecent={lists.retryRecent} dueCount={lists.dueReviews} dueHref={dueHref} onMilestone={showCourse}
+      onRetryRecent={lists.retryRecent} dueCount={lists.dueReviews} dueHref={dueHref}
     />
   );
 
@@ -2428,16 +2284,18 @@ export function LoopLearn() {
         data-phase={state.phase}
         data-session-id={sessionId ?? ""}
         data-view={view}
+        // the session's goal as a state hook (docs/frontend-testids.md): the design shows no goal line
+        data-goal={goalLabel()}
         className={tutorStyles.shell}
       >
-        {layout.sideOpen && !isMobile && renderSidebar()}
+        <SideSlide show={layout.sideOpen && !isMobile}>{renderSidebar()}</SideSlide>
         {/* A phone: the sidebar is a modal drawer over the whole app (F6). */}
         {layout.sideOpen && isMobile && <TutorDrawer label="Tutor sessions" onClose={layout.hideSide}>{renderSidebar()}</TutorDrawer>}
         <div className={tutorStyles.main}>
-          {header}
+          {renderTop()}
           <div className={tutorStyles.body}>
             <ChangeFade changeKey={view} className={tutorStyles.center}>{renderPage()}</ChangeFade>
-            {showPanel && renderRail()}
+            <Presence show={showPanel}>{renderRail()}</Presence>
           </div>
         </div>
       </div>

@@ -11,6 +11,7 @@ import { NavFeatureGate } from "./NavFeatureGate";
 import { useLayoutPref } from "@/lib/useLayoutPref";
 import { useIsMobile } from "@/lib/useIsMobile";
 import { MotionProvider } from "@/lib/motion";
+import { ShellAsideProvider, ShellAsideSlot } from "./ShellAside";
 import styles from "./ShellFrame.module.css";
 
 /**
@@ -35,7 +36,9 @@ export function ShellFrame({ children }: { children: React.ReactNode }) {
   // portalled modals and toasts too.
   return (
     <MotionProvider>
-      <ShellLayout>{children}</ShellLayout>
+      <ShellAsideProvider>
+        <ShellLayout>{children}</ShellLayout>
+      </ShellAsideProvider>
     </MotionProvider>
   );
 }
@@ -55,7 +58,8 @@ function ShellLayout({ children }: { children: React.ReactNode }) {
         <SideNav />
         <div
           data-shell-panel=""
-          className="flex-1 min-w-0 flex flex-col relative my-2 mr-2 rounded-md overflow-hidden bg-bg"
+          // A full-screen window beside it (ShellAside) takes its place; the page stays mounted.
+          className="flex-1 min-w-0 flex flex-col relative my-2 mr-2 rounded-md overflow-hidden bg-bg [[data-shell-frame]:has(>[data-shell-aside]_[data-wide=true])_&]:hidden"
         >
           <main
             id="main-content"
@@ -75,6 +79,8 @@ function ShellLayout({ children }: { children: React.ReactNode }) {
           {/* Outside <main>, so it never scrolls with the page. */}
           <ShellCornerActions />
         </div>
+        {/* A second window beside the page (ShellAside): the Tutor's artifacts. */}
+        <ShellAsideSlot />
         <Suspense fallback={null}>
           <FeedbackFlow />
           <SessionFeedbackGlobal />

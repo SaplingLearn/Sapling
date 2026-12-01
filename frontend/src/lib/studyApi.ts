@@ -47,8 +47,7 @@ export const setStudyDailyGoal = (userId: string, minutes: number) =>
     body: JSON.stringify({ minutes }),
   });
 
-/** Learner-next for Hub Focus / Quick Reviews. 404 while learning_loop or
- *  quiz_concept_plan is off — callers only ask when both flags are on. */
+/** Learner-next for Hub Focus / Quick Reviews. */
 export const getStudyNext = (userId: string, courseId?: string): Promise<StudyNext> => {
   const params = new URLSearchParams();
   if (courseId) params.set("course_id", courseId);

@@ -13,8 +13,6 @@ import { FEEDBACK_LABELS, FEEDBACK_MODES, loadPrefs, savePrefs } from "@/lib/qui
 import type { QuizPrefs } from "@/lib/quiz/types";
 import { useQuizConfig } from "@/lib/quiz/useQuizConfig";
 
-import s from "./QuizPrefsSection.module.css";
-
 const FORMAT_LABELS: Record<string, string> = {
   multiple_choice: "Multiple choice",
   short_answer: "Short answer",
@@ -61,20 +59,20 @@ export function QuizPrefsSection() {
   };
 
   return (
-    <div data-testid="settings-quiz-prefs" className={s.section}>
-      <div className={s.title}>Quiz</div>
-      <div className={s.lead}>
+    <div data-testid="settings-quiz-prefs" className="mt-7">
+      <div className="text-md font-semibold mb-1">Quiz</div>
+      <div className="text-xs text-text-dim mb-2">
         Defaults for new quizzes on this device. Same choices as Adjust on Quiz home.
       </div>
 
-      <div className={s.row}>
+      <div className="flex justify-between items-center py-4 px-0 border-b border-b-border gap-5">
         <div>
-          <div className={s.label}>Length</div>
-          <div className={s.help}>
+          <div className="text-md font-medium">Length</div>
+          <div className="text-xs text-text-dim mt-0.5">
             How many questions a new quiz starts with.
           </div>
         </div>
-        <div className={s.control}>
+        <div className="min-w-45">
           <CustomSelect
             ariaLabel="Quiz length"
             size="sm"
@@ -89,11 +87,11 @@ export function QuizPrefsSection() {
         </div>
       </div>
 
-      <div className={s.row}>
+      <div className="flex justify-between items-center py-4 px-0 border-b border-b-border gap-5">
         <div>
-          <div className={s.label}>Difficulty</div>
+          <div className="text-md font-medium">Difficulty</div>
         </div>
-        <div className={s.control}>
+        <div className="min-w-45">
           <CustomSelect
             ariaLabel="Quiz difficulty"
             size="sm"
@@ -108,14 +106,14 @@ export function QuizPrefsSection() {
         </div>
       </div>
 
-      <div className={s.row}>
+      <div className="flex justify-between items-center py-4 px-0 border-b border-b-border gap-5">
         <div>
-          <div className={s.label}>Answers</div>
-          <div className={s.help}>
+          <div className="text-md font-medium">Answers</div>
+          <div className="text-xs text-text-dim mt-0.5">
             When you see whether each answer was right.
           </div>
         </div>
-        <div className={s.control}>
+        <div className="min-w-45">
           <CustomSelect
             ariaLabel="Quiz answers"
             size="sm"
@@ -128,14 +126,14 @@ export function QuizPrefsSection() {
       </div>
 
       {config && config.question_types.length > 1 && (
-        <div className={s.row}>
+        <div className="flex justify-between items-center py-4 px-0 border-b border-b-border gap-5">
           <div>
-            <div className={s.label}>Format</div>
-            <div className={s.help}>
+            <div className="text-md font-medium">Format</div>
+            <div className="text-xs text-text-dim mt-0.5">
               Answer format mix — Mixed is question types, not a content style.
             </div>
           </div>
-          <div className={s.control}>
+          <div className="min-w-45">
             <CustomSelect
               ariaLabel="Quiz format"
               size="sm"

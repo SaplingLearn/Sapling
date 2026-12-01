@@ -230,7 +230,7 @@ describe("Settings → Data: product analytics opt-out", () => {
     const toggle = await openDataTab();
     await waitFor(() => expect(toggle).toBeEnabled());
     expect(toggle).toHaveAttribute("role", "switch");
-    expect(toggle).toHaveAttribute("aria-labelledby", "settings-analytics-label");
+    expect(toggle).toHaveAccessibleName("Product analytics");
     expect(toggle).toHaveAttribute("aria-checked", "true");
     expect(note()).toHaveTextContent(/On — saved to your account/);
     expect(note()).not.toHaveTextContent(/nothing is being collected/i);
