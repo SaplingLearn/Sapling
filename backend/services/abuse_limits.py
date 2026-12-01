@@ -58,6 +58,13 @@ DOCUMENT_UPLOAD = abuse_limit(
     "doc-upload", limit=30, window_sec=10 * _MINUTE,
     detail="You've uploaded a lot of documents in a short time.",
 )
+#: /doc/{id}/restore: taking a document out of the Trash re-embeds every chunk
+#: (the delete withdrew them), so a delete/restore loop is an unbounded
+#: embedding bill without it. The Trash restores one document per click.
+DOCUMENT_RESTORE = abuse_limit(
+    "doc-restore", limit=30, window_sec=10 * _MINUTE,
+    detail="You've restored a lot of documents in a short time.",
+)
 #: Syllabus extraction (routes/calendar.py /extract): OCR plus a model call.
 SYLLABUS_EXTRACT = abuse_limit(
     "syllabus-extract", limit=10, window_sec=10 * _MINUTE,

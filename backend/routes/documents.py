@@ -187,6 +187,7 @@ async def restore_trashed_document(
 ):
     """Take a document back out of the Trash and re-index it."""
     user_id = await _session_or_self(body.get("user_id"), request)
+    await aenforce_abuse_limit(abuse_limits.DOCUMENT_RESTORE, user_id)
     return await library_api.restore(document_id, user_id)
 
 
