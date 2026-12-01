@@ -31,6 +31,7 @@ from db.connection import table
 from db.scope import runs_as_service
 from services.academics import offering_course_id
 from services.chunk_visibility import (
+    PRIVATE,
     decide_visibility,
     record_sources,
     withdraw_document_chunks,
@@ -399,6 +400,17 @@ def _run(row: dict) -> IndexOutcome:
         confidence=row.get("shareability_confidence"),
         screen=screen_from_stored(row.get("share_block_reason"), text),
     )
+    if visibility == PRIVATE and _feeds_shared_chunks(doc_id):
+        # A re-index that now decides PRIVATE (a share-screen rule added since,
+        # a stored shareability or confidence that no longer passes) writes its
+        # chunks under the private id namespace, which never meets the shared
+        # ids an earlier index wrote. Without this the old shared copy stays in
+        # every classmate's retrieval, so the tighter decision never applies.
+        # Withdraw first, as a deletion does: this uploader's contributions
+        # leave the pool, rows nobody else holds are deleted, and a row a
+        # classmate also uploaded stays theirs. The index below then writes
+        # the private copy back.
+        withdraw_document_chunks(doc_id, user_id)
 
     # The best try, not the last: chunk ids are content-addressed, so whatever
     # ANY try upserted is in course_chunks now, and the best count is the
@@ -457,6 +469,46 @@ def _run(row: dict) -> IndexOutcome:
     if best is not None and error is None and landed >= best.total:
         return IndexOutcome(INDEXED, landed)
     return IndexOutcome(PARTIAL if landed else FAILED, landed, error or "embed_failed")
+
+
+#: Ids per `in.(…)` read, as in services/chunk_visibility.py (quoted sha256 ids).
+_ID_BATCH = 50
+
+
+def _feeds_shared_chunks(doc_id: str) -> bool:
+    """Whether any SHARED course_chunks row came from this document: through
+    the source ledger (#758), or `doc_id` on the row itself for rows written
+    before the ledger. A failed read answers yes, so the caller withdraws: the
+    safe direction, since the index right after writes the private copy back."""
+    try:
+        if table("course_chunks").select(
+            "id", filters={"doc_id": f"eq.{doc_id}", "visibility": "eq.shared"}, limit=1,
+        ):
+            return True
+        ids = [
+            r["chunk_id"]
+            for r in table("course_chunk_sources").select(
+                "chunk_id", filters={"doc_id": f"eq.{doc_id}"},
+            ) or []
+            if r.get("chunk_id")
+        ]
+        for i in range(0, len(ids), _ID_BATCH):
+            if table("course_chunks").select(
+                "id",
+                filters={
+                    "id": f"in.({','.join(ids[i:i + _ID_BATCH])})",
+                    "visibility": "eq.shared",
+                },
+                limit=1,
+            ):
+                return True
+        return False
+    except httpx.HTTPError:
+        logger.warning(
+            "[RAG] could not tell whether doc %s fed shared chunks; withdrawing", doc_id,
+            exc_info=True,
+        )
+        return True
 
 
 def _observe_course_relevance(
