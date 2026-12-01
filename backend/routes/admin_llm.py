@@ -1,7 +1,9 @@
 """Admin LLM controls (#119): per-user daily token budgets and the drill state.
 
 Mounted at `/api/admin/llm` (admin_service_route: `llm_budgets` and
-`llm_usage` are service-only). Every endpoint also calls `require_admin`.
+`llm_usage` are service-only). Every endpoint also calls `require_admin`;
+the two writes need the step-up (`require_admin_recent`), since a `0` budget
+takes a student's LLM work away.
 
 * ``GET    /budgets``                      the default (the built-in one, marked
                                           ``builtin``, when no row is stored),
@@ -26,7 +28,7 @@ from pydantic import BaseModel, Field, model_validator
 from db.connection import table
 from services import feature_flags, llm_budget
 from services.admin_audit import log_admin_action
-from services.auth_guard import get_session_user_id, require_admin
+from services.auth_guard import get_session_user_id, require_admin, require_admin_recent
 
 router = APIRouter()
 
@@ -97,7 +99,7 @@ def list_budgets(request: Request, response: Response):
 
 @router.put("/budgets")
 def set_budget(body: BudgetBody, request: Request):
-    require_admin(request)
+    require_admin_recent(request)
     actor = get_session_user_id(request)
     if not _subject_exists(body.scope, body.subject):
         raise HTTPException(status_code=404, detail=f"Unknown {body.scope}")
@@ -125,7 +127,7 @@ def set_budget(body: BudgetBody, request: Request):
 def delete_budget(scope: Literal["role", "user"], subject: str, request: Request):
     """Drop an override. The default row cannot be deleted — set it to null
     (unlimited) instead, so "no default" is never an accident."""
-    require_admin(request)
+    require_admin_recent(request)
     actor = get_session_user_id(request)
     removed = table("llm_budgets").delete(
         filters={"scope": f"eq.{scope}", "subject": f"eq.{subject}"},
