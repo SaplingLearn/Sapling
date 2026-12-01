@@ -21,7 +21,6 @@
   "db/seed_local_rich.py::BLE001": 1,
   "e2e_oracles/__main__.py::BLE001": 1,
   "e2e_oracles/judges.py::BLE001": 1,
-  "main.py::BLE001": 1,
   "routes/admin.py::B904": 1,
   "routes/admin_analytics.py::B904": 1,
   "routes/admin_analytics.py::BLE001": 1,

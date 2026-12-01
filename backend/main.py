@@ -614,35 +614,6 @@ def health():
     }
 
 
-@app.get("/api/gemini-test", dependencies=_ADMIN_SVC)
-def gemini_test(request: Request):
-    """Admin-only LLM connectivity check. Shows a clear error if the API
-    key is missing/wrong. The path predates the Anthropic swap (ADR 0030); it
-    now probes the agents' provider (`HEALTH_PROBE_MODEL`, a Claude model) and
-    keeps its name for existing callers.
-
-    Gated behind `require_admin` (#198): every hit makes a real, billable
-    agent round-trip, so an unauthenticated caller could burn model quota at
-    will and use the `{"ok": ...}` response as an oracle for whether the API
-    key is configured. Only admins may trigger LLM spend here.
-    """
-    from services.auth_guard import require_admin
-    require_admin(request)  # 403 unless the session belongs to an admin; 401 if unauthenticated
-    from agents._run import run_agent_sync
-    from agents.health import health_probe_agent
-    from agents.usage import record_agent_usage
-    try:
-        result = record_agent_usage(
-            run_agent_sync(
-                health_probe_agent.run('Reply with exactly the text: LLM OK')
-            ),
-            feature="health",
-        )
-        return {"ok": True, "reply": result.output.strip()}
-    except Exception as e:
-        return {"ok": False, "error": str(e)}
-
-
 if __name__ == "__main__":
     import uvicorn
     uvicorn.run("main:app", host="0.0.0.0", port=PORT, reload=True)
