@@ -952,3 +952,27 @@ def test_the_quiz_counts_the_review_session_of_the_students_local_day(monkeypatc
 
 def test_no_results_block_without_the_before_read():
     assert ql.results_block("u", {"id": "n", "course_id": "c1"}, None) is None
+
+
+class TestSkillSnapshotStartsWhereTheWriterDoes:
+    """The results' "from" is the belief the evidence started at (#866 K03,
+    A150): a concept with no learner state reads its stored map score, not
+    the 0.35 prior (a seeded 25% concept read "rose from 35%")."""
+
+    def _snap(self, scores):
+        graph = MagicMock()
+        graph.select.return_value = [{"id": n, "mastery_score": s} for n, s in scores.items()]
+        with (
+            patch.object(ql, "read_states", return_value={}),
+            patch.object(ql, "table", return_value=graph),
+        ):
+            return ql.skill_snapshot("u1", "a", ["a", "b"])
+
+    def test_a_studied_concept_starts_from_its_stored_score(self):
+        snap = self._snap({"a": 0.25, "b": 0.0})
+        assert snap.p_known["a"] == pytest.approx(0.25)
+        assert snap.p_known["b"] == pytest.approx(params.BKT_L0)
+
+    def test_a_concept_with_no_row_starts_from_the_prior(self):
+        snap = self._snap({})
+        assert snap.p_known == {"a": params.BKT_L0, "b": params.BKT_L0}

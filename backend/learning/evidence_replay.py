@@ -144,15 +144,17 @@ def observe(
     recheck: bool,
     now: datetime,
     retention: float | None,
+    learn: bool = True,
 ) -> tuple[float, float]:
     """One graded observation on its own concept, in place: the BKT update at
-    `weight` (0.0, correct after H4..H6, returns p unchanged), the counters (a
+    `weight` (0.0, correct after H4..H6, returns p unchanged; the learn step
+    only when `learn`, bkt.learn_steps), the counters (a
     correct unassisted answer extends the streak — a correct re-check of a
     question already asked this session is an opportunity only, spec §3.3 —
     anything else breaks it), FSRS, and the decay anchor moved to `now`.
     Returns (p_before, p_after)."""
     p_before = st.p_known
-    p_after = bkt.update(p_before, channel, correct, weight=weight, idk=idk)
+    p_after = bkt.update(p_before, channel, correct, weight=weight, idk=idk, learn=learn)
     unassisted = not assisted and max_rung == 0
     st.opps += 1
     if correct and unassisted:
@@ -460,14 +462,13 @@ def replay(
                 working[node_id] = st
             return st
 
-        for ob in op:
-            if ob.node_id not in owned:
-                continue
+        op = [ob for ob in op if ob.node_id in owned]
+        for ob, learn in zip(op, bkt.learn_steps([ob.node_id for ob in op]), strict=True):
             st = load(ob.node_id)
             trace[ob.id] = observe(
                 st, channel=ob.channel, correct=ob.correct, idk=ob.idk, assisted=ob.assisted,
                 max_rung=ob.max_rung, weight=ob.weight, recheck=ob.recheck, now=now,
-                retention=ob.retention,
+                retention=ob.retention, learn=learn,
             )
             stored[ob.node_id] = state_row(st, now)
             mirrors[ob.node_id] = shown[ob.node_id] = st.p_known

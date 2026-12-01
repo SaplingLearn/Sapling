@@ -59,7 +59,10 @@ export const BKT_T = 0.15;
 export const MC_G = 0.25;
 export const MC_S = 0.1;
 
-/** §3.1 correct update + learn step, `n` unassisted `mc` corrects from `before`.
+/** §3.1 correct update, `n` unassisted `mc` corrects from `before` in ONE
+ *  submit: every answer is evidence, but only the last takes the learn step
+ *  (spec §13 A154: one graded operation is one learning opportunity per
+ *  concept; backend learning/bkt.py `learn_steps`).
  *  A node with no `learner_state` row starts from its stored
  *  `graph_nodes.mastery_score` when that is above 0 (#866 audit K03, owner
  *  decision 2026-11-19; it replaces HANDOFF-03's "the legacy score is not a
@@ -69,7 +72,7 @@ export function bktAfterCorrect(before: number, n: number): number {
   let p = before;
   for (let i = 0; i < n; i++) {
     const post = (p * (1 - MC_S)) / (p * (1 - MC_S) + (1 - p) * MC_G);
-    p = post + (1 - post) * BKT_T;
+    p = i === n - 1 ? post + (1 - post) * BKT_T : post;
   }
   return p;
 }

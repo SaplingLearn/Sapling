@@ -120,7 +120,9 @@ test("quiz journey: all-correct answers raise mastery in UI and DB, monotonicall
   // ── UI mastery: parse the rendered before → after ───────────────────────
   const masteryLine = page.getByTestId("quiz-results-mastery");
   const lineText = (await masteryLine.textContent()) ?? "";
-  const match = lineText.match(/(\d+)%\s*→\s*(\d+)%\s*·\s*(\w+)\s*→\s*(\w+)/);
+  // "35% → 95% · learning → mastered", or with the learner model's block
+  // (A147) "Skill rose from 35% to 95% (now proficient)".
+  const match = lineText.match(/(\d+)%\s*(?:→|to)\s*(\d+)%/);
   expect(match, `unparsable mastery line: ${JSON.stringify(lineText)}`).not.toBeNull();
   const uiBefore = Number(match![1]);
   const uiAfter = Number(match![2]);
@@ -141,7 +143,7 @@ test("quiz journey: all-correct answers raise mastery in UI and DB, monotonicall
 
   // MONOTONICITY (DB): the persisted score did not drop…
   expect(masteryAfterDb).toBeGreaterThanOrEqual(masteryBefore);
-  // …and landed on exactly the BKT posterior of three corrects (0.978259).
+  // …and landed on exactly the BKT posterior of three corrects in one submit (A154).
   expect(masteryAfterDb).toBeCloseTo(EXPECTED_AFTER, 5);
   // UI ↔ DB agreement: the percentages the student saw are the DB state.
   expect(uiAfter).toBe(Math.round(masteryAfterDb * 100));

@@ -2068,8 +2068,11 @@ class TestEvidenceSeq:
         from learning import bkt
 
         p = rows[0]["p_before"]
-        for row in sorted(rows, key=lambda r: r["evidence_seq"]):
-            p = bkt.update(p, row["channel"], row["correct"], weight=row["weight"])
+        ordered = sorted(rows, key=lambda r: r["evidence_seq"])
+        # One operation is one learning opportunity per node: only its last row
+        # on the node takes the learn step (bkt.learn_steps).
+        for row, learn in zip(ordered, bkt.learn_steps([r["node_id"] for r in ordered]), strict=True):
+            p = bkt.update(p, row["channel"], row["correct"], weight=row["weight"], learn=learn)
             assert p == pytest.approx(row["p_after"])
 
     def test_seq_follows_apply_order_across_nodes(self):

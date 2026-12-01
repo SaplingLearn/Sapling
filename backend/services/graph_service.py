@@ -1178,6 +1178,9 @@ def _calculate_evidence(user_id: str, evidences: list[Evidence], prepared, reten
     seen_checks: set[tuple[str, str]] = set()
     exposed_hashes: set[str] = set()
     seq = 0  # next evidence_seq: counts journaled rows only
+    # One learning opportunity per concept per operation (bkt.learn_steps): the
+    # replay derives the same flags from the operation's rows.
+    learns = iter(bkt.learn_steps(owned))
 
     for ev in evidences:
         row = by_id.get(ev.node_id)
@@ -1198,7 +1201,7 @@ def _calculate_evidence(user_id: str, evidences: list[Evidence], prepared, reten
         p_before, p_after = evidence_replay.observe(
             st, channel=ev.channel, correct=ev.correct, idk=ev.idk, assisted=ev.assisted,
             max_rung=ev.max_rung, weight=w, recheck=ev.same_session_recheck, now=now,
-            retention=retention,
+            retention=retention, learn=next(learns),
         )
         prepared.state_rows[st.node_id] = state_row(st, now)
         st.exists = True

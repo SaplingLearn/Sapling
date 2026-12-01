@@ -32,9 +32,9 @@ import httpx
 
 from db.connection import page_all, pg_quote_value, table
 from db.scope import runs_as_service
-from learning import item_keys, quiz_gates, quiz_plan
+from learning import bkt, item_keys, quiz_gates, quiz_plan
 from learning.evidence import PREREQ_RELATIONSHIP_TYPE
-from learning.learner_state import planning_p, read_states
+from learning.learner_state import planning_p, read_states, unmeasured_state
 from learning.params import (
     BKT_L0,
     EDGE_PREREQ_SOURCE_IS_PREREQ,
@@ -827,16 +827,33 @@ class SkillSnapshot:
     p_known: dict[str, float]
 
 
+def _unmeasured_starts(user_id: str, node_ids: Sequence[str]) -> dict[str, float]:
+    """The belief evidence starts from on nodes with no learner state: their
+    stored map score, else the prior (learner_state.unmeasured_state, the
+    writer's one rule; #866 K03, A150)."""
+    if not node_ids:
+        return {}
+    rows = table("graph_nodes").select(
+        "id,mastery_score",
+        filters={"user_id": f"eq.{user_id}", "id": f"in.({','.join(pg_quote_value(n) for n in node_ids)})"},
+    ) or []
+    scores = {row["id"]: bkt.stored_score(row.get("mastery_score")) for row in rows}
+    return {n: unmeasured_state(user_id, n, scores.get(n, 0.0)).p_known for n in node_ids}
+
+
 def skill_snapshot(user_id: str, node_id: str, order: Sequence[str] | None = None) -> SkillSnapshot | None:
-    """Decayed p_known of the node and its prerequisite neighbours (BKT_L0 for
-    a node with no learner state). None on a failed read."""
+    """Decayed p_known of the node and its prerequisite neighbours; a node with
+    no learner state reads the belief the writer would start it from (its
+    stored score, else BKT_L0), so the results' "from" is what the update
+    really started at. None on a failed read."""
     try:
         nodes = list(order) if order is not None else [node_id, *_neighbours(user_id, node_id)]
         states = read_states(user_id, nodes)
+        starts = _unmeasured_starts(user_id, [n for n in nodes if n not in states])
     except Exception as exc:
         logger.warning("quiz: skill snapshot unreadable: %s", type(exc).__name__)
         return None
-    return SkillSnapshot(tuple(nodes), {n: (states[n].p_known if n in states else BKT_L0) for n in nodes})
+    return SkillSnapshot(tuple(nodes), {n: (states[n].p_known if n in states else starts[n]) for n in nodes})
 
 
 def _pause_novice(user_id: str) -> bool:

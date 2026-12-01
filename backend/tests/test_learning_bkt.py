@@ -677,3 +677,47 @@ def test_tier_for_stays_strict_and_the_stored_twin_classifies_drift():
         bkt.tier_for(1.2)
     assert bkt.tier_for_stored(1.2) == "mastered"
     assert bkt.tier_for_stored(-0.3) == "unexplored"
+
+
+# ── one learning opportunity per concept per operation (owner, 2026-12-01) ──
+
+def _quiz(answers, channel="free_response", p=params.BKT_L0):
+    """A quiz submit's answers on one concept, applied as the writer does."""
+    for correct, learn in zip(answers, bkt.learn_steps(["n"] * len(answers)), strict=True):
+        p = bkt.update(p, channel, bool(correct), learn=learn)
+    return p
+
+
+def test_learn_steps_marks_only_each_nodes_last_observation():
+    assert bkt.learn_steps(["a", "b", "a", "c", "b"]) == [False, False, True, True, True]
+    assert bkt.learn_steps([]) == []
+
+
+@pytest.mark.parametrize("channel", ["free_response", "mc_reasoned", "mc"])
+def test_two_of_five_right_never_raises_the_skill(channel):
+    """The bug: each answer took its own learn step, so wrong, wrong, wrong,
+    right, right read 35% → 97%. As one opportunity, 2 of 5 lowers the skill
+    whatever the order."""
+    import itertools
+
+    for order in set(itertools.permutations([0, 0, 0, 1, 1])):
+        assert _quiz(order, channel) < params.BKT_L0, order
+
+
+def test_one_quizs_result_does_not_depend_on_answer_order():
+    import itertools
+
+    results = {round(_quiz(order), 12) for order in itertools.permutations([0, 0, 0, 1, 1])}
+    assert len(results) == 1
+
+
+def test_a_strong_quiz_still_raises_the_skill_far():
+    assert _quiz([1, 1, 1, 1, 1]) > 0.95
+    assert _quiz([1, 1, 1, 1, 0]) > params.BKT_PROFICIENT
+
+
+def test_a_single_observation_is_unchanged():
+    """A one-answer operation (a loop check, a review) keeps its learn step."""
+    p = bkt.update(params.BKT_L0, "free_response", True)
+    assert p == bkt.update(params.BKT_L0, "free_response", True, learn=True)
+    assert p > bkt.update(params.BKT_L0, "free_response", True, learn=False)

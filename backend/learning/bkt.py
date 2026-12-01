@@ -71,11 +71,16 @@ def update(
     *,
     weight: float = _FULL_WEIGHT,
     idk: bool = False,
+    learn: bool = True,
 ) -> float:
     """One BKT opportunity (spec §3.1).
 
     P' = P + weight·(P_post − P); learn step P'' = P' + (1 − P')·BKT_T only
-    when weight == 1.0. idk=True is an incorrect observation with the item
+    when weight == 1.0 and `learn`. One graded operation (a quiz submit) is
+    one learning opportunity per concept: every answer in it is evidence, but
+    only the concept's last observation in it takes the learn step
+    (`learn_steps`; owner, 2026-12-01: 2 of 5 right read 35% → 97% when each
+    answer took its own). idk=True is an incorrect observation with the item
     channel's G and S_IDK (`correct` is ignored). `channel` must be a key of
     CHANNELS; "idk" is the flag, not a channel.
 
@@ -94,9 +99,16 @@ def update(
     observed = False if idk else bool(correct)
     p_post = _posterior(p, g, s, observed)
     p_new = p + weight * (p_post - p)
-    if weight == _FULL_WEIGHT:
+    if weight == _FULL_WEIGHT and learn:
         p_new = p_new + (1.0 - p_new) * BKT_T
     return min(BKT_P_MAX, _clamp01(p_new))
+
+
+def learn_steps(node_ids: list[str]) -> list[bool]:
+    """For one operation's observations in apply order (their node ids):
+    whether each takes the learn step — only the last one on its node."""
+    last = {node: i for i, node in enumerate(node_ids)}
+    return [last[node] == i for i, node in enumerate(node_ids)]
 
 
 # Spec §3.2 retrievability, reproduced privately so PKG-01 and PKG-02 can merge
