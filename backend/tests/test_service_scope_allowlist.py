@@ -38,7 +38,6 @@ ALLOWLIST: dict[tuple[str, str, str], str] = {
     ("main.py", "/api/admin/llm admin_llm_router", "admin_service_route"):
         "#119 llm_budgets / llm_usage are service-only",
     ("main.py", "/api/admin/flags admin_flags_router", "admin_service_route"): "feature_flags is service-only",
-    ("main.py", "gemini_test", "admin_service_route"): "admin LLM probe (records usage)",
     ("main.py", "/api/auth auth_handoff_router", "service_route"):
         "sec2 M2 handoff exchange: before a session exists; auth_handoff_consumptions is service-only",
     ("main.py", "/api/careers careers.router", "service_route"): "public; job_applications is service-only",
