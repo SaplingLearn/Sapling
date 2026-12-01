@@ -226,6 +226,21 @@ describe("Agenda (the default)", () => {
     renderCalendar();
     expect(screen.queryByText(/due this week/)).toBeNull();
   });
+
+  // data-fill pins the Agenda to the screen's height so its list scrolls,
+  // not the page (the CSS module and screens/Calendar key on it; jsdom
+  // applies neither, so the attribute is what is checked here).
+  it("the Agenda fills the screen and scrolls its own list; the other views and the empty state do not", () => {
+    renderCalendar();
+    expect(screen.getByTestId("calendar-v2").hasAttribute("data-fill")).toBe(true);
+    fireEvent.click(within(screen.getByTestId("calendar-mini")).getByRole("button", { name: /Fri Mar 13/ }));
+    expect(screen.getByTestId("calendar-v2").getAttribute("data-view")).toBe("week");
+    expect(screen.getByTestId("calendar-v2").hasAttribute("data-fill")).toBe(false);
+    cleanup();
+    renderCalendar({ assignments: [] });
+    expect(screen.getByTestId("calendar-empty")).toBeTruthy();
+    expect(screen.getByTestId("calendar-v2").hasAttribute("data-fill")).toBe(false);
+  });
 });
 
 describe("the Google Calendar status line", () => {
