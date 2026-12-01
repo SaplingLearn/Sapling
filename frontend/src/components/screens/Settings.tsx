@@ -42,7 +42,7 @@ import { cn } from "@/lib/cn";
 
 export function Settings() {
   const toast = useToast();
-  const { userId, userName, avatarUrl, userReady, signOut, setAvatarUrl } = useUser();
+  const { userId, userName, avatarUrl, userReady, signOut, setAvatarUrl, refreshProfile } = useUser();
   const [tab, setTab] = React.useState<SettingsTab>("profile");
   // `/settings?tab=data` opens on that section: the section list on
   // /settings/connections links back here this way.
@@ -235,6 +235,8 @@ export function Settings() {
       await updateProfile(userId, updates);
       setSettings(prev => prev ? { ...prev, ...updates } : prev);
       Object.assign(confirmedRef.current, updates);
+      // The name is shown outside this page too (the nav, the avatar's initial).
+      if (updates.display_name) void refreshProfile();
     } catch (err) {
       toast.error(humanizeError(err, "Couldn't save your settings. Try again."));
     } finally {
@@ -410,9 +412,14 @@ export function Settings() {
                   defaultValue: settings[key] ?? "",
                   onBlur: (e: React.FocusEvent<HTMLInputElement | HTMLTextAreaElement>) => {
                     const v = e.target.value.trim();
-                    if (v !== (settings[key] ?? "")) {
-                      patchProfile({ [key]: v || undefined });
+                    if (v === (settings[key] ?? "")) return;
+                    // A name is required: an emptied field goes back to the saved one.
+                    if (key === "display_name" && !v) {
+                      e.target.value = settings.display_name ?? "";
+                      return;
                     }
+                    // "" is sent as it is: that is how a bio, location or website is cleared.
+                    patchProfile({ [key]: v });
                   },
                 };
                 return (
@@ -421,7 +428,7 @@ export function Settings() {
                     {key === "bio" ? (
                       <textarea {...field} rows={3} className={cn(FIELD, "resize-y leading-normal")} />
                     ) : (
-                      <input {...field} className={FIELD} />
+                      <input {...field} maxLength={key === "display_name" ? DISPLAY_NAME_MAX : undefined} className={FIELD} />
                     )}
                   </div>
                 );
@@ -591,6 +598,8 @@ export function Settings() {
 }
 
 const FIELD = "py-2 px-3 bg-bg-input border border-border rounded-sm text-md w-full";
+// The server's bound on a name (backend `DISPLAY_NAME_MAX`).
+const DISPLAY_NAME_MAX = 161;
 const FONT_SIZES = ["small", "medium", "large"] as const;
 const VISIBILITIES = ["public", "school", "private"] as const;
 /** What each visibility choice means, said under the row for the one picked. */
