@@ -8,7 +8,7 @@ import type { EnrolledCourse } from "@/lib/api";
 import { dotColor } from "../../tutor/sessions";
 import { SidebarGlyph } from "../../tutor/TutorIcons";
 import { cn } from "@/lib/cn";
-import { TUTOR_GUTTER } from "../../tutor/gutter";
+import { COURSE_GUTTER } from "../../tutor/gutter";
 
 export const COURSE_HEAD_COPY = { showSessions: "Show sessions" };
 
@@ -35,7 +35,7 @@ export function CourseHead({ course, color, onShowSide }: {
   const blurb = courseBlurb(course.description);
   const named = !!(course.course_code && course.course_name);
   return (
-    <header className={cn("mx-auto flex w-full max-w-7xl flex-col pt-10 pb-2", TUTOR_GUTTER)} data-testid="chat-course-head">
+    <header className={cn("flex w-full flex-col pt-20 pb-2", COURSE_GUTTER)} data-testid="chat-course-head">
       {onShowSide && (
         <button type="button" onClick={onShowSide} data-testid="chat-course-show-side"
           className="inline-flex items-center gap-1 self-start border-0 bg-transparent pb-1 font-sans text-md text-text-muted hover:text-text">

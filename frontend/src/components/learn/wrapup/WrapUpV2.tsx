@@ -1,8 +1,8 @@
 "use client";
 // The wrap-up, as a turn in the conversation (design: Chat.dc.html "Wrap-up";
-// wf-wrap note 1). The tutor leads with what changed in one line and says the
-// full summary is open on the right — the session summary is the artifact
-// card under it — then the one thing to try next time. The rating stays small
+// wf-wrap note 1). The tutor leads with what changed in one line and points to
+// the full summary, the artifact card under it (it opens only when clicked,
+// owner 2026-12-01), then the one thing to try next time. The rating stays small
 // at the bottom, and after it the way on: New session · Back to the course.
 import React, { useState } from "react";
 import type { LoopCloseConcept, LoopCloseResponse } from "@/lib/api";
@@ -16,7 +16,7 @@ export const WRAPUP_COPY = {
   nothingMeasured: "Nothing measured yet",
   steady: "Everything held steady or went up a little",
   niceWork: "Nice work.",
-  openRight: "The full summary is open on the right.",
+  summaryBelow: "The full summary is below.",
   nextTime: "One thing to try next time:",
 } as const;
 
@@ -33,11 +33,11 @@ export function wrapHeadline(concepts: readonly LoopCloseConcept[], names: Map<s
   return { text: `${names.get(up.node_id) ?? "A concept"} moved up to ${LEVEL_WORDS[levelFor(up.p_after)]}`, leadId: up.node_id };
 }
 
-/** "Nice work. Recursion moved up to Developing. The full summary is open on
- *  the right." — praise only when something moved up. */
+/** "Nice work. Recursion moved up to Developing. The full summary is below."
+ *  — praise only when something moved up. */
 export function wrapLead(concepts: readonly LoopCloseConcept[], names: Map<string, string>): string {
   const h = wrapHeadline(concepts, names);
-  return `${h.leadId ? `${WRAPUP_COPY.niceWork} ` : ""}${h.text}. ${WRAPUP_COPY.openRight}`;
+  return `${h.leadId ? `${WRAPUP_COPY.niceWork} ` : ""}${h.text}. ${WRAPUP_COPY.summaryBelow}`;
 }
 
 export function WrapUpV2({ close, names, onNew, rating, headingRef, summary, back }: {

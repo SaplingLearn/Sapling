@@ -70,7 +70,26 @@ import { PROBE_PHASE_OPENERS } from "./loopHistory";
 
 const course = { course_id: "c1", course_name: "Intro CS", course_code: "CS 101" };
 const open = (id: string, phase: string, topic = `t ${id}`) => ({ session_id: id, topic, started_at: "2026-09-21T10:00:00Z", phase });
-const listed = (sessions: object[], resume: object | null = null) => ({ sessions, resume });
+// A reload lands on the Tutor home (owner, 2026-12-01), so a test that lists
+// open sessions opens the newest one by its link (?resume=), as picking it does.
+const listed = (sessions: object[], resume: object | null = null) => {
+  const rows = sessions as { session_id?: string }[];
+  if (resume || !rows[0]?.session_id) return { sessions, resume };
+  const wanted = search.params.get("resume");
+  if (!wanted) {
+    search.params = new URLSearchParams(search.params);
+    search.params.set("resume", rows[0].session_id);
+    return { sessions, resume: rows[0] };
+  }
+  return { sessions, resume: rows.find((r) => r.session_id === wanted) ?? null };
+};
+/** Opens the artifacts pane the way a student does (it starts closed, owner
+ *  2026-12-01): the header's Artifacts button. */
+function openArtifacts() {
+  const toggle = screen.queryByTestId("tutor-panel-toggle");
+  if (toggle && toggle.getAttribute("aria-pressed") !== "true") fireEvent.click(toggle);
+}
+
 const status = (over: object = {}) => ({ active: true, session_id: "s2", loop_phase: "teach", phase: "teach", check: null, goal: null, diagnosis: null, ...over });
 const summary = (flashcard: number, check: number) => ({
   due: { flashcard, check }, in_budget: 0, unservable: 0, paused: 0, budget_min: 20, remaining_budget_s: 1200, retention_target: 0.9,
@@ -123,6 +142,8 @@ describe("the chat-first Tutor — the session", () => {
     await resumedTeach();
     expect(screen.getByText("welcome back").closest('[data-testid="tutor-turn"]')).not.toBeNull();
     expect(screen.queryByTestId("loop-rail")).toBeNull();
+    expect(screen.queryByTestId("artifact-pane")).toBeNull(); // closed until asked for
+    openArtifacts();
     const pane = screen.getByTestId("artifact-pane");
     expect(pane.dataset.wide).toBe("false");
     expect(await within(pane).findByTestId("artifact-row-cards:Recursion")).toBeTruthy();
@@ -130,6 +151,7 @@ describe("the chat-first Tutor — the session", () => {
 
   it("an artifact full screen keeps the conversation; Hide hands focus to Show", async () => {
     await resumedTeach();
+    openArtifacts();
     fireEvent.click(await screen.findByTestId("artifact-row-cards:Recursion"));
     fireEvent.click(screen.getByTestId("artifact-pane-wide"));
     expect(screen.getByTestId("artifact-pane").dataset.wide).toBe("true");

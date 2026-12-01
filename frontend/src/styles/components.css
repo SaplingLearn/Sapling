@@ -2974,3 +2974,10 @@ html.ld-noscrollbar::-webkit-scrollbar { display: none; }
 [style*="--font-display"][style*="font-weight: 500"],
 [style*="--font-display"][style*="font-weight:500"] { -webkit-text-stroke-width: var(--medium-stroke); }
 }
+
+/* Sending in the chat (owner, 2026-12-01): the student's message rises out of
+   the composer into its place (the tutor's turns keep .fade-in: a streamed
+   reply remounts as it settles, so a bigger move would play twice). The
+   global prefers-reduced-motion reset turns it off. */
+@keyframes chat-sent { from { opacity: 0; transform: translateY(var(--sp-12)) scale(0.96); } to { opacity: 1; transform: none; } }
+.chat-sent { transform-origin: bottom right; animation: chat-sent var(--dur-slow) var(--ease-emphasized); }

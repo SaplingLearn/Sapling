@@ -5,7 +5,7 @@
 .rows {
   display: flex;
   flex-direction: column;
-  gap: var(--sp-4);
+  gap: var(--sp-6); /* the Daily goal section's own gap: one even stack */
 }
 
 /* The retention check reads quieter than Review: the panel's ground, not the

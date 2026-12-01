@@ -218,10 +218,13 @@ function HubPage(props: {
         <aside aria-label="Activity" className={`${s.areaRail} ${s.rail}`}>
           <section aria-label="Daily goal" className={s.dailyGoal}>
             <DailyGoalCard daily={records.daily} onSave={records.saveGoal} />
-            <QuickReviews reviews={view.reviews} courseLabel={view.label} fsrsDue={view.reviewsFsrsDue}
-              reviewHref={reviewsHref} quizHref={dueQuizHref} onNavigate={nav.leaveTo} />
+            {/* One review row (owner, 2026-12-01): the learning loop's Review,
+                when the page passes it, takes Quick Reviews' place. */}
+            {props.railReviews ?? (
+              <QuickReviews reviews={view.reviews} courseLabel={view.label} fsrsDue={view.reviewsFsrsDue}
+                reviewHref={reviewsHref} quizHref={dueQuizHref} onNavigate={nav.leaveTo} />
+            )}
           </section>
-          {props.railReviews}
           <RecentActivity rows={view.recent} onPickConcept={pickConcept} onShowAll={() => set({ recentOpen: true })} />
         </aside>
 

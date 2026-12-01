@@ -471,7 +471,7 @@ const Message = React.memo(function Message({
   if (isUser) {
     return (
       <div data-role="user" data-visually-hidden={m.visuallyHidden ? "true" : undefined}
-        className={cn("fade-in box-border max-w-[70%] self-end whitespace-pre-wrap rounded-lg bg-accent px-4 py-3 font-sans text-base leading-[1.6] text-accent-fg [overflow-wrap:anywhere]", m.visuallyHidden && "sr-only")}>
+        className={cn("chat-sent box-border max-w-[70%] self-end whitespace-pre-wrap rounded-lg bg-accent px-4 py-3 font-sans text-base leading-[1.6] text-accent-fg [overflow-wrap:anywhere]", m.visuallyHidden && "sr-only")}>
         {m.content}
       </div>
     );

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /**
  * The wrap-up as a turn in the conversation (design: Chat.dc.html "Wrap-up"):
- * the lead (what moved, the summary is open on the right), the one thing to
+ * the lead (what moved, the summary is below), the one thing to
  * try next time, the summary's card, the rating, then New session · Back.
  */
 import React from "react";
@@ -37,8 +37,8 @@ describe("what the wrap-up says", () => {
     expect(wrapHeadline([c("rec", 0.24, 0.4), c("bigo", 0.82, 0.86)], names)).toEqual({ text: "Recursion moved up to Developing", leadId: "rec" });
     expect(wrapHeadline([c("bigo", 0.82, 0.86)], names).text).toBe(WRAPUP_COPY.steady);
     expect(wrapHeadline([], names).text).toBe(WRAPUP_COPY.nothingMeasured);
-    expect(wrapLead([c("rec", 0.24, 0.4)], names)).toBe("Nice work. Recursion moved up to Developing. The full summary is open on the right.");
-    expect(wrapLead([c("bigo", 0.82, 0.86)], names)).toBe(`${WRAPUP_COPY.steady}. ${WRAPUP_COPY.openRight}`);
+    expect(wrapLead([c("rec", 0.24, 0.4)], names)).toBe("Nice work. Recursion moved up to Developing. The full summary is below.");
+    expect(wrapLead([c("bigo", 0.82, 0.86)], names)).toBe(`${WRAPUP_COPY.steady}. ${WRAPUP_COPY.summaryBelow}`);
   });
 });
 

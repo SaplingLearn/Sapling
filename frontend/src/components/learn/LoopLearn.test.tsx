@@ -96,7 +96,26 @@ const closeRecord = {
 const turn = (over: object = {}) => ({ reply: "ok", graph_update: {}, mastery_changes: [], leak_redacted: false, ...over });
 
 /** GET /sessions's list (+ the ?resume= lookup), as listLoopSessionsFor resolves it. */
-const listed = (sessions: object[], resume: object | null = null) => ({ sessions, resume });
+// A reload lands on the Tutor home (owner, 2026-12-01), so a test that lists
+// open sessions opens the newest one by its link (?resume=), as picking it does.
+const listed = (sessions: object[], resume: object | null = null) => {
+  const rows = sessions as { session_id?: string }[];
+  if (resume || !rows[0]?.session_id) return { sessions, resume };
+  const wanted = search.params.get("resume");
+  if (!wanted) {
+    search.params = new URLSearchParams(search.params);
+    search.params.set("resume", rows[0].session_id);
+    return { sessions, resume: rows[0] };
+  }
+  return { sessions, resume: rows.find((r) => r.session_id === wanted) ?? null };
+};
+/** Opens the artifacts pane the way a student does (it starts closed, owner
+ *  2026-12-01): the header's Artifacts button. */
+function openArtifacts() {
+  const toggle = screen.queryByTestId("tutor-panel-toggle");
+  if (toggle && toggle.getAttribute("aria-pressed") !== "true") fireEvent.click(toggle);
+}
+
 /** The open check's card, if any (an answered one stays in the log as the record). */
 const liveCheck = () => screen.queryAllByTestId("loop-check-card").find((c) => c.getAttribute("data-answered") !== "true") ?? null;
 /** Elements showing `text` on screen: the log keeps a row the check card also
@@ -179,13 +198,24 @@ async function withCheckItem(item: object = pose) {
 }
 
 describe("LoopLearn — resume (spec §11.3)", () => {
-  it("resumes the newest open session and calls no probe route and no start-session", async () => {
+  it("a reload lands on the Tutor home with the open sessions listed, and resumes none on its own", async () => {
+    api.listLoopSessionsFor.mockResolvedValue({ sessions: [open("s2", "teach", "2026-09-21T10:00:00Z"), open("s1", "check", "2026-09-20T10:00:00Z")], resume: null });
+    render(<LoopLearn />);
+    expect(await screen.findByTestId("chat-home")).toBeTruthy();
+    expect(await screen.findByTestId("loop-session-s2")).toBeTruthy();
+    expect(api.listLoopSessionsFor).toHaveBeenCalledWith("u1", "c1", null);
+    expect(api.resumeSession).not.toHaveBeenCalled();
+    expect(api.startLoopSession).not.toHaveBeenCalled();
+    expect(api.nextLoopProbe).not.toHaveBeenCalled();
+  });
+
+  it("resumes the session its link names and calls no probe route and no start-session", async () => {
     api.listLoopSessionsFor.mockResolvedValue(listed([open("s2", "teach", "2026-09-21T10:00:00Z"), open("s1", "check", "2026-09-20T10:00:00Z")]));
     render(<LoopLearn />);
     const root = await screen.findByTestId("loop-phase");
     await waitFor(() => expect(root.getAttribute("data-session-id")).toBe("s2"));
     expect(root.getAttribute("data-phase")).toBe("teach");
-    expect(api.listLoopSessionsFor).toHaveBeenCalledWith("u1", "c1", null);
+    expect(api.listLoopSessionsFor).toHaveBeenCalledWith("u1", "c1", "s2");
     expect(api.resumeSession).toHaveBeenCalledWith("s2");
     expect(await screen.findByText("welcome back")).toBeTruthy();
     expect(screen.getByTestId("loop-session-s1")).toBeTruthy(); // the picker lists every open session
@@ -467,8 +497,9 @@ describe("LoopLearn — resume (spec §11.3)", () => {
     expect(await screen.findByTestId("loop-sessions-error")).toBeTruthy();
     expect(api.startLoopSession).not.toHaveBeenCalled();
     expect(api.nextLoopProbe).not.toHaveBeenCalled();
-    api.listLoopSessionsFor.mockResolvedValue(listed([open("s2", "teach", "2026-09-21T10:00:00Z")]));
+    api.listLoopSessionsFor.mockResolvedValue({ sessions: [open("s2", "teach", "2026-09-21T10:00:00Z")], resume: null });
     fireEvent.click(screen.getByTestId("loop-sessions-retry"));
+    fireEvent.click(await screen.findByTestId("loop-session-s2"));
     await waitFor(() => expect(screen.getByTestId("loop-phase").getAttribute("data-session-id")).toBe("s2"));
     expect(api.startLoopSession).not.toHaveBeenCalled();
   });
@@ -846,6 +877,7 @@ describe("LoopLearn — A26", () => {
   it("keeps the session's concept map reachable in the session panel", async () => {
     api.getGraph.mockResolvedValue({ nodes: [{ id: "n1", concept_name: "Recursion", mastery_score: 0.2, mastery_tier: "learning", course_id: "c1" }], edges: [], stats: {} });
     await resumedTeach();
+    openArtifacts();
     fireEvent.click(await screen.findByTestId("artifact-row-map"));
     expect(await screen.findByTestId("tutor-session-map")).toBeTruthy();
   });
@@ -1835,6 +1867,7 @@ describe("LoopLearn — session isolation and learning evidence", () => {
     api.getGraph.mockResolvedValue({ nodes: [{ id: "other-node", concept_name: "Recursion", course_id: "c2", subject: "Other course", mastery_score: 0.8, mastery_tier: "mastered" }], edges: [] });
     await resumedTeach();
     await waitFor(() => expect(api.getGraph).toHaveBeenCalled());
+    openArtifacts();
     expect(await screen.findByTestId("artifact-pane")).toBeTruthy();
     expect(screen.queryByTestId("artifact-row-map")).toBeNull(); // no map of another course's concepts
     cleanup();
@@ -2612,6 +2645,7 @@ describe("LoopLearn — stated confidence (spec §13 A127)", () => {
 describe("LoopLearn — practiced outlines on the session map (W3.2)", () => {
   /** The session panel's map: its artifact opened (once) from the pane's list. */
   const map = () => {
+    openArtifacts();
     const row = screen.queryByTestId("kg-stub") ? null : screen.queryByTestId("artifact-row-map");
     if (row) fireEvent.click(row);
     return screen.getByTestId("kg-stub");
@@ -3173,6 +3207,7 @@ describe("LoopLearn — the Tutor shell (wireframes T1–T3, T9, T10)", () => {
       c === "c1" ? listed([open("s2", "teach", today)]) : listed([open("quad", "teach", today)], resume === "quad" ? { ...open("quad", "teach", today), course_id: "c2" } : null),
     ));
     api.resumeSession.mockImplementation(async (id: string) => ({ session: { id, topic: id === "old" ? "Big-O practice" : "x" }, messages: [{ id: `m-${id}`, role: "assistant", content: `chat ${id}`, created_at: "" }] }));
+    search.params = new URLSearchParams("resume=s2"); // opened from its link
     render(<LoopLearn />);
     await screen.findByText("chat s2");
     fireEvent.click(await screen.findByTestId("tutor-recent-old"));

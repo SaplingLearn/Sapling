@@ -1,6 +1,7 @@
 "use client";
 // Study's rail entries for the learning loop's Review queue and the retention
-// check: two compact rows under Quick Reviews, in its style, each opening its
+// check: two compact rows in Quick Reviews' place and style (owner,
+// 2026-12-01: one review row, titled with what is due), each opening its
 // own component in the hub's modal (StudyModal), so the hub keeps its layout.
 // The Review row's count is the Tutor's (due cards and checks,
 // new cards aside), so both places say the same number; the retention row says
@@ -12,6 +13,7 @@ import { useUser } from "@/context/UserContext";
 import { LEARNING_COPY } from "@/lib/learningCopy";
 import { Icon } from "../../Icon";
 import { CardsIcon } from "../../study/hubUi";
+import { quickReviewEstimate } from "../../study/hubModel";
 import { StudyModal } from "../../study/StudyModal";
 import q from "../../study/QuickReviews.module.css";
 import { RetentionCheck } from "../RetentionCheck";
@@ -22,6 +24,10 @@ export const RAIL_COPY = {
   retention: "Retention check",
   ready: "Ready",
 } as const;
+
+/** The row's title: how many are due ("1 review due"), else just Review. */
+export const reviewTitle = (count: number | null) =>
+  count && count > 0 ? `${count} ${count === 1 ? "review" : "reviews"} due` : LEARNING_COPY.review;
 
 /** The Review row's count, as the Tutor's sidebar counts it; null unknown. */
 function useDueCount(userId: string) {
@@ -59,10 +65,10 @@ export function RailReviews({ courses, retentionCourse }: {
     <div className={styles.rows} data-testid="study-reviews">
       <button type="button" className={q.row} onClick={() => setOpen("review")} aria-haspopup="dialog" data-testid="study-rail-review">
         <span aria-hidden="true" className={q.glyph}><CardsIcon size={21} /></span>
-        <span className={q.title}>{LEARNING_COPY.review}</span>
+        <span className={q.title}>{reviewTitle(count)}</span>
         {(count ?? 0) > 0 && (
           <span className={`chip ${q.estimate}`} data-testid="study-rail-review-count">
-            {count} due<Icon name="chev" size={12} />
+            {quickReviewEstimate(count ?? 0)}<Icon name="chev" size={12} />
           </span>
         )}
       </button>

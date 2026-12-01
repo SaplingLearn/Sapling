@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /**
  * The learning loop's Review queue and retention check as two
- * compact rows in Study's rail, under Quick Reviews, each opening its own
+ * compact rows in Study's rail, in Quick Reviews' place, each opening its own
  * component in the hub's modal, so the hub keeps its layout.
  */
 import React from "react";
@@ -24,6 +24,7 @@ vi.mock("@/context/RetentionDueContext", async (orig) => ({
 }));
 
 import type { EnrolledCourse } from "@/lib/api";
+import { quickReviewEstimate } from "../../study/hubModel";
 import { RAIL_COPY, RailReviews } from "./RailReviews";
 
 const COURSES = [{ course_id: "c1", course_code: "CS101", course_name: "Introduction to Computer Science" }] as EnrolledCourse[];
@@ -46,7 +47,8 @@ afterEach(() => {
 describe("Study's rail rows", () => {
   it("Review with the Tutor's count (due cards and checks, new cards aside) and the retention check, nothing open yet", async () => {
     render(<RailReviews courses={COURSES} retentionCourse="" />);
-    expect((await screen.findByTestId("study-rail-review-count")).textContent?.trim()).toBe("7 due");
+    expect((await screen.findByTestId("study-rail-review-count")).textContent?.trim()).toBe(quickReviewEstimate(7));
+    expect(screen.getByTestId("study-rail-review").textContent).toContain("7 reviews due"); // one row, titled with what is due
     expect(screen.getByTestId("study-rail-retention").textContent?.trim()).toBe(RAIL_COPY.retention);
     expect(screen.queryByRole("dialog")).toBeNull(); // the hub keeps its layout: nothing inline
     expect(screen.queryByTestId("review-due-panel")).toBeNull();

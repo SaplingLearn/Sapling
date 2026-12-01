@@ -27,7 +27,7 @@ import { CourseHead } from "./course/CourseHead";
 import { CARD_LINK, CourseCard, CourseNote, CourseRow, CourseRows, CourseSection } from "./course/CourseCard";
 import { ComingUpCard } from "./course/ComingUpCard";
 import { cn } from "@/lib/cn";
-import { TUTOR_GUTTER } from "../tutor/gutter";
+import { COURSE_GUTTER } from "../tutor/gutter";
 import { useShellAside } from "@/components/ShellAside";
 import { Presence } from "../tutor/Presence";
 import { ArtifactWindow } from "./ArtifactWindow";
@@ -161,7 +161,7 @@ export function ChatCourse({
     <Presence show={!!pane && !!aside}><ArtifactWindow key="course-artifacts" {...paneProps} /></Presence>
     <div className="@container flex flex-col" data-testid="chat-course" data-course-id={courseId}>
       <CourseHead course={course} color={color} onShowSide={onShowSide} />
-      <div className={cn("mx-auto grid w-full max-w-7xl grid-cols-1 items-start gap-5 pt-4 pb-10 @5xl:grid-cols-[minmax(0,1fr)_340px]", TUTOR_GUTTER)}>
+      <div className={cn("grid w-full grid-cols-1 items-start gap-5 pt-4 pb-10 @7xl:grid-cols-[minmax(0,1fr)_340px]", COURSE_GUTTER)}>
         <div className="flex min-w-0 flex-col gap-6">
           <div className="flex flex-col gap-2.5">
             <MessageBox placeholder={CHAT_COURSE_COPY.placeholder(code)} busy={busy} onSend={onType} testId="chat-home-box" />

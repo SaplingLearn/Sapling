@@ -297,7 +297,7 @@ export function LoopLearn() {
   const rootRef = useRef<HTMLDivElement>(null);
   // The sidebar and the session panel: collapse when the conversation would
   // be too narrow, keep the student's own Show/Hide, return focus (U5, F6).
-  const layout = useTutorLayout(rootRef, isMobile, allOf(view === "session", !!sessionId, !readOnly));
+  const layout = useTutorLayout(rootRef, isMobile, allOf(view === "session", !!sessionId, !readOnly), sessionId);
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const continueRef = useRef<HTMLButtonElement>(null);
   const checkMeRef = useRef<HTMLButtonElement>(null);
@@ -841,15 +841,14 @@ export function LoopLearn() {
       await resume(found);
     } else if (wanted) {
       await openReadOnly(wanted); // a legacy (or closed) session: read-only
-    } else if (list.length > 0) {
-      await resume(list[0]);
     } else if (deepLink.topic && !topicStarted.current) {
       // a "learn this" link from the map starts on its concept (its goal, K05), once
       topicStarted.current = true;
       await newSession({ topic: deepLink.topic, mode: deepLink.mode, goal: linkGoal(deepLink, courseId) });
     } else {
-      // wireframe T1: nothing open in this course — the Tutor home, never a
-      // probe the student did not ask for
+      // wireframe T1: the Tutor home, never a probe the student did not ask
+      // for. Open sessions wait in the sidebar: a reload or a course switch
+      // lands here, not in the last session (owner, 2026-12-01)
       setView((v) => (v === "session" ? "home" : v));
     }
   }, [courseId, userId, courses, deepLink, openReadOnly, resume, newSession]);
@@ -1781,18 +1780,8 @@ export function LoopLearn() {
   const arts = useSessionArtifacts(sessionArtsInput());
   /** An artifact a card in the chat opens: in the pane, opened if it was hidden. */
   const openArtifact = (id: string) => { setPaneOpenId(id); layout.revealPanel(); };
-  // Chat.dc.html opens the plan in the pane when it lands, and the summary at the wrap-up.
-  const landingArtifact = (): string | null => {
-    if (state.phase === "plan") return plan ? "plan" : null;
-    return state.phase === "close" && close ? "summary" : null;
-  };
-  const shownOnLanding = landingArtifact();
-  const revealPanel = layout.revealPanel;
-  useEffect(() => {
-    if (!shownOnLanding || isMobile) return;
-    setPaneOpenId(shownOnLanding);
-    revealPanel();
-  }, [shownOnLanding, isMobile]); // eslint-disable-line react-hooks/exhaustive-deps -- revealPanel is a fresh closure each render; it only sets a choice
+  // An artifact opens only when the student opens it (owner, 2026-12-01: the
+  // plan and the summary no longer open the pane on their own).
   const artifactCard = (id: string) => {
     const a = arts.artifacts.find((x) => x.id === id);
     return a ? <ArtifactCard a={a} open={showPanel && paneOpenId === id} onOpen={() => openArtifact(id)} /> : null;

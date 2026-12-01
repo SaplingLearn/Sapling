@@ -167,7 +167,7 @@ describe("StudyHub", () => {
     expect(within(goalCard).getByRole("button", { name: /Daily goal: 40 minutes/ })).toBeTruthy();
     expect(within(goalCard).queryByLabelText("Edit daily goal")).toBeNull(); // the gear is gone
     expect(screen.getAllByText("Recursion Quiz")).toHaveLength(1); // recent activity only
-    expect(screen.getByTitle("Mastery change from this quiz").textContent).toBe("Recursion+5%");
+    expect(screen.getByRole("button", { name: "Mastery change: Recursion +5%" }).textContent).toBe("+5%"); // beside the score
     expect(screen.getByText("1 card")).toBeTruthy();
   });
 

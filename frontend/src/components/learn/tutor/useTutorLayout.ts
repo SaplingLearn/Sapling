@@ -12,8 +12,9 @@ export const SIDEBAR_W = 232;
 /**
  * Which side columns are open in a shell `width` px wide (null: not measured
  * yet, read as wide). An explicit choice (`side` / `panel`, from the student's
- * own Show/Hide) always stands; a column with no choice opens only while the
- * conversation keeps MIN_CHAT_W beside it. The session panel gives way first;
+ * own Show/Hide) always stands; the sidebar with no choice opens only while the
+ * conversation keeps MIN_CHAT_W beside it, and the panel with no choice stays
+ * closed. The session panel gives way first;
  * the sidebar gives way to a panel the student asked for, while that panel can
  * show at all (`panelShows`: a live session on screen).
  */
@@ -25,7 +26,9 @@ export function tutorColumns(
 ): { side: boolean; panel: boolean } {
   const w = width ?? Number.POSITIVE_INFINITY;
   const sideOpen = side ?? w >= MIN_CHAT_W + SIDEBAR_W + (panel === true && panelShows ? PANEL_W : 0);
-  const panelOpen = panel ?? w >= MIN_CHAT_W + PANEL_W + (sideOpen ? SIDEBAR_W : 0);
+  // The artifacts panel opens only when asked for (owner, 2026-12-01): the
+  // Artifacts button, or an artifact card in the chat.
+  const panelOpen = panel ?? false;
   return { side: sideOpen, panel: panelOpen };
 }
 
@@ -49,10 +52,16 @@ const FOCUS_AFTER = {
  * layout effect of the shell, after the closing drawer has given the page back
  * (its inert cleanup runs while the commit mutates the DOM).
  */
-export function useTutorLayout(rootRef: RefObject<HTMLElement | null>, isMobile: boolean, panelShows: boolean) {
+export function useTutorLayout(rootRef: RefObject<HTMLElement | null>, isMobile: boolean, panelShows: boolean, sessionKey: string | null = null) {
   const [width, setWidth] = useState<number | null>(null);
   const [sideChoice, setSideChoice] = useState<boolean | null>(null);
   const [panelChoice, setPanelChoice] = useState<boolean | null>(null);
+  // Each session starts with the artifacts panel closed, whatever the last one had.
+  const [panelSession, setPanelSession] = useState(sessionKey);
+  if (panelSession !== sessionKey) {
+    setPanelSession(sessionKey);
+    setPanelChoice(null);
+  }
   const [drawerOpen, setDrawerOpen] = useState(false);
   // A phone's drawer starts closed whenever the screen becomes a phone.
   const [drawerMobile, setDrawerMobile] = useState(isMobile);

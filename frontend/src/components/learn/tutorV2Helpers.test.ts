@@ -13,11 +13,11 @@ import { dropInterruptedTurn } from "./chatRetry";
 
 describe("tutorColumns (U5)", () => {
   const both = MIN_CHAT_W + SIDEBAR_W + PANEL_W;
-  it("unmeasured or wide: both open", () => {
-    expect(tutorColumns(null, null, null)).toEqual({ side: true, panel: true });
-    expect(tutorColumns(both, null, null)).toEqual({ side: true, panel: true });
+  it("unmeasured or wide: the sidebar open, the artifacts panel closed until asked for", () => {
+    expect(tutorColumns(null, null, null)).toEqual({ side: true, panel: false });
+    expect(tutorColumns(both + 500, null, null)).toEqual({ side: true, panel: false });
   });
-  it("too narrow for both: the panel gives way first, then the sidebar", () => {
+  it("too narrow: the sidebar gives way", () => {
     expect(tutorColumns(both - 1, null, null)).toEqual({ side: true, panel: false });
     expect(tutorColumns(MIN_CHAT_W + SIDEBAR_W - 1, null, null)).toEqual({ side: false, panel: false });
   });

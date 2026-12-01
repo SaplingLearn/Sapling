@@ -72,8 +72,11 @@ export function ChatHome({
     else if (i.id === "review" && dueHref) router.push(dueHref);
   };
   return (
-    <div className="flex min-h-0 flex-1 flex-col" data-testid="chat-home">
-      <header className={cn("flex shrink-0 justify-center bg-bg pt-16 pb-1.5 text-center", TUTOR_GUTTER)}>
+    // The greeting, the box and what sits under it are one block, centred in
+    // the page's height (owner, 2026-12-01); taller than the page, it scrolls.
+    <div className="flex min-h-0 flex-1 flex-col overflow-y-auto" data-testid="chat-home">
+      <div className="my-auto flex flex-col py-10">
+      <header className={cn("flex shrink-0 justify-center pb-1.5 text-center", TUTOR_GUTTER)}>
         <div className="flex w-full min-w-0 flex-col items-center">
           {onShowSide && <ShowSessions onClick={onShowSide} />}
           <h1 ref={heading} tabIndex={-1} className="h-serif m-0 max-w-full truncate text-6xl leading-[1.15] tracking-[-0.02em] focus:outline-none max-md:text-4xl">
@@ -82,7 +85,7 @@ export function ChatHome({
           <p className="body-serif mt-2 mb-0 max-w-[560px] text-base leading-[1.55] text-text-dim italic">{CHAT_HOME_COPY.line}</p>
         </div>
       </header>
-      <div className={cn("min-h-0 flex-1 overflow-y-auto pt-3.5 pb-10", TUTOR_GUTTER)}>
+      <div className={cn("pt-3.5", TUTOR_GUTTER)}>
         <div className="mx-auto flex max-w-[860px] flex-col gap-3.5">
           <div className="flex flex-col gap-2">
             <MessageBox placeholder={CHAT_HOME_COPY.placeholder} busy={busy} onSend={onType} course={course} testId="chat-home-box" />
@@ -90,6 +93,7 @@ export function ChatHome({
           </div>
           {children}
         </div>
+      </div>
       </div>
     </div>
   );

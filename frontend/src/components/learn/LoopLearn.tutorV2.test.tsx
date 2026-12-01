@@ -74,7 +74,26 @@ import crisisFixture from "@/test-utils/crisisSupport.json";
 
 const course = { course_id: "c1", course_name: "Intro CS", course_code: "CS 101" };
 const open = (id: string, phase: string, topic = `t ${id}`) => ({ session_id: id, topic, started_at: "2026-09-21T10:00:00Z", phase });
-const listed = (sessions: object[], resume: object | null = null) => ({ sessions, resume });
+// A reload lands on the Tutor home (owner, 2026-12-01), so a test that lists
+// open sessions opens the newest one by its link (?resume=), as picking it does.
+const listed = (sessions: object[], resume: object | null = null) => {
+  const rows = sessions as { session_id?: string }[];
+  if (resume || !rows[0]?.session_id) return { sessions, resume };
+  const wanted = search.params.get("resume");
+  if (!wanted) {
+    search.params = new URLSearchParams(search.params);
+    search.params.set("resume", rows[0].session_id);
+    return { sessions, resume: rows[0] };
+  }
+  return { sessions, resume: rows.find((r) => r.session_id === wanted) ?? null };
+};
+/** Opens the artifacts pane the way a student does (it starts closed, owner
+ *  2026-12-01): the header's Artifacts button. */
+function openArtifacts() {
+  const toggle = screen.queryByTestId("tutor-panel-toggle");
+  if (toggle && toggle.getAttribute("aria-pressed") !== "true") fireEvent.click(toggle);
+}
+
 const probeItem = { done: false, check_item_id: "i1", question_hash: "qh", node_id: "n1", format: "free", difficulty: 1, prompt: "What is a base case?", options: null };
 const pose = { question_hash: "qh7", format: "free", difficulty: 2, prompt: "Why does it stop?", options: null };
 const status = (over: object = {}) => ({ active: true, session_id: "s2", loop_phase: "teach", phase: "teach", check: null, goal: null, diagnosis: null, ...over });
@@ -267,6 +286,7 @@ describe("F6 — the phone's drawer is a modal dialog; Hide hands focus back", (
 
   it("the session panel's Hide moves focus to its Show button, and Show to its Hide", async () => {
     await resumedTeach();
+    openArtifacts();
     fireEvent.click(screen.getByTestId("tutor-panel-hide"));
     expect(screen.getByTestId("tutor-panel-toggle")).toHaveFocus();
     // the panel slides shut (Presence), then leaves
@@ -550,9 +570,11 @@ describe("U5 — the conversation keeps a readable width", () => {
     await waitFor(() => expect(screen.queryByTestId("tutor-sidebar")).toBeNull()); // the sidebar gives way to it (sliding shut)
   });
 
-  it("wide: both columns stay open", async () => {
+  it("wide: the sidebar stays open; the artifacts pane waits to be asked for, then both stay", async () => {
     stubShellWidth(1260); // sidebar 252 + panel 440 + the conversation's 560 = 1252
     await resumedTeach();
+    expect(screen.queryByTestId("artifact-pane")).toBeNull();
+    openArtifacts();
     expect(screen.getByTestId("artifact-pane")).toBeTruthy();
     expect(screen.getByTestId("tutor-sidebar")).toBeTruthy();
   });
@@ -618,6 +640,7 @@ describe("Tutor redesign phase 4 — the session panel is the artifacts pane", (
       { node_id: "n1", concept_name: "Recursion", kind: "new" }, { node_id: "n2", concept_name: "Stacks", kind: "review" },
     ], cursor: 0 } }));
     await resumedTeach();
+    openArtifacts();
     const panel = await screen.findByTestId("artifact-pane");
     fireEvent.click(await within(panel).findByTestId("artifact-row-plan"));
     const plan = await within(panel).findByTestId("artifact-plan");
@@ -797,6 +820,7 @@ describe("Z63 — a failed map read says so, with a retry, never an empty map", 
     await resumedTeach();
     // the session panel (the artifacts pane) lists no map rather than an empty one
     await waitFor(() => expect(api.getGraph).toHaveBeenCalledTimes(1));
+    openArtifacts();
     expect(within(screen.getByTestId("artifact-pane")).queryByTestId("artifact-row-map")).toBeNull();
     expect(screen.queryByText("Concepts appear here as you learn.")).toBeNull();
     fireEvent.click(screen.getByTestId("tutor-course-c1"));
@@ -833,6 +857,7 @@ describe("K08 — the current concept follows the plan cursor the server moved",
     expect(banner.textContent).not.toContain("· check"); // the verdict has no eyebrow (subtract pass)
     expect(screen.getByTestId("loop-continue").textContent).toBe("Continue"); // the next step is Continue's
     expect(screen.getByTestId("tutor-learn-progress").textContent).toBe("2 of 2");
+    openArtifacts();
     fireEvent.click(await screen.findByTestId("artifact-row-plan"));
     const current = (await screen.findByTestId("artifact-plan")).querySelector('[aria-current="step"]');
     expect(current?.textContent).toContain("Stacks");
@@ -937,8 +962,10 @@ describe("K29 — an open session past the open list's cap is in progress and re
     ] });
     const resumeOld = { session_id: "old", topic: "Quiz ask", started_at: old, phase: "teach", course_id: "c1" };
     api.listLoopSessionsFor.mockImplementation(async (_u: string, _c: string, wanted: string | null) => ({
-      sessions: [{ ...open("s2", "teach"), started_at: today }], resume: wanted === "old" ? resumeOld : null, complete: false,
+      sessions: [{ ...open("s2", "teach"), started_at: today }], complete: false,
+      resume: wanted === "old" ? resumeOld : wanted === "s2" ? { ...open("s2", "teach"), started_at: today } : null,
     }));
+    search.params = new URLSearchParams("resume=s2"); // opened from its link
     api.resumeSession.mockImplementation(async (id: string) => ({ session: { id }, messages: [{ id: `m-${id}`, role: "assistant", content: id === "old" ? "about the quiz" : "welcome back", created_at: "" }] }));
     render(<LoopLearn />);
     await screen.findByText("welcome back");
@@ -1177,6 +1204,7 @@ describe("K52 — the prior is never shown as a measured skill", () => {
     fireEvent.change(screen.getByTestId("tutor-input"), { target: { value: "hmm" } });
     fireEvent.click(screen.getByTestId("tutor-send"));
     await screen.findByText("Think about when it stops.");
+    openArtifacts();
     fireEvent.click(await screen.findByTestId("artifact-row-plan"));
     const tile = await screen.findByTestId("artifact-plan-n1");
     expect(tile.textContent).toContain("Unexplored"); // no measurement: no level and no percent
