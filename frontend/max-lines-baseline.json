@@ -9,7 +9,6 @@
     "src/components/screens/AdminAnalytics.tsx": 944,
     "src/components/screens/Dashboard.tsx": 938,
     "src/components/screens/Gradebook/Course.tsx": 1274,
-    "src/components/screens/Settings.tsx": 818,
     "src/components/screens/Social.tsx": 1444,
     "src/lib/api.ts": 1960,
     "src/lib/graph/radialLayout.ts": 1022

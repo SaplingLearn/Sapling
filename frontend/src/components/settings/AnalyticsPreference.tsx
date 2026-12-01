@@ -1,6 +1,4 @@
 "use client";
-/** Settings → Your Data: the product-analytics switch (moved out of
- *  Settings.tsx to keep that file under its size ceiling). */
 import React from "react";
 import Link from "next/link";
 import {
@@ -9,7 +7,7 @@ import {
   subscribeAnalytics,
   type AnalyticsState,
 } from "@/lib/analytics";
-import { Switch } from "@/components/ui/Switch";
+import { SettingSwitch } from "./SettingSwitch";
 
 /** The status line under the analytics switch, per state — what is actually true. */
 const ANALYTICS_NOTES: Record<AnalyticsState, string> = {
@@ -72,7 +70,6 @@ export function AnalyticsPreference({
             response, and error reports from our servers. It&apos;s tied to your Sapling account ID —
             never your name or email, and never what you type or the text of your notes, documents,
             messages or AI replies. Turning it off stops all of this within about a minute.{" "}
-            {/* Underlined: a link inside running text must not rely on colour alone (WCAG 1.4.1). */}
             <Link href="/privacy" className="text-accent underline">Privacy Policy</Link>
           </div>
           <div className="text-xs text-text-muted mt-1.5" data-testid="settings-analytics-note">
@@ -106,12 +103,12 @@ export function AnalyticsPreference({
             )}
           </div>
         </div>
-        <Switch
-          checked={on}
+        <SettingSwitch
+          on={on}
           onChange={onChange}
           disabled={!loaded || saving}
-          label="Product analytics"
-          testid="settings-analytics-toggle"
+          ariaLabelledBy="settings-analytics-label"
+          testId="settings-analytics-toggle"
         />
       </div>
     </div>

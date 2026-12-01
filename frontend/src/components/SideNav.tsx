@@ -13,6 +13,7 @@ import { useVisibleNavSections } from "@/lib/useNavSections";
 import { RETENTION_NAV_HREF, RetentionDueDot } from "./RetentionDueDot";
 import { STUDY_TOOL_PATHS } from "@/lib/toolHrefs";
 import { cn } from "@/lib/cn";
+import { SAPLING_SYMBOL_SRC, saplingSymbolWidth } from "@/lib/saplingSymbol";
 
 type Entry = NavItem;
 
@@ -35,8 +36,7 @@ const ICON_SIZE = 15;
 /* Logo slot: the wordmark's height at 112px wide; the collapsed-rail symbol
    is drawn at that same height (its own aspect sets the width). */
 const LOGO_SLOT_HEIGHT = 34;
-const SAPLING_SYMBOL_SRC = "/design/sapling/originals/logo-symbol.svg";
-const SYMBOL_WIDTH = Math.round(LOGO_SLOT_HEIGHT * (258.58 / 366.39));
+const SYMBOL_WIDTH = saplingSymbolWidth(LOGO_SLOT_HEIGHT);
 const ROW = {
   wide: { inset: 0, padX: 12 },
   narrow: { inset: 0, padX: (RAIL_INNER_NARROW - ICON_SIZE) / 2 },

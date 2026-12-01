@@ -41,7 +41,7 @@ export function PanelModal({
     <div
       onClick={onClose}
       onKeyDown={onKeyDown}
-      className="fixed inset-0 bg-[rgba(25,_37,_11,0.45)] flex items-center justify-center p-6"
+      className="fixed inset-0 bg-scrim flex items-center justify-center p-6"
       style={{ zIndex }}
     >
       <div

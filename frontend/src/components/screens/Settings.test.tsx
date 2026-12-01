@@ -520,9 +520,9 @@ describe("Settings — labels and the current tab (spec §13 A135)", () => {
     vi.mocked(fetchPublicProfile).mockResolvedValue(profile());
     render(<Settings />);
     await screen.findByRole("textbox", { name: "Display name" });
-    expect(screen.getByTestId("settings-tab-profile")).toHaveAttribute("aria-current", "true");
+    expect(screen.getByTestId("settings-tab-profile")).toHaveAttribute("aria-current", "page");
     fireEvent.click(screen.getByTestId("settings-tab-data"));
-    expect(screen.getByTestId("settings-tab-data")).toHaveAttribute("aria-current", "true");
+    expect(screen.getByTestId("settings-tab-data")).toHaveAttribute("aria-current", "page");
     expect(screen.getByTestId("settings-tab-profile")).not.toHaveAttribute("aria-current");
   });
 });
