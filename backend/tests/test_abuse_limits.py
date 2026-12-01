@@ -107,6 +107,8 @@ JSON_ROUTES = [
      {"user_id": "u1", "text": "edited"}),
     (abuse_limits.SOCIAL_REACTION, "u1", "post", "/api/social/rooms/r1/messages/m1/reactions",
      {"user_id": "u1", "emoji": "👍"}),
+    (abuse_limits.ROOM_JOIN, "u1", "post", "/api/social/rooms/join",
+     {"user_id": "u1", "invite_code": "ABCDEFGHJK"}),
     # Session-authenticated: keyed by the session user (the conftest stub).
     (abuse_limits.FEEDBACK_SUBMIT, "user_andres", "post", "/api/feedback",
      {"user_id": "user_andres", "type": "global", "rating": 3}),
