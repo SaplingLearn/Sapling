@@ -21,6 +21,10 @@ from main import app
 
 client = TestClient(app)
 
+#: A screenshot path as POST /api/issue-reports/screenshot returns it for the
+#: stub session user (P1-09: nothing else is accepted).
+SHOT = "user_andres/0b7c1a52-4f2e-4c1d-9a3b-5e6f7a8b9c0d.png"
+
 
 def _factory(recorder):
     """Return a `table(name)` stand-in that records `.insert()` payloads."""
@@ -137,7 +141,7 @@ class TestSubmitIssueReport:
                     "user_id": "user_andres",
                     "topic": "bug",
                     "description": "something broke",
-                    "screenshot_urls": ["user_andres/a.png"],
+                    "screenshot_urls": [SHOT],
                 },
             )
         assert r.status_code == 200
@@ -151,7 +155,7 @@ class TestSubmitIssueReport:
         # topic and description are encrypted; decrypt for verification.
         assert decrypt(data["topic"], bind=bind("issue_reports", "topic", data)) == "bug"
         assert decrypt(data["description"], bind=bind("issue_reports", "description", data)) == "something broke"
-        assert data["screenshot_urls"] == ["user_andres/a.png"]
+        assert data["screenshot_urls"] == [SHOT]
         assert set(data.keys()) == {
             "id", "user_id", "topic", "description", "screenshot_urls",
         }
@@ -283,7 +287,7 @@ class TestFeedbackEncryption:
                     "user_id": "user_andres",
                     "topic": "upload stuck",
                     "description": "Syllabus upload spins forever",
-                    "screenshot_urls": ["u1/a.png"],
+                    "screenshot_urls": [SHOT],
                 },
             )
         assert r.status_code == 200
@@ -293,4 +297,4 @@ class TestFeedbackEncryption:
         assert row["description"] != "Syllabus upload spins forever"
         assert decrypt(row["topic"], bind=bind("issue_reports", "topic", row)) == "upload stuck"
         assert decrypt(row["description"], bind=bind("issue_reports", "description", row)) == "Syllabus upload spins forever"
-        assert row["screenshot_urls"] == ["u1/a.png"]
+        assert row["screenshot_urls"] == [SHOT]
