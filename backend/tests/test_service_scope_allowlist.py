@@ -104,6 +104,8 @@ ALLOWLIST: dict[tuple[str, str, str], str] = {
         "class stats over every classmate (silently wrong under a user scope)",
     ("services/document_indexing.py", "index_document", "runs_as_service"):
         "owns documents.index_* lease + shared course_chunks",
+    ("services/document_indexing.py", "requeue_document", "runs_as_service"):
+        "Trash restore resets documents.index_* (not granted to authenticated); caller checked ownership",
     ("services/document_jobs.py", "stage_upload", "runs_as_service"):
         "#116 document_uploads is service-only (bucket E): staged upload bytes",
     ("services/document_jobs.py", "enqueue_process", "runs_as_service"):
