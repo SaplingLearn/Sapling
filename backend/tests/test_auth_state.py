@@ -139,21 +139,17 @@ class TestOAuthCookieDerivedKey:
         assert cookie == _sign(derived_key(OAUTH_STATE_KEY_LABEL, secret=_KEY_SECRET), self.STATE)
         assert cookie != _sign(_KEY_SECRET.encode(), self.STATE)
 
-    def test_a_cookie_signed_the_old_way_verifies_during_the_transition(self):
-        legacy = _sign(_KEY_SECRET.encode(), self.STATE)
-        assert auth_module._decode_oauth_cookie(legacy) == self.STATE
-
-    def test_the_old_signature_is_refused_once_the_transition_ends(self, monkeypatch):
-        monkeypatch.setattr("services.auth.oauth_state._LEGACY_STATE_SIG_ACCEPT_UNTIL", 0)
+    def test_a_cookie_signed_with_the_raw_session_secret_is_refused(self):
+        """No transition window: the old raw-secret signature is never accepted,
+        so a state cookie and a session can never share a key."""
         assert auth_module._decode_oauth_cookie(_sign(_KEY_SECRET.encode(), self.STATE)) is None
-        # The derived signature is unaffected.
         assert auth_module._decode_oauth_cookie(
             auth_module._encode_oauth_cookie(self.STATE)
         ) == self.STATE
 
-    def test_a_tampered_legacy_cookie_is_refused(self):
-        legacy = _sign(_KEY_SECRET.encode(), self.STATE)
-        payload_b64, sig_b64 = legacy.rsplit(".", 1)
+    def test_a_tampered_cookie_is_refused(self):
+        good = auth_module._encode_oauth_cookie(self.STATE)
+        payload_b64, sig_b64 = good.rsplit(".", 1)
         evil_b64 = _b64(json.dumps({**self.STATE, "n": "evil"}, separators=(",", ":")).encode())
         assert auth_module._decode_oauth_cookie(f"{evil_b64}.{sig_b64}") is None
         bad_sig = ("A" if sig_b64[0] != "A" else "B") + sig_b64[1:]
@@ -170,8 +166,7 @@ class TestOAuthCookieDerivedKey:
         ) is None
 
     def test_a_session_token_is_not_a_state_cookie(self):
-        """Even inside the transition, where the raw-secret signature is still
-        accepted: a session's fields mark it as a session, not a state."""
+        """A session (raw-secret signature) never verifies as a state cookie."""
         from services.session_tokens import mint_session
 
         assert auth_module._decode_oauth_cookie(mint_session("user_alice", secret=_KEY_SECRET)) is None
