@@ -11,6 +11,7 @@ from fastapi import HTTPException
 from config import SUPABASE_URL, SUPABASE_SERVICE_KEY, STORAGE_BUCKET, MAX_AVATAR_SIZE
 import httpx
 
+from services.image_safety import ImageTooLarge, open_image
 from services.upload_validation import IMAGE_EXTENSION, sniff_image
 
 logger = logging.getLogger(__name__)
@@ -136,7 +137,29 @@ def _validate_upload(file_bytes: bytes, content_type: str) -> str:
     sniffed = sniff_image(file_bytes)
     if sniffed not in ALLOWED_CONTENT_TYPES:
         raise HTTPException(status_code=415, detail=_UNSUPPORTED_IMAGE)
+    _refuse_oversized_dimensions(file_bytes)
     return sniffed
+
+
+_IMAGE_DIMENSIONS_TOO_LARGE = "Image dimensions too large. Please use a smaller picture."
+
+
+def _refuse_oversized_dimensions(file_bytes: bytes) -> None:
+    """413 when the image's header declares more pixels than
+    ``image_safety.MAX_IMAGE_PIXELS``.
+
+    A few KB of PNG can declare 60000 x 60000 pixels. This server never
+    decodes an avatar, but every browser that shows it does, and the avatar
+    and cosmetic buckets are public: one stored file would stall every page
+    that renders it. Only the header is read here. A header PIL cannot parse
+    is left to the signature check above, as before."""
+    try:
+        img = open_image(file_bytes)
+    except ImageTooLarge as e:
+        raise HTTPException(status_code=413, detail=_IMAGE_DIMENSIONS_TOO_LARGE) from e
+    except (OSError, ValueError):
+        return
+    img.close()
 
 
 # #231: issue-report screenshots. Private bucket, service-role write, and the
