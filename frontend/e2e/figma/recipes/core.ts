@@ -30,12 +30,10 @@ const COURSE_COLOR = /^\/api\/graph\/[^/]+\/courses\/[^/]+\/color$/;
 const COURSE_ITEM = /^\/api\/graph\/[^/]+\/courses\/[^/]+$/;
 const RECS = /^\/api\/graph\/[^/]+\/recommendations/;
 const NODES = /^\/api\/graph\/[^/]+\/nodes$/;
-const NODE_ITEM = /^\/api\/graph\/[^/]+\/nodes\/[^/]+$/;
 const SESSIONS_LIST = /^\/api\/learn\/sessions\/[^/]+\?limit=/;
 const SESSION_ITEM = /^\/api\/learn\/sessions\/[^/]+(\?user_id=.*)?$/;
 const RESUME = /^\/api\/learn\/sessions\/[^/]+\/resume$/;
 const UPCOMING = /^\/api\/calendar\/upcoming\//;
-const ATTEMPTS = /^\/api\/quiz\/attempts\?/;
 const ONBOARDING_SEARCH = /^\/api\/onboarding\/courses/;
 
 const EMPTY_GRAPH = {
@@ -175,15 +173,6 @@ async function railReady(page: Page): Promise<void> {
   await visible(page, "tutor-focus-concept-description");
 }
 
-/** Activate a graph node through its a11y twin (SVG positions are layout-dependent). */
-async function activateNode(page: Page, nodeId: string): Promise<void> {
-  await page
-    .getByTestId("graph-container")
-    .first()
-    .locator(`[data-testid="graph-node-item"][data-node-id="${nodeId}"] [data-testid="graph-node-activate"]`)
-    .dispatchEvent("click");
-}
-
 /** The 2D SVG circle of one node. */
 function nodeCircle(page: Page, nodeId: string) {
   return page
@@ -211,7 +200,8 @@ async function openDashboard(page: Page): Promise<void> {
 }
 
 async function openCoursesKey(page: Page): Promise<void> {
-  // The key is always open; this just waits for it to mount.
+  // The Courses card shows while the panels are shown (the default); this
+  // just waits for it to mount.
   await visible(page, "dashboard-courses-manage");
 }
 
@@ -222,15 +212,10 @@ async function openManageModal(page: Page): Promise<void> {
   await text(page, "Personal learning");
 }
 
-async function openTree(page: Page, path = "/tree"): Promise<void> {
-  await page.goto(path);
+/** The dashboard's stage: the knowledge graph, drawn and settled. */
+async function openGraph(page: Page): Promise<void> {
+  await openDashboard(page);
   await waitGraph(page);
-}
-
-async function treeCourse(page: Page, courseId = COURSE_CS101): Promise<void> {
-  await openTree(page);
-  await page.getByTestId(`graph-course-filter-${courseId}`).click();
-  await visible(page, "graph-add-concept");
 }
 
 /** Pick a course in /learn's "Course (optional)" CustomSelect. */
@@ -351,24 +336,6 @@ const CHIP_ASSIGNMENTS = [
   assignment("fig-a4", "Midterm 1", "2026-03-17T14:00:00Z", "exam", "Introduction to Computer Science"), // 7D info
 ];
 
-function attempt(id: string, score: number, total: number, delta: number, completed: string) {
-  return {
-    quiz_id: id,
-    status: "completed",
-    concept_node_id: NODE_RECURSION,
-    concept_name: "Recursion",
-    course_id: COURSE_CS101,
-    score,
-    total,
-    difficulty: "medium",
-    mastery_before: 0.2,
-    mastery_after: 0.2 + delta,
-    mastery_delta: delta,
-    created_at: completed,
-    completed_at: completed,
-  };
-}
-
 const SUMMARY = {
   concepts_covered: ["Recursion", "Base Case", "Call Stack"],
   mastery_changes: [
@@ -386,7 +353,7 @@ export const RECIPES_CORE: RecipeBook = {
   // ── Shared KnowledgeGraph ───────────────────────────────────────────────
   "graph/2d-populated": {
     run: async (page) => {
-      await openTree(page);
+      await openGraph(page);
       await visible(page, "graph-zoom-in");
     },
   },
@@ -402,10 +369,11 @@ export const RECIPES_CORE: RecipeBook = {
 
   "graph/node-hover-tooltip": {
     run: async (page) => {
-      await openTree(page);
+      await openGraph(page);
       await page.waitForTimeout(1_500); // layout settles before aiming
       await nodeCircle(page, NODE_RECURSION).hover({ force: true });
-      await expect(page.getByText("Mastery", { exact: true })).toBeVisible({ timeout: 10_000 });
+      // On the stage a hover peeks the concept card beside the node.
+      await expect(page.getByTestId("stage-concept-card")).toHaveAttribute("data-card-state", "peek", { timeout: 10_000 });
       await freeze(page);
     },
   },
@@ -425,7 +393,7 @@ export const RECIPES_CORE: RecipeBook = {
 
   "graph/node-dragging": {
     run: async (page) => {
-      await openTree(page);
+      await openGraph(page);
       await page.waitForTimeout(1_500);
       const box = await nodeCircle(page, NODE_RECURSION).boundingBox();
       if (!box) throw new Error("recursion node has no box");
@@ -437,7 +405,7 @@ export const RECIPES_CORE: RecipeBook = {
       await page.mouse.move(x + 90, y + 50, { steps: 4 });
       await freeze(page);
       // Drag hides the hover card.
-      await expect(page.getByText("Mastery", { exact: true })).toHaveCount(0);
+      await expect(page.getByTestId("stage-concept-card")).toHaveCount(0);
     },
   },
 
@@ -583,7 +551,7 @@ export const RECIPES_CORE: RecipeBook = {
     run: async (page) => {
       await openDashboard(page);
       await openCoursesKey(page);
-      await expect(page.getByTestId("dashboard-course-code").first()).toBeVisible();
+      await expect(page.getByTestId("dashboard-course-rows")).toBeVisible();
       await page.waitForTimeout(1_500);
     },
   },
@@ -1413,252 +1381,6 @@ export const RECIPES_CORE: RecipeBook = {
       await expect(
         page.locator('[data-testid="graph-node"][data-node-id="rich-node-cs-algorithms"] animate').first(),
       ).toBeAttached();
-    },
-  },
-
-  // ── /tree ───────────────────────────────────────────────────────────────
-  "tree/loading": {
-    run: async (page) => {
-      await hold(page, GRAPH);
-      await page.goto("/tree");
-      await text(page, "0 nodes");
-      await expect(page.locator(".skeleton").first()).toBeVisible({ timeout: 30_000 });
-    },
-  },
-
-  "tree/populated": {
-    run: async (page) => {
-      await openTree(page);
-      await visible(page, `graph-course-filter-${COURSE_CS101}`);
-      await page.waitForTimeout(1_500);
-    },
-  },
-
-  "tree/empty": {
-    run: async (page) => {
-      await mockJson(page, GRAPH, EMPTY_GRAPH);
-      await mockJson(page, COURSES, { courses: [] }, { method: "GET" });
-      await page.goto("/tree");
-      await visible(page, "graph-container");
-      await text(page, "0 nodes");
-      await expect(page.getByRole("button", { name: "All courses" })).toBeVisible();
-    },
-  },
-
-  "tree/search-filtered": {
-    run: async (page) => {
-      await openTree(page);
-      await page.getByPlaceholder("Search concepts…").fill("re");
-      await expect(page.locator('[data-testid="graph-node-item"][data-node-id="rich-node-cs-recursion"]')).toBeAttached();
-      await expect(page.locator('[data-testid="graph-node-item"][data-node-id="rich-node-cs-variables"]')).toHaveCount(0);
-      await page.waitForTimeout(1_500);
-    },
-  },
-
-  "tree/filtered-zero": {
-    run: async (page) => {
-      await openTree(page);
-      await page.getByPlaceholder("Search concepts…").fill("quantum chromodynamics");
-      await text(page, "0 nodes");
-      await expect(page.getByTestId("graph-node")).toHaveCount(0);
-    },
-  },
-
-  "tree/tier-filtered": {
-    run: async (page) => {
-      await openTree(page);
-      await page.getByRole("button", { name: "Struggling", exact: true }).click();
-      await expect(page.locator(`[data-testid="graph-node-item"][data-node-id="${NODE_RECURSION}"]`)).toBeAttached();
-      await expect(page.locator('[data-testid="graph-node-item"][data-node-id="rich-node-cs-variables"]')).toHaveCount(0);
-      await page.waitForTimeout(1_500);
-    },
-  },
-
-  "tree/course-filtered": {
-    run: async (page) => {
-      await treeCourse(page);
-      await visible(page, "graph-add-concept");
-      await page.waitForTimeout(1_500);
-    },
-  },
-
-  "tree/add-concept-composer": {
-    run: async (page) => {
-      await treeCourse(page);
-      await page.getByTestId("graph-add-concept").click();
-      await page.getByTestId("graph-add-concept-input").fill("Tail Recursion");
-      await expect(page.getByTestId("graph-add-concept-submit")).toBeEnabled();
-      await freeze(page);
-    },
-  },
-
-  "tree/toast-added": {
-    run: async (page) => {
-      await pinToasts(page);
-      await mockJson(
-        page,
-        NODES,
-        {
-          node: { id: "fig-node-tail", concept_name: "Tail Recursion", course_id: COURSE_CS101, mastery_score: 0, mastery_tier: "unexplored" },
-          already_existed: false,
-        },
-        { method: "POST" },
-      );
-      await treeCourse(page);
-      await page.getByTestId("graph-add-concept").click();
-      await page.getByTestId("graph-add-concept-input").fill("Tail Recursion");
-      await page.getByTestId("graph-add-concept-submit").click();
-      await toast(page, "Added “Tail Recursion”.");
-    },
-  },
-
-  "tree/toast-merged": {
-    run: async (page) => {
-      await pinToasts(page);
-      await mockJson(
-        page,
-        NODES,
-        {
-          node: { id: NODE_RECURSION, concept_name: "Recursion", course_id: COURSE_CS101, mastery_score: 0.25, mastery_tier: "struggling" },
-          already_existed: true,
-        },
-        { method: "POST" },
-      );
-      await treeCourse(page);
-      await page.getByTestId("graph-add-concept").click();
-      await page.getByTestId("graph-add-concept-input").fill("recursion");
-      await page.getByTestId("graph-add-concept-submit").click();
-      await toast(page, /Merged into your existing/);
-    },
-  },
-
-  "tree/toast-add-failed": {
-    run: async (page) => {
-      await pinToasts(page);
-      await mockError(page, NODES, 500, "Internal Server Error", "POST");
-      await treeCourse(page);
-      await page.getByTestId("graph-add-concept").click();
-      await page.getByTestId("graph-add-concept-input").fill("Memoization");
-      await page.getByTestId("graph-add-concept-submit").click();
-      await toast(page, "Couldn't add the concept.");
-    },
-  },
-
-  "tree/detail-concept": {
-    run: async (page) => {
-      await openTree(page);
-      await activateNode(page, NODE_RECURSION);
-      await expect(page.getByTestId("tree-node-action-teach")).toBeVisible();
-      await visible(page, "tree-node-recent-quizzes");
-      await expect(page.getByTestId("tree-node-recent-quizzes")).not.toContainText("Loading…", { timeout: 15_000 });
-    },
-  },
-
-  "tree/detail-quizzes-loading": {
-    run: async (page) => {
-      await hold(page, ATTEMPTS);
-      await openTree(page);
-      await activateNode(page, NODE_RECURSION);
-      await expect(page.getByTestId("tree-node-recent-quizzes")).toContainText("Loading…");
-    },
-  },
-
-  "tree/detail-quizzes-empty": {
-    run: async (page) => {
-      await mockJson(page, ATTEMPTS, { total: 0, limit: 100, offset: 0, attempts: [] });
-      await openTree(page);
-      await activateNode(page, NODE_RECURSION);
-      await expect(page.getByTestId("tree-node-recent-quizzes")).toContainText("No quizzes yet");
-    },
-  },
-
-  "tree/detail-quizzes-rows": {
-    run: async (page) => {
-      await mockJson(page, ATTEMPTS, {
-        total: 3,
-        limit: 100,
-        offset: 0,
-        attempts: [
-          attempt("fig-qa-3", 4, 5, 0.12, "2026-03-10T18:00:00Z"),
-          attempt("fig-qa-2", 3, 5, 0.05, "2026-03-07T14:30:00Z"),
-          attempt("fig-qa-1", 2, 5, -0.03, "2026-03-02T09:15:00Z"),
-        ],
-      });
-      await openTree(page);
-      await activateNode(page, NODE_RECURSION);
-      await visible(page, "tree-node-recent-quiz-fig-qa-3");
-      await visible(page, "tree-node-recent-quiz-fig-qa-1");
-    },
-  },
-
-  "tree/detail-delete-armed": {
-    run: async (page) => {
-      await pinArmed(page);
-      await openTree(page);
-      await activateNode(page, NODE_RECURSION);
-      await page.getByRole("button", { name: "Delete concept" }).click();
-      await expect(page.getByRole("button", { name: "Click again to confirm" })).toBeVisible();
-    },
-  },
-
-  "tree/toast-deleted": {
-    run: async (page) => {
-      await pinToasts(page);
-      await mockJson(page, NODE_ITEM, { deleted: true }, { method: "DELETE" });
-      await openTree(page);
-      await activateNode(page, NODE_RECURSION);
-      await page.getByRole("button", { name: "Delete concept" }).click();
-      await page.getByRole("button", { name: "Click again to confirm" }).click();
-      await toast(page, 'Deleted "Recursion".');
-    },
-  },
-
-  "tree/toast-delete-failed": {
-    run: async (page) => {
-      await pinToasts(page);
-      await mockError(page, NODE_ITEM, 500, "Internal Server Error", "DELETE");
-      await openTree(page);
-      await activateNode(page, NODE_RECURSION);
-      await page.getByRole("button", { name: "Delete concept" }).click();
-      await page.getByRole("button", { name: "Click again to confirm" }).click();
-      await toast(page, /^Delete failed:/);
-    },
-  },
-
-  "tree/detail-subject-root": {
-    run: async (page) => {
-      await openTree(page);
-      await activateNode(page, `subject_root__${COURSE_CS101}`);
-      await expect(page.getByTestId("tree-node-action-teach")).toBeVisible();
-      await expect(page.getByRole("button", { name: "Delete concept" })).toHaveCount(0);
-      await expect(page.getByTestId("tree-node-recent-quizzes")).toHaveCount(0);
-    },
-  },
-
-  "tree/node-param": {
-    run: async (page) => {
-      await openTree(page, `/tree?node=${NODE_RECURSION}`);
-      await expect(page.getByTestId("tree-node-action-teach")).toBeVisible();
-      await expect(page.getByRole("heading", { name: "Recursion" })).toBeVisible();
-    },
-  },
-
-  "tree/suggest-param": {
-    run: async (page) => {
-      await openTree(page, "/tree?suggest=Recursion");
-      await expect(page.getByRole("heading", { name: "Recursion" })).toBeVisible();
-      await expect(
-        page.locator(`[data-testid="graph-node"][data-node-id="${NODE_RECURSION}"] animate`).first(),
-      ).toBeAttached();
-    },
-  },
-
-  "tree/fullscreen": {
-    run: async (page) => {
-      await openTree(page);
-      await page.getByRole("button", { name: "Fullscreen", exact: true }).click();
-      await text(page, "Knowledge tree — fullscreen");
-      await waitGraph(page);
     },
   },
 };

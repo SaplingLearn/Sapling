@@ -136,7 +136,7 @@ export function ClosePanel({
   note: string | null;
   names: Map<string, string>;
   courseId: string | null;
-  /** hide_study / hide_quiz / hide_tree (and tutor unused here). */
+  /** hide_study / hide_quiz (the map is never hidden; tutor unused here). */
   visibility: HandoffVisibility;
   /** The session the wrap-up asks to rate (`claimWrapUpAsk`), else null. */
   rating: { sessionId: string; topic?: string } | null;

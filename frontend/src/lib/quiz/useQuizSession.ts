@@ -140,8 +140,8 @@ function goTo(destination: string, router: { push(href: string): void }): void {
 /**
  * Tell any mounted graph that mastery just moved.
  *
- * Refreshing the tree after a quiz has always been purely navigational — leave
- * the quiz, land on `/tree`, and its own mount-time `getGraph` picks up the new
+ * Refreshing the graph after a quiz has always been purely navigational — leave
+ * the quiz, land on `/dashboard`, and its own mount-time `getGraph` picks up the new
  * score (R5 §C). That still works, but it is nothing for a graph already on
  * screen, so submit announces itself. Cheap and advisory: nothing listens today
  * and nothing has to.

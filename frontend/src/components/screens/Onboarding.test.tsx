@@ -478,6 +478,18 @@ describe("Onboarding: screens", () => {
     expect(screen.getByText("What are you taking this term?")).toBeTruthy();
   });
 
+  it("Esc in the course search clears the text first, and only then goes back", async () => {
+    seedDraft("user_a", { ...AT_CONNECT, courses: [], screen: 3, done: [0, 1] });
+    render(<Onboarding />);
+    const input = (await screen.findByTestId("onboarding-course-search")) as HTMLInputElement;
+    fireEvent.change(input, { target: { value: "cs" } });
+    fireEvent.keyDown(input, { key: "Escape" });
+    expect(input.value).toBe("");
+    expect(screen.getByText("What are you taking this term?")).toBeTruthy();
+    fireEvent.keyDown(input, { key: "Escape" });
+    expect(await screen.findByText("Where do you study?")).toBeTruthy();
+  });
+
   it("Enter adds nothing while the results on show are still the previous query's", async () => {
     let answerMa: (v: SearchReply) => void = () => {};
     onboardingCoursesSearch.mockImplementation((q: string) =>

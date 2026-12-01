@@ -62,7 +62,7 @@ class FlagDef:
 #: feature visible. Frontend twin: frontend/src/lib/navFeatures.ts. The API
 #: side is NAV_FEATURE_API at the bottom of this module (#771).
 NAV_FEATURES: tuple[tuple[str, str], ...] = (
-    ("tutor", "Tutor"), ("quiz", "Quiz"), ("tree", "Tree"), ("study", "Study"),
+    ("tutor", "Tutor"), ("quiz", "Quiz"), ("study", "Study"),
     ("library", "Library"), ("calendar", "Calendar"),
     ("social", "Social"), ("achievements", "Achievements"),
     ("grades", "Grades"), ("notetaker", "Notetaker"),
@@ -441,18 +441,6 @@ REGISTRY: dict[str, FlagDef] = _registry(
             "removed concept stays out of later uploads. Off: no setup, "
             "/api/learn/setup is a 404, and later uploads may bring removed "
             "concepts back.", True),
-    # The calendar redesign (owner decision 2026-11-26; the Claude Design
-    # boards in frontend/src/components/calendar/v2/__fixtures__): Agenda
-    # first, a refined Month, Week, a Semester timeline, an item opened in
-    # place. Frontend only, over the calendar's own routes. Not a loop
-    # flag: an exam's readiness and Prepare show only where `milestones` is on.
-    FlagDef("calendar_v2", ("off", "on"),
-            "The redesigned calendar: Agenda (what is due, soonest first, with "
-            "countdowns and, for an exam, how many of its concepts are ready), "
-            "a refined Month, Week, and a Semester timeline with the busiest "
-            "week marked; an item opens in place (a card beside it, its row in "
-            "the Agenda) to edit, delete, send to Google, study or prepare. "
-            "Off: the calendar as before.", True),
     FlagDef("skill_ladder", ("off", "on"),
             "One skill measure on the graph: each concept's score, tier and words "
             "come from the learner model's decayed skill (Not started / Getting "
@@ -1315,11 +1303,10 @@ NAV_FEATURE_API: dict[str, dict[str, tuple[tuple[str, str], ...]]] = {
 
 NAV_FEATURES_NOT_ENFORCED: dict[str, str] = {
     "hide_tutor": "the quiz Ask panel streams through the tutor's chat/session "
-                  "endpoints and the dashboard/tree list sessions; the learning "
+                  "endpoints and the dashboard lists sessions; the learning "
                   "loop's /api/learn/loop also serves quiz-ask sessions, Study's "
                   "daily review and the delayed post-test (hide_study gates "
                   "Study's paths of it: NAV_FEATURE_PATHS)",
-    "hide_tree": "/api/graph backs the course list every page loads",
     "hide_library": "/api/documents backs the shared upload modal (Calendar) and "
                     "Study's document list",
     "hide_course_planner": "the page is static; it calls no API",

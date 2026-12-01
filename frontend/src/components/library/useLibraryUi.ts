@@ -14,6 +14,7 @@ import React from "react";
 import type { Document as Doc } from "@/lib/types";
 import type { Loc, SortKey } from "./libraryModel";
 import type { DocMenuSub, MenuPosition } from "./DocMenu";
+import type { HeaderMenu } from "./LibraryHeader";
 
 /** The prototype's menu-exit duration; `sapMenuOut` runs for exactly this. */
 const MENU_EXIT_MS = 130;
@@ -51,8 +52,8 @@ export interface LibraryUi {
 
   /** Which popover is open, and whether it is on its way out. */
   closing: boolean;
-  headerMenu: "upload" | "sort" | "type" | null;
-  openHeaderMenu: (m: "upload" | "sort" | "type" | null) => void;
+  headerMenu: HeaderMenu;
+  openHeaderMenu: (m: HeaderMenu) => void;
   courseMenu: boolean;
   openCourseMenu: (open: boolean) => void;
   bulkMenu: boolean;
@@ -96,7 +97,7 @@ export function useLibraryUi(): LibraryUi {
   const [selectedFolder, setSelectedFolder] = React.useState<string | null>(null);
   const [checked, setChecked] = React.useState<Record<string, boolean>>({});
 
-  const [headerMenu, setHeaderMenu] = React.useState<"upload" | "sort" | "type" | null>(null);
+  const [headerMenu, setHeaderMenu] = React.useState<HeaderMenu>(null);
   const [courseMenu, setCourseMenu] = React.useState(false);
   const [bulkMenu, setBulkMenu] = React.useState(false);
   const [docMenu, setDocMenu] = React.useState<OpenDocMenu | null>(null);
@@ -140,7 +141,7 @@ export function useLibraryUi(): LibraryUi {
     setClosing(false);
   }, []);
 
-  const openHeaderMenu = React.useCallback((m: "upload" | "sort" | "type" | null) => {
+  const openHeaderMenu = React.useCallback((m: HeaderMenu) => {
     if (m === null) return closeAllMenus();
     cancelExit();
     setCourseMenu(false);

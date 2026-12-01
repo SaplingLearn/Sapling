@@ -1,5 +1,5 @@
 "use client";
-// The redesigned calendar's four views (behind `calendar_v2`; design:
+// The calendar's four views (design:
 // calendar/v2/__fixtures__/*.design.html): Agenda (the default: what is due,
 // soonest first), Month, Week and Semester (a grid: a row per course, a
 // column per week). Every item opens the same panel (ItemPanel.tsx).

@@ -1,5 +1,6 @@
 /**
- * Knowledge Tree node → tool deep links (W8.2 coherence spine).
+ * Knowledge-graph node → tool deep links (W8.2 coherence spine); the
+ * dashboard's concept card offers them.
  *
  * Reuses the same builders as Study's `useToolNav` / Quiz entry
  * (`learnHrefForNode`, `buildQuizHref`, `flashcardsHref`, `studyGuideHref`) —
@@ -15,9 +16,11 @@ export type TreeNodeActionKey = "teach" | "quiz" | "cards" | "guide";
 
 export type TreeNodeRef = Pick<GraphNode, "id" | "name" | "course_id" | "is_subject_root">;
 
-/** Where Quiz (and similar) should return: this node's open panel, or the bare tree for a course root. */
+/** Where Quiz (and similar) should return: this node's open card on the
+ *  dashboard's graph (the Tree page's tools live there), or the bare
+ *  dashboard for a course root. */
 export function treeReturnTo(node: Pick<TreeNodeRef, "id" | "is_subject_root">): string {
-  return node.is_subject_root ? "/tree" : `/tree?node=${encodeURIComponent(node.id)}`;
+  return node.is_subject_root ? "/dashboard" : `/dashboard?node=${encodeURIComponent(node.id)}`;
 }
 
 /** Course id on the node, or peeled from a subject-root id. */

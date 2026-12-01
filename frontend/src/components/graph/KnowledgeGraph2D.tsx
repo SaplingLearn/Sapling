@@ -24,6 +24,8 @@ import {
 } from "@/lib/graph/nodeStyle";
 import { nodeBlobPath, wobbleFor } from "@/lib/graph/blobShape";
 import { IS_TEST_MODE } from "@/lib/testMode";
+import { bleedBox, NO_BLEED, type Bleed } from "./bleed";
+import { renderTooltip, TOOLTIP_OFFSET } from "./NodeTooltip";
 import { GraphZoomControls } from "./GraphZoomControls";
 import styles from "./graph.module.css";
 import { FOLLOW_GAP, followForce, followersOf, restFloor, type FreeNodes, type Tether } from "./graphFollow";
@@ -141,6 +143,11 @@ type Props = {
    *  ctrl/⌘, which is how a trackpad pinch arrives) zooms; a plain wheel
    *  scrolls whatever holds the graph — a map inside a scrolling panel. */
   wheelZoom?: "always" | "pinch";
+  /** Render the zoom controls into this element (a host-placed bar) instead
+   *  of the graph's corner. */
+  zoomControlsSlot?: HTMLElement | null;
+  /** Draw past the box on each side (`./bleed`). */
+  bleed?: Bleed;
   /**
    * Obsidian-style legibility (preview only for now): hovering a concept
    * fades everything but it and its neighbours, concept labels fade in with
@@ -152,6 +159,11 @@ type Props = {
   focusCourseId?: string | null;
   /** Legible: the course of the concept under the pointer, or null on leave. */
   onHoverCourse?: (courseId: string | null) => void;
+  /** The node under the pointer, or null on leave or once a drag moves (a
+   *  host's own hover card, which then turns `tooltip` off). */
+  onNodeHover?: (n: GraphNode | null) => void;
+  /** The built-in hover tooltip (default on). */
+  tooltip?: boolean;
   /** Legible: zoom to a course (null = back out to the whole graph); a new
    *  `seq` asks again for the same course. */
   zoomRequest?: { courseId: string | null; seq: number } | null;
@@ -337,62 +349,8 @@ const THIN_ARROW = { markerWidth: 5, markerHeight: 5, refX: 9 } as const;
 // Legible mode leaves room at the target for the arrowhead.
 const ARROW_GAP = 2;
 const MAX_ZOOM = 3;
-
-/** How far the hover card sits below and right of the pointer, in px. */
-const TOOLTIP_OFFSET = 14;
-
-/**
- * The hover tooltip: name, course, mastery bar, tier and last studied. Its
- * position is seeded from `pos` when it mounts; pointer moves then write it
- * directly (see `tooltipRef`).
- */
-function renderTooltip(
-  hovered: GraphNode,
-  ref: React.RefObject<HTMLDivElement | null>,
-  pos: { x: number; y: number },
-  color: string,
-  mastery: number,
-) {
-  return (
-    <div
-      ref={ref}
-      className={styles.tooltip}
-      // Seeded here, then moved by direct writes on pointer-move; the mark
-      // colour and mastery feed the module's dot and bar.
-      style={
-        {
-          left: pos.x + TOOLTIP_OFFSET,
-          top: pos.y + TOOLTIP_OFFSET,
-          "--tip-color": color,
-          "--tip-mastery": mastery,
-        } as React.CSSProperties
-      }
-    >
-      <div className={styles.tipName}>{hovered.name}</div>
-      <div className={styles.tipCourse}>
-        <span className={styles.tipDot} />
-        {hovered.is_subject_root ? "Course" : hovered.subject}
-      </div>
-      <div className={styles.tipMastery}>
-        <div className={styles.tipMasteryHead}>
-          <span>{hovered.is_subject_root ? "Avg. mastery" : "Mastery"}</span>
-          <span className={`mono ${styles.tipValue}`}>
-            {Math.round(mastery * 100)}%
-          </span>
-        </div>
-        <div className={styles.tipTrack}>
-          <div className={styles.tipFill} />
-        </div>
-      </div>
-      {!hovered.is_subject_root && (
-        <div className={styles.tipTier}>
-          {hovered.mastery_tier}
-          {hovered.last_studied_at && <> · {hovered.last_studied_at}</>}
-        </div>
-      )}
-    </div>
-  );
-}
+/** Each zoom press zooms by this factor (in) or its inverse (out). */
+const ZOOM_STEP = 1.25;
 
 function KnowledgeGraph2DImpl({
   nodes,
@@ -413,9 +371,13 @@ function KnowledgeGraph2DImpl({
   zoomControlsTop = 12,
   zoomControls,
   wheelZoom,
+  zoomControlsSlot,
+  bleed = NO_BLEED,
   legible = false,
   focusCourseId = null,
   onHoverCourse,
+  onNodeHover,
+  tooltip = true,
   zoomRequest = null,
 }: Props) {
   const mastery = colorMode === "mastery";
@@ -1011,8 +973,9 @@ function KnowledgeGraph2DImpl({
   }, [nodes]);
 
   // Constrain the pan/zoom transform so the graph can't be dragged off into
-  // empty space: the content's bounding box stays inside the window, or — when
-  // it's larger than the window — always covers it. Applied on pan and zoom.
+  // empty space: the content's bounding box stays inside the window (the box
+  // plus any bleed), or — when it's larger than the window — always covers
+  // it. Applied on pan and zoom.
   const clampView = (tx: number, ty: number, scale: number) => {
     const ns = simNodesRef.current;
     let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
@@ -1030,8 +993,8 @@ function KnowledgeGraph2DImpl({
       return Math.max(lo, Math.min(hi, v));
     };
     return {
-      tx: clamp(tx, -minX * scale, width - maxX * scale),
-      ty: clamp(ty, -minY * scale, height - maxY * scale),
+      tx: clamp(tx, -bleed.left - minX * scale, width + bleed.right - maxX * scale),
+      ty: clamp(ty, -bleed.top - minY * scale, height + bleed.bottom - maxY * scale),
     };
   };
 
@@ -1104,8 +1067,8 @@ function KnowledgeGraph2DImpl({
     if (!svg) return { x: 0, y: 0 };
     const rect = svg.getBoundingClientRect();
     return {
-      x: (clientX - rect.left - view.tx) / view.scale,
-      y: (clientY - rect.top - view.ty) / view.scale,
+      x: (clientX - rect.left - bleed.left - view.tx) / view.scale,
+      y: (clientY - rect.top - bleed.top - view.ty) / view.scale,
     };
   };
 
@@ -1234,6 +1197,7 @@ function KnowledgeGraph2DImpl({
     }
     const drag = dragRef.current;
     if (!drag || e.pointerId !== drag.pointerId) return;
+    if (!movedRef.current) onNodeHover?.(null);
     movedRef.current = true;
     // Moving a node is taking the view in hand: the opening frame stops
     // following the layout (⟲ hands it back).
@@ -1250,8 +1214,8 @@ function KnowledgeGraph2DImpl({
       // into content coords through the current view transform.
       const r = nodeRadius(n);
       const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
-      n.fx = clamp(x, (r - view.tx) / view.scale, (width - r - view.tx) / view.scale);
-      n.fy = clamp(y, (r - view.ty) / view.scale, (height - r - view.ty) / view.scale);
+      n.fx = clamp(x, (r - bleed.left - view.tx) / view.scale, (width + bleed.right - r - view.tx) / view.scale);
+      n.fy = clamp(y, (r - bleed.top - view.ty) / view.scale, (height + bleed.bottom - r - view.ty) / view.scale);
       const f = flingRef.current;
       const now = performance.now();
       if (f && now > f.t) {
@@ -1339,8 +1303,8 @@ function KnowledgeGraph2DImpl({
     if (!svgRef.current) return;
     if (wheelZoom === "pinch" && !e.ctrlKey && !e.metaKey) return; // the panel scrolls
     const rect = svgRef.current.getBoundingClientRect();
-    const mx = e.clientX - rect.left;
-    const my = e.clientY - rect.top;
+    const mx = e.clientX - rect.left - bleed.left;
+    const my = e.clientY - rect.top - bleed.top;
     viewTouchedRef.current = true;
     // Exponential, capped per event: a mouse wheel notch (deltaY ~100) and a
     // trackpad's many small deltas both feel even, then ease in.
@@ -1486,10 +1450,12 @@ function KnowledgeGraph2DImpl({
           // under the cursor, not at a stale spot.
           setTooltipPos({ x: ev.clientX, y: ev.clientY });
           setHovered(n);
+          onNodeHover?.(n);
           if (legible) onHoverCourse?.(n.course_id);
         }}
         onPointerLeave={() => {
           setHovered((h) => (h?.id === n.id ? null : h));
+          onNodeHover?.(null);
           if (legible) onHoverCourse?.(null);
         }}
         onClick={(ev) => {
@@ -1663,14 +1629,42 @@ function KnowledgeGraph2DImpl({
     );
   };
 
+  // The zoom controls (left off where the host asks) and the hover card (off
+  // where the host draws its own, and never mid-drag). Helpers, so the
+  // component's own complexity stays under the ratchet.
+  const renderZoomControls = () =>
+    zoomControls === false ? null : (
+      <GraphZoomControls
+        top={zoomControlsTop}
+        slot={zoomControlsSlot}
+        // About the window's centre in every mode. The plain mode used to
+        // scale about the content origin, so each press slid what you were
+        // looking at toward a corner (quiz home's preview lost its focus
+        // concept off the edge in three presses).
+        onZoomIn={() => {
+          viewTouchedRef.current = true;
+          zoomAbout(ZOOM_STEP, width / 2, height / 2);
+        }}
+        onZoomOut={() => {
+          viewTouchedRef.current = true;
+          zoomAbout(1 / ZOOM_STEP, width / 2, height / 2);
+        }}
+        onReset={resetView}
+      />
+    );
+  const renderHoverTooltip = () =>
+    tooltip && hovered && !dragRef.current
+      ? renderTooltip(hovered, tooltipRef, tooltipPos, courseColor(hovered), hoveredMastery)
+      : null;
+
   const arrowBox = organic ? ORGANIC_ARROW : THIN_ARROW;
+  const bled = bleedBox(bleed, width, height);
 
   return (
-    <div className={styles.frame} style={{ width, height }}>
+    <div className={styles.frame} style={bled.style}>
       <svg
         ref={svgRef}
-        width={width}
-        height={height}
+        {...bled.svg}
         role="img"
         aria-label="Knowledge map"
         data-color-mode={colorMode}
@@ -1708,22 +1702,9 @@ function KnowledgeGraph2DImpl({
         </g>
       </svg>
 
-      {zoomControls !== false && (
-        <GraphZoomControls
-          top={zoomControlsTop}
-          // About the window's centre in every mode. The plain mode used to
-          // scale about the content origin, so each press slid what you were
-          // looking at toward a corner (quiz home's preview lost its focus
-          // concept off the edge in three presses).
-          onZoom={(factor) => {
-            viewTouchedRef.current = true;
-            zoomAbout(factor, width / 2, height / 2);
-          }}
-          onReset={resetView}
-        />
-      )}
+      {renderZoomControls()}
 
-      {hovered && !dragRef.current && renderTooltip(hovered, tooltipRef, tooltipPos, courseColor(hovered), hoveredMastery)}
+      {renderHoverTooltip()}
       {/* The a11y node list doubles as the browser suite's data seam (#395):
           `graph-node-item` mirrors the `nodes` prop 1:1 and carries the node
           id as `data-node-id` so tests assert by identity, never by label

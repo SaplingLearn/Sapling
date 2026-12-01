@@ -3,6 +3,7 @@ import { useOverlayBehaviour } from "@/components/Dialog";
 import React, { Suspense } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Icon } from "@/components/Icon";
+import { SearchField } from "@/components/ui/SearchField";
 import { useUser } from "@/context/UserContext";
 import {
   listNotes,
@@ -510,10 +511,15 @@ function NotetakerScreen() {
     return () => document.removeEventListener("keydown", onKey);
   }, [fullscreen]);
 
+  // Escape anywhere on the page closes an open picker, even with focus
+  // outside it (the Dialog itself handles Escape from inside). An Esc the
+  // concept search spent clearing its text is `defaultPrevented`: React's
+  // root listener sits on `document` too, so its stopPropagation can't keep
+  // this one from running.
   React.useEffect(() => {
     if (!pickerOpen && !conceptPickerOpen) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
+      if (e.key === "Escape" && !e.defaultPrevented) {
         setPickerOpen(false);
         setConceptPickerOpen(false);
       }
@@ -711,18 +717,15 @@ function NotesList({
             {courseFilter ? ` / ${totalCount}` : ""}
           </span>
         </div>
-        <div className={styles.searchWrap}>
-          <span className={styles.searchIcon}>
-            <Icon name="search" size={13} />
-          </span>
-          <input
-            type="search"
-            value={query}
-            onChange={(e) => onQueryChange(e.target.value)}
-            placeholder="Search notes…"
-            className={`${styles.field} ${styles.fieldWithIcon}`}
-          />
-        </div>
+        <SearchField
+          value={query}
+          onChange={onQueryChange}
+          label="Search notes"
+          placeholder="Search notes…"
+          size="sm"
+          testid="notes-search"
+          className="mb-2.5"
+        />
         {courses.length > 0 && (
           <div className={styles.chips}>
             <CourseFilterChip
@@ -1255,14 +1258,15 @@ function ConceptPickerModal({
           </p>
         </div>
 
-        <div className={styles.modalSearch}>
-          <input
-            type="search"
+        <div className="py-2.5 px-3.5 border-b border-b-border">
+          <SearchField
             value={query}
-            onChange={(e) => setQuery(e.target.value)}
+            onChange={setQuery}
+            label="Search concepts to link"
             placeholder="Search concepts…"
+            size="sm"
             autoFocus
-            className={styles.field}
+            testid="notes-concept-search"
           />
         </div>
 

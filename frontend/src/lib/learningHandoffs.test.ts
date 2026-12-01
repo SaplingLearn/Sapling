@@ -37,9 +37,9 @@ describe("href builders", () => {
   });
 
   it("Tree prefers a node, else a course", () => {
-    expect(handoffTreeHref({ nodeId: "n1" })).toBe("/tree?node=n1");
-    expect(handoffTreeHref({ courseId: "c1" })).toBe("/tree?course=c1");
-    expect(handoffTreeHref({})).toBe("/tree");
+    expect(handoffTreeHref({ nodeId: "n1" })).toBe("/dashboard?node=n1");
+    expect(handoffTreeHref({ courseId: "c1" })).toBe("/dashboard?course=c1");
+    expect(handoffTreeHref({})).toBe("/dashboard");
   });
 });
 
@@ -62,7 +62,7 @@ describe("closeHandoffCtas", () => {
         "Quiz this concept",
         "/quiz?concept=n-down&from=link&return=%2Fstudy%3Fcourse%3Dc1&start=1",
       ],
-      ["loop-close-tree-link", "See on your map", "/tree?course=c1"],
+      ["loop-close-tree-link", "See on your map", "/dashboard?course=c1"],
     ]);
   });
 

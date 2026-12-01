@@ -19,7 +19,6 @@ type Entry = NavItem;
 
 export const SIDE_NAV_EXPANDED = 200;
 export const SIDE_NAV_COLLAPSED = 64;
-const COLLAPSE_KEY = "sapling_sidenav_collapsed";
 
 /* Collapse/expand geometry.
  *
@@ -87,62 +86,130 @@ function isActive(pathname: string, href: string): boolean {
   return pathname === href || pathname.startsWith(href + "/");
 }
 
-function useCollapsed(): [boolean, (v: boolean) => void] {
-  const [collapsed, setCollapsed] = React.useState(false);
-  React.useEffect(() => {
-    try { setCollapsed(localStorage.getItem(COLLAPSE_KEY) === "1"); } catch {}
+/* Hover: a pointer resting on the rail this long opens it (a cursor passing
+ * over on its way to the page's left edge does not), and one that leaves an
+ * opened-by-hover rail closes it after this grace, so a brief slip off the
+ * edge does not snap it shut. */
+export const HOVER_OPEN_MS = 120;
+export const HOVER_CLOSE_MS = 250;
+
+type OpenedBy = "hover" | "toggle";
+
+/* The shell's nav (ShellFrame.tsx): always the icon rail, and opening it
+ * floats it over the page rather than pushing the page aside.
+ * Open is not a stored preference (a nav left open would cover the
+ * page for good). Hovering opens it and leaving closes it; the toggle opens
+ * it until Escape, a press outside the nav, or a navigation. A navigation
+ * ends it for good: coming back to the path it was opened on does not
+ * reopen it. Touch never counts as hover (a tap is a press, not a rest). */
+function useFloatingOpen(pathname: string, rail: React.RefObject<HTMLElement | null>) {
+  const [state, setState] = React.useState<{ open: boolean; path: string; by: OpenedBy }>({ open: false, path: pathname, by: "toggle" });
+  const timer = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+  const clearTimer = React.useCallback(() => {
+    if (timer.current !== null) clearTimeout(timer.current);
+    timer.current = null;
   }, []);
-  const update = (v: boolean) => {
-    setCollapsed(v);
-    try { localStorage.setItem(COLLAPSE_KEY, v ? "1" : "0"); } catch {}
+  // A new path closes it. Adjusted while rendering (React's pattern for
+  // state that follows a prop), so no frame is drawn open on the new page.
+  if (state.path !== pathname) setState({ open: false, path: pathname, by: "toggle" });
+  const open = state.open && state.path === pathname;
+  // A pending hover open or close belongs to the page it started on.
+  React.useEffect(() => clearTimer, [pathname, clearTimer]);
+  React.useEffect(() => {
+    if (!open) return;
+    const close = () => setState((s) => ({ ...s, open: false }));
+    const onDown = (e: PointerEvent) => {
+      if (!rail.current?.contains(e.target as Node)) close();
+    };
+    // Escape with focus anywhere outside the rail (the rail's own handler
+    // takes it inside). Not when something above the page already took it
+    // (a menu, a select's list: they prevent the default) or a modal is open.
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented) return;
+      if (document.querySelector('[role="dialog"][aria-modal="true"]')) return;
+      close();
+    };
+    document.addEventListener("pointerdown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("pointerdown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open, rail]);
+  const setOpen = (v: boolean) => {
+    clearTimer();
+    setState({ open: v, path: pathname, by: "toggle" });
   };
-  return [collapsed, update];
+  const hover = {
+    onPointerEnter: (e: React.PointerEvent) => {
+      if (e.pointerType === "touch") return;
+      clearTimer();
+      if (open) return;
+      timer.current = setTimeout(() => {
+        timer.current = null;
+        setState({ open: true, path: pathname, by: "hover" });
+      }, HOVER_OPEN_MS);
+    },
+    onPointerLeave: (e: React.PointerEvent) => {
+      if (e.pointerType === "touch") return;
+      clearTimer();
+      if (!open || state.by !== "hover") return;
+      timer.current = setTimeout(() => {
+        timer.current = null;
+        setState((s) => (s.by === "hover" ? { ...s, open: false } : s));
+      }, HOVER_CLOSE_MS);
+    },
+  };
+  return { open, setOpen, hover };
 }
 
-/* On the Tutor the rail gives its width to the chat: it shows as the narrow
-   icon rail whatever the stored preference, and opens over the page (no
-   layout shift) while the pointer is on it or focus is inside it. Arriving
-   at the Tutor closes it at once, even with the pointer still on the rail. */
-function useTutorPeek(onTutor: boolean) {
-  const [peek, setPeek] = React.useState(false);
-  React.useEffect(() => { if (!onTutor) setPeek(false); }, [onTutor]);
-  const handlers = onTutor
-    ? {
-        onMouseEnter: () => setPeek(true),
-        onMouseLeave: () => setPeek(false),
-        onFocus: () => setPeek(true),
-        onBlur: (e: React.FocusEvent<HTMLElement>) => {
-          if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setPeek(false);
-        },
-        onKeyDown: (e: React.KeyboardEvent<HTMLElement>) => {
-          if (e.key === "Escape") { setPeek(false); (document.activeElement as HTMLElement | null)?.blur(); }
-        },
-      }
-    : {};
-  return { peek: onTutor && peek, handlers, close: () => setPeek(false) };
+/* Floating: over its fixed 64px slot. Closed it is the frame's own edge (no
+   corners); open it is a panel 8px inside the window, like the page. Never a
+   shadow: it would fall on the frame around the panel (the same fill) as a
+   darker band that slides while the rail opens and closes. */
+const RAIL_FLOATING =
+  "absolute bg-sidenav-bg flex flex-col gap-px overflow-hidden [transition:width_var(--dur)_var(--ease),_min-width_var(--dur)_var(--ease),_padding_var(--dur)_var(--ease),_inset_var(--dur)_var(--ease),_border-radius_var(--dur)_var(--ease)]";
+
+/** The rail's state and outer attributes: closed it is the rail, open it
+ *  floats over the page until it is closed again. */
+function useRail(pathname: string, ref: React.RefObject<HTMLElement | null>) {
+  const { open, setOpen, hover } = useFloatingOpen(pathname, ref);
+  const collapsed = !open;
+  const onKeyDown = (e: React.KeyboardEvent) => {
+    if (e.key !== "Escape" || collapsed) return;
+    e.stopPropagation();
+    setOpen(false);
+  };
+  return {
+    collapsed,
+    setCollapsed: (v: boolean) => setOpen(!v),
+    className: cn(RAIL_FLOATING, collapsed ? "inset-y-0 left-0 rounded-none" : "inset-y-2 left-2 rounded-md"),
+    attrs: { "data-floating": collapsed ? "closed" : "open", onKeyDown, ...hover },
+    expanded: !collapsed,
+  };
 }
 
 export function SideNav() {
   const pathname = usePathname() || "/";
   const { userName, avatarUrl, isAdmin, isAuthenticated } = useUser();
-  const [storedCollapsed, setCollapsed] = useCollapsed();
-  const onTutor = isActive(pathname, "/learn");
-  const { peek, handlers: peekHandlers } = useTutorPeek(onTutor);
-  const collapsed = onTutor ? !peek : storedCollapsed;
+  const railRef = React.useRef<HTMLElement | null>(null);
+  const rail = useRail(pathname, railRef);
+  const { collapsed, setCollapsed } = rail;
   const sections = useVisibleNavSections();
   const { due: retentionDue } = useRetentionDue();
   const settingsActive = isActive(pathname, "/settings");
 
   const width = collapsed ? SIDE_NAV_COLLAPSED : SIDE_NAV_EXPANDED;
 
-  const rail = (
+  const nav = (
     <aside
+      ref={railRef}
       role="navigation"
       aria-label="Primary"
       // Hook for the pre-hydration mobile guard in globals.css (#110).
       data-app-sidenav=""
-      data-peek={peek}
-      className={cn(`${styles.rail} ${onTutor ? styles.railFloating : styles.railInFlow}`, "pt-(--sp-8) pb-(--sp-8)")}
+      {...rail.attrs}
+      className={cn(styles.rail, rail.className, "pt-(--sp-8) pb-(--sp-8)")}
       style={{ width, minWidth: width, paddingLeft: collapsed ? RAIL_PAD_X.narrow : RAIL_PAD_X.wide, paddingRight: collapsed ? RAIL_PAD_X.narrow : RAIL_PAD_X.wide }}
     >
       {/* Wide: the wordmark. Narrow: the Sapling symbol, centred. The two
@@ -230,9 +297,10 @@ export function SideNav() {
           bare icon in the narrow one — the usual sidebar toggle.
           Same insets, padding and row height as NavLink so it lines up with
           the destinations above it. */}
-      {!onTutor && <button
+      <button
         type="button"
         aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+        aria-expanded={rail.expanded}
         title={collapsed ? "Expand sidebar" : undefined}
         onClick={() => setCollapsed(!collapsed)}
         className={cn(styles.row, "min-h-9.5")}
@@ -240,7 +308,7 @@ export function SideNav() {
       >
         <PanelToggleIcon collapsed={collapsed} />
         <span aria-hidden className={styles.label} style={fade(collapsed)}>Collapse</span>
-      </button>}
+      </button>
 
       {isAdmin && (
         <NavLink
@@ -286,18 +354,10 @@ export function SideNav() {
     </aside>
   );
 
-  if (!onTutor) return rail;
-  // A fixed 64px slot keeps the page where it is while the rail opens over it.
-  return (
-    <div
-      data-app-sidenav-slot=""
-      {...peekHandlers}
-      className={styles.slot}
-      style={{ width: SIDE_NAV_COLLAPSED, minWidth: SIDE_NAV_COLLAPSED }}
-    >
-      {rail}
-    </div>
-  );
+
+  // The rail keeps a fixed 64px slot in the row, so opening it never moves
+  // the page. Above the page's own sticky chrome, below popovers.
+  return <div data-sidenav-slot="" className="relative shrink-0 h-full z-40 w-16">{nav}</div>;
 }
 
 function NavLink({ entry, active, collapsed, retentionDue = false }: {

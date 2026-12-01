@@ -35,6 +35,7 @@ import {
   type MasteryTier,
 } from "@/lib/graph/nodeStyle";
 import { KnowledgeGraph2D } from "./KnowledgeGraph2D";
+import type { Bleed } from "./bleed";
 import { ErrorBoundary } from "../ErrorBoundary";
 
 // Exported for the unit tests; e2e journeys mirror the literal by comment
@@ -54,7 +55,9 @@ function readColorMode(): GraphColorMode {
   }
 }
 
-function useGraphColorMode(): [GraphColorMode, (m: GraphColorMode) => void] {
+/** The stored colour mode, synced across every mounted graph. Exported for
+ *  a host that draws its own switch (the dashboard stage's key). */
+export function useGraphColorMode(): [GraphColorMode, (m: GraphColorMode) => void] {
   // SSR and the first client paint both render "course", so hydration
   // matches; the effect then applies the stored choice.
   const [mode, setMode] = React.useState<GraphColorMode>("course");
@@ -95,15 +98,29 @@ type Props = {
   /** 2D only: top offset of the zoom stack, for a host that puts its own
    *  control (the Tree's Fullscreen icon) in the corner above it. */
   zoomControlsTop?: number;
+  /** 2D only: render the zoom controls into this host element as a compact
+   *  bar (the dashboard stage's bottom bar). */
+  zoomControlsSlot?: HTMLElement | null;
+  /** 2D only: draw this far past the box on each side (KnowledgeGraph2D). */
+  bleed?: Bleed;
   /** 2D only: Obsidian-style legibility (hover focus, zoom-faded labels,
    *  importance sizing, arrows, course legend). The Tree turns it on. */
   legible?: boolean;
   /** 2D legible: course focus / hover / zoom, wired to the host's course key. */
   focusCourseId?: string | null;
   onHoverCourse?: (courseId: string | null) => void;
+  /** 2D only: the node under the pointer (KnowledgeGraph2D). */
+  onNodeHover?: (n: GraphNode | null) => void;
+  /** 2D only: the built-in hover tooltip (default on). */
+  tooltip?: boolean;
   zoomRequest?: { courseId: string | null; seq: number } | null;
+  /** No colour switch and no tier key on the graph: the host draws its own
+   *  key (the dashboard stage, under its label). Course colours unless the
+   *  host passes `colorMode`. */
+  bare?: boolean;
   /** Fix the colour mode: no toggle and no in-graph key (the host shows the
-   *  key), and the stored choice does not apply. Omitted: the shared toggle. */
+   *  key, or its own switch), and the stored choice does not apply. Omitted:
+   *  the shared toggle. */
   colorMode?: GraphColorMode;
   /** Keep every node and its caption in the window (see KnowledgeGraph2D). */
   fit?: boolean;
@@ -163,8 +180,9 @@ function GraphCrashFallback({ error, reset }: { error: Error; reset: () => void 
 export function KnowledgeGraph(props: Props) {
   const { width = 800, height = 480 } = props;
   const [storedMode, setColorMode] = useGraphColorMode();
-  const fixed = props.colorMode !== undefined;
-  const colorMode = props.colorMode ?? storedMode;
+  // A bare graph, or one whose host fixes the mode, draws no switch or key.
+  const fixed = props.bare === true || props.colorMode !== undefined;
+  const colorMode: GraphColorMode = props.colorMode ?? (props.bare ? "course" : storedMode);
   const mastery = colorMode === "mastery";
   // On a skill graph (the loop on) the tiers are the ladder's (lib/levels.ts).
   const skillWords = graphUsesSkill(props.nodes);

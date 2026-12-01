@@ -40,7 +40,6 @@ export function LearnNextCard({ recommendations, navigate }: {
     <div className={`card ${styles.card}`} data-testid="dashboard-learn-next">
       <div className={styles.header}>
         <div className="label-micro">Learn next</div>
-        <button className="btn btn--ghost btn--sm" data-testid="dashboard-learn-next-tree" onClick={() => navigate("/tree")}>Tree →</button>
       </div>
       {recommendations.length === 0 && (
         <div className={styles.empty}>Nothing suggested yet — start a session.</div>

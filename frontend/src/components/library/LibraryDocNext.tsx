@@ -24,7 +24,7 @@ export function LibraryDocNext({ doc }: { doc: Doc }) {
     conceptCount: doc.concept_notes?.length ?? 0,
     checkItemsStatus: doc.check_items_status ?? null,
     loopOn: flags[LEARNING_LOOP_FLAG] === "on",
-    treeHidden: isNavHidden("/tree"),
+    treeHidden: false, // the map is the dashboard's graph, never hidden (#950)
     quizHidden: isNavHidden("/quiz"),
   });
   return (

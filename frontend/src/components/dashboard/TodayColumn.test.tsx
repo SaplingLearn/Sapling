@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+import fs from "node:fs";
+import path from "node:path";
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { render, screen, cleanup, fireEvent } from "@testing-library/react";
 import type { Session } from "@/lib/api";
@@ -256,6 +258,24 @@ describe("TodayColumn", () => {
     render(<TodayColumn {...props} stats={{ ...props.stats, streak: 0 }} />);
     expect(screen.queryByText(/Today counted/)).toBeNull();
     expect(screen.getByText("Nice work today.")).toBeInTheDocument();
+  });
+
+  it("orders the cards streak, courses, plan in the column, and streak, plan, courses on the stage", () => {
+    const order = () =>
+      Array.from(document.querySelectorAll("[data-testid='dashboard-streak'], [data-testid='dashboard-mastery'], [data-testid='dashboard-plan']"))
+        .map((el) => el.getAttribute("data-testid"));
+    const { unmount } = render(<TodayColumn {...props} />);
+    expect(order()).toEqual(["dashboard-streak", "dashboard-mastery", "dashboard-plan"]);
+    // The column stretches the courses card to the graph's height; the stage keeps each card at its own height
+    // (TodayColumn.module.css: `.masteryCard { flex: 1 }`, undone under `[data-variant="stage"]`).
+    expect(screen.getByTestId("dashboard-today-column")).toHaveAttribute("data-variant", "column");
+    unmount();
+
+    render(<TodayColumn {...props} variant="stage" />);
+    expect(screen.getByTestId("dashboard-today-column")).toHaveAttribute("data-variant", "stage");
+    expect(order()).toEqual(["dashboard-streak", "dashboard-plan", "dashboard-mastery"]);
+    const css = fs.readFileSync(path.join(__dirname, "TodayColumn.module.css"), "utf8");
+    expect(css).toMatch(/\.column\[data-variant="stage"\] \.masteryCard \{ flex: none; \}/);
   });
 
   it("invites a first session when there is no streak yet", () => {

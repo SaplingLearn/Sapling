@@ -12,7 +12,7 @@ import { FullHeightScreen } from "../FullHeightScreen";
 import { SessionSummary } from "../chat/SessionSummary";
 import { SharedContextToggle, useSharedContext } from "../chat/SharedContextToggle";
 import { ModelToggle, useModelPref, type ModelPref } from "../chat/ModelToggle";
-import { Toggle } from "@/components/ui";
+import { SearchField, Toggle } from "@/components/ui";
 import { DisclaimerModal } from "../DisclaimerModal";
 import { useCrisisSupport } from "../safety/CrisisSupportCard";
 import { crisisSupportIn, crisisSupportInError, takeNoteCardShown, type WithCrisisSupport } from "@/lib/crisisSupport";
@@ -2515,22 +2515,20 @@ function TopicPicker({
       {open && (
         // Drops open from the trigger; closes quickly (the preset's short exit).
         <motion.div key="menu" className={styles.topicMenu} {...m.scaleIn}>
-          <input
-            data-testid="tutor-topic-search"
-            autoFocus
-            value={query}
-            onChange={e => setQuery(e.target.value)}
-            onKeyDown={e => {
-              if (e.key === "Escape") setOpen(false);
-              if (e.key === "Enter") {
-                if (filtered.length > 0) pickConcept(filtered[0].name);
-                else if (query.trim()) pickCustom();
-              }
-            }}
-            placeholder="Search concepts or type a custom topic…"
-            className={styles.topicSearch}
-          />
-          <div className={styles.topicOptions}>
+          <div className="p-2 border-b border-b-border">
+            <SearchField testid="tutor-topic-search" size="sm" autoFocus value={query} onChange={setQuery}
+              label="Search concepts or type a custom topic" placeholder="Search concepts or type a custom topic…"
+              onKeyDown={e => {
+                // With text, Esc clears it first (the field's own); empty, it closes.
+                if (e.key === "Escape" && !query) setOpen(false);
+                if (e.key === "Enter") {
+                  if (filtered.length > 0) pickConcept(filtered[0].name);
+                  else if (query.trim()) pickCustom();
+                }
+              }}
+            />
+          </div>
+          <div className="overflow-y-auto flex-1">
             <button
               onClick={pickGeneral}
               className={cx(styles.topicOption, styles.topicGeneral, isGeneral && styles.topicOptionSelected)}

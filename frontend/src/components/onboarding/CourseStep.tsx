@@ -7,6 +7,7 @@
 import React, { useEffect, useState } from "react";
 import { onboardingCoursesSearch, type OnboardingCourse } from "@/lib/api";
 import { useLatestRequest } from "@/lib/useLatestRequest";
+import { SearchField } from "@/components/ui/SearchField";
 import { YEARS } from "./flow";
 import { ScreenHead } from "./ScreenHead";
 
@@ -110,15 +111,21 @@ export function CourseStep({ year, courses, later, notice, onYear, onCourses, on
         <div className="ob-label ob-label--gap">Your courses</div>
         {/* One box: the search field and its results read as a single control. */}
         <div className="ob-search">
-          <input
-            data-testid="onboarding-course-search"
-            className="ob-input ob-input--search"
-            value={query}
-            onChange={e => setQuery(e.target.value)}
-            onKeyDown={onSearchKey}
-            aria-label="Search courses"
-            placeholder="Search by code or name, like CS 111"
-          />
+          {/* The box draws the frame and focus ring; the field is its header row. */}
+          <div className="flex h-12 border-b border-b-[var(--ob-line)] bg-[var(--ob-pan2)] font-medium">
+            {/* The side padding is the field's own, so a press anywhere in the row focuses it. */}
+            <SearchField
+              variant="bare"
+              size="lg"
+              className="px-5"
+              testid="onboarding-course-search"
+              label="Search courses"
+              value={query}
+              onChange={setQuery}
+              onKeyDown={onSearchKey}
+              placeholder="Search by code or name, like CS 111"
+            />
+          </div>
           <div className="ob-results">
             {results.map(c => {
               const added = picked.has(c.id);

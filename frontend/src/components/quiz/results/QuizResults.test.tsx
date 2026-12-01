@@ -223,7 +223,7 @@ describe("QuizResults", () => {
     );
     expect(screen.getByTestId("quiz-next-step-tree")).toHaveAttribute(
       "href",
-      "/tree?node=recursion",
+      "/dashboard?node=recursion",
     );
   });
 

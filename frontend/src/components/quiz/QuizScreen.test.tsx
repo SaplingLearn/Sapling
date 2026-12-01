@@ -310,9 +310,9 @@ describe("QuizScreen — Done drops the deep link (#537)", () => {
       screen.getByTestId("quiz-back-to-source").click();
     });
 
-    // `from=link` with no `return`, so R-10 falls back to the tree focused on
-    // the concept — a real route change, and the router's job.
-    expect(navigations).toEqual([{ via: "push", url: "/tree?node=c1" }]);
+    // `from=link` with no `return`, so R-10 falls back to the dashboard with
+    // the concept's card open — a real route change, and the router's job.
+    expect(navigations).toEqual([{ via: "push", url: "/dashboard?node=c1" }]);
     // …and the History API is NOT used to fake a cross-route move.
     expect(location.pathname).toBe("/quiz");
   });

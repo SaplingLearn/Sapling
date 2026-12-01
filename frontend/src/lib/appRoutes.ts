@@ -12,7 +12,7 @@
  * analysis; middleware.test.ts pins it to this list.)
  */
 export const SHELL_PREFIXES = [
-  "/dashboard", "/learn", "/quiz", "/study", "/tree",
+  "/dashboard", "/learn", "/quiz", "/study",
   "/flashcards", // a Study tool with a top-level path of its own
   "/library", "/calendar", "/social",
   "/settings", "/achievements", "/admin",

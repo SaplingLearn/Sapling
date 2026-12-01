@@ -33,10 +33,10 @@ const rootNoCourse = {
 
 describe("treeReturnTo", () => {
   it("returns to the open concept panel", () => {
-    expect(treeReturnTo(concept)).toBe("/tree?node=node-recursion");
+    expect(treeReturnTo(concept)).toBe("/dashboard?node=node-recursion");
   });
   it("returns to the bare tree for a subject root", () => {
-    expect(treeReturnTo(root)).toBe("/tree");
+    expect(treeReturnTo(root)).toBe("/dashboard");
   });
 });
 
@@ -63,12 +63,12 @@ describe("treeTeachHref", () => {
 describe("treeQuizHref", () => {
   it("links a concept by id, from=tree, returning to its panel", () => {
     expect(treeQuizHref(concept)).toBe(
-      `/quiz?concept=${concept.id}&from=tree&return=${encodeURIComponent(`/tree?node=${concept.id}`)}`,
+      `/quiz?concept=${concept.id}&from=tree&return=${encodeURIComponent(`/dashboard?node=${concept.id}`)}`,
     );
   });
   it("links a subject root as its course", () => {
     expect(treeQuizHref(root)).toBe(
-      `/quiz?course=course-cs101&from=tree&return=${encodeURIComponent("/tree")}`,
+      `/quiz?course=course-cs101&from=tree&return=${encodeURIComponent("/dashboard")}`,
     );
   });
 });

@@ -66,10 +66,10 @@ export function conceptIdsFromNames(
   return out;
 }
 
-/** Course map. With a course id, open Tree filtered to that course (`?course=`). */
+/** Course map: the dashboard's graph, zoomed to the course with an id (`?course=`). */
 export function libraryTreeHref(courseId?: string | null): string {
   const id = courseId?.trim();
-  return id ? `/tree?course=${encodeURIComponent(id)}` : "/tree";
+  return id ? `/dashboard?course=${encodeURIComponent(id)}` : "/dashboard";
 }
 
 /**
@@ -101,7 +101,7 @@ export interface LibraryNextInput {
   checkItemsStatus?: CheckItemsStatus | null;
   /** Student's `learning_loop` flag is on. */
   loopOn: boolean;
-  /** `hide_tree` is on for this student. */
+  /** The map is hidden for this student (always false since #950: the map is the dashboard). */
   treeHidden: boolean;
   /** `hide_quiz` is on for this student. */
   quizHidden: boolean;

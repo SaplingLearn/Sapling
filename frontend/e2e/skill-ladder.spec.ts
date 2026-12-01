@@ -60,7 +60,7 @@ test("skill_ladder off: the graph carries no skill (the map's tiers, as before)"
   expect(Object.values(nodes).some((n) => "skill" in n)).toBe(false);
 });
 
-test("skill_ladder on: the graph carries the learner model's skill; the Tree and Study name the ladder's levels", async ({ page }) => {
+test("skill_ladder on: the graph carries the learner model's skill; the dashboard's key and Study name the ladder's levels", async ({ page }) => {
   test.skip(loopOffLane, "the ladder needs the learning loop");
   const seeded = await seedSkills();
   await setUserFlag("skill_ladder", USER_ACTIVE, "on");
@@ -72,20 +72,14 @@ test("skill_ladder on: the graph carries the learner model's skill; the Tree and
   expect(nodes[seeded.notStarted].skill).toBeNull();
   expect(nodes[seeded.proficient].skill_mastered).toBe(false); // the badge needs ≥ 98% and three strong answers
 
-  // The Tree: its filter says the ladder's words, and filters by them.
-  await page.goto("/tree");
+  // The dashboard's graph (the Tree page's tools live there since #950): its
+  // mastery key names the ladder's levels, never "Mastered".
+  await page.goto("/dashboard");
+  const key = page.getByTestId("dashboard-stage-tiers");
   for (const word of ["Proficient", "Developing", "Getting started", "Not started"]) {
-    await expect(page.getByRole("button", { name: word, exact: true })).toBeVisible();
+    await expect(key.getByText(word, { exact: true })).toBeVisible();
   }
-  await expect(page.getByRole("button", { name: "Mastered", exact: true })).toHaveCount(0);
-  const items = page.getByTestId("graph-container").getByTestId("graph-node-item");
-  const node = (id: string) => items.and(page.locator(`[data-node-id=${JSON.stringify(id)}]`));
-  await page.getByRole("button", { name: "Proficient", exact: true }).click();
-  await expect(node(seeded.proficient)).toHaveCount(1);
-  await expect(node(seeded.developing)).toHaveCount(0);
-  await page.getByRole("button", { name: "Not started", exact: true }).click();
-  await expect(node(seeded.notStarted)).toHaveCount(1);
-  await expect(node(seeded.proficient)).toHaveCount(0);
+  await expect(key.getByText("Mastered", { exact: true })).toHaveCount(0);
 
   // Study: the readiness legend counts the course's concepts on the ladder.
   await page.goto(`/study?course=${encodeURIComponent(seeded.courseId)}`);

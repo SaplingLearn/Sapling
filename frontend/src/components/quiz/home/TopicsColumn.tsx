@@ -7,10 +7,10 @@
  */
 
 import React from "react";
-import { Icon } from "@/components/Icon";
 import { Pill } from "@/components/Pill";
 import { SegmentedControl } from "@/components/ui";
 import type { GraphEdge, GraphNode } from "@/lib/data";
+import { SearchField } from "@/components/ui/SearchField";
 import { colorFor } from "@/lib/quiz/proposals";
 import type { QuizHome as QuizHomeData } from "@/lib/quiz/useQuizHome";
 import { LauncherMap } from "./LauncherMap";
@@ -62,27 +62,19 @@ interface TopicSearchProps {
   onQuery: (query: string) => void;
 }
 
+/* Right of the pills: shrinks to 160px before the toolbar wraps, and on its
+   own line stays 240px wide. */
 function TopicSearch({ topicQuery, onQuery }: TopicSearchProps) {
-  const onKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === "Escape" && topicQuery) {
-      e.preventDefault();
-      onQuery("");
-    }
-  };
   return (
-    <label className="quiz-home__search">
-      <Icon name="search" size={15} />
-      <input
-        type="search"
-        className="quiz-home__search-input"
-        data-testid="quiz-topic-search"
-        placeholder="Search concepts"
-        aria-label="Search your concepts"
-        value={topicQuery}
-        onChange={e => onQuery(e.target.value)}
-        onKeyDown={onKeyDown}
-      />
-    </label>
+    <SearchField
+      size="sm"
+      className="flex-[1_1_160px] min-w-[160px] max-w-[240px] ml-auto"
+      testid="quiz-topic-search"
+      placeholder="Search concepts"
+      label="Search your concepts"
+      value={topicQuery}
+      onChange={onQuery}
+    />
   );
 }
 

@@ -44,7 +44,8 @@ describe("the retention-due mark", () => {
     expect(study.querySelector('[data-testid="nav-retention-due"]')).toBeTruthy();
     expect(study.getAttribute("aria-label")).toBe("Study, retention check due");
     expect(screen.getAllByTestId("nav-retention-due")).toHaveLength(1); // Study alone
-    expect(screen.getByTestId("nav-link-dashboard").getAttribute("aria-label")).toBeNull();
+    // The rail starts closed (an icon rail): each link is named by its label alone, no "due" suffix.
+    expect(screen.getByTestId("nav-link-dashboard").getAttribute("aria-label")).toBe("Dashboard");
   });
 
   it("marks the top nav's Learn group and its Study row", () => {

@@ -271,7 +271,8 @@ export function LoopLearn() {
   // Dashboard do): no Study link until the flags are in.
   const studyVisible = useStudyNavShown();
   const libraryVisible = useFlag("hide_library") !== "on";
-  const treeVisible = useFlag("hide_tree") !== "on";
+  // The map is the dashboard's graph (the Tree page and hide_tree are gone, #950).
+  const treeVisible = true;
   const quizVisible = useFlag("hide_quiz") !== "on";
   const chat = useChatShell(); // `tutor_chat`, the chat-first Tutor: learn/chat/ChatSlots.tsx
   // tutor: this screen is Tutor; hide_tutor would not render LoopLearn
@@ -1835,7 +1836,7 @@ export function LoopLearn() {
   // K08: the concept the session is on — the plan cursor the server moves
   const currentNodeId = currentConcept(approvedPlan, focusNodeId);
   const mapNodeId = currentNodeId ?? focusNodeId;
-  const treeHref = mapNodeId ? `/tree?node=${encodeURIComponent(mapNodeId)}` : "/tree";
+  const treeHref = mapNodeId ? `/dashboard?node=${encodeURIComponent(mapNodeId)}` : "/dashboard";
   const teaching = TEACHING.includes(state.phase);
   const streaming = streamingText !== null;
   // The card shows the current pose and hint, so the log does not paint those

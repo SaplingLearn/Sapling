@@ -321,8 +321,14 @@ export function TodayColumn(props: {
   /** Per-course progress rows, rendered at the foot of the mastery card,
    *  under a "Courses · Manage →" header (the Courses & Semesters hub). */
   courseRows?: React.ReactNode;
+  /** `column` (default): the dashboard's right column, streak, courses, then
+   *  today's plan, stretched to the graph's height. `stage`: the cards float
+   *  on the graph stage at their own heights, streak, today's plan, then
+   *  courses. */
+  variant?: "column" | "stage";
 }) {
   const { sessions, nodes, learnerNext = null, assignments, hasCourses, stats, bestStreak, xpDays, today, weekDays, nowMs, courseLabel, relTime, navigate, openCourses, courseRows } = props;
+  const stage = props.variant === "stage";
 
   const plan = React.useMemo(
     () => buildTodayPlan({ sessions, nodes, learnerNext, assignments, hasCourses, nowMs, courseLabel, relTime }),
@@ -364,8 +370,8 @@ export function TodayColumn(props: {
     ["new", stats.unexplored, "var(--state-neutral)"],
   ] as const).filter(([, n]) => n > 0);
 
-  return (
-    <div data-testid="dashboard-today-column" className={styles.column}>
+  const streakCard = (
+    <>
       {/* Streak */}
       <div className={`card ${styles.streakCard}`} data-testid="dashboard-streak">
         <div className={styles.streakTop}>
@@ -424,7 +430,10 @@ export function TodayColumn(props: {
           })}
         </div>
       </div>
-
+    </>
+  );
+  const coursesCard = (
+    <>
       {/* Courses, then mastery */}
       {/* flex: 1 — this card takes the column's spare height, so the column
           runs the full height of the graph beside it (its course rows spread
@@ -476,14 +485,6 @@ export function TodayColumn(props: {
               No concepts yet. They appear as you study and upload course material.
             </div>
           )}
-          <button
-            type="button"
-            className={`btn btn--ghost btn--sm ${styles.linkBtn} ${styles.treeBtn}`}
-            data-testid="dashboard-mastery-tree"
-            onClick={() => navigate("/tree")}
-          >
-            Open Tree →
-          </button>
         </div>
         {stats.total > 0 && (
           <>
@@ -507,10 +508,14 @@ export function TodayColumn(props: {
           </>
         )}
       </div>
-
+    </>
+  );
+  const planCard = (
+    <>
       {/* Today's plan */}
-      {/* Last card: 28px at the bottom keeps its last item above the floating
-          report button, which is pinned over the column's bottom-right corner. */}
+      {/* Last card in the column: 28px at the bottom keeps its last item above
+          the floating report button, which is pinned over the column's
+          bottom-right corner. On the stage it sits mid-column. */}
       <div className={`card ${styles.planCard}`} data-testid="dashboard-plan">
         <div className={styles.planHeader}>
           <span data-testid="dashboard-plan-progress">{doneCount} of {checkable.length} done today</span>
@@ -539,6 +544,18 @@ export function TodayColumn(props: {
           </AnimatePresence>
         </div>
       </div>
+    </>
+  );
+
+  return (
+    <div
+      data-testid="dashboard-today-column"
+      data-variant={stage ? "stage" : "column"}
+      className={styles.column}
+    >
+      {streakCard}
+      {stage ? planCard : coursesCard}
+      {stage ? coursesCard : planCard}
     </div>
   );
 }

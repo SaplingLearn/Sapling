@@ -25,12 +25,13 @@ export interface LibraryScope {
   q: string;
   /** Live documents, or the Trash's. */
   source: Doc[];
-  /** Location + search, BEFORE the type filter: the Type menu's counts. */
+  /** Location + search, BEFORE the type filter. */
   scoped: Doc[];
+  /** Documents in view per type, for the header's Type menu. */
+  typeCounts: Record<string, number>;
   /** What the list actually renders, type-filtered and sorted. */
   rows: Doc[];
   folderItems: DocFolder[];
-  typeCounts: Record<string, number>;
   checkedIds: string[];
   /** The Course column only earns its width when more than one can show. */
   showCourse: boolean;
@@ -87,7 +88,7 @@ export function useLibraryScope(
   const allChecked = rows.length > 0 && rows.every(d => ui.checked[d.id]);
 
   return {
-    kind, locId, isTrash, q, source, scoped, rows, folderItems, typeCounts, checkedIds,
+    kind, locId, isTrash, q, source, scoped, typeCounts, rows, folderItems, checkedIds,
     showCourse, columns: listColumns({ isTrash, showCourse }),
     openFolder, scopeCourseId, scopeCourse,
     searchScoped: q.length > 0 && kind !== "all",

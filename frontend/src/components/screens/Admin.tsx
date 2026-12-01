@@ -32,6 +32,8 @@ import { sentenceCase } from "@/lib/sentenceCase";
 import { useMotionPresets } from "@/lib/motion";
 import { AnimatedNumber } from "./AnimatedNumber";
 import s from "./Admin.module.css";
+import { SearchField } from "@/components/ui/SearchField";
+import { UsersEmptyRow } from "./admin/UsersEmptyRow";
 
 type Tab = "users" | "allowlist" | "email" | "roles" | "flags" | "achievements" | "cosmetics" | "analytics" | "audit" | "feedback";
 
@@ -154,11 +156,16 @@ function UsersTab() {
   const [assignFor, setAssignFor] = React.useState<string | null>(null);
   const [assignRoleId, setAssignRoleId] = React.useState<string>("");
   const [loading, setLoading] = React.useState(true);
+  // Skeleton on the first load only: later loads keep the search mounted.
+  const [loadedOnce, setLoadedOnce] = React.useState(false);
+  // The last load failed: the empty row says so rather than "no users".
+  const [loadFailed, setLoadFailed] = React.useState(false);
   const [removeFor, setRemoveFor] = React.useState<AdminUser | null>(null);
   const [toolsFor, setToolsFor] = React.useState<AdminUser | null>(null);
 
   const load = React.useCallback(async () => {
     setLoading(true);
+    setLoadFailed(false);
     try {
       const [u, r] = await Promise.all([
         adminFetchUsers({ q: committedQuery || undefined, page, page_size: pageSize }),
@@ -169,20 +176,16 @@ function UsersTab() {
       setRoles(r.roles || []);
     } catch (err) {
       toast.error(`Load failed: ${String(err)}`);
+      setLoadFailed(true);
     } finally {
       setLoading(false);
+      setLoadedOnce(true);
     }
   }, [committedQuery, page, pageSize, toast]);
 
   React.useEffect(() => { load(); }, [load]);
 
-  React.useEffect(() => {
-    const id = window.setTimeout(() => {
-      setCommittedQuery(query);
-      setPage(1);
-    }, SEARCH_DEBOUNCE_MS);
-    return () => window.clearTimeout(id);
-  }, [query]);
+  const commitQuery = React.useCallback((q: string) => { setCommittedQuery(q); setPage(1); }, []);
 
   const assign = async (uid: string) => {
     if (!assignRoleId) return;
@@ -224,9 +227,7 @@ function UsersTab() {
 
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
 
-  if (loading && users.length === 0) {
-    return <AdminTableSkeleton />;
-  }
+  if (!loadedOnce) return <AdminTableSkeleton />;
 
   return (
     <>
@@ -236,23 +237,18 @@ function UsersTab() {
       </div>
       <div className={`card ${s.flush}`}>
         <div className={s.toolbar}>
-          <div className={s.search}>
-            <div className={s.searchIcon}>
-              <Icon name="search" size={14} />
-            </div>
-            <input
-              placeholder="Search users…"
-              value={query}
-              onChange={e => setQuery(e.target.value)}
-              className={`${s.field} ${s.searchField}`}
-            />
-          </div>
+          <SearchField
+            testid="admin-users-search" label="Search users by name or email" placeholder="Search users…"
+            size="sm" className="max-w-75" loading={loading}
+            value={query} onChange={setQuery} onDebouncedChange={commitQuery} debounceMs={SEARCH_DEBOUNCE_MS}
+          />
         </div>
         <div className={s.scrollX}>
           <table className={s.table}>
             <HeadRow cols={["User", "Email", "Roles", "Last seen", "Joined", ""]} />
             {/* Re-keyed per page and search, so each new page of rows staggers in. */}
             <motion.tbody key={`${committedQuery}|${page}`} variants={m.list.container} initial="hidden" animate="shown">
+              {users.length === 0 && !loading && <UsersEmptyRow failed={loadFailed} query={committedQuery} onRetry={() => void load()} />}
               {users.map(u => (
                 <motion.tr key={u.id} variants={m.list.item} className={s.row}>
                   <td className={s.td}>

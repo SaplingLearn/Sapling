@@ -42,11 +42,11 @@ describe("conceptIdsFromNotes / conceptIdsFromNames", () => {
 
 describe("libraryTreeHref / libraryQuizHref", () => {
   it("opens Tree with course when present, else the bare graph", () => {
-    expect(libraryTreeHref()).toBe("/tree");
-    expect(libraryTreeHref(null)).toBe("/tree");
-    expect(libraryTreeHref("  ")).toBe("/tree");
-    expect(libraryTreeHref("c1")).toBe("/tree?course=c1");
-    expect(libraryTreeHref("c 1")).toBe("/tree?course=c%201");
+    expect(libraryTreeHref()).toBe("/dashboard");
+    expect(libraryTreeHref(null)).toBe("/dashboard");
+    expect(libraryTreeHref("  ")).toBe("/dashboard");
+    expect(libraryTreeHref("c1")).toBe("/dashboard?course=c1");
+    expect(libraryTreeHref("c 1")).toBe("/dashboard?course=c%201");
   });
 
   it("prefers concept-scoped Quiz when node ids exist; else course + start", () => {
@@ -77,7 +77,7 @@ describe("libraryNext", () => {
   it("says concepts added and checks drafting while pending", () => {
     const next = libraryNext({ ...base, checkItemsStatus: "pending" });
     expect(next.statusLine).toBe("3 concepts added · Checks drafting");
-    expect(next.treeHref).toBe("/tree?course=c1");
+    expect(next.treeHref).toBe("/dashboard?course=c1");
     expect(next.quizHref).toBeNull();
   });
 
@@ -127,9 +127,9 @@ describe("libraryNext", () => {
     expect(quizReady({ ...base, courseId: null, checkItemsStatus: "done" })).toBe(false);
   });
 
-  it("opens bare Tree when the document has no course", () => {
+  it("opens the bare map (the dashboard) when the document has no course", () => {
     expect(libraryNext({ ...base, courseId: null, checkItemsStatus: "pending" }).treeHref).toBe(
-      "/tree",
+      "/dashboard",
     );
   });
 });

@@ -181,7 +181,8 @@
 .anim-d7 { animation-delay: calc(var(--anim-step) * 7); }
 .anim-d8 { animation-delay: calc(var(--anim-step) * 8); }
 
-/* Used by the Gradescope BU SSO modal's "waiting for Duo" spinner. */
+/* A plain full turn: the Gradescope BU SSO modal's "waiting for Duo" spinner
+   and ui/SearchField's loading spinner. */
 @keyframes gs-spin {
   from { transform: rotate(0deg); }
   to   { transform: rotate(360deg); }
@@ -329,7 +330,7 @@
    MOBILE_BREAKPOINT in lib/useIsMobile.ts. */
 @media (max-width: 767px) {
   [data-app-sidenav],
-  [data-app-sidenav-slot] {
+  [data-sidenav-slot] {
     display: none;
   }
 }
@@ -2903,7 +2904,6 @@ html.ld-noscrollbar::-webkit-scrollbar { display: none; }
 @keyframes fadeUp { from { opacity:0; transform:translateY(14px); } to { opacity:1; transform:translateY(0); } }
 
 .cp-navlink:hover  { color: #1a1814; }
-.cp-menuitem:hover { background: rgba(68,93,34,0.07); color: #1a1814; }
 .cp-cta:hover      { filter: brightness(1.12); }
 
 /* ── Feature-lab demos ─────────────────────────────────────────────

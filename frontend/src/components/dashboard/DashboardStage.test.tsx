@@ -1,0 +1,227 @@
+// @vitest-environment jsdom
+import React from "react";
+import { createPortal } from "react-dom";
+import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
+import { render, screen, cleanup, fireEvent, within, act } from "@testing-library/react";
+
+// The graph itself is d3 and SVG; here only what it is handed matters: where
+// it puts its zoom controls, and a drawn node per node that hovers and clicks.
+type StubProps = {
+  zoomControlsSlot?: HTMLElement | null; colorMode?: string; bleed?: object; tooltip?: boolean;
+  nodes: GraphNode[]; onNodeClick?: (n: GraphNode) => void; onNodeHover?: (n: GraphNode | null) => void;
+};
+vi.mock("../graph/KnowledgeGraph", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../graph/KnowledgeGraph")>()),
+  KnowledgeGraph: (p: StubProps) => (
+    <>
+      <div data-testid="graph-stub" data-color-mode={p.colorMode} data-bleed={JSON.stringify(p.bleed)} data-tooltip={String(p.tooltip)} />
+      {p.nodes.map((n) => (
+        <svg key={n.id}>
+          <g
+            data-testid="graph-node"
+            data-node-id={n.id}
+            onMouseEnter={() => p.onNodeHover?.(n)}
+            onMouseLeave={() => p.onNodeHover?.(null)}
+            onClick={() => p.onNodeClick?.(n)}
+          >
+            <circle data-testid="graph-node-circle" r={8} />
+          </g>
+        </svg>
+      ))}
+      {p.zoomControlsSlot ? createPortal(<div data-testid="graph-zoom-controls" />, p.zoomControlsSlot) : null}
+    </>
+  ),
+}));
+vi.mock("@/lib/api", () => ({
+  addGraphNode: vi.fn(), deleteGraphNode: vi.fn(), getSessions: vi.fn(async () => ({ sessions: [] })),
+}));
+vi.mock("@/lib/quiz/api", () => ({ listAttempts: vi.fn(async () => ({ attempts: [] })) }));
+vi.mock("../Icon", () => ({ Icon: () => null }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
+vi.mock("../ToastProvider", () => ({ useToast: () => ({ success: vi.fn(), error: vi.fn() }) }));
+
+import type { GraphNode } from "@/lib/data";
+import { DashboardStage, PANELS_EXIT_MS, PANELS_STORAGE_KEY, STAGE_BLEED } from "./DashboardStage";
+import { PEEK_DELAY_MS } from "./useStageConcepts";
+import { GRAPH_COLOR_STORAGE_KEY } from "../graph/KnowledgeGraph";
+
+const graphColorMode = () => screen.getByTestId("graph-stub").getAttribute("data-color-mode");
+const graphBleed = () => JSON.parse(screen.getByTestId("graph-stub").getAttribute("data-bleed") ?? "null");
+
+const focus = {
+  keyHoverCourse: null, setKeyHoverCourse: vi.fn(), graphHoverCourse: null, setGraphHoverCourse: vi.fn(),
+  zoomRequest: null, zoomedCourse: null, zoomToCourse: vi.fn(),
+};
+
+function renderStage(nodes: GraphNode[] = []) {
+  render(
+    <DashboardStage
+      hero={<h1>Good morning, Rich</h1>}
+      actions={<button type="button">Start learning</button>}
+      suggest={null}
+      panels={<div data-testid="today-column">streak, plan, courses</div>}
+      nodes={nodes}
+      edges={[]}
+      highlightId={undefined}
+      focus={focus}
+      conceptCount={13}
+      courseCount={4}
+      userId="u1"
+      reload={vi.fn()}
+      focusNodeId={null}
+    />,
+  );
+}
+
+beforeEach(() => window.localStorage.clear());
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
+
+/** vitest.setup.ts reports reduced motion; these tests want the motion. */
+function withMotion() {
+  vi.spyOn(window, "matchMedia").mockReturnValue({ matches: false } as MediaQueryList);
+  vi.useFakeTimers();
+}
+
+describe("DashboardStage", () => {
+  it("opens with the panels showing and the graph in its lane beside them", () => {
+    renderStage();
+    expect(screen.getByRole("heading", { name: "Good morning, Rich" })).toBeInTheDocument();
+    expect(screen.getByText("13 concepts across 4 courses")).toBeInTheDocument();
+    // The board's own tier key, under the label: how solid a node is per tier.
+    const tiers = screen.getByTestId("dashboard-stage-tiers");
+    expect([...tiers.querySelectorAll("[data-tier]")].map((el) => el.textContent)).toEqual([
+      "Mastered", "Learning", "Struggling", "Unexplored",
+    ]);
+    expect(within(screen.getByTestId("dashboard-stage-panels")).getByTestId("today-column")).toBeInTheDocument();
+    const toggle = screen.getByTestId("dashboard-panels-toggle");
+    expect(toggle).toHaveAccessibleName("Hide panels");
+    expect(toggle).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByTestId("dashboard-stage-graph")).not.toHaveAttribute("data-centered");
+    // Opening with the cards showing plays no entrance.
+    expect(screen.getByTestId("dashboard-stage-panels").className).not.toContain("starting:");
+  });
+
+  it("one button hides all the panels and the graph glides to the centre; again brings them back", () => {
+    withMotion();
+    renderStage();
+    const toggle = screen.getByTestId("dashboard-panels-toggle");
+    fireEvent.click(toggle);
+    // The cards fade and slide out first, out of reach, then leave the page.
+    const leaving = screen.getByTestId("dashboard-stage-panels");
+    expect(leaving).toHaveAttribute("data-state", "closing");
+    expect(leaving).toHaveAttribute("inert");
+    expect(leaving.className).toContain("opacity-0");
+    act(() => vi.advanceTimersByTime(PANELS_EXIT_MS));
+    expect(screen.queryByTestId("dashboard-stage-panels")).toBeNull();
+    expect(toggle).toHaveAccessibleName("Show panels");
+    expect(toggle).toHaveAttribute("aria-pressed", "false");
+    const lane = screen.getByTestId("dashboard-stage-graph");
+    expect(lane).toHaveAttribute("data-centered");
+    // Half the cards' column (408px): a translate, so the graph is not laid
+    // out again, and the transition names that property (Tailwind v4).
+    expect(lane.className).toContain("translate-x-51");
+    expect(lane.className).toContain("[transition:translate_");
+    expect(window.localStorage.getItem(PANELS_STORAGE_KEY)).toBe("hidden");
+
+    fireEvent.click(toggle);
+    const back = screen.getByTestId("dashboard-stage-panels");
+    expect(back).toHaveAttribute("data-state", "open");
+    expect(back.className).toContain("starting:opacity-0");
+    expect(lane).not.toHaveAttribute("data-centered");
+    expect(window.localStorage.getItem(PANELS_STORAGE_KEY)).toBe("shown");
+  });
+
+  it("with reduced motion the cards leave at once", () => {
+    renderStage();
+    fireEvent.click(screen.getByTestId("dashboard-panels-toggle"));
+    expect(screen.queryByTestId("dashboard-stage-panels")).toBeNull();
+  });
+
+  it("the key is the mastery-colours switch, shared with every graph", () => {
+    renderStage();
+    const key = screen.getByTestId("dashboard-stage-key");
+    expect(key).toHaveAccessibleName("Mastery colors");
+    expect(key).toHaveAttribute("aria-pressed", "false");
+    expect(graphColorMode()).toBe("course");
+    fireEvent.click(key);
+    expect(key).toHaveAttribute("aria-pressed", "true");
+    expect(graphColorMode()).toBe("mastery");
+    expect(window.localStorage.getItem(GRAPH_COLOR_STORAGE_KEY)).toBe("mastery");
+    fireEvent.click(key);
+    expect(graphColorMode()).toBe("course");
+  });
+
+  it("the graph draws to every edge of the stage, and the text over it sits on frosted glass", () => {
+    renderStage();
+    expect(graphBleed()).toEqual(STAGE_BLEED);
+    // An oval of blur per line, under all its text, each built of three
+    // layers whose blur grows toward the words.
+    for (const el of [screen.getByTestId("dashboard-stage-hero"), screen.getByRole("region", { name: "Your knowledge graph" })]) {
+      const ovals = el.querySelectorAll("[data-frost]");
+      expect(ovals).toHaveLength(2);
+      for (const oval of ovals) {
+        expect(oval.className).toContain("-z-10");
+        const blurs = [...oval.children].map((layer) => /backdrop-blur-\[(\d+)px\]/.exec(layer.className)?.[1]).map(Number);
+        expect(blurs).toEqual([3, 7, 14]);
+      }
+    }
+  });
+
+  it("remembers hidden panels on this device", () => {
+    window.localStorage.setItem(PANELS_STORAGE_KEY, "hidden");
+    renderStage();
+    expect(screen.queryByTestId("dashboard-stage-panels")).toBeNull();
+    expect(screen.getByTestId("dashboard-stage-graph")).toHaveAttribute("data-centered");
+  });
+
+  it("a hide then a show before the cards have left keeps them in the page", () => {
+    withMotion();
+    renderStage();
+    const toggle = screen.getByTestId("dashboard-panels-toggle");
+    fireEvent.click(toggle);
+    fireEvent.click(toggle);
+    act(() => vi.advanceTimersByTime(PANELS_EXIT_MS * 2));
+    expect(screen.getByTestId("dashboard-stage-panels")).toHaveAttribute("data-state", "open");
+  });
+
+  it("puts the panels button and the graph's zoom controls in one bar, the button first, no fullscreen", () => {
+    renderStage();
+    const bar = screen.getByTestId("dashboard-stage-bar");
+    const toggle = within(bar).getByTestId("dashboard-panels-toggle");
+    const zoom = within(bar).getByTestId("graph-zoom-controls");
+    expect(toggle.compareDocumentPosition(zoom) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.queryByTestId("dashboard-stage-fullscreen")).toBeNull();
+  });
+  it("a node peeks its card on hover (the graph's own tooltip off), and a click opens that same card", () => {
+    vi.useFakeTimers();
+    const recursion: GraphNode = {
+      id: "a", name: "Recursion", subject: "CS101", color: "#4f6bed", mastery_tier: "learning", mastery_score: 0.4, course_id: "c1",
+    };
+    renderStage([recursion]);
+    expect(screen.getByTestId("graph-stub")).toHaveAttribute("data-tooltip", "false");
+    const g = screen.getByTestId("graph-node");
+    fireEvent.mouseEnter(g);
+    act(() => vi.advanceTimersByTime(PEEK_DELAY_MS));
+    const card = screen.getByTestId("stage-concept-card");
+    expect(card).toHaveAttribute("data-card-state", "peek");
+    fireEvent.click(g);
+    expect(screen.getByTestId("stage-concept-card")).toBe(card);
+    expect(card).toHaveAttribute("data-card-state", "open");
+    fireEvent.mouseLeave(g);
+    expect(card).toHaveAttribute("data-card-state", "open");
+    fireEvent.click(within(card).getByRole("button", { name: "Close" }));
+    expect(screen.queryByTestId("stage-concept-card")).toBeNull();
+  });
+
+  it("search sits first in the bar", () => {
+    renderStage();
+    const bar = screen.getByTestId("dashboard-stage-bar");
+    const search = within(bar).getByTestId("stage-search-toggle");
+    const toggle = within(bar).getByTestId("dashboard-panels-toggle");
+    expect(search.compareDocumentPosition(toggle) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+});

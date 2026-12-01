@@ -68,7 +68,7 @@ export const FAQ_GROUPS = [
 ] as const;
 
 export const GALLERY_SHOTS = [
-  { slot:'shot-tree', route:'/tree', group:'Learn', cat:'learn', title:'Knowledge graph',
+  { slot:'shot-tree', route:'/dashboard', group:'Learn', cat:'learn', title:'Knowledge graph',
     body:'The whole course as nodes and edges, each ring showing mastery. Click any concept to see what it feeds.' },
   { slot:'shot-learn', route:'/learn', group:'Learn', cat:'learn', title:'AI tutor',
     body:'Socratic, expository, and TeachBack on the same concept, grounded in the documents you uploaded.' },
@@ -123,7 +123,7 @@ export const NEWS_POSTS = JOURNAL_ARTICLES.map((article) => ({
 }));
 
 export const NEWS_FILTERS = [
-  { key:'all', label:'All articles' },
+  { key:'all', label:'All' },
   { key:'release', label:'Releases' },
   { key:'product', label:'Product' },
   { key:'perspective', label:'Perspective' },
@@ -375,7 +375,7 @@ export const WIKI_DATA_FACTS = [
  * has nothing to define about a screen that does not exist yet.
  */
 export const WIKI_SHOTS: Record<string, { slot: string; route: string; title: string; caption: string }> = {
-  graph: { slot:'shot-tree', route:'/tree', title:'Knowledge graph',
+  graph: { slot:'shot-tree', route:'/dashboard', title:'Knowledge graph',
     caption:'The knowledge tree: concept nodes joined by edges, each ringed to show its mastery.' },
   quizzes: { slot:'shot-quiz', route:'/quiz', title:'Adaptive quiz',
     caption:'An adaptive quiz mid-session, showing a multiple-choice question and its difficulty.' },

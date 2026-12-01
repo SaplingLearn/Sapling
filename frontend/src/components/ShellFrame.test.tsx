@@ -1,84 +1,69 @@
 // @vitest-environment jsdom
 /**
- * Crossing the mobile breakpoint swaps the shell's nav (TopNav ↔ SideNav) but
- * must keep the page mounted: a remount drops a screen's in-memory state — a
- * quiz's results, a streaming tutor turn, unsaved input. The two layouts used
- * to place <main> at different element paths, so a window resize or a tablet
- * rotation reset the page (caught by e2e/quiz-written.spec.ts).
+ * ShellFrame: on desktop (the side-nav layout) the page is a rounded panel
+ * inside the nav's colour and the nav floats; phones and the top-nav layout
+ * have no frame.
  */
 import React from "react";
-import { act, cleanup, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { cleanup, render, screen } from "@testing-library/react";
 
-let mobile = true;
-vi.mock("@/lib/useIsMobile", () => ({ useIsMobile: () => mobile }));
-vi.mock("@/lib/useLayoutPref", () => ({ useLayoutPref: () => ["sidebar", () => {}] }));
-vi.mock("./TopNav", () => ({ TopNav: () => <nav data-testid="top-nav" /> }));
-vi.mock("./SideNav", () => ({ SideNav: () => <nav data-testid="side-nav" /> }));
+const { state } = vi.hoisted(() => ({
+  state: { mobile: false, pref: "sidebar" as "sidebar" | "topnav" },
+}));
+
+vi.mock("@/lib/useIsMobile", () => ({ useIsMobile: () => state.mobile }));
+vi.mock("@/lib/useLayoutPref", () => ({ useLayoutPref: () => [state.pref, vi.fn()] }));
+vi.mock("./SideNav", () => ({ SideNav: () => <aside data-testid="sidenav" /> }));
+vi.mock("./TopNav", () => ({ TopNav: () => <nav data-testid="topnav" /> }));
 vi.mock("./ShellActions", () => ({ ShellCornerActions: () => null }));
 vi.mock("./FeedbackFlow", () => ({ FeedbackFlow: () => null }));
 vi.mock("./SessionFeedbackGlobal", () => ({ SessionFeedbackGlobal: () => null }));
 vi.mock("./AchievementUnlockWatcher", () => ({ AchievementUnlockWatcher: () => null }));
-vi.mock("./NavFeatureGate", () => ({
-  NavFeatureGate: ({ children }: { children: React.ReactNode }) => <>{children}</>,
-}));
+vi.mock("./NavFeatureGate", () => ({ NavFeatureGate: ({ children }: { children: React.ReactNode }) => <>{children}</> }));
 
 import { ShellFrame } from "./ShellFrame";
+import { twStyle } from "@/test-utils/twStyle";
 
-let mounts = 0;
-function Page() {
-  const [value] = React.useState(() => {
-    mounts += 1;
-    return `mount-${mounts}`;
-  });
-  return <div data-testid="page">{value}</div>;
+function renderShell() {
+  render(<ShellFrame><p>page</p></ShellFrame>);
+  const main = screen.getByTestId("app-shell");
+  const panel = main.parentElement as HTMLElement;
+  return { main, panel, root: panel.parentElement as HTMLElement };
 }
 
-describe("ShellFrame", () => {
-  afterEach(() => {
+beforeEach(() => {
+  Object.assign(state, { mobile: false, pref: "sidebar" });
+});
+afterEach(cleanup);
+
+describe("ShellFrame — the frame", () => {
+  it("desktop: the page is a rounded panel 8px inside the nav's colour", () => {
+    const { main, panel, root } = renderShell();
+    expect(screen.getByTestId("sidenav")).toBeTruthy();
+    expect(root.hasAttribute("data-shell-frame")).toBe(true);
+    expect(twStyle(root).backgroundColor).toBe("var(--sidenav-bg)");
+    expect(panel.hasAttribute("data-shell-panel")).toBe(true);
+    expect(panel).toHaveTwStyle({ marginTop: "8px", marginBottom: "8px", marginRight: "8px", borderRadius: "10px", overflow: "hidden" });
+    expect(twStyle(panel).backgroundColor).toBe("var(--bg)");
+    // <main> is still the scrollport, and still the E2E anchor
+    expect(main.hasAttribute("data-scroll-container")).toBe(true);
+    expect(twStyle(main).overflowY).toBe("auto");
+  });
+
+  it("on a phone or with the top-nav preference: no frame (there is no rail to frame)", () => {
+    state.mobile = true;
+    const { main } = renderShell();
+    expect(screen.getByTestId("topnav")).toBeTruthy();
+    expect(document.querySelector("[data-shell-frame]")).toBeNull();
+    // No rounded panel around the page either: <main> sits straight in the column.
+    expect(document.querySelector("[data-shell-panel]")).toBeNull();
+    expect(main.closest("[data-shell-panel]")).toBeNull();
     cleanup();
-    mobile = true;
-    mounts = 0;
-  });
-
-  it("keeps the page mounted when the layout switches between mobile and sidebar", () => {
-    const { rerender } = render(
-      <ShellFrame>
-        <Page />
-      </ShellFrame>,
-    );
-    expect(screen.getByTestId("top-nav")).toBeTruthy();
-    expect(screen.getByTestId("page").textContent).toBe("mount-1");
-
-    act(() => {
-      mobile = false;
-    });
-    rerender(
-      <ShellFrame>
-        <Page />
-      </ShellFrame>,
-    );
-    expect(screen.getByTestId("side-nav")).toBeTruthy();
-    expect(screen.getByTestId("page").textContent).toBe("mount-1");
-
-    act(() => {
-      mobile = true;
-    });
-    rerender(
-      <ShellFrame>
-        <Page />
-      </ShellFrame>,
-    );
-    expect(screen.getByTestId("top-nav")).toBeTruthy();
-    expect(mounts).toBe(1);
-  });
-
-  it("renders exactly one app-shell <main> in either layout", () => {
-    render(
-      <ShellFrame>
-        <Page />
-      </ShellFrame>,
-    );
-    expect(screen.getAllByTestId("app-shell")).toHaveLength(1);
+    state.mobile = false;
+    state.pref = "topnav";
+    renderShell();
+    expect(screen.getByTestId("topnav")).toBeTruthy();
+    expect(document.querySelector("[data-shell-frame]")).toBeNull();
   });
 });

@@ -146,7 +146,6 @@ describe("TopNav — dropdown behavior", () => {
     // jsdom when an icon stub sits next to the label.
     expect(screen.getByText("Tutor")).toBeTruthy();
     expect(screen.queryByRole("link", { name: "Quiz" })).toBeNull();
-    expect(screen.getByText("Tree")).toBeTruthy();
     expect(screen.getByText("Study")).toBeTruthy();
   });
 

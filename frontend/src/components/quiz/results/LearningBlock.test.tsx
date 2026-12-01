@@ -100,7 +100,7 @@ describe("LearningBlock", () => {
       "/learn?topic=Loops&concept=n2&mode=socratic&course=cs111",
     );
     const tree = screen.getByTestId("quiz-next-step-tree");
-    expect(tree.getAttribute("href")).toBe("/tree?node=n1");
+    expect(tree.getAttribute("href")).toBe("/dashboard?node=n1");
     expect(tree.textContent).toBe("See on your map");
     expect(loop.calls.at(-1)).toEqual(["user_andres", true]);
   });
@@ -143,17 +143,13 @@ describe("LearningBlock", () => {
     expect(screen.queryByTestId("quiz-next-step-learn")).toBeNull();
     expect(screen.getByTestId("quiz-next-step-tree")).toBeTruthy();
     cleanup();
-    nav.flags = { hide_tree: "on" };
-    renderBlock();
-    expect(screen.getByTestId("quiz-next-step-review")).toBeTruthy();
-    expect(screen.getByTestId("quiz-next-step-learn")).toBeTruthy();
-    expect(screen.queryByTestId("quiz-next-step-tree")).toBeNull();
-    cleanup();
     nav.studyShown = false;
-    nav.flags = { hide_tutor: "on", hide_tree: "on" };
+    nav.flags = { hide_tutor: "on" };
     renderBlock({ changes: [], review: { due_count: 0, next_due_at: null }, next_step: "none", learn: null });
-    expect(screen.queryByTestId("quiz-learning-next")).toBeNull();
-    expect(screen.queryByText("Next:")).toBeNull();
+    // The map is never hidden (#950), so it is the one next step left.
+    expect(screen.queryByTestId("quiz-next-step-learn")).toBeNull();
+    expect(screen.queryByTestId("quiz-next-step-review")).toBeNull();
+    expect(screen.getByTestId("quiz-next-step-tree")).toBeTruthy();
   });
 
   it("still offers Tree when the server names no next step", () => {
@@ -162,7 +158,7 @@ describe("LearningBlock", () => {
     expect(screen.queryByTestId("quiz-next-step-learn")).toBeNull();
     expect(screen.queryByTestId("quiz-next-step-review")).toBeNull();
     const tree = screen.getByTestId("quiz-next-step-tree");
-    expect(tree.getAttribute("href")).toBe("/tree?node=n1");
+    expect(tree.getAttribute("href")).toBe("/dashboard?node=n1");
     expect(tree.className).toBe("btn btn--primary");
   });
 });
@@ -202,6 +198,6 @@ describe("the block's words", () => {
   it("Study and Tree hrefs reuse the shared handoff builders", () => {
     expect(reviewHref("cs111")).toBe("/study?course=cs111");
     expect(reviewHref(null)).toBe("/study");
-    expect(conceptTreeHref("n1")).toBe("/tree?node=n1");
+    expect(conceptTreeHref("n1")).toBe("/dashboard?node=n1");
   });
 });

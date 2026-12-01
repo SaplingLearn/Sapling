@@ -78,15 +78,3 @@ function Mark({ state, day, motionProps }: { state: MarkState; day: number; moti
   );
 }
 
-export function getWeekDays(today: Date) {
-  // Monday-first ISO week.
-  const start = new Date(today);
-  start.setHours(0, 0, 0, 0);
-  const dow = (start.getDay() + 6) % 7; // 0=Mon
-  start.setDate(start.getDate() - dow);
-  return Array.from({ length: 7 }, (_, i) => {
-    const d = new Date(start);
-    d.setDate(start.getDate() + i);
-    return d;
-  });
-}

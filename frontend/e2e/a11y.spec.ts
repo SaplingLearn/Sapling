@@ -826,15 +826,15 @@ test("learning loop: course setup, reviewing dates and unticking a concept (cour
   }
 });
 
-// The redesigned calendar (`calendar_v2`, with `milestones` for an exam's
+// The calendar (redesigned; `milestones` on for an exam's
 // Prepare): Agenda, an item opened, Month, Week, Semester, the empty state and
 // the phone layout, each scanned. The dates are the design boards' own (the
 // frozen test clock is Mar 11 2026), routed so no seeded row changes; an edit
 // is routed too.
-test("calendar redesign: every view, an item opened, empty and phone (calendar_v2, milestones on)", async ({ browser }) => {
+test("calendar redesign: every view, an item opened, empty and phone (milestones on)", async ({ browser }) => {
   test.skip(loopOffLane, "loop path: default lane only");
   test.setTimeout(LOOP_TIMEOUT_MS);
-  for (const flag of ["calendar_v2", "milestones"]) await setUserFlag(flag, USER_LOOP, "on");
+  await setUserFlag("milestones", USER_LOOP, "on");
   const [{ course_id: courseId }] = (await queryRaw(
     `SELECT o.course_id FROM enrollments e JOIN course_offerings o ON o.id = e.offering_id WHERE e.user_id = $1 ORDER BY o.course_id LIMIT 1`,
     [USER_LOOP],
@@ -906,7 +906,6 @@ test("calendar redesign: every view, an item opened, empty and phone (calendar_v
     await expectAccessible(page, "calendar: nothing on it yet");
   } finally {
     await context.close();
-    await setUserFlag("calendar_v2", USER_LOOP, "off");
   }
 });
 
@@ -916,10 +915,9 @@ test("calendar redesign: every view, an item opened, empty and phone (calendar_v
 // mini month, every way into an item's card, Add a date, Edit + Save, Delete,
 // and the More menu. The writes are answered here; what is asserted is the
 // request each control sends.
-test("calendar redesign: every control, with motion on (calendar_v2 on)", async ({ browser }) => {
+test("calendar redesign: every control, with motion on", async ({ browser }) => {
   test.skip(loopOffLane, "loop path: default lane only");
   test.setTimeout(LOOP_TIMEOUT_MS);
-  await setUserFlag("calendar_v2", USER_LOOP, "on");
   const [{ course_id: courseId }] = (await queryRaw(
     `SELECT o.course_id FROM enrollments e JOIN course_offerings o ON o.id = e.offering_id WHERE e.user_id = $1 ORDER BY o.course_id LIMIT 1`,
     [USER_LOOP],
@@ -1063,7 +1061,6 @@ test("calendar redesign: every control, with motion on (calendar_v2 on)", async 
     await expect(panel).toHaveCount(0);
   } finally {
     await context.close();
-    await setUserFlag("calendar_v2", USER_LOOP, "off");
   }
 });
 

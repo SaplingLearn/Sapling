@@ -17,7 +17,7 @@
  * ranking. The review queue lives only where the learning loop is on, so a
  * "review" step is offered only when the loop status probe says it is;
  * otherwise the Learn step stands in. A step whose page a hide flag hides
- * (`hide_study`, `hide_tutor`, `hide_tree`) is never offered: NavFeatureGate
+ * (`hide_study`, `hide_tutor`) is never offered: NavFeatureGate
  * would only bounce it to /dashboard. Nothing here moves a meter or writes
  * anything.
  */
@@ -108,7 +108,8 @@ export function LearningBlock({
   const { status: loopActive } = useLoopStatus(userId, userReady && wantsReview);
   const studyShown = useStudyNavShown();
   const tutorShown = useFlag("hide_tutor") !== "on";
-  const treeShown = useFlag("hide_tree") !== "on";
+  // The map is the dashboard's graph, which no nav flag hides (#950).
+  const treeShown = true;
   const reviewOffered = wantsReview && loopActive === true && studyShown;
   const learn = tutorShown ? learning.learn : null;
   const treeHref = treeShown && conceptId ? conceptTreeHref(conceptId) : null;

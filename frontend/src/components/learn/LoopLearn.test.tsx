@@ -872,7 +872,7 @@ describe("LoopLearn — A26", () => {
   it("keeps the knowledge map reachable", async () => {
     await resumedTeach();
     const link = await screen.findByTestId("loop-tree-link");
-    expect(link.getAttribute("href")).toMatch(/^\/tree/);
+    expect(link.getAttribute("href")).toMatch(/^\/dashboard/);
   });
 });
 
@@ -1180,7 +1180,7 @@ describe("LoopLearn — teach / check / feedback (A16, A46)", () => {
     await waitFor(() => expect(screen.getByTestId("loop-learner-state").getAttribute("data-node-id")).toBe("n1"));
     expect(screen.getByTestId("loop-learner-state").getAttribute("data-p-known")).toBe("0.42");
     expect(screen.getByTestId("loop-learner-state").getAttribute("data-band")).toBe("develop");
-    expect(screen.getByTestId("loop-tree-link").getAttribute("href")).toBe("/tree?node=n1");
+    expect(screen.getByTestId("loop-tree-link").getAttribute("href")).toBe("/dashboard?node=n1");
   });
 });
 
@@ -1474,7 +1474,7 @@ describe("LoopLearn — PKG-13 fix round", () => {
     expect(screen.getByTestId("loop-close-practice-link").getAttribute("href")).toBe(
       "/quiz?course=c1&from=link&return=%2Fstudy%3Fcourse%3Dc1&start=1",
     );
-    expect(screen.getByTestId("loop-close-tree-link").getAttribute("href")).toBe("/tree?course=c1");
+    expect(screen.getByTestId("loop-close-tree-link").getAttribute("href")).toBe("/dashboard?course=c1");
     expect(screen.queryByTestId("loop-close-quiz-link")).toBeNull(); // closeRecord has no concepts
     cleanup();
     flags.hide_quiz = "on";
@@ -1560,7 +1560,7 @@ describe("LoopLearn — PKG-13 fix round", () => {
     search.params = new URLSearchParams("suggest=Recursion");
     api.getGraph.mockResolvedValue({ nodes: [{ id: "n-rec", concept_name: "Recursion", mastery_score: 0, mastery_tier: "unexplored", course_id: "c1" }], edges: [], stats: {} });
     await resumedTeach();
-    await waitFor(() => expect(screen.getByTestId("loop-tree-link").getAttribute("href")).toBe("/tree?node=n-rec"));
+    await waitFor(() => expect(screen.getByTestId("loop-tree-link").getAttribute("href")).toBe("/dashboard?node=n-rec"));
   });
 
   it("m: the unreachable hint offer is gone — a hint_offer event renders nothing", async () => {
@@ -1925,7 +1925,7 @@ describe("LoopLearn — session isolation and learning evidence", () => {
     fireEvent.change(screen.getByTestId("tutor-input"), { target: { value: "Continue" } });
     fireEvent.click(screen.getByTestId("tutor-send"));
     await waitFor(() => expect(screen.getByTestId("loop-learner-state").getAttribute("data-p-known")).toBe("0.61"));
-    expect(screen.getByTestId("loop-tree-link").getAttribute("href")).toBe("/tree?node=n1");
+    expect(screen.getByTestId("loop-tree-link").getAttribute("href")).toBe("/dashboard?node=n1");
   });
 
   it("does not start an old session's next probe after its failed resume arrives late", async () => {
@@ -1992,7 +1992,7 @@ describe("LoopLearn — session isolation and learning evidence", () => {
     await resumedTeach();
     await waitFor(() => expect(api.getGraph).toHaveBeenCalled());
     expect(screen.getByText("Concepts appear here as you learn.")).toBeTruthy();
-    expect(screen.getByTestId("loop-tree-link").getAttribute("href")).toBe("/tree");
+    expect(screen.getByTestId("loop-tree-link").getAttribute("href")).toBe("/dashboard");
   });
 
   it("keeps internal misconception identifiers out of the learner wrap-up", async () => {

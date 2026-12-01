@@ -6,7 +6,7 @@ import { Icon } from "../Icon";
 import { FullHeightScreen } from "../FullHeightScreen";
 import { Avatar } from "../Avatar";
 import { CustomSelect } from "../CustomSelect";
-import { Toggle } from "@/components/ui";
+import { SearchField, Toggle } from "@/components/ui";
 import { SocialRoomsSkeleton } from "../Skeleton";
 import { useToast } from "../ToastProvider";
 import { useConfirm } from "@/lib/useConfirm";
@@ -1466,13 +1466,8 @@ function SchoolDirectory() {
             <div className="label-micro">Directory</div>
             <div className="h-serif text-2xl">Students at your school</div>
           </div>
-          <input
-            data-testid="social-directory-search"
-            value={q}
-            onChange={e => setQ(e.target.value)}
-            placeholder="Search by name, course, concept"
-            className="py-1.5 px-3 text-sm min-w-65 border border-border rounded-[var(--r-full)] bg-bg-panel"
-          />
+          <SearchField testid="social-directory-search" size="sm" value={q} onChange={setQ} label="Search students"
+            placeholder="Search by name, course, concept" className="flex-none w-65" />
         </div>
         {loading ? (
           <div className="text-text-muted text-md">Loading directory…</div>

@@ -266,7 +266,7 @@ test("loop user completes probe → plan → check (explicit submission) with a 
   expect(answered).toBeGreaterThanOrEqual(Number(P.PROBE_ITEMS_PER_SKILL_MIN));
   // spec §13 A138: the segment prequestion is off by default — approval opens no guess
   await expect(page.getByTestId("loop-prequestion")).toHaveCount(0);
-  await expect(page.getByTestId("loop-tree-link")).toHaveAttribute("href", /^\/tree/); // the map stays reachable
+  await expect(page.getByTestId("loop-tree-link")).toHaveAttribute("href", /^\/dashboard/); // the map stays reachable
   await expect(page.getByRole("radiogroup", { name: "Tutor model" })).toHaveCount(0); // no model toggle (A26)
 
   // ── Teach / check ─────────────────────────────────────────────────────────

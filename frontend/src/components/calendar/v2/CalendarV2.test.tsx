@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * The redesigned calendar (`calendar_v2`) against its design boards,
+ * The calendar against its design boards,
  * `./__fixtures__/*.design.html`, kept verbatim from the Claude Design canvas
  * (words and structure, not pixels): the Agenda, Month, Week and Semester
  * views, the course filter, an item opened in its panel (edit, add, delete)

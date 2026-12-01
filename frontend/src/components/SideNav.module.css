@@ -24,57 +24,9 @@
   --sidenav-active-bg: var(--bg-soft);
   --sidenav-hover-bg: color-mix(in srgb, var(--bg-soft) 50%, transparent);
 
-  height: 100%;
-  background: var(--sidenav-bg);
-  border-radius: 0 var(--r-lg) var(--r-lg) 0;
-  display: flex;
-  flex-direction: column;
-  gap: var(--sidenav-row-gap);
-  /* The rail itself never scrolls: only the destinations region does, so
-     the account footer stays pinned at the bottom. */
-  overflow: hidden;
-  transition:
-    width var(--dur) var(--ease),
-    min-width var(--dur) var(--ease),
-    padding var(--dur) var(--ease),
-    box-shadow var(--dur) var(--ease);
-}
-
-/* Everywhere but the Tutor: in the flow, one layer over the page's edge. */
-.railInFlow {
-  position: relative;
-  z-index: var(--z-raised);
-  box-shadow: none;
-}
-
-/* On the Tutor: floats over its fixed 64px slot, so a hover-open never
-   pushes the chat. */
-.railFloating {
-  position: absolute;
-  top: 0;
-  left: 0;
-  bottom: 0;
-  z-index: var(--sidenav-peek-z);
-  box-shadow: none;
-}
-
-.railFloating[data-peek="true"] {
-  box-shadow: var(--shadow-lg);
-}
-
-/* The Tutor's fixed slot. Its rail opens over the page: above sticky page
-   chrome, below popovers. No layer token sits between --z-sticky (20) and
-   --z-popover (100); this keeps the rail's long-standing 40. */
-.slot,
-.railFloating {
-  --sidenav-peek-z: calc(var(--z-sticky) * 2);
-}
-
-.slot {
-  height: 100%;
-  position: relative;
-  z-index: var(--sidenav-peek-z);
-  flex-shrink: 0;
+  /* Geometry, fill and motion are the floating rail's (SideNav.tsx's
+     RAIL_FLOATING, Tailwind): closed it is the frame's edge, open a panel
+     floating 8px inside the window. Only the rail's own variables live here. */
 }
 
 /* ── logo ───────────────────────────────────────────────────────────── */

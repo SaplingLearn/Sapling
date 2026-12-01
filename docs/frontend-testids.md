@@ -136,6 +136,14 @@ route:
   `ui/EmptyState`, `ui/InlineBanner`, `ui/ProgressDots` and
   `graph/ConceptNeighbourhood` — take the id as a `testid` prop, so the value is
   always written at the quiz call site, never inside the primitive.
+- **Search fields.** `ui/SearchField` (the one search input, in the eslint file
+  list) takes the id the same way, as a `testid` prop written at the call site.
+  It lands on the native `<input>` itself, not a wrapper, because tests fire
+  `change` on it — so a screen that migrates keeps its existing id
+  (`allowlist-search`, `guides-search`, `upload-modal-course-search`, …)
+  unchanged. Its clear button is `${testid}-clear`. The input is
+  `type="search"`, so a test that finds it by role uses `searchbox`, not
+  `textbox`.
 
 ## Current inventory
 
@@ -486,6 +494,7 @@ never collide in the DOM.
 | testid | element |
 | --- | --- |
 | `app-shell` | authed shell root — the scrolling `<main id="main-content">` in `ShellFrame.tsx`, present in both (top-nav and sidebar) layout variants; the Playwright harness smoke spec (#385) anchors on it as the "authed shell mounted" signal |
+| `[data-shell-frame]` / `[data-shell-panel]` / `[data-sidenav-slot]` / `[data-app-sidenav][data-floating="closed"]` / `[data-app-sidenav][data-floating="open"]` | the desktop side-nav layout (`ShellFrame.tsx`, `SideNav.tsx`): the framed shell's root, the page panel (`app-shell`'s parent), the rail's fixed 64px slot, and the rail's floating state; data hooks, not testids, absent on a phone and in the top-nav layout (`e2e/shell-frame.spec.ts`) |
 | `error-fallback` | root `ErrorFallback` surface (`ErrorBoundary.tsx`) — the whole-app "We hit a snag" page; journeys assert its ABSENCE (#538) so the check survives copy rewording |
 | `nav-link-<route>` | a SideNav destination row (`SideNav.tsx` `NavLink`), `<route>` = its href minus the leading slash (`nav-link-quiz`, `nav-link-course-planner`, `nav-link-settings`); a feature hidden by its `hide_*` flag (#620) renders no row, so journeys assert its count is 0 |
 | `nav-feature-gate` | `NavFeatureGate.tsx` wrapper around every shell page (`display: contents`); carries `data-veiled` while a flagged route waits for flags or is redirecting (#620) |
@@ -551,7 +560,7 @@ never collide in the DOM.
 | `dashboard-plan-quiz` / `dashboard-plan-first-session` / `dashboard-plan-due-{assignmentId}` | plan items other than the session resume |
 | `dashboard-action-start` / `dashboard-action-calendar` | the greeting row's Start learning / Calendar buttons |
 | `dashboard-course-rows` / `dashboard-mastery-tree` | the mastery card's per-course rows and its Open Tree link |
-| `dashboard-learn-next` / `dashboard-learn-next-tree` / `dashboard-study-room` | the top-nav layout's Learn next card (`dashboard/LearnNextCard.tsx`), its Tree → link and its Study room button |
+| `dashboard-learn-next` / `dashboard-study-room` | the top-nav layout's Learn next card (`dashboard/LearnNextCard.tsx`) and its Study room button |
 | `dashboard-learn-next-item` | one Learn next recommendation, repeated with **no suffix** (an older server names no concept); carries `data-node-id` when the recommendation names its concept. With the learning loop on it opens the Tutor on that concept (`?concept=&course=`, #866 K05), otherwise main's `?topic=&mode=socratic` link |
 | `dashboard-retention-due` / `dashboard-retention-open` | the "A retention check is due" notice (spec §13 A126; only while the shell's due read says so, behind the `retention_due_badge` flag) and its button to `/study?retention-course={courseId}` — a link, never an opened check |
 
@@ -562,17 +571,18 @@ distinguishable from a genuinely empty calendar).
 
 | testid | element |
 | --- | --- |
-| `calendar-load-error` | the load-failure banner (`role="alert"`) rendered instead of the calendar views when the initial assignments/courses fetch fails |
+| `calendar-load-error` | the load-failure banner (`role="alert"`) rendered instead of the calendar when the initial assignments/courses fetch fails |
 | `calendar-load-retry` | the banner's "Try again" button — re-runs the load through the skeleton state |
+| `calendar-skeleton` | the Agenda-shaped skeleton shown while the first load is in flight (`Skeleton.tsx` `CalendarAgendaSkeleton`) |
 | `calendar-import-syllabus` | the header's "Import syllabus" button, which opens the upload modal (`upload-modal`) |
-| `calendar-v2` (`data-view` = `agenda` / `month` / `week` / `semester`) | `calendar_v2` on (`calendar/v2/CalendarV2.tsx`): the redesigned calendar's page; `calendar-view-{agenda,month,week,semester}` its view switch, `calendar-more` / `calendar-more-menu` / `calendar-add-date` the More menu, `calendar-courses` the course filter's dropdown button (`aria-expanded`) and `calendar-courses-menu` its list: `calendar-course-all` (`aria-pressed`) and `calendar-course-{courseId}` (a checkbox, checked = shown), `calendar-period` / `calendar-prev` / `calendar-today` / `calendar-next` a period's title, then its arrows and Today |
-| `calendar-agenda` / `calendar-group-calendar-{this,next,later,earlier}-h` / `calendar-item-{id}` (`data-kind`) / `calendar-readiness` / `calendar-prepare-{id}` / `calendar-earlier` | `calendar_v2`, Agenda: the list, each week's group, each item's row (its title button opens the panel), an upcoming exam's readiness and Prepare (with `milestones` on and the loop on), and the button that shows past dates |
-| `calendar-card-prepare` / `calendar-busiest-prepare` | `calendar_v2` with `milestones` (and the loop) on: Prepare in the Tutor in an exam's card, and the busiest week's exam's Prepare link |
-| `calendar-mini` / `calendar-busiest` / `calendar-google-card` | `calendar_v2`, Agenda's side column: the small month (a day opens its week), the busiest week ahead, Google Calendar |
-| `calendar-month` / `calendar-week` / `calendar-day-{YYYY-MM-DD}` (`aria-current="date"` today) / `calendar-pill-{id}` | `calendar_v2`, Month and Week: the grid, each day, each item's pill (opens the panel) |
-| `calendar-semester` / `calendar-week-load` / `calendar-mark-{id}` | `calendar_v2`, Semester: the timeline, each week's load, each item's mark (opens the panel) |
-| `calendar-panel` / `calendar-panel-close` / `calendar-panel-edit` / `calendar-panel-form` / `calendar-field-{title,date,type,course}` / `calendar-panel-save` / `calendar-panel-google` / `calendar-panel-delete` | `calendar_v2`: an item opened (or a new date): Edit and its form, Save, Add to Google Calendar (connected), Delete (click twice) |
-| `calendar-empty` / `calendar-empty-import` / `calendar-empty-add` | `calendar_v2`, nothing on the calendar: the empty state and its Import a syllabus and Add a date yourself |
+| `calendar-v2` (`data-view` = `agenda` / `month` / `week` / `semester`) | the calendar's page (`calendar/v2/CalendarV2.tsx`); `calendar-view-{agenda,month,week,semester}` its view switch, `calendar-more` / `calendar-more-menu` / `calendar-add-date` the More menu, `calendar-courses` the course filter's dropdown button (`aria-expanded`) and `calendar-courses-menu` its list: `calendar-course-all` (`aria-pressed`) and `calendar-course-{courseId}` (a checkbox, checked = shown), `calendar-period` / `calendar-prev` / `calendar-today` / `calendar-next` a period's title, then its arrows and Today |
+| `calendar-agenda` / `calendar-group-calendar-{this,next,later,earlier}-h` / `calendar-item-{id}` (`data-kind`) / `calendar-readiness` / `calendar-prepare-{id}` / `calendar-earlier` | Agenda: the list, each week's group, each item's row (its title button opens the panel), an upcoming exam's readiness and Prepare (with `milestones` on and the loop on), and the button that shows past dates |
+| `calendar-card-prepare` / `calendar-busiest-prepare` | `milestones` (and the loop) on: Prepare in the Tutor in an exam's card, and the busiest week's exam's Prepare link |
+| `calendar-mini` / `calendar-busiest` / `calendar-google-card` | Agenda's side column: the small month (a day opens its week), the busiest week ahead, Google Calendar |
+| `calendar-month` / `calendar-week` / `calendar-day-{YYYY-MM-DD}` (`aria-current="date"` today) / `calendar-pill-{id}` | Month and Week: the grid, each day, each item's pill (opens the panel) |
+| `calendar-semester` / `calendar-week-load` / `calendar-mark-{id}` | Semester: the timeline, each week's load, each item's mark (opens the panel) |
+| `calendar-panel` / `calendar-panel-close` / `calendar-panel-edit` / `calendar-panel-form` / `calendar-field-{title,date,type,course}` / `calendar-panel-save` / `calendar-panel-google` / `calendar-panel-delete` | an item opened (or a new date): Edit and its form, Save, Add to Google Calendar (connected), Delete (click twice) |
+| `calendar-empty` / `calendar-empty-import` / `calendar-empty-add` | nothing on the calendar: the empty state and its Import a syllabus and Add a date yourself |
 
 ### `gradebook`
 

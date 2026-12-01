@@ -1,5 +1,5 @@
 "use client";
-// The calendar's side-panel editor (behind `calendar_v2`), for what has no
+// The calendar's side-panel editor, for what has no
 // card to expand: a new date (More → Add a date) or an undated item (Set a
 // date). A dated item is edited in its card (ItemPopover). The panel is the
 // app's Sheet (ui/Sheet: portal, slide-in, scroll lock, focus trap, Escape,

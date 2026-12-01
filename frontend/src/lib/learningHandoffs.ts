@@ -106,7 +106,8 @@ export function handoffTreeHref(opts: {
   if (opts.nodeId?.trim()) p.set("node", opts.nodeId.trim());
   else if (opts.courseId?.trim()) p.set("course", opts.courseId.trim());
   const q = p.toString();
-  return q ? `/tree?${q}` : "/tree";
+  // The map is the dashboard's graph (the Tree page is gone; /tree redirects).
+  return q ? `/dashboard?${q}` : "/dashboard";
 }
 
 /**
