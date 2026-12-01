@@ -42,7 +42,7 @@ import { cn } from "@/lib/cn";
 
 export function Settings() {
   const toast = useToast();
-  const { userId, userName, avatarUrl, userReady, signOut, setAvatarUrl } = useUser();
+  const { userId, userName, avatarUrl, userReady, signOut, setAvatarUrl, refreshProfile } = useUser();
   const [tab, setTab] = React.useState<SettingsTab>("profile");
   // `/settings?tab=data` opens on that section: the section list on
   // /settings/connections links back here this way.
@@ -227,6 +227,9 @@ export function Settings() {
     }
   };
 
+  // The display name most recently sent to the server, saved or still saving.
+  const nameSentRef = React.useRef<string | null>(null);
+
   const patchProfile = async (updates: { username?: string; display_name?: string; bio?: string; location?: string; website?: string }) => {
     if (!userId || !settings) return;
     const keys = Object.keys(updates);
@@ -235,7 +238,11 @@ export function Settings() {
       await updateProfile(userId, updates);
       setSettings(prev => prev ? { ...prev, ...updates } : prev);
       Object.assign(confirmedRef.current, updates);
+      // The name is shown outside this page too (the nav, the avatar's initial).
+      if (updates.display_name) void refreshProfile();
     } catch (err) {
+      // A name that did not save is no longer the one to go back to.
+      if (updates.display_name && nameSentRef.current === updates.display_name) nameSentRef.current = null;
       toast.error(humanizeError(err, "Couldn't save your settings. Try again."));
     } finally {
       trackSaving(keys, -1);
@@ -410,9 +417,17 @@ export function Settings() {
                   defaultValue: settings[key] ?? "",
                   onBlur: (e: React.FocusEvent<HTMLInputElement | HTMLTextAreaElement>) => {
                     const v = e.target.value.trim();
-                    if (v !== (settings[key] ?? "")) {
-                      patchProfile({ [key]: v || undefined });
+                    if (v === (settings[key] ?? "")) return;
+                    // A name is required: an emptied field goes back to the name
+                    // last sent, which may still be saving (the saved one would be
+                    // stale once that save lands, and this field is uncontrolled).
+                    if (key === "display_name" && !v) {
+                      e.target.value = nameSentRef.current ?? settings.display_name ?? "";
+                      return;
                     }
+                    if (key === "display_name") nameSentRef.current = v;
+                    // "" is sent as it is: that is how a bio, location or website is cleared.
+                    patchProfile({ [key]: v });
                   },
                 };
                 return (
@@ -421,7 +436,7 @@ export function Settings() {
                     {key === "bio" ? (
                       <textarea {...field} rows={3} className={cn(FIELD, "resize-y leading-normal")} />
                     ) : (
-                      <input {...field} className={FIELD} />
+                      <input {...field} maxLength={key === "display_name" ? DISPLAY_NAME_MAX : undefined} className={FIELD} />
                     )}
                   </div>
                 );
@@ -591,6 +606,8 @@ export function Settings() {
 }
 
 const FIELD = "py-2 px-3 bg-bg-input border border-border rounded-sm text-md w-full";
+// The server's bound on a name (backend `DISPLAY_NAME_MAX`).
+const DISPLAY_NAME_MAX = 161;
 const FONT_SIZES = ["small", "medium", "large"] as const;
 const VISIBILITIES = ["public", "school", "private"] as const;
 /** What each visibility choice means, said under the row for the one picked. */
