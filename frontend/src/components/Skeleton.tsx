@@ -294,25 +294,20 @@ export function SocialRoomsSkeleton({ count = 5 }: { count?: number }) {
 
 export function SettingsFormSkeleton() {
   return (
-    <div className="max-w-160 my-0 mx-auto py-6 px-8">
-      <Skeleton width={120} height={22} style={{ marginBottom: 20 }} />
-      <div
-        className="card p-(--pad-lg) flex gap-5 items-center mb-4"
-      >
+    <div className="max-w-150">
+      <Skeleton width={120} height={22} className="mb-2" />
+      <Skeleton width={260} height={11} className="mb-5.5" />
+      <div className="flex gap-4.5 items-center mb-5">
         <Skeleton width={72} height={72} circle />
-        <div className="flex-1 flex flex-col gap-1.5">
-          <Skeleton width={140} height={18} />
-          <Skeleton width={180} height={11} />
+        <div className="flex flex-col gap-1.5">
+          <Skeleton width={120} height={28} radius="var(--r-sm)" />
+          <Skeleton width={140} height={11} />
         </div>
-        <Skeleton width={120} height={28} radius="var(--r-sm)" />
       </div>
       {Array.from({ length: 5 }).map((_, i) => (
-        <div
-          key={i}
-          className="grid grid-cols-[180px_1fr] gap-4 py-3 px-0 border-b border-b-border items-center"
-        >
+        <div key={i} className="flex flex-col gap-1.5 pb-4">
           <Skeleton width={100} height={11} />
-          <Skeleton width="100%" height={32} radius="var(--r-sm)" />
+          <Skeleton width="100%" height={34} radius="var(--r-sm)" />
         </div>
       ))}
     </div>
