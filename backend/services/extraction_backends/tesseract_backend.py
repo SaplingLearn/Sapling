@@ -4,8 +4,9 @@ from typing import List, Tuple
 
 from pypdf import PdfReader
 
-from services.archive_limits import check_zip_bounds
-from services.image_safety import open_image, render_pdf_page
+from services.archive_limits import check_office_xml
+from services.image_safety import open_image
+from services.pdf_sandbox import SandboxedPdf
 
 
 #: One Tesseract language code ("eng", "chi_sim"); a request may join a few
@@ -85,28 +86,25 @@ def extract_text_from_pdf_ocr_impl(
     pdf_bytes: bytes, max_pages: int = 20, lang: str = "eng"
 ) -> Tuple[str, int]:
     try:
-        import pypdfium2 as pdfium
         import pytesseract
-        from PIL import Image  # noqa: F401
     except ImportError as e:
         raise RuntimeError(f"OCR library not installed: {e}") from e
 
-    pdf = pdfium.PdfDocument(pdf_bytes)
-    page_count = min(len(pdf), max_pages)
-    chunks: List[str] = []
-    for i in range(page_count):
-        page = pdf[i]
-        pil_image = render_pdf_page(page, scale=2)
-        processed = _preprocess_for_ocr(pil_image)
-        chunks.append(pytesseract.image_to_string(processed, lang=lang, config="--psm 6"))
-        page.close()
+    # pdfium renders in a memory-capped child (P6-U2): a page that needs more
+    # than a scan may use ends that process, not this one, as ImageTooLarge.
+    with SandboxedPdf(pdf_bytes) as pdf:
+        page_count = min(len(pdf), max_pages)
+        chunks: List[str] = []
+        for i in range(page_count):
+            processed = _preprocess_for_ocr(pdf.render(i, scale=2))
+            chunks.append(pytesseract.image_to_string(processed, lang=lang, config="--psm 6"))
     return _clean_text("\n\n".join(chunks)), page_count
 
 
 def extract_text_from_docx_impl(file_bytes: bytes) -> str:
     import mammoth
 
-    check_zip_bounds(file_bytes)  # a DOCX is a zip: refuse a bomb before mammoth inflates it
+    check_office_xml(file_bytes)  # a DOCX is a zip of XML: refuse a bomb before mammoth parses it
     result = mammoth.extract_raw_text(io.BytesIO(file_bytes))
     return _clean_text(result.value)
 
@@ -114,7 +112,7 @@ def extract_text_from_docx_impl(file_bytes: bytes) -> str:
 def extract_text_from_pptx_impl(file_bytes: bytes) -> str:
     from pptx import Presentation
 
-    check_zip_bounds(file_bytes)  # a PPTX is a zip, as above
+    check_office_xml(file_bytes)  # a PPTX is a zip of XML, as above
     prs = Presentation(io.BytesIO(file_bytes))
     chunks = []
     for slide in prs.slides:
