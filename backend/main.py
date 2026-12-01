@@ -530,8 +530,9 @@ async def unhandled_exception_handler(request: Request, exc: Exception):
 # #115 (RLS step 2): routers whose DB calls run as the service role even when
 # the `db_user_scope` flag puts every other request under the student's own
 # token (docs/security/rls-step2-plan.md §3.2, §4.3). `_SVC` marks the
-# request; `_ADMIN_SVC` also re-checks admin first once the flag is past
-# `off`. Every router mounted below without one of these is user-scoped.
+# request; `_ADMIN_SVC` also checks admin on every request, whatever the flag
+# (P1-05; tests/test_admin_routes_guarded.py holds every /api/admin route to
+# it). Every router mounted below without one of these is user-scoped.
 _SVC = [Depends(service_route)]
 _ADMIN_SVC = [Depends(admin_service_route)]
 app.include_router(graph.router,       prefix="/api/graph")
