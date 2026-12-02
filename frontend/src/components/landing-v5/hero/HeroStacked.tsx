@@ -1,0 +1,49 @@
+'use client';
+
+import { useRef } from 'react';
+import { useHeroTree, useMeasuredFrame, useScrollShift } from './hooks';
+import { BottomFade, Cta, HeroSection, Tagline, Wordmark, taglineBox, type LayoutProps } from './parts';
+
+/** Air between the CTA and the top of the crown, px. */
+const COPY_GAP_PX = 28;
+/** Width kept clear at each side, as a fraction. */
+const SIDE = 0.04;
+
+/**
+ * The hero on phones, tablets and narrow or portrait windows: one compact
+ * centred column (wordmark capped at 440px, tagline, CTA) with the whole tree
+ * standing below it. The tagline sits 4px under the wordmark, as one lockup;
+ * the CTA 24–28 under that.
+ */
+export function HeroStacked({ heroMounted, heroText2, onBeta, ctaLabel, tools }: LayoutProps) {
+  const { treeRef, setFrame } = useHeroTree(heroMounted);
+  const copyRef = useRef<HTMLDivElement>(null);
+  const taglineRef = useRef<HTMLParagraphElement>(null);
+
+  useMeasuredFrame(
+    setFrame,
+    () => {
+      const stage = treeRef.current, copy = copyRef.current;
+      if (!stage || !copy || !stage.clientWidth || !stage.clientHeight) return null;
+      const line = (copy.offsetTop + copy.offsetHeight + COPY_GAP_PX) / stage.clientHeight;
+      return { rise: line, top: line, side: SIDE, sideFrom: 0, clear: taglineBox(taglineRef.current, copy, stage) };
+    },
+    [treeRef, copyRef, taglineRef],
+  );
+  // The copy rises a little faster than the page.
+  useScrollShift(copyRef, -0.3);
+
+  return (
+    <HeroSection tools={tools} className="flex flex-col items-center justify-start pt-24 md:pt-28 pb-8">
+      {/* The tree takes pointer input where the copy isn't: a sideways drag
+          orbits it. */}
+      <div ref={treeRef} data-testid="landing-hero-tree" className="absolute inset-0 z-0" />
+      <BottomFade />
+      <div ref={copyRef} className="relative z-20 flex flex-col items-center text-center max-w-4xl px-6">
+        <Wordmark on={heroMounted} className="mx-auto w-[min(72vw,_440px)]" />
+        <Tagline ref={taglineRef} on={heroMounted} text={heroText2} className="text-[22px] sm:text-[26px] md:text-[30px] max-w-xl mx-auto mt-1" />
+        <Cta on={heroMounted} onBeta={onBeta} label={ctaLabel} className="mt-6 md:mt-7" />
+      </div>
+    </HeroSection>
+  );
+}

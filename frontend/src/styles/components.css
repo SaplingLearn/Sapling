@@ -1173,10 +1173,6 @@
   background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.55), transparent);
 }
 
-.landing-divider-v {
-  background: linear-gradient(180deg, transparent, rgba(255, 255, 255, 0.45), transparent);
-}
-
 /* ── Ambient glow ──────────────────────────────────────────────── */
 .landing-ambient-glow {
   position: fixed;
@@ -1435,7 +1431,6 @@ input[type="reset"]:disabled {
 /* Landing sections / dividers / ambient glow. */
 .landing-page .landing-section { background: transparent; position: relative; }
 .landing-page .landing-divider   { background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.55), transparent); }
-.landing-page .landing-divider-v { background: linear-gradient(180deg, transparent, rgba(255, 255, 255, 0.45), transparent); }
 .landing-page .landing-ambient-glow {
   position: fixed; inset: 0; z-index: 0; pointer-events: none;
   background: radial-gradient(ellipse at 50% 18%, rgba(255, 255, 255, 0.45) 0%, transparent 55%);

@@ -69,6 +69,12 @@ export interface LandingProps {
   cascade?: ScrambleStep[];
   /** Run the `LOADING 000→100` counter behind the intro overlay. */
   loadCounter?: boolean;
+  /**
+   * Run the scroll engine (the three scrubbed acts, the ambient canvas, the
+   * drag clusters, the metered wheel). A page that renders none of those
+   * passes false and keeps only the intro, the nav and the sign-up state.
+   */
+  engine?: boolean;
 }
 
 export interface LandingRefs {
@@ -93,7 +99,7 @@ export interface LandingRefs {
 export function useLanding(props: LandingProps) {
   const {
     parallax = 1, skipIntro = false,
-    cascade = DEFAULT_CASCADE, loadCounter = false,
+    cascade = DEFAULT_CASCADE, loadCounter = false, engine: runEngine = true,
   } = props;
 
   // ── discrete state ────────────────────────────────────────────────────
@@ -174,6 +180,7 @@ export function useLanding(props: LandingProps) {
 
   // ── engine lifecycle ──────────────────────────────────────────────────
   useEffect(() => {
+    if (!runEngine) return;
     const engine = new LandingEngine(
       {
         get root() { return refs.root.current; },
