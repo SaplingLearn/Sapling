@@ -312,9 +312,12 @@ def test_a_replayed_submit_is_a_409_and_re_applies_no_mastery(
     # computed with the library the route uses.
     from learning import bkt
 
+    # A154: one learning opportunity per concept per quiz — every answer is
+    # evidence, only the concept's last observation takes the learn step.
     expected = SEEDED_MASTERY
-    for correct in (True, False, False):
-        expected = bkt.update(expected, "mc", correct)
+    answers = (True, False, False)
+    for correct, learn in zip(answers, bkt.learn_steps(["n"] * len(answers)), strict=True):
+        expected = bkt.update(expected, "mc", correct, learn=learn)
     after_first = _mastery(db_conn)
     assert after_first == pytest.approx(expected, abs=1e-6), (
         "the first submit did not apply the mastery evidence at all"

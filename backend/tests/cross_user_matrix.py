@@ -388,6 +388,13 @@ RESOURCE_EXPECT: dict[tuple[str, str], tuple[tuple[int, ...], str]] = {
         ((409,), "the stale-day 409: a review session id is derived from (B, course, UTC day) "
                  "(learning/review.py::review_session_id), so any other id, A's or unknown, "
                  "is refused before any session or item is read"),
+    ("POST", "/api/learn/loop/report"):
+        ((409,), "the review surface's stale-day 409 (services/loop/reports.py::_served_review_"
+                 "item): A's session id is not B's derived review id, refused before the item "
+                 "id is read"),
+    ("POST", "/api/learn/artifacts"):
+        ((200,), "B's own artifact: a session that is not B's is dropped to NULL "
+                 "(services/tutor_artifacts/generation.py), as /api/feedback drops it"),
 }
 
 #: Swap cases whose correct answer is not 403.

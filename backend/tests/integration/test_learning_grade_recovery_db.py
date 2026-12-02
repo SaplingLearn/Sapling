@@ -209,9 +209,12 @@ def test_probe_saved_grade_recovers_in_a_cold_worker_without_regrading(
     ).fetchone()["n"] == 1
 
 
-def test_legacy_end_cannot_strand_an_encrypted_uncommitted_grade(
+def test_close_cannot_strand_an_encrypted_uncommitted_grade(
     authed_client, db_conn, monkeypatch
 ):
+    """The legacy /api/learn/end-session route is gone (046208b13): /loop/close
+    is the only way a student ends a session, and it refuses while a saved grade
+    is still to be written (`_grading_in_flight`)."""
     from learning.grade_checkpoint import KEY
 
     node, session, body = _scenario(authed_client)
@@ -220,7 +223,7 @@ def test_legacy_end_cannot_strand_an_encrypted_uncommitted_grade(
     assert failed.status_code == 503
     before = _session_row(db_conn, session)
     assert KEY in before["loop_state"]["probe"]["current"]
-    ended = authed_client.post("/api/learn/end-session", json=_body(session))
+    ended = authed_client.post(f"{LOOP}/close", json=_body(session))
     assert ended.status_code == 409, ended.text
     assert _session_row(db_conn, session) == before
     assert _learning_rows(db_conn, node)["events"] == []
