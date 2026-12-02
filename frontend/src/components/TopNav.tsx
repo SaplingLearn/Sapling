@@ -114,9 +114,9 @@ export function TopNav() {
       </Link>
 
       {tourDestination && (
-        <Link href={tourDestination.href} className="btn btn--ghost shrink-0 no-underline" data-testid={`nav-link-${tourDestination.href.slice(1)}`}>
+        <Link href={tourDestination.href} aria-label={tourDestination.label} className={cn("btn btn--ghost shrink-0 no-underline", isMobile && "size-11 p-0 justify-center")} data-testid={`nav-link-${tourDestination.href.slice(1)}`}>
           <Icon name={tourDestination.icon} size={16} />
-          {tourDestination.label}
+          {!isMobile && tourDestination.label}
         </Link>
       )}
 

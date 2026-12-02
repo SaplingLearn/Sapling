@@ -31,14 +31,14 @@ describe("tour page order", () => {
     expect(steps.at(-1)?.kind).toBe("feature");
   });
 
-  it("resumes the previously saved handoff and advances past hidden steps", () => {
+  it("resumes a saved handoff and advances past hidden steps", () => {
     const steps = buildTourSteps(TOUR_PAGES, {});
-    expect(steps[resumeTourIndex(steps, "calendar-handoff")].kind).toBe("handoff");
+    expect(steps[resumeTourIndex(steps, "handoff:/library")].kind).toBe("handoff");
 
     const withoutGuides = buildTourSteps(TOUR_PAGES, { hide_study: "on" });
     expect(withoutGuides[resumeTourIndex(withoutGuides, "library-guides")].kind).toBe("handoff");
 
     const withoutCalendar = buildTourSteps(TOUR_PAGES, { hide_calendar: "on" });
-    expect(resumeTourIndex(withoutCalendar, "calendar-handoff")).toBe(-1);
+    expect(resumeTourIndex(withoutCalendar, "handoff:/library")).toBe(-1);
   });
 });

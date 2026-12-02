@@ -47,12 +47,13 @@ function measureSpotlight(anchor: HTMLElement, panelHeight: number): Spotlight |
   return { left, top, width: right - left, height: bottom - top, popupLeft, popupTop };
 }
 
-export function TourPopup({ step, index, total, pageReady, last, onBack, onNext, onSkip }: {
+export function TourPopup({ step, index, total, pageReady, last, courseSummary, onBack, onNext, onSkip }: {
   step: TourStep;
   index: number;
   total: number;
   pageReady: boolean;
   last: boolean;
+  courseSummary?: string;
   onBack?: () => void;
   onNext: () => void;
   onSkip: () => void;
@@ -66,7 +67,7 @@ export function TourPopup({ step, index, total, pageReady, last, onBack, onNext,
   const heading = useRef<HTMLHeadingElement>(null);
   const popupRef = useRef<HTMLDivElement>(null);
   const [spotlight, setSpotlight] = useState<{ stepId: string; rect: Spotlight | null } | null>(null);
-  const { mounted, panelRef, onKeyDown } = useOverlayBehaviour({ open: true, onClose: onSkip, initialFocusRef: heading });
+  const { mounted, panelRef, onKeyDown } = useOverlayBehaviour({ open: true, dismissible: false, onClose: onSkip, initialFocusRef: heading });
 
   useEffect(() => {
     if (mounted) heading.current?.focus({ preventScroll: true });
@@ -183,11 +184,12 @@ export function TourPopup({ step, index, total, pageReady, last, onBack, onNext,
         </div>
         <h2 id={titleId} ref={heading} tabIndex={-1} className="font-serif text-2xl font-semibold outline-none">{step.title}</h2>
         <p id={descriptionId} className="mt-2 text-base leading-relaxed text-text-dim">{step.description}</p>
+        {courseSummary && <p className="mt-2 text-sm text-text-dim">{courseSummary}</p>}
         {step.example && <TourExample key={id} example={step.example} />}
         <div className="mt-5 flex flex-wrap items-center gap-2">
-          <Button variant="link" className="mr-auto" onClick={onSkip}>Skip tour</Button>
-          {onBack && <Button onClick={onBack}>Back</Button>}
-          {!handoff && <Button variant="primary" disabled={!pageReady} onClick={onNext}>
+          <Button variant="link" className="mr-auto" data-testid="product-tour-skip" onClick={onSkip}>Skip tour</Button>
+          {onBack && <Button data-testid="product-tour-back" onClick={onBack}>Back</Button>}
+          {!handoff && <Button variant="primary" data-testid={last ? "product-tour-finish" : "product-tour-next"} disabled={!pageReady} onClick={onNext}>
             {last ? "Finish" : "Next"}
           </Button>}
         </div>

@@ -1,4 +1,5 @@
 type TourProgress = { step: string; returnTo?: string };
+export const PRODUCT_TOUR_FLAG = "first_login_tour";
 const memory = new Map<string, string>();
 const changed = "sapling:product-tour";
 
@@ -20,7 +21,7 @@ export function parseTour(raw: string): TourProgress | null {
   try {
     const value: unknown = JSON.parse(raw);
     if (value && typeof value === "object" && "step" in value && typeof value.step === "string") {
-      const returnTo = "returnTo" in value && typeof value.returnTo === "string" && /^\/[a-z-]+$/.test(value.returnTo)
+      const returnTo = "returnTo" in value && typeof value.returnTo === "string" && /^\/[a-z0-9_-]+(?:\/[a-z0-9_-]+)*$/i.test(value.returnTo)
         ? value.returnTo : undefined;
       return { step: value.step, returnTo };
     }

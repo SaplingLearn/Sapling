@@ -1,54 +1,136 @@
 "use client";
 
-import { useEffect, useSyncExternalStore, type ReactNode } from "react";
-import { usePathname, useRouter } from "next/navigation";
+import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useFlagMap } from "@/context/FlagsContext";
 import { useUser } from "@/context/UserContext";
-import { emptyTour, parseTour, readTour, saveTour, subscribeTour } from "./productTour";
-import { buildTourSteps, resumeTourIndex, TOUR_PAGES } from "./tourPages";
+import { getCourses } from "@/lib/api";
+import { CALENDAR_ERROR_PARAM } from "@/lib/calendarConnect";
+import { emptyTour, parseTour, PRODUCT_TOUR_FLAG, readTour, saveTour, subscribeTour } from "./productTour";
+import { buildTourSteps, resumeTourIndex, TOUR_PAGES, type TourStep } from "./tourPages";
 import { TourNavigationContext } from "./tourNavigation";
+import { TourIntro } from "./TourIntro";
 import { TourPopup } from "./TourPopup";
 
-export function FirstLoginTour({ children }: { children: ReactNode }) {
-  const { userId, userReady, isAuthenticated, onboardingCompleted } = useUser();
-  const { flags, ready } = useFlagMap();
-  const pathname = usePathname();
-  const router = useRouter();
-  const raw = useSyncExternalStore(subscribeTour, () => readTour(userId), emptyTour);
-  const progress = parseTour(raw);
-  const eligible = userReady && isAuthenticated && onboardingCompleted === true;
-  const steps = buildTourSteps(TOUR_PAGES, flags);
-  const pending = eligible && progress !== null && progress.step !== "done";
-  const index = resumeTourIndex(steps, progress?.step);
-  const step = pending && ready ? steps[index] : undefined;
-  const returnTo = progress?.returnTo ?? (pathname === "/gradebook" ? "/gradebook" : "/dashboard");
-
-  const stepId = step?.id;
-  const stepPath = step?.path;
-
+function useTourCourses(userId: string, active: boolean) {
+  const [result, setResult] = useState<{ userId: string; codes: string[] }>();
   useEffect(() => {
-    if (!pending || !ready) return;
-    if (!stepId || !stepPath) {
-      saveTour(userId, { step: "done" });
-      if (pathname !== returnTo) router.replace(returnTo);
-      return;
-    }
-    if (progress?.step !== stepId || !progress.returnTo) {
-      saveTour(userId, { step: stepId, returnTo });
-    }
-    if (pathname !== stepPath) router.replace(stepPath);
-  }, [pending, ready, stepId, stepPath, progress?.step, progress?.returnTo, pathname, router, userId, returnTo]);
+    if (!active || !userId) return;
+    let current = true;
+    void getCourses(userId).then(({ courses }) => {
+      const codes = [...new Set(courses.map(course => course.course_code).filter(Boolean))].slice(0, 3);
+      if (current) setResult({ userId, codes });
+    }).catch(() => {});
+    return () => { current = false; };
+  }, [active, userId]);
+  return result?.userId === userId ? result.codes : [];
+}
 
-  function finish() {
-    saveTour(userId, { step: "done" });
-    if (pathname !== returnTo) router.replace(returnTo);
-  }
+// Let Calendar show its own connection result before the welcome overlay.
+const CALENDAR_NOTICE_MS = 5000;
 
+function useCalendarHandoff(path: string | null, search: URLSearchParams | null) {
+  const callback = path === "/calendar"
+    && (search?.get("connected") === "true" || Boolean(search?.get(CALENDAR_ERROR_PARAM)));
+  const [showNoticeFirst, setShowNoticeFirst] = useState(callback);
+  useEffect(() => {
+    if (!showNoticeFirst || callback) return;
+    const timer = window.setTimeout(() => setShowNoticeFirst(false), CALENDAR_NOTICE_MS);
+    return () => window.clearTimeout(timer);
+  }, [callback, showNoticeFirst]);
+  return path === "/calendar" && (callback || showNoticeFirst);
+}
+
+function tourPresentation(steps: TourStep[], index: number, codes: string[]) {
+  const step = steps[index];
   const destination = step?.kind === "handoff" ? step.destination : null;
   const pageSteps = steps.filter(item => item.path === step?.path && item.kind === "feature");
   const pageIndex = pageSteps.findIndex(item => item.id === step?.id);
   const previous = steps[index - 1];
   const next = steps[index + 1];
+  const courseSummary = (step?.id === "library-organize" || step?.id === "calendar-courses") && codes.length
+    ? `Your courses include ${new Intl.ListFormat("en").format(codes)}.` : undefined;
+  return { destination, pageSteps, pageIndex, previous, next, courseSummary };
+}
+
+function useTourRoute({
+  active, step, savedStep, savedReturnTo, returnTo, pathname, userId,
+}: {
+  active: boolean;
+  step: TourStep | undefined;
+  savedStep: string | undefined;
+  savedReturnTo: string | undefined;
+  returnTo: string;
+  pathname: string | null;
+  userId: string;
+}) {
+  const router = useRouter();
+  const stepId = step?.id;
+  const stepPath = step?.path;
+  useEffect(() => {
+    if (!active) return;
+    if (!stepId || !stepPath) {
+      saveTour(userId, { step: "done" });
+      if (pathname !== returnTo) router.replace(returnTo);
+      return;
+    }
+    if (savedStep !== stepId || !savedReturnTo) saveTour(userId, { step: stepId, returnTo });
+    if (pathname !== stepPath) router.replace(stepPath);
+  }, [active, stepId, stepPath, savedStep, savedReturnTo, pathname, router, userId, returnTo]);
+}
+
+function resolveOffer(savedStep: string | undefined, pathname: string | null, calendarHandoff: boolean) {
+  const awaitingChoice = savedStep === "start" || savedStep === "intro";
+  // Leave onboarding's Gradescope handoff usable until the student opens
+  // Support or goes to another page.
+  const locationAllowsIntro = !calendarHandoff
+    && (pathname !== "/gradebook" || savedStep === "intro");
+  return { awaitingChoice, locationAllowsIntro };
+}
+
+function isEligibleForTour(
+  account: ReturnType<typeof useUser>,
+  { flags, ready }: ReturnType<typeof useFlagMap>,
+) {
+  return ready && flags[PRODUCT_TOUR_FLAG] === "on" && account.userReady
+    && account.isAuthenticated && account.onboardingCompleted === true;
+}
+
+export function FirstLoginTour({ children }: { children: ReactNode }) {
+  const account = useUser();
+  const { userId, userName } = account;
+  const flagState = useFlagMap();
+  const { flags } = flagState;
+  const pathname = usePathname();
+  const search = useSearchParams();
+  const router = useRouter();
+  const calendarHandoff = useCalendarHandoff(pathname, search);
+  const raw = useSyncExternalStore(subscribeTour, () => readTour(userId), emptyTour);
+  const progress = parseTour(raw);
+  const eligible = isEligibleForTour(account, flagState);
+  const savedStep = progress?.step;
+  const pending = eligible && Boolean(savedStep) && savedStep !== "done";
+  const { awaitingChoice, locationAllowsIntro } = resolveOffer(savedStep, pathname, calendarHandoff);
+  const steps = buildTourSteps(TOUR_PAGES, flags);
+  const active = pending && !awaitingChoice;
+  const index = active ? resumeTourIndex(steps, savedStep) : -1;
+  const step = steps[index];
+  const returnTo = progress?.returnTo ?? pathname ?? "/dashboard";
+  const intro = pending && awaitingChoice && steps.length > 0 && locationAllowsIntro;
+  const courseCodes = useTourCourses(userId, Boolean(step));
+  useTourRoute({ active, step, savedStep, savedReturnTo: progress?.returnTo, returnTo, pathname, userId });
+
+  function finish() {
+    saveTour(userId, { step: "done" });
+    if (step && pathname !== returnTo) router.replace(returnTo);
+  }
+
+  function begin() {
+    const first = steps[0];
+    if (first) saveTour(userId, { step: first.id, returnTo });
+  }
+
+  const { destination, pageSteps, pageIndex, previous, next, courseSummary } = tourPresentation(steps, index, courseCodes);
 
   function advance() {
     if (next) saveTour(userId, { step: next.id, returnTo });
@@ -58,14 +140,18 @@ export function FirstLoginTour({ children }: { children: ReactNode }) {
   return (
     <>
       <TourNavigationContext.Provider value={destination}>
-        <div data-product-tour-app="" inert={Boolean(step)}>{children}</div>
+        <div data-product-tour-app="" inert={Boolean(step || intro)}>{children}</div>
       </TourNavigationContext.Provider>
+      {intro && (
+        <TourIntro firstName={userName?.trim().split(/\s+/)[0]}
+          replay={savedStep === "intro"}
+          onStart={begin} onSkip={finish} />
+      )}
       {step && (
         <TourPopup step={step} index={pageIndex} total={pageSteps.length} pageReady={pathname === step.path}
-          last={!next}
+          last={!next} courseSummary={courseSummary}
           onBack={previous?.path === step.path ? () => saveTour(userId, { step: previous.id, returnTo }) : undefined}
-          onNext={advance}
-          onSkip={finish} />
+          onNext={advance} onSkip={finish} />
       )}
     </>
   );

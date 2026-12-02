@@ -33,7 +33,7 @@ export const TOUR_PAGES = [
       {
         id: "library-upload", target: '[data-testid="library-upload"]',
         title: "Add your course materials",
-        description: "Upload PDFs, slides, or Word documents and choose the course they belong to. Add a course first if Upload is disabled.",
+        description: "This is where your syllabus, slides, and notes become part of your Knowledge Tree. Choose a course when you upload. Add a course first if Upload is disabled.",
       },
       {
         id: "library-organize", target: '[data-testid="library-course-switcher"]',
@@ -41,14 +41,14 @@ export const TOUR_PAGES = [
         description: "Use the course picker to switch between classes, all documents, and Trash. Create folders from the Upload menu when you want to group your files.",
       },
       {
-        id: "library-search", target: '[data-testid="library-search"]',
+        id: "library-search", target: 'div:has(> [data-testid="library-search"])',
         title: "Find what you need",
         description: "Search document titles, summaries, or concepts. Use Type to narrow the results and Sort to change their order.",
       },
       {
         id: "library-documents", target: '[data-testid^="library-doc-"], [data-testid="library-course-switcher"]',
         title: "Work with a document",
-        description: "Open a document’s menu to see its details, organize the file, or scan its concepts for your Knowledge Tree.",
+        description: "Once you upload a document, open its menu to see the summary and key concepts. The example shows what that looks like before you add your first file.",
         example: {
           kind: "animation", src: "/tour/library-document.webp", poster: "/tour/library-document-poster.webp",
           width: 528, height: 476,
@@ -84,7 +84,7 @@ export const TOUR_PAGES = [
       {
         id: "calendar-events", target: '[data-testid^="calendar-item-"], [data-testid="calendar-empty"]',
         title: "Open an assignment or event",
-        description: "Select a calendar item to see its details. You can edit items in place and open related study tools when they’re available.",
+        description: "Once you add a date or import a syllabus, select an item to see its details. You can edit items in place and open related study tools when available.",
       },
       {
         id: "calendar-more", target: '[data-testid="calendar-more"]',
@@ -126,8 +126,7 @@ export function buildTourSteps(
 const fullTour = buildTourSteps(TOUR_PAGES, {});
 
 export function resumeTourIndex(steps: TourStep[], savedId: string | undefined): number {
-  const id = savedId === "calendar-handoff" ? "handoff:/library" : savedId;
-  const savedPosition = fullTour.findIndex(step => step.id === id);
+  const savedPosition = fullTour.findIndex(step => step.id === savedId);
   const positionById = new Map(fullTour.map((step, position) => [step.id, position]));
   return steps.findIndex(step => (positionById.get(step.id) ?? -1) >= savedPosition);
 }

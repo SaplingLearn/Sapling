@@ -1,12 +1,13 @@
 // @vitest-environment jsdom
 
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FirstLoginTour } from "./FirstLoginTour";
 import { parseTour, queueProductTour, readTour, saveTour } from "./productTour";
 
 const state = vi.hoisted(() => ({
   path: "/dashboard",
+  query: "",
   userId: "u1",
   onboarded: true,
   flags: {} as Record<string, string>,
@@ -15,14 +16,17 @@ const state = vi.hoisted(() => ({
 }));
 vi.mock("next/navigation", () => ({
   usePathname: () => state.path,
+  useSearchParams: () => new URLSearchParams(state.query),
   useRouter: () => ({ replace: state.replace }),
 }));
 vi.mock("@/context/UserContext", () => ({
-  useUser: () => ({ userId: state.userId, userReady: true, isAuthenticated: true, onboardingCompleted: state.onboarded }),
+  useUser: () => ({ userId: state.userId, userName: "Ada Lovelace", userReady: true, isAuthenticated: true, onboardingCompleted: state.onboarded }),
 }));
 vi.mock("@/context/FlagsContext", () => ({
   useFlagMap: () => ({ flags: state.flags, ready: state.ready }),
 }));
+
+vi.mock("@/lib/api", () => ({ getCourses: async () => ({ courses: [{ course_code: "CS101" }] }) }));
 
 function view() {
   return (
@@ -42,7 +46,8 @@ beforeEach(() => {
   state.path = "/dashboard";
   state.userId = "u1";
   state.onboarded = true;
-  state.flags = {};
+  state.flags = { first_login_tour: "on" };
+  state.query = "";
   state.ready = true;
   state.replace.mockClear();
   window.localStorage.clear();
@@ -55,6 +60,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
@@ -71,6 +77,9 @@ describe("first login product tour", () => {
 
     state.onboarded = true;
     result.rerender(view());
+    expect(await screen.findByRole("dialog", { name: "Welcome to Sapling, Ada" })).toBeTruthy();
+    expect(state.replace).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId("product-tour-start"));
     expect(state.replace).toHaveBeenCalledWith("/library");
     expect(await screen.findByRole("dialog", { name: "Add your course materials" })).toBeTruthy();
     expect(document.getElementById("main-content")?.parentElement?.hasAttribute("inert")).toBe(true);
@@ -83,7 +92,10 @@ describe("first login product tour", () => {
     result.unmount();
 
     render(view());
-    expect(await screen.findByRole("dialog", { name: "Organize by course" })).toBeTruthy();
+    const dialog = await screen.findByRole("dialog", { name: "Organize by course" });
+    expect(await screen.findByText("Your courses include CS101.")).toBeTruthy();
+    fireEvent.keyDown(dialog, { key: "Escape" });
+    expect(parseTour(readTour("u1"))?.step).toBe("library-organize");
     fireEvent.click(screen.getByRole("button", { name: "Back" }));
     expect(screen.getByRole("heading", { name: "Add your course materials" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Skip tour" }));
@@ -125,12 +137,56 @@ describe("first login product tour", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
-  it("skips hidden destinations and does not share a tour between accounts", async () => {
-    state.flags = { hide_library: "on" };
+  it.each(["connected=true", "calendar_error=access_denied"])("leaves the Calendar OAuth result (%s) for Calendar to handle", async query => {
+    state.path = "/calendar";
+    state.query = query;
     queueProductTour("u1");
     const result = render(view());
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(state.replace).not.toHaveBeenCalled();
+    expect(document.getElementById("main-content")?.parentElement?.hasAttribute("inert")).toBe(false);
+
+    vi.useFakeTimers();
+    state.query = "";
+    result.rerender(view());
+    expect(screen.queryByRole("dialog")).toBeNull();
+    act(() => vi.runOnlyPendingTimers());
+    vi.useRealTimers();
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog.textContent).not.toMatch(/google|connected/i);
+    fireEvent.click(screen.getByRole("button", { name: "Skip for now" }));
+    expect(state.replace).not.toHaveBeenCalled();
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("leaves Gradebook usable for Gradescope and allows an explicit replay there", async () => {
+    state.path = "/gradebook";
+    queueProductTour("u1");
+    render(view());
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(state.replace).not.toHaveBeenCalled();
+    act(() => saveTour("u1", { step: "intro" }));
+    fireEvent.click(await screen.findByTestId("product-tour-intro-skip"));
+    expect(state.replace).not.toHaveBeenCalled();
+  });
+
+  it("leaves navigation and the app unlocked while the kill switch is off", () => {
+    state.flags = {};
+    saveTour("u1", { step: "library-upload", returnTo: "/calendar" });
+    render(view());
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(state.replace).not.toHaveBeenCalled();
+    expect(document.getElementById("main-content")?.parentElement?.hasAttribute("inert")).toBe(false);
+  });
+
+  it("skips hidden destinations and does not share a tour between accounts", async () => {
+    state.flags = { first_login_tour: "on", hide_library: "on" };
+    queueProductTour("u1");
+    const result = render(view());
+    await screen.findByRole("dialog");
+    expect(within(screen.getByRole("dialog")).getAllByRole("button").map(button => button.textContent)).toEqual(["Start tour", "Skip for now"]);
+    fireEvent.click(screen.getByTestId("product-tour-start"));
     expect(state.replace).toHaveBeenLastCalledWith("/calendar");
-    expect(await screen.findByRole("dialog", { name: "Choose a calendar view" })).toBeTruthy();
     state.userId = "u2";
     result.rerender(view());
     expect(screen.queryByRole("dialog")).toBeNull();
