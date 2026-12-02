@@ -7,7 +7,7 @@ route answers as a 404.
 import httpx
 
 from db.connection import table
-from services.encryption import bind, decrypt_if_present
+from services.encryption import bind, decrypt_if_present, encrypt_if_present
 from services.session_modes import NOT_REVIEW
 from services.profile.errors import UserNotFound
 
@@ -21,6 +21,20 @@ _PROFILE_COLS = (
     "year,majors,minors,bio,location,website"
 )
 _PROFILE_ENCRYPTED = ("name", "first_name", "last_name", "bio", "location")
+
+
+def name_columns(user_id: str, display_name: str) -> dict:
+    """The three 🔒 name columns for a display name the student typed.
+
+    `name` is what the app shows. `first_name` (the "Hi {{first_name}}" of an
+    email) and `last_name` follow it, split at the first space the way sign-in
+    splits a Google name, so a renamed student is not greeted by the old one.
+    """
+    first, _, last = display_name.partition(" ")
+    return {
+        column: encrypt_if_present(value, bind=bind("user_profiles", column, user_id))
+        for column, value in (("name", display_name), ("first_name", first), ("last_name", last))
+    }
 
 
 # Postgres foreign_key_violation. PostgREST answers it with a 409, the same

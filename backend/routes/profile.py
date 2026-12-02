@@ -215,6 +215,8 @@ def update_profile(user_id: str, body: UpdateProfileBody, request: Request):
             raise HTTPException(status_code=409, detail="Username already taken")
         updates_profile["username"] = candidate
 
+    if body.display_name is not None:
+        updates_profile.update(_users.name_columns(user_id, body.display_name))
     if body.bio is not None:
         updates_profile["bio"] = encrypt_if_present(
             body.bio, bind=bind("user_profiles", "bio", user_id))
