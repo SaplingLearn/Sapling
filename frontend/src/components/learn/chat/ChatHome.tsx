@@ -79,7 +79,10 @@ export function ChatHome({
       <header className={cn("flex shrink-0 justify-center pb-1.5 text-center", TUTOR_GUTTER)}>
         <div className="flex w-full min-w-0 flex-col items-center">
           {onShowSide && <ShowSessions onClick={onShowSide} />}
-          <h1 ref={heading} tabIndex={-1} className="h-serif m-0 max-w-full truncate text-6xl leading-[1.15] tracking-[-0.02em] focus:outline-none max-md:text-4xl">
+          {/* truncate clips at the padding box, and this serif's descenders
+              fall below a 1.15 line: the padding gives them room, the
+              negative margin keeps the layout where it was. */}
+          <h1 ref={heading} tabIndex={-1} className="h-serif mx-0 -my-[0.2em] max-w-full truncate py-[0.2em] text-6xl leading-[1.15] tracking-[-0.02em] focus:outline-none max-md:text-4xl">
             {CHAT_HOME_COPY.greeting(firstName, hour)}
           </h1>
           <p className="body-serif mt-2 mb-0 max-w-[560px] text-base leading-[1.55] text-text-dim italic">{CHAT_HOME_COPY.line}</p>
