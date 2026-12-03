@@ -440,3 +440,30 @@ Attempt-2 credit drives the score; for mastery it is the learning system's same-
   never saw (the model answer before feedback) cannot be "copied".
 - **Units:** canonical table (`pg/ng/µg`, `m/cm/mm`, `s/ms`, `mol/L`…) with aliases (`ug`→`µg`).
 
+### 5.3 AI grader
+
+The learning loop's grader (`agents/grader.py`, with its second opinion and `grade_checkpoint`), called
+through an adapter `services/quiz_v2/grading/ai.py` that supplies the v2 rubric. Input: prompt, key
+(model answer, rubric criteria with weights, keyword groups), student text (≤ 2,000 chars, injection
+guarded with `INJECTION_GUARD_PROMPT`). Output (flat schema):
+
+```jsonc
+{ "criteria": [{"id": "c1", "met": true, "note": "short"}], "verdict": "correct|partial|wrong",
+  "credit": 0.0-1.0, "confidence": 0.0-1.0, "feedback": "1-2 sentences, addressed to the student",
+  "misconception": "string|null" }
+```
+
+Server recomputes `credit = Σ weight·met / Σ weight` and the verdict from it (the model's verdict is
+advisory). `confidence < 0.6` → treat as `ungraded` (§5.4). Grades are cached by
+`(item_id, sha256(normalised text))` so a retried POST never pays twice.
+
+### 5.4 "Couldn't check"
+
+Triggers: grader timeout (8 s), provider error after the resilience retries, schema failure, low
+confidence, empty/garbage input the parser rejects (e.g. non-number in `calc` → that is **wrong**, not
+ungraded, with feedback "That isn't a number").
+Behaviour: outcome `ungraded`, show the model answer and "We couldn't check this one. Compare with the
+model answer:" + **I got it** / **I missed it** buttons. Self-assessment stored with `grader='self'`
+for the score and calibration only. It is never evidence (§8.2), so it moves neither mastery nor XP. A background job re-grades ungraded responses once (job `quiz_v2.regrade`); a later
+verdict updates the response and, if the session is still open, the summary.
+
