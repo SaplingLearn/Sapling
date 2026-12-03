@@ -305,3 +305,67 @@ def patch_extract(fn):
     # the box running the tests may have no Tesseract language pack
     stack.enter_context(patch("routes.extract.validate_lang", lambda lang: lang))
     return stack
+
+
+# ── AUD-P5-09: PDF text extraction walks any content stream in the calling process ──
+
+_PDF_LINE = b"BT /F1 12 Tf 72 720 Td (Recursion is when a function calls itself until it reaches a base case.) Tj ET\n"
+
+
+def _pdf_with_content(content: bytes) -> bytes:
+    """A one-page PDF whose page content is ``content``, Flate-compressed."""
+    import zlib
+
+    z = zlib.compress(content, 9)
+    objs = [
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] "
+        b"/Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>",
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+        b"<< /Length %d /Filter /FlateDecode >>\nstream\n" % len(z) + z + b"\nendstream",
+    ]
+    out, offsets = b"%PDF-1.4\n", []
+    for i, obj in enumerate(objs, 1):
+        offsets.append(len(out))
+        out += b"%d 0 obj\n" % i + obj + b"\nendobj\n"
+    xref = len(out)
+    out += b"xref\n0 %d\n0000000000 65535 f \n" % (len(objs) + 1)
+    out += b"".join(b"%010d 00000 n \n" % o for o in offsets)
+    return out + b"trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % (len(objs) + 1, xref)
+
+
+def _text_walks_in_this_process(pdf: bytes, monkeypatch) -> int:
+    """How many times pypdf's page text walk ran in THIS process for ``pdf``.
+
+    The walk itself is replaced by a counter, so the test never pays for it:
+    on the range 16 MB of decoded operators took 74 s.
+    """
+    from pypdf import PageObject
+
+    from services import extraction_service
+
+    walks = []
+
+    def _walk(self, *args, **kwargs):
+        walks.append(1)
+        return "Recursion is when a function calls itself until it reaches a base case. " * 3
+
+    monkeypatch.setattr(PageObject, "extract_text", _walk)
+    try:
+        extraction_service.extract_text_from_file(pdf, "notes.pdf", "application/pdf")
+    except Exception:  # noqa: BLE001 - a refusal is the outcome the fix produces
+        pass
+    return len(walks)
+
+
+def test_aud_p5_09_control_an_ordinary_pdf_is_walked(monkeypatch):
+    assert _text_walks_in_this_process(_pdf_with_content(_PDF_LINE * 3), monkeypatch) == 1
+
+
+@pytest.mark.xfail(strict=True, reason="AUD-P5-09: a PDF content stream of any decoded size is walked by pypdf in the calling process, with no deadline")
+def test_aud_p5_09_a_huge_content_stream_is_not_walked_in_the_calling_process(monkeypatch):
+    # 100 KB on disk, 32 MB of text operators once inflated.
+    pdf = _pdf_with_content(_PDF_LINE * (32 * 1024 * 1024 // len(_PDF_LINE)))
+    assert len(pdf) < 200_000
+    assert _text_walks_in_this_process(pdf, monkeypatch) == 0
