@@ -245,3 +245,28 @@ Variants (not separate types): `mc.single`, `mc.multi` ("Select all that apply")
 calculation when the Calculation preset is on; `sequence.time` and `sequence.rank` (rank = order by
 amount, e.g. "most variation first"); `fill` single or multi-blank.
 
+### 4.0 Shared scenarios across consecutive items (from PR #846)
+
+Two or three **consecutive** items may share one scenario: a lab setup, a dataset, a case, a source.
+Each item keeps its own type (e.g. `data` → `why` → `design` on the same experiment), is graded and
+counted on its own, and must be answerable on its own: if a later item needs an earlier result, its
+prompt states that result ("The drug-X cells stall at metaphase. Why…?"), so a wrong earlier answer
+never blocks the next one and nothing is leaked by order.
+
+- Payload: `group: {id, stem, position, of, chart?}` on each member; the stem (and chart, if any) is
+  shown above every member; the chart is drawn on the member that needs it.
+- Planning: allowed only when the concept's material has an `experiment`, `dataset`, `example` or
+  `argument` affordance (§16.1), at most one group per 6 items, members count toward the length, and
+  members never span two concepts unless it is an A141 multi-concept item.
+- Checking: the group is gated as a whole (concept check + blind solve on each member with the stem);
+  a dropped member drops the group's dependent members, never a member that stands alone.
+- Evidence: each member is its own observation (§8.2); members are interleaved with no other items.
+- Retry isomorphs for a group member re-use a *new* scenario (a different surface), never the same stem.
+
+For each type below: **payload** (sent to client), **key** (server only until feedback), **answer**
+(client → server), **grading**. All payloads share:
+
+```jsonc
+{ "prompt": "string", "stem": "string?", "concept": {"id","name"}, "source": {...}, "media": [...]?, "group": {...}? }
+```
+
