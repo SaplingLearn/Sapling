@@ -367,3 +367,30 @@ Where the diagram comes from, in order:
    `label` item is evidence only when this verification and the §6.5 gates pass.
 4. Neither possible → the generator never emits `label`.
 
+### 4.17 `sequence`
+payload `{items: string[]}` (shuffled) · key `{order: int[]}` · answer `{order}`.
+`credit = 1 − (discordant pairs / total pairs)` (Kendall distance); 1 = correct, ≥ 0.5 partial, else wrong.
+Rank variant identical, prompt says "most … first".
+
+### 4.18 `sketch`
+payload `{axes: {x_labels, y_label}, key_points_hint?}` · key `{points: [{x, y, tol}], shape: 'step'|'curve'}` ·
+answer `{strokes: [[x,y]...]}` (normalised 0..1). Server resamples the polyline, checks each key point
+within tolerance. `credit = hit/points`. Graded locally only; never sent to a model.
+
+### 4.19 `sort`
+payload `{buckets: string[], items: string[]}` · key `{bucket_of: int[]}` · answer `{bucket_of}`.
+
+### 4.20 `highlight`
+payload `{tokens: string[] | sentences: string[]}` · key `{spans: int[]}` · answer `{spans}`.
+F1 between selected and key; F1 = 1 correct, ≥ 0.5 partial.
+
+### 4.21 `position`
+payload `{scale: {min_label, max_label}, markers: string[]}` · key `{order: int[], values?: number[], tol?}` ·
+answer `{positions: number[]}` (0..1). Order correct = 1 (+ within tolerance if values given); first
+marker correct = partial.
+
+### 4.22 `calc`
+payload `{units: string[], allow_work: true}` · key `{value, tol_abs?, tol_rel?, unit, sig_figs?}` ·
+answer `{value: string, unit, work?: string[]}`. Number parsed (§5.2); value right + unit right = 1;
+value right + unit wrong = 0.5; otherwise 0. Work lines are stored, shown back, not graded.
+
