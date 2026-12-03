@@ -594,6 +594,29 @@ class TestRateAndDeleteAreTheOwnersOnly:
         assert written["last_reviewed_at"]
         assert cards_table.update.call_args.kwargs["filters"] == self.OWN
 
+    @pytest.mark.parametrize("rating", [0, 4, 99, -4, 2.5, "easy", None])
+    def test_a_rating_the_review_screen_cannot_send_is_a_422_and_unwritten(self, rating):
+        """The review screen rates 1 (forgot), 2 (hard) or 3 (easy); nothing
+        else is stored in `flashcards.last_rating`."""
+        cards_table = _one_card_table([{"id": "f1", "times_reviewed": 2}])
+        with patch_flashcards("table", return_value=cards_table), \
+             patch_flashcards("check_achievements"):
+            r = client.post("/api/flashcards/rate",
+                            json={"user_id": USER_ID, "card_id": "f1", "rating": rating})
+        assert r.status_code == 422
+        cards_table.select.assert_not_called()
+        cards_table.update.assert_not_called()
+
+    @pytest.mark.parametrize("rating", [1, 2, 3])
+    def test_each_rating_the_review_screen_sends_is_stored(self, rating):
+        cards_table = _one_card_table([{"id": "f1", "times_reviewed": 0}])
+        with patch_flashcards("table", return_value=cards_table), \
+             patch_flashcards("check_achievements"):
+            r = client.post("/api/flashcards/rate",
+                            json={"user_id": USER_ID, "card_id": "f1", "rating": rating})
+        assert r.status_code == 200
+        assert cards_table.update.call_args.args[0]["last_rating"] == rating
+
     def test_rating_a_card_that_is_not_the_users_is_404_and_unwritten(self):
         cards_table = _one_card_table([])
         with patch_flashcards("table", return_value=cards_table), \
