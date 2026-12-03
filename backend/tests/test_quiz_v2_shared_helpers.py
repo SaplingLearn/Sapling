@@ -193,3 +193,60 @@ def test_wire_question_hash_recomputes_for_rows_written_before_e5():
 )
 def test_wire_question_hash_is_none_when_the_shape_has_no_identity(value):
     assert identity.wire_question_hash(value) is None
+
+
+# ── The modules that moved whole, as sys.modules aliases ────────────────────
+
+
+@pytest.mark.parametrize(
+    "old,flat,new",
+    [
+        ("services.quiz.algebra", "services.quiz_algebra", "services.quiz_v2.shared.algebra"),
+        ("services.quiz.repetition", "services.quiz_repetition",
+         "services.quiz_v2.shared.repetition"),
+    ],
+)
+def test_a_module_that_moved_whole_is_one_object_under_every_path(old, flat, new):
+    """``algebra`` and ``repetition`` moved into shared/ wholesale. Both old
+    paths are sys.modules ALIASES, not re-exports, so a
+    ``patch("services.quiz.repetition.<name>")`` — which the E6 tests use —
+    still reaches the code that runs. A re-export would silently stop
+    intercepting."""
+    import importlib
+
+    assert importlib.import_module(old) is importlib.import_module(new)
+    assert importlib.import_module(flat) is importlib.import_module(new)
+
+
+def test_algebra_still_decides_equivalence_the_same_way():
+    from services.quiz_v2.shared import algebra
+
+    assert algebra.equivalent_algebra("2x + 1", "1 + 2*x")
+    assert algebra.equivalent_algebra("2xy", "2*x*y")
+    assert not algebra.equivalent_algebra("2x + 1", "2x + 2")
+    with pytest.raises(ValueError):
+        algebra.parse_algebra("sin(x)")  # functions are outside the grammar
+
+
+def test_shared_modules_never_import_the_old_quiz_package():
+    """The dependency points one way only: Phase 4 deletes services/quiz/, and
+    anything in shared/ that reached back into it would break on that day."""
+    import ast
+    import pathlib
+
+    def imported_modules(tree):
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                yield from (alias.name for alias in node.names)
+            elif isinstance(node, ast.ImportFrom) and node.module and not node.level:
+                yield node.module
+
+    shared = pathlib.Path(__file__).resolve().parents[1] / "services" / "quiz_v2" / "shared"
+    offenders = sorted(
+        f"{path.name} -> {module}"
+        for path in shared.glob("*.py")
+        for module in imported_modules(ast.parse(path.read_text(encoding="utf-8")))
+        if module == "services.quiz" or module.startswith("services.quiz.")
+        or (module.startswith("services.quiz_") and not module.startswith("services.quiz_v2"))
+    )
+    assert offenders == []

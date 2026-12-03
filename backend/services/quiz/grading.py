@@ -8,11 +8,9 @@ are re-exported here, unchanged, so every caller and every
 """
 from __future__ import annotations
 
-from services.quiz.algebra import equivalent_algebra
-
-# Reached through the package __init__, not services.quiz_v2.shared.text: a
+# Reached through the package __init__, not services.quiz_v2.shared.*: a
 # domain imports another domain only through its exports (.importlinter).
-from services.quiz_v2 import normalize_answer, numeric_value
+from services.quiz_v2 import equivalent_algebra, normalize_answer, numeric_value
 
 WRITTEN_TYPES = {"short_answer", "numeric", "symbolic"}
 

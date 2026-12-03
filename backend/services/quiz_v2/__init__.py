@@ -27,7 +27,16 @@ if TYPE_CHECKING:  # the lazy names, spelled out so pyright and an IDE see them
         question_hash,
         wire_question_hash,
     )
+    from services.quiz_v2.shared.algebra import (  # noqa: F401
+        equivalent_algebra,
+        parse_algebra,
+    )
     from services.quiz_v2.shared.numbers import numeric_value  # noqa: F401
+    from services.quiz_v2.shared.repetition import (  # noqa: F401
+        RECENT_QUESTION_LIMIT,
+        RecentQuestion,
+        recent_question_identities,
+    )
     from services.quiz_v2.shared.text import (  # noqa: F401
         normalize_answer,
         normalize_text,
@@ -57,6 +66,11 @@ _PUBLIC = {
     "QUESTION_HASH_LEN": "shared.identity",
     "question_hash": "shared.identity",
     "wire_question_hash": "shared.identity",
+    "equivalent_algebra": "shared.algebra",
+    "parse_algebra": "shared.algebra",
+    "RECENT_QUESTION_LIMIT": "shared.repetition",
+    "RecentQuestion": "shared.repetition",
+    "recent_question_identities": "shared.repetition",
 }
 
 __all__ = sorted(_PUBLIC)

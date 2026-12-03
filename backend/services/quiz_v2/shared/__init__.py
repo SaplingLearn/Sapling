@@ -10,20 +10,31 @@ Each module is pure unless its docstring says otherwise.
 
 from __future__ import annotations
 
+from services.quiz_v2.shared.algebra import equivalent_algebra, parse_algebra
 from services.quiz_v2.shared.identity import (
     QUESTION_HASH_LEN,
     question_hash,
     wire_question_hash,
 )
 from services.quiz_v2.shared.numbers import numeric_value
+from services.quiz_v2.shared.repetition import (
+    RECENT_QUESTION_LIMIT,
+    RecentQuestion,
+    recent_question_identities,
+)
 from services.quiz_v2.shared.text import WRAPPING, normalize_answer, normalize_text
 
 __all__ = [
     "QUESTION_HASH_LEN",
+    "RECENT_QUESTION_LIMIT",
+    "RecentQuestion",
     "WRAPPING",
+    "equivalent_algebra",
     "normalize_answer",
     "normalize_text",
     "numeric_value",
+    "parse_algebra",
     "question_hash",
+    "recent_question_identities",
     "wire_question_hash",
 ]
