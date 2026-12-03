@@ -703,3 +703,26 @@ Correctness and weight:
   serves **isomorphs** — same concept, type and difficulty, different surface (`learning/surface.py`
   cue familiarity, A140) — generated in the main batch as spares; those count like any first answer.
 
+### 8.3 What "goes up" and "goes down" means
+
+All arithmetic is `learning/bkt.py::update`: a correct observation raises `p_known` more on strong,
+hard-to-guess channels; a wrong one lowers it, more when the slip rate is low. Wrong answers also
+add a wrong observation to direct dependents (propagation), so missing a prerequisite question
+lowers what is built on it. Between sessions belief decays toward the prior along the FSRS curve
+(`bkt.decayed_p`, computed at read, never written on a timer). That is the whole of "subtracted".
+
+### 8.4 When is a concept 100%
+
+The learning system's definition, unchanged: **mastered** = `p_known ≥ 0.98` **and** at least three
+strong unassisted observations (`BKT_MASTERED`, `BKT_MASTERED_MIN_STRONG`, `bkt.is_mastered`). The
+quiz's strong channels (`mc_reasoned`, which includes the structured types, and `free_response`) can
+supply them; `mc` (incl. `tf`) and `teachback_llm` alone cannot. The UI shows 100% and the Mastered check only when `is_mastered`
+holds; otherwise the decayed percentage. Tiers are the learner model's (`bkt.tier_for`).
+
+### 8.5 Staleness and review
+
+"Going stale" = FSRS retrievability below the retention target (0.90; 0.95 within 14 days of an exam;
+0.85 for very large sets, `fsrs.retention_target`). Due concepts are what the quiz Setup proposes first
+(A143) and what the review queue serves. Every quiz observation also updates FSRS (`rating_for`), with
+`MC_STABILITY_GAIN_CAP` keeping easy multiple choice from inflating stability.
+
