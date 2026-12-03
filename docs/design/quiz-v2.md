@@ -557,3 +557,28 @@ Quality rules (in the system prompt, and checked in §6.5):
    `misconception` tags on distractors/criteria, and the citation it used.
 6. Calculation items carry a worked solution; numbers are recomputed in §6.5.
 
+### 6.5 Checking
+
+Per item, in order (drop or repair, never serve broken):
+
+1. **Schema/shape validation** (per-type validators: option counts, key indices in range, unique
+   options, sentence indices valid, steps ≥ 2, buckets ≥ 2, etc.).
+2. **Deterministic recompute** for `calc`/`steps`/`tf.calc` (evaluate the worked solution's arithmetic
+   with the safe parser from `services/quiz/algebra.py`; mismatch → drop).
+3. **Learning-system gates** (`learning/quiz_gates.py`, slot `quiz_check`, independent of the writer):
+   concept check + blind key solve on **every** item; `dropped` never served, `verified` is evidence,
+   `practice` is served but never evidence (A145). Plus `item_lint` on choice-based items (A132).
+4. **Repetition guard** (`question_hash` vs the last 30 days).
+5. **Top-up:** dropped slots are regenerated once (one extra batch); still short → serve fewer items and
+   say so in the preview ("11 questions"), never fail the whole session for a few drops.
+
+### 6.6 Function mode / E2E
+
+Each agent gets a deterministic handler in `agents/function_handlers_e2e.py` that returns one canned
+item per type (the 28 simulation questions are the fixtures), so Playwright journeys run with no LLM.
+
+### 6.7 Cost and limits
+
+Reuse `services/quiz/limits.py` (daily spend cap, `QUIZ_GENERATE_RATE_LIMIT`), counted per session.
+Grader calls have their own hourly limit (120/h) and fall back to "couldn't check" when exceeded.
+
