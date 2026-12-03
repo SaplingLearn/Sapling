@@ -875,3 +875,23 @@ thinned labels, What you learned), leave dialog.
 
 ---
 
+## 11. Errors and edge cases
+
+| case | behaviour |
+|---|---|
+| generation fails entirely | SSE `error` (`generation_failed`, retryable) → loading screen shows "Couldn't build your quiz" + Try again / Back; rate limit refunded (`refund_rate_limit`) |
+| partial generation | serve what passed (≥ 3 items), preview shows the real count |
+| < 3 items after top-up | `error` `not_enough_items` with "Try a different mix" |
+| no material at all | allowed; every item labelled General practice |
+| concept deleted mid-session | items keep a frozen concept name; mastery write skipped for that node |
+| answer POST lost | client retries with the same `client_request_id`; server returns the stored result |
+| double tab | both read the same session; answers idempotent; complete is claim-once (like `submit_quiz`'s claim) |
+| grader slow | spinner on Check up to 8 s, then ungraded path |
+| offline | Check disabled with toast "You're offline"; stopwatch paused |
+| flag off mid-session | in-flight sessions finish; new ones use the old quiz |
+| account deletion | sessions/items/responses wiped and purged with the account |
+| prompt injection in library text | `INJECTION_GUARD_PROMPT`, chunks quoted as data, verifier blind-solves |
+| inappropriate generated content | `services/prompt_safety` checks + report button |
+
+---
+
