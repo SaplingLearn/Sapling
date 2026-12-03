@@ -206,6 +206,13 @@ class Evidence(BaseModel):
     # gone. NULL on every row the loop writes, so nothing it journals changed.
     surface_type: str | None = Field(default=None, max_length=40)
     part_index: int | None = Field(default=None, ge=0)
+    # Spec §13 A164 (quiz v2 §5.2, §19.4 Q9): the written answer quotes a run
+    # of text the student was SHOWN for this item. Still graded and still
+    # scored; for EVIDENCE it is assisted, because copying the passage into
+    # the box says nothing about whether they understood it. Derived in code
+    # from the copy check, never passed by a caller — like `assisted` itself,
+    # which this sets. Absent from the dump when False.
+    copied: bool = False
     grader_backend: GraderBackend | None = None  # A22 provenance; PKG-05 reopen of PKG-03
     # PKG-10 reopen of PKG-03 (spec §5): the rule's verdict (None when it did not
     # run) and the key the student's reason matched (A22). No column journals
@@ -254,6 +261,12 @@ class Evidence(BaseModel):
                 raise ValueError("near evidence must be correct")
             if self.channel != "mc_reasoned":
                 raise ValueError("near applies only to the structured channel")
+        # §13 A164: a copied answer is an assisted one. Set BEFORE the rung
+        # reconciliation below, so a copied answer with no hint still reads
+        # as H1 and `evidence_weight` halves it exactly once — copying and
+        # taking a hint are the same amount of help, not two.
+        if self.copied and self.correct:
+            self.assisted = True
         # §13 A158: a part index with no part count names a part of nothing,
         # and would journal a part number the item statistics cannot read.
         if self.part_index is not None:
@@ -278,8 +291,9 @@ class Evidence(BaseModel):
 
     @model_serializer(mode="wrap")
     def _dump(self, handler):
-        """Spec §13 A141, A156-A158: `multi_concept`, `part_of`, `near`,
-        `surface_type` and `part_index` are dumped only when set, so every other observation's dict — the
+        """Spec §13 A141, A156-A158, A164: `multi_concept`, `part_of`,
+        `near`, `surface_type`, `part_index` and `copied` are dumped only
+        when set, so every other observation's dict — the
         pending evidence a grade checkpoint seals, its fingerprint, its
         receipt — is exactly what it was before the field existed (an older
         sealed checkpoint reads the default)."""
@@ -295,6 +309,8 @@ class Evidence(BaseModel):
                 data.pop("surface_type", None)
             if self.part_index is None:
                 data.pop("part_index", None)
+            if not self.copied:
+                data.pop("copied", None)
         return data
 
 

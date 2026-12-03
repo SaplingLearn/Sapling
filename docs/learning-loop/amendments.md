@@ -517,3 +517,9 @@ in §13:
   it. Plaintext enums and a small integer, NULL on every row the loop
   writes, so the per-type item statistics and the format profile keep
   working after the item's own row is gone. Approved by owner (2026-12-03).
+- **A164**: a quiz v2 written answer quoting a run of what the student was
+  SHOWN is `copied`, and `Evidence.copied` makes a correct one assisted
+  (half weight) with "Try putting it in your own words." The run length
+  and the matching are the loop's own, so no new threshold; text the
+  student could not see is never in the haystack. Approved by owner
+  (2026-12-03).

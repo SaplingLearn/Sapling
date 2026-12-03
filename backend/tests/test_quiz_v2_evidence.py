@@ -495,3 +495,35 @@ def test_an_observation_is_accepted_by_the_loops_own_model():
     for type_key in final_types():
         for observation in map_answer(graded_fixture(type_key), facts(type_key)).evidence:
             Evidence.model_validate(observation.model_dump())
+
+
+# ── The copy check (A164, spec §5.2) ────────────────────────────────────────
+
+
+def test_a_copied_correct_answer_is_assisted_and_halved():
+    """Copying the passage into the answer box says nothing about whether the
+    student understood it — but it is not cheating either, and marking it
+    wrong would teach the wrong lesson."""
+    observation = map_answer(graded_fixture("short"), facts("short", copied=True)).evidence[0]
+    assert observation.copied is True
+    assert observation.assisted is True
+    assert observation.weight == pytest.approx(0.5)
+
+
+def test_a_copied_wrong_answer_is_a_standard_incorrect_observation():
+    """The halving is for CREDIT. A student who copied the wrong sentence has
+    shown exactly as much as one who wrote it themselves."""
+    observation = map_answer(
+        graded_fixture("calc", "wrong"), facts("calc", copied=True)
+    ).evidence[0]
+    assert observation.correct is False
+    assert observation.weight == 1.0
+
+
+def test_copying_and_taking_a_hint_together_halve_once_not_twice():
+    """Both are the same amount of help, and compounding them would make a
+    hinted copied answer worth a quarter of a wrong one's information."""
+    observation = map_answer(
+        graded_fixture("short"), facts("short", copied=True, max_rung=2)
+    ).evidence[0]
+    assert observation.weight == pytest.approx(0.5)

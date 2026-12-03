@@ -149,6 +149,9 @@ class ItemFacts:
     same_session_recheck: bool = False
     #: A141: the item combines an apex with its prerequisites.
     multi_concept: bool = False
+    #: A164 (spec §5.2): the written answer quoted a run of what the student
+    #: was shown. Decided by services/quiz_v2/grading/copy_check.py.
+    copied: bool = False
     #: The student's stated confidence, as its 0..1 level. Stored for
     #: calibration and misconceptions; NEVER a weight (spec §9.4).
     student_confidence: float | None = None
@@ -255,6 +258,7 @@ def _observation(
         max_rung=facts.max_rung,
         same_session_recheck=facts.same_session_recheck,
         multi_concept=facts.multi_concept,
+        copied=facts.copied,
         session_id=facts.session_id,
         question_hash=facts.question_hash,
         confidence=facts.grader_confidence,
