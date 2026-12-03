@@ -13,10 +13,23 @@ and the surface does not exist for that student. It is also under the
 Errors come out in the #540 envelope with the spec §7 ``retryable`` field:
 these paths start with /api/quiz/, so ``services/quiz/errors.py::is_quiz_path``
 already matches them and main.py's handlers already wrap them.
+
+``require_self`` on every path that names a student. The id in the body is
+never trusted: a student's own session is found by the authenticated user
+id, so a forged body reaches nothing (``services/quiz_v2/store.py`` filters
+on it rather than checking afterwards).
 """
 
-from fastapi import APIRouter
+import json
+from collections.abc import AsyncIterator
 
+from fastapi import APIRouter, Depends, Request
+from fastapi.responses import StreamingResponse
+
+from services.auth_guard import require_self
+from services.quiz_v2 import items as item_service
+from services.quiz_v2 import sessions as session_service
+from services.quiz_v2 import wire
 from services.quiz_v2.catalog import config_payload
 
 router = APIRouter()
@@ -31,3 +44,272 @@ async def get_config() -> dict:
     whole type picker from it (spec §7, §10.3).
     """
     return config_payload()
+
+
+@router.get("/setup")
+async def get_setup(
+    user_id: str = Depends(require_self),
+    course_id: str | None = None,
+    concepts: list[str] | None = None,
+    from_: str | None = None,
+) -> dict:
+    """What the Setup screen draws: concept tiles, suggestions, preset reasons.
+
+    Read-only and generated from the learner model, so opening Setup and
+    changing your mind costs nothing (spec §7).
+    """
+    return await wire.setup(
+        user_id=user_id, course_id=course_id, concepts=concepts or [],
+        entry=from_,
+    )
+
+
+@router.post("/sessions")
+async def create_session(request: Request,
+                         user_id: str = Depends(require_self)) -> StreamingResponse:
+    """Build a quiz, streaming the four steps as they finish (spec §6.1).
+
+    SSE rather than a long POST because generation takes about ten seconds
+    and the student is watching: the loading screen draws each step as it
+    lands. The stream always ends in `ready` or `error` — never silence,
+    which would leave the spinner running forever.
+    """
+    body = await request.json()
+    return StreamingResponse(
+        _sse(wire.generate(user_id=user_id, body=body)),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"},
+    )
+
+
+def _sse(frames: AsyncIterator[dict]) -> AsyncIterator[str]:
+    """One `data:` line per frame, in the shape the client's EventSource
+    reads. `event` rides inside the JSON rather than as an SSE event name so
+    the client has one handler and one parse.
+
+    A plain `def` returning the generator, not an `async def`: an async
+    function here would hand StreamingResponse a coroutine rather than the
+    stream it iterates over.
+    """
+    async def lines() -> AsyncIterator[str]:
+        async for frame in frames:
+            yield f"data: {json.dumps(frame, separators=(',', ':'))}\n\n"
+
+    return lines()
+
+
+@router.get("/sessions/{session_id}")
+async def get_session(session_id: str,
+                      user_id: str = Depends(require_self)) -> dict:
+    """The whole session, for a first render or a resume (spec §7).
+
+    No keys: an unanswered item's answer is not in this payload and is not
+    read to build it (invariant 6).
+    """
+    return session_service.render(session_id, user_id=user_id)
+
+
+@router.post("/sessions/{session_id}/start")
+async def start_session(session_id: str, request: Request,
+                        user_id: str = Depends(require_self)) -> dict:
+    """Mark the session in progress and start its clock (spec §7)."""
+    body = await _body(request)
+    return session_service.start(
+        session_id, user_id=user_id, stopwatch_on=body.get("stopwatch_on"))
+
+
+@router.post("/sessions/{session_id}/stopwatch")
+async def stopwatch(session_id: str, request: Request,
+                    user_id: str = Depends(require_self)) -> dict:
+    """The stopwatch heartbeat: every 15 s and on blur (spec §9.5).
+
+    The client counts and the server clamps — per item to 30 minutes, and
+    the session total to the sum of its items.
+    """
+    body = await _body(request)
+    return session_service.heartbeat(
+        session_id,
+        user_id=user_id,
+        elapsed_ms=int(body.get("elapsed_ms") or 0),
+        per_item=body.get("per_item") or {},
+    )
+
+
+@router.post("/sessions/{session_id}/retry")
+async def retry_round(session_id: str,
+                      user_id: str = Depends(require_self)) -> dict:
+    """The retry set: up to five missed items, as isomorphs (spec §9.3).
+
+    What is left over goes to the learning system's review queue rather than
+    a list of its own — their concepts already carry the wrong observation,
+    so FSRS makes them due (§19.2).
+    """
+    return await wire.retry(session_id, user_id=user_id)
+
+
+@router.post("/sessions/{session_id}/complete")
+async def complete_session(session_id: str,
+                           user_id: str = Depends(require_self)) -> dict:
+    """Finish: streak, achievements, summary. Claim-once (spec §7).
+
+    Evidence and XP were written per answer, so a double-tapped Finish
+    stamps nothing twice.
+    """
+    return await wire.complete(session_id, user_id=user_id)
+
+
+@router.post("/sessions/{session_id}/abandon")
+async def abandon_session(session_id: str,
+                          user_id: str = Depends(require_self)) -> dict:
+    """Leave: progress kept, resumable for seven days (spec §9.2)."""
+    return session_service.abandon(session_id, user_id=user_id)
+
+
+@router.get("/resume")
+async def resume(user_id: str = Depends(require_self),
+                 course_id: str | None = None) -> dict:
+    """The newest session the student can walk back into (spec §9.6).
+
+    Read by the Study hub's "Resume quiz" card, which is why it is exempt
+    from the `hide_quiz` gate: the card is on a surface Quiz does not own.
+    """
+    found = session_service.resumable(user_id, course_id=course_id)
+    return {"session": found}
+
+
+@router.get("/history")
+async def history(user_id: str = Depends(require_self),
+                  course_id: str | None = None, limit: int = 20) -> dict:
+    """Past sessions, newest first (spec §7)."""
+    return await wire.history(user_id=user_id, course_id=course_id, limit=limit)
+
+
+@router.get("/history/{session_id}")
+async def history_detail(session_id: str,
+                         user_id: str = Depends(require_self)) -> dict:
+    """One past session, item by item, with the keys revealed.
+
+    Revealed because the session is over: the student has already answered
+    every item, so showing the key teaches rather than leaks (invariant 6 is
+    about withholding until earned, not forever).
+    """
+    return await wire.history_detail(session_id, user_id=user_id)
+
+
+# ── one item (spec §7) ──────────────────────────────────────────────────────
+
+
+@router.post("/items/{item_id}/answer")
+async def answer_item(item_id: str, request: Request,
+                      user_id: str = Depends(require_self)) -> dict:
+    """Grade one attempt, commit its evidence, reveal the key (spec §7).
+
+    400 a malformed answer for the type (a client bug, never a wrong
+    answer), 409 an attempt already answered, 422 a missing wager in the
+    main round, 429 the grader's rate limit — which degrades to `ungraded`
+    rather than failing, because a student who answered deserves a verdict
+    (§5.4).
+    """
+    body = await request.json()
+    return await wire.answer(item_id, user_id=user_id, body=body)
+
+
+@router.post("/items/{item_id}/hint")
+async def hint_item(item_id: str, request: Request,
+                    user_id: str = Depends(require_self)) -> dict:
+    """Hint n of three, leak-checked before it leaves (spec §7, §19.3 Q4).
+
+    Idempotent per rung: re-reading a hint is not more help.
+    """
+    body = await _body(request)
+    return item_service.hint(item_id, user_id=user_id,
+                             rung=int(body.get("rung") or 1))
+
+
+@router.post("/items/{item_id}/skip")
+async def skip_item(item_id: str, request: Request,
+                    user_id: str = Depends(require_self)) -> dict:
+    """Move the item to the end, once. Unlocks after three hints (§9.2)."""
+    body = await _body(request)
+    return item_service.skip(
+        item_id,
+        user_id=user_id,
+        hints_taken=int(body.get("hints_taken") or 0),
+        last_position=int(body.get("last_position") or 0),
+    )
+
+
+@router.post("/items/{item_id}/self-assess")
+async def self_assess_item(item_id: str, request: Request,
+                           user_id: str = Depends(require_self)) -> dict:
+    """"I got it" / "I missed it" on an ungraded answer (spec §5.4).
+
+    Stored for the score and for calibration. Never evidence: it moves
+    neither mastery nor XP, and the response says so.
+    """
+    body = await _body(request)
+    return item_service.self_assess(
+        item_id, user_id=user_id, got_it=bool(body.get("got_it")))
+
+
+@router.post("/items/{item_id}/dialogue")
+async def dialogue_turn(item_id: str, request: Request,
+                        user_id: str = Depends(require_self)) -> dict:
+    """One turn of a `dialogue` item, up to six (spec §4.15).
+
+    The turns are not evidence — only the graded answer at the end is
+    (invariant 2).
+    """
+    body = await request.json()
+    return await wire.dialogue(item_id, user_id=user_id,
+                               text=str(body.get("text") or ""))
+
+
+@router.post("/items/{item_id}/report")
+async def report_item(item_id: str, request: Request,
+                      user_id: str = Depends(require_self)) -> dict:
+    """Report a problem; the item stops counting for mastery (spec §7)."""
+    body = await _body(request)
+    return item_service.report(
+        item_id,
+        user_id=user_id,
+        reason=str(body.get("reason") or "other"),
+        note=body.get("note"),
+    )
+
+
+# ── Practice from your files (spec §6.8) ────────────────────────────────────
+
+
+@router.post("/source-sets")
+async def create_source_set(request: Request,
+                            user_id: str = Depends(require_self)) -> dict:
+    """Point at exams, homework or study guides already in the library.
+
+    A blueprint agent reads each question into a row; generation then makes
+    TWINS — same type and skill, new numbers and context (spec §6.8).
+    """
+    body = await request.json()
+    return await wire.create_source_set(user_id=user_id, body=body)
+
+
+@router.get("/source-sets/{set_id}")
+async def get_source_set(set_id: str,
+                         user_id: str = Depends(require_self)) -> dict:
+    """The blueprint rows, for the screen where the student unticks what they
+    do not want (spec §6.8)."""
+    return await wire.get_source_set(set_id, user_id=user_id)
+
+
+async def _body(request: Request) -> dict:
+    """The JSON body, or {} when there is none.
+
+    Several of these endpoints are legitimately bodyless — Start with the
+    defaults, Skip from a keyboard shortcut — and a 422 for a missing body
+    on a button press would be a bug the student cannot work around.
+    """
+    try:
+        found = await request.json()
+    except Exception:  # noqa: BLE001 - no body is a valid request here
+        return {}
+    return found if isinstance(found, dict) else {}

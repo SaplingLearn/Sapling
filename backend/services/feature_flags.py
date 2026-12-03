@@ -911,10 +911,14 @@ NAV_FEATURE_API: dict[str, dict[str, tuple[tuple[str, str], ...]]] = {
         "/api/quiz": (("GET", r"/attempts"),),
         # Quiz v2's own router (docs/design/quiz-v2.md §7). Mounted
         # separately from /api/quiz so Phase 4 can move it to that prefix
-        # without changing what hide_quiz covers. No exemptions yet: GET
-        # /resume, which the Study hub's resume card reads while Quiz itself
-        # is hidden, is added with that route.
-        "/api/quiz/v2": (),
+        # without changing what hide_quiz covers.
+        "/api/quiz/v2": (
+            # The Study hub's "Resume quiz" card. It lives on a surface Quiz
+            # does not own, and a student who hid Quiz still has a half-done
+            # session they should be able to finish — hiding the nav row is
+            # not the same as discarding their work.
+            ("GET", r"/resume"),
+        ),
     },
     # /api/study is the Study hub's own (daily goal + minutes).
     "hide_study": {"/api/flashcards": (), "/api/study-guide": (), "/api/study": ()},
