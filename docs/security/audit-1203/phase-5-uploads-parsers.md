@@ -10,6 +10,114 @@ Captures are in `evidence/phase-5/`. Tests are in
 Sections: 1 upload routes, 2 SVG icons, 3 parser limits, 4 restore and
 re-queue, 5 findings, 6 maybe list, 7 not covered.
 
+## 1. Upload routes
+
+Every route that takes a file, a base64 file or a URL to fetch (from
+`git grep "UploadFile\|File(\|b64decode"` over `backend/routes` and
+`backend/services`, and `body_limit.UPLOAD_PATHS`). Rooms and chat images are
+out of scope (`hide_social`). All of it was sent on the range; the capture is
+`evidence/phase-5/upload-inventory.txt`.
+
+Two request-size layers sit in front of every row: `BodySizeLimitMiddleware`
+(`services/body_limit.py`: 12 MB for JSON, 120 MB for multipart on the seven
+upload paths with a valid session, 12 MB for multipart without one) refuses on
+`Content-Length` before reading and counts a chunked body as it streams (both
+confirmed: 13 MB with a length and 14 MB chunked both answer 413); then each
+route's own cap, enforced by `read_within_limit` one 1 MB chunk at a time.
+
+| Route | Guard | Cap, and where | What decides the type | Stored as | Object path | Upsert | Bucket |
+|---|---|---|---|---|---|---|---|
+| `POST /api/profile/{user_id}/avatar` (JSON base64) | `require_self` | 10 M base64 chars (model), 5 MB decoded (`routes/profile.py:288`) | declared type must be an allowed image AND magic bytes must be one; PIL header for pixel count | the sniffed type | `avatars/<user_id>/avatar.<ext of sniffed type>` | yes | `avatars`, public |
+| `POST /api/issue-reports/screenshot` (multipart) | session | 5 MB while reading | declared type allowed, then magic bytes | the sniffed type | `<user_id>/<uuid4>.<ext>`; filename unused | no | `issues-media-files`, private |
+| `POST /api/careers/apply` (multipart, public) | none; per-address rate limit 20/h | 5 MB while reading; 12 MB anonymous body | declared type allowed, then `%PDF-` in the first 1 KB / DOCX zip part / OLE2 magic | the sniffed type | `<uuid4>.<pdf|docx|doc>`; filename unused | no | `application_resumes`, private |
+| `POST /api/admin/cosmetics/assets` (JSON base64) | `require_admin` + step-up | 8 M base64 chars, 5 MB decoded | as avatar | the sniffed type | `cosmetics/<uuid4 hex>.<ext>` | yes | `avatars`, public |
+| `POST /api/admin/achievements/{achievement_id}/icon` (JSON base64) | `require_admin` + step-up | 8 M base64 chars, 512 KB decoded | **declared type only** for SVG (then the SVG filter, section 2); PNG/WebP header for 512x512 | **the declared type** | `achievement-icons/<achievement_id>.<ext>`, the id is free text from the URL | yes | `avatars`, public |
+| `POST /api/documents/upload` (SSE) and `/upload/sync` | `require_self`, enrolment in the course, 30 uploads / 10 min | 100 MB while reading (`routes/documents.py:240`) | extension AND magic bytes (`%PDF-` / zip with `word/document.xml` or `ppt/presentation.xml`) | not stored in Storage: encrypted in `document_uploads.file_data` until parsed (queued path), then only the text | none | n/a | none |
+| `POST /api/calendar/extract` (multipart) | session or `require_self`, 10 / 10 min | 20 MB while reading | extension AND magic bytes (pdf, docx, pptx, png, jpeg, webp, txt) | not stored | none | n/a | none |
+| `POST /api/extract/pdf`, `/api/extract/image` (multipart) | session, 10 / min | 20 MB while reading | declared type, then magic bytes | not stored | none | n/a | none |
+| `POST /api/flashcards/import/parse` (JSON: base64 `.apkg` / `.xlsx` / image, or a Quizlet URL) | `require_self`, import limiter | 8 M base64 chars, 5 MB decoded | by `source`; zip bounds, SQLite opened read-only with a 5 s progress deadline | not stored | none | n/a | none |
+
+No route takes an object path, a filename or a content type from the client
+and uses it for the stored object, with one exception: the achievement icon
+route (declared type stored, path from a free-text URL segment).
+
+### What the bucket serves (range Storage, storage-api v1.70.3 behind Kong)
+
+Every public object, whatever its type:
+
+```
+HTTP/1.1 200 OK
+Content-Type: <the type stored with the object>
+cache-control: no-cache
+x-robots-tag: none
+Access-Control-Allow-Origin: *
+```
+
+No `Content-Disposition`, no `X-Content-Type-Options`, no
+`Content-Security-Policy`. That is harmless for a PNG or a GIF (a GIF that is
+also HTML was stored as `image/gif` and is served as `image/gif`; no browser
+sniffs that into a document) and decisive for an SVG (section 2). URLs are
+plain public URLs (`/storage/v1/object/public/avatars/...`), never signed, no
+expiry; the two private buckets are never given a URL at all (the API returns
+a path, and no route signs one).
+
+**The range cannot vouch for production's buckets.** Only `avatars` is
+created by a migration (`0011`, public since `0041`). `0029` updates
+`issues-media-files` and `application_resumes` (private, 5 MB, image types)
+but nothing in the repo creates them, so on a fresh database that UPDATE
+matches no row: the range's `issues-media-files` (created later by the local
+stack) has no size or type limit, and `application_resumes` did not exist
+until I created it for this probe. `chat-images` and the retired
+`cosmetic-assets` are dashboard-only too. Production's bucket list, their
+public flags, limits and `storage.objects` policies are whatever was clicked
+in the dashboard. AUD-P5-05.
+
+### Cross-user
+
+As the outsider, against the victim's objects:
+
+| Attempt | Result |
+|---|---|
+| `POST /api/profile/<victim>/avatar` | 403 |
+| `POST /api/profile/..%2F<victim>/avatar` | 404 |
+| Storage PUT with `x-upsert` on the victim's avatar, anon key | 403 (RLS, no policy) |
+| Storage POST of a new object, DELETE of the victim's avatar, anon key | 403 |
+| Storage list of `avatars/`, list of buckets, anon key | 200 `[]` |
+| GET of the victim's avatar with no key | 200: public by design, the URL is `avatars/<user id>/avatar.<ext>` |
+| GET / sign / delete / list of the victim's issue screenshot, anon key | 404 / 404 / 403 / `[]` |
+| `POST /api/issue-reports` naming the victim's screenshot path | 422 "must be one you uploaded" |
+| the same with `<own id>/../<victim path>`, or `javascript:alert(1)` | 422 (pattern) |
+| résumé objects | no route reads, lists or names one; `<uuid4>.pdf` in a private bucket |
+| student on either admin upload route | 403 |
+
+Nothing crossed. A student cannot read, overwrite or delete another student's
+object through any route or with the browser's key.
+
+Smaller things the probe showed:
+
+- **The icon route's id is free text and the object is written first**
+  (AUD-P5-04). `audp5-benign` stored `achievement-icons/audp5-benign.svg`
+  and then answered 500 from the row update; `x%3Fy` stored
+  `achievement-icons/x` (the `?` split the Storage URL); a double-encoded
+  `../avatars/<victim>/avatar` reached Storage and was refused there
+  ("InvalidKey"), by Storage's key rules and not by the route. Admin only.
+- **A replaced avatar stays public** (AUD-P5-06). Uploading a GIF after a PNG
+  leaves both `avatar.png` and `avatar.gif` stored and served.
+- `linkedin_url` and `portfolio_link` on the careers form take any string up
+  to 500 characters, `javascript:alert(1)` included. Nothing in
+  `frontend/src` renders a job application, so this is on the maybe list.
+
+### How the frontend renders these URLs
+
+App origin and Storage origin are different hosts (`saplinglearn.com` and the
+Supabase project host; `127.0.0.1:3101` and `:54421` on the range). Avatars
+and cosmetics are `<img src>` / CSS backgrounds; achievement icons are SVG
+`<image href>` (`components/growth/BadgeArt.tsx:113`). Issue screenshots and
+résumés are not rendered anywhere in the app (reviewed in the Supabase
+dashboard). No stored URL is put in an iframe, `<object>`,
+`dangerouslySetInnerHTML` or opened top-level, so an active object is only
+reachable by someone following the raw Storage URL.
+
 ## 2. SVG achievement icons
 
 Code: `backend/services/storage_service.py:412-493` (`_SVG_ACTIVE_CONTENT`,
