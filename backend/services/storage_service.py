@@ -11,6 +11,7 @@ from fastapi import HTTPException
 from config import SUPABASE_URL, SUPABASE_SERVICE_KEY, STORAGE_BUCKET, MAX_AVATAR_SIZE
 import httpx
 
+from services.image_safety import ImageTooLarge, open_image
 from services.upload_validation import IMAGE_EXTENSION, sniff_image
 
 logger = logging.getLogger(__name__)
@@ -136,7 +137,29 @@ def _validate_upload(file_bytes: bytes, content_type: str) -> str:
     sniffed = sniff_image(file_bytes)
     if sniffed not in ALLOWED_CONTENT_TYPES:
         raise HTTPException(status_code=415, detail=_UNSUPPORTED_IMAGE)
+    _refuse_oversized_dimensions(file_bytes)
     return sniffed
+
+
+_IMAGE_DIMENSIONS_TOO_LARGE = "Image dimensions too large. Please use a smaller picture."
+
+
+def _refuse_oversized_dimensions(file_bytes: bytes) -> None:
+    """413 when the image's header declares more pixels than
+    ``image_safety.MAX_IMAGE_PIXELS``.
+
+    A few KB of PNG can declare 60000 x 60000 pixels. This server never
+    decodes an avatar, but every browser that shows it does, and the avatar
+    and cosmetic buckets are public: one stored file would stall every page
+    that renders it. Only the header is read here. A header PIL cannot parse
+    is left to the signature check above, as before."""
+    try:
+        img = open_image(file_bytes)
+    except ImageTooLarge as e:
+        raise HTTPException(status_code=413, detail=_IMAGE_DIMENSIONS_TOO_LARGE) from e
+    except (OSError, ValueError):
+        return
+    img.close()
 
 
 # #231: issue-report screenshots. Private bucket, service-role write, and the
@@ -386,6 +409,61 @@ def _svg_is_square(data: bytes) -> bool:
     return width > 0 and abs(width - height) < 0.01
 
 
+#: SVG that can run or fetch something when the file is opened as a document.
+#: Icons are stored in the PUBLIC avatars bucket as image/svg+xml, so opening
+#: the object URL directly renders it as a document, where script runs. The
+#: app itself draws icons through SVG <image href>, where it never does; this
+#: closes the direct-URL case. A character reference to an ASCII character is
+#: refused (_svg_char_refs_are_safe) because it can spell `javascript:` or an
+#: `on…=` handler past a plain pattern, and a SMIL `attributeName` naming a handler or an href would set one at runtime.
+_SVG_ACTIVE_CONTENT = re.compile(
+    rb"<\s*(?:script|foreignobject|iframe|embed|object|handler|listener)\b"
+    rb"|[\s/\"']on[a-z]+\s*="
+    rb"|attributename\s*=\s*[\"']\s*(?:on|(?:xlink:)?href\b)"
+    rb"|<!\s*(?:doctype|entity)"
+    rb"|javascript\s*:",
+    re.IGNORECASE,
+)
+#: The DOCTYPE design tools (Illustrator, Inkscape) write: SVG 1.1's public
+#: identifier with NO internal subset. Entity attacks need the `[...]` subset
+#: (or an ENTITY declaration, still refused), and no renderer fetches the DTD,
+#: so this one exact form is removed before the scan (code review of #980).
+_SVG_STANDARD_DOCTYPE = re.compile(
+    rb"<!DOCTYPE\s+svg\s+PUBLIC\s+\"-//W3C//DTD SVG 1\.[01](?: Basic| Tiny)?//EN\"\s+"
+    rb"\"http://www\.w3\.org/Graphics/SVG/1\.[01]/DTD/svg[0-9a-z-]*\.dtd\"\s*>",
+    re.IGNORECASE,
+)
+#: Every numeric character reference. Only ones naming a NON-ASCII character
+#: (an em dash in a title, `&#x2014;`) are allowed: an ASCII one could spell
+#: `javascript:` or `on…=` past the plain patterns above.
+_SVG_CHAR_REF = re.compile(rb"&#(x[0-9a-f]+|[0-9]+)?(;?)", re.IGNORECASE)
+
+
+def _svg_char_refs_are_safe(data: bytes) -> bool:
+    for m in _SVG_CHAR_REF.finditer(data):
+        digits, semi = m.group(1), m.group(2)
+        if not digits or not semi or len(digits) > 8:
+            return False
+        code = int(digits[1:], 16) if digits[:1] in (b"x", b"X") else int(digits)
+        if code < 0x80:
+            return False
+    return True
+#: An href may only point inside the icon (`#id`) or at an inline raster.
+_SVG_EXTERNAL_HREF = re.compile(
+    rb"\bhref\s*=\s*[\"']\s*(?!#|data:image/(?:png|jpeg|gif|webp)[;,])",
+    re.IGNORECASE,
+)
+
+
+def _svg_has_active_content(data: bytes) -> bool:
+    data = _SVG_STANDARD_DOCTYPE.sub(b"", data, count=1)
+    return bool(
+        _SVG_ACTIVE_CONTENT.search(data)
+        or _SVG_EXTERNAL_HREF.search(data)
+        or not _svg_char_refs_are_safe(data)
+    )
+
+
 def validate_icon(file_bytes: bytes, content_type: str) -> None:
     """Reject anything that would render badly in the badge grid.
 
@@ -401,6 +479,12 @@ def validate_icon(file_bytes: bytes, content_type: str) -> None:
         raise HTTPException(status_code=400, detail="Icon must be 512 KB or smaller")
 
     if content_type == "image/svg+xml":
+        if _svg_has_active_content(file_bytes):
+            raise HTTPException(
+                status_code=400,
+                detail="SVG icons may not contain scripts, event handlers, embedded "
+                       "HTML, entities or links to other resources",
+            )
         if not _svg_is_square(file_bytes):
             raise HTTPException(
                 status_code=400,

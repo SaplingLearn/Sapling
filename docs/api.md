@@ -374,12 +374,6 @@ Generated from the app's OpenAPI schema (`app.openapi()` in `backend/main.py`) o
 
 </details>
 
-<details><summary><code>/api/gemini-test</code> (1)</summary>
-
-- `GET /api/gemini-test`
-
-</details>
-
 <details><summary><code>/api/gradebook</code> (12)</summary>
 
 - `POST /api/gradebook/assignments`

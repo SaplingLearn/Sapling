@@ -216,14 +216,17 @@ def describe_concept(user_id: str, body: ConceptDescriptionBody, request: Reques
     if not concept:
         raise HTTPException(status_code=400, detail="concept is required")
     course_label = (body.course_label or "").strip()[:_MAX_COURSE_LABEL_LEN] or None
+    # Every caller describes one of the student's OWN concepts (the map's
+    # focus card, the quiz home's rows); anything else would make this a
+    # free general-purpose model call. Checked BEFORE the shared cache: the
+    # cache serves every student, so reading it first answered a concept off
+    # the caller's map, and a hit-vs-404 told them someone had looked that
+    # concept up (security review P1-07).
+    if not topic_is_graph_concept(user_id, concept, None):
+        raise HTTPException(status_code=404, detail="That concept isn't on your map.")
     cache_key = _description_cache_key(concept, course_label) if cache.enabled() else None
     if cache_key and (hit := cache.get_str(cache_key)):
         return {"description": hit}
-    # Every caller describes one of the student's OWN concepts (the map's
-    # focus card, the quiz home's rows); anything else would make this a
-    # free general-purpose model call.
-    if not topic_is_graph_concept(user_id, concept, None):
-        raise HTTPException(status_code=404, detail="That concept isn't on your map.")
     deps = SaplingDeps(
         user_id=user_id,
         course_id=None,

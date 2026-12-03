@@ -101,6 +101,9 @@ account.import                audit     outcome, counts (internal, peer-initiate
 account.purge                 audit     outcome (purged | incomplete); purged: days_since_delete,
                                         counts; incomplete: error (exception class). NO user
                                         id (the 30-day purge, services/account_purge.py)
+room.join_failed              audit     outcome (not_found | banned) — an invite-code join
+                                        refused; never the code tried (P1-03). NOT mirrored
+                                        to PostHog
 safety.crisis_support_shown   system    surface (services/crisis_support.SURFACES), category
                                         (acute_danger / suicidal_ideation / self_harm), tier
                                         (explicit / mention) — a student message matched the
@@ -256,6 +259,11 @@ EVENT_TAXONOMY: frozenset[str] = frozenset({
     "account.export",
     "account.import",
     "account.purge",
+    # Security review P1-03: an invite-code join refused (no such code, or
+    # the student was removed from that room). category="audit"; payload
+    # outcome only, never the code that was tried. Counted per user, it is
+    # what makes guessing at room codes visible. NOT mirrored to PostHog.
+    "room.join_failed",
     # #640/#642 (ADR 0027): one row per typed-decision call — the answers, the
     # backend that actually served them, and (in shadow mode) the second
     # backend's answers plus per-key agreement. category="system": the server

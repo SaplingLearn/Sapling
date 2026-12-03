@@ -74,6 +74,7 @@ class TestFriendRequestToANonexistentUser:
             patch("services.social.friends.live_user_ids",
                   return_value={"target"} if live else set()),
             patch("services.social.friends._are_friends", return_value=False),
+            patch("services.social.friends._can_see", return_value=True),
         ):
             return client.post("/api/social/friends/request",
                                json={"from_user_id": "u1", "to_user_id": "target"})

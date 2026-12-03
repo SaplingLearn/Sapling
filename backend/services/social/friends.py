@@ -15,9 +15,12 @@ from datetime import datetime, timedelta, timezone
 
 from db.connection import table
 from models import FriendRequestBody
+from services import academics
 from services.achievement_service import check_achievements
 from services.profiles import LIVE_USER_FILTER, get_display_names, live_user_ids
+from services.social.directory import _listable_user_filters, _visible_profile_ids
 from services.social.errors import Conflict, Forbidden, InvalidRequest, NotFound, RateLimited
+from services.social.rooms import _IN_CHUNK
 
 # The route's logger name, kept so log filters and caplog keep matching.
 logger = logging.getLogger("routes.social")
@@ -66,6 +69,54 @@ def _resolve_pending(request_id: str, status: str) -> list:
     )
 
 
+#: The ONE answer for every recipient the sender may not request: an id that
+#: names nobody, a deleted account, a private profile, another school's
+#: student. Identical status and body, so the send is not an existence oracle.
+USER_NOT_FOUND = "User not found"
+
+
+def _share_a_room(user_id: str, other_id: str) -> bool:
+    """Whether the two are members of the same study room right now. Room-mates
+    already see each other's names in the member list and the transcript, so a
+    request between them reveals nothing new."""
+    mine = table("room_members").select(
+        "room_id", filters={"user_id": f"eq.{user_id}"}
+    ) or []
+    room_ids = sorted({r["room_id"] for r in mine if r.get("room_id")})
+    for i in range(0, len(room_ids), _IN_CHUNK):
+        chunk = room_ids[i:i + _IN_CHUNK]
+        if table("room_members").select(
+            "room_id",
+            filters={"room_id": f"in.({','.join(chunk)})", "user_id": f"eq.{other_id}"},
+        ):
+            return True
+    return False
+
+
+def _in_directory_of(viewer_id: str, target_id: str) -> bool:
+    """Whether `target_id` is a student `viewer_id`'s directory lists — the
+    same three rules as GET /api/social/students (directory.get_students):
+    shares a school, profile not 'private', and a listable account."""
+    if target_id not in academics.school_peer_user_ids(viewer_id):
+        return False
+    if not _visible_profile_ids([target_id]):
+        return False
+    return bool(table("users").select(
+        "id", filters={"id": f"eq.{target_id}", **_listable_user_filters()},
+    ))
+
+
+def _can_see(from_user_id: str, to_user_id: str) -> bool:
+    """Whether the sender could legitimately see the recipient already
+    (finding P1-04): a room-mate, or a student their directory lists. Without
+    this, any id (public room listings carry owners' ids) could be sent a
+    request, and the sender's request list then named the recipient —
+    decrypted — whatever their privacy setting or school."""
+    return _share_a_room(from_user_id, to_user_id) or _in_directory_of(
+        from_user_id, to_user_id
+    )
+
+
 def send_friend_request(body: FriendRequestBody):
     if body.from_user_id == body.to_user_id:
         raise InvalidRequest("You can't friend yourself")
@@ -77,9 +128,16 @@ def send_friend_request(body: FriendRequestBody):
     # unfriendable, which is what every other cross-user list already does
     # (#115: live_user_ids).
     if body.to_user_id not in live_user_ids([body.to_user_id]):
-        raise NotFound("User not found")
+        raise NotFound(USER_NOT_FOUND)
+    # Existing friends already see each other's names (list_friends), so the
+    # honest "Already friends" reveals nothing and is answered before the
+    # visibility gate.
     if _are_friends(body.from_user_id, body.to_user_id):
         raise Conflict("Already friends")
+    # P1-04: everyone the sender could not already see gets exactly the
+    # missing-account answer above.
+    if not _can_see(body.from_user_id, body.to_user_id):
+        raise NotFound(USER_NOT_FOUND)
     # Deliberately only the exact (from, to) pair — a pending REVERSE request
     # is left alone rather than auto-accepted or rejected. Mutual pending
     # requests are legal and harmless now that accept_friend_request is

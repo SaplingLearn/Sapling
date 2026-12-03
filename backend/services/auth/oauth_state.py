@@ -24,6 +24,7 @@ from config import (
     IS_LOCAL,
 )
 from services import pg_lease
+from services.session_tokens import derived_key
 
 logger = logging.getLogger(__name__)
 
@@ -203,12 +204,37 @@ def _clean_return_to(s: str | None) -> str | None:
     return s if _PREVIEW_ORIGIN_RE.fullmatch(s) else None
 
 
-def _encode_oauth_cookie(payload: dict) -> str:
+# ── State cookie signing keys (P1-10) ─────────────────────────────────────────
+# Each state cookie is signed with its own key derived from SESSION_SECRET
+# (services/session_tokens.py::derived_key), never with the raw secret, which
+# signs sessions: with the same construction and key, a state cookie that one
+# day carried `user_id`/`exp` would have verified as a session. The two flows
+# also get a key each, so one flow's cookie never verifies as the other's.
+OAUTH_STATE_KEY_LABEL = b"sapling-oauth-state-v1"
+CALENDAR_OAUTH_STATE_KEY_LABEL = b"sapling-calendar-oauth-state-v1"
+
+# No transition window for the old raw-secret signature, deliberately. These
+# cookies live _OAUTH_COOKIE_MAX_AGE (600 s), and only two callbacks read them:
+# Google sign-in (routes/auth.py) and calendar connect (routes/calendar_connect.py).
+# The only thing a grace period would save is a sign-in or calendar connect that
+# is mid-flight across the deploy; that user sees the usual "sign-in expired"
+# answer and clicks again. Accepting the session-signing key here for any
+# window would keep the cross-use this change removes.
+
+
+def _sign_b64(key: bytes, payload_b64: str) -> str:
+    sig = _hmac.new(key, payload_b64.encode(), hashlib.sha256).digest()
+    return base64.urlsafe_b64encode(sig).decode().rstrip("=")
+
+
+def _encode_oauth_cookie(payload: dict, *, key_label: bytes = OAUTH_STATE_KEY_LABEL) -> str:
+    """The signed state cookie for `payload`. `key_label` names the flow:
+    ``OAUTH_STATE_KEY_LABEL`` (sign-in) or ``CALENDAR_OAUTH_STATE_KEY_LABEL``;
+    the decode must name the same one."""
     raw = json.dumps(payload, separators=(",", ":")).encode()
     payload_b64 = base64.urlsafe_b64encode(raw).decode().rstrip("=")
     if SESSION_SECRET:
-        sig_bytes = _hmac.new(SESSION_SECRET.encode(), payload_b64.encode(), hashlib.sha256).digest()
-        sig_b64 = base64.urlsafe_b64encode(sig_bytes).decode().rstrip("=")
+        sig_b64 = _sign_b64(derived_key(key_label, secret=SESSION_SECRET), payload_b64)
         return f"{payload_b64}.{sig_b64}"
     # #174: the unsigned in-memory fallback is local-dev only. Outside local it
     # is a silent, insecure degradation (unsigned OAuth state) — fail closed.
@@ -241,7 +267,10 @@ def clear_oauth_cookie(response, *, secure: bool):
     return response
 
 
-def _decode_oauth_cookie(cookie_value: str | None) -> dict | None:
+def _decode_oauth_cookie(
+    cookie_value: str | None, *, key_label: bytes = OAUTH_STATE_KEY_LABEL
+) -> dict | None:
+    """The payload of a state cookie signed for `key_label`'s flow, or None."""
     if not cookie_value:
         return None
     if SESSION_SECRET:
@@ -251,9 +280,9 @@ def _decode_oauth_cookie(cookie_value: str | None) -> dict | None:
             payload_b64, sig_b64 = cookie_value.rsplit(".", 1)
         except ValueError:
             return None
-        expected = _hmac.new(SESSION_SECRET.encode(), payload_b64.encode(), hashlib.sha256).digest()
-        expected_b64 = base64.urlsafe_b64encode(expected).decode().rstrip("=")
-        if not _hmac.compare_digest(expected_b64, sig_b64):
+        if not _hmac.compare_digest(
+            _sign_b64(derived_key(key_label, secret=SESSION_SECRET), payload_b64), sig_b64
+        ):
             return None
         try:
             padded = payload_b64 + "=" * (-len(payload_b64) % 4)

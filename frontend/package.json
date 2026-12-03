@@ -92,6 +92,7 @@
     "wrangler": "^4.158.0"
   },
   "overrides": {
-    "katex": "$katex"
+    "katex": "$katex",
+    "ws": "^8.23.1"
   }
 }
