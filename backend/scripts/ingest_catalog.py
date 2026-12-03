@@ -12,6 +12,7 @@ Run from repo root:
 Resume-safe: already-ingested chunks are skipped via upsert on_conflict=id.
 """
 
+import argparse
 import hashlib
 import json
 import os
@@ -33,9 +34,12 @@ from services.encryption_canary import abort_unless_key_verified  # noqa: E402
 
 # ── Config ─────────────────────────────────────────────────────────────────────
 
-CATALOG_FILE  = Path(__file__).parent.parent / "data" / "bu_catalog_fall_2026.json"
+# The catalog's semester tag: `--semester-tag`, else CATALOG_SEMESTER_TAG, else
+# "fall_2026" (the default, so existing chunk rows and the file read are unchanged).
+DEFAULT_SEMESTER_TAG = "fall_2026"
 EMBED_MODEL   = "gemini-embedding-001"
-SEMESTER_TAG  = "fall_2026"
+SEMESTER_TAG  = os.getenv("CATALOG_SEMESTER_TAG", "").strip() or DEFAULT_SEMESTER_TAG
+CATALOG_FILE  = Path(__file__).parent.parent / "data" / f"bu_catalog_{SEMESTER_TAG}.json"
 BATCH_SIZE    = 50    # courses per Supabase upsert batch
 EMBED_BATCH   = 100   # texts per Gemini embed_content call
 RATE_DELAY    = 3.0   # 100 texts / 3s = ~2,000 texts/min (limit is 3,000/min)
@@ -108,6 +112,15 @@ def embed_batch(texts: list[str]) -> list[list[float]]:
 # ── Main ───────────────────────────────────────────────────────────────────────
 
 def main() -> None:
+    global SEMESTER_TAG, CATALOG_FILE
+    parser = argparse.ArgumentParser(description="Embed and upsert the BU catalog chunks.")
+    parser.add_argument(
+        "--semester-tag",
+        default=SEMESTER_TAG,
+        help="catalog semester tag; reads data/bu_catalog_<tag>.json (default: %(default)s)",
+    )
+    SEMESTER_TAG = parser.parse_args().semester_tag
+    CATALOG_FILE = CATALOG_FILE.with_name(f"bu_catalog_{SEMESTER_TAG}.json")
     # Abort unless ENCRYPTION_KEY opens this database's key canary
     # (services/encryption_canary.py): a wrong key writes unreadable rows.
     # Before the (billable) embedding pass, not just before the upsert.
