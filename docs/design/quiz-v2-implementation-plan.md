@@ -181,3 +181,15 @@ matched 1:1.
 
 **Phase 3 checkpoint:** stop and report. Then the §21.4 gate (the owner runs staging and live parts).
 
+## Phase 4 — separate follow-up PR (not part of this work)
+
+After `quiz_v2` is at 100%, a new branch from `main` and a new PR work through spec §18 top to bottom
+(one commit per row group): switch every dependent to v2, delete the old quiz code and journeys, mount
+v2 at `/api/quiz` with a one-release 301 shim, remove the `quiz_v2` flag and Exam Twin (Q8), archive the
+old tables, retire old docs, and make the §18 "Done means" grep clean. Before starting it, the owner
+answers whether `20261114010000_quiz_practice_retries.sql` was applied (§22).
+
+## Before starting
+
+- Close PR #846 with a link to the spec (§22) — the owner does this.
+- Record baseline test results on the untouched branch.
