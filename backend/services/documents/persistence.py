@@ -183,6 +183,17 @@ def _persist_document(
     never ran had nothing for a re-drive to work from. It is stripped from the
     returned row — `/upload/sync` hands that row to the client verbatim.
     Returns (document_id, full_row).
+
+    One live document holds a (user_id, request_id) key
+    (``documents_user_request_key``, 20261203100843). `_existing_doc_by_request_id`
+    is check-then-act, so two attempts of one request can both miss it; the
+    second insert is then refused (409, SQLSTATE 23505:
+    ``db.connection.is_unique_violation``). That error is raised from here
+    unchanged, once: it is not a missing column, so the loop below does not
+    retry it, and nothing after the insert (the XP award, `document.processed`)
+    runs. Each caller reads the saved row back with
+    `_existing_doc_by_request_id`, answers as the replay does, and skips its
+    own post-roll, which the attempt that saved the row runs.
     """
     now = datetime.now(timezone.utc).isoformat()
     concept_notes = [

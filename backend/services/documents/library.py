@@ -14,7 +14,8 @@ from typing import Any
 import httpx
 from starlette.concurrency import run_in_threadpool
 
-from db.connection import table
+from db.connection import is_unique_violation, table
+from db.scope import runs_as_service
 from services.academics import offering_course_id
 from services.document_indexing import requeue_document, schedule_document_index
 from services.encryption import bind, decrypt_if_present, decrypt_json
@@ -175,6 +176,18 @@ async def update_document_row(document_id: str, user_id: str, updates: dict) -> 
     return updated[0] if updated else {"id": document_id, **updates}
 
 
+@runs_as_service  # #115: documents.request_id is not in authenticated's column UPDATE grant
+async def _restore_without_request_id(document_id: str, user_id: str) -> None:
+    """Clear ``deleted_at`` and ``request_id`` together on one of
+    ``user_id``'s documents. Only for the collision ``restore_document``
+    describes; the caller has checked that the student owns the row, and the
+    ``user_id`` filter keeps this to that row anyway."""
+    await table("documents").aupdate(
+        {"deleted_at": None, "request_id": None},
+        filters={"id": f"eq.{document_id}", "user_id": f"eq.{user_id}"},
+    )
+
+
 async def restore_document(document_id: str, user_id: str) -> None:
     """Undo a soft delete: clear ``deleted_at`` and re-index.
 
@@ -187,11 +200,28 @@ async def restore_document(document_id: str, user_id: str) -> None:
 
     Never raises on the indexing half: the restore itself has happened by
     then, and the lifespan sweeper drains any row left pending.
+
+    One live document holds a (user_id, request_id) key
+    (``documents_user_request_key``), and a document in the Trash does not
+    hold its own. If the upload that made this document was retried while it
+    sat there, the retry saved a new document under the same X-Request-ID and
+    the key refuses this one coming back with it. The id is only that
+    upload's idempotency key, and the newer document is what a replay answers
+    with now, so the restored one gives it up.
     """
-    await table("documents").aupdate(
-        {"deleted_at": None},
-        filters={"id": f"eq.{document_id}", "user_id": f"eq.{user_id}"},
-    )
+    try:
+        await table("documents").aupdate(
+            {"deleted_at": None},
+            filters={"id": f"eq.{document_id}", "user_id": f"eq.{user_id}"},
+        )
+    except httpx.HTTPStatusError as exc:
+        if not is_unique_violation(exc):
+            raise
+        logger.info(
+            "restoring document %s without its request id: a newer upload holds the key",
+            document_id,
+        )
+        await _restore_without_request_id(document_id, user_id)
     try:
         # The index_* columns belong to document_indexing and are not granted
         # to `authenticated`, so the reset runs there, as the service role.

@@ -134,6 +134,28 @@ def _pg_code(r) -> Optional[str]:
     return None
 
 
+#: Postgres `unique_violation`.
+UNIQUE_VIOLATION = "23505"
+
+
+def is_unique_violation(exc: BaseException) -> bool:
+    """Whether a write failed on a UNIQUE or primary key (SQLSTATE 23505).
+
+    PostgREST answers 409 for a foreign-key violation (23503) as well, so the
+    status alone does not say "this row already exists"; only the body's
+    `code` does. A caller that treats a lost insert race as "the other request
+    won" tests the exception with this, the same way under the service role
+    and a user-scoped token, sync and async (both raise through
+    `_raise_for_status`, which passes a 409 on unchanged).
+    """
+    if not isinstance(exc, httpx.HTTPStatusError):
+        return False
+    response = getattr(exc, "response", None)
+    if response is None or response.status_code != 409:
+        return False
+    return _pg_code(response) == UNIQUE_VIOLATION
+
+
 def _maybe_shadow(name: str, url: str, params: dict, headers: Optional[dict],
                   timeout: Optional[float], rows, *, op: str = "select",
                   json_body=None) -> None:

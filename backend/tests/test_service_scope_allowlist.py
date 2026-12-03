@@ -119,6 +119,9 @@ ALLOWLIST: dict[tuple[str, str, str], str] = {
         "#116 document_uploads: drop a delivered outcome",
     ("services/document_jobs.py", "finish_inline", "runs_as_service"):
         "#116 document_uploads: record an inline run's outcome",
+    ("services/documents/library.py", "_restore_without_request_id", "runs_as_service"):
+        "Trash restore that collides on documents_user_request_key clears documents.request_id "
+        "(not granted to authenticated); caller checked ownership",
     ("services/documents_read.py", "saved_document", "runs_as_service"):
         "#116 reads back the uploader's own row the worker saved (select * incl. index columns)",
     ("services/email_service.py", "is_suppressed", "runs_as_service"): "email_suppressions/email_alert_suppressions",
