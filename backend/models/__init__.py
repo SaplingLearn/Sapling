@@ -1,6 +1,7 @@
 import re
+from datetime import date
 from typing import Annotated, Optional, Union, List, Literal
-from pydantic import BaseModel, Field, StringConstraints, field_validator, model_validator
+from pydantic import AfterValidator, BaseModel, Field, StringConstraints, field_validator, model_validator
 
 from services.email_shape import is_email_shape
 from services.quiz.config import QUIZ_MIN_QUESTIONS, QUIZ_MAX_QUESTIONS
@@ -208,12 +209,39 @@ class SubmitQuizBody(BaseModel):
 #: Assignments one save may carry (a syllabus lists far fewer).
 ASSIGNMENTS_PER_SAVE_MAX = 500
 
+#: assignments.assignment_type is CHECK-constrained to these. The same six are
+#: `services/assignment_types.ASSIGNMENT_TYPES` (the write-side guard for rows
+#: no request model saw); tests/test_assignment_types.py pins the two together.
+AssignmentType = Literal["homework", "exam", "reading", "project", "quiz", "other"]
+
+_ISO_DAY = re.compile(r"\d{4}-\d{2}-\d{2}(?:[T ].*)?")
+
+
+def iso_day(value: str) -> str:
+    """A due date as the DATE column stores it: ``YYYY-MM-DD``, the day of an
+    ISO date or datetime. Blank stays blank (each caller decides what no date
+    means). Anything else raises, so the request is a 422 rather than a
+    Postgres date error on the write."""
+    text = value.strip()
+    if not text:
+        return ""
+    if not _ISO_DAY.fullmatch(text):
+        raise ValueError("must be an ISO date (YYYY-MM-DD)")
+    try:
+        return date.fromisoformat(text[:10]).isoformat()
+    except ValueError:
+        raise ValueError("must be a real calendar date (YYYY-MM-DD)") from None
+
+
+#: A client-sent `assignments.due_date`, normalised by `iso_day`.
+IsoDay = Annotated[str, Field(max_length=64), AfterValidator(iso_day)]
+
 
 class AssignmentItem(BaseModel):
     title: str = Field(max_length=500)
     course_id: Id = ""  # Changed from course_name to course_id
-    due_date: str = Field(max_length=64)
-    assignment_type: str = Field(default="other", max_length=64)
+    due_date: IsoDay  # "" = no date: the save drops the row uncounted
+    assignment_type: AssignmentType = "other"
     notes: Optional[str] = Field(default=None, max_length=LONG_TEXT_MAX)
 
 
@@ -244,8 +272,8 @@ class UpdateCalendarAssignmentBody(BaseModel):
     Omitted fields are left alone; ``due_date: ""`` clears the date."""
     user_id: Optional[Id] = None
     title: Optional[str] = Field(default=None, max_length=500)
-    due_date: Optional[str] = Field(default=None, max_length=64)
-    assignment_type: Optional[str] = Field(default=None, max_length=64)
+    due_date: Optional[IsoDay] = None
+    assignment_type: Optional[AssignmentType] = None
 
 
 # ── Graph (Courses) ─────────────────────────────────────────────────────────
@@ -793,7 +821,7 @@ class UpdateCosmeticBody(BaseModel):
 # Enrollment / gradebook key on the abstract course_id + an optional `semester`
 # (a term label, e.g. "Spring 2026"; default = current term). The route maps
 # (course_id, semester) -> the user's enrollment via services.academics.
-AssignmentType = Literal["homework", "exam", "reading", "project", "quiz", "other"]
+# `AssignmentType` is defined with the calendar bodies above.
 
 
 class CategoryItem(BaseModel):
@@ -884,6 +912,28 @@ class SyllabusApplyBody(BaseModel):
     doc_id: Id
     categories: list[CategoryItem] = Field(max_length=100)
     assignments: list[dict] = Field(max_length=ASSIGNMENTS_PER_SAVE_MAX)            # uses the same shape as syllabus extraction
+
+    @field_validator("assignments")
+    @classmethod
+    def _due_dates_are_days(cls, v: list[dict]) -> list[dict]:
+        """The review step lets the student edit each date, and the rows go
+        into a DATE column after the categories were already replaced: a date
+        Postgres would refuse is a 422 here. Blank means no date. (An
+        out-of-list `assignment_type` is the extraction's, not the student's:
+        the write coerces it, `services/assignment_types.py`.)"""
+        out = []
+        for i, item in enumerate(v):
+            due = item.get("due_date")
+            if due is not None:
+                if not isinstance(due, str) or len(due) > 64:
+                    raise ValueError(f"assignments[{i}].due_date must be an ISO date (YYYY-MM-DD)")
+                try:
+                    due = iso_day(due) or None
+                except ValueError as e:
+                    raise ValueError(f"assignments[{i}].due_date {e}") from None
+                item = {**item, "due_date": due}
+            out.append(item)
+        return out
 
 
 # ── Newsletter & Allowlist (Admin) ──────────────────────────────────────────
