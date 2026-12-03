@@ -369,3 +369,88 @@ def test_aud_p5_09_a_huge_content_stream_is_not_walked_in_the_calling_process(mo
     pdf = _pdf_with_content(_PDF_LINE * (32 * 1024 * 1024 // len(_PDF_LINE)))
     assert len(pdf) < 200_000
     assert _text_walks_in_this_process(pdf, monkeypatch) == 0
+
+
+# ── AUD-P5-10: the PDF bomb pre-flight never returns on CPython 3.13 ──────────
+#
+# pdf_safety._flate leaves its inner loop only when `unconsumed_tail` is empty.
+# On CPython 3.13 (the Dockerfile's and CI's Python) a Decompress object that
+# has hit a max_length limit once keeps handing back the bytes after the end
+# of the zlib data as `unconsumed_tail`, with no output, for ever. Every PDF
+# writer puts an end-of-line between the data and `endstream`, so any Flate
+# stream that inflates past 1 MiB (the loop's max_length) is enough.
+
+_PDF_PATH_OP = b"0 0 m 600 700 l 10 700 l 600 10 l S\n"
+
+
+def _runtime_keeps_the_tail_after_the_stream_ends() -> bool:
+    """Whether this interpreter's zlib shows the 3.13 behaviour (3.14 does not)."""
+    import zlib
+
+    d = zlib.decompressobj()
+    d.decompress(zlib.compress(b"a" * (3 << 20), 9) + b"\n", 1 << 20)
+    for _ in range(8):
+        if not d.unconsumed_tail:
+            return False
+        d.decompress(d.unconsumed_tail, 1 << 20)
+    return bool(d.unconsumed_tail)
+
+
+def test_aud_p5_10_control_a_small_stream_passes_the_preflight():
+    from services.pdf_safety import check_pdf_streams
+
+    check_pdf_streams(_pdf_with_content(_PDF_PATH_OP * 100))
+
+
+@pytest.mark.xfail(strict=True, reason="AUD-P5-10: pdf_safety._flate loops for ever once the decompressor reports leftover input after the stream's end")
+def test_aud_p5_10_the_inflate_loop_stops_when_the_stream_has_ended(monkeypatch):
+    from services import pdf_safety
+
+    class _EndedWithLeftover:
+        """What CPython 3.13's Decompress looks like after a stream that hit
+        max_length once and is followed by one more byte."""
+
+        eof = True
+        unconsumed_tail = b"\n"
+        unused_data = b"\n"
+
+        def __init__(self):
+            self.calls = 0
+
+        def decompress(self, data, max_length=0):
+            self.calls += 1
+            if self.calls == 1:
+                return b"x" * 16
+            assert self.calls < 50, "still calling decompress 50 times after the stream ended"
+            return b""
+
+    class _Zlib:
+        error = pdf_safety.zlib.error
+
+        @staticmethod
+        def decompressobj():
+            return _EndedWithLeftover()
+
+    monkeypatch.setattr(pdf_safety, "zlib", _Zlib)
+    assert b"".join(pdf_safety._flate(iter([b"compressed"]))) == b"x" * 16
+
+
+@pytest.mark.xfail(
+    condition=_runtime_keeps_the_tail_after_the_stream_ends(), strict=True,
+    reason="AUD-P5-10: on this Python, check_pdf_streams never returns for a 7 KB PDF whose stream inflates to 2 MB")
+def test_aud_p5_10_the_preflight_returns_for_a_two_megabyte_stream():
+    import os
+    import subprocess
+    import sys
+
+    pdf = _pdf_with_content(_PDF_PATH_OP * (2 * 1024 * 1024 // len(_PDF_PATH_OP)))
+    assert len(pdf) < 10_000
+    code = ("import sys; from services.pdf_safety import check_pdf_streams; "
+            "check_pdf_streams(sys.stdin.buffer.read()); print('returned')")
+    backend = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    try:
+        done = subprocess.run([sys.executable, "-c", code], input=pdf, capture_output=True,
+                              cwd=backend, timeout=8, check=False)
+    except subprocess.TimeoutExpired:
+        pytest.fail("check_pdf_streams was still running after 8 s")
+    assert done.stdout.strip() == b"returned", done.stderr[-300:]
