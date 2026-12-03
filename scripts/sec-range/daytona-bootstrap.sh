@@ -33,7 +33,10 @@ SUDO=""
 [ "$(id -u)" -ne 0 ] && command -v sudo >/dev/null 2>&1 && SUDO="sudo"
 BIN="$HOME/.local/bin"
 mkdir -p "$BIN"
-export PATH="$BIN:$PATH"
+# /usr/sbin: Debian keeps dockerd there and leaves it off a non-root user's
+# PATH, so `command -v dockerd` missed the daemon apt had just installed and
+# the first Daytona boot stopped at "no Docker daemon" (audit 12-03, phase 4).
+export PATH="$BIN:$PATH:/usr/sbin:/sbin"
 
 step() { echo; echo "▶ $*"; }
 
