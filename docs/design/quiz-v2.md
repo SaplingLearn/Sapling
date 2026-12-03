@@ -818,3 +818,34 @@ level-up toast.
 have no XP rule of their own; they matter only through the evidence they produce. An excluded item
 (§8.2) moves neither mastery nor XP and the feedback says why.
 
+### 9.5 Stopwatch and time
+
+Client counts; server stores. Paused when the tab is hidden, the stopwatch is paused, or the leave
+dialog is open. Server clamps `time_ms` per item to `[0, 30 min]` and session elapsed to the sum.
+Time does **not** affect mastery directly. It feeds the loop's genuine-attempt timing only as a signal for help-abuse reporting (A133), never as a weight.
+
+### 9.6 Resume
+
+`GET /resume` returns sessions `in_progress`/`retry`/`abandoned` < 7 days old. Answered items keep their
+responses; the student lands on the first unanswered item with the stopwatch restored.
+
+---
+
+## 10. Frontend (Phase 3)
+
+### 10.1 Structure
+
+`frontend/src/components/quizV2/` with `QuizV2Root` (route `/quiz` when the flag is on), screens
+`Setup/`, `Preview/`, `Loading/`, `Question/`, `Retry/`, `Summary/`, and `types/` — one component per
+question type with a shared contract:
+
+```ts
+type TypeProps<P, A> = { payload: P; answer: A | null; onChange(a: A): void;
+  feedback: Feedback | null; disabled: boolean };
+// plus answered(a): boolean — drives the Check button
+```
+
+State machine in `lib/quizV2/machine.ts` (XState-style reducer like today's `lib/quiz/machine.ts`):
+`preview → generating → question(answering|checking|feedback) → retryIntro → retry → summary`, with
+`error` and `leaving` overlays.
+
