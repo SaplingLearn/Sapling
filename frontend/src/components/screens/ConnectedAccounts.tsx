@@ -1,7 +1,8 @@
 "use client";
 import React from "react";
-import Link from "next/link";
 import { TopBar } from "@/components/TopBar";
+import { FullHeightScreen } from "@/components/FullHeightScreen";
+import { SettingsNav } from "@/components/settings/SettingsNav";
 import { useUser } from "@/context/UserContext";
 import { useToast } from "@/components/ToastProvider";
 import { GradescopeSyncModal } from "@/components/Gradebook/GradescopeSyncModal";
@@ -25,7 +26,7 @@ import { cn } from "@/lib/cn";
  * <ProviderCard /> entries.
  */
 export function ConnectedAccounts() {
-  const { userId, userReady } = useUser();
+  const { userId, userReady, signOut } = useUser();
   const toast = useToast();
 
   const [status, setStatus] = React.useState<GradescopeStatus | null>(null);
@@ -72,28 +73,23 @@ export function ConnectedAccounts() {
 
   if (!userReady || !userId) return null;
 
+  const handleSignOut = async () => {
+    await signOut();
+    window.location.href = "/";
+  };
+
   return (
-    <>
-      <TopBar
-        breadcrumb={
-          <Link href="/settings" className="text-text-dim no-underline">
-            ← Settings
-          </Link>
-        }
-        title="Connected accounts"
-      />
-      <main
-        className="p-(--pad-xl) max-w-225 my-0 mx-auto"
-      >
-        <header className="mb-8">
-          <h1
-            className="font-display font-medium text-[length:clamp(28px,_3.6vw,_40px)] leading-[1.05] tracking-[-0.02em] text-text mt-0 mx-0 mb-2.5"
-          >
-            Connected accounts
-          </h1>
-          <p
-            className="font-serif text-[15px] leading-[1.6] text-text-dim m-0 max-w-160"
-          >
+    <FullHeightScreen>
+      <TopBar title="Settings" />
+      {/* The same frame as /settings: the section list beside the content,
+          so Connected accounts reads as one more section of that page. */}
+      <div className="flex flex-col md:flex-row flex-1 min-h-0">
+        <SettingsNav active="connections" onSignOut={handleSignOut} />
+        <div className="flex-1 min-w-0 py-6 px-5 md:px-8 overflow-y-auto">
+        <div className="max-w-180">
+        <header className="mb-6">
+          <h2 className="h-serif text-2xl m-0">Connected accounts</h2>
+          <p className="text-sm text-text-dim mt-1 mb-0 max-w-160">
             Link the platforms you already use so Sapling can pull grades,
             assignments, and deadlines into one place. Credentials are
             encrypted at rest; you can disconnect anytime.
@@ -109,7 +105,9 @@ export function ConnectedAccounts() {
           onReconnect={() => { setReconnect(true); setConnectOpen(true); }}
           onDisconnect={onDisconnect}
         />
-      </main>
+        </div>
+        </div>
+      </div>
 
       <GradescopeSyncModal
         open={connectOpen}
@@ -120,7 +118,7 @@ export function ConnectedAccounts() {
           refresh();
         }}
       />
-    </>
+    </FullHeightScreen>
   );
 }
 

@@ -293,6 +293,73 @@ class TestUpdateProfile:
         assert "bio" in captured[0]["payload"]
         assert captured[0]["payload"]["bio"] != "Updated bio"
 
+    @staticmethod
+    def _capturing_tables(captured):
+        user_row = {"id": USER_ID, "email": None, "streak_count": 0, "created_at": "2025-01-01"}
+
+        def table_side_effect(name):
+            m = MagicMock()
+            if name == "users":
+                m.select.return_value = [user_row]
+            elif name == "user_profiles":
+                m.select.return_value = [{"user_id": USER_ID, "name": "Test"}]
+                m.update.side_effect = lambda payload, filters: captured.append(payload) or [{}]
+            elif name == "user_settings":
+                m.select.return_value = [{"user_id": USER_ID}]
+            else:
+                m.select.return_value = []
+            return m
+
+        return table_side_effect
+
+    def test_display_name_is_saved_as_the_profile_name(self):
+        """The Settings page's "Display name" field sends `display_name`. The
+        body had no such field, so the route answered 200 and saved nothing."""
+        from services.encryption import bind, decrypt_if_present
+
+        captured: list = []
+        with _mock_self(), patch_profile_table(side_effect=self._capturing_tables(captured)):
+            r = client.patch(f"/api/profile/{USER_ID}", json={"display_name": "  Ada   Byron King \n"})
+
+        assert r.status_code == 200
+        assert len(captured) == 1
+        stored = {
+            c: decrypt_if_present(captured[0][c], bind=bind("user_profiles", c, USER_ID))
+            for c in ("name", "first_name", "last_name")
+        }
+        # One line, single spaces; the first and last name follow the new name.
+        assert stored == {"name": "Ada Byron King", "first_name": "Ada", "last_name": "Byron King"}
+        # 🔒 columns: never the plaintext.
+        assert "Ada" not in "".join(captured[0].values())
+
+    def test_a_one_word_display_name_has_an_empty_last_name(self):
+        from services.encryption import bind, decrypt_if_present
+
+        captured: list = []
+        with _mock_self(), patch_profile_table(side_effect=self._capturing_tables(captured)):
+            r = client.patch(f"/api/profile/{USER_ID}", json={"display_name": "Ada"})
+
+        assert r.status_code == 200
+        assert decrypt_if_present(
+            captured[0]["last_name"], bind=bind("user_profiles", "last_name", USER_ID)) == ""
+
+    @pytest.mark.parametrize("bad", ["", "   ", "x" * 162])
+    def test_an_empty_or_overlong_display_name_is_refused(self, bad):
+        captured: list = []
+        with _mock_self(), patch_profile_table(side_effect=self._capturing_tables(captured)):
+            r = client.patch(f"/api/profile/{USER_ID}", json={"display_name": bad})
+
+        assert r.status_code == 422
+        assert captured == []
+
+    def test_a_patch_without_display_name_leaves_the_name_alone(self):
+        captured: list = []
+        with _mock_self(), patch_profile_table(side_effect=self._capturing_tables(captured)):
+            r = client.patch(f"/api/profile/{USER_ID}", json={"bio": "A line"})
+
+        assert r.status_code == 200
+        assert set(captured[0]) == {"bio"}
+
     def test_rejects_an_unbounded_bio(self):
         """bio/location/website were unbounded and are rendered cross-user."""
         with _mock_self():

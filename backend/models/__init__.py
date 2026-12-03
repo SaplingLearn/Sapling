@@ -500,10 +500,22 @@ class OnboardingBody(BaseModel):
 
 # ── Profile & Settings ───────────────────────────────────────────────────────
 
+#: A full name as onboarding can store it: an 80-character first name, a
+#: space, an 80-character last name.
+DISPLAY_NAME_MAX = 161
+
+
 class UpdateProfileBody(BaseModel):
-    # Profile fields now live on user_profiles (see migration 0024). `display_name`
-    # was a user_settings duplicate of the profile `name` and was dropped; profile
-    # name is set during onboarding / OAuth, not via this patch body.
+    # Profile fields live on user_profiles (see migration 0024).
+    #
+    # `display_name` is the profile `name`: the Settings page's "Display name"
+    # field sends it. It was dropped from this body with the user_settings
+    # duplicate, and since an unknown field is ignored the page kept answering
+    # 200 while saving nothing. A name is required, so "" is a 422, never a
+    # cleared name.
+    display_name: Optional[
+        Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=DISPLAY_NAME_MAX)]
+    ] = None
     username: Optional[str] = Field(default=None, max_length=64)
     bio: Optional[str] = Field(default=None, max_length=BIO_MAX)
     location: Optional[ShortText] = None
@@ -513,6 +525,13 @@ class UpdateProfileBody(BaseModel):
     @classmethod
     def _http_website_only(cls, v: Optional[str]) -> Optional[str]:
         return None if v is None else normalise_website(v)
+
+    @field_validator("display_name")
+    @classmethod
+    def _one_line_name(cls, v: Optional[str]) -> Optional[str]:
+        # One space between words, no line breaks or tabs: the name is shown
+        # on one line everywhere.
+        return None if v is None else " ".join(v.split())
 
 
 PROFILE_WEBSITE_MAX = 512

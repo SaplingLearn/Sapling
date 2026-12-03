@@ -1,4 +1,9 @@
-# Sapling
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="frontend/public/sapling-word-icon-white.png">
+    <img src="frontend/public/sapling-word-icon.png" alt="Sapling" width="300">
+  </picture>
+</h1>
 
 An AI study companion that builds a live knowledge graph of what you know as you learn.
 
