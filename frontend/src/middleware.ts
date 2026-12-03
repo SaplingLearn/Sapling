@@ -84,11 +84,11 @@ type MeAnswer =
  * A 5xx, a 429, a timeout, a network error or an unreadable body says nothing
  * about the session: `unknown`.
  */
-async function readMe(token: string, userId: string): Promise<MeAnswer> {
+async function readMe(token: string, userId: string, timeoutMs = 3000): Promise<MeAnswer> {
   let res: Response
   try {
     const controller = new AbortController()
-    const timeout = setTimeout(() => controller.abort(), 3000)
+    const timeout = setTimeout(() => controller.abort(), timeoutMs)
     try {
       res = await fetch(
         `${API_URL}/api/auth/me?user_id=${encodeURIComponent(userId)}`,
@@ -156,17 +156,28 @@ async function renewIfDue(
  * session it already holds. Everything else sees the landing, untouched:
  * no cookie (no backend call at all), a session that doesn't verify or that
  * /me can't confirm, an unapproved account (/pending's "Back to home" leads
- * here; sending it back to /pending would trap it), and a `?error=` landing,
- * whose sign-in box must open to say what went wrong.
+ * here; sending it back to /pending would trap it), a `?error=` landing,
+ * whose sign-in box must open to say what went wrong, and a `?signin=` one,
+ * which asks for the box: Onboarding sends a student there when its own page
+ * believes it is signed out, and redirecting back would bounce between the two.
+ *
+ * The landing waits on /me only briefly (LANDING_ME_TIMEOUT_MS): a slow
+ * backend shows the landing, with its "Open app", rather than holding it.
+ * A worker wired to the wrong environment makes no call at all (the shell
+ * path's `env_misconfig` check, without the error page).
  */
+const LANDING_ME_TIMEOUT_MS = 1000
+
 async function landingForSignedIn(request: NextRequest): Promise<NextResponse> {
-  if (request.nextUrl.searchParams.has('error') || !API_URL) return NextResponse.next()
+  const params = request.nextUrl.searchParams
+  if (params.has('error') || params.has('signin') || !API_URL) return NextResponse.next()
+  if (detectHostConfigMismatch(request.nextUrl.hostname, API_URL)) return NextResponse.next()
   const presented = readSessionCookie(request)
   if (!presented) return NextResponse.next()
   const session = await verifySession(presented.token, { legacyCookie: presented.legacy })
   if (!session) return NextResponse.next()
   const checkedAt = Date.now() / 1000
-  const me = await readMe(presented.token, session.userId)
+  const me = await readMe(presented.token, session.userId, LANDING_ME_TIMEOUT_MS)
   if (me.kind !== 'ok') return NextResponse.next()
   const completed = me.data?.is_approved === true ? me.data.onboarding_completed : undefined
   const response =
