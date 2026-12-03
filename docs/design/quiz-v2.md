@@ -196,3 +196,52 @@ total_after int, cause text CHECK in ('quiz_answer','sync','baseline'), source_i
 not null default 0` (= latest `total_after`). Per-user table: added to wipe, bundle (recomputed on import
 like `total_xp`) and purge. RLS: students SELECT own rows; writes are service-only (like `xp_events`).
 
+### 3.7 Migrations
+
+One file per concern, UTC-prefixed, append-only (`db/migrations/README.md`):
+`…_quiz_v2_sessions.sql`, `…_quiz_v2_items_responses.sql`, `…_quiz_v2_events.sql`,
+`…_quiz_v2_sources.sql`, `…_chunk_profiles.sql`, `…_mastery_events_quiz_surface.sql` (the two journal columns, §19.4),
+`…_mastery_xp.sql` (§3.6b table + `users.mastery_xp`), `…_quiz_v2_flag.sql` (registers `quiz_v2` and `mastery_xp`). Each with RLS + grants per
+`20261108094129_rls_policies.sql` conventions.
+
+---
+
+## 4. Question types
+
+26 keys. "Recommended" is the stopwatch hint per item (sum = session budget; already in the
+simulation's `AIM`). "Grader": **D** deterministic server code, **AI** rubric grader agent (§5.3),
+**D+AI** deterministic parts plus an AI-graded text part.
+
+| # | key | name in UI | group | recommended | grader | partial credit |
+|---|---|---|---|---|---|---|
+| 1 | `mc` | Multiple choice | Recall | 45 s | D | multi-select only |
+| 2 | `tf` | True or false | Recall | 30 s | D | no |
+| 3 | `fill` | Fill the gap | Recall | 45 s | D (AI fallback) | per blank |
+| 4 | `short` | Short answer | Recall | 75 s | D, then AI | AI |
+| 5 | `data` | Data & graphs | Exam-style | 90 s | D | per part |
+| 6 | `passage` | Passage & sources | Exam-style | 210 s | D | per part |
+| 7 | `design` | Design a study | Exam-style | 120 s | D | per role |
+| 8 | `scenario` | New scenario | Exam-style | 120 s | AI | rubric |
+| 9 | `why` | Answer + reason | Exam-style | 75 s | D | answer right, reason wrong = 0.5 |
+| 10 | `case` | Case study | Exam-style | 180 s | D (+AI if a part is written) | per part |
+| 11 | `explain` | Explain | Concepts | 150 s | AI | rubric |
+| 12 | `connect` | Connect | Concepts | 75 s | D | per pair |
+| 13 | `compare` | Compare | Concepts | 105 s | D (cells from options) / AI (free cells) | per cell |
+| 14 | `flaw` | Spot the flaw | Concepts | 75 s | D (line) + AI (fix) | line right, fix wrong = 0.5 |
+| 15 | `dialogue` | Dialogue | Concepts | 150 s | AI | rubric |
+| 16 | `label` | Label | Visual | 75 s | D | per label |
+| 17 | `sequence` | Sequence (incl. rank variant) | Visual | 60 s | D | Kendall-based |
+| 18 | `sketch` | Sketch | Visual | 75 s | D (key points) | per key point |
+| 19 | `sort` | Sort | Visual | 75 s | D | per item |
+| 20 | `highlight` | Highlight | Visual | 60 s | D | F1 over spans |
+| 21 | `position` | Position | Visual | 60 s | D | order + tolerance |
+| 22 | `calc` | Calculate | Calculate & apply | 105 s | D | unit wrong = 0.5 |
+| 23 | `steps` | Worked problem | Calculate & apply | 150 s | D | per step |
+| 24 | `manip` | Manipulate | Calculate & apply | 60 s | D | no |
+| 25 | `predict` | Predict & reveal | Calculate & apply | 60 s | D | no |
+| 26 | `build` | Build | Calculate & apply | 60 s | D | no (exact sequence) |
+
+Variants (not separate types): `mc.single`, `mc.multi` ("Select all that apply"), MC/TF worded as a
+calculation when the Calculation preset is on; `sequence.time` and `sequence.rank` (rank = order by
+amount, e.g. "most variation first"); `fill` single or multi-blank.
+
