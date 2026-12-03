@@ -61,8 +61,71 @@ function onboardingGate(request: NextRequest, completed: unknown): NextResponse 
   return null
 }
 
+type MeAnswer =
+  | { kind: 'dead' }
+  | { kind: 'unknown' }
+  | { kind: 'ok'; data: { is_approved?: unknown; onboarding_completed?: unknown } }
+
+/**
+ * GET /api/auth/me for this session. #756: only a DEFINITIVE answer about the
+ * session is `dead` — 401 (no live session: expired, deleted account) or 404
+ * (no user row), the same two statuses UserContext treats as a dead identity.
+ * A 5xx, a 429, a timeout, a network error or an unreadable body says nothing
+ * about the session: `unknown`.
+ */
+async function readMe(token: string, userId: string): Promise<MeAnswer> {
+  let res: Response
+  try {
+    const controller = new AbortController()
+    const timeout = setTimeout(() => controller.abort(), 3000)
+    try {
+      res = await fetch(
+        `${API_URL}/api/auth/me?user_id=${encodeURIComponent(userId)}`,
+        { signal: controller.signal, headers: { Cookie: backendSessionCookieHeader(token) } },
+      )
+    } finally {
+      clearTimeout(timeout)
+    }
+  } catch {
+    return { kind: 'unknown' }
+  }
+  if (res.status === 401 || res.status === 404) return { kind: 'dead' }
+  if (!res.ok) return { kind: 'unknown' }
+  try {
+    return { kind: 'ok', data: await res.json() }
+  } catch {
+    return { kind: 'unknown' }
+  }
+}
+
+/**
+ * The landing (`/`) for a visitor who is already signed in: an approved
+ * account goes straight into the app — /dashboard, or /onboarding if it has
+ * not finished onboarding — instead of being shown a Sign In button for a
+ * session it already holds. Everything else sees the landing, untouched:
+ * no cookie (no backend call at all), a session that doesn't verify or that
+ * /me can't confirm, an unapproved account (/pending's "Back to home" leads
+ * here; sending it back to /pending would trap it), and a `?error=` landing,
+ * whose sign-in box must open to say what went wrong.
+ */
+async function landingForSignedIn(request: NextRequest): Promise<NextResponse> {
+  if (request.nextUrl.searchParams.has('error') || !API_URL) return NextResponse.next()
+  const presented = readSessionCookie(request)
+  if (!presented) return NextResponse.next()
+  const session = await verifySession(presented.token, { legacyCookie: presented.legacy })
+  if (!session) return NextResponse.next()
+  const me = await readMe(presented.token, session.userId)
+  if (me.kind !== 'ok' || me.data?.is_approved !== true) return NextResponse.next()
+  const completed = me.data.onboarding_completed
+  if (completed === true) return NextResponse.redirect(new URL('/dashboard', request.url))
+  if (completed === false) return NextResponse.redirect(new URL('/onboarding', request.url))
+  return NextResponse.next()
+}
+
 export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl
+
+  if (pathname === '/') return landingForSignedIn(request)
 
   const isProtected = isAppShellRoute(pathname) || isOnboardingRoute(pathname)
   if (!isProtected) return NextResponse.next()
@@ -94,35 +157,14 @@ export async function middleware(request: NextRequest) {
   if (!session) return redirectToSignin(request, 'session_expired')
 
   if (!API_URL) return redirectToSignin(request, 'google_not_configured')
-  // #756: only a DEFINITIVE answer about the session ends it here — 401 (no
-  // live session: expired, deleted account) or 404 (no user row), the same
-  // two statuses UserContext treats as a dead identity. A 5xx, a 429, a
-  // timeout or a network error says nothing about the session, so the
-  // request goes through: the backend guard still enforces on every API call,
-  // and a backend blip no longer bounces a signed-in student to the landing.
-  let res: Response
-  try {
-    const controller = new AbortController()
-    const timeout = setTimeout(() => controller.abort(), 3000)
-    try {
-      res = await fetch(
-        `${API_URL}/api/auth/me?user_id=${encodeURIComponent(session.userId)}`,
-        { signal: controller.signal, headers: { Cookie: backendSessionCookieHeader(token) } },
-      )
-    } finally {
-      clearTimeout(timeout)
-    }
-  } catch {
-    return NextResponse.next()
-  }
-  if (res.status === 401 || res.status === 404) return redirectToSignin(request, 'session_expired')
-  if (!res.ok) return NextResponse.next()
-  let data: { is_approved?: unknown; onboarding_completed?: unknown }
-  try {
-    data = await res.json()
-  } catch {
-    return NextResponse.next()
-  }
+  // #756: only a definitive /me answer ends the session here; an `unknown`
+  // one lets the request through: the backend guard still enforces on every
+  // API call, and a backend blip no longer bounces a signed-in student to the
+  // landing.
+  const me = await readMe(token, session.userId)
+  if (me.kind === 'dead') return redirectToSignin(request, 'session_expired')
+  if (me.kind === 'unknown') return NextResponse.next()
+  const data = me.data
   if (data?.is_approved !== true) return NextResponse.redirect(new URL('/pending', request.url))
 
   return onboardingGate(request, data.onboarding_completed) ?? NextResponse.next()
@@ -130,6 +172,7 @@ export async function middleware(request: NextRequest) {
 
 export const config = {
   matcher: [
+    '/',
     '/dashboard/:path*', '/learn/:path*', '/quiz/:path*', '/study/:path*',
     '/flashcards/:path*',
     '/library/:path*',

@@ -28,10 +28,22 @@ describe('middleware — /profile gating (#189)', () => {
     expect(config.matcher).toContain('/profile/:path*');
   });
 
-  it('config.matcher (a static literal Next requires) covers exactly SHELL_PREFIXES plus /onboarding', () => {
+  it('config.matcher (a static literal Next requires) covers exactly the landing, SHELL_PREFIXES and /onboarding', () => {
     expect([...config.matcher].sort()).toEqual(
-      [...SHELL_PREFIXES, ONBOARDING_PREFIX].map((p) => `${p}/:path*`).sort(),
+      ['/', ...[...SHELL_PREFIXES, ONBOARDING_PREFIX].map((p) => `${p}/:path*`)].sort(),
     );
+  });
+
+  it('shows a signed-out visitor the landing, with no backend call', async () => {
+    const fetchSpy = vi.fn();
+    vi.stubGlobal('fetch', fetchSpy);
+    try {
+      const res = await middleware(req('/'));
+      expect(res.headers.get('location')).toBeNull();
+      expect(fetchSpy).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('sends a signed-out visitor to /onboarding through sign-in', async () => {
@@ -265,6 +277,48 @@ describe('middleware — only a definitive /me answer ends the session (#756)', 
   it('acts only on a definite answer: no onboarding field lets the request through', async () => {
     expect(pathOf(await run(json(200, { is_approved: true })))).toBeNull();
     expect(pathOf(await run(json(200, { is_approved: true }), '/onboarding'))).toBeNull();
+  });
+
+  // The landing sends a signed-in visitor into the app instead of offering a
+  // sign-in they don't need.
+  it('sends an onboarded account from the landing to the dashboard', async () => {
+    const res = await run(json(200, { is_approved: true, onboarding_completed: true }), '/');
+    expect(pathOf(res)).toBe('/dashboard');
+  });
+
+  it('sends an account that has not finished onboarding from the landing to /onboarding', async () => {
+    const res = await run(json(200, { is_approved: true, onboarding_completed: false }), '/');
+    expect(pathOf(res)).toBe('/onboarding');
+  });
+
+  it('leaves an unapproved account on the landing (/pending links back to it)', async () => {
+    expect(pathOf(await run(json(200, { is_approved: false, onboarding_completed: false }), '/'))).toBeNull();
+  });
+
+  it.each([401, 404, 500, 503])('a %s from /me leaves the landing alone (no session_expired loop)', async (status) => {
+    expect((await run(json(status), '/')).headers.get('location')).toBeNull();
+  });
+
+  it('a /me timeout leaves the landing alone', async () => {
+    expect((await run(new DOMException('aborted', 'AbortError'), '/')).headers.get('location')).toBeNull();
+  });
+
+  it('a landing with no onboarding answer stays', async () => {
+    expect(pathOf(await run(json(200, { is_approved: true }), '/'))).toBeNull();
+  });
+
+  it('a ?error= landing stays, so its sign-in box can say what went wrong', async () => {
+    const res = await run(json(200, { is_approved: true, onboarding_completed: true }), '/?error=account_deleted');
+    expect(res.headers.get('location')).toBeNull();
+  });
+
+  it('a landing visit with a session that does not verify makes no backend call', async () => {
+    const { mw } = await load();
+    const fetchSpy = vi.fn();
+    vi.stubGlobal('fetch', fetchSpy);
+    const res = await mw(new NextRequest(`${LOCAL}/`, { headers: { cookie: 'sapling_session=garbage.sig' } }));
+    expect(res.headers.get('location')).toBeNull();
+    expect(fetchSpy).not.toHaveBeenCalled();
   });
 
   it('a /me blip on /onboarding lets the request through (#756)', async () => {
