@@ -1262,3 +1262,29 @@ recorded as an A-row approved by the owner.
 
 ---
 
+## 21. Checking and testing the learning-system changes (required before rollout)
+
+The owner approved the spec; the **learning-system changes it makes (§19.4 Q1–Q9, the evidence
+mapping §8.2, gates/hints/adaptivity §19.3) must be proven correct before any student sees them**.
+The loop's own warning applies: a wrong number crashes nothing — it silently gives or withholds credit
+or leaks an answer (`docs/learning-loop/contributing.md`). So every change follows that checklist, and
+the quiz adds the checks below.
+
+### 21.1 Per change (in the same commit as the change)
+
+| change | must be tested by |
+|---|---|
+| Q1 `part_of` weight | `evidence_weight` table test: 1, 2, 3, 4, 6 parts; combined with assisted / recheck / low confidence / multi-concept; floor at 1/4; caller-passed weight still replaced |
+| Q2 `near` flag | correct-at-half-weight; never applied to a wrong answer; never on non-structured types (validator refuses) |
+| Q3 journal columns | migration replay on real Postgres; `apply_graph_update` writes them; journal still append-only; no student text (invariant 14 scan) |
+| Q4 quiz hints | for every type fixture: hint text never contains the key, final answer or stem run (`leak.detect_leak` on all three hints); help ledger records rungs; correct after a hint is assisted (half weight, FSRS Hard) |
+| Q5 retry isomorphs | an isomorph has a different `question_hash` and an unfamiliar surface; a revealed item is never evidence; retry answers are evidence only when the isomorph is gate-verified |
+| Q6 format profile | pure module in the invariant suite's PURE_MODULES; learner brief stays under `LEARNER_BRIEF_MAX_CHARS`; never read by the grader prompt (invariant 8 test) |
+| Q7 propose-as-seed | staff-only route; never changes `check_items` without approval; quiz still serves no check item (A145 test) |
+| Q8 remove Exam Twin | no `session_mode` path left; farm-guard tests for practice unchanged |
+| Q9 copy check | homoglyph / zero-width / re-punctuated pastes of the stem, passage and hint text are all caught; paraphrases and a shared opening phrase are not; copied correct → assisted weight; text never shown → never `copied` |
+| §4.0 shared scenarios | each member graded alone; a later member states earlier results; group gated as a whole; retry isomorph gets a new scenario |
+| §9.4 mastery XP | `mastery_xp` equals 1000 × Σ `shown_mastery` for fixture graphs (mastered node = 1000; decayed node uses decayed value); graph read and XP use the same function; per-answer delta equals the before/after difference; a retried answer POST writes no second row; decay sync lowers XP; flag off → seam returns ledger values unchanged; wipe/bundle/purge cover the table; `mastery_xp` modules in the invariant suite's PURE_MODULES / no-writer scans |
+| §4.16 generated diagrams | schema rejects raw SVG/HTML/CSS strings; geometry checks reject out-of-box and overlapping slots; blind-solve failure → dropped + substituted; renderer test: no `dangerouslySetInnerHTML`, only allow-listed elements; unverified diagram is never evidence |
+| §8.2 mapping | one test per type: response → exact list of `Evidence` (channel, correct, part_of, near, help, recheck); excluded cases produce none and the right `mastery_unmoved` reason |
+
