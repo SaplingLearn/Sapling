@@ -1090,3 +1090,38 @@ Every item shows a source chip, and a "Why this question?" popover on the feedba
 
 ---
 
+## 18. Replacement checklist (Phase 4)
+
+Every place that depends on the old quiz today (`grep` at 2026-12-03), and what it becomes:
+
+| file | change |
+|---|---|
+| `backend/routes/quiz.py`, `backend/services/quiz/**`, `backend/services/quiz_*.py` aliases, `backend/agents/quiz.py`, `backend/agents/quiz_planned.py`, `backend/agents/quiz_context.py` | deleted; shared helpers (grading normalisers, `identity.question_hash`, `repetition`, `algebra`, `limits`, `unmoved`, `interaction` sanitisers) moved into `services/quiz_v2/` first, in Phase 2 |
+| learning-system quiz modules from PR #866: `services/quiz_learning.py`, `learning/quiz_plan.py`, `learning/quiz_gates.py`, `learning/quiz_evidence.py` | **kept** and extended (§19.1); their callers switch from the old routes to `services/quiz_v2/` |
+| `learning/quiz_session_mode.py` (Exam Twin) | removed (§19.4 Q8) |
+| `backend/agents/tools/quiz_history.py` | reads `quiz_sessions`/`quiz_item_responses` |
+| `backend/main.py` | old router unmounted; `/api/quiz/v2` becomes `/api/quiz` with a 301 shim for one release |
+| `backend/models/__init__.py` | old quiz bodies removed |
+| `backend/routes/notes.py` (`generate-quiz` action) | creates a v2 session from the note's concepts with `entry='notes'` and source = that note |
+| `backend/routes/gamification.py`, `services/gamification_service.py`, `services/achievement_service.py` | XP/achievements read v2 completions (quiz count, perfect sessions, streak) |
+| `backend/services/study/daily.py` | study minutes from `quiz_sessions` elapsed time |
+| `backend/services/study_guides/answers.py`, `services/tutor/course.py`, `services/tutor/run.py`, `services/tutor_sessions.py` | quiz-mistake reads move to `quiz_item_responses` |
+| `backend/services/course_context_service.py`, `services/exam_proximity.py`, `services/prompt_dimensions.py`, `services/tool_signals.py`, `services/timestamps.py` | point at v2 tables/events |
+| `backend/services/account_wipe.py`, `account_bundle.py`, `account_summary.py`, `account_seed/seeder.py`, `db/backfill_encryption.py`, `services/encryption.py` AADs | v2 tables only; old tables removed after archive |
+| `backend/db/local_study_data/quizzes.py`, `seed_local_rich.py`, `seed_local_study.py`, `db/e2e_checks/quiz.py`, `e2e_oracles/gather.py`, `db/e2e_staging_http.py` | seeds and oracles produce/verify v2 sessions |
+| `backend/scripts/bench_quiz_*.py`, `benchmark_quiz.py`, `llm_outage_drill.py`, `prune_junk_concepts.py` | rewritten for v2 or deleted |
+| `backend/services/feature_flags.py` | `quiz_v2` removed; `hide_quiz`/nav entry unchanged |
+| `frontend/src/app/(shell)/quiz/page.tsx` | renders the v2 root only |
+| `frontend/src/components/quiz/**`, `frontend/src/lib/quiz/**` | deleted |
+| `frontend/src/app/(shell)/notetaker/page.tsx` | note → quiz opens v2 Setup with the note's concepts |
+| `frontend/src/components/dashboard/ConceptCard.tsx`, `TodayColumn.tsx`, `screens/Dashboard.tsx` | quiz links → v2 Setup / preview |
+| `frontend/src/components/graph/concept/conceptModel.ts`, `useConceptActions.ts` | "Quiz this concept" → v2 Setup (`from=tree`) |
+| `frontend/src/components/study/StudyHub.tsx`, `hubModel.ts`, `useStudyData.ts` | Up next → v2 preview; resume card from `/resume`; recent activity from v2 history |
+| `frontend/src/components/screens/admin/AccountToolsDialog.tsx` | v2 counts |
+| tests: `backend/tests/test_quiz*`, `frontend/e2e/quiz*.spec.ts`, `lib/quiz/*.test.ts` | replaced by the v2 suites; the `#393` journey is retired with a note |
+
+Done means: the learning-loop invariant suite passes unchanged except for the §19.4 amendments, and `grep -rn "quiz_attempts\|services/quiz/\|components/quiz/\|lib/quiz/" backend frontend/src`
+returns only archived migrations, and the full CI suite plus the v2 E2E journeys pass.
+
+---
+
