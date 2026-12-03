@@ -39,6 +39,11 @@ BUCKETS: dict[str, frozenset[str]] = {
         "tutor_saved_items",  # 20261126055016_tutor_saved_items.sql
         "tutor_artifacts",  # 20261130225430_tutor_artifacts.sql
         "course_concept_exclusions",  # 20261126060659_course_concept_exclusions.sql
+        # Quiz v2 §3.6b: the mastery-XP ledger, beside xp_events, which it
+        # replaces while the mastery_xp flag is on. A student may read
+        # their own XP history; only the backend writes, and only INSERT
+        # (the ledger is append-only).
+        "mastery_xp_events",  # 20261203100300_mastery_xp.sql
     }),
     "B_via_parent": frozenset({
         "messages", "node_mastery_events", "note_concepts", "quiz_responses",
@@ -65,6 +70,10 @@ BUCKETS: dict[str, frozenset[str]] = {
         "rate_limit_hits", "feature_flags_version",  # #117
         "app_leases",  # #117 wave 3 (stateless_locks)
         "tutor_pending_sessions",  # #117 stateless_tutor_sessions
+        # Quiz v2 (docs/design/quiz-v2.md §3): the student's quizzes are
+        # read and written only by the backend, as quiz_attempts is.
+        "quiz_v2_sessions", "quiz_v2_items", "quiz_v2_item_responses",
+        "quiz_v2_item_events", "quiz_v2_source_sets", "quiz_v2_blueprints",
         "legal_acceptances",  # onboarding: Terms / Privacy versions accepted
         "email_alert_suppressions",  # #890 ops-alert unsubscribes
         # The learning loop (spec §13 A148, 20261109032302_learning_loop_rls.sql):

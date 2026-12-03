@@ -109,6 +109,10 @@ AUTHENTICATED_TABLE_GRANTS: dict[str, frozenset[str]] = {
     "user_cosmetics": _S,
     "user_roles": _S,
     "xp_events": _S,
+    # Quiz v2 §3.6b: the mastery-XP ledger a student may read their own
+    # rows of. Writes are service-only, and service_role itself is
+    # narrowed to SELECT + INSERT (SERVICE_ROLE_NARROWED).
+    "mastery_xp_events": _S,
     "friendships": frozenset({"SELECT", "INSERT", "DELETE"}),
     # bucket B: owned through a parent
     "messages": _SIUD,
