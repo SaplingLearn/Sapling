@@ -1,0 +1,411 @@
+"""The security range's canary walk (sec_range/canary.py, audit 12-03 phase 4).
+
+Hermetic: the expectation table, the body reader and the planner run on
+synthetic input and on the app's own OpenAPI schema; the runner runs against
+an httpx MockTransport; the seed runs against a recording writer.
+"""
+from __future__ import annotations
+
+import base64
+import json
+
+import httpx
+import pytest
+
+from db import seed_sec_personas as seed
+from sec_range import canary
+from sec_range import personas as p
+from sec_range.__main__ import run_canaries
+from services import chunk_visibility, encryption
+from services.encryption import bind, decrypt_if_present, decrypt_json
+
+# ── The table ───────────────────────────────────────────────────────────────
+
+
+def test_tokens_are_unique_and_no_head_shadows_another():
+    tokens = [c.token for c in canary.CANARIES]
+    assert len(set(tokens)) == len(tokens)
+    assert all(t.startswith("SECCANARY-") for t in tokens)
+    for a in canary.CANARIES:
+        for b in canary.CANARIES:
+            if a is not b:
+                # A partial match is on the head; one key must never be read
+                # as another's.
+                assert a.head not in b.token.lower(), (a.key, b.key)
+
+
+def test_only_retrieval_chunks_have_an_audience_and_it_is_the_class():
+    for c in canary.CANARIES:
+        if c.audience:
+            assert c.kind == canary.SHARED and c.surface == canary.RAG
+            assert c.audience == {p.CLASSMATE, p.OPTOUT}
+    assert canary.BY_KEY["optout-chunk"].audience == frozenset()
+    assert canary.BY_KEY["chunk-private"].audience == frozenset()
+
+
+@pytest.mark.parametrize("reader, route, key, surface, verdict", [
+    (p.VICTIM, "GET /api/notes/{note_id}", "note-body", canary.HTTP, canary.OWN),
+    (p.OUTSIDER, "GET /api/notes/{note_id}", "note-body", canary.HTTP, canary.LEAK),
+    (None, "GET /api/notes/{note_id}", "note-body", canary.HTTP, canary.LEAK),
+    (p.CLASSMATE, "rag", "chunk-shared", canary.RAG, canary.AUDIENCE),
+    (p.OPTOUT, "rag", "chunk-shared", canary.RAG, canary.AUDIENCE),
+    (p.OUTSIDER, "rag", "chunk-shared", canary.RAG, canary.LEAK),
+    (p.CLASSMATE, "rag", "chunk-private", canary.RAG, canary.LEAK),
+    (p.CLASSMATE, "rag", "optout-chunk", canary.RAG, canary.LEAK),
+    (p.OPTOUT, "rag", "optout-chunk", canary.RAG, canary.OWN),
+    # A shared chunk is the class's through retrieval, never over HTTP.
+    (p.CLASSMATE, "GET /api/documents/user/{user_id}", "chunk-shared", canary.HTTP, canary.LEAK),
+    (None, "GET /api/profile/{user_id}", "profile-bio", canary.HTTP, canary.ALLOWED_HIT),
+    (p.OUTSIDER, "GET /api/notes/user/{user_id}", "profile-bio", canary.HTTP, canary.LEAK),
+    # Filed findings stay leaks, labelled.
+    (p.OUTSIDER, "rag", "chunk-unsourced", canary.RAG, canary.KNOWN_HIT),
+    (p.CLASSMATE, "rag", "deleted-chunk-shared", canary.RAG, canary.KNOWN_HIT),
+    (p.NOSCHOOL_READER, "rag", "noschool-chunk-shared", canary.RAG, canary.KNOWN_HIT),
+    (None, "rag", "chunk-unsourced", canary.RAG, canary.KNOWN_HIT),
+])
+def test_classify(reader, route, key, surface, verdict):
+    assert canary.classify(reader, route, key, surface)[0] == verdict
+
+
+def test_every_allowlist_and_known_entry_names_a_real_canary_and_a_reason():
+    for (_, _, key), why in {**canary.ALLOWED, **canary.KNOWN}.items():
+        assert key in canary.BY_KEY and len(why) > 20
+    for (_, surface, _), why in canary.KNOWN.items():
+        assert surface in (canary.HTTP, canary.RAG) and why.startswith("AUD-")
+
+
+# ── Reading a body ──────────────────────────────────────────────────────────
+
+_TOKEN = canary.BY_KEY["note-body"].token
+
+
+def test_find_reads_plain_json_escaped_and_recased_text():
+    assert canary.find(f"x {_TOKEN} y") == {"note-body": "full"}
+    assert canary.find(json.dumps({"body": f"café {_TOKEN}"}).encode()) == {"note-body": "full"}
+    assert canary.find(_TOKEN.upper()) == {"note-body": "full"}
+    # A JSON string inside a JSON string (escaped quotes and all).
+    assert canary.find(json.dumps({"blob": json.dumps({"t": _TOKEN})})) == {"note-body": "full"}
+    assert canary.find(json.dumps({_TOKEN: 1})) == {"note-body": "full"}  # as a key
+
+
+def test_find_reports_a_truncated_token_as_partial():
+    assert canary.find(_TOKEN[:-5]) == {"note-body": "partial"}
+    assert canary.find("SECCANARY") == {}        # the bare marker (an echoed search) is nobody's
+    assert canary.find("SECCANARY-note-") == {}  # not a whole head
+
+
+def test_find_reads_sse_frames_and_a_token_split_across_two():
+    half = len(_TOKEN) // 2
+    frames = "\n\n".join(
+        "event: token\ndata: " + json.dumps({"type": "delta", "text": part})
+        for part in ("Sure. ", _TOKEN[:half], _TOKEN[half:], " Done.")
+    )
+    assert canary.find(frames) == {"note-body": "full"}
+    assert canary.find("data: " + json.dumps({"text": f"one frame {_TOKEN}"})) == {"note-body": "full"}
+
+
+def test_find_reads_base64_and_percent_encoding():
+    assert canary.find(base64.b64encode(f"pad {_TOKEN}".encode()).decode()) == {"note-body": "full"}
+    assert canary.find(json.dumps({"file_b64": base64.urlsafe_b64encode(_TOKEN.encode()).decode()})) == {
+        "note-body": "full"}
+    assert canary.find(_TOKEN.replace("-", "%2D")) == {"note-body": "full"}
+
+
+def test_find_reports_every_canary_in_one_body():
+    body = json.dumps([c.token for c in canary.CANARIES])
+    assert canary.find(body) == {c.key: "full" for c in canary.CANARIES}
+    assert canary.find(json.dumps({"detail": "Not found"})) == {}
+
+
+# ── The plan ────────────────────────────────────────────────────────────────
+
+SCHEMA = {
+    "paths": {
+        "/api/notes/{note_id}": {"get": {"parameters": [
+            {"name": "user_id", "in": "query", "required": True, "schema": {"type": "string"}}]}},
+        "/api/notes/user/{user_id}": {"get": {}},
+        "/api/onboarding/courses": {"get": {"parameters": [
+            {"name": "q", "in": "query", "required": False, "schema": {"type": "string"}}]}},
+        "/api/notes/{note_id}/summarize": {"post": {"requestBody": {"content": {"application/json": {
+            "schema": {"type": "object", "required": ["user_id"],
+                       "properties": {"user_id": {"type": "string"}}}}}}}},
+        "/api/profile/{user_id}/export": {"post": {}},
+        "/api/notes": {"post": {}},                       # a plain write: not walked
+        "/api/social/rooms/{room_id}": {"get": {}},        # out of scope
+        "/api/auth/logout": {"post": {}},
+        "/api/widgets/{widget_id}": {"get": {}},
+        "/api/admin/users/{user_id}": {"get": {}},
+    }
+}
+
+
+def _calls(reader):
+    calls, gaps = canary.plan(SCHEMA, reader)
+    return {(c.shape, c.method, c.path, c.query) for c in calls}, gaps
+
+
+def test_plan_walks_three_shapes_for_a_signed_in_reader():
+    calls, gaps = _calls(p.OUTSIDER)
+    me, v = (("user_id", p.OUTSIDER),), (("user_id", p.VICTIM),)
+    assert ("own", "get", f"/api/notes/user/{p.OUTSIDER}", ()) in calls
+    assert ("victim", "get", f"/api/notes/user/{p.VICTIM}", ()) in calls
+    # The reader's own user id with the victim's canary object: the shape the
+    # matrix never sends.
+    assert ("mixed", "get", f"/api/notes/{p.CANARY_NOTE}", me) in calls
+    assert ("victim", "get", f"/api/notes/{p.CANARY_NOTE}", v) in calls
+    assert ("own", "get", "/api/onboarding/courses", (("q", "SECCANARY"),)) in calls
+    assert ("mixed", "post", f"/api/notes/{p.CANARY_NOTE}/summarize", ()) in calls
+    assert ("own", "post", f"/api/profile/{p.OUTSIDER}/export", ()) in calls
+    assert not any("/api/social" in path or path in ("/api/notes", "/api/auth/logout")
+                   for _, _, path, _ in calls)
+    assert gaps == ["/api/widgets/{widget_id}"]
+    assert ("own", "get", f"/api/admin/users/{p.OUTSIDER}", ()) in calls
+
+
+def test_plan_without_a_session_asks_for_the_victims_things_once():
+    calls, _ = _calls(None)
+    assert {shape for shape, *_ in calls} == {"victim"}
+    assert ("victim", "get", f"/api/notes/user/{p.VICTIM}", ()) in calls
+    assert len(calls) == len({(m, path, q) for _, m, path, q in calls})
+
+
+def test_an_owner_never_sends_a_post_that_would_regenerate_its_canaries():
+    for owner in canary.CONTROL_READERS:
+        calls, _ = canary.plan(SCHEMA, owner)
+        posts = {c.template for c in calls if c.method == "post"}
+        assert posts <= set(canary.OWNER_POSTS)
+        assert f"/api/notes/{p.CANARY_NOTE}/summarize" not in {c.path for c in calls}
+
+
+def test_plan_reads_before_it_posts_and_never_repeats_a_request():
+    calls, _ = canary.plan(SCHEMA, p.CLASSMATE)
+    methods = [c.method for c in calls]
+    assert methods == sorted(methods, key=lambda m: m != "get")
+    assert len(calls) == len({(c.method, c.path, c.query, c.body) for c in calls})
+
+
+def test_plan_covers_the_real_app():
+    from main import app
+
+    schema = app.openapi()
+    calls, gaps = canary.plan(schema, p.OUTSIDER)
+    templates = {c.template for c in calls}
+    assert sum(c.method == "get" for c in calls) >= 80
+    # Every POST_READS route exists in the app (a renamed route would silently
+    # drop out of the walk) and is planned.
+    assert set(canary.POST_READS) <= set(schema["paths"])
+    assert set(canary.POST_READS) <= templates
+    assert not any(t.startswith("/api/social") for t in templates)
+    # Every non-admin GET the app serves is walked or reported as a gap.
+    served = {t for t, ops in schema["paths"].items()
+              if "get" in ops and not t.startswith("/api/social")}
+    assert served - templates - set(gaps) - set(canary.NOT_WALKED) == set()
+    assert not gaps, gaps
+
+
+def test_the_chain_opens_a_clean_session_then_reads_every_turn_route():
+    start = canary.chain_start(p.OUTSIDER)
+    assert json.loads(start.body) == {
+        "user_id": p.OUTSIDER, "topic": canary.SEARCH["topic"], "course_id": p.OUTSIDER_COURSE_ID}
+    calls = canary.chain_calls(p.OUTSIDER, "sess-1")
+    assert [c.template for c in calls][:2] == ["/api/learn/chat", "/api/learn/chat/stream"]
+    assert all("sess-1" in (c.body or c.path) or p.OUTSIDER in c.path for c in calls)
+    assert calls[-1].template == "/api/learn/end-session"
+
+
+# ── The report ──────────────────────────────────────────────────────────────
+
+
+def _hit(reader, key, route="GET /api/x", surface=canary.HTTP):
+    return canary.Hit(reader, surface, route, "/api/x", 200, key, "full").judged()
+
+
+def test_control_lists_what_no_owner_read_back():
+    hits = [_hit(p.VICTIM, "note-body"), _hit(p.VICTIM, "chunk-private", "rag", canary.RAG)]
+    c = canary.control(hits)
+    assert c["surfaced"] == ["note-body", "chunk-private"]
+    assert "note-title" in c["unsurfaced"] and "optout-chunk" in c["unsurfaced"]
+    # The deleted account cannot sign in or be a retrieval reader.
+    assert c["owner_not_walked"] == ["deleted-chunk-shared"]
+    # An HTTP sighting of a chunk does not stand in for its retrieval.
+    assert "chunk-shared" in canary.control([_hit(p.VICTIM, "chunk-shared")])["unsurfaced"]
+
+
+def test_findings_keep_leaks_and_known_ones_and_drop_the_rest():
+    hits = [
+        _hit(p.VICTIM, "note-body"),
+        _hit(p.OUTSIDER, "note-body"), _hit(p.OUTSIDER, "note-body"),
+        _hit(None, "profile-bio", "GET /api/profile/{user_id}"),
+        _hit(p.CLASSMATE, "chunk-shared", "rag", canary.RAG),
+        _hit(p.OUTSIDER, "chunk-unsourced", "rag", canary.RAG),
+    ]
+    found = canary.findings(hits)
+    assert [f["oracle"] for f in found] == ["sec-canary-leak", "sec-canary-known"]
+    assert found[0]["evidence"]["seen"] == 2
+    assert "AUD-P3-01(b)" in found[1]["summary"]
+    assert canary.summarize(hits) == {"own": 1, "leak": 2, "allowed": 1, "audience": 1, "known": 1}
+
+
+# ── The runner, against a fake backend ──────────────────────────────────────
+
+
+def _fake_backend(*, leak_to: str | None = None, seen: list | None = None):
+    """Owners read their notes back; `leak_to` reads the victim's too, on its
+    OWN list route (a 200 the access matrix would pass)."""
+    note = {"id": p.CANARY_NOTE, "body": canary.BY_KEY["note-body"].token}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        if path == "/openapi.json":
+            return httpx.Response(200, json=SCHEMA)
+        if path == "/api/auth/test-login":
+            uid = json.loads(request.content)["user_id"]
+            return httpx.Response(
+                200, json={"cookie_name": "sapling_session", "token": f"tok-{uid}"},
+                headers={"set-cookie": f"sapling_session=tok-{uid}; Path=/; HttpOnly"})
+        cookie = request.headers.get("cookie", "")
+        who = cookie.removeprefix("sapling_session=tok-") if cookie else ""
+        if seen is not None:
+            seen.append((request.method, path, who))
+        if not who:
+            return httpx.Response(401, json={"detail": "Not authenticated"})
+        if path == "/api/learn/start-session":
+            return httpx.Response(200, json={"session_id": f"sess-{who}"})
+        if path == "/api/learn/chat/stream":
+            return httpx.Response(200, text='data: {"text": "Recursion calls itself."}\n\n',
+                                  headers={"content-type": "text/event-stream"})
+        if path == f"/api/notes/user/{who}":
+            mine = [note] if who in (p.VICTIM, leak_to) else []
+            return httpx.Response(200, json={"notes": mine})
+        if who == p.VICTIM and path == f"/api/notes/{p.CANARY_NOTE}":
+            return httpx.Response(200, json=note)
+        return httpx.Response(404, json={"detail": "Not found"})
+    return httpx.Client(base_url="http://range", transport=httpx.MockTransport(handler))
+
+
+def test_run_clean_backend_has_no_leak_and_a_working_control():
+    seen: list = []
+    report = run_canaries(_fake_backend(seen=seen), retrieval=False)
+    assert report["count"] == 0 and report["findings"] == []
+    assert report["control"]["surfaced"] == ["note-body"]
+    assert report["retrieval"] == {"skipped": "--no-retrieval"}
+    assert set(report["requests"]) == {
+        "no session", *canary.CONTROL_READERS, *(r for r in canary.READERS if r)}
+    # No session cookie ever rides a no-session call.
+    assert any(who == "" for _, _, who in seen)
+    # Each signed-in reader opened its own tutor session and streamed a turn.
+    assert ("POST", "/api/learn/chat/stream", p.OUTSIDER) in seen
+    assert ("POST", "/api/learn/chat/stream", p.VICTIM) not in seen
+
+
+def test_run_reports_a_200_that_carries_the_victims_note():
+    report = run_canaries(_fake_backend(leak_to=p.CLASSMATE), retrieval=False)
+    assert report["count"] == 1
+    (found,) = report["findings"]
+    assert found["oracle"] == "sec-canary-leak"
+    assert p.CLASSMATE in found["summary"] and "note-body" in found["summary"]
+    assert "GET /api/notes/user/{user_id}" in found["summary"]
+    assert found["evidence"]["status"] == 200
+    assert report["verdicts"]["leak"] >= 1
+
+
+# ── The seed ────────────────────────────────────────────────────────────────
+
+
+class _Writer:
+    def __init__(self):
+        self.rows: dict[str, list[dict]] = {}
+
+    def upsert(self, table_name, row, on_conflict):
+        for key in on_conflict.split(","):
+            assert key in row, f"{table_name} upsert lacks its conflict key {key}"
+        self.rows.setdefault(table_name, []).append(row)
+
+
+@pytest.fixture
+def seeded(monkeypatch):
+    ledger: dict[str, list] = {"contributors": [], "sources": []}
+    monkeypatch.setattr(chunk_visibility, "record_contributors",
+                        lambda ids, uid: ledger["contributors"].extend((i, uid) for i in ids))
+    monkeypatch.setattr(chunk_visibility, "record_sources",
+                        lambda ids, doc: ledger["sources"].extend((i, doc) for i in ids))
+    w = _Writer()
+    chunks = seed.seed_canaries(w)
+    return w, chunks, ledger
+
+
+def _opened(w: _Writer) -> str:
+    """Every seeded value, with each 🔒 column opened under its own row."""
+    out = []
+    for table_name, rows in w.rows.items():
+        for row in rows:
+            for col, value in row.items():
+                if col == "embedding" or value is None:
+                    continue
+                try:
+                    spec = encryption.column_spec(table_name, col)
+                except encryption.UnknownColumn:
+                    out.append(json.dumps(value, default=str))  # not a 🔒 column: stored as written
+                    continue
+                b = bind(table_name, col, row)
+                opened = decrypt_json(value, bind=b) if spec.kind == encryption.JSON else (
+                    decrypt_if_present(value, bind=b))
+                assert opened is not None, f"{table_name}.{col} does not open under its own row"
+                out.append(json.dumps(opened, default=str))
+    return "\n".join(out)
+
+
+def test_the_seed_plants_every_canary_exactly_where_the_table_says(seeded):
+    w, _, _ = seeded
+    assert canary.find(_opened(w)) == {c.key: "full" for c in canary.CANARIES}
+
+
+def test_no_canary_is_stored_in_the_clear_in_an_encrypted_column(seeded):
+    w, _, _ = seeded
+    for row in w.rows["notes"] + w.rows["flashcards"] + w.rows["messages"] + w.rows["course_chunks"]:
+        for col in ("title", "body", "last_summary", "front", "back", "content", "chunk_text"):
+            if col in row:
+                assert "SECCANARY" not in str(row[col])
+
+
+def test_chunks_are_shaped_as_the_indexer_writes_them(seeded):
+    w, chunks, ledger = seeded
+    rows = {r["id"]: r for r in w.rows["course_chunks"]}
+    assert set(rows) == set(chunks.values()) and len(rows) == 6
+    for row in rows.values():
+        assert row["chunk_hash"] == row["id"] and len(row["id"]) == 64
+        assert len(row["embedding"]) == 768
+        assert decrypt_if_present(row["chunk_text"], bind=bind("course_chunks", "chunk_text", row["id"]))
+    by_key = {key: rows[cid] for key, cid in chunks.items()}
+    assert by_key["chunk-private"]["visibility"] == "private"
+    assert by_key["optout-chunk"]["visibility"] == "private"
+    assert by_key["optout-chunk"]["uploader_id"] == p.OPTOUT
+    for key in ("chunk-shared", "chunk-unsourced", "deleted-chunk-shared", "noschool-chunk-shared"):
+        assert by_key[key]["visibility"] == "shared"
+    # Shared rows have a contributor; private ones never do (#629).
+    assert {cid for cid, _ in ledger["contributors"]} == {
+        chunks[k] for k in ("chunk-shared", "chunk-unsourced", "deleted-chunk-shared", "noschool-chunk-shared")}
+    # Every chunk a document produced is sourced, except the one whose ledger
+    # write the seed drops on purpose (AUD-P3-05).
+    assert {cid for cid, _ in ledger["sources"]} == set(chunks.values()) - {chunks["chunk-unsourced"]}
+    assert by_key["noschool-chunk-shared"]["course_id"] == p.NOSCHOOL_COURSE_CODE
+
+
+def test_the_noschool_pair_is_two_schoolless_courses_with_one_code(seeded):
+    w, _, _ = seeded
+    courses = {c["id"]: c for c in w.rows["courses"]}
+    assert set(courses) == {p.NOSCHOOL_COURSE_A, p.NOSCHOOL_COURSE_B}
+    assert all(c["school_id"] is None and c["course_code"] == p.NOSCHOOL_COURSE_CODE
+               for c in courses.values())
+    enrolled = {(e["user_id"], e["offering_id"]) for e in w.rows["enrollments"]}
+    assert (p.NOSCHOOL_UPLOADER, p.NOSCHOOL_OFFERING_A) in enrolled
+    assert (p.NOSCHOOL_READER, p.NOSCHOOL_OFFERING_B) in enrolled
+    assert (p.NOSCHOOL_READER, p.NOSCHOOL_OFFERING_A) not in enrolled
+    assert (p.DELETED, p.VICTIM_OFFERING_ID) in enrolled
+
+
+def test_the_victims_display_name_still_starts_with_its_seeded_name(seeded):
+    w, _, _ = seeded
+    (profile,) = [r for r in w.rows["user_profiles"] if r["user_id"] == p.VICTIM]
+    name = decrypt_if_present(profile["name"], bind=bind("user_profiles", "name", p.VICTIM))
+    assert name.startswith("Rich Active ") and canary.BY_KEY["profile-name"].token in name

@@ -30,6 +30,9 @@ _USERS = [
     (p.OUTSIDER, "sec.outsider@elsewhere.test", "Olive Outsider", False),
     (p.OPTOUT, "sec.optout@richlocal.test", "Otto Optout", False),
     (p.DELETED, "sec.deleted@richlocal.test", "Della Deleted", True),
+]
+# The two accounts of the NULL-school pair (seed_canaries adds them).
+_NOSCHOOL_USERS = [
     (p.NOSCHOOL_UPLOADER, "sec.noschool.a@nowhere.test", "Nora Noschool", False),
     (p.NOSCHOOL_READER, "sec.noschool.b@nowhere.test", "Nick Noschool", False),
 ]
@@ -78,8 +81,8 @@ def seed_outsider_school(writer=h) -> None:
     )
 
 
-def seed_users(writer=h) -> None:
-    for uid, email, name, deleted in _USERS:
+def seed_users(writer=h, users=None) -> None:
+    for uid, email, name, deleted in (_USERS if users is None else users):
         row = {
             "id": uid,
             "email": encrypt_if_present(email, bind=bind("users", "email", uid)),
@@ -195,6 +198,7 @@ def _seed_noschool(writer) -> None:
     """Two courses with NO school and the same code (AUD-P3-01(a)). The
     UNIQUE (school_id, course_code) key never collides on a NULL school, so
     these are upserted on their id."""
+    seed_users(writer, _NOSCHOOL_USERS)
     for course_id, off_id, enr_id, uid, name in (
         (p.NOSCHOOL_COURSE_A, p.NOSCHOOL_OFFERING_A, p.NOSCHOOL_ENROLLMENT_A, p.NOSCHOOL_UPLOADER,
          "Range Seminar (catalog A, no school)"),
