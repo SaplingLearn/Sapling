@@ -164,12 +164,13 @@ def test_ignored_raw_evidence_keys_cannot_serialize_reference_or_rubric():
     sealed = cp.seal(checkpoint)
     decoded = json.loads(opened(sealed))
     # The Evidence contract as it serializes. §13 A141's `multi_concept` and
-    # A156/A157's `part_of` and `near` are dumped only when set, so a plain
+    # A156-A158's `part_of`, `near`, `surface_type` and `part_index` are
+    # dumped only when set, so a plain
     # loop observation seals byte-identically to what it did before those
     # fields existed — which is what lets an older sealed checkpoint still
     # open and replay.
     assert set(decoded["evidence"][0]) == set(Evidence.model_fields) - {
-        "multi_concept", "part_of", "near",
+        "multi_concept", "part_of", "near", "surface_type", "part_index",
     }
     assert "forbidden-reference" not in opened(sealed)
     assert "forbidden-rubric" not in opened(sealed)

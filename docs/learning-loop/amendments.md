@@ -512,3 +512,8 @@ in §13:
   (`params.WEIGHT_NEAR`), not an incorrect one — one adjacent swap is not
   the wrong order. Refused on a wrong answer and on any channel but
   `mc_reasoned`. Approved by owner (2026-12-03).
+- **A158**: `node_mastery_events.surface_type` and `.part_index` — which of
+  the 26 quiz v2 question types an observation came from, and which part of
+  it. Plaintext enums and a small integer, NULL on every row the loop
+  writes, so the per-type item statistics and the format profile keep
+  working after the item's own row is gone. Approved by owner (2026-12-03).

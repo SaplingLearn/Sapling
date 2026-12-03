@@ -199,6 +199,13 @@ class Evidence(BaseModel):
     # would lower belief for a student who has the idea. Refused on a wrong
     # answer and on any channel but mc_reasoned (the structured types').
     near: bool = False
+    # Spec §13 A158 (quiz v2 §3.6, §19.4 Q3): which of the 26 quiz v2 question
+    # types produced this observation, and which part of it. Journaled as
+    # plaintext columns on node_mastery_events so the per-type item statistics
+    # (A131) and the format profile keep working after the item's own row is
+    # gone. NULL on every row the loop writes, so nothing it journals changed.
+    surface_type: str | None = Field(default=None, max_length=40)
+    part_index: int | None = Field(default=None, ge=0)
     grader_backend: GraderBackend | None = None  # A22 provenance; PKG-05 reopen of PKG-03
     # PKG-10 reopen of PKG-03 (spec §5): the rule's verdict (None when it did not
     # run) and the key the student's reason matched (A22). No column journals
@@ -247,6 +254,13 @@ class Evidence(BaseModel):
                 raise ValueError("near evidence must be correct")
             if self.channel != "mc_reasoned":
                 raise ValueError("near applies only to the structured channel")
+        # §13 A158: a part index with no part count names a part of nothing,
+        # and would journal a part number the item statistics cannot read.
+        if self.part_index is not None:
+            if self.part_of is None:
+                raise ValueError("part_index needs the item's part_of")
+            if self.part_index >= self.part_of:
+                raise ValueError("part_index is past the end of the item")
         if self.max_rung >= RUNG_ASSISTED_MIN:
             # Rungs unlock in order (PKG-06 gates), so any rung means H1 was used.
             self.assisted = True
@@ -264,8 +278,8 @@ class Evidence(BaseModel):
 
     @model_serializer(mode="wrap")
     def _dump(self, handler):
-        """Spec §13 A141, A156, A157: `multi_concept`, `part_of` and `near`
-        are dumped only when set, so every other observation's dict — the
+        """Spec §13 A141, A156-A158: `multi_concept`, `part_of`, `near`,
+        `surface_type` and `part_index` are dumped only when set, so every other observation's dict — the
         pending evidence a grade checkpoint seals, its fingerprint, its
         receipt — is exactly what it was before the field existed (an older
         sealed checkpoint reads the default)."""
@@ -277,6 +291,10 @@ class Evidence(BaseModel):
                 data.pop("part_of", None)
             if not self.near:
                 data.pop("near", None)
+            if self.surface_type is None:
+                data.pop("surface_type", None)
+            if self.part_index is None:
+                data.pop("part_index", None)
         return data
 
 

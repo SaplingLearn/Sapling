@@ -1303,6 +1303,13 @@ def _add_optional_journal_fields(event_row: dict, ev: Evidence, row_seeds: dict)
         # from the apex's own items. Absent on every other row, so its
         # plan, and its operation's fingerprint, are unchanged.
         event_row["multi_concept"] = True
+    if ev.surface_type is not None:
+        # Spec §13 A158: which of the 26 quiz v2 question types this answer
+        # came from. The loop's own rows leave it out, so their plan — and
+        # their operation's fingerprint — are unchanged.
+        event_row["surface_type"] = ev.surface_type
+    if ev.part_index is not None:
+        event_row["part_index"] = ev.part_index
     provenance = planning_observation(ev)
     if provenance is not None:
         event_row["planning_observation"] = provenance
