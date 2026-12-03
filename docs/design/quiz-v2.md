@@ -947,6 +947,27 @@ the old tables. 6. A final migration drops the archived tables after 90 days.
 
 New questions found during implementation are added here as they are answered by the owner.
 
+### Decided by Claude Code during implementation (pending owner review)
+
+9. **`returning` is a reserved word in Postgres**, so `quiz_v2_items` names that column
+   `is_returning`, matching its neighbour `is_prereq_warmup`. §3.2's table still reads `returning`;
+   the column is `is_returning`.
+10. **Rollups (§8.6) live in `services/quiz_v2/rollups.py`, not in `learning/`.** A rollup is a mean
+    of numbers `shown_mastery` and `fsrs` already decided, over a scope the Study hub already knows:
+    no new writer, no new belief arithmetic, so it is not a §19.4 learning-system change.
+11. **The `ws` npm advisory (GHSA-37g9-w4hg-h9qr) is left alone.** `npm audit` fails the Security
+    workflow on a high-severity transitive production dep. It is inherited: this branch's
+    `frontend/package.json` and `frontend/package-lock.json` are byte-identical to its base
+    (`feat/learning-loop-reland`), whose own Security runs fail the same way. Bumping a transitive
+    dependency inside a quiz PR is a scope the owner should choose, and `npm audit fix` on a
+    transitive dep can cascade through the lockfile; it is recorded as an inherited baseline failure
+    in the PR body instead.
+12. **The design handoff's `data-key` is allowlisted in `.gitleaks.toml`.** Every exported reference
+    page carries one UUID that its local open-from-disk runtime uses to find the matching bundle; it
+    authenticates nothing. The entry is scoped to that directory AND to that exact value, so a real
+    key pasted into one of those pages is still caught. gitleaks scans full history, so an allowlist
+    was the only fix available without rewriting history.
+
 ---
 
 ## 16. Material requirements per type, and how usefulness is judged
