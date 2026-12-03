@@ -236,12 +236,14 @@ class TestFolders:
         delete.assert_not_awaited()
 
 
-# ── the deploy-before-migrate window ─────────────────────────────────────────
+# ── a column the schema lost is drift, and reads as a failure ────────────────
 
-class TestReadBeforeMigration:
-    """A deploy can land before its migration runs. The Library's two new
-    columns are display-only, so the list read drops them rather than failing:
-    a thinner page beats no page. Anything else still surfaces."""
+class TestAMissingColumnIsNotReadAround:
+    """`documents.folder_id` and `page_count` (20261125062932) are in every
+    environment. The list used to fall back to the older column set when
+    PostgREST said one was missing, which is how real drift would have stayed
+    quiet (a Library with no folders and no page counts, and one warning in
+    the log). The read now fails like any other failed read."""
 
     def _missing_column_error(self):
         from httpx import Response
@@ -252,25 +254,24 @@ class TestReadBeforeMigration:
         )
         return err
 
-    def test_falls_back_to_the_columns_that_exist(self):
+    @pytest.mark.parametrize("read", ["list_user_documents", "list_trashed_documents"])
+    def test_a_missing_column_fails_the_read_after_one_attempt(self, read):
         from services.documents import library
 
         calls = []
+        error = self._missing_column_error()
 
         async def aselect(cols, **kw):
             calls.append(cols)
-            if "page_count" in cols:
-                raise self._missing_column_error()
-            return [{"id": "d1", "user_id": "u1", "offering_id": None}]
+            raise error
 
         with patch_documents("table", return_value=fake_table()) as t:
             t.return_value.aselect = aselect
-            docs = __import__("asyncio").run(library.list_user_documents("u1"))
+            with pytest.raises(Exception) as raised:
+                __import__("asyncio").run(getattr(library, read)("u1"))
 
-        assert len(calls) == 2
-        assert "page_count" in calls[0] and "folder_id" in calls[0]
-        assert "page_count" not in calls[1] and "folder_id" not in calls[1]
-        assert docs[0]["id"] == "d1"
+        assert raised.value is error
+        assert len(calls) == 1 and "page_count" in calls[0] and "folder_id" in calls[0]
 
     def test_a_real_failure_still_fails(self):
         from services.documents import library

@@ -242,34 +242,16 @@ def _sweep_abandoned(user_id: str, *, active_attempt_ids: set[str] | None = None
 
 
 def _insert_attempt(attempt_row: dict) -> None:
-    """Write the attempt, surviving a schema that predates `exam_days_away`.
+    """Write the attempt row. A refused insert raises: `generate_quiz` refunds
+    the slot, records `quiz.generation_failed` and answers a retryable 502
+    (#760).
 
-    The omit-when-None rule alone does NOT make a pre-migration environment
-    safe, and the failure is nastier than it looks: it strikes exactly the
-    students the feature is FOR (the ones with a dated upcoming exam), so it
-    presents as a random partial outage rather than an obvious missing
-    migration. And it strikes late — the agent has already run and been
-    billed — so an unhandled 400 here loses the generated quiz, writes no
-    attempt row, emits no `quiz.generation_failed`, and never refunds the
-    rate-limit slot.
-    #
-    Ordering is still the rule (migration before code, as with
-    20260814051517). This is the seatbelt for the window where PostgREST has
-    not yet reloaded its schema cache, not a licence to deploy first.
+    There is no retry without `exam_days_away`. The column has been in every
+    environment since 20260822090747; the retry that covered the deploy
+    window ran on ANY failure and would have hidden a schema that really lost
+    the column, with quizzes still working and the measurement gone.
     """
-    try:
-        table("quiz_attempts").insert(attempt_row)
-        return
-    except Exception:
-        if "exam_days_away" not in attempt_row:
-            raise
-    retry = {k: v for k, v in attempt_row.items() if k != "exam_days_away"}
-    logger.warning(
-        "quiz: attempt insert failed with exam_days_away present; retrying "
-        "without it (is 20260822090747 applied?) quiz_id=%s",
-        attempt_row.get("id"),
-    )
-    table("quiz_attempts").insert(retry)
+    table("quiz_attempts").insert(attempt_row)
 
 
 async def answer_question(attempt_id: str, body: AnswerQuestionBody, request: Request):

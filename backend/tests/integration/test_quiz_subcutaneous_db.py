@@ -507,10 +507,8 @@ def test_generate_persists_exam_days_away_when_an_exam_is_upcoming(
     Nothing else here would notice `20260822090747` going missing, for two
     independent reasons: every exam in the rich seed is in the PAST (the only
     CS one is dated 2025-10-15), so `days_until_next_exam` returns None and
-    the column never enters the INSERT at all; and `_insert_attempt`
-    deliberately catches the unknown-column failure, retries without the key
-    and still returns 200. So the write has to be provoked and then read back
-    from Postgres.
+    the column never enters the INSERT at all. So the write has to be
+    provoked and then read back from Postgres.
     """
     from datetime import datetime, timedelta, timezone
 
@@ -538,9 +536,8 @@ def test_generate_persists_exam_days_away_when_an_exam_is_upcoming(
 
     stored = _attempt_row(db_conn, quiz_id, "exam_days_away")["exam_days_away"]
     assert stored == 5, (
-        f"expected exam_days_away=5, got {stored!r}. None means the column was "
-        "dropped by _insert_attempt's fallback — i.e. the migration is not "
-        "applied here"
+        f"expected exam_days_away=5, got {stored!r}. None means the day count "
+        "never reached the insert"
     )
 
 

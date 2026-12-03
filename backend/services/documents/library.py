@@ -23,68 +23,22 @@ from services.encryption import bind, decrypt_if_present, decrypt_json
 logger = logging.getLogger(__name__)
 
 
-#: Columns the Library reads, as they are once the redesign's migration has
-#: run.
+#: Columns the Library reads (`folder_id` and `page_count` are
+#: 20261125062932's).
 _LIBRARY_COLS = (
     "id,user_id,offering_id,folder_id,file_name,category,summary,"
     "concept_notes,page_count,created_at,processed_at"
 )
 
-#: What the Library read before it, for the window where the code is deployed
-#: and the migration has not run. The two new columns are display-only — a
-#: document with no `folder_id` is loose in its course and one with no
-#: `page_count` shows an em dash — so losing them is a thinner page, while a
-#: 400 would be no page at all.
-_LIBRARY_COLS_LEGACY = (
-    "id,user_id,offering_id,file_name,category,summary,"
-    "concept_notes,created_at,processed_at"
-)
-
-#: The PostgREST wording for "that column does not exist" (the same markers
-#: `services/documents/persistence.py` reads on the insert side).
-_MISSING_COLUMN_MARKERS = ("PGRST204", "does not exist", "Could not find the")
-
-
-def _is_missing_column(exc: Exception) -> bool:
-    """Does this error say a column is absent, rather than the read failing?
-
-    Reads the RESPONSE BODY, not `str(exc)`: `db/connection.py` raises through
-    httpx's `raise_for_status()`, whose message never carries the payload that
-    names the column. A guard written against the exception string would never
-    fire — exactly how the insert side's first escape hatch shipped dead.
-    """
-    body = ""
-    response = getattr(exc, "response", None)
-    if response is not None:
-        try:
-            body = response.text or ""
-        except httpx.StreamError:
-            # A streamed body that was never read (or was closed unread) has
-            # no text to give; the exception string is still checked below.
-            body = ""
-    return any(m in body or m in str(exc) for m in _MISSING_COLUMN_MARKERS)
-
 
 async def _read_documents(
     filters: dict, order: str, extra: str = "",
 ) -> list[dict[str, Any]]:
-    """Read the Library's columns, falling back to the pre-migration set.
-
-    Only a missing column is caught; any other failure is the caller's to
-    surface, so a real outage still reads as one.
-    """
-    try:
-        return await table("documents").aselect(
-            _LIBRARY_COLS + extra, filters=filters, order=order) or []
-    except Exception as exc:
-        if not _is_missing_column(exc):
-            raise
-        logger.warning(
-            "documents is missing the Library's new columns; reading without them "
-            "until the migration runs", exc_info=True,
-        )
-        return await table("documents").aselect(
-            _LIBRARY_COLS_LEGACY + extra, filters=filters, order=order) or []
+    """Read the Library's columns. A failed read is the caller's to surface,
+    a missing column included: there is no fallback to an older column set,
+    which is how real schema drift would stay quiet."""
+    return await table("documents").aselect(
+        _LIBRARY_COLS + extra, filters=filters, order=order) or []
 
 
 async def _hydrate(docs: list[dict[str, Any]]) -> list[dict[str, Any]]:
