@@ -1011,3 +1011,25 @@ core / advanced). Profiles are refreshed when a document is re-indexed. Library-
 | manip | quantity/process with a parameter that changes an outcome | yes | — |
 | predict | cause_effect with a discrete outcome | yes | — |
 
+### 16.3 Usefulness score (every item, before it is served)
+
+After writing (§6.4) and checking (§6.5), each item gets a usefulness score `U ∈ [0, 1]`:
+
+```
+U = 0.30·relevance + 0.20·objective + 0.15·level + 0.15·need + 0.10·novelty + 0.10·grounding
+```
+
+| component | how it is computed |
+|---|---|
+| relevance | embedding similarity of the item (prompt + key) to the selected concept + focus section, rescaled; verifier must agree the item is about that concept |
+| objective | overlap with syllabus learning objectives / exam coverage (Study hub exam tags, past-exam blueprints); 0.5 when unknown |
+| level | Bloom level from the writer (`remember` 0.3, `understand` 0.6, `apply/analyze` 1.0, `evaluate/create` 0.9); exam presets need ≥ 0.6 average |
+| need | how much the student needs this: `1 − mastery`, + stale bonus, + misconception match |
+| novelty | 1 − max similarity to items the student saw in the last 30 days (`question_hash` + embedding) |
+| grounding | material = 1.0, catalog = 0.7, general = 0.5 (general is allowed, just ranked lower when material exists) |
+
+Rules: `U < 0.45` → dropped and regenerated once; the session keeps the highest-`U` items when there
+are more than needed; the session average must be ≥ 0.6 or the planner relaxes type fit and retries.
+`U` and its parts are stored on `quiz_items.generation_meta` for analytics and the "Why this question?"
+popover (§16.5).
+
