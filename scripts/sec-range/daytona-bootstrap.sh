@@ -8,8 +8,11 @@
 #   scripts/sec-range/daytona-bootstrap.sh --run    # install, then make sec (matrix + oracles, then down)
 #
 # Needs: Docker, or apt + sudo to install it (local Supabase runs in
-# containers); about 4 CPUs, 8 GiB of memory and 30 GiB of disk (Supabase's
-# images, the venv, node_modules and a Next build); outbound network
+# containers); about 4 CPUs and 8 GiB of memory (Supabase alone holds ~5 GiB),
+# and ~10 GiB of disk for the venv, node_modules and a Next build plus
+# Supabase's ~3 GB of images. In Daytona that is a `large` sandbox
+# (daytona-large: 4 CPU / 8 GiB / 10 GiB): its /var/lib/docker is on the
+# host's volume, so the images do not count against the 10 GiB. Outbound network
 # to the package registries, GitHub releases and the container registries
 # Supabase pulls from. It installs, when missing: uv (and Python 3.13 through
 # it), Node 22, the Supabase CLI at the version CI pins.
