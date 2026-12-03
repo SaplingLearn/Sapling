@@ -849,3 +849,29 @@ State machine in `lib/quizV2/machine.ts` (XState-style reducer like today's `lib
 `preview → generating → question(answering|checking|feedback) → retryIntro → retry → summary`, with
 `error` and `leaving` overlays.
 
+### 10.2 Visual parity
+
+Tokens from `globals.css` only (forest `#445D22`, accent `#597536`, panel `#fdfcf9`, border
+`rgba(42,39,31,.10)`, positive `#3a7d4e`, struggle `#b25855`, warn `#b4562c`, info `#3e6f8a`, gold
+`#c89b5e`). Every screen and state in the simulation becomes a Storybook-style fixture and a Playwright
+screenshot comparison (`frontend/e2e/quiz-v2-visual.spec.ts`) at 1440×900.
+
+### 10.3 Screens to port 1:1
+
+Setup (concept tiles, presets incl. "Best for next exam", type picker with hover previews and
+"N out of 26 types chosen"), Builder tray "Set up quiz", Study hub resume card, session preview
+(stopwatch switch on the Up next path), loading (progress, steps, rotating tips), question chrome
+(progress, stopwatch with pause/hide, clock icon time, keyboard + "?" buttons, wager, hints, skip,
+notifications/toasts), all 26 type UIs, feedback states (correct/partial/wrong/ungraded), retry intro
+with reasons and the review-queue line, summary (answers grid wrapping, stats, mastery bars, time chart with
+thinned labels, What you learned), leave dialog.
+
+### 10.4 Layout rules learned in the simulation
+
+- Passage: two columns, each scrolls; the page does not.
+- Answers grid on the summary wraps at ~13 per row.
+- Time chart labels: Q1 and every 5th when more than 14 items.
+- Long questions scroll inside the question area; the action bar stays fixed.
+
+---
+
