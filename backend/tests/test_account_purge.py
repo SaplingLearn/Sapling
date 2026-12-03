@@ -452,7 +452,7 @@ def test_the_students_address_leaves_the_admin_audit_log_and_the_entries_stay(
         ap.PURGED_ADDRESS, {"email": ap.PURGED_ADDRESS, "user_ids": [U]})
     # Who did what, and when, is the audit record: untouched. So is a row that
     # names the account by id only (the stub keeps the id).
-    for was, now in zip(before, _audit(db, U)):
+    for was, now in zip(before, _audit(db, U), strict=True):
         assert {k: now[k] for k in ("id", "actor_id", "action", "target_type", "created_at")} == \
                {k: was[k] for k in ("id", "actor_id", "action", "target_type", "created_at")}
     assert wipe == before[3]
