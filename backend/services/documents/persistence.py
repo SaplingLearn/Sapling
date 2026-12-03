@@ -2,8 +2,8 @@
 backend/services/documents/persistence.py
 
 Saving an upload's outcome (#118, moved from routes/documents.py): the
-idempotent-replay lookup and payload, the documents insert (with its
-missing-column escape hatch), and the syllabus / graph post-steps.
+idempotent-replay lookup and payload, the documents insert, and the
+syllabus / graph post-steps.
 """
 from __future__ import annotations
 
@@ -87,19 +87,17 @@ def _replay_result_payload(row: dict) -> dict:
 #: rather than the row being bad.
 _MISSING_COLUMN_MARKERS = ("PGRST204", "does not exist", "Could not find the")
 
-#: The only columns `_persist_document` is willing to ship ahead of. Anything
-#: else reported absent is a real schema problem and must surface. The last
-#: three are #482's; `extracted_text` is deliberately NOT here — it predates
-#: this hatch (0030), and dropping it would silently cost the recovery text.
-_DROPPABLE_COLUMNS = (
-    "request_id", "shareability",
-    "index_status", "index_attempts", "shareability_confidence",
-    "share_block_reason",
-    # The Library redesign's column. Droppable for the same reason as the
-    # three above: a deploy that lands ahead of its migration must not fail
-    # every upload over a display-only field.
-    "page_count",
-)
+#: The one column `_persist_document` still ships ahead of: `page_count`
+#: (20261125062932_library_folders.sql), the Library's display-only Pages
+#: column, whose migration is newer than the last production promotion
+#: (2026-11-17). Anything else reported absent is schema drift and must
+#: surface: `request_id` (0018), `shareability` (20260920080526),
+#: `index_status` / `index_attempts` / `shareability_confidence`
+#: (20260921063714) and `share_block_reason` (20261114192924) are on every
+#: environment, and a retry that dropped one of them is how a real loss of
+#: the column would have stayed quiet. Delete this (and the retry below) once
+#: 20261125062932 is on production.
+_DROPPABLE_COLUMNS = ("page_count",)
 
 
 def _missing_column(exc: Exception) -> str | None:
@@ -114,10 +112,7 @@ def _missing_column(exc: Exception) -> str | None:
     window it existed to cover.
 
     Returns the column NAME rather than a bool so the retry drops only that
-    one. Dropping both would lose `request_id` whenever `shareability` is the
-    absent one — and a client retrying with the same X-Request-ID would then no
-    longer be recognised as a replay, re-running the whole orchestrator and
-    persisting a duplicate document.
+    one, and only when it is in `_DROPPABLE_COLUMNS`.
     """
     body = ""
     response = getattr(exc, "response", None)
@@ -189,11 +184,11 @@ def _persist_document(
     is check-then-act, so two attempts of one request can both miss it; the
     second insert is then refused (409, SQLSTATE 23505:
     ``db.connection.is_unique_violation``). That error is raised from here
-    unchanged, once: it is not a missing column, so the loop below does not
-    retry it, and nothing after the insert (the XP award, `document.processed`)
-    runs. Each caller reads the saved row back with
-    `_existing_doc_by_request_id`, answers as the replay does, and skips its
-    own post-roll, which the attempt that saved the row runs.
+    unchanged, once: it is not a missing column, so it is not retried, and
+    nothing after the insert (the XP award, `document.processed`) runs. Each
+    caller reads the saved row back with `_existing_doc_by_request_id`,
+    answers as the replay does, and skips its own post-roll, which the
+    attempt that saved the row runs.
     """
     now = datetime.now(timezone.utc).isoformat()
     concept_notes = [
@@ -223,9 +218,8 @@ def _persist_document(
         # (services/share_screen.py): NULL when nothing fired, else the rule
         # that holds this document out of the class pool whatever the
         # classifier answered. Stored so a re-index reproduces it; the indexer
-        # also re-screens, so dropping it below (column not migrated yet)
-        # still never shares a held document. No text here means nothing to
-        # screen yet: NULL, and the indexer screens whatever it indexes.
+        # also re-screens. No text here means nothing to screen yet: NULL, and
+        # the indexer screens whatever it indexes.
         "share_block_reason": (
             screen_for_sharing(extracted_text).reason
             if extracted_text is not None else None
@@ -247,22 +241,11 @@ def _persist_document(
     }
     if request_id:
         row["request_id"] = request_id
-    # The schema may not yet have some of these columns; retry without each one
-    # PostgREST names, so a deployment can ship the code before its migration
-    # runs. Losing `shareability` is safe in the direction that matters: an
-    # absent stored value reads as private at index time (#630), never as
-    # shareable.
-    #
-    # Gated on the error BODY and narrowed to the column it names — not on
-    # which keys happen to be in the row, and not on `str(exc)`. Keyed on
-    # presence this was a universal retry that stripped `request_id` from
-    # every failure; read off the exception string it never fired at all.
-    #
-    # A LOOP, not one retry (#482): a single migration can add several columns
-    # to this insert, and a hatch that drops one and gives up fails every
-    # upload in exactly the window it exists for. Bounded by the droppable
-    # set, and a column named again after it was dropped is raised — the drop
-    # is then not what is failing.
+    # `page_count` is the one column this insert may still be ahead of
+    # (`_DROPPABLE_COLUMNS`): when PostgREST says it is absent, retry once
+    # without it. Gated on the error BODY naming that column (`_missing_column`),
+    # so any other failure, a different absent column included, is raised as
+    # itself on the first attempt.
     for _ in range(len(_DROPPABLE_COLUMNS) + 1):
         try:
             inserted = table("documents").insert(row)
