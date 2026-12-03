@@ -140,3 +140,15 @@ matched 1:1.
 
 **Phase 2 checkpoint:** stop and report (see handoff §6).
 
+## Phase 3 — frontend
+
+1. **api + types** — `lib/quizV2/types.ts` (mirrors the Pydantic models), `lib/quizV2/api.ts`
+   (SSE client, retries with `client_request_id`). Tests.
+2. **machine** — `lib/quizV2/machine.ts` state machine + `useQuizV2Session`. Transition tests.
+3. **chrome** — progress bar, stopwatch (on/off, pause, hide; same width when hidden/paused), keyboard +
+   "?" buttons, wager bar, hint/skip, toasts, **XP chip** in the top bar (hidden when `mastery_xp` off).
+4. **how-to previews** — port `qtype-previews.js` to `components/quizV2/previews/` (React, same
+   keyframes and captions).
+5. **types A** — mc (single/multi/calc variant), tf (incl. calc variant), fill, short (+ dictation hook,
+   Web Speech API only, mic hidden when unsupported).
+6. **types B** — data, passage (two scrolling columns, page fixed), design, scenario, why, case.
