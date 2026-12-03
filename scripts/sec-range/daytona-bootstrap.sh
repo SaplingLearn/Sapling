@@ -7,7 +7,9 @@
 #   scripts/sec-range/daytona-bootstrap.sh          # install, then make sec-up (held)
 #   scripts/sec-range/daytona-bootstrap.sh --run    # install, then make sec (matrix + oracles, then down)
 #
-# Needs: a Docker daemon (local Supabase runs in containers), outbound network
+# Needs: Docker, or apt + sudo to install it (local Supabase runs in
+# containers); about 4 CPUs, 8 GiB of memory and 30 GiB of disk (Supabase's
+# images, the venv, node_modules and a Next build); outbound network
 # to the package registries, GitHub releases and the container registries
 # Supabase pulls from. It installs, when missing: uv (and Python 3.13 through
 # it), Node 22, the Supabase CLI at the version CI pins.
@@ -34,19 +36,30 @@ step() { echo; echo "▶ $*"; }
 
 # ── Docker ───────────────────────────────────────────────────────────────────
 step "Docker daemon"
-if ! docker info >/dev/null 2>&1; then
-  if command -v dockerd >/dev/null 2>&1; then
-    echo "  starting dockerd…"
-    ($SUDO dockerd >/tmp/dockerd.log 2>&1 &)
-    for _ in $(seq 1 30); do docker info >/dev/null 2>&1 && break; sleep 1; done
-  fi
+# Daytona's default image (Debian, passwordless sudo, full capabilities under
+# sudo) has no Docker but can run one: install it, start dockerd, open its
+# socket to the sandbox user. The box is disposable, so a world-writable
+# socket costs nothing a re-login into the docker group would buy.
+if ! command -v dockerd >/dev/null 2>&1 && command -v apt-get >/dev/null 2>&1 \
+   && { [ "$(id -u)" -eq 0 ] || [ -n "$SUDO" ]; }; then
+  echo "  installing docker.io…"
+  $SUDO apt-get update -qq
+  $SUDO env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq docker.io >/dev/null
 fi
-if ! docker info >/dev/null 2>&1; then
+if ! $SUDO docker info >/dev/null 2>&1 && command -v dockerd >/dev/null 2>&1; then
+  echo "  starting dockerd…"
+  ($SUDO dockerd >/tmp/dockerd.log 2>&1 &)
+  for _ in $(seq 1 30); do $SUDO docker info >/dev/null 2>&1 && break; sleep 1; done
+fi
+if ! $SUDO docker info >/dev/null 2>&1; then
   echo "✗ no Docker daemon. Create the sandbox from a Docker-capable image/snapshot"
   echo "  (Docker-in-Docker), or run this on a machine with Docker. dockerd log: /tmp/dockerd.log"
   exit 1
 fi
-[ "$(id -u)" -ne 0 ] && ! docker ps >/dev/null 2>&1 && { echo "✗ docker needs root here: add $(id -un) to the docker group"; exit 1; }
+if [ "$(id -u)" -ne 0 ] && ! docker ps >/dev/null 2>&1; then
+  [ -n "$SUDO" ] && $SUDO chmod 666 /var/run/docker.sock
+  docker ps >/dev/null 2>&1 || { echo "✗ docker needs root here: add $(id -un) to the docker group"; exit 1; }
+fi
 export CONTAINER_CMD=docker
 echo "  ✓ $(docker version --format '{{.Server.Version}}')"
 
