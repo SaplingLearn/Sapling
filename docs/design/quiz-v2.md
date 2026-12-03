@@ -1155,3 +1155,28 @@ UI and one-format generation are replaced; the learning modules it calls are reu
 | Skill / meta chips | `lib/quiz/skillChip.ts`, `w7-meta-chips.md` | Bloom chip and Returning / exam-distance pips extended to all 26 types. |
 | Interaction kit | `services/quiz/interaction.py` | Its 12 sanitised kinds become the first v2 type modules; the `short_answer` wire workaround is retired. |
 
+### 19.2 What the quiz gives the learning system (new)
+
+1. **Many more, richer observations.** Today the quiz writes only `mc`. v2 writes strong observations
+   (`mc_reasoned` for the structured and reasoned types, `free_response`) from 26 formats, so concepts can actually reach
+   *mastered* (three strong unassisted observations) from quiz practice, and BKT sees transfer
+   (`scenario`, `case`, `design`) instead of recognition only.
+2. **Misconception discovery at scale.** Every tagged distractor, failed rubric criterion and AI-grader
+   note is a candidate key. Confident errors open misconceptions the Tutor's next session confronts
+   (`MISCONCEPTION_CONFRONT_MIN_RUNG`), so a quiz mistake changes what the tutor teaches tomorrow.
+3. **Format profile for the planner.** Per student, per type: first-unassisted accuracy and calibration
+   (§19.5). The loop's `practice_formats` choice and the learner brief read it ("strong at recall, weak
+   at transfer: prefer teachback"), and the quiz's own planner reads it back.
+4. **Reasons as diagnosis.** The "Because…" half of `why`, the fix in `flaw` and the dialogue transcript
+   are stored like W2.3 reason-before-submit (encrypted, never evidence) and feed the brief's
+   description of how the student reasons, not just whether they were right.
+5. **Review queue feed.** Missed concepts become FSRS-due through their evidence; the retry intro and the
+   summary send the student to **Due on Study** instead of keeping a separate quiz list.
+6. **Item-economy signals.** Reports go through `learning/item_reports.py` (two reporters → quarantine);
+   high-usefulness, verified, low-report quiz items can be **proposed** to staff as check-item seeds
+   for the concept's bank (new surfaces for `varied_isomorphs`), never auto-promoted (A145: the quiz
+   serves no check item; the bank stays curated).
+7. **Better library understanding for everyone.** `chunk_profiles` (§16.1) are a shared asset: check-item
+   drafting uses the same affordances to pick passages, and the ladder's H2 "point at the passage"
+   picks the chunk whose affordance matches the item, not just the nearest embedding.
+
