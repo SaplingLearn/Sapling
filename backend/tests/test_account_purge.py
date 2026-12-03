@@ -6,6 +6,7 @@ the room cascades added. The REAL admin wipe, chunk withdrawal and
 `rooms.leave_room` run against it; only the storage calls and the Google
 revoke are recorders.
 """
+import re
 from datetime import datetime, timedelta, timezone
 from urllib.parse import quote
 
@@ -19,7 +20,9 @@ from services import events_service, storage_service
 from services import social_cache_service
 from services.encryption import bind, encrypt, encrypt_if_present
 from services.social import rooms as social_rooms
-from tests.test_account_wipe import CASCADES, KEPT, WIPED, FakeDB, _seed_user, schema_user_id_columns
+from tests.test_account_wipe import (
+    _MIGRATIONS, _STATEMENT, CASCADES, KEPT, WIPED, FakeDB, _seed_user, schema_user_id_columns,
+)
 
 U, OTHER = "user_purge", "user_stays"
 NOW = datetime(2026, 11, 14, 12, 0, tzinfo=timezone.utc)
@@ -99,6 +102,9 @@ def _seed_account(db, uid, *, deleted_at=None):
     db.add("room_bans", room_id="elsewhere", user_id=uid, banned_by="mod")
     db.add("newsletter_emails", id=f"{uid}-nl", email=f"{uid}@bu.edu", joined_user_id=uid)
     _seed_audit(db, uid, f"{uid}@bu.edu")
+    # Admin-set overrides that name the account through a polymorphic column.
+    db.add("feature_flag_targets", flag_key="study_guides", target_type="user", target_id=uid, variant="on")
+    db.add("llm_budgets", scope="user", subject=uid, daily_token_limit=5_000_000)
 
 
 def _seed_audit(db, uid, email):
@@ -504,6 +510,46 @@ def test_no_table_holds_the_students_address_after_the_purge(db, storage, revoke
     assert f"{OTHER}@bu.edu" in repr(db.rows["admin_audit_log"])
 
 
+# ── admin-set overrides that name the account ──────────────────────────────
+
+
+def test_flag_overrides_and_the_token_budget_for_the_account_are_removed(
+    db, storage, revoked, events, monkeypatch,
+):
+    """A reopened stub (services/auth/signin.py) is a fresh account: it must
+    not come back with the old one's flag variants or model budget."""
+    _seed_account(db, U, deleted_at=LONG_AGO)
+    _seed_account(db, OTHER)
+    # Same id text under another discriminator: not this account's.
+    db.add("feature_flag_targets", flag_key="study_guides", target_type="role", target_id=U, variant="on")
+    db.add("llm_budgets", scope="role", subject=U, daily_token_limit=1)
+    db.add("llm_budgets", scope="default", subject="", daily_token_limit=2_000_000)
+    cleared: list[str] = []
+    monkeypatch.setattr(ap.feature_flags, "clear_feature_flags_cache", lambda: cleared.append("flags"))
+    monkeypatch.setattr(ap.llm_budget, "clear_llm_budget_cache", lambda uid=None: cleared.append(f"budget:{uid}"))
+
+    counts = ap.purge_account(U, now=NOW)
+
+    assert db.of("feature_flag_targets", target_type="user", target_id=U) == []
+    assert db.of("llm_budgets", scope="user", subject=U) == []
+    assert (counts["feature_flag_targets"], counts["llm_budgets"]) == (1, 1)
+    assert db.of("feature_flag_targets", target_type="user", target_id=OTHER)
+    assert db.of("feature_flag_targets", target_type="role", target_id=U)
+    assert db.of("llm_budgets", scope="user", subject=OTHER)
+    assert db.of("llm_budgets", scope="role", subject=U) and db.of("llm_budgets", scope="default")
+    # Both stores are cached per process; the next read must not serve the old rows.
+    assert cleared == ["flags", f"budget:{U}"]
+
+
+def test_the_admin_wipe_keeps_the_overrides(db):
+    """Like roles, they are admin-set account configuration, not study data."""
+    _seed_account(db, U)
+
+    aw.wipe_account_data(U)
+
+    assert db.of("feature_flag_targets", target_id=U) and db.of("llm_budgets", subject=U)
+
+
 # ── re-runs and failures ────────────────────────────────────────────────────
 
 
@@ -572,6 +618,45 @@ def test_every_user_id_table_is_covered_by_the_purge():
     assert not sorted(user_tables - covered)
     stale = sorted(set(ap.KEPT_AFTER_PURGE) - user_tables)
     assert not stale, f"KEPT_AFTER_PURGE names tables with no user_id column: {stale}"
+
+
+def schema_user_discriminators() -> set[tuple[str, str]]:
+    """(table, column) of every CHECK list in the migrations that admits the
+    value 'user': a discriminator beside a polymorphic id column, which names
+    a student without a `user_id` column or a foreign key."""
+    found: dict[str, set[str]] = {}
+    in_list = re.compile(r"\b(\w+)\s+IN\s*\(([^()]*)\)", re.I)
+    for path in sorted(_MIGRATIONS.glob("*.sql")):
+        sql = re.sub(r"--[^\n]*", "", path.read_text(encoding="utf-8"))
+        for m in _STATEMENT.finditer(sql):
+            if m.group("drop") is not None:
+                for name in m.group("drop").split(","):
+                    found.pop(name.strip().strip('"').removeprefix("public.").lower(), None)
+                continue
+            name = (m.group("create") or m.group("altered")).lower()
+            body = m.group("body") if m.group("create") else m.group("alter")
+            columns = {c.lower() for c, values in in_list.findall(body)
+                       if "'user'" in re.sub(r"\s+", "", values).split(",")}
+            if m.group("create"):
+                found[name] = columns
+            elif columns:
+                found.setdefault(name, set()).update(columns)
+    return {(t, c) for t, columns in found.items() for c in columns}
+
+
+def test_every_polymorphic_reference_to_a_user_is_removed_by_the_purge():
+    """`feature_flag_targets (target_type, target_id)` and `llm_budgets
+    (scope, subject)` name an account with no `user_id` column, so the scans
+    above cannot see them. Any table that grows such a pair must be handled."""
+    in_schema = schema_user_discriminators()
+    assert ("feature_flag_targets", "target_type") in in_schema  # the scan works
+    handled = {(name, kind) for name, kind, _id in ap.PURGE_SCOPED_DELETES}
+    assert in_schema == handled, (
+        "a CHECK list admitting 'user' marks a polymorphic reference to an account; "
+        "services/account_purge.py::PURGE_SCOPED_DELETES must delete its rows "
+        f"(schema: {sorted(in_schema)}, purge: {sorted(handled)})"
+    )
+    assert {name for name, _k, _i in ap.PURGE_SCOPED_DELETES} <= ap.purged_tables()
 
 
 def test_cascades_the_fake_models_are_the_wipes():

@@ -31,7 +31,9 @@ services/account_purge_sweeper.py claims the account and runs
    (`PURGED_ADDRESS`): an allowlist approve or revoke logs the address in
    `target_id` and `payload`. The entry itself stays (who did what, when), and
    so does an account id it names, exactly as the stub below keeps its id;
-6. turns the `users` row into an anonymised STUB (no email, no google_id,
+6. deletes the admin-set overrides that name the account
+   (`PURGE_SCOPED_DELETES`: feature-flag targets, the model token budget);
+7. turns the `users` row into an anonymised STUB (no email, no google_id,
    unapproved, `purged_at` set). The row stays because shared rows point at
    it: `rooms.created_by` (NOT NULL), the tombstoned messages, a former
    admin's `admin_audit_log` rows (ON DELETE RESTRICT), and `llm_usage`'s
@@ -56,7 +58,9 @@ from urllib.parse import unquote
 
 from db.connection import page_all, table
 from models import LeaveRoomBody
-from services import account_credentials, account_wipe, events_service, storage_service
+from services import (
+    account_credentials, account_wipe, events_service, feature_flags, llm_budget, storage_service,
+)
 from services.account_wipe import _delete_keys, _in_list
 from services.analytics_consent import clear_analytics_consent_cache
 from services.encryption import bind, decrypt_if_present
@@ -100,6 +104,21 @@ PURGE_DELETES: tuple[tuple[str, str], ...] = (
     ("legal_acceptances", "user_id"),
     ("newsletter_emails", "joined_user_id"),
 )
+
+#: Rows that name the account through a polymorphic column: (table,
+#: discriminator column, id column), deleted where the discriminator is
+#: `USER_KIND` and the id is the student's. They have no `user_id` column and
+#: no foreign key, so the schema scans in the tests cannot see them; a CHECK
+#: list admitting 'user' is how tests/test_account_purge.py finds each one.
+#: The admin wipe keeps them (admin-set account configuration, like
+#: user_roles). The purge does not: the stub is reopened as a FRESH account
+#: by a later sign-in (services/auth/signin.py), which must not inherit the
+#: old one's flag variants or token budget.
+PURGE_SCOPED_DELETES: tuple[tuple[str, str, str], ...] = (
+    ("feature_flag_targets", "target_type", "target_id"),
+    ("llm_budgets", "scope", "subject"),
+)
+USER_KIND = "user"
 
 #: Removed by dedicated steps: table -> how.
 PURGED_BY_STEP: dict[str, str] = {
@@ -147,7 +166,8 @@ class AccountPurgeIncomplete(RuntimeError):
 def purged_tables() -> frozenset[str]:
     """Every per-user table the purge empties of the student's rows."""
     return (account_wipe.wiped_tables() | frozenset(PURGED_BY_STEP)
-            | frozenset(name for name, _ in PURGE_DELETES))
+            | frozenset(name for name, _ in PURGE_DELETES)
+            | frozenset(name for name, _, _ in PURGE_SCOPED_DELETES))
 
 
 def _parse_ts(value) -> datetime | None:
@@ -173,6 +193,20 @@ def _due_account(user_id: str, now: datetime) -> dict:
 
 def _delete_where(name: str, column: str, user_id: str) -> int:
     return len(table(name).delete(filters={column: f"eq.{user_id}"}) or [])
+
+
+def _delete_overrides(user_id: str) -> dict[str, int]:
+    """`PURGE_SCOPED_DELETES`, then both per-process caches (each admin write
+    of these tables clears its own the same way)."""
+    removed = {
+        name: len(table(name).delete(
+            filters={kind: f"eq.{USER_KIND}", column: f"eq.{user_id}"}) or [])
+        for name, kind, column in PURGE_SCOPED_DELETES
+    }
+    if any(removed.values()):
+        feature_flags.clear_feature_flags_cache()
+        llm_budget.clear_llm_budget_cache(user_id)
+    return removed
 
 
 def _object_path(path: str) -> str | None:
@@ -390,6 +424,7 @@ def purge_account(user_id: str, *, now: datetime | None = None) -> dict[str, int
         counts["admin_audit_log"] = _scrub_audit_log(user_id)
         for name, column in PURGE_DELETES:
             counts[name] = counts.get(name, 0) + _delete_where(name, column, user_id)
+        counts.update(_delete_overrides(user_id))
         # user_settings (the analytics opt-out) is gone: drop the cached answer.
         clear_analytics_consent_cache(user_id)
         _stub_user(user_id, now)
