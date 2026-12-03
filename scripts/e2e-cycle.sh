@@ -108,7 +108,7 @@ if [ "$MODE" = "stop" ]; then
     echo "✗ a foreground E2E cycle is running in this checkout — it tears down when its command ends (Ctrl-C it)."
     exit 1
   fi
-  rm -f "$E2E_DIR/cycle.pid" "$E2E_DIR/ready"
+  rm -f "$E2E_DIR/cycle.pid" "$E2E_DIR/cycle.profile" "$E2E_DIR/ready"
   if [ ! -f "$E2E_DIR/booted" ]; then
     echo "✓ no held E2E stack in this checkout — nothing to stop."
     exit 0
@@ -130,6 +130,12 @@ if [ "$MODE" = "background" ]; then
     # Someone else's hold: report it once it is up, never before (a caller
     # that runs Playwright next needs the stack, not just the process).
     OURS=0
+    held_profile="$(cat "$E2E_DIR/cycle.profile" 2>/dev/null || echo e2e)"
+    if [ "$held_profile" != "${E2E_PROFILE:-e2e}" ]; then
+      echo "✗ this checkout holds an E2E stack in the '$held_profile' profile, not '${E2E_PROFILE:-e2e}'."
+      echo "   Stop it first (make e2e-down / make sec-down), then start the one you want."
+      exit 4
+    fi
     echo "✓ this checkout already holds an E2E stack (cycle pid $pid)…"
   else
     if checkout_busy; then
@@ -212,6 +218,9 @@ if ! flock -n 8; then
   exit 3
 fi
 [ "$MODE" = "hold" ] && echo "$$" >"$E2E_DIR/cycle.pid"
+# The hold's profile, beside its pid: a --background caller compares it at
+# once instead of after the hold's whole boot.
+[ "$MODE" = "hold" ] && echo "${E2E_PROFILE:-e2e}" >"$E2E_DIR/cycle.profile"
 # A stack a dead cycle left here would be clobbered by this one's boot (same
 # .e2e/ PID files and markers) and then never torn down: stop it first.
 if [ -f "$E2E_DIR/booted" ]; then

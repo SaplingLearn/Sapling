@@ -14,6 +14,10 @@ PY="venv/bin/python"
 [ -x "$PY" ] || { echo "✗ backend/venv not found"; exit 2; }
 : "${E2E_BACKEND_URL:?run me through make sec (the cycle exports E2E_BACKEND_URL)}"
 
+# A run that dies before writing its report must not leave the last run's
+# report standing in for it.
+rm -f "$REPO_ROOT/.e2e/sec-matrix.json" "$REPO_ROOT/.e2e/sec-oracles.json"
+
 echo "▶ Access matrix (python -m sec_range)…"
 "$PY" -m sec_range --base-url "$E2E_BACKEND_URL" --json-out "$REPO_ROOT/.e2e/sec-matrix.json"
 matrix=$?

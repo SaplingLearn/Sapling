@@ -16,8 +16,9 @@ in the report (`control.unreached`): a refusal there proves nothing.
 
 The control runs again after every probe. A path the victim reached before
 and cannot reach after is a `sec-survival` finding: something the attackers
-sent (a write or delete answered as refused, or a deliberate no-op 200 like
-the tutor session delete) changed the victim's data after all.
+sent (a delete answered as refused, or a deliberate no-op 200 like the tutor
+session delete) removed the victim's data after all. It sees deletions only:
+a write that changed an object the victim can still read is not caught.
 
 Exit codes, as e2e_oracles: 0 clean / 1 findings / 2 infra error.
 """
@@ -164,6 +165,9 @@ def main(argv: list[str] | None = None) -> int:
             report = run(client, safe_only=args.safe_only)
     except (InfraError, httpx.HTTPError) as exc:
         print(f"✗ sec_range: {exc}", file=sys.stderr)
+        return 2
+    except Exception as exc:  # noqa: BLE001 — a crash is an infra error (2), never "findings" (1)
+        print(f"✗ sec_range crashed: {type(exc).__name__}: {exc}", file=sys.stderr)
         return 2
     text = json.dumps(report, indent=2, default=str)
     if args.json_out:

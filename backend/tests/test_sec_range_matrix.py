@@ -305,3 +305,41 @@ def test_real_app_probes_send_required_query_parameters():
     (get,) = [pr for pr in probes if pr.check == "outsider" and pr.method == "get"
               and pr.template == "/api/notes/{note_id}"]
     assert ("user_id", p.VICTIM) in get.query
+
+
+QUERY_BODY_SCHEMA = {
+    "paths": {
+        "/api/quiz/attempts": {"get": {"parameters": [
+            {"name": "user_id", "in": "query", "required": True, "schema": {"type": "string"}}]}},
+        "/api/gradescope/credentials": {"delete": {"parameters": [
+            {"name": "user_id", "in": "query", "required": False, "schema": {"type": "string"}}]}},
+        "/api/notes": {"post": {"requestBody": {"content": {"application/json": {"schema": {
+            "type": "object", "required": ["title"],
+            "properties": {"title": {"type": "string"}, "user_id": {"type": "string"}}}}}}}},
+        "/api/courses/search": {"get": {"parameters": [
+            {"name": "q", "in": "query", "required": True, "schema": {"type": "string"}}]}},
+        "/api/auth/test-login": {"post": {"requestBody": {"content": {"application/json": {"schema": {
+            "type": "object", "required": ["user_id"], "properties": {"user_id": {"type": "string"}}}}}}}},
+    }
+}
+
+
+def test_routes_naming_the_victim_in_query_or_body_are_probed():
+    """`?user_id=` and a body `user_id` name the victim as surely as a path
+    does; before, such routes were dropped without even a coverage gap."""
+    probes, gaps = matrix.plan(QUERY_BODY_SCHEMA)
+    outsider = {(pr.method, pr.template): pr for pr in probes if pr.check == "outsider"}
+    assert set(outsider) == {
+        ("get", "/api/quiz/attempts"),
+        ("delete", "/api/gradescope/credentials"),  # optional ?user_id=, still sent
+        ("post", "/api/notes"),
+    }
+    assert outsider[("delete", "/api/gradescope/credentials")].query == (("user_id", p.VICTIM),)
+    assert json.loads(outsider[("post", "/api/notes")].body)["user_id"] == p.VICTIM
+    assert all(pr.owned == ("user_id",) for pr in outsider.values())
+    # The query-keyed GET is an inactive-account probe too, as the actor.
+    inactive = {(pr.actor, pr.query) for pr in probes if pr.check == "inactive"}
+    assert inactive == {(p.DELETED, (("user_id", p.DELETED),)), (p.PENDING, (("user_id", p.PENDING),))}
+    # test-login mints any session by design: never a probe target.
+    assert "/api/auth/test-login" not in {pr.template for pr in probes}
+    assert gaps == {}

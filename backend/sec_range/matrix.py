@@ -156,13 +156,16 @@ def example(node: dict, schema: dict, values: dict[str, str], name: str | None =
 
 
 def request_parts(op: dict, schema: dict, values: dict[str, str]) -> tuple[tuple[tuple[str, str], ...], str | None]:
-    """The required query parameters (filled) and a minimal JSON body for one
-    OpenAPI operation. A multipart or other non-JSON body is not built (the
+    """The query parameters to send (the required ones, and any named like a
+    known object), filled, and a minimal JSON body for one OpenAPI
+    operation. A multipart or other non-JSON body is not built (the
     probe then sends none, and a 422 says so in the inconclusive counts)."""
     query = []
     for prm in op.get("parameters") or []:
         prm = _resolve(prm, schema)
-        if prm.get("in") == "query" and prm.get("required"):
+        # Required ones, and optional ones named like a known object: an
+        # attacker sends `?user_id=<victim>` whether or not it is required.
+        if prm.get("in") == "query" and (prm.get("required") or prm.get("name") in values):
             v = example(prm.get("schema") or {}, schema, values, prm["name"])
             query.append((prm["name"], "" if v is None else str(v).lower() if isinstance(v, bool) else str(v)))
     body = None
@@ -178,6 +181,22 @@ def _ordered(probes: list[Probe]) -> list[Probe]:
     # as seeded.
     rank = {"get": 0, "post": 1, "put": 1, "patch": 1, "delete": 2}
     return sorted(probes, key=lambda pr: rank[pr.method])
+
+
+# Routes no probe is aimed at, with the reason.
+NOT_PROBED: dict[str, str] = {
+    "/api/auth/test-login": "mints a session for any user by design; it 404s unless APP_ENV is local or test",
+}
+
+
+def _named_in_request(query: tuple[tuple[str, str], ...], body: str | None,
+                      already: tuple[str, ...]) -> tuple[str, ...]:
+    """The victim objects a request names in its query or top-level body."""
+    names = [k for k, _ in query if k in p.VICTIM_OBJECTS]
+    parsed = json.loads(body) if body else None
+    if isinstance(parsed, dict):
+        names += [k for k in parsed if k in p.VICTIM_OBJECTS]
+    return tuple(dict.fromkeys(n for n in names if n not in already))
 
 
 def plan(schema: dict, *, safe_only: bool = False) -> tuple[list[Probe], dict[str, list[str]]]:
@@ -208,21 +227,26 @@ def plan(schema: dict, *, safe_only: bool = False) -> tuple[list[Probe], dict[st
             for name in missing:
                 gaps.setdefault(name, []).append(template)
             continue
-        owned = tuple(name for name in params if name in p.VICTIM_OBJECTS)
-        if not owned:
+        if template in NOT_PROBED:
             continue
         path = fill(template, known)
+        in_path = tuple(name for name in params if name in p.VICTIM_OBJECTS)
         for m in verbs:
             q, b = request_parts(ops[m], schema, known)
+            # A route names the victim in its path, its query (`?user_id=`)
+            # or its body; any of the three makes it an ownership probe.
+            owned = in_path + _named_in_request(q, b, in_path)
+            if not owned:
+                continue
             probes.append(Probe("outsider", p.OUTSIDER, m, template, path, owned, q, b))
             probes.append(Probe("unauth", None, m, template, path, owned, q, b))
 
-        # A deleted or waitlisted account on its own data.
-        if owned == ("user_id",) and "get" in verbs:
-            for actor in (p.DELETED, p.PENDING):
-                mine = {**known, "user_id": actor}
-                q, b = request_parts(ops["get"], schema, mine)
-                probes.append(Probe("inactive", actor, "get", template, fill(template, mine), owned, q, b))
+            # A deleted or waitlisted account on its own data.
+            if m == "get" and owned == ("user_id",):
+                for actor in (p.DELETED, p.PENDING):
+                    mine = {**known, "user_id": actor}
+                    q2, b2 = request_parts(ops[m], schema, mine)
+                    probes.append(Probe("inactive", actor, m, template, fill(template, mine), owned, q2, b2))
 
     return _ordered(probes), gaps
 
@@ -254,6 +278,18 @@ ALLOWED: dict[tuple[str, str, str], str] = {
     ("outsider", "GET", "/api/profile/{user_id}/roles"): (
         "roles are profile badges any signed-in student may see (routes/profile.py::get_roles "
         "requires a session, not the owner's)"
+    ),
+    # These take a user_id on the wire for old clients and ignore it: the
+    # SESSION decides who is asking or who a row is attributed to, so the
+    # outsider's 200 is about the outsider, not the victim.
+    ("outsider", "GET", "/api/profile/username/check"): (
+        "the ?user_id= is ignored; 'self' is decided by the session (routes/profile.py::check_username)"
+    ),
+    ("outsider", "POST", "/api/feedback"): (
+        "body.user_id is ignored; the row is the session user's (#134, routes/feedback.py::submit_feedback)"
+    ),
+    ("outsider", "POST", "/api/issue-reports"): (
+        "body.user_id is ignored; the row is the session user's (#134, routes/feedback.py::submit_issue_report)"
     ),
     ("outsider", "DELETE", "/api/learn/sessions/{session_id}"): (
         "a foreign or missing session is an idempotent, unrevealing no-op 200 (#709 review, "
