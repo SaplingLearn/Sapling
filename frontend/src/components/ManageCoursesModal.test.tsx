@@ -15,18 +15,28 @@
  *      value = unscoped).
  *   5. Clicking a term persists it (localStorage) and activates its tab.
  *   6. Clicking "All semesters" clears the stored value back to unscoped.
+ *
+ * Term rollover (the term list from /api/semesters):
+ *   7. Terms still open for enrollment get a tab the student holds nothing in.
+ *   8. An add goes to the viewed term, or to the enroll term from "All
+ *      semesters" and from an ended term's tab; the add area names it.
+ *   9. Without a term list the modal behaves as before.
  */
 
 import React from "react";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, cleanup, fireEvent, waitFor, act } from "@testing-library/react";
-import type { EnrolledCourse } from "@/lib/api";
+import type { EnrolledCourse, SemestersResponse } from "@/lib/api";
+import { resetSemestersCache } from "@/lib/semesters";
 import { ACTIVE_SEMESTER_STORAGE_KEY } from "@/lib/useActiveSemester";
 
 vi.mock("@/lib/api", () => ({
   addCourse: vi.fn(),
   deleteCourse: vi.fn(),
   updateCourseColor: vi.fn(),
+  // Default: the term list is unreachable, so the modal behaves as it did
+  // before it asked for one. The rollover tests below supply a list.
+  getSemesters: vi.fn(async () => { throw new Error("no term list"); }),
   onboardingCoursesSearch: vi.fn(async () => ({
     courses: [{ id: "c-bio", course_code: "BIO-101", course_name: "Biology" }],
   })),
@@ -34,7 +44,7 @@ vi.mock("@/lib/api", () => ({
 
 import { ManageCoursesModal } from "./ManageCoursesModal";
 import { ToastProvider } from "./ToastProvider";
-import { addCourse, deleteCourse, onboardingCoursesSearch } from "@/lib/api";
+import { addCourse, deleteCourse, getSemesters, onboardingCoursesSearch } from "@/lib/api";
 
 const mockedAddCourse = vi.mocked(addCourse);
 
@@ -81,6 +91,7 @@ async function findAddButton() {
 
 beforeEach(() => {
   window.localStorage.clear();
+  resetSemestersCache();
 });
 
 afterEach(() => {
@@ -226,5 +237,97 @@ describe("ManageCoursesModal remove (#766)", () => {
     await waitFor(() =>
       expect(vi.mocked(deleteCourse)).toHaveBeenCalledWith("u1", "c-CS101", "Spring 2026"),
     );
+  });
+});
+
+describe("ManageCoursesModal term rollover", () => {
+  // Far past / far future dates: the real clock never decides these tests.
+  const ENDED = { id: "t-old", term: "Fall", year: 2019, label: "Fall 2019", start_date: "2019-08-26", end_date: "2020-01-05", sort_key: 20193 };
+  const RUNNING = { id: "t-now", term: "Spring", year: 2020, label: "Spring 2020", start_date: "2020-01-13", end_date: "2099-05-17", sort_key: 20201 };
+  const UPCOMING = { id: "t-next", term: "Fall", year: 2099, label: "Fall 2099", start_date: "2099-08-24", end_date: "2100-01-03", sort_key: 20993 };
+  const TERMS: SemestersResponse = {
+    semesters: [UPCOMING, RUNNING, ENDED],
+    current_term_id: "t-now",
+    enroll_term_id: "t-now",
+  };
+  const held = [enrolled("CS101", "Fall 2019")];
+  const addLine = () => screen.findByTestId("manage-courses-add-term");
+
+  beforeEach(() => {
+    vi.mocked(getSemesters).mockResolvedValue(TERMS);
+    // The #769 test above leaves its own search implementation behind.
+    vi.mocked(onboardingCoursesSearch).mockImplementation(async () => ({
+      courses: [{ id: "c-bio", course_code: "BIO-101", course_name: "Biology" }],
+    }));
+    mockedAddCourse.mockResolvedValue({ course_id: "c-bio", already_existed: false });
+  });
+
+  it("offers a tab for every term still open, newest first, beside the held ones", async () => {
+    renderModal(held);
+    await addLine();
+
+    const labels = screen
+      .getAllByRole("button", { pressed: false })
+      .map((b) => b.textContent)
+      .filter((t) => /\d{4}$/.test(t ?? ""));
+    expect(labels).toEqual(["Fall 2099", "Spring 2020", "Fall 2019"]);
+    expect(vi.mocked(getSemesters)).toHaveBeenCalledTimes(1);
+  });
+
+  it("from All semesters, adds into the enroll term and says so", async () => {
+    renderModal(held);
+    expect(await addLine()).toHaveTextContent("Adding to Spring 2020");
+
+    fireEvent.click(await findAddButton());
+    await waitFor(() =>
+      expect(mockedAddCourse).toHaveBeenCalledWith("u1", "c-bio", expect.any(String), undefined, "Spring 2020"),
+    );
+  });
+
+  it("from an ended term's tab, adds into the enroll term, not the ended one", async () => {
+    window.localStorage.setItem(ACTIVE_SEMESTER_STORAGE_KEY, "Fall 2019");
+    window.localStorage.setItem("sapling_active_semester_epoch", "t-now");
+    renderModal(held);
+    await waitFor(async () => expect(await addLine()).toHaveTextContent("Adding to Spring 2020"));
+    expect(tab("Fall 2019")).toHaveAttribute("aria-pressed", "true");
+
+    fireEvent.click(await findAddButton());
+    await waitFor(() =>
+      expect(mockedAddCourse).toHaveBeenCalledWith("u1", "c-bio", expect.any(String), undefined, "Spring 2020"),
+    );
+  });
+
+  it("from an upcoming term's tab, pre-enrolls into that term", async () => {
+    renderModal(held);
+    await addLine();
+    fireEvent.click(tab("Fall 2099"));
+    expect(await addLine()).toHaveTextContent("Adding to Fall 2099");
+
+    fireEvent.click(await findAddButton());
+    await waitFor(() =>
+      expect(mockedAddCourse).toHaveBeenCalledWith("u1", "c-bio", expect.any(String), undefined, "Fall 2099"),
+    );
+  });
+
+  it("a student with no courses still gets the open terms' tabs", async () => {
+    renderModal([]);
+    await addLine();
+    expect(tab("Spring 2020")).toBeInTheDocument();
+    expect(screen.queryByText(/No semesters yet/)).toBeNull();
+  });
+
+  it("without a term list it behaves as before: held tabs, the viewed tab or no term", async () => {
+    vi.mocked(getSemesters).mockRejectedValue(new Error("down"));
+    renderModal(held);
+
+    fireEvent.click(await findAddButton());
+    await waitFor(() =>
+      expect(mockedAddCourse).toHaveBeenCalledWith("u1", "c-bio", expect.any(String), undefined, undefined),
+    );
+    expect(screen.queryByTestId("manage-courses-add-term")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Spring 2020" })).toBeNull();
+
+    fireEvent.click(tab("Fall 2019"));
+    expect(await addLine()).toHaveTextContent("Adding to Fall 2019");
   });
 });
