@@ -390,6 +390,7 @@ BACKEND_RPCS = frozenset({
     "release_lease",                 # services/pg_lease.py (#117, stateless_locks)
     "renew_lease",                   # services/pg_lease.py (#117, stateless_locks)
     "stash_tutor_session",           # services/tutor_sessions.py (#117, stateless_tutor_sessions)
+    "xp_ledger_total",               # services/xp_service.py (LEDGER_TOTAL_FN, 20261203100843)
 })
 
 APP_AUTH_FUNCTIONS = frozenset({
