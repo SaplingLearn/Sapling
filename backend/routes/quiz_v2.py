@@ -35,6 +35,22 @@ from services.quiz_v2.catalog import config_payload
 router = APIRouter()
 
 
+def self_user(user_id: str, request: Request) -> str:
+    """The student this request is for, after proving it is the caller.
+
+    `require_self` VALIDATES and returns None, so `Depends(self_user)`
+    binds the handler's `user_id` to None — the guard still fires, but every
+    handler below it would hand `None` to the service layer and find nothing.
+    This wraps it so the id comes back.
+
+    `user_id` is declared here rather than on each handler so it is one
+    query parameter on every route, documented once, and so a route cannot
+    be added without it.
+    """
+    require_self(user_id, request)
+    return user_id
+
+
 @router.get("/config")
 async def get_config() -> dict:
     """The question types, presets and lengths the Setup screen is built from.
@@ -48,7 +64,7 @@ async def get_config() -> dict:
 
 @router.get("/setup")
 async def get_setup(
-    user_id: str = Depends(require_self),
+    user_id: str = Depends(self_user),
     course_id: str | None = None,
     concepts: list[str] | None = None,
     from_: str | None = None,
@@ -66,7 +82,7 @@ async def get_setup(
 
 @router.post("/sessions")
 async def create_session(request: Request,
-                         user_id: str = Depends(require_self)) -> StreamingResponse:
+                         user_id: str = Depends(self_user)) -> StreamingResponse:
     """Build a quiz, streaming the four steps as they finish (spec §6.1).
 
     SSE rather than a long POST because generation takes about ten seconds
@@ -100,7 +116,7 @@ def _sse(frames: AsyncIterator[dict]) -> AsyncIterator[str]:
 
 @router.get("/sessions/{session_id}")
 async def get_session(session_id: str,
-                      user_id: str = Depends(require_self)) -> dict:
+                      user_id: str = Depends(self_user)) -> dict:
     """The whole session, for a first render or a resume (spec §7).
 
     No keys: an unanswered item's answer is not in this payload and is not
@@ -111,7 +127,7 @@ async def get_session(session_id: str,
 
 @router.post("/sessions/{session_id}/start")
 async def start_session(session_id: str, request: Request,
-                        user_id: str = Depends(require_self)) -> dict:
+                        user_id: str = Depends(self_user)) -> dict:
     """Mark the session in progress and start its clock (spec §7)."""
     body = await _body(request)
     return session_service.start(
@@ -120,7 +136,7 @@ async def start_session(session_id: str, request: Request,
 
 @router.post("/sessions/{session_id}/stopwatch")
 async def stopwatch(session_id: str, request: Request,
-                    user_id: str = Depends(require_self)) -> dict:
+                    user_id: str = Depends(self_user)) -> dict:
     """The stopwatch heartbeat: every 15 s and on blur (spec §9.5).
 
     The client counts and the server clamps — per item to 30 minutes, and
@@ -137,7 +153,7 @@ async def stopwatch(session_id: str, request: Request,
 
 @router.post("/sessions/{session_id}/retry")
 async def retry_round(session_id: str,
-                      user_id: str = Depends(require_self)) -> dict:
+                      user_id: str = Depends(self_user)) -> dict:
     """The retry set: up to five missed items, as isomorphs (spec §9.3).
 
     What is left over goes to the learning system's review queue rather than
@@ -149,7 +165,7 @@ async def retry_round(session_id: str,
 
 @router.post("/sessions/{session_id}/complete")
 async def complete_session(session_id: str,
-                           user_id: str = Depends(require_self)) -> dict:
+                           user_id: str = Depends(self_user)) -> dict:
     """Finish: streak, achievements, summary. Claim-once (spec §7).
 
     Evidence and XP were written per answer, so a double-tapped Finish
@@ -160,13 +176,13 @@ async def complete_session(session_id: str,
 
 @router.post("/sessions/{session_id}/abandon")
 async def abandon_session(session_id: str,
-                          user_id: str = Depends(require_self)) -> dict:
+                          user_id: str = Depends(self_user)) -> dict:
     """Leave: progress kept, resumable for seven days (spec §9.2)."""
     return session_service.abandon(session_id, user_id=user_id)
 
 
 @router.get("/resume")
-async def resume(user_id: str = Depends(require_self),
+async def resume(user_id: str = Depends(self_user),
                  course_id: str | None = None) -> dict:
     """The newest session the student can walk back into (spec §9.6).
 
@@ -178,7 +194,7 @@ async def resume(user_id: str = Depends(require_self),
 
 
 @router.get("/history")
-async def history(user_id: str = Depends(require_self),
+async def history(user_id: str = Depends(self_user),
                   course_id: str | None = None, limit: int = 20) -> dict:
     """Past sessions, newest first (spec §7)."""
     return await wire.history(user_id=user_id, course_id=course_id, limit=limit)
@@ -186,7 +202,7 @@ async def history(user_id: str = Depends(require_self),
 
 @router.get("/history/{session_id}")
 async def history_detail(session_id: str,
-                         user_id: str = Depends(require_self)) -> dict:
+                         user_id: str = Depends(self_user)) -> dict:
     """One past session, item by item, with the keys revealed.
 
     Revealed because the session is over: the student has already answered
@@ -201,7 +217,7 @@ async def history_detail(session_id: str,
 
 @router.post("/items/{item_id}/answer")
 async def answer_item(item_id: str, request: Request,
-                      user_id: str = Depends(require_self)) -> dict:
+                      user_id: str = Depends(self_user)) -> dict:
     """Grade one attempt, commit its evidence, reveal the key (spec §7).
 
     400 a malformed answer for the type (a client bug, never a wrong
@@ -216,7 +232,7 @@ async def answer_item(item_id: str, request: Request,
 
 @router.post("/items/{item_id}/hint")
 async def hint_item(item_id: str, request: Request,
-                    user_id: str = Depends(require_self)) -> dict:
+                    user_id: str = Depends(self_user)) -> dict:
     """Hint n of three, leak-checked before it leaves (spec §7, §19.3 Q4).
 
     Idempotent per rung: re-reading a hint is not more help.
@@ -228,7 +244,7 @@ async def hint_item(item_id: str, request: Request,
 
 @router.post("/items/{item_id}/skip")
 async def skip_item(item_id: str, request: Request,
-                    user_id: str = Depends(require_self)) -> dict:
+                    user_id: str = Depends(self_user)) -> dict:
     """Move the item to the end, once. Unlocks after three hints (§9.2)."""
     body = await _body(request)
     return item_service.skip(
@@ -241,7 +257,7 @@ async def skip_item(item_id: str, request: Request,
 
 @router.post("/items/{item_id}/self-assess")
 async def self_assess_item(item_id: str, request: Request,
-                           user_id: str = Depends(require_self)) -> dict:
+                           user_id: str = Depends(self_user)) -> dict:
     """"I got it" / "I missed it" on an ungraded answer (spec §5.4).
 
     Stored for the score and for calibration. Never evidence: it moves
@@ -254,7 +270,7 @@ async def self_assess_item(item_id: str, request: Request,
 
 @router.post("/items/{item_id}/dialogue")
 async def dialogue_turn(item_id: str, request: Request,
-                        user_id: str = Depends(require_self)) -> dict:
+                        user_id: str = Depends(self_user)) -> dict:
     """One turn of a `dialogue` item, up to six (spec §4.15).
 
     The turns are not evidence — only the graded answer at the end is
@@ -267,7 +283,7 @@ async def dialogue_turn(item_id: str, request: Request,
 
 @router.post("/items/{item_id}/report")
 async def report_item(item_id: str, request: Request,
-                      user_id: str = Depends(require_self)) -> dict:
+                      user_id: str = Depends(self_user)) -> dict:
     """Report a problem; the item stops counting for mastery (spec §7)."""
     body = await _body(request)
     return item_service.report(
@@ -283,7 +299,7 @@ async def report_item(item_id: str, request: Request,
 
 @router.post("/source-sets")
 async def create_source_set(request: Request,
-                            user_id: str = Depends(require_self)) -> dict:
+                            user_id: str = Depends(self_user)) -> dict:
     """Point at exams, homework or study guides already in the library.
 
     A blueprint agent reads each question into a row; generation then makes
@@ -295,7 +311,7 @@ async def create_source_set(request: Request,
 
 @router.get("/source-sets/{set_id}")
 async def get_source_set(set_id: str,
-                         user_id: str = Depends(require_self)) -> dict:
+                         user_id: str = Depends(self_user)) -> dict:
     """The blueprint rows, for the screen where the student unticks what they
     do not want (spec §6.8)."""
     return await wire.get_source_set(set_id, user_id=user_id)

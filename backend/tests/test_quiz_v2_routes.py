@@ -1,0 +1,148 @@
+"""The /api/quiz/v2 HTTP surface (step 19; spec §7).
+
+Two things this file exists to catch, both of which a service-level test
+cannot see because they live entirely in the FastAPI signature:
+
+1. **The handler gets the real student id.** `require_self` validates and
+   returns None, so `Depends(require_self)` binds `user_id` to None and
+   every handler silently asks the store for nobody's rows. That is a
+   whole-surface outage that no unit test of `sessions.py` or `items.py`
+   would notice, because they are called directly with a real id.
+
+2. **A swapped `user_id` is refused.** The integration matrix judges this
+   too, but only with the flag on and a seeded stack; this keeps the answer
+   one `pytest` away.
+"""
+from __future__ import annotations
+
+import pytest
+from fastapi.testclient import TestClient
+
+SELF = "user_me"
+OTHER = "user_someone_else"
+
+
+@pytest.fixture
+def client(monkeypatch):
+    """The app with quiz v2 on, a known signed-in student, and the REAL guard.
+
+    `tests/conftest.py::_bypass_session_auth` replaces `require_self` with a
+    no-op everywhere in the unit lane, so every route would accept any
+    `user_id` and these assertions would be vacuous. It keeps the real one at
+    `auth_guard._real_require_self` for exactly this; the session id is
+    pinned to one student so a swapped param is genuinely a different person.
+    """
+    monkeypatch.setenv("SAPLING_FLAG_QUIZ_V2", "on")
+    import main
+    import routes.quiz_v2 as route
+    from services import auth_guard
+
+    monkeypatch.setattr(auth_guard, "get_session_user_id",
+                        lambda request, **kw: SELF)
+    monkeypatch.setattr(route, "require_self", auth_guard._real_require_self)
+    yield TestClient(main.app)
+
+
+@pytest.fixture
+def rendered():
+    """`sessions.render` replaced by a spy that records what it was given."""
+    from services.quiz_v2 import sessions
+
+    calls: list[str | None] = []
+
+    def spy(session_id, *, user_id):
+        calls.append(user_id)
+        return {"session": {"id": session_id}, "items": [], "resume_position": None}
+
+    original = sessions.render
+    sessions.render = spy
+    try:
+        yield calls
+    finally:
+        sessions.render = original
+
+
+# ── the handler receives the real id ────────────────────────────────────────
+
+
+def test_the_handler_is_given_the_students_id_not_none(client, rendered):
+    """`Depends(require_self)` would bind this to None — the guard still
+    fires, but the service then looks up nobody's rows and every route
+    answers 404. `self_user` returns the id it validated."""
+    r = client.get(f"/api/quiz/v2/sessions/qs_1?user_id={SELF}")
+    assert r.status_code == 200
+    assert rendered == [SELF]
+
+
+def test_the_id_is_a_string_the_store_can_filter_on(client, rendered):
+    client.get(f"/api/quiz/v2/sessions/qs_1?user_id={SELF}")
+    assert rendered and isinstance(rendered[0], str) and rendered[0]
+
+
+# ── a swapped id is refused before anything runs ────────────────────────────
+
+
+def test_another_students_id_is_forbidden(client, rendered):
+    r = client.get(f"/api/quiz/v2/sessions/qs_1?user_id={OTHER}")
+    assert r.status_code == 403
+
+
+def test_a_forbidden_request_never_reaches_the_service(client, rendered):
+    """403 before the body runs, so a swap cannot read a row and then be
+    refused on the way out."""
+    client.get(f"/api/quiz/v2/sessions/qs_1?user_id={OTHER}")
+    assert rendered == []
+
+
+@pytest.mark.parametrize("path", [
+    "/api/quiz/v2/setup",
+    "/api/quiz/v2/resume",
+    "/api/quiz/v2/history",
+    "/api/quiz/v2/sessions/qs_1",
+    "/api/quiz/v2/history/qs_1",
+])
+def test_every_get_refuses_a_swapped_id(client, path):
+    """Each route declares the guard for itself; a route added without it
+    would answer 200 here."""
+    assert client.get(f"{path}?user_id={OTHER}").status_code == 403
+
+
+@pytest.mark.parametrize("path", [
+    "/api/quiz/v2/sessions",
+    "/api/quiz/v2/sessions/qs_1/start",
+    "/api/quiz/v2/sessions/qs_1/stopwatch",
+    "/api/quiz/v2/sessions/qs_1/retry",
+    "/api/quiz/v2/sessions/qs_1/complete",
+    "/api/quiz/v2/sessions/qs_1/abandon",
+    "/api/quiz/v2/items/qi_1/answer",
+    "/api/quiz/v2/items/qi_1/hint",
+    "/api/quiz/v2/items/qi_1/skip",
+    "/api/quiz/v2/items/qi_1/self-assess",
+    "/api/quiz/v2/items/qi_1/dialogue",
+    "/api/quiz/v2/items/qi_1/report",
+    "/api/quiz/v2/source-sets",
+])
+def test_every_post_refuses_a_swapped_id(client, path):
+    assert client.post(f"{path}?user_id={OTHER}", json={}).status_code == 403
+
+
+# ── the flag ────────────────────────────────────────────────────────────────
+
+
+def test_the_whole_surface_is_gone_with_the_flag_off(monkeypatch):
+    """Spec §7: 404, not 403 — with the flag off the feature does not exist
+    for that student, and a 403 would admit that it does."""
+    monkeypatch.setenv("SAPLING_FLAG_QUIZ_V2", "off")
+    import main
+
+    c = TestClient(main.app)
+    assert c.get(f"/api/quiz/v2/sessions/qs_1?user_id={SELF}").status_code == 404
+
+
+def test_config_carries_no_user_data_and_needs_no_id(client):
+    """It is the same for every student, so it takes no parameters — the
+    client fetches it once and draws the whole type picker from it."""
+    r = client.get("/api/quiz/v2/config")
+    assert r.status_code == 200
+    body = r.json()
+    assert len(body["types"]) == 26
