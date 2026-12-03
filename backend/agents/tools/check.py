@@ -33,7 +33,7 @@ from __future__ import annotations
 import logging
 import math
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import Any, TYPE_CHECKING
 
 from pydantic import BaseModel
 
@@ -401,7 +401,10 @@ async def grade_answer(
     """
     if not 0 <= max_rung <= LADDER_MAX_RUNG:
         raise ValueError(f"max_rung {max_rung} is off the ladder (0..{LADDER_MAX_RUNG})")
-    base = dict(
+    # Annotated: without it pyright infers the narrowest union of the values
+    # here and reports one argument error per Evidence field the dict does not
+    # name — a count that grows every time Evidence gains a field.
+    base: dict[str, Any] = dict(
         node_id=node_id,
         channel=CHANNEL_FOR_FORMAT[item.format],
         max_rung=max_rung,

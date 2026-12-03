@@ -163,13 +163,32 @@ def test_ignored_raw_evidence_keys_cannot_serialize_reference_or_rubric():
     checkpoint = cp.GradeCheckpoint.model_validate(data)
     sealed = cp.seal(checkpoint)
     decoded = json.loads(opened(sealed))
-    # the Evidence contract as it serializes: spec §13 A141's `multi_concept`
-    # is dumped only when set, so a single-concept row seals byte-identically
-    assert set(decoded["evidence"][0]) == set(Evidence.model_fields) - {"multi_concept"}
+    # The Evidence contract as it serializes. §13 A141's `multi_concept` and
+    # A156/A157's `part_of` and `near` are dumped only when set, so a plain
+    # loop observation seals byte-identically to what it did before those
+    # fields existed — which is what lets an older sealed checkpoint still
+    # open and replay.
+    assert set(decoded["evidence"][0]) == set(Evidence.model_fields) - {
+        "multi_concept", "part_of", "near",
+    }
     assert "forbidden-reference" not in opened(sealed)
     assert "forbidden-rubric" not in opened(sealed)
     assert "unapproved-extra-copy" not in opened(sealed)
     assert decoded["continuation"]["answer"]["answer_text"] == PRIVATE
+
+
+def test_a_quiz_part_keeps_its_fraction_of_a_weight_through_recovery():
+    """Spec §13 A156: a part of a multi-part quiz item is an observation at
+    1/part_of; a grade recovered from its checkpoint writes the same weight,
+    so a crash mid-grade cannot turn a fifth of an observation into a whole
+    one."""
+    data = payload()
+    data["evidence"][0]["part_of"] = 4
+    sealed = cp.seal(cp.GradeCheckpoint.model_validate(data))
+    assert json.loads(opened(sealed))["evidence"][0]["part_of"] == 4
+    recovered = Evidence.model_validate(cp.open_checkpoint(sealed, **bindings(data)).evidence[0])
+    assert recovered.part_of == 4
+    assert recovered.weight == pytest.approx(0.25)
 
 
 def test_a_multi_concept_observation_keeps_its_partial_weight_through_recovery():

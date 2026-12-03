@@ -500,3 +500,15 @@ in §13:
   `GET /api/learn/loop/review/active`, `POST /api/learn/end-session` (its body
   still ends a session for `POST /close`), `POST /api/learn/action` (the
   loop's own `/action` stays) and `POST /api/learn/mode-switch`.
+
+- **A156**: one part of a multi-part quiz v2 item is an observation at
+  `1/part_of` weight, floored at 0.25 (`params.WEIGHT_PART_MIN`), so a
+  five-part case moves belief about as much as one full observation rather
+  than five. Derived in code from `Evidence.part_of`; absent from the dump
+  when unset, so older rows and sealed checkpoints are unchanged.
+  Approved by owner (2026-12-03).
+- **A157**: a structured answer at or above 0.8 credit and short of full
+  marks (`params.NEAR_CREDIT_MIN`) is a CORRECT observation at half weight
+  (`params.WEIGHT_NEAR`), not an incorrect one — one adjacent swap is not
+  the wrong order. Refused on a wrong answer and on any channel but
+  `mc_reasoned`. Approved by owner (2026-12-03).

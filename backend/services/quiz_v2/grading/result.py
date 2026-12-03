@@ -23,14 +23,18 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
 
+from learning.params import NEAR_CREDIT_MIN
+
 #: Spec §5.1. Not 1.0: a credit summed from thirds lands on 0.99999999, and
 #: a student who answered every part correctly must not read "partial".
 CORRECT_AT = 0.999
 
 #: Spec §8.2: a structured answer this close to right counts as correct at
 #: half weight (the `near` flag), because "almost the right order" is not the
-#: same kind of not-knowing as "the wrong order".
-NEAR_AT = 0.8
+#: same kind of not-knowing as "the wrong order". The number is the learning
+#: loop's (§13 A157, `params.NEAR_CREDIT_MIN`): the flag and the threshold
+#: that sets it must not be able to drift apart.
+NEAR_AT = NEAR_CREDIT_MIN
 
 CORRECT = "correct"
 PARTIAL = "partial"

@@ -148,6 +148,93 @@ class TestEvidenceWeight:
         assert weight_factors(_ev(max_rung=RUNG_NO_CREDIT_MIN, same_session_recheck=True)) == []
         assert weight_factors(_ev(correct=False, assisted=True, max_rung=2)) == []
 
+    def test_a_part_of_a_multi_part_item_is_a_fraction_of_an_observation(self):
+        """§13 A156 (quiz v2 §8.2): answering five parts of one case is not
+        five independent measurements — the parts share a stem, a setup and
+        whatever the student decided first."""
+        from learning.evidence import evidence_weight
+        from learning.params import WEIGHT_PART_MIN
+
+        assert evidence_weight(_ev(part_of=2)) == pytest.approx(0.5)
+        assert evidence_weight(_ev(part_of=3)) == pytest.approx(1 / 3)
+        assert evidence_weight(_ev(part_of=4)) == pytest.approx(0.25)
+        # Floored, so a six-part case's parts do not vanish into noise.
+        assert evidence_weight(_ev(part_of=5)) == WEIGHT_PART_MIN
+        assert evidence_weight(_ev(part_of=6)) == WEIGHT_PART_MIN
+
+    def test_a_part_weighs_the_same_whether_it_was_right_or_wrong(self):
+        """A part of a wrong answer is still only a part: weighting the two
+        differently would make a missed part count more than a met one."""
+        from learning.evidence import evidence_weight
+
+        assert evidence_weight(_ev(part_of=4)) == evidence_weight(
+            _ev(part_of=4, correct=False)
+        )
+
+    def test_an_item_with_fewer_than_two_parts_is_refused(self):
+        """`part_of=1` is an item with no parts, and would multiply by 1 —
+        a flag that says nothing is a flag that will be set by mistake."""
+        for bad in (0, 1, -2):
+            with pytest.raises(ValidationError):
+                _ev(part_of=bad)
+
+    def test_the_part_weight_composes_with_every_other_halving(self):
+        from learning.evidence import evidence_weight, weight_factors
+
+        ev = _ev(part_of=4, assisted=True, max_rung=1, same_session_recheck=True,
+                 confidence=0.1, multi_concept=True)
+        assert weight_factors(ev) == [
+            "hint", "recheck", "low_confidence", "multi_concept", "part",
+        ]
+        assert evidence_weight(ev) == pytest.approx(0.5 ** 4 * 0.25)
+
+    def test_a_nearly_right_structured_answer_is_correct_at_half_weight(self):
+        """§13 A157: one adjacent swap is not the wrong order, and recording
+        it as incorrect would lower belief for a student who has the idea."""
+        from learning.evidence import evidence_weight, weight_factors
+        from learning.params import WEIGHT_NEAR
+
+        ev = _ev(channel="mc_reasoned", near=True)
+        assert ev.correct is True
+        assert evidence_weight(ev) == WEIGHT_NEAR
+        assert weight_factors(ev) == ["near"]
+
+    def test_near_is_refused_on_a_wrong_answer(self):
+        """It softens a CORRECT answer; on a wrong one it would invent credit."""
+        with pytest.raises(ValidationError):
+            _ev(channel="mc_reasoned", correct=False, near=True)
+
+    @pytest.mark.parametrize(
+        "channel", ["mc", "free_response", "teachback_llm", "chat_turn"]
+    )
+    def test_near_is_refused_off_the_structured_channel(self, channel):
+        """There is no "nearly the right order" in a free-text or teach-back
+        answer, and no partial order in a single pick."""
+        with pytest.raises(ValidationError):
+            _ev(channel=channel, near=True)
+
+    def test_near_composes_with_the_other_halvings(self):
+        from learning.evidence import evidence_weight, weight_factors
+
+        ev = _ev(channel="mc_reasoned", near=True, part_of=2, same_session_recheck=True)
+        assert weight_factors(ev) == ["recheck", "part", "near"]
+        assert evidence_weight(ev) == pytest.approx(0.5 * 0.5 * 0.5)
+
+    def test_neither_flag_appears_in_the_dump_unless_it_is_set(self):
+        """§13 A141's rule, extended: every evidence row, fingerprint and
+        sealed checkpoint written before A156/A157 has the dict it always
+        had, so a void replay and a grade checkpoint still agree."""
+        plain = _ev().model_dump()
+        assert "part_of" not in plain and "near" not in plain
+        assert "part_of" in _ev(part_of=3).model_dump()
+        assert "near" in _ev(channel="mc_reasoned", near=True).model_dump()
+
+    def test_a_caller_supplied_weight_is_still_replaced_for_the_new_flags(self):
+        """Invariant: the weight is DERIVED in code. A caller that passed 1.0
+        beside part_of=4 must still get 0.25."""
+        assert _ev(part_of=4, weight=1.0).weight == pytest.approx(0.25)
+        assert _ev(channel="mc_reasoned", near=True, weight=1.0).weight == pytest.approx(0.5)
+
     def test_correct_after_worked_example_is_no_upward_evidence(self):
         from learning.evidence import evidence_weight
 
