@@ -157,6 +157,16 @@ async function openSession(id: string, text: string) {
   await waitFor(() => expect(log()).toHaveTextContent(text));
 }
 
+/** openSession, then wait for the map to draw. The rail's KnowledgeGraph
+ * renders only once SidebarKnowledgeGraph's ResizeObserver reports a width,
+ * from a passive effect that React can run in a later task: on a busy CI
+ * runner that came after a synchronous `getByTestId("kg")`, so the rail tests
+ * failed now and then (a resize reported 50 ms late fails 8 of them). */
+async function openSessionOnMap(id: string, text: string) {
+  await openSession(id, text);
+  await waitFor(() => expect(screen.getByTestId("kg").querySelectorAll("button").length).toBeGreaterThan(0));
+}
+
 beforeEach(() => {
   vi.clearAllMocks();
   nav.search = "";
@@ -421,7 +431,7 @@ describe("session summary", () => {
 describe("knowledge-map rail", () => {
   it("header, legend, and the focus card for the session's own concept", async () => {
     renderLearn();
-    await openSession("sess-a", "A function calling itself.");
+    await openSessionOnMap("sess-a", "A function calling itself.");
     const r = within(rail());
     expect(r.getByText("Knowledge map")).toBeInTheDocument();
     expect(r.getByText("CS101")).toBeInTheDocument();
@@ -438,7 +448,7 @@ describe("knowledge-map rail", () => {
 
   it("'In this branch' lists the focused concept's neighbours and 'Elsewhere' the rest of the course", async () => {
     renderLearn();
-    await openSession("sess-a", "A function calling itself.");
+    await openSessionOnMap("sess-a", "A function calling itself.");
     const branch = within(screen.getByText("In this branch").parentElement!);
     expect(branch.getAllByRole("button").map(b => b.title)).toEqual(["Focus Trees"]);
     const elsewhere = within(screen.getByText("Elsewhere in course").parentElement!);
@@ -452,7 +462,7 @@ describe("knowledge-map rail", () => {
 
   it("clicking another node focuses it without touching the chat; its switch button resumes or starts", async () => {
     renderLearn();
-    await openSession("sess-a", "A function calling itself.");
+    await openSessionOnMap("sess-a", "A function calling itself.");
     fireEvent.click(screen.getByTestId("kg-node-n-trees"));
     expect(screen.getByTestId("tutor-focus-concept-description")).toHaveTextContent("Hierarchies.");
     expect(within(rail()).getByRole("button", { name: /Start session/ })).toBeInTheDocument();
@@ -466,7 +476,7 @@ describe("knowledge-map rail", () => {
 
   it("a double click on a node switches the session to it", async () => {
     renderLearn();
-    await openSession("sess-a", "A function calling itself.");
+    await openSessionOnMap("sess-a", "A function calling itself.");
     fireEvent.click(screen.getByTestId("kg-node-n-trees"));
     fireEvent.click(screen.getByTestId("kg-node-n-trees"));
     await waitFor(() => expect(api.startSessionStream).toHaveBeenCalled());
@@ -475,7 +485,7 @@ describe("knowledge-map rail", () => {
 
   it("clicking the subject root does nothing", async () => {
     renderLearn();
-    await openSession("sess-a", "A function calling itself.");
+    await openSessionOnMap("sess-a", "A function calling itself.");
     fireEvent.click(screen.getByTestId("kg-node-root-c1"));
     expect(screen.getByTestId("kg")).toHaveAttribute("data-highlight", "n-rec");
   });
@@ -483,7 +493,7 @@ describe("knowledge-map rail", () => {
   it("a concept without a stored description gets the AI blurb, else the connected-concepts sentence", async () => {
     api.describeConcept.mockResolvedValueOnce({ description: "Magnitude and direction." });
     renderLearn();
-    await openSession("sess-a", "A function calling itself.");
+    await openSessionOnMap("sess-a", "A function calling itself.");
     fireEvent.click(screen.getByTestId("kg-node-n-vec"));
     await waitFor(() => expect(screen.getByTestId("tutor-focus-concept-description")).toHaveTextContent("Magnitude and direction."));
     expect(api.describeConcept).toHaveBeenCalledWith("u1", "Vectors", "Intro CS");
@@ -495,7 +505,7 @@ describe("knowledge-map rail", () => {
       nodes: GRAPH.nodes.map(n => (n.id === "n-rec" ? { ...n, description: undefined } : n)),
     });
     renderLearn();
-    await openSession("sess-a", "A function calling itself.");
+    await openSessionOnMap("sess-a", "A function calling itself.");
     await waitFor(() => expect(api.describeConcept).toHaveBeenCalledWith("u1", "Recursion", "Intro CS"));
     expect(screen.getByTestId("tutor-focus-concept-description")).toHaveTextContent(
       "2 connected concepts · this is where your session is anchored on the course map.",
@@ -509,7 +519,7 @@ describe("knowledge-map rail", () => {
     });
     api.getSessions.mockResolvedValue({ sessions: [sessionRow("sess-x", "Exam prep")] });
     renderLearn();
-    await openSession("sess-x", "Let's prep.");
+    await openSessionOnMap("sess-x", "Let's prep.");
     const r = within(rail());
     expect(r.getByText("Focused course")).toBeInTheDocument();
     expect(screen.getByTestId("tutor-focus-concept-description")).toHaveTextContent(
@@ -524,14 +534,14 @@ describe("knowledge-map rail", () => {
   it("a ?suggest= concept takes the focus", async () => {
     nav.search = "suggest=loops";
     renderLearn();
-    await openSession("sess-a", "A function calling itself.");
+    await openSessionOnMap("sess-a", "A function calling itself.");
     expect(screen.getByTestId("kg")).toHaveAttribute("data-highlight", "n-loops");
     expect(screen.getByTestId("tutor-focus-concept-description")).toHaveTextContent("Repetition.");
   });
 
   it("the add-concept composer: Add disabled until typed, Escape cancels, Add focuses the new node", async () => {
     renderLearn();
-    await openSession("sess-a", "A function calling itself.");
+    await openSessionOnMap("sess-a", "A function calling itself.");
     fireEvent.click(screen.getByRole("button", { name: /Add concept/ }));
     const add = screen.getByRole("button", { name: "Add" });
     expect(add).toBeDisabled();
@@ -553,7 +563,7 @@ describe("knowledge-map rail", () => {
   it("a failed add is rolled back with a toast", async () => {
     api.addGraphNode.mockRejectedValue(new Error("nope"));
     renderLearn();
-    await openSession("sess-a", "A function calling itself.");
+    await openSessionOnMap("sess-a", "A function calling itself.");
     fireEvent.click(screen.getByRole("button", { name: /Add concept/ }));
     fireEvent.change(screen.getByPlaceholderText("New concept name…"), { target: { value: "Heaps" } });
     fireEvent.click(screen.getByRole("button", { name: "Add" }));

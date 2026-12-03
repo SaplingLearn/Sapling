@@ -98,6 +98,39 @@ describe('the landing page: Sign In and Get Started', () => {
     expect(screen.queryByTestId('signin-modal')).toBeNull();
   });
 
+  it('signed in, the nav says "Open app" instead of "Sign In"', () => {
+    authed = true;
+    render(<LandingPage />);
+    expect(screen.getByTestId('signin-trigger').textContent).toBe('Open app');
+  });
+
+  it('signed out, the nav still says "Sign In"', () => {
+    render(<LandingPage />);
+    expect(screen.getByTestId('signin-trigger').textContent).toBe('Sign In');
+  });
+
+  it.each([
+    ['has finished onboarding', { is_approved: true, onboarding_completed: true }, '/dashboard'],
+    ['has not finished onboarding', { is_approved: true, onboarding_completed: false }, '/onboarding'],
+    ['is not approved yet', { is_approved: false, onboarding_completed: false }, '/pending'],
+  ])('Open app, for an account that %s, goes to %s without the sign-in box', async (_label, me, route) => {
+    authed = true;
+    getMe.mockResolvedValueOnce({ user_id: 'u1', name: 'Ada', ...me });
+    render(<LandingPage />);
+    fireEvent.click(screen.getByTestId('signin-trigger'));
+    await waitFor(() => expect(push).toHaveBeenCalledWith(route));
+    expect(screen.queryByTestId('signin-modal')).toBeNull();
+  });
+
+  it('Open app on a session that turns out dead opens the box as "Welcome back."', async () => {
+    authed = true;
+    getMe.mockRejectedValueOnce(new ApiError('{"detail":"Not authenticated"}', 401));
+    render(<LandingPage />);
+    await act(async () => { fireEvent.click(screen.getByTestId('signin-trigger')); });
+    expect((await screen.findByTestId('signin-title')).textContent).toBe('Welcome back.');
+    expect(push).not.toHaveBeenCalled();
+  });
+
   it('Get Started on a session that turns out dead opens the sign-in box instead', async () => {
     authed = true;
     getMe.mockRejectedValueOnce(new ApiError('{"detail":"Not authenticated"}', 401));
