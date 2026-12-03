@@ -162,6 +162,35 @@ def regroup(group: Group, dropped: Sequence[int]) -> Group | None:
     )
 
 
+def stems_for(planned_groups) -> dict[int, str]:
+    """Slot position -> the instruction that makes it a group member (§4.0).
+
+    Not a scenario composed here: the writer is told WHICH slots share one,
+    which slot sets the scene, and that each member must stand alone — and
+    it writes the setup from the material. A stem invented in this module
+    would be a scenario with nothing behind it.
+
+    The "states that result" sentence is the load-bearing one. It is what
+    makes a wrong answer on member 1 cost the student nothing on member 2,
+    and what stops member 2 leaking member 1's answer by implication.
+    """
+    stems: dict[int, str] = {}
+    for _node_id, positions in planned_groups or []:
+        if len(positions) < MIN_MEMBERS:
+            continue
+        lead = positions[0]
+        for n, position in enumerate(positions):
+            stems[position] = (
+                f"one scenario shared with slots {list(positions)}; this is "
+                f"member {n + 1} of {len(positions)}. Slot {lead} sets the "
+                "scene and every member repeats it above its own question. A "
+                "later member that needs an earlier result STATES that result "
+                "in its own prompt, so a wrong answer on one never blocks the "
+                "next and nothing is given away by order."
+            )
+    return stems
+
+
 def interleaved(group: Group, order: Sequence[int]) -> bool:
     """Spec §4.0: are this group's members consecutive in the served order?
 
@@ -186,5 +215,6 @@ __all__ = [
     "interleaved",
     "regroup",
     "size_for",
+    "stems_for",
     "survives",
 ]

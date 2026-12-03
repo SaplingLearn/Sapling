@@ -43,6 +43,7 @@ async def write_items(
     *,
     user_id: str,
     course_id: str | None,
+    groups: dict[int, str] | None = None,
 ) -> list[checking.Candidate]:
     """Every slot, written. Order is the planner's, not the model's.
 
@@ -65,7 +66,8 @@ async def write_items(
     async def bounded(batch):
         async with gate:
             return await _write_batch(
-                batch, sources, user_id=user_id, course_id=course_id)
+                batch, sources, user_id=user_id, course_id=course_id,
+                groups=groups)
 
     results = await asyncio.gather(
         *(bounded(batch) for batch in batches), return_exceptions=True)
@@ -87,8 +89,9 @@ async def _write_batch(
     *,
     user_id: str,
     course_id: str | None,
+    groups: dict[int, str] | None = None,
 ) -> list[checking.Candidate]:
-    briefs = [_brief(spec, sources) for spec in batch]
+    briefs = [_brief(spec, sources, groups) for spec in batch]
     deps = SaplingDeps(
         user_id=user_id,
         course_id=course_id,
@@ -110,8 +113,14 @@ async def _write_batch(
     ]
 
 
-def _brief(spec, sources: dict) -> str:
-    """One slot's brief, with its passages quoted as data."""
+def _brief(spec, sources: dict, groups: dict | None = None) -> str:
+    """One slot's brief, with its passages quoted as data.
+
+    `groups` maps a slot position to the shared scenario it belongs to
+    (§4.0). A member is told the stem AND told the question must stand on
+    its own, because that is the rule the whole shared-scenario design rests
+    on: a wrong answer on member 1 must not cost the student member 2.
+    """
     found = catalog.BY_KEY.get(spec.type_key)
     source = sources.get(spec.concept_node_id)
     return quiz_v2_writer.slot_brief(
@@ -125,6 +134,7 @@ def _brief(spec, sources: dict) -> str:
         section=(spec.sections or (None,))[0],
         source_mode=source.kind if source else grounding.GENERAL,
         passages=grounding.passages_for(source) if source else [],
+        group_stem=(groups or {}).get(spec.position),
     )
 
 

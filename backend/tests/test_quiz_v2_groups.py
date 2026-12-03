@@ -188,3 +188,71 @@ def test_an_unrelated_item_between_two_members_breaks_the_scenario():
 
 def test_a_group_whose_members_are_all_gone_is_vacuously_fine():
     assert interleaved(group(slots=()), [1, 2, 3])
+
+
+# ── the planner actually makes them (§4.0 planning) ─────────────────────────
+
+
+def _plan(**kw):
+    from services.quiz_v2.fit import Material
+    from services.quiz_v2.planner import ConceptNeed, plan_session
+
+    material = Material(affordances=frozenset(kw.pop("affordances", {"experiment"})))
+    concepts = [
+        ConceptNeed(node_id="n1", name="Meiosis", mastery=0.2, material=material),
+    ]
+    return plan_session(concepts, length=kw.pop("length", "standard"), **kw)
+
+
+def test_a_concept_with_a_scenario_in_its_material_gets_a_group():
+    plan = _plan()
+    assert plan.groups, "no group was planned"
+    node_id, positions = plan.groups[0]
+    assert node_id == "n1"
+    assert MIN_MEMBERS <= len(positions) <= MAX_MEMBERS
+
+
+def test_the_members_are_consecutive_slots():
+    """§4.0: an ungrouped item between two members breaks the scenario — the
+    student reads the setup, answers something unrelated, reads it again."""
+    _node, positions = _plan().groups[0]
+    assert list(positions) == list(range(positions[0], positions[0] + len(positions)))
+
+
+def test_a_concept_whose_material_is_all_definitions_gets_none():
+    """Inventing a scenario for it produces a general item wearing a
+    citation — the §6.2 lie in a different shape."""
+    assert _plan(affordances={"definition"}).groups == []
+
+
+def test_a_short_session_gets_no_group():
+    assert _plan(length="quick").groups == []
+
+
+def test_a_long_session_gets_at_most_one_group_per_six_items():
+    plan = _plan(length="deep")
+    assert len(plan.groups) <= len(plan.items) // ITEMS_PER_GROUP
+
+
+def test_a_prereq_warm_up_is_never_a_group_member():
+    """A warm-up is a deliberate detour onto another concept; folding it
+    into a shared scenario would make the detour invisible."""
+    from services.quiz_v2.fit import Material
+    from services.quiz_v2.planner import ConceptNeed, plan_session
+
+    concepts = [
+        ConceptNeed(
+            node_id="n1", name="Meiosis", mastery=0.2,
+            material=Material(affordances=frozenset({"experiment"})),
+            prerequisite=("n0", "Mitosis", 0.2),
+        ),
+    ]
+    plan = plan_session(concepts, length="standard", prereq_warmups=True)
+    warmups = {i.position for i in plan.items if i.is_prereq_warmup}
+    grouped = {p for _n, positions in plan.groups for p in positions}
+    assert not (warmups & grouped)
+
+
+def test_a_plan_with_no_groups_is_an_empty_list_not_an_error():
+    """The common case: most concepts' material has no scenario in it."""
+    assert isinstance(_plan(affordances={"definition"}).groups, list)

@@ -32,10 +32,12 @@ from services.quiz_v2 import (
     catalog,
     checking,
     gating,
+    groups as group_rules,
     grounding,
     planner,
     store,
     telemetry,
+    usefulness,
 )
 from services.quiz_v2 import errors
 from services.quiz_v2.errors import RETRYABLE, QuizV2Error, QuizV2ErrorCode
@@ -251,8 +253,11 @@ async def _run(
     for tip in _tips(concepts)[:MAX_TIPS]:
         yield event("tip", text=tip)
 
-    # 3 — writing
-    written = await write_batch(specs, sources)
+    # 3 — writing. §4.0's shared scenarios ride along as per-slot
+    # instructions: the writer composes the setup from the material, because
+    # a stem invented here would be a scenario with nothing behind it.
+    stems = group_rules.stems_for(getattr(planned, "groups", []))
+    written = await write_batch(specs, sources, stems)
     yield status_event(STEP_WRITE, _written_detail(len(written)))
 
     # Gate before checking (§6.5 step 3). Without this every candidate would
@@ -266,7 +271,7 @@ async def _run(
     outcome = checking.check_batch(
         written, wanted=wanted, recent_hashes=recent_hashes)
     if outcome.short_by and checking.MAX_TOPUP_ROUNDS:
-        extra = await write_batch(specs[-outcome.short_by:], sources)
+        extra = await write_batch(specs[-outcome.short_by:], sources, stems)
         more = checking.check_batch(
             extra, wanted=outcome.short_by, recent_hashes=recent_hashes)
         outcome = checking.Outcome(
@@ -329,6 +334,15 @@ def _store_items(session_id: str, served: list, sources: dict) -> None:
                     "usefulness": result.usefulness,
                     "gate": candidate.gate_status,
                     "evidence_eligible": result.evidence_eligible,
+                    # §16.5: the "Why this question?" popover. Stored rather
+                    # than recomputed at read time, because the signals it
+                    # was judged on are the ones that existed when it was
+                    # planned — a student who has since improved should see
+                    # why it was chosen, not why it would be chosen now.
+                    "why": (
+                        usefulness.why_this_question(candidate.signals)
+                        if candidate.signals else []
+                    ),
                 },
             ),
             key=candidate.key,

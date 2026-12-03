@@ -422,12 +422,17 @@ async def _solve_all(candidates, *, user_id, course_id) -> dict:
 
 
 def _write_batch(user_id: str, course_id):
-    """Spec §6.4: the writer agent, batched and run concurrently."""
-    async def write(specs, sources):
+    """Spec §6.4: the writer agent, batched and run concurrently.
+
+    `groups` is §4.0's stem map, supplied per call by the session service —
+    it is the one caller that has the plan.
+    """
+    async def write(specs, sources, groups=None):
         from services.quiz_v2.writing import write_items
 
         return await write_items(
-            specs, sources, user_id=user_id, course_id=course_id)
+            specs, sources, user_id=user_id, course_id=course_id,
+            groups=groups)
 
     return write
 
@@ -580,16 +585,72 @@ async def retry(session_id: str, *, user_id: str) -> dict:
         if item.get("responses") and item["responses"][-1].get("outcome") == "wrong"
     ]
     plan = retry_rules.plan_retry(missed)
+    # §9.3 / A160: the round serves ISOMORPHS, not the items that were
+    # missed. Re-serving a missed item is a memory test — the student has
+    # seen its key, so the second answer measures how well they read the
+    # feedback — and a revealed item is never evidence, which would make the
+    # round worth nothing.
+    spares = _spares_for(rendered, plan.retry)
+    served = [spares[m.item_id].item_id for m in plan.retry if m.item_id in spares]
+    # A miss with no isomorph goes to the review queue instead of being
+    # re-served: better than serving a question that cannot be evidence.
+    unmatched = [m for m in plan.retry if m.item_id not in spares]
+
     await asyncio.to_thread(
         store.update_session, session_id, user_id=user_id, status=store.RETRY)
     return {
-        "items": [m.item_id for m in plan.retry],
+        "items": served,
         # §9.3: the rest are NOT a second list. Their concepts already carry
         # the wrong observation, so FSRS makes them due and the review queue
         # serves them; the intro counts concepts, which is what the student
         # will actually meet there.
-        "saved_to_quick_review": len(plan.review_concepts),
+        "saved_to_quick_review": len(
+            {m.concept_node_id for m in [*plan.to_review_queue, *unmatched]
+             if m.concept_node_id}
+        ),
     }
+
+
+def _spares_for(rendered: dict, missed: list) -> dict[str, object]:
+    """One isomorph per miss, from the spares written with the main batch.
+
+    The spares are the session's own unanswered items — §9.3 has them
+    generated alongside the questions, because a student at the retry intro
+    should not wait for a model, and a spare written beside its sibling can
+    be written to be genuinely different from it.
+    """
+    from services.quiz_v2 import isomorphs
+
+    answered = {
+        str(i["id"]) for i in rendered["items"] if i.get("responses")
+    }
+    pool = [
+        isomorphs.Spare(
+            item_id=str(i["id"]),
+            concept_node_id=str(i.get("concept_node_id") or ""),
+            type_key=str(i["type"]),
+            difficulty=str(i.get("difficulty") or "medium"),
+            question_hash=str(i.get("question_hash") or ""),
+            group_id=i.get("group_id"),
+        )
+        for i in rendered["items"]
+        if str(i["id"]) not in answered
+    ]
+    if not pool:
+        return {}
+    by_id = {str(i["id"]): i for i in rendered["items"]}
+    wanted = [
+        isomorphs.Missed(
+            item_id=m.item_id,
+            concept_node_id=m.concept_node_id,
+            type_key=m.type_key,
+            difficulty=str((by_id.get(m.item_id) or {}).get("difficulty") or "medium"),
+            question_hash=str((by_id.get(m.item_id) or {}).get("question_hash") or ""),
+            group_id=(by_id.get(m.item_id) or {}).get("group_id"),
+        )
+        for m in missed
+    ]
+    return isomorphs.assign(wanted, pool)
 
 
 async def complete(session_id: str, *, user_id: str) -> dict:

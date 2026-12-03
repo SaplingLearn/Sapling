@@ -86,7 +86,7 @@ def writer(*, type_key="mc", broken=0):
             ))
         return out
 
-    async def write_batch(specs, sources):
+    async def write_batch(specs, sources, groups=None):
         return write(specs, sources)
 
     return write_batch
@@ -147,12 +147,12 @@ def test_a_session_row_exists_before_the_first_model_call(fake_store):
     """So a generation that dies leaves something an operator can find."""
     calls = []
 
-    async def write_batch(specs, sources):
+    async def write_batch(specs, sources, groups=None):
         calls.append(len(fake_store.sessions))
         return writer()(specs, sources)
 
-    async def never(specs, sources):
-        return await write_batch(specs, sources)
+    async def never(specs, sources, groups=None):
+        return await write_batch(specs, sources, groups)
 
     generate(fake_store, write_batch=never)
     assert calls and calls[0] == 1
@@ -162,7 +162,7 @@ def test_a_session_row_exists_before_the_first_model_call(fake_store):
 
 
 def test_a_writer_that_raises_ends_in_an_error_frame_not_a_hang(fake_store):
-    async def explode(_specs, _sources):
+    async def explode(_specs, _sources, _groups=None):
         raise RuntimeError("the model went away")
 
     frames = generate(fake_store, write_batch=explode)
@@ -172,7 +172,7 @@ def test_a_writer_that_raises_ends_in_an_error_frame_not_a_hang(fake_store):
 
 
 def test_a_failed_generation_marks_the_session_failed(fake_store):
-    async def explode(_specs, _sources):
+    async def explode(_specs, _sources, _groups=None):
         raise RuntimeError("the model went away")
 
     generate(fake_store, write_batch=explode)

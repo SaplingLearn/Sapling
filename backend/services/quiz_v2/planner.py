@@ -106,6 +106,10 @@ class Plan:
     items: list[PlannedItem] = field(default_factory=list)
     #: One line per substitution, for the preview.
     notes: list[str] = field(default_factory=list)
+    #: Spec §4.0: (concept node id, the slot positions that share a
+    #: scenario). Empty when no concept's material can carry one — which is
+    #: the common case, and is not a failure.
+    groups: list[tuple[str, tuple[int, ...]]] = field(default_factory=list)
 
     @property
     def budget_ms(self) -> int:
@@ -280,7 +284,55 @@ def plan_session(
             substitution_reason=note,
         ))
     _note_unusable_types(selected, concepts, items, notes)
-    return Plan(items=items, notes=notes)
+    return Plan(items=items, notes=notes, groups=_group_runs(items, by_id, total))
+
+
+def _group_runs(
+    items: list[PlannedItem], by_id: dict[str, ConceptNeed], total: int
+) -> list[tuple[str, tuple[int, ...]]]:
+    """Spec §4.0: which consecutive slots share one scenario.
+
+    A run has to be already consecutive and already on ONE concept, because
+    `_interleaved` decided the order for a reason — reordering the session
+    to manufacture a group would undo the interleaving that makes it worth
+    taking.
+
+    Only a concept whose material HAS a scenario in it qualifies
+    (§16.1's experiment / dataset / example / argument). Inventing one for a
+    concept whose material is all definitions produces a `general` item
+    wearing a citation, which is the §6.2 lie in a different shape.
+    """
+    from services.quiz_v2.groups import allowed, size_for
+
+    runs: list[tuple[str, tuple[int, ...]]] = []
+    start = 0
+    while start < len(items):
+        node_id = items[start].concept_node_id
+        end = start
+        while (
+            end + 1 < len(items)
+            and items[end + 1].concept_node_id == node_id
+            and not items[end + 1].is_prereq_warmup
+        ):
+            end += 1
+        run = items[start : end + 1]
+        concept = by_id.get(node_id)
+        if (
+            concept is not None
+            and not run[0].is_prereq_warmup
+            and allowed(
+                affordances=concept.material.affordances,
+                length=total,
+                groups_so_far=len(runs),
+            )
+        ):
+            size = size_for(total, len(run))
+            if size:
+                runs.append(
+                    (node_id, tuple(i.position for i in run[:size]))
+                )
+        start = end + 1
+    return runs
 
 
 def _note_unusable_types(
