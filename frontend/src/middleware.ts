@@ -131,24 +131,31 @@ const RENEWAL_BACKDATE_SECONDS = 60
  * failure leaves the response as it is: the old session still works until it
  * expires.
  *
- * Not on a prefetch: those run in the background, so one still in flight when
- * the student signs out could land its fresh cookie after the sign-out cleared
- * the old one. A navigation renews instead. (A sign-out the backend recorded
- * still revokes a renewal that lands late — it is dated before the check — so
- * the next page ends it as `session_expired`.)
+ * Only on a page load (`shouldRenewOn`): a background request — a router
+ * prefetch, an RSC fetch, a speculative load — still in flight when the
+ * student signs out could land its fresh cookie after the sign-out cleared the
+ * old one; a page load cannot, because its tab is navigating away. (A sign-out
+ * the backend recorded would still revoke a renewal that lands late — it is
+ * dated before the check — but a sign-out that only cleared the cookie would
+ * not.) An active student loads pages often enough: renewal needs one a day.
  *
  * The response then carries a session token, so no cache may keep it:
  * `Cache-Control: private, no-store`.
  */
-/** A background prefetch, not a navigation: Next's router prefetch, or a
- * browser speculative load. */
-function isPrefetch(request: NextRequest): boolean {
+/**
+ * Whether this request is a page load, the only kind that renews. Browsers
+ * mark one `Sec-Fetch-Dest: document`; the router's fetches (navigations and
+ * prefetches alike) are `empty`. Next strips its own `rsc` and
+ * `next-router-prefetch` headers before the middleware runs, so they cannot
+ * tell the two apart here. A browser too old to send `Sec-Fetch-Dest` renews
+ * on every request it makes. A speculative page load (`Sec-Purpose` /
+ * `Purpose: prefetch`) is not a visit.
+ */
+function shouldRenewOn(request: NextRequest): boolean {
   const h = request.headers
-  return (
-    h.get('next-router-prefetch') === '1' ||
-    h.get('purpose') === 'prefetch' ||
-    (h.get('sec-purpose') ?? '').includes('prefetch')
-  )
+  if (h.get('purpose') === 'prefetch' || (h.get('sec-purpose') ?? '').includes('prefetch')) return false
+  const dest = h.get('sec-fetch-dest')
+  return dest === null || dest === 'document'
 }
 
 async function renewIfDue(
@@ -159,7 +166,7 @@ async function renewIfDue(
   checkedAt: number,
   allowed: boolean,
 ): Promise<NextResponse> {
-  if (!allowed || legacy || isPrefetch(request)) return response
+  if (!allowed || legacy || !shouldRenewOn(request)) return response
   if (checkedAt - session.issuedAt < SESSION_RENEW_AFTER) return response
   try {
     const token = await signSession(session.userId, {

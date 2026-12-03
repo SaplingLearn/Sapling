@@ -499,15 +499,19 @@ describe('middleware — a live session is renewed (sliding expiry)', () => {
   });
 
   it.each<Record<string, string>>([
-    { 'next-router-prefetch': '1' },
-    { purpose: 'prefetch' },
-    { 'sec-purpose': 'prefetch;prerender' },
-  ])('never renews on a prefetch (%o)', async (headers) => {
+    { 'sec-fetch-dest': 'empty' }, // the router's RSC fetch: a prefetch or a client-side navigation
+    { 'sec-fetch-dest': 'document', 'sec-purpose': 'prefetch;prerender' },
+    { 'sec-fetch-dest': 'document', purpose: 'prefetch' },
+    { 'sec-fetch-dest': 'image' },
+  ])('never renews on a request that is not a page load (%o)', async (headers) => {
     expect((await run({ ageDays: 2, headers })).renewed).toBeNull();
   });
 
-  it('renews on a client-side navigation (an RSC request that is not a prefetch)', async () => {
-    expect((await run({ ageDays: 2, headers: { rsc: '1' } })).renewed?.userId).toBe('user_1');
+  it.each<Record<string, string>>([
+    { 'sec-fetch-dest': 'document', 'sec-fetch-mode': 'navigate' },
+    {}, // a browser that sends no Sec-Fetch-Dest
+  ])('renews on a page load (%o)', async (headers) => {
+    expect((await run({ ageDays: 2, headers })).renewed?.userId).toBe('user_1');
   });
 
   it('leaves a session younger than a day alone', async () => {
