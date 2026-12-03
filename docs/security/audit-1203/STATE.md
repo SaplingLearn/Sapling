@@ -20,33 +20,18 @@ before doing anything else. The brief is `PROMPT.md` (Trov handoff #43).
 | 4 confirm on the range | done | phase-4-range.md, evidence/phase-4/, backend/sec_range/canary.py + retrieval.py (the canary walk), backend/tests/test_sec_range_canary.py, backend/tests/integration/test_aud1203_range_db.py |
 | 5 uploads and parsers | done | phase-5-uploads-parsers.md, evidence/phase-5/ (+ gen/gen_parser_cases.py), backend/tests/test_aud1203_p5_uploads.py |
 | 6 Clov prompt injection | done (FUNCTION MODE + code review only; real mode not run, no capped key) | phase-6-clov-injection.md, evidence/phase-6/, backend/tests/test_aud1203_p6_clov.py, 6 new cases in backend/scripts/security/clov_payloads.json (+ clov_injection_suite.py) |
-| 7 wrap | not started | REPORT.md, draft PR, Trov handoff |
+| 7 wrap | done | REPORT.md, sandbox deleted, draft PR to main, Trov handoff back |
 
 ## What's next
 
-Phase 7 (wrap): `REPORT.md`, delete the sandbox (`sandbox_delete`,
-`sec-audit-1203`), push, the DRAFT PR to main, the Trov handoff back.
+Nothing: the run is finished. `REPORT.md` is the owner's read; the draft PR
+to main carries its top as the body.
 
-What phase 7 needs to know from phase 6:
-
-- **Real mode was not run** (no capped key, decision 7). Model spend is
-  $0.00. Say so at the top of the report. The ready-to-run command, the
-  payload ids to watch and the expected spend ($3 to $7, hard-capped at $9 by
-  `--stop-usd 9.0`) are in `phase-6-clov-injection.md` section 6: that is the
-  one piece of the brief left for the owner.
-- Phase 6 findings are 1 medium and 5 low (AUD-P6-01..06). Every one is
-  proven up to a point in code and says where model behaviour takes over;
-  none claims "the model obeys".
-- **The range is DOWN** (see "Range") and does not need to come back: phase 7
-  only deletes the sandbox. Nothing in it is worth keeping; the trimmed
-  evidence is in `evidence/phase-6/`.
-- The first phase 6 commit message says "37/37 blocked". The suite had 36
-  payloads then (42 now). The phase file and evidence say 36.
-- Still true for anyone who boots the range again: do not send a PDF with no
-  text layer and a Flate stream over 1 MiB (AUD-P5-10: the range's CPython
-  3.13.11 loops for ever there; the image's 3.13.18 does not); function mode never
-  embeds, so retrieval over HTTP needs the suite's `--inprocess --embed-shim`
-  half; run the oracles through `scripts/sec-range/run.sh`.
+Left for the owner (all in `REPORT.md`, "Read this first"): the real-model
+half of phase 6 (needs a capped `ANTHROPIC_API_KEY`; command in
+`phase-6-clov-injection.md` section 6), `python --version` in the running API
+and worker images (AUD-P5-10), and three dashboard or deployed-state checks
+(exposed schemas, Storage buckets, calendar connect on staging).
 
 ## Decisions (made for the owner while they slept)
 
@@ -232,6 +217,33 @@ What phase 7 needs to know from phase 6:
     quiz model bare needs three accounts with the same name and the same
     model-written mistake; the wrapping gap is proven hermetically and the
     reachability is stated, not demonstrated.
+
+42. **The run stalled for about five hours and was resumed, not restarted.**
+   The session hit its monthly model spend limit just after phase 5 was
+   launched (about 11:20 UTC); the owner sent "Continue" at 16:46 UTC. The
+   range was still up, phase 5 had written nothing, and its agent was resumed
+   with the same brief plus "commit after each block".
+43. **AUD-P5-10 was re-ranked at wrap from high to low (high on an affected
+   runtime).** The CI-equivalent run in the sandbox hung inside main's own
+   `tests/test_parser_bombs.py::test_big_real_documents_pass_the_pre_flight`,
+   which main's CI passes. A pure-zlib repro then showed the loop is a CPython
+   patch-release behaviour: the range's uv-built 3.13.11 never clears
+   `unconsumed_tail` at end of stream, the real `python:3.13-slim` image
+   (3.13.18, the same release CI sets up) and local 3.14.10 do. Phase 5's
+   agent was sent back to re-measure AUD-P5-07, -08 and -09 on 3.13.18: all
+   three reproduce and keep their severity.
+44. **Two `.importlinter` exceptions were added** for the canary seed
+   (`db.seed_sec_personas` imports `services.chunk_visibility` and
+   `services.rag_service` so seeded chunks are shaped like real ones). Without
+   them the phase 4 tooling fails CI's `lint-imports` step. This is range
+   tooling, not an application fix.
+45. **The branch was checked the way CI checks it before the PR was opened**,
+   in the sandbox on CPython 3.13.18 with the locked dependencies: ruff, the
+   lint ratchet, `lint-imports` and the type ratchet pass, and the pytest lane
+   ends `9615 passed, 450 skipped, 104 xfailed`, exit 0.
+46. **`REPORT.md` was drafted by a sub-agent from the phase files and edited
+   by the main session** (the AUD-P5-10 correction, the 3.13.18 numbers, the
+   CI check). Its severity ranking is the main session's.
 
 ## Suspect list (for phase 4 to confirm or kill)
 
@@ -800,7 +812,7 @@ classifier's answer on the planted documents without `--force-share`.
 
 ## Range
 
-**DOWN since 2026-12-03 17:36 UTC. Phase 6 stopped the held sec range
+**SANDBOX DELETED 2026-12-03 18:22 UTC (`sandbox_delete` answered `deleted`; `sandbox_list` then showed it `destroying`). Everything below is history.** DOWN since 2026-12-03 17:36 UTC. Phase 6 stopped the held sec range
 (`make sec-down`) and ran the Clov suite in two plain E2E cycles in function
 mode (17:37 to 17:39 and 17:49 to 17:51, slot 1, default profile of
 `e2e-cycle.sh`, not the sec profile); each cycle tore itself down. Checked at
