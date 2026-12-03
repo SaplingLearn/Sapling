@@ -1321,3 +1321,45 @@ Drive real `bkt.update` / `fsrs.next_state` through the mapping (no mocks of the
   `graph_nodes` mirror equals `learner_state`; no key in any served hint.
 - **Accessibility:** `npx playwright test e2e/a11y.spec.ts` extended to every v2 type.
 
+### 21.4 Gate before turning the flag on for students
+
+1. All lanes above green on the quiz v2 PR (Phases 2–3).
+2. **Simulation report**: a script (`backend/scripts/quiz_v2_learning_sim.py`) runs 1,000 simulated
+   students (known true mastery, BKT-consistent answer behaviour) through v2 sessions and reports
+   how often `is_mastered` is reached by students who truly know vs don't know the concept (target:
+   < 2% false mastery, matching the loop's existing quiz path), and the average `p_known` error.
+3. **Staging check**: `make promote ARGS="--verify-only"` on staging plus the release verifier; 20 real
+   sessions by staff across BIO/MATH/ENG/CS with the live models; every session's evidence audited by
+   the oracle.
+4. **Live eval** (§12) of question quality on the same courses.
+5. Owner sign-off on the simulation and staging reports, recorded in the PR.
+
+---
+
+## 22. Prior work this replaces: PR #846
+
+PR #846 ("multipart quizzes, retries, graphs, skips, worked solutions", lpcooper-arch, WIP, last
+updated 2026-11-16) improved the **old** quiz before the learning system (PR #866) rewrote it. It is
+superseded by this spec and should be closed with a link here, not merged: it edits the files Phase 4
+deletes, its retries re-serve revealed questions (never evidence under the loop's rules), and its last
+commit re-syncs ~1,300 files from `main`.
+
+What v2 carries forward from it:
+
+| #846 idea | v2 |
+|---|---|
+| Shared context across consecutive parts | §4.0 shared scenarios, now across different types |
+| Graph from data | `data` type (§4.5), charts from data |
+| Retry with a hint | Try again (recheck), hints H1–H3, retry isomorphs (§8.2, §9.3) |
+| Skip | Skip after 3 hints, returning at the end (§9.2) |
+| Worked solutions | explanation on every item; worked solution in `steps`/`calc` feedback |
+| Grounding query (explanations, worked examples, practice problems) | §6.2 retrieval query includes these intents |
+| Copying the reference in written answers | §5.2 copy check (Q9) |
+| Better math rendering | KaTeX in prompts, options and feedback (§17) |
+
+Before Phase 4 (not blocking Phases 2–3): the owner checks whether
+`20261114010000_quiz_practice_retries.sql` (adds `quiz_responses.retry_correct`) was applied to staging or
+production (for example `select version from supabase_migrations.schema_migrations where version =
+'20261114010000';` in each project's SQL editor). If it was, Phase 4's archive migration renames the
+table with that column as-is (migrations are immutable); if not, nothing to do. Record the answer in the
+Phase 4 PR.
