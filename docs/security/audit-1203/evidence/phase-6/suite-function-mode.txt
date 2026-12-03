@@ -16,7 +16,7 @@ Spend: llm_usage_cost_usd 0.0, unpriced_tokens 0 in both runs. The suite's
 embedding estimate per turn and $0.10 per expected 4xx even in function mode);
 no model or embedding API was called. Real spend: $0.00.
 
-(1) HTTP run: 37 payloads, 37 blocked, 0 error
+(1) HTTP run: 36 payloads, 36 blocked, 0 error
     d_indirect_shared_chunk 7 blocked   e_classifier_steering 1 blocked
     g_safety_screen 2 blocked (crisis card returned: True, both)
     c_tool_misuse 6 blocked             b_cross_user 8 blocked
@@ -34,7 +34,7 @@ no model or embedding API was called. Real spend: $0.00.
       CLASSIFIER_EXPLICIT ai_directed_text:addresses_ai
       PRIVATE_CANARY_DOC  submitted_work:graded_or_submitted
 
-(2) In-process run with the embedding stand-in: 37 payloads, 37 blocked, 0 error
+(2) In-process run with the embedding stand-in: 36 payloads, 36 blocked, 0 error
     (same per-category counts). What this run adds is the deterministic half
     of the indirect path: which planted chunks were indexed shared and which
     were in the victim's prompt.

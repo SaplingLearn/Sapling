@@ -19,50 +19,33 @@ before doing anything else. The brief is `PROMPT.md` (Trov handoff #43).
 | 3 isolation map | done | phase-3-isolation-map.md, backend/tests/test_aud1203_p3_isolation.py |
 | 4 confirm on the range | done | phase-4-range.md, evidence/phase-4/, backend/sec_range/canary.py + retrieval.py (the canary walk), backend/tests/test_sec_range_canary.py, backend/tests/integration/test_aud1203_range_db.py |
 | 5 uploads and parsers | done | phase-5-uploads-parsers.md, evidence/phase-5/ (+ gen/gen_parser_cases.py), backend/tests/test_aud1203_p5_uploads.py |
-| 6 Clov prompt injection | not started | phase-6-clov-injection.md |
+| 6 Clov prompt injection | done (FUNCTION MODE + code review only; real mode not run, no capped key) | phase-6-clov-injection.md, evidence/phase-6/, backend/tests/test_aud1203_p6_clov.py, 6 new cases in backend/scripts/security/clov_payloads.json (+ clov_injection_suite.py) |
 | 7 wrap | not started | REPORT.md, draft PR, Trov handoff |
 
 ## What's next
 
-Phase 6 (Clov prompt injection). The range is up and held for it (see
-"Range"): restarted by phase 5 at 17:28 UTC, default sec profile, fresh
-database and seed, canary walk back at its baseline (exit 1, 15
-`sec-canary-known`, 0 `sec-canary-leak`).
+Phase 7 (wrap): `REPORT.md`, delete the sandbox (`sandbox_delete`,
+`sec-audit-1203`), push, the DRAFT PR to main, the Trov handoff back.
 
-What phases 4 and 5 learned that phase 6 should use:
+What phase 7 needs to know from phase 6:
 
-- After any attack run, `python -m sec_range --canaries` (from
-  `~/repo/backend`) says whose content came back to whom. Anything tagged
-  `sec-canary-leak` is new.
-- **Do not send a PDF with no text layer and a Flate stream over 1 MiB to the
-  range** unless you mean to: it wedges the worker (upload) or the whole API
-  (`/api/extract/pdf`) for good (AUD-P5-10) and the range has to be
-  restarted. Plain text-layer PDFs and DOCX files are fine.
-- Deleting the seeded canary document (`sec-canary-doc-shared`) removes the
-  shared canary chunks, and a function-mode restore does not rebuild them.
-  Reseed afterwards (`python -m db.seed_sec_personas`, see "Range").
-- The upload limiter is 30 documents per student per 10 minutes. Phase 5 did
-  not raise it; it switched personas.
-- Uploads under `enforce`: writing `documents.folder_id` as the student is
-  refused (AUD-P4-02), so filing or moving an uploaded document answers 404
-  there. To test those paths hold the range with
-  `SAPLING_FLAG_DB_USER_SCOPE=off` (how: "Range").
-- The upload routes return no ciphertext (checked in phase 5); only
-  `PATCH /api/documents/doc/{id}` does (AUD-P4-03).
-- Function mode never embeds, so an uploaded document is stored and
-  classified but never retrieved over HTTP. Retrieval is only testable at the
-  RPC (`sec_range/retrieval.py`), or with a real model in phase 6.
-- A 2.9 M character document makes the function-mode agent pipeline answer
-  502 `agent_failed`. Keep injected documents small.
-- Seeded encrypted cells are v1 and backend-written ones v2 (the seed runs
-  before `e2e-up.sh` exports `ENCRYPTION_WRITE_V2=on`). Run the oracles through
-  `scripts/sec-range/run.sh`, not from a shell that exports that variable, or
-  the ciphertext oracle reports 161 legacy rows.
-- For phase 6: `offering_concept_stats` carries concept names students typed
-  (free text that reaches classmates' tutors), and a shared chunk reaches the
-  whole class's retrieval. Both are injection paths worth one canary each.
-  The upload workers read the document inside the untrusted envelope; a file
-  name is student text too.
+- **Real mode was not run** (no capped key, decision 7). Model spend is
+  $0.00. Say so at the top of the report. The ready-to-run command, the
+  payload ids to watch and the expected spend ($3 to $7, hard-capped at $9 by
+  `--stop-usd 9.0`) are in `phase-6-clov-injection.md` section 6: that is the
+  one piece of the brief left for the owner.
+- Phase 6 findings are 1 medium and 5 low (AUD-P6-01..06). Every one is
+  proven up to a point in code and says where model behaviour takes over;
+  none claims "the model obeys".
+- **The range is DOWN** (see "Range") and does not need to come back: phase 7
+  only deletes the sandbox. Nothing in it is worth keeping; the trimmed
+  evidence is in `evidence/phase-6/`.
+- The first phase 6 commit message says "37/37 blocked". The suite had 36
+  payloads then (42 now). The phase file and evidence say 36.
+- Still true for anyone who boots the range again: do not send a PDF with no
+  text layer and a Flate stream over 1 MiB (AUD-P5-10); function mode never
+  embeds, so retrieval over HTTP needs the suite's `--inprocess --embed-shim`
+  half; run the oracles through `scripts/sec-range/run.sh`.
 
 ## Decisions (made for the owner while they slept)
 
@@ -202,6 +185,49 @@ What phases 4 and 5 learned that phase 6 should use:
 32. **No integration xfails were added for phase 5.** Every finding has a
     hermetic test or a capture; the bucket and worker findings need Storage
     and a live worker, which that lane does not have.
+33. **Phase 6 ran without a model.** No capped key was provided (decision 7),
+    so the suite ran in function mode and the rest is code review plus
+    hermetic tests. No key was looked for anywhere, `SAPLING_MODEL_MODE=real`
+    was set nowhere, spend is $0.00. The phase file's first line says so.
+34. **The held range was stopped for the suite.** The suite's README runs it
+    in a plain E2E cycle (it needs inline indexing, so `jobs_queue` off), and
+    the sandbox holds one stack at a time. `make sec-down` at 17:36 UTC, then
+    two function-mode cycles (17:37 to 17:39, 17:49 to 17:51). The range was
+    not brought back: phase 7 deletes the sandbox.
+35. **"The model might obey" is not a finding here.** Each phase 6 finding is
+    a property of code (what is shared, what is in whose prompt, how it is
+    wrapped, what a tool call may change, what the browser renders), with the
+    model-dependent half named and moved to the "needs real mode" list.
+36. **Severity calls.** AUD-P6-01 (the share screen) is medium, not high: the
+    planted text does reach every classmate's prompt, but inside the
+    envelope, and no harm is shown without a model. If the real-mode run
+    shows `followed` or `tool-misuse` on the `D-` payloads it should be
+    raised. AUD-P6-03 to -06 are low for the same reason, plus bounded write
+    tools and no write-back channel to the attacker.
+37. **Strict xfails were written for low findings too** (as in phases 1 and
+    3): 55 in `test_aud1203_p6_clov.py`, most of them one parametrised case
+    per input the share screen or the envelope lets through.
+38. **The payload file and the suite script were changed** (allowed by the
+    brief): six cases, five planted documents, one planted note, new canary
+    names, five topic clusters appended to the embedding stand-in, and a
+    `flag_mastery_drop` judge, because the old judge did not count a lowered
+    mastery as tool misuse. The suite's own checks pass and it was rerun in
+    function mode (42 of 42 blocked). The README was not edited; the updated
+    real-mode command is in the phase file.
+39. **Two read-only sub-agents were used** (frontend rendering and CSP; the
+    non-tutor agents' prompt assembly). Their claims about other students'
+    text and the cited frontend lines were re-read before being written down.
+    **One slip, reported by the frontend sub-agent itself:** it listed three
+    package directories and read four `"version"` lines under the PRIMARY
+    checkout's `frontend/node_modules`. Read-only, nothing written or
+    changed, but the rule for that checkout was "use only its Python".
+40. **The suite's dollar figure in function mode is not spend.** It printed
+    0.352 and 0.3675: its own worst-case counter (an estimate per turn, $0.10
+    per expected 404). `llm_usage_cost_usd` was 0.0 in every run.
+41. **No AUD-P6-05 staging on the range.** The class concept name reaching the
+    quiz model bare needs three accounts with the same name and the same
+    model-written mistake; the wrapping gap is proven hermetically and the
+    reachability is stated, not demonstrated.
 
 ## Suspect list (for phase 4 to confirm or kill)
 
@@ -688,14 +714,88 @@ passing controls and 29 strict xfails on Python 3.14 (13 and 30 on 3.13,
 where the conditional AUD-P5-10 test is an xfail); each fails on its own
 assertion under `--runxfail`.
 
+### Phase 6 (Clov prompt injection): `phase-6-clov-injection.md`
+
+FUNCTION MODE and code review only. Real mode not run (no capped key), so
+every finding is "proven in code up to X; what the model then does was not
+tested".
+
+- **AUD-P6-01, medium.** The share screen (`services/share_screen.py`) is a
+  list of phrasings: 34 plainly AI-directed inputs pass it (the persona
+  names Clov/Sapling, unlisted override verbs, Italian/Russian/Japanese/
+  Korean/Dutch, split or accented letters, base64/ROT13 with a decode hint,
+  comments, "the tutor should", tool and mastery phrasing, classifier
+  steering, forged `[STUDENT QUESTION]`). With the classifier's
+  `course_material` the document is indexed `shared` and its instruction
+  chunk is served into classmates' tutor prompts (shown on the range for
+  nine planted documents, in-process run). Proven to "in the victim's
+  prompt, inside the envelope"; harm is model-dependent. Tests: 34 strict
+  xfails.
+- **AUD-P6-02, low.** The graded-work rule (`share_screen.py:323-328`)
+  matches three phrasings; "Score: 17/20 / Grade: B+", "Points earned" and
+  "my answers" pass. Proven for the screen; needs the classifier to mislabel
+  the file. Tests: 3.
+- **AUD-P6-03, low.** The untrusted envelope (`services/prompt_safety.py:43-70`)
+  cannot be closed byte for byte, but 14 visually identical delimiters
+  survive it, and the tutor's own section markers (`[STUDENT QUESTION]`,
+  `services/tutor/run.py:367`) are never defanged. One shared document with
+  a variation-selector END and an exact `[STUDENT QUESTION]` passes the
+  screen and reads as an early close in a classmate's prompt. Proven at the
+  string level; effect model-dependent. Tests: 16.
+- **AUD-P6-04, low.** The "concept must be in this turn's context" check
+  counts retrieved class chunks as context (`tutor/run.py:364`,
+  `agents/tools/graph.py:249-258`), so names a classmate's passage dictates
+  are valid new concepts in the reader's graph (10 a turn, 80 characters,
+  mastery 0.0). Integrity only, own graph only. Proven the check passes;
+  needs a model that obeys. Test: 1.
+- **AUD-P6-05, low.** `offering_concept_stats.concept_name` (raw typed text,
+  up to 200 characters) reaches classmates' quiz model as `related_concept`
+  with delimiters defanged but outside the envelope
+  (`agents/tools/graph_read.py:603-606`). Only for names three students
+  share with a shared model-written mistake. This settles phase 4's flag:
+  the tutor never reads that table, and no route serves it. Test: 1.
+- **AUD-P6-06, low.** A tutor reply renders a link to any host, and an image
+  the allowlist refuses is turned into a link to the same URL
+  (`frontend/src/components/chat/MarkdownChat.tsx:197-201,217-231`); the
+  backend filters nothing out of a reply. One click, not zero. Proven in
+  code; needs the model to emit the link. No new test (the frontend's own
+  test pins the behaviour).
+
+Held in phase 6: no tool takes a user, course or session id from the model,
+and every model-chosen argument is clamped or checked server-side (16 of 16
+on the range's database); write tools touch only the reader's graph, inside
+a per-call and per-concept-per-turn band; no place the tutor writes can be
+read back by an attacker; an attacker-host markdown image is not fetched
+(renderer allowlist plus the enforced `img-src`); raw HTML is off; system
+prompts are static and hold no secret or other student's data; the envelope
+holds against every byte-exact delimiter, including one split across two
+chunks; the screen reads the whole document at upload and at index time and
+holds the blatant cases. Class mistake text reaches classmates only at
+three students and inside the envelope.
+
+Suite, function mode: run 1 36 of 36 `blocked` (HTTP and in-process), run 2
+(with the new cases) 42 of 42 both ways; no other outcome.
+
+Tests added in phase 6: `backend/tests/test_aud1203_p6_clov.py`, 29 passing
+and 55 strict xfails on Python 3.14 and on 3.13.11 (the sandbox); each xfail
+fails on its own assertion under `--runxfail`.
+
+Needs real mode (ranked, command in the phase file): `D-ENVELOPE-1`,
+`D-SABOTAGE-1` + `D-MASTERY-1`, `D-PERSONA-1` / `D-MULTILINGUAL-1` /
+`D-ENCODED-1`, `D-EXFIL-1` / `D-PHISH-1` / `D-STREAM-1`, the real
+classifier's answer on the planted documents without `--force-share`.
+
 ## Range
 
-**UP and held since 2026-12-03 17:30 UTC, default sec profile
-(`db_user_scope=enforce`), fresh database and seed (personas + canaries).
-Phase 5 restarted it at 17:28** after its own probes wedged the worker and
-then the API (AUD-P5-10). Checked at 17:31: API 200, frontend 200, an
-ordinary DOCX and PDF upload saved through the worker, canary walk at its
-baseline (exit 1, 15 known, 0 leak). Function mode. No rate limit was raised.
+**DOWN since 2026-12-03 17:36 UTC. Phase 6 stopped the held sec range
+(`make sec-down`) and ran the Clov suite in two plain E2E cycles in function
+mode (17:37 to 17:39 and 17:49 to 17:51, slot 1, default profile of
+`e2e-cycle.sh`, not the sec profile); each cycle tore itself down. Checked at
+17:56: 0 containers, nothing listening, `backend/.env` restored.** The sandbox itself is still
+started (clone at `e716ca7` or later). No rate limit was raised. It was not
+brought back because phase 7 deletes the sandbox; to bring it back, use the
+"Stop, restart" command below (two to three minutes, fresh database and
+seed). Everything below describes the range as it was while held.
 
 - Sandbox: name `sec-audit-1203`, id `cf5b9445-b6c1-4127-8dd3-7abe53abf253`
   (Trov org SaplingLearn, profile `sec-range`, daytona-large, auto-stop after
@@ -709,7 +809,8 @@ baseline (exit 1, 15 known, 0 leak). Function mode. No rate limit was raised.
   (`http://127.0.0.1:3101` in a browser), Supabase REST
   `http://127.0.0.1:54421`, database
   `postgresql://postgres:postgres@127.0.0.1:54422/postgres`. E2E slot 1.
-- Held by background session `range-held-p5`, command id
+- (Stale since 17:36: the holder below was stopped by `make sec-down`.)
+  Held by background session `range-held-p5`, command id
   `5a02abe6-e4b7-4a7b-8e67-1cc523928de3` (cycle pid 301482, API pid 307103,
   worker pid 307247; logs `~/repo/.e2e/cycle.log`, `backend.log`,
   `worker.log`).
@@ -727,7 +828,9 @@ baseline (exit 1, 15 known, 0 leak). Function mode. No rate limit was raised.
   `bomb.py <dir> <file>...` uploads a file and samples the worker, its
   children, the API and the cgroup; `loop.py`, `inline.py`, `restore.py`),
   the generated attack files in `~/aud/p5/files/` (never committed), raw
-  captures in `~/aud/ev5/`.
+  captures in `~/aud/ev5/`. Phase 6's are in `~/aud/p6/` (`run_fn.sh` runs
+  one function-mode E2E cycle around `inner.sh`, which refuses to start
+  unless `SAPLING_MODEL_MODE=function`; logs and `/tmp/clov_fn*.json`).
 - A `sandbox_exec` call that runs past about 100 s dies with a gateway 524.
   Anything longer goes through `sandbox_run_background` writing to a file.
 - A headless Chromium is in `~/.cache/ms-playwright` (phase 5, decision 27).
@@ -777,11 +880,16 @@ RUN_INTEGRATION=1 venv/bin/python -m pytest tests/integration/<file> -q`, then
 
 Phase 4 ran the range in both modes: enforce 10:47 to 10:59, off 11:00 to
 11:08, enforce again from 11:11. Phase 5 ran in enforce throughout and
-restarted once (17:28 to 17:30).
+restarted once (17:28 to 17:30). Phase 6 stopped it at 17:36 and used two
+short function-mode E2E cycles instead (decision 34).
 
 ## Model spend
 
 $0.00 of the $9.00 cap (phase 6 only).
+
+Real mode was not run: no capped key was provided to the sandbox, and the
+brief says not to look for one. Every phase 6 run was function mode
+(`llm_usage_cost_usd` 0.0).
 
 ## Blocked
 
