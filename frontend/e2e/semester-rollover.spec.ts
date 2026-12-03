@@ -41,8 +41,12 @@ test("a course is added into an upcoming term picked in the hub", async ({ page 
   await expect(page.getByTestId("manage-courses-add-term")).toHaveText("Adding to Spring 2027");
 
   // 3. Add CHEM121. Its row then reads as taken, in the term it landed in.
+  // The list starts as the unfiltered catalog; wait for the search to narrow
+  // it to the one match before clicking its Add.
   await page.getByLabel("Search courses").fill("CHEM121");
-  await page.getByRole("button", { name: "Add", exact: true }).click();
+  const add = page.getByRole("button", { name: "Add", exact: true });
+  await expect(add).toHaveCount(1);
+  await add.click();
   await expect(
     page.getByRole("button", { name: "Already taken · Spring 2027" }),
   ).toBeVisible();
