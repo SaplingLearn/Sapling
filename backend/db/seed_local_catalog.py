@@ -32,6 +32,9 @@ SOURCE_ENV = BACKEND_DIR / os.getenv("SOURCE_ENV", ".env.staging")
 
 # FK order: courses before course_offerings. terms/schools already exist locally.
 TABLES = ["courses", "course_offerings"]
+# Columns a migration has dropped that an older source may still send (the rows
+# are read with select=* and upserted as they come).
+RETIRED_COLUMNS = {"course_offerings": frozenset({"syllabus_url"})}
 PAGE = 1000   # source read page size
 BATCH = 500   # local upsert batch size
 
@@ -75,6 +78,9 @@ def upsert_local(name: str, rows: list[dict]) -> int:
     """Upsert into the LOCAL destination via the sanctioned db.connection.table() seam."""
     if not rows:
         return 0
+    retired = RETIRED_COLUMNS.get(name)
+    if retired:
+        rows = [{k: v for k, v in row.items() if k not in retired} for row in rows]
     done = 0
     for i in range(0, len(rows), BATCH):
         chunk = rows[i : i + BATCH]
