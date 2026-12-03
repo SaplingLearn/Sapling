@@ -1,0 +1,211 @@
+"use client";
+// The artifacts pane (Chat.dc.html `.x-panel`): it docks beside the
+// conversation with a straight edge and pushes it over, or goes full screen.
+// The list is "Make something" (in a session) over a two-column gallery of
+// what the session and the course hold; an artifact opens in place, with
+// Copy where there is text to take, and in a session the "Ask Clov" footer.
+import React, { useState } from "react";
+import { cn } from "@/lib/cn";
+import { EmptyState } from "@/components/ui";
+import { Icon } from "@/components/Icon";
+import { KIND, sortArtifacts, type Artifact, type ArtifactKind } from "./model";
+import { ArtifactView, type ArtifactLinks } from "./ArtifactView";
+import { ArtifactTile } from "./ArtifactTile";
+import { MakeSomething, SetupView, setupId, setupOf, setupTitle, type Mode } from "./MakeSomething";
+import { PANEL_W as PANE_W } from "../../tutor/panelWidth";
+import { PaneSwap } from "./PaneSwap";
+
+/** The pane's element id: the resize handle's aria-controls. */
+export const PANE_ID = "tutor-artifact-pane";
+
+export { ArtifactTile };
+
+export const PANE_COPY = {
+  heading: "Artifacts",
+  empty: "Nothing here yet",
+  emptyBody: "The plan, flashcards, notes and study guides for this course show up here.",
+  back: "All artifacts",
+  copy: "Copy",
+  copied: "Copied",
+  ask: "Ask Clov",
+};
+
+/** What the footer offers to ask about an open artifact, per kind (Chat.dc.html). */
+const ASK: Partial<Record<ArtifactKind, string[]>> = {
+  notes: ["Turn these notes into flashcards"],
+  flashcards: ["Give me a practice set"],
+  practice: ["Make flashcards"],
+  example: ["Give me practice problems"],
+  trace: ["Give me practice problems"],
+  diagram: ["Make flashcards"],
+  sheet: ["Make flashcards"],
+  mistakes: ["Practice these", "Make a cheat sheet"],
+  summary: ["Make flashcards from today", "Give me a practice set"],
+};
+
+/** The text Copy takes, for the kinds that have some. */
+export function copyText(a: Artifact): string | null {
+  switch (a.kind) {
+    case "notes": return [a.title, a.summary, a.body].filter(Boolean).join("\n\n");
+    case "example": return [a.problem, ...a.steps.map((s, i) => `${i + 1}. ${s.title}\n${s.math}\n${s.why}`)].join("\n\n");
+    case "summary": return a.rows.map((r) => r.name).join("\n");
+    case "sheet": return [a.title, ...a.takeaways.map((t, i) => `${i + 1}. ${t}`), ...a.traps.map((t) => `Watch out: ${t.title}. ${t.fix}`)].join("\n");
+    default: return null;
+  }
+}
+
+const ICON_BTN = "grid size-[30px] flex-none place-items-center rounded-sm text-text-dim hover:bg-bg-soft hover:text-text";
+
+function CopyButton({ text }: { text: string }) {
+  const [done, setDone] = useState(false);
+  return (
+    <button type="button" className="btn btn--sm" data-testid="artifact-pane-copy"
+      onClick={() => { void navigator.clipboard?.writeText(text).then(() => setDone(true), () => {}); }}>
+      {done ? PANE_COPY.copied : PANE_COPY.copy}
+    </button>
+  );
+}
+
+/** The pane's head: All artifacts (or the list's label), the title, Copy, full screen, close. */
+function PaneHead({ pad, label, title, line, copy, copyKey, viewing, canDock, wide, setWide, onBack, onClose, closeTestId }: {
+  pad: string; label: string; title: string; line: string | null; copy: string | null; copyKey: string; viewing: boolean; canDock: boolean;
+  wide: boolean; setWide: (wide: boolean) => void; onBack: () => void; onClose: () => void; closeTestId: string;
+}) {
+  return (
+      <div className={cn("flex flex-none items-start gap-1.5 border-b border-border pt-4 pb-3.5", pad)}>
+        <div className="min-w-0 flex-1">
+          {viewing ? (
+            <button type="button" className="inline-flex items-center gap-1 font-sans text-md text-text-muted hover:text-text" onClick={onBack} data-testid="artifact-pane-back">
+              <Icon name="chev-left" size={12} /> {PANE_COPY.back}
+            </button>
+          ) : <span className="label-micro">{label}</span>}
+          <h2 className="h-serif mt-1.5 text-xl leading-[1.2]">{title}</h2>
+          {line && <span className="mt-0.5 block text-sm text-text-muted">{line}</span>}
+        </div>
+        {copy && <CopyButton key={copyKey} text={copy} />}
+        {viewing && canDock && (
+          <button type="button" className={ICON_BTN} onClick={() => setWide(!wide)}
+            aria-label={wide ? "Exit full screen" : "Full screen"} title={wide ? "Exit full screen" : "Full screen"} data-testid="artifact-pane-wide">
+            <Icon name="expand" size={14} />
+          </button>
+        )}
+        <button type="button" className={ICON_BTN} onClick={onClose} aria-label="Close artifacts" title="Close" data-testid={closeTestId}>
+          <Icon name="close" size={16} />
+        </button>
+      </div>
+  );
+}
+
+/** The pane's title, and the kind's line where the title doesn't carry it (a set-up, a course file). */
+function headOf(setup: Mode | null, open: Artifact | null): { title: string; line: string | null } {
+  if (setup) return { title: setupTitle(setup), line: KIND[setup].line };
+  if (!open) return { title: PANE_COPY.heading, line: null };
+  return { title: open.title, line: open.kind === "material" ? KIND.material.line : null };
+}
+
+/** The list: Make something (in a session), then the gallery. */
+function PaneList({ list, canDock, courseId, links, topics, failed, setOpenId }: {
+  list: Artifact[]; canDock: boolean; courseId: string | null; links: ArtifactLinks; topics: string[]; failed: string[]; setOpenId: (id: string | null) => void;
+}) {
+  return (
+    <>
+      {canDock && (
+        <MakeSomething courseId={courseId} links={links} topics={topics} hasMistakes={list.some((a) => a.kind === "mistakes")}
+          onSetup={(m) => setOpenId(setupId(m))} onOpen={setOpenId} />
+      )}
+      {list.length > 0 ? (
+        <div className="grid grid-cols-2 gap-2.5" data-testid="artifact-list">
+          {list.map((a) => <ArtifactTile key={a.id} a={a} onOpen={() => setOpenId(a.id)} />)}
+        </div>
+      ) : <EmptyState title={PANE_COPY.empty} body={PANE_COPY.emptyBody} />}
+      {failed.length > 0 && <span role="status" className="text-md text-text-muted">Couldn&apos;t load your {failed.join(", ")}.</span>}
+    </>
+  );
+}
+
+/** "Ask Clov": what the open artifact suggests asking next, sent as the student's message. */
+function AskFooter({ pad, asks, onAsk }: { pad: string; asks: string[]; onAsk: (text: string) => void }) {
+  return (
+    <div className={cn("flex flex-none flex-wrap items-center gap-2 border-t border-border bg-bg-panel pt-3 pb-5", pad)} data-testid="artifact-pane-ask">
+      <span className="label-micro whitespace-nowrap">{PANE_COPY.ask}</span>
+      {asks.map((t, k) => <button key={t} type="button" className="btn btn--sm" onClick={() => onAsk(t)} data-testid={`artifact-ask-${k}`}>{t}</button>)}
+    </div>
+  );
+}
+
+/** The pane's frame: its own window beside the page (detached, framed like the
+ *  page panel on the nav's colour), or a card inside the page; full screen
+ *  either way when `wide`. */
+function paneFrame(detached: boolean, wide: boolean): string {
+  if (detached) return cn("flex min-h-0 flex-col my-2 mr-2 overflow-hidden rounded-md bg-bg", wide ? "min-w-0 flex-1" : "flex-none");
+  return cn("flex min-h-0 flex-col bg-bg-subtle", wide ? "h-full w-full flex-1" : "my-2 mr-2 flex-none overflow-hidden rounded-[14px] border border-border shadow-sm");
+}
+
+export function ArtifactPane({ artifacts, label, openId, setOpenId, wide, setWide, canDock = true, onClose, closeTestId = "artifact-pane-close", userId, courseId, sessionId = null, topics, links, map, word, onConcept, onStartMaterial, onMade, onAsk, failed = [], width = PANE_W, detached = false }: {
+  artifacts: Artifact[];
+  /** Over the list: "This session", or the course's code. */
+  label: string;
+  openId: string | null;
+  setOpenId: (id: string | null) => void;
+  wide: boolean;
+  setWide: (wide: boolean) => void;
+  /** False where there is nothing to dock beside (the course page): always full screen, and nothing to make. */
+  canDock?: boolean;
+  onClose: () => void;
+  /** The session's pane closes as the panel's Hide (`tutor-panel-hide`), so focus hands back the same way. */
+  closeTestId?: string;
+  userId: string;
+  courseId: string | null;
+  /** The session a made artifact is made from, when there is one. */
+  sessionId?: string | null;
+  topics: string[];
+  links: ArtifactLinks;
+  map?: React.ReactNode;
+  word: (score: number | null) => string;
+  onConcept?: (id: string) => void;
+  onStartMaterial?: (title: string) => void;
+  /** Something was made: re-read, and open `openId` when given. */
+  onMade: (note: string, openId?: string) => void;
+  /** A session's "Ask Clov": send this as the student's message. */
+  onAsk?: (text: string) => void;
+  failed?: string[];
+  /** Docked: its width in px, the student's (PanelResizer); the session's default otherwise. */
+  width?: number;
+  /** Its own window beside the page (ShellAside), on the nav's colour: framed like the page panel. */
+  detached?: boolean;
+}) {
+  const list = sortArtifacts(artifacts);
+  const setup = setupOf(openId);
+  const open = setup ? null : list.find((a) => a.id === openId) ?? null;
+  const viewing = !!open || !!setup;
+  const { title, line } = headOf(setup, open);
+  const copy = open ? copyText(open) : null;
+  const asks = open && onAsk ? ASK[open.kind] ?? [] : [];
+  const pad = wide ? "px-[max(var(--tutor-gutter,var(--sp-16)),calc((100%-820px)/2))]" : "px-6";
+  return (
+    <aside id={PANE_ID} aria-label={PANE_COPY.heading} data-testid="artifact-pane" data-wide={wide ? "true" : "false"}
+      style={wide ? undefined : { width }}
+      // Docked, the pane is its own panel beside the conversation (owner,
+      // 2026-12-01): a card with its own edge, across the resize gap.
+      className={paneFrame(detached, wide)}>
+      <PaneHead pad={pad} label={label} title={title} line={line} copy={copy} copyKey={open?.id ?? ""} viewing={viewing} canDock={canDock}
+        wide={wide} setWide={setWide} onBack={() => setOpenId(null)} onClose={onClose} closeTestId={closeTestId} />
+      {/* A scrolling region a keyboard can reach and a screen reader can name (WCAG 2.1.1; axe scrollable-region-focusable). */}
+      <div tabIndex={0} role="region" aria-label={title || PANE_COPY.heading} data-testid="artifact-pane-body"
+        className={cn("min-h-0 flex-1 overflow-y-auto pt-2.5 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent", wide ? "pb-6" : "pb-4", pad)}>
+        <PaneSwap openId={openId} className="flex flex-col gap-3.5">
+          {setup ? (
+            <SetupView key={setup} mode={setup} userId={userId} courseId={courseId} sessionId={sessionId} topics={topics} have={list}
+              onMade={onMade} onCancel={() => setOpenId(null)} onOpen={setOpenId} />
+          ) : open ? (
+            <ArtifactView a={open} links={links} map={map} word={word} onConcept={onConcept} onStartMaterial={onStartMaterial}
+              onOpen={setOpenId} />
+          ) : (
+            <PaneList list={list} canDock={canDock} courseId={courseId} links={links} topics={topics} failed={failed} setOpenId={setOpenId} />
+          )}
+        </PaneSwap>
+      </div>
+      {asks.length > 0 && <AskFooter pad={pad} asks={asks} onAsk={(t) => onAsk?.(t)} />}
+    </aside>
+  );
+}

@@ -16,6 +16,12 @@
 @container (max-width: 865px) {
   .rail { position: static; max-width: none; }
 }
+/* Embedded in the Tutor's pane, a narrow pane is the guide alone: each
+   section carries its own read mark, so the rail's progress and outline are
+   a convenience a narrow column has no room for. */
+@container (max-width: 639px) {
+  .railEmbedded { display: none; }
+}
 .note { margin: 0; font-size: var(--fs-md); color: var(--text-muted); }
 
 /* ── progress ────────────────────────────────────────────────────────────── */

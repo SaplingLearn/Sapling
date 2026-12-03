@@ -30,7 +30,9 @@ from tests.db_fakes import with_async_twins
 from tests.split_patches import patch_quiz
 
 # #117: a sync PostgREST call reached on the event loop raises here.
-pytestmark = pytest.mark.usefixtures("no_sync_db_on_loop")
+from tests.quiz_flow_harness import unplanned_generation  # noqa: F401,E402  (fixture)
+
+pytestmark = pytest.mark.usefixtures("no_sync_db_on_loop", "unplanned_generation")
 
 client = TestClient(app)
 
@@ -160,7 +162,7 @@ class TestAnswerEndpoint:
     def test_grades_and_persists_a_response(self):
         factory, responses = _tables()
         with patch_quiz("table", side_effect=with_async_twins(factory)):
-            r = _answer({"time_ms": 4200, "confidence": 0.8})
+            r = _answer({"time_ms": 4200, "confidence": "fairly_sure"})
         assert r.status_code == 200
         data = r.json()
         assert data["is_correct"] is True          # option index 1 is "B", correct
@@ -178,7 +180,8 @@ class TestAnswerEndpoint:
         assert row["selected_index"] == 1
         assert row["is_correct"] is True
         assert row["time_ms"] == 4200
-        assert row["confidence"] == 0.8
+        # Learning-loop spec §13 A132: the body's label, stored as its level.
+        assert row["confidence"] == 0.55
 
     def test_last_question_has_no_next(self):
         factory, _ = _tables()

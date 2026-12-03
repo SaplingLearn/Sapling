@@ -10,7 +10,8 @@ import { ConceptCard } from "./ConceptCard";
 import { cardMastery } from "../graph/concept/conceptModel";
 import { useConceptHistory } from "../graph/concept/useConceptActions";
 import { cn } from "@/lib/cn";
-import { MASTERY_PALETTE, TIER_LABEL, TIER_OPACITY, type MasteryTier } from "@/lib/graph/nodeStyle";
+import { MASTERY_PALETTE, TIER_OPACITY, type MasteryTier } from "@/lib/graph/nodeStyle";
+import { graphUsesSkill, tierWord } from "@/lib/levels";
 
 /** Whether the panels are showing, remembered on this device. */
 export const PANELS_STORAGE_KEY = "sapling_dashboard_panels";
@@ -193,6 +194,8 @@ export function DashboardStage({
   // Where the graph renders its zoom controls (GraphZoomControls).
   const [zoomSlot, setZoomSlot] = React.useState<HTMLDivElement | null>(null);
   const { setGraphHoverCourse, zoomRequest, zoomedCourse } = focus;
+  // On a skill graph (the learning loop on) the key names the ladder's levels.
+  const skillWords = graphUsesSkill(nodes);
   // Hovering a node peeks its card beside it; a click opens that card (not
   // straight to /learn: Learn this is one press away there).
   const concepts = useStageConcepts({ nodes, edges, focusNodeId });
@@ -273,7 +276,7 @@ export function DashboardStage({
         <FrostOval className="-top-11 h-28" />
         <FrostOval className="-top-2.5 h-29" />
         <p className="m-0 h-serif text-[20px] leading-[1.2]">
-          {conceptCount} concepts across {courseCount} courses
+          {`${conceptCount} ${conceptCount === 1 ? "concept" : "concepts"} across ${courseCount} ${courseCount === 1 ? "course" : "courses"}`}
         </p>
         <button
           type="button"
@@ -292,7 +295,7 @@ export function DashboardStage({
                   className="w-[9px] h-[9px] rounded-full bg-text motion-safe:[transition:background-color_var(--dur)_var(--ease),opacity_var(--dur)_var(--ease)]"
                   style={mastery ? { background: MASTERY_PALETTE[t] } : { opacity: TIER_OPACITY[t] }}
                 />
-                {TIER_LABEL[t]}
+                {tierWord(t, skillWords)}
               </span>
             ))}
           </span>

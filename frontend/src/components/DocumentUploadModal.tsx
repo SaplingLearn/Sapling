@@ -20,10 +20,19 @@ import {
 } from "@/lib/api";
 import { humanizeError } from "@/lib/errorMessage";
 import { cn } from "@/lib/cn";
+import { libraryNext } from "@/lib/libraryNext";
+import { useIsNavHidden } from "@/lib/useNavHidden";
+import { LibraryNextCtas } from "@/components/library/LibraryNextCtas";
 
 const MAX_FILES = 5;
 const MAX_SIZE = 100 * 1024 * 1024;
 const ALLOWED = /\.(pdf|docx|pptx)$/i;
+/** The inline "+ Add a course" search shows while the student has fewer courses than this. */
+const INLINE_ADD_COURSE_BELOW = 10;
+/** How many of a processed file's concepts its row previews. */
+const CONCEPT_PREVIEW = 4;
+/** How much of a failed upload's request id the row shows. */
+const REQUEST_ID_PREVIEW = 8;
 const UPLOAD_TIMEOUT_MS = 4 * 60 * 1000;
 const TIMEOUT_MESSAGE = "Processing took longer than 4 minutes — try a smaller file.";
 const CANCELLED_MESSAGE = "Upload cancelled.";
@@ -97,6 +106,9 @@ const CATEGORY_OPTIONS = [
 
 export function DocumentUploadModal({ open, userId, courses, onClose, onComplete }: Props) {
   const toast = useToast();
+  const isNavHidden = useIsNavHidden();
+  const treeHidden = isNavHidden("/tree");
+  const quizHidden = isNavHidden("/quiz");
   const [items, setItems] = React.useState<UploadItem[]>([]);
   const [dragging, setDragging] = React.useState(false);
   const [courseQuery, setCourseQuery] = React.useState("");
@@ -336,7 +348,7 @@ export function DocumentUploadModal({ open, userId, courses, onClose, onComplete
     <div
       onClick={handleClose}
       onKeyDown={onOverlayKeyDown}
-      className="fixed inset-0 bg-[rgba(25,_37,_11,0.45)] z-200 grid place-items-center p-5"
+      className="fixed inset-0 bg-scrim z-200 grid place-items-center p-5"
     >
       <div
         data-testid="upload-modal"
@@ -392,7 +404,7 @@ export function DocumentUploadModal({ open, userId, courses, onClose, onComplete
             </label>
           </div>
 
-          {allCourses.length < 10 && (
+          {allCourses.length < INLINE_ADD_COURSE_BELOW && (
             <div className="mt-4">
               <div className="label-micro mb-1.5">+ Add a course</div>
               <SearchField
@@ -501,17 +513,30 @@ export function DocumentUploadModal({ open, userId, courses, onClose, onComplete
                 )}
                 {item.conceptNames && item.conceptNames.length > 0 && (
                   <div className="flex flex-wrap gap-1">
-                    {item.conceptNames.slice(0, 4).map(t => (
+                    {item.conceptNames.slice(0, CONCEPT_PREVIEW).map(t => (
                       <span key={t} className="chip chip--accent">{t}</span>
                     ))}
                   </div>
+                )}
+                {item.status === "processed" && (
+                  <LibraryNextCtas
+                    testIdPrefix={`upload-next-${idx}`}
+                    next={libraryNext({
+                      courseId: item.courseId || null,
+                      conceptCount: item.conceptNames?.length ?? 0,
+                      checkItemsStatus: null,
+                      treeHidden,
+                      quizHidden,
+                      justUploaded: true,
+                    })}
+                  />
                 )}
                 {item.error && (
                   <div className="text-xs text-err">{item.error}</div>
                 )}
                 {item.status === "error" && item.requestId && (
                   <div className="text-xs text-text-muted flex gap-1.5 items-center">
-                    <span>Reference: {item.requestId.slice(0, 8)}…</span>
+                    <span>Reference: {item.requestId.slice(0, REQUEST_ID_PREVIEW)}…</span>
                     <button
                       type="button"
                       data-testid={`upload-modal-file-copy-request-id-${idx}`}

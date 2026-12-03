@@ -8,7 +8,7 @@ code-built header) and the material sits inside the untrusted envelope; the
 system prompt says only the task outside the envelope is instructions.
 
 Also pins the M10 audit fixes on the other agents that read student or
-document content (course_summary, concept_scan).
+document content (concept_scan).
 """
 
 from __future__ import annotations
@@ -106,7 +106,7 @@ def test_the_agent_takes_instructions_only_from_the_task():
     assert DOCUMENT_INPUT_GUARD_PROMPT in _SYSTEM_PROMPT
 
 
-@pytest.mark.parametrize("module", ["agents.course_summary", "agents.concept_scan",
+@pytest.mark.parametrize("module", ["agents.concept_scan",
                                     "agents.social_summary"])
 def test_audited_agents_carry_the_guard(module):
     import importlib
@@ -123,20 +123,3 @@ def test_concept_scan_message_envelopes_graph_and_document_text():
     )
     assert msg.count(UNTRUSTED_BEGIN_PREFIX) == 2
     assert msg.count(UNTRUSTED_END) == 2
-
-
-def test_course_summary_message_envelopes_concept_names():
-    from services import course_context_service as ccs
-
-    seen: list[str] = []
-
-    async def _run(message):
-        seen.append(message)
-        raise RuntimeError("stop")
-
-    with patch.object(ccs.course_summary_agent, "run", side_effect=_run):
-        ccs._generate_summary_with_gemini(
-            "CS101", "Intro", 0.5, ["Loops " + PAYLOAD], ["Variables"], 3,
-        )
-    assert seen and seen[0].count(UNTRUSTED_BEGIN_PREFIX) == 2
-    assert seen[0].count(UNTRUSTED_END) == 2

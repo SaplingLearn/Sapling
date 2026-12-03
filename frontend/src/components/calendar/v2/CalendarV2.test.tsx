@@ -134,6 +134,45 @@ describe("Agenda (the default)", () => {
     expect(screen.getByTestId("calendar-google-connect").textContent).toBe(CALENDAR_COPY.connectGoogle);
   });
 
+  it("an exam shows its readiness and Prepare opens its milestone in the Tutor", async () => {
+    renderCalendar();
+    const row = screen.getByTestId("calendar-item-mid2");
+    await waitFor(() => expect(row.textContent).toMatch(/\d of 3 concepts ready/));
+    expect(within(row).getByTestId("calendar-prepare-mid2").getAttribute("href")).toBe("/learn?course=cs&milestone=mid2");
+    // the busiest week's exam is one click from its milestone
+    expect(screen.getByTestId("calendar-busiest-prepare").getAttribute("href")).toBe("/learn?course=ma&milestone=mid3");
+  });
+
+  it("on the skill ladder (a graph that carries skill) an exam's card words its concepts on the ladder", async () => {
+    api.getGraph.mockResolvedValue({ nodes: [
+      { id: "n1", concept_name: "Hash tables", mastery_tier: "mastered", course_id: "cs", skill: 0.9 },
+      { id: "n2", concept_name: "Heaps", mastery_tier: "struggling", course_id: "cs", skill: 0.2 },
+      { id: "n3", concept_name: "Tries", mastery_tier: "learning", course_id: "cs", skill: 0.5 },
+    ], edges: [], stats: {} });
+    renderCalendar();
+    fireEvent.click(screen.getByTestId("calendar-view-month"));
+    fireEvent.click(screen.getByTestId("calendar-pill-mid2"));
+    const coverage = await screen.findByTestId("calendar-card-coverage");
+    expect(coverage.textContent).toContain("1 proficient");
+    expect(coverage.textContent).toContain("Proficient");
+    expect(coverage.textContent).not.toMatch(/Mastered|mastered/);
+  });
+
+  it("an exam's card leads with Prepare in the Tutor; with the Tutor hidden there is none", async () => {
+    renderCalendar();
+    fireEvent.click(screen.getByTestId("calendar-view-month"));
+    fireEvent.click(screen.getByTestId("calendar-pill-mid2"));
+    const card = await screen.findByTestId("calendar-popover");
+    expect(within(card).getByTestId("calendar-card-prepare").getAttribute("href")).toBe("/learn?course=cs&milestone=mid2");
+    cleanup();
+    flags.hide_tutor = "on";
+    renderCalendar();
+    fireEvent.click(screen.getByTestId("calendar-view-month"));
+    fireEvent.click(screen.getByTestId("calendar-pill-mid2"));
+    expect(within(await screen.findByTestId("calendar-popover")).queryByTestId("calendar-card-prepare")).toBeNull();
+    expect(screen.queryByTestId("calendar-prepare-mid2")).toBeNull();
+  });
+
   it("an assignment with no date is listed under No date yet, and Set a date opens its form", async () => {
     const undated = { ...a("read", "Reading response", "", "cs"), due_date: null } as unknown as Assignment;
     const props = renderCalendar({ assignments: [...ASSIGNMENTS, undated] });

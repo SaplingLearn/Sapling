@@ -8,11 +8,15 @@ import React from "react";
 import { getGraph } from "@/lib/api";
 import { getTopicChecklist } from "@/lib/topicChecklistApi";
 import type { GraphNode } from "@/lib/types";
-import { TIER_ORDER, tierOf, type MasteryTier } from "@/lib/mastery";
+import { TIER_LABEL, TIER_ORDER, tierOf, type MasteryTier } from "@/lib/mastery";
+import { graphUsesSkill, tierWord } from "@/lib/levels";
 import { conceptIdsForExam, type ExamTopic } from "../../study/studyModel";
 import type { CalItem } from "./calendarModel";
 
-export type CoveredConcept = { id: string; name: string; tier: MasteryTier };
+/** `word` is the tier's word: the skill ladder's on a graph that carries the
+ *  learner model ("Proficient", lib/levels.tierWord), else the calendar's own
+ *  (lib/mastery's "Needs work"). */
+export type CoveredConcept = { id: string; name: string; tier: MasteryTier; word: string };
 
 const KEEP_MS = 60_000;
 const cache = new Map<string, { at: number; value: Promise<unknown> }>();
@@ -46,11 +50,15 @@ export function useCoverage(userId: string, item: CalItem): CoveredConcept[] | n
     ]).then(([outline, graph]) => {
       if (!live) return;
       const ids = conceptIdsForExam((outline.topics ?? []) as ExamTopic[], item.id);
-      const nodes = new Map(((graph.nodes ?? []) as GraphNode[]).map((n) => [n.id, n]));
+      const all = (graph.nodes ?? []) as GraphNode[];
+      const skill = graphUsesSkill(all);
+      const nodes = new Map(all.map((n) => [n.id, n]));
       const found: CoveredConcept[] = [];
       for (const id of ids) {
         const n = nodes.get(id);
-        if (n) found.push({ id, name: n.concept_name, tier: tierOf(n.mastery_tier) });
+        if (!n) continue;
+        const tier = tierOf(n.mastery_tier);
+        found.push({ id, name: n.concept_name, tier, word: skill ? tierWord(tier, true) : TIER_LABEL[tier] });
       }
       setConcepts(orderForStudy(found));
     }).catch(() => { if (live) setConcepts([]); });

@@ -229,6 +229,14 @@ fi
 MODEL_MODE="${SAPLING_MODEL_MODE:-$(grep -E '^SAPLING_MODEL_MODE=' backend/.env | tail -n1 | cut -d= -f2- | tr -d '\r')}"
 if [ "$MODEL_MODE" = "function" ]; then
   export SAPLING_FLAG_DECISION_ROUTER="${SAPLING_FLAG_DECISION_ROUTER:-jev}"
+  # Scripted models and 0.01x hint gates compress a full diagnostic/teaching
+  # session (including grading subcalls and observer decisions) into seconds.
+  # Give only this deterministic lane room for that burst. Real-model stacks
+  # keep config.py's production default; an explicit caller cap (even 0) wins.
+  export LEARN_RATE_LIMIT_PER_MIN="${LEARN_RATE_LIMIT_PER_MIN:-1000}"
+  # Probe/goal/plan reads use a separate process-local resource guard. DB resets
+  # do not clear that window either; fast adaptive journeys share one user.
+  export LOOP_PROBE_PLAN_READS_PER_MIN="${LOOP_PROBE_PLAN_READS_PER_MIN:-1000}"
 fi
 
 mkdir -p "$E2E_DIR"
@@ -304,6 +312,12 @@ echo "  ℹ STUDY_GUIDE_{GENERATE,BLOCK,CREATE}_RATE_LIMIT=$STUDY_GUIDE_GENERATE
 # scales them all; production sets none.
 export ABUSE_RATE_LIMIT_MULTIPLIER="${ABUSE_RATE_LIMIT_MULTIPLIER:-100}"
 echo "  ℹ ABUSE_RATE_LIMIT_MULTIPLIER=$ABUSE_RATE_LIMIT_MULTIPLIER for this stack (production: 1)"
+# Spec §13 A5: the E2E env scales every GATE_* seconds constant (the ZPD hint
+# gates' independent-work and dwell times) by 0.01, so a journey waits a
+# fraction of a second where a student waits a minute. Production never sets it
+# (config.LEARNING_GATE_TIME_SCALE defaults to 1.0); only the loop reads it.
+export LEARNING_GATE_TIME_SCALE="${LEARNING_GATE_TIME_SCALE:-0.01}"
+echo "  ℹ LEARNING_GATE_TIME_SCALE=$LEARNING_GATE_TIME_SCALE for this stack (spec §13 A5; production is 1.0)"
 # ADR 0029 §9: the backend caches the flag snapshot (30 s) and each user's
 # roles (60 s) per process, and the per-test TRUNCATE + re-seed writes the DB
 # directly, which clears neither — one journey's rules would leak into the

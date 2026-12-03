@@ -10,20 +10,21 @@ from starlette.concurrency import run_in_threadpool
 
 from db.connection import table
 from services import events_service
-from services.profiles import get_display_name
 from services.tutor.errors import HTTPException
 from services.tutor.messages import save_message_sync
 from services.tutor_sessions import (
     PENDING_SESSIONS,
     SESSION_NOT_FOUND as _SESSION_NOT_FOUND,
-    aopen_stored,
+    amaterialize_stored,
+    aowned_live_row,
     araise_if_discarded,
-    arequire_session_open,
     arequire_session_owner,
     astored,
     materialization_lock,
+    materialize_stored,
     raise_if_discarded,
     raise_if_discarded_here,
+    stored,
 )
 
 
@@ -32,9 +33,6 @@ from services.tutor_sessions import (
 # services/tutor_sessions.py so other routes can share the ownership rule.
 
 
-def get_user_name(user_id: str) -> str:
-    # Display name lives on user_profiles (0024); resolve + decrypt via helper.
-    return get_display_name(user_id) or "Student"
 
 
 def _consume_pending(session_id: str, user_id: str) -> bool:
@@ -84,8 +82,19 @@ def _consume_pending(session_id: str, user_id: str) -> bool:
     Returns True only when THIS call materialised the session (so the row
     was just written with ``ended_at`` NULL and the caller can skip the
     ended-session read).
+
+    With ``stateless_tutor_sessions`` on (#117), a session not pending in THIS
+    process may be pending in the table (started on another replica — the
+    learning loop's routes reach every session through here):
+    ``materialize_tutor_session`` writes its row (with the loop document) and
+    greeting in one transaction, or answers its tombstone (409 / 404), or
+    'none' for a live session. This process's own tombstones are checked
+    first, with no I/O.
     """
     if session_id not in PENDING_SESSIONS:
+        raise_if_discarded_here(session_id, user_id)
+        if stored():
+            return materialize_stored(session_id, user_id)
         raise_if_discarded(session_id, user_id)
         return False
     with materialization_lock(session_id):
@@ -110,6 +119,9 @@ def _consume_pending(session_id: str, user_id: str) -> bool:
             }
             if pending.get("offering_id"):
                 session_data["offering_id"] = pending["offering_id"]
+            if pending.get("loop_state"):
+                # Quiz-ask loop sessions materialize in teach phase.
+                session_data["loop_state"] = pending["loop_state"]
 
             pending["_row_may_exist"] = True
             table("sessions").upsert(session_data, on_conflict="id", ignore_duplicates=True)
@@ -143,32 +155,31 @@ async def _consume_pending_off_loop(session_id: str, user_id: str) -> bool:
     not pending takes the inline fast path and never leaves the loop.
     """
     if session_id not in PENDING_SESSIONS:
+        raise_if_discarded_here(session_id, user_id)
+        if await astored():
+            # #117: pending on another replica, or live: one atomic call
+            return await amaterialize_stored(session_id, user_id)
         await araise_if_discarded(session_id, user_id)
         return False
     return await run_in_threadpool(_consume_pending, session_id, user_id)
 
 
-async def _open_turn_session(session_id: str, user_id: str) -> None:
-    """The entry checks every turn route (/chat, /chat/stream, /action,
-    /mode-switch) runs before touching a session (#761): not discarded,
-    owned by the caller, materialised if still pending, and — once
-    materialised — not ended (409).
 
-    The tombstone check comes first so a session ended while still pending
-    answers 409 SESSION_ENDED rather than the bare 404 the ownership check
-    would give a session that has no row and no pending entry. A ready
-    session never reaches `_consume_pending` (pinned in
-    test_learn_session_ownership.py).
 
-    With `stateless_tutor_sessions` on (#117) a session not pending in THIS
-    process goes to `aopen_stored` (one `sessions` read when live). This
-    process's own tombstones are checked first on both paths (no I/O).
-    """
+async def _require_turn_session(session_id: str, user_id: str) -> None:
+    """The first half of `_open_turn_session`, for the learning-loop path of
+    the turn routes (/chat, /chat/stream, /action; spec §7;
+    `turns._loop_turn_entry`): not discarded, owned by the caller — before the
+    replay, the rate-limit read and the loop hand-off (A93 review). The loop
+    handler materialises the session itself; the legacy path never comes here
+    (it opens through `_open_turn_session`). This process's own tombstones
+    first (no I/O); the ownership check reads a table-held pending session too
+    (`stateless_tutor_sessions`, #117)."""
     raise_if_discarded_here(session_id, user_id)
-    if session_id not in PENDING_SESSIONS and await astored():
-        return await aopen_stored(session_id, user_id)
+    if session_id not in PENDING_SESSIONS and await astored() and await aowned_live_row(
+        session_id, user_id
+    ):
+        # #117: a live session answers from its sessions row, with no store read
+        return
     await araise_if_discarded(session_id, user_id)
     await arequire_session_owner(session_id, user_id)
-    if await _consume_pending_off_loop(session_id, user_id):
-        return  # materialised just now, with ended_at NULL
-    await arequire_session_open(session_id)

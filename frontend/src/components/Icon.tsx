@@ -113,6 +113,23 @@ const paths: Record<string, string | IconSpec> = {
   palette: "M12 22a10 10 0 1 1 10-10c0 2-1 3-3 3h-2a2 2 0 0 0-1 4 2 2 0 0 1-1 3 7 7 0 0 1-3 0",
   heart: "M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.6l-1-1a5.5 5.5 0 1 0-7.8 7.8l1 1L12 21l7.8-7.8 1-1a5.5 5.5 0 0 0 0-7.6z",
   planner: "M9 4h6a1 1 0 0 1 1 1v1H8V5a1 1 0 0 1 1-1zM16 6h2a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h2M9 11l1 1 2-2M9 16l1 1 2-2M14.5 11h2.5M14.5 16h2.5",
+  // Artifacts pane (Chat.dc.html / Artifacts.dc.html)
+  "art-plan": { d: "M9 6h11M9 12h11M9 18h11M4 6h.5M4 12h.5M4 18h.5", strokeWidth: 2.2 },
+  "art-map": { d: "M6 5.5v3M18 7.5v3M12 16.5v3M7 7.5l10 1.5M7 8l4.5 9M17 10l-4 7", strokeWidth: 2.2 },
+  "art-doc": { d: "M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zM14 2v6h6", strokeWidth: 2.2 },
+  "art-cards": { d: "M4 7h13v13H4zM8 3h12v12", strokeWidth: 2.2 },
+  "art-notes": { d: "M5 4h13v16H5zM9 8h5M9 12h5", strokeWidth: 2.2 },
+  "art-bulb": { d: "M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.7.7 1 1.5 1 2.5h6c0-1 .3-1.8 1-2.5A6 6 0 0 0 12 3z", strokeWidth: 2.2 },
+  "art-play": { d: "M7 5l11 7-11 7z", strokeWidth: 2.2 },
+  "art-table": { d: "M4 5h16v14H4zM4 10h16M12 5v14", strokeWidth: 2.2 },
+  "art-alert": { d: "M12 8v5M12 16.5v.5M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z", strokeWidth: 2.2 },
+  "art-check": { d: "M5 12l5 5L20 7", strokeWidth: 2.2 },
+  "art-bookmark": { d: "M7 4h10v16l-5-4-5 4z", strokeWidth: 2.2 },
+  "art-code": { d: "M8 8l-4 4 4 4M16 8l4 4-4 4", strokeWidth: 2.2 },
+  "art-sliders": { d: "M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1", strokeWidth: 2.2 },
+  "art-plus": { d: "M12 5v14M5 12h14", strokeWidth: 2.2 },
+  expand: { d: "M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5", strokeWidth: 1.8 },
+  "chev-left": { d: "m15 6-6 6 6 6", strokeWidth: 2 },
 };
 
 const brandAliases: Record<string, string> = {

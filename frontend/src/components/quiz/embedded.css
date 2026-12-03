@@ -1,0 +1,170 @@
+@layer components {
+/* The quiz inside another surface (the Tutor's artifacts pane, PracticeRun).
+
+   The wrapper also carries `.quiz-root`, so the screens get the same tokens
+   as on /quiz; only the page paddings go (the pane has its own).
+
+   The pane is resizable from a 360px column to most of the room, so here the
+   screens lay out by the PANE's width: each viewport query the quiz's own
+   stylesheets make for phones (quiz.css, question/question.css) is restated
+   below as a query on this container, and the pane's narrowest widths get a
+   step of their own. Keep the two in step.
+
+   Every rule is scoped under `.quiz-embedded`, so nothing here can reach the
+   /quiz page (this sheet stays loaded once the pane has mounted it), and so
+   it outranks the equally specific rules of the quiz's own sheets whatever
+   order the bundler puts them in. */
+
+.quiz-embedded {
+  container: quiz-embed / inline-size;
+  --quiz-pad-question: 0;
+  --quiz-pad-results: 0;
+}
+
+/* ── The question screen ─────────────────────────────────────────────── */
+
+.quiz-embedded .quiz-question {
+  min-height: 0;
+  /* The pane's own scale: a smaller headline, less air round it, a lighter
+     reserve for a one-line stem. */
+  --quiz-q-stem-fs: var(--fs-2xl);
+  --quiz-q-stem-my: var(--sp-10);
+  --quiz-q-stem-mh: 0;
+  --quiz-q-feedback-mt: var(--sp-6);
+  --quiz-q-aside-mt: var(--sp-4);
+  --quiz-meta-h: auto;
+}
+
+/* The session top is a status strip inside the pane, not a page band: its
+   own card, the leave control framed so it does not read as the pane's
+   close, and the progress as one line (count, then the bar). */
+.quiz-embedded .quiz-session-top {
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-rows: auto auto;
+  height: auto;
+  min-height: 0;
+  gap: var(--sp-5) var(--sp-6);
+  padding: var(--sp-5) var(--sp-6) var(--sp-6);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--bg-subtle);
+}
+.quiz-embedded .quiz-session-top__start { gap: var(--sp-4); }
+.quiz-embedded .quiz-session-top__leave {
+  width: auto;
+  height: var(--quiz-chip-h);
+  padding: 0 var(--sp-3);
+  border: 1px solid var(--border);
+  background: var(--bg-panel);
+}
+.quiz-embedded .quiz-session-top__leave:hover { border-color: var(--border-strong); }
+.quiz-embedded .quiz-session-top__course { display: none; }
+.quiz-embedded .quiz-session-top__progress {
+  grid-column: 1 / -1;
+  grid-row: 2;
+  flex-direction: row;
+  gap: var(--sp-6);
+}
+.quiz-embedded .quiz-session-top__count { order: 2; color: var(--text-dim); }
+
+/* The meta row: the concept is already the strip's title, and the
+   exam-distance pips have no legend in a column this narrow. */
+.quiz-embedded .quiz-question__header {
+  flex-wrap: wrap;
+  gap: var(--sp-3) var(--sp-4);
+  margin-top: var(--sp-8);
+}
+.quiz-embedded .quiz-question__concept-pill,
+.quiz-embedded .quiz-question__exam-distance { display: none; }
+@container quiz-embed (max-width: 639px) {
+  .quiz-embedded .quiz-question__header-gap { display: none; }
+}
+
+.quiz-embedded .quiz-question__grow { min-height: var(--pad-lg); }
+
+/* The action bar: the pager on its own row, then the actions. */
+.quiz-embedded .quiz-question__footer {
+  grid-template-columns: 1fr 1fr;
+  row-gap: var(--pad-md);
+  padding-top: var(--pad-md);
+  border-top: 1px solid var(--border);
+}
+.quiz-embedded .quiz-question__footer > .quiz-question__progress { grid-column: 1 / -1; grid-row: 1; justify-self: center; }
+.quiz-embedded .quiz-question__footer > :first-child { grid-row: 2; }
+.quiz-embedded .quiz-question__footer > :last-child:not(.quiz-question__progress) { grid-row: 2; grid-column: 2; }
+.quiz-embedded .quiz-question__aside { flex-wrap: wrap; gap: var(--pad-sm); }
+
+/* Room enough: the strip and the action bar on one line each, as on /quiz. */
+@container quiz-embed (min-width: 640px) {
+  .quiz-embedded .quiz-question { --quiz-q-stem-fs: var(--fs-3xl); --quiz-q-stem-my: var(--sp-12); }
+  .quiz-embedded .quiz-session-top {
+    grid-template-columns: minmax(0, 1fr) minmax(var(--quiz-session-mid-min), var(--quiz-session-mid-max)) auto;
+    grid-template-rows: auto;
+  }
+  .quiz-embedded .quiz-session-top__progress { grid-column: 2; grid-row: 1; }
+  .quiz-embedded .quiz-question__footer { grid-template-columns: 1fr auto 1fr; }
+  .quiz-embedded .quiz-question__footer > .quiz-question__progress { grid-column: 2; }
+  .quiz-embedded .quiz-question__footer > :first-child,
+  .quiz-embedded .quiz-question__footer > :last-child:not(.quiz-question__progress) { grid-row: 1; }
+  .quiz-embedded .quiz-question__footer > :last-child:not(.quiz-question__progress) { grid-column: 3; }
+}
+
+/* The narrow column (the pane's default 440 and below): the four actions
+   share one row of equal cells under the pager, and Check takes the whole
+   last row, where the thumb and the eye end up. */
+@container quiz-embed (max-width: 479px) {
+  .quiz-embedded .quiz-question {
+    --quiz-q-key-min-w: 36px;
+    --quiz-q-key-gap: var(--sp-2);
+    --quiz-q-stem-fs: var(--fs-xl);
+  }
+  .quiz-embedded .quiz-question__footer {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--sp-4);
+  }
+  .quiz-embedded .quiz-question__actions-start,
+  .quiz-embedded .quiz-question__actions-end { display: contents; }
+  .quiz-embedded .quiz-question__action-btn { min-width: 0; padding: 0 var(--sp-3); }
+  .quiz-embedded .quiz-question__footer > .quiz-question__progress { grid-column: 1 / -1; grid-row: 1; }
+  .quiz-embedded .quiz-question__actions-start > *,
+  .quiz-embedded .quiz-question__actions-end > .quiz-question__action-btn { grid-row: 2; }
+  .quiz-embedded .quiz-question__actions-end > :not(.quiz-question__action-btn) { grid-row: 3; grid-column: 1 / -1; }
+}
+
+/* The quiz's own phone rule for its two-column kits. */
+@container quiz-embed (max-width: 560px) {
+  .quiz-embedded .quiz-connect__columns,
+  .quiz-embedded .quiz-calculate__fields,
+  .quiz-embedded .quiz-compare__sides { grid-template-columns: 1fr; }
+}
+
+/* ── The results screen ──────────────────────────────────────────────── */
+
+/* The pane's tighter rhythm, and the exits wrap rather than squeeze. */
+.quiz-embedded .quiz-results {
+  --quiz-results-gap-name: var(--sp-6);
+  --quiz-results-gap-rule: var(--sp-10);
+  --quiz-results-gap-block: var(--sp-10);
+  --quiz-results-gap-perfect: var(--sp-12);
+  --quiz-results-gap-divider: var(--sp-12);
+  --quiz-results-gap-exits: var(--sp-8);
+  --quiz-results-stem: var(--fs-lg);
+}
+.quiz-embedded .quiz-results__name { font-size: var(--fs-2xl); }
+.quiz-embedded .quiz-results__exits { flex-wrap: wrap; }
+/* The neighbourhood is a picture of where the concept sits, not the page:
+   in a tall pane it would push the score below the fold. */
+.quiz-embedded .quiz-results__graph > svg { max-height: var(--quiz-results-graph-max, 9rem); width: auto; }
+/* The score is what a student came back to the pane for: it leads the rule. */
+.quiz-embedded .quiz-results__score {
+  font-size: var(--fs-xl);
+  font-weight: 600;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+@container quiz-embed (min-width: 640px) {
+  .quiz-embedded .quiz-results__name { font-size: var(--fs-3xl); }
+}
+
+}

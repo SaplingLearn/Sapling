@@ -7,8 +7,10 @@ import { Avatar } from "./Avatar";
 import { Icon } from "./Icon";
 import { SaplingWordmark } from "./SaplingWordmark";
 import { useUser } from "@/context/UserContext";
+import { useRetentionDue } from "@/context/RetentionDueContext";
 import type { NavItem } from "@/lib/navFeatures";
 import { useVisibleNavSections } from "@/lib/useNavSections";
+import { RETENTION_NAV_HREF, RetentionDueDot } from "./RetentionDueDot";
 import { STUDY_TOOL_PATHS } from "@/lib/toolHrefs";
 import { cn } from "@/lib/cn";
 import { SAPLING_SYMBOL_SRC, saplingSymbolWidth } from "@/lib/saplingSymbol";
@@ -43,6 +45,15 @@ const ROW = {
    space below it before the first row. Kept tight so the groups read as one
    list with light dividers, not as separate blocks. */
 const HEADER = { above: 12, line: 17, below: 6 };
+/* Narrow-rail header slot: room for the group hairline with even space around it. */
+const RULE_SLOT_HEIGHT = 29;
+/* A row's vertical padding (6px) and the rail's (16px). */
+const ROW_PAD_Y = "var(--sp-3)";
+const RAIL_PAD_Y = "var(--sp-8)";
+/* The profile block's avatar, px; the narrow rail centres it like an icon. */
+const AVATAR_SIZE = 30;
+/* A fade in waits this beat (see `fade`); a fade out never waits. */
+const FADE_IN_DELAY = "90ms";
 
 const GEOMETRY_TRANSITION =
   "margin var(--dur) var(--ease), padding var(--dur) var(--ease), height var(--dur) var(--ease)";
@@ -52,7 +63,10 @@ function rowGeometry(collapsed: boolean): React.CSSProperties {
   return {
     marginLeft: r.inset,
     marginRight: r.inset,
-    padding: `6px ${r.padX}px`,
+    paddingTop: ROW_PAD_Y,
+    paddingBottom: ROW_PAD_Y,
+    paddingLeft: r.padX,
+    paddingRight: r.padX,
     overflow: "hidden",
   };
 }
@@ -64,7 +78,7 @@ function fade(collapsed: boolean): React.CSSProperties {
   return {
     opacity: collapsed ? 0 : 1,
     whiteSpace: "nowrap",
-    transition: `opacity var(--dur-fast) var(--ease) ${collapsed ? "0ms" : "90ms"}`,
+    transition: `opacity var(--dur-fast) var(--ease) ${collapsed ? "0ms" : FADE_IN_DELAY}`,
   };
 }
 
@@ -197,6 +211,7 @@ export function SideNav() {
   const rail = useRail(pathname, railRef);
   const { collapsed, setCollapsed } = rail;
   const sections = useVisibleNavSections();
+  const { due: retentionDue } = useRetentionDue();
   const settingsActive = isActive(pathname, "/settings");
 
   const width = collapsed ? SIDE_NAV_COLLAPSED : SIDE_NAV_EXPANDED;
@@ -209,7 +224,7 @@ export function SideNav() {
       // Hook for the pre-hydration mobile guard in globals.css (#110).
       data-app-sidenav=""
       {...rail.attrs}
-      className={rail.className} style={{ width, minWidth: width, padding: `16px ${collapsed ? RAIL_PAD_X.narrow : RAIL_PAD_X.wide}px` }}
+      className={rail.className} style={{ width, minWidth: width, paddingTop: RAIL_PAD_Y, paddingBottom: RAIL_PAD_Y, paddingLeft: collapsed ? RAIL_PAD_X.narrow : RAIL_PAD_X.wide, paddingRight: collapsed ? RAIL_PAD_X.narrow : RAIL_PAD_X.wide }}
     >
       {/* Wide: the wordmark. Narrow: the Sapling symbol, centred. The two
           cross-fade in one fixed-height slot so nothing below shifts, and the
@@ -224,7 +239,8 @@ export function SideNav() {
           width={112}
           decorative
           tone="light"
-          style={{ position: "absolute", left: 6, top: 0, ...fade(collapsed) }}
+          className="absolute left-1.5 top-0"
+          style={fade(collapsed)}
         />
         <img
           src={SAPLING_SYMBOL_SRC}
@@ -257,7 +273,7 @@ export function SideNav() {
               Spacing lives in HEADER. */}
           <div
             aria-hidden={collapsed || undefined}
-            className="relative shrink-0 overflow-hidden [transition:margin_var(--dur)_var(--ease),_padding_var(--dur)_var(--ease),_height_var(--dur)_var(--ease)]" style={{ height: collapsed ? (i === 0 ? 0 : 29) : HEADER.above + HEADER.line + HEADER.below }}
+            className="relative shrink-0 overflow-hidden [transition:margin_var(--dur)_var(--ease),_padding_var(--dur)_var(--ease),_height_var(--dur)_var(--ease)]" style={{ height: collapsed ? (i === 0 ? 0 : RULE_SLOT_HEIGHT) : HEADER.above + HEADER.line + HEADER.below }}
           >
             <div
               className="label-micro absolute left-2.5 bottom-1.5 leading-[17px]"
@@ -279,6 +295,7 @@ export function SideNav() {
               entry={item}
               active={isActive(pathname, item.href)}
               collapsed={collapsed}
+              retentionDue={retentionDue && item.href === RETENTION_NAV_HREF}
             />
           ))}
         </React.Fragment>
@@ -305,7 +322,7 @@ export function SideNav() {
         aria-expanded={rail.expanded}
         title={collapsed ? "Expand sidebar" : undefined}
         onClick={() => setCollapsed(!collapsed)}
-        className="flex items-center gap-2.5 shrink-0 min-h-9.5" style={{ ...rowGeometry(collapsed), borderRadius: "var(--r-xs)", color: "var(--text-dim)", fontSize: 13, textAlign: "left", transition: `background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease), ${GEOMETRY_TRANSITION}` }}
+        className="flex items-center gap-2.5 shrink-0 min-h-9.5 text-md" style={{ ...rowGeometry(collapsed), borderRadius: "var(--r-xs)", color: "var(--text-dim)", textAlign: "left", transition: `background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease), ${GEOMETRY_TRANSITION}` }}
         onMouseEnter={(e) => {
           e.currentTarget.style.background = NAV_HOVER_BG;
           e.currentTarget.style.color = "var(--text)";
@@ -342,7 +359,7 @@ export function SideNav() {
               aria-label="Settings"
               aria-current={settingsActive ? "page" : undefined}
               title={collapsed ? "Settings" : undefined}
-              className={cn("flex items-center gap-2.5 flex-1 min-w-0 rounded-sm text-left overflow-hidden no-underline [transition:background_var(--dur-fast)_var(--ease),_color_var(--dur-fast)_var(--ease),_margin_var(--dur)_var(--ease),_padding_var(--dur)_var(--ease),_height_var(--dur)_var(--ease)]", settingsActive ? "text-text" : "text-text-dim", settingsActive ? "bg-bg-soft" : "bg-transparent")} style={{ padding: `6px ${collapsed ? (RAIL_INNER_NARROW - 30) / 2 : 12}px` }}
+              className={cn("flex items-center gap-2.5 flex-1 min-w-0 rounded-sm text-left overflow-hidden no-underline [transition:background_var(--dur-fast)_var(--ease),_color_var(--dur-fast)_var(--ease),_margin_var(--dur)_var(--ease),_padding_var(--dur)_var(--ease),_height_var(--dur)_var(--ease)]", settingsActive ? "text-text" : "text-text-dim", settingsActive ? "bg-bg-soft" : "bg-transparent")} style={{ paddingTop: ROW_PAD_Y, paddingBottom: ROW_PAD_Y, paddingLeft: collapsed ? (RAIL_INNER_NARROW - AVATAR_SIZE) / 2 : ROW.wide.padX, paddingRight: collapsed ? (RAIL_INNER_NARROW - AVATAR_SIZE) / 2 : ROW.wide.padX }}
               onMouseEnter={(e) => {
                 if (settingsActive) return;
                 e.currentTarget.style.background = NAV_HOVER_BG;
@@ -354,7 +371,7 @@ export function SideNav() {
                 e.currentTarget.style.color = "var(--text-dim)";
               }}
             >
-              <Avatar name={userName || "?"} size={30} img={avatarUrl || undefined} />
+              <Avatar name={userName || "?"} size={AVATAR_SIZE} img={avatarUrl || undefined} />
                 <div aria-hidden={collapsed || undefined} className="min-w-0 flex-1" style={{ ...fade(collapsed) }}>
                   <div
                     className="text-md font-semibold text-text overflow-hidden text-ellipsis whitespace-nowrap"
@@ -379,14 +396,17 @@ export function SideNav() {
   return <div data-sidenav-slot="" className="relative shrink-0 h-full z-40 w-16">{nav}</div>;
 }
 
-function NavLink({ entry, active, collapsed }: { entry: Entry; active: boolean; collapsed: boolean }) {
+function NavLink({ entry, active, collapsed, retentionDue = false }: {
+  entry: Entry; active: boolean; collapsed: boolean; retentionDue?: boolean;
+}) {
+  const label = retentionDue ? `${entry.label}, retention check due` : entry.label;
   return (
     <Link
       href={entry.href}
       data-testid={`nav-link-${entry.href.slice(1)}`}
-      title={collapsed ? entry.label : undefined}
-      aria-label={collapsed ? entry.label : undefined}
-      className="flex items-center gap-2.5 min-h-9.5" style={{ ...rowGeometry(collapsed), borderRadius: "var(--r-xs)", background: active ? NAV_ACTIVE_BG : "transparent", color: active ? "var(--text)" : "var(--text-dim)", fontWeight: active ? 600 : 400, fontSize: 13, transition: `background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease), ${GEOMETRY_TRANSITION}`, textDecoration: "none" }}
+      title={collapsed ? label : undefined}
+      aria-label={collapsed || retentionDue ? label : undefined}
+      className="flex items-center gap-2.5 min-h-9.5 text-md" style={{ ...rowGeometry(collapsed), borderRadius: "var(--r-xs)", background: active ? NAV_ACTIVE_BG : "transparent", color: active ? "var(--text)" : "var(--text-dim)", fontWeight: active ? 600 : 400, transition: `background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease), ${GEOMETRY_TRANSITION}`, textDecoration: "none" }}
       onMouseEnter={(e) => {
         if (active) return;
         e.currentTarget.style.background = NAV_HOVER_BG;
@@ -398,8 +418,10 @@ function NavLink({ entry, active, collapsed }: { entry: Entry; active: boolean; 
         e.currentTarget.style.color = "var(--text-dim)";
       }}
     >
-      <span className="inline-flex shrink-0">
+      {/* A126: the dot rides the icon, so the narrow rail shows it too. */}
+      <span className="relative inline-flex shrink-0">
         <Icon name={entry.icon} size={ICON_SIZE} />
+        {retentionDue && <RetentionDueDot testid="nav-retention-due" overlay />}
       </span>
       <span aria-hidden={collapsed || undefined} className="flex-1" style={{ ...fade(collapsed) }}>
         {entry.label}

@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import asyncio
 import json
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import MagicMock, patch
 
 import pytest
 from fastapi.testclient import TestClient
@@ -25,9 +25,9 @@ from pydantic_ai.models.function import FunctionModel
 from agents.decision import decision_agent
 from main import app
 from services import decisions, events_service, feature_flags, tutor_router
-from tests.agent_run_fakes import run_result
-from tests.db_fakes import with_async_twins
-from tests.split_patches import patch_tutor
+
+
+# This suite pins the preserved legacy tutor; active-loop ownership has separate regressions.
 
 client = TestClient(app)
 
@@ -453,286 +453,26 @@ def router_on(monkeypatch):
     _flash_lite(monkeypatch)
 
 
-def test_json_chat_routes_the_turn_once_after_persisting(router_on):
-    agent = MagicMock()
-    agent.run = AsyncMock(return_value=run_result("reply"))
-    order: list[str] = []
-    spy = _RouterSpy()
-
-    def save(session_id, role, *a, **k):
-        order.append(f"save:{role}")
-
-    def observe(**kw):
-        order.append("route")
-        return spy(**kw)
-
-    with (
-        patch_tutor("table", side_effect=with_async_twins(_table_factory)),
-        patch_tutor("agent_for_mode", return_value=agent),
-        patch_tutor("save_message", side_effect=save),
-        patch_tutor("observe_tutor_turn", side_effect=observe),
-    ):
-        r = _post_chat()
-    assert r.status_code == 200
-    assert order == ["save:user", "save:assistant", "route"], (
-        "the router is scheduled at the persist point, after the turn is saved")
-    (kw,) = spy.calls
-    assert (kw["message"], kw["session_id"], kw["mode"]) == (
-        "What is recursion?", "s1", "socratic")
-    assert kw["history"] == []
 
 
-def test_stream_failing_before_persist_then_json_retry_is_one_decision(router_on, sink):
-    """The double-routing regression: the client's own JSON rung (Learn.tsx
-    `shouldFallBackToJson` → POST /chat) retries a stream that failed before
-    its first token. The stream persisted nothing, so it must not have routed
-    anything; the /chat retry that DOES persist routes the turn — once."""
-    failing = MagicMock()
-    # Nothing streams → Rung 1 → the JSON fallback, whose own agent run fails
-    # too → a terminal error with nothing persisted.
-    failing.run = AsyncMock(side_effect=RuntimeError("model down"))
-    ok = MagicMock()
-    ok.run = AsyncMock(return_value=run_result("retry reply"))
-    spy = _RouterSpy()
-    saved: list = []
-
-    with (
-        patch_tutor("table", side_effect=with_async_twins(_table_factory)),
-        patch_tutor("_consume_pending"),
-        patch_tutor("save_message", side_effect=lambda *a, **k: saved.append(a)),
-        patch_tutor("observe_tutor_turn", side_effect=spy),
-    ):
-        with patch_tutor("agent_for_mode", return_value=failing):
-            r1 = _post_stream()
-        assert r1.status_code == 200 and '"error"' in r1.text
-        assert saved == [], "the failed stream persisted nothing"
-        assert spy.calls == [], "…so it routed nothing"
-        with patch_tutor("agent_for_mode", return_value=ok):
-            r2 = _post_chat(model_pref="smart")
-        assert r2.status_code == 200
-
-    assert len(spy.calls) == 1
-    spy.replay()
-    assert len(_decision_events(sink)) == 1, "one persisted turn, one decision"
 
 
-def test_successful_stream_is_one_decision_with_the_served_model(router_on, sink):
-    from services.agent_events import SaplingEvent
-
-    async def fake_stream(**kwargs):
-        extra = await kwargs["on_complete"]("streamed reply", {}, [])
-        yield SaplingEvent(type="done", step="reply", message="Complete.", data=extra)
-
-    spy = _RouterSpy()
-    with (
-        patch_tutor("stream_agent_turn", fake_stream),
-        patch_tutor("table", side_effect=with_async_twins(_table_factory)),
-        patch_tutor("agent_for_mode", return_value=MagicMock()),
-        patch_tutor("_consume_pending"),
-        patch_tutor("observe_tutor_turn", side_effect=spy),
-    ):
-        r = _post_stream()
-    assert r.status_code == 200
-    (kw,) = spy.calls
-    assert (kw["model_pref_requested"], kw["model_tier"], kw["tutor_model"]) == (
-        "smart", "smart", "claude-sonnet-5-5")
-    spy.replay()
-    (event,) = _decision_events(sink)
-    assert event["payload"]["model_tier"] == "smart"
-    # #672 review: the router's decision runs as a detached task, outside the
-    # request contextvar; its llm_usage row must still join to the turn.
-    usage = [r for r in sink if "prompt_tokens" in r and r.get("task") == "decision"]
-    assert len(usage) == 1
-    assert usage[0]["request_id"] == kw["request_id"] == event["request_id"]
-    assert usage[0]["request_id"] is not None
 
 
-def test_streamed_turn_usage_row_carries_the_request_id(router_on):
-    """#672 review: the stream's on_usage hook recorded chat_tutor usage
-    without request_id; it runs inside the SSE generator, so the row could
-    not be joined to the turn — or to the turn's decision.made."""
-    from services.agent_events import SaplingEvent
-
-    async def fake_stream(**kwargs):
-        kwargs["on_usage"](_served_by("streamed", "claude-sonnet-5-5"))
-        extra = await kwargs["on_complete"]("streamed", {}, [])
-        yield SaplingEvent(type="done", step="reply", message="Complete.", data=extra)
-
-    usage_calls: list = []
-    spy = _RouterSpy()
-    with (
-        patch_tutor("stream_agent_turn", fake_stream),
-        patch_tutor("table", side_effect=with_async_twins(_table_factory)),
-        patch_tutor("agent_for_mode", return_value=MagicMock()),
-        patch_tutor("_consume_pending"),
-        patch_tutor("observe_tutor_turn", side_effect=spy),
-        patch_tutor("record_agent_usage",
-              side_effect=lambda rr, **kw: usage_calls.append(kw) or rr),
-    ):
-        r = _post_stream()
-    assert r.status_code == 200
-    (kw,) = spy.calls
-    (usage,) = [c for c in usage_calls if c.get("feature") == "chat_tutor"]
-    assert usage["request_id"] is not None
-    assert usage["request_id"] == kw["request_id"] == r.headers["X-Request-ID"]
 
 
-@pytest.mark.parametrize("path", ["/api/learn/chat/stream", "/api/learn/start-session/stream"])
-def test_streamed_continuation_usage_row_carries_the_request_id(router_on, path):
-    """#672 review: the textless-turn continuation runs inside the SSE
-    generator (the contextvar is gone), so its llm_usage row needs the turn's
-    request_id passed explicitly — on both streamed routes."""
-    from services.agent_events import SaplingEvent
-
-    async def fake_stream(**kwargs):
-        await kwargs["continuation"](_served_by("", "claude-sonnet-5-5"))
-        yield SaplingEvent(type="error", step="reply", message="stop.", data={})
-
-    agent = MagicMock()
-    agent.run = AsyncMock(return_value=run_result("finished"))
-    usage_calls: list = []
-    body = ({"session_id": "s1", "user_id": "user_andres", "message": "Hi", "mode": "socratic"}
-            if path.endswith("chat/stream") else
-            {"user_id": "user_andres", "topic": "Recursion", "mode": "socratic"})
-    with (
-        patch_tutor("stream_agent_turn", fake_stream),
-        patch_tutor("table", side_effect=with_async_twins(_table_factory)),
-        patch_tutor("agent_for_mode", return_value=agent),
-        patch_tutor("_consume_pending"),
-        patch_tutor("record_agent_usage",
-              side_effect=lambda rr, **kw: usage_calls.append(kw) or rr),
-    ):
-        r = client.post(path, json=body)
-    assert r.status_code == 200
-    (usage,) = [c for c in usage_calls if c.get("feature") == "chat_tutor_continuation"]
-    assert usage["request_id"] is not None
-    assert usage["request_id"] == r.headers["X-Request-ID"]
 
 
-def test_stream_rung1_fallback_is_one_decision_on_the_fast_tier(router_on):
-    """The stream's server-side Rung-1 fallback runs the JSON pipeline, which
-    persists the turn — one decision, labelled with the tier that actually
-    served it (fast, D2), not the smart tier the request asked for."""
-    from services.agent_events import SaplingEvent
-
-    async def fake_stream(**kwargs):
-        result = await kwargs["nonstream_fallback"]()
-        yield SaplingEvent(type="done", step="reply", message="Complete.", data=result)
-
-    agent = MagicMock()
-    agent.run = AsyncMock(return_value=run_result("fallback reply"))
-    spy = _RouterSpy()
-    with (
-        patch_tutor("stream_agent_turn", fake_stream),
-        patch_tutor("table", side_effect=with_async_twins(_table_factory)),
-        patch_tutor("agent_for_mode", return_value=agent),
-        patch_tutor("_consume_pending"),
-        patch_tutor("observe_tutor_turn", side_effect=spy),
-    ):
-        r = _post_stream()
-    assert r.status_code == 200
-    assert "fallback reply" in r.text
-    (kw,) = spy.calls
-    assert (kw["model_pref_requested"], kw["model_tier"], kw["tutor_model"]) == (
-        "smart", "fast", "claude-haiku-5-5")
 
 
-def test_json_chat_without_a_pref_logs_the_default_model(router_on):
-    agent = MagicMock()
-    agent.run = AsyncMock(return_value=_served_by("reply", "claude-sonnet-5-5"))
-    spy = _RouterSpy()
-    with (
-        patch_tutor("table", side_effect=with_async_twins(_table_factory)),
-        patch_tutor("agent_for_mode", return_value=agent),
-        patch_tutor("observe_tutor_turn", side_effect=spy),
-    ):
-        r = _post_chat(model_pref=None)
-    assert r.status_code == 200
-    (kw,) = spy.calls
-    assert (kw["model_pref_requested"], kw["model_tier"], kw["tutor_model"]) == (
-        None, "default", "claude-sonnet-5-5")
 
 
-def test_failed_json_turn_routes_nothing(router_on):
-    agent = MagicMock()
-    agent.run = AsyncMock(side_effect=RuntimeError("model down"))
-    spy = _RouterSpy()
-    with (
-        patch_tutor("table", side_effect=with_async_twins(_table_factory)),
-        patch_tutor("agent_for_mode", return_value=agent),
-        patch_tutor("observe_tutor_turn", side_effect=spy),
-    ):
-        r = _post_chat()
-    assert r.status_code >= 500
-    assert spy.calls == []
 
 
-def test_off_decides_nothing_at_the_persist_point(sink):
-    agent = MagicMock()
-    agent.run = AsyncMock(return_value=run_result("reply"))
-    spy = _RouterSpy()
-    with (
-        patch_tutor("table", side_effect=with_async_twins(_table_factory)),
-        patch_tutor("agent_for_mode", return_value=agent),
-        patch_tutor("observe_tutor_turn", side_effect=spy),
-    ):
-        r = _post_chat()
-    assert r.status_code == 200
-    assert len(spy.calls) == 1, "the route always hands the persisted turn over"
-    assert spy.replay() == [None], "off: the router decides nothing"
-    assert _decision_events(sink) == []
 
 
-def test_the_seam_switch_is_read_once_per_turn(router_on, monkeypatch):
-    """#672 review: learn.py re-checked decisions.enabled() before calling
-    observe_tutor_turn, which checks it itself. One owner: the router.
-
-    The router's on/off check is `decisions.router_backends()` (which also
-    resolves the decision_router flag's backends); the "one owner" property
-    is what this test pins."""
-    agent = MagicMock()
-    agent.run = AsyncMock(return_value=run_result("reply"))
-    reads: list = []
-
-    def router_backends(user_id):
-        reads.append(1)
-        return (decisions.JEV, decisions.OFF)
-
-    async def no_route(*a, **k):
-        return None
-
-    monkeypatch.setattr(decisions, "router_backends", router_backends)
-    monkeypatch.setattr(tutor_router, "_route", no_route)
-    spy = _RouterSpy()
-    with (
-        patch_tutor("table", side_effect=with_async_twins(_table_factory)),
-        patch_tutor("agent_for_mode", return_value=agent),
-        patch_tutor("observe_tutor_turn", side_effect=spy),
-    ):
-        r = _post_chat()
-    assert r.status_code == 200
-    spy.replay()
-    assert len(reads) == 1
 
 
-def test_function_mode_labels_the_tier_the_turn_really_ran_on(router_on, monkeypatch):
-    """#672 review: outside real mode `_resolve_model_pref` ignores the pref
-    (#391), so a `fast` request runs the seam's default model — the event
-    must say `default`, agreeing with `tutor_model`, not echo `fast`."""
-    monkeypatch.setenv("SAPLING_MODEL_MODE", "function")
-    agent = MagicMock()
-    agent.run = AsyncMock(return_value=_served_by("reply", "function:chat_tutor"))
-    spy = _RouterSpy()
-    with (
-        patch_tutor("table", side_effect=with_async_twins(_table_factory)),
-        patch_tutor("agent_for_mode", return_value=agent),
-        patch_tutor("observe_tutor_turn", side_effect=spy),
-    ):
-        r = _post_chat(model_pref="fast")
-    assert r.status_code == 200
-    (kw,) = spy.calls
-    assert (kw["model_pref_requested"], kw["model_tier"], kw["tutor_model"]) == (
-        "fast", "default", "function:chat_tutor")
 
 
 def _served_by(output: str, model_name: str):
@@ -743,151 +483,13 @@ def _served_by(output: str, model_name: str):
                                                 model_name=model_name)])
 
 
-def test_json_turn_labels_the_model_the_run_reports(router_on, monkeypatch):
-    """#672 review: tutor_model came from re-deriving config; it must be what
-    actually ran — the run result's model (what llm_usage records), with the
-    tier from the override `_prepare_chat_run` really applied."""
-    import agents._providers as providers
-
-    def boom(*a, **k):
-        raise AssertionError("labelling must not build a model")
-
-    agent = MagicMock()
-    agent.run = AsyncMock(return_value=_served_by("reply", "gemini-2.5-flash-lite-preview-09"))
-    spy = _RouterSpy()
-    with (
-        patch_tutor("table", side_effect=with_async_twins(_table_factory)),
-        patch_tutor("agent_for_mode", return_value=agent),
-        patch_tutor("observe_tutor_turn", side_effect=spy),
-    ):
-        r = _post_chat(model_pref="fast")
-        monkeypatch.setattr(providers, "model_for", boom)
-    assert r.status_code == 200
-    assert "_ran_on" not in r.json(), "the internal label never reaches the wire"
-    (kw,) = spy.calls
-    assert (kw["model_pref_requested"], kw["model_tier"], kw["tutor_model"]) == (
-        "fast", "fast", "gemini-2.5-flash-lite-preview-09")
 
 
-def test_chat_via_agent_returns_the_label_out_of_band(monkeypatch):
-    """#672 review: the label rode inside the wire dict under a private key
-    (popped later); it is now returned beside it, so it cannot leak."""
-    from routes import learn
-
-    agent = MagicMock()
-    agent.run = AsyncMock(return_value=_served_by("reply", "claude-sonnet-5-5"))
-    with patch_tutor("agent_for_mode", return_value=agent):
-        response, ran_on = asyncio.run(learn._chat_via_agent(
-            user_id="u1", session_id="s1", course_id="", mode="socratic",
-            user_message="m", message_history=[], use_shared_context=True,
-            request_id="r1", model_pref=None,
-        ))
-    assert set(response) == {"reply", "graph_update", "mastery_changes"}
-    assert ran_on == ("default", "claude-sonnet-5-5")
 
 
-def test_stream_labels_the_model_its_run_reports(router_on):
-    from services.agent_events import SaplingEvent
-
-    async def fake_stream(**kwargs):
-        kwargs["on_usage"](_served_by("streamed", "gemini-2.5-pro-exp"))
-        extra = await kwargs["on_complete"]("streamed", {}, [])
-        yield SaplingEvent(type="done", step="reply", message="Complete.", data=extra)
-
-    spy = _RouterSpy()
-    with (
-        patch_tutor("stream_agent_turn", fake_stream),
-        patch_tutor("table", side_effect=with_async_twins(_table_factory)),
-        patch_tutor("agent_for_mode", return_value=MagicMock()),
-        patch_tutor("_consume_pending"),
-        patch_tutor("observe_tutor_turn", side_effect=spy),
-    ):
-        r = _post_stream(model_pref="smart")
-    assert r.status_code == 200
-    (kw,) = spy.calls
-    assert (kw["model_tier"], kw["tutor_model"]) == ("smart", "gemini-2.5-pro-exp")
 
 
-def test_router_failure_cannot_fail_the_turn():
-    agent = MagicMock()
-    agent.run = AsyncMock(return_value=run_result("reply"))
-    with (
-        patch_tutor("table", side_effect=with_async_twins(_table_factory)),
-        patch_tutor("agent_for_mode", return_value=agent),
-        patch("services.tutor_router.decisions.router_backends", side_effect=RuntimeError("boom")),
-    ):
-        r = _post_chat()
-    assert r.status_code == 200 and r.json()["reply"] == "reply"
 
 
-def test_router_failure_cannot_fail_a_persisted_stream(router_on):
-    """On the streamed path the router runs INSIDE on_complete, after the rows
-    are saved: an exception there would turn a persisted turn into an error
-    event. It must be absorbed."""
-    from services.agent_events import SaplingEvent
-
-    async def fake_stream(**kwargs):
-        extra = await kwargs["on_complete"]("streamed reply", {}, [])
-        yield SaplingEvent(type="done", step="reply", message="Complete.", data=extra)
-
-    with (
-        patch_tutor("stream_agent_turn", fake_stream),
-        patch_tutor("table", side_effect=with_async_twins(_table_factory)),
-        patch_tutor("agent_for_mode", return_value=MagicMock()),
-        patch_tutor("_consume_pending"),
-        patch_tutor("observe_tutor_turn", side_effect=RuntimeError("boom")),
-    ):
-        r = _post_stream()
-    assert r.status_code == 200
-    assert '"done"' in r.text and '"error"' not in r.text
 
 
-def test_enabled_router_leaves_the_turn_byte_identical(monkeypatch, sink):
-    """Observe-only, end to end: with the router ON and answering that the
-    turn needs no retrieval and is hard, the tutor still retrieves, still runs
-    the same agent call with the same kwargs, and returns the same reply as
-    with the router OFF."""
-
-    def run_turn(backend: str | None):
-        monkeypatch.setattr(decisions, "router_backends",
-                            lambda user_id: (backend or decisions.OFF, decisions.OFF))
-        agent = MagicMock()
-        retrieve = MagicMock(return_value=[])
-        agent.run = AsyncMock(return_value=run_result("same reply"))
-        spy = _RouterSpy()
-
-        with (
-            patch_tutor("table", side_effect=with_async_twins(_table_factory)),
-            patch_tutor("agent_for_mode", return_value=agent),
-            patch_tutor("offering_course_id", return_value="c1"),
-            patch_tutor("_get_course_info", return_value={"course_code": "CS101"}),
-            patch_tutor("_get_catalog_chunk", return_value=""),
-            patch("services.rag_service.retrieve_chunks", retrieve),
-            patch("services.graph_context.build_graph_context_block", return_value=""),
-            patch_tutor("observe_tutor_turn", side_effect=spy),
-        ):
-            r = _post_chat()
-        return r, agent.run.call_args, retrieve.call_args_list, spy
-
-    r_off, call_off, retr_off, spy_off = run_turn(None)
-    r_on, call_on, retr_on, spy_on = run_turn("flash_lite")
-
-    # The route always hands the persisted turn to the router, which owns the
-    # on/off check (test_off_schedules_nothing_at_the_persist_point).
-    assert len(spy_off.calls) == len(spy_on.calls) == 1
-    assert r_on.status_code == r_off.status_code == 200
-    assert r_on.json() == r_off.json()
-    assert retr_on == retr_off and len(retr_on) == 1, "retrieval still runs"
-    assert call_on.args == call_off.args
-    assert call_on.kwargs.keys() == call_off.kwargs.keys()
-    # The fast pref's model override is rebuilt per turn, so compare by name:
-    # the router's "hard" must not have escalated the tier.
-    assert call_on.kwargs["model"].model_name == call_off.kwargs["model"].model_name
-    assert call_on.kwargs["model"].model_name == "claude-haiku-5-5"
-    assert call_on.kwargs["message_history"] == call_off.kwargs["message_history"]
-    # And the router really does decide those disruptive answers for this
-    # turn (so "nothing changed" is not just "nothing ran").
-    spy_on.replay(DISRUPTIVE)
-    (event,) = _decision_events(sink)
-    assert event["payload"]["answers"]["needs_retrieval"]["value"] is False
-    assert event["payload"]["answers"]["complexity"]["value"] == "hard"

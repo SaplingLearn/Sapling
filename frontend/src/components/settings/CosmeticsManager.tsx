@@ -154,8 +154,8 @@ function CosmeticCard({
 }) {
   return (
     <div
-      className={cn("card", "p-3 flex flex-col items-center gap-2 [outline-offset:-1px] relative", isEquipped ? "[outline:2px_solid_var(--accent)]" : "outline-none", locked ? "opacity-60" : "opacity-100")}
-      style={{ borderTop: `3px solid var(--rarity-${cosmetic.rarity}, var(--border))` }}
+      className={cn("card", "p-3 flex flex-col items-center gap-2 border-t-3 [outline-offset:-1px] relative", isEquipped ? "[outline:2px_solid_var(--accent)]" : "outline-none", locked ? "opacity-60" : "opacity-100")}
+      style={{ borderTopColor: `var(--rarity-${cosmetic.rarity}, var(--border))` }}
     >
       <CosmeticPreview cosmetic={cosmetic} userName={userName} avatarUrl={avatarUrl} />
       <div className="text-sm font-semibold text-center">{cosmetic.name}</div>

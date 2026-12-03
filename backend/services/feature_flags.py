@@ -75,7 +75,22 @@ _NESTED_NAV_DESCRIPTIONS: dict[str, str] = {
     "quiz": "Hide Quiz (a tab under Study); its pages redirect to /dashboard.",
 }
 
-REGISTRY: dict[str, FlagDef] = {f.key: f for f in (
+def _registry(*defs: FlagDef) -> dict[str, FlagDef]:
+    """The registry, keyed by flag key. A key declared twice raises: a dict
+    comprehension would keep the LAST copy silently, so an edit to the first
+    (its description, its variants) would never take effect."""
+    out: dict[str, FlagDef] = {}
+    for flag in defs:
+        if flag.key in out:
+            raise ValueError(f"feature flag {flag.key!r} is declared twice in REGISTRY")
+        out[flag.key] = flag
+    return out
+
+
+STEPS = ("env_override", "fail_closed", "user", "role", "rollout", "default")
+
+
+REGISTRY: dict[str, FlagDef] = _registry(
     *(FlagDef(f"hide_{slug}", ("off", "on"),
               _NESTED_NAV_DESCRIPTIONS.get(
                   slug, f"Hide {label} from the nav; its pages redirect to /dashboard."),
@@ -95,6 +110,30 @@ REGISTRY: dict[str, FlagDef] = {f.key: f for f in (
     # "on", so analytics stays on wherever it already was.
     FlagDef("product_analytics", ("off", "on"),
             "PostHog product analytics, frontend + backend (ADR 0028).", True),
+    # The site-wide "What's clicking?" pulse (frontend/src/components/FeedbackFlow.tsx,
+    # mounted in ShellFrame): a 1-5 rating, chips and a note, asked two minutes
+    # into a page when lib/feedbackPacing.ts allows. Off: it never opens on its
+    # own (the ?testFeedback=global test hook still shows it). The end-of-session
+    # "How was that session?" prompt is not behind it.
+    FlagDef("feedback_pulse", ("off", "on"),
+            "The site-wide \"What's clicking?\" feedback pulse: a 1-5 rating, "
+            "chips and a note, asked two minutes into a page (paced and cooled "
+            "down by lib/feedbackPacing.ts). Off: it never opens on its own; the "
+            "end-of-session prompt is unaffected.", True),
+    # docs/safety/crisis-support.md: the crisis-support path. On: a student
+    # message that states suicidal ideation, self-harm or acute danger gets
+    # the fixed resources card INSTEAD of a model turn, on every surface
+    # services/crisis_support.py lists. Server-only: the client renders the
+    # card whenever a response carries one. SHIPS OFF until the owner has
+    # reviewed the copy (services/crisis_support_copy.py).
+    FlagDef("crisis_support", ("off", "on"),
+            "Crisis-support path: a student message stating suicidal ideation, "
+            "self-harm or acute danger gets a fixed card with crisis resources "
+            "(988, Crisis Text Line, campus counseling, 911) instead of a model "
+            "turn, on every tutor, learning-loop, notes and flashcard AI surface. "
+            "Keep OFF until the owner has reviewed the copy in "
+            "services/crisis_support_copy.py (checklist: "
+            "docs/safety/crisis-support.md).", False),
     # #119: cross-provider LLM fallback (agents/_providers.py). Resolved
     # GLOBALLY (user_id=None — the model layer never sees a student), so only
     # the stored default and SAPLING_FLAG_LLM_FALLBACK (the kill switch)
@@ -126,8 +165,10 @@ REGISTRY: dict[str, FlagDef] = {f.key: f for f in (
     # Resolved for the student whose action triggered the work. It covers
     # course-context aggregation (course_context_service.
     # refresh_course_context), the upload's first indexing attempt
-    # (document_indexing.schedule_document_index) and the upload pipeline
-    # itself (services/document_jobs.py). On WITHOUT a running `python -m
+    # (document_indexing.schedule_document_index), the upload pipeline
+    # itself (services/document_jobs.py) and the upload's index-then-draft
+    # check-item chain (services/check_item_jobs.py).
+    # On WITHOUT a running `python -m
     # worker`, aggregation and indexing only queue (class aggregates go stale;
     # the index sweeper still recovers unindexed documents in production) and
     # uploads wait PICKUP_GRACE_SECONDS, then run inline. Hence default off.
@@ -259,23 +300,7 @@ REGISTRY: dict[str, FlagDef] = {f.key: f for f in (
             "waiting when this is turned off; approvals are untouched and "
             "removed accounts stay out. Global: per-user rules and rollouts do "
             "not apply.", True),
-    # docs/safety/crisis-support.md: the crisis-support path. On: a student
-    # message that states suicidal ideation, self-harm or acute danger gets
-    # the fixed resources card INSTEAD of a model turn, on every surface
-    # services/crisis_support.py lists. Server-only: the client renders the
-    # card whenever a response carries one. SHIPS OFF until the owner has
-    # reviewed the copy (services/crisis_support_copy.py).
-    FlagDef("crisis_support", ("off", "on"),
-            "Crisis-support path: a student message stating suicidal ideation, "
-            "self-harm or acute danger gets a fixed card with crisis resources "
-            "(988, Crisis Text Line, campus counseling, 911) instead of a model "
-            "turn, on every tutor, notes and flashcard AI surface. Keep OFF "
-            "until the owner has reviewed the copy in "
-            "services/crisis_support_copy.py (checklist: "
-            "docs/safety/crisis-support.md).", False),
-)}
-
-STEPS = ("env_override", "fail_closed", "user", "role", "rollout", "default")
+)
 
 
 @dataclass(frozen=True)
@@ -893,11 +918,69 @@ NAV_FEATURE_API: dict[str, dict[str, tuple[tuple[str, str], ...]]] = {
 
 NAV_FEATURES_NOT_ENFORCED: dict[str, str] = {
     "hide_tutor": "the quiz Ask panel streams through the tutor's chat/session "
-                  "endpoints and the dashboard lists sessions",
+                  "endpoints and the dashboard lists sessions; the learning "
+                  "loop's /api/learn/loop also serves quiz-ask sessions, Study's "
+                  "daily review and the delayed post-test (hide_study gates "
+                  "Study's paths of it: NAV_FEATURE_PATHS)",
     "hide_library": "/api/documents backs the shared upload modal (Calendar) and "
                     "Study's document list",
     "hide_course_planner": "the page is static; it calls no API",
 }
+
+
+#: #866 Z37: paths of a router SHARED by several surfaces that only a hidden
+#: feature's page calls — the opposite of an exemption list. Study's daily
+#: review (DueQueue) and retention check (RetentionCheck) run on
+#: /api/learn/loop, which the Tutor, the quiz Ask panel and the Dashboard also
+#: call, so hide_study 404s just these. Left visible on purpose: /review/summary
+#: (the Tutor's due pill), /review/active (the loop probe every page runs) and
+#: /posttest/due (the Dashboard card and the nav badge read it; whether those
+#: should also hide under hide_study is the frontend's F5 call).
+NAV_FEATURE_PATHS: dict[str, dict[str, tuple[tuple[str, str], ...]]] = {
+    "hide_study": {
+        "/api/learn/loop": (
+            ("GET", r"/review/next"),
+            ("POST", r"/review/answer"),
+            ("POST", r"/posttest/(start|answer|shown)"),
+        ),
+    },
+}
+
+
+def require_feature_paths_visible(flag: str, prefix: str):
+    """Router dependency for NAV_FEATURE_PATHS: 404 on the listed paths when
+    the ``hide_<feature>`` flag hides the feature for the session user;
+    every other path of the router is untouched."""
+    gated = tuple(
+        (method, re.compile(re.escape(prefix) + pattern + r"/?$"))
+        for method, pattern in NAV_FEATURE_PATHS[flag][prefix]
+    )
+
+    def _dependency(request: Request) -> None:
+        path = request.url.path
+        if not any((m == "*" or m == request.method) and rx.match(path) for m, rx in gated):
+            return  # not a gated path: no read of any kind
+        from services.auth_guard import get_session_user_id
+        try:
+            uid = get_session_user_id(request)
+        except HTTPException:
+            uid = None
+        if flag_variant(flag, uid) == "on":
+            raise HTTPException(status_code=404, detail="Not found")
+    return _dependency
+
+
+def nav_feature_path_gate(prefix: str) -> list:
+    """``include_router(dependencies=...)`` for a shared router: the
+    ``require_feature_paths_visible`` gate of every flag that lists paths of
+    ``prefix`` in NAV_FEATURE_PATHS."""
+    from fastapi import Depends
+
+    return [
+        Depends(require_feature_paths_visible(flag, prefix))
+        for flag, routers in NAV_FEATURE_PATHS.items()
+        if prefix in routers
+    ]
 
 
 def require_feature_visible(flag: str, prefix: str):

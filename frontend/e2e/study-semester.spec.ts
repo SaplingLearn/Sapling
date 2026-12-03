@@ -95,6 +95,12 @@ async function offeredCourses(page: Page) {
 test("flashcards follow the semester selection; All semesters shows every term", async ({
   page,
 }) => {
+  // The loop's reviews sit in the Study hub's rail, as
+  // two rows that each open a modal.
+  await page.goto("/study");
+  await expect(page.getByRole("heading", { name: "Study" }).first()).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByTestId("study-rail-review")).toBeVisible();
+
   // 1. Default = All semesters: the read is unscoped, and the fall deck (on
   //    CS101) and the spring deck (on MATH210) are both served.
   expect(await openFlashcards(page, COURSE_CS)).toBeNull();

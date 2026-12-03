@@ -56,7 +56,9 @@ describe("ShellFrame — the frame", () => {
     const { main } = renderShell();
     expect(screen.getByTestId("topnav")).toBeTruthy();
     expect(document.querySelector("[data-shell-frame]")).toBeNull();
-    expect(main.className).toBe("flex-1 overflow-y-auto min-w-0 relative z-1");
+    // No rounded panel around the page either: <main> sits straight in the column.
+    expect(document.querySelector("[data-shell-panel]")).toBeNull();
+    expect(main.closest("[data-shell-panel]")).toBeNull();
     cleanup();
     state.mobile = false;
     state.pref = "topnav";

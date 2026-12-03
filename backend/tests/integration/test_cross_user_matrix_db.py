@@ -63,7 +63,8 @@ def _requires_function_mode():
 def matrix_world(_reset_between_tests, db_conn, seeded_user):
     """On top of the rich baseline: a private room A owns that B is not in
     (with one message by A), a public room A owns, a pending friend request
-    A -> C, a flashcard set and a Library folder of A's, and one private
+    A -> C, a flashcard set, a Library folder, a saved tutor reply and a
+    lesson artifact of A's, and one private
     chunk of A's. Inserted with the service-role
     `table()`, like the seed; the autouse reset wipes them between tests.
     Returns A's id for every ID_SOURCES param, resolved over psycopg."""
@@ -87,6 +88,23 @@ def matrix_world(_reset_between_tests, db_conn, seeded_user):
         "user_name": "Rich Active", "text": encrypt_if_present(m.PRIVATE_ROOM_MESSAGE_TEXT),
     })
     table("friend_requests").insert({"from_user_id": m.USER_A, "to_user_id": user_c})
+    # Learning loop (A139): one open self-explanation prompt of A's, on A's
+    # first node and session (the table is service-only: table() is service role)
+    from datetime import datetime, timezone
+
+    a_node = db_conn.execute(
+        "SELECT id, course_id FROM graph_nodes WHERE user_id = %(a)s ORDER BY id LIMIT 1",
+        {"a": m.USER_A},
+    ).fetchone()
+    a_session = db_conn.execute(
+        "SELECT id FROM sessions WHERE user_id = %(a)s ORDER BY id LIMIT 1", {"a": m.USER_A},
+    ).fetchone()
+    table("learning_self_explanations").insert({
+        "id": m.SELF_EXPLANATION_PROMPT_ID, "user_id": m.USER_A,
+        "session_id": a_session["id"], "course_id": a_node["course_id"],
+        "node_id": a_node["id"], "juncture": "worked_example",
+        "prompted_at": datetime.now(timezone.utc).isoformat(), "status": "open",
+    })
     # A saved flashcard set of A's (the seed has none): what `set_id` probes.
     table("flashcard_sets").insert({
         "id": m.FLASHCARD_SET_ID, "user_id": m.USER_A, "course_id": m.COURSE_SHARED,
@@ -96,6 +114,38 @@ def matrix_world(_reset_between_tests, db_conn, seeded_user):
     table("document_folders").insert({
         "id": m.FOLDER_ID, "user_id": m.USER_A, "course_id": m.COURSE_SHARED,
         "name": m.FOLDER_NAME,
+    })
+    # A tutor reply A saved (the seed has none). No route serves the table
+    # any more (saved replies left the Tutor); its text stays a leak probe.
+    # Title and text are 🔒 columns, sealed to the row like the service does.
+    from services import encryption
+
+    def _sealed(column: str, text: str) -> str:
+        return encryption.encrypt_if_present(
+            text, bind=encryption.bind("tutor_saved_items", column, {"id": m.SAVED_ITEM_ID}),
+        )
+
+    table("tutor_saved_items").insert({
+        "id": m.SAVED_ITEM_ID, "user_id": m.USER_A, "session_id": a_session["id"],
+        "course_id": a_node["course_id"], "title": _sealed("title", "Saved reply"),
+        "content": _sealed("content", m.SAVED_ITEM_TEXT),
+    })
+    # A lesson artifact the Tutor made for A (the seed has none): what
+    # `artifact_id` probes. Title, topic and body are 🔒 columns, sealed to the
+    # row like services/tutor_artifacts/store.py does.
+
+    def _artifact_bind(column: str):
+        return encryption.bind("tutor_artifacts", column, {"id": m.ARTIFACT_ID})
+
+    table("tutor_artifacts").insert({
+        "id": m.ARTIFACT_ID, "user_id": m.USER_A, "course_id": a_node["course_id"],
+        "session_id": a_session["id"], "kind": "sheet",
+        "title": encryption.encrypt_if_present("Cheat sheet", bind=_artifact_bind("title")),
+        "topic": encryption.encrypt_if_present(m.ARTIFACT_TOPIC, bind=_artifact_bind("topic")),
+        "content": encryption.encrypt_json(
+            {"takeaways": ["A recursive function needs a base case."], "columns": [], "rows": [], "traps": []},
+            bind=_artifact_bind("content"),
+        ),
     })
 
     codes = {cid: code for cid, code, *_ in seed._COURSES}
@@ -141,6 +191,8 @@ _A_ROWS: dict[str, str] = {
     "flashcards": _OWN.format(table="flashcards", col="user_id"),
     "flashcard_sets": _OWN.format(table="flashcard_sets", col="user_id"),
     "document_folders": _OWN.format(table="document_folders", col="user_id"),
+    "tutor_saved_items": _OWN.format(table="tutor_saved_items", col="user_id"),
+    "tutor_artifacts": _OWN.format(table="tutor_artifacts", col="user_id"),
     "study_guides": _OWN.format(table="study_guides", col="user_id"),
     "graph_nodes": _OWN.format(table="graph_nodes", col="user_id"),
     "graph_edges": _OWN.format(table="graph_edges", col="user_id"),

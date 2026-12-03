@@ -5,6 +5,10 @@ applicable) syllabus extraction, then merges results into the user's
 course graph via `_step_apply_graph`, a durable step that calls
 `apply_concepts_to_graph`.
 
+Spec §13 A118: concepts are extracted with the prerequisite variant (and the
+course's existing concepts as context), then `_step_apply_prereqs` writes the
+relations as edges.
+
 There is no orchestrator agent here: the graph merge is a deterministic
 function call with concept names already produced by the workers, so
 we save a Gemini round-trip by skipping the agent wrapper entirely.
@@ -14,8 +18,9 @@ Concurrency model:
   asyncio.gather.
 - Classification runs first because it gates whether syllabus
   extraction runs at all.
-- The graph update runs as a durable step (`_step_apply_graph`) after
-  workers complete, so a DBOS resume does not re-run the merge.
+- The graph update runs as durable steps (`_step_apply_graph`, then
+  `_step_apply_prereqs`) after workers complete, so a
+  DBOS resume does not re-run the merge.
 
 Failure contract (ADR 0024 — this pipeline is the ONLY upload pipeline;
 ADR 0001's legacy fallback was retired in #151b):
@@ -60,16 +65,21 @@ import asyncio
 from dataclasses import dataclass
 from typing import AsyncIterator
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, SerializeAsAny
 
 from agents import WORKER_LIMITS
 from agents.deps import SaplingDeps
 from agents.classifier import classifier_agent, DocumentClassification
 from agents.summary import summary_agent, Summary
-from agents.concept_extraction import concept_extraction_agent, ConceptList
+from agents.concept_extraction import (
+    BaseConceptList,
+    concept_extraction_agent,
+    extraction_run_args,
+)
 from agents.syllabus_extraction import syllabus_extraction_agent, SyllabusAssignments
 from agents.tools.graph import apply_concepts_to_graph
 from agents.usage import record_agent_usage
+from services.concept_prereqs import course_concept_names, write_document_prerequisites
 from services.durable import workflow as durable_workflow, step as durable_step
 from services.prompt_safety import wrap_document_input
 
@@ -79,7 +89,9 @@ class DocumentProcessingResult(BaseModel):
 
     classification: DocumentClassification
     summary: Summary
-    concepts: ConceptList
+    # A118: the extraction returns a ConceptList with `prerequisites`
+    # (SerializeAsAny dumps the subclass it holds, relations included).
+    concepts: SerializeAsAny[BaseConceptList]
     syllabus: SyllabusAssignments | None = Field(
         default=None,
         description="Populated only when classification.is_syllabus is True.",
@@ -139,9 +151,21 @@ async def _step_summary(text: str, deps: SaplingDeps) -> Summary:
 
 
 @durable_step
-async def _step_concepts(text: str, deps: SaplingDeps) -> ConceptList:
+async def _step_concepts(
+    text: str, deps: SaplingDeps,
+) -> BaseConceptList:
+    # A118: the course's concepts ride in the message as possible prerequisite
+    # endpoints — read inside the step, so a DBOS resume replays the
+    # checkpointed output instead of re-reading.
+    # Module-global names, looked up per call (see _step_apply_graph on why
+    # that matters).
+    existing = await asyncio.to_thread(course_concept_names, deps.user_id, deps.course_id)
+    run_args = extraction_run_args(wrap_document_input(text), existing_concepts=existing)
     result = record_agent_usage(
-        await concept_extraction_agent.run(wrap_document_input(text), deps=deps, usage_limits=WORKER_LIMITS),
+        # The prompt positionally, as every other worker's (the envelope).
+        await concept_extraction_agent.run(
+            run_args.pop("user_prompt"), **run_args, deps=deps, usage_limits=WORKER_LIMITS,
+        ),
         feature="document", task="concepts", user_id=deps.user_id, request_id=deps.request_id,
     )
     return result.output
@@ -184,6 +208,18 @@ async def _step_apply_graph(
     return await apply_concepts_to_graph(user_id, course_id, concept_names)
 
 
+@durable_step
+async def _step_apply_prereqs(
+    user_id: str, course_id: str | None, concepts: BaseConceptList,
+) -> int:
+    """A118: write the extraction's prerequisite relations as edges, AFTER the
+    node merge (`_step_apply_graph`) so the concepts are in scope. Reached
+    after the merge (`run_document_agents`); best-effort inside
+    `write_document_prerequisites` (never raises). Durable for the same reason
+    as the merge; called by its module-global name, so a test can stub it."""
+    return await asyncio.to_thread(write_document_prerequisites, user_id, course_id, concepts)
+
+
 async def run_document_agents(
     text: str, deps: SaplingDeps,
 ) -> AsyncIterator[PipelineStep]:
@@ -194,7 +230,11 @@ async def run_document_agents(
     failure propagates to the caller (see the failure contract above).
 
     Usage is recorded per agent run with the deps' user and request id (the
-    worker and the SSE generator run outside the request contextvar)."""
+    worker and the SSE generator run outside the request contextvar).
+
+    A118: concepts are extracted with the prerequisite variant and, after the
+    merge and before MERGED, the relations are written as edges via
+    `_step_apply_prereqs`."""
     yield PipelineStep(CLASSIFY)
     classification = await _step_classify(text, deps)
     yield PipelineStep(CLASSIFIED, category=classification.category,
@@ -214,6 +254,7 @@ async def run_document_agents(
     merged = await _step_apply_graph(
         deps.user_id, deps.course_id, [c.name for c in concepts.concepts],
     )
+    await _step_apply_prereqs(deps.user_id, deps.course_id, concepts)
     yield PipelineStep(MERGED, merged=merged)
     yield PipelineStep(DONE, merged=merged, result=DocumentProcessingResult(
         classification=classification,

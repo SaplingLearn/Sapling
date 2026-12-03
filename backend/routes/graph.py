@@ -45,7 +45,8 @@ router = APIRouter()
 @router.get("/{user_id}")
 async def get_user_graph(user_id: str, request: Request, semester: str | None = Query(None)):
     await guard_off_loop(require_self, user_id, request)
-    return await aget_graph(user_id, semester)
+    # Each concept also carries the learner model's skill (one skill measure).
+    return await aget_graph(user_id, semester, skill=True)
 
 
 @router.get("/{user_id}/recommendations")

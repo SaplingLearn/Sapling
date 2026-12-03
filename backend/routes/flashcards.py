@@ -46,6 +46,13 @@ from services.flashcards import (
     suggest_flashcard_set,
     update_flashcard_set,
 )
+from services.flashcards.cards import (  # noqa: F401  (re-export, #118)
+    _FSRS_LIST_COLS,
+    _LEGACY_LIST_COLS,
+    _loop_order,
+    _order_due_rows,
+)
+from services.flashcards.integrity import IntegrityRefused
 from services.flashcards.context import (  # noqa: F401  (re-export, #118)
     _COURSE_DOC_COLS,
     _COURSE_DOC_LIMIT,
@@ -79,7 +86,9 @@ class GenerateFlashcardsBody(BaseModel):
 class FlashcardRatingBody(BaseModel):
     user_id: Id
     card_id: Id
-    rating: int  # 1 = forgot, 2 = hard, 3 = easy
+    # 1 = forgot, 2 = hard, 3 = easy: FSRS Again/Hard/Good via
+    # learning.params.FLASHCARD_RATING_TO_FSRS (PKG-11); any other value is a 422.
+    rating: int
 
 
 #: Cards one import may carry (a large Anki deck is a few thousand).
@@ -162,6 +171,7 @@ _ERROR_STATUS = {
     RateLimited: 429, StorageError: 500, UpstreamError: 502,
     FlashcardSetInvalid: 422, FlashcardSetNotFound: 404,
     FlashcardSetLimitReached: 409, FlashcardSetRateLimited: 429,
+    IntegrityRefused: 409,  # spec §13 A125 (services/flashcards/integrity.py)
 }
 
 
@@ -252,18 +262,20 @@ def get_flashcards(
     request: Request,
     topic: str | None = None,
     semester: str | None = None,
+    due_only: bool = False,
 ):
     require_self(user_id, request)
     with _flashcard_errors():
-        return {"flashcards": cards.get_flashcards(user_id, topic, semester)}
+        return cards.get_flashcards(user_id, topic, semester, due_only=due_only)
 
 
 @router.post("/rate")
 def rate_card(body: FlashcardRatingBody, request: Request):
     require_self(body.user_id, request)
     with _flashcard_errors():
-        cards.rate_card(body.user_id, body.card_id, body.rating)
-    return {"ok": True}
+        return {"ok": True, **cards.rate_card(
+            body.user_id, body.card_id, body.rating,
+        )}
 
 
 @router.delete("/{card_id}")
@@ -377,4 +389,6 @@ def import_cloze(body: ImportClozeBody, request: Request):
     if crisis := crisis_support.screen(request, body.user_id, "flashcard_import_cloze", body.paragraph):
         return crisis_support.json_body(crisis, cards=[])
     require_self(body.user_id, request)
-    return _rate_limited_import(import_flow.import_cloze, body.user_id, body.paragraph)
+    return _rate_limited_import(
+        import_flow.import_cloze, body.user_id, body.paragraph,
+    )

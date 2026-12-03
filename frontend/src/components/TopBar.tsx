@@ -18,7 +18,9 @@ export function TopBar({
   const hasTitle = title !== undefined && title !== null && title !== "";
   return (
     <header
-      className={cn("flex items-end justify-between border-b border-b-border bg-bg sticky top-0 z-5", hasTitle ? "pt-5.5 px-8 pb-4" : "py-4 px-8")}
+      // flex-wrap: where the title and the actions don't fit on one row (a
+      // phone), the actions take the next row instead of squeezing the title.
+      className={cn("flex flex-wrap items-end justify-between gap-x-6 gap-y-3 border-b border-b-border bg-bg sticky top-0 z-5", hasTitle ? "pt-5.5 px-8 pb-4" : "py-4 px-8")}
     >
       <div>
         {breadcrumb && <div className={cn("label-micro", hasTitle ? "mb-1" : "mb-0")}>{breadcrumb}</div>}

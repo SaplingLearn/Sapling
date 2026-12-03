@@ -46,7 +46,6 @@ from services.request_limits import aenforce_abuse_limit, enforce_abuse_limit, r
 from services.upload_validation import DOCX, PDF, PPTX, extension_of, matching_type, too_large_detail
 from models import ScanConceptsBody, UpdateDocumentBody
 from services.durable import workflow_id
-from services.document_indexing import schedule_document_index
 from services import document_jobs
 from services.llm_budget import LLMBudgetExceeded
 from services.documents.errors import ConceptScanFailed
@@ -77,9 +76,12 @@ from services.documents.post_roll import (  # noqa: F401  (re-export, #118)
     POST_ROLL_DRAIN_TIMEOUT_S,
     _POST_ROLL_TASKS,
     _check_upload_achievements,
+    _index_then_check_items,
+    _index_then_draft,
     _log_post_roll_exc,
     _refresh_course_context,
     _spawn_post_roll,
+    _stream_index_steps,
     drain_post_roll,
 )
 from services.documents.scan import (  # noqa: F401  (re-export, #118)
@@ -98,6 +100,7 @@ from services.documents import folders as folders_service, library_api
 from services.documents.page_count import page_count_of
 from services.documents.stream import upload_event_stream
 
+from agents._providers import model_mode
 from agents.deps import SaplingDeps
 from agents.document import process_document, DocumentProcessingResult
 
@@ -206,7 +209,6 @@ async def update_document(document_id: str, request: Request, body: UpdateDocume
     await _require_owned_document(document_id, user_id)
     updates.update(await library_api.resolve_filing(user_id, sent))
     return await update_document_row(document_id, user_id, updates)
-
 
 
 def _upload_request_id(request: Request) -> str:
@@ -391,7 +393,19 @@ async def upload_document_sync(
     background_tasks.add_task(_check_upload_achievements, user_id)
     # #482: this route never indexed. Gradebook syllabus uploads come through
     # it, so none of them reached RAG. Same entry point as the streaming route.
-    background_tasks.add_task(schedule_document_index, doc_id, user_id)
+    # Learning loop PKG-04: check items cite the chunks indexing writes, so
+    # indexing and drafting run in order as ONE task. Items are course assets.
+    concept_names = [c.name for c in result.concepts.concepts]
+    if model_mode() == "function":
+        # E2E lane: post-response handlers are unregistered by design, so
+        # run inline with the registered check_items handler (PKG-04).
+        await asyncio.to_thread(
+            _index_then_check_items, doc_id, user_id, course_id, concept_names
+        )
+    else:
+        background_tasks.add_task(
+            _index_then_check_items, doc_id, user_id, course_id, concept_names
+        )
 
     response = dict(full_row)
     response["categories"] = _grading_categories_from(result)

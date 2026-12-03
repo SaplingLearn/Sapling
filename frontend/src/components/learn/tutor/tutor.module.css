@@ -1,0 +1,159 @@
+@layer components {
+/* The Tutor's shell (Chat.dc.html): the tutor sidebar (TutorSidebar, Tailwind),
+   the main column and the session's artifacts pane on the right. Colours come
+   from the tokens only (WCAG 2.1 AA on every surface they meet). */
+
+.shell {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  /* The one side gutter of every Tutor screen (owner, 2026-12-01): 48px,
+     32px below lg, 16px below md. Read through TUTOR_GUTTER (tutor/gutter.ts)
+     and by the CSS modules of the session's strips. */
+  --tutor-gutter: var(--sp-24);
+}
+
+@media (max-width: 1023px) {
+  .shell { --tutor-gutter: var(--sp-16); }
+}
+
+@media (max-width: 767px) {
+  .shell { --tutor-gutter: var(--sp-8); }
+}
+
+/* ── Main column ──────────────────────────────────────────────── */
+.main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--bg);
+}
+
+
+.body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+.center {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+/* The session's artifacts window (RailSlot's `tutor-panel-window`, inside the
+   page where the layout has no slot beside it) shown full screen takes the
+   conversation's place; the conversation is kept, only not shown. Only that
+   window: the course page shows its own full-screen pane inside `.center`. */
+.body:has(> [data-testid="tutor-panel-window"] [data-wide="true"]) > .center {
+  display: none;
+}
+
+.scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.listRow {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-6);
+  padding: var(--sp-6) var(--sp-11);
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  width: 100%;
+  text-align: left;
+  background: transparent;
+  color: var(--text);
+  cursor: pointer;
+  min-width: 0;
+  transition: background var(--dur-fast) var(--ease);
+}
+
+.listRow:last-child {
+  border-bottom: 0;
+}
+
+.listRow:hover {
+  background: var(--bg-subtle);
+}
+
+.listRowStatic {
+  cursor: default;
+}
+
+.listRowStatic:hover {
+  background: transparent;
+}
+
+.ls {
+  font-size: var(--fs-sm);
+  color: var(--text-muted);
+}
+
+.loadFailed {
+  gap: var(--sp-5);
+  flex-wrap: wrap;
+}
+
+/* The session panel's knowledge map (SessionMap): the panel's full width, measured. */
+.sessionMap {
+  width: 100%;
+}
+
+
+/* A phone: the sidebar opens as a drawer over the page. */
+.drawerScrim {
+  position: fixed;
+  inset: 0;
+  /* over the app's own top bar, so the drawer's head (Tutor, Hide) shows */
+  z-index: var(--z-toast);
+  background: var(--scrim);
+}
+
+.drawer {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  --drawer-w: 300px;
+  width: min(var(--drawer-w), 86vw);
+  display: flex;
+  box-shadow: var(--shadow-lg);
+}
+
+/* Opening it: the scrim fades in and the drawer slides in from its edge. It
+   mounts on open and unmounts on close, so only the entrance animates. */
+@media (prefers-reduced-motion: no-preference) {
+  .drawerScrim {
+    animation: tutor-scrim-in var(--dur) var(--ease-out);
+  }
+
+  .drawer {
+    animation: tutor-drawer-in var(--dur-slow) var(--ease-out);
+  }
+}
+
+@keyframes tutor-scrim-in {
+  from { opacity: 0; }
+}
+
+@keyframes tutor-drawer-in {
+  from { transform: translateX(-100%); }
+}
+
+/* A heading or card that takes focus programmatically (a new question, the
+   plan, the wrap-up — spec §13 A135) is not a control: no ring around it.
+   Every control keeps the global :focus-visible ring. */
+.shell [tabindex="-1"]:focus {
+  outline: none;
+}
+
+}

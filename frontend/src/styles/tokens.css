@@ -50,9 +50,18 @@
   --brand-forest-bright-hover: #4B6627;
   /* The SideNav rail's fill; read by the rail and the ShellFrame corners.
      A light olive, a step above --brand-forest-bright, so the rail sits back
-     from the forest CTAs. Deliberately past the AA line: pure white is 4.23:1
-     here (AA for normal text needs 4.5:1). Going lighter means dark rail text. */
-  --sidenav-bg: #688443;
+     from the forest CTAs. Dark enough for WCAG AA (A135): pure white is
+     4.85:1 here and the rail's 0.96 white tint 4.61:1. Going lighter means
+     dark rail text. */
+  --sidenav-bg: #5f7a3b;
+  /* Text, chips and secondary buttons on that olive where it is a fill
+     outside the rail (the Study hub, Library and Flashcards heroes; the rail's
+     own scoped tokens, [data-app-sidenav] in components.css, do not reach
+     it). Text is white, as on the rail; a chip or a secondary button is a
+     dark wash, which darkens the fill under that white text. */
+  --sidenav-fg: #ffffff;
+  --sidenav-wash: rgba(18, 17, 13, 0.16);
+  --sidenav-wash-strong: rgba(18, 17, 13, 0.26);
 
   /* Brand greens — the original ramp's lightness/chroma steps, re-hued onto
      the olive (OKLCH h≈129) so tints and the brand anchor read as one family. */
@@ -99,19 +108,19 @@
   --border-strong: rgba(42, 39, 31, 0.18);
   --text:      var(--ink-800);
   --text-dim:  var(--ink-600);
-  --text-muted:#6f6857;  /* WCAG AA: darkened from --ink-400 (#8a8372, 3.4:1) to ≥4.5:1 on paper/inset */
+  --text-muted:#696252;  /* WCAG AA (A135): ≥4.5:1 on every surface, 4.51:1 on --err-soft; --ink-400 was 3.4:1 */
   /* --accent (sage) is a distinct ROLE (highlights/focus), NOT a primary green.
      Do not consolidate into --brand-forest. */
-  --accent:    var(--brand-forest-bright);  /* sage retired → brighter forest (highlight/focus role) */
+  --accent:    #4e6a2d;  /* A135: a step under --brand-forest-bright (4.29:1 on --warn-soft) so it is AA (≥4.57:1) on every surface */
   --accent-fg: #ffffff;
   --accent-soft: var(--sap-50);
   --accent-border: var(--sap-200);
 
-  --warn: #b4562c;
+  --warn: #a34c26;  /* A135: AA on --warn-soft, so .chip--warn is AA */
   --warn-soft: #f7e6d8;
   --err:  #a83a3a;
   --err-soft: #f5d8d3;
-  --info: #3e6f8a;
+  --info: #3a6984;  /* A135: AA on --info-soft, so .chip--info is AA */
   --info-soft: #dfe9ef;
 
   /* Knowledge-status palette (mastery/progress/struggle legend + graph dots).
@@ -257,6 +266,7 @@
   --fs-3xl:  26px;
   --fs-4xl:  30px;   /* screen title — matches TopBar */
   --fs-5xl:  32px;
+  --fs-6xl:  42px;   /* page title — Dashboard, Study, the Tutor home and course page */
 
   --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
   --dur-fast: 140ms;

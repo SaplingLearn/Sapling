@@ -70,7 +70,7 @@ export function AnalyticsPreference({
             response, and error reports from our servers. It&apos;s tied to your Sapling account ID —
             never your name or email, and never what you type or the text of your notes, documents,
             messages or AI replies. Turning it off stops all of this within about a minute.{" "}
-            <Link href="/privacy" className="text-accent">Privacy Policy</Link>
+            <Link href="/privacy" className="text-accent underline">Privacy Policy</Link>
           </div>
           <div className="text-xs text-text-muted mt-1.5" data-testid="settings-analytics-note">
             {ANALYTICS_NOTES[state]}
