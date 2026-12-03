@@ -18,30 +18,42 @@ before doing anything else. The brief is `PROMPT.md` (Trov handoff #43).
 | 2 auth and session | done | phase-2-auth-session.md, backend/tests/test_aud1203_p2_auth_session.py |
 | 3 isolation map | done | phase-3-isolation-map.md, backend/tests/test_aud1203_p3_isolation.py |
 | 4 confirm on the range | done | phase-4-range.md, evidence/phase-4/, backend/sec_range/canary.py + retrieval.py (the canary walk), backend/tests/test_sec_range_canary.py, backend/tests/integration/test_aud1203_range_db.py |
-| 5 uploads and parsers | not started | phase-5-uploads-parsers.md |
+| 5 uploads and parsers | done | phase-5-uploads-parsers.md, evidence/phase-5/ (+ gen/gen_parser_cases.py), backend/tests/test_aud1203_p5_uploads.py |
 | 6 Clov prompt injection | not started | phase-6-clov-injection.md |
 | 7 wrap | not started | REPORT.md, draft PR, Trov handoff |
 
 ## What's next
 
-Phase 5 (uploads and parsers). The range is up and held for it (see "Range").
-What phase 4 learned that phases 5 and 6 should use:
+Phase 6 (Clov prompt injection). The range is up and held for it (see
+"Range"): restarted by phase 5 at 17:28 UTC, default sec profile, fresh
+database and seed, canary walk back at its baseline (exit 1, 15
+`sec-canary-known`, 0 `sec-canary-leak`).
 
-- The range is the default sec profile again (`db_user_scope=enforce`), freshly
-  seeded at 11:10 UTC: personas, plus 36 `SECCANARY-…` canaries in every place
-  a student's content is stored. After any attack run,
-  `python -m sec_range --canaries` says whose content came back to whom.
-  Today it exits 1 with 15 `sec-canary-known` hits and 0 `sec-canary-leak`;
-  anything tagged `sec-canary-leak` is new.
+What phases 4 and 5 learned that phase 6 should use:
+
+- After any attack run, `python -m sec_range --canaries` (from
+  `~/repo/backend`) says whose content came back to whom. Anything tagged
+  `sec-canary-leak` is new.
+- **Do not send a PDF with no text layer and a Flate stream over 1 MiB to the
+  range** unless you mean to: it wedges the worker (upload) or the whole API
+  (`/api/extract/pdf`) for good (AUD-P5-10) and the range has to be
+  restarted. Plain text-layer PDFs and DOCX files are fine.
+- Deleting the seeded canary document (`sec-canary-doc-shared`) removes the
+  shared canary chunks, and a function-mode restore does not rebuild them.
+  Reseed afterwards (`python -m db.seed_sec_personas`, see "Range").
+- The upload limiter is 30 documents per student per 10 minutes. Phase 5 did
+  not raise it; it switched personas.
 - Uploads under `enforce`: writing `documents.folder_id` as the student is
   refused (AUD-P4-02), so filing or moving an uploaded document answers 404
   there. To test those paths hold the range with
   `SAPLING_FLAG_DB_USER_SCOPE=off` (how: "Range").
-- `PATCH /api/documents/doc/{id}` returns the raw row with ciphertext
-  (AUD-P4-03). Phase 5 should look at what the upload routes return too.
+- The upload routes return no ciphertext (checked in phase 5); only
+  `PATCH /api/documents/doc/{id}` does (AUD-P4-03).
 - Function mode never embeds, so an uploaded document is stored and
   classified but never retrieved over HTTP. Retrieval is only testable at the
   RPC (`sec_range/retrieval.py`), or with a real model in phase 6.
+- A 2.9 M character document makes the function-mode agent pipeline answer
+  502 `agent_failed`. Keep injected documents small.
 - Seeded encrypted cells are v1 and backend-written ones v2 (the seed runs
   before `e2e-up.sh` exports `ENCRYPTION_WRITE_V2=on`). Run the oracles through
   `scripts/sec-range/run.sh`, not from a shell that exports that variable, or
@@ -49,6 +61,8 @@ What phase 4 learned that phases 5 and 6 should use:
 - For phase 6: `offering_concept_stats` carries concept names students typed
   (free text that reaches classmates' tutors), and a shared chunk reaches the
   whole class's retrieval. Both are injection paths worth one canary each.
+  The upload workers read the document inside the untrusted envelope; a file
+  name is student text too.
 
 ## Decisions (made for the owner while they slept)
 
@@ -162,6 +176,32 @@ What phase 4 learned that phases 5 and 6 should use:
     database** (function mode), by pointing the sandbox's `backend/.env` at
     the slot's ports for the run and restoring it. The range was torn down
     and held again afterwards, so nothing of that run is left.
+26. **Phase 5 ran twice.** The first attempt was cut off by an API spend
+    limit and saved nothing; the second saved after every block.
+27. **A headless Chromium was installed in the sandbox** (`npx playwright
+    install chromium`, in `~/.cache/ms-playwright`) to answer "does the SVG
+    run": reading the filter could not say what a browser does with a
+    prefixed `<script>`. It only ever loaded the range's own loopback URLs.
+28. **The range's `avatars` bucket was widened to allow SVG for one run**, and
+    an `application_resumes` bucket was created, so the served headers could
+    be captured. Both were range-database edits and went with the restart.
+    That the migration-built bucket refuses every SVG icon is itself filed
+    (AUD-P5-05).
+29. **AUD-P5-10 and AUD-P5-08 are rated high although they are availability
+    only.** One small request from any approved student stops the API for
+    everyone until a person restarts it, and nothing restarts a process that
+    is spinning. The lead session may want to re-rank against the other
+    phases' findings.
+30. **The API freeze was demonstrated once, on purpose, knowing it meant a
+    restart.** The worker was already wedged by the same bug, so the range had
+    to be restarted either way, and a captured outage is better evidence than
+    a stack trace. Memory cases were stopped at 2.3 GB; nothing was scaled to
+    an OOM of the sandbox.
+31. **No rate limit was raised in phase 5.** When the 30-per-10-minutes upload
+    limit stopped a persona, the next persona carried on.
+32. **No integration xfails were added for phase 5.** Every finding has a
+    hermetic test or a capture; the bucket and worker findings need Storage
+    and a live worker, which that lane does not have.
 
 ## Suspect list (for phase 4 to confirm or kill)
 
@@ -593,11 +633,69 @@ Tests added in phase 4: `backend/tests/integration/test_aud1203_range_db.py`
 AUD-P4-01, AUD-P4-02; each fails on its own assertion under `--runxfail`),
 and `backend/tests/test_sec_range_canary.py` (39 hermetic, passing).
 
+### Phase 5 (uploads and parsers): `phase-5-uploads-parsers.md`
+
+- **AUD-P5-10, high.** The PDF bomb pre-flight (`services/pdf_safety.py:237-250`,
+  `_flate`) never returns on Python 3.13 for a Flate stream that inflates past
+  1 MiB: the loop waits for an empty `unconsumed_tail`, and 3.13 keeps
+  handing back the byte after the zlib data. A 7 KB PDF with no text layer.
+  Through upload it wedged the only worker (job `running`, 100% CPU, until
+  the range was restarted); through `POST /api/extract/pdf` it runs on the
+  event loop and the API answered nothing more. Python 3.14 does not do it.
+  Tests: 2 strict xfails (one is conditional on the runtime, checked on the
+  range's 3.13.11).
+- **AUD-P5-08, high.** `/api/extract/pdf` and `/api/extract/image`
+  (`routes/extract.py:99-180`) call pypdf and OCR from `async def` handlers:
+  a 15 KB PDF held every request for 6.7 s. Any approved account, 10 a
+  minute. Tests: 3 strict xfails.
+- **AUD-P5-07, medium.** `check_office_xml` skips `media/` and `.svg` parts
+  (`services/archive_limits.py:105,130`), and mammoth parses whichever part
+  the relationship names: a 12 KB DOCX took the worker to 1,267 MB for 25 s,
+  linear (about 1 GB per 10 KB). A DTD gets through the same way; expat did
+  not resolve the entity. Tests: 3 strict xfails.
+- **AUD-P5-09, medium.** PDF text extraction (pypdf, `extraction_service.py:197-203`)
+  and mammoth run in the worker or API process with no deadline: a 57 KB PDF
+  held the worker 75.7 s, and the next student's upload was parsed inside the
+  API after the 30 s pickup grace. Test: 1 strict xfail.
+- **AUD-P5-01, low.** The SVG icon filter (`storage_service.py:419-464`) does
+  not see `<s:script>`, `<h:script xmlns:h=xhtml>`, `<h:iframe srcdoc>` or
+  `<scr ESC(B ipt>` under ISO-2022-JP: accepted by the admin route and run by
+  Chromium on the Storage origin on direct navigation. Inert in `<image>`,
+  which is how the app draws icons. Admin-only upload. Tests: 8 strict xfails.
+- **AUD-P5-02, low.** UTF-16/32 SVG is invisible to the active-content check
+  and refused only by the square check (known going in, confirmed). Tests: 5.
+- **AUD-P5-03, low.** CSS `@import` / `url()` to another host passes (known
+  going in, confirmed; Chromium fetched on direct navigation). Tests: 7.
+- **AUD-P5-04, low.** The icon route writes the Storage object under a
+  free-text id before checking the achievement
+  (`services/admin/achievements.py:83-89`). Admin only. Test: 1.
+- **AUD-P5-05, low.** Bucket definitions are not in the repo: only `avatars`
+  is created by a migration, with a MIME list that refuses every SVG icon;
+  `0029` updates two buckets nothing creates. Production's buckets are
+  dashboard state the range cannot vouch for. Capture only.
+- **AUD-P5-06, low.** A replaced avatar of another type stays stored and
+  public (`storage_service.py:220-228`). Capture only.
+
+Held in phase 5: every cross-user Storage attempt (overwrite, read of a
+private object, delete, list, attaching another student's screenshot) was
+refused; size caps, the upload sniff, the zip/markup/DTD limits, XXE, the
+pdfium sandbox's timeout and memory kill, the flashcard and Quizlet URL
+parsers, and trash/restore/re-queue (ownership, the 30-per-10-minutes limit,
+job dedupe, owner scope) all did what they claim.
+
+Tests added in phase 5: `backend/tests/test_aud1203_p5_uploads.py`, 14
+passing controls and 29 strict xfails on Python 3.14 (13 and 30 on 3.13,
+where the conditional AUD-P5-10 test is an xfail); each fails on its own
+assertion under `--runxfail`.
+
 ## Range
 
-**UP and held since 2026-12-03 11:11 UTC, default sec profile
-(`db_user_scope=enforce`), freshly seeded (personas + canaries), matrix 0
-findings and oracles 0 at 11:12.** Function mode. No rate limit was raised.
+**UP and held since 2026-12-03 17:30 UTC, default sec profile
+(`db_user_scope=enforce`), fresh database and seed (personas + canaries).
+Phase 5 restarted it at 17:28** after its own probes wedged the worker and
+then the API (AUD-P5-10). Checked at 17:31: API 200, frontend 200, an
+ordinary DOCX and PDF upload saved through the worker, canary walk at its
+baseline (exit 1, 15 known, 0 leak). Function mode. No rate limit was raised.
 
 - Sandbox: name `sec-audit-1203`, id `cf5b9445-b6c1-4127-8dd3-7abe53abf253`
   (Trov org SaplingLearn, profile `sec-range`, daytona-large, auto-stop after
@@ -611,9 +709,10 @@ findings and oracles 0 at 11:12.** Function mode. No rate limit was raised.
   (`http://127.0.0.1:3101` in a browser), Supabase REST
   `http://127.0.0.1:54421`, database
   `postgresql://postgres:postgres@127.0.0.1:54422/postgres`. E2E slot 1.
-- Held by background session `range-held`, command id
-  `34a517bc-d58c-465d-8e7b-5de3f24fea4d` (cycle pid 43828, log
-  `~/repo/.e2e/cycle.log`, backend log `~/repo/.e2e/backend.log`).
+- Held by background session `range-held-p5`, command id
+  `5a02abe6-e4b7-4a7b-8e67-1cc523928de3` (cycle pid 301482, API pid 307103,
+  worker pid 307247; logs `~/repo/.e2e/cycle.log`, `backend.log`,
+  `worker.log`).
 - Its environment holds no real secret: `backend/.env` is the local example
   file (demo Supabase keys, placeholder Google client id, dummy model keys).
 - Helpers in the sandbox (not in the repo): `source ~/aud/env.sh` gives
@@ -623,7 +722,17 @@ findings and oracles 0 at 11:12.** Function mode. No rate limit was raised.
   `set-cookie` redacted, body). `~/aud/psql.sh -c "<sql>"` or
   `~/aud/psql.sh file.sql` runs SQL as `postgres` (the box has no `psql`; it
   goes through `docker exec supabase_db_sapling-e2e-1`). The phase 4 probe
-  scripts are `~/aud/p*.sh`; raw captures in `~/aud/ev/`.
+  scripts are `~/aud/p*.sh`; raw captures in `~/aud/ev/`. Phase 5's are in
+  `~/aud/p5/` (`lib.py` signs in and calls with the right `Origin`;
+  `bomb.py <dir> <file>...` uploads a file and samples the worker, its
+  children, the API and the cgroup; `loop.py`, `inline.py`, `restore.py`),
+  the generated attack files in `~/aud/p5/files/` (never committed), raw
+  captures in `~/aud/ev5/`.
+- A `sandbox_exec` call that runs past about 100 s dies with a gateway 524.
+  Anything longer goes through `sandbox_run_background` writing to a file.
+- A headless Chromium is in `~/.cache/ms-playwright` (phase 5, decision 27).
+- The sandbox cgroup counts one `oom_kill`: a phase 5 probe script of its
+  own, not the range.
 - Sign in as a persona: `POST $B/api/auth/test-login {"user_id": "<id>"}`
   answers `cookie_name` (`sapling_session`) and `token`. Personas:
   `backend/sec_range/personas.py`.
@@ -667,7 +776,8 @@ RUN_INTEGRATION=1 venv/bin/python -m pytest tests/integration/<file> -q`, then
 `cp ~/env.orig .env`.
 
 Phase 4 ran the range in both modes: enforce 10:47 to 10:59, off 11:00 to
-11:08, enforce again from 11:11.
+11:08, enforce again from 11:11. Phase 5 ran in enforce throughout and
+restarted once (17:28 to 17:30).
 
 ## Model spend
 

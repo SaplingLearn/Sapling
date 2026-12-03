@@ -1,6 +1,6 @@
 # Phase 5: uploads and parsers (range)
 
-Run 2026-12-03 16:46 to about 18:15 UTC on the held range (sandbox
+Run 2026-12-03 16:46 to 17:35 UTC on the held range (sandbox
 `sec-audit-1203`, default sec profile, `db_user_scope=enforce`, function
 mode, job worker on). An earlier attempt at this phase was cut off by a spend
 limit before it saved anything; everything here is from the second run.
