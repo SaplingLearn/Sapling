@@ -491,8 +491,9 @@ class OnboardingBody(BaseModel):
     first_name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]
     last_name: Annotated[str, StringConstraints(strip_whitespace=True, max_length=80)]
     year: OnboardingYear
-    # The redesigned onboarding (school -> year + courses) no longer asks for
-    # majors or a learning style; both stay accepted for older clients.
+    # Onboarding's studies screen asks for the year and, optionally, up to two
+    # majors and two minors. It no longer asks for a learning style, which
+    # stays accepted for older clients.
     majors: list[ShortText] = Field(default_factory=list, max_length=20)
     minors: list[ShortText] = Field(default_factory=list, max_length=20)
     # Abstract catalog course ids; enrollment resolves each to an offering of
