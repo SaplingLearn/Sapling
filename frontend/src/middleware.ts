@@ -75,7 +75,7 @@ function onboardingGate(request: NextRequest, completed: unknown): NextResponse 
 type MeAnswer =
   | { kind: 'dead' }
   | { kind: 'unknown' }
-  | { kind: 'ok'; data: { is_approved?: unknown; onboarding_completed?: unknown } }
+  | { kind: 'ok'; data: { is_approved?: unknown; onboarding_completed?: unknown; renew_session?: unknown } }
 
 /**
  * GET /api/auth/me for this session. #756: only a DEFINITIVE answer about the
@@ -125,24 +125,49 @@ const RENEWAL_BACKDATE_SECONDS = 60
  * SESSION_RENEW_AFTER, set a fresh one on `response` — a new `iat`, the same
  * `auth_time` (so the admin step-up and the 90-day limit still count from the
  * Google sign-in). Called only after /me confirmed the session, so a revoked,
- * expired or deleted account is never renewed. A session from the legacy
- * domain-wide cookie is left to run out. Minting failure leaves the response
- * as it is: the old session still works until it expires.
+ * expired or deleted account is never renewed, and only when /me says
+ * `renew_session` (the backend's `session_renewal` flag, the kill switch). A
+ * session from the legacy domain-wide cookie is left to run out. Minting
+ * failure leaves the response as it is: the old session still works until it
+ * expires.
+ *
+ * Not on a prefetch: those run in the background, so one still in flight when
+ * the student signs out could land its fresh cookie after the sign-out cleared
+ * the old one. A navigation renews instead. (A sign-out the backend recorded
+ * still revokes a renewal that lands late — it is dated before the check — so
+ * the next page ends it as `session_expired`.)
+ *
+ * The response then carries a session token, so no cache may keep it:
+ * `Cache-Control: private, no-store`.
  */
+/** A background prefetch, not a navigation: Next's router prefetch, or a
+ * browser speculative load. */
+function isPrefetch(request: NextRequest): boolean {
+  const h = request.headers
+  return (
+    h.get('next-router-prefetch') === '1' ||
+    h.get('purpose') === 'prefetch' ||
+    (h.get('sec-purpose') ?? '').includes('prefetch')
+  )
+}
+
 async function renewIfDue(
   response: NextResponse,
   request: NextRequest,
   session: VerifiedSession,
   legacy: boolean,
   checkedAt: number,
+  allowed: boolean,
 ): Promise<NextResponse> {
-  if (legacy || checkedAt - session.issuedAt < SESSION_RENEW_AFTER) return response
+  if (!allowed || legacy || isPrefetch(request)) return response
+  if (checkedAt - session.issuedAt < SESSION_RENEW_AFTER) return response
   try {
     const token = await signSession(session.userId, {
       authTime: session.authTime,
       issuedAt: checkedAt - RENEWAL_BACKDATE_SECONDS,
     })
     response.cookies.set(sessionCookieName(request), token, hostOnlyCookieOptions(request, SESSION_MAX_AGE))
+    response.headers.set('Cache-Control', 'private, no-store')
   } catch {
     // keep the current session
   }
@@ -184,7 +209,7 @@ async function landingForSignedIn(request: NextRequest): Promise<NextResponse> {
     completed === true ? NextResponse.redirect(new URL('/dashboard', request.url))
     : completed === false ? NextResponse.redirect(new URL('/onboarding', request.url))
     : NextResponse.next()
-  return renewIfDue(response, request, session, presented.legacy, checkedAt)
+  return renewIfDue(response, request, session, presented.legacy, checkedAt, me.data?.renew_session === true)
 }
 
 export async function middleware(request: NextRequest) {
@@ -235,7 +260,7 @@ export async function middleware(request: NextRequest) {
     data?.is_approved !== true
       ? NextResponse.redirect(new URL('/pending', request.url))
       : onboardingGate(request, data.onboarding_completed) ?? NextResponse.next()
-  return renewIfDue(response, request, session, presented.legacy, checkedAt)
+  return renewIfDue(response, request, session, presented.legacy, checkedAt, me.data?.renew_session === true)
 }
 
 export const config = {

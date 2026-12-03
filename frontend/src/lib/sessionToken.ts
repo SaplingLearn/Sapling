@@ -98,7 +98,7 @@ async function importKey(): Promise<CryptoKey> {
  * Mint a session for `userId`. At sign-in (no options) it is issued now and
  * its `auth_time` is now. A renewal passes the original `authTime` and the
  * `issuedAt` it must carry (the middleware's backdated time, see
- * `renewedSession`).
+ * `renewIfDue` in middleware.ts).
  */
 export async function signSession(
   userId: string,
@@ -110,8 +110,9 @@ export async function signSession(
   // keeps that true whatever it returns.
   const now = Math.floor((opts?.issuedAt ?? Date.now() / 1000) * 1000) / 1000;
   const authTime = Math.min(opts?.authTime ?? now, now);
-  // `iat` is what server-side revocation (sign-out) and the admin step-up
-  // window compare against (backend services/auth_guard.py). Its milliseconds
+  // `iat` is what server-side revocation (sign-out) compares against, and the
+  // 14-day limit; the admin step-up and the 90-day limit read `auth_time`
+  // (backend services/auth_guard.py). Its milliseconds
   // keep a session minted earlier in a sign-out's own second older than the
   // sign-out (auth_guard.issued_before); `exp` stays whole seconds.
   // `iat_precision: 'ms'` says so: JSON.stringify writes an iat on a whole

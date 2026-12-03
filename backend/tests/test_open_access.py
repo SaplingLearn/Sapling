@@ -233,6 +233,14 @@ class TestMe:
         assert me["is_approved"] is approved  # what the frontend middleware routes on
         assert me["access"] == access
 
+    @pytest.mark.parametrize("variant,renew", [("on", True), ("off", False)])
+    def test_me_says_whether_the_session_may_be_renewed(self, monkeypatch, variant, renew):
+        # The frontend middleware renews a session only when /me says so: the
+        # `session_renewal` flag, per student (its kill switch).
+        monkeypatch.setenv("SAPLING_FLAG_SESSION_RENEWAL", variant)
+        me = self._me(monkeypatch, {"is_approved": True}, is_open=False)
+        assert me["renew_session"] is renew
+
 
 # ── listings ─────────────────────────────────────────────────────────────────
 

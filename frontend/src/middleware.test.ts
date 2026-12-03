@@ -438,13 +438,14 @@ describe('middleware — a live session is renewed (sliding expiry)', () => {
 
   const json = (status: number, body: unknown = {}) =>
     new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
-  const ONBOARDED = { is_approved: true, onboarding_completed: true };
+  // `renew_session`: the backend's `session_renewal` flag, read off /me.
+  const ONBOARDED = { is_approved: true, onboarding_completed: true, renew_session: true };
 
   /** Run the middleware on `path` with a session issued `ageDays` ago from a
    *  sign-in `signedInDaysAgo` ago, /me answering `me`. */
   async function run(
-    { ageDays, signedInDaysAgo = ageDays, me = json(200, ONBOARDED), path = '/dashboard' }:
-    { ageDays: number; signedInDaysAgo?: number; me?: Response; path?: string },
+    { ageDays, signedInDaysAgo = ageDays, me = json(200, ONBOARDED), path = '/dashboard', headers = {} }:
+    { ageDays: number; signedInDaysAgo?: number; me?: Response; path?: string; headers?: Record<string, string> },
   ) {
     vi.resetModules();
     vi.stubEnv('SESSION_SECRET', SECRET);
@@ -457,7 +458,9 @@ describe('middleware — a live session is renewed (sliding expiry)', () => {
       issuedAt: now - ageDays * DAY,
       authTime: now - signedInDaysAgo * DAY,
     });
-    const res = await mw(new NextRequest(`${LOCAL}${path}`, { headers: { cookie: `sapling_session=${token}` } }));
+    const res = await mw(new NextRequest(`${LOCAL}${path}`, {
+      headers: { ...headers, cookie: `sapling_session=${token}` },
+    }));
     const renewed = res.cookies.get('sapling_session');
     return {
       res,
@@ -480,6 +483,33 @@ describe('middleware — a live session is renewed (sliding expiry)', () => {
     expect(maxAge).toBe(SESSION_MAX_AGE);
   });
 
+  it('marks a response that carries a renewed session private, no-store', async () => {
+    const { res } = await run({ ageDays: 2 });
+    expect(res.headers.get('cache-control')).toBe('private, no-store');
+    expect((await run({ ageDays: 0.5 })).res.headers.get('cache-control')).toBeNull();
+  });
+
+  it.each([
+    ['off', { ...ONBOARDED, renew_session: false }],
+    ['absent (an older backend)', { is_approved: true, onboarding_completed: true }],
+  ])('never renews when /me says the flag is %s', async (_label, body) => {
+    const { res, renewed } = await run({ ageDays: 2, me: json(200, body) });
+    expect(res.headers.get('location')).toBeNull();
+    expect(renewed).toBeNull();
+  });
+
+  it.each<Record<string, string>>([
+    { 'next-router-prefetch': '1' },
+    { purpose: 'prefetch' },
+    { 'sec-purpose': 'prefetch;prerender' },
+  ])('never renews on a prefetch (%o)', async (headers) => {
+    expect((await run({ ageDays: 2, headers })).renewed).toBeNull();
+  });
+
+  it('renews on a client-side navigation (an RSC request that is not a prefetch)', async () => {
+    expect((await run({ ageDays: 2, headers: { rsc: '1' } })).renewed?.userId).toBe('user_1');
+  });
+
   it('leaves a session younger than a day alone', async () => {
     expect((await run({ ageDays: 0.5 })).renewed).toBeNull();
   });
@@ -495,10 +525,10 @@ describe('middleware — a live session is renewed (sliding expiry)', () => {
   });
 
   it('renews on the redirects a live session gets (/pending, /onboarding)', async () => {
-    const pending = await run({ ageDays: 2, me: json(200, { is_approved: false }) });
+    const pending = await run({ ageDays: 2, me: json(200, { is_approved: false, renew_session: true }) });
     expect(new URL(pending.res.headers.get('location') ?? '').pathname).toBe('/pending');
     expect(pending.renewed?.userId).toBe('user_1');
-    const onboarding = await run({ ageDays: 2, me: json(200, { is_approved: true, onboarding_completed: false }) });
+    const onboarding = await run({ ageDays: 2, me: json(200, { is_approved: true, onboarding_completed: false, renew_session: true }) });
     expect(new URL(onboarding.res.headers.get('location') ?? '').pathname).toBe('/onboarding');
     expect(onboarding.renewed?.userId).toBe('user_1');
   });
@@ -507,7 +537,7 @@ describe('middleware — a live session is renewed (sliding expiry)', () => {
     const onboarded = await run({ ageDays: 2, path: '/' });
     expect(new URL(onboarded.res.headers.get('location') ?? '').pathname).toBe('/dashboard');
     expect(onboarded.renewed?.userId).toBe('user_1');
-    const unapproved = await run({ ageDays: 2, path: '/', me: json(200, { is_approved: false }) });
+    const unapproved = await run({ ageDays: 2, path: '/', me: json(200, { is_approved: false, renew_session: true }) });
     expect(unapproved.res.headers.get('location')).toBeNull();
     expect(unapproved.renewed?.userId).toBe('user_1');
   });

@@ -159,7 +159,7 @@ class TestRenewedSessions:
         now = time.time()
         assert auth_guard.session_authenticated_at({"iat": now - 60}) == now - 60
 
-    @pytest.mark.parametrize("bad", ["1700000000", True, None, [1]])
+    @pytest.mark.parametrize("bad", ["1700000000", True, None, [1], float("nan"), float("inf")])
     def test_a_malformed_auth_time_is_ignored(self, bad):
         now = time.time()
         assert auth_guard.session_authenticated_at({"iat": now, "auth_time": bad}) == now

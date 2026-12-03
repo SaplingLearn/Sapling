@@ -125,7 +125,11 @@ def session_authenticated_at(payload: dict) -> float:
     `session_tokens.mint_session`, or before the claim) is dated by its `iat`."""
     issued = session_issued_at(payload)
     auth_time = payload.get(AUTH_TIME_CLAIM)
-    if isinstance(auth_time, (int, float)) and not isinstance(auth_time, bool):
+    if (
+        isinstance(auth_time, (int, float))
+        and not isinstance(auth_time, bool)
+        and math.isfinite(auth_time)  # json.loads reads NaN/Infinity; neither dates a sign-in
+    ):
         return min(auth_time, issued)
     return issued
 
