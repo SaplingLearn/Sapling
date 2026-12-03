@@ -53,3 +53,16 @@ matched 1:1.
 4. **migration: sources** — §3.5.
 5. **migration: mastery XP** — `mastery_xp_events` + `users.mastery_xp` (spec §3.6b), RLS (own SELECT,
    service-only writes).
+6. **wipe/bundle/purge** — add every new per-user table (sessions, items, responses, events, source
+   sets, blueprints, `mastery_xp_events`) to `account_wipe`, `account_bundle` (recompute
+   `users.mastery_xp` on import like `total_xp`), purge; update their tests.
+7. **types package** — `services/quiz_v2/types/` one module per type (26): Pydantic payload, key,
+   answer models + `validate(item)` + `answered(answer)`. Unit tests per type.
+8. **parsers** — `services/quiz_v2/parse.py`: numbers, units, text normalisation (import the shared
+   helpers, don't copy). Tests.
+9. **deterministic graders** — `services/quiz_v2/grading/` per type, returning `{credit, outcome,
+   parts, feedback}` per spec §4/§5.1. Table-driven tests: correct / partial / wrong / garbage.
+10. **AI grading adapter** — `services/quiz_v2/grading/ai.py` over the loop's `agents/grader.py`
+    (second opinion, `grade_checkpoint`), v2 rubrics, cache, timeout/low confidence → ungraded.
+    Tests incl. timeout → ungraded and checkpoint recovery.
+11. **amendments Q1–Q2** — `part_of` and `near` flags in `learning/evidence.py::evidence_weight`; tests.
