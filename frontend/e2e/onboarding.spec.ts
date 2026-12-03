@@ -5,7 +5,7 @@
  * `/onboarding` renders BARE — its route sits outside `(shell)`, so it has no
  * ShellFrame, no nav and no `<main>` padding to inherit — and it is the first
  * thing a newly approved student sees. Since #800 the funnel is the Claude
- * Design flow: an intro, then nine screens over six chapters.
+ * Design flow: an intro, then ten screens over seven chapters.
  *
  * Since the 2026-11-12 onboarding decisions it is also a gate: sign in first
  * (no guest onboarding), and onboarding is enforced. The middleware (and the
@@ -64,24 +64,46 @@ test("the onboarding funnel renders for an un-onboarded user, with Back and Sign
     // Advancing reaches the birthday screen: the cheapest proof the step
     // machine drives the frame.
     await next.click();
-    await expect(page.getByTestId("onboarding-dob-month")).toBeVisible();
+    const birthday = page.getByTestId("onboarding-dob");
+    await expect(birthday).toBeVisible();
+    await expect(birthday).toHaveText("Select your birthday");
 
     // A birthday under 13 is asked about before anything is blocked, so a
     // slipped year is put right on the spot.
-    const pick = async (field: string, value: string) => {
-      await page.getByTestId(`onboarding-dob-${field}`).click();
-      await page.getByTestId(`onboarding-dob-${field}-${value}`).click();
-    };
-    await pick("month", "1");
-    await pick("day", "1");
-    await pick("year", String(new Date().getFullYear() - 10));
+    // The date is picked in a calendar: the field opens it, the year and the
+    // month come from their lists, the day is clicked in the grid.
+    const dob = (part: string) => page.getByTestId(`onboarding-dob-${part}`);
+    const slipped = new Date().getFullYear() - 10;
+    await birthday.click();
+    await expect(dob("calendar")).toBeVisible();
+    await dob("year").click();
+    await dob(`year-${slipped}`).click();
+    await dob("month").click();
+    await dob("month-1").click();
+    await dob("day-1").click();
     await expect(page.getByTestId("onboarding-under13-confirm")).toBeVisible();
     await expect(next).toBeDisabled();
     await page.getByTestId("onboarding-under13-change").click();
     await expect(page.getByTestId("onboarding-under13-confirm")).toHaveCount(0);
     await expect(page.getByTestId("onboarding-blocked")).toHaveCount(0);
-    await pick("year", "2000");
+    // The field is empty again and has focus; its calendar reopens on the
+    // month and year that were picked, with nothing chosen.
+    await expect(birthday).toBeFocused();
+    await expect(birthday).toHaveText("Select your birthday");
+    await expect(next).toBeDisabled();
+    await birthday.click();
+    await expect(dob("month")).toContainText("January");
+    await expect(dob("year")).toContainText(String(slipped));
+    await expect(dob("calendar").locator('[aria-selected="true"]')).toHaveCount(0);
+    await dob("year").click();
+    await dob("year-2000").click();
+    await dob("day-1").click();
+    await expect(dob("calendar")).toHaveCount(0);
+    await expect(birthday).toHaveText("January 1, 2000");
     await expect(next).toBeEnabled();
+    // Why the birthday is asked for, with the published Privacy Policy a new tab away.
+    await expect(page.getByTestId("onboarding-dob-privacy")).toHaveAttribute("href", "/privacy");
+    await expect(page.getByTestId("onboarding-dob-privacy")).toHaveAttribute("target", "_blank");
 
     // Back is a real, visible button, reachable from the keyboard, and
     // returns to the name screen with the answer kept.

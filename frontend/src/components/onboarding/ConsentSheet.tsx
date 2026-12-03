@@ -3,12 +3,12 @@
 /**
  * What connecting an account means, before the student chooses it. Choosing
  * records the choice only: the account connects after the profile is saved.
- * A modal sheet: focus moves in, Tab stays inside, Esc or the backdrop
- * closes it, and focus goes back to the button that opened it (the shared
- * overlay behaviour from components/Dialog).
+ * The app's Dialog: focus moves in, Tab stays inside, Esc or the backdrop
+ * closes it, and focus goes back to the button that opened it.
  */
-import React from "react";
-import { useOverlayBehaviour } from "@/components/Dialog";
+import React, { useRef } from "react";
+import Dialog from "@/components/Dialog";
+import { Button } from "@/components/ui";
 import type { Connection } from "./flow";
 
 export function ConsentSheet({ connection, onConfirm, onClose }: {
@@ -16,37 +16,27 @@ export function ConsentSheet({ connection, onConfirm, onClose }: {
   onConfirm: () => void;
   onClose: () => void;
 }) {
-  const { panelRef, onKeyDown } = useOverlayBehaviour({ open: true, onClose });
+  const goRef = useRef<HTMLButtonElement>(null);
   return (
-    <div className="ob-sheet-backdrop" onClick={onClose} onKeyDown={onKeyDown}>
-      <div
-        ref={panelRef}
-        className="ob-sheet"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="ob-consent-title"
-        data-testid="onboarding-consent"
-        onClick={e => e.stopPropagation()}
-      >
-        <div className="ob-sheet-grip" aria-hidden="true" />
-        <h2 id="ob-consent-title" className="ob-sheet-title">Connect {connection.name}</h2>
-        <dl className="ob-sheet-rows">
+    <Dialog open onClose={onClose} size="sm" title={`Connect ${connection.name}`} showCloseButton={false} initialFocusRef={goRef}>
+      <div data-testid="onboarding-consent" className="flex flex-col gap-5">
+        <dl className="m-0 flex flex-col gap-2.5 text-base leading-normal text-text-dim">
           {(connection.consent ?? []).map(([label, text]) => (
-            <div key={label} className="ob-sheet-row">
-              <dt>{label}</dt>
-              <dd>{text}</dd>
+            <div key={label} className="flex gap-3">
+              <dt className="min-w-14 text-sm font-semibold leading-[1.75] text-accent">{label}</dt>
+              <dd className="m-0">{text}</dd>
             </div>
           ))}
         </dl>
-        <div className="ob-sheet-actions">
-          <button data-testid="onboarding-consent-continue" className="ob-sheet-go" onClick={onConfirm}>
-            Connect after setup
-          </button>
-          <button data-testid="onboarding-consent-cancel" className="ob-sheet-cancel" onClick={onClose}>
+        <div className="flex flex-wrap justify-end gap-2">
+          <Button data-testid="onboarding-consent-cancel" onClick={onClose}>
             Not now
-          </button>
+          </Button>
+          <Button ref={goRef} variant="primary" data-testid="onboarding-consent-continue" onClick={onConfirm}>
+            Connect after setup
+          </Button>
         </div>
       </div>
-    </div>
+    </Dialog>
   );
 }
