@@ -273,6 +273,22 @@ REGISTRY: dict[str, FlagDef] = {f.key: f for f in (
             "until the owner has reviewed the copy in "
             "services/crisis_support_copy.py (checklist: "
             "docs/safety/crisis-support.md).", False),
+    # A class's shared RAG pool is keyed on the bare course code, so it spans
+    # every term the course has run. On: after the similarity floor,
+    # services/rag_service.py asks `chunk_term_affinity()`
+    # (20261203094242_chunk_term_affinity.sql) how each candidate relates to
+    # the reader's own term and serves the reader's term, their own material
+    # and catalog text first; other terms' rows only fill what is left. A
+    # preference, never a filter: `match_course_chunks` still decides what a
+    # reader may see, and a failed affinity read leaves the order as it was.
+    # Per user (resolved for the reader), so role rules and rollouts apply.
+    # Off = one RPC per retrieval, exactly as before. Server-only. Kill
+    # switch: SAPLING_FLAG_RAG_TERM_PREFERENCE=off.
+    FlagDef("rag_term_preference", ("off", "on"),
+            "Tutor and quiz retrieval prefer course material from the "
+            "student's own term: chunks sourced only from another term of the "
+            "same course rank after same-term, own and catalog chunks. Nothing "
+            "is hidden.", False),
 )}
 
 STEPS = ("env_override", "fail_closed", "user", "role", "rollout", "default")

@@ -148,9 +148,23 @@ AUTHENTICATED_COLUMN_GRANTS: dict[tuple[str, str], frozenset[str]] = {
     ("user_achievements", "UPDATE"): frozenset({"is_featured"}),
 }
 
-# Public functions authenticated may execute (step 2c). Both SECURITY INVOKER,
-# so RLS on course_chunks / graph_nodes still applies inside them.
-AUTHENTICATED_RPCS = frozenset({"match_course_chunks", "apply_mastery_delta"})
+# Public functions authenticated may execute (step 2c). SECURITY INVOKER, so
+# RLS on course_chunks / graph_nodes still applies inside them, except the
+# ones named in AUTHENTICATED_DEFINER_RPCS.
+AUTHENTICATED_RPCS = frozenset({
+    "match_course_chunks", "apply_mastery_delta", "chunk_term_affinity",
+})
+
+# The authenticated RPCS that are SECURITY DEFINER on purpose, i.e. that read
+# past RLS. Each must be safe for a student to call directly with any
+# arguments; say why here.
+#   chunk_term_affinity (20261203094242): must read classmates' `documents`
+#   rows (hidden by documents_select_own) to learn a chunk's source term. It
+#   returns one small integer for EVERY chunk id the caller passed, whether
+#   or not the chunk exists or is readable, answers for the JWT's user only,
+#   and is non-zero only for a shared chunk in the reader's school
+#   (test_chunk_term_affinity_db.py).
+AUTHENTICATED_DEFINER_RPCS = frozenset({"chunk_term_affinity"})
 
 
 def test_anon_holds_no_table_privileges(db_conn):
@@ -366,6 +380,7 @@ BACKEND_RPCS = frozenset({
     "apply_mastery_delta",           # services/graph_service.py
     "canopy_active_users",           # previous image, routes/internal_metrics.py
     "canopy_metrics",                # routes/internal_metrics.py (METRICS_RPC)
+    "chunk_term_affinity",           # services/rag_service.py (rag_term_preference, 20261203094242)
     "claim_accounts_for_purge",      # services/account_purge_sweeper.py (20261114192918)
     "claim_documents_for_indexing",  # services/index_sweeper.py
     "claim_jobs",                    # services/jobs.py (#116)
@@ -456,7 +471,8 @@ def test_backend_rpc_list_matches_the_call_sites():
 
 def test_anon_and_authenticated_execute_only_the_planned_public_functions(db_conn):
     # anon: nothing. authenticated: exactly AUTHENTICATED_RPCS (step 2c), which
-    # are SECURITY INVOKER so table RLS still applies inside them.
+    # are SECURITY INVOKER so table RLS still applies inside them, apart from
+    # the reviewed AUTHENTICATED_DEFINER_RPCS.
     roles = _existing_roles(db_conn, UNPRIVILEGED)
     assert roles, "local stack has no anon/authenticated roles; is this Supabase?"
     rows = db_conn.execute(_OWN_ROUTINES, ("public",)).fetchall()
@@ -481,14 +497,28 @@ def test_anon_and_authenticated_execute_only_the_planned_public_functions(db_con
         got = {name for role, name, _ in held if role == "authenticated"}
         assert got == AUTHENTICATED_RPCS, f"authenticated RPC grants: {sorted(got)}"
         definer = db_conn.execute(
-            "SELECT proname FROM pg_proc WHERE pronamespace = 'public'::regnamespace "
+            "SELECT proname, coalesce(proconfig, '{}') AS cfg FROM pg_proc "
+            "WHERE pronamespace = 'public'::regnamespace "
             "AND proname = ANY(%s) AND prosecdef",
             (sorted(AUTHENTICATED_RPCS),),
         ).fetchall()
-        assert not definer, (
-            f"{[r['proname'] for r in definer]} became SECURITY DEFINER: as an "
-            "authenticated RPC it would read past RLS"
+        unplanned = sorted({r["proname"] for r in definer} - AUTHENTICATED_DEFINER_RPCS)
+        assert not unplanned, (
+            f"{unplanned} became SECURITY DEFINER: as an authenticated RPC it "
+            "would read past RLS (a deliberate one goes in AUTHENTICATED_DEFINER_RPCS)"
         )
+        missing = sorted(AUTHENTICATED_DEFINER_RPCS - {r["proname"] for r in definer})
+        assert not missing, (
+            f"{missing} is no longer SECURITY DEFINER: under a student's token it "
+            "would read only what RLS shows that student"
+        )
+        # A definer function resolves names as its owner: an unpinned
+        # search_path lets the caller's schema shadow what it reads.
+        unpinned = sorted(
+            r["proname"] for r in definer
+            if not any(c.replace(" ", "") in ('search_path=""', "search_path=") for c in r["cfg"])
+        )
+        assert not unpinned, f"SECURITY DEFINER without SET search_path = '': {unpinned}"
 
 
 def test_service_role_can_execute_every_backend_rpc(db_conn):
