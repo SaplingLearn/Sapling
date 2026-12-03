@@ -26,6 +26,7 @@ from pydantic import (
 
 from learning.params import (
     CHANNELS,
+    EVIDENCE_MIN_PARTS,
     GRADER_LOW_CONFIDENCE,
     LADDER_MAX_RUNG,
     PROPAGATION_CHANNEL,
@@ -35,6 +36,7 @@ from learning.params import (
     STRONG_CHANNELS,
     NEAR_CREDIT_MIN,
     STUDENT_CONFIDENCE_LEVELS,
+    SURFACE_TYPE_MAX_CHARS,
     WEIGHT_ASSISTED,
     WEIGHT_LOW_CONFIDENCE,
     WEIGHT_MULTI_CONCEPT,
@@ -192,7 +194,7 @@ class Evidence(BaseModel):
     # observation rather than five. None (the default) is an item with no
     # parts, and dumps nothing, so every evidence row written before A156 —
     # and every one the loop writes now — has the dict it always had.
-    part_of: int | None = Field(default=None, ge=2)
+    part_of: int | None = Field(default=None, ge=EVIDENCE_MIN_PARTS)
     # Spec §13 A157 (quiz v2 §8.2): a structured answer at or above
     # NEAR_CREDIT_MIN but short of full marks. Counted as a CORRECT
     # observation at half weight: treating "one adjacent swap" as a miss
@@ -204,7 +206,7 @@ class Evidence(BaseModel):
     # plaintext columns on node_mastery_events so the per-type item statistics
     # (A131) and the format profile keep working after the item's own row is
     # gone. NULL on every row the loop writes, so nothing it journals changed.
-    surface_type: str | None = Field(default=None, max_length=40)
+    surface_type: str | None = Field(default=None, max_length=SURFACE_TYPE_MAX_CHARS)
     part_index: int | None = Field(default=None, ge=0)
     # Spec §13 A164 (quiz v2 §5.2, §19.4 Q9): the written answer quotes a run
     # of text the student was SHOWN for this item. Still graded and still

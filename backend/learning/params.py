@@ -65,6 +65,14 @@ WEIGHT_NEAR = 0.5
 # † The credit a structured answer needs before `near` applies. The quiz's
 # graders read it from here so the flag and the threshold cannot drift apart.
 NEAR_CREDIT_MIN = 0.8
+# † spec §13 A156: an item with fewer than this many parts has no parts, so
+# `part_of` would multiply by 1 — a flag that says nothing is a flag that
+# will be set by mistake.
+EVIDENCE_MIN_PARTS = 2
+# † spec §13 A158: the longest quiz v2 type key the journal's `surface_type`
+# accepts. A bound, not a meaning: the column is text and the real list lives
+# in services/quiz_v2/catalog.py, which grows with the product.
+SURFACE_TYPE_MAX_CHARS = 40
 S_IDK = 0.02
 
 # Per-channel guess/slip (KT-IDEM). `idk` is NOT a row: it is the idk=True
