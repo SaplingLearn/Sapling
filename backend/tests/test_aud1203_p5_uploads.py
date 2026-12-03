@@ -244,7 +244,6 @@ def _on_event_loop() -> bool:
     return True
 
 
-@pytest.mark.xfail(strict=True, reason="AUD-P5-08: /api/extract/pdf runs pypdf and the OCR fallback on the event loop")
 @pytest.mark.parametrize("query", ["", "?force_ocr=true"], ids=["native", "ocr"])
 def test_aud_p5_08_extract_pdf_parses_off_the_event_loop(query):
     """One slow PDF must cost one request, not every request the process is
@@ -270,7 +269,6 @@ def test_aud_p5_08_extract_pdf_parses_off_the_event_loop(query):
     assert seen == [False]
 
 
-@pytest.mark.xfail(strict=True, reason="AUD-P5-08: /api/extract/image runs OCR on the event loop")
 def test_aud_p5_08_extract_image_parses_off_the_event_loop():
     from unittest.mock import patch
 
@@ -410,7 +408,6 @@ def test_aud_p5_10_control_a_small_stream_passes_the_preflight():
     check_pdf_streams(_pdf_with_content(_PDF_PATH_OP * 100))
 
 
-@pytest.mark.xfail(strict=True, reason="AUD-P5-10: pdf_safety._flate exits only on an empty unconsumed_tail, so it loops for ever on a runtime that keeps one after the stream's end (CPython 3.13.11)")
 def test_aud_p5_10_the_inflate_loop_stops_when_the_stream_has_ended(monkeypatch):
     from services import pdf_safety
 
@@ -443,9 +440,6 @@ def test_aud_p5_10_the_inflate_loop_stops_when_the_stream_has_ended(monkeypatch)
     assert b"".join(pdf_safety._flate(iter([b"compressed"]))) == b"x" * 16
 
 
-@pytest.mark.xfail(
-    condition=_runtime_keeps_the_tail_after_the_stream_ends(), strict=True,
-    reason="AUD-P5-10: this interpreter keeps unconsumed_tail after the stream's end, so check_pdf_streams never returns for a 7 KB PDF whose stream inflates to 2 MB (not the case on 3.13.18 or 3.14)")
 def test_aud_p5_10_the_preflight_returns_for_a_two_megabyte_stream():
     import os
     import subprocess

@@ -1,5 +1,8 @@
+import asyncio
 import logging
 import os
+import threading
+from typing import Any, Callable, TypeVar
 
 from fastapi import APIRouter, File, HTTPException, Query, Request, UploadFile
 from starlette.concurrency import run_in_threadpool
@@ -19,6 +22,8 @@ from services.request_context import current_request_id
 from services.upload_validation import PDF, sniff_image, sniff_type
 
 logger = logging.getLogger(__name__)
+
+_T = TypeVar("_T")
 
 router = APIRouter()
 
@@ -77,6 +82,61 @@ def _ocr_unavailable_error(detail: str) -> HTTPException:
     )
     return HTTPException(status_code=503, detail=OCR_UNAVAILABLE_DETAIL)
 
+#: AUD-P5-08: how many extract parses one process runs at once. A parse runs on
+#: a worker thread, and a thread cannot be killed, so a slow file holds its
+#: thread until the parse ends. The cap keeps slow files from filling the pool
+#: the upload routes share (asyncio's default executor); past it the answer is
+#: 503 at once, before any thread is taken.
+MAX_CONCURRENT_PARSES = 4
+PARSE_BUSY_RETRY_SECONDS = 5
+PARSE_BUSY_DETAIL = "Text scanning is busy right now. Try again in a few seconds."
+
+_parse_slots = threading.BoundedSemaphore(MAX_CONCURRENT_PARSES)
+
+
+async def _parse_off_loop(fn: Callable[..., _T], *args: Any, **kwargs: Any) -> _T:
+    """Run one blocking parse on a worker thread, inside the concurrency cap.
+
+    The handlers are ``async def``: pypdf and OCR called inline hold the event
+    loop, and every other request with it, for the whole parse (AUD-P5-08).
+
+    The slot is given back when the THREAD ends, not when the request does: a
+    client that disconnects mid-parse leaves the thread running, and that
+    thread still counts. A request cancelled before its thread started gives
+    the slot back itself, and the thread then does nothing."""
+    if not _parse_slots.acquire(blocking=False):
+        raise HTTPException(
+            status_code=503,
+            detail=PARSE_BUSY_DETAIL,
+            headers={"Retry-After": str(PARSE_BUSY_RETRY_SECONDS)},
+        )
+    lock = threading.Lock()
+    state = {"phase": "waiting"}  # waiting -> running | abandoned
+
+    def _run() -> _T:
+        with lock:
+            if state["phase"] == "abandoned":
+                # nobody is waiting for this result, and the slot is already back
+                raise RuntimeError("extract parse abandoned before it started")
+            state["phase"] = "running"
+        try:
+            return fn(*args, **kwargs)
+        finally:
+            _parse_slots.release()
+
+    try:
+        return await asyncio.to_thread(_run)
+    except BaseException:
+        # Cancelled, or the executor refused the work, before the thread
+        # started: nothing else will give the slot back. Once the thread is
+        # running this is a no-op and the thread's own `finally` releases.
+        with lock:
+            if state["phase"] == "waiting":
+                state["phase"] = "abandoned"
+                _parse_slots.release()
+        raise
+
+
 ALLOWED_IMAGE_TYPES = {"image/png", "image/jpeg", "image/jpg", "image/webp"}
 ALLOWED_PDF_TYPES = {"application/pdf"}
 
@@ -95,26 +155,10 @@ def extraction_health():
     }
 
 
-@router.post("/pdf")
-async def extract_pdf(
-    request: Request,
-    file: UploadFile = File(...),
-    force_ocr: bool = Query(False),
-    max_pages: int = Query(25, ge=1, le=200),
-    lang: str = Query("eng"),
-):
-    # #182: 401 unauthenticated, 429 rate-limited. Off the loop (#117): the
-    # session check can read the account and the limiter can be a DB call.
-    await run_in_threadpool(_enforce_ocr_limits, request)
-    lang = _checked_lang(lang)
-    if file.content_type not in ALLOWED_PDF_TYPES:
-        raise HTTPException(status_code=400, detail="Only PDF files are supported")
-    pdf_bytes = await read_within_limit(file, MAX_OCR_BYTES)  # 413 if oversize (#182)
-    if not pdf_bytes:
-        raise HTTPException(status_code=400, detail="Empty file")
-    if sniff_type(pdf_bytes) != PDF:  # the bytes, not the declared type
-        raise HTTPException(status_code=400, detail="Only PDF files are supported")
-
+def _parse_pdf(pdf_bytes: bytes, *, force_ocr: bool, max_pages: int, lang: str):
+    """The blocking half of ``extract_pdf``: native text, then the OCR
+    fallback. Runs on a worker thread (the request's context is copied, so
+    the request id still reaches the log lines)."""
     warnings = []
     text = ""
     page_count = 0
@@ -148,6 +192,34 @@ async def extract_pdf(
             logger.exception("PDF OCR failed [request_id=%s]", current_request_id())
             raise HTTPException(status_code=500, detail=PDF_OCR_FAILED_DETAIL)
 
+    return text, page_count, method, warnings
+
+
+@router.post("/pdf")
+async def extract_pdf(
+    request: Request,
+    file: UploadFile = File(...),
+    force_ocr: bool = Query(False),
+    max_pages: int = Query(25, ge=1, le=200),
+    lang: str = Query("eng"),
+):
+    # #182: 401 unauthenticated, 429 rate-limited. Off the loop (#117): the
+    # session check can read the account and the limiter can be a DB call.
+    await run_in_threadpool(_enforce_ocr_limits, request)
+    lang = _checked_lang(lang)
+    if file.content_type not in ALLOWED_PDF_TYPES:
+        raise HTTPException(status_code=400, detail="Only PDF files are supported")
+    pdf_bytes = await read_within_limit(file, MAX_OCR_BYTES)  # 413 if oversize (#182)
+    if not pdf_bytes:
+        raise HTTPException(status_code=400, detail="Empty file")
+    if sniff_type(pdf_bytes) != PDF:  # the bytes, not the declared type
+        raise HTTPException(status_code=400, detail="Only PDF files are supported")
+
+    # AUD-P5-08: both parses run off the event loop, as one unit of work.
+    text, page_count, method, warnings = await _parse_off_loop(
+        _parse_pdf, pdf_bytes, force_ocr=force_ocr, max_pages=max_pages, lang=lang
+    )
+
     return {
         "source_type": "pdf",
         "method": method,
@@ -176,7 +248,8 @@ async def extract_image(
         raise HTTPException(status_code=400, detail="Only PNG/JPG/WEBP images are supported")
 
     try:
-        text = extract_text_from_image_bytes(image_bytes, lang=lang)
+        # AUD-P5-08: OCR runs off the event loop.
+        text = await _parse_off_loop(extract_text_from_image_bytes, image_bytes, lang=lang)
         return {
             "source_type": "image",
             "method": "image_ocr",
@@ -184,6 +257,8 @@ async def extract_image(
             "warnings": [] if text else ["No text found in image"],
             "metadata": {"filename": file.filename},
         }
+    except HTTPException:
+        raise  # the busy answer from _parse_off_loop
     except ImageTooLarge:
         raise HTTPException(status_code=413, detail=IMAGE_TOO_LARGE_DETAIL) from None
     except RuntimeError as e:
