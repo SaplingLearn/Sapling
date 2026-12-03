@@ -633,8 +633,9 @@ def add_course(
     the caller is enrolling into (the active tab in the Courses & Semesters hub).
     When given and resolvable it picks that term's offering, so the course shows
     up under the tab the user was viewing instead of being silently dropped into
-    the date-derived current term. When omitted/unresolvable it falls back to the
-    current term.
+    the date-derived current term. Omitted, it is the term new enrollments
+    default to (``academics.onboarding_term``); a label that names no term is
+    an error, never a silent fallback.
 
     Single return contract: ``{course_id, already_existed, ...}`` —
     ``already_existed=True`` carries ``term`` (the label the course is already
@@ -650,6 +651,8 @@ def add_course(
         return {"course_id": course_id, "error": "Course not found in catalog"}
 
     from services.academics import (
+        latest_term_offering,
+        onboarding_term,
         resolve_offering,
         user_offering_ids_for_course,
         term_for_offering,
@@ -661,16 +664,30 @@ def add_course(
     # rejected instead of silently creating a second enrollment.)
     existing_offerings = user_offering_ids_for_course(user_id, course_id)
     if existing_offerings:
-        existing_term = term_for_offering(existing_offerings[0]) or {}
+        existing_term = term_for_offering(
+            latest_term_offering(existing_offerings) or existing_offerings[0]
+        ) or {}
         return {
             "course_id": course_id,
             "already_existed": True,
             "term": existing_term.get("label", ""),
         }
 
-    # Resolve the requested semester label → term id. An unknown label yields
-    # None, which resolve_offering treats as "current term".
-    term_id = term_id_for_label(term) if term else None
+    # Resolve the requested semester label → term id. A label that names no
+    # term is refused: it used to fall through to the current term, so a client
+    # asking for a semester that was not seeded yet got a success and an
+    # enrollment filed under a different one.
+    if term:
+        term_id = term_id_for_label(term)
+        if not term_id:
+            return {"course_id": course_id, "error": "Unknown semester"}
+    else:
+        # No term named: the one a student signing up today would enroll into
+        # (the current term, or the upcoming one once the current has ended),
+        # the same answer onboarding uses and GET /api/semesters reports as
+        # `enroll_term_id`.
+        enroll = onboarding_term()
+        term_id = enroll["id"] if enroll else None
     offering_id = resolve_offering(course_id, term_id=term_id, create=True)
     if not offering_id:
         return {"course_id": course_id, "error": "No term available to enroll into"}

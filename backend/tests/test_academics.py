@@ -497,9 +497,17 @@ def test_semesters_route_exposes_server_current_term():
     from fastapi.testclient import TestClient
     from main import app
     with patch("routes.academics.list_terms", return_value=[{"id": "spring-2026"}]), \
-         patch("routes.academics.current_term", return_value={"id": "spring-2026"}):
+         patch("routes.academics.current_term", return_value={"id": "spring-2026"}), \
+         patch("routes.academics.onboarding_term", return_value={"id": "fall-2026"}), \
+         patch("routes.academics.check_term_cover", return_value=200):
         body = TestClient(app).get("/api/semesters").json()
-    assert body == {"semesters": [{"id": "spring-2026"}], "current_term_id": "spring-2026"}
+    assert body == {
+        "semesters": [{"id": "spring-2026"}],
+        "current_term_id": "spring-2026",
+        # The term a course added now lands in: the upcoming one once the
+        # current term has ended (academics.onboarding_term).
+        "enroll_term_id": "fall-2026",
+    }
 
 
 def test_semesters_route_current_term_null_when_unseeded():

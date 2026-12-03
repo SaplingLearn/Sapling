@@ -36,6 +36,72 @@ logger = logging.getLogger(__name__)
 _OFFERING_SCAN_LIMIT = 200
 
 
+#: Which offering of (course, term) is "the class" when the catalog holds
+#: several. A term's offerings are the sectionless row ('' sorts first) the
+#: app creates on demand plus, once the offerings sync has run for the term
+#: (scripts/sync_offerings.py), one row per registrar section. Enrollments and
+#: everything keyed on them (class stats, uploads, sessions) must converge on
+#: ONE row per (course, term), or classmates split across lecture and lab
+#: sections; the sync guarantees the sectionless row exists and this order
+#: picks it. A term synced before that guarantee (Fall 2026 on staging, where
+#: a section row replaced the sectionless one) keeps resolving to its oldest
+#: row, as it always has.
+_CLASS_OFFERING_ORDER = "section.asc,created_at.asc"
+
+#: Warn when the last seeded term ends within this many days (or has ended):
+#: `terms` is reference data only a migration writes, and running off its end
+#: files every new enrollment under the term that just finished, silently.
+TERM_COVER_WARN_DAYS = 120
+#: The one day this process last checked, and its answer: the check is one
+#: read (and at most one warning) per process per day, however often asked.
+_term_cover_checked: dict[str, int | None] = {}
+
+
+def check_term_cover(today: date | None = None) -> int | None:
+    """Days of seeded term cover left after ``today`` (negative: already past
+    the last term), or None when it cannot be told. Logs a WARNING, once per
+    process per day, when that is under :data:`TERM_COVER_WARN_DAYS`. Never
+    raises: this is an early warning, not a gate."""
+    d = today or date.today()
+    day = d.isoformat()
+    if day in _term_cover_checked:
+        return _term_cover_checked[day]
+    try:
+        last = table("terms").select("id,end_date", order="end_date.desc", limit=1)
+        left = (date.fromisoformat(str(last[0]["end_date"])[:10]) - d).days if last else None
+    except (httpx.HTTPError, RuntimeError, KeyError, TypeError, ValueError):
+        logger.debug("term cover check failed", exc_info=True)
+        return None  # not remembered: the next call asks again
+    _term_cover_checked.clear()
+    _term_cover_checked[day] = left
+    if left is not None and left < TERM_COVER_WARN_DAYS:
+        logger.warning(
+            "terms: the last seeded term (%s) %s; add the next terms in a migration "
+            "(see 20261203094239_terms_through_spring_2028.sql) or new enrollments "
+            "will be filed under it",
+            last[0].get("id"),
+            f"ended {-left} day(s) ago" if left < 0 else f"ends in {left} day(s)",
+        )
+    return left
+
+
+def _term_sort_key(offering_id: str) -> int:
+    t = term_for_offering(offering_id) or {}
+    try:
+        return int(t.get("sort_key") or 0)
+    except (TypeError, ValueError):
+        return 0
+
+
+def latest_term_offering(offering_ids: list[str]) -> str | None:
+    """Of several offerings (a course a student holds in more than one term),
+    the one in the LATEST term. PostgREST returns them in no particular order,
+    so "the first" is not an answer."""
+    if not offering_ids:
+        return None
+    return max(offering_ids, key=_term_sort_key)
+
+
 def current_term(today: date | None = None) -> dict | None:
     """The current term row, or None if no terms are seeded.
 
@@ -211,7 +277,7 @@ def resolve_offering(
         rows = table("course_offerings").select(
             "id",
             filters={"course_id": f"eq.{course_id}", "term_id": f"eq.{term_id}"},
-            order="created_at.asc",
+            order=_CLASS_OFFERING_ORDER,
             limit=1,
         )
         if rows:
@@ -237,7 +303,7 @@ def resolve_offering(
             rows = table("course_offerings").select(
                 "id",
                 filters={"course_id": f"eq.{course_id}", "term_id": f"eq.{term_id}"},
-                order="created_at.asc",
+                order=_CLASS_OFFERING_ORDER,
                 limit=1,
             )
             if rows:
@@ -482,6 +548,7 @@ def clear_academics_caches() -> None:
     cached mappings are immutable."""
     offering_course_id.cache_clear()
     _term_for_offering_cached.cache_clear()
+    _term_cover_checked.clear()
 
 
 def user_enrollment_ids(user_id: str) -> list[dict]:
@@ -611,7 +678,7 @@ def enrollment_id_for(user_id: str, course_id: str, *, create: bool = False) -> 
     """Resolve (user, abstract course) → the user's current-term enrollment id.
 
     Prefer the user's enrollment in the course's current-term offering, else
-    their only offering of the course. With ``create=True``, ensure an offering
+    the one in the latest term they hold the course in. With ``create=True``, ensure an offering
     (current term) and an enrollment row exist so a write never silently drops.
     """
     if not user_id or not course_id:
@@ -619,7 +686,7 @@ def enrollment_id_for(user_id: str, course_id: str, *, create: bool = False) -> 
 
     offering_ids = user_offering_ids_for_course(user_id, course_id)
     if offering_ids:
-        chosen = offering_ids[0]
+        chosen = latest_term_offering(offering_ids) or offering_ids[0]
         cur = current_term()
         cur_id = cur["id"] if cur else None
         if cur_id:
