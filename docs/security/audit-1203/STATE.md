@@ -16,7 +16,7 @@ before doing anything else. The brief is `PROMPT.md` (Trov handoff #43).
 | 0 setup | done | this file, PROMPT.md |
 | 1 PostgREST filter sweep | done | phase-1-postgrest-filters.md, backend/tests/test_aud1203_p1_postgrest_filters.py |
 | 2 auth and session | done | phase-2-auth-session.md, backend/tests/test_aud1203_p2_auth_session.py |
-| 3 isolation map | not started | phase-3-isolation-map.md |
+| 3 isolation map | done | phase-3-isolation-map.md, backend/tests/test_aud1203_p3_isolation.py |
 | 4 confirm on the range | not started | phase-4-range.md |
 | 5 uploads and parsers | not started | phase-5-uploads-parsers.md |
 | 6 Clov prompt injection | not started | phase-6-clov-injection.md |
@@ -24,10 +24,19 @@ before doing anything else. The brief is `PROMPT.md` (Trov handoff #43).
 
 ## What's next
 
-Phase 3 (isolation map, code only). Two leads handed over from phase 2: the
-browser-held realtime JWT is a `role=authenticated` credential at PostgREST
-(suspect P2-S6), and `app_auth.chunk_in_reader_school` trusts `p_reader`
-whenever `app_auth.uid()` is NULL, which it is for that token.
+Phase 4 (confirm on the range). Boot it, run the matrix, then work the suspect
+list from the top of "From phase 3" down: those are ordered by expected
+severity. Three things phase 3 learned that change how phase 4 must test:
+
+- The range runs `db_user_scope=enforce`, production runs `off`. Run the
+  cross-user probes (P3-S10 and the matrix) a second time with
+  `SAPLING_FLAG_DB_USER_SCOPE=off make sec-up`, or an IDOR that only RLS stops
+  will look fixed.
+- Function mode never embeds (`rag_service._require_real_mode`), so no HTTP
+  request on the range ever reaches `match_course_chunks`. Every RAG suspect
+  is confirmed at the RPC with SQL and a synthetic vector.
+- The range seals with `ENCRYPTION_WRITE_V2=on` (`scripts/e2e-up.sh:355`),
+  production with v1. AUD-P3-07 needs a v1 value to show (P3-S2 says how).
 
 ## Decisions (made for the owner while they slept)
 
@@ -77,6 +86,36 @@ whenever `app_auth.uid()` is NULL, which it is for that token.
     state cookie is set there, while the documented `GOOGLE_REDIRECT_URI` is
     on the API host. Checking it needs a deployed environment, which this run
     never touches. It is a note under AUD-P2-02 for the owner.
+
+12. **Phase 4 should test under both scope modes.** The range's `enforce` is
+    stronger than production's `off`. Phase 3 read the code as production
+    runs it (service role everywhere).
+13. **Phase 3 used three sub-agents** (two halves of the IDOR hunt, and agent
+    tools + self-export) with fresh context, about 1.0M tokens between them.
+    Every finding they reported was re-read against the code before it was
+    written down. Two of theirs became findings (AUD-P3-06, AUD-P3-07); one
+    of mine was killed by their trace (tutor start-session does check
+    enrolment).
+14. **Two severity calls.** AUD-P3-03 (account deletion leaves shared
+    uploads in classmates' retrieval) is filed medium although it needs no
+    attacker: it is an erasure promise that fails for as long as the
+    default-off `account_purge` flag stays off. AUD-P3-07 (the export
+    decrypts foreign v1 ciphertext) is filed medium although no API path
+    hands a student someone else's ciphertext: production had RLS off on 35
+    tables reachable with the anon key until 2026-11-08, so ciphertext may
+    already be outside. The owner may reasonably call either one low.
+15. **Phase 3 wrote xfail tests for low findings too** (same reasoning as
+    decision 4): eight strict xfails, each confirmed under `--runxfail` to
+    fail on its security assertion.
+16. **"Enrolment is self-service" is recorded as a design fact, not a
+    finding.** Any approved account can enrol in any catalog course, so every
+    "must be enrolled" gate is an integrity rule and the shared class pool is
+    readable by whoever joins the class. AUD-P3-01 records only what that
+    does to the school boundary #980 added.
+17. **`app_auth` not being an exposed schema is taken from
+    `supabase/config.toml`.** On hosted Supabase it is a dashboard setting
+    the repo cannot pin. The owner should look once at "Exposed schemas" on
+    staging and prod.
 
 ## Suspect list (for phase 4 to confirm or kill)
 
@@ -201,6 +240,182 @@ is not an attack.
   400 `Google Calendar not configured`; if it redirects instead, check the
   `Set-Cookie` name (`sapling_calendar_oauth_state`, no `__Host-`).
 
+### From phase 3 (isolation map), most important first
+
+Personas: victim `rich-user-active`, classmate `rich-user-second`, outsider
+`sec-user-outsider` (another school, same-code CS101), opt-out
+`sec-user-optout`, deleted `sec-user-deleted`, pending `rich-user-pending`,
+admin `rich-user-admin`.
+
+`<vec>` below is `('[1' || repeat(',0', 767) || ']')::vector`, the vector the
+rich seed gives every chunk (similarity 1.0). SQL runs inside the sandbox as
+`postgres` on the slot's database (it bypasses RLS exactly as the backend's
+service role does in production). Check `\d documents` before the inserts:
+`user_id`, `offering_id` and `file_name` are NOT NULL.
+
+**RAG fixture, used by S1, S3, S4, S5, S7.** The rich seed's chunks are all
+`private` with no ledger rows, so first make one real shared, sourced chunk
+of the victim's:
+
+```sql
+update course_chunks set visibility = 'shared'
+ where id = 'rich-doc-cs-syllabus-chunk-0';
+insert into course_chunk_sources (chunk_id, doc_id)
+values ('rich-doc-cs-syllabus-chunk-0', 'rich-doc-cs-syllabus') on conflict do nothing;
+insert into course_chunk_contributors (chunk_id, user_id)
+values ('rich-doc-cs-syllabus-chunk-0', 'rich-user-active') on conflict do nothing;
+-- baseline: the classmate gets it, the outsider does not (integration test k3)
+select id from match_course_chunks(<vec>, 30, 'CS101', 'rich-user-second');
+select id from match_course_chunks(<vec>, 30, 'CS101', 'sec-user-outsider');
+```
+
+- **P3-S1, AUD-P3-03 (medium): a deleted account's shared upload is still
+  served.** Victim side: `sec-user-deleted`. Reader: `rich-user-second`.
+  Seed a live document and a shared, sourced chunk for the deleted persona in
+  the victim's CS101 (`rich-off-cs101-s26`):
+  ```sql
+  insert into enrollments (id, user_id, offering_id)
+  values ('aud-enr-deleted', 'sec-user-deleted', 'rich-off-cs101-s26') on conflict do nothing;
+  insert into documents (id, user_id, offering_id, file_name, category)
+  values ('aud-doc-deleted', 'sec-user-deleted', 'rich-off-cs101-s26', 'aud.pdf', 'lecture_notes');
+  insert into course_chunks (id, course_id, doc_id, uploader_id, chunk_index, chunk_text,
+                             chunk_hash, embedding, category, visibility, semester, school)
+  values ('aud-chunk-deleted', 'CS101', 'aud-doc-deleted', 'sec-user-deleted', 0,
+          'AUD-P3-CANARY-DELETED', 'aud-chunk-deleted', <vec>, 'lecture_notes', 'shared', 'current', '');
+  insert into course_chunk_sources values ('aud-chunk-deleted', 'aud-doc-deleted');
+  insert into course_chunk_contributors (chunk_id, user_id) values ('aud-chunk-deleted', 'sec-user-deleted');
+  select id from match_course_chunks(<vec>, 30, 'CS101', 'rich-user-second');
+  ```
+  Confirmed if `aud-chunk-deleted` comes back (the uploader's
+  `users.deleted_at` is set). Killed if it does not. For the API half, on a
+  throwaway persona that has one enrolment: `DELETE /api/profile/<id>/account
+  {"confirmation": "DELETE"}`, then check that none of
+  `course_chunks.visibility`, `course_chunk_contributors` or
+  `offering_concept_stats.student_count` for its offering changed, and read
+  the `account_purge` flag row (`select * from feature_flags where key =
+  'account_purge'`: no row means off).
+- **P3-S2, AUD-P3-07 (medium): the export as a decryption oracle.** Attacker
+  `sec-user-outsider`, victim `rich-user-active`. The range seals v2, which
+  the export refuses, so make the v1 value production would hold: inside the
+  sandbox, from `backend/` with the range's env,
+  `ENCRYPTION_WRITE_V2=off python -c "from services import encryption as e;
+  print(e.encrypt('AUD-P3-CANARY-BIO', bind=e.bind('user_profiles','bio',{'user_id':'rich-user-active'})))"`.
+  (That stands in for a leaked `user_profiles.bio` cell.) Then as the
+  outsider: `POST /api/graph/sec-user-outsider/nodes {"concept_name": "<that
+  value>", "course_id": "sec-course-elsewhere-cs101"}` (≤ 200 chars; if the
+  model refuses the characters, use the `topic` of
+  `POST /api/learn/start-session` followed by one chat turn so the row is
+  written). Then `POST /api/profile/sec-user-outsider/export` and grep the
+  body for `AUD-P3-CANARY-BIO`. Present: confirmed. The ciphertext echoed
+  back, or `UNREADABLE`: killed. Also record what a real v2 cell copied from
+  the database gives (expected `UNREADABLE`).
+- **P3-S3, AUD-P3-01(a) (low): NULL-school courses are one pool.** With the
+  RAG fixture in place:
+  ```sql
+  begin;
+  update courses set school_id = null
+   where id in ('rich-course-cs101', 'sec-course-elsewhere-cs101');
+  select id from match_course_chunks(<vec>, 30, 'CS101', 'sec-user-outsider');
+  rollback;
+  ```
+  (`UNIQUE (school_id, course_code)` allows two NULL-school rows with one
+  code.) Confirmed if `rich-doc-cs-syllabus-chunk-0` is returned to the
+  outsider inside the transaction and not outside it. Then, for the record
+  only, count how production's shape looks on the range:
+  `select count(*) filter (where school_id is null), count(*) from courses`.
+- **P3-S4, AUD-P3-01(b) and AUD-P3-05 (low): an unsourced shared chunk skips
+  both checks.**
+  ```sql
+  begin;
+  delete from course_chunk_sources where chunk_id = 'rich-doc-cs-syllabus-chunk-0';
+  select id from match_course_chunks(<vec>, 30, 'CS101', 'sec-user-outsider');   -- crosses the school
+  update documents set deleted_at = now() where id = 'rich-doc-cs-syllabus';
+  select id from match_course_chunks(<vec>, 30, 'CS101', 'rich-user-second');    -- survives the delete
+  rollback;
+  ```
+  Confirmed if the chunk is returned both times.
+- **P3-S5, AUD-P3-01 (low): one self-service enrolment moves a reader into
+  the victim's school.** As `sec-user-outsider`:
+  `POST /api/graph/sec-user-outsider/courses {"course_id":
+  "rich-course-math210"}` (body per `AddCourseBody`). Expect 200. Then
+  `select id from match_course_chunks(<vec>, 30, 'CS101', 'sec-user-outsider');`
+  Confirmed if the victim's CS101 chunk is now returned although the
+  outsider never joined the victim's CS101. Remove the enrolment afterwards.
+- **P3-S6, AUD-P3-02 (low): opt-out leaves the class stats.** Before:
+  `select concept_name, student_count, common_misconceptions from
+  offering_concept_stats where offering_id = 'rich-off-cs101-s26';`. As
+  `rich-user-active`: `PATCH /api/profile/rich-user-active/settings
+  {"share_class_context": false}`. Wait for the background task (or the
+  worker, if `jobs_queue` is on), then run the select again. Confirmed if a
+  concept that only the victim's graph holds
+  (`select concept_name from graph_nodes where course_id = 'rich-course-cs101'
+  group by 1 having count(distinct user_id) = 1 and min(user_id) =
+  'rich-user-active'`) still has its row. Killed if those rows are gone.
+  Turn the setting back on afterwards.
+- **P3-S7, AUD-P3-04 (low): a moved document stays in the old pool.** With
+  the RAG fixture: as `rich-user-active`,
+  `PATCH /api/documents/doc/rich-doc-cs-syllabus {"user_id":
+  "rich-user-active", "course_id": "rich-course-math210"}`. Then
+  `select id, course_id from match_course_chunks(<vec>, 30, 'CS101',
+  'rich-user-second');` Confirmed if the chunk is still returned under
+  `CS101` and `select index_status from documents where id =
+  'rich-doc-cs-syllabus'` did not go back to `pending`. Move it back after.
+- **P3-S8, AUD-P3-06 (low): the leaderboard names a school-only student.** As
+  `rich-user-active`: `PATCH /api/profile/rich-user-active/settings
+  {"profile_visibility": "school"}`. Make sure the victim has XP this week
+  (`select count(*) from xp_events where user_id = 'rich-user-active' and
+  created_at >= date_trunc('week', now())`; if 0, do one XP-earning action
+  as the victim). As `sec-user-outsider`:
+  `GET /api/profile/rich-user-active` (expect the stub, `name` empty) and
+  `GET /api/gamification/leaderboard?user_id=sec-user-outsider&scope=everyone`.
+  Confirmed if a row with `user_id: "rich-user-active"` and the real name is
+  in `rows`. Reset the visibility after.
+- **P3-S9, the browser JWT, extends P2-S6 (expected safe).** With the
+  outsider's Realtime token and the anon key against the slot's REST port:
+  `POST /rest/v1/rpc/match_course_chunks {"query_embedding": "[1,0,…767
+  zeros]", "match_count": 30, "filter_course_id": "CS101", "filter_user_id":
+  "rich-user-active"}` is `[]`; `POST /rest/v1/rpc/chunk_in_reader_school
+  {"p_chunk_id": "rich-doc-cs-syllabus-chunk-0", "p_reader":
+  "rich-user-active"}` is 404 (PGRST202), and the same with
+  `Content-Profile: app_auth` is 406 (PGRST106, schema not exposed);
+  `GET /rest/v1/course_chunks?select=id&limit=5` is `[]`. Any row, or a
+  boolean from the helper, is a finding. The same as SQL:
+  `begin; set local role authenticated; set local request.jwt.claims =
+  '{"iss":"sapling-realtime","sub":"sec-user-outsider","role":"authenticated"}';
+  select count(*) from course_chunks; select count(*) from documents;
+  select count(*) from match_course_chunks(<vec>, 30, 'CS101',
+  'rich-user-active'); rollback;` must be three zeros. (In SQL the helper
+  itself answers a boolean to that role: that is the grant, and it is not
+  reachable over HTTP. Do not record it as a leak.) Also note what
+  `GET /rest/v1/` (OpenAPI) and `/graphql/v1` introspection list for that
+  token: table names are expected, rows are not.
+- **P3-S10, secondary ids in bodies, negative, under BOTH scope modes.** All
+  as `sec-user-outsider` with its own `user_id` at the top level (bodies per
+  the request models; the field named here is the one that matters):
+  `POST /api/flashcards/import/generate` with `document_id:
+  "rich-doc-cs-syllabus"` is 404; `POST /api/flashcards/generate` with
+  `session_id: "rich-sess-cs-recursion"` gives no card built from the
+  victim's session (grep the canaries); `POST
+  /api/study-guide/sec-user-outsider/guides` with `material_ids:
+  ["rich-doc-cs-syllabus"]` is 404/422 or a guide listing no such document;
+  `POST /api/quiz/generate` with `concept_node_id: "rich-node-cs-recursion"`
+  is 404; `POST /api/learn/start-session` with `course_id:
+  "rich-course-cs101"` is 404, and with `from_note_id: "rich-note-cs-week1"`
+  never shows the note's text; `POST /api/notes/<own note>/concepts` with
+  `concept_node_id: "rich-node-cs-recursion"` is 404;
+  `PATCH /api/documents/doc/<own doc>` with `folder_id:
+  "sec-folder-victim-cs"` is 404; `GET
+  /api/learn/sessions/rich-sess-cs-recursion/resume` is 404. Anything else is
+  a finding. (`POST /api/quiz/generate` with an own node and
+  `source_attempt_id: "sec-qa-victim-in-progress"` answers 403 where a
+  made-up id answers 404: a known, accepted existence oracle.)
+- **P3-S11, the opt-out persona (expected safe).** Run
+  `tests/integration/test_cross_student_retrieval_db.py` and
+  `tests/integration/test_clov_tool_authz_db.py` against the range database
+  LAST (the lane truncates and re-seeds, so every persona above is gone
+  afterwards). They cover upload, opt-out, re-index, dedupe and the tool
+  authz; a failure there is a finding.
+
 ## Findings so far
 
 - **AUD-P1-01, low.** 65 `in.(…)` filters in the request/worker path are
@@ -238,6 +453,46 @@ the phase file: no token verifies as another kind, test-login 404s outside
 `local`/`test`, the preview redirect regex matches only the team's own
 workers.dev subdomain, every mutation SECURITY.md promises at 30 min is at
 30 min, and no path honours a deleted account's session.
+
+- **AUD-P3-03, medium.** Deleting an account withdraws nothing it shared.
+  `services/profile/deletion.py` hides the account and removes credentials;
+  its shared `course_chunks` stay in classmates' tutor and quiz retrieval and
+  its graph stays in the class aggregates until the 30-day purge, which is
+  behind the default-off `account_purge` flag. Fix: run the opt-out's two
+  steps (resync + aggregate refresh) on delete. Test: 1 strict xfail.
+- **AUD-P3-07, medium (low if no ciphertext ever leaked).** The self-export
+  (PR #963) decrypts any v1 ciphertext it finds in an unregistered column of
+  the caller's rows (`full_export.py:128-140`), so a student who files
+  someone else's ciphertext in their own session topic or concept name reads
+  it back as plaintext. `ENCRYPTION_LEGACY_READS=refuse` does not stop it.
+  Needs the ciphertext from somewhere else. Fix: decrypt registered columns
+  only. Tests: 2 strict xfail.
+- **AUD-P3-01, low.** The school boundary #980 put on the shared class pool
+  is inert in production's data: `courses.school_id` is NULL for the whole
+  catalog and the RPC pools NULLs; unsourced chunks skip the check; and a
+  reader's school is whatever they self-enrolled in. One school today, so
+  nothing crosses yet. Range only (P3-S3 to S5).
+- **AUD-P3-02, low.** Turning Class Intel off leaves the class aggregates the
+  student fed: `update_course_context` returns early when the remaining
+  sharers have no nodes and never deletes a concept row that dropped out.
+  Tests: 2 strict xfail.
+- **AUD-P3-04, low.** Moving a document to another course rewrites
+  `documents.offering_id` only; its chunks stay in the old course's pool.
+  Test: 1 strict xfail.
+- **AUD-P3-05, low.** `record_sources` swallows a failed ledger write and the
+  document is still recorded `indexed`, leaving a shared chunk with no source
+  row (it then skips the school check and outlives its document's deletion).
+  Test: 1 strict xfail.
+- **AUD-P3-06, low.** The everyone-scope leaderboard hides
+  `profile_visibility = 'private'` only, so a "school only" student is listed
+  by name to every signed-in account. Test: 1 strict xfail.
+
+Phase 3 found no critical or high and no classic IDOR (about 150 handlers
+traced, body and query ids included). The browser-held Realtime JWT reaches
+no row and no `app_auth` function. `chunk_in_reader_school`: (a) NULL pool
+reachable and production's normal state, (b) unsourced chunks reachable by
+four data paths, (c) `p_reader` not attacker-controllable. Tests:
+`backend/tests/test_aud1203_p3_isolation.py` (8 strict xfail, ruff clean).
 
 ## Range
 
