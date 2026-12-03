@@ -47,3 +47,40 @@ Phases 2 and 3 ship in **one PR** (`feat/quiz-v2`, many commits, flag off). Phas
 
 ---
 
+## 1. Goals and non-goals
+
+**Goals**
+
+- 26 question types (§4), each with a stored shape, an answer shape, a grader, partial credit, and a
+  "couldn't check" path.
+- Questions generated **from the student's own library** when it has relevant material, with a visible
+  citation; otherwise **general practice, AI-optimised**, labelled as such. Never pretend.
+- Works for any course and concept (science, math, humanities, CS, languages).
+- Every action recorded per item (answer, hint, skip, wager, time, retry), idempotent and resumable.
+- Mastery that moves for good reasons, can reach **100%** under a clear rule, can **go down**, and
+  goes **stale** with time (§8).
+- Identical UI to the simulation (§10).
+
+**Non-goals (v2)**
+
+- Timed exam mode, countdowns, proctoring.
+- Grading handwriting/photos (Sketch is graded from the drawn polyline, §4.17).
+- Multiplayer/class quizzes.
+- Replacing flashcards or study guides (they keep reading mastery as today).
+
+---
+
+## 2. Glossary
+
+- **Session** — one quiz run (`quiz_sessions` row). Has a plan, items, a stopwatch, a retry round.
+- **Item** — one question instance in a session (`quiz_items`). Holds the encrypted payload and key.
+- **Response** — one answer submission to an item (`quiz_item_responses`); attempt 1, attempt 2
+  ("try again" after a wrong answer), and retry-round attempts are separate rows.
+- **Evidence** — the per-item, per-concept credit fed to mastery (§8.2).
+- **Source** — where an item came from: `material` (cited passage in the library), `catalog`
+  (course catalog / syllabus text), `general` (no relevant material; AI-optimised).
+- **Blueprint** — an extracted description of an uploaded exam/homework question used to make a
+  "twin" (Practice from your files, §6.8).
+
+---
+
