@@ -326,7 +326,7 @@ def _ocr_run(monkeypatch, vision_side_effect):
         patch("services.extraction_service.extract_text_from_pdf_native", return_value=("", 3)),
         patch("services.extraction_service.extract_pdf_with_docling",
               return_value=("", 3, metadata)),
-        patch("pypdfium2.PdfDocument", return_value=_fake_pdf(3)),
+        patch("services.extraction_service.SandboxedPdf", return_value=_fake_pdf(3)),
         patch("services.extraction_service.extract_page_with_gemini_vision",
               side_effect=vision_side_effect) as vision,
     ):

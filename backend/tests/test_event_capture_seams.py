@@ -149,6 +149,9 @@ def test_event_taxonomy_is_pinned():
         "account.export",
         "account.import",
         "account.purge",
+        # Security review P1-03: a refused invite-code join. Emit coverage
+        # (and the no-code pin) lives in test_social_rooms.py.
+        "room.join_failed",
         # #640/#642 (ADR 0027): one row per typed-decision call. Emit
         # coverage lives in test_decisions.py / test_tutor_router.py.
         "decision.made",

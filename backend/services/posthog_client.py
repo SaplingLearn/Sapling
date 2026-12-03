@@ -561,11 +561,14 @@ def _submit(
 #: analytics, so it never leaves our own `events` table, where only admins
 #: can count it; a third-party analytics processor, its person profiles and
 #: everyone with PostHog access would otherwise hold it, consent or not.
+#: room.join_failed (security review P1-03) is a brute-force signal for admins,
+#: not product analytics.
 _NOT_MIRRORED: frozenset[str] = frozenset({
     "error.4xx", "flag.changed",
     "account.seed", "account.wipe", "account.copy_push", "account.copy_pull",
     "account.export", "account.import",
     "safety.crisis_support_shown",
+    "room.join_failed",
 })
 
 #: Payload keys that carry a request path. Whatever the emitter put there (a

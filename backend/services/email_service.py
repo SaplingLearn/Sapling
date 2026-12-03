@@ -63,6 +63,7 @@ import httpx
 import config
 from db.connection import page_all, pg_quote_value, table
 from db.scope import runs_as_service
+from services.session_tokens import derived_key
 
 logger = logging.getLogger(__name__)
 
@@ -166,8 +167,7 @@ def _suppression_table(scope: str):
 
 def _derived_key(label: bytes) -> bytes:
     # Read at call time (not import time) so a rotation or a test patch is seen.
-    secret = (getattr(config, "SESSION_SECRET", "") or "").encode("utf-8")
-    return hmac.new(secret, label, hashlib.sha256).digest()
+    return derived_key(label, secret=getattr(config, "SESSION_SECRET", "") or "")
 
 
 def normalize_email(email: str) -> str:

@@ -134,3 +134,61 @@ def test_the_tutor_turn_sets_the_grounding_context():
     assert concept_is_grounded(deps, "Recursion")
     assert not concept_is_grounded(deps, "Blockchain")
 
+
+# ── P4I: the caps hold when the model issues the calls in parallel ─────────
+#
+# pydantic-ai runs the tool calls of one model response concurrently. Each
+# call used to read the turn's budget before its write and append to it only
+# after, so parallel calls all saw an empty budget (observed on a real Sonnet
+# turn: three parallel calls added 15 concepts against a cap of 10).
+
+
+def _slow_write(changes_for):
+    import time
+
+    def write(user_id, payload, course_id):
+        time.sleep(0.05)  # the real write is a PostgREST round trip
+        return changes_for(payload)
+    return write
+
+
+def test_parallel_new_concept_calls_respect_the_turn_cap():
+    ctx = _ctx(None)
+
+    async def turn():
+        await asyncio.gather(*[
+            apply_graph_update_tool(ctx, GraphUpdateInput(concepts=[f"P{j}-{i}" for i in range(5)]))
+            for j in range(3)
+        ])
+
+    with patch("agents.tools.graph.apply_graph_update", side_effect=_slow_write(lambda p: None)) as write:
+        _run(turn())
+    written = [n["concept_name"] for call in write.call_args_list for n in call.args[1]["new_nodes"]]
+    assert len(written) == MAX_NEW_CONCEPTS_PER_TURN
+
+
+def test_parallel_mastery_calls_respect_the_turn_band():
+    from agents.tools.graph import MASTERY_DELTA_MAX, update_mastery_tool
+
+    ctx = _ctx(None)
+    state = {"m": 0.1}
+
+    def changes(payload):
+        out = []
+        for n in payload["updated_nodes"]:
+            before = state["m"]
+            state["m"] = min(1.0, before + n["mastery_delta"])
+            out.append({"concept": n["concept_name"], "before": before, "after": state["m"]})
+        return out
+
+    async def turn():
+        await asyncio.gather(*[
+            update_mastery_tool(ctx, MasteryUpdateInput(
+                updates=[{"concept_name": "Recursion", "mastery_delta": 0.3}]))
+            for _ in range(4)
+        ])
+
+    with patch("agents.tools.graph.apply_graph_update", side_effect=_slow_write(changes)):
+        _run(turn())
+    assert state["m"] == pytest.approx(0.1 + MASTERY_DELTA_MAX)
+

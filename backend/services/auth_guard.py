@@ -509,8 +509,10 @@ def require_admin(request: Request, *, max_session_age: int | None = None) -> No
 
 def require_admin_recent(request: Request) -> None:
     """`require_admin` for a destructive action (account wipe/seed/copy, role
-    changes, email broadcasts, feature-flag changes): the session must be
-    issued within config.ADMIN_DESTRUCTIVE_REAUTH_WINDOW_SECONDS."""
+    changes incl. deleting a role, email broadcasts, feature-flag changes) or
+    one that changes who can use the platform (removing a user's access,
+    allowlist approve/revoke, LLM budgets): the session must be issued within
+    config.ADMIN_DESTRUCTIVE_REAUTH_WINDOW_SECONDS."""
     require_admin(request, max_session_age=config.ADMIN_DESTRUCTIVE_REAUTH_WINDOW_SECONDS)
 
 
