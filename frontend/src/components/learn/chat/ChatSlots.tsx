@@ -26,7 +26,7 @@ export type PanelConcept = { nodeId: string; name: string; score: number | null 
 /** New session: the greeting, the message box in the chosen course, the starts
  *  under it and the course's recent artifacts; one opens full screen. */
 export function HomeSlot({ courses, onCourse, ...props }: Omit<React.ComponentProps<typeof ChatHome>, "firstName" | "course" | "children" | "waiting"> & {
-  /** The student's courses, for the box's course picker. */
+  /** The student's courses, for the box's course menu. */
   courses: EnrolledCourse[];
   /** Move New session to another course. */
   onCourse: (courseId: string) => void;
@@ -36,7 +36,7 @@ export function HomeSlot({ courses, onCourse, ...props }: Omit<React.ComponentPr
   const { courseId } = props;
   const at = courses.findIndex((c) => c.course_id === courseId);
   const current = at >= 0 ? courses[at] : null;
-  const next = courses.length > 1 ? courses[(at + 1) % courses.length] : null;
+  const codeOf = (c: EnrolledCourse) => c.course_code || c.nickname || c.course_name;
   const held = useCourseArtifacts(userId, courseId);
   const links = useArtifactLinks(courseId);
   const [openId, setOpenId] = useState<string | null>(null);
@@ -84,9 +84,13 @@ export function HomeSlot({ courses, onCourse, ...props }: Omit<React.ComponentPr
     </Presence>
     <ChatHome {...props} firstName={first} waiting={waiting}
       course={current ? {
-        code: current.course_code || current.nickname || current.course_name,
+        code: codeOf(current),
         color: courseColor(current, at),
-        onNext: next ? () => onCourse(next.course_id) : null,
+        options: courses.map((c, i) => ({
+          id: c.course_id, code: codeOf(c), name: c.course_code && c.course_name ? c.course_name : null,
+          color: courseColor(c, i), current: c.course_id === courseId,
+        })),
+        onPick: onCourse,
       } : null}>
       {loaded
         ? <RecentArtifacts artifacts={recent} onOpen={(a) => setOpenId(a.id)} />

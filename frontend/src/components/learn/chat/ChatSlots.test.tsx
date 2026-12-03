@@ -7,6 +7,7 @@
  */
 import React from "react";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { ToastProvider } from "@/components/ToastProvider";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -73,6 +74,9 @@ function home(over: Partial<React.ComponentProps<typeof HomeSlot>> = {}) {
   return props;
 }
 
+/** The home is shown (it waits for an unseen course's reads, then its heading takes focus). */
+const shown = () => waitFor(() => expect(screen.getByTestId("chat-home")).not.toHaveAttribute("aria-busy"));
+
 describe("New session", () => {
   it("greets by first name and starts a session named for what is typed", () => {
     const p = home();
@@ -85,12 +89,59 @@ describe("New session", () => {
     expect(p.onType).toHaveBeenCalledWith("recursion for the midterm");
   });
 
-  it("names the course it starts in beside Send; a click moves to the next", () => {
+  it("names the course it starts in beside Send, level with it; its menu moves to another course", async () => {
+    const user = userEvent.setup();
     const p = home();
+    await shown();
     const course = screen.getByTestId("chat-home-box-course");
-    expect(course.textContent).toBe("CS 112");
-    fireEvent.click(course);
+    expect(course).toHaveTextContent(/^CS 112$/);
+    expect(course).toHaveAccessibleName("Course: CS 112. Change course");
+    // one height for the chip and Send, so they sit on one line in the box's bottom row
+    expect(course).toHaveTwStyle({ height: "26px" });
+    expect(screen.getByTestId("chat-home-box-send")).toHaveTwStyle({ height: "26px" });
+
+    await user.click(course);
+    const menu = screen.getByRole("menu");
+    expect(within(menu).getAllByRole("menuitemradio").map((i) => i.textContent?.trim())).toEqual(["CS 112Data Structures", "MA 242Linear Algebra"]);
+    expect(screen.getByTestId("chat-home-box-course-cs")).toHaveAttribute("aria-checked", "true");
+    expect(screen.getByTestId("chat-home-box-course-ma")).toHaveAttribute("aria-checked", "false");
+
+    await user.click(screen.getByTestId("chat-home-box-course-ma"));
+    expect(p.onCourse).toHaveBeenCalledTimes(1);
     expect(p.onCourse).toHaveBeenCalledWith("ma");
+    expect(screen.queryByRole("menu")).toBeNull();
+  });
+
+  it("the course menu works from the keyboard, and the course it is already in changes nothing", async () => {
+    const user = userEvent.setup();
+    const p = home();
+    await shown();
+    const course = screen.getByTestId("chat-home-box-course");
+    course.focus();
+    await user.keyboard("{Enter}");
+    expect(screen.getByTestId("chat-home-box-course-cs")).toHaveFocus();
+    await user.keyboard("{Enter}"); // the current course
+    expect(p.onCourse).not.toHaveBeenCalled();
+    expect(screen.queryByRole("menu")).toBeNull();
+
+    await user.keyboard("{Enter}");
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(course).toHaveFocus();
+    expect(p.onCourse).not.toHaveBeenCalled();
+
+    await user.keyboard("{Enter}{ArrowDown}{Enter}");
+    expect(p.onCourse).toHaveBeenCalledWith("ma");
+  });
+
+  it("with one course the chip is a label, not a control", () => {
+    home({ courses: COURSES.slice(0, 1) });
+    const course = screen.getByTestId("chat-home-box-course");
+    expect(course).toHaveTextContent(/^CS 112$/);
+    expect(course.tagName).toBe("SPAN");
+    expect(course.querySelector("svg")).toBeNull(); // no chevron
+    expect(screen.queryByRole("button", { name: /Change course/ })).toBeNull();
+    expect(course).toHaveTwStyle({ height: "26px" });
   });
 
   it("offers New session's own starts under the box", () => {

@@ -94,6 +94,7 @@ describe("the course page", () => {
     course({ onShowSide: vi.fn() });
     const show = screen.getByRole("button", { name: "Show sessions" });
     expect(show.dataset.testid).toBe("chat-course-show-side");
+    expect(show.textContent).toBe(""); // the icon alone; "Show sessions" is its name
     expect(show.getAttribute("type")).toBe("button");
     const head = screen.getByTestId("chat-course-head");
     expect(head.contains(show)).toBe(false);

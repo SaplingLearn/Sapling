@@ -39,9 +39,11 @@ export function CourseShowSessions({ onClick }: {
   return (
     // A phone's own top bar already holds "Show sessions" (LoopLearn renderTop).
     <div className="sticky top-0 z-20 h-0 w-full shrink-0 max-md:hidden">
+      {/* The icon alone (owner, 2026-12-03), as the sidebar's own Hide button is; its name is the label. */}
       <button type="button" onClick={onClick} data-testid="chat-course-show-side"
-        className="absolute top-3 left-3 inline-flex cursor-pointer items-center gap-1 rounded-sm border-0 bg-bg px-2 py-1.5 font-sans text-md whitespace-nowrap text-text-muted hover:text-text focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent">
-        <SidebarGlyph size={15} /> {COURSE_HEAD_COPY.showSessions}
+        aria-label={COURSE_HEAD_COPY.showSessions} title={COURSE_HEAD_COPY.showSessions}
+        className="absolute top-3 left-3 inline-grid size-7.5 cursor-pointer place-items-center rounded-sm border border-transparent bg-bg text-text-dim transition-colors hover:bg-bg-soft hover:text-text focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent">
+        <SidebarGlyph />
       </button>
     </div>
   );
