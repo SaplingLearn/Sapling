@@ -270,3 +270,28 @@ For each type below: **payload** (sent to client), **key** (server only until fe
 { "prompt": "string", "stem": "string?", "concept": {"id","name"}, "source": {...}, "media": [...]?, "group": {...}? }
 ```
 
+### 4.1 `mc`
+payload `{options: string[2..6], multi: bool}` · key `{correct: int | int[]}` · answer `{selected: int | int[]}`.
+Single: exact. Multi: `hit = |sel∩key|`, `extra = |sel−key|`; correct if hit=|key| and extra=0;
+partial `credit = max(0, (hit − extra)/|key|)` when hit≥1 and extra≤1; else wrong.
+
+### 4.2 `tf`
+payload `{statement}` · key `{value: bool}` · answer `{value: bool}`. Exact. Calculation variant puts a
+computed claim in `statement` ("Each cell has 3.2 pg of DNA after meiosis II").
+
+### 4.3 `fill`
+payload `{segments: (string | {blank: id, width?})[]}` · key `{blanks: {id: {accepted: string[], numeric?: {value, tol}}}}` ·
+answer `{blanks: {id: string}}`. Per blank: normalised match (case, whitespace, punctuation, Unicode
+quotes, leading articles), numeric parse (§5.2), else **AI equivalence check** for that blank only
+(synonym/spelling, `confidence ≥ 0.8` to accept). `credit = right/total`.
+
+### 4.4 `short`
+payload `{max_words?: int}` · key `{accepted: string[], keywords: string[][], model_answer, rubric?}` ·
+answer `{text}`. Deterministic accept first (normalised match to `accepted`), else AI grader with the
+model answer + keyword groups → `correct | partial | wrong`.
+
+### 4.5 `data`
+payload `{chart: {kind: bar|line|table|scatter, title, series:[{name, values}], categories:[], units?}, parts?: [...] , options?: string[]}` ·
+key `{correct}` or per-part keys · answer `{selected}` or `{parts:{…}}`. Chart is rendered client-side
+from data (no images), with an accessible text description (`aria`).
+
