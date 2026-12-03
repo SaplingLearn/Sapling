@@ -25,8 +25,10 @@ inconclusive is visible as weak.
 """
 from __future__ import annotations
 
+import json
 import re
 from dataclasses import dataclass, field
+from typing import Any
 
 from sec_range import personas as p
 
@@ -49,6 +51,12 @@ class Probe:
     template: str       # the OpenAPI path, e.g. /api/notes/{note_id}
     path: str           # the filled path
     owned: tuple[str, ...] = field(default=())  # the owned params it names
+    # The operation's REQUIRED query parameters, filled (a user_id one names
+    # the victim, as an attacker would), and a minimal JSON body built from
+    # its schema: without them FastAPI answers 422 before any access check
+    # runs and the probe tests nothing. Hashable, so a Probe stays frozen.
+    query: tuple[tuple[str, str], ...] = field(default=())
+    body: str | None = None  # JSON text; None = send no body
 
 
 def path_params(template: str) -> list[str]:
@@ -67,6 +75,101 @@ def classify(status: int) -> str:
     if status >= 500:
         return SERVER_ERROR
     return INCONCLUSIVE
+
+
+# ── Request synthesis: just enough to get past validation ───────────────────
+
+_MAX_DEPTH = 6
+
+
+def _resolve(node: dict, schema: dict) -> dict:
+    ref = node.get("$ref")
+    if not ref:
+        return node
+    out: Any = schema
+    for part in ref.removeprefix("#/").split("/"):
+        out = out.get(part, {}) if isinstance(out, dict) else {}
+    return out if isinstance(out, dict) else {}
+
+
+def example(node: dict, schema: dict, values: dict[str, str], name: str | None = None, depth: int = 0) -> Any:
+    """The smallest value `node` (a JSON-schema fragment of the OpenAPI
+    document `schema`) accepts. A field named like a known object (`user_id`,
+    `note_id`, …) gets that object's id from `values`, so a body that names
+    someone names the victim, and such a field is filled even when optional:
+    an attacker would send it, and routes that read it off the body (a
+    `user_id` the handler then checks) answer 400 without it. Other optional
+    properties are left out: each one is another way to be refused for the
+    wrong reason."""
+    node = _resolve(node, schema)
+    if depth > _MAX_DEPTH:
+        return None
+    if "const" in node:
+        return node["const"]
+    if node.get("enum"):
+        return node["enum"][0]
+    for key in ("anyOf", "oneOf"):
+        if node.get(key):
+            alts = [a for a in node[key] if _resolve(a, schema).get("type") != "null"]
+            return example((alts or node[key])[0], schema, values, name, depth + 1)
+    if node.get("allOf"):
+        merged: dict = {}
+        for part in node["allOf"]:
+            v = example(part, schema, values, name, depth + 1)
+            if isinstance(v, dict):
+                merged.update(v)
+            else:
+                return v
+        return merged
+    kind = node.get("type")
+    if kind == "string" or (kind is None and name in values):
+        if name in values:
+            return values[name]
+        fmt = node.get("format")
+        if fmt == "date":
+            return "2026-03-11"
+        if fmt == "date-time":
+            return "2026-03-11T12:00:00Z"
+        text = "sec-probe"
+        lo, hi = node.get("minLength", 0), node.get("maxLength")
+        text = text.ljust(lo, "x")
+        return text[:hi] if hi is not None else text
+    if kind in ("integer", "number"):
+        lo = node.get("minimum", node.get("exclusiveMinimum", 0))
+        n = max(1, lo + (1 if "exclusiveMinimum" in node else 0))
+        if "maximum" in node:
+            n = min(n, node["maximum"])
+        return int(n) if kind == "integer" else float(n)
+    if kind == "boolean":
+        return False
+    if kind == "array":
+        item = node.get("items") or {}
+        return [example(item, schema, values, name, depth + 1) for _ in range(node.get("minItems", 0))]
+    if kind == "object" or "properties" in node:
+        props = node.get("properties") or {}
+        keys = [k for k in props if k in values and k not in node.get("required", [])]
+        return {
+            key: example(props.get(key, {}), schema, values, key, depth + 1)
+            for key in [*node.get("required", []), *keys]
+        }
+    return None
+
+
+def request_parts(op: dict, schema: dict, values: dict[str, str]) -> tuple[tuple[tuple[str, str], ...], str | None]:
+    """The required query parameters (filled) and a minimal JSON body for one
+    OpenAPI operation. A multipart or other non-JSON body is not built (the
+    probe then sends none, and a 422 says so in the inconclusive counts)."""
+    query = []
+    for prm in op.get("parameters") or []:
+        prm = _resolve(prm, schema)
+        if prm.get("in") == "query" and prm.get("required"):
+            v = example(prm.get("schema") or {}, schema, values, prm["name"])
+            query.append((prm["name"], "" if v is None else str(v).lower() if isinstance(v, bool) else str(v)))
+    body = None
+    content = (_resolve(op.get("requestBody") or {}, schema).get("content") or {})
+    if "application/json" in content:
+        body = json.dumps(example(content["application/json"].get("schema") or {}, schema, values))
+    return tuple(query), body
 
 
 def _ordered(probes: list[Probe]) -> list[Probe]:
@@ -96,7 +199,8 @@ def plan(schema: dict, *, safe_only: bool = False) -> tuple[list[Probe], dict[st
             # Router-level guards answer before any lookup, so placeholders do.
             values = {name: known.get(name, "sec-probe") for name in params}
             for m in verbs:
-                probes.append(Probe("admin", p.OUTSIDER, m, template, fill(template, values)))
+                q, b = request_parts(ops[m], schema, known)
+                probes.append(Probe("admin", p.OUTSIDER, m, template, fill(template, values), query=q, body=b))
             continue
 
         missing = [name for name in params if name not in known]
@@ -109,21 +213,53 @@ def plan(schema: dict, *, safe_only: bool = False) -> tuple[list[Probe], dict[st
             continue
         path = fill(template, known)
         for m in verbs:
-            probes.append(Probe("outsider", p.OUTSIDER, m, template, path, owned))
-            probes.append(Probe("unauth", None, m, template, path, owned))
+            q, b = request_parts(ops[m], schema, known)
+            probes.append(Probe("outsider", p.OUTSIDER, m, template, path, owned, q, b))
+            probes.append(Probe("unauth", None, m, template, path, owned, q, b))
 
         # A deleted or waitlisted account on its own data.
         if owned == ("user_id",) and "get" in verbs:
             for actor in (p.DELETED, p.PENDING):
-                own = fill(template, {**known, "user_id": actor})
-                probes.append(Probe("inactive", actor, "get", template, own, owned))
+                mine = {**known, "user_id": actor}
+                q, b = request_parts(ops["get"], schema, mine)
+                probes.append(Probe("inactive", actor, "get", template, fill(template, mine), owned, q, b))
 
     return _ordered(probes), gaps
 
 
+def control_probes(probes: list[Probe]) -> list[Probe]:
+    """The positive control: every GET the outsider sends, as the VICTIM
+    sends it (same path, same query). The victim must reach each one with
+    its own session, or a refusal of the outsider there proves nothing. Run
+    again after every probe, it also proves the attacker's writes and deletes
+    changed nothing the victim can read."""
+    return [
+        Probe("control", p.VICTIM, "get", pr.template, pr.path, pr.owned, pr.query)
+        for pr in probes if pr.check == "outsider" and pr.method == "get"
+    ]
+
+
 # (check, METHOD, template) -> why a reach there is by design. A finding the
-# team triages as intended goes here with its reason, never silently.
-ALLOWED: dict[tuple[str, str, str], str] = {}
+# team triages as intended goes here with its reason, never silently. An entry
+# hides a REACH only: a 5xx on the same route is still reported, and a write
+# allowed here is still checked by the post-run control (`sec-survival`).
+_PUBLIC_PROFILE = (
+    "profiles are viewable anonymously (#134): the viewer's identity decides only how much "
+    "is revealed (routes/profile.py::get_public_profile)"
+)
+ALLOWED: dict[tuple[str, str, str], str] = {
+    ("outsider", "GET", "/api/profile/{user_id}"): _PUBLIC_PROFILE,
+    ("unauth", "GET", "/api/profile/{user_id}"): _PUBLIC_PROFILE,
+    ("inactive", "GET", "/api/profile/{user_id}"): _PUBLIC_PROFILE,
+    ("outsider", "GET", "/api/profile/{user_id}/roles"): (
+        "roles are profile badges any signed-in student may see (routes/profile.py::get_roles "
+        "requires a session, not the owner's)"
+    ),
+    ("outsider", "DELETE", "/api/learn/sessions/{session_id}"): (
+        "a foreign or missing session is an idempotent, unrevealing no-op 200 (#709 review, "
+        "services/tutor/sessions.py::delete_session); sec-survival proves the session is still there"
+    ),
+}
 
 
 @dataclass
@@ -134,10 +270,19 @@ class Result:
 
 
 def summarize(results: list[Result]) -> dict:
-    by_check: dict[str, dict[str, int]] = {}
+    """Per check: how many probes landed in each outcome, plus the status
+    codes behind the inconclusive ones (a wall of 422s means the probes'
+    bodies, not the access checks, turned the requests away)."""
+    by_check: dict[str, dict] = {}
     for r in results:
-        bucket = by_check.setdefault(r.probe.check, {REFUSED: 0, REACHED: 0, SERVER_ERROR: 0, INCONCLUSIVE: 0})
+        bucket = by_check.setdefault(
+            r.probe.check,
+            {REFUSED: 0, REACHED: 0, SERVER_ERROR: 0, INCONCLUSIVE: 0, "inconclusive_by_status": {}},
+        )
         bucket[r.outcome] += 1
+        if r.outcome == INCONCLUSIVE:
+            codes = bucket["inconclusive_by_status"]
+            codes[str(r.status)] = codes.get(str(r.status), 0) + 1
     return by_check
 
 

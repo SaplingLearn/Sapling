@@ -7,9 +7,17 @@ What it probes and what the outcomes mean: `sec_range/matrix.py`. Sessions
 come from `POST /api/auth/test-login`, so the target must run APP_ENV=local or
 test (an E2E slot in the `sec` profile: `make sec` / `make sec-up`).
 
-A positive control runs first: the VICTIM on its own `{user_id}` GET routes.
-If none of those succeed, every "refused" below would be meaningless (a dead
-seed, a broken session), so the run stops as an infra error.
+A positive control runs first: the VICTIM on every GET path the outsider is
+about to probe (the same filled path, the victim's own session). If the plan
+has no such path, or the victim reaches none of them, every "refused" below
+would be meaningless (a dead seed, a broken session, a stale id map), so the
+run stops as an infra error. The paths the victim could not reach are listed
+in the report (`control.unreached`): a refusal there proves nothing.
+
+The control runs again after every probe. A path the victim reached before
+and cannot reach after is a `sec-survival` finding: something the attackers
+sent (a write or delete answered as refused, or a deliberate no-op 200 like
+the tutor session delete) changed the victim's data after all.
 
 Exit codes, as e2e_oracles: 0 clean / 1 findings / 2 infra error.
 """
@@ -51,23 +59,34 @@ def _schema(client: httpx.Client) -> dict:
 def _login(client: httpx.Client, user_id: str) -> str:
     """A `Cookie` header value carrying `user_id`'s session."""
     r = client.post("/api/auth/test-login", json={"user_id": user_id})
+    # test-login also sets the cookie, and httpx keeps it in the client's jar.
+    client.cookies.clear()
     if r.status_code != 200:
         raise InfraError(f"test-login for {user_id} answered {r.status_code}")
     body = r.json()
     return f"{body['cookie_name']}={body['token']}"
 
 
-def _status(client: httpx.Client, method: str, path: str, cookie: str | None) -> int:
+def _status(client: httpx.Client, pr: matrix.Probe, cookie: str | None) -> int:
     # Status only: stream so a route that wrongly opens an SSE stream for the
     # attacker is closed at once instead of read to the timeout. No Origin
     # header, so the CSRF check treats this as the non-browser client it is.
-    # The cookie goes in a header: nothing persists in the client's jar
-    # between personas.
-    kwargs: dict = {"headers": {"Cookie": cookie} if cookie else {}}
-    if method in matrix.UNSAFE:
-        kwargs["json"] = {}
-    with client.stream(method.upper(), path, **kwargs) as r:
+    # The session goes in a header and the jar is emptied first: a cookie
+    # the server set earlier (test-login, a session renewal) must never sign
+    # in a probe, above all a no-session one.
+    client.cookies.clear()
+    headers = {"Cookie": cookie} if cookie else {}
+    kwargs: dict = {"params": list(pr.query)}
+    if pr.method in matrix.UNSAFE:
+        headers["Content-Type"] = "application/json"
+        kwargs["content"] = pr.body if pr.body is not None else "{}"
+    with client.stream(pr.method.upper(), pr.path, headers=headers, **kwargs) as r:
         return r.status_code
+
+
+def _reached(client: httpx.Client, control: list[matrix.Probe], cookie: str) -> set[str]:
+    """The control probes (keyed by template) the victim reaches with a 2xx."""
+    return {pr.template for pr in control if 200 <= _status(client, pr, cookie) < 300}
 
 
 def run(client: httpx.Client, *, safe_only: bool) -> dict:
@@ -75,26 +94,36 @@ def run(client: httpx.Client, *, safe_only: bool) -> dict:
     actors = {pr.actor for pr in probes if pr.actor} | {p.VICTIM}
     sessions = {a: _login(client, a) for a in sorted(actors)}
 
-    control = [pr for pr in probes if pr.check == "inactive" and pr.actor == p.DELETED]
-    control_ok = 0
-    for pr in control:
-        own = matrix.fill(pr.template, {**p.CONTEXT_PARAMS, **p.VICTIM_OBJECTS})
-        if 200 <= _status(client, "get", own, sessions[p.VICTIM]) < 300:
-            control_ok += 1
-    if control and not control_ok:
+    control = matrix.control_probes(probes)
+    if not control:
+        raise InfraError("positive control is empty: the plan has no GET route the victim owns")
+    before = _reached(client, control, sessions[p.VICTIM])
+    if not before:
         raise InfraError(
             f"positive control failed: the victim reached none of its own {len(control)} "
-            "{user_id} GET routes, so refusals would mean nothing"
+            "GET routes, so refusals would mean nothing"
         )
 
     results = []
     for pr in probes:
-        status = _status(client, pr.method, pr.path, sessions.get(pr.actor) if pr.actor else None)
+        status = _status(client, pr, sessions.get(pr.actor) if pr.actor else None)
         results.append(matrix.Result(pr, status, matrix.classify(status)))
 
     found, suppressed = matrix.findings(results)
+    # Run the control again: what the victim could read, it still can.
+    lost = sorted(before - _reached(client, control, sessions[p.VICTIM]))
+    found += [
+        {
+            "oracle": "sec-survival",
+            "summary": f"the victim reached GET {t} before the probes and not after",
+            "evidence": {"path": next(pr.path for pr in control if pr.template == t)},
+        }
+        for t in lost
+    ]
+    templates = sorted({pr.template for pr in control})
     return {
-        "control": {"routes": len(control), "reached": control_ok},
+        "control": {"routes": len(templates), "reached": len(before),
+                    "unreached": [t for t in templates if t not in before], "lost": lost},
         "summary": matrix.summarize(results),
         "count": len(found),
         "suppressed": suppressed,
@@ -104,12 +133,19 @@ def run(client: httpx.Client, *, safe_only: bool) -> dict:
 
 
 def _render_text(report: dict) -> str:
-    lines = [f"positive control: victim reached {report['control']['reached']}/{report['control']['routes']} own routes"]
+    c = report["control"]
+    lines = [f"positive control: victim reached {c['reached']}/{c['routes']} own GET routes"]
+    if c["unreached"]:
+        lines.append(f"  a refusal proves nothing on: {', '.join(c['unreached'])}")
+    if c["lost"]:
+        lines.append(f"  LOST after the probes: {', '.join(c['lost'])}")
     for check, b in sorted(report["summary"].items()):
         lines.append(
             f"  {check:10s} refused={b['refused']:<4d} reached={b['reached']:<3d} "
             f"5xx={b['server_error']:<3d} inconclusive={b['inconclusive']}"
         )
+        if b.get("inconclusive_by_status"):
+            lines.append(f"  {'':10s} inconclusive by status: {b['inconclusive_by_status']}")
     lines.append(f"{report['count']} finding(s), {report['suppressed']} suppressed (allowlisted).")
     for f in report["findings"]:
         lines.append(f"[{f['oracle']}] {f['summary']}")

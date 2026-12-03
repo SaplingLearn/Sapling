@@ -21,8 +21,8 @@ matrix=$?
 echo "▶ Oracles (python -m e2e_oracles)…"
 "$PY" -m e2e_oracles --json >"$REPO_ROOT/.e2e/sec-oracles.json"
 oracles=$?
-"$PY" -c 'import json,sys; d=json.load(open(sys.argv[1])); print(f"  {d[\"count\"]} oracle finding(s)")' \
-  "$REPO_ROOT/.e2e/sec-oracles.json" 2>/dev/null || true
+"$PY" -c 'import json,sys; d=json.load(open(sys.argv[1])); print("  %d oracle finding(s)" % d["count"])' \
+  "$REPO_ROOT/.e2e/sec-oracles.json" || echo "  (no oracle report: see the oracles' output above)"
 
 rc=$matrix
 [ "$oracles" -gt "$rc" ] && rc=$oracles

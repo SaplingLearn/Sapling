@@ -2,10 +2,12 @@
 recording writer: each trust boundary gets the account it needs."""
 from __future__ import annotations
 
+from datetime import UTC, datetime, timedelta
+
 from db import seed_local_rich as rich
 from db import seed_sec_personas as seed
 from sec_range import personas as p
-from services.encryption import bind, decrypt_if_present
+from services.encryption import bind, decrypt_if_present, decrypt_json
 
 
 class _Writer:
@@ -24,6 +26,7 @@ def _seed() -> _Writer:
     seed.seed_users(w)
     seed.seed_enrollments(w)
     seed.seed_settings(w)
+    seed.seed_victim_objects(w)
     return w
 
 
@@ -56,3 +59,38 @@ def test_enrollments_and_the_opt_out():
     enrolled = {(e["user_id"], e["offering_id"]) for e in w.rows["enrollments"]}
     assert enrolled == {(p.OUTSIDER, p.OUTSIDER_OFFERING_ID), (p.OPTOUT, rich.OFF_CS_S26)}
     assert w.rows["user_settings"] == [{"user_id": p.OPTOUT, "share_class_context": False}]
+
+
+def test_the_deleted_persona_is_inside_the_purge_grace_whenever_it_is_seeded():
+    """A fixed date would age out of the 30-day grace; the seed's is relative."""
+    users = {u["id"]: u for u in _seed().rows["users"]}
+    when = datetime.strptime(users[p.DELETED]["deleted_at"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=UTC)
+    assert timedelta(0) < datetime.now(UTC) - when < timedelta(days=2)
+    later = datetime(2030, 6, 1, tzinfo=UTC)
+    assert seed.deleted_at(later) == "2030-05-31T00:00:00Z"
+
+
+def test_every_mapped_victim_object_the_seed_adds_is_the_victims():
+    w = _seed()
+    (folder,) = w.rows["document_folders"]
+    (fset,) = w.rows["flashcard_sets"]
+    (req,) = w.rows["friend_requests"]
+    (attempt,) = w.rows["quiz_attempts"]
+    assert folder["id"] == p.VICTIM_OBJECTS["folder_id"] and folder["user_id"] == p.VICTIM
+    assert fset["id"] == p.VICTIM_OBJECTS["set_id"] and fset["user_id"] == p.VICTIM
+    assert req["id"] == p.VICTIM_OBJECTS["request_id"] and req["from_user_id"] == p.VICTIM
+    assert {(f["user_id"], f["friend_id"]) for f in w.rows["friendships"]} == {
+        (p.VICTIM, p.VICTIM_OBJECTS["friend_id"]), (p.VICTIM_OBJECTS["friend_id"], p.VICTIM)}
+    assert attempt["id"] == p.VICTIM_OBJECTS["attempt_id"] and attempt["user_id"] == p.VICTIM
+
+
+def test_the_victims_attempt_is_resumable():
+    """In progress and in the wire shape, or the resume route 409s and the
+    quiz routes have no positive control."""
+    from services.quiz.wire import _is_wire_question
+
+    (attempt,) = _seed().rows["quiz_attempts"]
+    assert "completed_at" not in attempt and "abandoned_at" not in attempt
+    questions = decrypt_json(attempt["questions_json"],
+                             bind=bind("quiz_attempts", "questions_json", attempt["id"]))
+    assert questions and all(_is_wire_question(q) for q in questions)
