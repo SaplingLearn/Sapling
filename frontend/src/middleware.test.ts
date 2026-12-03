@@ -312,6 +312,40 @@ describe('middleware — only a definitive /me answer ends the session (#756)', 
     expect(res.headers.get('location')).toBeNull();
   });
 
+  it('a ?signin= landing stays: Onboarding sends a student there, and bouncing back would loop', async () => {
+    const res = await run(json(200, { is_approved: true, onboarding_completed: false }), '/?signin=1');
+    expect(res.headers.get('location')).toBeNull();
+  });
+
+  it('the landing waits on /me for a second at most; the app routes keep 3 s', async () => {
+    const delays = async (path: string) => {
+      const spy = vi.spyOn(globalThis, 'setTimeout');
+      try {
+        await run(json(200, { is_approved: false }), path);
+        return spy.mock.calls.map((call) => call[1]);
+      } finally {
+        spy.mockRestore();
+      }
+    };
+    expect(await delays('/')).toContain(1000);
+    expect(await delays('/')).not.toContain(3000);
+    expect(await delays('/dashboard')).toContain(3000);
+  });
+
+  it('a worker wired to the wrong environment makes no /me call from the landing', async () => {
+    const { signSession } = await load();
+    vi.stubEnv('BACKEND_URL', 'https://api.saplinglearn.com');
+    vi.resetModules();
+    const { middleware: wrong } = await import('./middleware');
+    const fetchSpy = vi.fn();
+    vi.stubGlobal('fetch', fetchSpy);
+    const res = await wrong(new NextRequest('https://staging.saplinglearn.com/', {
+      headers: { cookie: `__Host-sapling_session=${await signSession('user_1')}` },
+    }));
+    expect(res.headers.get('location')).toBeNull();
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
   it('a landing visit with a session that does not verify makes no backend call', async () => {
     const { mw } = await load();
     const fetchSpy = vi.fn();
