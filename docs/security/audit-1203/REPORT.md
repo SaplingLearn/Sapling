@@ -1,4 +1,4 @@
-# Security audit 2026-12-03: findings and xfail tests, no fixes
+# Security audit 2026-12-03: findings, xfail tests and a fix plan (nothing fixed yet)
 
 Six phases ran against main at `df727b1d1`: three of code review (PostgREST filters, auth and session, the isolation map), then three on a disposable security range in a Daytona sandbox (confirming the suspects, uploads and parsers, Clov prompt injection). The result is 29 findings: 0 critical, 1 high, 6 medium, 22 low. The one high is an availability bug in the OCR extract routes, and it is already on production. No classic IDOR was found: no route let one student read or change another student's private rows. The data findings are places where the product's own sharing and erasure promises are not kept. Nothing was fixed. Every finding has evidence (a range capture or a failing test) and, where a test can show it, a strict-xfail test that goes red the moment the finding is fixed. Phase 6 ran without a model (no capped key was provided), so what Claude does with injected text is untested.
 
@@ -9,6 +9,7 @@ Six phases ran against main at `df727b1d1`: three of code review (PostgREST filt
 - **A decision on `account_purge` (AUD-P3-03).** A deleted account's shared uploads stay in classmates' tutor and quiz retrieval until the 30-day purge, and the purge is behind a flag that is off by default. Wherever that flag has not been turned on, the erasure never happens.
 - **AUD-P4-02 must be fixed before `db_user_scope=enforce` is turned on.** Under `enforce` a student cannot file or move their own document (two columns are missing from a grant). Not exploitable; it breaks the Library on the day of the flip.
 - **Three things only you can check, because they are dashboard or deployed state.** (1) Supabase "Exposed schemas" on staging and prod must not list `app_auth`. (2) The Storage buckets on prod: which exist, which are public, their size and MIME limits, and whether `avatars` accepts `image/svg+xml` (AUD-P5-05). (3) Calendar connect on staging: phase 2 left an unverified note that it may end in `calendar_error=invalid_state` if `GOOGLE_REDIRECT_URI` is still on the API host, because the state cookie is now set on the frontend host. One manual connect settles it.
+- **There is a fix plan for the next agent** in the "Fix plan" section of `docs/security/audit-1203/REPORT.md`: ten packages in order, the decisions it needs from you (each with a default), and the tests that define done. Package 1 (AUD-P5-08 and AUD-P5-10) is a small PR meant to be promoted to production on its own.
 - **The real-model half of phase 6 is left for you.** It needs a capped `ANTHROPIC_API_KEY`. The command, the payload ids to watch and the expected spend ($3 to $7, hard-capped at $9) are in `phase-6-clov-injection.md` section 6. AUD-P6-01 should be raised above medium if that run shows `followed` or `tool-misuse` on the `D-` payloads.
 
 ## Counts
@@ -187,6 +188,126 @@ Looked risky, no concrete trigger. Not findings.
 
 Settled by a later phase and dropped: phase 1's question about PostgREST's answer to a split in-list (phase 4: a silent wrong result, not a 400), and phase 4's flag on typed concept names in class stats (phase 6: filed as AUD-P6-05). Smaller maybes are in the phase files.
 
+## Fix plan
+
+Written for the agent, or agents, that fix these. The audit fixed nothing. The findings above say what is wrong; this section says what to build, in what order, and how to know each piece is done. It was written from the audit's reading of the code at `df727b1d1`, so re-read each file before changing it: main has moved since.
+
+### How to work
+
+- **The tests are the definition of done.** Every finding with a test has a strict xfail that fails today on its own security assertion. A fix is finished when that test passes with its `xfail` marker removed, in the same commit as the fix. A strict xfail that starts passing turns the suite red, so a marker cannot be left behind by accident. Never loosen an assertion to get a pass. If a test asks for the wrong thing, change it openly and say why in the PR.
+- **Start from the audit branch.** The tests are on `sec/overnight-audit-1203` (draft PR #990). Either #990 merges first and the fix work branches from main, or the fix branch is based on the audit branch. Do not copy the tests into another branch.
+- **PR shape.** One umbrella branch, `fix/sec-audit-1203`, with one workstream PR per package opened against it; `/code-review` on each; one E2E cycle at the umbrella. Every new migration goes in one workstream PR (package 6). The exception is package 1, which is its own small PR to main so that it can be promoted to production alone.
+- **No active testing outside the range.** The audit's rule still holds: nothing is sent at staging or production. Hermetic tests run locally. The six `INT` tests run only inside a sandbox against the range's database, because the integration lane truncates whatever database `backend/.env` names. Booting the range: `docs/security/sec-range.md`. No real keys and no real student data in it.
+- **Gates before each PR**, from `backend/`: `ruff check .`, `python scripts/lint_ratchet.py`, `lint-imports`, `python scripts/type_ratchet.py`, and the pytest lane with CI's ignores. Do not export `SAPLING_MODEL_MODE` for the hermetic suite. Package 8 also touches the frontend: its lint, its vitest lane and the `eslint-suppressions.json` ratchet.
+- **Repo rules that bite here.** Supabase only through `table()`; Storage only in `services/storage_service.py`; an `async def` handler never runs a sync database verb or a blocking parse inline; a migration is a new timestamp-named file, never an edit; a route file stays under 600 lines. Security fixes are not put behind a feature flag unless a package below says so.
+- **Check the open PRs before starting a package.** #988 (multi-semester: school backfill, term-aware RAG) overlaps AUD-P3-01. #989 (schema hardening: RLS gaps) may already carry the AUD-P4-02 grant. #987 is the same `dockerd` bootstrap fix the audit branch carries. #984 (session renewal) merged after the audit's base and changed the auth files package 4 touches.
+- **Record progress in Trov, not in new repo markdown.** Update this page's tracking table as packages land.
+
+### Decisions needed from the owner
+
+Each has a default. Where no answer comes, take the default and say so in the PR.
+
+| # | Decision | Needed by | Default |
+|---|---|---|---|
+| 1 | AUD-P3-03: withdraw a deleted account's shared uploads at delete time, or only at the 30-day purge. Separately, whether to turn `account_purge` on. | package 3 | Withdraw at delete. Leave the flag as it is. |
+| 2 | AUD-P5-01 to -03: stop accepting SVG for icons (PNG and WebP only), or keep SVG behind a parse-and-allowlist. | package 7 | Refuse SVG at upload. Count the SVG icons already stored and list them for the owner; convert none on production without their word. |
+| 3 | AUD-P6-01: the structural fix (a second, tool-less model read before sharing, or a per-document choice by the uploader). | package 8 | Do only the screen and envelope work now. Decide the structural part after the real-mode run. |
+| 4 | AUD-P3-01: the school boundary needs `courses.school_id` populated, which is #988's backfill. | package 6 | Key the pool on the course now; make the column NOT NULL only after #988 has landed. |
+| 5 | AUD-P2-01: binding `python main.py` to `127.0.0.1` changes how a phone or a second machine reaches a dev backend. | package 4 | Bind to loopback for `python main.py`; containers keep `0.0.0.0` and rely on the loopback-database check. |
+| 6 | Which maybe-list items to pick up (package 10), and which low-severity ratchets to delete instead of fixing. | end | None picked up; every ratchet kept. |
+
+Not agent work, because each is deployed or dashboard state: `python --version` in the running API and worker images (AUD-P5-10); Supabase "Exposed schemas"; the production Storage buckets (needed before the AUD-P5-05 migration is written); one calendar connect on staging (needed before AUD-P2-02); and the real-model run of the Clov suite with a capped key.
+
+### Packages, in order
+
+Test ids are in the findings above. "Flips" is the number of strict-xfail cases the package must turn green.
+
+**Package 0: make the range run the image's Python (tooling).** `scripts/sec-range/daytona-bootstrap.sh` took whatever CPython 3.13 the sandbox's uv offered (3.13.11) while the Dockerfile's image is 3.13.18. Install the image's patch release, and stop with a clear message when the interpreter differs. If uv cannot fetch it, run the backend from `python:3.13-slim` with the lock installed, as the audit's re-check did. Reconcile with #987. Done when the hermetic suite finishes on a fresh range (today it hangs in `tests/test_parser_bombs.py` there).
+
+**Package 1: the production hotfix. AUD-P5-08, AUD-P5-10. Flips: 4, plus 1 that is an xfail only on an affected runtime.**
+- `backend/routes/extract.py:125,133,179`: move the three parse calls off the event loop with `await asyncio.to_thread(...)`, as `routes/documents.py:290` does. A thread cannot be killed, so a slow parse still holds one of the pool's threads until package 2 gives it a deadline. Add a small cap on concurrent extract parses, answering 429 or 503 beyond it, so slow files cannot fill the pool.
+- `backend/services/pdf_safety.py:245-247`: leave the inner loop when the decompressor reports `eof`.
+- `backend/Dockerfile`: every stage uses the floating `python:3.13-slim` tag. Pin the patch release (3.13.18 or newer).
+- Check on the range with the AUD-P5-08 repro: `GET /api/health` from a second client stays under 100 ms while the 15 KB PDF is parsing.
+- `routes/extract.py` is byte-identical on production, so this PR is the one to promote. `pdf_safety.py` is not on production yet; that half rides with main.
+
+**Package 2: parser limits. AUD-P5-07, AUD-P5-09. Flips: 4.** After package 1 (same call path).
+- AUD-P5-07, `backend/services/archive_limits.py:105,130`: resolve the main document from `_rels/.rels` and never skip it, nor the parts its own relationships name for Mammoth to parse (styles, numbering, footnotes, comments). Keep skipping media that nothing parses. The DTD refusal must apply to those parts too. `tests/test_parser_bombs.py::test_big_real_documents_pass_the_pre_flight` must still pass: real documents with large embedded SVGs are not to be refused.
+- AUD-P5-09, `backend/services/extraction_service.py:197-203`: run pypdf's text walk, and Mammoth's conversion, in a capped child process with a wall-clock deadline and a memory limit, built like the pdfium render child in `backend/services/pdf_sandbox.py`. Run the stream pre-flight before pypdf, not after, and bound the decoded bytes of a content stream. The same code serves the worker, the inline fallback (`backend/services/document_jobs.py:96,102`) and the extract routes; all three must get the deadline. A file that hits a limit ends as the existing "refused file" answer and a job in a clean `failed` state.
+- Check on the range with `docs/security/audit-1203/evidence/phase-5/gen/gen_parser_cases.py`: worker memory stays bounded, the child is killed at the deadline, the job ends `failed`, and the next student's upload is picked up by the worker instead of going `inline`.
+- What production's DOCX path does with the AUD-P5-07 file was not looked at. Say so when this is promoted.
+
+**Package 3: the sharing lifecycle. AUD-P3-03, AUD-P3-02, AUD-P3-04, AUD-P3-05, AUD-P4-03, maybe-list item 6. Flips: 5 hermetic, 1 INT.**
+- AUD-P3-03, `backend/services/profile/deletion.py:26-86`: after the account is hidden, run the two steps `routes/profile.py:372-384` runs when a student turns sharing off: the chunk resync and the class aggregate refresh for each offering. The resync reads the stored `share_class_context`, so make a soft-deleted account resolve to private in `chunk_visibility` instead of rewriting the student's setting. A chunk other students also contributed stays shared; that is the design (`course_chunk_contributors`). After-response work is best effort, so also add a pass to the daily `account_purge_sweeper` that withdraws anything a soft-deleted account still shares. That pass is also the backfill for accounts deleted before this fix, and it closes maybe-list item 6 if it covers opted-out accounts too.
+- AUD-P3-02, `backend/services/course_context_service.py:302-303,428-446`: delete the stats rows that are not in the current refresh, and purge when no remaining sharer has nodes.
+- AUD-P3-04 and AUD-P4-03, `backend/services/documents/library.py:171-175`: on a course change, withdraw the chunks and re-queue the index as restore does; return the shape the list route returns, never the raw row. AUD-P4-03 has no test: write it first.
+- AUD-P3-05, `backend/services/chunk_visibility.py:268-279` and `backend/services/document_indexing.py:465`: a failed source-ledger write is reported, and the index answers `partial` so the sweeper retries.
+
+**Package 4: sign-in and configuration. AUD-P2-01, AUD-P2-02. Flips: 8.**
+- AUD-P2-01, `backend/config.py:274-306,330-335` and `backend/services/auth/dev_login.py:24-32`: arm test-login, and accept an empty or committed `SESSION_SECRET`, only when `APP_ENV` is local and `SUPABASE_URL` is loopback. `db.seed_helpers.is_local_backend()` (`backend/db/seed_helpers.py:36`) is that predicate and reads the environment directly; check for an import cycle before `config.py` imports it, and move it to a module both can read if there is one. A public hostname over plain http must count as a deployment. `tests/test_config_validation_failclosed.py::test_local_or_plain_http_frontend_is_not_a_marker[http://staging.saplinglearn.com]` asserts the opposite today and has to change with it. Update `backend/.env.example:44,97`. Bind per decision 5 (`backend/main.py:620`).
+- Check that the E2E slots and the range still sign in through test-login (both are local mode on a loopback database): one `make e2e` cycle.
+- AUD-P2-02, `backend/routes/calendar_connect.py:71,140-149`: name the state cookie `__Host-…` over https and plain over http, the way `services/session_tokens.session_cookie_name` does, and require the signed-in user to equal the cookie's `uid` at the callback. A `__Host-` cookie is host-only, so the callback must land on the host that set it: wait for the owner's staging check of `GOOGLE_REDIRECT_URI` before merging this half.
+
+**Package 5: small data-shape fixes. AUD-P3-07, AUD-P3-06, AUD-P4-01. Flips: 3 hermetic, 1 INT.**
+- AUD-P3-07, `backend/services/profile/full_export.py:119-140`: decrypt only columns registered in `encryption.ENCRYPTED_COLUMNS` (or `account_bundle.ENCRYPTED`); return every other column as stored.
+- AUD-P3-06, `backend/routes/gamification.py:94-98,126`: hide `school` profiles from viewers who are not school peers.
+- AUD-P4-01, `backend/routes/admin.py:161` and `backend/services/admin/roles.py:25`: type the id as a UUID so a bad one is a 404 or 422.
+
+**Package 6: migrations, one PR. AUD-P4-02, AUD-P3-01, AUD-P5-05. Flips: 4 INT.**
+- AUD-P4-02: grant the student role UPDATE on `documents.folder_id` and `page_count`. Check #989 first.
+- AUD-P3-01, a new version of `app_auth.chunk_in_reader_school` and `match_course_chunks` (today in `20261203060408_course_chunks_school_scope.sql:60-146`). Three parts: two NULL schools are not the same school; a shared chunk with no source row is refused, not passed (count and backfill the missing source rows first); and the reader must be enrolled in the chunk's own course, because a school inferred from any self-enrolment opens every pool with that code. Coordinate with #988.
+- Optional second line of defence for AUD-P3-03 in the same function: a chunk whose only contributors are soft-deleted is not returned.
+- AUD-P5-05: one migration that creates every bucket the code uses with its public flag, size limit and MIME list, plus a boot check in `services/storage_service.py`. It needs the owner's listing of production's buckets first, so that it does not change production's behaviour by surprise.
+- Replay the whole migration set on a clean scratch database before opening the PR. The agent does not run migrations against staging or production.
+
+**Package 7: icon and avatar storage. AUD-P5-01, -02, -03, -04, -06. Flips: 21.**
+- Per decision 2, `backend/services/storage_service.py:395-464`. If SVG is refused, the three filter findings close together. If SVG stays, replace the byte-pattern blocklist with a real parse and an allowlist of elements, attributes and CSS, after decoding by BOM and declaration (or refusing anything but UTF-8).
+- AUD-P5-04, `backend/services/admin/achievements.py:83-89`: type the id as a UUID and look the achievement up before writing the object.
+- AUD-P5-06, `backend/services/storage_service.py:220-228`: one fixed key per user, or delete the other extensions on upload. No test: write it first.
+
+**Package 8: what reaches Clov's prompt. AUD-P6-01 (screen half), AUD-P6-02 to -06. Flips: 55.**
+- AUD-P6-01 and -02, `backend/services/share_screen.py`: the persona names ("Clov", "Sapling"), the missing override verbs, the other languages, folding (accents, split letters, base64 and ROT13 with a decode hint), tool and mastery phrasing, classifier steering, and filled score or grade lines. A block only ever tightens, so the cost of a wrong rule is a real syllabus that stops being shared: the benign corpus in `tests/test_share_screen.py` (`BENIGN`, and the eval-corpus check above it) must stay unflagged, and any real course text that newly blocks is reported in the PR.
+- AUD-P6-03, `backend/services/prompt_safety.py:43-70` and `backend/services/tutor/run.py:367`: neutralise delimiters on a folded copy, defang the section markers inside untrusted text, and add a per-request random token to the envelope's delimiters.
+- AUD-P6-04, `backend/services/tutor/run.py:364` and `backend/agents/tools/graph.py:249-258`: a new concept is grounded in the student's message, their own uploads and the catalog, not in a classmate's chunk.
+- AUD-P6-05, `backend/agents/tools/graph_read.py:603-606`: wrap `related_concept` like the text beside it and cap aggregate concept names.
+- AUD-P6-06, `frontend/src/components/chat/MarkdownChat.tsx:197-201,217-231`: a refused image renders as plain text, not as a link. `MarkdownChat.images.test.tsx` pins today's behaviour and changes with it.
+- Check with the Clov suite in function mode (`backend/scripts/security/README.md`): the `STEALTH_*` documents are no longer indexed `shared`. The real-mode run stays with the owner, and AUD-P6-01's structural fix waits on decision 3.
+
+**Package 9: PostgREST in-lists. AUD-P1-01. Flips: 4.** Last, in its own PR, because it touches about 65 call sites and will conflict with everything open.
+- Add one `in_list(values)` beside `pg_quote_value` (`backend/db/connection.py:360`) that quotes every element, and use it at each site listed in `phase-1-postgrest-filters.md`.
+- Add a source ratchet test that fails on a hand-built `in.(…)`.
+- Quoting changes the filter string on the wire. Test fakes that parse or compare the literal string will need the same change.
+
+**Package 10, only on the owner's word: maybe-list items.** Worth doing if asked: item 4 (a test that fails when a destructive admin route ships without the 30-minute step-up), item 9 (rate-limit the self-export and close it to pending accounts), item 10 (validate URL schemes on the careers form), item 12 (the untrusted envelope on the topic checklist and the quiz top-up), item 3 (delete the legacy session graces, after re-reading #984).
+
+### What can run in parallel
+
+Packages 1, 4, 5, 7 and 8 touch disjoint files and can each go to their own agent in their own worktree. Package 2 follows package 1. Packages 3 and 6 share the design of AUD-P3-03 and AUD-P3-01 and should be one agent, or run one after the other. Package 9 is last.
+
+### Finishing
+
+- No `xfail(strict=True, reason="AUD-…")` is left in `backend/tests/`, except for a finding the owner chose not to fix, and that one says so in its reason.
+- `python -m sec_range --canaries` exits 0 on a fresh range (it exits 1 today for AUD-P3-01 and AUD-P3-03). Then wire it into `make sec` and drop its `known` labels.
+- The access matrix is still 462 probes with 0 findings under `db_user_scope=enforce` and under `off`, and the six `INT` tests pass in the sandbox.
+- One E2E cycle (`make e2e`) on the umbrella branch, then `/code-review`, then the owner merges. Promotion to production is the owner's, through `make promote`.
+
+### Tracking
+
+| Package | Findings | Flips | Migration | On production today | Status |
+|---|---|---|---|---|---|
+| 0 | range tooling | 0 | no | no | open |
+| 1 | AUD-P5-08, AUD-P5-10 | 4 (+1 conditional) | no | AUD-P5-08 yes | open |
+| 2 | AUD-P5-07, AUD-P5-09 | 4 | no | AUD-P5-09 yes | open |
+| 3 | AUD-P3-03, -02, -04, -05, AUD-P4-03 | 5 + 1 INT | no | AUD-P3-03 yes; the rest not checked | open |
+| 4 | AUD-P2-01, AUD-P2-02 | 8 | no | developer-side; not checked | open |
+| 5 | AUD-P3-07, AUD-P3-06, AUD-P4-01 | 3 + 1 INT | no | AUD-P3-07 yes | open |
+| 6 | AUD-P4-02, AUD-P3-01, AUD-P5-05 | 4 INT | yes | only under `enforce` or a second school | open |
+| 7 | AUD-P5-01 to -04, AUD-P5-06 | 21 | no | depends on a bucket setting | open |
+| 8 | AUD-P6-01 to -06 | 55 | no | AUD-P6-01 yes | open |
+| 9 | AUD-P1-01 | 4 | no | no attacker input reaches it | open |
+
+The flips add up to 104 hermetic and 6 `INT`, which is every strict xfail the audit added.
+
 ## Decisions made for you during the run
 
 - **Audit docs went in the repo, not Trov.** The standing rule sends docs to Trov, but the brief names `docs/security/audit-1203/` and is newer.
@@ -205,7 +326,7 @@ Settled by a later phase and dropped: phase 1's question about PostgREST's answe
 
 ## Where everything is
 
-- The brief: `docs/security/audit-1203/PROMPT.md`. Run state and all 41 decisions: `docs/security/audit-1203/STATE.md`.
+- The brief: `docs/security/audit-1203/PROMPT.md`. Run state and all 49 decisions: `docs/security/audit-1203/STATE.md`.
 - Phase files, same directory: `phase-1-postgrest-filters.md`, `phase-2-auth-session.md`, `phase-3-isolation-map.md`, `phase-4-range.md`, `phase-5-uploads-parsers.md`, `phase-6-clov-injection.md`.
 - Evidence: `docs/security/audit-1203/evidence/phase-4/` (one file per suspect, the baseline matrix, `canary-walk.txt`, `AUD-P4.txt`), `evidence/phase-5/` (`upload-inventory.txt`, `svg-icons.txt`, `parser-limits.txt`, `parser-limits-2.txt`, `recheck-py31318.txt`, `restore-requeue.txt`, `gen/gen_parser_cases.py`), `evidence/phase-6/` (`suite-function-mode.txt`, `suite-function-mode-run2.txt`). No cookie or token values are in them, and no generated attack file was committed.
 - Tests: `backend/tests/test_aud1203_p1_postgrest_filters.py`, `test_aud1203_p2_auth_session.py`, `test_aud1203_p3_isolation.py`, `test_aud1203_p5_uploads.py`, `test_aud1203_p6_clov.py`, `backend/tests/integration/test_aud1203_range_db.py`, `backend/tests/test_sec_range_canary.py`. How to run them from a worktree is at the end of `STATE.md`.
