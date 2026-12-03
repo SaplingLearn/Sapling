@@ -9,6 +9,7 @@ import json
 import logging
 from datetime import datetime, timezone
 
+import httpx
 from starlette.concurrency import run_in_threadpool
 from starlette.requests import Request
 
@@ -225,27 +226,97 @@ def end_session(body: EndSessionBody, request: Request):
 
 
 #: list_sessions returns at most this many rows (the client asks for 10; a
-#: limit <= 0 used to mean "all") and counts messages 8 reads at a time.
+#: limit <= 0 used to mean "all"). The fallback counts messages 8 reads at a
+#: time.
 SESSION_LIST_MAX, _SESSION_COUNT_CONCURRENCY = 100, 8
+
+_SESSION_LIST_COLUMNS = "id,user_id,topic,mode,offering_id,started_at,ended_at"
+
+#: PostgREST's embedded count: with this in the select, every `sessions` row
+#: carries `"messages": [{"count": n}]`, the number of `messages` rows on that
+#: session, counted in the same query as the list and under the same row-level
+#: security as the caller's other reads (a student token counts only messages
+#: of sessions it may read). It reads no column of `messages`, so the encrypted
+#: `content` never leaves the database. Unlike `id.count()`, it does not need
+#: PostgREST's aggregate functions switched on.
+_MESSAGE_COUNT_EMBED = "messages(count)"
+
+#: What PostgREST answers when it cannot BUILD the embedded read (400:
+#: aggregates refused, or no relationship in its schema cache; 300: more than
+#: one relationship). Only these fall back to counting per session. A refusal
+#: of the caller (401/403) or a server error is the request's answer.
+_EMBED_REFUSED = (300, 400)
+
+_embed_fallback_logged = False
+
+
+def _embedded_message_count(session: dict) -> int:
+    """The count PostgREST embedded in one `sessions` row. Raises ValueError
+    for any other shape: a row that does not carry the count it was asked for
+    is never read as "no messages"."""
+    embedded = session.get("messages")
+    if embedded == []:
+        return 0
+    if isinstance(embedded, list) and len(embedded) == 1 and isinstance(embedded[0], dict):
+        n = embedded[0].get("count")
+        if isinstance(n, int) and not isinstance(n, bool):
+            return n
+    raise ValueError("sessions row without an embedded message count")
+
+
+async def _count_messages_per_session(sessions: list[dict]) -> list[int]:
+    """One `count=exact` read per session (a one-row body, never every id),
+    `_SESSION_COUNT_CONCURRENCY` at a time. The fallback only."""
+    gate = asyncio.Semaphore(_SESSION_COUNT_CONCURRENCY)
+
+    async def message_count(sid: str) -> int:
+        async with gate:
+            return (await table("messages").aselect_with_count(
+                "id", filters={"session_id": f"eq.{sid}"}, limit=1))[1]
+
+    return list(await asyncio.gather(*(message_count(s["id"]) for s in sessions)))
+
+
+async def _sessions_with_message_counts(user_id: str, limit: int) -> tuple[list[dict], list[int]]:
+    """The student's newest `limit` sessions and, in the same order, how many
+    messages each holds: ONE read (`_MESSAGE_COUNT_EMBED`). The list used to
+    cost one more read per session, 101 round trips at the cap.
+
+    If PostgREST refuses to build that read, or answers rows without the
+    count, the old reads answer instead (the list, then a count per session):
+    the same sessions and the same numbers, more slowly. Logged once per
+    process, since it means this PostgREST will never serve the one read.
+    """
+    global _embed_fallback_logged
+    filters = {"user_id": f"eq.{user_id}"}
+    try:
+        sessions = await table("sessions").aselect(
+            f"{_SESSION_LIST_COLUMNS},{_MESSAGE_COUNT_EMBED}",
+            filters=filters, order="started_at.desc", limit=limit,
+        )
+        return sessions, [_embedded_message_count(s) for s in sessions]
+    except httpx.HTTPStatusError as exc:
+        if exc.response is None or exc.response.status_code not in _EMBED_REFUSED:
+            raise
+        reason = f"PostgREST answered {exc.response.status_code}"
+    except ValueError as exc:
+        reason = str(exc)
+    if not _embed_fallback_logged:
+        _embed_fallback_logged = True
+        logger.warning(
+            "list_sessions: the embedded message count is unavailable (%s); "
+            "counting messages per session instead", reason,
+        )
+    sessions = await table("sessions").aselect(
+        _SESSION_LIST_COLUMNS, filters=filters, order="started_at.desc", limit=limit,
+    )
+    return sessions, await _count_messages_per_session(sessions)
 
 
 async def list_sessions(user_id: str, request: Request, limit: int = 10):
     await guard_off_loop(require_self, user_id, request)
     limit = SESSION_LIST_MAX if limit <= 0 else min(limit, SESSION_LIST_MAX)
-    sessions = await table("sessions").aselect(
-        "id,user_id,topic,mode,offering_id,started_at,ended_at",
-        filters={"user_id": f"eq.{user_id}"},
-        order="started_at.desc",
-        limit=limit,
-    )
-    gate = asyncio.Semaphore(_SESSION_COUNT_CONCURRENCY)
-
-    async def message_count(sid: str) -> int:  # count=exact over a one-row body
-        async with gate:
-            return (await table("messages").aselect_with_count(
-                "id", filters={"session_id": f"eq.{sid}"}, limit=1))[1]
-
-    counts = await asyncio.gather(*(message_count(s["id"]) for s in sessions))
+    sessions, counts = await _sessions_with_message_counts(user_id, limit)
     # Sessions key on the offering; the frontend speaks abstract course ids.
     # Map each offering → its abstract course once.
     offering_to_course: dict[str, str | None] = {}
