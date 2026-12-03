@@ -1125,3 +1125,33 @@ returns only archived migrations, and the full CI suite plus the v2 E2E journeys
 
 ---
 
+## 19. Integration with the AI learning system (PR #866)
+
+PR #866 already made the old quiz a client of the learner model (A143–A147: concept plan, planned
+questions, item gates, misconceptions, results routing; W7.x: focus shell, interaction kit stubs,
+skill chip, meta chips, handoffs). v2 **keeps every one of those seams and widens them**: the old quiz
+UI and one-format generation are replaced; the learning modules it calls are reused and extended.
+
+### 19.1 What v2 reuses as-is
+
+| learning-system piece | file | v2 use |
+|---|---|---|
+| Concept ranking | `learning/quiz_plan.py::rank_concepts` | Setup's suggestions and order: FSRS-due first, then open misconceptions, then the ready fringe. No second ranking anywhere. |
+| Question specs | `services/quiz_learning.py::generation_plan`, `quiz_plan.question_specs` | Per-item difficulty from the decayed band and at most one misconception target per item; v2 adds the **type** to each spec (§6.3). |
+| Item gates | `learning/quiz_gates.py`, slot `quiz_check` (independent of the writer) | Concept check + blind key solve on every item; verdicts `verified` / `practice` / `dropped` exactly as A145. Replaces the generic verifier as §6.5 step 3. |
+| Lint | `learning/item_lint.py`, `learning/quiz_evidence.py` | Evidence-excluding flags (correct option longest, duplicates, negative stem, …) on every choice-based item. |
+| Single writer | `services/graph_service.py::apply_graph_update`, `learning/evidence_transaction.py` | All quiz evidence, one transaction per commit with an operation receipt. |
+| Help floor | `learning/help_ledger.py` | Quiz hints recorded as served rungs; grades carry the floor. |
+| Farm guard | A94 / A100 | A concept already quizzed into evidence in the last 24 h is scored but not re-counted. |
+| Misconceptions | `learning/misconceptions.py` | Record on "Sure" wrong, resolve on clean correct (A146). |
+| Grader | `agents/grader.py` (+ second opinion), `learning/grade_checkpoint.py` | AI-graded types use the loop's grader and its crash-safe checkpoint instead of a new grader agent; v2 supplies the rubric. Replaces my §5.3 agent. |
+| Answer guard / leak | `learning/answer_guard.py`, `learning/leak.py` | Dialogue persona and hint text are leak-checked against the item's key before they are shown. |
+| Surfaces / isomorphs | `learning/surface.py` | Every item gets a representation + scenario; pickers prefer unfamiliar surfaces; retry isomorphs (§8.2). |
+| Calibration | `learning/calibration.py` | Stated confidence vs correctness per channel (admin KPI) now covers every v2 type. |
+| Item stats | `learning/item_stats.py` | p-value and discrimination per quiz type feed the usefulness score's prior and staff flags. |
+| Budget | `services/ai_budget.py::check` | Before every generation, grading and profiling call (loop invariant 10). |
+| Results routing | A147 `results_block`, `services/quiz/unmoved.py` | Summary's mastery bars = the skill meters that moved; "why unchanged" reasons; next step. |
+| Handoffs | `frontend/src/lib/learningHandoffs.ts` | Every exit uses the shared copy and builders (Due on Study, Continue in Tutor, See on your map, Quiz this concept). |
+| Skill / meta chips | `lib/quiz/skillChip.ts`, `w7-meta-chips.md` | Bloom chip and Returning / exam-distance pips extended to all 26 types. |
+| Interaction kit | `services/quiz/interaction.py` | Its 12 sanitised kinds become the first v2 type modules; the `short_answer` wire workaround is retired. |
+
