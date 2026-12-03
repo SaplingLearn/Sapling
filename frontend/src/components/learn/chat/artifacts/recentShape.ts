@@ -9,8 +9,9 @@ import { KIND, leanKind, type Artifact } from "./model";
 // course this browser has not seen has no shape: the home waits for the reads
 // instead (HomeSlot), up to FIRST_LOAD_WAIT_MS, and then shows it all at once.
 
-/** How many the home shows: two rows of three. */
-export const RECENT_MAX = 6;
+/** How many the home shows: one row of three (owner, 2026-12-03; two on a
+ *  phone, where the row is two wide). The artifacts window lists the rest. */
+export const RECENT_MAX = 3;
 
 /** One entry per tile: whether a kind line sits under its title. */
 export type RecentShape = readonly boolean[];

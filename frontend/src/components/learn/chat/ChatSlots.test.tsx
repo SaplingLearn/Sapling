@@ -135,12 +135,12 @@ describe("New session", () => {
   });
 
   it("shows a seen course at once, its skeleton the shape its card had", () => {
-    window.localStorage.setItem("sapling.tutor.recentShape", JSON.stringify({ user: "u1", by: { cs: "0101" } }));
+    window.localStorage.setItem("sapling.tutor.recentShape", JSON.stringify({ user: "u1", by: { cs: "010" } }));
     api.getFlashcards.mockReturnValue(new Promise(() => {}));
     home();
     expect(screen.getByTestId("chat-home").firstElementChild).not.toHaveTwStyle({ visibility: "hidden" });
     const tiles = [...screen.getByTestId("chat-home-recent-skeleton").querySelectorAll(":scope > div > div")];
-    expect(tiles.map((t) => t.children.length)).toEqual([2, 3, 2, 3]);
+    expect(tiles.map((t) => t.children.length)).toEqual([2, 3, 2]);
   });
 
   it("shows the course's recent artifacts, and opens one full screen where there is no window beside the page", async () => {

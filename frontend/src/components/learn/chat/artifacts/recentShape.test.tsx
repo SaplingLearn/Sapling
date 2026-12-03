@@ -17,7 +17,7 @@ describe("the Recent artifacts card's remembered shape", () => {
   it("is a tile per artifact, marking the ones with a kind line under the title", () => {
     // "Trees flashcards" already says its kind; "Week 1" gets "Notes" under it
     expect(shapeOf([DECK, NOTE])).toEqual([false, true]);
-    expect(shapeOf(Array.from({ length: 9 }, () => DECK))).toHaveLength(6);
+    expect(shapeOf(Array.from({ length: 9 }, () => DECK))).toHaveLength(3); // one row
   });
 
   it("is unknown before this browser has seen the course's card (the home waits for the reads)", () => {

@@ -1,6 +1,6 @@
 "use client";
-// The chat home's "Recent artifacts" (Chat.dc.html): a card with three tiles
-// to a row. Nothing when there is nothing yet. While the course's reads are
+// The chat home's "Recent artifacts" (Chat.dc.html): a card with one row of
+// three tiles. Nothing when there is nothing yet. While the course's reads are
 // out, its skeleton holds the room the card took last time (recentShape.ts).
 import React from "react";
 import { Skeleton } from "@/components/Skeleton";
@@ -12,7 +12,8 @@ import { RECENT_MAX, type RecentShape } from "./recentShape";
 export { RECENT_MAX };
 
 const CARD = "card flex flex-col gap-3 px-[22px] py-[18px]";
-const GRID = "grid grid-cols-3 gap-2.5 max-md:grid-cols-2";
+/** One row: three tiles, or two on a phone (the third is not shown there). */
+const GRID = "grid grid-cols-3 gap-2.5 max-md:grid-cols-2 max-md:[&>*:nth-child(n+3)]:hidden";
 const TITLE = "Recent artifacts";
 /** A tile's miniature (Thumb's `h-28`), and the bars standing in for its text. */
 const THUMB_H = 112;

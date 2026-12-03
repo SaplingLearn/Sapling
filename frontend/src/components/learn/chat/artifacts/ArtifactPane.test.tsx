@@ -189,11 +189,11 @@ describe("Make something", () => {
 });
 
 describe("outside the pane", () => {
-  it("the home's Recent artifacts: up to six tiles, nothing when empty", () => {
+  it("the home's Recent artifacts: one row of up to three tiles, nothing when empty", () => {
     const onOpen = vi.fn();
     render(<RecentArtifacts artifacts={Array.from({ length: 8 }, (_, k) => ({ ...DECK, id: `d${k}` }))} onOpen={onOpen} />);
     const box = screen.getByTestId("chat-home-recent-artifacts");
-    expect(within(box).getAllByRole("button")).toHaveLength(6);
+    expect(within(box).getAllByRole("button")).toHaveLength(3);
     fireEvent.click(screen.getByTestId("artifact-row-d2"));
     expect(onOpen).toHaveBeenCalledWith(expect.objectContaining({ id: "d2" }));
     cleanup();
