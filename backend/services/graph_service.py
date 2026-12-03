@@ -15,6 +15,8 @@ from db.async_connection import apage_all
 from db.connection import page_all, rpc, table
 from db.scope import runs_as_service
 from learning import bkt, evidence_replay
+from learning.shown_mastery import is_mastered as is_mastered_state
+from learning.shown_mastery import shown_mastery
 from learning.evidence import (
     EVIDENCE_EVENT_TYPE,
     PREREQ_RELATIONSHIP_TYPE,
@@ -350,7 +352,14 @@ def _attach_skill(nodes: list[dict], states: dict[str, LearnerState]) -> None:
     neighbour's propagation, is `None`: Not started, never the prior.
     `skill_mastered` is `bkt.is_mastered` on that decayed belief (≥ 98% and
     three strong unassisted answers): the Mastered badge, never a level.
-    Subject roots carry neither."""
+    Subject roots carry neither.
+
+    Both come from `learning/shown_mastery.py` (quiz v2 §9.4), which the
+    mastery-XP total also reads: a graph showing 100% beside an XP total
+    computed from 0.9847 would make both numbers untrustworthy, and a student
+    cannot tell which one lied. `skill` stays None for an unmeasured concept
+    (the wire's "Not started"), where the XP reads the same state as 0.
+    """
     for node in nodes:
         if node.get("is_subject_root"):
             continue
@@ -360,8 +369,8 @@ def _attach_skill(nodes: list[dict], states: dict[str, LearnerState]) -> None:
             node["skill"] = None
             node["skill_mastered"] = False
             continue
-        node["skill"] = round(state.p_known, SKILL_WIRE_DIGITS)
-        node["skill_mastered"] = bkt.is_mastered(state.p_known, state.n_strong_unassisted)
+        node["skill"] = round(shown_mastery(state, measured=True), SKILL_WIRE_DIGITS)
+        node["skill_mastered"] = is_mastered_state(state)
 
 
 def _skill_node_ids(graph: dict) -> list[str]:
