@@ -152,3 +152,15 @@ matched 1:1.
 5. **types A** — mc (single/multi/calc variant), tf (incl. calc variant), fill, short (+ dictation hook,
    Web Speech API only, mic hidden when unsupported).
 6. **types B** — data, passage (two scrolling columns, page fixed), design, scenario, why, case.
+7. **types C** — explain, connect, compare, flaw, dialogue.
+8. **types D** — label (curated templates + `GeneratedDiagram` renderer: React SVG elements from the
+   typed spec, allow-listed shapes, token colours, no `dangerouslySetInnerHTML`, "AI-drawn diagram"
+   tag), sequence/rank (drag + keyboard), sketch, sort, highlight, position.
+9. **types E** — calc (+ work lines), steps, manip, predict, build.
+10. **feedback states** — correct / partial / wrong / ungraded (+ self-assess) / try again / report, each
+    with the mastery line and XP change (or the unmoved reason).
+11. **setup screen** — concept tiles, sections, related, length, presets ("Best for next exam" simple
+    button), type picker ("N out of 26 types chosen", hover previews), stopwatch + prereq switches,
+    back link by `from`.
+11b. **learning handoffs** — summary next step, Tutor close "Quiz this concept", Due on Study links, via
+    `lib/learningHandoffs.ts`.
