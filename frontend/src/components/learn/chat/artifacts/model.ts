@@ -20,7 +20,9 @@ export type ArtifactKind =
   | "example" | "trace" | "diagram" | "sheet";
 
 /** One concept on the plan or the summary: its score now, and (summary) where it started. */
-export type ConceptRow = { id: string; name: string; score: number | null; start?: number | null; state: "done" | "now" | "next" };
+export type ConceptRow = { id: string; name: string; score: number | null; start?: number | null;
+  /** done: passed with a graded answer this session; skipped: passed without one. */
+  state: "done" | "now" | "next" | "skipped" };
 export type Mistake = { id: string; concept: string; when: string; question: string; yours: string; right: string; why: string | null; source?: "quiz" | "tutor" | "session" | null };
 /** The session summary's readouts (backend `/loop/close` `stats`). */
 export type SummaryStats = { graded: number; firstTime: number; hints: number };
@@ -51,10 +53,10 @@ export type Artifact =
   | { kind: "mistakes"; id: string; title: string; items: Mistake[] }
   /** The lesson kinds: `storedId` is their `tutor_artifacts` row and `topic`
    *  what it was made on (the block's short title); both absent in fixtures. */
-  | { kind: "example"; id: string; title: string; storedId?: string; topic?: string; problem: string; steps: ExampleStep[]; result?: string | null }
-  | { kind: "trace"; id: string; title: string; storedId?: string; topic?: string; code: string; steps: TraceStep[]; tags?: LineTags }
-  | { kind: "diagram"; id: string; title: string; storedId?: string; topic?: string; columns: string[]; rows: ComparisonRow[]; tracks: { label: string; steps: DiagramStep[] }[] }
-  | { kind: "sheet"; id: string; title: string; storedId?: string; topic?: string; takeaways: string[]; columns: string[]; rows: ComparisonRow[]; traps: { title: string; fix: string }[]; template?: { title: string; code: string; tags?: LineTags } | null };
+  | { kind: "example"; id: string; title: string; storedId?: string; topic?: string; sessionId?: string | null; problem: string; steps: ExampleStep[]; result?: string | null }
+  | { kind: "trace"; id: string; title: string; storedId?: string; topic?: string; sessionId?: string | null; code: string; steps: TraceStep[]; tags?: LineTags }
+  | { kind: "diagram"; id: string; title: string; storedId?: string; topic?: string; sessionId?: string | null; columns: string[]; rows: ComparisonRow[]; tracks: { label: string; steps: DiagramStep[] }[] }
+  | { kind: "sheet"; id: string; title: string; storedId?: string; topic?: string; sessionId?: string | null; takeaways: string[]; columns: string[]; rows: ComparisonRow[]; traps: { title: string; fix: string }[]; template?: { title: string; code: string; tags?: LineTags } | null };
 
 export type Tone = "info" | "err" | "accent" | "amber" | "plum";
 
@@ -88,6 +90,14 @@ export function leanKind(title: string, kind: string): string {
 
 /** The order the pane lists kinds in: the session's own first, then the course's. */
 export const ORDER: ArtifactKind[] = ["plan", "summary", "flashcards", "practice", "mistakes", "example", "trace", "diagram", "sheet", "notes", "guide", "map", "material"];
+
+/** The session's own: its plan, summary and map, and what was made in it.
+ *  Everything else in the pane is the course's (the student's decks, notes,
+ *  guides, quizzes and files), there before the session and after it. */
+export function isSessionArtifact(a: Artifact, sessionId: string | null): boolean {
+  if (a.kind === "plan" || a.kind === "summary" || a.kind === "map") return true;
+  return !!sessionId && "sessionId" in a && a.sessionId === sessionId;
+}
 
 export function sortArtifacts(list: readonly Artifact[]): Artifact[] {
   return [...list].sort((a, b) => ORDER.indexOf(a.kind) - ORDER.indexOf(b.kind));

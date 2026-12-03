@@ -8,6 +8,7 @@
 // log is opened, never made.
 import React, { useState } from "react";
 import { generateFlashcards } from "@/lib/api";
+import { cn } from "@/lib/cn";
 import { humanizeError } from "@/lib/errorMessage";
 import { CrisisSupportCard } from "@/components/safety/CrisisSupportCard";
 import type { CrisisSupport } from "@/lib/crisisSupport";
@@ -33,6 +34,7 @@ export const setupTitle = (m: Mode) => `New ${KIND[m].label.toLowerCase()}`;
 export const MAKE_COPY = {
   make: "Make something",
   line: "Clov fills it in, you adjust",
+  held: "Answer the open question first. Its hints are on the card.",
   covers: "What it covers",
   count: "How many",
   cancel: "Cancel",
@@ -56,8 +58,11 @@ export const MAKE_COPY = {
 };
 
 /** The pills, in the design's order. A pill whose kind can't be made here is absent. */
-export function MakeSomething({ courseId, links, hasMistakes, topics, onSetup, onOpen }: {
+export function MakeSomething({ courseId, links, hasMistakes, topics, held = false, onSetup, onOpen }: {
   courseId: string | null;
+  /** A graded question is open: nothing is made until it is answered (the
+   *  card's own hints say what each one costs; a made lesson would not). */
+  held?: boolean;
   links: ArtifactLinks;
   hasMistakes: boolean;
   topics: string[];
@@ -66,13 +71,14 @@ export function MakeSomething({ courseId, links, hasMistakes, topics, onSetup, o
 }) {
   const made = (m: Mode) => topics.length > 0 && (m === "flashcards" || !!courseId);
   const pill = (m: Mode) => made(m) && (
-    <button key={m} type="button" className={PILL} title={KIND[m].line} onClick={() => onSetup(m)} data-testid={`artifact-make-${m === "flashcards" ? "cards" : m}`}>{KIND[m].label}</button>
+    <button key={m} type="button" className={cn(PILL, "disabled:cursor-not-allowed disabled:opacity-50")} disabled={held}
+      title={held ? MAKE_COPY.held : KIND[m].line} onClick={() => onSetup(m)} data-testid={`artifact-make-${m === "flashcards" ? "cards" : m}`}>{KIND[m].label}</button>
   );
   return (
     <div className="flex flex-col gap-2.5 rounded-[14px] border border-border bg-bg-panel px-4 py-[15px] shadow-sm" data-testid="artifact-make">
       <div className="flex items-center justify-between gap-2">
         <span className="label-micro">{MAKE_COPY.make}</span>
-        <span className="text-sm text-text-muted">{MAKE_COPY.line}</span>
+        <span className="text-sm text-text-muted" role={held ? "status" : undefined} data-testid={held ? "artifact-make-held" : undefined}>{held ? MAKE_COPY.held : MAKE_COPY.line}</span>
       </div>
       <div className="flex flex-wrap items-center gap-1.5">
         <a className={PILL} href="/notetaker" title={KIND.notes.line}>Notes</a>
@@ -111,8 +117,10 @@ function Group({ label, why, children }: { label: string; why: string; children:
 }
 
 /** A kind's set-up: Clov's picks (the topic it is on; five cards), the student's to change. */
-export function SetupView({ mode, userId, courseId, sessionId, topics, have, onMade, onCancel, onOpen }: {
+export function SetupView({ mode, userId, courseId, sessionId, topics, have, held = false, onMade, onCancel, onOpen }: {
   mode: Mode;
+  /** A graded question opened while this was on screen: Make it waits. */
+  held?: boolean;
   userId: string;
   courseId: string | null;
   sessionId: string | null;
@@ -145,7 +153,7 @@ export function SetupView({ mode, userId, courseId, sessionId, topics, have, onM
     onMade(MAKE_COPY.made(KIND[kind].label), `made:${r.artifact.id}`);
   });
   const go = () => {
-    if (!topic || busy || (mode !== "flashcards" && !courseId)) return;
+    if (!topic || busy || held || (mode !== "flashcards" && !courseId)) return;
     setBusy(true); setNote(null);
     (mode === "flashcards" ? makeCards() : makeLesson(mode))
       .catch((err: unknown) => setNote(humanizeError(err, MAKE_COPY.failed)))
@@ -156,7 +164,7 @@ export function SetupView({ mode, userId, courseId, sessionId, topics, have, onM
   return (
     <Block tone="accent" icon="art-sliders" label="Set-up" title="Clov filled this in" testId="artifact-setup"
       footer={<>
-        <span role="status">{note ?? (changed ? MAKE_COPY.changed(changed) : MAKE_COPY.picks)}</span>
+        <span role="status">{held ? MAKE_COPY.held : note ?? (changed ? MAKE_COPY.changed(changed) : MAKE_COPY.picks)}</span>
         {changed > 0 && <button type="button" className="btn btn--sm btn--ghost whitespace-nowrap" onClick={() => { setTopic(pick); setCount(5); }} data-testid="artifact-make-reset">{MAKE_COPY.reset}</button>}
       </>}>
       <Body>
@@ -183,7 +191,7 @@ export function SetupView({ mode, userId, courseId, sessionId, topics, have, onM
           </Group>
         )}
         <Actions>
-          <button type="button" className="btn btn--primary whitespace-nowrap" aria-disabled={busy || !topic} onClick={go} data-testid={`artifact-make-${mode === "flashcards" ? "cards" : mode}-go`}>
+          <button type="button" className="btn btn--primary whitespace-nowrap" aria-disabled={busy || held || !topic} onClick={go} data-testid={`artifact-make-${mode === "flashcards" ? "cards" : mode}-go`}>
             {busy ? MAKE_COPY.busy : MAKE_COPY.go}
           </button>
           <button type="button" className="btn" onClick={onCancel} data-testid="artifact-make-cancel">{MAKE_COPY.cancel}</button>

@@ -5,7 +5,8 @@
 // another way. LoopLearn decides every flag; this only draws.
 import React from "react";
 import { ChatIndent } from "../chat/ChatPanel";
-import { FEEDBACK_PENDING_COPY } from "./checkNote";
+import { Icon } from "@/components/Icon";
+import { FEEDBACK_PENDING_COPY, isNoCheckNote } from "./checkNote";
 
 export function TeachActions({
   feedback, feedbackPending, continueDisabled, checkMeDisabled, ungraded = false, pendingNote, streaming,
@@ -31,8 +32,22 @@ export function TeachActions({
   onExplainAgain?: () => void;
 }) {
   const note = "text-sm text-text-muted";
+  // Nothing can be checked right now: said as a notice over the row, and
+  // Check me is no longer the lead action (it can still be tried again).
+  const noCheck = isNoCheckNote(checkNote);
   return (
     <ChatIndent>
+      {/* Always in the DOM: a live region inserted with its text already in
+          it is not reliably announced (spec §13 A135). */}
+      <div aria-live="polite">
+        {noCheck && (
+          <div role="status" data-testid="loop-no-check-note"
+            className="mb-2.5 flex max-w-160 items-start gap-2.5 rounded-md border border-border-strong bg-bg-subtle px-3.5 py-3 text-md leading-normal text-text">
+            <span className="mt-0.5 flex-none text-text-muted"><Icon name="art-alert" size={15} /></span>
+            <span>{checkNote}</span>
+          </div>
+        )}
+      </div>
       <div className="flex flex-wrap items-center gap-1.5">
         {feedback && (
           <button
@@ -48,7 +63,7 @@ export function TeachActions({
         {!ungraded && <button
           ref={checkMeRef}
           data-testid="loop-check-me"
-          className={feedback ? "btn btn--sm" : "btn btn--sm btn--primary"}
+          className={feedback || noCheck ? "btn btn--sm" : "btn btn--sm btn--primary"}
           onClick={onCheckMe}
           disabled={checkMeDisabled}
           title={feedbackPending ? FEEDBACK_PENDING_COPY : "Get a question on this concept"}
@@ -61,10 +76,8 @@ export function TeachActions({
           </button>
         )}
         {pendingNote && <span role="status" className={note}>{FEEDBACK_PENDING_COPY}</span>}
-        {/* Always in the DOM: a live region inserted with its text already in
-            it is not reliably announced (spec §13 A135). */}
         <span aria-live="polite">
-          {checkNote && (
+          {checkNote && !noCheck && (
 <span role="status" className={note}>{checkNote}</span>
           )}
         </span>

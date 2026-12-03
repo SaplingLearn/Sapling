@@ -8,7 +8,7 @@ import React, { useState } from "react";
 import { cn } from "@/lib/cn";
 import { EmptyState } from "@/components/ui";
 import { Icon } from "@/components/Icon";
-import { KIND, sortArtifacts, type Artifact, type ArtifactKind } from "./model";
+import { isSessionArtifact, KIND, sortArtifacts, type Artifact, type ArtifactKind } from "./model";
 import { ArtifactView, type ArtifactLinks } from "./ArtifactView";
 import { ArtifactTile } from "./ArtifactTile";
 import { MakeSomething, SetupView, setupId, setupOf, setupTitle, type Mode } from "./MakeSomething";
@@ -25,6 +25,8 @@ export const PANE_COPY = {
   empty: "Nothing here yet",
   emptyBody: "The plan, flashcards, notes and study guides for this course show up here.",
   back: "All artifacts",
+  session: "This session",
+  course: "From your course",
   copy: "Copy",
   copied: "Copied",
   ask: "Ask Clov",
@@ -78,7 +80,7 @@ function PaneHead({ pad, label, title, line, copy, copyKey, viewing, canDock, wi
             <button type="button" className="inline-flex items-center gap-1 font-sans text-md text-text-muted hover:text-text" onClick={onBack} data-testid="artifact-pane-back">
               <Icon name="chev-left" size={12} /> {PANE_COPY.back}
             </button>
-          ) : <span className="label-micro">{label}</span>}
+          ) : label ? <span className="label-micro">{label}</span> : null}
           <h2 className="h-serif mt-1.5 text-xl leading-[1.2]">{title}</h2>
           {line && <span className="mt-0.5 block text-sm text-text-muted">{line}</span>}
         </div>
@@ -103,21 +105,35 @@ function headOf(setup: Mode | null, open: Artifact | null): { title: string; lin
   return { title: open.title, line: open.kind === "material" ? KIND.material.line : null };
 }
 
-/** The list: Make something (in a session), then the gallery. */
-function PaneList({ list, canDock, courseId, links, topics, failed, setOpenId }: {
-  list: Artifact[]; canDock: boolean; courseId: string | null; links: ArtifactLinks; topics: string[]; failed: string[]; setOpenId: (id: string | null) => void;
+const GRID = "grid grid-cols-2 gap-2.5";
+
+/** The list: Make something (in a session), then the gallery. A session's
+ *  gallery is two groups, its own (the plan, the map, what was made in it)
+ *  and the course's, so "this session" never labels the student's whole library. */
+function PaneList({ list, canDock, courseId, sessionId, links, topics, failed, held, setOpenId }: {
+  list: Artifact[]; canDock: boolean; courseId: string | null; sessionId: string | null; links: ArtifactLinks; topics: string[]; failed: string[];
+  held: boolean; setOpenId: (id: string | null) => void;
 }) {
+  const tile = (a: Artifact) => <ArtifactTile key={a.id} a={a} onOpen={() => setOpenId(a.id)} />;
+  const mine = canDock ? list.filter((a) => isSessionArtifact(a, sessionId)) : [];
+  const rest = canDock ? list.filter((a) => !isSessionArtifact(a, sessionId)) : list;
+  const group = (id: "session" | "course", items: Artifact[]) => items.length > 0 && (
+    <section aria-labelledby={`artifact-group-${id}`} className="flex flex-col gap-2" data-testid={`artifact-group-${id}`}>
+      <h3 id={`artifact-group-${id}`} className="label-micro m-0">{PANE_COPY[id]}</h3>
+      <div className={GRID}>{items.map(tile)}</div>
+    </section>
+  );
   return (
     <>
       {canDock && (
-        <MakeSomething courseId={courseId} links={links} topics={topics} hasMistakes={list.some((a) => a.kind === "mistakes")}
+        <MakeSomething courseId={courseId} links={links} topics={topics} hasMistakes={list.some((a) => a.kind === "mistakes")} held={held}
           onSetup={(m) => setOpenId(setupId(m))} onOpen={setOpenId} />
       )}
-      {list.length > 0 ? (
-        <div className="grid grid-cols-2 gap-2.5" data-testid="artifact-list">
-          {list.map((a) => <ArtifactTile key={a.id} a={a} onOpen={() => setOpenId(a.id)} />)}
-        </div>
-      ) : <EmptyState title={PANE_COPY.empty} body={PANE_COPY.emptyBody} />}
+      {list.length === 0 ? <EmptyState title={PANE_COPY.empty} body={PANE_COPY.emptyBody} /> : canDock ? (
+        <div className="flex flex-col gap-4" data-testid="artifact-list">{group("session", mine)}{group("course", rest)}</div>
+      ) : (
+        <div className={GRID} data-testid="artifact-list">{rest.map(tile)}</div>
+      )}
       {failed.length > 0 && <span role="status" className="text-md text-text-muted">Couldn&apos;t load your {failed.join(", ")}.</span>}
     </>
   );
@@ -141,7 +157,7 @@ function paneFrame(detached: boolean, wide: boolean): string {
   return cn("flex min-h-0 flex-col bg-bg-subtle", wide ? "h-full w-full flex-1" : "my-2 mr-2 flex-none overflow-hidden rounded-[14px] border border-border shadow-sm");
 }
 
-export function ArtifactPane({ artifacts, label, openId, setOpenId, wide, setWide, canDock = true, onClose, closeTestId = "artifact-pane-close", userId, courseId, sessionId = null, topics, links, map, word, onConcept, onStartMaterial, onMade, onAsk, failed = [], width = PANE_W, detached = false }: {
+export function ArtifactPane({ artifacts, label, openId, setOpenId, wide, setWide, canDock = true, held = false, onClose, closeTestId = "artifact-pane-close", userId, courseId, sessionId = null, topics, links, map, word, onConcept, onStartMaterial, onMade, onAsk, failed = [], width = PANE_W, detached = false }: {
   artifacts: Artifact[];
   /** Over the list: "This session", or the course's code. */
   label: string;
@@ -151,6 +167,8 @@ export function ArtifactPane({ artifacts, label, openId, setOpenId, wide, setWid
   setWide: (wide: boolean) => void;
   /** False where there is nothing to dock beside (the course page): always full screen, and nothing to make. */
   canDock?: boolean;
+  /** A graded question is open in the session: Make something waits for its answer. */
+  held?: boolean;
   onClose: () => void;
   /** The session's pane closes as the panel's Hide (`tutor-panel-hide`), so focus hands back the same way. */
   closeTestId?: string;
@@ -195,13 +213,13 @@ export function ArtifactPane({ artifacts, label, openId, setOpenId, wide, setWid
         className={cn("min-h-0 flex-1 overflow-y-auto pt-2.5 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent", wide ? "pb-6" : "pb-4", pad)}>
         <PaneSwap openId={openId} className="flex flex-col gap-3.5">
           {setup ? (
-            <SetupView key={setup} mode={setup} userId={userId} courseId={courseId} sessionId={sessionId} topics={topics} have={list}
+            <SetupView key={setup} mode={setup} userId={userId} courseId={courseId} sessionId={sessionId} topics={topics} have={list} held={held}
               onMade={onMade} onCancel={() => setOpenId(null)} onOpen={setOpenId} />
           ) : open ? (
             <ArtifactView a={open} links={links} map={map} word={word} onConcept={onConcept} onStartMaterial={onStartMaterial}
               onOpen={setOpenId} />
           ) : (
-            <PaneList list={list} canDock={canDock} courseId={courseId} links={links} topics={topics} failed={failed} setOpenId={setOpenId} />
+            <PaneList list={list} canDock={canDock} courseId={courseId} sessionId={sessionId} links={links} topics={topics} failed={failed} held={held} setOpenId={setOpenId} />
           )}
         </PaneSwap>
       </div>

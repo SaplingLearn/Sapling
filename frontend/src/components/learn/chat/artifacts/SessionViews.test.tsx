@@ -22,19 +22,28 @@ describe("PlanView", () => {
   it("lists the concepts in order and says where the student is", () => {
     plan();
     const route = screen.getByRole("list", { name: PLAN_COPY.route });
-    expect(within(route).getAllByRole("listitem").map((li) => li.textContent?.replace(/^\d*/, "").trim().split(/Done|Now|Next/)[0])).toEqual(["Big-O", "Recursion", "Linked lists"]);
+    expect(within(route).getAllByRole("listitem").map((li) => li.textContent?.replace(/^\d*/, "").trim().split(/Checked|Now|Next/)[0])).toEqual(["Big-O", "Recursion", "Linked lists"]);
     expect(screen.getByRole("heading", { level: 3 }).textContent).toBe("Recursion");
     expect(screen.getByText(PLAN_COPY.onNow)).toBeTruthy();
-    expect(screen.getByText("Concept 2 of 3 · 1 done")).toBeTruthy();
-    expect(screen.getByTestId("artifact-plan").textContent).toContain("1/3 done");
+    expect(screen.getByText("Concept 2 of 3 · 1 checked")).toBeTruthy();
+    expect(screen.getByTestId("artifact-plan").textContent).toContain("1/3 checked");
   });
 
   it("marks done, now and next apart, the one being taught as the current step", () => {
     plan();
     expect(screen.getByTestId("artifact-plan-b").getAttribute("aria-current")).toBe("step");
     expect(screen.getByTestId("artifact-plan-a").getAttribute("aria-current")).toBeNull();
-    expect(screen.getByTestId("artifact-plan-a").textContent).toContain("Done");
+    expect(screen.getByTestId("artifact-plan-a").textContent).toContain("Checked");
     expect(screen.getByTestId("artifact-plan-c").textContent).toContain("Next");
+  });
+
+  it("does not call a concept the plan passed without a check done", () => {
+    plan([{ ...ROWS[0], state: "skipped" }, { ...ROWS[1], state: "skipped" }, { ...ROWS[2], state: "skipped" }]);
+    expect(screen.getByTestId("artifact-plan").textContent).toContain("0/3 checked");
+    expect(screen.getByTestId("artifact-plan-a").textContent).toContain("Not checked");
+    expect(screen.getByRole("heading", { level: 3 }).textContent).toBe(PLAN_COPY.through);
+    expect(screen.getByText(PLAN_COPY.unchecked)).toBeTruthy();
+    expect(screen.queryByText(PLAN_COPY.allDone)).toBeNull();
   });
 
   it("shows each concept's level, with no percent before a measurement", () => {
