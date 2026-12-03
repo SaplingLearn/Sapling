@@ -25,7 +25,7 @@ from functools import lru_cache
 import httpx
 from fastapi import HTTPException
 
-from db.connection import table
+from db.connection import pg_quote_value, table
 from db.scope import runs_as_service, service_scope
 
 logger = logging.getLogger(__name__)
@@ -607,12 +607,79 @@ def school_peer_user_ids(user_id: str) -> set[str]:
     }
 
 
+class CourseAtAnotherSchool(Exception):
+    """An enrollment refused by :func:`require_courses_in_account_school`:
+    ``course_id`` is at a school the account is not in. The route decides the
+    status and the sentence; nothing was written."""
+
+    def __init__(self, course_id: str):
+        super().__init__(f"course {course_id} is at another school")
+        self.course_id = course_id
+
+
+def require_courses_in_account_school(
+    user_id: str, course_ids: list[str], *, school_of: dict[str, str | None] | None = None,
+) -> None:
+    """Refuse an enrollment in a course at a school the account is not in
+    (security finding M6). Reads only; raises :class:`CourseAtAnotherSchool`
+    for the first course that does not fit.
+
+    An account belongs to one school: the school of the courses it is enrolled
+    in (``enrollments`` -> ``course_offerings.course_id`` ->
+    ``courses.school_id``, the same derivation as :func:`school_peer_user_ids`
+    and the chunk pool's ``app_auth.chunk_in_reader_school``). Enrollment is
+    what the class aggregates, the school directory and the shared chunk pool
+    key on, so without this "my school" was whatever a student enrolled into.
+
+    * An account with no enrollment may pick any school; its first course
+      fixes it, also for the rest of ``course_ids`` (one onboarding submit).
+    * ``school_id`` NULL is a school of its own (NULL matches NULL only), as
+      the chunk pool reads it. Treating it as "any school" would re-open the
+      hole through one schoolless course; treating it as "no school" would
+      stop every enrollment where the catalog has none set.
+    * An account that already spans schools (rows older than the rule) may
+      still add courses at each school it holds, and at no other.
+    * An id the catalog does not have is skipped: the caller's own "course
+      not found" answers it.
+
+    ``school_of`` is ``{course id: school id}`` for courses the caller has
+    already read from the catalog; only the others are read here.
+
+    The database holds the same rule for a student's token
+    (``trg_enrollments_account_school``); this is what turns it into a 4xx
+    before anything is written. Service-role writers (the admin seeder, the
+    account copy) are exempt in both places.
+    """
+    wanted = [c for c in dict.fromkeys(course_ids or []) if c]
+    if not user_id or not wanted:
+        return
+    held = user_enrolled_course_ids(user_id)
+    school_of = dict(school_of or {})
+    unread = sorted((held | set(wanted)) - set(school_of))
+    if unread:
+        rows = table("courses").select(
+            "id,school_id",
+            filters={"id": f"in.({','.join(pg_quote_value(c) for c in unread)})"},
+        ) or []
+        school_of.update({r["id"]: r.get("school_id") for r in rows if r.get("id")})
+    schools = {school_of[c] for c in held if c in school_of}
+    for course_id in wanted:
+        if course_id not in school_of:
+            continue
+        if not schools:
+            schools = {school_of[course_id]}
+        elif school_of[course_id] not in schools:
+            raise CourseAtAnotherSchool(course_id)
+
+
 def enrollment_id_for(user_id: str, course_id: str, *, create: bool = False) -> str | None:
     """Resolve (user, abstract course) → the user's current-term enrollment id.
 
     Prefer the user's enrollment in the course's current-term offering, else
     their only offering of the course. With ``create=True``, ensure an offering
-    (current term) and an enrollment row exist so a write never silently drops.
+    (current term) and an enrollment row exist so a write never silently drops;
+    a course at a school the account is not in raises
+    :class:`CourseAtAnotherSchool` first (nothing is created).
     """
     if not user_id or not course_id:
         return None
@@ -639,6 +706,7 @@ def enrollment_id_for(user_id: str, course_id: str, *, create: bool = False) -> 
     if not create:
         return None
 
+    require_courses_in_account_school(user_id, [course_id])
     offering_id = resolve_offering(course_id, create=True)
     if not offering_id:
         return None

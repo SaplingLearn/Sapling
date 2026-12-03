@@ -10,7 +10,13 @@ from db.connection import like_literal, pg_quote_value, table
 from db.scope import service_scope, service_route
 from models import OnboardingBody
 from services import legal
-from services.academics import onboarding_term, resolve_offering, user_enrolled_course_ids
+from services.academics import (
+    CourseAtAnotherSchool,
+    onboarding_term,
+    require_courses_in_account_school,
+    resolve_offering,
+    user_enrolled_course_ids,
+)
 from services.auth_guard import require_self
 from services.chunk_visibility import resync_user_chunk_visibility
 from services.encryption import bind, encrypt_if_present
@@ -137,6 +143,7 @@ def search_courses(request: Request, q: str = Query("", min_length=0)):
 #: The `detail.code` of this route's 422s; the frontend maps each to its copy.
 LEGAL_OUTDATED = "legal_outdated"
 NO_KNOWN_COURSES = "no_known_courses"
+COURSES_SPAN_SCHOOLS = "courses_span_schools"
 
 # Postgres unique_violation. PostgREST answers it with a 409, as it does a
 # foreign-key violation, so only the body's SQLSTATE tells the two apart.
@@ -153,17 +160,18 @@ def _is_unique_violation(exc: httpx.HTTPStatusError) -> bool:
     return isinstance(body, dict) and body.get("code") == _UNIQUE_VIOLATION
 
 
-def _known_course_ids(course_ids: list[str]) -> list[str]:
-    """The requested course ids the catalog has, in the order the student
-    picked them. One read; each id is quoted, since it is the client's."""
+def _known_courses(course_ids: list[str]) -> dict[str, str | None]:
+    """`{course id: school id}` for the requested courses the catalog has, in
+    the order the student picked them. One read; each id is quoted, since it
+    is the client's."""
     if not course_ids:
-        return []
+        return {}
     rows = table("courses").select(
-        "id",
+        "id,school_id",
         filters={"id": f"in.({','.join(pg_quote_value(c) for c in course_ids)})"},
     ) or []
-    found = {r.get("id") for r in rows}
-    return [c for c in course_ids if c in found]
+    found = {r.get("id"): r.get("school_id") for r in rows}
+    return {c: found[c] for c in course_ids if c in found}
 
 
 def _enroll(user_id: str, offering_id: str) -> None:
@@ -221,7 +229,8 @@ def save_onboarding_profile(
 
     1. validate. The accepted Terms / Privacy versions must be the current ones
        (422 `legal_outdated`) and, when courses were picked, at least one must
-       be in the catalog (422 `no_known_courses`). Reads only: a refused
+       be in the catalog (422 `no_known_courses`) and all of them at one
+       school (422 `courses_span_schools`). Reads only: a refused
        submit writes nothing. An empty `course_ids` is allowed ("my courses
        aren't listed, I'll add them later").
     2. the profile: names (encrypted) and year;
@@ -255,7 +264,8 @@ def save_onboarding_profile(
                 "signing up. Please review and accept the current versions."
             ),
         })
-    course_ids = _known_course_ids(body.course_ids)
+    school_of = _known_courses(body.course_ids)
+    course_ids = list(school_of)
     if body.course_ids and not course_ids:
         raise HTTPException(status_code=422, detail={
             "code": NO_KNOWN_COURSES,
@@ -264,6 +274,17 @@ def save_onboarding_profile(
                 "again, or skip this step and add your courses later."
             ),
         })
+    try:
+        # An account belongs to one school; its first course fixes it (M6).
+        require_courses_in_account_school(user_id, course_ids, school_of=school_of)
+    except CourseAtAnotherSchool:
+        raise HTTPException(status_code=422, detail={
+            "code": COURSES_SPAN_SCHOOLS,
+            "message": (
+                "The courses you picked are at different schools. Pick courses "
+                "from one school, or skip this step and add your courses later."
+            ),
+        }) from None
     term = onboarding_term() if course_ids else None
     if course_ids and term is None:
         # No term is seeded at all, so there is nothing to enroll into: the
