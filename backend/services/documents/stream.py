@@ -3,7 +3,8 @@ backend/services/documents/stream.py
 
 The streaming upload's event stream (#118, moved from routes/documents.py's
 upload_document): idempotent replay, the queued relay (#116), async-OCR
-extraction, the one agent pipeline, and the post-roll persistence.
+extraction, the one agent pipeline with the save made before its graph merge
+(`DocumentSave`), and the post-roll side effects.
 """
 from __future__ import annotations
 
@@ -20,9 +21,10 @@ from services.agent_events import SaplingEvent, sapling_event_to_sse
 from services.document_indexing import schedule_document_index
 from services.documents.page_count import page_count_of
 from services.documents.persistence import (
-    _existing_doc_by_request_id,
+    DocumentSave,
+    UploadNotSaved,
+    UploadSuperseded,
     _graph_backstop,
-    _persist_document,
     _replay_result_payload,
     _save_orchestrator_syllabus,
 )
@@ -40,6 +42,192 @@ from services.extraction_service import extract_text_from_file
 from services.llm_budget import LLMBudgetExceeded
 
 logger = logging.getLogger(__name__)
+
+
+def _replay_frames(saved: dict, request_id: str | None) -> list[dict]:
+    """The result + done pair for a document that is already saved: an
+    idempotent replay, or the row another attempt of this request saved
+    first. The result is in the fresh run's shape (#759)."""
+    return [
+        sapling_event_to_sse(SaplingEvent(
+            type="result", step="finalize",
+            message="Already processed (idempotent replay).",
+            data=_replay_result_payload(saved),
+        )),
+        sapling_event_to_sse(SaplingEvent(
+            type="status", step="done",
+            message="Saved.",
+            data={"document_id": saved.get("id"), "request_id": request_id},
+        )),
+    ]
+
+
+def _failed_frames(message: str, request_id: str | None) -> list[dict]:
+    """The terminal error:failed + status:done pair."""
+    return [
+        sapling_event_to_sse(SaplingEvent(
+            type="error", step="failed", message=message,
+            data={"request_id": request_id} if request_id else None,
+        )),
+        sapling_event_to_sse(SaplingEvent(type="status", step="done", message="Failed.")),
+    ]
+
+
+PROCESSING_FAILED = "Document processing failed. Please try again."
+NOT_SAVED = ("The document was processed but could not be saved. "
+             "Please try uploading it again.")
+
+
+async def _pipeline_frames(save: DocumentSave, deps: SaplingDeps):
+    """Phases 1-3, the one pipeline (agents.document): classify ->
+    summary/concepts(/syllabus) in parallel -> SAVE -> graph merge, each
+    boundary relayed as its progress events (#835: the same steps and events
+    a queued upload's worker records), then the `result` frame.
+
+    The save is the pipeline's step before the merge (`DocumentSave`): the
+    unique (user_id, request_id) key picks one attempt of a request, and the
+    one that loses stops there, before it has merged anything, and answers
+    with the saved document.
+
+    Ends in exactly one of two ways: the `result` frame, with `save.final`
+    set (the caller goes on to the post-roll), or a terminal pair with
+    `save.final` left None (the caller is done)."""
+    filename, request_id = save.filename, save.request_id
+    final_output: DocumentProcessingResult | None = None
+    try:
+        async with aclosing(document_pipeline.run_document_agents(
+                save.extracted_text, deps, before_merge=save.before_merge)) as steps:
+            async for step in steps:
+                for ev in document_pipeline.step_events(step):
+                    yield sapling_event_to_sse(ev)
+                if step.name == document_pipeline.DONE:
+                    final_output = step.result
+    except UploadSuperseded as lost:
+        # #759: another attempt of this X-Request-ID saved the document
+        # first. Nothing of this attempt was merged or saved; the answer is
+        # the replay's.
+        for frame in _replay_frames(lost.winner, request_id):
+            yield frame
+        return
+    except UploadNotSaved:
+        logger.exception("Could not save '%s'; nothing was merged", filename)
+        for frame in _failed_frames(NOT_SAVED, request_id):
+            yield frame
+        return
+    except LLMBudgetExceeded as e:
+        # #119: the per-user LLM budget refused the pipeline before any
+        # model call; nothing was persisted. Same terminal tail, with the
+        # budget's own message instead of "please try again".
+        for frame in _budget_failed_frames(e, request_id):
+            yield frame
+        return
+    except (UsageLimitExceeded, UnexpectedModelBehavior) as e:
+        # Terminal (#151b): `step="fallback"` left the SSE vocabulary
+        # with the legacy pipeline (ADR 0024). Emit the exact
+        # error:failed + status:done tail the deleted fallback used on
+        # double-failure, so clients need no new case. Retry is safe —
+        # nothing was persisted, so a retry (the modal reuses the same
+        # X-Request-ID for the same file, #759) finds no row to replay
+        # and re-runs the pipeline.
+        logger.warning(
+            "Agent guardrails tripped during stream for '%s'; failing",
+            filename, exc_info=e,
+        )
+        for frame in _failed_frames(PROCESSING_FAILED, request_id):
+            yield frame
+        return
+    except Exception:
+        if save.doc_id is None:
+            # Same terminal tail; a bare exception is a bug, so keep the
+            # full exception log where the guardrail branch logs a WARNING.
+            logger.exception("Unexpected streaming failure for '%s'", filename)
+            for frame in _failed_frames(PROCESSING_FAILED, request_id):
+                yield frame
+            return
+        # The document is saved, so this is the graph merge failing after
+        # it. The row is in the library: the stream must not say "failed"
+        # (#759). Report what was saved; the backstop retries the merge once.
+        logger.exception("Graph merge failed for '%s' after document %s was saved",
+                         filename, save.doc_id)
+        save.merge_failed = True
+        final_output = save.result
+
+    # At most one `result` per stream, and only for a pipeline that ran to
+    # its end (or whose document is saved): every failure above returned.
+    save.final = final_output
+    yield sapling_event_to_sse(SaplingEvent(
+        type="result", step="finalize",
+        message="Processing complete.",
+        data=final_output.model_dump(mode="json"),
+    ))
+
+
+async def _post_roll_frames(save: DocumentSave):
+    """What follows the `result` frame (#132 item 11): the side effects of a
+    saved document, then `status:done` with its id. A post-result failure
+    still ends in the terminal error:failed + status:done pair and NEVER a
+    second result: the client already holds the processed document."""
+    filename, user_id = save.filename, save.user_id
+    # A pipeline that never ran the save step (none does today) still saves
+    # here, after the result as before; the same two outcomes apply.
+    adopted = False
+    try:
+        await save.ensure_saved(save.final)
+        doc_id = save.doc_id
+    except UploadSuperseded as lost:
+        doc_id, adopted = lost.winner["id"], True
+    except Exception:
+        logger.exception(
+            "Post-result persistence failed for '%s' — result already "
+            "sent, so no second result", filename,
+        )
+        for frame in _failed_frames(NOT_SAVED, save.request_id):
+            yield frame
+        return
+
+    # The row exists from here on, so nothing below may turn this stream
+    # into error:failed — the client would show "not saved" for a
+    # document sitting in the library (#759). The side effects are
+    # best-effort, and they are this attempt's only when it saved the row:
+    # the winner of a request_id race runs them for its own.
+    #
+    # BackgroundTasks runs after response close — useless for SSE since
+    # the stream IS the response. _spawn_post_roll holds each task and
+    # logs its exception; drain_post_roll waits for them at shutdown.
+    if not adopted:
+        try:
+            # Synchronous PostgREST writes — threaded so they don't block
+            # the event loop serving this (and every other) SSE stream
+            # (#132 item 22; same pattern as the async-OCR extraction).
+            await asyncio.to_thread(
+                _save_orchestrator_syllabus,
+                user_id=user_id, course_id=save.course_id,
+                filename=filename, result=save.final,
+            )
+            await asyncio.to_thread(
+                _graph_backstop,
+                user_id=user_id, course_id=save.course_id,
+                filename=filename, result=save.final,
+                any_category=save.merge_failed,
+            )
+            _spawn_post_roll(
+                # update_course_context aggregates an OFFERING (#759).
+                ("update_course_context", _refresh_course_context, save.offering_id, user_id),
+                ("check_upload_achievements", _check_upload_achievements, user_id),
+                # #482: the id only. The indexer reads everything else off
+                # the stored row, which is what lets the sweeper re-drive
+                # this same work if the attempt below dies with the process.
+                ("index_document", schedule_document_index, doc_id, user_id),
+            )
+        except Exception:
+            logger.exception("Post-save steps failed for '%s' (document %s saved)",
+                             filename, doc_id)
+
+    yield sapling_event_to_sse(SaplingEvent(
+        type="status", step="done",
+        message="Saved.",
+        data={"document_id": doc_id},
+    ))
 
 
 async def upload_event_stream(
@@ -70,16 +258,8 @@ async def upload_event_stream(
         # result+done pair built from the previously persisted row
         # instead — in the fresh result's shape (#759).
         if existing:
-            yield sapling_event_to_sse(SaplingEvent(
-                type="result", step="finalize",
-                message="Already processed (idempotent replay).",
-                data=_replay_result_payload(existing),
-            ))
-            yield sapling_event_to_sse(SaplingEvent(
-                type="status", step="done",
-                message="Saved.",
-                data={"document_id": existing.get("id"), "request_id": request_id},
-            ))
+            for frame in _replay_frames(existing, request_id):
+                yield frame
             return
 
         # #117: one document.upload per accepted upload attempt — AFTER
@@ -173,163 +353,31 @@ async def upload_event_stream(
                 ))
                 return
 
-        # ── Phases 1-3: the one pipeline (agents.document) ────────────────
-        # classify -> summary/concepts(/syllabus) in parallel -> graph
-        # merge, each boundary relayed as its progress events (#835: the
-        # same steps and events a queued upload's worker records).
-        final_output: DocumentProcessingResult | None = None
-        async with aclosing(document_pipeline.run_document_agents(extracted_text, deps)) as steps:
-            async for step in steps:
-                for ev in document_pipeline.step_events(step):
-                    yield sapling_event_to_sse(ev)
-                if step.name == document_pipeline.DONE:
-                    final_output = step.result
-        yield sapling_event_to_sse(SaplingEvent(
-            type="result", step="finalize",
-            message="Processing complete.",
-            data=final_output.model_dump(mode="json"),
-        ))
+        # ── Phases 1-3 + the save, then the post-roll ─────────────────────
+        save = DocumentSave(
+            user_id=user_id, offering_id=offering_id, filename=filename,
+            request_id=request_id, course_id=course_id, extracted_text=extracted_text,
+            page_count=lambda: page_count_of(file_bytes, filename, content_type or ""),
+        )
+        async with aclosing(_pipeline_frames(save, deps)) as frames:
+            async for frame in frames:
+                yield frame
     except LLMBudgetExceeded as e:
-        # #119: the per-user LLM budget refused the pipeline before any
-        # model call; nothing was persisted. Same terminal tail, with the
-        # budget's own message instead of "please try again".
+        # #119: the per-user LLM budget refused the upload before the
+        # pipeline; nothing was persisted.
         for frame in _budget_failed_frames(e, request_id):
             yield frame
         return
-    except (UsageLimitExceeded, UnexpectedModelBehavior) as e:
-        # Terminal (#151b): `step="fallback"` left the SSE vocabulary
-        # with the legacy pipeline (ADR 0024). Emit the exact
-        # error:failed + status:done tail the deleted fallback used on
-        # double-failure, so clients need no new case. Retry is safe —
-        # nothing was persisted, so a retry (the modal reuses the same
-        # X-Request-ID for the same file, #759) finds no row to replay
-        # and re-runs the pipeline.
-        logger.warning(
-            "Agent guardrails tripped during stream for '%s'; failing",
-            filename, exc_info=e,
-        )
-        yield sapling_event_to_sse(SaplingEvent(
-            type="error", step="failed",
-            message="Document processing failed. Please try again.",
-            data={"request_id": request_id} if request_id else None,
-        ))
-        yield sapling_event_to_sse(SaplingEvent(
-            type="status", step="done",
-            message="Failed.",
-        ))
-        return
     except Exception:
-        # Same terminal tail; a bare exception is a bug, so keep the
-        # full exception log where the guardrail branch logs a WARNING.
+        # A bare exception before the pipeline is a bug: the terminal tail,
+        # with the full exception log.
         logger.exception("Unexpected streaming failure for '%s'", filename)
-        yield sapling_event_to_sse(SaplingEvent(
-            type="error", step="failed",
-            message="Document processing failed. Please try again.",
-            data={"request_id": request_id} if request_id else None,
-        ))
-        yield sapling_event_to_sse(SaplingEvent(
-            type="status", step="done",
-            message="Failed.",
-        ))
+        for frame in _failed_frames(PROCESSING_FAILED, request_id):
+            yield frame
         return
 
-    # ── Post-roll: side effects + persistence (#132 item 11) ──────────
-    # Runs AFTER the terminal `result` event is on the wire, in its own
-    # try/except. A post-result failure still emits the terminal
-    # error:failed + status:done pair and NEVER a second result — the
-    # client already holds the processed document, and every emitter in
-    # this generator sends at most one result per stream. The legacy
-    # fallback this separation used to guard against re-triggering
-    # (result → error → result → done, plus a second model call) is
-    # GONE (#151b, ADR 0024); the separate try/except now simply keeps
-    # the post-result failure tail identical to the pre-result failure
-    # branches above. #154 builds on this structure — keep persistence
-    # in the post-roll, after the result event.
-    try:
-        # Synchronous PostgREST writes — threaded so they don't block
-        # the event loop serving this (and every other) SSE stream
-        # (#132 item 22; same pattern as the async-OCR extraction above).
-        await asyncio.to_thread(
-            _save_orchestrator_syllabus,
-            user_id=user_id, course_id=course_id,
-            filename=filename, result=final_output,
-        )
-        await asyncio.to_thread(
-            _graph_backstop,
-            user_id=user_id, course_id=course_id,
-            filename=filename, result=final_output,
-        )
-        try:
-            doc_id, _ = await asyncio.to_thread(
-                _persist_document,
-                user_id=user_id, offering_id=offering_id,
-                filename=filename, result=final_output,
-                request_id=request_id,
-                course_id=course_id,
-                char_count=len(extracted_text) if extracted_text is not None else None,
-                extracted_text=extracted_text,
-                page_count=page_count_of(file_bytes, filename, content_type or ""),
-            )
-            adopted = False
-        except Exception:
-            # #759: the replay lookup at the top is check-then-act. Two
-            # attempts sharing an X-Request-ID can both miss it; the
-            # unique (user_id, request_id) index then rejects the
-            # loser's insert. That document WAS saved — by the winner —
-            # so adopt its row rather than report it lost.
-            winner = await asyncio.to_thread(
-                _existing_doc_by_request_id, user_id, request_id,
-            )
-            if not winner or not winner.get("id"):
-                raise
-            doc_id, adopted = winner["id"], True
-            logger.info(
-                "Upload '%s' lost the request_id race; adopting %s",
-                filename, doc_id,
-            )
-    except Exception:
-        logger.exception(
-            "Post-result persistence failed for '%s' — result already "
-            "sent, so no legacy fallback (it would re-run the pipeline "
-            "and emit a second result)", filename,
-        )
-        yield sapling_event_to_sse(SaplingEvent(
-            type="error", step="failed",
-            message="The document was processed but could not be saved. "
-                    "Please try uploading it again.",
-            data={"request_id": request_id} if request_id else None,
-        ))
-        yield sapling_event_to_sse(SaplingEvent(
-            type="status", step="done",
-            message="Failed.",
-        ))
-        return
-
-    # The row exists from here on, so nothing below may turn this stream
-    # into error:failed — the client would show "not saved" for a
-    # document sitting in the library (#759). The side effects are
-    # best-effort; the winner of a request_id race already spawned them.
-    #
-    # BackgroundTasks runs after response close — useless for SSE since
-    # the stream IS the response. _spawn_post_roll holds each task and
-    # logs its exception; drain_post_roll waits for them at shutdown.
-    if not adopted:
-        try:
-            _spawn_post_roll(
-                # update_course_context aggregates an OFFERING (#759).
-                ("update_course_context", _refresh_course_context, offering_id, user_id),
-                ("check_upload_achievements", _check_upload_achievements, user_id),
-                # #482: the id only. The indexer reads everything else off
-                # the stored row, which is what lets the sweeper re-drive
-                # this same work if the attempt below dies with the process.
-                ("index_document", schedule_document_index, doc_id, user_id),
-            )
-        except Exception:
-            logger.exception("Post-roll spawn failed for '%s' (document %s saved)",
-                             filename, doc_id)
-
-    yield sapling_event_to_sse(SaplingEvent(
-        type="status", step="done",
-        message="Saved.",
-        data={"document_id": doc_id},
-    ))
+    if save.final is None:
+        return  # the pipeline ended the stream with its own terminal pair
+    async with aclosing(_post_roll_frames(save)) as frames:
+        async for frame in frames:
+            yield frame

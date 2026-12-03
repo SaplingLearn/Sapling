@@ -57,8 +57,10 @@ Don't import them from routes or other modules; call only from
 from __future__ import annotations
 
 import asyncio
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
-from typing import AsyncIterator
+from typing import AsyncIterator, Awaitable, Callable, Iterator
 
 from pydantic import BaseModel, Field
 
@@ -70,7 +72,7 @@ from agents.concept_extraction import concept_extraction_agent, ConceptList
 from agents.syllabus_extraction import syllabus_extraction_agent, SyllabusAssignments
 from agents.tools.graph import apply_concepts_to_graph
 from agents.usage import record_agent_usage
-from services.durable import workflow as durable_workflow, step as durable_step
+from services.durable import is_durable, workflow as durable_workflow, step as durable_step
 from services.prompt_safety import wrap_document_input
 
 
@@ -108,6 +110,37 @@ class PipelineStep:
     concept_count: int = 0
     merged: int = 0
     result: DocumentProcessingResult | None = None
+
+
+#: A caller's step between extraction and the graph merge: it is given the
+#: result so far (`graph_updated` False) and returns for the run to go on, or
+#: raises to end the run before anything is merged. The inline upload routes
+#: save the document here, so two attempts of one request merge once: the
+#: unique (user_id, request_id) key refuses the second insert and that
+#: attempt stops (services/documents/persistence.py::DocumentSave).
+BeforeMerge = Callable[["DocumentProcessingResult"], Awaitable[None]]
+
+#: How `/upload/sync` hands its step to `process_document`. A ContextVar and
+#: not an argument because a durable workflow checkpoints its arguments, and a
+#: callable is not one. It is ignored when DBOS is active (`is_durable`): there
+#: the workflow id already makes two attempts of a request one run and one
+#: merge, and a step that raised inside the workflow would be recorded as that
+#: request's outcome and replayed to every retry. The caller saves afterwards,
+#: as it always did.
+_BEFORE_MERGE: ContextVar[BeforeMerge | None] = ContextVar(
+    "sapling_document_before_merge", default=None)
+
+
+@contextmanager
+def merge_gate(before_merge: BeforeMerge) -> Iterator[None]:
+    """Run `before_merge` inside any `process_document` awaited in the block.
+    Never hold it across a `yield` (a generator passes `before_merge=` to
+    `run_document_agents` instead)."""
+    token = _BEFORE_MERGE.set(before_merge)
+    try:
+        yield
+    finally:
+        _BEFORE_MERGE.reset(token)
 
 
 # Each agent run is wrapped as a durable step so DBOS (when enabled) can
@@ -185,13 +218,16 @@ async def _step_apply_graph(
 
 
 async def run_document_agents(
-    text: str, deps: SaplingDeps,
+    text: str, deps: SaplingDeps, *, before_merge: BeforeMerge | None = None,
 ) -> AsyncIterator[PipelineStep]:
     """The upload pipeline: classify first (it gates syllabus extraction),
     then summary + concepts (+ syllabus) in parallel, then merge the concepts
     into the course graph. Yields a PipelineStep at each boundary, ending
     with DONE carrying the composed DocumentProcessingResult. Any agent
     failure propagates to the caller (see the failure contract above).
+
+    `before_merge` (see `BeforeMerge`) is awaited once, after EXTRACTED and
+    before the merge; what it raises ends the run with nothing merged.
 
     Usage is recorded per agent run with the deps' user and request id (the
     worker and the SSE generator run outside the request contextvar)."""
@@ -211,6 +247,11 @@ async def run_document_agents(
         summary, concepts = await asyncio.gather(summary_task, concepts_task)
     yield PipelineStep(EXTRACTED, concept_count=len(concepts.concepts))
 
+    if before_merge is not None:
+        await before_merge(DocumentProcessingResult(
+            classification=classification, summary=summary, concepts=concepts,
+            syllabus=syllabus, graph_updated=False,
+        ))
     merged = await _step_apply_graph(
         deps.user_id, deps.course_id, [c.name for c in concepts.concepts],
     )
@@ -237,7 +278,8 @@ async def process_document(text: str, deps: SaplingDeps) -> DocumentProcessingRe
     DBOS_ENABLED is unset (the default), a real DBOS workflow when the
     operator opts in. See ADR 0011 for the activation procedure.
     """
-    steps = run_document_agents(text, deps)
+    before_merge = None if is_durable() else _BEFORE_MERGE.get()
+    steps = run_document_agents(text, deps, before_merge=before_merge)
     try:
         async for step in steps:
             if step.name == DONE:

@@ -2,14 +2,18 @@
 backend/services/documents/persistence.py
 
 Saving an upload's outcome (#118, moved from routes/documents.py): the
-idempotent-replay lookup and payload, the documents insert, and the
+idempotent-replay lookup and payload, the documents insert, the save an
+inline upload makes before its graph merge (`DocumentSave`), and the
 syllabus / graph post-steps.
 """
 from __future__ import annotations
 
+import asyncio
 import logging
 import uuid
+from dataclasses import dataclass
 from datetime import datetime, timezone
+from typing import Callable
 
 from agents.document import DocumentProcessingResult
 from db.connection import table
@@ -186,10 +190,10 @@ def _persist_document(
     second insert is then refused (409, SQLSTATE 23505:
     ``db.connection.is_unique_violation``). That error is raised from here
     unchanged, once: it is not a missing column, so it is not retried, and
-    nothing after the insert (the XP award, `document.processed`) runs. Each
-    caller reads the saved row back with `_existing_doc_by_request_id`,
-    answers as the replay does, and skips its own post-roll, which the
-    attempt that saved the row runs.
+    nothing after the insert (the XP award, `document.processed`) runs. The
+    caller reads the saved row back with `_existing_doc_by_request_id` and
+    answers as the replay does. The inline routes make this insert BEFORE the
+    graph merge (`DocumentSave`), so the attempt that loses merges nothing.
 
     The insert runs as the service role whatever `db_user_scope` says: the
     row carries what the server decided about the document (`shareability`,
@@ -304,6 +308,99 @@ def _persist_document(
     return full_row["id"], full_row
 
 
+class UploadSuperseded(Exception):
+    """Another attempt of this upload's request saved the document first
+    (``documents_user_request_key`` refused this insert). ``winner`` is the
+    row it saved, as `_existing_doc_by_request_id` reads it: answer with it,
+    as the idempotent replay does, and run nothing else for this attempt."""
+
+    def __init__(self, winner: dict):
+        super().__init__(winner)
+        self.winner = winner
+
+
+class UploadNotSaved(Exception):
+    """The documents insert failed and no other attempt holds the request:
+    nothing was saved. The insert's own error is ``__cause__``."""
+
+
+@dataclass
+class DocumentSave:
+    """One inline upload's save, made BEFORE its graph merge.
+
+    The replay lookup both routes start with is check-then-act: two attempts
+    carrying one X-Request-ID can both miss it and both run the pipeline. The
+    unique (user_id, request_id) key lets only one insert through, but while
+    the insert came last the attempt that lost had already merged its
+    concepts into the graph, saved its syllabus dates and run the backstop.
+    So the insert is the claim now: `before_merge` is the pipeline's step
+    between extraction and the merge (`agents.document.BeforeMerge`), it
+    saves the row, and the attempt that loses is stopped there with
+    `UploadSuperseded` and answers with the winner's document.
+
+    What that costs: a merge that fails after the save no longer fails the
+    upload (the document is in the library; the caller logs it, sets
+    `merge_failed` and `_graph_backstop` tries once more), and a process
+    killed between the insert and the merge leaves a saved document whose
+    concepts were never merged, where before it left nothing and the retry
+    redid both.
+
+    The queued path does not use this: its worker is alone on the upload row
+    (every stage is a compare-and-swap on its owner token) and a re-delivered
+    job has to be able to merge again.
+    """
+
+    user_id: str
+    offering_id: str | None
+    filename: str
+    request_id: str | None
+    course_id: str | None
+    extracted_text: str | None
+    #: Counted from the uploaded bytes, only when the row is about to be saved.
+    page_count: Callable[[], int | None]
+    doc_id: str | None = None
+    #: The saved row, as `_persist_document` returns it (plaintext shape).
+    row: dict | None = None
+    #: The result the row was saved from (`graph_updated` False).
+    result: DocumentProcessingResult | None = None
+    #: The pipeline's last word, set by the caller once it has ended: its
+    #: DONE result, or `result` when the merge raised after the save.
+    final: DocumentProcessingResult | None = None
+    merge_failed: bool = False
+
+    async def before_merge(self, result: DocumentProcessingResult) -> None:
+        """Save the document, or raise: `UploadSuperseded` when another
+        attempt of the request holds the key, `UploadNotSaved` otherwise."""
+        self.result = result
+        text = self.extracted_text
+        try:
+            self.doc_id, self.row = await asyncio.to_thread(
+                _persist_document,
+                user_id=self.user_id, offering_id=self.offering_id,
+                filename=self.filename, result=result,
+                request_id=self.request_id, course_id=self.course_id,
+                char_count=len(text) if text is not None else None,
+                extracted_text=text, page_count=self.page_count(),
+            )
+        except Exception as exc:
+            winner = (
+                await asyncio.to_thread(
+                    _existing_doc_by_request_id, self.user_id, self.request_id)
+                if self.request_id else None
+            )
+            if winner and winner.get("id"):
+                logger.info("Upload %r lost the request_id race; answering with %s",
+                            self.filename, winner["id"])
+                raise UploadSuperseded(winner) from exc
+            raise UploadNotSaved(self.filename) from exc
+
+    async def ensure_saved(self, result: DocumentProcessingResult) -> None:
+        """Save now if the pipeline never asked (`process_document` under
+        DBOS runs without the caller's step). Raises as `before_merge` does."""
+        if self.doc_id is None:
+            await self.before_merge(result)
+
+
 def _grading_categories_from(result: DocumentProcessingResult) -> list[dict]:
     """Map orchestrator GradingCategory -> legacy {name, weight} shape.
 
@@ -350,11 +447,15 @@ def _save_orchestrator_syllabus(*, user_id: str, course_id: str, filename: str,
 
 
 def _graph_backstop(*, user_id: str, course_id: str, filename: str,
-                    result: DocumentProcessingResult) -> None:
-    """Apply graph update if the orchestrator skipped its tool call."""
+                    result: DocumentProcessingResult, any_category: bool = False) -> None:
+    """Apply graph update if the orchestrator skipped its tool call.
+
+    ``any_category``: the merge was attempted and raised after the document
+    was saved (`DocumentSave.merge_failed`), so this is its one retry,
+    whatever the document's category."""
     if result.graph_updated:
         return
-    if result.classification.category not in ("syllabus", "assignment"):
+    if not any_category and result.classification.category not in ("syllabus", "assignment"):
         return
     try:
         new_nodes = [

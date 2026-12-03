@@ -62,6 +62,9 @@ from services.documents.upload import (  # noqa: F401  (re-export, #118)
     _has_usable_text,
 )
 from services.documents.persistence import (  # noqa: F401  (re-export, #118)
+    DocumentSave,
+    UploadNotSaved,
+    UploadSuperseded,
     _DROPPABLE_COLUMNS,
     _MISSING_COLUMN_MARKERS,
     _existing_doc_by_request_id,
@@ -99,7 +102,7 @@ from services.documents.page_count import page_count_of
 from services.documents.stream import upload_event_stream
 
 from agents.deps import SaplingDeps
-from agents.document import process_document, DocumentProcessingResult
+from agents.document import merge_gate, process_document, DocumentProcessingResult
 
 logger = logging.getLogger(__name__)
 
@@ -245,6 +248,14 @@ async def _read_upload(file: UploadFile) -> tuple[str, bytes, str]:
     return filename, file_bytes, content_type
 
 
+def _replay_response(saved: dict) -> dict:
+    """`/upload/sync`'s answer for a document that is already saved: an
+    idempotent replay, or the row a duplicate of this request saved first."""
+    response = dict(saved)
+    response.setdefault("categories", [])
+    return response
+
+
 @router.post("/upload/sync")
 @document_jobs.records_inline_outcome  # #116: a queued upload taken back records its outcome
 async def upload_document_sync(
@@ -268,9 +279,7 @@ async def upload_document_sync(
     # even if the course was dropped since. Threaded: a sync PostgREST trip.
     existing = await asyncio.to_thread(_existing_doc_by_request_id, user_id, request_id)
     if existing:
-        response = dict(existing)
-        response.setdefault("categories", [])
-        return response
+        return _replay_response(existing)
 
     # A replay above is free; a new upload is charged (/upload shares it).
     await aenforce_abuse_limit(abuse_limits.DOCUMENT_UPLOAD, user_id)
@@ -339,9 +348,26 @@ async def upload_document_sync(
     # alone: X-Request-ID is client-supplied, so an unscoped id would let
     # one user's replay attach to another user's in-flight/completed
     # workflow (state poisoning). No-op (nullcontext) when DBOS is off.
+    #
+    # The document is saved inside the pipeline, before its graph merge
+    # (`merge_gate` + `DocumentSave`): a duplicate of this request that saved
+    # first ends this one there (`UploadSuperseded`) with nothing merged, and
+    # the answer is that saved row, as the replay at the top would have given.
+    save = DocumentSave(
+        user_id=user_id, offering_id=offering_id, filename=filename,
+        request_id=request_id, course_id=course_id, extracted_text=extracted_text,
+        page_count=lambda: page_count_of(file_bytes, filename, file.content_type or ""),
+    )
     try:
-        with workflow_id(f"doc:{user_id}:{request_id}"):
+        with workflow_id(f"doc:{user_id}:{request_id}"), merge_gate(save.before_merge):
             result: DocumentProcessingResult = await process_document(extracted_text, deps)
+        # A pipeline that ran without the gate (DBOS active: its workflow id
+        # is what makes two attempts one merge) is saved here, after it.
+        await save.ensure_saved(result)
+    except UploadSuperseded as lost:
+        return _replay_response(lost.winner)
+    except UploadNotSaved as e:
+        raise e.__cause__ or e  # the insert's own error, as before (a 500)
     except LLMBudgetExceeded:
         raise  # #119: the 429 itself, not "upload failed" (services/llm_budget.py)
     except (UsageLimitExceeded, UnexpectedModelBehavior) as e:
@@ -351,11 +377,19 @@ async def upload_document_sync(
         )
         raise HTTPException(status_code=502, detail=UPLOAD_FAILED_DETAIL) from e
     except Exception as e:
-        logger.exception(
-            "Unexpected agent failure for '%s'; returning 502",
-            filename,
-        )
-        raise HTTPException(status_code=502, detail=UPLOAD_FAILED_DETAIL) from e
+        if save.doc_id is None or save.result is None:
+            logger.exception(
+                "Unexpected agent failure for '%s'; returning 502",
+                filename,
+            )
+            raise HTTPException(status_code=502, detail=UPLOAD_FAILED_DETAIL) from e
+        # The document is saved, so this is the graph merge failing after it:
+        # answer with the saved row (a 502 would report a document that sits
+        # in the library as lost) and let the backstop retry the merge once.
+        logger.exception("Graph merge failed for '%s' after document %s was saved",
+                         filename, save.doc_id)
+        save.merge_failed = True
+        result = save.result
 
     # async def route: these are synchronous PostgREST round-trips — keep them
     # off the event loop, same as the SSE generator's post-roll (#132 item 22).
@@ -365,26 +399,9 @@ async def upload_document_sync(
     )
     await asyncio.to_thread(
         _graph_backstop, user_id=user_id, course_id=course_id,
-        filename=filename, result=result,
+        filename=filename, result=result, any_category=save.merge_failed,
     )
-    try:
-        doc_id, full_row = await asyncio.to_thread(
-            _persist_document, user_id=user_id, offering_id=offering_id,
-            filename=filename, result=result, request_id=request_id,
-            course_id=course_id, char_count=len(extracted_text),
-            extracted_text=extracted_text,
-            page_count=page_count_of(file_bytes, filename, file.content_type or ""),
-        )
-    except Exception:
-        # #759/#116: a duplicate of this request saved it first (the unique
-        # (user_id, request_id) index refused this insert): answer with that
-        # row, as the replay at the top would have, instead of a 500.
-        winner = await asyncio.to_thread(_existing_doc_by_request_id, user_id, request_id)
-        if not winner or not winner.get("id"):
-            raise
-        response = dict(winner)
-        response.setdefault("categories", [])
-        return response
+    doc_id, full_row = save.doc_id, save.row or {}
 
     # update_course_context aggregates an OFFERING's enrollments (#759: the
     # abstract course id matched none, so it only cleared the cache).
