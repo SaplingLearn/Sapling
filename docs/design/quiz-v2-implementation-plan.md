@@ -83,3 +83,18 @@ matched 1:1.
     `gamification_service`, leaderboard, `/activity`, achievement readers `level` and `xp_in_day`;
     hourly sync on `/me`; `scripts/backfill_mastery_xp.py` (idempotent, `cause='baseline'`). Add the pure
     modules to the invariant suite's scans. Tests per spec §21.1 "§9.4 mastery XP".
+12b. **retry picker** — `services/quiz_v2/retry.py` (§9.3). Tests.
+12c. **chunk profiles** — migration for `chunk_profiles` (§3.5b), slot `quiz_v2_profile`, job
+    `quiz_v2.profile_chunk` (registered in `worker/__main__.py::HANDLER_MODULES`), enqueued from
+    `services/document_indexing.py` after a chunk is written, plus `scripts/backfill_chunk_profiles.py`.
+    Function-mode handler. Tests.
+13. **grounding** — `services/quiz_v2/grounding.py`: retrieval per concept/section on top of
+    `services/quiz/grounding.py::_course_material`, relevance rerank (slot `quiz_v2_relevance`),
+    source-mode decision (§6.2). Tests with fake chunks: material / catalog / general.
+14. **planner** — `services/quiz_v2/planner.py` (§6.3): concept split, type fit, difficulty, prereq
+    warm-ups, preference nudges (`quiz_type_prefs` in `user_settings` JSON). Tests.
+15. **writer agent** — `agents/quiz_v2_writer.py` + slot `quiz_v2_write`, batched discriminated-union
+    schema, quality rules prompt (§6.4), function-mode handler returning the simulation's questions.
+    Schema-states test.
+15a. **shared scenarios** — planner groups (§4.0), group payload, group gated as a whole, group-aware
+    retry isomorphs. Tests.
