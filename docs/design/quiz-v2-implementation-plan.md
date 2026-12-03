@@ -38,3 +38,18 @@ matched 1:1.
 - If something in the spec is impossible or contradicts the code, stop and ask the owner; record the
   answer in spec §15 in a `docs(quiz-v2)` commit.
 
+## Phase 2 — backend
+
+0. **shared helpers** — move the pieces of the old quiz that v2 reuses (text/number normalisers from
+   `services/quiz/grading.py`, `identity.question_hash`, `repetition`, `algebra`, `limits`) into
+   `services/quiz_v2/shared/`, and make the old modules import them from there (no behaviour change,
+   old tests stay green). This is what lets Phase 4 delete the old package cleanly.
+1. **flags** — register `quiz_v2` (per-user, client-visible, default off) and `mastery_xp` (client-visible,
+   default off; turned on for everyone at once) in `services/feature_flags.py` REGISTRY + migration
+   `…_quiz_v2_flag.sql` + `NAV_FEATURE_API` entry for `/api/quiz/v2`. Tests: flags listed, router 404s
+   when off.
+2. **migration: sessions** — `quiz_sessions` (spec §3.1), RLS + grants, indexes.
+3. **migration: items/responses/events** — §3.2–3.4, UNIQUE `(item_id, round, attempt)`.
+4. **migration: sources** — §3.5.
+5. **migration: mastery XP** — `mastery_xp_events` + `users.mastery_xp` (spec §3.6b), RLS (own SELECT,
+   service-only writes).
