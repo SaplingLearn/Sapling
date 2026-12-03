@@ -371,20 +371,28 @@ def test_aud_p5_09_a_huge_content_stream_is_not_walked_in_the_calling_process(mo
     assert _text_walks_in_this_process(pdf, monkeypatch) == 0
 
 
-# ── AUD-P5-10: the PDF bomb pre-flight never returns on CPython 3.13 ──────────
+# ── AUD-P5-10: the PDF bomb pre-flight never returns on some CPython 3.13 patches ──
 #
 # pdf_safety._flate leaves its inner loop only when `unconsumed_tail` is empty.
-# On CPython 3.13 (the Dockerfile's and CI's Python) a Decompress object that
-# has hit a max_length limit once keeps handing back the bytes after the end
-# of the zlib data as `unconsumed_tail`, with no output, for ever. Every PDF
-# writer puts an end-of-line between the data and `endstream`, so any Flate
+# Older CPython 3.13 patch releases do not promise that at the end of a
+# stream: on 3.13.11 (the uv-built interpreter of the security range and of
+# any dev or E2E venv made the same way) a Decompress object that has hit a
+# max_length limit once keeps handing back the bytes after the end of the
+# zlib data as `unconsumed_tail`, with no output, for ever. Every PDF writer
+# puts an end-of-line between the data and `endstream`, so there any Flate
 # stream that inflates past 1 MiB (the loop's max_length) is enough.
+#
+# 3.13.18 (what `python:3.13-slim`, so the deployed image, and CI install
+# today) and 3.14 return an empty tail, and the pre-flight returns. The loop
+# is still wrong: it depends on the patch release for its exit.
 
 _PDF_PATH_OP = b"0 0 m 600 700 l 10 700 l 600 10 l S\n"
 
 
 def _runtime_keeps_the_tail_after_the_stream_ends() -> bool:
-    """Whether this interpreter's zlib shows the 3.13 behaviour (3.14 does not)."""
+    """Whether this interpreter's zlib keeps a tail after the end of a stream.
+
+    Seen: yes on CPython 3.13.11, no on 3.13.18 and 3.14.10."""
     import zlib
 
     d = zlib.decompressobj()
@@ -402,13 +410,13 @@ def test_aud_p5_10_control_a_small_stream_passes_the_preflight():
     check_pdf_streams(_pdf_with_content(_PDF_PATH_OP * 100))
 
 
-@pytest.mark.xfail(strict=True, reason="AUD-P5-10: pdf_safety._flate loops for ever once the decompressor reports leftover input after the stream's end")
+@pytest.mark.xfail(strict=True, reason="AUD-P5-10: pdf_safety._flate exits only on an empty unconsumed_tail, so it loops for ever on a runtime that keeps one after the stream's end (CPython 3.13.11)")
 def test_aud_p5_10_the_inflate_loop_stops_when_the_stream_has_ended(monkeypatch):
     from services import pdf_safety
 
     class _EndedWithLeftover:
-        """What CPython 3.13's Decompress looks like after a stream that hit
-        max_length once and is followed by one more byte."""
+        """What CPython 3.13.11's Decompress looks like after a stream that
+        hit max_length once and is followed by one more byte."""
 
         eof = True
         unconsumed_tail = b"\n"
@@ -437,7 +445,7 @@ def test_aud_p5_10_the_inflate_loop_stops_when_the_stream_has_ended(monkeypatch)
 
 @pytest.mark.xfail(
     condition=_runtime_keeps_the_tail_after_the_stream_ends(), strict=True,
-    reason="AUD-P5-10: on this Python, check_pdf_streams never returns for a 7 KB PDF whose stream inflates to 2 MB")
+    reason="AUD-P5-10: this interpreter keeps unconsumed_tail after the stream's end, so check_pdf_streams never returns for a 7 KB PDF whose stream inflates to 2 MB (not the case on 3.13.18 or 3.14)")
 def test_aud_p5_10_the_preflight_returns_for_a_two_megabyte_stream():
     import os
     import subprocess
