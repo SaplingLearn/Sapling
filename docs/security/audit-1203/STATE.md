@@ -496,10 +496,15 @@ four data paths, (c) `p_reader` not attacker-controllable. Tests:
 
 ## Range
 
-Not booted (phase 4).
+Booting since 2026-12-03 10:34 UTC.
 
-- Sandbox id:
-- Backend URL:
+- Sandbox: name `sec-audit-1203`, id `cf5b9445-b6c1-4127-8dd3-7abe53abf253`
+  (Trov org SaplingLearn, profile `sec-range`, daytona-large, cloned from
+  branch `sec/overnight-audit-1203`, auto-stop after 480 idle minutes). Its
+  boot step runs `daytona-bootstrap.sh --run` (one `make sec`, then teardown),
+  so the held range is started afterwards with `make sec-up`.
+  **DELETE IT in phase 7 (`sandbox_delete`).**
+- Backend URL: (inside the sandbox, loopback; filled in by phase 4)
 - Frontend URL:
 
 ## Model spend
