@@ -394,3 +394,49 @@ payload `{units: string[], allow_work: true}` · key `{value, tol_abs?, tol_rel?
 answer `{value: string, unit, work?: string[]}`. Number parsed (§5.2); value right + unit right = 1;
 value right + unit wrong = 0.5; otherwise 0. Work lines are stored, shown back, not graded.
 
+### 4.23 `steps`
+payload `{steps: [{label, placeholder}]}` · key `{steps: [{value, tol, show, why}]}` · answer `{steps: string[]}`.
+Each step graded independently; `credit = right/steps`. Feedback marks the first wrong step with
+"Answer: x. why".
+
+### 4.24 `manip`
+payload `{control: {kind:'slider', stops: string[]}, render: 'cells'|'bar'|...}` · key `{stop: int}` · answer `{stop}`.
+The simulated result (e.g. "?" cells) is hidden until feedback.
+
+### 4.25 `predict`
+payload `{options}` · key `{correct}` · answer `{selected}` then a reveal animation (client).
+
+### 4.26 `build`
+payload `{blocks: string[]}` (includes decoys) · key `{sequence: int[]}` · answer `{sequence}`. Exact.
+
+---
+
+## 5. Grading
+
+### 5.1 Outcome rules (all types)
+
+`credit ≥ 0.999 → correct`, `0 < credit < 0.999 → partial`, `credit = 0 → wrong`.
+`ungraded` when the grader could not decide (§5.4). `skipped` when the student skipped and never
+answered the returning copy.
+
+Attempt 2: after a wrong main-round answer the student may **Try again** once (simulation behaviour).
+Attempt-2 credit drives the score; for mastery it is the learning system's same-session recheck
+(§8.2), with no extra multiplier, and XP follows mastery (§9.4).
+
+### 5.2 Deterministic parsers
+
+- **Numbers:** `1/2`, `0.5`, `50%`, `1,200`, `3.2e-3`, `−4`, mixed fractions `1 1/2`. Tolerance:
+  `tol_abs` or `tol_rel` from the key, default `max(1e-9, 0.005·|value|)`; integer answers exact.
+- **Text:** NFKC, casefold, collapse whitespace, strip surrounding punctuation and articles
+  (`a/an/the`), straight quotes. Reuses `services/quiz/grading.py` helpers.
+- **Copy check (from PR #846), written types only** (`short`, `fill` free blanks, `explain`, `scenario`,
+  `flaw` fix, `case` written parts, `dialogue` turns): an answer that holds a run of at least
+  `LEAK_PROVENANCE_MIN_TOKENS` consecutive tokens of any text the student was **shown** for this item
+  (its stem, the group stem, the passage, a hint-2 excerpt, the Study-guide section opened during it)
+  is marked `copied`, detected with the learning system's own primitives (`answer_guard.normalise`,
+  `checks.answer_tokens`, `leak.py`'s lemma-run match; the same rule `stem_match.py` uses) — no new
+  tuned threshold. The answer is still graded and scored; for evidence a copied correct answer counts as
+  **assisted** (half weight), and the feedback says "Try putting it in your own words." Text the student
+  never saw (the model answer before feedback) cannot be "copied".
+- **Units:** canonical table (`pg/ng/µg`, `m/cm/mm`, `s/ms`, `mol/L`…) with aliases (`ug`→`µg`).
+
