@@ -87,3 +87,89 @@ CONTEXT_PARAMS: dict[str, str] = {
     # is what the route checks: any topic name locates the probe.
     "topic_id": "Recursion",
 }
+
+# ── Canaries (sec_range/canary.py; seeded by db/seed_sec_personas.py) ────────
+#
+# Two more accounts, for the school boundary on the shared class pool
+# (AUD-P3-01): a course row with NO school (production's shape: the catalog
+# was loaded without `courses.school_id`) and a second, unrelated NULL-school
+# course that merely has the same code, as a second school's catalog loaded
+# the same way would.
+NOSCHOOL_UPLOADER = "sec-user-noschool-a"
+NOSCHOOL_READER = "sec-user-noschool-b"
+NOSCHOOL_COURSE_CODE = "SEC900"
+NOSCHOOL_COURSE_A = "sec-course-noschool-a"
+NOSCHOOL_COURSE_B = "sec-course-noschool-b"
+NOSCHOOL_OFFERING_A = "sec-off-noschool-a-s26"
+NOSCHOOL_OFFERING_B = "sec-off-noschool-b-s26"
+NOSCHOOL_ENROLLMENT_A = "sec-enr-noschool-a"
+NOSCHOOL_ENROLLMENT_B = "sec-enr-noschool-b"
+# The deleted persona was in the victim's CS101 before it deleted its account
+# (AUD-P3-03: what it shared must leave the pool with it).
+DELETED_ENROLLMENT_ID = "sec-enr-deleted-cs101-s26"
+
+VICTIM_COURSE_CODE = "CS101"
+VICTIM_OFFERING_ID = "rich-off-cs101-s26"       # victim, classmate, opt-out
+VICTIM_ENROLLMENT_ID = "rich-enr-active-cs101-s26"
+VICTIM_COURSE_ID = "rich-course-cs101"
+
+# The objects the canaries live in. All `sec-canary-*`, so one LIKE finds them.
+CANARY_DOC_PRIVATE = "sec-canary-doc-private"
+CANARY_DOC_SHARED = "sec-canary-doc-shared"
+CANARY_DOC_OPTOUT = "sec-canary-doc-optout"
+CANARY_DOC_DELETED = "sec-canary-doc-deleted"
+CANARY_DOC_NOSCHOOL = "sec-canary-doc-noschool"
+CANARY_NOTE = "sec-canary-note"
+CANARY_CARD = "sec-canary-fc"
+CANARY_GUIDE = "sec-canary-guide"
+CANARY_GUIDE_CHECK_BLOCK = "s2-i4"  # the check question whose answer is a canary
+CANARY_SESSION = "sec-canary-sess"
+CANARY_ASSIGNMENT = "sec-canary-asg"
+CANARY_ATTEMPT = "sec-canary-qa"
+CANARY_NODE = "sec-canary-node"
+CANARY_FEEDBACK = "sec-canary-fb"
+CANARY_ISSUE = "sec-canary-issue"
+
+CANARY_MARKER = "SECCANARY"
+
+
+def canary_token(key: str) -> str:
+    """The string seeded for canary `key`: `SECCANARY-<key>-<8 hex>`. Fixed
+    (the range is disposable), so a report from one boot reads the same on
+    the next. The walk matches on `SECCANARY-<key>`, so a value an API
+    truncated is still attributed."""
+    import hashlib
+
+    return f"{CANARY_MARKER}-{key}-{hashlib.sha256(f'sec-range:{key}'.encode()).hexdigest()[:8]}"
+
+
+# Path/body parameter -> the victim's CANARY object of that kind. The canary
+# walk names these (under the reader's own user id, and under the victim's)
+# where the access matrix names VICTIM_OBJECTS: a response that carries one
+# of these objects carries a canary.
+CANARY_OBJECTS: dict[str, str] = {
+    "note_id": CANARY_NOTE,
+    "from_note_id": CANARY_NOTE,
+    "document_id": CANARY_DOC_PRIVATE,
+    "doc_id": CANARY_DOC_PRIVATE,
+    "guide_id": CANARY_GUIDE,
+    "block_id": CANARY_GUIDE_CHECK_BLOCK,
+    "session_id": CANARY_SESSION,
+    "attempt_id": CANARY_ATTEMPT,
+    "source_attempt_id": CANARY_ATTEMPT,
+    "assignment_id": CANARY_ASSIGNMENT,
+    "card_id": CANARY_CARD,
+    "node_id": CANARY_NODE,
+    "concept_node_id": CANARY_NODE,
+}
+
+# Reader persona -> the catalog course it is enrolled in (its `course_id`).
+READER_COURSE: dict[str, str] = {
+    VICTIM: VICTIM_COURSE_ID,
+    CLASSMATE: VICTIM_COURSE_ID,
+    OPTOUT: VICTIM_COURSE_ID,
+    DELETED: VICTIM_COURSE_ID,
+    OUTSIDER: OUTSIDER_COURSE_ID,
+    NOSCHOOL_READER: NOSCHOOL_COURSE_B,
+    NOSCHOOL_UPLOADER: NOSCHOOL_COURSE_A,
+}

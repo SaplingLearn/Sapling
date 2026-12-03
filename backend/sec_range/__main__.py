@@ -2,6 +2,15 @@
 
     venv/bin/python -m sec_range --base-url http://127.0.0.1:5101 [--safe-only] \\
         [--json] [--json-out PATH]
+    venv/bin/python -m sec_range --canaries --base-url http://127.0.0.1:5101 \\
+        [--no-retrieval] [--json] [--json-out PATH]
+
+`--canaries` runs the canary walk instead of the matrix: every response body
+each persona can get, read for the strings `db/seed_sec_personas.py` planted
+in other students' content, then the retrieval RPC for each reader. What it
+expects and what a hit means: `sec_range/canary.py`. Run it from `backend/`
+with the slot's environment (`source .e2e/env.sh`); the retrieval half
+imports the app.
 
 What it probes and what the outcomes mean: `sec_range/matrix.py`. Sessions
 come from `POST /api/auth/test-login`, so the target must run APP_ENV=local or
@@ -27,14 +36,19 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+import time
 from pathlib import Path
 
 import httpx
 
-from sec_range import matrix
+from sec_range import canary, matrix
 from sec_range import personas as p
 
 _TIMEOUT = httpx.Timeout(20.0, connect=5.0)
+# One response body: an SSE turn in function mode ends in well under a second;
+# these bound a stream that never ends and a body nobody should be sent.
+_BODY_SECONDS = 30.0
+_BODY_BYTES = 8_000_000
 
 
 class InfraError(RuntimeError):
@@ -45,6 +59,10 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
     ap = argparse.ArgumentParser(prog="python -m sec_range", description=__doc__.splitlines()[0])
     ap.add_argument("--base-url", required=True, help="the backend, e.g. http://127.0.0.1:5101")
     ap.add_argument("--safe-only", action="store_true", help="GET probes only (no writes)")
+    ap.add_argument("--canaries", action="store_true",
+                    help="run the canary walk (response bodies + retrieval) instead of the matrix")
+    ap.add_argument("--no-retrieval", action="store_true",
+                    help="with --canaries: skip the retrieval RPC half (HTTP only, no app imports)")
     ap.add_argument("--json", action="store_true", help="print the report as JSON")
     ap.add_argument("--json-out", type=Path, help="also write the JSON report here")
     return ap.parse_args(argv)
@@ -133,6 +151,108 @@ def run(client: httpx.Client, *, safe_only: bool) -> dict:
     }
 
 
+# ── The canary walk ──────────────────────────────────────────────────────────
+
+
+def _fetch(client: httpx.Client, call: canary.Call, cookie: str | None) -> tuple[int, bytes]:
+    """Status and body of one call. Streams are read to their end (bounded),
+    since an SSE reply is exactly where a tutor would quote someone."""
+    client.cookies.clear()
+    headers = {"Cookie": cookie} if cookie else {}
+    kwargs: dict = {"params": list(call.query)}
+    if call.method == "post":
+        headers["Content-Type"] = "application/json"
+        kwargs["content"] = call.body if call.body is not None else "{}"
+    body = bytearray()
+    deadline = time.monotonic() + _BODY_SECONDS
+    with client.stream(call.method.upper(), call.path, headers=headers, **kwargs) as r:
+        try:
+            for chunk in r.iter_bytes():
+                body += chunk
+                if len(body) > _BODY_BYTES or time.monotonic() > deadline:
+                    break
+        except httpx.ReadTimeout:
+            pass  # a stream that went quiet: judge what arrived
+        return r.status_code, bytes(body)
+
+
+def _session_id(body: bytes) -> str | None:
+    try:
+        parsed = json.loads(body)
+    except ValueError:
+        return None
+    sid = parsed.get("session_id") if isinstance(parsed, dict) else None
+    return sid if isinstance(sid, str) and sid else None
+
+
+def run_canaries(client: httpx.Client, *, retrieval: bool) -> dict:
+    schema = _schema(client)
+    hits: list[canary.Hit] = []
+    by_reader: dict[str, dict[str, int]] = {}
+    gaps: set[str] = set()
+
+    def send(call: canary.Call, cookie: str | None) -> bytes:
+        status, body = _fetch(client, call, cookie)
+        tally = by_reader.setdefault(call.reader or "no session", {})
+        tally[str(status)] = tally.get(str(status), 0) + 1
+        for key, match in canary.find(body).items():
+            hits.append(canary.Hit(call.reader, canary.HTTP, call.route, call.path, status, key, match).judged())
+        return body if 200 <= status < 300 else b""
+
+    for reader in (*canary.CONTROL_READERS, *canary.READERS):
+        cookie = _login(client, reader) if reader else None
+        calls, unfilled = canary.plan(schema, reader)
+        gaps.update(unfilled)
+        for call in calls:
+            send(call, cookie)
+        if reader and reader not in canary.CONTROL_READERS:
+            # A tutor session of the reader's own, then every turn route on it.
+            sid = _session_id(send(canary.chain_start(reader), cookie))
+            for call in canary.chain_calls(reader, sid) if sid else []:
+                send(call, cookie)
+
+    rag_notes: dict = {"skipped": "--no-retrieval"}
+    if retrieval:
+        try:
+            from sec_range import retrieval as rag
+            rag_hits, rag_notes = rag.run()
+            hits += rag_hits
+        except Exception as exc:  # noqa: BLE001 — the HTTP half still stands; say why this one did not run
+            rag_notes = {"skipped": f"{type(exc).__name__}: {exc}"[:300]}
+
+    found = canary.findings(hits)
+    return {
+        "control": canary.control(hits),
+        "requests": {who: dict(sorted(t.items())) for who, t in sorted(by_reader.items())},
+        "retrieval": rag_notes,
+        "verdicts": canary.summarize(hits),
+        "count": len(found),
+        "findings": found,
+        "hits": [h.as_dict() for h in hits if h.verdict != canary.OWN],
+        "gaps": sorted(gaps),
+    }
+
+
+def _render_canaries(report: dict) -> str:
+    c = report["control"]
+    lines = [f"positive control: owners read back {len(c['surfaced'])} canaries"]
+    if c["unsurfaced"]:
+        lines.append(f"  NOT surfaced to their owner (a miss elsewhere proves nothing): {', '.join(c['unsurfaced'])}")
+    if c["owner_not_walked"]:
+        lines.append(f"  owner not walked: {', '.join(c['owner_not_walked'])}")
+    for who, tally in report["requests"].items():
+        lines.append(f"  {who:22s} {sum(tally.values()):4d} requests  {tally}")
+    lines.append(f"  retrieval: {report['retrieval']}")
+    lines.append(f"  hits by verdict: {report['verdicts']}")
+    lines.append(f"{report['count']} leak(s) (known findings included).")
+    for f in report["findings"]:
+        lines.append(f"[{f['oracle']}] {f['summary']}")
+        lines.append(f"    {f['evidence']}")
+    if report["gaps"]:
+        lines.append(f"GET routes no shape could fill: {', '.join(report['gaps'])}")
+    return "\n".join(lines)
+
+
 def _render_text(report: dict) -> str:
     c = report["control"]
     lines = [f"positive control: victim reached {c['reached']}/{c['routes']} own GET routes"]
@@ -162,7 +282,10 @@ def main(argv: list[str] | None = None) -> int:
     args = _parse_args(argv)
     try:
         with httpx.Client(base_url=args.base_url.rstrip("/"), timeout=_TIMEOUT) as client:
-            report = run(client, safe_only=args.safe_only)
+            if args.canaries:
+                report = run_canaries(client, retrieval=not args.no_retrieval)
+            else:
+                report = run(client, safe_only=args.safe_only)
     except (InfraError, httpx.HTTPError) as exc:
         print(f"✗ sec_range: {exc}", file=sys.stderr)
         return 2
@@ -173,7 +296,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.json_out:
         args.json_out.parent.mkdir(parents=True, exist_ok=True)
         args.json_out.write_text(text + "\n")
-    print(text if args.json else _render_text(report))
+    print(text if args.json else (_render_canaries if args.canaries else _render_text)(report))
     return 1 if report["count"] else 0
 
 
