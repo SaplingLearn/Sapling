@@ -139,3 +139,38 @@ Index `(user_id, status, created_at desc)` for resume and history.
 | generation_meta | jsonb | usefulness score `U` and its parts, Bloom level, affordances used, substitution note (§16); plaintext enums/numbers only |
 | created_at | timestamptz | |
 
+### 3.3 `quiz_item_responses`
+
+| column | type | notes |
+|---|---|---|
+| id | text pk | |
+| item_id | text fk | cascade |
+| round | text | `main` \| `retry` |
+| attempt | smallint | 1 or 2 within a round |
+| answer_json | jsonb 🔒 | type-specific answer (§4) |
+| outcome | text | `correct` \| `partial` \| `wrong` \| `ungraded` \| `skipped` |
+| credit | real | 0..1 (partial credit, §5) |
+| wager | text null | `unsure` \| `fairly` \| `certain` (main round only) |
+| hints_used | smallint | 0..3 at time of answer |
+| time_ms | int | time on this item until Check |
+| grader | text | `deterministic` \| `ai` \| `self` |
+| grader_confidence | real null | AI grader only |
+| feedback_json | jsonb 🔒 | verdict text, per-part marks, misconception tag, rubric marks |
+| xp_delta | int | |
+| answered_at | timestamptz | |
+
+`UNIQUE (item_id, round, attempt)` = idempotency (a retried POST returns the stored row).
+
+### 3.4 `quiz_item_events` (plaintext, analytics only)
+
+One row per action: `hint`, `skip`, `unskip`, `stopwatch_pause`, `stopwatch_resume`, `stopwatch_hide`,
+`how_open`, `guide_open`, `report`, `dialogue_turn`, `dictation_start/stop`. Columns: `id, item_id,
+session_id, type, at, meta jsonb` (counts and enums only). Feeds `events_service` mirrors.
+
+### 3.5 `quiz_source_sets` and `quiz_blueprints` (Practice from your files)
+
+- `quiz_source_sets`: `id, user_id, course_id, kind (exam|homework|study_guide), document_ids text[],
+  status (reading|ready|failed), created_at`.
+- `quiz_blueprints`: `id, set_id, position, type, concept_node_id, points, skill, stem_summary 🔒,
+  include bool`. A twin item carries `source_json.kind = 'material'` and `blueprint_id`.
+
