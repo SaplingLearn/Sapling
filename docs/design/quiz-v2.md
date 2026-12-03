@@ -895,3 +895,31 @@ thinned labels, What you learned), leave dialog.
 
 ---
 
+## 12. Tests
+
+- **Unit:** each type's validator and grader (correct/partial/wrong/ungraded/garbage), number/unit
+  parser, Kendall credit, sketch key points, retry picker, XP, and the **response → Evidence mapping** for every type
+  (channel, per-part `part_of`, `near`, help floor, recheck, exclusions, self-assessed = no evidence),
+  asserted against `learning/bkt.py` outcomes (wrong lowers, strong-channel correct raises more, three
+  strong unassisted observations reach mastered). The learning loop's own invariant suite
+  (`tests/test_learning_loop_invariants.py`) must stay green, with the new modules added to its pure /
+  single-writer lists.
+- **Agents:** schema states test (like `tests/test_quiz_schema_states.py`) per batch schema; function
+  handlers for all 26 types.
+- **API:** every endpoint × success, 400, 404, 409 replay, 410, 422, 429.
+- **Data:** wipe/bundle/purge coverage tests updated; RLS tests.
+- **E2E (function mode):** full session through every type; retry round; resume after leave; ungraded
+  path; Practice from your files; flag off = old quiz.
+- **Eval (live, manual gate):** 50 sessions across BIO/MATH/ENG/CS seed courses scored by a rubric
+  (relevance to material, correctness, ambiguity, level) before rollout.
+
+---
+
+## 13. Observability
+
+Events: `quiz_v2.session_created`, `.ready`, `.item_answered` (type, outcome, credit, grader, ms, hints,
+wager), `.ungraded`, `.reported`, `.completed`, `.abandoned`; LLM usage via `record_agent_usage` with
+`request_id` per session. Admin analytics gets per-type accuracy, drop rate, report rate.
+
+---
+
