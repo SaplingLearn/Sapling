@@ -17,7 +17,7 @@ from services import account_wipe as aw
 from services import chunk_visibility as cv
 from services import events_service, storage_service
 from services import social_cache_service
-from services.encryption import encrypt
+from services.encryption import bind, encrypt, encrypt_if_present
 from services.social import rooms as social_rooms
 from tests.test_account_wipe import CASCADES, KEPT, WIPED, FakeDB, _seed_user, schema_user_id_columns
 
@@ -98,6 +98,27 @@ def _seed_account(db, uid, *, deleted_at=None):
     db.add("friend_requests", id=f"{uid}-fr", from_user_id=uid, to_user_id="someone")
     db.add("room_bans", room_id="elsewhere", user_id=uid, banned_by="mod")
     db.add("newsletter_emails", id=f"{uid}-nl", email=f"{uid}@bu.edu", joined_user_id=uid)
+    _seed_audit(db, uid, f"{uid}@bu.edu")
+
+
+def _seed_audit(db, uid, email):
+    """What services/admin/allowlist.py logs about one address, plus an
+    account-tools row that names the account by id."""
+    def entry(n, action, target_type, target_id, payload):
+        db.add("admin_audit_log", id=f"{uid}-au{n}", actor_id="admin", action=action,
+               target_type=target_type, target_id=target_id, payload=payload,
+               created_at=f"2026-10-0{n}T00:00:00+00:00")
+
+    entry(1, "allowlist.approve", "allowlist", email, {"email": email})
+    entry(2, "allowlist.approve_bulk", "allowlist", None,
+          {"count": 2, "emails": [email, "someone.else@bu.edu"]})
+    entry(3, "allowlist.revoke", "allowlist", email, {"email": email, "user_ids": [uid]})
+    entry(4, "account.wipe", "user", uid, {"outcome": "ok", "wiped": {"notes": 1}})
+
+
+def _audit(db, uid):
+    return sorted((r for r in db.rows["admin_audit_log"] if str(r.get("id", "")).startswith(f"{uid}-au")),
+                  key=lambda r: r["id"])
 
 
 def _seed_room(db):
@@ -400,6 +421,87 @@ def test_a_classmates_shared_chunk_survives(db, storage, revoked, events):
     assert db.of("course_chunk_contributors", user_id=U) == []
     assert db.of("course_chunk_contributors", chunk_id="joint", user_id=OTHER)
     assert db.of("documents", id="theirs")
+
+
+# ── the admin audit log: the entry stays, the address goes ─────────────────
+
+
+def test_the_students_address_leaves_the_admin_audit_log_and_the_entries_stay(
+    db, storage, revoked, events,
+):
+    """services/admin/allowlist.py logs the address an admin approved or
+    revoked in `target_id` and `payload`: columns no `user_id` scan sees."""
+    _seed_account(db, U, deleted_at=LONG_AGO)
+    _seed_account(db, OTHER)
+    before = [dict(r) for r in _audit(db, U)]
+    others = [dict(r) for r in _audit(db, OTHER)]
+
+    counts = ap.purge_account(U, now=NOW)
+
+    approve, bulk, revoke, wipe = _audit(db, U)
+    assert (approve["target_id"], approve["payload"]) == (ap.PURGED_ADDRESS, {"email": ap.PURGED_ADDRESS})
+    # A bulk approval keeps its size and everyone else's address.
+    assert bulk["payload"] == {"count": 2, "emails": [ap.PURGED_ADDRESS, "someone.else@bu.edu"]}
+    assert (revoke["target_id"], revoke["payload"]) == (
+        ap.PURGED_ADDRESS, {"email": ap.PURGED_ADDRESS, "user_ids": [U]})
+    # Who did what, and when, is the audit record: untouched. So is a row that
+    # names the account by id only (the stub keeps the id).
+    for was, now in zip(before, _audit(db, U)):
+        assert {k: now[k] for k in ("id", "actor_id", "action", "target_type", "created_at")} == \
+               {k: was[k] for k in ("id", "actor_id", "action", "target_type", "created_at")}
+    assert wipe == before[3]
+    assert _audit(db, OTHER) == others
+    assert counts["admin_audit_log"] == 3
+
+
+def test_the_address_is_matched_whatever_its_case_and_wherever_it_is_stored(
+    db, storage, revoked, events,
+):
+    """The audit entries hold the normalised (lowercased) address; the account
+    and the waitlist hold it as Google and the student typed it."""
+    _seed_account(db, U, deleted_at=LONG_AGO)
+    db.of("users", id=U)[0]["email"] = encrypt_if_present("Ada.L@BU.edu", bind=bind("users", "email", U))
+    db.of("newsletter_emails", joined_user_id=U)[0]["email"] = " Old.Address@bu.edu "
+    _seed_audit(db, "case", "ada.l@bu.edu")
+    db.add("admin_audit_log", id="case-au9", actor_id="admin", action="allowlist.approve",
+           target_type="allowlist", target_id="old.address@bu.edu", payload={"email": "old.address@bu.edu"})
+
+    ap.purge_account(U, now=NOW)
+
+    held = repr(db.rows["admin_audit_log"]).lower()
+    assert "ada.l@bu.edu" not in held and "old.address@bu.edu" not in held
+    assert "someone.else@bu.edu" in held
+
+
+def test_a_revoke_that_names_the_account_gives_up_an_address_nothing_else_remembers(
+    db, storage, revoked, events,
+):
+    """A revoke lists the accounts its address was linked to. That is enough to
+    know the address is the student's, even when the account's own email can
+    no longer be read and the waitlist row is already gone."""
+    _seed_account(db, U, deleted_at=LONG_AGO)
+    db.of("users", id=U)[0]["email"] = None
+    db.rows["newsletter_emails"] = []
+
+    ap.purge_account(U, now=NOW)
+
+    assert f"{U}@bu.edu" not in repr(db.rows["admin_audit_log"])
+    assert [r["target_id"] for r in _audit(db, U)[:3]] == [ap.PURGED_ADDRESS, None, ap.PURGED_ADDRESS]
+
+
+def test_no_table_holds_the_students_address_after_the_purge(db, storage, revoked, events):
+    """The class of leak: a personal value in a column that is not `user_id`.
+    Whatever the purge keeps, it keeps without the address."""
+    _seed_account(db, U, deleted_at=LONG_AGO)
+    _seed_account(db, OTHER)
+    _seed_room(db)
+    db.of("users", id=U)[0]["email"] = encrypt_if_present(f"{U}@bu.edu", bind=bind("users", "email", U))
+
+    ap.purge_account(U, now=NOW)
+
+    holding = sorted(name for name, rows in db.rows.items() if f"{U}@bu.edu" in repr(rows).lower())
+    assert holding == []
+    assert f"{OTHER}@bu.edu" in repr(db.rows["admin_audit_log"])
 
 
 # ── re-runs and failures ────────────────────────────────────────────────────

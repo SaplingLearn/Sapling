@@ -26,7 +26,11 @@ services/account_purge_sweeper.py claims the account and runs
    requests, feedback and issue reports (+ their screenshots), cosmetics,
    roles, settings, the legal acceptances, the profile (+ the avatar files),
    the waitlist/newsletter row the account was joined from, and any
-   chunk-contributor row a failed withdrawal left behind;
+   chunk-contributor row a failed withdrawal left behind. BEFORE those
+   deletes it replaces the student's email address in `admin_audit_log`
+   (`PURGED_ADDRESS`): an allowlist approve or revoke logs the address in
+   `target_id` and `payload`. The entry itself stays (who did what, when), and
+   so does an account id it names, exactly as the stub below keeps its id;
 6. turns the `users` row into an anonymised STUB (no email, no google_id,
    unapproved, `purged_at` set). The row stays because shared rows point at
    it: `rooms.created_by` (NOT NULL), the tombstoned messages, a former
@@ -55,6 +59,7 @@ from models import LeaveRoomBody
 from services import account_credentials, account_wipe, events_service, storage_service
 from services.account_wipe import _delete_keys, _in_list
 from services.analytics_consent import clear_analytics_consent_cache
+from services.encryption import bind, decrypt_if_present
 from services.social import rooms
 from services.social.errors import Forbidden, NotFound
 from services.social_cache_service import invalidate as invalidate_summary
@@ -104,10 +109,17 @@ PURGED_BY_STEP: dict[str, str] = {
     "course_chunk_contributors": "leftover rows of failed withdrawals",
 }
 
+#: What stands in for the student's email address in `admin_audit_log`.
+PURGED_ADDRESS = "[purged]"
+
 #: Rows the purge keeps but strips of personal content: table -> how.
 PURGE_ANONYMIZES: dict[str, str] = {
     "room_messages": "tombstoned: text, image and author name cleared",
     "users": "stub: email, google_id cleared; purged_at set",
+    "admin_audit_log": (
+        "the student's email address in target_id / payload replaced by "
+        "PURGED_ADDRESS; the action, its actor and its time stay"
+    ),
 }
 
 #: Per-user tables whose rows the purge leaves as they are, with the reason.
@@ -275,6 +287,74 @@ def _drop_leftover_contributions(user_id: str) -> int:
     return len(chunk_ids)
 
 
+def _address(value) -> str | None:
+    """`value` as the allowlist bodies normalise an address (stripped,
+    lowercased), or None when it is not one."""
+    if not isinstance(value, str) or "@" not in value:
+        return None
+    return value.strip().lower()
+
+
+def _addresses(user_id: str) -> set[str]:
+    """The student's email addresses: the account's own (🔒 `users.email`) and
+    every waitlist spelling the account was joined from. Read before the
+    purge deletes the waitlist rows and clears the account's."""
+    found = [
+        decrypt_if_present(r.get("email"), bind=bind("users", "email", user_id))
+        for r in table("users").select("id,email", filters={"id": f"eq.{user_id}"}) or []
+    ]
+    found += [r.get("email") for r in page_all(
+        table("newsletter_emails"), "id,email",
+        filters={"joined_user_id": f"eq.{user_id}"}, order="id",
+    )]
+    return {a for a in map(_address, found) if a}
+
+
+def _without_addresses(value, addresses: set[str]):
+    """`value` (a target id, or a JSON payload at any depth) with every string
+    that IS one of `addresses` replaced. Whole values only: a substring match
+    could eat part of a classmate's longer address."""
+    if isinstance(value, str):
+        return PURGED_ADDRESS if _address(value) in addresses else value
+    if isinstance(value, list):
+        return [_without_addresses(v, addresses) for v in value]
+    if isinstance(value, dict):
+        return {k: _without_addresses(v, addresses) for k, v in value.items()}
+    return value
+
+
+def _scrub_audit_log(user_id: str) -> int:
+    """Replace the student's email address wherever `admin_audit_log` holds
+    it; returns the entries changed. The whole log is read (admin actions are
+    few, and this runs once per purged account off the request path) rather
+    than only today's allowlist actions, so an entry written by a later kind
+    of admin action is covered too.
+
+    A revoke lists the accounts its address was linked to
+    (`payload.user_ids`), so an entry naming this account gives up its address
+    even when the account's own can no longer be read."""
+    addresses = _addresses(user_id)
+    entries = list(page_all(table("admin_audit_log"), "id,target_id,payload", order="id"))
+    for e in entries:
+        payload = e.get("payload")
+        linked = payload.get("user_ids") if isinstance(payload, dict) else None
+        if isinstance(linked, list) and user_id in linked:
+            addresses.update(a for a in map(_address, (e.get("target_id"), payload.get("email"))) if a)
+    if not addresses:
+        return 0
+    changed = 0
+    for e in entries:
+        patch = {
+            column: clean for column in ("target_id", "payload")
+            if (clean := _without_addresses(e.get(column), addresses)) != e.get(column)
+        }
+        if patch:
+            table("admin_audit_log").update(
+                patch, filters={"id": f"eq.{e['id']}"}, prefer_return_minimal=True)
+            changed += 1
+    return changed
+
+
 def _stub_user(user_id: str, now: datetime) -> None:
     table("users").update(
         {"email": None, "google_id": None, "is_approved": False, "open_access_at": None,
@@ -305,6 +385,9 @@ def purge_account(user_id: str, *, now: datetime | None = None) -> dict[str, int
         counts["room_members"] = _leave_rooms(user_id)
         _delete_files(user_id)
         counts["course_chunk_contributors"] += _drop_leftover_contributions(user_id)
+        # BEFORE the deletes: they remove the waitlist rows that spell the
+        # student's address.
+        counts["admin_audit_log"] = _scrub_audit_log(user_id)
         for name, column in PURGE_DELETES:
             counts[name] = counts.get(name, 0) + _delete_where(name, column, user_id)
         # user_settings (the analytics opt-out) is gone: drop the cached answer.
