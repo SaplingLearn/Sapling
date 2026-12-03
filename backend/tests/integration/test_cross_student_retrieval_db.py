@@ -691,6 +691,11 @@ def test_i_a_tutor_messages_and_summaries_never_reach_b(
         assert canary not in capture.text("social_summary")
 
 
+@pytest.mark.xfail(
+    strict=True,
+    reason="P4-03, owner decision 2026-12-03: won't fix. Study rooms are being "
+           "removed, which takes this path with them; delete this test with rooms.",
+)
 def test_i2_concepts_from_a_private_upload_reach_room_members(
         a_client, b_client, db_conn, capture, monkeypatch):
     """A's COMPLETED WORK is never shared as RAG text (#630). Its extracted
@@ -840,8 +845,9 @@ def test_k3_a_same_coded_course_at_another_school_is_not_the_class(
     """course_chunks partitions on `courses.course_code` only, while course
     codes are unique per SCHOOL (0020: UNIQUE (school_id, course_code)). A
     student at another school enrolled in a course that happens to share the
-    code reads this class's shared pool. FAILS while the partition key is
-    the bare code (security review finding P4-02; the fix needs DDL)."""
+    code read this class's shared pool (security review finding P4-02).
+    Fixed in 20261203060408_course_chunks_school_scope.sql: a shared chunk
+    is served only inside the school of one of its live source documents."""
     school, course, offering = "it-school-2", "it-course-cs101-s2", "it-off-cs101-s2"
     d = seeded_user(name="Dana Elsewhere")
     try:
