@@ -860,7 +860,7 @@ class CreateAssignmentBody(BaseModel):
     category_id: Optional[Id] = None
     points_possible: Optional[float] = Field(default=None, gt=0)
     points_earned: Optional[float] = Field(default=None, ge=0)
-    due_date: Optional[str] = Field(default=None, max_length=64)
+    due_date: Optional[IsoDay] = None  # "" or null = no date (the route stores NULL)
     assignment_type: Optional[AssignmentType] = None
     notes: Optional[LongText] = None
     curve_class_mean: Optional[float] = Field(default=None, ge=0, le=1)
@@ -875,7 +875,7 @@ class UpdateAssignmentBody(BaseModel):
     category_id: Optional[Id] = None
     points_possible: Optional[float] = Field(default=None, gt=0)
     points_earned: Optional[float] = Field(default=None, ge=0)
-    due_date: Optional[str] = Field(default=None, max_length=64)
+    due_date: Optional[IsoDay] = None  # "" or null = no date (the route stores NULL)
     assignment_type: Optional[AssignmentType] = None
     notes: Optional[LongText] = None
     curve_class_mean: Optional[float] = Field(default=None, ge=0, le=1)
