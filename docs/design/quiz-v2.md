@@ -1230,3 +1230,35 @@ No new channels are added (owner decision): every v2 observation uses an existin
 Each row lands as its own commit with its tests, following `docs/learning-loop/contributing.md`, and is
 recorded as an A-row approved by the owner.
 
+### 19.5 Learning-system data the quiz now produces (and how it is used)
+
+- **Per-type item statistics** (p-value, discrimination, report rate, drop rate) → usefulness prior
+  per type and course; types that discriminate poorly for a course are weighted down by the planner.
+- **Channel fit check** → compare first-unassisted accuracy on `tf` vs four-option `mc`, and on the
+  structured types vs other `mc_reasoned` items. If they differ a lot, the owner can later decide to add
+  channels (a deliberate constant change, never automatic).
+- **Learning gain hooks** → quiz evidence is excluded from the delayed post-test and learning-gain
+  measures (the quiz is practice), but the post-test report can segment students by quiz usage to
+  measure whether v2 practice raises delayed unassisted success (`learning/learning_gain.py`).
+
+---
+
+## 20. Learning-loop invariants: how v2 complies
+
+| invariant (`docs/learning-loop/invariants.md`) | v2 rule |
+|---|---|
+| 1 One writer | Only `apply_graph_update`; v2 modules never write `learner_state`, `graph_nodes` mastery or the journal. Added to the single-writer test list. |
+| 2 Only an explicit answer is evidence | Check button submissions only; hints, Study guide, dialogue turns, self-assessment never. |
+| 3 Belief by the model's arithmetic | No v2 math touches `p_known`; only Evidence flags (channel, part_of, near, help, recheck). |
+| 4 Void instead of delete | A retired/reported-bad quiz item voids its evidence through `evidence_void.py`; nothing is deleted. |
+| 5 Held items served to no one | `dropped` and held items never served; `practice` items served but never evidence. |
+| 6 Answer withheld until earned | Keys only in feedback; hints leak-checked; Try again shows no key. |
+| 7 Help floor | Every grade carries the max rung served on that item (ledger). |
+| 8 Student words never steer | Student text reaches the grader only as quoted data under `INJECTION_GUARD_PROMPT`; never the planner. |
+| 10 Models: budget first, function seam | `ai_budget.check` before each call; every agent has a function-mode handler. |
+| 12 Migrations ship before code | Phase 2 migrations merge and apply before the code that uses them. |
+| 13 Encrypt at the boundaries | Payloads, keys, answers, feedback, reasons, transcripts encrypted. |
+| 14 No student text in events | Events carry enums and numbers only. |
+
+---
+
