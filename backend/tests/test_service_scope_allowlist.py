@@ -318,6 +318,8 @@ ALLOWLIST: dict[tuple[str, str, str], str] = {
             "responses_for": "answers to items of a session proved to be theirs",
             "set_response_xp": "stamps the XP a graded answer earned",
             "log_item_event": "quiz_v2_item_events is INSERT-only for the backend",
+            "item_counts": "counts a session's items without decrypting them",
+            "item_keys": "every key of a finished session, in one read",
         }.items()
     },
     # Quiz v2 §3.5: the source sets and blueprints are service-only too. Each

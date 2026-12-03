@@ -209,11 +209,28 @@ def test_a_group_members_brief_says_it_must_stand_alone():
 
 @pytest.fixture
 def function_mode(monkeypatch):
+    """Function mode with the E2E handlers definitely registered.
+
+    The env var alone is not enough. `_providers` imports the named module to
+    register its handlers, and a module import is CACHED — so if any earlier
+    test in the process called `clear_function_handlers()` (the quiz flow
+    harness and the crisis-support tests both do), the registry is empty and
+    re-importing a module Python already has registers nothing. Under random
+    ordering that is a failure that depends on which tests ran first.
+
+    Reloading when the handler is missing is what makes this independent of
+    order: the module's `register_function_handler` calls run again.
+    """
     monkeypatch.setenv("SAPLING_MODEL_MODE", "function")
     monkeypatch.setenv("SAPLING_FUNCTION_HANDLERS", "agents.function_handlers_e2e")
+    import importlib
+
     import agents._providers as providers
 
     monkeypatch.setattr(providers, "_FROZEN_MODE", None, raising=False)
+    handlers = importlib.import_module("agents.function_handlers_e2e")
+    if "quiz_v2_write" not in providers._FUNCTION_HANDLERS:
+        importlib.reload(handlers)
     return providers
 
 
@@ -283,7 +300,7 @@ def test_an_unknown_type_falls_back_rather_than_failing_the_batch(function_mode)
 @pytest.mark.parametrize(
     "slot", ["quiz_v2_relevance", "quiz_v2_profile", "quiz_v2_diagram", "quiz_v2_blueprint"]
 )
-def test_every_quiz_v2_slot_has_a_handler(slot):
+def test_every_quiz_v2_slot_has_a_handler(slot, function_mode):
     """Hard rule 8: an unregistered task raises UnregisteredHandlerError in
     the E2E lanes, which is how a missing handler is caught before a student
     meets a live model in a test."""
