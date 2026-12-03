@@ -1062,3 +1062,31 @@ Every item shows a source chip, and a "Why this question?" popover on the feedba
 
 ---
 
+## 17. Student scenarios (all must work)
+
+| scenario | expected behaviour |
+|---|---|
+| New course, empty library | General practice for every item, labelled; Setup shows "Add lecture notes for questions from your own materials". |
+| Library has slides for some concepts only | Mixed sources per item, each labelled correctly. |
+| Only a syllabus uploaded | `catalog` items; objectives drive relevance. |
+| Student picks only Calculate in a history course | Calculate unavailable (non-quantitative) → substituted by the closest selected type; if none, preview explains and offers Setup. |
+| Student picks only Label with no diagram template | A verified generated diagram is used; if it can't be verified, the same substitution path. Never a broken or unverified diagram. |
+| One concept from the Study page, Quick length | 5 items on that concept (+ ≤ 1 warm-up), default preset, preview first. |
+| Many concepts (10+) | Each gets ≥ 1 item up to the length; Deep recommended in Setup. |
+| Focus on one section | Items limited to that section's chunks; general items still stay in the section's scope. |
+| Concept already fully mastered | Allowed; harder items; mastery can still drop. |
+| Student answers nonsense / blank | Check disabled until answered; nonsense graded wrong, never ungraded. |
+| Student pastes a huge text | Clipped at 2,000 chars with a counter. |
+| Student skips everything | Returning copies at the end; never answered = skipped; small negative evidence. |
+| Student leaves mid-quiz, comes back days later | Resume card; decay not applied mid-session. |
+| Student retakes the same concept right away | Repetition guard gives new items; mastery gain smaller (η on low N, same E). |
+| Wrong answer key reported | Item excluded from mastery/XP, counted for analytics, regenerated from then on. |
+| AI grader down | "Couldn't check" path; self-assess; background regrade. |
+| Provider fully down at generation | Error screen with retry; nothing charged. |
+| Two devices at once | Idempotent answers; one completion. |
+| Screen reader / keyboard only | Every type operable by keyboard (drag types have arrow/move buttons), labels on every control. |
+| Different languages in materials | Items in the material's language; UI chrome stays English. |
+| Very long or math-heavy material | Chunks capped per item; LaTeX rendered with KaTeX in prompts/options. |
+
+---
+
