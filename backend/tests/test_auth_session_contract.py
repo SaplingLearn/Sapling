@@ -2,7 +2,7 @@
 Cross-service session-token contract (#168).
 
 In every deployed environment the backend never sets the `sapling_session`
-cookie itself — the frontend session BFF mints it (7-day `SESSION_MAX_AGE`, with
+cookie itself — the frontend session BFF mints it (14-day `SESSION_MAX_AGE`, with
 an `iat` claim) in a format that must stay compatible with what
 `auth_guard._decode_session` verifies. (The one exception is `POST
 /api/auth/test-login`, gated to `APP_ENV in {local, test}`; see
@@ -33,7 +33,7 @@ from services import auth_guard
 
 # Mirrors frontend/src/lib/sessionToken.ts SESSION_MAX_AGE (and backend
 # config.SESSION_MAX_AGE_SECONDS).
-FRONTEND_SESSION_MAX_AGE = 604800  # 7 days
+FRONTEND_SESSION_MAX_AGE = 1209600  # 14 days
 # What the BFF minted before `iat` existed.
 LEGACY_SESSION_MAX_AGE = 2592000  # 30 days
 SHARED_SECRET = "shared-session-secret-at-least-32-bytes-long!!"
@@ -117,14 +117,14 @@ def test_session_issued_in_the_future_is_rejected():
     assert exc.value.status_code == 401
 
 
-def test_legacy_30_day_cookie_without_iat_lives_7_days_from_issue():
+def test_legacy_30_day_cookie_without_iat_lives_14_days_from_issue():
     """A cookie the BFF minted before `iat` existed (30-day `exp`) is dated
-    `exp - 30 days`: honoured while younger than 7 days, then expired."""
+    `exp - 30 days`: honoured while younger than 14 days, then expired."""
     fresh = _mint("user_alice", LEGACY_SESSION_MAX_AGE, SHARED_SECRET, legacy=True)
     payload = auth_guard._real_decode_session(_request(cookie=fresh))
     assert payload["user_id"] == "user_alice"
-    eight_days_ago = int(time.time()) - 8 * 86400
-    stale = _mint("user_alice", LEGACY_SESSION_MAX_AGE, SHARED_SECRET, iat=eight_days_ago, legacy=True)
+    fifteen_days_ago = int(time.time()) - 15 * 86400
+    stale = _mint("user_alice", LEGACY_SESSION_MAX_AGE, SHARED_SECRET, iat=fifteen_days_ago, legacy=True)
     with pytest.raises(HTTPException) as exc:
         auth_guard._real_decode_session(_request(cookie=stale))
     assert exc.value.detail == "Session expired"

@@ -81,6 +81,15 @@ SESSION_COOKIE_NAMES = (HOST_SESSION_COOKIE_NAME, SESSION_COOKIE_NAME)
 HOST_COOKIE_CLAIM = "cookie"
 HOST_COOKIE_CLAIM_VALUE = "host"
 
+# When the Google sign-in a session descends from happened (unix seconds). The
+# BFF stamps it on every session it mints, and the frontend middleware carries
+# it unchanged when it renews a session (a fresh `iat`). The admin step-up and
+# the absolute session limit (config.SESSION_ABSOLUTE_MAX_AGE_SECONDS) read it
+# through auth_guard.session_authenticated_at; a token without it (minted here,
+# or before the claim) dates its sign-in by its `iat`. Twin of
+# frontend/src/lib/sessionToken.ts AUTH_TIME_CLAIM.
+AUTH_TIME_CLAIM = "auth_time"
+
 
 def session_cookie_name(secure: bool) -> str:
     """The session cookie's name for a response that is (`secure`) or is not
