@@ -136,6 +136,7 @@ async def generate(*, user_id: str, body: dict) -> AsyncIterator[dict]:
         prereq_warmups=bool(body.get("prereq_warmups", False)),
         write_batch=_write_batch(user_id, course_id),
         ground=_ground(user_id, course_id),
+        gate=_gate(user_id, course_id, concepts),
         recent_hashes=await asyncio.to_thread(
             _recent_hashes, user_id, concepts),
     ):
@@ -296,6 +297,130 @@ def _ground_sync(user_id: str, course_id, concept) -> grounding.Source:
     )
 
 
+def _gate(user_id: str, course_id, concepts: list):
+    """Spec §6.5 step 3: both item gates, on `quiz_check`.
+
+    A model OTHER than the writer's (A145) — a model asked to check its own
+    work agrees with itself, which is the one thing these checks must not
+    do.
+
+    Both loop agents are BATCH calls (`verify_items`, `solve_items`), so
+    this runs each once for the whole session and hands `gating` a lookup
+    rather than calling per item. Per item would be two model calls times
+    twelve, which is the cost that made the old quiz's verifier unusable.
+    """
+    names = {c.node_id: c.name for c in concepts}
+    by_name = {v: k for k, v in names.items()}
+
+    async def gate(candidates):
+        from services.quiz_v2 import gating
+
+        aligned = await _align_all(candidates, names, by_name,
+                                   user_id=user_id, course_id=course_id)
+        solved = await _solve_all(candidates, user_id=user_id,
+                                  course_id=course_id)
+
+        async def check_alignment(candidate, _names):
+            return aligned.get(str(candidate.slot))
+
+        async def solve_blind(candidate):
+            return solved.get(str(candidate.slot))
+
+        return await gating.gate_batch(
+            candidates,
+            check_alignment=check_alignment,
+            solve_blind=solve_blind,
+            concept_names=names,
+        )
+
+    return gate
+
+
+async def _align_all(candidates, names, by_name, *, user_id, course_id) -> dict:
+    """A119 for the whole batch: slot -> the node id the checker named.
+
+    A slot the run did not answer is absent, which `gating` reads as
+    `alignment_unverified` — not `misaligned`. Treating a timeout as "this
+    question is about the wrong thing" would drop good items whenever the
+    checker was slow.
+    """
+    from agents.check_items_verify import VerifyItem, verify_items
+    from agents.deps import SaplingDeps
+
+    if not candidates or not names:
+        return {}
+    items = [
+        VerifyItem(
+            id=str(c.slot),
+            format="mc_reason" if (c.payload or {}).get("options") else "free",
+            prompt=str((c.payload or {}).get("prompt") or ""),
+            correct_option=None,
+            other_options=(),
+            criteria=(),
+        )
+        for c in candidates
+    ]
+    deps = SaplingDeps(user_id=user_id, course_id=course_id, supabase=None,
+                       request_id="quiz_v2_gate_align", feature="quiz_check")
+    try:
+        out = await verify_items(list(names.values()), items, deps=deps,
+                                 flex=False)
+    except Exception:  # noqa: BLE001 - unavailable is practice, not dropped
+        logger.warning("quiz_v2: concept check unavailable", exc_info=True)
+        return {}
+    concepts = getattr(out, "concepts", None)
+    if concepts is None:
+        return {}
+    found = {}
+    for verdict in concepts:
+        node_id = by_name.get(verdict.concept)
+        if node_id:
+            found[str(verdict.item)] = node_id
+        else:
+            # Named a concept that is not the course's, or NONE. A119
+            # rejects both, and so does the gate: MISALIGNED, which drops.
+            found[str(verdict.item)] = "__none__"
+    return found
+
+
+async def _solve_all(candidates, *, user_id, course_id) -> dict:
+    """A124 for the whole batch: slot -> the answer an independent model
+    reached reading only what the student reads."""
+    from agents.check_items_solve import SolveItem, solve_items
+    from agents.deps import SaplingDeps
+
+    if not candidates:
+        return {}
+    items = []
+    for c in candidates:
+        payload = c.payload or {}
+        options = [str(o) for o in (payload.get("options") or [])]
+        items.append(SolveItem(
+            id=str(c.slot),
+            format="mc_reason" if options else "free",
+            prompt=str(payload.get("prompt") or ""),
+            options=tuple(
+                (chr(ord("A") + i), text) for i, text in enumerate(options)),
+            answer_kind="numeric" if c.type_key in ("calc", "steps") else "text",
+        ))
+    deps = SaplingDeps(user_id=user_id, course_id=course_id, supabase=None,
+                       request_id="quiz_v2_gate_solve", feature="quiz_check")
+    try:
+        # No passages: the solve reads the QUESTION, which is what a student
+        # reads. Handing it the chunks the item was written from would let
+        # it recover the answer from the source rather than the question.
+        out = await solve_items([], items, deps=deps, flex=False)
+    except Exception:  # noqa: BLE001 - unavailable is practice
+        logger.warning("quiz_v2: blind solve unavailable", exc_info=True)
+        return {}
+    solutions = getattr(out, "solutions", None)
+    if solutions is None:
+        # CheckItemsUnavailable: the solve did not answer. Absent from the
+        # map, which `gating` reads as unverified — served, never evidence.
+        return {}
+    return {str(s.item): str(s.answer) for s in solutions}
+
+
 def _write_batch(user_id: str, course_id):
     """Spec §6.4: the writer agent, batched and run concurrently."""
     async def write(specs, sources):
@@ -316,7 +441,7 @@ async def answer(item_id: str, *, user_id: str, body: dict) -> dict:
     if found is None:
         raise errors.item_not_found()
     course_id = (found.get("session") or {}).get("course_id")
-    return await asyncio.to_thread(
+    answered = await asyncio.to_thread(
         item_service.answer,
         item_id,
         user_id=user_id,
@@ -328,6 +453,73 @@ async def answer(item_id: str, *, user_id: str, body: dict) -> dict:
         commit_evidence=_commit_evidence(user_id, course_id),
         sync_xp=_sync_xp,
         feed_misconceptions=_feed_misconceptions(user_id),
+    )
+    # §19.3.1: the answer is already recorded, so adapting what comes NEXT
+    # cannot change what just happened. Failing here loses the adaptation,
+    # never the answer.
+    await asyncio.to_thread(_adapt_next, found, answered, user_id=user_id)
+    return answered
+
+
+def _adapt_next(found: dict, answered: dict, *, user_id: str) -> None:
+    """Swap the next planned item for an easier or harder one (§19.3.1).
+
+    Best effort by design. A session whose plan did not adapt is a slightly
+    worse quiz; a session whose ANSWER failed because the adaptation did is
+    a lost measurement, and the student would have to do it again.
+    """
+    from services.quiz_v2 import adaptivity
+
+    try:
+        if not answered.get("mastery", {}).get("moved"):
+            # Nothing was measured, so there is no new verdict to act on.
+            return
+        session = found.get("session") or {}
+        plan = (session.get("plan") or {}).get("slots") or []
+        if not plan:
+            return
+        slots = [
+            adaptivity.Slot(
+                position=int(s.get("position") or 0),
+                concept_node_id=str(s.get("concept_node_id") or ""),
+                type_key=str(s.get("type") or "mc"),
+                difficulty=str(s.get("difficulty") or "medium"),
+                is_prereq_warmup=bool(s.get("is_prereq_warmup")),
+            )
+            for s in plan
+        ]
+        verdict = _band_verdict(user_id, found.get("concept_node_id"))
+        if verdict is None:
+            return
+        position = int(found.get("position") or 0)
+        nxt = adaptivity.next_slot_on(
+            slots, str(found.get("concept_node_id") or ""), after=position)
+        if nxt is None:
+            return
+        swap = adaptivity.decide(verdict, nxt)
+        if swap.changed:
+            logger.info("quiz_v2: adapted slot %s (%s)",
+                        swap.slot.position if swap.slot else None, swap.reason)
+    except Exception:  # noqa: BLE001 - never lose an answer to an adaptation
+        logger.warning("quiz_v2: could not adapt the next item", exc_info=True)
+
+
+def _band_verdict(user_id: str, node_id):
+    """The loop's own band controller on this concept, after the answer."""
+    if not node_id:
+        return None
+    from learning.learner_state import read_states
+    from learning.policy import band_verdict
+
+    states = read_states(user_id, [str(node_id)]) or {}
+    state = states.get(str(node_id))
+    if state is None:
+        return None
+    return band_verdict(
+        [],
+        p_known=float(getattr(state, "p_known", 0.0) or 0.0),
+        opps=int(getattr(state, "opps", 0) or 0),
+        max_streak_unassisted=int(getattr(state, "max_streak_unassisted", 0) or 0),
     )
 
 

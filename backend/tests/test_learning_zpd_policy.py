@@ -3690,6 +3690,18 @@ _PKG06_SANCTIONED_IMPORTERS = frozenset(
         # second definition that drifts from the Tutor's and makes the two
         # surfaces disagree about the same student.
         "services/quiz_v2/adaptivity.py",
+        # quiz v2: the one module that wires the pure quiz services to the
+        # rest of the app. It reaches PKG-06 twice, both LAZILY and both
+        # inside the function that needs them: `learning.quiz_gates` through
+        # `services/quiz_v2/gating.py` for §6.5 step 3's verdicts, and
+        # `learning.policy.band_verdict` for §19.3.1's adaptive swap. It
+        # runs no model of its own and writes no loop state.
+        "services/quiz_v2/wire.py",
+        # §6.5 step 3 (A145): turns the two gate checks' answers into a
+        # verdict through `learning/quiz_gates.py::decide`, unchanged. It
+        # re-decides nothing — without it every item would carry the
+        # `verified` default and the gates would be a parameter nobody set.
+        "services/quiz_v2/gating.py",
     }
 )
 #: PKG-07: the loop wires the whole layer. Its handler bodies and their helpers

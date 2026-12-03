@@ -31,6 +31,7 @@ from datetime import UTC, datetime, timedelta
 from services.quiz_v2 import (
     catalog,
     checking,
+    gating,
     grounding,
     planner,
     store,
@@ -93,6 +94,7 @@ async def generate(
     prereq_warmups: bool = False,
     write_batch,
     ground,
+    gate=None,
     recent_hashes: frozenset[str] = frozenset(),
 ) -> AsyncIterator[dict]:
     """Spec §6.1: one session, as a stream of what has happened so far.
@@ -172,6 +174,7 @@ async def generate(
             concepts=concepts,
             write_batch=write_batch,
             ground=ground,
+            gate=gate,
             recent_hashes=recent_hashes,
         ):
             yield frame
@@ -214,6 +217,7 @@ async def _run(
     concepts: list[planner.ConceptNeed],
     write_batch,
     ground,
+    gate,
     recent_hashes: frozenset[str],
 ) -> AsyncIterator[dict]:
     """The four steps. Split out so `generate` is only error handling."""
@@ -251,6 +255,13 @@ async def _run(
     written = await write_batch(specs, sources)
     yield status_event(STEP_WRITE, _written_detail(len(written)))
 
+    # Gate before checking (§6.5 step 3). Without this every candidate would
+    # carry `checking.Candidate`'s default — `verified` — and the gates would
+    # be a parameter nobody ever set: items served as evidence-eligible
+    # having passed no check at all.
+    if gate is not None:
+        written = await gate(written)
+
     # 4 — checking, and one top-up if it came up short
     outcome = checking.check_batch(
         written, wanted=wanted, recent_hashes=recent_hashes)
@@ -276,6 +287,7 @@ async def _run(
             "wanted": wanted,
             "dropped": outcome.counts,
             "concepts": concept_count,
+            "gates": gating.counts([r.candidate for r in served]),
         },
     )
     telemetry.ready(

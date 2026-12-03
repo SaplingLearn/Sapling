@@ -517,6 +517,8 @@ def _index_with_retries(
         # try upserted is live now and must be findable when the document is
         # deleted (#758).
         record_sources(getattr(result, "chunk_ids", ()), doc_id)
+        _queue_quiz_v2_profiles(getattr(result, "chunk_ids", ()),
+                                doc_id=doc_id, user_id=user_id)
         if result.embedding_disabled:
             # #439: the seam turned embedding off (every function-mode run).
             # rag_service owns that rule; this only records it as the designed
@@ -540,6 +542,33 @@ def _index_with_retries(
             # the document once the breaker closes — no sleep, no hot retry.
             break
     return best, error
+
+
+def _queue_quiz_v2_profiles(chunk_ids, *, doc_id: str, user_id: str) -> None:
+    """Quiz v2 §16.1: one `quiz_v2.profile_chunk` job per chunk just written.
+
+    Here rather than in the quiz, because this is the moment a chunk exists
+    and its text is known. The planner's fit rules need to know what each
+    chunk can be ASKED about, and asking a model that per quiz would mean
+    re-reading the same lecture notes for every student every session.
+
+    Never raises and never blocks the index: a queue that is down must not
+    fail a student's upload, and an unprofiled chunk only means its concept
+    routes to `general` — a worse quiz, not a broken one. Whatever a run
+    leaves behind, `scripts/backfill_chunk_profiles.py` picks up.
+    """
+    if not chunk_ids:
+        return
+    try:
+        from services.quiz_v2_profile_jobs import enqueue_for_chunks
+
+        # The course id is read from the chunk row by the job itself; here
+        # the uploader is what matters, because the profile's llm_usage is
+        # attributed to them.
+        enqueue_for_chunks([str(c) for c in chunk_ids], user_id=user_id)
+    except Exception:  # noqa: BLE001 - never fail an upload for a profile
+        logger.warning("[RAG] could not queue chunk profiles for doc %s",
+                       doc_id, exc_info=True)
 
 
 def _observe_course_relevance(
