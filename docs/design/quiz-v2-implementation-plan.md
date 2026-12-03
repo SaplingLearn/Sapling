@@ -114,3 +114,14 @@ matched 1:1.
 17. **session service** — `services/quiz_v2/sessions.py`: create (SSE generator with the four steps +
     tips), get, start (with `mastery_xp` decay sync), stopwatch heartbeat, abandon, resume, complete
     (claim-once: streak, completion achievements, summary), history.
+17b. **adaptivity** — band-controller swap of the next item from spares (§19.3.1), prerequisite repair
+    (§19.3.3), interleaving of confusable partners (§19.3.8).
+17c. **hints (Q4)** — `services/quiz_v2/hints.py`: H1–H3 via `learning/ladder.py` + leak check; help
+    ledger writes. Tests: no key ever in a hint.
+17d. **retry isomorphs (Q5)** — spares per item, surface-aware picker, review-queue hand-off.
+18. **item service** — answer (idempotent via `client_request_id`; grade → evidence transaction →
+    `mastery_xp.sync` → response with mastery and XP), hint, skip/returning, self-assess, dialogue
+    turns (≤ 6), report.
+19. **routes** — `routes/quiz_v2.py` thin handlers, error envelope, mounted in `main.py` behind the flag.
+    API tests for every endpoint × every status in spec §7.
+20. **practice from your files** — source sets + blueprint agent + twin generation (§6.8). Tests.
