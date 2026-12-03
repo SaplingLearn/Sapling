@@ -26,7 +26,7 @@ Pages cross the pipe one at a time as raw pixels (a letter page at scale 2 is
 from __future__ import annotations
 
 import os
-import select
+import selectors
 import struct
 import subprocess
 import sys
@@ -58,6 +58,18 @@ _QUIT = 0xFFFFFFFF
 _HEADER = struct.Struct(">cI")
 _REQUEST = struct.Struct(">Id")
 _PIXELS = struct.Struct(">4sII")
+
+
+def _ready(fd: int, event: int, timeout: float) -> bool:
+    """Whether ``fd`` is ready for ``event`` within ``timeout`` seconds.
+
+    Not ``select.select``: it raises ValueError for a descriptor at or above
+    FD_SETSIZE (1024), which a busy server process reaches (sockets, pools,
+    model files), and then every PDF would fail to open (code review of #980).
+    """
+    with selectors.DefaultSelector() as sel:
+        sel.register(fd, event)
+        return bool(sel.select(timeout))
 
 
 class PdfUnreadable(ValueError):
@@ -152,7 +164,7 @@ class SandboxedPdf:
         fd = self._stdin.fileno()
         view = memoryview(data)
         while view:
-            if not select.select([], [fd], [], self._remaining(deadline))[1]:
+            if not _ready(fd, selectors.EVENT_WRITE, self._remaining(deadline)):
                 self._end("the PDF took too long to open or render")
             try:
                 n = os.write(fd, view[:MiB])
@@ -168,7 +180,7 @@ class SandboxedPdf:
         fd = self._stdout.fileno()
         buf = bytearray()
         while len(buf) < n:
-            if not select.select([fd], [], [], self._remaining(deadline))[0]:
+            if not _ready(fd, selectors.EVENT_READ, self._remaining(deadline)):
                 self._end("a PDF page took too long to render")
             chunk = os.read(fd, min(n - len(buf), MiB))
             if not chunk:

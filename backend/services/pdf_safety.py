@@ -28,6 +28,7 @@ know) it leaves to that sandbox rather than refusing the document.
 from __future__ import annotations
 
 import base64
+import bisect
 import re
 import zlib
 from collections.abc import Callable, Iterator
@@ -100,12 +101,21 @@ class _Scan:
         self.slow_left = SLOW_INPUT_LIMIT
 
     def run(self) -> None:
+        # ONE pass (code review of #980): each `stream` keyword is examined
+        # once, the search resumes after that stream's `endstream`, and the
+        # dictionary lookup never reaches back past the previous stream. The
+        # old loop re-scanned to the end of the file (and back through a
+        # 64 KB window) for EVERY `stream` token, so a few hundred KB of
+        # `stream\n` took minutes of CPU before any limit applied.
         view = memoryview(self.pdf)
-        for match in _STREAM.finditer(self.pdf):
+        headers = [m.end() for m in _OBJ_HEADER.finditer(self.pdf)]
+        pos = floor = 0
+        while (match := _STREAM.search(self.pdf, pos)) is not None:
             start = match.start()
             if self.pdf[max(0, start - 3):start] == b"end":
+                pos = match.end()
                 continue
-            head = _dictionary_before(self.pdf, start)
+            head = _dictionary_before(self.pdf, start, headers, floor)
             _check_declared_pixels(head)
             end = self.pdf.find(b"endstream", match.end())
             raw = view[match.end():end if end >= 0 else len(self.pdf)]
@@ -120,6 +130,9 @@ class _Scan:
                 raise ImageTooLarge(
                     f"a PDF stream decodes to more than {self.max_stream // MiB} MB"
                 ) from None
+            if end < 0:
+                return  # the last stream ran to the end of the file
+            pos = floor = end + len(b"endstream")
 
     def _decoded_size(self, raw: memoryview, head: bytes, budget: int) -> int:
         """What the stream's filter chain decodes ``raw`` to, raising
@@ -165,17 +178,17 @@ class _Scan:
             yield chunk
 
 
-def _dictionary_before(pdf: bytes, stream_at: int) -> bytes:
+def _dictionary_before(pdf: bytes, stream_at: int, headers: list[int], floor: int = 0) -> bytes:
     """The text between the object header and ``stream``, names unescaped
-    (``/Fl#61teDecode`` is ``/FlateDecode`` to pdfium)."""
-    head = b""
-    for window in (4096, _WINDOW):
-        lo = max(0, stream_at - window)
-        headers = list(_OBJ_HEADER.finditer(pdf, lo, stream_at))
-        head = pdf[headers[-1].end() if headers else lo:stream_at]
-        if headers:
-            break
-    return _NAME_ESCAPE.sub(lambda m: bytes([int(m.group(1), 16)]), head)
+    (``/Fl#61teDecode`` is ``/FlateDecode`` to pdfium).
+
+    ``headers`` are the end offsets of every ``N N obj`` header, found once
+    for the whole file; ``floor`` is where the previous stream ended, which
+    a dictionary can never reach back past. Both keep the scan linear."""
+    lo = max(floor, stream_at - _WINDOW)
+    i = bisect.bisect_right(headers, stream_at) - 1
+    start = headers[i] if i >= 0 and headers[i] >= lo else lo
+    return _NAME_ESCAPE.sub(lambda m: bytes([int(m.group(1), 16)]), pdf[start:stream_at])
 
 
 def _check_declared_pixels(head: bytes) -> None:

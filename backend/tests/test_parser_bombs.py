@@ -745,3 +745,57 @@ def test_the_routes_refuse_an_uninstalled_language_before_any_ocr(path, files):
     assert r.json()["detail"] == "Unsupported OCR language."
     native.assert_not_called()
     image.assert_not_called()
+
+
+# ── code review of #980 ─────────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize("unit", [b"stream\n", b"stream\nendstream\n",
+                                  b"1 0 obj<</Filter/FlateDecode>>stream\nendstream\n"])
+def test_the_pdf_stream_scan_is_linear(unit):
+    """A few MB of `stream` tokens used to cost minutes to hours of CPU before
+    any limit applied (each token re-scanned to the end of the file and back
+    through a 64 KB window). One pass now: 4 MB in well under a few seconds."""
+    import time
+    data = b"%PDF-1.4\n" + unit * (4 * 1024 * 1024 // len(unit))
+    started = time.monotonic()
+    pdf_safety.check_pdf_streams(data)
+    assert time.monotonic() - started < 5
+
+
+def test_the_sandbox_waits_on_descriptors_past_1024():
+    """`select.select` raises for a descriptor >= FD_SETSIZE, which a busy
+    server process reaches; then every PDF would fail to open."""
+    import os
+    import resource
+    import selectors
+    from services.pdf_sandbox import _ready
+
+    soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
+    if hard != resource.RLIM_INFINITY and hard < 1100:
+        pytest.skip("cannot open a descriptor past 1024 here")
+    resource.setrlimit(resource.RLIMIT_NOFILE, (max(soft, 1100), hard))
+    r, w = os.pipe()
+    hr, hw = os.dup2(r, 1050), os.dup2(w, 1051)
+    try:
+        assert _ready(hw, selectors.EVENT_WRITE, 1.0)
+        assert not _ready(hr, selectors.EVENT_READ, 0.05)
+        os.write(hw, b"x")
+        assert _ready(hr, selectors.EVENT_READ, 1.0)
+    finally:
+        for fd in (r, w, hr, hw):
+            os.close(fd)
+        resource.setrlimit(resource.RLIMIT_NOFILE, (soft, hard))
+
+
+def test_an_svg_image_with_a_doctype_does_not_refuse_the_document():
+    """Media parts are copied through untouched and never parsed as XML, and
+    an SVG from a design tool often carries `<!DOCTYPE svg ...>`."""
+    from services.archive_limits import check_office_xml
+
+    svg = (b'<?xml version="1.0"?><!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" '
+           b'"http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd"><svg/>')
+    check_office_xml(_docx(b"<w:p/>", extra={"word/media/image1.svg": svg}))
+    # A DTD in a part the parser DOES read is still refused.
+    with pytest.raises(ArchiveTooLarge):
+        check_office_xml(_docx(b"<w:p/>", extra={"word/footnotes.xml": svg}))

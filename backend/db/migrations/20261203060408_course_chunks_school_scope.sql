@@ -12,6 +12,16 @@
 -- source document itself (documents.offering_id → course_offerings →
 -- courses.school_id), so no backfill, no chunk-id change and no re-index.
 --
+-- The source-document checks live in SECURITY DEFINER helpers (code review
+-- of #980). Under db_user_scope=enforce the RPC runs as the student, and
+-- `documents_select_own` hides a classmate's documents, so a join on
+-- `documents` inside the RPC sees only the reader's own and would drop every
+-- classmate's shared chunk. That already broke #758's live-source clause in
+-- enforce mode; it moves into a helper here too. The helpers follow
+-- 20261108092633's convention: schema app_auth (not served by PostgREST, so
+-- a student cannot call them directly), `SET search_path = ''`, EXECUTE for
+-- authenticated + service_role only.
+--
 -- Unchanged:
 --   * the reader's OWN rows (uploader, or a recorded contributor) are always
 --     theirs, whatever the school;
@@ -25,6 +35,73 @@
 --
 -- Same name, argument names and types as 20261106055333, so CREATE OR
 -- REPLACE keeps one function (no live overload) and its grants.
+
+-- #758: a chunk with recorded sources is served only while at least one of
+-- them is a live document. A chunk with no recorded source passes.
+CREATE OR REPLACE FUNCTION app_auth.chunk_has_live_source(p_chunk_id text) RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
+    SELECT NOT EXISTS (
+               SELECT 1 FROM public.course_chunk_sources s WHERE s.chunk_id = p_chunk_id
+           )
+        OR EXISTS (
+               SELECT 1
+                 FROM public.course_chunk_sources s
+                 JOIN public.documents d ON d.id = s.doc_id
+                WHERE s.chunk_id = p_chunk_id
+                  AND d.deleted_at IS NULL
+           )
+$$;
+
+-- P4-02: a chunk with recorded sources is served to `p_reader` only when one
+-- of its live source documents is at a school the reader is enrolled at.
+-- IS NOT DISTINCT FROM, not IN: courses.school_id is nullable, and IN would
+-- drop a NULL-school class's own shared pool instead of matching it to
+-- itself. A chunk with no recorded source passes.
+CREATE OR REPLACE FUNCTION app_auth.chunk_in_reader_school(p_chunk_id text, p_reader text)
+RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
+    SELECT NOT EXISTS (
+               SELECT 1 FROM public.course_chunk_sources s WHERE s.chunk_id = p_chunk_id
+           )
+        OR EXISTS (
+               SELECT 1
+                 FROM public.course_chunk_sources s
+                 JOIN public.documents d        ON d.id  = s.doc_id
+                 JOIN public.course_offerings o ON o.id  = d.offering_id
+                 JOIN public.courses co         ON co.id = o.course_id
+                WHERE s.chunk_id = p_chunk_id
+                  AND d.deleted_at IS NULL
+                  AND EXISTS (
+                        SELECT 1
+                          FROM public.enrollments e
+                          JOIN public.course_offerings ro ON ro.id  = e.offering_id
+                          JOIN public.courses rc          ON rc.id = ro.course_id
+                         -- Under a user token the JWT names the reader, so a
+                         -- caller cannot widen this by passing someone else.
+                         WHERE e.user_id = COALESCE(app_auth.uid(), p_reader)
+                           AND rc.school_id IS NOT DISTINCT FROM co.school_id
+                      )
+           )
+$$;
+
+REVOKE ALL ON FUNCTION app_auth.chunk_has_live_source(text) FROM PUBLIC;
+REVOKE ALL ON FUNCTION app_auth.chunk_in_reader_school(text, text) FROM PUBLIC;
+
+DO $$
+DECLARE
+    r TEXT;
+BEGIN
+    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN
+        REVOKE ALL ON FUNCTION app_auth.chunk_has_live_source(text) FROM anon;
+        REVOKE ALL ON FUNCTION app_auth.chunk_in_reader_school(text, text) FROM anon;
+    END IF;
+    FOREACH r IN ARRAY ARRAY['authenticated', 'service_role'] LOOP
+        IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = r) THEN
+            EXECUTE format('GRANT EXECUTE ON FUNCTION app_auth.chunk_has_live_source(text) TO %I', r);
+            EXECUTE format('GRANT EXECUTE ON FUNCTION app_auth.chunk_in_reader_school(text, text) TO %I', r);
+        END IF;
+    END LOOP;
+END $$;
 
 CREATE OR REPLACE FUNCTION match_course_chunks(
     query_embedding  VECTOR(768),
@@ -65,48 +142,10 @@ AS $$
         -- Someone else's shared row: only inside the reader's school.
         OR (
           c.visibility = 'shared'
-          AND (
-            NOT EXISTS (
-              SELECT 1 FROM course_chunk_sources s WHERE s.chunk_id = c.id
-            )
-            OR EXISTS (
-              SELECT 1
-                FROM course_chunk_sources s
-                JOIN documents d          ON d.id  = s.doc_id
-                JOIN course_offerings o   ON o.id  = d.offering_id
-                JOIN courses co           ON co.id = o.course_id
-               WHERE s.chunk_id = c.id
-                 AND d.deleted_at IS NULL
-                 -- IS NOT DISTINCT FROM, not IN: courses.school_id is
-                 -- nullable, and IN would drop a NULL-school class's own
-                 -- shared pool instead of matching it to itself.
-                 AND EXISTS (
-                   SELECT 1
-                     FROM enrollments e
-                     JOIN course_offerings ro ON ro.id  = e.offering_id
-                     JOIN courses rc          ON rc.id = ro.course_id
-                    WHERE e.user_id = filter_user_id
-                      AND rc.school_id IS NOT DISTINCT FROM co.school_id
-                 )
-            )
-          )
+          AND app_auth.chunk_in_reader_school(c.id, filter_user_id)
         )
       )
-      -- #758: a chunk with recorded sources is served only while at least one
-      -- of them is a live document. A row with NO source (catalog text, a
-      -- fixture) is unaffected.
-      AND (
-        NOT EXISTS (
-          SELECT 1 FROM course_chunk_sources s WHERE s.chunk_id = c.id
-        )
-        OR EXISTS (
-          SELECT 1
-            FROM course_chunk_sources s
-            JOIN documents d ON d.id = s.doc_id
-           WHERE s.chunk_id = c.id
-             AND d.deleted_at IS NULL
-        )
-      )
+      AND app_auth.chunk_has_live_source(c.id)
     ORDER BY c.embedding <=> query_embedding
     LIMIT match_count;
 $$;

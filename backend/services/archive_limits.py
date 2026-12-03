@@ -94,6 +94,11 @@ _BINARY_MAGIC = (
 _FOREIGN_XML = (b"\x00\x00\x00<", b"<\x00\x00\x00", b"\x00\x00\xfe\xff", b"\xff\xfe\x00\x00",
                 b"\x4c\x6f\xa7\x94")
 _UTF16_XML = re.compile(rb"^(?:\xff\xfe|\xfe\xff)|^(?:[ \t\r\n]\x00)*<\x00|^(?:\x00[ \t\r\n])*\x00<")
+#: Media parts (``word/media/``, ``ppt/media/``, ``xl/media/``) and SVG images
+#: are copied through untouched; no Office parser reads them as XML. An SVG
+#: from a design tool often carries `<!DOCTYPE svg ...>`, which would otherwise
+#: refuse a normal deck with a logo (code review of #980).
+_MEDIA_PART = re.compile(r"(?:^|/)media/|\.svg$", re.IGNORECASE)
 #: A DTD: OOXML never has one, and its entities expand past any byte count.
 _DOCTYPE = re.compile(rb"<\x00?!\x00?D")
 
@@ -118,7 +123,7 @@ def check_office_xml(
         _check(zf, max_uncompressed, MAX_ENTRIES)
         budget = _XmlBudget(max_markup, max_xml_bytes)
         for info in zf.infolist():
-            if info.is_dir():
+            if info.is_dir() or _MEDIA_PART.search(info.filename):
                 continue
             try:
                 with zf.open(info) as part:
