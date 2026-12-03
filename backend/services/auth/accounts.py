@@ -6,7 +6,6 @@ from datetime import datetime, timezone
 from db.connection import table
 from services.auth.errors import AccountDeleted, AccountNotFound
 from services.encryption import bind, decrypt_if_present
-from services.feature_flags import flag_on
 from services.open_access import ACCESS_NONE, access_kind, gate_open
 
 logger = logging.getLogger(__name__)
@@ -133,10 +132,6 @@ def account_overview(user_id: str) -> dict:
         "roles": roles,
         "equipped_cosmetics": equipped_cosmetics,
         "is_admin": is_admin,
-        # Whether the frontend middleware may renew this session (sliding
-        # expiry). The flag is the kill switch for renewal, read here so the
-        # middleware needs no call of its own: it already reads /me.
-        "renew_session": flag_on("session_renewal", user_id),
     }
 
 

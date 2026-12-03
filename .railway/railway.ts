@@ -152,9 +152,6 @@ const FLAG_KILL_SWITCHES = [
   // in the auth guard. No job reads it; shared so the switch reads the same
   // everywhere.
   "open_access",
-  // Sliding sessions: GET /api/auth/me's `renew_session`. No job reads it;
-  // shared so the switch reads the same everywhere.
-  "session_renewal",
 ].map((key) => `SAPLING_FLAG_${key.toUpperCase()}`);
 
 /** Per-slot model overrides (agents/_providers.py: `SAPLING_MODEL_<TASK>`,

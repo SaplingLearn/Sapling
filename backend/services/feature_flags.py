@@ -239,15 +239,6 @@ REGISTRY: dict[str, FlagDef] = {f.key: f for f in (
     # start of every sweep. Seeded "on" by
     # 20261115005314_credential_sweep_flag.sql; switching it off (or
     # SAPLING_FLAG_CREDENTIAL_SWEEP=off) is the kill switch. Server-only.
-    # Sliding sessions (2026-12-03): on, the frontend middleware renews a live
-    # session once it is a day old (a fresh `iat`, the same `auth_time`), so an
-    # active student stays signed in until 14 days away or 90 days since the
-    # Google sign-in. Read through GET /api/auth/me's `renew_session`. Off: a
-    # session lasts SESSION_MAX_AGE_SECONDS from sign-in. Server-only.
-    # Kill switch: SAPLING_FLAG_SESSION_RENEWAL=off.
-    FlagDef("session_renewal", ("off", "on"),
-            "Keep an active student signed in: renew a session a day old as they "
-            "use the app. Off, a session ends 14 days after sign-in.", False),
     FlagDef("credential_sweep", ("off", "on"),
             "Daily job: remove (and revoke at Google) the credentials a deleted "
             "account still holds after its delete could not remove them. "

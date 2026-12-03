@@ -75,7 +75,7 @@ function onboardingGate(request: NextRequest, completed: unknown): NextResponse 
 type MeAnswer =
   | { kind: 'dead' }
   | { kind: 'unknown' }
-  | { kind: 'ok'; data: { is_approved?: unknown; onboarding_completed?: unknown; renew_session?: unknown } }
+  | { kind: 'ok'; data: { is_approved?: unknown; onboarding_completed?: unknown } }
 
 /**
  * GET /api/auth/me for this session. #756: only a DEFINITIVE answer about the
@@ -125,11 +125,9 @@ const RENEWAL_BACKDATE_SECONDS = 60
  * SESSION_RENEW_AFTER, set a fresh one on `response` — a new `iat`, the same
  * `auth_time` (so the admin step-up and the 90-day limit still count from the
  * Google sign-in). Called only after /me confirmed the session, so a revoked,
- * expired or deleted account is never renewed, and only when /me says
- * `renew_session` (the backend's `session_renewal` flag, the kill switch). A
- * session from the legacy domain-wide cookie is left to run out. Minting
- * failure leaves the response as it is: the old session still works until it
- * expires.
+ * expired or deleted account is never renewed. A session from the legacy
+ * domain-wide cookie is left to run out. Minting failure leaves the response
+ * as it is: the old session still works until it expires.
  *
  * Only on a page load (`shouldRenewOn`): a background request — a router
  * prefetch, an RSC fetch, a speculative load — still in flight when the
@@ -164,9 +162,8 @@ async function renewIfDue(
   session: VerifiedSession,
   legacy: boolean,
   checkedAt: number,
-  allowed: boolean,
 ): Promise<NextResponse> {
-  if (!allowed || legacy || !shouldRenewOn(request)) return response
+  if (legacy || !shouldRenewOn(request)) return response
   if (checkedAt - session.issuedAt < SESSION_RENEW_AFTER) return response
   try {
     const token = await signSession(session.userId, {
@@ -216,7 +213,7 @@ async function landingForSignedIn(request: NextRequest): Promise<NextResponse> {
     completed === true ? NextResponse.redirect(new URL('/dashboard', request.url))
     : completed === false ? NextResponse.redirect(new URL('/onboarding', request.url))
     : NextResponse.next()
-  return renewIfDue(response, request, session, presented.legacy, checkedAt, me.data?.renew_session === true)
+  return renewIfDue(response, request, session, presented.legacy, checkedAt)
 }
 
 export async function middleware(request: NextRequest) {
@@ -267,7 +264,7 @@ export async function middleware(request: NextRequest) {
     data?.is_approved !== true
       ? NextResponse.redirect(new URL('/pending', request.url))
       : onboardingGate(request, data.onboarding_completed) ?? NextResponse.next()
-  return renewIfDue(response, request, session, presented.legacy, checkedAt, me.data?.renew_session === true)
+  return renewIfDue(response, request, session, presented.legacy, checkedAt)
 }
 
 export const config = {
