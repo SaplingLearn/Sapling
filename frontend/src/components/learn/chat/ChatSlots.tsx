@@ -2,7 +2,7 @@
 // The chat-first Tutor's slots in LoopLearn: New session (the message box and
 // the recent artifacts) and the session's panel (the artifacts pane). The
 // course page is ChatCourse.
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { useUser } from "@/context/UserContext";
 import type { EnrolledCourse, LoopPanelConcept, LoopPlanStarting } from "@/lib/api";
 import { tierWord } from "@/lib/levels";
@@ -13,7 +13,8 @@ import { ArtifactPane } from "./artifacts/ArtifactPane";
 import { useShellAside } from "@/components/ShellAside";
 import { ArtifactWindow } from "./ArtifactWindow";
 import { Presence } from "../tutor/Presence";
-import { RecentArtifacts } from "./artifacts/RecentArtifacts";
+import { RecentArtifacts, RecentArtifactsSkeleton } from "./artifacts/RecentArtifacts";
+import { encodeShape, rememberRecentShape, shapeOf, useRecentShape } from "./artifacts/recentShape";
 import { courseArtifactsOf, useCourseArtifacts } from "./artifacts/useCourseArtifacts";
 import { varietyFirst, type Artifact } from "./artifacts/model";
 import { sessionArtifacts, type SessionArtifactsInput } from "./artifacts/session";
@@ -40,6 +41,15 @@ export function HomeSlot({ courses, onCourse, ...props }: Omit<React.ComponentPr
   const links = useArtifactLinks(courseId);
   const [openId, setOpenId] = useState<string | null>(null);
   const artifacts = courseArtifactsOf(held.data, courseId);
+  const recent = varietyFirst(artifacts, artifacts.length);
+  // The card's skeleton takes the shape the card had last time, so the home
+  // (centred in the page) does not move when the course's reads land.
+  const shape = useRecentShape(userId, courseId);
+  const loaded = !held.loading;
+  const seen = encodeShape(shapeOf(recent));
+  useEffect(() => {
+    if (loaded) rememberRecentShape(userId, courseId, seen);
+  }, [loaded, userId, courseId, seen]);
   const aside = useShellAside();
   const word = (score: number | null) => tierWord(meterTier(score, false), false);
 
@@ -67,7 +77,9 @@ export function HomeSlot({ courses, onCourse, ...props }: Omit<React.ComponentPr
         color: courseColor(current, at),
         onNext: next ? () => onCourse(next.course_id) : null,
       } : null}>
-      <RecentArtifacts artifacts={varietyFirst(artifacts, artifacts.length)} onOpen={(a) => setOpenId(a.id)} />
+      {loaded
+        ? <RecentArtifacts artifacts={recent} onOpen={(a) => setOpenId(a.id)} />
+        : <RecentArtifactsSkeleton shape={shape} />}
     </ChatHome>
     </>
   );
