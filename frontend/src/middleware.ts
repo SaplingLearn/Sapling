@@ -1,7 +1,18 @@
 import { NextResponse } from 'next/server'
 import type { NextRequest } from 'next/server'
-import { backendSessionCookieHeader, readSessionCookie } from '@/lib/sessionCookie'
-import { verifySession } from '@/lib/sessionToken'
+import {
+  backendSessionCookieHeader,
+  hostOnlyCookieOptions,
+  readSessionCookie,
+  sessionCookieName,
+} from '@/lib/sessionCookie'
+import {
+  SESSION_MAX_AGE,
+  SESSION_RENEW_AFTER,
+  signSession,
+  verifySession,
+  type VerifiedSession,
+} from '@/lib/sessionToken'
 import { SIGNIN_START_PATH } from '@/lib/signinStart'
 import { resolveFrontendEnv, detectHostConfigMismatch } from '@/lib/deployGuard'
 import { isAppShellRoute, isOnboardingRoute } from '@/lib/appRoutes'
@@ -99,6 +110,46 @@ async function readMe(token: string, userId: string): Promise<MeAnswer> {
 }
 
 /**
+ * How far before the /me check a renewed session's `iat` is dated, in seconds.
+ * Sign-out revokes every session issued before it (`users.sessions_valid_after`),
+ * but a backend replica can answer /me from its account cache for up to
+ * ACCOUNT_STATE_TTL_SECONDS (30 s, backend services/auth_guard.py) after a
+ * sign-out on another one. Dating the renewal 60 s before the check — that TTL
+ * plus room for the two machines' clocks — puts it before any sign-out /me
+ * could have missed, so the sign-out still revokes it.
+ */
+const RENEWAL_BACKDATE_SECONDS = 60
+
+/**
+ * Renew a live session (sliding expiry): once it is older than
+ * SESSION_RENEW_AFTER, set a fresh one on `response` — a new `iat`, the same
+ * `auth_time` (so the admin step-up and the 90-day limit still count from the
+ * Google sign-in). Called only after /me confirmed the session, so a revoked,
+ * expired or deleted account is never renewed. A session from the legacy
+ * domain-wide cookie is left to run out. Minting failure leaves the response
+ * as it is: the old session still works until it expires.
+ */
+async function renewIfDue(
+  response: NextResponse,
+  request: NextRequest,
+  session: VerifiedSession,
+  legacy: boolean,
+  checkedAt: number,
+): Promise<NextResponse> {
+  if (legacy || checkedAt - session.issuedAt < SESSION_RENEW_AFTER) return response
+  try {
+    const token = await signSession(session.userId, {
+      authTime: session.authTime,
+      issuedAt: checkedAt - RENEWAL_BACKDATE_SECONDS,
+    })
+    response.cookies.set(sessionCookieName(request), token, hostOnlyCookieOptions(request, SESSION_MAX_AGE))
+  } catch {
+    // keep the current session
+  }
+  return response
+}
+
+/**
  * The landing (`/`) for a visitor who is already signed in: an approved
  * account goes straight into the app — /dashboard, or /onboarding if it has
  * not finished onboarding — instead of being shown a Sign In button for a
@@ -114,12 +165,15 @@ async function landingForSignedIn(request: NextRequest): Promise<NextResponse> {
   if (!presented) return NextResponse.next()
   const session = await verifySession(presented.token, { legacyCookie: presented.legacy })
   if (!session) return NextResponse.next()
+  const checkedAt = Date.now() / 1000
   const me = await readMe(presented.token, session.userId)
-  if (me.kind !== 'ok' || me.data?.is_approved !== true) return NextResponse.next()
-  const completed = me.data.onboarding_completed
-  if (completed === true) return NextResponse.redirect(new URL('/dashboard', request.url))
-  if (completed === false) return NextResponse.redirect(new URL('/onboarding', request.url))
-  return NextResponse.next()
+  if (me.kind !== 'ok') return NextResponse.next()
+  const completed = me.data?.is_approved === true ? me.data.onboarding_completed : undefined
+  const response =
+    completed === true ? NextResponse.redirect(new URL('/dashboard', request.url))
+    : completed === false ? NextResponse.redirect(new URL('/onboarding', request.url))
+    : NextResponse.next()
+  return renewIfDue(response, request, session, presented.legacy, checkedAt)
 }
 
 export async function middleware(request: NextRequest) {
@@ -161,13 +215,16 @@ export async function middleware(request: NextRequest) {
   // one lets the request through: the backend guard still enforces on every
   // API call, and a backend blip no longer bounces a signed-in student to the
   // landing.
+  const checkedAt = Date.now() / 1000
   const me = await readMe(token, session.userId)
   if (me.kind === 'dead') return redirectToSignin(request, 'session_expired')
   if (me.kind === 'unknown') return NextResponse.next()
   const data = me.data
-  if (data?.is_approved !== true) return NextResponse.redirect(new URL('/pending', request.url))
-
-  return onboardingGate(request, data.onboarding_completed) ?? NextResponse.next()
+  const response =
+    data?.is_approved !== true
+      ? NextResponse.redirect(new URL('/pending', request.url))
+      : onboardingGate(request, data.onboarding_completed) ?? NextResponse.next()
+  return renewIfDue(response, request, session, presented.legacy, checkedAt)
 }
 
 export const config = {

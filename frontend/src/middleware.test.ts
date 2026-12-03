@@ -344,7 +344,7 @@ describe('middleware — only a definitive /me answer ends the session (#756)', 
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 
-  it('a session older than 7 days is not a session, whatever its exp', async () => {
+  it('a session older than 14 days is not a session, whatever its exp', async () => {
     const { verifySession } = await load();
     const enc = (s: string) => btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=/g, '');
     const key = await crypto.subtle.importKey(
@@ -357,17 +357,137 @@ describe('middleware — only a definitive /me answer ends the session (#756)', 
     };
     const now = Math.floor(Date.now() / 1000);
     const day = 86400;
-    // iat 8 days ago, exp still in the future.
-    expect(await verifySession(await sign({ user_id: 'u', iat: now - 8 * day, exp: now + day, typ: 'session' })))
+    // iat 15 days ago, exp still in the future.
+    expect(await verifySession(await sign({ user_id: 'u', iat: now - 15 * day, exp: now + day, typ: 'session' })))
       .toBeNull();
-    // A pre-iat 30-day cookie minted 8 days ago (dated exp - 30 days).
-    expect(await verifySession(await sign({ user_id: 'u', exp: now + 22 * day }))).toBeNull();
+    // A pre-iat 30-day cookie minted 15 days ago (dated exp - 30 days).
+    expect(await verifySession(await sign({ user_id: 'u', exp: now + 15 * day }))).toBeNull();
     // ...but one minted yesterday still verifies.
-    expect(await verifySession(await sign({ user_id: 'u', exp: now + 29 * day }))).toEqual({ userId: 'u' });
+    expect(await verifySession(await sign({ user_id: 'u', exp: now + 29 * day }))).toMatchObject({ userId: 'u' });
     // An iat in the future is refused.
     expect(await verifySession(await sign({ user_id: 'u', iat: now + 3600, exp: now + day }))).toBeNull();
     // A millisecond iat (what both minters issue) verifies.
     expect(await verifySession(await sign({ user_id: 'u', iat: now - 0.655, exp: now + day, typ: 'session' })))
-      .toEqual({ userId: 'u' });
+      .toMatchObject({ userId: 'u' });
+  });
+
+  it('a session whose sign-in is older than 90 days is not a session, however fresh its iat', async () => {
+    const { verifySession, signSession } = await load();
+    const now = Date.now() / 1000;
+    const day = 86400;
+    const stale = await signSession('u', { authTime: now - 91 * day, issuedAt: now - 60 });
+    expect(await verifySession(stale)).toBeNull();
+    const kept = await signSession('u', { authTime: now - 89 * day, issuedAt: now - 60 });
+    expect(await verifySession(kept)).toMatchObject({ userId: 'u', authTime: Math.floor(now - 89 * day) });
+  });
+
+  it('a sign-in mints auth_time = iat; a claimed auth_time later than the iat is dated by the iat', async () => {
+    const { verifySession, signSession } = await load();
+    const fresh = await verifySession(await signSession('u'));
+    expect(fresh?.authTime).toBe(fresh?.issuedAt);
+    const now = Date.now() / 1000;
+    const odd = await verifySession(await signSession('u', { authTime: now + 3600, issuedAt: now - 120 }));
+    expect(odd?.authTime).toBe(Math.floor(now - 120));
+  });
+});
+
+describe('middleware — a live session is renewed (sliding expiry)', () => {
+  const LOCAL = 'http://localhost:3000';
+  const SECRET = 's'.repeat(32);
+  const DAY = 86400;
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+    vi.resetModules();
+  });
+
+  const json = (status: number, body: unknown = {}) =>
+    new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+  const ONBOARDED = { is_approved: true, onboarding_completed: true };
+
+  /** Run the middleware on `path` with a session issued `ageDays` ago from a
+   *  sign-in `signedInDaysAgo` ago, /me answering `me`. */
+  async function run(
+    { ageDays, signedInDaysAgo = ageDays, me = json(200, ONBOARDED), path = '/dashboard' }:
+    { ageDays: number; signedInDaysAgo?: number; me?: Response; path?: string },
+  ) {
+    vi.resetModules();
+    vi.stubEnv('SESSION_SECRET', SECRET);
+    vi.stubEnv('BACKEND_URL', 'http://localhost:5000');
+    const { middleware: mw } = await import('./middleware');
+    const tokens = await import('@/lib/sessionToken');
+    vi.stubGlobal('fetch', vi.fn(async () => me));
+    const now = Date.now() / 1000;
+    const token = await tokens.signSession('user_1', {
+      issuedAt: now - ageDays * DAY,
+      authTime: now - signedInDaysAgo * DAY,
+    });
+    const res = await mw(new NextRequest(`${LOCAL}${path}`, { headers: { cookie: `sapling_session=${token}` } }));
+    const renewed = res.cookies.get('sapling_session');
+    return {
+      res,
+      renewed: renewed?.value ? await tokens.verifySession(renewed.value) : null,
+      maxAge: renewed?.maxAge,
+      now,
+      SESSION_MAX_AGE: tokens.SESSION_MAX_AGE,
+    };
+  }
+
+  it('renews a session older than a day: a fresh iat, the same sign-in, a 14-day cookie', async () => {
+    const { res, renewed, maxAge, now, SESSION_MAX_AGE } = await run({ ageDays: 2, signedInDaysAgo: 30 });
+    expect(res.headers.get('location')).toBeNull();
+    expect(renewed?.userId).toBe('user_1');
+    // Dated a minute before the /me check, so a sign-out /me missed (another
+    // replica's 30 s account cache) still revokes it.
+    expect(renewed!.issuedAt).toBeGreaterThan(now - 65);
+    expect(renewed!.issuedAt).toBeLessThanOrEqual(now - 59);
+    expect(renewed!.authTime).toBe(Math.floor(now - 30 * DAY));
+    expect(maxAge).toBe(SESSION_MAX_AGE);
+  });
+
+  it('leaves a session younger than a day alone', async () => {
+    expect((await run({ ageDays: 0.5 })).renewed).toBeNull();
+  });
+
+  it.each([401, 404])('never renews a session /me ends (%s)', async (status) => {
+    expect((await run({ ageDays: 2, me: json(status) })).renewed).toBeNull();
+  });
+
+  it.each([500, 503, 429])('never renews on a /me answer that says nothing (%s)', async (status) => {
+    const { res, renewed } = await run({ ageDays: 2, me: json(status) });
+    expect(res.headers.get('location')).toBeNull();
+    expect(renewed).toBeNull();
+  });
+
+  it('renews on the redirects a live session gets (/pending, /onboarding)', async () => {
+    const pending = await run({ ageDays: 2, me: json(200, { is_approved: false }) });
+    expect(new URL(pending.res.headers.get('location') ?? '').pathname).toBe('/pending');
+    expect(pending.renewed?.userId).toBe('user_1');
+    const onboarding = await run({ ageDays: 2, me: json(200, { is_approved: true, onboarding_completed: false }) });
+    expect(new URL(onboarding.res.headers.get('location') ?? '').pathname).toBe('/onboarding');
+    expect(onboarding.renewed?.userId).toBe('user_1');
+  });
+
+  it('renews on the landing too, with or without the redirect into the app', async () => {
+    const onboarded = await run({ ageDays: 2, path: '/' });
+    expect(new URL(onboarded.res.headers.get('location') ?? '').pathname).toBe('/dashboard');
+    expect(onboarded.renewed?.userId).toBe('user_1');
+    const unapproved = await run({ ageDays: 2, path: '/', me: json(200, { is_approved: false }) });
+    expect(unapproved.res.headers.get('location')).toBeNull();
+    expect(unapproved.renewed?.userId).toBe('user_1');
+  });
+
+  it('a 13-day-old session of an active student is renewed, a 15-day-old one is over', async () => {
+    expect((await run({ ageDays: 13 })).renewed?.userId).toBe('user_1');
+    const gone = await run({ ageDays: 15 });
+    expect(new URL(gone.res.headers.get('location') ?? `${LOCAL}/`).searchParams.get('error')).toBe('session_expired');
+    expect(gone.renewed).toBeNull();
+  });
+
+  it('a session whose sign-in is past 90 days is over, not renewed', async () => {
+    const gone = await run({ ageDays: 2, signedInDaysAgo: 91 });
+    expect(new URL(gone.res.headers.get('location') ?? `${LOCAL}/`).searchParams.get('error')).toBe('session_expired');
+    expect(gone.renewed).toBeNull();
   });
 });
