@@ -3681,6 +3681,15 @@ _PKG06_SANCTIONED_IMPORTERS = frozenset(
         # instead would mean a second ladder with its own idea of what a
         # hint may say.
         "services/quiz_v2/hints.py",
+        # quiz v2 §19.3.1: after each graded answer the session asks the
+        # LOOP's band controller what the concept needs next and swaps the
+        # next planned item for an easier or harder one. It imports
+        # learning.policy for `BandAction` and learning.params for the target
+        # band, decides on a verdict the caller hands it, and runs no model
+        # and writes nothing. A quiz-local rule for "too hard" would be a
+        # second definition that drifts from the Tutor's and makes the two
+        # surfaces disagree about the same student.
+        "services/quiz_v2/adaptivity.py",
     }
 )
 #: PKG-07: the loop wires the whole layer. Its handler bodies and their helpers
