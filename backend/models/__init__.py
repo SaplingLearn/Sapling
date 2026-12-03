@@ -723,10 +723,16 @@ class CreateAchievementBody(BaseModel):
     is_secret: bool = False
 
 
+#: achievement_triggers.trigger_threshold: an INT column with a CHECK (>= 0,
+#: achievement_triggers_trigger_threshold_check). A value outside it is a 422,
+#: not a database error.
+TriggerThreshold = Annotated[int, Field(ge=0, le=2_147_483_647)]
+
+
 class CreateAchievementTriggerBody(BaseModel):
     achievement_id: Id
     trigger_type: ShortText
-    trigger_threshold: int
+    trigger_threshold: TriggerThreshold
 
 
 class GrantAchievementBody(BaseModel):
@@ -736,7 +742,7 @@ class GrantAchievementBody(BaseModel):
 
 class UpdateAchievementTriggerBody(BaseModel):
     trigger_type: Optional[ShortText] = None
-    trigger_threshold: Optional[int] = None
+    trigger_threshold: Optional[TriggerThreshold] = None
 
 
 class LinkAchievementCosmeticBody(BaseModel):
