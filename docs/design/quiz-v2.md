@@ -643,3 +643,63 @@ Status codes: 400 malformed answer for the type (client bug, not a wrong answer)
 
 ---
 
+## 8. Mastery (through the learning system's learner model)
+
+### 8.1 Principles (the learning loop's, unchanged)
+
+- **Only graded answers are evidence** (loop invariant 2). Hints, chat, dialogue turns before Finish,
+  self-explanations and stated confidence never move belief.
+- **One writer** (invariant 1): every quiz observation goes through `apply_graph_update` as an
+  `Evidence` (`backend/learning/evidence.py`), in one evidence transaction **per graded answer**
+  (`learning/evidence_transaction.py`, operation receipt keyed by the `quiz_item_responses.id`, so a
+  retried answer POST never double-counts). Committing per answer is what lets the quiz show the
+  mastery change and XP live.
+- **Belief changes only by the model's arithmetic** (invariant 3): BKT with the observation's channel
+  guess/slip, weights derived in code from flags (assisted, recheck, low grader confidence,
+  multi-part), one-hop asymmetric propagation along prerequisite edges, FSRS rating per observation.
+- **The quiz is never a post-test** and serves no check item (A145); it borrows vetted misconception
+  keys only.
+
+### 8.2 From a v2 response to `Evidence`
+
+Each v2 type maps to one of the learning system's **existing** channels (no new channels, owner
+decision) by **how guessable** it is:
+
+| channel | guess/slip source | v2 types |
+|---|---|---|
+| `mc` | `CHANNELS["mc"]` | `mc` (single), `tf`, `predict`, `manip`, `data` (single choice), MC/TF calculation variants |
+| `mc_reasoned` | `CHANNELS["mc_reasoned"]` (strong) | `why`, `mc.multi`, `design` roles, `passage` choice and evidence parts, `case` choice parts, and the structured types: `sequence`, `sort`, `connect`, `label`, `build`, `compare` (option cells), `highlight`, `position`, `sketch` |
+| `free_response` | `CHANNELS["free_response"]` (strong) | `fill`, `short`, `calc`, `steps` (per step), `scenario`, `flaw` fix, `case` written parts |
+| `teachback_llm` | `CHANNELS["teachback_llm"]` | `explain`, `dialogue` |
+
+Known trade-off (accepted): `tf` is easier to guess than four-option MC, so it earns slightly more
+credit than it should; the structured types are harder to guess than `mc_reasoned` assumes, so they earn
+slightly less. §19.5 measures both from data; changing it later is a learning-system constant change.
+
+Correctness and weight:
+
+- **Single-answer items:** one observation, `correct = (outcome == correct)`.
+- **Multi-part items** (`case`, `passage`, `design`, `steps`, `data` with parts, `why`): one observation
+  **per part** on the part's channel, each carrying `part_of = n` so `evidence_weight` gives it
+  `1/n` of a full observation (amendment, §19.4). A `why` with the right answer and wrong reason is two
+  observations: `mc` correct + `mc_reasoned` wrong.
+- **Near-correct structured answers** (`sequence`/`sort`/`connect`/`label`/`highlight`/`position`/`sketch`
+  with credit ≥ 0.8 but < 1): `correct = true` with the `near` flag → half weight; below 0.8 →
+  `correct = false`. Partial credit still drives score, XP and feedback as in §5.
+- **Help:** quiz hints are ladder rungs (§19.3): hint 1 = H1, hint 2 = H2 (cited passage), hint 3 = H3.
+  The grade carries the **help floor** (`learning/help_ledger.py::max_help`): correct after H1–H3 →
+  assisted, half weight, FSRS Hard; a Study-guide open on the concept during the item counts as H2.
+- **Try again** (attempt 2) is a same-session recheck (`WEIGHT_SAME_SESSION_RECHECK`); the key is not
+  shown until after attempt 2.
+- **AI-graded items:** the grader's `confidence < GRADER_LOW_CONFIDENCE` halves the weight (existing
+  rule); "couldn't check" + self-assessment is **never evidence** (only a graded answer is).
+- **Stated confidence** ("How sure?": Guessing / Fairly sure / Sure) is stored as
+  `student_confidence` for calibration (A127) and misconceptions (A146) — **never a weight**. It has
+  no XP effect either (§9.4).
+- **Exclusions:** an item the gates did not verify (A145), one carrying an evidence-excluding lint flag
+  (A132), a reported item, or a farm-guard-blocked concept (A100, rolling 24 h) is scored and shown
+  but not evidence; the summary states why (`mastery_unmoved` reasons, `services/quiz/unmoved.py`).
+- **Retry round:** re-serving the same (revealed) item is never evidence. The retry round therefore
+  serves **isomorphs** — same concept, type and difficulty, different surface (`learning/surface.py`
+  cue familiarity, A140) — generated in the main batch as spares; those count like any first answer.
+
