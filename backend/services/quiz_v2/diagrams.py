@@ -1,0 +1,192 @@
+"""Is this generated diagram fit to label? (spec §4.16 step 3)
+
+Fail-closed, per the learning loop's W4 visual-pipeline spike. A diagram is
+the one thing in the quiz a student cannot check: a wrong sentence can be
+argued with, a wrong drawing just looks authoritative. So a generated
+diagram is served only when four things hold, and a failure drops the item
+rather than drawing it and hoping.
+
+1. **Schema** — the typed spec parses (``types/label.py``). Shapes, tokens
+   and the path grammar are models, not instructions, so a model that
+   ignores the prompt fails here.
+2. **Geometry** — slots inside the viewbox, anchored to a real shape, far
+   enough apart to tell apart, between three and eight of them.
+3. **Relevance** — the labels name parts the material or the concept card
+   actually discusses. A part that is correct but was never taught is not a
+   fair thing to ask.
+4. **Blind solve** — an independent model, given only the shape list and
+   the chips, places every chip correctly. If it cannot, a student with the
+   same information cannot either, and the item is unanswerable rather than
+   hard.
+
+Steps 1 and 2 are the type's own. This module is 3 and 4, plus the rule
+that joins them: one regeneration, then the item is dropped and the type
+substituted with a preview note (§16.4).
+
+Pure: the blind solve's answer is handed in. The decisions below are a
+function of their arguments.
+"""
+
+from __future__ import annotations
+
+import logging
+from dataclasses import dataclass
+
+from services.quiz_v2.shared.text import normalize_text
+
+logger = logging.getLogger("routes.quiz_v2")
+
+#: Spec §4.16 step 3: the blind solve must place EVERY chip. Not most —
+#: a diagram where one label is a guess is a diagram with one wrong answer
+#: in it, and the student has no way to know which.
+BLIND_SOLVE_MUST_BE_PERFECT = True
+
+#: How much of the labelling must be grounded in the material. Not all of
+#: it: a heart diagram labelled from a lecture that names three of four
+#: chambers is still a fair question, and demanding every label would mean
+#: a generated diagram almost never serves.
+MIN_GROUNDED_SHARE = 0.6
+
+#: A label this short is not a part name — it is an axis tick or a stray
+#: letter, and it makes the question a reading test.
+MIN_LABEL_CHARS = 2
+
+#: Why a diagram was refused. Enums: these ride `generation_meta` and the
+#: §13 drop counts (invariant 14).
+SCHEMA = "diagram_schema"
+GEOMETRY = "diagram_geometry"
+UNGROUNDED = "diagram_labels_ungrounded"
+BLIND_SOLVE = "diagram_blind_solve_failed"
+TOO_SHORT = "diagram_label_too_short"
+
+
+@dataclass(frozen=True)
+class Verdict:
+    """Whether this diagram may be served, and why not."""
+
+    ok: bool
+    reason: str | None = None
+    #: What to tell the model on the one retry it gets. Written for a model,
+    #: never shown to a student.
+    retry_hint: str | None = None
+
+    @property
+    def retryable(self) -> bool:
+        """Whether a second draw could plausibly do better.
+
+        A geometry or schema failure is worth redrawing — the model can be
+        told what was wrong. An ungrounded one usually is not: the material
+        does not discuss these parts, and asking again produces the same
+        parts with the same gap.
+        """
+        return self.reason in (SCHEMA, GEOMETRY, BLIND_SOLVE, TOO_SHORT)
+
+
+def _words(text: str) -> set[str]:
+    return {w for w in normalize_text(text).split() if len(w) > MIN_LABEL_CHARS}
+
+
+def grounded_share(labels: list[str], material: str) -> float:
+    """What share of the labels the material actually mentions.
+
+    Word overlap rather than a model call: this runs per diagram, the
+    question is "does this phrase appear in the lecture", and a model asked
+    that returns yes. A multi-word label counts when ANY of its content
+    words appears — "left ventricle" is grounded by a lecture that says
+    "ventricle", because that is the part the student was taught.
+    """
+    if not labels:
+        return 0.0
+    haystack = _words(material)
+    if not haystack:
+        return 0.0
+    hits = sum(1 for label in labels if _words(label) & haystack)
+    return hits / len(labels)
+
+
+def check(
+    labels: list[str],
+    *,
+    material: str = "",
+    concept: str = "",
+    blind_solved: dict[str, int] | None = None,
+    key: dict[str, int] | None = None,
+) -> Verdict:
+    """Steps 3 and 4 of §4.16, on a diagram that already parsed.
+
+    `blind_solved` is what the independent model placed, `key` is the truth.
+    `None` means the solve did not run or did not answer — which FAILS, by
+    the same fail-closed rule the item gates use: an unverified diagram is
+    not a verified one.
+    """
+    short = [la for la in labels if len(la.strip()) < MIN_LABEL_CHARS]
+    if short:
+        return Verdict(False, TOO_SHORT,
+                       f"these labels are too short to name a part: {short}")
+
+    # The concept name counts as material: a diagram of "the nephron" whose
+    # labels are nephron parts is grounded even on a course with no lecture
+    # indexed yet, and refusing that would mean a library-less course never
+    # sees a generated diagram at all.
+    haystack = f"{material} {concept}".strip()
+    share = grounded_share(labels, haystack)
+    if share < MIN_GROUNDED_SHARE:
+        return Verdict(
+            False, UNGROUNDED,
+            "label parts the material discusses; these were not found in it",
+        )
+
+    if key is None:
+        return Verdict(False, BLIND_SOLVE, "no key to check the solve against")
+    if blind_solved is None:
+        # Fail-closed: the same rule A124 uses on a check item's key. An
+        # unavailable verifier is not a pass.
+        return Verdict(False, BLIND_SOLVE, "the blind solve did not answer")
+    if BLIND_SOLVE_MUST_BE_PERFECT and blind_solved != key:
+        wrong = sorted(
+            slot for slot, index in key.items() if blind_solved.get(slot) != index
+        )
+        return Verdict(
+            False, BLIND_SOLVE,
+            f"a solver with only the drawing could not place: {wrong}. Make "
+            "those parts visually distinguishable.",
+        )
+    return Verdict(True)
+
+
+def should_retry(verdict: Verdict, attempt: int, max_attempts: int) -> bool:
+    """Spec §4.16 step 3: one regeneration, and only for a fixable fault."""
+    return not verdict.ok and verdict.retryable and attempt < max_attempts
+
+
+def substitution_note(concept: str) -> str:
+    """What the preview says when the diagram could not be drawn (§16.4).
+
+    Names the concept and what happened, because "a question was replaced"
+    with no reason reads as a bug. It does NOT say the model failed — that
+    is our problem, not something to explain to a student mid-quiz.
+    """
+    return f"We couldn't draw a clear diagram for {concept}, so this is a written question instead."
+
+
+#: Spec §4.16: what the student is told about a diagram we drew. Shown on
+#: every generated one — a student should always know which diagrams came
+#: from their course and which came from us.
+AI_DRAWN_LABEL = "AI-drawn diagram (simplified)"
+
+
+__all__ = [
+    "AI_DRAWN_LABEL",
+    "BLIND_SOLVE",
+    "GEOMETRY",
+    "MIN_GROUNDED_SHARE",
+    "MIN_LABEL_CHARS",
+    "SCHEMA",
+    "TOO_SHORT",
+    "UNGROUNDED",
+    "Verdict",
+    "check",
+    "grounded_share",
+    "should_retry",
+    "substitution_note",
+]

@@ -154,8 +154,15 @@ def validate_item(payload: Payload, key: Key) -> None:
                 raise ItemInvalid(f"label: slots {a.id} and {b.id} are too close to tell apart")
     if isinstance(payload.diagram, GeneratedDiagram):
         _check_generated(payload.diagram.spec, payload.slots)
-    if payload.drawn_by == "ai" and not isinstance(payload.diagram, GeneratedDiagram):
+    # BOTH directions. A template that claims to be AI-drawn is a curated
+    # diagram apologising for itself; a GENERATED one that claims to be the
+    # library is the one that matters — the chip would read as the course's
+    # own drawing, and a student would believe a diagram we made up.
+    generated = isinstance(payload.diagram, GeneratedDiagram)
+    if payload.drawn_by == "ai" and not generated:
         raise ItemInvalid("label: a template diagram is not AI-drawn")
+    if generated and payload.drawn_by != "ai":
+        raise ItemInvalid("label: a generated diagram must be labelled AI-drawn")
 
 
 def _check_generated(spec: DiagramSpec, slots: list[Slot]) -> None:
