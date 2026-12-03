@@ -245,6 +245,21 @@ and worker images (AUD-P5-10), and three dashboard or deployed-state checks
    by the main session** (the AUD-P5-10 correction, the 3.13.18 numbers, the
    CI check). Its severity ranking is the main session's.
 
+47. **The PR title has a type prefix the brief did not ask for.** The brief's
+   title, "sec: overnight audit 12-03 (findings + xfail tests, no fixes)",
+   fails the repo's own `pr-hygiene` check ("sec" is not one of its types), so
+   draft PR #990 is titled "test(sec): overnight audit 12-03 (findings + xfail
+   tests, no fixes)". Rename it back if the red check is preferable.
+48. **`main` was merged into the branch before the PR was opened** (12 commits,
+   #984 among them); the audit tests were rerun on the merge: 297 passed, 104
+   xfailed, no unexpected pass. On the PR, Backend (pytest), integration,
+   hygiene and both CodeQL jobs pass.
+49. **The PR's Security check is red, and not because of this branch.**
+   gitleaks scans every ref's history and reports 27 `generic-api-key` hits in
+   `docs/design/quiz-v2-reference/*.html`, all in commit `c51e5e0` on
+   `origin/feat/quiz-v2`, which is in neither this branch nor main. Nothing
+   under `docs/security/audit-1203/` or the new tests is flagged. Left alone.
+
 ## Suspect list (for phase 4 to confirm or kill)
 
 Phase 1 found nothing reachable with attacker input, so these are cheap
