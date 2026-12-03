@@ -726,3 +726,34 @@ holds; otherwise the decayed percentage. Tiers are the learner model's (`bkt.tie
 (A143) and what the review queue serves. Every quiz observation also updates FSRS (`rating_for`), with
 `MC_STABILITY_GAIN_CAP` keeping easy multiple choice from inflating stability.
 
+### 8.6 Rollups
+
+Unit / exam / course readiness = mean of decayed `p_known` over the scope, mastered concepts at 1.0,
+weighted by exam coverage where the Study hub has it. "Course fully mastered" = every in-scope concept
+`is_mastered`. "Exam ready" = every exam concept proficient (`≥ 0.95` decayed) and none due.
+
+## 9. Session behaviour (every user action)
+
+### 9.1 Flow
+
+Study hub → (Quiz Builder → **Set up quiz**) → Quiz Setup → **Start Quiz** → session preview → (loading)
+→ questions → retry intro (if any) → retry round → summary. Up next "Start quiz" goes to the preview
+with defaults (single concept, Standard, Best for next exam, stopwatch switch shown on the preview).
+Back/× everywhere returns to where the student came from (`?from=hub|guide|tree|reviews|builder`).
+
+### 9.2 Per item
+
+| action | rule |
+|---|---|
+| Wager | required before Check in the main round (`unsure`/`fairly`/`certain`, keys 1–3). Not in retry. |
+| Check | enabled when the type's "answered" rule holds (§4). Enter = Check. |
+| Hint | up to 3, H key. They are ladder rungs H1–H3 (§19.3); a correct answer after any hint is assisted (half weight), so it earns less mastery and therefore less XP. |
+| Skip | unlocked after 3 hints; item returns at the end once (`returning`). |
+| Try again | once, after a wrong main-round answer (attempt 2, a same-session recheck; the key is shown only after it). |
+| How to answer (?) | animated preview from `qtype-previews.js`. |
+| Study guide | opens the guide section for the concept in a side sheet (does not pause the stopwatch). |
+| Report a problem | from the feedback card; the item is excluded from mastery and XP. |
+| Leave (×) | dialog: Leave (session `abandoned`, resumable) / Keep going. |
+| Dictation | `explain`, `scenario`, `short`: Web Speech API in the browser only; unavailable → mic hidden. |
+| XP | top bar shows the student's XP total; after each Check the feedback card shows the change ("+118 XP · Photosynthesis 52% → 64%", or "−40 XP" in neutral grey, never red alarm styling). Hidden when the `mastery_xp` flag is off. |
+
