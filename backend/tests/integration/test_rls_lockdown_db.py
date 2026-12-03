@@ -339,6 +339,11 @@ SERVICE_ROLE_NARROWED: dict[str, frozenset[str]] = {
     # never retracted — a later row corrects it — so no request path may
     # update or delete one.
     "mastery_xp_events": frozenset({"SELECT", "INSERT"}),
+    # Quiz v2 §3.4: an action a student took is a fact about the past, and
+    # nothing in the product edits one. chunk_profiles is deliberately NOT
+    # here: a re-indexed document re-profiles its chunks, so that table needs
+    # its UPDATE.
+    "quiz_v2_item_events": frozenset({"SELECT", "INSERT"}),
 }
 
 
