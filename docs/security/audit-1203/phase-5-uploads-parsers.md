@@ -240,3 +240,31 @@ A parse-and-allowlist alone is not enough, because the next parser
 differential lands on the same origin with the same headers. Serving inert
 bytes alone is enough for script, but leaves the filter claiming a property
 it does not have. Rasterise if nobody needs vector icons.
+
+## 4. Restore from trash and re-queue
+
+Capture: `evidence/phase-5/restore-requeue.txt`. Code:
+`routes/documents.py:160-200`, `services/documents/library_api.py:137-158`,
+`services/documents/library.py:178-206`, `services/document_indexing.py`.
+
+**Held.** Nothing here is a finding.
+
+| Question | Answer | How it was shown |
+|---|---|---|
+| Can A trash, restore or delete-forever B's document? | No | outsider and classmate: 404 on every form; with `user_id=<victim>` in the query or body, 403. The victim's row did not change |
+| Can a student reach the admin re-index? | No | `POST /api/admin/documents/{id}/reindex` and the unindexed list: 403 |
+| Does the limiter bound a delete/restore loop? | Yes | 30 restores per student per 10 minutes, then 429 with `Retry-After: 590`. Delete itself has no limiter, and needs none: it does no work a restore has not paid for |
+| How much work can the loop buy? | Little | 27 back-to-back restores of one document created 2 `document.index` jobs (the queue's dedupe key collapses waiting jobs). No model call is made by a restore. In real mode each job that runs re-embeds the document, so the ceiling is 30 embedding passes per student per 10 minutes, in practice far fewer |
+| Does the re-queue run with the right owner scope? | Yes | the request, as the student, only clears `deleted_at` on a row filtered by `id` AND `user_id`; the index columns are reset and the job is scheduled by the service role, keyed on the document id; the indexer reads the owner, course, text, `shareability` and `share_block_reason` from the row |
+| Does it use the uploader's CURRENT sharing preference? | Yes, by code; not observable on the range | `chunk_visibility.visibility_for` reads `user_settings.share_class_context` at index time; no value from the restore request reaches it. Function mode never embeds (`index_status` ends `skipped`), so the range shows the withdrawal and the re-queue but not the rewritten visibility. Phase 3/4 (P3-S11) covered the opt-out and re-index rule in the integration lane |
+| What is left while the document is in the Trash? | Nothing retrievable | both shared chunks of the seeded document were deleted at the DELETE, including the one with no source row |
+| A restore refused by the limiter right after a delete | Document stays in the Trash | the queued job finds it deleted and withdraws again |
+
+Two things worth knowing, neither a defect:
+
+- The admin re-index route has no rate limit. It is `require_admin`, runs
+  synchronously, and is the tool for a stuck document; an admin can already do
+  far more.
+- Deleting the seeded canary document removed the range's shared canary
+  chunks, and a function-mode restore cannot rebuild them. I re-ran the seed
+  afterwards (section 7).
