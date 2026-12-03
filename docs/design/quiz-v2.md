@@ -535,3 +535,25 @@ items (repetition guard: `services/quiz/repetition.py`), upcoming exam (Study hu
   "report", and accuracy per type) nudges type weights ±20% inside the enabled set. Never adds a type
   the student did not enable.
 
+### 6.4 Writing
+
+Agent `agents/quiz_v2_writer.py`, slot `quiz_v2_write` (Haiku 5.5, effort medium, for every session
+and preset, env-overridable; owner decision: no Sonnet escalation). One call per **batch of ≤ 4
+items of compatible types**, run concurrently (bounded `asyncio.Semaphore(4)`), each with:
+
+- the per-item spec (type, variant, concept, section, difficulty, source mode, the chunk texts with ids),
+- the type's JSON schema (flat: one `items` list of a discriminated union by `type`; per-type schemas
+  live in `services/quiz_v2/types/*.py` and generate the Pydantic models and the TS types),
+- quality rules (below), `INJECTION_GUARD_PROMPT`, the do-not-repeat block.
+
+Quality rules (in the system prompt, and checked in §6.5):
+
+1. Test understanding, not recall of trivia; at least 50% of items need reasoning/application.
+2. One unambiguous best answer; distractors are plausible, each tied to a real misconception, similar
+   length/grammar to the key, no "all of the above".
+3. Stay inside the course's level and the cited material; no facts the chunks contradict.
+4. Prompts ≤ 35 words (stem/passage excluded), plain student language, no "Which of the following".
+5. Every item carries: explanation (1–3 sentences), 3 hints (nudge → narrower → near-solution),
+   `misconception` tags on distractors/criteria, and the citation it used.
+6. Calculation items carry a worked solution; numbers are recomputed in §6.5.
+
