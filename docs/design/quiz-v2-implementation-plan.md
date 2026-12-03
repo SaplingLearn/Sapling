@@ -164,3 +164,12 @@ matched 1:1.
     back link by `from`.
 11b. **learning handoffs** — summary next step, Tutor close "Quiz this concept", Due on Study links, via
     `lib/learningHandoffs.ts`.
+12. **builder + hub hooks** — Builder tray "Set up quiz", Study hub "Resume quiz" card, Up next → preview,
+    roadmap "Quiz this concept" → Setup.
+13. **preview + loading** — session preview, loading steps, rotating tips card (not a banner).
+14. **retry + summary** — retry intro (max 5, reasons, review-queue line), summary (answers grid, stats,
+    mastery bars incl. 100%, XP gained/lost this session, time chart, What you learned).
+15. **resume, leave, errors** — leave dialog, resume, offline, generation error, not-enough-items.
+16. **gamification display** — hero card, leaderboard and activity read the seam's numbers (backend
+    already switched); level/daily-goal copy fits the ×10 scale; no level-down toast.
+17. **route switch** — `/quiz` renders `QuizV2Root` when `useFlag('quiz_v2')`, else the old screen.
