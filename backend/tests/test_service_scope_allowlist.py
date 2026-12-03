@@ -122,6 +122,9 @@ ALLOWLIST: dict[tuple[str, str, str], str] = {
     ("services/documents/library.py", "_restore_without_request_id", "runs_as_service"):
         "Trash restore that collides on documents_user_request_key clears documents.request_id "
         "(not granted to authenticated); caller checked ownership",
+    ("services/documents/persistence.py", "_persist_document", "service_scope"):
+        "the upload's documents insert carries the server's share decision (shareability, its "
+        "confidence, share_block_reason) and the index_* queue columns; routes passed require_self",
     ("services/documents_read.py", "saved_document", "runs_as_service"):
         "#116 reads back the uploader's own row the worker saved (select * incl. index columns)",
     ("services/email_service.py", "is_suppressed", "runs_as_service"): "email_suppressions/email_alert_suppressions",

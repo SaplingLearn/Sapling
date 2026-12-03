@@ -13,6 +13,7 @@ from datetime import datetime, timezone
 
 from agents.document import DocumentProcessingResult
 from db.connection import table
+from db.scope import service_scope
 from services import events_service
 from services.calendar_service import save_assignments_to_db
 from services.documents_read import decrypt_document_row
@@ -189,6 +190,15 @@ def _persist_document(
     caller reads the saved row back with `_existing_doc_by_request_id`,
     answers as the replay does, and skips its own post-roll, which the
     attempt that saved the row runs.
+
+    The insert runs as the service role whatever `db_user_scope` says: the
+    row carries what the server decided about the document (`shareability`,
+    its confidence, the share screen's `share_block_reason`, its place in the
+    indexing queue), and those columns are not the student's to write
+    (20261203211425_schema_hardening_document_server_columns.sql holds a
+    student's own token to their defaults). `user_id` is the caller's: both
+    routes pass `require_self` first, and the worker reads it off the staged
+    upload row.
     """
     now = datetime.now(timezone.utc).isoformat()
     concept_notes = [
@@ -248,7 +258,8 @@ def _persist_document(
     # itself on the first attempt.
     for _ in range(len(_DROPPABLE_COLUMNS) + 1):
         try:
-            inserted = table("documents").insert(row)
+            with service_scope():
+                inserted = table("documents").insert(row)
             break
         except Exception as exc:
             column = _missing_column(exc)
