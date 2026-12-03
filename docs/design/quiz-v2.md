@@ -1288,3 +1288,36 @@ the quiz adds the checks below.
 | §4.16 generated diagrams | schema rejects raw SVG/HTML/CSS strings; geometry checks reject out-of-box and overlapping slots; blind-solve failure → dropped + substituted; renderer test: no `dangerouslySetInnerHTML`, only allow-listed elements; unverified diagram is never evidence |
 | §8.2 mapping | one test per type: response → exact list of `Evidence` (channel, correct, part_of, near, help, recheck); excluded cases produce none and the right `mastery_unmoved` reason |
 
+### 21.2 Learner-model outcome tests (new file `tests/test_quiz_v2_learning_outcomes.py`)
+
+Drive real `bkt.update` / `fsrs.next_state` through the mapping (no mocks of the math) and assert:
+
+1. A correct `mc_reasoned` / `free_response` answer raises `p_known` more than a correct `mc`/`tf` one.
+2. Wrong answers lower `p_known`; a wrong answer adds a wrong observation to direct dependents only.
+3. Three strong, unassisted, correct quiz answers can reach `is_mastered`; any number of `mc`/`tf`
+   answers alone cannot.
+4. Correct after hint 1–3 earns half weight; Try-again correct earns recheck weight; self-assessed
+   "I got it" earns nothing.
+5. A five-part `case` with all parts right moves belief about as much as one full observation, not five.
+6. A gate-`practice` item, a lint-excluded item, a reported item and a farm-blocked concept move nothing.
+7. Stated confidence never changes the weight (same answer with Guessing vs Sure → identical `p_known`).
+8. Replaying a session's journal (`learning/evidence_replay.py`) reproduces `learner_state` exactly.
+9. A retried answer POST writes its evidence once (operation receipt per response); completing the session twice writes nothing new.
+10. A voided quiz item recomputes state as if it were never answered (`evidence_void.py`).
+
+### 21.3 Lanes that must pass on the quiz v2 PR and the Phase 4 PR
+
+- **Unit:** `cd backend && python -m pytest tests/ -q`, including `tests/test_learning_loop_invariants.py`
+  with the new v2 modules added to its pure / single-writer / no-student-text scans.
+- **Integration (real Postgres):** `supabase start`; migrate; then
+  `SAPLING_MODEL_MODE=function SAPLING_FUNCTION_HANDLERS=agents.function_handlers_e2e RUN_INTEGRATION=1 python -m pytest -m integration -q`
+  — new cases: v2 evidence transaction, concurrent answer + complete, void + recompute, migration replay.
+- **E2E (function mode):** `make e2e` with new journeys `frontend/e2e/quiz-v2-learning.spec.ts`
+  (all 26 types → evidence written; hint → assisted; retry isomorph → evidence; misconception recorded
+  then resolved; summary skill meters match `learner_state`) alongside the loop's existing
+  `learn-loop.spec.ts` and `quiz-learning.spec.ts` journeys, which must stay green.
+- **Oracles:** `python -m e2e_oracles` plus a new `--check quiz_v2` judge: every graded v2 response has
+  matching evidence or a recorded exclusion reason; no evidence from a `practice`/held/revealed item;
+  `graph_nodes` mirror equals `learner_state`; no key in any served hint.
+- **Accessibility:** `npx playwright test e2e/a11y.spec.ts` extended to every v2 type.
+
