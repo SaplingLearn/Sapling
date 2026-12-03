@@ -757,3 +757,64 @@ Back/× everywhere returns to where the student came from (`?from=hub|guide|tree
 | Dictation | `explain`, `scenario`, `short`: Web Speech API in the browser only; unavailable → mic hidden. |
 | XP | top bar shows the student's XP total; after each Check the feedback card shows the change ("+118 XP · Photosynthesis 52% → 64%", or "−40 XP" in neutral grey, never red alarm styling). Hidden when the `mastery_xp` flag is off. |
 
+### 9.3 Retry round
+
+Picks up to **5** of the main-round **wrong** items:
+
+1. score = 3 (wager certain) / 2 (fairly) / 0 + concept weakness (`1 − mastery`, ×1.5) − 1.5 for long
+   types (`passage`, `case`, `scenario`, `design`, `steps`, `explain`, `dialogue`);
+2. greedy: ≤ 2 per concept and distinct types first, then ≤ 2 per concept, then anything;
+3. the rest are left to the review queue: their concepts already carry the wrong observation, so FSRS
+   makes them due; the intro says "N more are in your review queue" and links Due on Study.
+
+Retry items are **isomorphs** of the missed items (same concept, type, difficulty; a surface the student has not met), generated as spares with the main batch, so they are real evidence (§8.2). The rest are handed to the learning system's review queue, not a separate list (§19.2).
+
+### 9.4 XP = mastery (owner decision, replaces activity XP)
+
+**Definition.** `mastery_xp(user) = round(1000 × Σ shown_mastery(node))` over every concept node on
+the student's knowledge graph (subject roots excluded). `shown_mastery` is **the exact number the
+graph shows** for that node: 1.0 when `bkt.is_mastered` holds, otherwise the decayed belief the graph
+displays. It lives in one pure function, `learning/shown_mastery.py::shown_mastery`, which the graph
+read, the quiz summary meters and XP all call, so they cannot disagree (if the graph currently computes
+its number inline, switch it to this function in the same commit and keep its tests green). Pure
+function `learning/mastery_xp.py::mastery_xp(nodes, states, now)`; it reads learner state and never
+writes it (not a second writer).
+
+**Consequences.** A mastered concept is worth 1,000 XP. A correct strong answer that moves a concept
+from 52% to 64% earns +118 XP (one question earns a meaningful amount without a 5% mastery jump); a
+wrong answer that lowers mastery loses XP; decay between sessions lowers XP. XP can drop; it never goes
+below 0 (it is a sum of non-negative numbers).
+
+**Recording** (`services/mastery_xp_service.py`, the only writer of §3.6b):
+`sync(user_id, cause, source_id=None) -> (delta, total)` computes `mastery_xp` now, compares it with the
+latest `total_after`, and appends one row with the difference (none if 0). Called:
+- after each answer's evidence transaction commits, `cause='quiz_answer'`, `source_id` = response id,
+  idempotency key `quiz_answer:<response id>` (a retried POST writes nothing new);
+- at quiz session start, `cause='sync'`, so decay and other surfaces' changes since the last sync are not
+  credited to the first answer;
+- on `GET /api/gamification/me`, `cause='sync'`, at most once per hour per user (key
+  `sync:<user>:<UTC hour>`), so decay and tutor/loop changes show up;
+- once per user by `scripts/backfill_mastery_xp.py` (`cause='baseline'`) when the flag is turned on.
+
+**Where it is shown.** Behind a global flag `mastery_xp` (server + client visible, default off; turned on
+for all users at once, never by percentage, so the leaderboard stays on one scale). A seam
+`services/xp_source.py` answers "total XP, level, XP since T, best day" from `mastery_xp_events` when the
+flag is on and from the existing `xp_events` ledger when it is off. `gamification_service.read_me_inputs`,
+`me_payload`, the leaderboard, `/activity` and the achievement readers `level` and `xp_in_day` read only
+through the seam. Flag off → today's behaviour exactly; flag back off → old numbers return (nothing is
+rewritten).
+
+**Activity XP.** `award_xp` is unchanged and keeps writing `xp_events` (quiz completion, uploads, notes,
+achievement payouts), so turning the flag off is lossless, but while the flag is on those rows are not
+counted: XP is mastery only. Badges still unlock as before.
+
+**Scale.** With the flag on, levels use the existing `growth_stages` curve on `mastery_xp / 10`
+(constant `MASTERY_XP_LEVEL_DIVISOR = 10` in `services/xp_source.py`), and the daily goal shown is
+`users.daily_goal_xp × 10` (default 500 XP/day). "Today's XP" is the net sum of today's rows (can be
+negative; the goal ring shows 0 when negative). The level shown can drop; only a rise triggers the
+level-up toast.
+
+**Not XP.** Stated confidence (wager), hints, attempt number, retry round, self-assessment and reports
+have no XP rule of their own; they matter only through the evidence they produce. An excluded item
+(§8.2) moves neither mastery nor XP and the feedback says why.
+
