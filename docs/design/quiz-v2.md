@@ -295,3 +295,28 @@ payload `{chart: {kind: bar|line|table|scatter, title, series:[{name, values}], 
 key `{correct}` or per-part keys · answer `{selected}` or `{parts:{…}}`. Chart is rendered client-side
 from data (no images), with an accessible text description (`aria`).
 
+### 4.6 `passage`
+payload `{source_label, sentences: string[], paragraph_starts: int[], parts: [{kind:'choice', prompt, options} | {kind:'evidence', prompt}]}` ·
+key `{parts: [{correct: int} | {sentence: int, also_accept?: int[]}]}` · answer `{parts: {i: int}}`.
+Evidence part: exact sentence = 1, an `also_accept` sentence = 0.5. Passage length 150–400 words,
+2–4 paragraphs, written or adapted from library material when available (cite the document); when
+general, labelled "Written for practice". UI: passage left / parts right, each column scrolls, the page
+does not (§10.4).
+
+### 4.7 `design`
+payload `{stem, roles: [{key: 'iv'|'dv'|'control'|'constants'|'hypothesis'|'sample', prompt, options}]}` ·
+key `{roles: {key: int}}` · answer `{roles: {key: int}}`. `credit = right/roles`.
+
+### 4.8 `scenario`
+payload `{stem, prompt, dictation: bool}` · key `{model_answer, rubric: [{criterion, weight}], keywords}` ·
+answer `{text, dictated: bool}`. AI grader (§5.3). Min 6 words before Check enables.
+
+### 4.9 `why`
+payload `{options, reasons}` · key `{correct, reason}` · answer `{answer, reason}`.
+Both right = 1; answer right + reason wrong = 0.5 (`partial`, feedback "right answer, wrong reason");
+answer wrong = 0.
+
+### 4.10 `case`
+payload `{stem, parts:[{prompt, options} | {prompt, written:true}]}` · key per part · answer per part.
+Choice parts D, written parts AI; `credit = mean(part credits)`.
+
