@@ -173,3 +173,11 @@ matched 1:1.
 16. **gamification display** — hero card, leaderboard and activity read the seam's numbers (backend
     already switched); level/daily-goal copy fits the ×10 scale; no level-down toast.
 17. **route switch** — `/quiz` renders `QuizV2Root` when `useFlag('quiz_v2')`, else the old screen.
+18. **learning journeys** — `frontend/e2e/quiz-v2-learning.spec.ts` (§21.3) beside `learn-loop.spec.ts`
+    and `quiz-learning.spec.ts`, which must stay green.
+19. **e2e** — full session through all 26 types (function mode), retry, resume, ungraded, files, flag
+    off, `mastery_xp` on/off; visual specs against the reference frames at 1440×900.
+20. **cleanup** — `docs/frontend-testids.md`, a11y pass (labels, focus, keyboard for every drag type).
+
+**Phase 3 checkpoint:** stop and report. Then the §21.4 gate (the owner runs staging and live parts).
+
