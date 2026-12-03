@@ -687,9 +687,84 @@ def _character_turn(system: str, text: str, *, user_id: str) -> str:
 
 
 async def create_source_set(*, user_id: str, body: dict) -> dict:
+    """Spec §6.8: open the set, then read each document into blueprint rows.
+
+    The read is awaited rather than backgrounded. A student is looking at
+    the Blueprint screen now, and a set that answered `reading` and then
+    filled in silently would need a poll the screen does not have — the
+    whole flow is "pick files, see what was on them".
+    """
     from services.quiz_v2.sources import create_set
 
-    return await asyncio.to_thread(create_set, user_id=user_id, body=body)
+    opened = await asyncio.to_thread(create_set, user_id=user_id, body=body)
+    questions = await _read_blueprints(
+        opened["document_ids"], kind=opened["kind"],
+        user_id=user_id, course_id=body.get("course_id"),
+    )
+    kept = await asyncio.to_thread(_store_blueprints, opened["id"], questions)
+    return {**opened, "status": "ready" if kept else "failed", "questions": kept}
+
+
+def _store_blueprints(set_id: str, questions: list[dict]) -> int:
+    from services.quiz_v2.sources import mark_failed, save_blueprints
+
+    if not questions:
+        mark_failed(set_id)
+        return 0
+    return save_blueprints(set_id, questions)
+
+
+async def _read_blueprints(
+    document_ids: list[str], *, kind: str, user_id: str, course_id,
+) -> list[dict]:
+    """Every question on every document in the set (§6.8).
+
+    One model call per DOCUMENT rather than per set: an exam and a homework
+    sheet are different papers, and concatenating them would make the
+    blueprint's question numbers meaningless.
+
+    A document that fails to read is skipped rather than failing the set —
+    three files of which two are readable is a usable blueprint, and a
+    student would rather have it than an error.
+    """
+    from agents.deps import SaplingDeps
+    from agents.quiz_v2_blueprint import (
+        build_agent,
+        clip,
+        origin_label,
+        read_message,
+    )
+    from agents.usage import record_agent_usage
+    from services.quiz_v2 import sources
+
+    documents = await asyncio.to_thread(sources.read_documents, document_ids)
+    agent = build_agent()
+    deps = SaplingDeps(user_id=user_id, course_id=course_id, supabase=None,
+                       request_id="quiz_v2_blueprint", feature="quiz_v2_blueprint")
+
+    out: list[dict] = []
+    for doc_id, title, text in documents:
+        try:
+            result = await agent.run(read_message(text, kind=kind, title=title),
+                                     deps=deps)
+        except Exception:  # noqa: BLE001 - a readable file still makes a set
+            logger.warning("quiz_v2: could not read %s into a blueprint",
+                           doc_id, exc_info=True)
+            continue
+        record_agent_usage(result, feature="quiz_v2_blueprint",
+                           task="quiz_v2_blueprint", user_id=user_id,
+                           course_id=course_id)
+        for question in clip(result.output).questions:
+            out.append({
+                "type": question.type,
+                "concept": question.concept,
+                "points": question.points,
+                "skill": question.skill,
+                "stem_summary": question.stem_summary,
+                "origin": origin_label(kind, len(out), title),
+                "document_id": doc_id,
+            })
+    return out
 
 
 async def get_source_set(set_id: str, *, user_id: str) -> dict:

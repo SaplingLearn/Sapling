@@ -334,6 +334,7 @@ ALLOWLIST: dict[tuple[str, str, str], str] = {
             "save_blueprints": "writes what the blueprint agent read",
             "read_set": "filters on user_id; another student's set matches nothing",
             "set_included": "applies the ticks, scoped through the set's owner",
+            "read_documents": "reads documents _owned_documents already proved are theirs",
         }.items()
     },
     ("services/xp_source.py", "totals", "runs_as_service"):

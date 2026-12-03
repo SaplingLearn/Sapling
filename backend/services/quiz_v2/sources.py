@@ -25,7 +25,11 @@ import uuid
 from db.connection import table
 from db.scope import runs_as_service
 from services import encryption
-from services.encryption import decrypt_json_column, encrypt_if_present
+from services.encryption import (
+    decrypt_if_present,
+    decrypt_json_column,
+    encrypt_if_present,
+)
 from services.quiz_v2 import errors
 
 logger = logging.getLogger("routes.quiz_v2")
@@ -137,6 +141,42 @@ def save_blueprints(set_id: str, questions: list[dict]) -> int:
 
 
 @runs_as_service
+def read_documents(document_ids: list[str]) -> list[tuple[str, str, str]]:
+    """(id, title, text) for each document, skipping any with no text.
+
+    The extracted text, not the file: the blueprint agent reads what the OCR
+    pipeline already produced, so a scanned exam works exactly as a typed one
+    does and nothing re-runs OCR to build a blueprint.
+    """
+    wanted = [d for d in dict.fromkeys(document_ids) if d]
+    if not wanted:
+        return []
+    rows = table("documents").select(
+        "id,title,extracted_text",
+        filters={"id": f"in.({','.join(wanted)})"},
+    ) or []
+    out = []
+    for row in rows:
+        text = decrypt_if_present(
+            row.get("extracted_text"),
+            bind=encryption.bind("documents", "extracted_text", row),
+        )
+        if text and text.strip():
+            out.append((str(row["id"]), str(row.get("title") or ""), text))
+    return out
+
+
+def mark_failed(set_id: str) -> None:
+    """A set whose documents held nothing readable.
+
+    `failed`, not an empty `ready`: the screen can then say "we could not
+    read those files" instead of showing an empty list, which reads as "your
+    exam had no questions on it".
+    """
+    table(SETS).update({"status": FAILED}, {"id": f"eq.{set_id}"})
+
+
+@runs_as_service
 def read_set(set_id: str, *, user_id: str) -> dict:
     """The set and its blueprint rows, for the screen where the student
     unticks what they do not want."""
@@ -193,6 +233,8 @@ __all__ = [
     "READY",
     "SETS",
     "create_set",
+    "mark_failed",
+    "read_documents",
     "new_blueprint_id",
     "new_set_id",
     "read_set",
