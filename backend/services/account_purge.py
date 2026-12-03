@@ -371,7 +371,9 @@ def _scrub_audit_log(user_id: str) -> int:
     entries = list(page_all(table("admin_audit_log"), "id,target_id,payload", order="id"))
     for e in entries:
         payload = e.get("payload")
-        linked = payload.get("user_ids") if isinstance(payload, dict) else None
+        if not isinstance(payload, dict):
+            continue
+        linked = payload.get("user_ids")
         if isinstance(linked, list) and user_id in linked:
             addresses.update(a for a in map(_address, (e.get("target_id"), payload.get("email"))) if a)
     if not addresses:
