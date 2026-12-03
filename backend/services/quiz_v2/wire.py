@@ -611,7 +611,7 @@ async def retry(session_id: str, *, user_id: str) -> dict:
     }
 
 
-def _spares_for(rendered: dict, missed: list) -> dict[str, object]:
+def _spares_for(rendered: dict, missed: list) -> dict:
     """One isomorph per miss, from the spares written with the main batch.
 
     The spares are the session's own unanswered items — §9.3 has them
