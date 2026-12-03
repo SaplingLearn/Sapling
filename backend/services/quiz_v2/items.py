@@ -525,13 +525,43 @@ def self_assess(item_id: str, *, user_id: str, got_it: bool) -> dict:
 # ── Report a problem (spec §7) ──────────────────────────────────────────────
 
 
-def report(item_id: str, *, user_id: str, reason: str, note: str | None = None) -> dict:
+#: Spec §7's reasons in the loop ledger's enum (`params.ITEM_REPORT_REASONS`).
+#: The ledger has no "other": its job is counting how many DIFFERENT students
+#: hit a problem with a question, and a student who cannot categorise what is
+#: wrong has still hit one. `unclear` is the reading that claims least about
+#: the item — the precise reason is kept on the quiz's own event row, which
+#: is where the per-reason analytics are read from anyway.
+_LEDGER_REASON = {
+    "wrong_key": "wrong_answer",
+    "unclear": "unclear",
+    "off_topic": "not_from_my_course",
+    "other": "unclear",
+}
+
+
+def report(item_id: str, *, user_id: str, reason: str, note: str | None = None,
+           void_evidence=None, record_report=None) -> dict:
     """Exclude this item from mastery and record why.
 
-    The note is NOT stored: `quiz_v2_item_events.meta` is plaintext and
-    holds counts and enums only (invariant 14). A student's words about a
-    bad question belong in the existing feedback surface, which is
-    encrypted; what matters here is that the item stops counting.
+    Three things happen, and the order matters.
+
+    The event is logged first, so the report is recorded whatever else
+    fails. The note is NOT stored: `quiz_v2_item_events.meta` is plaintext
+    and holds counts and enums only (invariant 14). A student's words about
+    a bad question belong in the existing feedback surface, which is
+    encrypted.
+
+    Then the evidence this student already earned on the item is VOIDED
+    (§19.4 row 4) — appended as a void row, never deleted, and the belief
+    recomputed from the non-void journal. Until this existed, the response
+    said `excluded_from_mastery: True` and nothing was excluded: a student
+    who told us the answer key was wrong kept the mastery that wrong key
+    had moved.
+
+    Then the report joins the loop's own ledger (§19.2.6), which counts
+    DISTINCT reporters and quarantines the question at two. A quiz item's
+    `question_hash` is its cross-attempt identity, so the same bad question
+    generated for two students is one question with two reporters.
     """
     found = _item(item_id, user_id)
     if reason not in REPORT_REASONS:
@@ -545,7 +575,37 @@ def report(item_id: str, *, user_id: str, reason: str, note: str | None = None) 
         user_id=user_id, session_id=str(found["session_id"]), item_id=item_id,
         type_key=found["type"], reason=reason,
     )
-    return {"reported": True, "excluded_from_mastery": True, "reason": reason}
+
+    question_hash = str(found.get("question_hash") or "")
+    voided = False
+    if void_evidence is not None and question_hash:
+        # Best effort, and deliberately after the event: a void that fails
+        # must not swallow the report. The item is already excluded from
+        # everything served NEXT; this is about what it already moved.
+        try:
+            voided = bool(void_evidence(question_hash))
+        except Exception:  # noqa: BLE001 - the report is the thing to keep
+            logger.warning("quiz_v2: could not void evidence for %s", item_id,
+                           exc_info=True)
+
+    quarantined = False
+    if record_report is not None and question_hash:
+        try:
+            quarantined = bool(record_report(
+                question_hash, _LEDGER_REASON.get(reason, "unclear")))
+        except Exception:  # noqa: BLE001 - same rule
+            logger.warning("quiz_v2: could not record report for %s", item_id,
+                           exc_info=True)
+
+    return {
+        "reported": True,
+        "excluded_from_mastery": True,
+        "reason": reason,
+        # What actually happened, rather than what was intended: the summary
+        # shows this, and a mastery bar that did not move needs explaining.
+        "evidence_voided": voided,
+        "quarantined": quarantined,
+    }
 
 
 __all__ = [

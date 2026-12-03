@@ -1745,7 +1745,14 @@ def _pure_payload_calls(source: str, key: str) -> list[tuple[int, str]]:
 
 #: Spec §13 A123: the one apply_graph_update caller of the void branch — a
 #: staff retire voids each student's evidence graded against the item.
-SANCTIONED_VOID_CALLERS = frozenset({("services/check_item_service.py", "retire_course_item")})
+SANCTIONED_VOID_CALLERS = frozenset({
+    # A staff retire: every student's evidence on the retired item.
+    ("services/check_item_service.py", "retire_course_item"),
+    # Spec §19.4 row 4: a student reported a quiz v2 item as wrong, so the
+    # evidence that item moved for THEM is voided. Same append-only rule —
+    # a void row, never a delete — and applied alone, in the item's course.
+    ("services/quiz_v2/wire.py", "void_reported_item"),
+})
 
 
 @pytest.mark.parametrize(

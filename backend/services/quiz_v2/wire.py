@@ -79,6 +79,54 @@ def _sync_xp(user_id: str, response_id: str) -> tuple[int, int]:
     return change.delta, change.total
 
 
+def _void_evidence(user_id: str, course_id: str | None):
+    """Spec §19.4 row 4: a reported-bad item's evidence is VOIDED.
+
+    Through `apply_graph_update` like every other belief write (invariant
+    1), and append-only: a `learning_evidence_voids` row is added and the
+    state recomputed from the non-void journal. Nothing is deleted, so the
+    history still says the student answered — only that the answer no
+    longer counts, because the question it answered was wrong.
+    """
+    def void_reported_item(question_hash: str) -> bool:
+        from services.graph_service import apply_graph_update
+
+        if not question_hash or not course_id:
+            # A123 requires the item's course: a void is scoped to the course
+            # whose item was bad, and one applied without it could reach a
+            # same-hash question in a course nobody reported.
+            return False
+        # Applied ALONE (A123). `graph_service` refuses it beside anything
+        # else, so a void can never ride along with a topology change.
+        apply_graph_update(
+            user_id, {"void_evidence": {"question_hash": question_hash}},
+            course_id,
+        )
+        return True
+
+    return void_reported_item
+
+
+def _record_report(user_id: str, course_id: str | None):
+    """Spec §19.2.6: the report joins the loop's own ledger.
+
+    Two distinct reporters quarantine the question. The quiz keeps its own
+    event row for the per-reason analytics; this is the count that stops a
+    bad question being served to anyone, in either surface, because both
+    key on the same `question_hash`.
+    """
+    def record(question_hash: str, reason: str) -> bool:
+        from learning.item_reports import record_report
+
+        if not course_id:
+            return False
+        outcome = record_report(user_id, course_id, question_hash,
+                                reason=reason, surface="quiz_v2")
+        return bool(outcome.quarantine)
+
+    return record
+
+
 def _feed_misconceptions(user_id: str):
     """Spec §5.5: record one key, close the rest — through the learning
     system's own store, which stays the only writer."""
@@ -561,6 +609,24 @@ def _solve_diagram(user_id: str, course_id):
         return as_placement(result.output)
 
     return solve
+
+
+async def report(item_id: str, *, user_id: str, reason: str,
+                 note: str | None = None) -> dict:
+    """A reported problem, with the real void and the real ledger."""
+    found = await asyncio.to_thread(store.get_item, item_id, user_id=user_id)
+    if found is None:
+        raise errors.item_not_found()
+    course_id = (found.get("session") or {}).get("course_id")
+    return await asyncio.to_thread(
+        item_service.report,
+        item_id,
+        user_id=user_id,
+        reason=reason,
+        note=note,
+        void_evidence=_void_evidence(user_id, course_id),
+        record_report=_record_report(user_id, course_id),
+    )
 
 
 # ── answering (§7) ──────────────────────────────────────────────────────────

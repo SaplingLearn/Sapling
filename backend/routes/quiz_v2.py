@@ -291,7 +291,7 @@ async def report_item(item_id: str, request: Request,
                       user_id: str = Depends(self_user)) -> dict:
     """Report a problem; the item stops counting for mastery (spec §7)."""
     body = await _body(request)
-    return item_service.report(
+    return await wire.report(
         item_id,
         user_id=user_id,
         reason=str(body.get("reason") or "other"),
