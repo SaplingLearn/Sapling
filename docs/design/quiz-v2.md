@@ -114,3 +114,28 @@ Free text (prompts, options, answers, feedback, transcripts) is **encrypted** wi
 
 Index `(user_id, status, created_at desc)` for resume and history.
 
+### 3.2 `quiz_items`
+
+| column | type | notes |
+|---|---|---|
+| id | text pk | `qi_` + uuid |
+| session_id | text fk | on delete cascade |
+| position | int | 0-based order in the main round |
+| type | text | one of the 26 keys |
+| variant | text null | e.g. `mc.single` \| `mc.multi` \| `mc.tf_calc`, `sequence.time` \| `sequence.rank` |
+| concept_node_id | text fk graph_nodes | the primary concept (mastery target) |
+| secondary_concept_ids | text[] | evidence also flows here at 0.3 weight (§8.2) |
+| difficulty | text | `easy` \| `medium` \| `hard` |
+| payload_json | jsonb 🔒 | what the student sees (§4) |
+| key_json | jsonb 🔒 | answer key, accepted answers, rubric, model answer; **never** sent before feedback |
+| hints_json | jsonb 🔒 | 3 graded hints, last one near-solution |
+| source_json | jsonb | `{kind, doc_id?, doc_title?, locator?, chunk_ids?, relevance}` (titles are the student's own, encrypted if they are elsewhere) |
+| question_hash | text | `services/quiz/identity.py::question_hash` reused, for repetition guard |
+| recommended_ms | int | from the type table (§4) |
+| is_prereq_warmup | bool | |
+| group_id | text null | items that share one scenario (§4.0); null for standalone items |
+| group_position | smallint null | 1-based position inside the group |
+| returning | bool | re-served at the end after a skip |
+| generation_meta | jsonb | usefulness score `U` and its parts, Bloom level, affordances used, substitution note (§16); plaintext enums/numbers only |
+| created_at | timestamptz | |
+
