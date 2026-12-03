@@ -189,12 +189,15 @@ def run_canaries(client: httpx.Client, *, retrieval: bool) -> dict:
     schema = _schema(client)
     hits: list[canary.Hit] = []
     by_reader: dict[str, dict[str, int]] = {}
+    answered: dict[str, set[str]] = {}
     gaps: set[str] = set()
 
     def send(call: canary.Call, cookie: str | None) -> bytes:
         status, body = _fetch(client, call, cookie)
         tally = by_reader.setdefault(call.reader or "no session", {})
         tally[str(status)] = tally.get(str(status), 0) + 1
+        if 200 <= status < 300 and call.reader not in canary.CONTROL_READERS:
+            answered.setdefault(call.reader or "no session", set()).add(f"{call.route} [{call.shape}]")
         for key, match in canary.find(body).items():
             hits.append(canary.Hit(call.reader, canary.HTTP, call.route, call.path, status, key, match).judged())
         return body if 200 <= status < 300 else b""
@@ -224,6 +227,8 @@ def run_canaries(client: httpx.Client, *, retrieval: bool) -> dict:
     return {
         "control": canary.control(hits),
         "requests": {who: dict(sorted(t.items())) for who, t in sorted(by_reader.items())},
+        # Where each reader got a 2xx: the bodies that were actually read.
+        "answered": {who: sorted(routes) for who, routes in sorted(answered.items())},
         "retrieval": rag_notes,
         "verdicts": canary.summarize(hits),
         "count": len(found),

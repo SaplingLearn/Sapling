@@ -54,6 +54,7 @@ def _rows(scope_name: str, reader: str | None, code: str) -> list[dict]:
 def run() -> tuple[list[canary.Hit], dict]:
     """Every canary each reader's retrieval returned, and a per-scope note
     (rows read, or why a scope could not run)."""
+    import config  # noqa: F401 — loads backend/.env before anything reads ENCRYPTION_KEY
     from services.encryption import bind, decrypt_if_present
 
     hits: list[canary.Hit] = []
