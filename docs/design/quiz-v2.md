@@ -1209,3 +1209,24 @@ UI and one-format generation are replaced; the learning modules it calls are reu
 8. **Interleaving.** Confusable partners (`learning/interleave.py::confusable_partners`, e.g. mitosis /
    meiosis) are interleaved inside a session and preferred for `compare`, `sort` and `why`.
 
+### 19.4 Amendments the learning system needs (new §13 A-rows)
+
+| # | change | files | invariant check |
+|---|---|---|---|
+| Q1 | `part_of` flag on `Evidence` → weight `1/part_of` (min 1/4), multiplicative with the existing halvings | `learning/evidence.py::evidence_weight` | weight derived in code, never from the caller |
+| Q2 | `near` flag (structured credit 0.8–<1 counts correct at half weight) | same | same |
+| Q3 | `surface_type` + `part_index` plaintext journal columns | migration on `node_mastery_events`, `apply_graph_update` | journal stays append-only; no student text |
+| Q4 | Quiz-scoped leak-checked hint endpoint (H1–H3 only, never H4+) | `services/quiz_v2/hints.py` over `learning/ladder.py`, `leak.py` | answer withheld until earned (invariant 6); help floor recorded |
+| Q5 | Isomorph spares for the retry round (generated + gated with the batch) | `services/quiz_v2/retry.py`, `surface.py` | revealed items never evidence |
+| Q6 | Format profile read by the learner brief and `practice_formats` | `learning/learner_brief.py`, new `learning/format_profile.py` (pure) | structured data only; never steers the grader (invariant 8) |
+| Q7 | Staff "propose as check-item seed" from quiz items | admin review queue | quiz still serves no check item |
+| Q8 | Remove `exam_twin` (v2 is practice-only) | `learning/quiz_session_mode.py`, route, UI | farm guard semantics unchanged for practice |
+| Q10 | XP shown during the quiz (top bar total + per-answer change), overriding W7.D1's "no XP in the session top bar" for the quiz surface only. XP is derived from learner state (§9.4), read-only | `docs/learning-loop/w7-*.md` decision note; `learning/shown_mastery.py`, `learning/mastery_xp.py` (pure) | no new writer to `learner_state`; XP never feeds belief |
+| Q9 | A `copied` written answer (§5.2) counts as assisted: `Evidence.assisted` derived from the copy check, never from the caller | `learning/evidence.py` derivation + `services/quiz_v2/grading/copy_check.py` (pure, over `stem_match`/`leak` primitives) | weight derived in code; no new threshold (reuses `LEAK_PROVENANCE_MIN_TOKENS`) |
+
+No new channels are added (owner decision): every v2 observation uses an existing channel, so
+`learning/params.py::CHANNELS` and the journal's channel CHECK are untouched.
+
+Each row lands as its own commit with its tests, following `docs/learning-loop/contributing.md`, and is
+recorded as an A-row approved by the owner.
+
