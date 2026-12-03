@@ -8,7 +8,7 @@ import { getCourses } from "@/lib/api";
 import { CALENDAR_ERROR_PARAM } from "@/lib/calendarConnect";
 import { emptyTour, parseTour, PRODUCT_TOUR_FLAG, readTour, saveTour, subscribeTour } from "./productTour";
 import { buildTourSteps, resumeTourIndex, TOUR_PAGES, type TourStep } from "./tourPages";
-import { TourNavigationContext } from "./tourNavigation";
+import { CalendarTourContext, LibraryDocumentTourContext, TourNavigationContext } from "./tourNavigation";
 import { TourIntro } from "./TourIntro";
 import { TourPopup } from "./TourPopup";
 
@@ -39,6 +39,16 @@ function useCalendarHandoff(path: string | null, search: URLSearchParams | null)
     return () => window.clearTimeout(timer);
   }, [callback, showNoticeFirst]);
   return path === "/calendar" && (callback || showNoticeFirst);
+}
+
+function tourPractice(step: TourStep | undefined, pathname: string | null) {
+  const libraryPractice = step?.id === "library-documents" && pathname === step.path;
+  const calendarPractice = step?.path === "/calendar" && pathname === step.path;
+  return {
+    libraryPractice,
+    calendarPractice,
+    interactive: Boolean(step?.practice && pathname === step.path),
+  };
 }
 
 function tourPresentation(steps: TourStep[], index: number, codes: string[]) {
@@ -81,8 +91,7 @@ function useTourRoute({
 
 function resolveOffer(savedStep: string | undefined, pathname: string | null, calendarHandoff: boolean) {
   const awaitingChoice = savedStep === "start" || savedStep === "intro";
-  // Leave onboarding's Gradescope handoff usable until the student opens
-  // Support or goes to another page.
+  // Leave Gradebook usable for the Gradescope handoff before offering the tour.
   const locationAllowsIntro = !calendarHandoff
     && (pathname !== "/gradebook" || savedStep === "intro");
   return { awaitingChoice, locationAllowsIntro };
@@ -116,6 +125,7 @@ export function FirstLoginTour({ children }: { children: ReactNode }) {
   const index = active ? resumeTourIndex(steps, savedStep) : -1;
   const step = steps[index];
   const returnTo = progress?.returnTo ?? pathname ?? "/dashboard";
+  const { libraryPractice, calendarPractice, interactive } = tourPractice(step, pathname);
   const intro = pending && awaitingChoice && steps.length > 0 && locationAllowsIntro;
   const courseCodes = useTourCourses(userId, Boolean(step));
   useTourRoute({ active, step, savedStep, savedReturnTo: progress?.returnTo, returnTo, pathname, userId });
@@ -140,7 +150,11 @@ export function FirstLoginTour({ children }: { children: ReactNode }) {
   return (
     <>
       <TourNavigationContext.Provider value={destination}>
-        <div data-product-tour-app="" inert={Boolean(step || intro)}>{children}</div>
+        <LibraryDocumentTourContext.Provider value={libraryPractice}>
+          <CalendarTourContext.Provider value={calendarPractice}>
+            <div data-product-tour-app="" inert={Boolean((step && !interactive) || intro)}>{children}</div>
+          </CalendarTourContext.Provider>
+        </LibraryDocumentTourContext.Provider>
       </TourNavigationContext.Provider>
       {intro && (
         <TourIntro firstName={userName?.trim().split(/\s+/)[0]}
@@ -149,7 +163,7 @@ export function FirstLoginTour({ children }: { children: ReactNode }) {
       )}
       {step && (
         <TourPopup step={step} index={pageIndex} total={pageSteps.length} pageReady={pathname === step.path}
-          last={!next} courseSummary={courseSummary}
+          last={!next} courseSummary={courseSummary} interactive={interactive}
           onBack={previous?.path === step.path ? () => saveTour(userId, { step: previous.id, returnTo }) : undefined}
           onNext={advance} onSkip={finish} />
       )}

@@ -26,6 +26,7 @@ import type { DocFolder, Document as Doc } from "@/lib/types";
 import type { EnrolledCourse } from "@/lib/api";
 import { TYPE_ORDER, TYPES, courseLabel } from "./libraryModel";
 import { FolderIcon, Glyph, MENU_IN, MENU_OUT, MenuDivider, MenuScrim } from "./primitives";
+import { LibraryDocumentTourContext } from "@/components/onboarding/tour/tourNavigation";
 import { cn } from "@/lib/cn";
 
 /** Where the dialog sits, in the scroll section's own coordinates. */
@@ -42,7 +43,7 @@ export interface MenuPosition {
  * button is past the half-way line — the prototype's rule, so a menu on the
  * last row opens upward instead of off the bottom.
  */
-export function menuPositionFor(button: HTMLElement, section: HTMLElement): MenuPosition {
+export function menuPositionFor(button: HTMLElement, section: HTMLElement, fitViewport = false): MenuPosition {
   const sr = section.getBoundingClientRect();
   // The section may be transform-scaled by a parent; divide it back out.
   const k = sr.width / section.offsetWidth || 1;
@@ -52,6 +53,14 @@ export function menuPositionFor(button: HTMLElement, section: HTMLElement): Menu
   const bottomEdge = (b.top - sr.top) / k - 6;
   const right = Math.max(0, (sr.right - b.right) / k);
   const up = top > height * 0.5;
+  if (fitViewport) {
+    const below = (window.innerHeight - b.bottom) / k - 18;
+    const above = b.top / k - 14;
+    if (below >= 480 || below >= above) {
+      return { top: `${top}px`, bottom: "auto", right: `${right}px`, maxHeight: `${Math.max(0, below)}px`, origin: "top right" };
+    }
+    return { top: "auto", bottom: `${height - bottomEdge}px`, right: `${right}px`, maxHeight: `${Math.max(0, above)}px`, origin: "bottom right" };
+  }
   return up
     ? {
       top: "auto",
@@ -87,6 +96,7 @@ export interface DocMenuProps {
   onScan: () => void;
   scanState: "idle" | "scanning" | "done";
   onTrash: () => void;
+  readOnly?: boolean;
 }
 
 /**
@@ -134,6 +144,7 @@ export function DocMenu(props: DocMenuProps) {
     onMoveCourse, onMoveFolder, onType, onScan, scanState, onTrash,
   } = props;
 
+  const practice = React.useContext(LibraryDocumentTourContext);
   const anim = closing ? MENU_OUT : MENU_IN;
   // A folder lives inside a course, so only this document's course offers any.
   const ownFolders = folders.filter(f => (f.course_id || null) === (doc.course_id || null));
@@ -180,14 +191,14 @@ export function DocMenu(props: DocMenuProps) {
 
   return (
     <>
-      <MenuScrim onClick={onClose} />
+      {!practice && <MenuScrim onClick={onClose} />}
       <div
         role="dialog"
         aria-label="Document details"
         data-testid="library-doc-menu"
         className="absolute z-31 w-60 bg-bg-panel border border-[rgba(42,39,31,0.14)] rounded-[12px] [box-shadow:0_14px_36px_rgba(25,37,11,0.16)] flex flex-col overflow-y-auto" style={{ transformOrigin: position.origin, animation: anim, right: position.right, top: position.top, bottom: position.bottom, maxHeight: position.maxHeight }}
       >
-        <div className="p-1.5 flex flex-col gap-px">
+        <fieldset disabled={props.readOnly} className="m-0 flex min-w-0 flex-col gap-px border-0 p-1.5">
           <button role="menuitem" className="sapHoverMenu flex items-center gap-2.5 py-[9px] px-2.5 border-0 rounded-[8px] [background:transparent] text-ink-800 [font-family:inherit] [font-style:inherit] [font-variant:inherit] [font-stretch:inherit] [line-height:inherit] text-base font-semibold text-left cursor-pointer" onClick={onRename}>
             Rename
           </button>
@@ -269,7 +280,8 @@ export function DocMenu(props: DocMenuProps) {
           >
             Move to Trash
           </button>
-        </div>
+        </fieldset>
+        {practice && <button type="button" className="btn btn--sm m-2 self-end" onClick={onClose}>Close</button>}
       </div>
     </>
   );

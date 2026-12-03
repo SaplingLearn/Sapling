@@ -8,7 +8,9 @@ type StepDefinition = {
   title: string;
   description: string;
   feature?: string;
+  practice?: { control?: string; details?: string };
   example?: TourExampleAsset;
+  fallback?: { target: string; title: string; description: string };
 };
 
 export type TourPage = {
@@ -47,13 +49,9 @@ export const TOUR_PAGES = [
       },
       {
         id: "library-documents", target: '[data-testid^="library-doc-"], [data-testid="library-course-switcher"]',
+        practice: { control: '[aria-haspopup="dialog"]', details: '[data-testid="library-doc-menu"]' },
         title: "Work with a document",
-        description: "Once you upload a document, open its menu to see the summary and key concepts. The example shows what that looks like before you add your first file.",
-        example: {
-          kind: "animation", src: "/tour/library-document.webp", poster: "/tour/library-document-poster.webp",
-          width: 528, height: 476,
-          description: "A sample Library document menu showing lecture notes with a summary and key concepts.",
-        },
+        description: "Open the document’s three-dot menu to see its summary and key concepts. If your Library is empty, try the sample document.",
       },
       {
         id: "library-guides", target: '[data-testid="library-guides"]', feature: "hide_study",
@@ -68,13 +66,20 @@ export const TOUR_PAGES = [
     steps: [
       {
         id: "calendar-views", target: '[data-testid="calendar-view"]',
+        practice: {},
         title: "Choose a calendar view",
-        description: "Use Agenda for a list of upcoming work, or switch to Day, Week, or Month. Use the arrows to move through dates and Today to jump back.",
+        description: "Use Agenda for upcoming work, or switch to Week, Month, or Semester. Use the arrows to move through dates and Today to jump back.",
       },
       {
         id: "calendar-courses", target: '[data-testid="calendar-courses"]',
+        practice: { details: '[data-testid="calendar-courses-menu"]' },
         title: "Filter by course",
         description: "Use the course menu to show the classes you want to plan for. Choose all courses to see your deadlines together again.",
+        fallback: {
+          target: '[data-testid="calendar-empty"]',
+          title: "Course filters appear when you have calendar items",
+          description: "Add an event or import a syllabus to get started. Once Calendar has items, you can filter them by course.",
+        },
       },
       {
         id: "calendar-import", target: '[data-testid="calendar-import-syllabus"]',
@@ -82,9 +87,15 @@ export const TOUR_PAGES = [
         description: "Import a syllabus to bring its assignment and exam dates into Calendar. Review the dates against your syllabus after importing.",
       },
       {
-        id: "calendar-events", target: '[data-testid^="calendar-item-"], [data-testid="calendar-empty"]',
+        id: "calendar-events", target: '[data-testid^="calendar-item-"], [data-testid^="calendar-pill-"], [data-testid^="calendar-mark-"]',
+        practice: { control: "button", details: '[data-testid="calendar-popover"], [data-testid^="calendar-expanded-"]' },
+        fallback: {
+          target: '[data-testid="calendar-empty"]',
+          title: "Open assignments and events",
+          description: "Once you have Calendar items, select one to see its date, course, and notes.",
+        },
         title: "Open an assignment or event",
-        description: "Once you add a date or import a syllabus, select an item to see its details. You can edit items in place and open related study tools when available.",
+        description: "Select an item to see its date, course, and notes. Try a sample if one is shown. Your own items can also be edited here.",
       },
       {
         id: "calendar-more", target: '[data-testid="calendar-more"]',

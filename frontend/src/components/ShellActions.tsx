@@ -6,9 +6,6 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Icon } from "./Icon";
 import { ReportIssueFlow } from "./ReportIssueFlow";
-import { useFlagMap } from "@/context/FlagsContext";
-import { useUser } from "@/context/UserContext";
-import { PRODUCT_TOUR_FLAG, saveTour } from "./onboarding/tour/productTour";
 import { Tooltip } from "./ui/Tooltip";
 
 /** `showSettings={false}` drops the gear: in the sidebar layout Settings
@@ -21,8 +18,6 @@ export function ShellActions({
 }: { showSettings?: boolean; tooltipPlacement?: "top" | "bottom" } = {}) {
   const [reportOpen, setReportOpen] = useState(false);
   const pathname = usePathname();
-  const { flags, ready } = useFlagMap();
-  const { userId } = useUser();
 
   return (
     <>
@@ -32,14 +27,6 @@ export function ShellActions({
             <Link href="/settings" className="shell-action" aria-label="Settings" aria-current={pathname?.startsWith("/settings") ? "page" : undefined}>
               <Icon name="setting" size={16} />
             </Link>
-          </Tooltip>
-        )}
-        {ready && userId && flags[PRODUCT_TOUR_FLAG] === "on" && (flags.hide_library !== "on" || flags.hide_calendar !== "on") && (
-          <Tooltip content="Take the tour" placement={tooltipPlacement}>
-            <button type="button" className="shell-action" aria-label="Take the tour" data-testid="product-tour-replay"
-              onClick={() => saveTour(userId, { step: "intro" })}>
-              <Icon name="book" size={16} />
-            </button>
           </Tooltip>
         )}
         <Tooltip content="Report" placement={tooltipPlacement}>

@@ -111,7 +111,7 @@ renders the element.
 | Flashcards | `flashcards` (+ the shared `back-link`) | `frontend/src/components/screens/Flashcards.tsx` (the `/flashcards` page frame and header), `frontend/src/components/flashcards/home/*.tsx` (the home: hero figures, deck grid, mix bar; and the set builder: concept map, tray) and `frontend/src/components/flashcards/review/Review.tsx` (the flip-card review). The header's way back is `frontend/src/components/BackLink.tsx`, shared with the Quiz and Study Guide headers — added with #870 |
 | Achievements | `achievements` (see note below) | `frontend/src/components/screens/Achievements.tsx` (tab bar, showcase) + `frontend/src/components/screens/achievements/HeroCard.tsx` (level/XP hero) + `LeaderboardTab.tsx` + `ActivityTab.tsx` — the `/achievements` screen added across Tasks 13–14, testids added with the Task 17 E2E journey |
 | Crisis support | `crisis-support` | `frontend/src/components/safety/CrisisSupportCard.tsx` (the card shown instead of an AI result when the crisis screen fired, inline in a conversation or in its dialog — docs/safety/crisis-support.md) |
-| Product tour | `product-tour` | `components/onboarding/tour/TourPopup.tsx`, `TourIntro.tsx`, `ShellActions.tsx` |
+| Product tour | `product-tour` | `components/onboarding/tour/TourPopup.tsx`, `TourIntro.tsx`, `TourReplaySetting.tsx` |
 
 Two surfaces do **not** carry their testids in the screen file named by the
 route:
@@ -1117,7 +1117,7 @@ The `product-tour-*` prefix covers the first-login walkthrough. Use
 Use `product-tour-back`, `product-tour-next`,
 `product-tour-finish`, `product-tour-skip`, and
 `product-tour-navigation-target` during the walkthrough.
-`product-tour-replay` opens the introduction from Support.
+`product-tour-replay` opens the introduction from Settings → Preferences.
 
 ### Adding a surface
 

@@ -23,6 +23,7 @@ export interface LibraryBodyProps {
   showCourse: boolean;
 
   documents: Doc[];
+  sampleVisible?: boolean;
   folders: DocFolder[];
   /** Per-row props, already wired by the parent. */
   rowProps: (doc: Doc, index: number) => Omit<DocRowProps, "columns" | "showCourse">;
@@ -95,9 +96,9 @@ const SLIDE_EASE = "cubic-bezier(0.2, 0.7, 0.2, 1)";
  * old one is still leaving, rather than appearing into the gap the old one
  * left behind.
  */
-const slide = (view: "list" | "panel", dir: "in" | "out"): React.CSSProperties => ({
+const slide = (view: "list" | "panel", dir: "in" | "out", sampleVisible?: boolean): React.CSSProperties => ({
   gridArea: "1 / 1",
-  animation: `sapView${dir === "in" ? "In" : "Out"}`
+  animation: sampleVisible ? "none" : `sapView${dir === "in" ? "In" : "Out"}`
     + `${view === "panel" ? "Right" : "Left"} ${SLIDE_MS}ms ${SLIDE_EASE} both`,
   // The travel would otherwise widen the page mid-flight.
   overflowX: "clip",
@@ -125,7 +126,7 @@ function useLeavingView(view: "list" | "panel"): "list" | "panel" | null {
 
 export function LibraryBody(props: LibraryBodyProps) {
   const {
-    view, columns, showCourse, documents, folders, rowProps, folderProps,
+    view, columns, showCourse, documents, folders, sampleVisible, rowProps, folderProps,
     allChecked, onToggleAll, loadError, hasDocuments, onRetry,
     empty, emptyTitle, emptyBody, hasQuery,
     scoped, onClearSearch, onSearchAll,
@@ -136,7 +137,7 @@ export function LibraryBody(props: LibraryBodyProps) {
 
   const renderView = (which: "list" | "panel", dir: "in" | "out") =>
     which === "list" ? (
-      <div key={`list-${dir}`} style={slide("list", dir)} aria-hidden={dir === "out"}>
+      <div key={`list-${dir}`} style={slide("list", dir, sampleVisible)} aria-hidden={dir === "out"}>
         <ListHeader
           columns={columns}
           showCourse={showCourse}
@@ -158,7 +159,7 @@ export function LibraryBody(props: LibraryBodyProps) {
     ) : (
       <div
         key={`panel-${dir}`}
-        className="pt-4 grid grid-cols-[repeat(auto-fill,_minmax(250px,_1fr))] gap-6" style={{ ...slide("panel", dir) }}
+        className="pt-4 grid grid-cols-[repeat(auto-fill,_minmax(250px,_1fr))] gap-6" style={{ ...slide("panel", dir, sampleVisible) }}
         aria-hidden={dir === "out"}
       >
         {folders.map((f, i) => <FolderCard key={f.id} {...folderProps(f.id, i)} />)}
@@ -170,6 +171,7 @@ export function LibraryBody(props: LibraryBodyProps) {
 
   return (
     <div
+      style={sampleVisible ? { animation: "none" } : undefined}
       className="overflow-x-hidden pt-1.5 pr-1.5 pb-24 pl-0 [animation:sapFadeIn_260ms_cubic-bezier(0.2,_0.7,_0.2,_1)_900ms_both]"
     >
       {loadError && <LoadError hasDocuments={hasDocuments} onRetry={onRetry} />}

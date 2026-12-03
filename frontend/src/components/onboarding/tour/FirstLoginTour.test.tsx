@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 
-import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FirstLoginTour } from "./FirstLoginTour";
+import { TourReplaySetting } from "./TourReplaySetting";
 import { parseTour, queueProductTour, readTour, saveTour } from "./productTour";
 
 const state = vi.hoisted(() => ({
@@ -28,21 +29,43 @@ vi.mock("@/context/FlagsContext", () => ({
 
 vi.mock("@/lib/api", () => ({ getCourses: async () => ({ courses: [{ course_code: "CS101" }] }) }));
 
-function view() {
+function visibleTarget(element: HTMLElement | null, width = 96) {
+  if (!element) return;
+  const rect = new DOMRect(12, 12, width, 36);
+  element.getBoundingClientRect = () => rect;
+  element.getClientRects = () => Object.assign([rect], { item: (index: number) => index === 0 ? rect : null });
+  element.scrollIntoView = vi.fn();
+}
+
+const pageAction = vi.fn();
+const documentAction = vi.fn();
+
+function view(calendarTarget?: "empty" | "courses" | "view" | "item-sample", sampleOpen = false) {
   return (
     <FirstLoginTour>
-      <nav><a href="/calendar" ref={element => {
-        if (!element) return;
-        const rect = new DOMRect(12, 12, 96, 36);
-        element.getBoundingClientRect = () => rect;
-        element.getClientRects = () => Object.assign([rect], { item: (index: number) => index === 0 ? rect : null });
-      }}>Calendar</a></nav>
-      <main id="main-content"><button type="button">Page action</button></main>
+      <nav><a href="/calendar" ref={visibleTarget}>Calendar</a></nav>
+      <main id="main-content">
+        <section>
+          {calendarTarget && (
+            <div data-testid={`calendar-${calendarTarget}`} style={{ borderRadius: "999px" }} ref={element => visibleTarget(element, 280)}>
+              {calendarTarget === "item-sample" && <button ref={visibleTarget}>Sample reading</button>}
+            </div>
+          )}
+          {state.path === "/library" && <div data-testid="library-doc-tour-sample" ref={element => visibleTarget(element, 280)}>
+            <button type="button" aria-haspopup="dialog" ref={visibleTarget} onClick={documentAction}>Document menu</button>
+          </div>}
+          {sampleOpen && <div data-testid="library-doc-menu" ref={visibleTarget}>Sample details</div>}
+          <button type="button" onClick={pageAction}>Page action</button>
+          {state.path === "/settings" && <TourReplaySetting />}
+        </section>
+      </main>
     </FirstLoginTour>
   );
 }
 
 beforeEach(() => {
+  pageAction.mockClear();
+  documentAction.mockClear();
   state.path = "/dashboard";
   state.userId = "u1";
   state.onboarded = true;
@@ -104,6 +127,63 @@ describe("first login product tour", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
+  it("unlocks only the featured Library control and keeps the coach beside its details", async () => {
+    state.path = "/library";
+    saveTour("u1", { step: "library-documents", returnTo: "/library" });
+    const result = render(view());
+    expect((await screen.findByRole("dialog")).getAttribute("aria-modal")).toBe("false");
+    expect(document.getElementById("main-content")?.parentElement?.hasAttribute("inert")).toBe(false);
+    const pageButton = screen.getByText("Page action");
+    expect(pageButton.closest("[inert]")).toBeTruthy();
+    fireEvent.click(pageButton);
+    expect(pageAction).not.toHaveBeenCalled();
+    const opener = screen.getByRole("button", { name: "Document menu" });
+    expect(opener.closest("[inert]")).toBeNull();
+    const sampleSpotlight = await screen.findByTestId("product-tour-spotlight");
+    expect(sampleSpotlight.getAttribute("width")).toBe("288");
+    expect(sampleSpotlight.getAttribute("rx")).toBe("4");
+    expect(screen.getByTestId("product-tour-action-cue").getAttribute("width")).toBe("100");
+    expect(screen.getByTestId("product-tour-action-cue").hasAttribute("stroke-dasharray")).toBe(false);
+    fireEvent.click(opener);
+    expect(documentAction).toHaveBeenCalledOnce();
+    result.rerender(view(undefined, true));
+    expect(screen.getByText("Sample details")).toBeVisible();
+    const coach = screen.getByRole("dialog", { name: "Work with a document" });
+    expect(coach).toBeVisible();
+    const spotlight = await screen.findByTestId("product-tour-spotlight");
+    await waitFor(() => expect(spotlight.getAttribute("width")).toBe("104"));
+    expect(spotlight.getAttribute("height")).toBe("44");
+    expect(screen.getByTestId("product-tour-retained-cutout").getAttribute("width")).toBe("288");
+    expect(screen.getAllByTestId("product-tour-spotlight")).toHaveLength(1);
+    expect(screen.queryByTestId("product-tour-action-cue")).toBeNull();
+    fireEvent.click(within(coach).getByRole("button", { name: "Next" }));
+    expect(document.getElementById("main-content")?.parentElement?.hasAttribute("inert")).toBe(true);
+  });
+
+  it.each([
+    ["calendar-views", "view", false],
+    ["calendar-events", "item-sample", true],
+  ] as const)("frames the whole Calendar target as a rectangle on %s", async (step, target, hasCue) => {
+    state.path = "/calendar";
+    saveTour("u1", { step, returnTo: "/calendar" });
+    render(view(target));
+    const frame = await screen.findByTestId("product-tour-spotlight");
+    expect(frame.getAttribute("rx")).toBe("4");
+    expect(frame.getAttribute("width")).toBe("288");
+    expect(Boolean(screen.queryByTestId("product-tour-action-cue"))).toBe(hasCue);
+  });
+
+  it("explains the missing course filter on an empty Calendar and updates when it appears", async () => {
+    state.path = "/calendar";
+    saveTour("u1", { step: "calendar-courses", returnTo: "/calendar" });
+    const result = render(view("empty"));
+    await screen.findByRole("heading", { name: "Course filters appear when you have calendar items" });
+    result.rerender(view("courses"));
+    await screen.findByRole("heading", { name: "Filter by course" });
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    expect(screen.getByRole("heading", { name: "Import syllabus dates" })).toBeTruthy();
+  });
+
   it("moves between Library and Calendar, then returns to the onboarding destination", async () => {
     state.path = "/library";
     saveTour("u1", { step: "library-guides", returnTo: "/gradebook" });
@@ -157,6 +237,17 @@ describe("first login product tour", () => {
     fireEvent.click(screen.getByRole("button", { name: "Skip for now" }));
     expect(state.replace).not.toHaveBeenCalled();
     expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("reopens a completed tour from Settings", async () => {
+    state.path = "/settings";
+    saveTour("u1", { step: "done" });
+    render(view());
+    fireEvent.click(screen.getByRole("button", { name: "Replay tour" }));
+    const dialog = await screen.findByRole("dialog", { name: "Welcome to Sapling, Ada" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Skip for now" }));
+    expect(state.replace).not.toHaveBeenCalled();
+    expect(parseTour(readTour("u1"))?.step).toBe("done");
   });
 
   it("leaves Gradebook usable for Gradescope and allows an explicit replay there", async () => {

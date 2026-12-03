@@ -13,6 +13,8 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { CalendarTourContext } from "@/components/onboarding/tour/tourNavigation";
+
 const { flags, api } = vi.hoisted(() => ({
   flags: {} as Record<string, string>,
   api: {
@@ -62,14 +64,15 @@ const ASSIGNMENTS = [
   a("prac", "Lab practical", "2026-04-01", "ma", "exam"),
 ];
 
-function renderCalendar(over: Partial<CalendarV2Props> = {}) {
+function renderCalendar(over: Partial<CalendarV2Props> = {}, tour = false) {
   const props: CalendarV2Props = {
     assignments: ASSIGNMENTS, courses: COURSES, now: NOW, googleConnected: false, importingGoogle: false, disconnectArmed: false,
     onImportSyllabus: vi.fn(), onConnectGoogle: vi.fn(), onSyncGoogle: vi.fn(), onViewGoogleEvents: vi.fn(),
     onDisconnectGoogle: vi.fn(), onExportCsv: vi.fn(), onReload: vi.fn(), ...over,
   };
-  render(<CalendarV2 {...props} />);
-  return props;
+  const calendar = (active: boolean) => <CalendarTourContext.Provider value={active}><CalendarV2 {...props} /></CalendarTourContext.Provider>;
+  const result = render(calendar(tour));
+  return { ...props, endTour: () => result.rerender(calendar(false)) };
 }
 
 beforeEach(() => {
@@ -680,4 +683,19 @@ it("nothing on it: the empty state's import, add and Google", () => {
   expect(props.onConnectGoogle).toHaveBeenCalled();
   fireEvent.click(screen.getByTestId("calendar-empty-add"));
   expect(screen.getByTestId("calendar-panel")).toBeTruthy();
+});
+
+it("opens an empty Calendar's temporary items with the normal agenda details", async () => {
+  const { endTour } = renderCalendar({ assignments: [], googleConnected: true }, true);
+  const reading = screen.getByTestId("calendar-item-tour-sample-reading");
+  expect(screen.getByTestId("calendar-item-tour-sample-quiz")).toBeTruthy();
+  expect(screen.getByTestId("calendar-courses")).toBeTruthy();
+  fireEvent.click(within(reading).getByRole("button"));
+  expect(await screen.findByText("Read chapter 3 and bring one question about cell membranes.")).toBeTruthy();
+  expect(screen.queryByTestId("calendar-card-edit")).toBeNull();
+  expect(screen.queryByTestId("calendar-card-google")).toBeNull();
+  expect(api.getTopicChecklist).not.toHaveBeenCalled();
+  endTour();
+  expect(screen.queryByTestId("calendar-item-tour-sample-reading")).toBeNull();
+  expect(screen.getByTestId("calendar-empty")).toBeTruthy();
 });

@@ -129,6 +129,7 @@ export function FolderRow(props: FolderRowProps) {
 
 export interface DocRowProps {
   view: RowView;
+  readOnly?: boolean;
   doc: Doc;
   columns: string;
   showCourse: boolean;
@@ -166,7 +167,7 @@ export function DocRow(props: DocRowProps) {
       aria-selected={selected}
       data-on={selected ? "1" : "0"}
       className={cn("sapRow", "grid gap-3 min-w-0 items-center py-3 px-3.5 rounded-[12px] cursor-pointer", selected ? "[background:#EDE9E0]" : "[background:transparent]", dimmed ? "opacity-45" : "opacity-100")}
-      draggable
+      draggable={!props.readOnly}
       onDragStart={onDragStart}
       onDragEnd={onDragEnd}
       onClick={onSelect}
@@ -174,12 +175,12 @@ export function DocRow(props: DocRowProps) {
       onKeyDown={e => { if (e.key === "Enter") onOpen(); }}
       style={{ animation: view.anim, animationDelay: view.delay, gridTemplateColumns: columns }}
     >
-      <CheckBox
+      {props.readOnly ? <span aria-hidden="true" /> : <CheckBox
         checked={checked}
         onClick={onCheck}
         label={checked ? `Deselect ${view.name.a}${view.name.m}${view.name.b}`
                        : `Select ${view.name.a}${view.name.m}${view.name.b}`}
-      />
+      />}
 
       <div className="flex items-center gap-3.5 min-w-0">
         <span

@@ -2,6 +2,7 @@
 import { PanelModal } from "@/components/ui/PanelModal";
 import { Toggle } from "@/components/ui/Toggle";
 import React from "react";
+import { TourReplaySetting } from "../onboarding/tour/TourReplaySetting";
 import Link from "next/link";
 import { TopBar } from "../TopBar";
 import { FullHeightScreen } from "../FullHeightScreen";
@@ -531,6 +532,7 @@ export function Settings() {
                   options={VISIBILITIES.map(o => ({ value: o, label: sentenceCase(o) }))}
                 />
               </SettingRow>
+              <TourReplaySetting />
             </div>
           )}
 

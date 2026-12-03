@@ -51,7 +51,9 @@ vi.mock("@/lib/libraryApi", () => ({
 vi.mock("@/lib/studyGuide/api", () => ({ listGuides: vi.fn(async () => ({ guides: [] })) }));
 
 import { getCourses, getDocuments, type EnrolledCourse } from "@/lib/api";
+import { menuPositionFor } from "./DocMenu";
 import { Library } from "./Library";
+import { LibraryDocumentTourContext } from "../onboarding/tour/tourNavigation";
 import { ToastProvider } from "../ToastProvider";
 import { GLYPHS } from "./glyphs";
 import { CONTROL_H } from "./primitives";
@@ -400,4 +402,35 @@ describe("the three faces are used where the design uses them", () => {
     expect(h1).toHaveTwStyle({ fontWeight: "600" });
     expect(twStyle(h1).fontFamily).toContain("--font-serif");
   });
+});
+
+it("opens the temporary tour sample through Library's normal document details", async () => {
+  vi.mocked(getDocuments).mockResolvedValue({ documents: [] } as never);
+  const library = (practice: boolean) => (
+    <ToastProvider>
+      <LibraryDocumentTourContext.Provider value={practice}>
+        <Library />
+      </LibraryDocumentTourContext.Provider>
+    </ToastProvider>
+  );
+  const view = render(library(true));
+  const row = await screen.findByTestId("library-doc-tour-sample");
+  expect(row).toHaveStyle({ animation: "none", animationDelay: "0ms" });
+  fireEvent.click(within(row).getByRole("button", { name: "Details and actions" }));
+  const details = await screen.findByRole("dialog", { name: "Document details" });
+  expect(within(details).getByText("Chlorophyll")).toBeTruthy();
+  expect(within(details).getByRole("menuitem", { name: "Move to Trash" })).toBeDisabled();
+  view.rerender(library(false));
+  expect(screen.queryByTestId("library-doc-tour-sample")).toBeNull();
+  expect(screen.queryByRole("dialog", { name: "Document details" })).toBeNull();
+});
+
+it("uses available viewport space for a sample menu in a one-row Library", () => {
+  const section = document.createElement("section");
+  const anchor = document.createElement("button");
+  Object.defineProperty(section, "offsetHeight", { value: 240 });
+  Object.defineProperty(section, "offsetWidth", { value: 800 });
+  section.getBoundingClientRect = () => new DOMRect(0, 200, 800, 240);
+  anchor.getBoundingClientRect = () => new DOMRect(740, 270, 36, 36);
+  expect(menuPositionFor(anchor, section, true).maxHeight).toBe(`${window.innerHeight - 306 - 18}px`);
 });

@@ -23,6 +23,7 @@ import { useUser } from "@/context/UserContext";
 
 import { DocMenu, menuPositionFor } from "./DocMenu";
 import { BulkBar, BulkBarReveal, UndoToast } from "./LibraryBits";
+import { LIBRARY_TOUR_SAMPLE_ID, useLibraryTourSample } from "./tourSample";
 import { LibraryBody } from "./LibraryBody";
 import { LibraryHeader } from "./LibraryHeader";
 import { LibraryScopeBar } from "./LibraryScopeBar";
@@ -81,7 +82,7 @@ export function Library() {
       ?.querySelector<HTMLElement>('[aria-haspopup="dialog"]');
     if (!section || !button) return;
     setSelected(docId);
-    openDocMenu({ docId, position: menuPositionFor(button, section), sub: null });
+    openDocMenu({ docId, position: menuPositionFor(button, section, docId === LIBRARY_TOUR_SAMPLE_ID), sub: null });
   }, [setSelected, openDocMenu]);
 
   // Checking rows takes over from the single current row: it clears, so it
@@ -142,10 +143,10 @@ export function Library() {
     scopeCourseId: scope.scopeCourseId, trashCount: data.trash.length, go: ui.setLoc,
   }), [data.documents, courses, ui.loc, scope.scopeCourseId, data.trash.length, ui.setLoc]);
 
-  const empty = scope.rows.length + scope.folderItems.length === 0;
-  const menuDoc = ui.docMenu
-    ? scope.source.find(d => d.id === ui.docMenu!.docId)
-    : undefined;
+  const tourDocuments = useLibraryTourSample({
+    data, scope, rowProps, menuId: ui.docMenu?.docId,
+  });
+  const { menuDoc } = tourDocuments;
 
   return (
     <FullHeightScreen>
@@ -163,7 +164,7 @@ export function Library() {
         onScroll={() => { if (ui.docMenu) ui.closeAllMenus(); }}
         className="relative flex-1 min-w-0 grid grid-cols-[minmax(0,_1fr)] grid-rows-[auto_auto] [align-content:start] overflow-y-auto overflow-x-hidden pt-0 pr-16 pb-0 pl-14 box-border bg-ink-0 text-ink-800 text-[15px] leading-[1.45] [-webkit-font-smoothing:antialiased]"
       >
-        {!booted && <LibrarySkeleton view={ui.view} />}
+        {!(booted || tourDocuments.sampleVisible) && <LibrarySkeleton view={ui.view} />}
 
         {/**
           * The title, search, scope and view toggle, as one block that
@@ -280,9 +281,10 @@ export function Library() {
             view={ui.view}
             columns={scope.columns}
             showCourse={scope.showCourse}
-            documents={scope.rows}
+            documents={tourDocuments.documents}
+            sampleVisible={tourDocuments.sampleVisible}
             folders={scope.folderItems}
-            rowProps={rowProps}
+            rowProps={tourDocuments.rowProps}
             folderProps={folderProps}
             allChecked={scope.allChecked}
             onToggleAll={() => ui.setChecked(
@@ -291,7 +293,7 @@ export function Library() {
             loadError={data.loadError}
             hasDocuments={data.documents.length > 0}
             onRetry={data.retry}
-            empty={empty}
+            empty={tourDocuments.empty}
             emptyTitle={labels.emptyTitle}
             emptyBody={labels.emptyBody}
             hasQuery={ui.query.length > 0}
@@ -310,6 +312,7 @@ export function Library() {
           {ui.docMenu && menuDoc && (
             <DocMenu
               doc={menuDoc}
+              readOnly={tourDocuments.menuReadOnly}
               position={ui.docMenu.position}
               closing={ui.closing}
               courses={courses}
