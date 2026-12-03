@@ -1,0 +1,47 @@
+Phase 5, block 3, second file: the API freeze, the SSE events, the size caps. Range, 2026-12-03 17:23-17:29 UTC.
+At this point the worker was already wedged by path_ops_8mb.pdf (parser-limits.txt, A), so every upload
+below was parsed inline in the API process after the 30 s pickup grace.
+
+== G. AUD-P5-10 + AUD-P5-08: one request, and the API stops answering (~/aud/p5/freeze.py) ==
+before: GET /api/health -> 200 in 0.04s; api pid 50143, rss 446 MB
+POST /api/extract/pdf as sec-user-outsider: spin_path_2mb.pdf, 6,716 bytes, no text layer,
+     one Flate stream that inflates to 2 MiB
+  t+ 3s GET /api/health -> ReadTimeout after 5.0s; api cpu over 1 s: 100 ticks of 100
+  t+10s GET /api/health -> ReadTimeout after 5.0s; api cpu over 1 s: 101 ticks of 100
+  t+20s GET /api/health -> ReadTimeout after 5.0s; api cpu over 1 s: 109 ticks of 100
+  t+35s GET /api/health -> ReadTimeout after 5.0s; api cpu over 1 s: 103 ticks of 100
+the request: ReadTimeout (client gave up) after 40.0s
+10 s after the client disconnected: GET /api/health -> ReadTimeout after 5.0s; api pid same, rss 419 MB
+api cpu over 1 s: 104 ticks of 100
+-> the process was still spinning and answering nothing when the range was torn down two minutes later.
+   The range was then restarted (make sec-down; make sec-up).
+
+The file (also what backend/tests/test_aud1203_p5_uploads.py builds):
+  one page, /Contents = one FlateDecode stream of b"0 0 m 600 700 l 10 700 l 600 10 l S\n" repeated to 2 MiB,
+  written the usual way: "stream\n" + zlib data + "\nendstream". No font use, so pypdf finds no text and
+  the route falls through to extract_text_from_pdf_ocr -> check_pdf_streams.
+
+The hermetic tests on the range's Python 3.13.11 (env -i, dummy keys, no SAPLING_MODEL_MODE):
+  pytest tests/test_aud1203_p5_uploads.py -k "p5_10 or p5_09 or p5_07"  ->  4 passed, 6 xfailed
+  --runxfail -k preflight_returns  ->  Failed: check_pdf_streams was still running after 8 s
+On the laptop's Python 3.14.10 the same test passes (its xfail is conditional on the runtime's behaviour);
+the fake-decompressor test xfails on both.
+
+== H. the SSE route (POST /api/documents/upload, as sec-user-optout), events in order ==
+ok.docx            200, 30.4 s  ... {"type":"progress","step":"graph_updated","message":"Merged 2 concept(s)."}
+                                    {"type":"result","step":"finalize","message":"Processing complete.",...}
+                                    {"type":"status","step":"done","message":"Saved.","data":{"document_id":...}}
+                   document_uploads done; job queued attempts 0 (worker wedged); documents.index_status pending
+markup_600k.docx   200, 30.2 s      {"type":"progress","step":"extracting_text","message":"Extracting text from document..."}
+                                    {"type":"error","step":"failed","message":"Could not read this document. Please try a different file."}
+                                    {"type":"status","step":"done","message":"Failed.","data":null}
+                   document_uploads failed extract_failed
+image_50000px.pdf  200, 30.2 s      the same three events; document_uploads failed extract_failed
+API peak RSS 445 MB; API pid same.
+
+== I. just over the caps (POST /api/documents/upload/sync, ~/aud/p5/overcap.py) ==
+100 MB + 1 byte, Content-Length   400 "File exceeds the 100 MB limit. Please upload a smaller file."  0.8 s  api rss 428 -> 470 MB
+100 MB + 1 byte, chunked          400 the same                                                        0.3 s  api rss 446 -> 471 MB
+121 MB, Content-Length            413 "Request body too large. Maximum size is 120 MB."               0.1 s  api rss 446 -> 446 MB
+121 MB, chunked                   413 the same                                                        0.3 s  api rss 446 -> 446 MB
+(the 100 MB answer is 400 where the other upload routes answer 413; cosmetic)

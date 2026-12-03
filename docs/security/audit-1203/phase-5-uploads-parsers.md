@@ -241,6 +241,184 @@ differential lands on the same origin with the same headers. Serving inert
 bytes alone is enough for script, but leaves the filter claiming a property
 it does not have. Rasterise if nobody needs vector icons.
 
+## 3. Parser limits
+
+Captures: `evidence/phase-5/parser-limits.txt` (every number below) and
+`parser-limits-2.txt` (the API freeze). Generator:
+`evidence/phase-5/gen/gen_parser_cases.py`. Each file was first run through
+`extract_text_from_file` in a throwaway child capped at 3 GiB and 90 s, and
+only then sent to the real worker, mildest first, with the worker, its
+children, the API and the cgroup sampled four times a second.
+
+What the range could and could not exercise: Docling is not installed and
+there is no `tesseract` binary, so **no OCR engine ran**. A PDF with no text
+layer goes through the pre-flight and the sandboxed pdfium render and then
+fails for want of an engine. GOT-OCR and vision OCR are off. Everything before
+the engine (the route's sniff, `archive_limits`, `pdf_safety`, `pdf_sandbox`,
+pypdf, mammoth, the job queue) is the real code.
+
+### The table
+
+`POST /api/documents/upload/sync`, an enrolled student, one worker. "Clean"
+means: worker pid unchanged, API pid unchanged, no `pdf_sandbox` process left,
+`document_uploads.stage=failed` with `error_code=extract_failed`, the
+`document.process` job `succeeded` on attempt 1 of 5 (a refused file is an
+answer, not a job failure, so nothing is retried), and the next upload works.
+
+| Case | On disk | HTTP | Wall | Worker peak RSS (idle 200 MB) | End state |
+|---|---|---|---|---|---|
+| ordinary DOCX / PDF | < 1 KB | 200 | 1.1 s | 200 MB | saved |
+| 0-byte `.pdf`; a DOCX named `.pdf` | 0 / 900 B | 400 | 0.0 s | n/a | refused by the route, no row, no job |
+| 100 MB + 1 byte (with a length, and chunked) | 100 MB | 400 | 0.8 s | API +42 MB | refused while reading |
+| 121 MB | 121 MB | 413 | 0.1 s | API +0 | refused by the body limit |
+| zip bomb as DOCX, one part inflating to 250 MB | 256 KB | 422 | 1.2 s | 202 MB | clean |
+| 190 MB under `word/media/` | 195 KB | 200 | 1.1 s | 204 MB | saved; the part is never inflated |
+| 10,001 zip entries | 1.1 MB | 422 | 1.2 s | 205 MB | clean |
+| 600,000 XML tags in `word/document.xml` | 6 KB | 422 | 1.1 s | 207 MB | clean |
+| billion laughs | 1 KB | 422 | 1.0 s | 207 MB | clean (DTD refused) |
+| XXE to `/etc/passwd`; XXE to a listener on 127.0.0.1:5998 | 1 KB | 422 | 1.1 s | 207 MB | clean; the listener saw nothing |
+| XML nested 200,000 deep | 4 KB | 422 | 2.1 s | 276 MB | clean (`RecursionError`, caught) |
+| archive inside the archive | 1.5 KB | 200 | 1.1 s | 276 MB | saved; the inner zip is never opened |
+| encrypted PDF | 1 KB | 422 | 1.1 s | 277 MB, child 23 MB | clean |
+| PDF image declaring 50,000 x 50,000 px | 828 B | 422 | 1.1 s | 277 MB | clean (pre-flight) |
+| PDF image declaring 15,000 x 15,000 px | 828 B | 422 | 2.1 s | 277 MB, child 37 MB | clean (no OCR engine to go further) |
+| content stream inflating to 300 MB | 306 KB | 422 | 2.2 s | 343 MB | clean (pre-flight, 256 MB cap) |
+| 200 x 200 inch MediaBox | 613 B | 422 | 2.1 s | 428 MB, child 174 MB | clean |
+| page tree that points at itself, `/Count` 1,000,000 | 690 B | 422 | 1.1 s | 297 MB, child 36 MB | clean |
+| 200,000 pages | 1.2 MB | 422 | 2.2 s | 306 MB | clean |
+| array nested 100,000 deep | 200 KB | 422 | 1.1 s | 306 MB | clean |
+| object stream with a giant `/N`; `/Prev` loop in the xref | < 1 KB | 200 | 1.1 s | 306 MB | saved |
+| **DOCX whose main part is `word/media/document.xml`, 1.2 M tags** | **12 KB** | 200 | **25 s** | **1,267 MB** | saved. AUD-P5-07 |
+| the same with a DTD and an external entity | 1.3 KB | 200 | 1.1 s | 207 MB | saved; expat did not resolve the entity, the listener saw nothing |
+| the same with billion laughs | 1.3 KB | 422 | 4.1 s | 219 MB | clean (expat's own amplification limit, not ours) |
+| **PDF, 16 MB of text operators in one stream** | **57 KB** | 502 | **76 s** | n/a | the worker did nothing else for 75.7 s. AUD-P5-09 |
+| **PDF, no text, one Flate stream inflating past 1 MiB** | **25 KB** (7 KB is enough) | client timeout | **never** | 471 MB | `stage=extracting`, job `running` attempt 1, worker at 100% CPU for good. AUD-P5-10 |
+
+### What held
+
+- **Size caps** are enforced before or while reading, with a length and
+  chunked. A 100 MB body cost the API 42 MB.
+- **The route's sniff** refuses an empty file and an extension/magic mismatch
+  before a row or a job exists.
+- **`archive_limits`** stopped the zip bomb, the entry count, the markup count
+  and every DTD in the parts it looks at, each in about a second with no
+  memory growth.
+- **XXE is not reachable**, even where a DTD gets through (AUD-P5-07): mammoth
+  parses with `xml.dom.minidom`, which does not load external entities, and
+  python-pptx sets `resolve_entities=False`. No request reached the listener,
+  no file content came back.
+- **`pdf_safety`'s declared-pixel and 256 MB stream caps** worked.
+- **`pdf_sandbox`** does what it says. Run on its own with the same files: a
+  page that renders for longer than the timeout is refused at 60.1 s (3.1 s
+  with the timeout set to 3) and the pdfium child is gone afterwards; a page
+  that needs more than the address-space cap ends the child (exit 127) in
+  0.7 s; no process is left behind. The worker never got that far with a slow
+  page of mine, because of AUD-P5-10 (below), so this is the module under its
+  own entry point, not through a job.
+- **Failures are clean.** Twenty refused files left twenty `failed` rows with
+  a fixed error code, no retries, no orphan, and the next upload worked.
+- Flashcard import: the `.apkg` SQLite hardening held (a recursive view named
+  `notes` is refused, the 100 MB inflate bound applies, a slow view is never
+  queried), the XLSX path shares the Office pre-flight, and the Quizlet URL
+  fetch refused all ten non-Quizlet forms (loopback, `@`, port, suffix host,
+  `file://`, metadata address, mapped IPv6, decimal, backslash) without a
+  request leaving. Syllabus extract and OCR extract refuse the same
+  mismatches. Résumés are stored and never parsed.
+
+### What did not hold
+
+Four things, all the same shape: a parser that runs **in the worker or API
+process itself, with no deadline and no memory cap**, reached by a file a few
+kilobytes long. The sandbox and its limits exist only for the pdfium render.
+
+1. **The PDF pre-flight never returns (AUD-P5-10).** `pdf_safety._flate`
+   (`pdf_safety.py:237-250`) leaves its loop only when the decompressor's
+   `unconsumed_tail` is empty. On CPython 3.13 (the Dockerfile's, CI's and the
+   range's Python) a decompressor that was limited by `max_length` once and
+   then reaches the end of the zlib data keeps reporting the bytes after it
+   as `unconsumed_tail`, returning nothing, for ever. Every PDF has an
+   end-of-line between a stream's data and `endstream`. So **any Flate stream
+   that inflates past 1 MiB hangs `check_pdf_streams`**, the function that was
+   added to stop bombs. It runs for a PDF with no text layer (the OCR path).
+   Python 3.14 does not behave this way, which is why a developer laptop on
+   3.14 never sees it.
+   - Through an upload, the worker spun at 100% CPU with the job `running`
+     until I restarted the range. The runner cannot cancel a handler
+     (`worker/runner.py`: "a hung handler holds its worker"), and production
+     runs one worker replica. The heartbeat gives up after an hour and the job
+     is offered again, to a worker that is still inside the loop.
+   - Every later upload by anyone then waits 30 s and is parsed inside the
+     API process. Sent again at that point, the same file spins a thread of
+     the API for good.
+   - Through `POST /api/extract/pdf` it runs **on the event loop** (item 2):
+     one 7 KB request and the API answers nothing more. See the capture at
+     the end of this section.
+   - This is not only an attack. A scan saved with Flate-compressed images
+     (many PNG-to-PDF tools) and no text layer is the same input.
+2. **`/api/extract/pdf` and `/api/extract/image` parse on the event loop
+   (AUD-P5-08).** `routes/extract.py:101-180` are `async def` handlers that
+   call pypdf and the OCR chain directly. A 15 KB PDF held the whole API for
+   6.7 s (`GET /api/health` from another client: 44 ms before, 6.7 s during).
+   The 57 KB file is 74 s; item 1 is for ever. Any approved account; the
+   limiter is 10 a minute, where one is enough. Production runs one uvicorn
+   process on one replica.
+3. **pypdf's text walk has no bound (AUD-P5-09).**
+   `extract_text_from_pdf_native` (`extraction_service.py:197-203`) runs
+   first, in process, for up to 50 pages, before any pre-flight. Cost grows
+   faster than the size: 1 MB of operators 0.9 s, 4 MB 6 s, 16 MB 74 s. Fifty
+   pages can share one stream (a 15 KB file was still running at the 90 s
+   cap; by the single-page figure it is five minutes), and a 228 KB file
+   holds 64 MB. Mammoth has the same gap for one large text node: a 62 KB
+   DOCX under every `archive_limits` cap was still inside expat at 90 s.
+4. **The Office pre-flight does not look at the part that gets parsed
+   (AUD-P5-07).** `check_office_xml` skips `media/` and `.svg` parts
+   (`archive_limits.py`, `_MEDIA_PART`); mammoth parses whichever part
+   `_rels/.rels` names. Memory is linear, about 1 GB and 20 s per 1.2 M tags,
+   10 KB of file per gigabyte: 12 KB took the worker to 1,267 MB, 22 KB took
+   the capped child to 2.3 GB. I stopped there (8 GiB sandbox); a 100 KB file
+   is past any container we run.
+
+### The inline fallback: can a student make the API process do the parsing?
+
+Yes, two ways, both by design and both worth knowing with the four above.
+
+- **Hold the worker.** With one student's 57 KB PDF in the worker, the next
+  upload (another student's) sat `queued` for 30 s
+  (`PICKUP_GRACE_SECONDS`), went `inline`, and was parsed in an API thread.
+  The worker's stale job for it then ended in 2 ms.
+- **Send more than 20 MB** (`QUEUED_UPLOAD_MAX_BYTES`): never queued.
+
+Inline parsing runs on a thread, so the event loop keeps answering: with two
+slow PDFs parsing inline at once, `/api/health` peaked at 0.6 s (44 ms idle)
+and the API grew from 278 MB to 627 MB. But a thread cannot be stopped, so
+items 1, 3 and 4 run to completion, or for ever, inside the process that
+serves everyone.
+
+### The API freeze, as captured
+
+`POST /api/extract/pdf` as the outsider persona (any approved account), a
+6,716-byte PDF with no text layer and one Flate stream that inflates to 2 MiB:
+
+```
+before: GET /api/health -> 200 in 0.04s; api pid 50143, rss 446 MB
+  t+ 3s GET /api/health -> ReadTimeout after 5.0s; api cpu over 1 s: 100 ticks of 100
+  t+10s GET /api/health -> ReadTimeout after 5.0s; api cpu over 1 s: 101 ticks of 100
+  t+20s GET /api/health -> ReadTimeout after 5.0s; api cpu over 1 s: 109 ticks of 100
+  t+35s GET /api/health -> ReadTimeout after 5.0s; api cpu over 1 s: 103 ticks of 100
+the request: ReadTimeout (client gave up) after 40.0s
+10 s after the client disconnected: GET /api/health -> ReadTimeout after 5.0s; api pid same
+```
+
+The process did not crash, so nothing restarts it: it was still spinning,
+answering nothing, when I tore the range down. Where it sits
+(`faulthandler`, same file, own process): `pdf_safety.py:247 _flate` under
+`check_pdf_streams` under `extract_text_from_pdf_ocr`. The loop in isolation,
+on the range's Python: `decompress(data, 1 MiB)` then `while
+d.unconsumed_tail: d.decompress(d.unconsumed_tail, 1 MiB)` runs once for 2 MiB
+of data with nothing after it, and did not stop (cut at 1,000 turns,
+`eof=True`, `unconsumed_tail=b"\n"`) with one newline after it. The same
+script on Python 3.14.10 runs once.
+
 ## 4. Restore from trash and re-queue
 
 Capture: `evidence/phase-5/restore-requeue.txt`. Code:
