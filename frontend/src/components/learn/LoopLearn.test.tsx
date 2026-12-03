@@ -438,6 +438,55 @@ describe("LoopLearn — resume (spec §11.3)", () => {
     expect(await screen.findByText("Hello there")).toBeTruthy();
   });
 
+  // Owner, 2026-12-03: a start from a page is a conversation from its first
+  // frame, not a line of text that swaps to one when the session arrives.
+  it("shows what the student typed as their first message while the session starts, and keeps it", async () => {
+    const started = deferred<{ session_id: string; initial_message: string }>();
+    api.listLoopSessionsFor.mockResolvedValue(listed([]));
+    api.startLoopSession.mockReturnValue(started.promise);
+    api.nextLoopProbe.mockResolvedValue(probeItem);
+    render(<LoopLearn />);
+    fireEvent.change(await screen.findByTestId("chat-home-box-input"), { target: { value: "why is quicksort slow on sorted input" } });
+    fireEvent.click(screen.getByTestId("chat-home-box-send"));
+    // before the session exists: the page is the session, the typed line is a sent message
+    expect(screen.getByTestId("loop-phase").getAttribute("data-view")).toBe("session");
+    const log = within(screen.getByTestId("tutor-messages"));
+    const said = log.getByText("why is quicksort slow on sorted input");
+    expect(said.getAttribute("data-role")).toBe("user");
+    expect(said.className).toContain("chat-sent"); // it rises out of the composer, as a sent message does
+    expect(within(log.getByTestId("tutor-turn")).getByText(/Starting your session/)).toBeTruthy();
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("why is quicksort slow on sorted input");
+    expect(screen.queryByTestId("chat-home")).toBeNull();
+    await act(async () => { started.resolve({ session_id: "s9", initial_message: "Hello there" }); });
+    expect(await log.findByText("Hello there")).toBeTruthy();
+    expect(log.queryByText(/Starting your session/)).toBeNull();
+    // the same node: the bubble was not remounted, so it does not rise a second time
+    expect(log.getByText("why is quicksort slow on sorted input")).toBe(said);
+  });
+
+  it("a start with nothing typed shows the tutor's typing row and no message of the student's", async () => {
+    const started = deferred<{ session_id: string; initial_message: string }>();
+    api.listLoopSessionsFor.mockResolvedValue(listed([]));
+    api.startLoopSession.mockReturnValue(started.promise);
+    render(<LoopLearn />);
+    fireEvent.click(await screen.findByTestId("chat-suggest-ask"));
+    const log = within(screen.getByTestId("tutor-messages"));
+    expect(within(log.getByTestId("tutor-turn")).getByText(/Starting your session/)).toBeTruthy();
+    expect(screen.getByTestId("tutor-messages").querySelector('[data-role="user"]')).toBeNull();
+    await act(async () => { started.resolve({ session_id: "s9", initial_message: "Ask away" }); });
+    expect(await log.findByText("Ask away")).toBeTruthy();
+    expect(screen.getByTestId("tutor-messages").querySelector('[data-role="user"]')).toBeNull();
+  });
+
+  it("a start that fails leaves the retry card, not the opening conversation", async () => {
+    api.listLoopSessionsFor.mockResolvedValue(listed([]));
+    api.startLoopSession.mockRejectedValue(new Error("boom"));
+    render(<LoopLearn />);
+    await startFromHome();
+    expect(await screen.findByTestId("loop-start-error")).toBeTruthy();
+    expect(screen.queryByTestId("tutor-messages")).toBeNull();
+  });
+
   it("'New session' wraps up the open session first, then starts one (sessions do not pile up)", async () => {
     api.listLoopSessionsFor.mockResolvedValue(listed([open("s2", "teach", "2026-09-21T10:00:00Z")]));
     api.closeLoopSession.mockResolvedValue({ close: closeRecord, model_written: false, close_phase: "teach" });

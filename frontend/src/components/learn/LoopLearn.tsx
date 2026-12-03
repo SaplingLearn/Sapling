@@ -95,7 +95,7 @@ import { ChatCourse } from "./chat/ChatCourse";
 import { SessionMap } from "./tutor/SessionMap";
 import { PhaseStepper } from "./tutor/PhaseStepper";
 import { TutorDrawer } from "./tutor/TutorDrawer";
-import { ChangeFade, Presence, SideSlide } from "./tutor/ChangeFade";
+import { ChangeFade, Presence, SideSlide, useOpening } from "./tutor/ChangeFade";
 import { useTutorLayout } from "./tutor/useTutorLayout";
 import { answerLine, poseRow, useAnsweredChecks, useAnsweredProbes, useTypedAnswerFocus, type AnsweredProbe } from "./tutor/answered";
 import { useTutorCourses, useTutorLists } from "./tutor/useTutorLists";
@@ -178,6 +178,8 @@ export function LoopLearn() {
   const [openComplete, setOpenComplete] = useState(true); // K29: it lists every open session
   const [sessionsError, setSessionsError] = useState(false);
   const [sessionId, setSessionId] = useState<string | null>(null);
+  // a start from a page, until its session is here (tutor/opening.ts)
+  const { adopt: adoptOpening, log: withOpening, ...opening } = useOpening(sessionId);
   const [readOnly, setReadOnly] = useState<{ id: string; topic: string; messages: ChatMsg[] } | null>(null);
   const [starting, setStarting] = useState(false);
   // A route the current view is waiting on failed (not a budget pause): the
@@ -726,6 +728,7 @@ export function LoopLearn() {
     if (crisisSupport && !cardShown) interceptCrisis(r);
     setSessionId(r.session_id);
     sessionRef.current = r.session_id;
+    adoptOpening(r.session_id);
     applyLearningScope(r);
     setScopeReady(true);
     if (r.initial_message) setMessages([asMsg("assistant", r.initial_message, groundedExtra(r))]);
@@ -735,7 +738,7 @@ export function LoopLearn() {
       dispatch({ type: "budget", level: "hard", resetAt: r.budget.reset_at, sessionCapped: r.budget.session_capped, pauseNovice: r.budget.pause_novice });
     }
     return true;
-  }, [applyLearningScope, interceptCrisis]);
+  }, [applyLearningScope, interceptCrisis, adoptOpening]);
 
   /** List a session the first /probe/next materialised, at the picker's front. */
   const listStarted = useCallback((sid: string, topic: string) => {
@@ -947,9 +950,10 @@ export function LoopLearn() {
   };
   /** T1's start: a new session (the open one on screen is wrapped up first),
    *  on the concepts of `goal` when one was chosen (K05, K30). */
-  const startGuided = (opts: { topic?: string; goal?: LoopGoal; ask?: boolean } = {}) => {
+  const startGuided = (opts: { topic?: string; goal?: LoopGoal; ask?: boolean; typed?: boolean } = {}) => {
     setView("session");
-    return newSession({ closeCurrent: true, topic: opts.topic, mode: deepLink.mode, goal: opts.goal, ask: opts.ask });
+    // the session shows at once, as a conversation: what was typed is its first message (tutor/opening.ts)
+    return opening.start(opts, () => newSession({ closeCurrent: true, topic: opts.topic, mode: deepLink.mode, goal: opts.goal, ask: opts.ask }));
   };
   const retryStart = () => newSession(lastStart.current);
 
@@ -1672,10 +1676,10 @@ export function LoopLearn() {
     if (item && hint && "reply" in hint) inCard.add(hint.reply);
     // spec §13 A138: the guess's pose, while its card shows it
     if (prequestion?.text) inCard.add(prequestion.text);
-    return inCard.size === 0
-      ? history
+    const shown = inCard.size === 0 ? history
       : history.map((m) => (m.role === "assistant" && inCard.has(m.content) ? { ...m, visuallyHidden: true } : m));
-  }, [messages, state.phase, plan, approvedPlan, item, hint, prequestion]);
+    return withOpening(shown); // a start from a page: the typed line, the tutor's typing row
+  }, [messages, state.phase, plan, approvedPlan, item, hint, prequestion, withOpening]);
 
   // spec §13 A135: apply `focusAfter` once the screen has settled — no reply
   // streaming, the target rendered and enabled. Only a lost focus (left on the
@@ -1739,13 +1743,14 @@ export function LoopLearn() {
   // The screen's regions: plain render calls, not components, so React sees
   // the same element tree the inline JSX produced (nothing remounts).
   const inSession = view === "session";
-  const sessionRow = findRow(sessionRows, sessionId);
+  const sessionRow = opening.row(findRow(sessionRows, sessionId));
   const panelPlan = panelPlanOf(state.phase, plan, approvedPlan);
   const learner = state.focusNodeId ? state.learnerState[state.focusNodeId] : undefined;
   /** "2 of 4" beside the stepper's Learn step. */
   const learnProgress = learnProgressOf(state.phase, panelPlan, currentNodeId);
-  const topTitle = tutorTopTitle(view, course, readOnly, sessionRow, sessionId, { ungraded });
-  const liveSession = allOf(inSession, !!sessionId, !readOnly, !sessionsError, !noCourses);
+  // a start under way: the session it leaves lends the header nothing
+  const topTitle = tutorTopTitle(view, course, opening.over(readOnly), sessionRow, opening.over(sessionId), { ungraded });
+  const liveSession = allOf(inSession, !!opening.over(sessionId), !readOnly, !sessionsError, !noCourses);
   const showPanel = allOf(liveSession, !isMobile, layout.panelOpen);
   // a graded check's verdict files its card: it stays in the log as the record
   useTypedAnswerFocus([probeItem, item], composerRef);
@@ -2079,7 +2084,7 @@ export function LoopLearn() {
         maxLength={composer.max}
         describedBy={composer.describedBy}
         afterMessage={afterMessage}
-        tail={renderTail()}
+        tail={opening.pending ? null : renderTail()}
         streamingText={streamingText}
         onStop={stop}
         onRetry={retryTurn}
@@ -2143,7 +2148,7 @@ export function LoopLearn() {
           </button>
         </CenteredCard>
       );
-    } else if (loadingSessions) {
+    } else if (loadingSessions && !sessionId) {
       return <div className={styles.loading}>{starting ? "Starting your session…" : "Loading…"}</div>;
     } else if (pendingGrade) {
       const busy = anyOf(probeBusy, attemptBusy, streaming, starting, scopeLoading);
@@ -2183,10 +2188,8 @@ export function LoopLearn() {
   );
 
   const renderHome = () => (
-    <HomeSlot onType={(text) => void startGuided({ topic: text })}
-      courses={listedCourses ?? []} onCourse={switchCourse}
-      dueCount={lists.dueReviews}
-      dueHref={dueHref}
+    <HomeSlot onType={(text) => void startGuided({ topic: text, typed: true })}
+      courses={listedCourses ?? []} onCourse={switchCourse} dueCount={lists.dueReviews} dueHref={dueHref}
       startWith={weakestConcept(railGraph.nodes)}
       busy={anyOf(!courseId, sessionTransitionBusy, openSessions === null)}
       onStartWith={(c) => void startGuided({ topic: c.name, goal: conceptGoal(c.id) })}
@@ -2196,7 +2199,7 @@ export function LoopLearn() {
   );
   const renderCourse = (c: EnrolledCourse) => (
     <div className={tutorStyles.scroll}>
-      <ChatCourse onType={(text) => void startGuided({ topic: text })} busy={!courseId || sessionTransitionBusy}
+      <ChatCourse onType={(text) => void startGuided({ topic: text, typed: true })} busy={!courseId || sessionTransitionBusy}
         course={c} color={courseColor(c, (listedCourses ?? []).findIndex((x) => x.course_id === c.course_id))} dueCount={lists.dueReviews} dueHref={dueHref}
         sessions={sessionRows.filter((r) => r.courseId === c.course_id)}
         concepts={railGraph.nodes.filter((n) => !n.is_subject_root)}
@@ -2218,7 +2221,7 @@ export function LoopLearn() {
         <ScopeSummary error={scopeError} ready={scopeReady} goal={goal} names={conceptNames} onRetry={() => void retryLearningScope()} />
       )}
       {notices}
-      <ChangeFade changeKey="session" className={styles.fill}>{renderBody()}</ChangeFade>
+      <ChangeFade changeKey="session" className={styles.fill}>{opening.pending ? renderChat() : renderBody()}</ChangeFade>
     </>
   );
   /** K30: New session's goal editor after a refused start — saving starts the session on that goal. */
@@ -2236,6 +2239,7 @@ export function LoopLearn() {
     return renderSession();
   };
   // A phone: New session, a course and the goal editor keep a bar for the drawer.
+  // In its own ChangeFade below: the session's bar arrives with its page, not ahead of it.
   const renderTop = () => inSession ? <>{renderHeader()}{renderPlanPills()}</> : isMobile ? (
     <header className="flex shrink-0 items-center gap-3 border-b border-b-border bg-bg px-4 py-3">
       <ShowSessions onClick={layout.showSide} />
@@ -2281,7 +2285,7 @@ export function LoopLearn() {
         {/* A phone: the sidebar is a modal drawer over the whole app (F6). */}
         {layout.sideOpen && isMobile && <TutorDrawer label="Tutor sessions" onClose={layout.hideSide}>{renderSidebar()}</TutorDrawer>}
         <div className={tutorStyles.main}>
-          {renderTop()}
+          <ChangeFade changeKey={inSession ? "session" : "page"} className="flex-none">{renderTop()}</ChangeFade>
           <div className={tutorStyles.body}>
             <ChangeFade changeKey={view} className={tutorStyles.center}>{renderPage()}</ChangeFade>
             <Presence show={showPanel}>{renderRail()}</Presence>
