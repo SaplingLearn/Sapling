@@ -39,6 +39,9 @@ step() { echo; echo "▶ $*"; }
 
 # ── Docker ───────────────────────────────────────────────────────────────────
 step "Docker daemon"
+# Debian installs dockerd in /usr/sbin, which is not on a non-root user's PATH:
+# without this the install below succeeds and the daemon is never found.
+export PATH="$PATH:/usr/sbin:/sbin"
 # Daytona's default image (Debian, passwordless sudo, full capabilities under
 # sudo) has no Docker but can run one: install it, start dockerd, open its
 # socket to the sandbox user. The box is disposable, so a world-writable

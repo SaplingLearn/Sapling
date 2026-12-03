@@ -50,6 +50,14 @@ BEGIN
         RAISE NOTICE 'schools_bu_backfill: some courses already have a school; NULL ones left as they are';
         RETURN;
     END IF;
+    -- With a NULL school UNIQUE (school_id, course_code) never fired, so the
+    -- same code could have been inserted twice. Stamping both would violate
+    -- it and fail the whole migration run; leave the catalog as it is and say
+    -- so (production had no such pair on 2026-12-03).
+    IF EXISTS (SELECT 1 FROM courses GROUP BY course_code HAVING count(*) > 1) THEN
+        RAISE WARNING 'schools_bu_backfill: duplicate course_code rows; nothing stamped, de-duplicate first';
+        RETURN;
+    END IF;
     UPDATE courses SET school_id = v_bu WHERE school_id IS NULL;
     GET DIAGNOSTICS v_rows = ROW_COUNT;
     RAISE NOTICE 'schools_bu_backfill: stamped % course(s) with %', v_rows, v_bu;
