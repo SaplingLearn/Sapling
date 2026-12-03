@@ -978,3 +978,36 @@ At index time a job `quiz_v2.profile_chunk` (slot `quiz_v2_profile`, Haiku, low 
 Each affordance carries `concept_ids` (matched to graph nodes), `section`, `locator`, `level` (intro /
 core / advanced). Profiles are refreshed when a document is re-indexed. Library-less courses have none.
 
+### 16.2 What each type needs
+
+"Material" = at least one profiled affordance on the item's concept (and focus section if chosen).
+"General ok" = the type may be generated from model knowledge when the library lacks it.
+
+| type | needs (any one row satisfies) | general ok | never serve when |
+|---|---|---|---|
+| mc, tf | definition, cause_effect, misconception, quantity | yes | — |
+| fill | definition or process with key terms | yes | the missing word is trivial (article, unit only) |
+| short | definition / cause_effect with a precise answer | yes | answer has many acceptable phrasings without a rubric |
+| build | a definition or principle expressible as 4–8 blocks | yes | — |
+| data | dataset, or quantity that can produce a realistic dataset | yes (synthetic data, labelled "Example data") | concept has no measurable variable |
+| passage | argument (prose ≥ 150 words) | humanities/social sciences, or written-for-practice passage clearly labelled | the passage would only restate a definition |
+| design | experiment, or cause_effect with a testable variable | yes | concept is purely definitional/historical |
+| scenario | cause_effect or process that transfers to a new case | yes | — |
+| why | cause_effect, misconception (answer + reason pair) | yes | — |
+| case | example + ≥ 2 linked sub-questions | yes | — |
+| explain | cause_effect, process, argument | yes | — |
+| connect | ≥ 4 definition or cause_effect pairs | yes | pairs are synonyms of each other |
+| compare | comparison (2 entities × ≥ 3 attributes) | yes | only one entity exists in the course |
+| flaw | process or quantity with ≥ 3 steps, or argument | yes | — |
+| dialogue | misconception (+ cause_effect to correct it) | yes | max 1 per session |
+| label | structure with nameable parts (anatomy, apparatus, circuit, map, cycle, axes) | yes: curated template, else a verified generated diagram (§4.16) | no visual structure (pure definitions, dates); verification fails twice |
+| sequence | process (≥ 3 ordered stages) or an ordinal ranking (rank variant) | yes | order is arbitrary |
+| sketch | quantity that changes over a process/time | yes | no graphable variable |
+| sort | category (≥ 2 groups, ≥ 6 items) | yes | — |
+| highlight | argument or process text where specific sentences answer the prompt | material only | no source text |
+| position | ordinal or continuous property across ≥ 3 items | yes | — |
+| calc | quantity with a formula and units | yes (course must be quantitative) | non-quantitative course |
+| steps | quantity needing ≥ 2 dependent steps | yes (quantitative courses) | single-step arithmetic |
+| manip | quantity/process with a parameter that changes an outcome | yes | — |
+| predict | cause_effect with a discrete outcome | yes | — |
+
