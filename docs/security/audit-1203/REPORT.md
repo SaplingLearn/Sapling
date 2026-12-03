@@ -310,7 +310,7 @@ The flips add up to 104 hermetic and 6 `INT`, which is every strict xfail the au
 
 ## Decisions made for you during the run
 
-- **Audit docs went in the repo, not Trov.** The standing rule sends docs to Trov, but the brief names `docs/security/audit-1203/` and is newer.
+- **Audit docs went in the repo, not Trov.** The standing rule sends docs to Trov, but the brief names `docs/security/audit-1203/` and is newer. The report was posted to Trov afterwards, on request (page `sapling-security-audit-2026-12-03`, staged for approval).
 - **Strict xfails were written for low findings too** (the brief asks for medium and up): 4 in phase 1, 8 in phase 3, most of phase 5 and phase 6. The PR adds about 110 strict xfails in total. Delete the ones you do not want as ratchets.
 - **One xfail deliberately contradicts an existing passing test.** `test_aud1203_p2_auth_session.py::TestLocalModeAgainstAHostedDatabase::test_a_public_hostname_over_plain_http_is_a_deployment` asks for the opposite of `test_config_validation_failclosed.py::test_local_or_plain_http_frontend_is_not_a_marker[http://staging.saplinglearn.com]`. Both are left as they are; the fix for AUD-P2-01 has to change the old one.
 - **Severity calls you may want to undo.** AUD-P5-08 is high although availability only. AUD-P5-10 was high in phase 5 and is low here after the re-test on the image's Python. AUD-P3-03 and AUD-P3-07 are medium although neither needs or gives a direct cross-user read. AUD-P6-01 is medium, not high, because no harm is shown without a model. AUD-P2-02 is a low finding, not a maybe, because sec2 M1 names the sibling-subdomain attacker as in scope. "Enrolment is self-service" is recorded as a design fact, not a finding.
