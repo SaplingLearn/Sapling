@@ -320,6 +320,20 @@ ALLOWLIST: dict[tuple[str, str, str], str] = {
             "log_item_event": "quiz_v2_item_events is INSERT-only for the backend",
         }.items()
     },
+    # Quiz v2 §3.5: the source sets and blueprints are service-only too. Each
+    # read is scoped through the set's own user_id, and `_owned_documents`
+    # exists precisely to prove a document is the student's before anything
+    # is read from it.
+    **{
+        ("services/quiz_v2/sources.py", name, "runs_as_service"): reason
+        for name, reason in {
+            "_owned_documents": "proves the documents are the student's own",
+            "create_set": "opens the student's own set row",
+            "save_blueprints": "writes what the blueprint agent read",
+            "read_set": "filters on user_id; another student's set matches nothing",
+            "set_included": "applies the ticks, scoped through the set's owner",
+        }.items()
+    },
     ("services/xp_source.py", "totals", "runs_as_service"):
         "reads whichever XP cache column is live off users",
     ("services/xp_source.py", "events_since", "runs_as_service"):

@@ -30,6 +30,7 @@ direction would bias the belief in a way nobody could see.
 from __future__ import annotations
 
 import asyncio
+from typing import Any
 import hashlib
 import logging
 from dataclasses import dataclass, field
@@ -219,8 +220,106 @@ def apply_verdict(grade: Grade, label: str, verdict: RubricVerdict) -> Grade:
     return folded
 
 
+def _criteria_for(key: dict, label: str) -> list[Criterion]:
+    """The rubric for one pending part, from the item's key.
+
+    A part is matched by its label first, and falls back to the item's
+    whole-item rubric: single-part written types (`short`, `explain`) carry
+    one rubric with no per-part split, and a label lookup that found nothing
+    would grade them as "no rubric" and throw the answer away.
+    """
+    by_label = (key.get("parts") or {}).get(label) if isinstance(
+        key.get("parts"), dict) else None
+    raw = by_label or key.get("criteria") or key.get("rubric") or []
+    out = []
+    for n, entry in enumerate(raw):
+        if isinstance(entry, dict) and entry.get("text"):
+            out.append(Criterion(
+                id=str(entry.get("id") or n),
+                text=str(entry["text"]),
+                weight=float(entry.get("weight") or 1.0),
+            ))
+        elif isinstance(entry, str) and entry:
+            out.append(Criterion(id=str(n), text=entry))
+    return out
+
+
+def _student_text(answer: Any, label: str) -> str:
+    """What the student wrote for this part.
+
+    Their words and nothing else — no part label, no prompt, no stated
+    confidence. Invariant 8: student words never steer the grader, and
+    anything else in this string is context the grader would weigh.
+    """
+    if isinstance(answer, dict):
+        parts = answer.get("parts")
+        if isinstance(parts, dict) and label in parts:
+            return str(parts[label] or "")
+        for field in ("text", "answer", "response"):
+            if answer.get(field):
+                return str(answer[field])
+    return str(answer or "")
+
+
+def finish_grade(
+    item: dict,
+    key: dict,
+    answer: Any,
+    provisional: Grade,
+    *,
+    user_id: str,
+    course_id: str | None = None,
+) -> Grade:
+    """Finish a provisional grade's pending parts (spec §5.3).
+
+    Sync, because the item service is sync and runs on a worker thread; the
+    grader's own call is async underneath. One call per pending part, which
+    is how the loop's grader is shaped — a batched rubric call would mix one
+    part's criteria into another's verdict.
+
+    A part the grader could not decide stays pending, and a grade that still
+    has pending parts after this becomes §5.4's ungraded. Nothing here ever
+    scores a part zero because the grader was unavailable: that would record
+    a wrong answer the student did not give.
+    """
+    from agents._run import run_agent_sync
+    from agents.deps import SaplingDeps
+
+    deps = SaplingDeps(
+        user_id=user_id,
+        course_id=course_id,
+        supabase=None,
+        request_id=f"quiz_v2_grade:{item.get('id')}",
+        feature="quiz_v2_grade",
+    )
+    finished = provisional
+    for label in list(provisional.needs_ai):
+        request = RubricRequest(
+            item_id=str(item.get("id") or ""),
+            label=label,
+            prompt=str((item.get("payload") or {}).get("prompt") or ""),
+            model_answer=str(key.get("model_answer") or key.get("reference") or ""),
+            criteria=_criteria_for(key, label),
+            student_text=_student_text(answer, label),
+            wrong_keys={
+                str(k): str(v)
+                for k, v in (key.get("common_wrong") or {}).items()
+            } if isinstance(key.get("common_wrong"), dict) else {},
+        )
+        verdict = run_agent_sync(grade_rubric(request, deps))
+        finished = apply_verdict(finished, label, verdict)
+    if not finished.is_final:
+        # Spec §5.4: show the model answer and let them self-assess. Their
+        # answer is kept; it is simply not a measurement.
+        from services.quiz_v2.grading.result import unchecked
+
+        return unchecked("grader_undecided")
+    return finished
+
+
 __all__ = [
     "GRADER_TIMEOUT_S",
+    "finish_grade",
     "LOW_CONFIDENCE",
     "NO_RUBRIC",
     "REFUSED",

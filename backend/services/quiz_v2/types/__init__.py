@@ -141,8 +141,45 @@ def answered(type_key: str, answer: Any) -> bool:
     return bool(module.answered(parsed))
 
 
+def _shape(model) -> str:
+    """One model as a compact field list for the writer's brief.
+
+    The Pydantic JSON schema rather than a hand-written shape per type: 26
+    types x 2 shapes is 52 descriptions that would drift from their models
+    the first time a field moved, and a brief that describes a shape the
+    validator then rejects wastes a whole batch.
+
+    Compact on purpose — the brief is repeated once per slot, and a full
+    JSON Schema per slot is most of the prompt.
+    """
+    schema = model.model_json_schema()
+    required = set(schema.get("required") or ())
+    fields = []
+    for name, spec in (schema.get("properties") or {}).items():
+        kind = spec.get("type") or (
+            "enum" if spec.get("enum") else spec.get("$ref", "object").rsplit("/", 1)[-1]
+        )
+        if kind == "array":
+            inner = (spec.get("items") or {}).get("type") or "object"
+            kind = f"{inner}[]"
+        fields.append(f"{name}: {kind}" + ("" if name in required else "?"))
+    return "{" + ", ".join(fields) + "}"
+
+
+def payload_shape(type_key: str) -> str:
+    """What this type's `payload_json` must look like (spec §4)."""
+    return _shape(module_for(type_key).Payload)
+
+
+def key_shape(type_key: str) -> str:
+    """What this type's `key_json` must look like (spec §4)."""
+    return _shape(module_for(type_key).Key)
+
+
 __all__ = [
     "MODULES",
+    "key_shape",
+    "payload_shape",
     "ItemInvalid",
     "UnknownType",
     "answered",

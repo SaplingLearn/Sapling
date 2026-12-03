@@ -1,0 +1,508 @@
+"""Where quiz v2 meets the rest of the app (spec §7).
+
+The service modules beside this one take their collaborators as arguments —
+`commit_evidence`, `sync_xp`, `ground`, `write_batch` — so they can be
+tested without a model, a database or the learning system. This module is
+where those arguments come from: it holds the real wiring, and nothing else.
+
+Keeping it in one file has a point beyond tidiness. "Who writes mastery",
+"who awards XP" and "what the grader is allowed to see" are each answerable
+by reading one function here, rather than by tracing an import graph —
+which is the difference between an invariant that is checked and one that
+is believed.
+
+Everything below runs the blocking PostgREST and model calls on a worker
+thread (`asyncio.to_thread`, #117): these are `async def` handlers, and a
+sync database call on the event loop stalls every other request on the
+replica.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+from collections.abc import AsyncIterator
+from datetime import UTC, datetime, timedelta
+
+from services.graph_update_model import GraphUpdate
+from services.quiz_v2 import (
+    catalog,
+    errors,
+    grounding,
+    items as item_service,
+    misconceptions as misconception_rules,
+    planner,
+    retry as retry_rules,
+    sessions as session_service,
+    store,
+)
+
+logger = logging.getLogger("routes.quiz_v2")
+
+#: Spec §6.7: how many sessions a student may build in a day. Generation is
+#: the expensive half of the product; answering is free.
+SESSIONS_PER_DAY = 20
+
+
+# ── the single writer (invariant 1) ─────────────────────────────────────────
+
+
+def _commit_evidence(user_id: str, course_id: str | None):
+    """`apply_graph_update` is the only thing that writes belief.
+
+    Returned as a closure so the item service never learns the user id's
+    role in a write: it maps a grade to observations and hands them over.
+    """
+    def commit(mapped) -> list:
+        from services.graph_service import apply_graph_update
+
+        if not mapped.evidence:
+            return []
+        return apply_graph_update(
+            user_id,
+            GraphUpdate(evidence=list(mapped.evidence)),
+            course_id,
+        )
+
+    return commit
+
+
+def _sync_xp(user_id: str, response_id: str) -> tuple[int, int]:
+    """Spec §9.4: XP is recorded after the evidence commits, keyed by the
+    response, so a retried POST moves it once."""
+    from services import mastery_xp_service
+
+    change = mastery_xp_service.sync_for_answer(user_id, response_id)
+    return change.delta, change.total
+
+
+def _feed_misconceptions(user_id: str):
+    """Spec §5.5: record one key, close the rest — through the learning
+    system's own store, which stays the only writer."""
+    def feed(plan: dict) -> None:
+        from learning import misconceptions as store_rules
+
+        node_id = plan.get("node_id")
+        if not node_id:
+            return
+        if plan.get("record"):
+            store_rules.record(
+                user_id, node_id, plan["item_id"], plan["record"], None,
+                question_hash=plan["item_id"].removeprefix(
+                    misconception_rules.ID_PREFIX),
+            )
+        if plan.get("resolve"):
+            store_rules.resolve(
+                user_id, node_id, plan["resolve"], by_item=plan["item_id"])
+
+    return feed
+
+
+# ── generation (§6.1) ───────────────────────────────────────────────────────
+
+
+async def generate(*, user_id: str, body: dict) -> AsyncIterator[dict]:
+    """Build a session, as the SSE frames the route writes out.
+
+    The rate limit is claimed BEFORE anything expensive and refunded if the
+    generation fails retryably (§6.7): a student whose quiz died to a
+    provider outage has not used one of their twenty.
+    """
+    course_id = body.get("course_id")
+    claim = await asyncio.to_thread(_claim_generation, user_id)
+    if claim.retry_after is not None:
+        raise errors.rate_limited(claim.retry_after)
+
+    concepts = await asyncio.to_thread(
+        _concept_needs, user_id, course_id, body.get("concepts") or [])
+    if not concepts:
+        yield session_service.event(
+            "error", code="QUIZ_V2_NOT_ENOUGH_ITEMS", retryable=False)
+        return
+
+    failed = False
+    async for frame in session_service.generate(
+        user_id=user_id,
+        course_id=course_id,
+        entry=str(body.get("entry") or "builder"),
+        length=str(body.get("length") or catalog.DEFAULT_LENGTH),
+        preset=str(body.get("preset") or catalog.DEFAULT_PRESET),
+        types=list(body.get("types") or []),
+        concepts=concepts,
+        stopwatch_on=bool(body.get("stopwatch_on", True)),
+        prereq_warmups=bool(body.get("prereq_warmups", False)),
+        write_batch=_write_batch(user_id, course_id),
+        ground=_ground(user_id, course_id),
+        recent_hashes=await asyncio.to_thread(
+            _recent_hashes, user_id, concepts),
+    ):
+        failed = failed or frame.get("event") == "error"
+        yield frame
+
+    if failed:
+        await asyncio.to_thread(_refund_generation, user_id, claim.slot)
+
+
+def _limit_key(user_id: str) -> str:
+    return f"quiz_v2_generate:{user_id}"
+
+
+def _claim_generation(user_id: str):
+    """Claim one of the day's sessions, before anything expensive runs.
+
+    A limiter outage ALLOWS the call: the limit exists to bound cost, and
+    refusing to let a student study because a counter is unreachable is the
+    wrong failure. The claim is a handle, so the refund gives back THIS
+    call's slot rather than whichever was recorded last (#760).
+    """
+    from services.request_limits import RateLimitClaim, claim_rate_limit
+
+    try:
+        return claim_rate_limit(
+            _limit_key(user_id), limit=SESSIONS_PER_DAY, window_sec=24 * 3600)
+    except Exception:  # noqa: BLE001 - a limiter outage must not block study
+        logger.warning("quiz_v2: rate limit unavailable", exc_info=True)
+        return RateLimitClaim(retry_after=None)
+
+
+def _refund_generation(user_id: str, slot) -> None:
+    """Spec §6.7: a quiz that died to a provider outage has not used one of
+    the student's twenty."""
+    from services.request_limits import refund_rate_limit
+
+    if slot is None:
+        return
+    try:
+        refund_rate_limit(_limit_key(user_id), slot)
+    except Exception:  # noqa: BLE001 - a lost refund costs one quiz, not data
+        logger.warning("quiz_v2: could not refund a generation", exc_info=True)
+
+
+def _concept_needs(user_id: str, course_id, chosen: list) -> list:
+    """The planner's input: the chosen concepts and what is known of them.
+
+    Reads the learner model; writes nothing. A concept the student does not
+    have is dropped rather than invented — planning a quiz about a node that
+    is not on their graph would produce items nothing could ever be evidence
+    for.
+    """
+    from learning.learner_state import read_states
+    from learning.misconceptions import open_for
+    from learning.shown_mastery import shown_mastery
+    from services.graph_service import get_graph
+    from services.quiz_v2 import rollups
+
+    graph = get_graph(user_id) or {}
+    nodes = {
+        str(n["id"]): n
+        for n in (graph.get("nodes") or [])
+        if n.get("id") and (not course_id or n.get("course_id") == course_id)
+    }
+    wanted = [c for c in chosen if c in nodes] or list(nodes)[:3]
+    states = read_states(user_id, wanted) if wanted else {}
+    # A concept the student already has a logged mix-up on needs more items
+    # (§6.3's `need`), so the planner is told rather than left to guess.
+    try:
+        open_concepts = {str(r.get("node_id")) for r in open_for(user_id, wanted)}
+    except Exception:  # noqa: BLE001 - a missing signal plans a flatter quiz
+        logger.warning("quiz_v2: misconception read failed", exc_info=True)
+        open_concepts = set()
+    out = []
+    for node_id in wanted:
+        node = nodes[node_id]
+        state = states.get(node_id)
+        out.append(planner.ConceptNeed(
+            node_id=node_id,
+            name=str(node.get("concept_name") or ""),
+            mastery=shown_mastery(state),
+            stale=rollups.is_due(state, n_scheduled=len(wanted)),
+            has_misconception=node_id in open_concepts,
+        ))
+    return out
+
+
+def _recent_hashes(user_id: str, concepts: list) -> frozenset[str]:
+    """Spec §6.5 step 4: what this student has already been asked.
+
+    Read through the quiz's existing repetition helper, per concept, so v1
+    and v2 share one memory — a question the old quiz asked last week is
+    still a repeat. Per concept rather than per student because that is the
+    helper's shape, and because a repeat only matters within the concept it
+    was asked about.
+    """
+    from services.quiz_v2.shared.repetition import recent_question_identities
+
+    found: set[str] = set()
+    for concept in concepts:
+        try:
+            found.update(
+                q.question_hash
+                for q in recent_question_identities(user_id, concept.node_id)
+                if q.question_hash
+            )
+        except Exception:  # noqa: BLE001 - a repeat is better than an outage
+            logger.warning("quiz_v2: repetition read failed", exc_info=True)
+    return frozenset(found)
+
+
+def _ground(user_id: str, course_id):
+    """Spec §6.2: one concept's material, through the quiz's own retrieval."""
+    async def ground(concept) -> grounding.Source:
+        return await asyncio.to_thread(
+            _ground_sync, user_id, course_id, concept)
+
+    return ground
+
+
+def _ground_sync(user_id: str, course_id, concept) -> grounding.Source:
+    from services.quiz.grounding import _course_material
+    from services.quiz_v2 import profiles
+
+    try:
+        material = _course_material(
+            course_id,
+            grounding.query_for(concept.name, section=(concept.sections or (None,))[0]),
+            user_id=user_id,
+        )
+    except Exception:  # noqa: BLE001 - general practice beats no practice
+        logger.warning("quiz_v2: grounding failed for %s", concept.node_id,
+                       exc_info=True)
+        return grounding.Source(kind=grounding.GENERAL, retrieval_failed=True)
+
+    chunks = grounding.cap_per_document([
+        grounding.Chunk(
+            chunk_id=str(passage.get("id") or ""),
+            text=str(passage.get("text") or ""),
+            doc_id=str(passage.get("doc_id") or "") or None,
+        )
+        for passage in material.passages
+        if passage.get("id")
+    ])
+    # The profiles decide what the material SUPPORTS; the rerank decides
+    # what is on topic. Only the first is cheap enough to read per concept.
+    found = profiles.profiles_for([c.chunk_id for c in chunks])
+    affordances = profiles.affordances_for_concept(found, concept.node_id)
+    source = grounding.source_for(
+        chunks, has_catalog=material.has_catalog,
+        retrieval_failed=material.retrieval_failed,
+    )
+    return grounding.Source(
+        kind=source.kind, chunks=source.chunks, has_catalog=source.has_catalog,
+        affordances=affordances or source.affordances,
+        retrieval_failed=source.retrieval_failed,
+    )
+
+
+def _write_batch(user_id: str, course_id):
+    """Spec §6.4: the writer agent, batched and run concurrently."""
+    async def write(specs, sources):
+        from services.quiz_v2.writing import write_items
+
+        return await write_items(
+            specs, sources, user_id=user_id, course_id=course_id)
+
+    return write
+
+
+# ── answering (§7) ──────────────────────────────────────────────────────────
+
+
+async def answer(item_id: str, *, user_id: str, body: dict) -> dict:
+    """One graded attempt, with the real writer, XP sync and feed."""
+    found = await asyncio.to_thread(store.get_item, item_id, user_id=user_id)
+    if found is None:
+        raise errors.item_not_found()
+    course_id = (found.get("session") or {}).get("course_id")
+    return await asyncio.to_thread(
+        item_service.answer,
+        item_id,
+        user_id=user_id,
+        body=body,
+        grade_with_ai=_grade_with_ai(user_id, course_id),
+        commit_evidence=_commit_evidence(user_id, course_id),
+        sync_xp=_sync_xp,
+        feed_misconceptions=_feed_misconceptions(user_id),
+    )
+
+
+def _grade_with_ai(user_id: str, course_id):
+    """Spec §5.3: the rubric grader finishes what the parsers could not.
+
+    It is shown the rubric and the student's answer, never the student's
+    opinion of their answer (invariant 8: student words never steer the
+    grader).
+    """
+    def finish(found, key, answer_body, provisional):
+        from services.quiz_v2.grading.ai import finish_grade
+
+        return finish_grade(
+            found, key, answer_body, provisional,
+            user_id=user_id, course_id=course_id,
+        )
+
+    return finish
+
+
+# ── the rest of the surface ─────────────────────────────────────────────────
+
+
+async def setup(*, user_id: str, course_id, concepts: list, entry) -> dict:
+    """Spec §7 `GET /setup`: the tiles, read from the learner model."""
+    needs = await asyncio.to_thread(_concept_needs, user_id, course_id, concepts)
+    return {
+        "concepts": [
+            {
+                "concept_id": c.node_id,
+                "name": c.name,
+                "mastery": c.mastery,
+                "stale": c.stale,
+                "need": c.need,
+            }
+            for c in needs
+        ],
+        "presets": catalog.config_payload()["presets"],
+        "lengths": catalog.config_payload()["lengths"],
+        "entry": entry,
+    }
+
+
+async def retry(session_id: str, *, user_id: str) -> dict:
+    """Spec §9.3: up to five missed items, the rest to the review queue."""
+    rendered = await asyncio.to_thread(
+        session_service.render, session_id, user_id=user_id)
+    missed = [
+        retry_rules.Missed(
+            item_id=str(item["id"]),
+            concept_node_id=item.get("concept_node_id") or "",
+            type_key=str(item["type"]),
+            wager=str((item["responses"][-1] or {}).get("wager") or ""),
+            mastery=0.5,
+        )
+        for item in rendered["items"]
+        if item.get("responses") and item["responses"][-1].get("outcome") == "wrong"
+    ]
+    plan = retry_rules.plan_retry(missed)
+    await asyncio.to_thread(
+        store.update_session, session_id, user_id=user_id, status=store.RETRY)
+    return {
+        "items": [m.item_id for m in plan.retry],
+        # §9.3: the rest are NOT a second list. Their concepts already carry
+        # the wrong observation, so FSRS makes them due and the review queue
+        # serves them; the intro counts concepts, which is what the student
+        # will actually meet there.
+        "saved_to_quick_review": len(plan.review_concepts),
+    }
+
+
+async def complete(session_id: str, *, user_id: str) -> dict:
+    """Spec §7: finalise and hand back the summary."""
+    session = await asyncio.to_thread(
+        session_service.complete, session_id, user_id=user_id)
+    rendered = await asyncio.to_thread(
+        session_service.render, session_id, user_id=user_id)
+    answered = [i for i in rendered["items"] if i.get("responses")]
+    correct = sum(
+        1 for i in answered if i["responses"][-1].get("outcome") == "correct")
+    return {
+        "session": session,
+        "score": {"correct": correct, "answered": len(answered),
+                  "total": len(rendered["items"])},
+        "items": rendered["items"],
+    }
+
+
+async def history(*, user_id: str, course_id, limit: int) -> dict:
+    since = (datetime.now(UTC) - timedelta(days=365)).isoformat()
+    rows = await asyncio.to_thread(
+        store.resumable_sessions, user_id, course_id=course_id,
+        since_iso=since, limit=min(limit, 50))
+    return {"sessions": rows}
+
+
+async def history_detail(session_id: str, *, user_id: str) -> dict:
+    """One past session with its keys revealed.
+
+    Revealed because the session is over and every item has been answered —
+    invariant 6 is about withholding until earned, not forever.
+    """
+    rendered = await asyncio.to_thread(
+        session_service.render, session_id, user_id=user_id)
+    for item in rendered["items"]:
+        if item.get("responses"):
+            item["key"] = await asyncio.to_thread(store.item_key, str(item["id"]))
+    return rendered
+
+
+async def dialogue(item_id: str, *, user_id: str, text: str) -> dict:
+    """Spec §4.15: one turn, up to six. Never evidence."""
+    from services.quiz_v2.dialogue import take_turn
+
+    return await asyncio.to_thread(
+        take_turn, item_id, user_id=user_id, text=text,
+        reply_with=_dialogue_reply(user_id),
+    )
+
+
+def _dialogue_reply(user_id: str):
+    """The character's reply, through the tutor's own agent.
+
+    Wired here rather than inside `dialogue.py` so that module stays
+    testable without a model, and so the role guard's one caller is visible
+    beside the rest of the wiring.
+    """
+    def reply(found, text: str) -> str:
+        from services.quiz_v2.dialogue import role_prompt
+
+        logger.debug("quiz_v2: dialogue turn on %s", found.get("id"))
+        # The character is given the ROLE and the student's words, never the
+        # key: a classmate who could read the answer key would explain it
+        # back, which is the one thing the type must not do.
+        return _character_turn(role_prompt(found["payload"]), text,
+                               user_id=user_id)
+
+    return reply
+
+
+def _character_turn(system: str, text: str, *, user_id: str) -> str:
+    """One in-character reply.
+
+    The character agent is not wired yet — it lands with the `dialogue`
+    type's own step — so this returns an empty reply, which the client reads
+    as "the conversation is over, give your answer". That is a poorer turn
+    than a real one and is not a wrong one: the turns were never evidence,
+    and the graded answer at the end is unaffected.
+
+    When it is wired, it is wired HERE, with `role_prompt`'s guard as its
+    system prompt and without the key — a classmate who could read the
+    answer key would explain it back, which is the one thing this type must
+    not do.
+    """
+    logger.debug("quiz_v2: dialogue character not wired; empty turn")
+    return ""
+
+
+async def create_source_set(*, user_id: str, body: dict) -> dict:
+    from services.quiz_v2.sources import create_set
+
+    return await asyncio.to_thread(create_set, user_id=user_id, body=body)
+
+
+async def get_source_set(set_id: str, *, user_id: str) -> dict:
+    from services.quiz_v2.sources import read_set
+
+    return await asyncio.to_thread(read_set, set_id, user_id=user_id)
+
+
+__all__ = [
+    "SESSIONS_PER_DAY",
+    "answer",
+    "complete",
+    "create_source_set",
+    "dialogue",
+    "generate",
+    "get_source_set",
+    "history",
+    "history_detail",
+    "retry",
+    "setup",
+]
