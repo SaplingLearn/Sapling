@@ -166,3 +166,142 @@ def test_aud_p5_04_an_icon_for_no_achievement_writes_nothing(monkeypatch):
     with pytest.raises(AdminError):
         achievements.upload_icon("not-an-achievement", body, actor="admin")
     assert written == []
+
+
+# ── AUD-P5-07: the Office pre-flight skips a part the parser will read ──────
+
+_W = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"'
+_RELS = ('<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+         '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument"'
+         ' Target="{target}"/></Relationships>')
+_TYPES = ('<?xml version="1.0"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
+          '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
+          '<Default Extension="xml" ContentType="application/xml"/></Types>')
+
+
+def _docx(main: bytes, target: str) -> bytes:
+    """A .docx whose main document part is ``target`` (named by ``_rels/.rels``,
+    which is how mammoth finds it). ``word/document.xml`` is a small decoy so
+    the upload sniffer still calls the file a DOCX."""
+    import io
+    import zipfile
+
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("[Content_Types].xml", _TYPES)
+        z.writestr("_rels/.rels", _RELS.format(target=target))
+        if target != "word/document.xml":
+            z.writestr("word/document.xml", f"<w:document {_W}><w:body/></w:document>")
+        z.writestr(target, main)
+    return buf.getvalue()
+
+
+def _body(inner: str, prolog: str = "") -> bytes:
+    return f'<?xml version="1.0"?>{prolog}<w:document {_W}><w:body>{inner}</w:body></w:document>'.encode()
+
+
+def test_aud_p5_07_control_the_preflight_refuses_markup_in_the_usual_part():
+    from services.archive_limits import MAX_XML_MARKUP, ArchiveTooLarge, check_office_xml
+    with pytest.raises(ArchiveTooLarge):
+        check_office_xml(_docx(_body("<w:p/>" * (MAX_XML_MARKUP + 10)), "word/document.xml"))
+
+
+def test_aud_p5_07_control_mammoth_reads_the_part_the_relationship_names():
+    """The premise of the finding: a main document under ``word/media/`` is
+    read like any other, so "no Office parser reads media as XML" is false."""
+    from services.extraction_service import extract_text_from_docx
+    from services.upload_validation import DOCX, sniff_type
+    data = _docx(_body("<w:p><w:r><w:t>HIDDEN-PART-CANARY</w:t></w:r></w:p>"), "word/media/document.xml")
+    assert sniff_type(data) == DOCX
+    assert "HIDDEN-PART-CANARY" in extract_text_from_docx(data)
+
+
+@pytest.mark.xfail(strict=True, reason="AUD-P5-07: check_office_xml skips media/ and .svg parts even when a relationship makes one the main document")
+@pytest.mark.parametrize("target", ["word/media/document.xml", "word/document.svg"])
+def test_aud_p5_07_the_preflight_counts_the_part_mammoth_will_parse(target):
+    from services.archive_limits import MAX_XML_MARKUP, ArchiveTooLarge, check_office_xml
+    with pytest.raises(ArchiveTooLarge):
+        check_office_xml(_docx(_body("<w:p/>" * (MAX_XML_MARKUP + 10)), target))
+
+
+@pytest.mark.xfail(strict=True, reason="AUD-P5-07: a DTD in a skipped part reaches the XML parser")
+def test_aud_p5_07_the_preflight_refuses_a_dtd_in_the_part_mammoth_will_parse():
+    from services.archive_limits import ArchiveTooLarge, check_office_xml
+    prolog = '<!DOCTYPE d [<!ENTITY a "aaaa">]>'
+    with pytest.raises(ArchiveTooLarge):
+        check_office_xml(_docx(_body("<w:p><w:r><w:t>&a;</w:t></w:r></w:p>", prolog), "word/media/document.xml"))
+
+
+# ── AUD-P5-08: /api/extract/* parses on the event loop ──────────────────────
+
+
+def _on_event_loop() -> bool:
+    import asyncio
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        return False
+    return True
+
+
+@pytest.mark.xfail(strict=True, reason="AUD-P5-08: /api/extract/pdf runs pypdf and the OCR fallback on the event loop")
+@pytest.mark.parametrize("query", ["", "?force_ocr=true"], ids=["native", "ocr"])
+def test_aud_p5_08_extract_pdf_parses_off_the_event_loop(query):
+    """One slow PDF must cost one request, not every request the process is
+    serving. On the range a 16 MB content stream held ``GET /api/health``
+    for the whole parse."""
+    from fastapi.testclient import TestClient
+
+    import services.request_limits as request_limits
+    from main import app
+
+    seen = []
+
+    def _parse(*args, **kwargs):
+        seen.append(_on_event_loop())
+        return "x" * 100, 1
+
+    request_limits._rate_state.clear()
+    with patch_extract(_parse):
+        r = TestClient(app).post(
+            f"/api/extract/pdf{query}",
+            files={"file": ("doc.pdf", b"%PDF-1.4 hello world", "application/pdf")})
+    assert r.status_code == 200
+    assert seen == [False]
+
+
+@pytest.mark.xfail(strict=True, reason="AUD-P5-08: /api/extract/image runs OCR on the event loop")
+def test_aud_p5_08_extract_image_parses_off_the_event_loop():
+    from unittest.mock import patch
+
+    from fastapi.testclient import TestClient
+
+    import services.request_limits as request_limits
+    from main import app
+
+    seen = []
+
+    def _ocr(*args, **kwargs):
+        seen.append(_on_event_loop())
+        return "text"
+
+    request_limits._rate_state.clear()
+    with patch("routes.extract.extract_text_from_image_bytes", _ocr), \
+         patch("routes.extract.validate_lang", lambda lang: lang):
+        r = TestClient(app).post(
+            "/api/extract/image",
+            files={"file": ("img.png", b"\x89PNG\r\n\x1a\n payload", "image/png")})
+    assert r.status_code == 200
+    assert seen == [False]
+
+
+def patch_extract(fn):
+    from contextlib import ExitStack
+    from unittest.mock import patch
+
+    stack = ExitStack()
+    stack.enter_context(patch("routes.extract.extract_text_from_pdf_native", fn))
+    stack.enter_context(patch("routes.extract.extract_text_from_pdf_ocr", fn))
+    # the box running the tests may have no Tesseract language pack
+    stack.enter_context(patch("routes.extract.validate_lang", lambda lang: lang))
+    return stack
