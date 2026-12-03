@@ -344,17 +344,20 @@ kilobytes long. The sandbox and its limits exist only for the pdfium render.
    3.14 never sees it.
    - Through an upload, the worker spun at 100% CPU with the job `running`
      until I restarted the range. The runner cannot cancel a handler
-     (`worker/runner.py`: "a hung handler holds its worker"), and production
-     runs one worker replica. The heartbeat gives up after an hour and the job
-     is offered again, to a worker that is still inside the loop.
+     (`worker/runner.py:235`), and production runs one worker replica
+     (`.railway/railway.ts:197`). By the code, the heartbeat gives up after an
+     hour (`jobs.py:289`) and the job is offered again, to a worker that is
+     still inside the loop; I did not wait an hour to watch it.
    - Every later upload by anyone then waits 30 s and is parsed inside the
-     API process. Sent again at that point, the same file spins a thread of
-     the API for good.
+     API process (captured). The same file sent again at that point would
+     spin an API thread for good: the inline path calls the same function
+     (code, not sent).
    - Through `POST /api/extract/pdf` it runs **on the event loop** (item 2):
      one 7 KB request and the API answers nothing more. See the capture at
      the end of this section.
-   - This is not only an attack. A scan saved with Flate-compressed images
-     (many PNG-to-PDF tools) and no text layer is the same input.
+   - This is probably not only an attack. A scan saved with Flate-compressed
+     images (what PNG-to-PDF tools write) and no text layer is the same shape
+     of input. I did not upload a real one.
 2. **`/api/extract/pdf` and `/api/extract/image` parse on the event loop
    (AUD-P5-08).** `routes/extract.py:101-180` are `async def` handlers that
    call pypdf and the OCR chain directly. A 15 KB PDF held the whole API for
@@ -446,3 +449,229 @@ Two things worth knowing, neither a defect:
 - Deleting the seeded canary document removed the range's shared canary
   chunks, and a function-mode restore cannot rebuild them. I re-ran the seed
   afterwards (section 7).
+
+## 5. Findings
+
+Ranked. "Test" names are in `backend/tests/test_aud1203_p5_uploads.py`; all
+are `xfail(strict=True)` and each fails on its own assertion under
+`--runxfail`.
+
+### AUD-P5-10 (high): the PDF bomb pre-flight never returns on Python 3.13
+
+- **Why high.** One 7 KB file from any approved student account takes the API
+  down until someone restarts it, or wedges the only document worker.
+  Availability only: nothing is read or written that should not be.
+- **Where.** `backend/services/pdf_safety.py:237-250` (`_flate`: the inner
+  loop exits only on an empty `unconsumed_tail`). Reached from
+  `extraction_service.py:212` (`extract_text_from_pdf_ocr`), which
+  `routes/extract.py:133` calls on the event loop and every upload path calls
+  for a PDF with no text layer. Production and CI are `python:3.13`
+  (`backend/Dockerfile:47,71`, `.github/workflows/ci.yml:36`).
+- **Evidence.** `evidence/phase-5/parser-limits-2.txt` G (the API: health
+  timed out at t+3, 10, 20, 35 s and after the client left, process at 100%
+  CPU); `parser-limits.txt` A and B (the worker: job `running` attempt 1 from
+  17:15:39 until the restart; the stack; `check_pdf_streams` alone; the zlib
+  loop on 3.13.11 against 3.14.10).
+- **What an attacker gets.** A total outage for every user with one request,
+  for as long as nobody restarts the service; a crash would be kinder, since
+  the platform restarts a crashed process. Through upload instead: the worker
+  is gone, and every later upload is parsed inside the API.
+- **Tests.** `test_aud_p5_10_the_inflate_loop_stops_when_the_stream_has_ended`
+  (a stand-in decompressor, fails on any Python);
+  `test_aud_p5_10_the_preflight_returns_for_a_two_megabyte_stream` (the real
+  function in a child with an 8 s limit; xfail only where the runtime shows
+  the behaviour, so it passes on 3.14 and is a strict xfail on 3.13: checked
+  on the range's 3.13.11).
+- **Fix.** Leave the inner loop when `d.eof` is set or a call makes no
+  progress. Then give the pre-flight a deadline anyway.
+- **Confidence.** High. Reproduced four ways on the Python production runs.
+  Not checked: the exact `python:3.13-slim` patch release in the image.
+
+### AUD-P5-08 (high): the OCR extract routes parse on the event loop
+
+- **Why high.** Any parse that is slow stops every request for that long, and
+  one student can keep sending them. With AUD-P5-10 "that long" is for ever;
+  without it, 74 s per 57 KB file.
+- **Where.** `backend/routes/extract.py:99-180`: `async def extract_pdf` and
+  `extract_image` call `extract_text_from_pdf_native` (:125),
+  `extract_text_from_pdf_ocr` (:133) and `extract_text_from_image_bytes`
+  (:179) directly. Guard: a session on an approved account. Limit: 10 a
+  minute per user. One uvicorn process (`backend/Dockerfile:68`).
+- **Evidence.** `parser-limits.txt` D: a 14,913-byte PDF, `GET /api/health`
+  from a second client 44 ms before, 6.7 s during, 34 ms after.
+- **What an attacker gets.** The whole API stalled for the length of a parse
+  they choose, repeatable inside the limit.
+- **Tests.** `test_aud_p5_08_extract_pdf_parses_off_the_event_loop[native]`,
+  `[ocr]`, `test_aud_p5_08_extract_image_parses_off_the_event_loop`.
+- **Fix.** `await run_in_threadpool(...)` (or make the handlers plain `def`),
+  as the upload routes already do; better, send them through the worker.
+- **Confidence.** High.
+
+### AUD-P5-07 (medium): the Office pre-flight skips the part that gets parsed
+
+- **Why medium.** Any enrolled student can make the worker (or, inline, the
+  API) allocate about 1 GB per 10 KB uploaded; the process is OOM-killed and
+  restarted, so it is an interruption they can repeat, not a lasting outage.
+  It also lets a DTD through, which turned out harmless.
+- **Where.** `backend/services/archive_limits.py:105` (`_MEDIA_PART`) and
+  `:130` (the skip in `check_office_xml`). Mammoth opens the part
+  `_rels/.rels` names as the office document, wherever it is.
+- **Evidence.** `parser-limits.txt` A: `hidden_markup_600k.docx` (6,485 B)
+  200 in 12.1 s, worker 751 MB; `hidden_markup_1200k.docx` (11,738 B) 200 in
+  25.2 s, worker 1,267 MB; capped child 22,230 B, 46.5 s, 2,302 MB. The same
+  markup in `word/document.xml` is refused in 1.1 s.
+- **What an attacker gets.** Memory exhaustion of the worker, or of the API
+  process when the upload falls back inline. Not shown past 2.3 GB: I did
+  not OOM the sandbox.
+- **Tests.**
+  `test_aud_p5_07_the_preflight_counts_the_part_mammoth_will_parse[word/media/document.xml]`,
+  `[word/document.svg]`,
+  `test_aud_p5_07_the_preflight_refuses_a_dtd_in_the_part_mammoth_will_parse`.
+- **Fix.** Count every part a relationship can make the parser read: resolve
+  the main part from `_rels/.rels` and never skip it (or skip by content
+  type, not by path).
+- **Confidence.** High for the bypass and the measured growth; the OOM itself
+  is extrapolated.
+
+### AUD-P5-09 (medium): PDF and DOCX text extraction has no deadline
+
+- **Why medium.** A file under 250 KB keeps the only worker busy for minutes
+  to an hour; uploads keep working through the inline fallback, which moves
+  the same cost into the API process.
+- **Where.** `backend/services/extraction_service.py:197-203`
+  (`extract_text_from_pdf_native`: pypdf, in process, up to 50 pages, before
+  any pre-flight); the worker has no per-job timeout (`worker/runner.py:235`,
+  `services/jobs.py:289`); the inline fallback is
+  `services/document_jobs.py:96,102`.
+- **Evidence.** `parser-limits.txt` A and E: 57,635 B, worker job
+  `duration_ms=75703`; the next student's upload parsed in the API process
+  after 30 s; capped-child timings 0.9 s / 6.0 s / 73.7 s for 1 / 4 / 16 MB
+  of operators; a 15 KB 50-page file and a 62 KB DOCX with one 60 MB text
+  node both still running at the 90 s cap.
+- **What an attacker gets.** The document queue for everyone, for as long as
+  they keep one file in it (30 uploads per 10 minutes allowed), and CPU and
+  memory inside the API process.
+- **Test.**
+  `test_aud_p5_09_a_huge_content_stream_is_not_walked_in_the_calling_process`.
+- **Fix.** Run text extraction in the same kind of capped, killable child the
+  render already has, with a deadline; bound decoded content-stream bytes
+  before pypdf sees them.
+- **Confidence.** High for the measurements; the hour-long case is arithmetic.
+
+### AUD-P5-01 (low): the SVG filter misses prefixed and escape-hidden script
+
+- **Why low.** Admin-only upload behind step-up, the script runs on the
+  Storage origin (no Sapling cookie or token there), and the app draws icons
+  in `<image>`, where nothing runs. Medium if Storage is ever served from a
+  `saplinglearn.com` name. Details in section 2.
+- **Where.** `backend/services/storage_service.py:419-464`.
+- **Evidence.** `evidence/phase-5/svg-icons.txt`: accepted by the route,
+  stored as `image/svg+xml`, and run by Chromium 151 on direct navigation
+  (`document.title` set from script on `http://127.0.0.1:54421`).
+- **Tests.** `test_aud_p5_01_an_svg_icon_with_hidden_script_is_refused` (4),
+  `test_aud_p5_01_an_svg_icon_with_embedded_html_is_refused` (4).
+- **Fix.** Section 2: stop serving SVG as a document (rasterise to PNG at
+  upload), or parse and allowlist.
+- **Confidence.** High.
+
+### AUD-P5-02 (low): UTF-16 and UTF-32 SVG is invisible to the active-content check
+
+- **Why low.** Refused today, but only by the unrelated square check.
+- **Where.** `storage_service.py:458` (`_svg_has_active_content`), saved by
+  `:395` (`_svg_is_square`).
+- **Evidence / tests.** `svg-icons.txt`;
+  `test_aud_p5_02_the_active_content_check_itself_sees_utf16_script` (5).
+- **Fix.** Decode by BOM and declaration before checking, or refuse anything
+  that is not UTF-8.
+- **Confidence.** High. I could not build a UTF-16 file that passes the
+  square check.
+
+### AUD-P5-03 (low): CSS in an SVG icon can fetch from another host
+
+- **Why low.** Fetches only on direct navigation to the Storage URL; inside
+  `<img>` / `<image>` nothing is fetched. It is a view beacon, admin-planted.
+- **Where.** `storage_service.py:419-464` (no rule for `url(`, `@import`).
+- **Evidence / tests.** `svg-icons.txt` (Chromium fetched for `@import`, the
+  style attribute and `background`; not for `filter`);
+  `test_aud_p5_03_an_svg_icon_that_fetches_through_css_is_refused` (7).
+- **Fix.** As AUD-P5-01.
+- **Confidence.** High.
+
+### AUD-P5-04 (low): the icon route writes the object before it checks the achievement
+
+- **Why low.** Admin only. An admin can leave objects at arbitrary
+  `achievement-icons/<text>.<ext>` keys in the public bucket and get a 500.
+- **Where.** `backend/services/admin/achievements.py:83-89` (upload at :88,
+  row update after); `storage_service.py:507-515`.
+- **Evidence / test.** `upload-inventory.txt`;
+  `test_aud_p5_04_an_icon_for_no_achievement_writes_nothing`.
+- **Fix.** Type the id as a UUID and look the achievement up first.
+- **Confidence.** High.
+
+### AUD-P5-05 (low): bucket definitions are not in the repo, and the two that are disagree with the code
+
+- **Why low.** No leak shown. It is why this phase cannot say what
+  production's buckets allow.
+- **Where.** `backend/db/migrations/0011_avatars_bucket.sql` (jpeg, png, webp,
+  gif only), `0029_storage_lockdown_231.sql` (UPDATEs two buckets no
+  migration creates), `storage_service.py:35` (`ensure_bucket_exists` never
+  changes an existing bucket), `main.py:188`.
+- **Evidence.** `upload-inventory.txt`, `svg-icons.txt`: on a
+  migration-built database every SVG icon upload answers 502, the benign one
+  included; `issues-media-files` has no size or type limit;
+  `application_resumes` did not exist.
+- **Fix.** One migration that creates every bucket with its public
+  flag, size limit and MIME list, and a boot check that compares.
+- **Confidence.** High for the range; production's settings were not seen.
+
+### AUD-P5-06 (low): a replaced avatar of another type stays public
+
+- **Why low.** The student's own old picture, at a URL built from their user
+  id, after they replaced it. Matters for "remove my photo".
+- **Where.** `storage_service.py:220-228` (the key ends in the type's
+  extension and nothing removes the others).
+- **Evidence.** `upload-inventory.txt`: after PNG then GIF, both
+  `avatars/<user id>/avatar.png` and `avatar.gif` answer 200.
+- **Fix.** One fixed key per user, or delete the other extensions on upload.
+- **Confidence.** High. No test written (capture only).
+
+## 6. Maybe list
+
+- `linkedin_url` / `portfolio_link` on `POST /api/careers/apply`
+  (`routes/careers.py:122-142`) store any string, `javascript:` included.
+  Nothing renders a job application today.
+- `update_achievement` accepts a free-text `icon_url`, so an admin can point
+  an icon at any host. Admin only.
+- Avatars are readable by anyone who knows a user id, whatever the profile's
+  privacy setting. By design (public bucket), worth a product decision.
+- A pdfium child whose parent is killed mid-render keeps running until its
+  page finishes: there is no parent-death signal. Seen once, when I killed my
+  own probe; it needs the worker itself to die.
+- The 100 MB document cap answers 400 where the other routes answer 413.
+
+## 7. Not covered, and what I broke
+
+- **No OCR engine ran.** Docling is not installed on the range and there is
+  no `tesseract` binary; GOT-OCR and vision OCR are off. The Tesseract
+  backend, Docling's memory use and the image OCR path past the sniff and
+  pixel checks were read, not run.
+- **PPTX** went through the shared `archive_limits` checks in code only; no
+  PPTX bomb was uploaded. The AUD-P5-07 skip applies to `ppt/media/` by the
+  same rule, not shown.
+- **Worker death and re-delivery.** I did not OOM or kill the worker, so the
+  attempt count after a crash (5 attempts, then dead-letter) is unobserved.
+  Every job I saw ended on attempt 1.
+- **Scaling.** Memory stopped at 2.3 GB and time at 90 s per case by choice.
+- **Production buckets**, their limits and policies (AUD-P5-05).
+- **Chunk visibility after a real re-index** (function mode never embeds).
+- **What I broke.** (1) An early probe script of mine built a 60,000 px PNG in
+  memory and was OOM-killed inside the sandbox cgroup; the range was not
+  affected. (2) `path_ops_8mb.pdf` wedged the worker (AUD-P5-10) at 17:15,
+  and the freeze capture wedged the API at 17:27. **I restarted the range**
+  (`make sec-down; make sec-up`) at 17:28; it is back in the default sec
+  profile with a fresh database and seed. (3) Before that, deleting the
+  seeded canary document removed its shared chunks; the restart reseeded
+  them. Changes I had made to the range's buckets (SVG allowed on `avatars`,
+  an `application_resumes` bucket) went with the old database.
+- **Rate limits.** None raised. When the upload limit (30 per 10 minutes)
+  stopped the victim persona I switched personas.
