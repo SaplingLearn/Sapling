@@ -320,3 +320,50 @@ answer wrong = 0.
 payload `{stem, parts:[{prompt, options} | {prompt, written:true}]}` · key per part · answer per part.
 Choice parts D, written parts AI; `credit = mean(part credits)`.
 
+### 4.11 `explain`
+payload `{prompt, dictation: true}` · key `{model_answer, rubric}` · answer `{text, dictated}`. AI grader.
+Min 3 words.
+
+### 4.12 `connect`
+payload `{left: string[], right: string[]}` (right shuffled) · key `{pairs: int[]}` ·
+answer `{pairs: {leftIndex: rightIndex}}`. `credit = right/len`; ≥ half = partial.
+
+### 4.13 `compare`
+payload `{columns: [string,string], rows: string[], cell_options?: string[]}` · key `{cells: [[a,b]...], accepted?}` ·
+answer `{cells}`. Option cells D; free-text cells normalised match then AI equivalence.
+
+### 4.14 `flaw`
+payload `{lines: string[]}` · key `{wrong_line: int, fix_model, fix_keywords}` · answer `{line, fix}`.
+Wrong line → 0. Right line + fix accepted by AI = 1; right line + fix rejected = 0.5.
+
+### 4.15 `dialogue`
+payload `{persona, opening}` · server-side turn loop (§7.3) · answer `{transcript}` at Finish.
+AI grader over the whole transcript with the rubric "did the student correct the misconception,
+accurately, with a reason". Max 6 student turns; Finish enables after 1.
+
+### 4.16 `label`
+payload `{diagram: {kind:'template', id} | {kind:'generated', spec}, slots:[{id,x,y}], chips: string[], drawn_by: 'library'|'ai'}` ·
+key `{slots: {id: chipIndex}}` · answer `{slots}`.
+
+Where the diagram comes from, in order:
+
+1. **Curated template** (`frontend/src/components/quizV2/diagrams/`, ~20 to start: animal cell, plant
+   cell, heart, neuron, mitochondrion, DNA, flower, eye, ear, kidney nephron, simple circuit, cell
+   membrane, atom, water cycle, rock cycle, plate boundary, supply/demand axes, free-body block,
+   right triangle, Earth layers), keyed by concept tag. The writer only fills labels.
+2. **Generated on the fly** when no template fits and the concept has visual structure (§16.2). Agent
+   `agents/quiz_v2_diagram.py`, slot `quiz_v2_diagram` (Haiku 5.5, existing Anthropic key), returns a
+   **typed spec**, never SVG or HTML: `{viewbox:[w,h], shapes:[{id, kind:'rect'|'ellipse'|'polygon'|'path'|'line'|'arrow', geometry (numbers only), fill_token, stroke_token}], slots:[{id, x, y, anchor_shape_id, answer}]}`.
+   `path` geometry is a restricted command list (`M L Q C Z`, numbers only); colours are design-token
+   names, not CSS. The frontend `GeneratedDiagram` renderer draws it with React SVG elements (no
+   `dangerouslySetInnerHTML`), so nothing the model writes can execute.
+3. **Verification before serving** (fail-closed, per the learning loop's W4 visual-pipeline spike):
+   schema valid; geometry sane (every slot inside the viewbox and on or next to its anchor shape, slots
+   ≥ 24 px apart, 3–8 slots, shapes non-degenerate); the labels are parts of the concept named in the
+   cited material or the concept card; and a **blind solve** on the independent `quiz_check` slot
+   (given only the shape list with geometry and the chips, it must place every chip correctly).
+   Any failure → regenerate once → still failing → the item is dropped and the type substituted with the
+   preview note (§16.4). Generated diagrams are labelled "AI-drawn diagram (simplified)". A generated
+   `label` item is evidence only when this verification and the §6.5 gates pass.
+4. Neither possible → the generator never emits `label`.
+
