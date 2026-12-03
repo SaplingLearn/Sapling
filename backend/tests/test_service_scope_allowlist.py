@@ -287,6 +287,17 @@ ALLOWLIST: dict[tuple[str, str, str], str] = {
         "mastery_xp_events is INSERT-only for the backend, SELECT-own for students",
     ("services/mastery_xp_service.py", "sync", "runs_as_service"):
         "appends mastery_xp_events and refreshes users.mastery_xp",
+    # Quiz v2 §3.5b: chunk_profiles is service-only (bucket E). A profile
+    # describes a chunk, and who may read a chunk is decided by
+    # chunk_visibility on the chunk itself, not by RLS on its description.
+    ("services/quiz_v2/profiles.py", "profiles_for", "runs_as_service"):
+        "chunk_profiles is service-only; the planner reads it for every student",
+    ("services/quiz_v2/profiles.py", "save", "runs_as_service"):
+        "the profile job is the table's only writer",
+    ("services/quiz_v2/profiles.py", "unprofiled", "runs_as_service"):
+        "the backfill's work list, over the same service-only table",
+    ("services/quiz_v2_profile_jobs.py", "profile_chunk", "runs_as_service"):
+        "reads any uploader's chunk to describe it; nothing is served from here",
     ("services/xp_source.py", "totals", "runs_as_service"):
         "reads whichever XP cache column is live off users",
     ("services/xp_source.py", "events_since", "runs_as_service"):
