@@ -691,10 +691,9 @@ def test_i_a_tutor_messages_and_summaries_never_reach_b(
         assert canary not in capture.text("social_summary")
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="P4-03, owner decision 2026-12-03: won't fix. Study rooms are being "
-           "removed, which takes this path with them; delete this test with rooms.",
+@pytest.mark.skip(
+    reason="Archived (P4-03, owner decision 2026-12-03): study rooms are flagged off "
+           "on staging and prod and will be removed. Kept for reference, not run.",
 )
 def test_i2_concepts_from_a_private_upload_reach_room_members(
         a_client, b_client, db_conn, capture, monkeypatch):
