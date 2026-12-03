@@ -2458,6 +2458,13 @@ MISCONCEPTIONS_IMPORTERS_ALLOWED = {
     # (`resolve_after_grade`) — imported inside those functions only, never the
     # rollup.
     "services/quiz_learning.py",
+    # Quiz v2 §5.5, A146/A127 — the same two calls, from the new quiz. The
+    # split is deliberate: `services/quiz_v2/misconceptions.py` imports only
+    # `is_key`, so the pure rules can refuse a malformed key where the store
+    # would refuse it SILENTLY; `wire.py` makes the two writes. Neither
+    # touches the rollup.
+    "services/quiz_v2/misconceptions.py",
+    "services/quiz_v2/wire.py",
 }
 
 

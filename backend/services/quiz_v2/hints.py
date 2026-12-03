@@ -33,9 +33,17 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass
 
-from learning import leak
 from learning.ladder import Rung, intent
 from learning.params import LOOP_SOURCE_CHUNKS_MAX, RUNG_ASSISTED_MAX
+
+# `learning.leak` is imported INSIDE hint_for, not here. It is a PKG-06
+# behaviour module, and `services/quiz_v2/items.py` imports this one, which
+# puts it on `main.py`'s import graph — so a module-level import would load
+# the loop's leak detector (and, through it, the loop state store) into every
+# process at boot, for a feature most requests never touch.
+# `tests/test_learning_zpd_policy.py::test_importing_the_app_loads_no_pkg06_module`
+# is the fence; the cost is one dict lookup per hint, which is served at
+# most three times per item.
 
 logger = logging.getLogger(__name__)
 
@@ -134,6 +142,8 @@ def hint_for(
         source = "written"
     if not text:
         raise HintNotAvailable(f"H{rung} is empty on this item")
+
+    from learning import leak  # PKG-06: lazy, see the note at the imports
 
     verdict = leak.detect_leak(
         reference=answer_text,

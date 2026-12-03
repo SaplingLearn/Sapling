@@ -398,3 +398,34 @@ def test_a_reports_note_is_not_stored_in_the_plaintext_event(fake):
     meta = fake.events[0]["meta"]
     assert meta == {"reason": "unclear", "had_note": True}
     assert "sense" not in str(meta)
+
+
+# ── the answer path does not re-read what it was given ──────────────────────
+
+
+def test_an_item_handed_in_is_not_read_again(fake, monkeypatch):
+    """The answer path needs the item twice — once in `wire` to learn the
+    course, once here. Reading it twice is two PostgREST round trips and two
+    AES opens on the hottest request in the product."""
+    reads = []
+    original = fake.get_item
+    monkeypatch.setattr(fake, "get_item",
+                        lambda *a, **k: (reads.append(1), original(*a, **k))[1])
+    answer(fake, item=fake.item)
+    assert reads == []
+
+
+def test_an_item_not_handed_in_is_read_once(fake, monkeypatch):
+    reads = []
+    original = fake.get_item
+    monkeypatch.setattr(fake, "get_item",
+                        lambda *a, **k: (reads.append(1), original(*a, **k))[1])
+    answer(fake)
+    assert len(reads) == 1
+
+
+def test_one_answer_reads_the_key_once(fake):
+    """The key is read for grading and reused for the reveal; reading it
+    again for the payload would open the same ciphertext twice."""
+    answer(fake)
+    assert fake.key_reads == 1

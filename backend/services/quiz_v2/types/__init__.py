@@ -1,76 +1,54 @@
-"""The 26 question types (spec §4), one module each.
-
-Every module exports the same five names — ``KEY``, ``Payload``, ``Key``,
-``Answer``, ``validate_item``, ``answered`` — so the rest of the system reads
-a type through this registry and never through an ``if type == ...`` chain.
-Adding the 27th type means adding a module and a catalog row, and nothing
-else has to learn about it.
-
-The registry is checked against the catalog at import: a type in one and not
-the other is a programming error that would otherwise surface as an item the
-planner can make and the grader cannot read.
-"""
-
 from __future__ import annotations
 
+import importlib
 from types import ModuleType
 from typing import Any
 
 from pydantic import BaseModel, ValidationError
 
 from services.quiz_v2.catalog import TYPE_KEYS
-from services.quiz_v2.types import (
-    base,
-    build,
-    calc,
-    case,
-    compare,
-    connect,
-    data,
-    design,
-    dialogue,
-    explain,
-    fill,
-    flaw,
-    highlight,
-    label,
-    manip,
-    mc,
-    passage,
-    position,
-    predict,
-    scenario,
-    sequence,
-    short,
-    sketch,
-    sort,
-    steps,
-    tf,
-    why,
-)
 from services.quiz_v2.types.base import ItemInvalid
 
-#: type key -> the module that defines it.
-MODULES: dict[str, ModuleType] = {
-    m.KEY: m
-    for m in (
-        mc, tf, fill, short,
-        data, passage, design, scenario, why, case,
-        explain, connect, compare, flaw, dialogue,
-        label, sequence, sketch, sort, highlight, position,
-        calc, steps, manip, predict, build,
+#: type key -> the module that defines it, BY NAME.
+#:
+#: Names, not modules, and the modules are imported on first use. This
+#: package sits on `main.py`'s import graph through `routes/quiz_v2.py`, so
+#: an eager registry built all 78 Pydantic models (a Payload, a Key and an
+#: Answer per type) at every process boot — including every Railway cold
+#: start — for a feature behind a flag that is off. A request that grades an
+#: `mc` item needs `mc`; it does not need `sketch`.
+#:
+#: Measured, because the first guess was wrong: building all 26 costs 184 ms,
+#: and the first one costs ~8 ms. It is NOT the two seconds a naive timing
+#: shows — that is Pydantic's plugin loader importing logfire when the first
+#: model in the PROCESS is created, which FastAPI and the agents already pay
+#: at boot whatever this package does.
+MODULE_NAMES: dict[str, str] = {
+    key: f"{__name__}.{key}"
+    for key in (
+        "mc", "tf", "fill", "short",
+        "data", "passage", "design", "scenario", "why", "case",
+        "explain", "connect", "compare", "flaw", "dialogue",
+        "label", "sequence", "sketch", "sort", "highlight", "position",
+        "calc", "steps", "manip", "predict", "build",
     )
 }
 
 # The registry and the catalog describe the same 26 types or neither is
-# trustworthy: the planner reads the catalog and the grader reads this.
-if set(MODULES) != set(TYPE_KEYS):  # pragma: no cover - import-time guard
-    missing = sorted(TYPE_KEYS - set(MODULES))
-    extra = sorted(set(MODULES) - TYPE_KEYS)
+# trustworthy: the planner reads the catalog and the grader reads this. Still
+# checked at import — it is a set comparison over strings, and a type in one
+# and not the other would otherwise surface as an item the planner can make
+# and the grader cannot read.
+if set(MODULE_NAMES) != set(TYPE_KEYS):  # pragma: no cover - import-time guard
+    missing = sorted(TYPE_KEYS - set(MODULE_NAMES))
+    extra = sorted(set(MODULE_NAMES) - TYPE_KEYS)
     raise RuntimeError(
         f"quiz v2 types and catalog disagree (missing modules: {missing}; "
         f"modules with no catalog row: {extra})"
     )
+
+#: Imported modules, by key. Populated by `module_for` on first use.
+MODULES: dict[str, ModuleType] = {}
 
 
 class UnknownType(KeyError):
@@ -78,10 +56,33 @@ class UnknownType(KeyError):
 
 
 def module_for(type_key: str) -> ModuleType:
-    try:
-        return MODULES[type_key]
-    except KeyError:
-        raise UnknownType(type_key) from None
+    """The module that defines `type_key`, importing it on first use.
+
+    The cache is the dict rather than `functools.cache` so that `MODULES`
+    stays inspectable — a test that wants to know what has been loaded can
+    read it, and clearing it is how a reload test starts clean.
+    """
+    found = MODULES.get(type_key)
+    if found is not None:
+        return found
+    name = MODULE_NAMES.get(type_key)
+    if name is None:
+        raise UnknownType(type_key)
+    module = importlib.import_module(name)
+    MODULES[type_key] = module
+    return module
+
+
+def load_all() -> dict[str, ModuleType]:
+    """Import every type module and return the registry.
+
+    For the places that genuinely need all 26 — the import-time shape tests,
+    and a warm-up a long-lived process can do off the request path — rather
+    than making every caller pay for them.
+    """
+    for key in MODULE_NAMES:
+        module_for(key)
+    return MODULES
 
 
 def _parse(model: type[BaseModel], value: Any, what: str) -> BaseModel:
@@ -178,6 +179,8 @@ def key_shape(type_key: str) -> str:
 
 __all__ = [
     "MODULES",
+    "MODULE_NAMES",
+    "load_all",
     "key_shape",
     "payload_shape",
     "ItemInvalid",

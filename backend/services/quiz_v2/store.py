@@ -321,6 +321,46 @@ def get_item(item_id: str, *, user_id: str) -> dict | None:
 
 
 @runs_as_service
+def item_counts(session_id: str) -> tuple[int, int]:
+    """(answered, total) for a session, without decrypting anything.
+
+    `session_items` + `responses_for` would answer this too, and would
+    decrypt every payload, every answer and every feedback block to do it —
+    twenty AES opens to produce two integers. Telemetry and the leave dialog
+    only ever wanted the numbers.
+    """
+    items = table(ITEMS).select(
+        "id", filters={"session_id": f"eq.{session_id}"}) or []
+    ids = [str(r["id"]) for r in items if r.get("id")]
+    if not ids:
+        return 0, 0
+    answered = table(RESPONSES).select(
+        "item_id", filters={"item_id": f"in.({','.join(ids)})"}) or []
+    return len({str(r["item_id"]) for r in answered}), len(ids)
+
+
+@runs_as_service
+def item_keys(item_ids: list[str]) -> dict[str, dict]:
+    """Several answer keys in ONE read.
+
+    The history detail reveals every key of a finished session; asking for
+    them one at a time is a round trip per question, which on a twenty-item
+    session is twenty. Same narrowness as `item_key`: the caller still has
+    to have earned them.
+    """
+    ids = [i for i in dict.fromkeys(item_ids) if i]
+    if not ids:
+        return {}
+    rows = table(ITEMS).select(
+        "id,key_json", filters={"id": f"in.({','.join(ids)})"}) or []
+    return {
+        str(row["id"]): decrypt_json_column(
+            row.get("key_json"), bind=_bind(ITEMS, "key_json", row)) or {}
+        for row in rows
+    }
+
+
+@runs_as_service
 def item_key(item_id: str) -> dict:
     """The answer key — for the grader and the post-answer reveal ONLY.
 
@@ -488,8 +528,10 @@ __all__ = [
     "get_item",
     "get_session",
     "insert_items",
+    "item_counts",
     "item_hints",
     "item_key",
+    "item_keys",
     "item_row",
     "log_item_event",
     "mark_returning",

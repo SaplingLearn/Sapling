@@ -289,3 +289,41 @@ def test_negative_time_reads_as_zero(monkeypatch):
     monkeypatch.setattr(sessions.store, "update_session", lambda *a, **k: None)
     out = sessions.heartbeat("qs_1", user_id="u1", elapsed_ms=-5)
     assert out["elapsed_ms"] == 0
+
+
+# ── generation does not serialise what it can overlap ───────────────────────
+
+
+def test_the_concepts_are_grounded_concurrently(fake_store):
+    """A deep session plans twenty concepts and each retrieval is a network
+    round trip. Doing them in turn would make the student watch twenty of
+    them end to end, and nothing about one concept's material depends on
+    another's."""
+    import asyncio as _asyncio
+
+    in_flight = 0
+    peak = 0
+
+    async def slow_ground(_concept):
+        nonlocal in_flight, peak
+        in_flight += 1
+        peak = max(peak, in_flight)
+        await _asyncio.sleep(0)
+        in_flight -= 1
+        return source()
+
+    many = [concept(node_id=f"n{i}", name=f"C{i}") for i in range(6)]
+    generate(fake_store, concepts=many, length="deep", ground=slow_ground)
+    assert peak > 1, "grounding ran one concept at a time"
+
+
+def test_one_concepts_retrieval_failing_does_not_fail_the_session(fake_store):
+    """Nineteen grounded items and one general one is still a quiz."""
+    async def flaky(c):
+        if c.node_id == "n1":
+            raise RuntimeError("that document is unreachable")
+        return source()
+
+    many = [concept(node_id=f"n{i}", name=f"C{i}") for i in range(3)]
+    frames = generate(fake_store, concepts=many, length="quick", ground=flaky)
+    assert frames[-1]["event"] == "ready"

@@ -67,8 +67,16 @@ GRADER_DETERMINISTIC = "deterministic"
 GRADER_AI = "ai"
 
 
-def _item(item_id: str, user_id: str) -> dict:
-    found = store.get_item(item_id, user_id=user_id)
+def _item(item_id: str, user_id: str, found: dict | None = None) -> dict:
+    """The item, its session, and the ownership check.
+
+    `found` lets a caller that has ALREADY read it hand it over. The answer
+    path needs the item twice — once in `wire` to learn the course, once
+    here — and that is two PostgREST round trips and two AES opens on the
+    hottest request in the product.
+    """
+    if found is None:
+        found = store.get_item(item_id, user_id=user_id)
     if found is None:
         raise errors.item_not_found()
     if found["session"]["status"] in (store.ABANDONED, store.COMPLETED,
@@ -93,6 +101,7 @@ def answer(
     commit_evidence,
     sync_xp=None,
     feed_misconceptions=None,
+    item: dict | None = None,
 ) -> dict:
     """Grade one attempt and record everything it is evidence of.
 
@@ -102,7 +111,7 @@ def answer(
     the XP sync and the misconception feed. Injected so the order above can
     be tested without a model, a database or the learning system.
     """
-    found = _item(item_id, user_id)
+    found = _item(item_id, user_id, item)
     round_name = str(body.get("round") or store.MAIN)
     attempt = int(body.get("attempt") or 1)
     wager = body.get("wager")

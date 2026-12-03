@@ -31,8 +31,14 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
 
-from learning.misconceptions import is_key
 from services.quiz_v2.grading.result import CORRECT, WRONG
+
+# `learning.misconceptions` is imported INSIDE _keys, not here. It pulls in
+# `learning.loop_state_store` (A76's journal half), and `items.py` imports
+# this module, which puts it on main.py's import graph — a module-level
+# import would load the loop's state store into every process at boot for a
+# key-shape check. The fence is
+# `tests/test_learning_zpd_policy.py::test_importing_the_app_loads_no_pkg06_module`.
 
 #: Spec §5.5: the surface name the resolution event is logged under.
 #: `learning/misconceptions.py::RESOLVE_SURFACES` already lists it — v2
@@ -60,6 +66,8 @@ def _keys(values: Iterable[object]) -> list[str]:
     rejected: the store's refusal is silent by design (it returns {}), so a
     caller that passed junk would see nothing recorded and no error.
     """
+    from learning.misconceptions import is_key  # lazy: see the imports note
+
     out: list[str] = []
     for value in values:
         if isinstance(value, str) and is_key(value) and value not in out:

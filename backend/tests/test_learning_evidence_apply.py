@@ -1697,6 +1697,11 @@ SANCTIONED_EVIDENCE_PERSISTERS = frozenset(
         # main's study-guide redesign: a guide's check question, graded once,
         # is one mc evidence as a quiz question is (PKG-14b: never a delta).
         ("services/study_guides/answers.py", "_write_evidence"),
+        # Quiz v2 (docs/design/quiz-v2.md §8.2): one graded answer's
+        # observations. `services/quiz_v2/items.py` maps the grade and hands
+        # the result over; this closure is the only place v2 reaches the
+        # writer, and it sends nothing but evidence.
+        ("services/quiz_v2/wire.py", "commit"),
     }
 )
 
@@ -1899,6 +1904,10 @@ def test_fsrs_importers_are_sanctioned():
     sanctioned = {
         "services/graph_service.py", "routes/flashcards.py", "services/flashcards/cards.py",
         "routes/learn_loop.py",
+        # Quiz v2 §8.5/§8.6: the readiness rollups ask fsrs.retention_target
+        # whether a concept is due. A read of the loop's own threshold — it
+        # writes no FSRS state and schedules nothing.
+        "services/quiz_v2/rollups.py",
     }
     importers = set()
     for path in sorted(backend.rglob("*.py")):

@@ -23,11 +23,19 @@ that point there is nothing to practise.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
 
-from services.quiz_v2 import catalog, checking, planner, store, telemetry
+from services.quiz_v2 import (
+    catalog,
+    checking,
+    grounding,
+    planner,
+    store,
+    telemetry,
+)
 from services.quiz_v2 import errors
 from services.quiz_v2.errors import RETRYABLE, QuizV2Error, QuizV2ErrorCode
 
@@ -209,11 +217,25 @@ async def _run(
     recent_hashes: frozenset[str],
 ) -> AsyncIterator[dict]:
     """The four steps. Split out so `generate` is only error handling."""
-    # 1 — reading
+    # 1 — reading. Concurrently: a deep session plans twenty concepts, each
+    # retrieval is a network round trip, and doing them in turn would make
+    # the student watch twenty of them end to end for no reason — nothing
+    # about one concept's material depends on another's.
+    grounded_each = await asyncio.gather(
+        *(ground(concept) for concept in concepts), return_exceptions=True)
     sources = {}
-    for concept in concepts:
-        sources[concept.node_id] = await ground(concept)
-    slides = sum(len(s.chunks) for s in sources.values())
+    for concept, found in zip(concepts, grounded_each, strict=True):
+        if isinstance(found, BaseException):
+            # One concept's retrieval failing is that concept going to
+            # `general`, not the session failing: the other nineteen are
+            # fine, and a quiz of nineteen grounded items and one general
+            # one is a quiz.
+            logger.warning("quiz_v2: grounding %s failed", concept.node_id,
+                           exc_info=found)
+            found = grounding.Source(kind=grounding.GENERAL,
+                                     retrieval_failed=True)
+        sources[concept.node_id] = found
+    slides = sum(s.chunks and len(s.chunks) or 0 for s in sources.values())
     grounded = sum(1 for s in sources.values() if s.chunks)
     yield status_event(STEP_READ, _read_detail(slides))
 
@@ -406,11 +428,10 @@ def abandon(session_id: str, *, user_id: str) -> dict:
         return session
     fields = {"status": store.ABANDONED, "abandoned_at": _iso(_now())}
     store.update_session(session_id, user_id=user_id, **fields)
-    items = store.session_items(session_id)
-    answered = store.responses_for([str(i["id"]) for i in items])
+    answered, total = store.item_counts(session_id)
     telemetry.abandoned(
         user_id=user_id, session_id=session_id,
-        answered=len(answered), total=len(items),
+        answered=answered, total=total,
     )
     return {**session, **fields}
 

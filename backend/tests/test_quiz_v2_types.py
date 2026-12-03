@@ -23,7 +23,28 @@ ALL_TYPES = sorted(catalog.TYPE_KEYS)
 
 
 def test_every_catalog_type_has_a_module():
-    assert set(types.MODULES) == set(catalog.TYPE_KEYS)
+    """`MODULE_NAMES` is the registry; `MODULES` is only what has been loaded
+    so far, because the modules import on first use (78 Pydantic models is
+    184 ms this package does not spend at boot for a flag that is off).
+
+    The name map is checked against the catalog at import too — this asserts
+    the same thing from the outside, and `load_all` proves every name
+    actually resolves, which a map of strings alone cannot.
+    """
+    assert set(types.MODULE_NAMES) == set(catalog.TYPE_KEYS)
+    assert set(types.load_all()) == set(catalog.TYPE_KEYS)
+
+
+def test_a_type_is_not_imported_until_it_is_needed():
+    """The point of the lazy registry. Reloaded so the assertion is about a
+    fresh import rather than whatever another test happened to load."""
+    import importlib
+
+    fresh = importlib.reload(types)
+    assert fresh.MODULES == {}
+    fresh.module_for("mc")
+    assert set(fresh.MODULES) == {"mc"}
+    fresh.load_all()  # leave the registry whole for every other test
 
 
 def test_every_type_has_a_fixture():

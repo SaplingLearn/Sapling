@@ -24,7 +24,6 @@ import logging
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
 
-from services.graph_update_model import GraphUpdate
 from services.quiz_v2 import (
     catalog,
     errors,
@@ -58,9 +57,13 @@ def _commit_evidence(user_id: str, course_id: str | None):
 
         if not mapped.evidence:
             return []
+        # A dict literal with exactly one key, and that key is `evidence`.
+        # The shape is the point, not a style: `test_learning_evidence_apply`
+        # scans every caller for it, so a payload that could carry topology
+        # changes alongside a grade cannot reach the writer unnoticed.
         return apply_graph_update(
             user_id,
-            GraphUpdate(evidence=list(mapped.evidence)),
+            {"evidence": list(mapped.evidence)},
             course_id,
         )
 
@@ -318,6 +321,9 @@ async def answer(item_id: str, *, user_id: str, body: dict) -> dict:
         item_id,
         user_id=user_id,
         body=body,
+        # Already read, above: handing it over saves the answer path a
+        # second round trip and a second decrypt of the same payload.
+        item=found,
         grade_with_ai=_grade_with_ai(user_id, course_id),
         commit_evidence=_commit_evidence(user_id, course_id),
         sync_xp=_sync_xp,
@@ -396,6 +402,8 @@ async def retry(session_id: str, *, user_id: str) -> dict:
 
 async def complete(session_id: str, *, user_id: str) -> dict:
     """Spec §7: finalise and hand back the summary."""
+    # `render` re-reads the session, so `complete` is given it rather than
+    # reading it a third time.
     session = await asyncio.to_thread(
         session_service.complete, session_id, user_id=user_id)
     rendered = await asyncio.to_thread(
@@ -427,9 +435,14 @@ async def history_detail(session_id: str, *, user_id: str) -> dict:
     """
     rendered = await asyncio.to_thread(
         session_service.render, session_id, user_id=user_id)
+    answered = [str(i["id"]) for i in rendered["items"] if i.get("responses")]
+    # ONE read for every key, not one per question: a twenty-item session
+    # was twenty round trips.
+    keys = await asyncio.to_thread(store.item_keys, answered)
     for item in rendered["items"]:
-        if item.get("responses"):
-            item["key"] = await asyncio.to_thread(store.item_key, str(item["id"]))
+        found = keys.get(str(item["id"]))
+        if found is not None:
+            item["key"] = found
     return rendered
 
 
