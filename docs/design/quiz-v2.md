@@ -26,3 +26,24 @@ Phases 2 and 3 ship in **one PR** (`feat/quiz-v2`, many commits, flag off). Phas
 
 ---
 
+## 0. Decisions already made (owner, 2026-12-03)
+
+| Topic | Decision |
+|---|---|
+| Rollout | New quiz behind `quiz_v2`; old quiz stays until the flag is flipped; a follow-up PR deletes it. |
+| Mastery | Extend the existing engine — which, with PR #866, is the learning system's learner model: BKT `p_known` per (student, concept) with per-channel guess/slip, FSRS-6 decay and review, written only through `apply_graph_update` with `Evidence`. One source of truth; the quiz adds observations, never its own math. |
+| Delivery | Claude Code builds Phases 2–3 in one PR on `feat/quiz-v2` (base `feat/learning-loop-reland`, or `main` once #866 merges), many commits, all authored by the owner's git identity, no AI attribution. Phase 4 is a separate PR after the flag reaches 100%. |
+| Mode | Practice only. No Exam Twin (PR #866's `exam_twin` path is removed in Phase 4). A stopwatch (on/off), never a countdown. |
+| Builder vs Setup | Two screens: Builder picks concepts → **Set up quiz** → Setup → **Start Quiz** → session preview → quiz. "Start quiz" on the Study hub's Up next card skips straight to the preview. |
+| Answer categories | Use only the learning system's existing channels; no new ones (owner, option B). |
+| Learning-system rule changes | The owner (Jack) approves the §19.4 amendments himself; they are recorded as A-rows and do not wait on another reviewer. |
+| Spec approval | The owner approved this spec (2026-12-03). The learning-system changes it makes must still be **checked and tested** before rollout (§21). |
+| Retry | At most 5 questions, chosen by value (§9.3); the rest are left to the learning system's review queue. |
+| XP | **XP = 1,000 × the sum of every concept's mastery shown on the student's knowledge graph** (a mastered concept is worth 1,000). It goes up and **down** with mastery (wrong answers, decay). It is shown live after every answer. Stated confidence, hints and attempts have no separate XP effect; they act only through mastery. Details §9.4. |
+| Models | Haiku 5.5 for every quiz_v2 agent slot, including "Best for next exam" (no Sonnet escalation). Env-overridable like every slot. The learning loop's own slots (grader, `quiz_check`) keep their configured models. |
+| Dictation | Browser speech only (Web Speech API). Unsupported browser → the mic button is hidden; no server transcription. |
+| Label diagrams | Curated templates first; otherwise the Anthropic model generates a diagram **as typed data** (never raw SVG), drawn by our own renderer and verified before serving; unverifiable → the type is substituted. Details §4.16. |
+| PR #846 migration | Unknown whether it was applied; it affects only Phase 4. Claude Code asks the owner to check before Phase 4 (§22); it does not block Phases 2–3. |
+
+---
+
