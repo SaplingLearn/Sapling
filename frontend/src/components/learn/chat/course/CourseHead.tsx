@@ -1,8 +1,10 @@
 "use client";
 // The course page's head: the course's name large, its code small and quiet
-// off to the right with the course's dot, the catalog blurb under them, and,
-// while the sidebar is hidden, "Show sessions" above.
+// off to the right with the course's dot, and the catalog blurb under them.
 // There is no TopBar over it.
+// "Show sessions" (while the sidebar is hidden) is not in the head: it is
+// pinned in the page's top-left corner (owner, 2026-12-03), out of the flow,
+// so the course's name sits in the same place with the sidebar shown or hidden.
 import React, { useLayoutEffect, useRef } from "react";
 import type { EnrolledCourse } from "@/lib/api";
 import { dotColor } from "../../tutor/sessions";
@@ -20,11 +22,35 @@ export function courseBlurb(description: string | null | undefined): string | nu
   return end >= 0 ? text.slice(0, end + 1) : text;
 }
 
-export function CourseHead({ course, color, onShowSide }: {
+/**
+ * "Show sessions", in the top-left corner of the course page while the sidebar
+ * is hidden. A strip with no height that sticks to the top of the page's
+ * scroller, so the button takes no room in the page and stays in the corner
+ * while the page scrolls; it goes first in the page's root (before the head,
+ * so before the title for the keyboard). The head's 80px of top padding keeps
+ * the name and the code clear of it; its background keeps it readable over
+ * what scrolls under it.
+ */
+export function CourseShowSessions({ onClick }: {
+  /** Shows the hidden sidebar; null while it is shown, and then nothing is drawn. */
+  onClick: (() => void) | null;
+}) {
+  if (!onClick) return null;
+  return (
+    // A phone's own top bar already holds "Show sessions" (LoopLearn renderTop).
+    <div className="sticky top-0 z-20 h-0 w-full shrink-0 max-md:hidden">
+      <button type="button" onClick={onClick} data-testid="chat-course-show-side"
+        className="absolute top-3 left-3 inline-flex cursor-pointer items-center gap-1 rounded-sm border-0 bg-bg px-2 py-1.5 font-sans text-md whitespace-nowrap text-text-muted hover:text-text focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent">
+        <SidebarGlyph size={15} /> {COURSE_HEAD_COPY.showSessions}
+      </button>
+    </div>
+  );
+}
+
+export function CourseHead({ course, color }: {
   course: EnrolledCourse;
   /** The course's dot colour, as the sidebar paints it. */
   color: string;
-  onShowSide: (() => void) | null;
 }) {
   const heading = useRef<HTMLHeadingElement>(null);
   useLayoutEffect(() => {
@@ -36,12 +62,6 @@ export function CourseHead({ course, color, onShowSide }: {
   const named = !!(course.course_code && course.course_name);
   return (
     <header className={cn("flex w-full flex-col pt-20 pb-2", COURSE_GUTTER)} data-testid="chat-course-head">
-      {onShowSide && (
-        <button type="button" onClick={onShowSide} data-testid="chat-course-show-side"
-          className="inline-flex items-center gap-1 self-start border-0 bg-transparent pb-1 font-sans text-md text-text-muted hover:text-text">
-          <SidebarGlyph size={15} /> {COURSE_HEAD_COPY.showSessions}
-        </button>
-      )}
       {/* The name is the title; the code sits quietly off to the right of it
           (owner, 2026-12-01), with the course's colour dot. A course with no
           separate name keeps its code as the title, and nothing on the right. */}

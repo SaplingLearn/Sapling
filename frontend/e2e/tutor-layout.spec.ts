@@ -2,10 +2,11 @@
  * The Tutor's screens share one layout (Chat.dc.html), and a session follows
  * the design's anatomy:
  *
- *  - one side gutter on every Tutor screen (owner, 2026-12-01): the course
- *    page's head, the home, the session header, the chat log and the composer
- *    all keep `--tutor-gutter` — 48px at ≥lg, 32px below lg, 16px below md
- *    (`learn/tutor/gutter.ts`, `tutor.module.css` `.shell`);
+ *  - one side gutter on every Tutor screen (owner, 2026-12-01): the home, the
+ *    session header, the chat log and the composer all keep `--tutor-gutter`
+ *    — 48px at ≥lg, 32px below lg, 16px below md (`learn/tutor/gutter.ts`,
+ *    `tutor.module.css` `.shell`); the course page has its own
+ *    (`COURSE_GUTTER`: 12% of the page's width, 24px to 213px);
  *  - the sidebar's New session and search stay put while its lists scroll;
  *  - on a phone the home fits and the sidebar is a drawer;
  *  - a session's stepper follows the loop's phase, the plan is the header's
@@ -60,7 +61,10 @@ for (const width of [1440, 900]) {
     if (!(await course.isVisible())) await page.getByTestId("tutor-sidebar-show").first().click();
     await course.click();
     await expect(page.getByTestId("chat-course")).toBeVisible();
-    expect(Math.abs((await paddingLeft(page, "chat-course-head")) - gutter)).toBeLessThanOrEqual(SLACK);
+    // COURSE_GUTTER: 12% of the page's width, at least 24px, at most 213px
+    const pageWidth = await page.getByTestId("chat-course").evaluate((el) => el.clientWidth);
+    const courseGutter = Math.min(Math.max(24, pageWidth * 0.12), 640 / 3);
+    expect(Math.abs((await paddingLeft(page, "chat-course-head")) - courseGutter)).toBeLessThanOrEqual(SLACK);
     await expectNoHorizontalOverflow(page);
 
     // a session: the header, the log and the composer

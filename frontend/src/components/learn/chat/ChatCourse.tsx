@@ -1,5 +1,6 @@
 "use client";
 // The course page in the chat-first Tutor (design Chat.dc.html, Course page):
+// "Show sessions" pinned in the top-left corner while the sidebar is hidden,
 // the course's head, then two columns. On the left the message box with the
 // course's starts under it, the course's sessions and its artifacts; on the
 // right where the student is on the course's concepts, what is coming up and
@@ -23,9 +24,10 @@ import { materialCount } from "./artifacts/SessionViews";
 import { courseArtifactsOf, useCourseArtifacts } from "./artifacts/useCourseArtifacts";
 import { useArtifactLinks } from "./artifacts/links";
 import { type Artifact, varietyFirst } from "./artifacts/model";
-import { CourseHead } from "./course/CourseHead";
+import { CourseHead, CourseShowSessions } from "./course/CourseHead";
 import { CARD_LINK, CourseCard, CourseNote, CourseRow, CourseRows, CourseSection } from "./course/CourseCard";
 import { ComingUpCard } from "./course/ComingUpCard";
+import { useTileRow } from "./course/useTileRow";
 import { cn } from "@/lib/cn";
 import { COURSE_GUTTER } from "../tutor/gutter";
 import { useShellAside } from "@/components/ShellAside";
@@ -51,9 +53,9 @@ export const CHAT_COURSE_COPY = {
   noMaterials: "No material yet.",
 };
 
-/** How many artifact tiles, sessions and materials the page shows; the rest
- *  are in the artifacts pane and the sidebar. */
-const TILES = 9;
+/** How many sessions and materials the page shows; the rest are in the sidebar
+ *  and the artifacts pane. The artifact tiles are one row: as many as fit
+ *  (useTileRow), with "All artifacts" for the rest. */
 const SESSIONS = 6;
 const MATERIALS = 6;
 
@@ -106,7 +108,7 @@ export function ChatCourse({
   dueHref: string | null;
   libraryHref: string | null;
   busy: boolean;
-  /** Shows the hidden sidebar ("Show sessions"); null while it is shown. */
+  /** Shows the hidden sidebar ("Show sessions", in the page's top-left corner); null while it is shown. */
   onShowSide: (() => void) | null;
   onRetrySessions?: (() => void) | null;
   onRetryMaterials?: (() => void) | null;
@@ -136,7 +138,8 @@ export function ChatCourse({
     ...mats.map((m): Artifact => ({ kind: "material", id: `material:${m.id}`, title: m.file_name, category: m.category ?? null, pages: m.page_count ?? null,
       summary: m.summary ?? null, concepts: m.concept_notes ?? null })),
   ];
-  const tiles = varietyFirst(artifacts.filter((a) => a.kind !== "material"), TILES);
+  const [attachRow, columns] = useTileRow<HTMLDivElement>();
+  const tiles = varietyFirst(artifacts.filter((a) => a.kind !== "material"), columns);
   const word = (score: number | null) => tierWord(meterTier(score, ladder), ladder);
   const openMaterial = (id: string) => setPane({ openId: `material:${id}` });
 
@@ -160,9 +163,10 @@ export function ChatCourse({
     {/* An artifact opens in the artifacts window beside the page, which keeps the course page. */}
     <Presence show={!!pane && !!aside}><ArtifactWindow key="course-artifacts" {...paneProps} /></Presence>
     <div className="@container flex flex-col" data-testid="chat-course" data-course-id={courseId}>
-      <CourseHead course={course} color={color} onShowSide={onShowSide} />
+      <CourseShowSessions onClick={onShowSide} />
+      <CourseHead course={course} color={color} />
       <div className={cn("grid w-full grid-cols-1 items-start gap-5 pt-4 pb-10 @7xl:grid-cols-[minmax(0,1fr)_340px]", COURSE_GUTTER)}>
-        <div className="flex min-w-0 flex-col gap-6">
+        <div ref={attachRow} className="flex min-w-0 flex-col gap-6">
           <div className="flex flex-col gap-2.5">
             <MessageBox placeholder={CHAT_COURSE_COPY.placeholder(code)} busy={busy} onSend={onType} testId="chat-home-box" />
             <Suggestions items={starts} disabled={busy} />
@@ -185,7 +189,8 @@ export function ChatCourse({
               </button>
             )}>
             {tiles.length > 0 ? (
-              <div className="grid grid-cols-[repeat(auto-fill,minmax(11rem,1fr))] gap-3" data-testid="chat-course-artifact-tiles">
+              <div className="grid gap-3" data-testid="chat-course-artifact-tiles"
+                style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }}>
                 {tiles.map((a) => <ArtifactTile key={a.id} a={a} onOpen={() => setPane({ openId: a.id })} />)}
               </div>
             ) : held.loading ? null : <CourseNote>{CHAT_COURSE_COPY.noArtifacts}</CourseNote>}

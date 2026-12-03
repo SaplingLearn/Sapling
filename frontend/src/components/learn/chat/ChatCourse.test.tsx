@@ -87,6 +87,26 @@ describe("the course page", () => {
     expect(onShowSide).toHaveBeenCalled();
   });
 
+  it("pins Show sessions in the page's top-left corner, out of the head, so the name does not move", () => {
+    course();
+    const headBefore = screen.getByTestId("chat-course-head").outerHTML;
+    cleanup();
+    course({ onShowSide: vi.fn() });
+    const show = screen.getByRole("button", { name: "Show sessions" });
+    expect(show.dataset.testid).toBe("chat-course-show-side");
+    expect(show.getAttribute("type")).toBe("button");
+    const head = screen.getByTestId("chat-course-head");
+    expect(head.contains(show)).toBe(false);
+    expect(head.outerHTML).toBe(headBefore); // the head is the same with the sidebar hidden
+    // a strip with no height, first in the page, stuck to the top of its scroller
+    const strip = show.parentElement as HTMLElement;
+    expect(strip).toBe(screen.getByTestId("chat-course").firstElementChild);
+    expect(strip).toHaveTwStyle({ position: "sticky", top: "0", height: "0" });
+    expect(show).toHaveTwStyle({ position: "absolute", top: "12px", left: "12px", backgroundColor: "var(--bg)" });
+    // before the title for the keyboard
+    expect(show.compareDocumentPosition(screen.getByRole("heading", { level: 1 })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
   it("starts a session named for what is typed", () => {
     const p = course();
     const box = within(screen.getByTestId("chat-home-box")).getByRole("textbox");
@@ -147,6 +167,17 @@ describe("the course page", () => {
     expect(screen.queryByTestId("chat-course")).toBeNull();
     fireEvent.click(screen.getByTestId("artifact-pane-close"));
     expect(screen.getByTestId("chat-course")).toBeTruthy();
+  });
+
+  it("shows one row of artifact tiles (four where nothing measures); All artifacts has the rest", async () => {
+    const topics = ["Trees", "Heaps", "Graphs", "Stacks", "Queues", "Tries", "Sorting"];
+    api.getFlashcards.mockResolvedValue({ flashcards: topics.map((topic, k) => ({ id: `c${k}`, topic, course_id: "cs", front: "Q", back: "A" })) });
+    course();
+    const grid = await screen.findByTestId("chat-course-artifact-tiles");
+    expect(within(grid).getAllByRole("button")).toHaveLength(4);
+    expect(grid).toHaveTwStyle({ gridTemplateColumns: "repeat(4, minmax(0, 1fr))" });
+    fireEvent.click(screen.getByTestId("chat-course-all-artifacts"));
+    expect(within(screen.getByTestId("artifact-list")).getAllByTestId(/^artifact-row-cards:/)).toHaveLength(topics.length);
   });
 
   it("All artifacts opens the pane at its list", async () => {

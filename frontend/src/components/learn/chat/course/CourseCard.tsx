@@ -13,7 +13,7 @@ export function CourseCard({ label, labelId, action, children, testId }: {
 }) {
   return (
     <section aria-labelledby={labelId} data-testid={testId}
-      className="flex flex-col gap-3.5 rounded-lg border border-border bg-bg-panel px-6 py-5 shadow-sm">
+      className="flex flex-col gap-3.5 rounded-lg border border-border-strong bg-bg-panel px-6 py-5 shadow-sm">
       <div className="flex items-center justify-between gap-2">
         <h2 id={labelId} className="m-0 font-sans text-md font-semibold text-text-muted">{label}</h2>
         {action}
@@ -58,7 +58,7 @@ export function CourseRow({ name, sub, note, onClick, testId }: {
   testId?: string;
 }) {
   return (
-    <li className="group/row border-t border-border first:border-t-0">
+    <li className="group/row border-t border-border-strong first:border-t-0">
       <button type="button" onClick={onClick} data-testid={testId}
         className="-mx-2.5 flex w-[calc(100%+var(--spacing)*5)] cursor-pointer items-center gap-2.5 rounded-md border-0 bg-transparent px-2.5 py-[9px] text-left font-sans text-md text-text transition-colors hover:bg-bg-subtle">
         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
