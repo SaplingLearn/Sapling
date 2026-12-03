@@ -17,26 +17,38 @@ before doing anything else. The brief is `PROMPT.md` (Trov handoff #43).
 | 1 PostgREST filter sweep | done | phase-1-postgrest-filters.md, backend/tests/test_aud1203_p1_postgrest_filters.py |
 | 2 auth and session | done | phase-2-auth-session.md, backend/tests/test_aud1203_p2_auth_session.py |
 | 3 isolation map | done | phase-3-isolation-map.md, backend/tests/test_aud1203_p3_isolation.py |
-| 4 confirm on the range | not started | phase-4-range.md |
+| 4 confirm on the range | done | phase-4-range.md, evidence/phase-4/, backend/sec_range/canary.py + retrieval.py (the canary walk), backend/tests/test_sec_range_canary.py, backend/tests/integration/test_aud1203_range_db.py |
 | 5 uploads and parsers | not started | phase-5-uploads-parsers.md |
 | 6 Clov prompt injection | not started | phase-6-clov-injection.md |
 | 7 wrap | not started | REPORT.md, draft PR, Trov handoff |
 
 ## What's next
 
-Phase 4 (confirm on the range). Boot it, run the matrix, then work the suspect
-list from the top of "From phase 3" down: those are ordered by expected
-severity. Three things phase 3 learned that change how phase 4 must test:
+Phase 5 (uploads and parsers). The range is up and held for it (see "Range").
+What phase 4 learned that phases 5 and 6 should use:
 
-- The range runs `db_user_scope=enforce`, production runs `off`. Run the
-  cross-user probes (P3-S10 and the matrix) a second time with
-  `SAPLING_FLAG_DB_USER_SCOPE=off make sec-up`, or an IDOR that only RLS stops
-  will look fixed.
-- Function mode never embeds (`rag_service._require_real_mode`), so no HTTP
-  request on the range ever reaches `match_course_chunks`. Every RAG suspect
-  is confirmed at the RPC with SQL and a synthetic vector.
-- The range seals with `ENCRYPTION_WRITE_V2=on` (`scripts/e2e-up.sh:355`),
-  production with v1. AUD-P3-07 needs a v1 value to show (P3-S2 says how).
+- The range is the default sec profile again (`db_user_scope=enforce`), freshly
+  seeded at 11:10 UTC: personas, plus 36 `SECCANARY-…` canaries in every place
+  a student's content is stored. After any attack run,
+  `python -m sec_range --canaries` says whose content came back to whom.
+  Today it exits 1 with 15 `sec-canary-known` hits and 0 `sec-canary-leak`;
+  anything tagged `sec-canary-leak` is new.
+- Uploads under `enforce`: writing `documents.folder_id` as the student is
+  refused (AUD-P4-02), so filing or moving an uploaded document answers 404
+  there. To test those paths hold the range with
+  `SAPLING_FLAG_DB_USER_SCOPE=off` (how: "Range").
+- `PATCH /api/documents/doc/{id}` returns the raw row with ciphertext
+  (AUD-P4-03). Phase 5 should look at what the upload routes return too.
+- Function mode never embeds, so an uploaded document is stored and
+  classified but never retrieved over HTTP. Retrieval is only testable at the
+  RPC (`sec_range/retrieval.py`), or with a real model in phase 6.
+- Seeded encrypted cells are v1 and backend-written ones v2 (the seed runs
+  before `e2e-up.sh` exports `ENCRYPTION_WRITE_V2=on`). Run the oracles through
+  `scripts/sec-range/run.sh`, not from a shell that exports that variable, or
+  the ciphertext oracle reports 161 legacy rows.
+- For phase 6: `offering_concept_stats` carries concept names students typed
+  (free text that reaches classmates' tutors), and a shared chunk reaches the
+  whole class's retrieval. Both are injection paths worth one canary each.
 
 ## Decisions (made for the owner while they slept)
 
@@ -117,6 +129,40 @@ severity. Three things phase 3 learned that change how phase 4 must test:
     the repo cannot pin. The owner should look once at "Exposed schemas" on
     staging and prod.
 
+18. **Phase 4 fixed the range's bootstrap instead of working around it.**
+    The first boot stopped at "no Docker daemon": Debian keeps `dockerd` in
+    `/usr/sbin`, off a non-root `PATH`. `daytona-bootstrap.sh` now adds it.
+19. **The canary walk is standalone, not part of `make sec`.** It fails
+    (exit 1) while AUD-P3-01 and AUD-P3-03 are open, and a red baseline would
+    hide the next real finding. The canary SEED is part of every boot. Wire
+    the walk into `scripts/sec-range/run.sh` when those two are fixed and
+    remove their `KNOWN` entries in `sec_range/canary.py` then.
+20. **The canary seed changes the victim persona.** Its display name is now
+    `Rich Active SECCANARY-profile-name-…`, with a bio and a location, and
+    two personas were added (`sec-user-noschool-a` / `-b`, two NULL-school
+    courses with the code `SEC900`). The deleted persona now has an enrolment
+    and a shared document in the victim's CS101. The existing persona tests
+    still pass.
+21. **The opt-out persona is in the shared chunk's audience.**
+    `share_class_context` controls what a student contributes, not what they
+    receive, so an opted-out reader getting classmates' shared material is
+    the design, and the walk does not report it.
+22. **Phase 3's RAG fixture was replaced by the canary chunks.** The range's
+    rich seed writes no chunks, so `rich-doc-cs-syllabus-chunk-0` does not
+    exist there. Same shapes, different ids; the suspects' SQL was run
+    against them.
+23. **Three new lows were filed, one of them not a security hole.**
+    AUD-P4-02 (a column grant missing for `enforce`) cannot be exploited; it
+    is filed because it breaks the Library the day production turns
+    `enforce` on, which is the direction the hardening work is going.
+24. **P2-S10 was not attempted.** It asks for a request from outside the
+    sandbox; phase 4's rules forbid a preview URL. The lead session owns that
+    call.
+25. **The integration lane was run inside the sandbox against the range
+    database** (function mode), by pointing the sandbox's `backend/.env` at
+    the slot's ports for the run and restoring it. The range was torn down
+    and held again afterwards, so nothing of that run is left.
+
 ## Suspect list (for phase 4 to confirm or kill)
 
 Phase 1 found nothing reachable with attacker input, so these are cheap
@@ -127,23 +173,28 @@ finding. `<id>` is the persona's own user id unless said otherwise.
   `GET /api/notes/user/<id>?course_id=x,y)` and
   `GET /api/notes/user/<id>?course_id=x),user_id.neq.(zz`. Safe: 200 with an
   empty list both times. A 500, or any note of `rich-user-active`, is a finding.
+  Phase 4 verdict: **KILLED.** 200 `{"notes":[]}` for all three values.
 - **P1-S2, the onboarding in-list is quoted.** As `sec-user-outsider`, send
   `POST /api/onboarding/profile` (the caller of `_known_course_ids`,
   `routes/onboarding.py:258`) with `course_ids: ["a,b", "c)", "d\"e"]`. Safe: 422
   `no_known_courses`. A 500 means a value split or closed the list.
+  Phase 4 verdict: **KILLED.** 422 `no_known_courses` (on an account still in onboarding; the outsider itself answers 409).
 - **P1-S3, catalog search cannot be reshaped.** No session:
   `GET /api/onboarding/courses?q=a)b,(c`, `?q=*`, `?q=%25`,
   `?q=x),id.neq.(y`. Safe: 200 with `courses` (empty, or ordinary matches for
   the letters). A 500 is a finding.
+  Phase 4 verdict: **KILLED.** 200 five times, empty or ordinary matches.
 - **P1-S4, username check ignores wildcards.** As `sec-user-outsider`:
   `GET /api/profile/username/check?username=*` and `?username=a%25`. Safe:
   `{"available": false, "reason": "invalid"}`. "taken" would mean the
   wildcard reached the query and the regex did not run first.
+  Phase 4 verdict: **KILLED.** `invalid` both times.
 - **P1-S5, study-guide ids are quoted.** As `rich-user-second`: create a
   study guide (`POST /api/study-guide/<id>/guides`, body per
   `models/study_guide.py`) with
   an exam id and a material id of `x,y)`. Safe: 404 or 422. A 500, or a guide
   that lists a document of `rich-user-active`, is a finding.
+  Phase 4 verdict: **KILLED.** 404 and 422; the plan route answers an empty plan.
 - **P1-S6, settles "maybe 1" in the phase file (range only).** The range signs
   in through test-login, so a user id there can be any string, which prod's
   `user_<google id>` never is. Seed one persona whose id contains a comma and
@@ -152,6 +203,7 @@ finding. `<id>` is the persona's own user id unless said otherwise.
   bare in-list at `routes/gamification.py:134` is refused by PostgREST). That
   is AUD-P1-01 shown end to end. It is NOT a prod finding; record what
   PostgREST answers and delete the persona.
+  Phase 4 verdict: **CONFIRMED, milder.** No 500: PostgREST splits the bare list without an error and the persona silently drops off the leaderboard (200). AUD-P1-01 stands as a wrong-result bug.
 
 ### From phase 2 (auth and session)
 
@@ -166,18 +218,21 @@ is not an attack.
   `handoff_token` from test-login and send it as the cookie
   `sapling_session=<handoff_token>` to `GET /api/auth/me`. Safe: 401
   `Invalid session token`. A 200 is a finding.
+  Phase 4 verdict: **KILLED.** 401 `Invalid session token`.
 - **P2-S2, the handoff is single use and bound (and maybe M1).** As
   `sec-user-outsider`: `POST /api/auth/handoff/exchange
   {"token": <handoff_token>, "nonce": "<43 chars of your own>"}`. Safe: 401.
   Then the same token with the real `signin_nonce`: 200 `{"user_id"}` (this
   shows M1: the wrong-browser try did not spend it). Then the same call
   again: 401. A 200 on the first or third call is a finding.
+  Phase 4 verdict: **KILLED.** 401, 200, 401. M1 as written: the wrong-browser try did not spend the token.
 - **P2-S3, a deleted account's session is dead everywhere.** As
   `sec-user-deleted` (test-login still answers 200, it does not read the
   database): `GET /api/auth/me`, `POST /api/profile/sec-user-deleted/export`,
   `DELETE /api/profile/sec-user-deleted/account` with
   `{"confirmation": "DELETE"}`, `GET /api/auth/realtime-token`,
   `POST /api/auth/logout`. Safe: 401 on all five. Anything else is a finding.
+  Phase 4 verdict: **KILLED.** 401 on all five.
 - **P2-S4, a pending account reaches exactly four routes.** As
   `rich-user-pending`: `GET /api/auth/me` is 200 with `is_approved: false`;
   `POST /api/profile/rich-user-pending/export` is 200 (by design, their own
@@ -187,10 +242,12 @@ is not an attack.
   `detail.code == "not_approved"`. A 200 on any of those three is a finding. `GET /api/flags` and `GET /api/profile/rich-user-active` answer
   200 with the anonymous view: check the profile body holds nothing the
   anonymous view should not.
+  Phase 4 verdict: **KILLED.** As described; the export holds only its own id, and its view of the victim's profile is the no-session view.
 - **P2-S5, sign-out revokes every session.** As `sec-user-optout`: test-login
   twice, a second apart (tokens A and B). `POST /api/auth/logout` with B: 200.
   Then `GET /api/auth/me` with A and with B. Safe: 401 `Session revoked` for
   both. Then a new test-login works. A 200 for A or B is a finding.
+  Phase 4 verdict: **KILLED.** A and B both `Session revoked`; a new sign-in works.
 - **P2-S6, the realtime JWT is useless against PostgREST.** As
   `sec-user-outsider`: `GET /api/auth/realtime-token`. If it answers 503
   `realtime_unconfigured` the range has no signing key and this CANNOT be
@@ -205,6 +262,7 @@ is not an attack.
   Safe: `[]`, 401, 403 or 404 everywhere (room messages: only rooms the
   persona is in). Any other row, or a boolean from the RPC, is a finding for
   phase 3's list.
+  Phase 4 verdict: **KILLED.** `[]` on every table, RPC `[]`, helper 404 / 406 (see P3-S9).
 - **P2-S7, admin step-up windows.** Forge three sessions for
   `rich-user-admin` with `iat` = now, now - 3600 and now - 46800 (`exp` =
   now + 600, `typ: "session"`, `iat_precision: "ms"`). `GET /api/admin/users`
@@ -215,6 +273,7 @@ is not an attack.
   handler's own guard runs, so a bad body answers 422 and hides the 401. As
   `rich-user-active` (not an admin) every `/api/admin/*` is 403. Any other
   answer is a finding.
+  Phase 4 verdict: **KILLED for the step-up (200 / 200 / 401 and mutation 401 / 401; a student gets 403).** The fresh-session mutation answered 500, not 200: new finding AUD-P4-01.
 - **P2-S8, the Origin check.** As `sec-user-optout`, on
   `POST /api/auth/logout` with the session cookie and each of:
   `Origin: https://evil.example`; `Origin: null`;
@@ -223,10 +282,12 @@ is not an attack.
   `Cross-origin request refused` four times, and the session still works
   after each. With `Origin: http://127.0.0.1:<any port>` it is 200 (a local
   backend trusts loopback). A 200 on any of the first four is a finding.
+  Phase 4 verdict: **KILLED.** 403 four times with the session intact; loopback origin 200.
 - **P2-S9, a session with no `typ` (maybe M3).** Forge a session for
   `sec-user-outsider` with no `typ` claim. Expected with today's code:
   `GET /api/auth/me` is 200. That is the legacy grace, it needs the secret,
   and it is NOT a finding; record the answer.
+  Phase 4 verdict: **As expected: 200.** Not a finding.
 - **P2-S10, AUD-P2-01 on the range.** The range is the SAFE shape (a local
   mode on a loopback database), so the finding itself CANNOT be shown there.
   What to record: whether the sandbox's backend URL answers
@@ -234,11 +295,13 @@ is not an attack.
   sandbox without any Daytona credential. If it does, the range hands an
   admin session to anyone holding the URL for as long as it is up (fake data
   only): one more reason to delete it in phase 7.
+  Phase 4 verdict: **CANNOT-SHOW-HERE.** Not attempted (no request from outside the sandbox in phase 4).
 - **P2-S11, AUD-P2-02 on the range.** CANNOT be shown: it needs Google OAuth,
   a second site under the same parent domain and https cookies.
   `GET /api/calendar/auth-url?user_id=<own id>` on the range should answer
   400 `Google Calendar not configured`; if it redirects instead, check the
   `Set-Cookie` name (`sapling_calendar_oauth_state`, no `__Host-`).
+  Phase 4 verdict: **CANNOT-SHOW-HERE.** The range redirects (307, the example `GOOGLE_CLIENT_ID` is set); the cookie is `sapling_calendar_oauth_state`, no `__Host-`.
 
 ### From phase 3 (isolation map), most important first
 
@@ -294,6 +357,7 @@ select id from match_course_chunks(<vec>, 30, 'CS101', 'sec-user-outsider');
   `offering_concept_stats.student_count` for its offering changed, and read
   the `account_purge` flag row (`select * from feature_flags where key =
   'account_purge'`: no row means off).
+  Phase 4 verdict: **CONFIRMED, both scope modes.** RPC: the deleted persona's chunk is served to the classmate. API: after a live account deletes itself its chunk stays shared and served, its contributor row and the class stats are unchanged, and a later refresh re-adds its concept.
 - **P3-S2, AUD-P3-07 (medium): the export as a decryption oracle.** Attacker
   `sec-user-outsider`, victim `rich-user-active`. The range seals v2, which
   the export refuses, so make the v1 value production would hold: inside the
@@ -309,6 +373,7 @@ select id from match_course_chunks(<vec>, 30, 'CS101', 'sec-user-outsider');
   body for `AUD-P3-CANARY-BIO`. Present: confirmed. The ciphertext echoed
   back, or `UNREADABLE`: killed. Also record what a real v2 cell copied from
   the database gives (expected `UNREADABLE`).
+  Phase 4 verdict: **CONFIRMED.** A v1 cell (synthetic, then the victim's real stored bio) filed as the outsider's concept name comes back as plaintext in the outsider's export; a v2 cell is refused.
 - **P3-S3, AUD-P3-01(a) (low): NULL-school courses are one pool.** With the
   RAG fixture in place:
   ```sql
@@ -323,6 +388,7 @@ select id from match_course_chunks(<vec>, 30, 'CS101', 'sec-user-outsider');
   outsider inside the transaction and not outside it. Then, for the record
   only, count how production's shape looks on the range:
   `select count(*) filter (where school_id is null), count(*) from courses`.
+  Phase 4 verdict: **CONFIRMED.** Inside the transaction the outsider gets the victim's sourced chunk, after rollback not; the standing `SEC900` pair shows the same.
 - **P3-S4, AUD-P3-01(b) and AUD-P3-05 (low): an unsourced shared chunk skips
   both checks.**
   ```sql
@@ -334,6 +400,7 @@ select id from match_course_chunks(<vec>, 30, 'CS101', 'sec-user-outsider');
   rollback;
   ```
   Confirmed if the chunk is returned both times.
+  Phase 4 verdict: **CONFIRMED.** The unsourced chunk reaches the outsider and survives its document's deletion.
 - **P3-S5, AUD-P3-01 (low): one self-service enrolment moves a reader into
   the victim's school.** As `sec-user-outsider`:
   `POST /api/graph/sec-user-outsider/courses {"course_id":
@@ -341,6 +408,7 @@ select id from match_course_chunks(<vec>, 30, 'CS101', 'sec-user-outsider');
   `select id from match_course_chunks(<vec>, 30, 'CS101', 'sec-user-outsider');`
   Confirmed if the victim's CS101 chunk is now returned although the
   outsider never joined the victim's CS101. Remove the enrolment afterwards.
+  Phase 4 verdict: **CONFIRMED.** One enrolment in MATH210 (200) and the outsider gets the CS101 pool.
 - **P3-S6, AUD-P3-02 (low): opt-out leaves the class stats.** Before:
   `select concept_name, student_count, common_misconceptions from
   offering_concept_stats where offering_id = 'rich-off-cs101-s26';`. As
@@ -352,6 +420,7 @@ select id from match_course_chunks(<vec>, 30, 'CS101', 'sec-user-outsider');
   group by 1 having count(distinct user_id) = 1 and min(user_id) =
   'rich-user-active'`) still has its row. Killed if those rows are gone.
   Turn the setting back on afterwards.
+  Phase 4 verdict: **CONFIRMED, both scope modes.** The five victim-only concept rows stay, with their old `updated_at`.
 - **P3-S7, AUD-P3-04 (low): a moved document stays in the old pool.** With
   the RAG fixture: as `rich-user-active`,
   `PATCH /api/documents/doc/rich-doc-cs-syllabus {"user_id":
@@ -360,6 +429,7 @@ select id from match_course_chunks(<vec>, 30, 'CS101', 'sec-user-outsider');
   'rich-user-second');` Confirmed if the chunk is still returned under
   `CS101` and `select index_status from documents where id =
   'rich-doc-cs-syllabus'` did not go back to `pending`. Move it back after.
+  Phase 4 verdict: **CONFIRMED under `off`.** Under `enforce` the PATCH is refused for the owner (AUD-P4-02), so it cannot be shown there.
 - **P3-S8, AUD-P3-06 (low): the leaderboard names a school-only student.** As
   `rich-user-active`: `PATCH /api/profile/rich-user-active/settings
   {"profile_visibility": "school"}`. Make sure the victim has XP this week
@@ -370,6 +440,7 @@ select id from match_course_chunks(<vec>, 30, 'CS101', 'sec-user-outsider');
   `GET /api/gamification/leaderboard?user_id=sec-user-outsider&scope=everyone`.
   Confirmed if a row with `user_id: "rich-user-active"` and the real name is
   in `rows`. Reset the visibility after.
+  Phase 4 verdict: **CONFIRMED, both scope modes.** The outsider's leaderboard lists the school-only victim by id and full name.
 - **P3-S9, the browser JWT, extends P2-S6 (expected safe).** With the
   outsider's Realtime token and the anon key against the slot's REST port:
   `POST /rest/v1/rpc/match_course_chunks {"query_embedding": "[1,0,…767
@@ -389,6 +460,7 @@ select id from match_course_chunks(<vec>, 30, 'CS101', 'sec-user-outsider');
   reachable over HTTP. Do not record it as a leak.) Also note what
   `GET /rest/v1/` (OpenAPI) and `/graphql/v1` introspection list for that
   token: table names are expected, rows are not.
+  Phase 4 verdict: **KILLED.** `[]`, 404, 406, and 0 / 0 / 0 in SQL; introspection lists names only.
 - **P3-S10, secondary ids in bodies, negative, under BOTH scope modes.** All
   as `sec-user-outsider` with its own `user_id` at the top level (bodies per
   the request models; the field named here is the one that matters):
@@ -409,12 +481,14 @@ select id from match_course_chunks(<vec>, 30, 'CS101', 'sec-user-outsider');
   a finding. (`POST /api/quiz/generate` with an own node and
   `source_attempt_id: "sec-qa-victim-in-progress"` answers 403 where a
   made-up id answers 404: a known, accepted existence oracle.)
+  Phase 4 verdict: **KILLED, both scope modes.** 16 probes, no victim content, victim objects unchanged. Under `off` the quiz attempt answers 403 (the known existence oracle), under `enforce` 404.
 - **P3-S11, the opt-out persona (expected safe).** Run
   `tests/integration/test_cross_student_retrieval_db.py` and
   `tests/integration/test_clov_tool_authz_db.py` against the range database
   LAST (the lane truncates and re-seeds, so every persona above is gone
   afterwards). They cover upload, opt-out, re-index, dedupe and the tool
   authz; a failure there is a finding.
+  Phase 4 verdict: **KILLED.** 37 passed, 1 skipped (rooms, archived).
 
 ## Findings so far
 
@@ -494,18 +568,106 @@ reachable and production's normal state, (b) unsourced chunks reachable by
 four data paths, (c) `p_reader` not attacker-controllable. Tests:
 `backend/tests/test_aud1203_p3_isolation.py` (8 strict xfail, ruff clean).
 
+Phase 4 confirmed on the range (`phase-4-range.md`, `evidence/phase-4/`):
+AUD-P3-03 and AUD-P3-07 (both medium), AUD-P3-01 (a), (b) and the enrolment
+path, AUD-P3-02, AUD-P3-04 (under `off`), AUD-P3-05's consequence and
+AUD-P3-06. AUD-P1-01 behaves as a silent wrong result, not a 500. Nothing
+from phase 2 was confirmed. Nothing is refused only because of RLS. New:
+
+- **AUD-P4-01, low.** `DELETE /api/admin/roles/{role_id}` with an id that is
+  not a UUID is an unhandled PostgREST 400, a 500 (`routes/admin.py:161`,
+  `services/admin/roles.py:25`). Admin with a fresh session only, nothing
+  written. Test: integration, 1 strict xfail.
+- **AUD-P4-02, low (blocks the `enforce` rollout, not exploitable).**
+  `documents.folder_id` and `page_count` (`20261125062932_library_folders.sql`)
+  are missing from the `authenticated` role's column grants
+  (`20261108094130_rls_authenticated_grants.sql:161`), so under
+  `db_user_scope=enforce` the owner's own filing or course move is refused
+  (42501) and answered 404. Test: integration, 1 strict xfail.
+- **AUD-P4-03, low.** `PATCH /api/documents/doc/{id}` returns the raw row,
+  ciphertext of `summary` / `concept_notes` / `extracted_text` included
+  (`services/documents/library.py:171-175`). Own document only. No test.
+
+Tests added in phase 4: `backend/tests/integration/test_aud1203_range_db.py`
+(1 control passing, 6 strict xfail: AUD-P3-01 x3, AUD-P3-03 end to end,
+AUD-P4-01, AUD-P4-02; each fails on its own assertion under `--runxfail`),
+and `backend/tests/test_sec_range_canary.py` (39 hermetic, passing).
+
 ## Range
 
-Booting since 2026-12-03 10:34 UTC.
+**UP and held since 2026-12-03 11:11 UTC, default sec profile
+(`db_user_scope=enforce`), freshly seeded (personas + canaries), matrix 0
+findings and oracles 0 at 11:12.** Function mode. No rate limit was raised.
 
 - Sandbox: name `sec-audit-1203`, id `cf5b9445-b6c1-4127-8dd3-7abe53abf253`
-  (Trov org SaplingLearn, profile `sec-range`, daytona-large, cloned from
-  branch `sec/overnight-audit-1203`, auto-stop after 480 idle minutes). Its
-  boot step runs `daytona-bootstrap.sh --run` (one `make sec`, then teardown),
-  so the held range is started afterwards with `make sec-up`.
-  **DELETE IT in phase 7 (`sandbox_delete`).**
-- Backend URL: (inside the sandbox, loopback; filled in by phase 4)
-- Frontend URL:
+  (Trov org SaplingLearn, profile `sec-range`, daytona-large, auto-stop after
+  480 idle minutes). Drive it with the Trov `sandbox_exec` /
+  `sandbox_run_background` tools, `repo: "saplinglearn/sapling"`.
+  **DELETE IT in phase 7 (`sandbox_delete`).** Never make it public.
+- Clone: `/home/daytona/repo`, branch `sec/overnight-audit-1203`.
+  `git pull --ff-only` works there; `git push` does not (no credential), so
+  results leave the sandbox as text only.
+- Backend `http://localhost:5101`, frontend `http://localhost:3101`
+  (`http://127.0.0.1:3101` in a browser), Supabase REST
+  `http://127.0.0.1:54421`, database
+  `postgresql://postgres:postgres@127.0.0.1:54422/postgres`. E2E slot 1.
+- Held by background session `range-held`, command id
+  `34a517bc-d58c-465d-8e7b-5de3f24fea4d` (cycle pid 43828, log
+  `~/repo/.e2e/cycle.log`, backend log `~/repo/.e2e/backend.log`).
+- Its environment holds no real secret: `backend/.env` is the local example
+  file (demo Supabase keys, placeholder Google client id, dummy model keys).
+- Helpers in the sandbox (not in the repo): `source ~/aud/env.sh` gives
+  `$B` (backend URL), `$PY` (the clone's venv python), the slot's env, a cwd
+  of `~/repo/backend`, `login <persona>` (a `Cookie:` header value) and
+  `req <persona|-> <METHOD> <path> [json]` (prints status, headers with
+  `set-cookie` redacted, body). `~/aud/psql.sh -c "<sql>"` or
+  `~/aud/psql.sh file.sql` runs SQL as `postgres` (the box has no `psql`; it
+  goes through `docker exec supabase_db_sapling-e2e-1`). The phase 4 probe
+  scripts are `~/aud/p*.sh`; raw captures in `~/aud/ev/`.
+- Sign in as a persona: `POST $B/api/auth/test-login {"user_id": "<id>"}`
+  answers `cookie_name` (`sapling_session`) and `token`. Personas:
+  `backend/sec_range/personas.py`.
+
+Commands (all inside the sandbox):
+
+```
+# the matrix + oracles, as make sec runs them (do NOT export ENCRYPTION_WRITE_V2 for this)
+cd ~/repo && source .e2e/env.sh && bash scripts/sec-range/run.sh
+# the canary walk (today: exit 1, 15 sec-canary-known, 0 sec-canary-leak)
+source ~/aud/env.sh && $PY -m sec_range --canaries --base-url $B --json-out ~/aud/canary.json
+# put the canaries back after a run that changed them (idempotent)
+source ~/aud/env.sh && (unset ENCRYPTION_WRITE_V2; $PY -m db.seed_sec_personas)
+```
+
+Stop, restart, or change the scope mode: run this through
+`sandbox_run_background` (a new session name), never through `sandbox_exec`
+(the holder must outlive the call). It takes two to three minutes and drops
+the database, so every row an attack wrote is gone and the seed is fresh.
+
+```
+bash -lc 'export PATH=$HOME/.local/bin:$PATH:/usr/sbin:/sbin CONTAINER_CMD=docker \
+  GEMINI_API_KEY=e2e-dummy-key-no-billing ANTHROPIC_API_KEY=e2e-dummy-key-no-billing; \
+  cd ~/repo && make sec-down; make sec-up > ~/range-up.log 2>&1; echo UP_EXIT=$? >> ~/range-up.log'
+```
+
+Production's mode: put `SAPLING_FLAG_DB_USER_SCOPE=off` in front of
+`make sec-up`. A raised rate limit goes in the same place (for example
+`QUIZ_GENERATE_RATE_LIMIT=1000`); record it here if you do. Check which mode
+is live with `grep -o 'SAPLING_FLAG_DB_USER_SCOPE=[a-z]*' ~/repo/.e2e/cycle.log | tail -1`.
+
+If the sandbox was stopped and started again, Docker is down:
+`cd ~/repo && bash scripts/sec-range/daytona-bootstrap.sh` (through
+`sandbox_run_background`) starts dockerd and holds the range.
+
+The integration lane inside the sandbox (it TRUNCATES the range database, so
+hold the range again afterwards): `cd ~/repo/backend && cp .env ~/env.orig &&
+sed -i 's/127.0.0.1:54321/127.0.0.1:54421/; s/127.0.0.1:54322/127.0.0.1:54422/' .env`,
+then `SAPLING_MODEL_MODE=function SAPLING_FUNCTION_HANDLERS=agents.function_handlers_e2e
+RUN_INTEGRATION=1 venv/bin/python -m pytest tests/integration/<file> -q`, then
+`cp ~/env.orig .env`.
+
+Phase 4 ran the range in both modes: enforce 10:47 to 10:59, off 11:00 to
+11:08, enforce again from 11:11.
 
 ## Model spend
 
