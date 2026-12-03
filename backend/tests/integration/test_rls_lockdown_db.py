@@ -331,6 +331,10 @@ SERVICE_ROLE_NARROWED: dict[str, frozenset[str]] = {
     "misconception_attempts": frozenset({"SELECT", "INSERT"}),
     "learning_prequestions": frozenset({"SELECT", "INSERT"}),
     "learning_self_explanations": frozenset({"SELECT", "INSERT", "UPDATE"}),
+    # Quiz v2 §3.6b: the mastery-XP ledger is append-only. An XP change is
+    # never retracted — a later row corrects it — so no request path may
+    # update or delete one.
+    "mastery_xp_events": frozenset({"SELECT", "INSERT"}),
 }
 
 

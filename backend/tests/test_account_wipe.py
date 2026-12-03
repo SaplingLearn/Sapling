@@ -21,6 +21,8 @@ U, OTHER = "user_wipe", "user_keep"
 WIPED = (
     "enrollments", "documents", "document_folders", "notes", "flashcards", "flashcard_sets",
     "course_concept_exclusions", "tutor_saved_items", "tutor_artifacts", "sessions", "study_guides", "quiz_attempts", "quiz_context", "graph_nodes", "xp_events",
+    # quiz v2 (docs/design/quiz-v2.md §3)
+    "quiz_v2_sessions", "quiz_v2_source_sets", "mastery_xp_events",
     "user_achievements", "document_uploads", "tutor_pending_sessions",
     # the learning loop (owner decision: erase)
     "learner_state", "misconceptions", "posttest_poses", "posttest_skips",
@@ -50,6 +52,11 @@ CASCADES = {
     "topic_checklists": ("enrollment_id", "enrollments", "id"),
     "messages": ("session_id", "sessions", "id"),
     "quiz_responses": ("attempt_id", "quiz_attempts", "id"),
+    # quiz v2: everything below a session or a source set.
+    "quiz_v2_items": ("session_id", "quiz_v2_sessions", "id"),
+    "quiz_v2_item_responses": ("item_id", "quiz_v2_items", "id"),
+    "quiz_v2_item_events": ("session_id", "quiz_v2_sessions", "id"),
+    "quiz_v2_blueprints": ("set_id", "quiz_v2_source_sets", "id"),
     "graph_edges": ("source_node_id", "graph_nodes", "id"),
     "node_mastery_events": ("node_id", "graph_nodes", "id"),
     "learner_state": ("node_id", "graph_nodes", "id"),
@@ -200,6 +207,15 @@ def _seed_user(db, uid, *, n=1):
         db.add("quiz_attempts", id=f"{p}-qa{i}", user_id=uid)
         db.add("quiz_responses", id=f"{p}-qr{i}", attempt_id=f"{p}-qa{i}")
         db.add("quiz_context", id=f"{p}-qc{i}", user_id=uid)
+        # quiz v2: a session with an item, its response and an event, plus a
+        # source set with a blueprint, and one mastery-XP ledger row.
+        db.add("quiz_v2_sessions", id=f"{p}-qs{i}", user_id=uid)
+        db.add("quiz_v2_items", id=f"{p}-qi{i}", session_id=f"{p}-qs{i}")
+        db.add("quiz_v2_item_responses", id=f"{p}-qir{i}", item_id=f"{p}-qi{i}")
+        db.add("quiz_v2_item_events", id=i, session_id=f"{p}-qs{i}")
+        db.add("quiz_v2_source_sets", id=f"{p}-qss{i}", user_id=uid)
+        db.add("quiz_v2_blueprints", id=f"{p}-qbp{i}", set_id=f"{p}-qss{i}")
+        db.add("mastery_xp_events", id=f"{p}-mxp{i}", user_id=uid)
         db.add("graph_nodes", id=f"{p}-gn{i}", user_id=uid)
         db.add("graph_edges", id=f"{p}-ge{i}", source_node_id=f"{p}-gn{i}", user_id=uid)
         db.add("node_mastery_events", id=f"{p}-me{i}", node_id=f"{p}-gn{i}")
@@ -268,7 +284,9 @@ def test_wipes_the_scope_and_keeps_everything_else(db):
         "enrollments": 2, "documents": 2, "document_folders": 2, "course_chunks": 2,
         "course_chunk_contributors": 0, "notes": 2, "flashcards": 2, "flashcard_sets": 2,
         "course_concept_exclusions": 2, "tutor_saved_items": 2, "tutor_artifacts": 2, "sessions": 2,
-        "study_guides": 2, "quiz_attempts": 2, "quiz_context": 2, "graph_nodes": 2,
+        "study_guides": 2, "quiz_attempts": 2, "quiz_context": 2,
+        "quiz_v2_sessions": 2, "quiz_v2_source_sets": 2, "mastery_xp_events": 2,
+        "graph_nodes": 2,
         "xp_events": 2, "user_achievements": 2, "document_uploads": 2,
         "tutor_pending_sessions": 2,
         "learning_self_explanations": 2, "learning_prequestions": 2,
