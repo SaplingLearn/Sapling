@@ -1,0 +1,312 @@
+<!DOCTYPE html>
+<html>
+<head><script src="./_runtime/open-from-disk.js" data-key="92179d18-c34c-42d6-9915-7666690ecbac"></script>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<meta name="design_doc_mode" content="canvas">
+<script src="sapling-graph.js"></script>
+<style>
+@font-face{font-family:'Aleo';src:url(assets/fonts/Aleo-variable.woff2) format('woff2');font-weight:100 900;font-style:normal;font-display:swap}
+@font-face{font-family:'SUSE';src:url(assets/fonts/SUSE-variable.woff2) format('woff2');font-weight:100 900;font-display:swap}
+*,*::before,*::after{box-sizing:border-box}
+body{margin:0;background:#e6e1d6}
+button{font-family:inherit;color:inherit;background:none;border:0;cursor:pointer;padding:0}
+a{color:#445D22}a:hover{color:#384E19}
+</style>
+</helmet>
+<div style="display:flex;flex-direction:column;gap:48px;padding:{{ rootPad }};background:{{ rootBg }};width:max-content;color:#1a1814;font-family:'SUSE',system-ui,sans-serif;font-size:14px;line-height:1.5;-webkit-font-smoothing:antialiased">
+  <sc-if value="{{ showHead }}" hint-placeholder-val="{{ true }}">
+    <div style="display:flex;flex-direction:column;gap:10px"><span style="font-family:'SUSE',system-ui,sans-serif;font-size:20px;letter-spacing:0.14em;text-transform:uppercase;color:#6f6857">Section 16, added</span><h2 style="margin:0;font-family:'Aleo',georgia,serif;font-weight:500;font-size:64px;letter-spacing:-0.015em;line-height:1.1">Quiz Launcher · Quick reviews</h2></div>
+  </sc-if>
+  <div style="display:grid;grid-template-columns:{{ gridCols }};gap:96px 80px">
+    <sc-for list="{{ frames }}" as="f" hint-placeholder-count="3">
+      <div id="{{ f.id }}" style="display:flex;flex-direction:column;gap:18px">
+        <sc-if value="{{ showHead }}" hint-placeholder-val="{{ true }}"><span style="font-family:'SUSE',system-ui,sans-serif;font-size:24px;color:#3f3b31">{{ f.label }}</span></sc-if>
+        <div data-screen-label="{{ f.label }}" style="width:1440px;height:900px;display:flex;flex-direction:row;overflow:hidden;position:relative;background:#faf8f3;box-shadow:{{ frameShadow }}">
+          <sc-if value="{{ f.nav }}" hint-placeholder-val="{{ true }}"><aside aria-label="Primary" style="width:200px;min-width:200px;height:100%;flex-shrink:0;background:#688443;border-radius:0 16px 16px 0;position:relative;z-index:1;padding:16px 10px;display:flex;flex-direction:column;gap:1px;overflow:hidden;font-family:'SUSE',system-ui,sans-serif;color:#fff">
+  <a href="Study Hub v3.dc.html" aria-label="Sapling — home" style="position:relative;display:block;height:34px;padding-bottom:14px;box-sizing:content-box;overflow:hidden;border-bottom:1px solid rgba(250,248,243,0.14);margin-bottom:8px;text-decoration:none">
+    <img src="assets/logo/logo-letters.svg" alt="" width="112" style="position:absolute;left:6px;top:0;display:block;width:112px;height:auto;filter:brightness(0) invert(1)">
+  </a>
+  <div style="flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;scrollbar-width:none;display:flex;flex-direction:column;gap:1px">
+    <sc-for list="{{ navSections }}" as="section" hint-placeholder-count="4">
+      <div style="position:relative;flex-shrink:0;overflow:hidden;height:32px">
+        <div style="position:absolute;left:10px;bottom:6px;line-height:14px;font-family:'SUSE',system-ui,sans-serif;font-size:10px;letter-spacing:0.14em;text-transform:uppercase;color:rgba(255,255,255,0.96);white-space:nowrap">{{ section.label }}</div>
+      </div>
+      <sc-for list="{{ section.items }}" as="item" hint-placeholder-count="0">
+        <a href="{{ item.link }}" style="display:flex;align-items:center;gap:10px;min-height:38px;padding:6px 12px;overflow:hidden;border-radius:4px;background:{{ item.bg }};color:#fff;font-weight:{{ item.fw }};font-size:13px;text-decoration:none;flex-shrink:0" style-hover="background:{{ item.hoverBg }}">
+          <sc-if value="{{ item.isMask }}" hint-placeholder-val="{{ false }}">
+            <span aria-hidden="true" style="display:block;width:15px;height:15px;flex-shrink:0;background-image:{{ item.maskUrl }};background-size:contain;background-repeat:no-repeat;background-position:center"></span>
+          </sc-if>
+          <sc-if value="{{ item.isStroke }}" hint-placeholder-val="{{ false }}">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0"><path d="{{ item.d }}"></path></svg>
+          </sc-if>
+          <span style="flex:1;white-space:nowrap">{{ item.label }}</span>
+        </a>
+      </sc-for>
+    </sc-for>
+  </div>
+  <div style="display:flex;flex-direction:column;gap:1px;flex-shrink:0;margin-top:4px;padding-top:10px;border-top:1px solid rgba(250,248,243,0.14)">
+    <button type="button" aria-label="Collapse sidebar" style="display:flex;align-items:center;gap:10px;flex-shrink:0;min-height:38px;padding:6px 12px;overflow:hidden;border:0;border-radius:4px;background:transparent;color:rgba(255,255,255,0.98);font-family:inherit;font-size:13px;text-align:left;cursor:pointer" style-hover="background:rgba(250,248,243,0.08)">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0"><rect x="3" y="3" width="18" height="18" rx="2.5"></rect><path d="M9 3v18"></path><path d="M16 9l-3 3 3 3"></path></svg>
+      <span style="flex:1;white-space:nowrap">Collapse</span>
+    </button>
+    <div style="padding:10px 0 4px">
+      <a href="Settings v2.dc.html" aria-label="Settings" style="display:flex;align-items:center;gap:10px;min-width:0;padding:6px 12px;border-radius:6px;overflow:hidden;text-decoration:none;color:#fff;background:transparent" style-hover="background:rgba(250,248,243,0.08)">
+        <div style="width:30px;height:30px;border-radius:50%;background:#b4562c;color:#fff;display:flex;align-items:center;justify-content:center;font-size:10.8px;font-weight:600;border:1px solid rgba(0,0,0,0.08);flex-shrink:0">ME</div>
+        <div style="min-width:0;flex:1;white-space:nowrap">
+          <div style="font-size:13px;font-weight:600;color:#fff;overflow:hidden;text-overflow:ellipsis">Maya Ellis</div>
+          <div style="font-size:11px;color:rgba(255,255,255,0.96)">Account</div>
+        </div>
+        <img src="assets/icons/white/setting.svg" alt="" width="15" height="15" style="display:block;flex-shrink:0">
+      </a>
+    </div>
+  </div>
+</aside>
+          <div style="flex:1;min-width:0;display:flex;flex-direction:column;position:relative">
+            <header style="flex-shrink:0;display:flex;flex-direction:column;gap:14px;padding:22px 32px 16px;border-bottom:1px solid rgba(42,39,31,0.10);background:#faf8f3">
+              <h1 style="margin:0;font-family:'Aleo',georgia,serif;letter-spacing:-0.015em;line-height:1.15;font-size:30px;font-weight:500">Quiz</h1>
+              <div role="tablist" aria-label="Course" style="display:flex;gap:8px;flex-wrap:wrap">
+                <sc-for list="{{ courses }}" as="c" hint-placeholder-count="4">
+                  <button role="tab" aria-selected="{{ c.on }}" style="display:inline-flex;align-items:center;gap:7px;height:32px;padding:0 13px;border-radius:999px;font-size:13px;white-space:nowrap;font-weight:{{ c.fw }};background:{{ c.bg }};color:{{ c.fg }};border:1px solid {{ c.border }}" style-hover="border-color:#c5d7b2">
+                    <sc-if value="{{ c.dot }}" hint-placeholder-val="{{ true }}"><span style="width:8px;height:8px;border-radius:50%;background:{{ c.color }};flex-shrink:0"></span></sc-if>{{ c.label }}<span style="font-family:'SUSE',system-ui,sans-serif;font-size:11px;color:{{ c.countFg }}">{{ c.count }}</span>
+                  </button>
+                </sc-for>
+              </div>
+            </header>
+
+            <main style="flex:1;min-height:0;overflow-y:auto;scrollbar-width:thin">
+
+              <sc-if value="{{ f.isList }}" hint-placeholder-val="{{ true }}">
+                <div style="display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:28px;padding:24px 32px 40px;align-items:start">
+                  <div style="display:flex;flex-direction:column;gap:20px;min-width:0">
+                    <section aria-label="Due now" style="display:flex;align-items:center;gap:24px;padding:22px 24px;border-radius:16px;background:#dfe9ef">
+                      <div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:6px">
+                        <span style="font-family:'SUSE',system-ui,sans-serif;font-size:10px;letter-spacing:0.14em;text-transform:uppercase;color:#3e6f8a">Due now</span>
+                        <h2 style="margin:0;font-family:'Aleo',georgia,serif;font-weight:600;font-size:30px;letter-spacing:-0.015em;line-height:1.15">5 questions · about 6 minutes</h2>
+                        <p style="margin:0;max-width:62ch;font-size:15px;line-height:1.55;text-wrap:pretty">Sapling picked these from questions you missed and topics you haven't been tested on in a while. Answer them like any quiz question. No wager, no XP lost.</p>
+                      </div>
+                      <a href="#16-review-card" style="display:inline-flex;align-items:center;height:44px;padding:0 22px;border-radius:6px;font-size:14px;font-weight:600;white-space:nowrap;background:#3e6f8a;color:#fff;text-decoration:none;flex-shrink:0" style-hover="filter:brightness(1.08);color:#fff">Start quick review</a>
+                    </section>
+
+                    <section aria-label="Review queue" style="display:flex;flex-direction:column;gap:10px">
+                      <div style="display:flex;align-items:baseline;gap:10px">
+                        <h3 style="margin:0;font-family:'Aleo',georgia,serif;font-weight:600;font-size:20px;line-height:1.2;letter-spacing:-0.01em;white-space:nowrap">In this review</h3>
+                        <span style="font-size:13px;color:#6f6857;white-space:nowrap">Picked from what needs to be tested again.</span>
+                      </div>
+                      <div style="display:flex;flex-direction:column;background:#fdfcf9;border:1px solid rgba(42,39,31,0.10);border-radius:16px;overflow:hidden">
+                        <sc-for list="{{ items }}" as="it" hint-placeholder-count="5">
+                          <div style="display:flex;align-items:center;gap:14px;min-height:64px;padding:10px 18px;border-bottom:1px solid rgba(42,39,31,0.06)">
+                            <span style="width:18px;flex-shrink:0;font-family:'SUSE',system-ui,sans-serif;font-size:12px;color:#6f6857">{{ it.n }}</span>
+                            <svg width="26" height="26" viewBox="0 0 30 30" aria-hidden="true" style="overflow:visible;flex-shrink:0"><path d="{{ it.d }}" fill="{{ it.fill }}" opacity="{{ it.opacity }}"></path></svg>
+                            <div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:1px">
+                              <span style="font-size:14px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ it.prompt }}</span>
+                              <span style="font-size:12px;color:#6f6857">{{ it.concept }} · {{ it.source }}</span>
+                            </div>
+                            <span style="display:inline-flex;align-items:center;padding:3px 9px;border-radius:999px;font-size:11px;font-family:'SUSE',system-ui,sans-serif;letter-spacing:0.02em;text-transform:uppercase;white-space:nowrap;background:#ebe6dc;color:#3f3b31">{{ it.kind }}</span>
+                            <span style="width:120px;flex-shrink:0;text-align:right;font-size:12px;font-weight:600;color:{{ it.dueFg }}">{{ it.due }}</span>
+                          </div>
+                        </sc-for>
+                      </div>
+                    </section>
+                  </div>
+
+                  <aside aria-label="Coming up" style="display:flex;flex-direction:column;gap:18px">
+                    <div style="display:flex;flex-direction:column;gap:12px;padding:18px;border-radius:16px;background:#fdfcf9;border:1px solid rgba(42,39,31,0.10)">
+                      <span style="font-family:'SUSE',system-ui,sans-serif;font-size:10px;letter-spacing:0.14em;text-transform:uppercase;color:#6f6857">Coming up</span>
+                      <div style="display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;align-items:end;height:96px">
+                        <sc-for list="{{ upcoming }}" as="u" hint-placeholder-count="5">
+                          <div style="display:flex;flex-direction:column;align-items:center;gap:6px;height:100%;justify-content:flex-end">
+                            <span style="font-size:11px;font-weight:600;color:#3f3b31">{{ u.n }}</span>
+                            <span style="width:100%;border-radius:4px;height:{{ u.h }};background:{{ u.bg }}"></span>
+                            <span style="font-size:11px;color:#6f6857">{{ u.day }}</span>
+                          </div>
+                        </sc-for>
+                      </div>
+                      <span style="font-size:12px;color:#3f3b31;text-wrap:pretty">Doing today's 5 keeps tomorrow at 3. Skipping them adds them to tomorrow.</span>
+                    </div>
+                    <div style="display:flex;flex-direction:column;gap:10px;padding:18px;border-radius:16px;background:#fdfcf9;border:1px solid rgba(42,39,31,0.10)">
+                      <span style="font-family:'SUSE',system-ui,sans-serif;font-size:10px;letter-spacing:0.14em;text-transform:uppercase;color:#6f6857">Where these come from</span>
+                      <sc-for list="{{ kinds }}" as="k" hint-placeholder-count="3">
+                        <div style="display:flex;gap:10px;align-items:baseline"><span style="font-size:13px;font-weight:600;white-space:nowrap">{{ k.label }}</span><span style="font-size:12px;color:#6f6857;text-wrap:pretty">{{ k.desc }}</span></div>
+                      </sc-for>
+                    </div>
+                  </aside>
+                </div>
+              </sc-if>
+
+              
+            </main>
+          </div></sc-if>
+          <sc-if value="{{ f.isCard }}" hint-placeholder-val="{{ false }}">
+            <div style="flex:1;min-width:0;display:flex;flex-direction:column">
+              <header style="height:76px;flex-shrink:0;display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:28px;padding:0 40px">
+                <a href="Quiz Launcher 7.dc.html?from=reviews" aria-label="Leave quick review" style="width:40px;height:40px;display:grid;place-items:center;border-radius:12px;flex-shrink:0" style-hover="background:#ebe6dc"><img src="assets/icons/dim/cross.svg" alt="" width="14" height="14" style="display:block"></a>
+                <div style="display:flex;align-items:center;gap:14px;min-width:0"><div role="progressbar" aria-valuenow="2" aria-valuemax="5" style="flex:1;height:16px;border-radius:999px;background:#e6e1d6;overflow:hidden;box-shadow:inset 0 2px 0 rgba(42,39,31,0.06)"><div style="position:relative;width:40%;height:100%;border-radius:999px;background:#3e6f8a;box-shadow:inset 0 -4px 0 rgba(0,0,0,0.14)"><span style="position:absolute;left:8px;right:8px;top:3px;height:4px;border-radius:999px;background:rgba(255,255,255,0.35)"></span></div></div><span style="font-size:13px;font-weight:600;color:#3f3b31;white-space:nowrap">Question 2 of 5</span></div>
+                <div style="display:flex;align-items:center;justify-content:flex-end;gap:18px">
+                  <span style="display:inline-flex;align-items:center;gap:6px;white-space:nowrap"><svg width="15" height="15" viewBox="0 0 24 24" fill="#c89b5e" aria-hidden="true"><path d="M12 2l3 7h7l-5.5 4.5L18 21l-6-4-6 4 1.5-7.5L2 9h7z"></path></svg><span style="font-size:13px;font-weight:600;letter-spacing:-0.02em">1,250 XP</span></span>
+                  <span style="display:inline-flex;align-items:center;gap:6px;font-size:13px;color:#3f3b31;white-space:nowrap"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2s5 4 5 9a5 5 0 0 1-10 0c0-3 2-4 2-7 2 2 3 3 3 5 1-2 0-5 0-7z"></path></svg>6 days</span>
+                </div>
+              </header>
+              <div style="flex:1;min-height:0;display:flex;flex-direction:column;align-items:center;overflow:hidden">
+                <div style="width:1000px;height:56px;flex-shrink:0;display:flex;align-items:center;gap:10px">
+                  <span style="display:inline-flex;align-items:center;gap:8px;height:36px;padding:0 14px 0 9px;border:1.5px solid rgba(42,39,31,0.12);border-radius:999px;background:#fdfcf9;font-size:15px;font-weight:700;white-space:nowrap"><svg width="20" height="20" viewBox="0 0 30 30" aria-hidden="true"><path d="{{ osm.d }}" fill="{{ osm.fill }}" opacity="{{ osm.opacity }}"></path></svg>Osmosis</span>
+                  <span style="display:inline-flex;align-items:center;gap:7px;height:36px;padding:0 14px 0 11px;border:1.5px solid #b9cfdb;border-radius:999px;background:#eef4f7;font-size:14px;font-weight:600;color:#2f5870;white-space:nowrap"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#3e6f8a" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M12 7v5l3 2"></path></svg>Quick review · Missed on Nov 8</span>
+                </div>
+                <div style="width:1000px;display:flex;flex-direction:column;gap:20px;padding:12px 0 24px">
+                  <span style="font-size:15px;font-weight:600;color:#6f6857;margin-bottom:-12px">Multiple choice</span>
+                  <h2 style="margin:0;font-size:28px;line-height:1.3;font-weight:700;letter-spacing:-0.01em;text-wrap:pretty">A red blood cell is placed in pure water. What happens to it?</h2>
+                  <div role="radiogroup" aria-label="Answer choices" style="display:flex;flex-direction:column;gap:12px">
+                    <sc-for list="{{ choices }}" as="o" hint-placeholder-count="4">
+                      <div role="radio" aria-checked="{{ o.picked }}" style="display:flex;align-items:center;gap:14px;min-height:60px;padding:12px 18px;border-radius:14px;background:{{ o.bg }};border:{{ o.border }};box-shadow:{{ o.shadow }}">
+                        <span style="width:22px;height:22px;flex-shrink:0;border-radius:999px;border:{{ o.radio }};background:#fdfcf9"></span>
+                        <span style="flex:1;min-width:0;font-size:16px;line-height:1.4">{{ o.text }}</span>
+                        <sc-if value="{{ o.ok }}" hint-placeholder-val="{{ false }}"><span role="img" aria-label="Correct answer" style="display:inline-grid;place-items:center;width:22px;height:22px;flex-shrink:0;border-radius:999px;background:#3a7d4e"><img src="assets/icons/white/check.svg" alt="" width="11" height="11" style="display:block"></span></sc-if>
+                        <sc-if value="{{ o.bad }}" hint-placeholder-val="{{ false }}"><span role="img" aria-label="Your answer" style="display:inline-grid;place-items:center;width:22px;height:22px;flex-shrink:0;border-radius:999px;background:#b25855"><img src="assets/icons/white/cross.svg" alt="" width="10" height="10" style="display:block"></span></sc-if>
+                      </div>
+                    </sc-for>
+                  </div>
+                  <div role="status" style="display:flex;align-items:flex-start;gap:16px;padding:20px 24px;border-radius:16px;background:#f5d8d3">
+                    <span style="display:inline-grid;place-items:center;width:32px;height:32px;flex-shrink:0;margin-top:2px;border-radius:999px;background:#b25855"><img src="assets/icons/white/cross.svg" alt="" width="14" height="14" style="display:block"></span>
+                    <div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:4px">
+                      <div style="display:flex;align-items:baseline;gap:12px">
+                        <span style="font-family:'Aleo',georgia,serif;font-size:24px;font-weight:600;color:#8a3f3c">Not quite</span>
+                        <span style="font-size:14px;font-weight:600;color:#8a3f3c;letter-spacing:-0.02em">+0 XP</span>
+                      </div>
+                      <span style="font-size:16px;line-height:1.5;color:#3f3b31;text-wrap:pretty">It swells and can burst. The cell holds more dissolved solutes than pure water, so water moves in by osmosis. Shrinking is what happens in salty water.</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+              <footer style="height:100px;flex-shrink:0;display:flex;align-items:center;justify-content:center;padding:0 40px;border-top:1px solid rgba(42,39,31,0.10);background:#faf8f3">
+                <div style="width:1000px;display:flex;align-items:center;gap:12px">
+                  <button type="button" style="display:inline-flex;align-items:center;gap:8px;height:56px;padding:0 20px;border-radius:14px;border:2px solid rgba(42,39,31,0.14);background:#fdfcf9;font-size:15px;font-weight:700;white-space:nowrap;color:#1a1814;text-decoration:none;box-shadow:0 4px 0 #e3ddd0" style-hover="background:#f4f1ea" style-active="transform:translateY(3px);box-shadow:0 1px 0 #e3ddd0"><img src="assets/icons/dim/file.svg" alt="" width="16" height="16" style="display:block">Lecture 5, slide 11</button>
+                  <a href="Study Guide v2.dc.html" style="display:inline-flex;align-items:center;gap:8px;height:56px;padding:0 20px;border-radius:14px;border:2px solid rgba(42,39,31,0.14);background:#fdfcf9;font-size:15px;font-weight:700;white-space:nowrap;color:#1a1814;text-decoration:none;box-shadow:0 4px 0 #e3ddd0" style-hover="background:#f4f1ea;color:#1a1814" style-active="transform:translateY(3px);box-shadow:0 1px 0 #e3ddd0"><img src="assets/icons/warn/file.svg" alt="" width="16" height="16" style="display:block">Review in study guide</a>
+                  <span style="flex:1"></span>
+                  <button type="button" style="display:inline-flex;align-items:center;gap:8px;height:56px;padding:0 20px;border-radius:14px;border:2px solid rgba(42,39,31,0.14);background:#fdfcf9;font-size:15px;font-weight:700;white-space:nowrap;color:#1a1814;text-decoration:none;box-shadow:0 4px 0 #e3ddd0;padding:0 24px" style-hover="background:#f4f1ea" style-active="transform:translateY(3px);box-shadow:0 1px 0 #e3ddd0">Why?</button>
+                  <a href="Quick Reviews.dc.html#16-review-done" style="display:inline-flex;align-items:center;height:56px;padding:0 44px;border-radius:14px;font-size:17px;font-weight:700;white-space:nowrap;background:#b25855;color:#fff;text-decoration:none;box-shadow:0 4px 0 #8a3f3c" style-hover="filter:brightness(1.05);color:#fff" style-active="transform:translateY(3px);box-shadow:none">Continue</a>
+                </div>
+              </footer>
+            </div>
+          </sc-if>
+          <sc-if value="{{ f.isDone }}" hint-placeholder-val="{{ false }}">
+            <div style="flex:1;min-width:0;display:flex;flex-direction:column">
+              <div style="flex:1;min-height:0;display:flex;flex-direction:column;gap:40px;padding:56px 120px 32px">
+                <div style="display:flex;align-items:flex-end;justify-content:space-between;gap:24px">
+                  <div style="display:flex;flex-direction:column;gap:6px">
+                    <span style="font-family:'SUSE',system-ui,sans-serif;font-size:10px;letter-spacing:0.14em;text-transform:uppercase;color:#6f6857">BIO 201 · Quick review</span>
+                    <h1 style="margin:0;font-family:'Aleo',georgia,serif;font-weight:500;font-size:40px;letter-spacing:-0.02em;line-height:1.1">Quick review complete</h1>
+                  </div>
+                  <span style="display:inline-flex;align-items:center;gap:10px;font-family:'Aleo',georgia,serif;font-size:40px;font-weight:600;letter-spacing:-0.02em;line-height:1;white-space:nowrap"><svg width="26" height="26" viewBox="0 0 24 24" fill="#c89b5e" aria-hidden="true"><path d="M12 2l3 7h7l-5.5 4.5L18 21l-6-4-6 4 1.5-7.5L2 9h7z"></path></svg>+40 XP</span>
+                </div>
+                <section aria-label="Results" style="display:flex;align-items:center;gap:40px;padding:20px 0;border-top:1px solid rgba(42,39,31,0.10);border-bottom:1px solid rgba(42,39,31,0.10)">
+                  <div style="flex-shrink:0;display:flex;flex-direction:column;gap:10px;padding-right:40px;border-right:1px solid rgba(42,39,31,0.10)">
+                    <span style="font-family:'SUSE',system-ui,sans-serif;font-size:10px;letter-spacing:0.14em;text-transform:uppercase;color:#6f6857">Your answers</span>
+                    <div style="display:flex;gap:6px">
+                      <sc-for list="{{ results }}" as="r" hint-placeholder-count="5"><span role="img" aria-label="{{ r.concept }} {{ r.rating }}" style="display:grid;place-items:center;width:30px;height:30px;border-radius:8px;background:{{ r.sq }}"><sc-if value="{{ r.ok }}" hint-placeholder-val="{{ true }}"><img src="assets/icons/white/check.svg" alt="" width="14" height="14" style="display:block"></sc-if><sc-if value="{{ r.miss }}" hint-placeholder-val="{{ false }}"><img src="assets/icons/white/cross.svg" alt="" width="12" height="12" style="display:block"></sc-if></span></sc-for>
+                    </div>
+                    <span style="font-size:13px;color:#3f3b31">4 correct · 1 missed</span>
+                  </div>
+                  <div style="flex:1;min-width:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:24px">
+                    <div style="display:flex;align-items:center;gap:14px;min-width:0"><span style="flex-shrink:0;display:grid;place-items:center;width:48px;height:48px;border-radius:999px;background:#e1ecd7"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#445D22" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><circle cx="12" cy="12" r="5"></circle><circle cx="12" cy="12" r="1.5" fill="#445D22"></circle></svg></span><div style="display:flex;flex-direction:column;gap:2px;min-width:0"><span style="font-family:'Aleo',georgia,serif;font-size:30px;font-weight:600;line-height:1;letter-spacing:-0.01em;white-space:nowrap">80%</span><span style="font-size:13px;line-height:1.35;color:#3f3b31;white-space:nowrap">Answered correctly</span></div></div>
+                    <div style="display:flex;align-items:center;gap:14px;min-width:0"><span style="flex-shrink:0;display:grid;place-items:center;width:48px;height:48px;border-radius:999px;background:#f6ead6"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#8a5a1c" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="13" r="8"></circle><path d="M12 9v4l2.5 2"></path><path d="M10 2h4"></path></svg></span><div style="display:flex;flex-direction:column;gap:2px;min-width:0"><span style="font-family:'Aleo',georgia,serif;font-size:30px;font-weight:600;line-height:1;letter-spacing:-0.01em;white-space:nowrap">6 min</span><span style="font-size:13px;line-height:1.35;color:#3f3b31;white-space:nowrap">Time spent</span></div></div><div style="display:flex;align-items:center;gap:14px;min-width:0"><span style="flex-shrink:0;display:grid;place-items:center;width:48px;height:48px;border-radius:999px;background:#dfe9ef"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#2f5870" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 20h10M12 20v-8M12 12c0-4 3-7 7-7 0 4-3 7-7 7zM12 14c0-3-2.5-5.5-6-5.5 0 3 2.5 5.5 6 5.5z"></path></svg></span><div style="display:flex;flex-direction:column;gap:2px;min-width:0"><span style="font-family:'Aleo',georgia,serif;font-size:30px;font-weight:600;line-height:1;letter-spacing:-0.01em;white-space:nowrap">4 of 5</span><span style="font-size:13px;line-height:1.35;color:#3f3b31;white-space:nowrap">Concepts kept fresh</span></div></div>
+                    
+                  </div>
+                </section>
+                <div style="flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:64px">
+                  <section style="display:flex;flex-direction:column">
+                    <span style="font-family:'SUSE',system-ui,sans-serif;font-size:10px;letter-spacing:0.14em;text-transform:uppercase;color:#6f6857;margin-bottom:4px">When each comes back</span>
+                    <sc-for list="{{ results }}" as="it" hint-placeholder-count="5">
+                      <div style="display:grid;grid-template-columns:34px minmax(0,1fr) auto 100px;align-items:center;column-gap:18px;padding:14px 0;border-bottom:1px solid rgba(42,39,31,0.10)">
+                        <svg width="30" height="30" viewBox="0 0 30 30" aria-hidden="true" style="overflow:visible"><path d="{{ it.d }}" fill="{{ it.fill }}" opacity="{{ it.opacity }}"></path></svg>
+                        <span style="min-width:0;display:flex;flex-direction:column;gap:2px">
+                          <span style="font-size:16px;font-weight:600">{{ it.concept }}</span>
+                          <span style="font-size:13px;color:#6f6857;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ it.prompt }}</span>
+                        </span>
+                        <span style="display:inline-flex;align-items:center;padding:2px 9px;border-radius:999px;font-family:'SUSE',system-ui,sans-serif;font-size:11px;letter-spacing:0.02em;text-transform:uppercase;white-space:nowrap;background:{{ it.rateBg }};color:{{ it.rateFg }}">{{ it.rating }}</span>
+                        <span style="text-align:right;font-size:14px;font-weight:600;color:#3f3b31;white-space:nowrap">{{ it.next }}</span>
+                      </div>
+                    </sc-for>
+                  </section>
+                  <section style="display:flex;flex-direction:column;gap:18px">
+                    <span style="font-family:'SUSE',system-ui,sans-serif;font-size:10px;letter-spacing:0.14em;text-transform:uppercase;color:#6f6857;margin-bottom:4px">Worth a closer look</span>
+                    <p style="margin:0;font-size:16px;line-height:1.6;color:#3f3b31;text-wrap:pretty"><strong style="font-weight:600;color:#1a1814">Osmosis.</strong> You picked "it shrinks" again, the same answer as on Nov 8. That's what happens in salty water. In pure water the cell swells, because water moves toward the side with more dissolved solutes.</p>
+                    <a href="Quiz Setup.dc.html#s-concept" style="align-self:flex-start;display:inline-flex;align-items:center;gap:10px;height:52px;padding:0 24px;border-radius:14px;font-size:15px;font-weight:700;white-space:nowrap;background:#445D22;color:#fff;text-decoration:none;box-shadow:0 4px 0 #2f4016" style-hover="filter:brightness(1.05);color:#fff" style-active="transform:translateY(3px);box-shadow:0 1px 0 #2f4016">Quiz Osmosis<img src="assets/icons/white/chevron-right.svg" alt="" width="13" height="13" style="display:block"></a>
+                  </section>
+                </div>
+              </div>
+              <footer style="height:112px;flex-shrink:0;display:grid;grid-template-columns:repeat(3,minmax(0,320px));justify-content:center;align-items:center;gap:16px;padding:0 120px;border-top:1px solid rgba(42,39,31,0.10)">
+                <a href="Quiz Launcher 7.dc.html?from=reviews" style="display:flex;align-items:center;justify-content:center;gap:10px;height:60px;padding:0 22px;border-radius:14px;font-size:15px;font-weight:700;white-space:nowrap;border:2px solid rgba(42,39,31,0.14);background:#fdfcf9;color:#1a1814;text-decoration:none;box-shadow:0 4px 0 #e3ddd0" style-hover="background:#f4f1ea;color:#1a1814" style-active="transform:translateY(3px);box-shadow:0 1px 0 #e3ddd0">Back to quiz launcher</a>
+                <a href="Study Guide v2.dc.html" style="display:flex;align-items:center;justify-content:center;gap:10px;height:60px;padding:0 22px;border-radius:14px;font-size:15px;font-weight:700;white-space:nowrap;border:2px solid rgba(42,39,31,0.14);background:#fdfcf9;color:#1a1814;text-decoration:none;box-shadow:0 4px 0 #e3ddd0" style-hover="background:#f4f1ea;color:#1a1814" style-active="transform:translateY(3px);box-shadow:0 1px 0 #e3ddd0"><img src="assets/icons/warn/file.svg" alt="" width="16" height="16" style="display:block">Open study guide</a>
+                <a href="Study Hub v3.dc.html" style="display:flex;align-items:center;justify-content:center;gap:10px;height:60px;padding:0 22px;border-radius:14px;font-size:17px;font-weight:700;white-space:nowrap;background:#3e6f8a;color:#fff;text-decoration:none;box-shadow:0 4px 0 #2f5870" style-hover="filter:brightness(1.05);color:#fff" style-active="transform:translateY(3px);box-shadow:none">Back to study hub<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"></path></svg></a>
+              </footer>
+            </div>
+          </sc-if>
+        </div>
+      </div>
+    </sc-for>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props="{&quot;only&quot;:{&quot;editor&quot;:&quot;enum&quot;,&quot;options&quot;:[&quot;&quot;,&quot;16-review-card&quot;,&quot;16-review-done&quot;],&quot;default&quot;:&quot;&quot;,&quot;tsType&quot;:&quot;string&quot;}}">
+class Component extends DCLogic {
+  componentDidMount() {
+    if (!window.SaplingGraph) this._t = setInterval(() => { if (window.SaplingGraph) { clearInterval(this._t); this.forceUpdate(); } }, 60);
+  }
+  componentWillUnmount() { clearInterval(this._t); }
+  renderVals() {
+    const G = window.SaplingGraph, BIO = "#3e8030";
+    const tierFor = m => (m >= 0.75 ? "mastered" : m >= 0.45 ? "learning" : m >= 0.1 ? "struggling" : "unexplored");
+    const mark = (id, m) => (G ? G.conceptMark(id, m, tierFor(m), BIO) : { d: "", fill: BIO, opacity: 1 });
+    const RAW = [
+      ["mitosis", 0.36, "Mitosis", "What holds sister chromatids together until anaphase?", "Lecture 6, slide 4", "Missed Nov 12", "Due today", "#3f3b31", "Correct", "In 5 days"],
+      ["osmosis", 0.62, "Osmosis", "A red blood cell is placed in pure water. What happens to it?", "Lecture 5, slide 11", "Missed Nov 8", "Overdue 2 days", "#a83a3a", "Missed", "In 2 days"],
+      ["cell-cycle", 0.58, "Cell cycle", "Put G1, S, G2 and M in order and say what happens in S.", "Lecture 6, slide 2", "Not tested in 9 days", "Due today", "#3f3b31", "Correct", "In 7 days"],
+      ["cell-membrane", 0.94, "Cell membrane", "Why is the membrane described as a fluid mosaic?", "Lecture 3, slide 8", "Not tested in 21 days", "Due today", "#3f3b31", "Correct", "In 21 days"],
+      ["organelles", 0.91, "Organelles", "Which organelle packages proteins for export?", "Lecture 4, slide 6", "Not tested in 18 days", "Due today", "#3f3b31", "Correct", "In 18 days"],
+    ];
+    const RT = { Missed: ["#f5d8d3", "#a83a3a"], Correct: ["#e1ecd7", "#49671d"] };
+    const items = RAW.map((r, i) => Object.assign({ n: String(i + 1), concept: r[2], prompt: r[3], source: r[4], kind: r[5], due: r[6], dueFg: r[7] }, mark(r[0], r[1])));
+    const results = RAW.map(r => Object.assign({ concept: r[2], prompt: r[3], rating: r[8], rateBg: RT[r[8]][0], rateFg: RT[r[8]][1], next: r[9], ok: r[8] === "Correct", miss: r[8] === "Missed", sq: r[8] === "Correct" ? "#3a7d4e" : "#b25855" }, mark(r[0], r[1])));
+    const upcoming = [["Today", 5], ["Thu", 3], ["Fri", 4], ["Sat", 2], ["Sun", 6]].map((u, i) => ({ day: u[0], n: String(u[1]), h: (u[1] / 6 * 60 + 6) + "px", bg: i === 0 ? "#3e6f8a" : "#c9dbe5" }));
+    const kinds = [
+      { label: "Missed questions", desc: "Questions you got wrong, asked again a few days later." },
+      { label: "Due for a re-test", desc: "Topics you got right but haven't been tested on in a while." },
+    ];
+    const choices = [["A", "It shrinks as water moves out", "bad"], ["B", "It swells and can burst", "ok"], ["C", "Nothing changes; water moves in and out equally", ""], ["D", "It swells, then returns to normal size", ""]].map(c => {
+      const ok = c[2] === "ok", bad = c[2] === "bad";
+      const T = ok ? ["1.5px solid #3a7d4e", "#ebf1ea", "0 4px 0 #a9c9b1"] : bad ? ["1.5px solid #b25855", "#f8f1ee", "0 4px 0 #e2b3ae"] : ["1.5px solid rgba(42,39,31,0.12)", "#fdfcf9", "0 4px 0 #e3ddd0"];
+      return { text: c[1], ok, bad, picked: bad, border: T[0], bg: T[1], shadow: T[2], radio: bad ? "5px solid #b25855" : ok ? "5px solid #3a7d4e" : "1.5px solid rgba(42,39,31,0.28)" };
+    });
+    const courses = [["All courses", "", "5", true], ["BIO 201", BIO, "5"], ["MATH 151", "#2868b0", "0"], ["PHIL 110", "#7030a8", "0"]].map(r => ({
+      label: r[0], color: r[1], dot: !!r[1], count: r[2], on: !!r[3], fw: r[3] ? 600 : 500, bg: r[3] ? "#f2f6ee" : "transparent", fg: r[3] ? "#445D22" : "#3f3b31", border: r[3] ? "#c5d7b2" : "rgba(42,39,31,0.10)", countFg: r[3] ? "#597536" : "#6f6857" }));
+    const ON = "rgba(250,248,243,0.16)", HOV = "rgba(250,248,243,0.08)";
+    const STROKE = { star: "M12 2l3 7h7l-5.5 4.5L18 21l-6-4-6 4 1.5-7.5L2 9h7z", pencil: "M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z", planner: "M9 4h6a1 1 0 0 1 1 1v1H8V5a1 1 0 0 1 1-1zM16 6h2a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h2M9 11l1 1 2-2M9 16l1 1 2-2M14.5 11h2.5M14.5 16h2.5" };
+    const LNK = { "/study": "Study Hub v3.dc.html", "/tree": "Knowledge Tree.dc.html" };
+    const nv = (href, label, icon) => { const on = href === "/study", d = STROKE[icon] || ""; return { link: LNK[href] || "#", label, d, isMask: !d, isStroke: !!d, mask: "assets/icons/white/" + icon + ".svg", maskUrl: "url('assets/icons/white/" + icon + ".svg')", bg: on ? ON : "transparent", hoverBg: on ? ON : HOV, fw: on ? 600 : 400 }; };
+    const navSections = [
+      { label: "Learn", items: [nv("/dashboard", "Dashboard", "home"), nv("/learn", "Tutor", "clover"), nv("/tree", "Tree", "trees"), nv("/study", "Study", "study")] },
+      { label: "Organize", items: [nv("/library", "Library", "library"), nv("/calendar", "Calendar", "calendar")] },
+      { label: "Community", items: [nv("/social", "Social", "social"), nv("/achievements", "Achievements", "achievements")] },
+      { label: "Tools", items: [nv("/gradebook", "Grades", "star"), nv("/notetaker", "Notetaker", "pencil"), nv("/course-planner", "Course Planner", "planner")] },
+    ];
+    const frames = [
+      { id: "16-review-card", label: "16.12 – Quick review – Question answered", nav: false, isList: false, isCard: true, isDone: false, dueCount: "4" },
+      { id: "16-review-done", label: "16.13 – Quick review – Done", nav: false, isList: false, isCard: false, isDone: true, dueCount: "0" },
+    ];
+    const only = this.props.only;
+    return Object.assign({
+      frames: only ? frames.filter(f => f.id === only) : frames,
+      items, results, upcoming, kinds, choices, courses, osm: mark("osmosis", 0.62),
+      showHead: !only, rootPad: only ? "0" : "120px", rootBg: only ? "transparent" : "#e6e1d6", gridCols: only ? "1440px" : "repeat(3,1440px)",
+      frameShadow: only ? "none" : "0 20px 48px rgba(25,37,11,0.10),0 4px 8px rgba(25,37,11,0.04)",
+    }, { navSections });
+  }
+}
+</script>
+</body>
+</html>
