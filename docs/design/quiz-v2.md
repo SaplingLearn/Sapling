@@ -514,3 +514,24 @@ For each planned concept (+ focus section):
 4. **Never mix silently:** an item's `source.kind` is what was actually used. The UI chip shows
    "Lecture 7, slide 5" (material), "Course syllabus" (catalog) or "General practice" (general).
 
+### 6.3 Planning (deterministic, no LLM)
+
+Input: selected concepts + mastery, focus sections, length, preset/types, prereq warm-up, recent
+items (repetition guard: `services/quiz/repetition.py`), upcoming exam (Study hub data).
+
+- **Concept split:** proportional to need: `need = (1 − mastery) + 0.3·stale + 0.4·misconception`,
+  at least 1 item per selected concept, prereq warm-ups first (max 2) when the switch is on and a
+  prerequisite is below Learning.
+- **Type assignment:** cycle through the enabled types, weighted by preset, filtered by fit:
+  - `label` only when a diagram template matches the concept tag; `sketch` only for quantities over a
+    process; `calc`/`steps` only when the material/concept is quantitative (detected from chunks or the
+    course subject); `passage` needs ≥ 150 words of relevant prose material **or** a humanities/social
+    course (general passages allowed there); `dialogue` max 1 per session; long types (`passage`, `case`,
+    `scenario`, `explain`, `dialogue`, `steps`) capped at 30% of items.
+  - A type that does not fit is replaced by the next enabled type that does; if none fits, `mc`.
+- **Difficulty by mastery:** < 0.45 easy/medium, 0.45–0.75 medium, ≥ 0.75 medium/hard;
+  Best for next exam skews to exam-style types and hard.
+- **Preference learning:** per-student `quiz_type_prefs` (rolling counts of chosen types, skips,
+  "report", and accuracy per type) nudges type weights ±20% inside the enabled set. Never adds a type
+  the student did not enable.
+
