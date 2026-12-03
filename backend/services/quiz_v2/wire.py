@@ -602,8 +602,11 @@ def _solve_diagram(user_id: str, course_id):
             logger.warning("quiz_v2: diagram blind solve unavailable",
                            exc_info=True)
             return None
+        # The TASK is the slot it ran on — `quiz_check`, the independent
+        # one (A145) — because that is what the cost rolls up by. The
+        # feature says which of that slot's three callers this was.
         record_agent_usage(
-            result, feature="quiz_check", task="quiz_v2_diagram_solve",
+            result, feature="quiz_v2_diagram_solve", task="quiz_check",
             user_id=user_id, course_id=course_id,
         )
         return as_placement(result.output)

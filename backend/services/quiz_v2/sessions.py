@@ -379,6 +379,11 @@ async def _run(
             "served": len(served),
             "wanted": wanted,
             "dropped": outcome.counts,
+            # Spec §13: the admin's per-type drop rate reads this. Written
+            # beside the per-reason counts rather than instead of them —
+            # "why did items drop" and "which types drop" are different
+            # questions and the answers do not reconstruct each other.
+            "dropped_by_type": outcome.counts_by_type,
             "concepts": concept_count,
             "gates": gating.counts([r.candidate for r in served]),
         },

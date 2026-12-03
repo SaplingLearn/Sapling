@@ -273,6 +273,30 @@ class Outcome:
                 tally[item.reason] = tally.get(item.reason, 0) + 1
         return tally
 
+    @property
+    def counts_by_type(self) -> dict[str, dict[str, int]]:
+        """Per-type written/dropped counts (spec §13: the drop rate).
+
+        Both halves, because a drop count alone cannot be read: three
+        dropped `calc` items is a crisis out of four and a rounding error
+        out of three hundred. Types with nothing written are absent rather
+        than zero, so a session's row says what it actually attempted.
+
+        Plaintext type keys and numbers only (invariant 14).
+        """
+        tally: dict[str, dict[str, int]] = {}
+        for item in list(self.served) + list(self.dropped):
+            key = getattr(item.candidate, "type_key", "") or ""
+            if not key:
+                continue
+            row = tally.setdefault(key, {"written": 0, "dropped": 0})
+            row["written"] += 1
+        for item in self.dropped:
+            key = getattr(item.candidate, "type_key", "") or ""
+            if key in tally:
+                tally[key]["dropped"] += 1
+        return tally
+
 
 def check_batch(
     candidates: list[Candidate],

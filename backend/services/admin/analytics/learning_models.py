@@ -353,6 +353,39 @@ class SelfExplainJuncture(BaseModel):
     next_item: SelfExplainNext
 
 
+class QuizV2Type(BaseModel):
+    """Spec §13: one question type's record. Counts and enums only."""
+
+    type: str
+    written: int
+    dropped: int
+    served: int
+    answered: int
+    correct: int
+    reported: int
+    #: None below the minimum: a type three students have seen has an
+    #: anecdote, not a p-value, and a confident number from four answers is
+    #: worse than an honest blank.
+    p_value: float | None
+    drop_rate: float | None
+    report_rate: float | None
+    discrimination: float | None
+
+
+class QuizV2Types(BaseModel):
+    """Spec §13: per-type accuracy, drop rate and report rate.
+
+    Worst p-value first, so the screen opens on what needs looking at.
+    Types below `min_answers` sort last whatever their raw accuracy.
+    """
+
+    types: list[QuizV2Type]
+    min_answers: int
+    answered: int
+    reported: int
+    truncated: bool = False
+
+
 class SelfExplanation(BaseModel):
     """Spec §13 A139: self-explanation prompts — shown, the reply rate, the
     median reply length and next-item unassisted success after replying vs
@@ -421,6 +454,9 @@ class LearningLoopKpis(BaseModel):
     help_abuse: HelpAbuse | None = None
     # spec §13 A139: self-explanation prompts — None when its read failed
     self_explanation: SelfExplanation | None = None
+    #: Spec §13. Additive and nullable like its neighbours: a failed read
+    #: drops the block, never the report.
+    quiz_v2: QuizV2Types | None = None
     # spec §13 A141: multi-concept items stored, served and their outcomes —
     # None when its reads failed (the rest stands)
     multi_concept: MultiConcept | None = None
