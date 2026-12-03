@@ -47,6 +47,9 @@ PURE_MODULES = (
     # the XP that is 1,000x the sum of it (learner state in, numbers out).
     "shown_mastery.py",
     "mastery_xp.py",
+    # A166 (quiz v2 §19.4 Q7): which quiz items staff may propose as
+    # check-item seeds, and what a seed is (statistics in, a decision out).
+    "quiz_item_seeds.py",
     "help_abuse.py",  # A133: help abuse over the ledger, attempt and step events (rows in, report out)
     "cost_per_gain.py",  # A137: the loop's spend against its learning-gain pairs (admin KPI report)
     "prequestion.py",  # A138: the segment prequestion (loop state + items in, decisions out)

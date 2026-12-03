@@ -538,3 +538,19 @@ in §13:
   attempts only. Read by the learner brief and the quiz planner (which
   nudges a weak format UP), never by the grader. Approved by owner
   (2026-12-03).
+
+- **A165**: XP is the mastery number, read and never written.
+  `learning/shown_mastery.py` is the ONE function every surface calls for
+  "how much of this concept does the student have", so the graph's
+  percentage, the quiz meter and the XP total cannot disagree; a concept
+  moved only by a neighbour's propagation shows 0, not the BKT prior.
+  `learning/mastery_xp.py` is 1,000x the sum of it. No new writer: XP is
+  derived on every read, so it can go down, and it never feeds belief.
+  Approved by owner (2026-12-03).
+
+- **A166**: staff may propose a quiz v2 item as a check-item SEED.
+  `learning/quiz_item_seeds.py` decides eligibility (A131's bars: enough
+  attempts, real discrimination, no reports, gate-verified) and builds the
+  seed. The quiz still serves no check item — a seed passes A119, A124 and
+  A132 like any draft, because staff attention says "worth checking", not
+  "correct". Approved by owner (2026-12-03).

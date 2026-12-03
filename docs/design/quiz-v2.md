@@ -962,7 +962,14 @@ New questions found during implementation are added here as they are answered by
     dependency inside a quiz PR is a scope the owner should choose, and `npm audit fix` on a
     transitive dep can cascade through the lockfile; it is recorded as an inherited baseline failure
     in the PR body instead.
-12. **The design handoff's `data-key` is allowlisted in `.gitleaks.toml`.** Every exported reference
+12. **§19.4 Q8 (remove `exam_twin`) is deferred to Phase 4.** Q8 removes a mode of the OLD quiz,
+    which is the live one while `quiz_v2` ships off. Doing it in this PR would change what today's
+    students see with both flags off, which the handoff's hard rules forbid; §14 puts the old quiz's
+    removal in Phase 4, and Q8 belongs with it. The A-row is not written yet for the same reason: an
+    amendment is a statement about what the system DOES. Everything Q8 needs is already true —
+    `learning/quiz_session_mode.py` is untouched, and quiz v2 has no session mode at all, so it is
+    practice-only by construction rather than by deletion.
+13. **The design handoff's `data-key` is allowlisted in `.gitleaks.toml`.** Every exported reference
     page carries one UUID that its local open-from-disk runtime uses to find the matching bundle; it
     authenticates nothing. The entry is scoped to that directory AND to that exact value, so a real
     key pasted into one of those pages is still caught. gitleaks scans full history, so an allowlist
