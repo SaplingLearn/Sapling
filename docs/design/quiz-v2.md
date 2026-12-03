@@ -467,3 +467,28 @@ model answer:" + **I got it** / **I missed it** buttons. Self-assessment stored 
 for the score and calibration only. It is never evidence (§8.2), so it moves neither mastery nor XP. A background job re-grades ungraded responses once (job `quiz_v2.regrade`); a later
 verdict updates the response and, if the session is still open, the summary.
 
+### 5.5 Misconceptions (through the learning system)
+
+Distractors, rubric criteria and AI-grader notes carry misconception **keys** — reused from the
+concept's vetted check-item keys where they exist (`services/quiz_learning.py::generation_plan`, A144),
+new ones otherwise (`MISCONCEPTION_KEY_MAX_CHARS`). After the evidence write, exactly as A146 does
+today: a **"Sure"** wrong answer on a verified item whose chosen distractor (or failed criterion) has a
+key records it (`learning/misconceptions.py`, item id `quiz:<question_hash>`); a correct, unassisted,
+first answer on a verified item closes the keys it lists (`resolve_after_grade`, surface `quiz`). The
+Tutor's learner brief, its close and the review interleave then see them (§19.2).
+
+## 6. Generation
+
+### 6.1 Pipeline (one SSE stream: `POST /api/quiz/v2/sessions`)
+
+Status events mirror the loading screen ("Building your quiz", four steps) and the tips:
+
+1. **Reading** — resolve course, concepts, focus sections; retrieve material (§6.2). `{"step":"read","detail":"42 slides"}`
+2. **Finding key concepts** — choose the per-item concept/type plan (§6.3). `{"step":"concepts","detail":"3 concepts"}`
+3. **Writing questions** — batched generation, in parallel (§6.4). `{"step":"write","detail":"12 questions"}`
+4. **Checking answers** — validation + verifier (§6.5). `{"step":"check","detail":"All verified"}`
+→ `{"event":"ready","session_id":…}` or `{"event":"error","code":…}`.
+
+Tips during loading are client-side (simulation's `TIPS` list), plus up to 3 course tips the server
+adds from the plan (`{"event":"tip","text":…}`) — e.g. a misconception the student has.
+
