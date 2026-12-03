@@ -949,3 +949,32 @@ New questions found during implementation are added here as they are answered by
 
 ---
 
+## 16. Material requirements per type, and how usefulness is judged
+
+The student picks question types; the AI decides **what content each type is built from** and
+**whether that content is worth asking about**. A type is only served when the material can support
+a question that tests something the student needs. Otherwise it is substituted and the preview says so.
+
+### 16.1 Material profiling (once per document, not per quiz)
+
+At index time a job `quiz_v2.profile_chunk` (slot `quiz_v2_profile`, Haiku, low effort) reads each
+`course_chunks` row and stores `chunk_profiles` (plaintext enums + counts; any text excerpt encrypted):
+
+| affordance | what is extracted | example |
+|---|---|---|
+| `definition` | term → meaning | "Haploid: one set of chromosomes" |
+| `process` | ordered stages (≥ 3) | prophase → metaphase → anaphase → telophase |
+| `quantity` | formula, variables, units, worked numbers | DNA mass halves each division |
+| `dataset` | table/figure values with labels and units | % of cells per stage, control vs drug |
+| `experiment` | question, variables, control, result | drug X blocks anaphase |
+| `argument` | claim + evidence + limitation (prose ≥ 150 words) | study abstract, primary source |
+| `comparison` | two entities × shared attributes (≥ 3) | mitosis vs meiosis |
+| `structure` | named parts of a system + diagram tag | chromosome: centromere, chromatid |
+| `category` | ≥ 2 groups with members | meiosis-only vs mitosis-only features |
+| `cause_effect` | mechanism links | pairing → crossing over → variation |
+| `misconception` | a stated or implied common error | "sister chromatids separate in meiosis I" |
+| `example` | concrete case that can be transferred | trisomy 21 |
+
+Each affordance carries `concept_ids` (matched to graph nodes), `section`, `locator`, `level` (intro /
+core / advanced). Profiles are refreshed when a document is re-indexed. Library-less courses have none.
+
