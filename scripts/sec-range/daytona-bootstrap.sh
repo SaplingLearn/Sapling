@@ -33,7 +33,10 @@ SUDO=""
 [ "$(id -u)" -ne 0 ] && command -v sudo >/dev/null 2>&1 && SUDO="sudo"
 BIN="$HOME/.local/bin"
 mkdir -p "$BIN"
-export PATH="$BIN:$PATH"
+# /usr/sbin too: Debian installs dockerd there, and a non-root login shell
+# (Daytona's `daytona` user) leaves it off PATH, so the Docker step below
+# would install Docker and then not find the daemon to start.
+export PATH="$BIN:$PATH:/usr/sbin:/sbin"
 
 step() { echo; echo "▶ $*"; }
 
