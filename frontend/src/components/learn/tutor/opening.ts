@@ -2,8 +2,10 @@
 // Starting a session from a page (New session, a course's page; owner,
 // 2026-12-03). The page gives way to the session at once, and the session is a
 // conversation from its first frame: what the student typed is its first
-// message (it rises out of the composer as any sent message does, ChatPanel's
-// `.chat-sent`), and the tutor's typing row stands where its opener lands. A
+// message, and the tutor's typing row stands where its opener lands. The
+// message fades in with its page and does not also rise (`still`): the plan's
+// pills and the notices open above the conversation a moment later and ease it
+// down, and a rise first read as a hop up and back (owner, 2026-12-03). A
 // start with nothing typed (a suggestion, a concept, Just ask) shows the
 // typing row alone. Until now the screen cut to a line of text, then swapped
 // to the conversation when the session arrived.
@@ -14,7 +16,7 @@ import type { TutorSessionRow } from "./sessions";
 export const OPENING_COPY = { starting: "Starting your session…", ask: "Just ask" };
 
 type Opening = {
-  /** One per start: its own messages, so a new start's message rises again. */
+  /** One per start: its own messages. */
   key: number;
   /** What the student typed, as their first message; null when nothing was. */
   said: ChatMsg | null;
@@ -57,7 +59,7 @@ export function useOpening(sessionId: string | null) {
     const said = opts.typed ? opts.topic?.trim() : "";
     setO({
       key, from: sessionId, sid: null, pending: true,
-      said: said ? { id: `opening-${key}-said`, role: "user", content: said } : null,
+      said: said ? { id: `opening-${key}-said`, role: "user", content: said, still: true } : null,
       row: { id: "", topic: opts.ask ? OPENING_COPY.ask : opts.topic ?? "", courseId: null, startedAt: "", open: true },
     });
     // opened, refused, failed or overtaken: the start is over either way

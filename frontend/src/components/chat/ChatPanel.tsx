@@ -69,6 +69,9 @@ export interface ChatMsg {
    *  and read in order — but is not painted, so nothing renders twice. Clearing
    *  the flag only paints it: no node is added, so nothing is announced again. */
   visuallyHidden?: boolean;
+  /** The student's message arrived with its page (a session started from a
+   *  page fades in whole): it does not rise out of the composer as well. */
+  still?: boolean;
   /** W4.3: this turn's prompt included the student's course passages — calm
    *  "Grounded in your materials" chrome (no cite list; loop teach only). */
   materialsGrounded?: boolean;
@@ -471,7 +474,7 @@ const Message = React.memo(function Message({
   if (isUser) {
     return (
       <div data-role="user" data-visually-hidden={m.visuallyHidden ? "true" : undefined}
-        className={cn("chat-sent box-border max-w-[70%] self-end whitespace-pre-wrap rounded-lg bg-accent px-4 py-3 font-sans text-base leading-[1.6] text-accent-fg [overflow-wrap:anywhere]", m.visuallyHidden && "sr-only")}>
+        className={cn(!m.still && "chat-sent", "box-border max-w-[70%] self-end whitespace-pre-wrap rounded-lg bg-accent px-4 py-3 font-sans text-base leading-[1.6] text-accent-fg [overflow-wrap:anywhere]", m.visuallyHidden && "sr-only")}>
         {m.content}
       </div>
     );

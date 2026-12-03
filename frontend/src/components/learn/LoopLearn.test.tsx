@@ -453,14 +453,14 @@ describe("LoopLearn — resume (spec §11.3)", () => {
     const log = within(screen.getByTestId("tutor-messages"));
     const said = log.getByText("why is quicksort slow on sorted input");
     expect(said.getAttribute("data-role")).toBe("user");
-    expect(said.className).toContain("chat-sent"); // it rises out of the composer, as a sent message does
+    expect(said.className).not.toContain("chat-sent"); // it fades in with its page: no rise before the plan's pills ease it down
     expect(within(log.getByTestId("tutor-turn")).getByText(/Starting your session/)).toBeTruthy();
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("why is quicksort slow on sorted input");
     expect(screen.queryByTestId("chat-home")).toBeNull();
     await act(async () => { started.resolve({ session_id: "s9", initial_message: "Hello there" }); });
     expect(await log.findByText("Hello there")).toBeTruthy();
     expect(log.queryByText(/Starting your session/)).toBeNull();
-    // the same node: the bubble was not remounted, so it does not rise a second time
+    // the same node: the bubble was not remounted when the session arrived
     expect(log.getByText("why is quicksort slow on sorted input")).toBe(said);
   });
 
