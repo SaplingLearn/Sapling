@@ -923,3 +923,29 @@ wager), `.ungraded`, `.reported`, `.completed`, `.abandoned`; LLM usage via `rec
 
 ---
 
+## 14. Rollout and replacement
+
+The goal is a **complete replacement**: when Phase 4 merges, no code path, route, table writer or test
+of the old quiz remains, and every screen that used to open the old quiz opens the new one.
+
+1. Merge the Phases 2–3 PR (dark: `quiz_v2` and `mastery_xp` off). 2. Pass the §21.4 gate. 3. Run
+`scripts/backfill_mastery_xp.py`, then turn `mastery_xp` on for everyone. 4. `quiz_v2` on for staff →
+10% → 50% → 100%, each step gated by the live eval (§12) and the error dashboards (§13). 5. Phase 4 (a separate PR) performs the §18
+checklist, deletes the old code and the `quiz_v2` flag (the new quiz becomes unconditional), and archives
+the old tables. 6. A final migration drops the archived tables after 90 days.
+
+## 15. Owner decisions (all resolved, 2026-12-03)
+
+1. **Channels:** existing channels only (`tf` → `mc`, structured types → `mc_reasoned`).
+2. **Label diagrams:** curated templates, then verified generated diagrams (§4.16).
+3. **Dictation:** browser speech only.
+4. **Models:** Haiku 5.5 for all quiz_v2 slots, including "Best for next exam".
+5. **Amendments:** the owner approves them; each §19.4 row is an A-row "approved by owner".
+6. **XP:** 1,000 × Σ shown mastery; can drop; live per answer (§9.4).
+7. **Phase 4:** separate PR after 100% rollout.
+8. **PR #846 migration:** check before Phase 4 (§22).
+
+New questions found during implementation are added here as they are answered by the owner.
+
+---
+
