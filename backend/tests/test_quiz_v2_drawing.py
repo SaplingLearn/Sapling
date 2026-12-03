@@ -405,3 +405,44 @@ def test_a_spec_replace_keeps_the_position():
     replacement, _note = drawing.substituted_spec(
         replace(Spec(), position=9), selected=["label", "mc"], material=None)
     assert replacement.position == 9
+
+
+# ── the whole path, through the real agents ─────────────────────────────────
+
+
+@pytest.mark.anyio
+async def test_the_real_wiring_produces_a_valid_label_item(monkeypatch):
+    """The one test that runs the REAL closures, the REAL agents (on the
+    function-mode seam) and the REAL type model together.
+
+    Every other test here injects the two model calls, which is what makes
+    them fast and total — and also what makes them blind to the wiring. The
+    agent's output shape not matching its own function-mode handler is
+    exactly the kind of bug that passes every unit test and fails the first
+    time a student asks for a label question.
+    """
+    monkeypatch.setenv("SAPLING_MODEL_MODE", "function")
+    import agents.function_handlers_e2e  # noqa: F401  (registers the handlers)
+    from services.quiz_v2 import wire
+    from services.quiz_v2.types import label
+
+    out = await drawing.resolve_all(
+        [Spec()], {},
+        draw_one=wire._draw_one("u1", "c1"),
+        solve_blind=wire._solve_diagram("u1", "c1"),
+        material_for=lambda _s, _src: (
+            "Homologous pair, spindle fibre and centromere in meiosis."),
+    )
+    found = out[1]
+    assert found.generated, f"refused: {found.reason}"
+    assert found.payload["drawn_by"] == "ai"
+
+    # The payload the student would be served must satisfy the type's own
+    # model — schema and geometry, §4.16 steps 1 and 2.
+    payload = {**found.payload,
+               "concept": {"id": "n1", "name": "Meiosis"},
+               "source": {"kind": "general"}}
+    label.validate_item(
+        label.Payload.model_validate(payload),
+        label.Key.model_validate(found.key),
+    )
