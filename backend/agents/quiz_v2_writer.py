@@ -154,6 +154,7 @@ def slot_brief(
     passages: list[tuple[str, str]] | None = None,
     avoid: list[str] | None = None,
     group_stem: str | None = None,
+    diagram: str | None = None,
 ) -> str:
     """One slot's brief, as the user message carries it.
 
@@ -171,6 +172,11 @@ def slot_brief(
         f"  payload shape: {payload_shape}",
         f"  key shape: {key_shape}",
     ]
+    if diagram:
+        # Spec §4.16 step 1: a curated template. The writer fills the
+        # labels; it never places them, and the geometry it returns is
+        # overwritten with the template's own.
+        lines.append(f"  diagram: {diagram}")
     if group_stem:
         lines.append(
             "  shared scenario (shown above this question; the question must be "

@@ -44,6 +44,7 @@ async def write_items(
     user_id: str,
     course_id: str | None,
     groups: dict[int, str] | None = None,
+    templates: dict[int, object] | None = None,
 ) -> list[checking.Candidate]:
     """Every slot, written. Order is the planner's, not the model's.
 
@@ -67,7 +68,7 @@ async def write_items(
         async with gate:
             return await _write_batch(
                 batch, sources, user_id=user_id, course_id=course_id,
-                groups=groups)
+                groups=groups, templates=templates)
 
     results = await asyncio.gather(
         *(bounded(batch) for batch in batches), return_exceptions=True)
@@ -90,8 +91,9 @@ async def _write_batch(
     user_id: str,
     course_id: str | None,
     groups: dict[int, str] | None = None,
+    templates: dict[int, object] | None = None,
 ) -> list[checking.Candidate]:
-    briefs = [_brief(spec, sources, groups) for spec in batch]
+    briefs = [_brief(spec, sources, groups, templates) for spec in batch]
     deps = SaplingDeps(
         user_id=user_id,
         course_id=course_id,
@@ -109,11 +111,12 @@ async def _write_batch(
     return [
         candidate
         for item in result.output.items
-        if (candidate := _candidate(item, by_slot, sources)) is not None
+        if (candidate := _candidate(item, by_slot, sources, templates)) is not None
     ]
 
 
-def _brief(spec, sources: dict, groups: dict | None = None) -> str:
+def _brief(spec, sources: dict, groups: dict | None = None,
+           templates: dict | None = None) -> str:
     """One slot's brief, with its passages quoted as data.
 
     `groups` maps a slot position to the shared scenario it belongs to
@@ -135,10 +138,25 @@ def _brief(spec, sources: dict, groups: dict | None = None) -> str:
         source_mode=source.kind if source else grounding.GENERAL,
         passages=grounding.passages_for(source) if source else [],
         group_stem=(groups or {}).get(spec.position),
+        diagram=_diagram_brief(spec, templates),
     )
 
 
-def _candidate(item, by_slot: dict, sources: dict) -> checking.Candidate | None:
+def _diagram_brief(spec, templates: dict | None) -> str | None:
+    """Spec §4.16 step 1: which curated diagram this slot is labelling.
+
+    Only a TEMPLATE slot reaches the writer at all — a generated diagram is
+    resolved before writing and its item never enters a batch, because the
+    drawing agent already named every part.
+    """
+    from services.quiz_v2 import drawing
+
+    template = (templates or {}).get(spec.position)
+    return drawing.template_brief(template) if template is not None else None
+
+
+def _candidate(item, by_slot: dict, sources: dict,
+               templates: dict | None = None) -> checking.Candidate | None:
     """One written item as a checking candidate, or None if it is unusable.
 
     Three ways an item is dropped before it is even checked, and each is a
@@ -180,6 +198,19 @@ def _candidate(item, by_slot: dict, sources: dict) -> checking.Candidate | None:
     payload["source"] = (source.citation() if source
                          else {"kind": grounding.GENERAL})
     payload["explanation"] = item.explanation
+
+    # Spec §4.16 step 1, same rule as the concept and the source above: the
+    # template's geometry is the server's fact. A writer that moved a slot,
+    # renamed one, or claimed a curated diagram was AI-drawn changes nothing
+    # a student sees — and the key is rebuilt from chip order, so a writer
+    # that filled the labels correctly produces a correct item even when its
+    # own key was wrong.
+    template = (templates or {}).get(spec.position)
+    if template is not None:
+        from services.quiz_v2 import drawing
+
+        payload, key = drawing.apply_template(payload, key, template)
+
     return checking.Candidate(
         slot=spec.position,
         type_key=spec.type_key,

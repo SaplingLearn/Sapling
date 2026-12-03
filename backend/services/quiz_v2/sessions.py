@@ -97,6 +97,7 @@ async def generate(
     write_batch,
     ground,
     gate=None,
+    draw=None,
     recent_hashes: frozenset[str] = frozenset(),
 ) -> AsyncIterator[dict]:
     """Spec §6.1: one session, as a stream of what has happened so far.
@@ -174,7 +175,9 @@ async def generate(
             wanted=wanted,
             planned=planned,
             concepts=concepts,
+            selected_types=list(types),
             write_batch=write_batch,
+            draw=draw,
             ground=ground,
             gate=gate,
             recent_hashes=recent_hashes,
@@ -209,6 +212,78 @@ def _fail(session_id: str, user_id: str, code: str) -> None:
                        exc_info=True)
 
 
+async def _draw_diagrams(specs, sources, concepts, *, types, draw):
+    """Spec §4.16 steps 1–4, over every `label` slot in the plan.
+
+    Returns (the specs to write, the curated templates by slot, the items
+    already finished, the preview's substitution notes).
+
+    A slot whose diagram could not be verified does not come back empty: it
+    comes back as another TYPE the student selected, with a line the preview
+    can show. A quiz that silently serves eleven questions when twelve were
+    asked for has no way to say why, and "we couldn't draw this" is a better
+    answer than a diagram nobody checked.
+    """
+    if draw is None:
+        return specs, {}, [], []
+
+    from services.quiz_v2 import drawing
+
+    try:
+        resolved = await draw(specs, sources)
+    except Exception:  # noqa: BLE001 - a quiz without diagrams is a quiz
+        logger.warning("quiz_v2: the drawing stage failed", exc_info=True)
+        return specs, {}, [], []
+
+    material_by_node = {c.node_id: getattr(c, "material", None) for c in concepts}
+    out, templates, finished, notes = [], {}, [], []
+    for spec in specs:
+        found = resolved.get(spec.position)
+        if found is None:
+            out.append(spec)
+            continue
+        if found.template is not None:
+            templates[spec.position] = found.template
+            out.append(spec)
+            continue
+        if found.generated:
+            finished.append(checking.Candidate(
+                slot=spec.position,
+                type_key=drawing.TYPE_KEY,
+                payload=_finish_payload(found.payload, spec, sources),
+                key=found.key or {},
+                concept_node_id=spec.concept_node_id,
+                # §4.16 step 3 solved it blind already; the generic A124
+                # gate cannot express a chip placement.
+                key_verified=True,
+            ))
+            continue
+        replacement, note = drawing.substituted_spec(
+            spec, selected=types,
+            material=material_by_node.get(spec.concept_node_id),
+        )
+        notes.append(note)
+        if replacement is not None:
+            out.append(replacement)
+    return out, templates, finished, notes
+
+
+def _finish_payload(payload: dict, spec, sources: dict) -> dict:
+    """The server's facts on a generated label item.
+
+    The same overwrite the writer's items get (`writing._candidate`): the
+    concept routes the evidence and the source is what was actually used,
+    and neither is the drawing model's to decide.
+    """
+    source = sources.get(spec.concept_node_id)
+    payload = dict(payload)
+    payload["concept"] = {"id": spec.concept_node_id,
+                          "name": spec.concept_name}
+    payload["source"] = (source.citation() if source
+                         else {"kind": grounding.GENERAL})
+    return payload
+
+
 async def _run(
     *,
     session_id: str,
@@ -217,9 +292,11 @@ async def _run(
     wanted: int,
     planned: planner.Plan,
     concepts: list[planner.ConceptNeed],
+    selected_types: list[str],
     write_batch,
     ground,
     gate,
+    draw,
     recent_hashes: frozenset[str],
 ) -> AsyncIterator[dict]:
     """The four steps. Split out so `generate` is only error handling."""
@@ -257,7 +334,16 @@ async def _run(
     # instructions: the writer composes the setup from the material, because
     # a stem invented here would be a scenario with nothing behind it.
     stems = group_rules.stems_for(getattr(planned, "groups", []))
-    written = await write_batch(specs, sources, stems)
+
+    # §4.16: a `label` item IS its diagram, so the diagram is resolved
+    # BEFORE the writer. A curated template becomes a brief (the writer
+    # fills the labels); a generated one is drawn, verified and finished
+    # here, so it never enters a batch; one that cannot be verified takes
+    # its slot's type with it.
+    specs, templates, drawn, notes = await _draw_diagrams(
+        specs, sources, concepts, types=selected_types, draw=draw)
+    written = await write_batch(specs, sources, stems, templates)
+    written = sorted(written + drawn, key=lambda c: c.slot)
     yield status_event(STEP_WRITE, _written_detail(len(written)))
 
     # Gate before checking (§6.5 step 3). Without this every candidate would
@@ -271,7 +357,8 @@ async def _run(
     outcome = checking.check_batch(
         written, wanted=wanted, recent_hashes=recent_hashes)
     if outcome.short_by and checking.MAX_TOPUP_ROUNDS:
-        extra = await write_batch(specs[-outcome.short_by:], sources, stems)
+        extra = await write_batch(
+            specs[-outcome.short_by:], sources, stems, templates)
         more = checking.check_batch(
             extra, wanted=outcome.short_by, recent_hashes=recent_hashes)
         outcome = checking.Outcome(

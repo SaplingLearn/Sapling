@@ -829,8 +829,36 @@ register_function_handler("check_items_solve", _solve_handler)
 _CONCEPT_LINE_RE = re.compile(r"^- (.+)$", re.M)
 
 
+def _quiz_v2_diagram_solve_handler(messages, info) -> ModelResponse:
+    """§4.16 step 3: place every chip.
+
+    The identity placement — chip i into slot i — which is what
+    `quiz_v2_diagram.as_payload` builds the key as, so the E2E lane walks
+    the path where a generated diagram VERIFIES. The failing path is unit
+    tested; a lane that always refused its own diagram would exercise the
+    substitution and never the feature.
+    """
+    slots = _diagram_slot_ids(_last_user_prompt_text(messages))
+    return ModelResponse(parts=[TextPart(content=json.dumps({
+        "placements": [
+            {"slot_id": slot_id, "chip_index": i}
+            for i, slot_id in enumerate(slots)
+        ],
+        "unreadable": not slots,
+    }))])
+
+
+_DIAGRAM_SLOT_RE = re.compile(r"^    - (\S+) at \(", re.M)
+
+
+def _diagram_slot_ids(prompt: str) -> list[str]:
+    return _DIAGRAM_SLOT_RE.findall(prompt)
+
+
 def _quiz_check_handler(messages, info) -> ModelResponse:
     properties = (info.output_tools[0].parameters_json_schema or {}).get("properties", {})
+    if "placements" in properties:
+        return _quiz_v2_diagram_solve_handler(messages, info)
     if "concepts" not in properties:
         return _solve_handler(messages, info)
     response = _verify_handler(messages, info)
@@ -1636,11 +1664,25 @@ E2E_QUIZ_V2_DIAGRAM = {
 }
 
 
+#: The same diagram in the shape the AGENT returns it: slots carry their
+#: answers, which `as_payload` strips before the payload is stored. The two
+#: constants are separate because the difference between them — whether a
+#: slot knows its own answer — is exactly what must not leak to the student
+#: or to the blind solve.
+E2E_QUIZ_V2_DIAGRAM_LABELS = ["Homologous pair", "Spindle fibre", "Centromere"]
+E2E_QUIZ_V2_DRAWN = {
+    "viewbox": list(E2E_QUIZ_V2_DIAGRAM["viewbox"]),
+    "shapes": [dict(shape) for shape in E2E_QUIZ_V2_DIAGRAM["shapes"]],
+    "slots": [
+        {**slot, "answer": answer}
+        for slot, answer in zip(E2E_QUIZ_V2_DIAGRAM["slots"],
+                                E2E_QUIZ_V2_DIAGRAM_LABELS, strict=True)
+    ],
+}
+
+
 def _quiz_v2_diagram_handler(messages, info) -> ModelResponse:
-    return ModelResponse(parts=[TextPart(content=json.dumps({
-        "spec": E2E_QUIZ_V2_DIAGRAM,
-        "labels": ["Homologous pair", "Spindle fibre", "Centromere"],
-    }))])
+    return ModelResponse(parts=[TextPart(content=json.dumps(E2E_QUIZ_V2_DRAWN))])
 
 
 #: §6.8: one question read off an uploaded exam.

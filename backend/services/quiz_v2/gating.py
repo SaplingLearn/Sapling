@@ -156,6 +156,12 @@ def _key_of(solved, candidate) -> str:
     Compared in code, never by asking a model whether it agrees with
     itself.
     """
+    if getattr(candidate, "key_verified", False):
+        # §4.16 step 3 already solved this item blind, on this same slot,
+        # against the drawing a student sees. Asking the generic solve to
+        # repeat that in letters would not be a second opinion — it would
+        # be a worse one, on a question it cannot read.
+        return quiz_gates.KEY_AGREED
     if solved is None:
         return quiz_gates.KEY_UNVERIFIED
     if solved == quiz_gates.KEY_UNSOLVED:

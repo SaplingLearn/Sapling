@@ -137,6 +137,7 @@ async def generate(*, user_id: str, body: dict) -> AsyncIterator[dict]:
         write_batch=_write_batch(user_id, course_id),
         ground=_ground(user_id, course_id),
         gate=_gate(user_id, course_id, concepts),
+        draw=_draw(user_id, course_id),
         recent_hashes=await asyncio.to_thread(
             _recent_hashes, user_id, concepts),
     ):
@@ -427,14 +428,118 @@ def _write_batch(user_id: str, course_id):
     `groups` is §4.0's stem map, supplied per call by the session service —
     it is the one caller that has the plan.
     """
-    async def write(specs, sources, groups=None):
+    async def write(specs, sources, groups=None, templates=None):
         from services.quiz_v2.writing import write_items
 
         return await write_items(
             specs, sources, user_id=user_id, course_id=course_id,
-            groups=groups)
+            groups=groups, templates=templates)
 
     return write
+
+
+def _draw(user_id: str, course_id):
+    """Spec §4.16: the drawing stage, with its two real model calls.
+
+    The drawer and the solver are DIFFERENT slots on purpose (`quiz_v2_diagram`
+    draws on Haiku, `quiz_check` solves on Sonnet, A145). A model asked
+    whether its own drawing can be labelled says yes, and the one check that
+    has to be independent would be the one that is not.
+    """
+    async def draw(specs, sources):
+        from services.quiz_v2 import drawing
+
+        return await drawing.resolve_all(
+            specs, sources,
+            draw_one=_draw_one(user_id, course_id),
+            solve_blind=_solve_diagram(user_id, course_id),
+            material_for=_material_for,
+        )
+
+    return draw
+
+
+def _material_for(spec, sources) -> str:
+    """The text §4.16 step 3 checks the labels against.
+
+    The passages the item would have been written from — so "are these
+    parts the course actually teaches" is asked of the same material the
+    question would cite, not of the whole course.
+    """
+    source = sources.get(spec.concept_node_id)
+    if source is None:
+        return ""
+    return " ".join(text for _chunk_id, text in grounding.passages_for(source))
+
+
+def _draw_one(user_id: str, course_id):
+    """One diagram from the drawing agent, or None.
+
+    None for any failure, which `drawing` reads as a refusal rather than an
+    error: a provider timeout and a model that returned nonsense both mean
+    we have no diagram we can check, and §4.16 is fail-closed about that.
+    """
+    async def draw_one(spec, *, material="", retry_reason=None):
+        from agents.deps import SaplingDeps
+        from agents.quiz_v2_diagram import as_payload, build_agent, draw_message
+        from agents.usage import record_agent_usage
+
+        deps = SaplingDeps(user_id=user_id, course_id=course_id, supabase=None,
+                           request_id=f"quiz_v2_diagram:{spec.position}",
+                           feature="quiz_v2_diagram")
+        message = draw_message(
+            spec.concept_name,
+            passages=[("material", material)] if material else None,
+            retry_reason=retry_reason,
+        )
+        try:
+            result = await build_agent().run(message, deps=deps)
+        except Exception:  # noqa: BLE001 - no diagram is a substituted type
+            logger.warning("quiz_v2: drawing %s failed", spec.concept_name,
+                           exc_info=True)
+            return None
+        record_agent_usage(
+            result, feature="quiz_v2_diagram", task="quiz_v2_diagram",
+            user_id=user_id, course_id=course_id,
+        )
+        return as_payload(result.output)
+
+    return draw_one
+
+
+def _solve_diagram(user_id: str, course_id):
+    """§4.16 step 3's blind solve: the chips placed from the drawing alone.
+
+    Hands over the shapes and the chips and nothing else. `None` on any
+    failure — an unavailable solver is not a pass, the same rule A124 uses
+    on a check item's key.
+    """
+    async def solve(drawn_spec, chips):
+        from agents.deps import SaplingDeps
+        from agents.quiz_v2_diagram_solve import (
+            as_placement,
+            build_agent,
+            solve_message,
+        )
+        from agents.usage import record_agent_usage
+
+        deps = SaplingDeps(user_id=user_id, course_id=course_id, supabase=None,
+                           request_id="quiz_v2_diagram_solve",
+                           feature="quiz_check")
+        try:
+            result = await build_agent().run(
+                solve_message(drawn_spec, chips), deps=deps)
+        except Exception:  # noqa: BLE001 - unavailable is not a pass
+            logger.warning("quiz_v2: diagram blind solve unavailable",
+                           exc_info=True)
+            return None
+        record_agent_usage(
+            result, feature="quiz_check", task="quiz_v2_diagram_solve",
+            user_id=user_id, course_id=course_id,
+        )
+        return as_placement(result.output)
+
+    return solve
 
 
 # ── answering (§7) ──────────────────────────────────────────────────────────

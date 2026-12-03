@@ -76,6 +76,13 @@ class Candidate:
     #: A132's lint codes, from learning/item_lint.py.
     lint_flags: tuple[str, ...] = ()
     signals: Signals | None = None
+    #: Set when a TYPE-SPECIFIC verifier already checked this item's key
+    #: against an independent solve — today only §4.16's diagram blind
+    #: solve. The generic A124 gate cannot express a label item's key (it
+    #: answers in letters and numbers, not chip placements), so without
+    #: this every verified diagram would still read as key-unverified and
+    #: no `label` item could ever be evidence.
+    key_verified: bool = False
 
     def hash_of(self) -> str:
         """The E5 identity: the stem plus the options the student sees.
