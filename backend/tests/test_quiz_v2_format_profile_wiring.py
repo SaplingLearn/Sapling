@@ -230,3 +230,52 @@ def test_the_read_asks_for_what_the_arithmetic_needs(monkeypatch, field):
 
     read_profile("u1")
     assert field in ",".join(asked)
+
+
+# ── the store and the arithmetic must agree on column names ─────────────────
+
+
+#: Every key `format_profile` reads off a journal row. The pure module uses
+#: `row.get(...)`, so a column the store forgot to select is not an error
+#: there — it is a silently absent field, and the whole report quietly
+#: becomes "nobody has a format record". The store's read fails the same
+#: way: PostgREST 400s on an unknown column and the except returns {}.
+#: Both failures are invisible, which is why this is pinned.
+_READ_BY_THE_ARITHMETIC = frozenset({
+    "id", "created_at", "question_hash", "correct", "max_rung",
+    "assisted", "same_session_recheck", "surface_type", "student_confidence",
+})
+
+
+def _selected_columns() -> set[str]:
+    import inspect
+    import re
+
+    source = inspect.getsource(
+        __import__("learning.format_profile_store", fromlist=["x"]).read_profile)
+    columns: set[str] = set()
+    for chunk in re.findall(r'"([a-z_,!()]+)"', source):
+        for part in chunk.split(","):
+            name = part.strip()
+            # drop the PostgREST embed, e.g. graph_nodes!inner(user_id)
+            if name and "!" not in name and "(" not in name:
+                columns.add(name)
+    return columns
+
+
+def test_the_store_selects_every_column_the_arithmetic_reads():
+    missing = _READ_BY_THE_ARITHMETIC - _selected_columns()
+    assert not missing, f"not selected, so always absent: {sorted(missing)}"
+
+
+def test_every_pinned_column_exists_on_the_journal():
+    """`node_mastery_events` really has these. A select naming a column that
+    does not exist 400s, the read returns {} and the report is blank for
+    everyone, forever, with nothing in the logs but one warning."""
+    import pathlib
+
+    migrations = pathlib.Path(__file__).resolve().parent.parent / "db" / "migrations"
+    text = "\n".join(p.read_text(encoding="utf-8", errors="ignore")
+                     for p in migrations.glob("*.sql"))
+    for column in sorted(_READ_BY_THE_ARITHMETIC - {"id", "created_at"}):
+        assert column in text, f"{column} is in no migration"
