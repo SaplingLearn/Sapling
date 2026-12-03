@@ -95,7 +95,7 @@ import { ChatCourse } from "./chat/ChatCourse";
 import { SessionMap } from "./tutor/SessionMap";
 import { PhaseStepper } from "./tutor/PhaseStepper";
 import { TutorDrawer } from "./tutor/TutorDrawer";
-import { ChangeFade, PAGE, pageTransition, Presence, SideSlide, useOpening } from "./tutor/ChangeFade";
+import { ChangeFade, Presence, SideSlide, useOpening } from "./tutor/ChangeFade";
 import { useTutorLayout } from "./tutor/useTutorLayout";
 import { answerLine, poseRow, useAnsweredChecks, useAnsweredProbes, useTypedAnswerFocus, type AnsweredProbe } from "./tutor/answered";
 import { useTutorCourses, useTutorLists } from "./tutor/useTutorLists";
@@ -922,12 +922,12 @@ export function LoopLearn() {
   /** Show another course: its sessions load (and an open one resumes) behind the page. */
   const switchCourse = (v: string) => { if (v !== courseId) { letGo(); setOpenSessions(null); setCourseId(v); } };
   const { closeDrawer } = layout;
-  const showHome = () => void pageTransition(() => { setView("home"); closeDrawer(); });
+  const showHome = () => { setView("home"); closeDrawer(); };
   /** A course's page (a milestone link opens its course). */
-  const showCourse = (id: string) => void pageTransition(() => { switchCourse(id); setCourseView(id); setView("course"); closeDrawer(); });
+  const showCourse = (id: string) => { switchCourse(id); setCourseView(id); setView("course"); closeDrawer(); };
   useMilestoneLink(deepLink, courses, showCourse);
   /** A listed session: an open one resumes; a wrapped-up one opens read-only (T14). */
-  const openRow = (row: TutorSessionRow) => void pageTransition(() => {
+  const openRow = (row: TutorSessionRow) => {
     setView("session");
     closeDrawer();
     if (row.id === sessionId && !readOnly) return;
@@ -941,7 +941,7 @@ export function LoopLearn() {
     if (listed) void resume(listed);
     else if (row.open) resumeUnlisted(row.id); // K29: past the open list's cap
     else void openReadOnly(row.id);
-  });
+  };
   /** An open session the course's capped list left out: found by id, as a ?resume= link is. */
   const resumeUnlisted = (id: string) => {
     pendingResume.current = id;
@@ -950,11 +950,11 @@ export function LoopLearn() {
   };
   /** T1's start: a new session (the open one on screen is wrapped up first),
    *  on the concepts of `goal` when one was chosen (K05, K30). */
-  const startGuided = (opts: { topic?: string; goal?: LoopGoal; ask?: boolean; typed?: boolean } = {}) => pageTransition(() => {
+  const startGuided = (opts: { topic?: string; goal?: LoopGoal; ask?: boolean; typed?: boolean } = {}) => {
     setView("session");
     // the session shows at once, as a conversation: what was typed is its first message (tutor/opening.ts)
     return opening.start(opts, () => newSession({ closeCurrent: true, topic: opts.topic, mode: deepLink.mode, goal: opts.goal, ask: opts.ask }));
-  });
+  };
   const retryStart = () => newSession(lastStart.current);
 
   // ── Probe ──────────────────────────────────────────────────────────────
@@ -2284,7 +2284,7 @@ export function LoopLearn() {
         <SideSlide show={layout.sideOpen && !isMobile}>{renderSidebar()}</SideSlide>
         {/* A phone: the sidebar is a modal drawer over the whole app (F6). */}
         {layout.sideOpen && isMobile && <TutorDrawer label="Tutor sessions" onClose={layout.hideSide}>{renderSidebar()}</TutorDrawer>}
-        <div className={cn(tutorStyles.main, PAGE)}>
+        <div className={tutorStyles.main}>
           <ChangeFade changeKey={inSession ? "session" : "page"} className="flex-none">{renderTop()}</ChangeFade>
           <div className={tutorStyles.body}>
             <ChangeFade changeKey={view} className={tutorStyles.center}>{renderPage()}</ChangeFade>
