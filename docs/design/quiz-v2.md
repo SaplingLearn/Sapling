@@ -174,3 +174,25 @@ session_id, type, at, meta jsonb` (counts and enums only). Feeds `events_service
 - `quiz_blueprints`: `id, set_id, position, type, concept_node_id, points, skill, stem_summary 🔒,
   include bool`. A twin item carries `source_json.kind = 'material'` and `blueprint_id`.
 
+### 3.5b `chunk_profiles`
+
+One row per `course_chunks` row: `chunk_id pk/fk, affordances jsonb (enum list with concept_ids, section, locator, level), excerpt 🔒 (optional), profiled_at, model`. Written by the `quiz_v2.profile_chunk` job (§16.1); deleted with the chunk. Shared chunks follow `chunk_visibility`.
+
+### 3.6 No new mastery columns
+
+Belief lives in the learning system: `learner_state` (BKT `p_known`, FSRS stability / difficulty / last
+review, strong-observation counts), the append-only journal `node_mastery_events` and the
+`graph_nodes.mastery_score` mirror, all written only by `apply_graph_update` (learning-loop invariant
+1). The quiz adds nothing to those tables; it adds **observations** (§8) and two plaintext columns to
+`node_mastery_events` through a learning-loop amendment (§19.4): `surface_type` (the quiz type key) and
+`part_index`. Staleness, decay and "mastered" are read from the learner model (§8.4–8.5).
+
+### 3.6b `mastery_xp_events` (XP from mastery, §9.4)
+
+Append-only, one row per change of a student's mastery XP: `id, user_id, amount int (signed),
+total_after int, cause text CHECK in ('quiz_answer','sync','baseline'), source_id uuid null (the
+`quiz_item_responses.id` for `quiz_answer`), idempotency_key text, created_at`. UNIQUE
+`(user_id, idempotency_key)`. Plaintext, no student text. Plus a cache column `users.mastery_xp int
+not null default 0` (= latest `total_after`). Per-user table: added to wipe, bundle (recomputed on import
+like `total_xp`) and purge. RLS: students SELECT own rows; writes are service-only (like `xp_events`).
+
