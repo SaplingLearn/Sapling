@@ -151,8 +151,73 @@ def wager_required() -> QuizV2Error:
     )
 
 
+def already_answered() -> QuizV2Error:
+    """Spec §7: 409. The same (round, attempt) arrived twice and the
+    client_request_id did not match, so this is a different submission, not
+    a retry of the same one."""
+    return QuizV2Error(
+        409,
+        QuizV2ErrorCode.ALREADY_ANSWERED,
+        "You've already answered this one.",
+    )
+
+
+def attempt_not_allowed() -> QuizV2Error:
+    """Spec §9.2: Try again is one extra attempt, after a WRONG main-round
+    answer. Not after a partial one — a student being shown which halves of
+    a case were right would be resubmitting against the feedback."""
+    return QuizV2Error(
+        409,
+        QuizV2ErrorCode.ATTEMPT_NOT_ALLOWED,
+        "There's no second try on this one.",
+    )
+
+
+def skip_locked() -> QuizV2Error:
+    """Spec §9.2: Skip unlocks after three hints. Available from the start it
+    is a skip button; after three hints it is a way out."""
+    return QuizV2Error(
+        409,
+        QuizV2ErrorCode.SKIP_LOCKED,
+        "Try the hints first — skip opens once you've used all three.",
+    )
+
+
+def rate_limited(retry_after_s: int | None = None) -> QuizV2Error:
+    """Spec §6.7: past the per-day generation budget."""
+    headers = {"Retry-After": str(retry_after_s)} if retry_after_s else None
+    return QuizV2Error(
+        429,
+        QuizV2ErrorCode.RATE_LIMITED,
+        "You've built a lot of quizzes today. Try again tomorrow.",
+        headers=headers,
+    )
+
+
+def dialogue_turns_exhausted() -> QuizV2Error:
+    """Spec §4.15: at most six student turns, so a dialogue item stays a
+    question rather than becoming a chat."""
+    return QuizV2Error(
+        409,
+        QuizV2ErrorCode.DIALOGUE_TURNS_EXHAUSTED,
+        "That's the end of this conversation — give your answer.",
+    )
+
+
+def not_authorized() -> QuizV2Error:
+    return QuizV2Error(
+        403, QuizV2ErrorCode.NOT_AUTHORIZED, "That quiz is not yours."
+    )
+
+
 __all__ = [
     "RETRYABLE",
+    "already_answered",
+    "attempt_not_allowed",
+    "dialogue_turns_exhausted",
+    "not_authorized",
+    "rate_limited",
+    "skip_locked",
     "QuizV2Error",
     "QuizV2ErrorCode",
     "answer_shape_invalid",
