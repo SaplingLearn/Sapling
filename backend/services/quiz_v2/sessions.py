@@ -27,7 +27,7 @@ import logging
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
 
-from services.quiz_v2 import catalog, checking, planner, store
+from services.quiz_v2 import catalog, checking, planner, store, telemetry
 from services.quiz_v2 import errors
 from services.quiz_v2.errors import RETRYABLE, QuizV2Error, QuizV2ErrorCode
 
@@ -146,6 +146,14 @@ async def generate(
         logger.exception("quiz_v2: could not open a session")
         raise errors.generation_failed() from exc
 
+    # Logged BEFORE generation (§13): the gap between this and `ready` IS the
+    # generation failure rate, and a session counted only on success would
+    # make that rate unmeasurable.
+    telemetry.session_created(
+        user_id=user_id, session_id=session_id, length=length, preset=preset,
+        types=len(types), concepts=len(concepts), entry=entry,
+    )
+
     try:
         async for frame in _run(
             session_id=session_id,
@@ -164,10 +172,15 @@ async def generate(
         # and the frontend maps the stable machine string.
         code = getattr(exc.code, "value", exc.code)
         _fail(session_id, user_id, code)
+        telemetry.generation_failed(
+            user_id=user_id, session_id=session_id, code=code)
         yield event("error", code=code, retryable=exc.retryable)
     except Exception:  # noqa: BLE001 - a spinner that never stops is worse
         logger.exception("quiz_v2: generation failed for %s", session_id)
         _fail(session_id, user_id, QuizV2ErrorCode.GENERATION_FAILED.value)
+        telemetry.generation_failed(
+            user_id=user_id, session_id=session_id,
+            code=QuizV2ErrorCode.GENERATION_FAILED.value)
         yield event("error", code=QuizV2ErrorCode.GENERATION_FAILED.value,
                     retryable=RETRYABLE[QuizV2ErrorCode.GENERATION_FAILED])
 
@@ -201,6 +214,7 @@ async def _run(
     for concept in concepts:
         sources[concept.node_id] = await ground(concept)
     slides = sum(len(s.chunks) for s in sources.values())
+    grounded = sum(1 for s in sources.values() if s.chunks)
     yield status_event(STEP_READ, _read_detail(slides))
 
     # 2 — the plan (decided before the row was written; reported here,
@@ -241,6 +255,10 @@ async def _run(
             "dropped": outcome.counts,
             "concepts": concept_count,
         },
+    )
+    telemetry.ready(
+        user_id=user_id, session_id=session_id, served=len(served),
+        wanted=wanted, dropped=outcome.counts, grounded=grounded, ms=0,
     )
     yield status_event(STEP_CHECK, _check_detail(len(served), outcome.counts))
     yield event("ready", session_id=session_id, items=len(served),
@@ -388,6 +406,12 @@ def abandon(session_id: str, *, user_id: str) -> dict:
         return session
     fields = {"status": store.ABANDONED, "abandoned_at": _iso(_now())}
     store.update_session(session_id, user_id=user_id, **fields)
+    items = store.session_items(session_id)
+    answered = store.responses_for([str(i["id"]) for i in items])
+    telemetry.abandoned(
+        user_id=user_id, session_id=session_id,
+        answered=len(answered), total=len(items),
+    )
     return {**session, **fields}
 
 

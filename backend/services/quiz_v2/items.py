@@ -26,7 +26,15 @@ from __future__ import annotations
 
 import logging
 
-from services.quiz_v2 import errors, evidence, grading, hints, misconceptions, store
+from services.quiz_v2 import (
+    errors,
+    evidence,
+    grading,
+    hints,
+    misconceptions,
+    store,
+    telemetry,
+)
 from services.quiz_v2.grading.result import Grade, UNGRADED
 from services.quiz_v2.hints import HintNotAvailable
 
@@ -164,6 +172,10 @@ def answer(
 
     mastery = _commit(found, graded, commit_evidence, hints_used=hints_used,
                       attempt=attempt, round_name=round_name)
+    _report_answer(found, graded, user_id=user_id, round_name=round_name,
+                   attempt=attempt, hints_used=hints_used, wager=wager,
+                   time_ms=int(body.get("time_ms") or 0), grader=grader,
+                   mastery=mastery)
     xp = _award(user_id, response_id, sync_xp) if mastery.get("moved") else _no_xp()
     if mastery.get("moved") and feed_misconceptions is not None:
         _feed(found, graded, key, body, feed_misconceptions,
@@ -182,6 +194,39 @@ def answer(
         "xp": xp,
         "can_try_again": _can_try_again(round_name, attempt, graded),
     }
+
+
+def _report_answer(found, graded, *, user_id, round_name, attempt,
+                   hints_used, wager, time_ms, grader, mastery) -> None:
+    """Spec §13: one row per graded answer, and a second for an ungraded one.
+
+    Separate events because the thing being watched differs: a wrong answer
+    is a learning signal, an ungraded one is a failure of ours.
+    """
+    telemetry.item_answered(
+        user_id=user_id,
+        session_id=str(found.get("session_id") or ""),
+        item_id=str(found.get("id") or ""),
+        type_key=found["type"],
+        outcome=graded.outcome,
+        credit=graded.credit,
+        grader=grader,
+        ms=time_ms,
+        hints=hints_used,
+        wager=wager,
+        round_name=round_name,
+        attempt=attempt,
+        moved=bool(mastery.get("moved")),
+        unmoved_reason=mastery.get("unmoved_reason"),
+    )
+    if graded.outcome == UNGRADED:
+        telemetry.ungraded(
+            user_id=user_id,
+            session_id=str(found.get("session_id") or ""),
+            item_id=str(found.get("id") or ""),
+            type_key=found["type"],
+            reason=graded.unchecked_reason or "unknown",
+        )
 
 
 def _check_attempt_allowed(round_name: str, attempt: int, existing: list[dict]) -> None:
@@ -486,6 +531,10 @@ def report(item_id: str, *, user_id: str, reason: str, note: str | None = None) 
         session_id=str(found["session_id"]), item_id=item_id,
         event_type=EVENT_REPORT,
         meta={"reason": reason, "had_note": bool(note)},
+    )
+    telemetry.reported(
+        user_id=user_id, session_id=str(found["session_id"]), item_id=item_id,
+        type_key=found["type"], reason=reason,
     )
     return {"reported": True, "excluded_from_mastery": True, "reason": reason}
 
