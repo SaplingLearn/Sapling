@@ -294,6 +294,29 @@ REGISTRY: dict[str, FlagDef] = _registry(
     # sign-in, so per-user rules and rollouts do not apply. Client-visible:
     # the landing page offers "Sign up" instead of "Join the waitlist" while
     # it is on. Kill switch: SAPLING_FLAG_OPEN_ACCESS=off.
+    # docs/design/quiz-v2.md: the new quiz. PER USER — the rollout is staff ->
+    # 10% -> 50% -> 100% (spec §14), so user rules and the percentage bucket
+    # both apply. Client-visible: /quiz chooses which root to render, and the
+    # Study hub, the roadmap and the notetaker choose which quiz to open.
+    # Off (fail-closed) is the old quiz, unchanged. Kill switch:
+    # SAPLING_FLAG_QUIZ_V2=off. Phase 4 removes the flag and the old quiz.
+    FlagDef("quiz_v2", ("off", "on"),
+            "Quiz v2: 26 question types generated from the student's own "
+            "library, judged for usefulness before they are served, graded for "
+            "every type, and every graded answer written to the learner model "
+            "as evidence. Off: the old quiz, unchanged.", True),
+    # docs/design/quiz-v2.md §9.4: XP becomes 1,000 x the sum of the mastery
+    # the knowledge graph shows, so it rises and FALLS with what the student
+    # actually knows. Turned on for EVERYONE at once, never by percentage: a
+    # leaderboard mixing two XP scales means nothing. Client-visible: the XP
+    # chip, the hero card and the daily-goal ring read the scale from it.
+    # Lossless both ways — award_xp keeps writing xp_events while it is on,
+    # those rows just are not counted. Kill switch: SAPLING_FLAG_MASTERY_XP=off.
+    FlagDef("mastery_xp", ("off", "on"),
+            "XP from mastery: a student's XP is 1,000 x the mastery shown on "
+            "their knowledge graph, updated after every graded answer, and it "
+            "can go down. Levels use XP/10 and the daily goal is x10. Off: the "
+            "activity-XP ledger, unchanged.", True),
     FlagDef("open_access", ("off", "on"),
             "Open access: lift the waitlist requirement, so anyone who signs in "
             "gets in. They are added to the waitlist unapproved and go back to "
@@ -886,6 +909,12 @@ NAV_FEATURE_API: dict[str, dict[str, tuple[tuple[str, str], ...]]] = {
     "hide_quiz": {
         # Tree and the Study hub show the student's recent attempts.
         "/api/quiz": (("GET", r"/attempts"),),
+        # Quiz v2's own router (docs/design/quiz-v2.md §7). Mounted
+        # separately from /api/quiz so Phase 4 can move it to that prefix
+        # without changing what hide_quiz covers. No exemptions yet: GET
+        # /resume, which the Study hub's resume card reads while Quiz itself
+        # is hidden, is added with that route.
+        "/api/quiz/v2": (),
     },
     # /api/study is the Study hub's own (daily goal + minutes).
     "hide_study": {"/api/flashcards": (), "/api/study-guide": (), "/api/study": ()},

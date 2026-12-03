@@ -27,6 +27,15 @@ if TYPE_CHECKING:  # the lazy names, spelled out so pyright and an IDE see them
         question_hash,
         wire_question_hash,
     )
+    from services.quiz_v2.catalog import (  # noqa: F401
+        TYPE_KEYS,
+        config_payload,
+        session_budget_ms,
+    )
+    from services.quiz_v2.errors import (  # noqa: F401
+        QuizV2Error,
+        QuizV2ErrorCode,
+    )
     from services.quiz_v2.shared.algebra import (  # noqa: F401
         equivalent_algebra,
         parse_algebra,
@@ -71,6 +80,13 @@ _PUBLIC = {
     "RECENT_QUESTION_LIMIT": "shared.repetition",
     "RecentQuestion": "shared.repetition",
     "recent_question_identities": "shared.repetition",
+    # The quiz v2 domain itself. services/quiz/errors.py reads
+    # QuizV2ErrorCode through here so the envelope knows a v2 code.
+    "QuizV2Error": "errors",
+    "QuizV2ErrorCode": "errors",
+    "TYPE_KEYS": "catalog",
+    "config_payload": "catalog",
+    "session_budget_ms": "catalog",
 }
 
 __all__ = sorted(_PUBLIC)
