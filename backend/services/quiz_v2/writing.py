@@ -53,11 +53,22 @@ async def write_items(
     batches = _batches(list(specs))
     if not batches:
         return []
+    # Spec §6.4: at most MAX_CONCURRENT_BATCHES at once. A bare gather would
+    # fire one call per batch — six for a deep session — and the cap exists
+    # because a burst that size is what trips a provider rate limit and what
+    # turns one student's quiz into a cost spike. The semaphore is created
+    # per call rather than at module scope: it binds to the running loop, and
+    # a module-level one would be shared across every event loop in the
+    # process (and would be the wrong loop's under pytest).
+    gate = asyncio.Semaphore(quiz_v2_writer.MAX_CONCURRENT_BATCHES)
+
+    async def bounded(batch):
+        async with gate:
+            return await _write_batch(
+                batch, sources, user_id=user_id, course_id=course_id)
+
     results = await asyncio.gather(
-        *(_write_batch(batch, sources, user_id=user_id, course_id=course_id)
-          for batch in batches),
-        return_exceptions=True,
-    )
+        *(bounded(batch) for batch in batches), return_exceptions=True)
     written: list[checking.Candidate] = []
     for batch, result in zip(batches, results, strict=True):
         if isinstance(result, BaseException):
@@ -143,12 +154,22 @@ def _candidate(item, by_slot: dict, sources: dict) -> checking.Candidate | None:
     if not isinstance(payload, dict) or not isinstance(key, dict):
         return None
 
+    # OVERWRITTEN, not defaulted. The concept and the source are the
+    # server's facts, and a model that wrote its own would be deciding two
+    # things it is not allowed to decide:
+    #   • the concept routes the EVIDENCE (§8.2). A model that named a
+    #     different one would move mastery on a concept the student was
+    #     never asked about.
+    #   • the source is what was ACTUALLY used (§6.2 step 4). A model that
+    #     claimed `material` on a general item would put a citation under a
+    #     question written from nothing — the one lie this pipeline exists
+    #     to prevent, and `setdefault` would have let it stand.
     source = sources.get(spec.concept_node_id)
-    payload.setdefault("concept", {"id": spec.concept_node_id,
-                                   "name": spec.concept_name})
-    payload.setdefault("source", source.citation() if source
-                       else {"kind": grounding.GENERAL})
-    payload.setdefault("explanation", item.explanation)
+    payload["concept"] = {"id": spec.concept_node_id,
+                          "name": spec.concept_name}
+    payload["source"] = (source.citation() if source
+                         else {"kind": grounding.GENERAL})
+    payload["explanation"] = item.explanation
     return checking.Candidate(
         slot=spec.position,
         type_key=spec.type_key,
