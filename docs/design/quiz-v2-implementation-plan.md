@@ -125,3 +125,18 @@ matched 1:1.
 19. **routes** — `routes/quiz_v2.py` thin handlers, error envelope, mounted in `main.py` behind the flag.
     API tests for every endpoint × every status in spec §7.
 20. **practice from your files** — source sets + blueprint agent + twin generation (§6.8). Tests.
+20b. **learning-system feeds** — format profile (Q6, `learning/format_profile.py` pure + learner brief
+    read), reasons stored like W2.3, item stats per type, calibration coverage, reports through
+    `item_reports`, staff "propose as check-item seed" (Q7).
+20c. **handoffs** — results next step and Tutor close CTAs through `learningHandoffs.ts` contracts
+    (backend payload side).
+21. **observability** — events (§13), `record_agent_usage` request ids, admin analytics rollup fields.
+21b. **learning outcome tests** — `tests/test_quiz_v2_learning_outcomes.py` (§21.2, all ten cases against
+    the real BKT/FSRS code), integration cases (§21.3), and the `quiz_v2` oracle judge.
+21c. **learning simulation** — `scripts/quiz_v2_learning_sim.py` (§21.4 step 2) with a test on a small
+    fixed seed; report pasted into the PR description.
+22. **docs** — `CLAUDE.md` repo map, `docs/api.md` for `/api/quiz/v2`, `.env.example` + README for any
+    new env var (slot overrides), the Q10 note in the W7 doc.
+
+**Phase 2 checkpoint:** stop and report (see handoff §6).
+
