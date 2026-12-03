@@ -329,7 +329,7 @@ async def list_sessions(user_id: str, request: Request, limit: int = 10):
             "id": s["id"],
             "topic": s["topic"],
             "mode": s["mode"],
-            "course_id": offering_to_course.get(off_id),
+            "course_id": offering_to_course.get(off_id) if off_id else None,
             "started_at": s["started_at"],
             "ended_at": s.get("ended_at"),
             "message_count": n_messages,
