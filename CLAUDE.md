@@ -119,6 +119,7 @@ cd frontend && npx playwright test # Chapter 1 journeys against the booted slot 
 cd backend && venv/bin/python -m e2e_oracles   # deterministic judges (graph|counts|ciphertext|logscan|orphans); exit 0 clean / 1 findings / 2 infra — `source .e2e/env.sh` first for a slot
 make e2e-down                      # ALWAYS stop it, even after failures (the cycle tears down and drops the slot's throwaway DB)
 make explore                       # Chapter 2: bounded AI exploration of the running app (interactive: /explore); local-only, never CI
+make sec / make sec-up / make sec-down   # the security range: same slot, `sec` profile (hardened flags, prod rate limits, worker, personas) + the HTTP access matrix (docs/security/sec-range.md). Attack this, never staging/prod
 ```
 
 ## Conventions

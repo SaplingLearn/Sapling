@@ -69,6 +69,9 @@ ignore_imports =
     db.local_study_data.guides -> services.study_guides.verify
     db.seed_showcase -> services.encryption
     db.seed_staging -> services.encryption
+    # The security range's personas (docs/security/sec-range.md) layer on the
+    # rich seed and encrypt their account columns the same way.
+    db.seed_sec_personas -> services.encryption
     # sec2 M14/M13: every encrypting ops script checks the key canary before
     # it writes (services/encryption_canary.py); the AAD backfill also seals
     # through services.encryption like the app does.
@@ -76,6 +79,7 @@ ignore_imports =
     db.seed_showcase -> services.encryption_canary
     db.seed_local_rich -> services.encryption_canary
     db.seed_local_study -> services.encryption_canary
+    db.seed_sec_personas -> services.encryption_canary
     db.e2e_staging_http -> services.encryption_canary
     db.backfill_encryption -> services.encryption_canary
     db.backfill_encryption_aad -> services.encryption_canary

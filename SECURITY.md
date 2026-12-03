@@ -398,3 +398,4 @@ Security-relevant packages currently in use:
 
 - [`docs/security/incident-response.md`](docs/security/incident-response.md) — incident roles, severity levels, kill switches and shutdown steps, key and secret rotation, breach-notification orientation (not legal advice), evidence preservation.
 - [`docs/security/data-inventory.md`](docs/security/data-inventory.md) — what personal data Sapling holds, where, and which columns are encrypted.
+- [`docs/security/sec-range.md`](docs/security/sec-range.md) — the security range: a disposable, hardened local stack with trust-boundary personas to attack instead of staging or production, its access matrix, and how to run it in a Daytona sandbox.
