@@ -20,8 +20,9 @@ describe("the Recent artifacts card's remembered shape", () => {
     expect(shapeOf(Array.from({ length: 9 }, () => DECK))).toHaveLength(6);
   });
 
-  it("is one row before this browser has seen the course's card", () => {
-    expect(renderHook(() => useRecentShape("u1", "cs")).result.current).toEqual(UNSEEN_SHAPE);
+  it("is unknown before this browser has seen the course's card (the home waits for the reads)", () => {
+    expect(renderHook(() => useRecentShape("u1", "cs")).result.current).toBeNull();
+    expect(UNSEEN_SHAPE).toHaveLength(3); // the one-row guess once the wait is over
   });
 
   it("is what the course's card last showed, an empty card included", () => {
@@ -31,16 +32,16 @@ describe("the Recent artifacts card's remembered shape", () => {
     expect(renderHook(() => useRecentShape("u1", "bio")).result.current).toEqual([]);
   });
 
-  it("falls back to the student's last home for a course it has not seen, and never to another student's", () => {
+  it("is the student's last home until the course is known, never another course's or another student's", () => {
     rememberRecentShape("u1", "cs", encodeShape([true]));
     expect(renderHook(() => useRecentShape("u1", null)).result.current).toEqual([true]);
-    expect(renderHook(() => useRecentShape("u1", "math")).result.current).toEqual([true]);
-    expect(renderHook(() => useRecentShape("u2", "cs")).result.current).toEqual(UNSEEN_SHAPE);
+    expect(renderHook(() => useRecentShape("u1", "math")).result.current).toBeNull();
+    expect(renderHook(() => useRecentShape("u2", "cs")).result.current).toBeNull();
   });
 
   it("ignores a stored value it cannot read", () => {
     window.localStorage.setItem("sapling.tutor.recentShape", "{not json");
-    expect(renderHook(() => useRecentShape("u1", "cs")).result.current).toEqual(UNSEEN_SHAPE);
+    expect(renderHook(() => useRecentShape("u1", "cs")).result.current).toBeNull();
   });
 });
 

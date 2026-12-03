@@ -5,7 +5,9 @@ import { KIND, leanKind, type Artifact } from "./model";
 // many tiles it had and which carried a kind line under the title. The card
 // sits under a block that is centred in the page, so a card arriving after the
 // course's reads moved the greeting and the box up; the skeleton shown while
-// they load takes the remembered shape, and the page stays where it is.
+// they load takes the remembered shape, and the page stays where it is. A
+// course this browser has not seen has no shape: the home waits for the reads
+// instead (HomeSlot), up to FIRST_LOAD_WAIT_MS, and then shows it all at once.
 
 /** How many the home shows: two rows of three. */
 export const RECENT_MAX = 6;
@@ -13,11 +15,15 @@ export const RECENT_MAX = 6;
 /** One entry per tile: whether a kind line sits under its title. */
 export type RecentShape = readonly boolean[];
 
-/** Before this browser has seen the course's card: one row. */
+/** The skeleton for a course this browser has not seen, once the home has
+ *  waited long enough for its reads: one row. */
 export const UNSEEN_SHAPE: RecentShape = [false, false, false];
+/** How long the home waits for an unseen course's artifacts before it shows
+ *  itself with the one-row guess. */
+export const FIRST_LOAD_WAIT_MS = 1000;
 
 const KEY = "sapling.tutor.recentShape";
-/** The user's last home, whatever the course: read until the course is known. */
+/** The student's last home, whatever the course: read only until the course is known. */
 const ANY = "*";
 
 export function shapeOf(artifacts: readonly Artifact[]): boolean[] {
@@ -42,7 +48,7 @@ function stored(userId: string): Stored {
 function read(userId: string | null | undefined, courseId: string | null): string | null {
   if (!userId || typeof window === "undefined") return null;
   const by = stored(userId).by;
-  const hit = (courseId ? by[courseId] : undefined) ?? by[ANY];
+  const hit = by[courseId ?? ANY];
   return typeof hit === "string" && /^[01]*$/.test(hit) ? hit : null;
 }
 
@@ -59,8 +65,9 @@ export function rememberRecentShape(userId: string | null | undefined, courseId:
 
 const subscribe = () => () => {};
 
-/** The shape the skeleton takes for this course's card. */
-export function useRecentShape(userId: string | null | undefined, courseId: string | null): RecentShape {
+/** The shape the skeleton takes for this course's card; null when this browser
+ *  has not seen the course's card yet. */
+export function useRecentShape(userId: string | null | undefined, courseId: string | null): RecentShape | null {
   const held = useSyncExternalStore(subscribe, () => read(userId, courseId), () => null);
-  return held === null ? UNSEEN_SHAPE : decode(held);
+  return held === null ? null : decode(held);
 }

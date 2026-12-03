@@ -6,7 +6,7 @@
  * tests are ChatCourse.test.tsx.
  */
 import React from "react";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { ToastProvider } from "@/components/ToastProvider";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -49,6 +49,8 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   push.mockReset();
+  vi.useRealTimers();
+  window.localStorage.clear();
 });
 
 const node = (id: string, name: string, skill: number | null): GraphNode =>
@@ -108,6 +110,37 @@ describe("New session", () => {
     fireEvent.click(screen.getByTestId("chat-home-box-send"));
     expect(p.onType).not.toHaveBeenCalled();
     expect((screen.getByTestId("chat-suggest-concept") as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("waits for a course this browser has not seen, then shows the home whole and remembers its card", async () => {
+    home();
+    const block = screen.getByTestId("chat-home").firstElementChild as HTMLElement;
+    expect(screen.getByTestId("chat-home")).toHaveAttribute("aria-busy", "true");
+    expect(block).toHaveTwStyle({ visibility: "hidden" });
+    await screen.findByTestId("artifact-row-cards:Trees");
+    expect(screen.getByTestId("chat-home")).not.toHaveAttribute("aria-busy");
+    expect(block).not.toHaveTwStyle({ visibility: "hidden" });
+    expect(JSON.parse(window.localStorage.getItem("sapling.tutor.recentShape") ?? "{}").by.cs).toBe("0");
+  });
+
+  it("stops waiting after a second: the home shows with a one-row skeleton", () => {
+    vi.useFakeTimers();
+    api.getFlashcards.mockReturnValue(new Promise(() => {})); // the reads never land
+    home();
+    const block = screen.getByTestId("chat-home").firstElementChild as HTMLElement;
+    expect(block).toHaveTwStyle({ visibility: "hidden" });
+    act(() => { vi.advanceTimersByTime(1000); });
+    expect(block).not.toHaveTwStyle({ visibility: "hidden" });
+    expect(screen.getByTestId("chat-home-recent-skeleton").querySelectorAll(":scope > div > div")).toHaveLength(3);
+  });
+
+  it("shows a seen course at once, its skeleton the shape its card had", () => {
+    window.localStorage.setItem("sapling.tutor.recentShape", JSON.stringify({ user: "u1", by: { cs: "0101" } }));
+    api.getFlashcards.mockReturnValue(new Promise(() => {}));
+    home();
+    expect(screen.getByTestId("chat-home").firstElementChild).not.toHaveTwStyle({ visibility: "hidden" });
+    const tiles = [...screen.getByTestId("chat-home-recent-skeleton").querySelectorAll(":scope > div > div")];
+    expect(tiles.map((t) => t.children.length)).toEqual([2, 3, 2, 3]);
   });
 
   it("shows the course's recent artifacts, and opens one full screen where there is no window beside the page", async () => {

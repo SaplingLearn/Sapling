@@ -35,7 +35,7 @@ export function ShowSessions({ onClick }: { onClick: () => void }) {
 }
 
 export function ChatHome({
-  firstName, course, startWith, dueCount, dueHref, busy, onStartWith, courseId, nodes, onStartGoal, onAsk, onType, onShowSide, children,
+  firstName, course, startWith, dueCount, dueHref, busy, onStartWith, courseId, nodes, onStartGoal, onAsk, onType, onShowSide, waiting = false, children,
 }: {
   firstName: string | null;
   /** The course the box starts in (its picker). */
@@ -53,6 +53,9 @@ export function ChatHome({
   onType: (text: string) => void;
   /** Present while the sidebar is hidden. */
   onShowSide?: (() => void) | null;
+  /** The home is laid out but not shown yet: what sits under the box is still
+   *  loading and its height is not known, so showing the block now would move it. */
+  waiting?: boolean;
   /** What sits under the box (the recent artifacts). */
   children?: React.ReactNode;
 }) {
@@ -62,9 +65,10 @@ export function ChatHome({
   const intents = intentsFor({ prepare: prep, ask: !!onAsk, startWith, dueCount, dueHref });
   const heading = useRef<HTMLHeadingElement>(null);
   useLayoutEffect(() => {
+    if (waiting) return; // a hidden heading cannot take focus
     if (document.querySelector('[role="dialog"][aria-modal="true"]')) return;
     heading.current?.focus({ preventScroll: true });
-  }, []);
+  }, [waiting]);
   const pick = (i: Intent) => {
     if (i.id === "prepare" && prep) onStartGoal(prep.plan.topic, prep.plan.goal);
     else if (i.id === "concept" && startWith) onStartWith(startWith);
@@ -74,8 +78,8 @@ export function ChatHome({
   return (
     // The greeting, the box and what sits under it are one block, centred in
     // the page's height (owner, 2026-12-01); taller than the page, it scrolls.
-    <div className="flex min-h-0 flex-1 flex-col overflow-y-auto" data-testid="chat-home">
-      <div className="my-auto flex flex-col py-10">
+    <div className="flex min-h-0 flex-1 flex-col overflow-y-auto" data-testid="chat-home" aria-busy={waiting || undefined}>
+      <div className={cn("my-auto flex flex-col py-10", waiting && "invisible")}>
       <header className={cn("flex shrink-0 justify-center pb-1.5 text-center", TUTOR_GUTTER)}>
         <div className="flex w-full min-w-0 flex-col items-center">
           {onShowSide && <ShowSessions onClick={onShowSide} />}
