@@ -66,3 +66,20 @@ matched 1:1.
     (second opinion, `grade_checkpoint`), v2 rubrics, cache, timeout/low confidence → ungraded.
     Tests incl. timeout → ungraded and checkpoint recovery.
 11. **amendments Q1–Q2** — `part_of` and `near` flags in `learning/evidence.py::evidence_weight`; tests.
+11b. **copy check (Q9)** — `services/quiz_v2/grading/copy_check.py` (pure, over `stem_match` / `leak` /
+    `answer_guard` primitives) + the `assisted` derivation in `learning/evidence.py`; §21.1 tests.
+11c. **journal columns (Q3)** — `surface_type` / `part_index` on `node_mastery_events` +
+    `apply_graph_update` pass-through.
+11d. **evidence mapping** — `services/quiz_v2/evidence.py` (pure): response → list of `Evidence`
+    (channel table §8.2, parts, near, help floor, recheck, exclusions); committed per graded answer in
+    one evidence transaction keyed by the response id. Tests assert BKT outcomes, incl. three strong
+    unassisted → mastered.
+11e. **misconceptions** — record/resolve through `learning/misconceptions.py` for all v2 types (§5.5).
+11f. **rollups + stale** — readiness/course rollups and stale flags from the learner model (§8.4–8.6).
+12. **shown mastery + mastery XP (Q10)** — `learning/shown_mastery.py` (the graph's displayed number;
+    switch the graph read to it), `learning/mastery_xp.py` (pure), `services/mastery_xp_service.py`
+    (`sync`, the only writer of `mastery_xp_events`), `services/xp_source.py` seam (flag on → mastery
+    ledger, ×10 level divisor and daily goal; flag off → existing ledger) wired into
+    `gamification_service`, leaderboard, `/activity`, achievement readers `level` and `xp_in_day`;
+    hourly sync on `/me`; `scripts/backfill_mastery_xp.py` (idempotent, `cause='baseline'`). Add the pure
+    modules to the invariant suite's scans. Tests per spec §21.1 "§9.4 mastery XP".
