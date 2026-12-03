@@ -94,6 +94,7 @@ async def generate(
     concepts: list[planner.ConceptNeed],
     stopwatch_on: bool = True,
     prereq_warmups: bool = False,
+    preferences: dict[str, float] | None = None,
     write_batch,
     ground,
     gate=None,
@@ -118,7 +119,7 @@ async def generate(
     # plan that cannot be made costs nothing.
     planned = planner.plan_session(
         concepts, length=length, preset=preset, selected_types=types,
-        prereq_warmups=prereq_warmups,
+        prereq_warmups=prereq_warmups, preferences=preferences,
     )
     if not planned.items:
         raise errors.not_enough_items(0)

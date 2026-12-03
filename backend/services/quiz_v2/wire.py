@@ -134,6 +134,7 @@ async def generate(*, user_id: str, body: dict) -> AsyncIterator[dict]:
         concepts=concepts,
         stopwatch_on=bool(body.get("stopwatch_on", True)),
         prereq_warmups=bool(body.get("prereq_warmups", False)),
+        preferences=await asyncio.to_thread(_preferences, user_id, course_id),
         write_batch=_write_batch(user_id, course_id),
         ground=_ground(user_id, course_id),
         gate=_gate(user_id, course_id, concepts),
@@ -436,6 +437,26 @@ def _write_batch(user_id: str, course_id):
             groups=groups, templates=templates)
 
     return write
+
+
+def _preferences(user_id: str, course_id) -> dict[str, float]:
+    """Spec §6.3 (Q6): the learned per-type nudges.
+
+    A format the student is WEAK at is nudged UP — the quiz's job is to move
+    mastery, and practising what you are already good at moves none. The
+    planner clamps this again and only REORDERS within the types the student
+    selected, so a nudge can never add a type they turned off.
+
+    {} on any failure: a quiz with the preset's own order is a quiz.
+    """
+    from learning.format_profile import planner_preferences
+    from learning.format_profile_store import read_profile
+
+    try:
+        return planner_preferences(read_profile(user_id, course_id=course_id))
+    except Exception:  # noqa: BLE001 - the preset's order is a fine default
+        logger.warning("quiz_v2: format preferences unavailable", exc_info=True)
+        return {}
 
 
 def _draw(user_id: str, course_id):
