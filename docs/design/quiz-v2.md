@@ -492,3 +492,25 @@ Status events mirror the loading screen ("Building your quiz", four steps) and t
 Tips during loading are client-side (simulation's `TIPS` list), plus up to 3 course tips the server
 adds from the plan (`{"event":"tip","text":…}`) — e.g. a misconception the student has.
 
+### 6.2 Grounding: deciding what the material is
+
+For each planned concept (+ focus section):
+
+1. **Retrieve** from `course_chunks` (existing RAG: `services/quiz/grounding.py::_course_material`,
+   visibility via `chunk_visibility`), query = concept name + section + its graph neighbours' names + the intents "explanations,
+   worked examples, practice problems" (from PR #846),
+   top-k 8, per-document cap 3.
+2. **Score relevance** with the existing embedding similarity plus a cheap rerank (decision slot
+   `quiz_v2_relevance`, Haiku, low effort, one call for all chunks of a session): each chunk gets
+   `on_topic ∈ {high, partial, off}` and the sub-skill it supports (definition, mechanism, example,
+   data, procedure, argument).
+3. **Pick source mode per concept:**
+   - ≥ 2 `high` chunks → `material`. Items must be answerable from those chunks; each item cites
+     `doc_id`, `doc_title`, `locator` (page/slide/section) and `chunk_ids`.
+   - only catalog/syllabus text → `catalog`.
+   - nothing relevant → `general`: the generator uses its own knowledge, constrained to the course
+     level (course code, title, syllabus topics, the student's other concept names) and labelled
+     "General practice · AI-optimised" in the UI.
+4. **Never mix silently:** an item's `source.kind` is what was actually used. The UI chip shows
+   "Lecture 7, slide 5" (material), "Course syllabus" (catalog) or "General practice" (general).
+
