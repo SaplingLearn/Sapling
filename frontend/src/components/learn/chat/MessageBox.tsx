@@ -6,6 +6,7 @@ import { cn } from "@/lib/cn";
 import { Menu, MenuContent, MenuRadioGroup, MenuRadioItem, MenuTrigger } from "@/components/ui/Menu";
 import { Icon } from "../../Icon";
 import { dotColor } from "../tutor/sessions";
+import { BOX, BOX_SEND, BOX_TEXT } from "../tutor/pageTransition";
 
 /** One course in the box's course menu. `name` is the course's full name when
  *  it has one beside its code. */
@@ -77,15 +78,15 @@ export function MessageBox({ placeholder, busy, onSend, course, testId }: {
     onSend(t);
   };
   return (
-    <div className="flex items-end gap-2.5 rounded-lg border border-border bg-bg-panel px-4 py-3.5 shadow-sm transition-colors focus-within:border-accent" data-testid={testId}>
+    <div className={cn("flex items-end gap-2.5 rounded-lg border border-border bg-bg-panel px-4 py-3.5 shadow-sm transition-colors focus-within:border-accent", BOX)} data-testid={testId}>
       <textarea
         aria-label="Message" rows={2} value={text} placeholder={placeholder} data-testid={testId ? `${testId}-input` : undefined}
-        className="max-h-40 min-h-13 flex-1 resize-none border-0 bg-transparent px-0 py-1.5 font-sans text-lg leading-normal text-text outline-none"
+        className={cn("max-h-40 min-h-13 flex-1 resize-none border-0 bg-transparent px-0 py-1.5 font-sans text-lg leading-normal text-text outline-none", BOX_TEXT)}
         onChange={(e) => setText(e.target.value)}
         onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(); } }}
       />
       {course && <CoursePicker course={course} testId={testId ? `${testId}-course` : undefined} />}
-      <button type="button" aria-label="Send" className={cn("btn btn--primary btn--sm shrink-0", CONTROL_H)} aria-disabled={busy || !text.trim()} onClick={send} data-testid={testId ? `${testId}-send` : undefined}>
+      <button type="button" aria-label="Send" className={cn("btn btn--primary btn--sm shrink-0", CONTROL_H, BOX_SEND)} aria-disabled={busy || !text.trim()} onClick={send} data-testid={testId ? `${testId}-send` : undefined}>
         <Icon name="send" size={14} />
       </button>
     </div>

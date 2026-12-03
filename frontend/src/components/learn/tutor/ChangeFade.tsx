@@ -4,10 +4,12 @@ import { motion } from "framer-motion";
 import { useMotionPresets } from "@/lib/motion";
 
 // The Tutor's motion, one import: the side columns' presence lives in
-// Presence.tsx, a start's first frame (the typed line rising into the
-// conversation) in opening.ts.
+// Presence.tsx, a start's first frame (the typed line as the conversation's
+// first message) in opening.ts, and the page change itself (the message box
+// travelling to the composer and back) in pageTransition.ts.
 export { Presence, SideSlide } from "./Presence";
 export { useOpening } from "./opening";
+export { PAGE, pageTransition } from "./pageTransition";
 
 /**
  * Fades its content in when `changeKey` changes: the Tutor's page (home, a
@@ -20,7 +22,9 @@ export { useOpening } from "./opening";
  * session's key and then shows the home: starting a session from the home is
  * a change, and used to cut). A new key remounts the content, as the swap it
  * marks already does; there is no exit, so the old content never lingers
- * beside the new.
+ * beside the new. Where the browser has view transitions, a page change is
+ * one (pageTransition.ts): the page left fades out under the travelling box,
+ * and this fade is the next page's arrival inside it.
  */
 export function ChangeFade({ changeKey, className, children }: { changeKey: string; className?: string; children: React.ReactNode }) {
   const m = useMotionPresets();

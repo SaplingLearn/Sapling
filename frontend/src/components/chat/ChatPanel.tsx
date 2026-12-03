@@ -8,6 +8,7 @@ import { CHAT_MESSAGE_MAX } from "@/lib/inputLimits";
 import { CrisisSupportCard } from "../safety/CrisisSupportCard";
 import type { CrisisSupport } from "@/lib/crisisSupport";
 import { cn } from "@/lib/cn";
+import { BOX, BOX_SEND, BOX_TEXT } from "@/components/learn/tutor/pageTransition";
 import type { MarkdownProfile } from "./inertMarkdown";
 import { MATERIALS_GROUNDED_HINT, MATERIALS_GROUNDED_LABEL } from "@/lib/loopTrustChrome";
 import styles from "./ChatPanel.module.css";
@@ -316,7 +317,9 @@ const ChatInputBar = React.memo(function ChatInputBar({
   return (
     <div ref={barRef} className="relative flex shrink-0 flex-col gap-2.5 border-t border-t-border bg-bg-panel px-[var(--tutor-gutter,var(--sp-16))] pt-3.5 pb-7">
       {note && <span className="text-sm text-text-muted" data-testid="tutor-composer-note">{note}</span>}
-      <div className="flex items-end gap-2.5 rounded-lg border border-border bg-bg-subtle px-3.5 py-2.5 transition-colors focus-within:border-accent">
+      {/* The box, its text and Send carry the Tutor's transition names: a
+          session started from a page brings that page's box down to here. */}
+      <div className={cn("flex items-end gap-2.5 rounded-lg border border-border bg-bg-subtle px-3.5 py-2.5 transition-colors focus-within:border-accent", BOX)}>
         <textarea
           ref={inputRef}
           data-testid="tutor-input"
@@ -333,7 +336,7 @@ const ChatInputBar = React.memo(function ChatInputBar({
           }}
           disabled={disabled}
           placeholder={placeholder}
-          className="max-h-40 min-h-9 flex-1 resize-none border-0 bg-transparent px-0 py-1.5 font-sans text-base leading-normal text-text outline-none"
+          className={cn("max-h-40 min-h-9 flex-1 resize-none border-0 bg-transparent px-0 py-1.5 font-sans text-base leading-normal text-text outline-none", BOX_TEXT)}
           rows={1}
         />
         {streaming && onStop && (
@@ -348,7 +351,7 @@ const ChatInputBar = React.memo(function ChatInputBar({
             <Icon name="plus" size={15} />
           </Link>
         )}
-        <button data-testid="tutor-send" type="button" className="btn btn--primary btn--sm" onClick={submit} disabled={disabled || !text.trim()} aria-label="Send">
+        <button data-testid="tutor-send" type="button" className={cn("btn btn--primary btn--sm", BOX_SEND)} onClick={submit} disabled={disabled || !text.trim()} aria-label="Send">
           <Icon name="send" size={14} />
         </button>
       </div>
