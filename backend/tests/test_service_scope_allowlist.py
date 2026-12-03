@@ -298,6 +298,28 @@ ALLOWLIST: dict[tuple[str, str, str], str] = {
         "the backfill's work list, over the same service-only table",
     ("services/quiz_v2_profile_jobs.py", "profile_chunk", "runs_as_service"):
         "reads any uploader's chunk to describe it; nothing is served from here",
+    # Quiz v2 §3.1-3.4: the four quiz v2 tables are service-only (bucket E),
+    # like quiz_attempts. Every read here filters on the owner's user_id (or
+    # on a session that was), so RLS is replaced by the filter, not dropped.
+    **{
+        ("services/quiz_v2/store.py", name, "runs_as_service"): reason
+        for name, reason in {
+            "create_session": "opens the student's own session row",
+            "get_session": "filters on user_id; a wrong owner matches nothing",
+            "update_session": "same filter, on the student's own row",
+            "resumable_sessions": "the student's own sessions, scoped by user_id",
+            "session_items": "items of a session the caller already proved is theirs",
+            "get_item": "resolves the item, then proves the session is the caller's",
+            "item_key": "the answer key, for the grader and the post-answer reveal",
+            "item_hints": "a hint is a partial answer; same narrow caller set",
+            "insert_items": "writes a generated session's items",
+            "mark_returning": "moves a skipped item to the end of its own session",
+            "save_response": "writes the student's own answer",
+            "responses_for": "answers to items of a session proved to be theirs",
+            "set_response_xp": "stamps the XP a graded answer earned",
+            "log_item_event": "quiz_v2_item_events is INSERT-only for the backend",
+        }.items()
+    },
     ("services/xp_source.py", "totals", "runs_as_service"):
         "reads whichever XP cache column is live off users",
     ("services/xp_source.py", "events_since", "runs_as_service"):
