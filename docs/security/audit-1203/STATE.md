@@ -43,7 +43,8 @@ What phase 7 needs to know from phase 6:
 - The first phase 6 commit message says "37/37 blocked". The suite had 36
   payloads then (42 now). The phase file and evidence say 36.
 - Still true for anyone who boots the range again: do not send a PDF with no
-  text layer and a Flate stream over 1 MiB (AUD-P5-10); function mode never
+  text layer and a Flate stream over 1 MiB (AUD-P5-10: the range's CPython
+  3.13.11 loops for ever there; the image's 3.13.18 does not); function mode never
   embeds, so retrieval over HTTP needs the suite's `--inprocess --embed-shim`
   half; run the oracles through `scripts/sec-range/run.sh`.
 
@@ -170,11 +171,14 @@ What phase 7 needs to know from phase 6:
     be captured. Both were range-database edits and went with the restart.
     That the migration-built bucket refuses every SVG icon is itself filed
     (AUD-P5-05).
-29. **AUD-P5-10 and AUD-P5-08 are rated high although they are availability
-    only.** One small request from any approved student stops the API for
-    everyone until a person restarts it, and nothing restarts a process that
-    is spinning. The lead session may want to re-rank against the other
-    phases' findings.
+29. **AUD-P5-08 is rated high although it is availability only.** One small
+    request a minute from any approved student keeps every other request
+    waiting. AUD-P5-10 was first rated high too, on the assumption that the
+    range's Python was production's. It is not: the lead session showed the
+    range runs CPython 3.13.11 and the image and CI run 3.13.18, where the
+    loop ends. AUD-P5-10 is now **low (high on an affected runtime)**, and
+    AUD-P5-07/08/09 were re-measured on 3.13.18 and kept their ratings
+    (phase file, section 3, "Re-check on the deployed interpreter").
 30. **The API freeze was demonstrated once, on purpose, knowing it meant a
     restart.** The worker was already wedged by the same bug, so the range had
     to be restarted either way, and a captured outage is better evidence than
@@ -661,19 +665,11 @@ and `backend/tests/test_sec_range_canary.py` (39 hermetic, passing).
 
 ### Phase 5 (uploads and parsers): `phase-5-uploads-parsers.md`
 
-- **AUD-P5-10, high.** The PDF bomb pre-flight (`services/pdf_safety.py:237-250`,
-  `_flate`) never returns on Python 3.13 for a Flate stream that inflates past
-  1 MiB: the loop waits for an empty `unconsumed_tail`, and 3.13 keeps
-  handing back the byte after the zlib data. A 7 KB PDF with no text layer.
-  Through upload it wedged the only worker (job `running`, 100% CPU, until
-  the range was restarted); through `POST /api/extract/pdf` it runs on the
-  event loop and the API answered nothing more. Python 3.14 does not do it.
-  Tests: 2 strict xfails (one is conditional on the runtime, checked on the
-  range's 3.13.11).
 - **AUD-P5-08, high.** `/api/extract/pdf` and `/api/extract/image`
   (`routes/extract.py:99-180`) call pypdf and OCR from `async def` handlers:
-  a 15 KB PDF held every request for 6.7 s. Any approved account, 10 a
-  minute. Tests: 3 strict xfails.
+  a 15 KB PDF held every request for 6.7 s on the range (3.13.11, over HTTP)
+  and held the event loop 9.05 s through the real handler on 3.13.18. Any
+  approved account, 10 a minute. Tests: 3 strict xfails.
 - **AUD-P5-07, medium.** `check_office_xml` skips `media/` and `.svg` parts
   (`services/archive_limits.py:105,130`), and mammoth parses whichever part
   the relationship names: a 12 KB DOCX took the worker to 1,267 MB for 25 s,
@@ -683,6 +679,18 @@ and `backend/tests/test_sec_range_canary.py` (39 hermetic, passing).
   and mammoth run in the worker or API process with no deadline: a 57 KB PDF
   held the worker 75.7 s, and the next student's upload was parsed inside the
   API after the 30 s pickup grace. Test: 1 strict xfail.
+- **AUD-P5-10, low (high on an affected runtime).** The PDF bomb pre-flight's
+  loop (`services/pdf_safety.py:237-250`, `_flate`) ends only when
+  `unconsumed_tail` is empty, which older CPython 3.13 patch releases do not
+  guarantee at the end of a stream. On the range's uv-built 3.13.11 a 7 KB
+  no-text PDF with a Flate stream over 1 MiB wedged the only worker (upload)
+  and, through `POST /api/extract/pdf`, stopped the API answering until the
+  range was restarted. **Not reachable on the deployed image or CI**
+  (`python:3.13-slim` = 3.13.18) or on 3.14: the loop ends there. Reachable
+  on any dev or E2E venv uv built at 3.13.11 or older. Fix: leave the loop
+  on `d.eof`, and pin or assert the runtime patch. Tests: 2 strict xfails,
+  one on every interpreter (a stand-in decompressor), one only where the
+  runtime shows the behaviour.
 - **AUD-P5-01, low.** The SVG icon filter (`storage_service.py:419-464`) does
   not see `<s:script>`, `<h:script xmlns:h=xhtml>`, `<h:iframe srcdoc>` or
   `<scr ESC(B ipt>` under ISO-2022-JP: accepted by the admin route and run by
@@ -710,9 +718,14 @@ parsers, and trash/restore/re-queue (ownership, the 30-per-10-minutes limit,
 job dedupe, owner scope) all did what they claim.
 
 Tests added in phase 5: `backend/tests/test_aud1203_p5_uploads.py`, 14
-passing controls and 29 strict xfails on Python 3.14 (13 and 30 on 3.13,
-where the conditional AUD-P5-10 test is an xfail); each fails on its own
-assertion under `--runxfail`.
+passing controls and 29 strict xfails on CPython 3.13.18 (the image's and
+CI's, run in a `python:3.13-slim` container with the locked deps) and on
+3.14.10; 13 and 30 on the range's 3.13.11, where the conditional AUD-P5-10
+test is an xfail. No strict xfail passes unexpectedly on any of the three.
+Each fails on its own assertion under `--runxfail`.
+
+Phase 5 totals after the correction: 1 high (AUD-P5-08), 2 medium
+(AUD-P5-07, -09), 7 low (AUD-P5-10 and AUD-P5-01 to -06).
 
 ### Phase 6 (Clov prompt injection): `phase-6-clov-injection.md`
 

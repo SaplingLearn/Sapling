@@ -10,6 +10,15 @@ Captures are in `evidence/phase-5/`. Tests are in
 Sections: 1 upload routes, 2 SVG icons, 3 parser limits, 4 restore and
 re-queue, 5 findings, 6 maybe list, 7 not covered.
 
+**Corrected 18:05 to 18:35 UTC, after the lead session checked the deployed
+interpreter.** The range runs a uv-built CPython 3.13.11; the image
+(`python:3.13-slim`) and CI run 3.13.18. AUD-P5-10 exists only on the older
+patch release, so it is now **low (high on an affected runtime)** and every
+sentence that said "production" for it has been rewritten. AUD-P5-07, -08 and
+-09 were re-measured on 3.13.18 and stand (section 3, "Re-check on the
+deployed interpreter"). The range captures are unchanged and say which
+interpreter they are from.
+
 ## 1. Upload routes
 
 Every route that takes a file, a base64 file or a URL to fetch (from
@@ -292,7 +301,7 @@ answer, not a job failure, so nothing is retried), and the next upload works.
 | the same with a DTD and an external entity | 1.3 KB | 200 | 1.1 s | 207 MB | saved; expat did not resolve the entity, the listener saw nothing |
 | the same with billion laughs | 1.3 KB | 422 | 4.1 s | 219 MB | clean (expat's own amplification limit, not ours) |
 | **PDF, 16 MB of text operators in one stream** | **57 KB** | 502 | **76 s** | n/a | the worker did nothing else for 75.7 s. AUD-P5-09 |
-| **PDF, no text, one Flate stream inflating past 1 MiB** | **25 KB** (7 KB is enough) | client timeout | **never** | 471 MB | `stage=extracting`, job `running` attempt 1, worker at 100% CPU for good. AUD-P5-10 |
+| **PDF, no text, one Flate stream inflating past 1 MiB** (range's CPython 3.13.11 only) | **25 KB** (7 KB is enough) | client timeout | **never** | 471 MB | `stage=extracting`, job `running` attempt 1, worker at 100% CPU for good. AUD-P5-10 |
 
 ### What held
 
@@ -312,9 +321,9 @@ answer, not a job failure, so nothing is retried), and the next upload works.
   page that renders for longer than the timeout is refused at 60.1 s (3.1 s
   with the timeout set to 3) and the pdfium child is gone afterwards; a page
   that needs more than the address-space cap ends the child (exit 127) in
-  0.7 s; no process is left behind. The worker never got that far with a slow
-  page of mine, because of AUD-P5-10 (below), so this is the module under its
-  own entry point, not through a job.
+  0.7 s; no process is left behind. On the range the worker never got that
+  far with a slow page of mine, because of AUD-P5-10 (below), so this is the
+  module under its own entry point, not through a job.
 - **Failures are clean.** Twenty refused files left twenty `failed` rows with
   a fixed error code, no retries, no orphan, and the next upload worked.
 - Flashcard import: the `.apkg` SQLite hardening held (a recursive view named
@@ -327,43 +336,44 @@ answer, not a job failure, so nothing is retried), and the next upload works.
 
 ### What did not hold
 
-Four things, all the same shape: a parser that runs **in the worker or API
-process itself, with no deadline and no memory cap**, reached by a file a few
-kilobytes long. The sandbox and its limits exist only for the pdfium render.
+Three things on the interpreter production runs, and a fourth only on the
+range's older one. All the same shape: a parser that runs **in the worker or
+API process itself, with no deadline and no memory cap**, reached by a file a
+few kilobytes long. The sandbox and its limits exist only for the pdfium
+render.
 
-1. **The PDF pre-flight never returns (AUD-P5-10).** `pdf_safety._flate`
-   (`pdf_safety.py:237-250`) leaves its loop only when the decompressor's
-   `unconsumed_tail` is empty. On CPython 3.13 (the Dockerfile's, CI's and the
-   range's Python) a decompressor that was limited by `max_length` once and
-   then reaches the end of the zlib data keeps reporting the bytes after it
-   as `unconsumed_tail`, returning nothing, for ever. Every PDF has an
-   end-of-line between a stream's data and `endstream`. So **any Flate stream
-   that inflates past 1 MiB hangs `check_pdf_streams`**, the function that was
-   added to stop bombs. It runs for a PDF with no text layer (the OCR path).
-   Python 3.14 does not behave this way, which is why a developer laptop on
-   3.14 never sees it.
+1. **On CPython 3.13.11 the PDF pre-flight never returns (AUD-P5-10).**
+   `pdf_safety._flate` (`pdf_safety.py:237-250`) leaves its loop only when
+   the decompressor's `unconsumed_tail` is empty. On the range's interpreter
+   (uv-built CPython 3.13.11) a decompressor that was limited by `max_length`
+   once and then reaches the end of the zlib data keeps reporting the bytes
+   after it as `unconsumed_tail`, returning nothing, for ever. Every PDF has
+   an end-of-line between a stream's data and `endstream`, so there **any
+   Flate stream that inflates past 1 MiB hangs `check_pdf_streams`**, the
+   function that was added to stop bombs. It runs for a PDF with no text
+   layer (the OCR path). **CPython 3.13.18, which the deployed image and CI
+   use, and 3.14 return an empty tail and the pre-flight returns** (runtime
+   table in the finding). So this is not reachable in production today; it is
+   reachable on the range and on any dev or E2E venv built by uv at 3.13.11.
+   What it did on the range:
    - Through an upload, the worker spun at 100% CPU with the job `running`
      until I restarted the range. The runner cannot cancel a handler
-     (`worker/runner.py:235`), and production runs one worker replica
-     (`.railway/railway.ts:197`). By the code, the heartbeat gives up after an
-     hour (`jobs.py:289`) and the job is offered again, to a worker that is
-     still inside the loop; I did not wait an hour to watch it.
-   - Every later upload by anyone then waits 30 s and is parsed inside the
-     API process (captured). The same file sent again at that point would
-     spin an API thread for good: the inline path calls the same function
-     (code, not sent).
-   - Through `POST /api/extract/pdf` it runs **on the event loop** (item 2):
-     one 7 KB request and the API answers nothing more. See the capture at
+     (`worker/runner.py:235`).
+   - Every later upload by anyone then waited 30 s and was parsed inside the
+     API process (captured).
+   - Through `POST /api/extract/pdf` it ran **on the event loop** (item 2):
+     one 7 KB request and the API answered nothing more. See the capture at
      the end of this section.
-   - This is probably not only an attack. A scan saved with Flate-compressed
-     images (what PNG-to-PDF tools write) and no text layer is the same shape
-     of input. I did not upload a real one.
+   - Main's own `tests/test_parser_bombs.py::test_big_real_documents_pass_the_pre_flight`
+     hangs on the range for the same reason (the lead session's finding).
 2. **`/api/extract/pdf` and `/api/extract/image` parse on the event loop
    (AUD-P5-08).** `routes/extract.py:101-180` are `async def` handlers that
    call pypdf and the OCR chain directly. A 15 KB PDF held the whole API for
    6.7 s (`GET /api/health` from another client: 44 ms before, 6.7 s during).
-   The 57 KB file is 74 s; item 1 is for ever. Any approved account; the
-   limiter is 10 a minute, where one is enough. Production runs one uvicorn
+   The 57 KB file is 74 s (on 3.13.11, where item 1 makes it for ever).
+   Re-measured through the real handler on 3.13.18: the same 15 KB file held
+   the loop 9.05 s. Any approved account; the limiter is 10 a minute, where
+   one a minute is enough. Production runs one uvicorn
    process on one replica.
 3. **pypdf's text walk has no bound (AUD-P5-09).**
    `extract_text_from_pdf_native` (`extraction_service.py:197-203`) runs
@@ -394,10 +404,63 @@ Yes, two ways, both by design and both worth knowing with the four above.
 Inline parsing runs on a thread, so the event loop keeps answering: with two
 slow PDFs parsing inline at once, `/api/health` peaked at 0.6 s (44 ms idle)
 and the API grew from 278 MB to 627 MB. But a thread cannot be stopped, so
-items 1, 3 and 4 run to completion, or for ever, inside the process that
-serves everyone.
+items 3 and 4 run to completion (and item 1, on 3.13.11, for ever) inside
+the process that serves everyone.
 
-### The API freeze, as captured
+### Re-check on the deployed interpreter (CPython 3.13.18)
+
+Capture: `evidence/phase-5/recheck-py31318.txt`. Run 18:06 to 18:16 UTC in a
+`python:3.13-slim` container (CPython 3.13.18, the locked dependencies), at
+function level: the same functions the worker and the handler call, on the
+same files, each run in its own child. The range was down. The host was
+heavily loaded (load average 60 to 105, a spike to 356), so these are best
+of three (two for the 16 MB file) and still a little slower than an idle
+box would give. `_flate` is how often the 3.13.11 loop was entered.
+
+| Finding | Call | File | 3.13.18: wall, peak RSS | `_flate` | 3.13.11 on the range |
+|---|---|---|---|---|---|
+| AUD-P5-07 | `extract_text_from_file` | `hidden_markup_600k.docx`, 6 KB | 15.0 s, 709 MB | 0 | 12.1 s, 751 MB |
+| AUD-P5-07 | `extract_text_from_file` | `hidden_markup_1200k.docx`, 12 KB | 32.8 s, 1,241 MB | 0 | 25.2 s, 1,267 MB |
+| control | `extract_text_from_file` | `markup_600k.docx` (usual part) | refused in 0.03 s, 190 MB | 0 | refused in 1.1 s |
+| AUD-P5-09 | `extract_text_from_pdf_native` | 1 MB / 4 MB of text operators | 1.3 s / 7.7 s, 254 MB | 0 | 0.9 s / 6.0 s |
+| AUD-P5-09 | `extract_text_from_pdf_native` | `text_ops_16mb_x1.pdf`, 57 KB | 106 s, 449 MB | 0 | 73.7 s |
+| AUD-P5-09 | `extract_text_from_file` | the same | 92 s, 460 MB | 0 | 75.7 s (worker job) |
+| AUD-P5-08 | `POST /api/extract/pdf`, real handler, ticker on the loop | `spin_text_4mb.pdf`, 15 KB | loop held 9.05 s (0.01 s for an ordinary PDF) | 0 | `/api/health` 6.7 s |
+| AUD-P5-10 | `extract_text_from_file` | `spin_path_2mb.pdf`, 7 KB | returns in 22.6 s (no OCR engine) | 1 | never |
+| AUD-P5-10 | `extract_text_from_file` | `path_ops_8mb.pdf`, 25 KB | refused at 66.7 s ("took too long to render") | 1 | never |
+
+Verdicts:
+
+- **AUD-P5-07 reproduces on 3.13.18**, same memory (709 MB and 1,241 MB
+  against 751 and 1,267), a little slower under load. Stays medium.
+- **AUD-P5-08 reproduces on 3.13.18**: the handler held the event loop for
+  the whole parse, 9.05 s for a 15 KB file. Stays high: the stall is as long
+  as the parse, and AUD-P5-09's 57 KB file is a minute and a half. What the
+  correction removes is only "for ever": on 3.13.18 the API comes back when
+  the parse ends.
+- **AUD-P5-09 reproduces on 3.13.18**, and the growth is the same shape
+  (1.3 s, 7.7 s, 106 s for 1, 4, 16 MB). Stays medium.
+- **None of the three goes through `pdf_safety._flate`.** The counter is 0
+  in every row: a DOCX never reaches it, and a PDF with a text layer returns
+  from pypdf before the OCR path and its pre-flight are entered. So none of
+  their earlier numbers was the 3.13.11 loop in disguise.
+- **Two earlier numbers were the 3.13.11 loop** and are void outside the
+  range: `path_ops_8mb.pdf` and `path_ops_64mb.pdf` "still running at 90 s"
+  in the capped-child probe, and the wedged worker. On 3.13.18 the first is
+  refused after 66.7 s, which is pypdf's walk plus the sandbox's full 60 s
+  page timeout: bounded, though it is more than a minute of the only worker
+  for a 25 KB file (it counts under AUD-P5-09, not as a hang).
+- **Still tied to 3.13.11:** the second inline-fallback run (the worker was
+  wedged by the loop; the first run, where the worker was simply busy with
+  the 57 KB file, is the one that carries the point) and the API freeze.
+
+Not re-run on 3.13.18: anything through a live worker or over HTTP against a
+real stack. The range stayed down.
+
+### The API freeze, as captured (range only: CPython 3.13.11)
+
+This needs AUD-P5-10, so it does not happen on the deployed 3.13.18. It is
+kept because it is what the two findings do together on an affected runtime.
 
 `POST /api/extract/pdf` as the outsider persona (any approved account), a
 6,716-byte PDF with no text layer and one Flate stream that inflates to 2 MiB:
@@ -420,7 +483,8 @@ on the range's Python: `decompress(data, 1 MiB)` then `while
 d.unconsumed_tail: d.decompress(d.unconsumed_tail, 1 MiB)` runs once for 2 MiB
 of data with nothing after it, and did not stop (cut at 1,000 turns,
 `eof=True`, `unconsumed_tail=b"\n"`) with one newline after it. The same
-script on Python 3.14.10 runs once.
+script on Python 3.13.18 (the `python:3.13-slim` image) and on 3.14.10 runs
+once.
 
 ## 4. Restore from trash and re-queue
 
@@ -452,53 +516,31 @@ Two things worth knowing, neither a defect:
 
 ## 5. Findings
 
-Ranked. "Test" names are in `backend/tests/test_aud1203_p5_uploads.py`; all
+Ranked: 1 high, 2 medium, 7 low. On CPython 3.13.18 (the image's and CI's)
+and on 3.14.10 the test file is 14 passed, 29 strict xfails, none passing
+unexpectedly; on the range's 3.13.11 it is 13 and 30.
+"Test" names are in `backend/tests/test_aud1203_p5_uploads.py`; all
 are `xfail(strict=True)` and each fails on its own assertion under
 `--runxfail`.
-
-### AUD-P5-10 (high): the PDF bomb pre-flight never returns on Python 3.13
-
-- **Why high.** One 7 KB file from any approved student account takes the API
-  down until someone restarts it, or wedges the only document worker.
-  Availability only: nothing is read or written that should not be.
-- **Where.** `backend/services/pdf_safety.py:237-250` (`_flate`: the inner
-  loop exits only on an empty `unconsumed_tail`). Reached from
-  `extraction_service.py:212` (`extract_text_from_pdf_ocr`), which
-  `routes/extract.py:133` calls on the event loop and every upload path calls
-  for a PDF with no text layer. Production and CI are `python:3.13`
-  (`backend/Dockerfile:47,71`, `.github/workflows/ci.yml:36`).
-- **Evidence.** `evidence/phase-5/parser-limits-2.txt` G (the API: health
-  timed out at t+3, 10, 20, 35 s and after the client left, process at 100%
-  CPU); `parser-limits.txt` A and B (the worker: job `running` attempt 1 from
-  17:15:39 until the restart; the stack; `check_pdf_streams` alone; the zlib
-  loop on 3.13.11 against 3.14.10).
-- **What an attacker gets.** A total outage for every user with one request,
-  for as long as nobody restarts the service; a crash would be kinder, since
-  the platform restarts a crashed process. Through upload instead: the worker
-  is gone, and every later upload is parsed inside the API.
-- **Tests.** `test_aud_p5_10_the_inflate_loop_stops_when_the_stream_has_ended`
-  (a stand-in decompressor, fails on any Python);
-  `test_aud_p5_10_the_preflight_returns_for_a_two_megabyte_stream` (the real
-  function in a child with an 8 s limit; xfail only where the runtime shows
-  the behaviour, so it passes on 3.14 and is a strict xfail on 3.13: checked
-  on the range's 3.13.11).
-- **Fix.** Leave the inner loop when `d.eof` is set or a call makes no
-  progress. Then give the pre-flight a deadline anyway.
-- **Confidence.** High. Reproduced four ways on the Python production runs.
-  Not checked: the exact `python:3.13-slim` patch release in the image.
 
 ### AUD-P5-08 (high): the OCR extract routes parse on the event loop
 
 - **Why high.** Any parse that is slow stops every request for that long, and
-  one student can keep sending them. With AUD-P5-10 "that long" is for ever;
-  without it, 74 s per 57 KB file.
+  one student can keep sending them: about 9 s per 15 KB file and over a
+  minute per 57 KB file on the deployed interpreter (section 3, re-check),
+  inside a limit of 10 a minute. The process recovers when they stop. (On a
+  runtime with AUD-P5-10 it does not.)
 - **Where.** `backend/routes/extract.py:99-180`: `async def extract_pdf` and
   `extract_image` call `extract_text_from_pdf_native` (:125),
   `extract_text_from_pdf_ocr` (:133) and `extract_text_from_image_bytes`
   (:179) directly. Guard: a session on an approved account. Limit: 10 a
   minute per user. One uvicorn process (`backend/Dockerfile:68`).
-- **Evidence.** `parser-limits.txt` D: a 14,913-byte PDF, `GET /api/health`
-  from a second client 44 ms before, 6.7 s during, 34 ms after.
+- **Evidence.** `parser-limits.txt` D (range, 3.13.11, over HTTP): a
+  14,913-byte PDF, `GET /api/health` from a second client 44 ms before, 6.7 s
+  during, 34 ms after. `recheck-py31318.txt` (3.13.18, the real handler in a
+  one-route ASGI app, session check stubbed, a 50 ms ticker on the same
+  loop): the loop was held 9.05 s by the same file and 0.01 s by an ordinary
+  PDF. `pdf_safety._flate` was never entered in either measurement.
 - **What an attacker gets.** The whole API stalled for the length of a parse
   they choose, repeatable inside the limit.
 - **Tests.** `test_aud_p5_08_extract_pdf_parses_off_the_event_loop[native]`,
@@ -519,7 +561,9 @@ are `xfail(strict=True)` and each fails on its own assertion under
 - **Evidence.** `parser-limits.txt` A: `hidden_markup_600k.docx` (6,485 B)
   200 in 12.1 s, worker 751 MB; `hidden_markup_1200k.docx` (11,738 B) 200 in
   25.2 s, worker 1,267 MB; capped child 22,230 B, 46.5 s, 2,302 MB. The same
-  markup in `word/document.xml` is refused in 1.1 s.
+  markup in `word/document.xml` is refused in 1.1 s. (Range, 3.13.11.)
+  `recheck-py31318.txt`, on the deployed 3.13.18, same function: 15.0 s and
+  709 MB; 32.8 s and 1,241 MB.
 - **What an attacker gets.** Memory exhaustion of the worker, or of the API
   process when the upload falls back inline. Not shown past 2.3 GB: I did
   not OOM the sandbox.
@@ -547,7 +591,9 @@ are `xfail(strict=True)` and each fails on its own assertion under
   `duration_ms=75703`; the next student's upload parsed in the API process
   after 30 s; capped-child timings 0.9 s / 6.0 s / 73.7 s for 1 / 4 / 16 MB
   of operators; a 15 KB 50-page file and a 62 KB DOCX with one 60 MB text
-  node both still running at the 90 s cap.
+  node both still running at the 90 s cap (all on the range's 3.13.11).
+  `recheck-py31318.txt`, on the deployed 3.13.18: 1.3 s / 7.7 s / 106 s for
+  the same three files, 449 MB at 16 MB, `_flate` never entered.
 - **What an attacker gets.** The document queue for everyone, for as long as
   they keep one file in it (30 uploads per 10 minutes allowed), and CPU and
   memory inside the API process.
@@ -557,6 +603,58 @@ are `xfail(strict=True)` and each fails on its own assertion under
   render already has, with a deadline; bound decoded content-stream bytes
   before pypdf sees them.
 - **Confidence.** High for the measurements; the hour-long case is arithmetic.
+
+### AUD-P5-10 (low; high on an affected runtime): the PDF bomb pre-flight's loop depends on the CPython patch release to end
+
+- **Why low.** The interpreter production and CI run today (CPython 3.13.18,
+  from `python:3.13-slim`) is not affected, so nothing can be done to
+  production with this. On an affected interpreter it is high: one 7 KB file
+  from any approved account stops the API until someone restarts it, or
+  wedges the only document worker. Availability only either way.
+- **Where.** `backend/services/pdf_safety.py:237-250` (`_flate`): the inner
+  loop ends only when `unconsumed_tail` is empty, which older CPython 3.13
+  patch releases do not guarantee at the end of a stream. Reached from
+  `extraction_service.py:212` (`extract_text_from_pdf_ocr`), which
+  `routes/extract.py:133` calls on the event loop and every upload path
+  calls for a PDF with no text layer.
+- **Which runtimes.** The same pure-zlib loop (`decompress(data, 1 MiB)` on a
+  2 MiB stream followed by one byte, then loop while `unconsumed_tail`):
+
+  | Interpreter | Where it is used | Result |
+  |---|---|---|
+  | CPython 3.13.11, uv build of 2026-01-14, zlib 1.3.1 | the security range; any dev or E2E venv uv built at that patch | never ends: `eof=True`, `unconsumed_tail` stays `b"\n"` |
+  | CPython 3.13.18, `python:3.13-slim`, zlib 1.3.1 | every stage of `backend/Dockerfile`; CI (run 47068117782 set up 3.13.18 and is green) | ends after 1 call, tail empty |
+  | CPython 3.14.10 | the laptop | ends after 1 call, tail empty |
+
+  The fix landed somewhere after 3.13.11 and by 3.13.18; which release was
+  not established. zlib is the same version in all three, so it is CPython's
+  wrapper, not zlib.
+- **Evidence (all on the range's 3.13.11).**
+  `evidence/phase-5/parser-limits-2.txt` G (the API: health timed out at t+3,
+  10, 20, 35 s and after the client left, process at 100% CPU);
+  `parser-limits.txt` A and B (the worker: job `running` attempt 1 from
+  17:15:39 until the restart; the stack; `check_pdf_streams` alone; the zlib
+  loop). `recheck-py31318.txt`: the loop and `check_pdf_streams` return on
+  3.13.18. The lead session also found main's own
+  `tests/test_parser_bombs.py::test_big_real_documents_pass_the_pre_flight`
+  hanging on the range in the same frame (`pdf_safety.py:247`).
+- **What an attacker gets.** In production today, nothing. Where the runtime
+  is affected: a total outage with one request for as long as nobody
+  restarts the service. The exposure is a base-image or tooling change that
+  brings an affected patch release back, with no test in CI that would say
+  so before it shipped (CI runs the unaffected one).
+- **Tests.** `test_aud_p5_10_the_inflate_loop_stops_when_the_stream_has_ended`
+  (a stand-in decompressor that behaves like 3.13.11; strict xfail on every
+  interpreter, 3.13.18 included);
+  `test_aud_p5_10_the_preflight_returns_for_a_two_megabyte_stream` (the real
+  function in a child with an 8 s limit; a strict xfail only where the
+  runtime shows the behaviour: xfail on the range's 3.13.11, passes on
+  3.13.18 and 3.14, checked on all three).
+- **Fix.** Leave the inner loop when `d.eof` is set or a call makes no
+  progress; and pin the interpreter patch release (or assert it at boot) so
+  the range, dev venvs, CI and the image run the same one.
+- **Confidence.** High, on both halves: reproduced four ways on 3.13.11 and
+  shown absent on 3.13.18 by the lead session and again by me.
 
 ### AUD-P5-01 (low): the SVG filter misses prefixed and escape-hidden script
 
@@ -651,6 +749,17 @@ are `xfail(strict=True)` and each fails on its own assertion under
 
 ## 7. Not covered, and what I broke
 
+- **The range does not run production's interpreter.** Its bootstrap builds
+  the backend venv with uv, which installed CPython 3.13.11; the image
+  (`python:3.13-slim`) and CI install 3.13.18. That gap is the whole of
+  AUD-P5-10, and it is why main's own parser-bomb test
+  (`tests/test_parser_bombs.py::test_big_real_documents_pass_the_pre_flight`)
+  hangs on the range while CI is green. Every range capture in this phase is
+  from 3.13.11; AUD-P5-07, -08 and -09 were re-measured on 3.13.18 at
+  function level (section 3), not through a running stack: the worker, the
+  inline fallback and the HTTP stall were not re-run on 3.13.18. I first
+  wrote AUD-P5-10 up as production-reachable without checking the image's
+  patch release; the lead session caught it.
 - **No OCR engine ran.** Docling is not installed on the range and there is
   no `tesseract` binary; GOT-OCR and vision OCR are off. The Tesseract
   backend, Docling's memory use and the image OCR path past the sniff and
@@ -666,7 +775,7 @@ are `xfail(strict=True)` and each fails on its own assertion under
 - **Chunk visibility after a real re-index** (function mode never embeds).
 - **What I broke.** (1) An early probe script of mine built a 60,000 px PNG in
   memory and was OOM-killed inside the sandbox cgroup; the range was not
-  affected. (2) `path_ops_8mb.pdf` wedged the worker (AUD-P5-10) at 17:15,
+  affected. (2) `path_ops_8mb.pdf` wedged the worker (AUD-P5-10, 3.13.11) at 17:15,
   and the freeze capture wedged the API at 17:27. **I restarted the range**
   (`make sec-down; make sec-up`) at 17:28; it is back in the default sec
   profile with a fresh database and seed. (3) Before that, deleting the
