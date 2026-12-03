@@ -142,11 +142,13 @@ export function ChatPanel({
 }: ChatPanelProps) {
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const isStreaming = streamingText !== null && streamingText !== undefined;
+  const hasTail = !!tail;
 
   // Whether the student is reading the latest turn: then the log stays pinned
   // to it when its box resizes (a card appearing or growing at its end); scrolled
   // up to read history, it is left alone.
   const pinned = useRef(true);
+  const lastTop = useRef(0);
   useEffect(() => {
     const el = scrollRef.current;
     if (!el) return;
@@ -162,7 +164,10 @@ export function ChatPanel({
     ro.observe(el);
     for (const child of Array.from(el.children)) ro.observe(child);
     return () => ro.disconnect();
-  }, []);
+    // Observed again when the log gains a row: a child that arrives after the
+    // first render (the action row under a resumed session's last turn) was
+    // never watched, so what grew inside it (a note, a card) stayed below the fold.
+  }, [messages.length, isStreaming, hasTail]);
 
   const runs = avatarRuns(messages);
   const rows = messages.map((msg, i) => (
@@ -180,8 +185,14 @@ export function ChatPanel({
       <div
         ref={scrollRef}
         onScroll={(e) => {
+          // Only scrolling UP lets go of the latest turn. A scroll that moves
+          // down but stops short of the end (focus moving to a row the log
+          // just grew) is not the student reading history: the log stays
+          // pinned and the resize that follows brings the end into view.
           const el = e.currentTarget;
-          pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 8;
+          if (el.scrollHeight - el.scrollTop - el.clientHeight < 8) pinned.current = true;
+          else if (el.scrollTop < lastTop.current) pinned.current = false;
+          lastTop.current = el.scrollTop;
         }}
         role="log"
         aria-live="polite"
