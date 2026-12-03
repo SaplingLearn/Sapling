@@ -4,12 +4,16 @@ The hermetic twin (tests/test_schema_hardening_migrations.py) pins the guards
 in the files' text. This proves what they do to a database: that a clean one
 ends up fully constrained, and that one holding rows which break the new rules
 (what staging and production may hold) still migrates, says which rules those
-rows broke, and enforces every rule on new writes anyway.
+rows broke and how many rows, and leaves every one of those rows writable: a
+CHECK old rows break is dropped again unless its table is insert-only.
 
 The database under test has the migrations applied already, so each test first
 puts the schema back to its earlier shape, all inside one rolled-back
-transaction: nothing persists.
+transaction: nothing persists. The one exception is `_committed_room`, a room
+that has to come from an earlier transaction; it is valid while it exists and
+is deleted again when the test ends.
 """
+import contextlib
 import pathlib
 import re
 
@@ -158,6 +162,34 @@ def _world(conn) -> None:
         conn.execute(statement)
 
 
+@contextlib.contextmanager
+def _committed_room(conn):
+    """A room, its creator and its owner, committed before the test's
+    transaction opens.
+
+    Postgres skips a foreign key's re-check on an UPDATE that leaves the key
+    alone ONLY for a row from an earlier transaction: one inserted by the
+    current transaction is always re-checked. So "a room with a ghost owner
+    can still be renamed" cannot be shown on a room the test's own transaction
+    inserted. The test turns this owner into a ghost by deleting the user
+    inside its rolled-back transaction, so what is committed is valid
+    throughout.
+    """
+    def clean():
+        conn.execute("DELETE FROM rooms WHERE id = 'shard-room-old'")
+        conn.execute("DELETE FROM users WHERE id IN ('shard-keeper', 'shard-leaver')")
+
+    clean()
+    conn.execute("INSERT INTO users (id, email) VALUES ('shard-keeper', 'shard-keeper@example.com'),"
+                 " ('shard-leaver', 'shard-leaver@example.com')")
+    conn.execute("INSERT INTO rooms (id, name, invite_code, created_by, owner_id)"
+                 " VALUES ('shard-room-old', 'r', 'SHARD-X1', 'shard-keeper', 'shard-leaver')")
+    try:
+        yield
+    finally:
+        clean()
+
+
 def _refused(conn, error, sql: str) -> None:
     """`sql` fails with `error`; the savepoint keeps the outer transaction usable."""
     with pytest.raises(error):
@@ -186,43 +218,63 @@ def _indexes(conn) -> set[str]:
     return {r["indexname"] for r in rows}
 
 
-def _bad_writes(conn) -> None:
-    """Every rule refuses a new row that breaks it, valid or NOT VALID."""
+# (rule, a write that breaks it). A rule is a CHECK by name, or the NOT NULL.
+_BAD_CHECK_WRITES = (
+    ("assignments_source_check",
+     "INSERT INTO assignments (id, enrollment_id, title, source)"
+     " VALUES ('shard-x', 'shard-enr', 'x', 'imported')"),
+    ("graph_nodes_mastery_score_check",
+     "INSERT INTO graph_nodes (id, user_id, course_id, concept_name, mastery_score)"
+     " VALUES ('shard-x', 'shard-a', 'shard-course', 'x', 1.5)"),
+    ("graph_nodes_mastery_score_check",
+     "UPDATE graph_nodes SET mastery_score = -0.1 WHERE id = 'shard-node'"),
+    ("graph_nodes_times_studied_check",
+     "UPDATE graph_nodes SET times_studied = -1 WHERE id = 'shard-node'"),
+    ("graph_edges_no_self_loop",
+     "INSERT INTO graph_edges (id, user_id, source_node_id, target_node_id)"
+     " VALUES ('shard-x', 'shard-a', 'shard-node', 'shard-node')"),
+    ("flashcards_last_rating_check",
+     "INSERT INTO flashcards (id, user_id, topic, front, back, last_rating)"
+     " VALUES ('shard-x', 'shard-a', 't', 'f', 'b', 4)"),
+    ("flashcards_last_rating_check",
+     "INSERT INTO flashcards (id, user_id, topic, front, back, last_rating)"
+     " VALUES ('shard-x', 'shard-a', 't', 'f', 'b', 0)"),
+    ("quiz_attempts_score_check",
+     "INSERT INTO quiz_attempts (id, user_id, score, total) VALUES ('shard-x', 'shard-a', 6, 5)"),
+    ("quiz_attempts_score_check",
+     "INSERT INTO quiz_attempts (id, user_id, score) VALUES ('shard-x', 'shard-a', 1)"),
+    ("quiz_attempts_mastery_range_check",
+     "INSERT INTO quiz_attempts (id, user_id, mastery_after) VALUES ('shard-x', 'shard-a', 1.2)"),
+    ("messages_role_check",
+     "INSERT INTO messages (id, session_id, role, content)"
+     " VALUES ('shard-x', 'shard-sess', 'tool', 'x')"),
+    ("feedback_rating_check",
+     "INSERT INTO feedback (user_id, type, rating) VALUES ('shard-a', 'global', 6)"),
+    ("feedback_type_check",
+     "INSERT INTO feedback (user_id, type, rating) VALUES ('shard-a', 'bug', 3)"),
+    ("gradebook_categories_weight_check",
+     "INSERT INTO gradebook_categories (enrollment_id, name, weight) VALUES ('shard-enr', 'x', 101)"),
+    ("users_level_check", "UPDATE users SET level = 0 WHERE id = 'shard-a'"),
+    ("users_total_xp_check", "UPDATE users SET total_xp = -1 WHERE id = 'shard-a'"),
+    ("users_daily_goal_xp_check", "UPDATE users SET daily_goal_xp = 0 WHERE id = 'shard-a'"),
+    ("xp_events_amount_check",
+     "INSERT INTO xp_events (user_id, rule_key, amount, idempotency_key)"
+     " VALUES ('shard-a', 'shard', 0, 'shard:zero')"),
+    ("terms_dates_check",
+     "INSERT INTO terms (id, term, year, label, start_date, end_date, sort_key)"
+     " VALUES ('shard-bad-term', 'Winter', 2095, 'w', '2095-02-01', '2095-01-01', 2095001)"),
+)
+
+
+def _bad_writes(conn, *, not_added: frozenset[str] = frozenset()) -> None:
+    """Every rule that is in place refuses a new write that breaks it, valid or
+    NOT VALID. `not_added` names the rules old rows kept off this database."""
     from psycopg import errors
 
-    # The helper CHECK while the column is still nullable, NOT NULL once it is not.
-    _refused(conn, (errors.CheckViolation, errors.NotNullViolation),
-             "INSERT INTO assignments (id, enrollment_id, title) VALUES ('shard-x', NULL, 'x')")
-    for sql in (
-        "INSERT INTO assignments (id, enrollment_id, title, source)"
-        " VALUES ('shard-x', 'shard-enr', 'x', 'imported')",
-        "INSERT INTO graph_nodes (id, user_id, course_id, concept_name, mastery_score)"
-        " VALUES ('shard-x', 'shard-a', 'shard-course', 'x', 1.5)",
-        "UPDATE graph_nodes SET mastery_score = -0.1 WHERE id = 'shard-node'",
-        "UPDATE graph_nodes SET times_studied = -1 WHERE id = 'shard-node'",
-        "INSERT INTO graph_edges (id, user_id, source_node_id, target_node_id)"
-        " VALUES ('shard-x', 'shard-a', 'shard-node', 'shard-node')",
-        "INSERT INTO flashcards (id, user_id, topic, front, back, last_rating)"
-        " VALUES ('shard-x', 'shard-a', 't', 'f', 'b', 4)",
-        "INSERT INTO flashcards (id, user_id, topic, front, back, last_rating)"
-        " VALUES ('shard-x', 'shard-a', 't', 'f', 'b', 0)",
-        "INSERT INTO quiz_attempts (id, user_id, score, total) VALUES ('shard-x', 'shard-a', 6, 5)",
-        "INSERT INTO quiz_attempts (id, user_id, score) VALUES ('shard-x', 'shard-a', 1)",
-        "INSERT INTO quiz_attempts (id, user_id, mastery_after) VALUES ('shard-x', 'shard-a', 1.2)",
-        "INSERT INTO messages (id, session_id, role, content)"
-        " VALUES ('shard-x', 'shard-sess', 'tool', 'x')",
-        "INSERT INTO feedback (user_id, type, rating) VALUES ('shard-a', 'global', 6)",
-        "INSERT INTO feedback (user_id, type, rating) VALUES ('shard-a', 'bug', 3)",
-        "INSERT INTO gradebook_categories (enrollment_id, name, weight) VALUES ('shard-enr', 'x', 101)",
-        "UPDATE users SET level = 0 WHERE id = 'shard-a'",
-        "UPDATE users SET total_xp = -1 WHERE id = 'shard-a'",
-        "UPDATE users SET daily_goal_xp = 0 WHERE id = 'shard-a'",
-        "INSERT INTO xp_events (user_id, rule_key, amount, idempotency_key)"
-        " VALUES ('shard-a', 'shard', 0, 'shard:zero')",
-        "INSERT INTO terms (id, term, year, label, start_date, end_date, sort_key)"
-        " VALUES ('shard-bad-term', 'Winter', 2095, 'w', '2095-02-01', '2095-01-01', 2095001)",
-    ):
-        _refused(conn, errors.CheckViolation, sql)
+    assert not_added <= {rule for rule, _ in _BAD_CHECK_WRITES}, "a rule no write here covers"
+    for rule, sql in _BAD_CHECK_WRITES:
+        if rule not in not_added:
+            _refused(conn, errors.CheckViolation, sql)
 
     for sql in (
         "INSERT INTO rooms (id, name, invite_code, created_by, owner_id)"
@@ -309,21 +361,31 @@ def test_a_clean_database_ends_up_fully_constrained_and_a_rerun_changes_nothing(
         assert {t: _constraints(db_conn, t) for t in before} == before
 
 
-def test_rows_that_break_the_rules_do_not_stop_the_migration(db_conn):
-    with db_conn.transaction(force_rollback=True):
+def test_rows_that_break_the_rules_do_not_stop_the_migration_or_get_locked(db_conn):
+    from psycopg import errors
+
+    with _committed_room(db_conn), db_conn.transaction(force_rollback=True):
         _undo_constraints(db_conn)
         _world(db_conn)
         for statement in (
             # The legacy rows the rules were never applied to.
+            # With its key gone, the room's owner can leave it a ghost.
+            "DELETE FROM users WHERE id = 'shard-leaver'",
             "INSERT INTO assignments (id, enrollment_id, title) VALUES ('shard-asg-null', NULL, 'orphan')",
             "INSERT INTO graph_nodes (id, user_id, course_id, concept_name, mastery_score)"
             " VALUES ('shard-node-bad', 'shard-a', 'shard-course', 'too sure', 2)",
             "INSERT INTO graph_edges (id, user_id, source_node_id, target_node_id)"
             " VALUES ('shard-loop', 'shard-a', 'shard-node', 'shard-node')",
-            "INSERT INTO flashcards (id, user_id, topic, front, back, last_rating)"
-            " VALUES ('shard-fc-bad', 'shard-a', 't', 'f', 'b', 99)",
-            "INSERT INTO rooms (id, name, invite_code, created_by, owner_id)"
-            " VALUES ('shard-room-bad', 'r', 'SHARD-X1', 'shard-a', 'shard-nobody')",
+            "INSERT INTO flashcards (id, user_id, topic, front, back, last_rating) VALUES"
+            " ('shard-fc-bad', 'shard-a', 't', 'f', 'b', 99), ('shard-fc-bad2', 'shard-a', 't', 'f', 'b', 0)",
+            "UPDATE users SET level = 0 WHERE id = 'shard-b'",
+            "INSERT INTO messages (id, session_id, role, content)"
+            " VALUES ('shard-msg-bad', 'shard-sess', 'tool', 'x')",
+            "INSERT INTO feedback (id, user_id, session_id, type, rating)"
+            " VALUES ('shard-fb-bad', 'shard-a', 'shard-sess', 'session', 9)",
+            # The ledger: rows nothing ever rewrites.
+            "INSERT INTO xp_events (user_id, rule_key, amount, idempotency_key) VALUES"
+            " ('shard-a', 'shard', 0, 'shard:old-zero'), ('shard-a', 'shard', -5, 'shard:old-neg')",
             "INSERT INTO user_profiles (user_id, username) VALUES ('shard-a', 'ShardAlice'),"
             " ('shard-b', 'shardalice')",
             # One link to a cosmetic that is gone, one to a real one.
@@ -345,44 +407,102 @@ def test_rows_that_break_the_rules_do_not_stop_the_migration(db_conn):
         with _Warnings(db_conn) as warned:
             db_conn.execute(CONSTRAINTS.read_text(encoding="utf-8"))   # does not raise
 
-        # Each broken rule is named, and only those.
+        # Each broken rule is named with its row count, and only those.
+        dropped = {
+            "graph_nodes_mastery_score_check": ("graph_nodes", 1),
+            "graph_edges_no_self_loop": ("graph_edges", 1),
+            "flashcards_last_rating_check": ("flashcards", 2),
+            "users_level_check": ("users", 1),
+            "messages_role_check": ("messages", 1),
+            "feedback_rating_check": ("feedback", 1),
+        }
+        for rule, (table, rows) in dropped.items():
+            fragment = f"{table}.{rule} NOT added: {rows} existing row(s) violate it"
+            assert warned.about(fragment), (fragment, warned.messages)
         for fragment in (
-            "graph_nodes.graph_nodes_mastery_score_check left NOT VALID",
-            "graph_edges.graph_edges_no_self_loop left NOT VALID",
-            "flashcards.flashcards_last_rating_check left NOT VALID",
-            "assignments.enrollment_id stays nullable",
-            "rooms.rooms_owner_id_fkey left NOT VALID",
-            "assignments.assignments_source_check1 left NOT VALID",
+            "xp_events.xp_events_amount_check left NOT VALID: 2 existing row(s) violate it",
+            "assignments_enrollment_id_not_null was NOT added: 1 existing row(s) have no enrollment",
+            "rooms.rooms_owner_id_fkey left NOT VALID: 1 existing room(s)",
+            "assignments.assignments_source_check1 stays NOT VALID, as it was before",
             "user_profiles_username_lowercase NOT added: 1 stored username(s)",
             "deleted 1 achievement_cosmetics row(s)",
         ):
             assert warned.about(fragment), (fragment, warned.messages)
-        assert len(warned.messages) == 8, warned.messages
+        assert len(warned.messages) == len(dropped) + 6, warned.messages
 
+        # A CHECK old rows break is gone again from every table whose rows get
+        # updated. What stays NOT VALID: the insert-only ledger's CHECK, the
+        # foreign key, and the CHECK that was NOT VALID before this file.
         assert _not_valid(db_conn) == {
-            "graph_nodes_mastery_score_check", "graph_edges_no_self_loop",
-            "flashcards_last_rating_check", "assignments_enrollment_id_not_null",
-            "rooms_owner_id_fkey", "assignments_source_check1",
+            "xp_events_amount_check", "rooms_owner_id_fkey", "assignments_source_check1",
         }
+        for rule, (table, _rows) in dropped.items():
+            assert rule not in _constraints(db_conn, table), rule
+        assert "user_profiles_username_lowercase" not in _constraints(db_conn, "user_profiles")
+        assert "assignments_enrollment_id_not_null" not in _constraints(db_conn, "assignments")
         assert db_conn.execute(
             "SELECT attnotnull FROM pg_attribute WHERE attrelid = 'assignments'::regclass"
             " AND attname = 'enrollment_id'").fetchone()["attnotnull"] is False
 
-        # NOT VALID or not, every rule holds for a new write.
-        _bad_writes(db_conn)
+        # The rules no old row broke all landed, valid.
+        for table, constraint in _CHECKS:
+            if constraint not in dropped:
+                assert constraint in _constraints(db_conn, table), constraint
+
+        # The point of dropping: every row that breaks a rule can still be
+        # written, on some other column, the way the app writes it. (Postgres
+        # re-checks all of a row's CHECKs on any update, so a NOT VALID CHECK
+        # left on these tables would have refused each of these.)
+        for sql in (
+            "UPDATE users SET last_sign_in_at = now() WHERE id = 'shard-b'",
+            "UPDATE graph_nodes SET subject = 'x' WHERE id = 'shard-node-bad'",
+            "UPDATE graph_edges SET strength = 0.9 WHERE id = 'shard-loop'",
+            "UPDATE flashcards SET topic = 'edited' WHERE id = 'shard-fc-bad'",
+            "UPDATE messages SET content = 'resealed' WHERE id = 'shard-msg-bad'",
+            "UPDATE feedback SET comment = 'resealed' WHERE id = 'shard-fb-bad'",
+            "UPDATE assignments SET title = 'edited' WHERE id = 'shard-asg-null'",
+            "UPDATE user_profiles SET website = 'https://example.com' WHERE user_id = 'shard-a'",
+        ):
+            assert db_conn.execute(sql).rowcount == 1, sql
+
+        # The one row this file leaves locked was locked before it ran: the
+        # source CHECK was already NOT VALID, and is left exactly as found.
+        _refused(db_conn, errors.CheckViolation,
+                 "UPDATE assignments SET title = 'edited' WHERE id = 'shard-asg-src'")
+
+        # A foreign key is re-checked only when its own column changes, so it
+        # can stay NOT VALID: the room with a ghost owner can be touched and
+        # renamed (services/social/rooms.py::_touch_room), a new ghost is
+        # refused, and the app's ownership transfer (a real member, guarded on
+        # the stale owner) repairs it.
+        assert db_conn.execute(
+            "UPDATE rooms SET name = 'renamed', updated_at = now() WHERE id = 'shard-room-old'"
+        ).rowcount == 1
+        _refused(db_conn, errors.ForeignKeyViolation,
+                 "UPDATE rooms SET owner_id = 'shard-nobody' WHERE id = 'shard-room-old'")
+        assert db_conn.execute(
+            "UPDATE rooms SET owner_id = 'shard-b', updated_at = now()"
+            " WHERE id = 'shard-room-old' AND owner_id = 'shard-leaver'").rowcount == 1
+
+        # The insert-only ledger keeps its old rows and checks new ones. No
+        # key out of it can rewrite a row behind the app's back either: a SET
+        # NULL / SET DEFAULT action is an update of the child row.
+        assert db_conn.execute(
+            "SELECT count(*) AS n FROM xp_events WHERE amount <= 0").fetchone()["n"] == 2
+        assert db_conn.execute(
+            "SELECT count(*) AS n FROM pg_constraint WHERE conrelid = 'xp_events'::regclass"
+            " AND contype = 'f' AND confdeltype IN ('n', 'd')").fetchone()["n"] == 0
+
+        # Every rule that is in place holds for a new write.
+        _bad_writes(db_conn, not_added=frozenset(dropped))
         _good_writes(db_conn)
 
-        # A row that breaks a NOT VALID rule cannot be written at all until it
-        # is repaired, even by an update of some other column...
-        from psycopg import errors
-        _refused(db_conn, errors.CheckViolation,
-                 "UPDATE graph_nodes SET subject = 'x' WHERE id = 'shard-node-bad'")
-        db_conn.execute("UPDATE graph_nodes SET mastery_score = 1 WHERE id = 'shard-node-bad'")
-        # ...which is why a mixed-case handle gets NO rule: its owner still
-        # edits their profile.
-        assert "user_profiles_username_lowercase" not in _constraints(db_conn, "user_profiles")
-        db_conn.execute("UPDATE user_profiles SET website = 'https://example.com'"
-                        " WHERE user_id = 'shard-a'")
+        # Deleting a tutor session SETs NULL on its feedback, which is an
+        # update of the feedback row that breaks the rating rule.
+        db_conn.execute("DELETE FROM sessions WHERE id = 'shard-sess'")
+        assert db_conn.execute(
+            "SELECT session_id FROM feedback WHERE id = 'shard-fb-bad'"
+        ).fetchone()["session_id"] is None
 
         # The dead link went; the live one stayed, and now follows its cosmetic.
         links = db_conn.execute(

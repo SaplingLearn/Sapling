@@ -46,18 +46,35 @@
 --  * Every CHECK and foreign key is added NOT VALID, only when no constraint
 --    of that name is there, and then validated inside its own BEGIN/EXCEPTION
 --    block (a subtransaction). If existing rows break the rule, that one
---    validation is rolled back, a WARNING names the constraint, and the
---    migration carries on. The constraint stays NOT VALID.
---  * NOT VALID still checks every INSERT and every UPDATE. That includes an
---    UPDATE of an old row that breaks the rule, EVEN ONE THAT CHANGES SOME
---    OTHER COLUMN: Postgres re-checks all of a row's CHECKs on any update. So
---    a WARNING from this file means "those rows cannot be written until they
---    are repaired". Run the queries at the bottom of this file BEFORE applying
---    it and repair what they find; each should return 0.
---  * The username rule is the one exception. A profile row is edited by its
---    student all the time, so a handle that breaks the rule must not lock that
---    student out of their own profile: if any stored handle has a capital, the
---    CHECK is not added at all and a WARNING says so.
+--    validation is rolled back, a WARNING names the constraint and how many
+--    rows broke it, and the migration carries on. What is left behind depends
+--    on the kind of constraint:
+--
+--      - A CHECK on a table whose rows are ever updated is DROPPED again.
+--        A NOT VALID CHECK is not only checked on new rows: Postgres re-checks
+--        every CHECK of a row on ANY update of it, even one that changes some
+--        other column. Left in place, one old users row with a bad counter
+--        would refuse that student's sign-in writes, and an old flashcard with
+--        a bad rating could not have its text edited. So where old rows break
+--        the rule, the table gets no rule yet: repair the rows, then add the
+--        constraint in a later migration. That is every CHECK here but one.
+--      - A CHECK on an insert-only table stays NOT VALID, so new rows are
+--        checked and the old ones, which nothing rewrites, are left alone.
+--        Only xp_events qualifies: it is an append-only ledger (inserts in
+--        xp_service, the account copy and the seeders; no UPDATE in Python or
+--        SQL, no encrypted column for a backfill to rewrite, and its only
+--        foreign key cascades a DELETE). messages and feedback do NOT qualify:
+--        the encryption backfills rewrite both, and deleting a tutor session
+--        sets feedback.session_id to NULL, which is an update.
+--      - A FOREIGN KEY stays NOT VALID. Unlike a CHECK it is re-checked only
+--        when its own column changes, so a room whose owner is not a user can
+--        still be renamed or touched, and an ownership transfer, which writes
+--        a real member into owner_id, repairs it.
+--      - The two CHECKs validated in section 5 were NOT VALID before this file
+--        and are left exactly as they were if validation fails.
+--
+--    Run the queries at the bottom of this file BEFORE applying it; each
+--    should return 0, and then every rule lands valid.
 --  * Existing constraints are found by what they are (table, column,
 --    referenced table, definition), never by an assumed name.
 --  * SET NOT NULL runs only after its CHECK validated, so it cannot fail and
@@ -76,85 +93,91 @@ SET LOCAL lock_timeout = '5s';
 
 -- ── 1. Range and enum CHECKs ───────────────────────────────────────────────
 --
--- One row per constraint: (table, constraint name, expression). The loop adds
--- it NOT VALID when the name is free, then validates it in its own guarded
--- block. A NULL passes a CHECK, so nullable columns need no IS NULL arm; the
+-- One row per constraint: (table, constraint name, expression, insert-only).
+-- The loop adds it NOT VALID when the name is free, then validates it in its
+-- own guarded block. If old rows break it, it is dropped again, unless the
+-- table is insert-only (the last column; see the header), where it stays NOT
+-- VALID. A NULL passes a CHECK, so nullable columns need no IS NULL arm; the
 -- quiz score keeps one because its rule involves a second column.
 
 DO $$
 DECLARE
-    c record;
+    c     record;
+    added boolean;
+    bad   bigint;
 BEGIN
     FOR c IN
         SELECT * FROM (VALUES
             -- 1 = forgot, 2 = hard, 3 = easy (the review screen's three buttons).
             ('flashcards', 'flashcards_last_rating_check',
-                'last_rating BETWEEN 1 AND 3'),
+                'last_rating BETWEEN 1 AND 3', false),
             ('flashcards', 'flashcards_times_reviewed_check',
-                'times_reviewed >= 0'),
+                'times_reviewed >= 0', false),
 
             -- score and total are written together at submit; an open or
             -- abandoned attempt has neither.
             ('quiz_attempts', 'quiz_attempts_score_check',
-                'score IS NULL OR (total IS NOT NULL AND score >= 0 AND score <= total)'),
+                'score IS NULL OR (total IS NOT NULL AND score >= 0 AND score <= total)', false),
             ('quiz_attempts', 'quiz_attempts_total_check',
-                'total >= 0'),
+                'total >= 0', false),
             ('quiz_attempts', 'quiz_attempts_mastery_range_check',
-                'mastery_before BETWEEN 0 AND 1 AND mastery_after BETWEEN 0 AND 1'),
+                'mastery_before BETWEEN 0 AND 1 AND mastery_after BETWEEN 0 AND 1', false),
 
             ('graph_nodes', 'graph_nodes_mastery_score_check',
-                'mastery_score BETWEEN 0 AND 1'),
+                'mastery_score BETWEEN 0 AND 1', false),
             ('graph_nodes', 'graph_nodes_times_studied_check',
-                'times_studied >= 0'),
+                'times_studied >= 0', false),
             ('graph_edges', 'graph_edges_strength_check',
-                'strength BETWEEN 0 AND 1'),
+                'strength BETWEEN 0 AND 1', false),
             ('graph_edges', 'graph_edges_no_self_loop',
-                'source_node_id <> target_node_id'),
+                'source_node_id <> target_node_id', false),
 
             -- 'model' and 'system' are legacy values the history reader still
             -- handles; anything else is silently dropped from the tutor's context.
             ('messages', 'messages_role_check',
-                $e$role IN ('user', 'assistant', 'model', 'system')$e$),
+                $e$role IN ('user', 'assistant', 'model', 'system')$e$, false),
 
             ('feedback', 'feedback_type_check',
-                $e$type IN ('global', 'session')$e$),
+                $e$type IN ('global', 'session')$e$, false),
             ('feedback', 'feedback_rating_check',
-                'rating BETWEEN 1 AND 5'),
+                'rating BETWEEN 1 AND 5', false),
 
             -- The API takes 0..100 (percent); the account seed packs write a
             -- 0..1 fraction. Both fit.
             ('gradebook_categories', 'gradebook_categories_weight_check',
-                'weight >= 0 AND weight <= 100'),
+                'weight >= 0 AND weight <= 100', false),
 
-            ('users', 'users_total_xp_check',       'total_xp >= 0'),
-            ('users', 'users_level_check',          'level >= 1'),
-            ('users', 'users_streak_count_check',   'streak_count >= 0'),
-            ('users', 'users_longest_streak_check', 'longest_streak >= 0'),
-            ('users', 'users_daily_goal_xp_check',  'daily_goal_xp > 0'),
+            ('users', 'users_total_xp_check',       'total_xp >= 0', false),
+            ('users', 'users_level_check',          'level >= 1', false),
+            ('users', 'users_streak_count_check',   'streak_count >= 0', false),
+            ('users', 'users_longest_streak_check', 'longest_streak >= 0', false),
+            ('users', 'users_daily_goal_xp_check',  'daily_goal_xp > 0', false),
 
             -- award_xp never writes a non-positive award; a rule may be set to 0.
-            ('xp_events', 'xp_events_amount_check', 'amount > 0'),
-            ('xp_rules',  'xp_rules_amount_check',  'amount >= 0'),
+            -- xp_events is the one insert-only table here (true).
+            ('xp_events', 'xp_events_amount_check', 'amount > 0', true),
+            ('xp_rules',  'xp_rules_amount_check',  'amount >= 0', false),
             ('achievements', 'achievements_xp_reward_check',
-                'xp_reward >= 0'),
+                'xp_reward >= 0', false),
             ('achievement_triggers', 'achievement_triggers_trigger_threshold_check',
-                'trigger_threshold >= 0'),
+                'trigger_threshold >= 0', false),
 
             ('documents', 'documents_index_counters_check',
-                'index_attempts >= 0 AND index_chunk_count >= 0 AND page_count >= 0'),
+                'index_attempts >= 0 AND index_chunk_count >= 0 AND page_count >= 0', false),
             ('email_broadcasts', 'email_broadcasts_counts_check',
-                'recipient_count >= 0 AND sent_count >= 0 AND skipped_count >= 0 AND failed_count >= 0'),
+                'recipient_count >= 0 AND sent_count >= 0 AND skipped_count >= 0 AND failed_count >= 0', false),
 
             -- current_term() picks the term whose dates contain today, so an
             -- inverted term can never be current.
-            ('terms', 'terms_dates_check', 'end_date > start_date')
-        ) AS t(tbl, con, expr)
+            ('terms', 'terms_dates_check', 'end_date > start_date', false)
+        ) AS t(tbl, con, expr, insert_only)
     LOOP
-        IF NOT EXISTS (
+        added := NOT EXISTS (
             SELECT 1 FROM pg_constraint
              WHERE conrelid = format('public.%I', c.tbl)::regclass
                AND conname = c.con
-        ) THEN
+        );
+        IF added THEN
             EXECUTE format(
                 'ALTER TABLE public.%I ADD CONSTRAINT %I CHECK (%s) NOT VALID',
                 c.tbl, c.con, c.expr
@@ -164,8 +187,23 @@ BEGIN
         BEGIN
             EXECUTE format('ALTER TABLE public.%I VALIDATE CONSTRAINT %I', c.tbl, c.con);
         EXCEPTION WHEN check_violation THEN
-            RAISE WARNING 'schema hardening: %.% left NOT VALID: existing rows violate it (those rows cannot be written until repaired; new rows are checked)',
-                c.tbl, c.con;
+            -- NOT (expr) is false for the rows the CHECK rejects and NULL for
+            -- the ones it lets through, so this counts exactly the violators.
+            EXECUTE format('SELECT count(*) FROM public.%I WHERE NOT (%s)', c.tbl, c.expr)
+               INTO bad;
+            IF c.insert_only THEN
+                RAISE WARNING 'schema hardening: %.% left NOT VALID: % existing row(s) violate it. The table is insert-only, so they are left alone and new rows are checked.',
+                    c.tbl, c.con, bad;
+            ELSIF added THEN
+                EXECUTE format('ALTER TABLE public.%I DROP CONSTRAINT %I', c.tbl, c.con);
+                RAISE WARNING 'schema hardening: %.% NOT added: % existing row(s) violate it. Repair them, then add the constraint in a later migration.',
+                    c.tbl, c.con, bad;
+            ELSE
+                -- A constraint of this name was here before this file ran; it
+                -- is not this file's to remove.
+                RAISE WARNING 'schema hardening: %.% was already present and NOT VALID, and % existing row(s) violate it. Left as found.',
+                    c.tbl, c.con, bad;
+            END IF;
         END;
     END LOOP;
 END $$;
@@ -173,9 +211,9 @@ END $$;
 -- ── 2. Usernames are stored in lowercase ───────────────────────────────────
 --
 -- Added, validated, and taken straight back off if any stored handle has a
--- capital (see the header for why this one is not left NOT VALID). Adding it
--- first, under its lock, means no handle can be written between the check and
--- the decision.
+-- capital: a profile row is edited by its student all the time (the header's
+-- rule for updated tables). Adding it first, under its lock, means no handle
+-- can be written between the check and the decision.
 
 DO $$
 DECLARE
@@ -208,6 +246,8 @@ END $$;
 -- ── 3. assignments.enrollment_id is NOT NULL ───────────────────────────────
 
 DO $$
+DECLARE
+    bad bigint;
 BEGIN
     IF (
         SELECT a.attnotnull FROM pg_attribute a
@@ -234,7 +274,12 @@ BEGIN
         ALTER TABLE public.assignments
             VALIDATE CONSTRAINT assignments_enrollment_id_not_null;
     EXCEPTION WHEN check_violation THEN
-        RAISE WARNING 'schema hardening: assignments.enrollment_id stays nullable: existing rows have no enrollment. assignments_enrollment_id_not_null is left NOT VALID (new rows are checked). Delete or re-home those rows, then re-run the SET NOT NULL in a later migration.';
+        -- Assignments are edited all the time, so the helper CHECK goes too
+        -- (the header's rule for updated tables).
+        SELECT count(*) INTO bad FROM public.assignments WHERE enrollment_id IS NULL;
+        ALTER TABLE public.assignments DROP CONSTRAINT assignments_enrollment_id_not_null;
+        RAISE WARNING 'schema hardening: assignments.enrollment_id stays nullable and assignments_enrollment_id_not_null was NOT added: % existing row(s) have no enrollment. Delete or re-home them, then set NOT NULL in a later migration.',
+            bad;
         RETURN;
     END;
 
@@ -311,7 +356,7 @@ BEGIN
             BEGIN
                 EXECUTE format('ALTER TABLE public.user_settings VALIDATE CONSTRAINT %I', old.conname);
             EXCEPTION WHEN foreign_key_violation THEN
-                RAISE WARNING 'schema hardening: user_settings.% left NOT VALID: existing rows name a % row that does not exist',
+                RAISE WARNING 'schema hardening: user_settings.% left NOT VALID: existing rows name a % row that does not exist (a foreign key is re-checked only when its own column changes, so those rows stay writable)',
                     old.conname, f.parent_table;
             END;
         END LOOP;
@@ -412,8 +457,10 @@ BEGIN
         BEGIN
             EXECUTE format('ALTER TABLE public.rooms VALIDATE CONSTRAINT %I', k.conname);
         EXCEPTION WHEN foreign_key_violation THEN
-            RAISE WARNING 'schema hardening: rooms.% left NOT VALID: existing rooms name an owner that is not a user',
-                k.conname;
+            RAISE WARNING 'schema hardening: rooms.% left NOT VALID: % existing room(s) name an owner that is not a user (a foreign key is re-checked only when owner_id changes, so those rooms stay writable)',
+                k.conname,
+                (SELECT count(*) FROM public.rooms r
+                  WHERE NOT EXISTS (SELECT 1 FROM public.users u WHERE u.id = r.owner_id));
         END;
     END LOOP;
 END $$;
@@ -422,7 +469,8 @@ END $$;
 --
 -- assignments.source (0042, re-applied by 20260828172725 under whatever name
 -- the environment has) and room_messages image dimensions. Found by
--- definition, for the reason 20260828172725 exists.
+-- definition, for the reason 20260828172725 exists. Both were NOT VALID before
+-- this file, so a failed validation changes nothing: they stay as they were.
 
 DO $$
 DECLARE
@@ -444,7 +492,7 @@ BEGIN
         BEGIN
             EXECUTE format('ALTER TABLE %s VALIDATE CONSTRAINT %I', k.tbl, k.conname);
         EXCEPTION WHEN check_violation THEN
-            RAISE WARNING 'schema hardening: %.% left NOT VALID: existing rows violate it',
+            RAISE WARNING 'schema hardening: %.% stays NOT VALID, as it was before this migration: existing rows violate it',
                 k.tbl, k.conname;
         END;
     END LOOP;
@@ -483,8 +531,10 @@ END $$;
 -- ── Preflight: run these on an environment BEFORE applying this file ───────
 --
 -- Each returns the number of existing rows that break one rule; every one
--- should be 0. A non-zero count does not fail the migration, but it leaves
--- that constraint NOT VALID and those rows unwritable until repaired.
+-- should be 0. A non-zero count does not fail the migration. It means that
+-- rule is NOT added (a CHECK on a table whose rows are updated), or is left
+-- NOT VALID (xp_events, a foreign key, and the two section-5 CHECKs), with a
+-- WARNING either way. Repair the rows first and every rule lands valid.
 --
 --   SELECT count(*) FROM flashcards    WHERE last_rating NOT BETWEEN 1 AND 3 OR times_reviewed < 0;
 --   SELECT count(*) FROM quiz_attempts WHERE score < 0 OR score > total OR (score IS NOT NULL AND total IS NULL) OR total < 0;

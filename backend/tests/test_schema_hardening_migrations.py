@@ -116,6 +116,16 @@ def declared_checks() -> set[tuple[str, str]]:
     return set(re.findall(r"\(\s*'(\w+)',\s*'(\w+_\w+)',", _sql(CONSTRAINTS)))
 
 
+def insert_only_tables() -> set[str]:
+    """The tables whose VALUES row ends in `true`: a CHECK old rows break is
+    left NOT VALID there instead of being dropped."""
+    sql = _sql(CONSTRAINTS)
+    rows = sql[sql.index("(VALUES"):sql.index(") AS t(tbl, con, expr, insert_only)")]
+    flags = re.findall(r"\(\s*'(\w+)',\s*'\w+_\w+',.*?,\s*(true|false)\)", rows)
+    assert len(flags) == len(CHECKS), "a row without its insert-only flag"
+    return {table for table, flag in flags if flag == "true"}
+
+
 # ── both files ──────────────────────────────────────────────────────────────
 
 
@@ -248,7 +258,64 @@ def test_the_check_list_is_the_audited_set_and_runs_through_one_guarded_loop():
     assert ("'ALTER TABLE public.%I ADD CONSTRAINT %I CHECK (%s) NOT VALID'") in sql
     # Skipped when a constraint of that name is already there (a re-run).
     add = sql.index("ADD CONSTRAINT %I CHECK")
-    assert "IF NOT EXISTS ( SELECT 1 FROM pg_constraint" in sql[sql.index("LOOP"):add]
+    guard = sql[sql.index("LOOP"):add]
+    assert "added := NOT EXISTS ( SELECT 1 FROM pg_constraint" in guard
+    assert "IF added THEN" in guard
+
+
+def test_a_check_old_rows_break_is_dropped_again_unless_the_table_is_insert_only():
+    """Postgres re-checks ALL of a row's CHECKs on any UPDATE of it, so a NOT
+    VALID CHECK makes every row that breaks it unwritable: one bad users row
+    would refuse that student's sign-in writes. Only a table nothing updates
+    may keep one."""
+    sql = _sql(CONSTRAINTS)
+    validate = sql.index("VALIDATE CONSTRAINT %I', c.tbl, c.con")
+    handler = sql[validate:sql.index("END LOOP;", validate)]
+    assert "EXCEPTION WHEN check_violation THEN" in handler
+
+    # The count comes first: it is in every branch's warning.
+    count = handler.index("'SELECT count(*) FROM public.%I WHERE NOT (%s)', c.tbl, c.expr) INTO bad")
+    kept = handler.index("IF c.insert_only THEN")
+    dropped = handler.index("ELSIF added THEN")
+    foreign = handler.index("ELSE", dropped + len("ELSIF"))
+    assert count < kept < dropped < foreign
+
+    assert "left NOT VALID: % existing row(s)" in handler[kept:dropped]
+    assert "DROP CONSTRAINT" not in handler[kept:dropped]
+    assert "'ALTER TABLE public.%I DROP CONSTRAINT %I', c.tbl, c.con" in handler[dropped:foreign]
+    assert "RAISE WARNING 'schema hardening: %.% NOT added: % existing row(s)" in handler[dropped:foreign]
+    # Only a constraint this run added is this file's to drop.
+    assert "DROP CONSTRAINT" not in handler[foreign:]
+    assert "RAISE WARNING" in handler[foreign:]
+    for branch in (handler[kept:dropped], handler[dropped:foreign], handler[foreign:]):
+        assert "c.tbl, c.con, bad;" in branch
+
+
+def test_only_the_xp_ledger_is_insert_only():
+    assert insert_only_tables() == {"xp_events"}
+
+
+def test_nothing_in_the_app_updates_the_xp_ledger():
+    """What "insert-only" rests on. An UPDATE of xp_events, from Python or SQL,
+    or an encrypted column (the encryption backfills rewrite every one), makes
+    its NOT VALID CHECK lock old rows: drop the `true` in the migration's list
+    in a new migration before adding either."""
+    from services import encryption
+
+    backend = MIG_DIR.parents[1]
+    for path in sorted(backend.rglob("*.py")):
+        parts = path.relative_to(backend).parts
+        if parts[0] in {"venv", ".venv", "tests", "node_modules"}:
+            continue
+        text = path.read_text(encoding="utf-8")
+        assert not re.search(r'table\(\s*"xp_events"\s*\)\s*\.\s*a?(update|upsert)\b', text), path
+    for path in sorted(MIG_DIR.glob("*.sql")):
+        text = path.read_text(encoding="utf-8")
+        assert not re.search(r"\bUPDATE\s+(ONLY\s+)?(public\.)?xp_events\b", text, re.I), path.name
+        # A SET NULL / SET DEFAULT key out of the ledger would update it too.
+        for key in re.findall(r"CREATE TABLE[^;]*?\bxp_events\b[^;]*;", text, re.I | re.S):
+            assert not re.search(r"ON DELETE SET (NULL|DEFAULT)", key, re.I), path.name
+    assert "xp_events" not in {spec.table for spec in encryption.ENCRYPTED_COLUMNS}
 
 
 def test_checks_admit_every_value_a_writer_legitimately_stores():
@@ -271,11 +338,20 @@ def test_not_null_is_set_only_after_its_check_validated():
     validate = "VALIDATE CONSTRAINT assignments_enrollment_id_not_null"
     set_not_null = "ALTER COLUMN enrollment_id SET NOT NULL"
     drop_helper = "DROP CONSTRAINT assignments_enrollment_id_not_null"
-    order = [sql.index(s) for s in (helper, validate, set_not_null, drop_helper)]
+    order = [sql.index(helper), sql.index(validate), sql.index(set_not_null),
+             sql.rindex(drop_helper)]
     assert order == sorted(order)
-    # A failed validation leaves the column nullable: it RETURNs first.
+    # A failed validation leaves the column nullable: it RETURNs first. The
+    # helper CHECK goes too, or every assignment without an enrollment would be
+    # locked against edits; the warning says how many there are.
     failed = sql[sql.index(validate):sql.index(set_not_null)]
-    assert "EXCEPTION WHEN check_violation THEN" in failed and "RETURN;" in failed
+    assert "EXCEPTION WHEN check_violation THEN" in failed
+    count = failed.index("SELECT count(*) INTO bad FROM public.assignments WHERE enrollment_id IS NULL")
+    dropped = failed.index(drop_helper)
+    warned = failed.index("RAISE WARNING")
+    returned = failed.index("RETURN;")
+    assert count < dropped < warned < returned
+    assert "was NOT added: % existing row(s)" in failed
 
 
 def test_a_mixed_case_username_skips_the_rule_instead_of_locking_the_profile():
@@ -287,7 +363,7 @@ def test_a_mixed_case_username_skips_the_rule_instead_of_locking_the_profile():
     handler = sql[validate:sql.index("END $$;", validate)]
     assert "EXCEPTION WHEN check_violation THEN" in handler
     assert "DROP CONSTRAINT user_profiles_username_lowercase" in handler
-    assert "RAISE WARNING" in handler
+    assert "RAISE WARNING" in handler and "SELECT count(*) INTO mixed" in handler
     # The CHECK replaces a second index: the existing UNIQUE already covers
     # lowercase-only data.
     assert "CREATE UNIQUE INDEX" not in sql and "CREATE INDEX" not in sql
@@ -339,3 +415,42 @@ def test_the_preflight_covers_every_data_dependent_rule():
         "user_profiles", "assignments", "achievement_cosmetics", "rooms", "room_messages",
     }):
         assert re.search(rf"FROM {table}\b", text), table
+
+
+def test_a_foreign_key_old_rows_break_stays_not_valid():
+    """Unlike a CHECK, a foreign key is re-checked only when its own column
+    changes, so a NOT VALID one locks no row. Dropping it instead would let new
+    orphans in."""
+    sql = _sql(CONSTRAINTS)
+    handlers = [m.end() for m in re.finditer(r"EXCEPTION WHEN foreign_key_violation THEN", sql)]
+    assert len(handlers) == 3            # user_settings, achievement_cosmetics, rooms
+    for at in handlers:
+        handler = sql[at:sql.index(" END;", at)]
+        assert "RAISE WARNING" in handler and "left NOT VALID" in handler
+        assert "DROP CONSTRAINT" not in handler
+
+
+def test_the_two_legacy_checks_are_left_as_found_when_they_cannot_be_validated():
+    """They were NOT VALID before this file, so a failure is no regression and
+    they are not this file's to drop."""
+    sql = _sql(CONSTRAINTS)
+    section = sql[sql.index("ILIKE '%gradescope%'"):sql.index("PARTITION BY pg_get_constraintdef")]
+    handler = section[section.index("EXCEPTION WHEN check_violation THEN"):]
+    handler = handler[:handler.index(" END;")]
+    assert "stays NOT VALID, as it was before this migration" in handler
+    assert "DROP CONSTRAINT" not in handler
+
+
+def test_the_header_states_what_a_failed_validation_leaves_behind():
+    raw = _path(CONSTRAINTS).read_text(encoding="utf-8")
+    header = raw[:raw.index("SET LOCAL lock_timeout")]
+    for said in (
+        "A CHECK on a table whose rows are ever updated is DROPPED again",
+        "A CHECK on an insert-only table stays NOT VALID",
+        "Only xp_events qualifies",
+        "A FOREIGN KEY stays NOT VALID",
+    ):
+        assert said in header, said
+    footer = raw[raw.rindex("Preflight"):]
+    assert "is NOT added" in footer and "left" in footer
+
