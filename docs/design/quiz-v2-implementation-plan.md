@@ -98,3 +98,19 @@ matched 1:1.
     Schema-states test.
 15a. **shared scenarios** — planner groups (§4.0), group payload, group gated as a whole, group-aware
     retry isomorphs. Tests.
+15b. **type-fit rules** — `services/quiz_v2/fit.py`: the §16.2 table as code, with substitution notes
+    for the preview. Table-driven tests incl. the §17 scenarios.
+15c. **label diagrams** — curated template registry (ids + slot anchors, shared with the frontend as
+    JSON), `agents/quiz_v2_diagram.py` + slot `quiz_v2_diagram` (typed spec, §4.16), validation
+    (schema, geometry, label relevance), blind solve on `quiz_check`, regenerate-once, substitution.
+    Function-mode handler. Tests per §21.1 "§4.16 generated diagrams".
+16. **gates** — every v2 item through `learning/quiz_gates.py` (concept check + blind solve on
+    `quiz_check`) and `item_lint`; verdicts drive serve / evidence (§6.5, §19.1).
+16b. **checking** — `services/quiz_v2/checking.py`: validation, recompute, repetition guard, top-up
+    (§6.5). Tests.
+16c. **usefulness score** — `services/quiz_v2/usefulness.py` (§16.3): components, thresholds,
+    regenerate-once, keep-best, session average gate; `generation_meta`; "Why this question?" payload
+    (§16.5). Tests.
+17. **session service** — `services/quiz_v2/sessions.py`: create (SSE generator with the four steps +
+    tips), get, start (with `mastery_xp` decay sync), stopwatch heartbeat, abandon, resume, complete
+    (claim-once: streak, completion achievements, summary), history.
