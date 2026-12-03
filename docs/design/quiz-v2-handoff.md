@@ -241,3 +241,72 @@ history (`CONTRIBUTING.md` allows both; squash would collapse them into one).
 > with §4 Setup. Follow its hard rules exactly: no AI attribution of any kind, many Conventional-Commit
 > commits authored by me, all checks before every commit, every learning-system change tested in the
 > same commit. All product decisions are already made in the spec; stop at each checkpoint and report.
+
+---
+
+## 11. Autonomy rules (owner, 2026-12-03) — these override §7 and §9
+
+The owner amended this handoff after setup. Later sessions follow §11 where it differs from §7.
+
+### 11.1 No-attribution guard
+
+`.claude/settings.local.json` cannot be written from a session (the harness refuses it), so the
+no-attribution rule is enforced by a **`commit-msg` hook in the repository's shared hooks folder**
+(`$(git rev-parse --git-common-dir)/hooks/commit-msg`, shared by every worktree). It deletes only:
+
+- lines matching `^Co-Authored-By:.*(Claude|anthropic)` (case-insensitive),
+- lines containing `Generated with [Claude Code]`,
+- lines starting with `Claude-Session:`,
+
+and then chains to any pre-existing `commit-msg` hook. It is a safety net, not a licence: hard rule
+2.1 still binds, and **every PR body and comment is checked for those strings before it is posted**.
+
+### 11.2 Docker and the heavy lanes
+
+Start Docker Desktop without asking
+(`powershell -Command "Start-Process 'C:\Program Files\Docker\Docker\Docker Desktop.exe'"`), poll
+`docker info` every 10 s for up to 4 minutes, then run the integration, E2E, oracle and accessibility
+lanes and put their results in the PR description. Run those lanes at every phase end. If Docker is
+absent or will not start, say so once in the next report and carry on with every other lane.
+
+### 11.3 Known baseline failures (inherited from PR #866 — do not fix them here)
+
+| lane | allowed failure |
+|---|---|
+| `python scripts/type_ratchet.py` | **exactly one**: `services/study_guides/verify.py::reportReturnType` (line 127, `Type "Item" is not assignable to return type "Block"`). Confirm before every commit that the ratchet reports that one error and nothing new. When a merge from the base fixes it, the exception ends. |
+| frontend `npm test` | the recorded flaky files listed in the PR description, and nothing else. A commit may not add a failure outside that list. |
+| `Security` workflow | `npm audit` on `ws` (GHSA-37g9-w4hg-h9qr), inherited from the base branch. |
+
+No other red check may be committed.
+
+### 11.4 Work without stopping at checkpoints
+
+Run the plan straight through. At the end of Phase 2, post the checkpoint report as a **PR comment**
+and go directly into Phase 3. Stop only for §11.6.
+
+### 11.5 Visual reference
+
+If `docs/design/quiz-v2-reference/` still holds only its README when Phase 3 starts, say so **once**
+("export the design files into `Sapling-quizv2/docs/design/quiz-v2-reference/`") and then build
+everything that does not need the visuals — api + types, the state machine, answer logic and keyboard
+handling for all 26 types, error states, handoffs, the route switch, journeys and their tests — from
+spec §10 and the §4 type descriptions. Check for the files after every step; when they arrive, commit
+them as `docs(quiz-v2): add the visual reference export`, then match every screen to them and add the
+visual specs.
+
+### 11.6 The only reasons to stop
+
+1. A learning-system change beyond spec §19.4.
+2. A spec-versus-code contradiction that the spec cannot settle.
+3. Deleting something the plan does not list.
+4. A credential or account this session does not have.
+
+Anything else that is unclear: pick the option most consistent with the spec, record it in spec §15 as
+**"decided by Claude Code, pending owner review"** in a `docs(quiz-v2)` commit, and continue.
+
+### 11.7 End of Phase 3
+
+Get every lane and CI green and fill in the PR body. Write `docs/design/quiz-v2-rollout.md` with the
+exact staging and live-eval commands, the 20-session staff checklist, the backfill and flag steps, and
+the Phase 4 kickoff prompt. Post a final PR comment summarising everything. **Do not mark the PR ready
+for review and do not merge** — both are the owner's.
