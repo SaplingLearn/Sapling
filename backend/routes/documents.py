@@ -328,6 +328,7 @@ async def upload_document_sync(
         )
         if response is not None:
             return response
+    if extracted_text is None:  # queued, and the queue handed it back
         extracted_text = await asyncio.to_thread(
             _extract_text_or_422, file_bytes, filename, content_type,
         )
@@ -367,7 +368,7 @@ async def upload_document_sync(
     except UploadSuperseded as lost:
         return _replay_response(lost.winner)
     except UploadNotSaved as e:
-        raise e.__cause__ or e  # the insert's own error, as before (a 500)
+        raise (e.__cause__ or e) from None  # the insert's own error, as before (a 500)
     except LLMBudgetExceeded:
         raise  # #119: the 429 itself, not "upload failed" (services/llm_budget.py)
     except (UsageLimitExceeded, UnexpectedModelBehavior) as e:
@@ -401,7 +402,7 @@ async def upload_document_sync(
         _graph_backstop, user_id=user_id, course_id=course_id,
         filename=filename, result=result, any_category=save.merge_failed,
     )
-    doc_id, full_row = save.doc_id, save.row or {}
+    doc_id, full_row = save.saved()
 
     # update_course_context aggregates an OFFERING's enrollments (#759: the
     # abstract course id matched none, so it only cleared the cache).

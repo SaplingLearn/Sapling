@@ -351,11 +351,11 @@ class DocumentSave:
     """
 
     user_id: str
-    offering_id: str | None
+    offering_id: str
     filename: str
     request_id: str | None
-    course_id: str | None
-    extracted_text: str | None
+    course_id: str
+    extracted_text: str
     #: Counted from the uploaded bytes, only when the row is about to be saved.
     page_count: Callable[[], int | None]
     doc_id: str | None = None
@@ -372,15 +372,14 @@ class DocumentSave:
         """Save the document, or raise: `UploadSuperseded` when another
         attempt of the request holds the key, `UploadNotSaved` otherwise."""
         self.result = result
-        text = self.extracted_text
         try:
             self.doc_id, self.row = await asyncio.to_thread(
                 _persist_document,
                 user_id=self.user_id, offering_id=self.offering_id,
                 filename=self.filename, result=result,
                 request_id=self.request_id, course_id=self.course_id,
-                char_count=len(text) if text is not None else None,
-                extracted_text=text, page_count=self.page_count(),
+                char_count=len(self.extracted_text),
+                extracted_text=self.extracted_text, page_count=self.page_count(),
             )
         except Exception as exc:
             winner = (
@@ -393,6 +392,12 @@ class DocumentSave:
                             self.filename, winner["id"])
                 raise UploadSuperseded(winner) from exc
             raise UploadNotSaved(self.filename) from exc
+
+    def saved(self) -> tuple[str, dict]:
+        """(document id, saved row) once the save has been made."""
+        if self.doc_id is None or self.row is None:
+            raise UploadNotSaved(self.filename)
+        return self.doc_id, self.row
 
     async def ensure_saved(self, result: DocumentProcessingResult) -> None:
         """Save now if the pipeline never asked (`process_document` under

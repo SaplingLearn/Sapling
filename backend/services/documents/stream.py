@@ -162,7 +162,7 @@ async def _pipeline_frames(save: DocumentSave, deps: SaplingDeps):
     ))
 
 
-async def _post_roll_frames(save: DocumentSave):
+async def _post_roll_frames(save: DocumentSave, final: DocumentProcessingResult):
     """What follows the `result` frame (#132 item 11): the side effects of a
     saved document, then `status:done` with its id. A post-result failure
     still ends in the terminal error:failed + status:done pair and NEVER a
@@ -172,7 +172,7 @@ async def _post_roll_frames(save: DocumentSave):
     # here, after the result as before; the same two outcomes apply.
     adopted = False
     try:
-        await save.ensure_saved(save.final)
+        await save.ensure_saved(final)
         doc_id = save.doc_id
     except UploadSuperseded as lost:
         doc_id, adopted = lost.winner["id"], True
@@ -202,12 +202,12 @@ async def _post_roll_frames(save: DocumentSave):
             await asyncio.to_thread(
                 _save_orchestrator_syllabus,
                 user_id=user_id, course_id=save.course_id,
-                filename=filename, result=save.final,
+                filename=filename, result=final,
             )
             await asyncio.to_thread(
                 _graph_backstop,
                 user_id=user_id, course_id=save.course_id,
-                filename=filename, result=save.final,
+                filename=filename, result=final,
                 any_category=save.merge_failed,
             )
             _spawn_post_roll(
@@ -376,8 +376,9 @@ async def upload_event_stream(
             yield frame
         return
 
-    if save.final is None:
+    final = save.final
+    if final is None:
         return  # the pipeline ended the stream with its own terminal pair
-    async with aclosing(_post_roll_frames(save)) as frames:
+    async with aclosing(_post_roll_frames(save, final)) as frames:
         async for frame in frames:
             yield frame
