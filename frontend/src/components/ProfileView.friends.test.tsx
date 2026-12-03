@@ -148,6 +148,25 @@ describe("AddFriendAction", () => {
     expect(screen.queryByTestId("profile-add-friend")).toBeNull();
   });
 
+  it("on 404 explains who can be sent a request instead of 'User not found'", async () => {
+    mockedFetchFriends.mockResolvedValue({ friends: [] });
+    mockedFetchFriendRequests.mockResolvedValue(emptyRequests());
+    // P1-04: the server answers anyone the sender can't already see exactly
+    // like a missing account, so the profile on screen would read as broken.
+    mockedSend.mockRejectedValue(
+      Object.assign(new Error('{"detail":"User not found"}'), { status: 404 }),
+    );
+
+    render(<AddFriendAction profileUserId="profileUser1" />);
+    fireEvent.click(await screen.findByTestId("profile-add-friend"));
+
+    await waitFor(() =>
+      expect(toastSpies.error).toHaveBeenCalledWith(
+        "You can only send friend requests to students at your school or people in your study rooms.",
+      ),
+    );
+  });
+
   // #764 ────────────────────────────────────────────────────────────────────
 
   it("offers Accept (not Add friend) when this profile already sent the viewer a request", async () => {

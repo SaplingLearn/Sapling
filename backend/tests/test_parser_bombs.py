@@ -27,7 +27,12 @@ from fastapi.testclient import TestClient
 from PIL import Image
 
 from services import image_safety, pdf_safety
-from services.archive_limits import MAX_ENTRIES, MAX_UNCOMPRESSED_BYTES, ArchiveTooLarge
+from services.archive_limits import (
+    MAX_ENTRIES,
+    MAX_PPTX_MARKUP,
+    MAX_UNCOMPRESSED_BYTES,
+    ArchiveTooLarge,
+)
 from services.extraction_backends import docling_backend, tesseract_backend
 from services.image_safety import ImageTooLarge
 from services.pdf_sandbox import PdfUnreadable, SandboxedPdf
@@ -490,7 +495,7 @@ def test_a_pptx_xml_bomb_is_refused_before_python_pptx():
             data = src.read(info)
             if info.filename == "ppt/slides/slide1.xml":
                 head, sep, tail = data.partition(b"</a:p>")
-                data = head + sep + b"<a:p/>" * 600_000 + tail
+                data = head + sep + b"<a:p/>" * (MAX_PPTX_MARKUP + 1_000) + tail
             z.writestr(info, data)
     with patch("pptx.Presentation", side_effect=AssertionError("parsed")):
         with pytest.raises(ArchiveTooLarge, match="too much markup"):

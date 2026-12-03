@@ -314,8 +314,11 @@ def _latest_match_course_chunks() -> str:
 def test_retrieval_refuses_a_chunk_whose_every_source_is_deleted():
     sql = _latest_match_course_chunks()
     assert "course_chunk_sources" in sql
-    assert re.search(r"JOIN documents d ON d\.id = s\.doc_id", sql)
+    # Since 20261203060408 the check lives in a SECURITY DEFINER helper (so it
+    # holds under db_user_scope=enforce), which names the schema.
+    assert re.search(r"JOIN (?:public\.)?documents d ON d\.id = s\.doc_id", sql)
     assert "d.deleted_at IS NULL" in sql
+    assert "app_auth.chunk_has_live_source(c.id)" in sql
     # …and keeps the #629 reader filter it replaced.
     assert "c.visibility = 'shared'" in sql
     assert "course_chunk_contributors k" in sql

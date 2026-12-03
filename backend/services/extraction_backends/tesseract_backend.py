@@ -4,7 +4,7 @@ from typing import List, Tuple
 
 from pypdf import PdfReader
 
-from services.archive_limits import check_office_xml
+from services.archive_limits import MAX_PPTX_MARKUP, check_office_xml
 from services.image_safety import open_image
 from services.pdf_sandbox import SandboxedPdf
 
@@ -112,7 +112,8 @@ def extract_text_from_docx_impl(file_bytes: bytes) -> str:
 def extract_text_from_pptx_impl(file_bytes: bytes) -> str:
     from pptx import Presentation
 
-    check_office_xml(file_bytes)  # a PPTX is a zip of XML, as above
+    # A PPTX is a zip of XML, as above; lxml needs less per tag than mammoth.
+    check_office_xml(file_bytes, max_markup=MAX_PPTX_MARKUP)
     prs = Presentation(io.BytesIO(file_bytes))
     chunks = []
     for slide in prs.slides:

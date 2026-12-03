@@ -77,6 +77,10 @@ def _check(zf: zipfile.ZipFile, max_uncompressed: int, max_entries: int) -> None
 #: ~1 KB per tag, so this bounds it near 0.5 GB and ~8 s. Real files are far
 #: under (counted in tests/test_parser_bombs.py's legit samples).
 MAX_XML_MARKUP = 500_000
+#: The same ~0.5 GB memory bound for a .pptx: python-pptx's lxml tree needs
+#: ~0.35 KB per tag, so a deck may carry ~2.8x mammoth's markup. With the
+#: docx figure, long real decks were refused (code review of #980).
+MAX_PPTX_MARKUP = 1_400_000
 #: Bytes a document's XML may inflate to across all its parts (text without
 #: markup is cheap per byte, but not free).
 MAX_XML_BYTES = 64 * 1024 * 1024
