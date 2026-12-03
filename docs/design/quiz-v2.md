@@ -1180,3 +1180,32 @@ UI and one-format generation are replaced; the learning modules it calls are reu
    drafting uses the same affordances to pick passages, and the ladder's H2 "point at the passage"
    picks the chunk whose affordance matches the item, not just the nearest embedding.
 
+### 19.3 What the learning system gives the quiz (new)
+
+1. **In-session adaptivity.** After each graded answer the session reads the concept's updated
+   `p_known` and the loop's band controller (`policy.band_verdict`) and swaps the next planned item for
+   an easier or harder spare on the same concept, keeping success inside `PRACTICE_TARGET_LO..HI`
+   (0.65–0.85): desirable difficulty, not a fixed list.
+2. **Hints that are real teaching.** Hint 1 = H1 focus question, hint 2 = H2 the cited passage
+   (deterministic content from the item's `source_json.chunk_ids`), hint 3 = H3 leading question, each
+   leak-checked. The quiz finally gets the ladder W7.5 deferred, without a loop session: a quiz-scoped
+   leak-checked hint endpoint (`POST /items/{id}/hint`) that calls `ladder.deterministic_content` and the
+   H1/H3 prompts with the item as context.
+3. **Prerequisite repair.** If the planner sees wheelspin signals (`policy.wheelspin`) or a wrong answer
+   whose propagation lands on a non-proficient prerequisite, the next item becomes a warm-up on that
+   prerequisite ("Warm-up: Mitosis") instead of another miss on the apex.
+4. **Personal context without leaking.** The learner brief (bounded, structured) gives the writer the
+   student's course, level, recent closes and open misconceptions; scenarios and cases are set in the
+   student's own course contexts.
+5. **Exam-aware retention.** Within 14 days of an exam the retention target rises to 0.95; Setup's
+   "Best for next exam" leans on due + exam-tagged concepts and past-exam blueprints (§6.8).
+6. **Tutor ↔ quiz loop closing.** The summary's next step is the loop's: a concept that went down opens
+   **Continue learning: {name}** in the Tutor, which starts on a worked example of an isomorph of the
+   missed item (A122 worked-example-first) and confronts the recorded misconception; the Tutor's close
+   offers **Quiz this concept** with the concept and the mistake pre-selected.
+7. **Multi-concept items.** When every component of a combination is proficient (`multi_concept.gate_open`),
+   `case` and `scenario` items may combine an apex with its prerequisites (A141, half-weight apex
+   observation): the quiz tests connected understanding, not isolated facts.
+8. **Interleaving.** Confusable partners (`learning/interleave.py::confusable_partners`, e.g. mitosis /
+   meiosis) are interleaved inside a session and preferred for `compare`, `sort` and `why`.
+
