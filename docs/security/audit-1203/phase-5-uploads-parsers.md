@@ -409,7 +409,7 @@ the process that serves everyone.
 
 ### Re-check on the deployed interpreter (CPython 3.13.18)
 
-Capture: `evidence/phase-5/recheck-py31318.txt`. Run 18:06 to 18:16 UTC in a
+Capture: `evidence/phase-5/recheck-py31318.txt`. Run 18:06 to 18:20 UTC in a
 `python:3.13-slim` container (CPython 3.13.18, the locked dependencies), at
 function level: the same functions the worker and the handler call, on the
 same files, each run in its own child. The range was down. The host was
@@ -421,18 +421,21 @@ box would give. `_flate` is how often the 3.13.11 loop was entered.
 |---|---|---|---|---|---|
 | AUD-P5-07 | `extract_text_from_file` | `hidden_markup_600k.docx`, 6 KB | 15.0 s, 709 MB | 0 | 12.1 s, 751 MB |
 | AUD-P5-07 | `extract_text_from_file` | `hidden_markup_1200k.docx`, 12 KB | 32.8 s, 1,241 MB | 0 | 25.2 s, 1,267 MB |
+| AUD-P5-07 | `extract_text_from_file` | `hidden_markup_2400k.docx`, 22 KB (one run) | 53.9 s, 2,301 MB | 0 | 46.5 s, 2,302 MB (capped child) |
 | control | `extract_text_from_file` | `markup_600k.docx` (usual part) | refused in 0.03 s, 190 MB | 0 | refused in 1.1 s |
 | AUD-P5-09 | `extract_text_from_pdf_native` | 1 MB / 4 MB of text operators | 1.3 s / 7.7 s, 254 MB | 0 | 0.9 s / 6.0 s |
 | AUD-P5-09 | `extract_text_from_pdf_native` | `text_ops_16mb_x1.pdf`, 57 KB | 106 s, 449 MB | 0 | 73.7 s |
 | AUD-P5-09 | `extract_text_from_file` | the same | 92 s, 460 MB | 0 | 75.7 s (worker job) |
+| AUD-P5-09 | `extract_text_from_file` | `text_ops_4mb_x50.pdf`, 15 KB, 50 pages on one stream (one run) | still running when killed at 200 s | n/a | still running at 90 s |
+| AUD-P5-09 | `extract_text_from_file` | `text_node_60mb.docx`, 62 KB (one run) | 84.5 s, 424 MB, 62.9 M characters returned | 0 | still running at 90 s |
 | AUD-P5-08 | `POST /api/extract/pdf`, real handler, ticker on the loop | `spin_text_4mb.pdf`, 15 KB | loop held 9.05 s (0.01 s for an ordinary PDF) | 0 | `/api/health` 6.7 s |
 | AUD-P5-10 | `extract_text_from_file` | `spin_path_2mb.pdf`, 7 KB | returns in 22.6 s (no OCR engine) | 1 | never |
 | AUD-P5-10 | `extract_text_from_file` | `path_ops_8mb.pdf`, 25 KB | refused at 66.7 s ("took too long to render") | 1 | never |
 
 Verdicts:
 
-- **AUD-P5-07 reproduces on 3.13.18**, same memory (709 MB and 1,241 MB
-  against 751 and 1,267), a little slower under load. Stays medium.
+- **AUD-P5-07 reproduces on 3.13.18**, same memory (709, 1,241 and 2,301 MB
+  against 751, 1,267 and 2,302), a little slower under load. Stays medium.
 - **AUD-P5-08 reproduces on 3.13.18**: the handler held the event loop for
   the whole parse, 9.05 s for a 15 KB file. Stays high: the stall is as long
   as the parse, and AUD-P5-09's 57 KB file is a minute and a half. What the

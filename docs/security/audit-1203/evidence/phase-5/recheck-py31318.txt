@@ -1,4 +1,4 @@
-Phase 5 re-check on the deployed interpreter. Sandbox sec-audit-1203, 2026-12-03 18:06-18:16 UTC, range DOWN.
+Phase 5 re-check on the deployed interpreter. Sandbox sec-audit-1203, 2026-12-03 18:06-18:20 UTC, range DOWN.
 Interpreter: CPython 3.13.18, zlib 1.3.1, in a `python:3.13-slim` container (name p5py318) with
 backend/requirements.lock installed hash-checked into /venv (pypdf 6.21.4), the repo mounted read-only.
 The lead's /home/daytona/py318 wrapper (same image) ran the test file. NOT /home/daytona/venv318: uv could
@@ -18,6 +18,7 @@ ok.docx                       900 B   0.02s                      186 MB  _flate 
 markup_600k.docx            6,171 B   0.03s                      190 MB  _flate 0  ArchiveTooLarge (over 500,000 tags)   <- control
 hidden_markup_600k.docx     6,485 B  14.98s (15.0/15.9/21.2)     709 MB  _flate 0  text 215 chars
 hidden_markup_1200k.docx   11,738 B  32.79s (33.5/34.0/32.8)   1,241 MB  _flate 0  text 215 chars
+hidden_markup_2400k.docx   22,230 B  53.90s (one run)          2,301 MB  _flate 0  text 215 chars
 hidden_billion_laughs.docx  1,321 B   3.21s                      198 MB  _flate 0  ExpatError (expat's amplification limit)
    3.13.11 on the range, through the worker: 600k 12.1 s / 751 MB; 1200k 25.2 s / 1,267 MB.
 
@@ -29,7 +30,10 @@ native spin_text_4mb.pdf    14,913 B    7.71s (8.1/7.7/9.6)      254 MB  _flate 
 upload spin_text_4mb.pdf    14,913 B    8.25s (12.0/10.9/8.2)    250 MB  _flate 0
 native text_ops_16mb_x1.pdf 57,635 B  106.28s (111.3/106.3; 2 runs) 449 MB _flate 0  11,564,835 chars
 upload text_ops_16mb_x1.pdf 57,635 B   91.80s (91.8/99.6; 2 runs)   460 MB _flate 0
-   3.13.11 on the range: 0.9 s / 6.0 s / 73.7 s for 1 / 4 / 16 MB; worker job 75.7 s for the 16 MB file.
+upload text_ops_4mb_x50.pdf 15,215 B  KILLED at 200 s (still running; one run; 50 pages sharing the 4 MB stream)
+upload text_node_60mb.docx  62,087 B   84.47s (one run)             424 MB _flate 0  text 62,914,776 chars
+   3.13.11 on the range: 0.9 s / 6.0 s / 73.7 s for 1 / 4 / 16 MB; worker job 75.7 s for the 16 MB file;
+   the x50 file and the text-node DOCX still running at the 90 s cap.
 
 == AUD-P5-08: POST /api/extract/pdf through the real handler (routes.extract.router in a one-route ASGI app,
    _enforce_ocr_limits stubbed, httpx ASGITransport), a 50 ms ticker task on the same event loop ==
