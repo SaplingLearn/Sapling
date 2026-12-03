@@ -6,6 +6,8 @@
 // sets a goal's concepts).
 import React, { useLayoutEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import { motion } from "framer-motion";
+import { useMotionPresets } from "@/lib/motion";
 import type { LoopGoal } from "@/lib/api";
 import type { GraphNode } from "@/lib/data";
 import { SidebarGlyph } from "../tutor/TutorIcons";
@@ -63,6 +65,7 @@ export function ChatHome({
   const prep = usePrepare(courseId, nodes);
   const [hour] = useState(() => new Date().getHours());
   const intents = intentsFor({ prepare: prep, ask: !!onAsk, startWith, dueCount, dueHref });
+  const m = useMotionPresets();
   const heading = useRef<HTMLHeadingElement>(null);
   useLayoutEffect(() => {
     if (waiting) return; // a hidden heading cannot take focus
@@ -78,8 +81,11 @@ export function ChatHome({
   return (
     // The greeting, the box and what sits under it are one block, centred in
     // the page's height (owner, 2026-12-01); taller than the page, it scrolls.
-    <div className="flex min-h-0 flex-1 flex-col overflow-y-auto" data-testid="chat-home" aria-busy={waiting || undefined}>
-      <div className={cn("my-auto flex flex-col py-10", waiting && "invisible")}>
+    // The block glides to its new place when what sits under the box changes
+    // height (a course with no artifacts, owner 2026-12-03): position only, so
+    // nothing in it is stretched, and not at all under reduced motion.
+    <motion.div layoutScroll className="flex min-h-0 flex-1 flex-col overflow-y-auto" data-testid="chat-home" aria-busy={waiting || undefined}>
+      <motion.div layout="position" transition={m.transition.base} className={cn("my-auto flex flex-col py-10", waiting && "invisible")}>
       <header className={cn("flex shrink-0 justify-center pb-1.5 text-center", TUTOR_GUTTER)}>
         <div className="flex w-full min-w-0 flex-col items-center">
           {onShowSide && <ShowSessions onClick={onShowSide} />}
@@ -101,7 +107,7 @@ export function ChatHome({
           {children}
         </div>
       </div>
-      </div>
-    </div>
+      </motion.div>
+    </motion.div>
   );
 }

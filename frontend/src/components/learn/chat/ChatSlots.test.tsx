@@ -185,6 +185,20 @@ describe("New session", () => {
     expect(screen.getByTestId("chat-home-recent-skeleton").querySelectorAll(":scope > div > div")).toHaveLength(3);
   });
 
+  it("never hides on a switch to an unseen course: the skeleton keeps the card that was on screen", async () => {
+    const props: React.ComponentProps<typeof HomeSlot> = {
+      courses: COURSES, onCourse: vi.fn(), dueCount: 0, dueHref: null, startWith: null,
+      busy: false, courseId: "cs", nodes: [], onStartGoal: vi.fn(), onStartWith: vi.fn(), onType: vi.fn(),
+    };
+    const { rerender } = render(<ToastProvider><HomeSlot {...props} /></ToastProvider>);
+    await screen.findByTestId("artifact-row-cards:Trees"); // the first load is over: one tile
+    api.getFlashcards.mockReturnValue(new Promise(() => {})); // the next course's reads are still out
+    rerender(<ToastProvider><HomeSlot {...props} courseId="ma" /></ToastProvider>);
+    expect(screen.getByTestId("chat-home")).not.toHaveAttribute("aria-busy");
+    expect(screen.getByTestId("chat-home").firstElementChild).not.toHaveTwStyle({ visibility: "hidden" });
+    expect(screen.getByTestId("chat-home-recent-skeleton").querySelectorAll(":scope > div > div")).toHaveLength(1);
+  });
+
   it("shows a seen course at once, its skeleton the shape its card had", () => {
     window.localStorage.setItem("sapling.tutor.recentShape", JSON.stringify({ user: "u1", by: { cs: "010" } }));
     api.getFlashcards.mockReturnValue(new Promise(() => {}));

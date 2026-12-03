@@ -6,8 +6,10 @@ import { KIND, leanKind, type Artifact } from "./model";
 // sits under a block that is centred in the page, so a card arriving after the
 // course's reads moved the greeting and the box up; the skeleton shown while
 // they load takes the remembered shape, and the page stays where it is. A
-// course this browser has not seen has no shape: the home waits for the reads
-// instead (HomeSlot), up to FIRST_LOAD_WAIT_MS, and then shows it all at once.
+// course this browser has not seen has no shape: on a first load the home
+// waits for the reads instead (HomeSlot), up to FIRST_LOAD_WAIT_MS, and then
+// shows it all at once; on a switch from another course the skeleton keeps the
+// shape already on screen, and the block glides to the new one (ChatHome).
 
 /** How many the home shows: one row of three (owner, 2026-12-03; two on a
  *  phone, where the row is two wide). The artifacts window lists the rest. */
@@ -33,7 +35,7 @@ export function shapeOf(artifacts: readonly Artifact[]): boolean[] {
 
 /** A shape as it is stored: a character per tile ("1": it has a kind line). */
 export const encodeShape = (shape: RecentShape): string => shape.map((k) => (k ? "1" : "0")).join("");
-const decode = (s: string): boolean[] => [...s].slice(0, RECENT_MAX).map((c) => c === "1");
+export const decodeShape = (s: string): boolean[] => [...s].slice(0, RECENT_MAX).map((c) => c === "1");
 
 type Stored = { user: string; by: Record<string, string> };
 
@@ -70,5 +72,5 @@ const subscribe = () => () => {};
  *  has not seen the course's card yet. */
 export function useRecentShape(userId: string | null | undefined, courseId: string | null): RecentShape | null {
   const held = useSyncExternalStore(subscribe, () => read(userId, courseId), () => null);
-  return held === null ? null : decode(held);
+  return held === null ? null : decodeShape(held);
 }

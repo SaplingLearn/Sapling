@@ -14,7 +14,7 @@ import { useShellAside } from "@/components/ShellAside";
 import { ArtifactWindow } from "./ArtifactWindow";
 import { Presence } from "../tutor/Presence";
 import { RecentArtifacts, RecentArtifactsSkeleton } from "./artifacts/RecentArtifacts";
-import { encodeShape, FIRST_LOAD_WAIT_MS, rememberRecentShape, shapeOf, UNSEEN_SHAPE, useRecentShape } from "./artifacts/recentShape";
+import { decodeShape, encodeShape, FIRST_LOAD_WAIT_MS, rememberRecentShape, shapeOf, UNSEEN_SHAPE, useRecentShape } from "./artifacts/recentShape";
 import { courseArtifactsOf, useCourseArtifacts } from "./artifacts/useCourseArtifacts";
 import { varietyFirst, type Artifact } from "./artifacts/model";
 import { sessionArtifacts, type SessionArtifactsInput } from "./artifacts/session";
@@ -44,20 +44,25 @@ export function HomeSlot({ courses, onCourse, ...props }: Omit<React.ComponentPr
   const recent = varietyFirst(artifacts, artifacts.length);
   // The card's skeleton takes the shape the card had last time, so the home
   // (centred in the page) does not move when the course's reads land.
-  // A course this browser has not seen has no shape to draw: the home waits
-  // for the reads (a second at most) and shows itself whole, once.
+  // A course this browser has not seen has no shape to draw. On a first load
+  // the home waits for the reads (a second at most) and shows itself whole,
+  // once. After that it never hides: a switch to an unseen course keeps the
+  // shape on screen as its skeleton, and ChatHome glides to the new one.
   const remembered = useRecentShape(userId, courseId);
   const loaded = !held.loading;
   const homeKey = `${userId ?? ""}|${courseId ?? ""}`;
   const [waitedFor, setWaitedFor] = useState<string | null>(null);
-  const unseen = remembered === null && !loaded;
+  const seen = encodeShape(shapeOf(recent));
+  /** The card this home last showed (encoded); null until its first reads land. */
+  const [lastSeen, setLastSeen] = useState<string | null>(null);
+  if (loaded && lastSeen !== seen) setLastSeen(seen);
+  const unseen = remembered === null && !loaded && lastSeen === null;
   useEffect(() => {
     if (!unseen) return;
     const t = window.setTimeout(() => setWaitedFor(homeKey), FIRST_LOAD_WAIT_MS);
     return () => window.clearTimeout(t);
   }, [unseen, homeKey]);
   const waiting = unseen && waitedFor !== homeKey;
-  const seen = encodeShape(shapeOf(recent));
   useEffect(() => {
     if (loaded) rememberRecentShape(userId, courseId, seen);
   }, [loaded, userId, courseId, seen]);
@@ -94,7 +99,7 @@ export function HomeSlot({ courses, onCourse, ...props }: Omit<React.ComponentPr
       } : null}>
       {loaded
         ? <RecentArtifacts artifacts={recent} onOpen={(a) => setOpenId(a.id)} />
-        : <RecentArtifactsSkeleton shape={remembered ?? UNSEEN_SHAPE} />}
+        : <RecentArtifactsSkeleton shape={remembered ?? (lastSeen === null ? UNSEEN_SHAPE : decodeShape(lastSeen))} />}
     </ChatHome>
     </>
   );
