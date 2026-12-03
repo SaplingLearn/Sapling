@@ -84,3 +84,33 @@ Phases 2 and 3 ship in **one PR** (`feat/quiz-v2`, many commits, flag off). Phas
 
 ---
 
+## 3. Data model
+
+All new tables are per-user study data: they go in `services/account_wipe.py` (wiped), in
+`services/account_bundle.py` (bundled), and under the purge rules (`tests/test_account_wipe.py`,
+`tests/test_account_purge.py` enforce this). RLS on, service-role writes only, like `quiz_attempts`.
+Free text (prompts, options, answers, feedback, transcripts) is **encrypted** with
+`services/encryption.py` (AAD = table + row id), same as `quiz_attempts.questions_json` today.
+
+### 3.1 `quiz_sessions`
+
+| column | type | notes |
+|---|---|---|
+| id | text pk | `qs_` + uuid |
+| user_id | text fk users | |
+| course_id | text fk courses | abstract course id (resolved via `services/academics`) |
+| entry | text | `hub_up_next` \| `builder` \| `study_guide` \| `tree` \| `quick_review` \| `files` \| `notes` \| `dashboard` |
+| status | text | `generating` → `ready` → `in_progress` → `retry` → `completed`; or `abandoned`, `failed` |
+| plan_json | jsonb 🔒 | concepts (ids, focus sections), length, preset, types, prereq warm-up, source mode |
+| length | text | `quick` (5) \| `standard` (12) \| `deep` (20) |
+| preset | text | `ai_next_exam` \| `exam_style` \| `learn` \| `concept` \| `calc` \| `recall` \| `custom` |
+| types | text[] | the enabled type keys (§4) |
+| stopwatch_on | bool | |
+| elapsed_ms | int | stopwatch total, client-reported, server-clamped (§9.5) |
+| budget_ms | int | Σ recommended time of the served items (§4 table) |
+| xp_delta | int | final, written at completion |
+| generation_json | jsonb | step statuses, counts, model ids, `request_id` (plaintext, no student text) |
+| created_at / started_at / completed_at / abandoned_at | timestamptz | |
+
+Index `(user_id, status, created_at desc)` for resume and history.
+
