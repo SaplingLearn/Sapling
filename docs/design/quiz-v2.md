@@ -1033,3 +1033,32 @@ are more than needed; the session average must be ≥ 0.6 or the planner relaxes
 `U` and its parts are stored on `quiz_items.generation_meta` for analytics and the "Why this question?"
 popover (§16.5).
 
+### 16.4 How the student's choices steer content
+
+- **Concepts and focus sections** are hard constraints: every item's primary concept is one of them
+  (prereq warm-ups excepted, labelled "Warm-up").
+- **Types** are hard constraints on the *set*: the planner never adds an unselected type. When a
+  selected type has no supporting material and is not "general ok", it is substituted by the closest
+  selected type and the preview lists it: "Label isn't available for these concepts, so we used
+  Sequence instead."
+- **Preset "Best for next exam"** reads past-exam blueprints (§6.8) and the syllabus to weight types
+  and topics the way the exam does; without them it falls back to Exam-style weights and says so.
+- **Practice from your files** forces `material` source and twin structure.
+- **Length** scales items, never lowers `U` thresholds.
+- **Learned preferences** (§6.3) only reorder within the selected set.
+
+### 16.5 Telling the student where a question came from
+
+Every item shows a source chip, and a "Why this question?" popover on the feedback card:
+
+- **From your materials** — "Lecture 7, slide 5" (opens the document at that locator). Shown when the
+  item was built from profiled library chunks.
+- **From your syllabus** — catalog/syllabus text only.
+- **General practice · AI-optimised** — no relevant library material; written from course-level
+  knowledge and checked by the verifier. Passages written this way say "Written for practice".
+- **Twin of …** — Practice from your files.
+- Popover: the concept, why it was chosen (weak / stale / on Midterm 2 / you missed this before), and
+  the source excerpt when there is one.
+
+---
+
