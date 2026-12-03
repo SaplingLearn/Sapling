@@ -3673,6 +3673,14 @@ _PKG06_SANCTIONED_IMPORTERS = frozenset(
         # (loop_state_store, policy.LoopState, session_close.store_close). The
         # app never imports it, which the app-load probe below still proves.
         "db/seed_local_artifacts.py",
+        # quiz v2 §19.4 Q4 (§13 A159): the quiz's hints ARE ladder rungs
+        # H1..H3, leak-checked before each is emitted. It reads
+        # learning.ladder for the rung intents and learning.leak for the
+        # check — the two PKG-06 names a hint cannot be written without —
+        # and runs no model and writes nothing. Serving its own hints
+        # instead would mean a second ladder with its own idea of what a
+        # hint may say.
+        "services/quiz_v2/hints.py",
     }
 )
 #: PKG-07: the loop wires the whole layer. Its handler bodies and their helpers

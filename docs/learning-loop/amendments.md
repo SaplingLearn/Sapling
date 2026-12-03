@@ -528,3 +528,13 @@ in §13:
   `RUNG_ASSISTED_MAX` — H4 and above show a solution, and a quiz item is a
   measurement. A withheld hint charges no help. Approved by owner
   (2026-12-03).
+- **A160**: the quiz's retry round serves ISOMORPHS generated with the main
+  batch — same concept, type and difficulty, a different hash, the least
+  familiar surface — and only gate-verified ones; a miss with no spare goes
+  to the review queue. A group member's isomorph gets a new scenario.
+  Approved by owner (2026-12-03).
+- **A161**: `learning/format_profile.py` — which quiz formats a student is
+  good at, from the journal's `surface_type`, over first unassisted
+  attempts only. Read by the learner brief and the quiz planner (which
+  nudges a weak format UP), never by the grader. Approved by owner
+  (2026-12-03).
