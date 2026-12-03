@@ -23,7 +23,7 @@ on it rather than checking afterwards).
 import json
 from collections.abc import AsyncIterator
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import StreamingResponse
 
 from services.auth_guard import require_self
@@ -66,13 +66,18 @@ async def get_config() -> dict:
 async def get_setup(
     user_id: str = Depends(self_user),
     course_id: str | None = None,
-    concepts: list[str] | None = None,
-    from_: str | None = None,
+    concepts: list[str] | None = Query(default=None),
+    from_: str | None = Query(default=None, alias="from"),
 ) -> dict:
     """What the Setup screen draws: concept tiles, suggestions, preset reasons.
 
     Read-only and generated from the learner model, so opening Setup and
     changing your mind costs nothing (spec §7).
+
+    `concepts` is `Query(...)` explicitly: a bare `list[str]` is read from
+    the BODY by FastAPI, and a GET has none — the route answered 422 to
+    every caller. `from` is spelled with an alias because `from` is a Python
+    keyword and the spec's query string is `?from=hub|guide|tree|…`.
     """
     return await wire.setup(
         user_id=user_id, course_id=course_id, concepts=concepts or [],
@@ -90,7 +95,7 @@ async def create_session(request: Request,
     lands. The stream always ends in `ready` or `error` — never silence,
     which would leave the spinner running forever.
     """
-    body = await request.json()
+    body = await _body(request)
     return StreamingResponse(
         _sse(wire.generate(user_id=user_id, body=body)),
         media_type="text/event-stream",
@@ -226,7 +231,7 @@ async def answer_item(item_id: str, request: Request,
     rather than failing, because a student who answered deserves a verdict
     (§5.4).
     """
-    body = await request.json()
+    body = await _body(request)
     return await wire.answer(item_id, user_id=user_id, body=body)
 
 
@@ -276,7 +281,7 @@ async def dialogue_turn(item_id: str, request: Request,
     The turns are not evidence — only the graded answer at the end is
     (invariant 2).
     """
-    body = await request.json()
+    body = await _body(request)
     return await wire.dialogue(item_id, user_id=user_id,
                                text=str(body.get("text") or ""))
 
@@ -305,7 +310,7 @@ async def create_source_set(request: Request,
     A blueprint agent reads each question into a row; generation then makes
     TWINS — same type and skill, new numbers and context (spec §6.8).
     """
-    body = await request.json()
+    body = await _body(request)
     return await wire.create_source_set(user_id=user_id, body=body)
 
 
@@ -318,11 +323,20 @@ async def get_source_set(set_id: str,
 
 
 async def _body(request: Request) -> dict:
-    """The JSON body, or {} when there is none.
+    """The JSON body, or {} when there is none or it will not parse.
 
-    Several of these endpoints are legitimately bodyless — Start with the
-    defaults, Skip from a keyboard shortcut — and a 422 for a missing body
-    on a button press would be a bug the student cannot work around.
+    EVERY body on this router goes through here, including the ones that
+    always have a body in practice. `await request.json()` raises
+    `JSONDecodeError` on an empty body, which is an unhandled exception and
+    a 500 — a client bug reported as a server fault, and one the integration
+    matrix caught on `answer` and `dialogue`.
+
+    `{}` instead lets the handler reach its own rule: an unknown item is a
+    404, an answer that is not a shape its type accepts is a 400 (§7). Both
+    are things the client can act on. Several endpoints are also
+    legitimately bodyless — Start with the defaults, Skip from a keyboard
+    shortcut — and a 422 on a button press would be a bug a student cannot
+    work around.
     """
     try:
         found = await request.json()

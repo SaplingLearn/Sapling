@@ -146,3 +146,59 @@ def test_config_carries_no_user_data_and_needs_no_id(client):
     assert r.status_code == 200
     body = r.json()
     assert len(body["types"]) == 26
+
+
+# ── a client bug is never a server fault ────────────────────────────────────
+
+
+@pytest.fixture
+def no_item(monkeypatch):
+    """No such item, so every route below reaches its own 404 rule."""
+    from services.quiz_v2 import store, wire
+
+    monkeypatch.setattr(store, "get_item", lambda *a, **k: None)
+    monkeypatch.setattr(wire, "_concept_needs", lambda *a, **k: [])
+    return store
+
+
+@pytest.mark.parametrize("path", [
+    "/api/quiz/v2/items/nope/answer",
+    "/api/quiz/v2/items/nope/dialogue",
+    "/api/quiz/v2/items/nope/hint",
+    "/api/quiz/v2/items/nope/report",
+])
+def test_a_post_with_no_body_is_not_a_500(client, no_item, path):
+    """`await request.json()` raises JSONDecodeError on an empty body, which
+    is an unhandled exception and a 500 — a client bug reported as a server
+    fault. Every body on this router goes through `_body`, so the handler
+    reaches its own rule instead: here, an item that does not exist."""
+    r = client.post(f"{path}?user_id={SELF}")
+    assert r.status_code == 404, r.text
+
+
+@pytest.mark.parametrize("path", [
+    "/api/quiz/v2/items/nope/answer",
+    "/api/quiz/v2/items/nope/dialogue",
+])
+def test_a_post_with_an_unparseable_body_is_not_a_500(client, no_item, path):
+    r = client.post(f"{path}?user_id={SELF}", content=b"{not json",
+                    headers={"Content-Type": "application/json"})
+    assert r.status_code == 404, r.text
+
+
+def test_setup_takes_its_concepts_from_the_query_string(client, no_item):
+    """A bare `list[str]` is read from the BODY by FastAPI, and a GET has
+    none — the route answered 422 to every caller that named a concept."""
+    r = client.get(
+        f"/api/quiz/v2/setup?user_id={SELF}&course_id=c1"
+        "&concepts=n1&concepts=n2"
+    )
+    assert r.status_code == 200, r.text
+
+
+def test_setup_reads_the_entry_point_as_from(client, no_item):
+    """Spec §7's query string is `?from=hub|guide|tree|…`; `from` is a
+    Python keyword, so the parameter needs the alias."""
+    r = client.get(f"/api/quiz/v2/setup?user_id={SELF}&from=hub")
+    assert r.status_code == 200
+    assert r.json()["entry"] == "hub"
