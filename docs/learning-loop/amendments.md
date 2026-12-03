@@ -523,3 +523,8 @@ in §13:
   and the matching are the loop's own, so no new threshold; text the
   student could not see is never in the haystack. Approved by owner
   (2026-12-03).
+- **A159**: quiz v2 serves ladder rungs H1-H3 as its hints, over
+  `learning/ladder.py`, leak-checked before each is emitted and capped at
+  `RUNG_ASSISTED_MAX` — H4 and above show a solution, and a quiz item is a
+  measurement. A withheld hint charges no help. Approved by owner
+  (2026-12-03).
