@@ -582,3 +582,64 @@ item per type (the 28 simulation questions are the fixtures), so Playwright jour
 Reuse `services/quiz/limits.py` (daily spend cap, `QUIZ_GENERATE_RATE_LIMIT`), counted per session.
 Grader calls have their own hourly limit (120/h) and fall back to "couldn't check" when exceeded.
 
+### 6.8 Practice from your files (twins)
+
+`POST /api/quiz/v2/source-sets` with document ids (exams, homework, study guides already in the
+library, or new uploads through the existing upload pipeline). A blueprint agent extracts each
+question → `{type, concept, points, skill, stem_summary}` (the "Blueprint" screen; student can
+untick items). Generation then makes **twins**: same type and skill, new numbers/organism/context,
+citing the original ("Twin of Midterm 1, Q4"). Twins are `source.kind = 'material'`.
+
+---
+
+## 7. Endpoints
+
+All under `/api/quiz/v2`, `require_self`, behind `quiz_v2` (404 when off, via `nav_feature_gate`
+exemptions like the other flagged routers). Errors use the #540 envelope
+`{error: {code, message, retryable}}`.
+
+| method | path | purpose |
+|---|---|---|
+| GET | `/config` | types (keys, names, groups, recommended ms, icons), presets, lengths |
+| GET | `/setup?course_id&concepts[]&from` | Setup screen data: concept tiles (tier, flags, %, sections), related suggestions, AI preset reasons |
+| POST | `/sessions` | create + generate (SSE) |
+| GET | `/sessions/{id}` | full session for render/resume (payloads, no keys for unanswered items) |
+| POST | `/sessions/{id}/start` | marks `in_progress`, sets `started_at`, stopwatch on/off |
+| POST | `/items/{id}/answer` | grade one attempt → verdict, credit, feedback, key reveal; commits this answer's evidence and returns the mastery change and XP delta |
+| POST | `/items/{id}/hint` | returns hint n (1..3); records event; idempotent per n |
+| POST | `/items/{id}/skip` | allowed after 3 hints (simulation rule); moves item to the end as `returning` |
+| POST | `/items/{id}/self-assess` | for `ungraded`: `{got_it: bool}` |
+| POST | `/items/{id}/dialogue` | one turn: `{text}` → `{reply}`; ≤ 6 turns |
+| POST | `/items/{id}/report` | "Report a problem": `{reason: wrong_key|unclear|off_topic|other, note?}`; item excluded from mastery |
+| POST | `/sessions/{id}/stopwatch` | `{elapsed_ms, per_item: {id: ms}, paused}` heartbeat every 15 s and on blur |
+| POST | `/sessions/{id}/retry` | computes the retry set (§9.3) → `{items, saved_to_quick_review}` |
+| POST | `/sessions/{id}/complete` | finalises: streak, completion achievements, summary payload (evidence and XP were already written per answer; claim-once) |
+| POST | `/sessions/{id}/abandon` | leave dialog "Leave" (progress kept, resumable 7 days) |
+| GET | `/resume?course_id` | the newest resumable session (Study hub "Resume quiz" card) |
+| GET | `/history` / `/history/{id}` | past sessions + per-item review |
+| POST | `/source-sets` / GET `/source-sets/{id}` | Practice from your files (§6.8) |
+
+Answer request (shared envelope):
+
+```jsonc
+POST /items/{id}/answer
+{ "round": "main|retry", "attempt": 1, "answer": { /* §4 per type */ },
+  "wager": "unsure|fairly|certain|null", "hints_used": 0, "time_ms": 41250, "dictated": false,
+  "client_request_id": "uuid" }
+→ 200 { "outcome": "correct|partial|wrong|ungraded", "credit": 0.5,
+        "feedback": {"verdict": "...", "explanation": "...", "parts": [...], "misconception": "..."},
+        "key": { /* revealed */ },
+        "mastery": {"moved": true, "unmoved_reason": null,
+                    "concepts": [{"concept_id": "…", "name": "Photosynthesis", "before": 0.52, "after": 0.638}]},
+        "xp": {"delta": 118, "total": 23410, "enabled": true},
+        "can_try_again": true }
+```
+
+Status codes: 400 malformed answer for the type (client bug, not a wrong answer); 404 not your item;
+409 already answered this `(round, attempt)` → returns the stored result with 200 instead when the
+`client_request_id` matches; 410 session abandoned/expired; 422 wager missing in the main round
+(simulation requires a wager before Check); 429 grader rate limit → `ungraded`; 503 never for grading
+(degrades to `ungraded`).
+
+---
+
