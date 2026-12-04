@@ -40,24 +40,25 @@ export interface NamePlace {
   avoid?: Avoid;
 }
 
-/** A disc a name keeps off (px). */
+/** A disc a name keeps off (px), and which side of it the name passes
+ *  (`up`: above, where its real name ends up; fixed for the whole slide,
+ *  so the name never jumps from one side to the other). */
 export interface Avoid {
   x: number;
   y: number;
   r: number;
+  up: boolean;
 }
 
-/** How far aside a name (its box: centre `cx`, `cy`, half sizes `hw`,
- *  `hh`) moves to clear `hub`'s disc, px: off the side its middle is on
- *  (for a name hung right of its point, right), as far as it overlaps,
- *  coming in smoothly as the name comes level with the disc (never a jump);
- *  none where it is clear. */
+/** How far up or down a name (its box: centre `cx`, `cy`, half sizes
+ *  `hw`, `hh`) moves to clear `hub`'s disc, px: to its side (`up`), as far
+ *  as it overlaps, coming in smoothly as the name comes over the disc
+ *  (never a jump); none where it is clear. */
 export function clearOf(cx: number, cy: number, hw: number, hh: number, hub: Avoid): number {
-  const right = cx >= hub.x;
-  const need = right ? hub.x + hub.r - (cx - hw) : cx + hw - (hub.x - hub.r);
+  const need = hub.up ? cy + hh - (hub.y - hub.r) : hub.y + hub.r - (cy - hh);
   if (need <= 0) return 0;
-  const level = Math.min(1, Math.max(0, (hub.r + hh - Math.abs(cy - hub.y)) / (hh + 8)));
-  return (right ? 1 : -1) * need * level * level * (3 - 2 * level);
+  const over = Math.min(1, Math.max(0, (hub.r + hw - Math.abs(cx - hub.x)) / (hw + 8)));
+  return (hub.up ? -1 : 1) * need * over * over * (3 - 2 * over);
 }
 
 interface Name {
@@ -139,9 +140,9 @@ export function nameLayer(labels: readonly (HTMLElement | null)[], named: readon
     // Off its hub's disc on the way (never at either end).
     if (seat && p.avoid && n.w) {
       const k = smoothStep(0, 0.12, hand.flat) * (1 - smoothStep(0.88, 1, hand.flat));
-      const dx = k * clearOf(box.x, box.y, box.hw, box.hh, p.avoid);
-      to.x += dx;
-      box.x += dx;
+      const dy = k * clearOf(box.x, box.y, box.hw, box.hh, p.avoid);
+      to.y += dy;
+      box.y += dy;
     }
     if (n.hub) hubBoxes.set(n.course, box);
     // Passing over its course's code on the way, it gives way (smoothly).

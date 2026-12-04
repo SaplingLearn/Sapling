@@ -22,10 +22,11 @@ export const STEPS = [
 
 export type StepKey = (typeof STEPS)[number]['key'];
 
-/* Upload: the file dragged over the drop area, then dropped; its row lands
-   in the list, queued. */
-export const DRAG_AT = 200;
-export const DROP_AT = 760;
+/* Upload: the file is dragged in over the drop area, which holds its "Drop
+   to add files" state while the file sits over it; then it is dropped and
+   its row lands in the list, queued. */
+export const DRAG_AT = 150;
+export const DROP_AT = 1100;
 
 export function uploadAt(t: number): { dragging: boolean; dropped: boolean } {
   return { dragging: t >= DRAG_AT && t < DROP_AT, dropped: t >= DROP_AT };
@@ -63,9 +64,9 @@ export function rowAt(t: number): RowState {
  *  after its row lands, the read a beat after done, the map once its
  *  spokes are in. */
 export const STEP_MS: Record<StepKey, number> = {
-  upload: DROP_AT + 520,
-  read: DONE_AT + 260,
-  map: 1100,
+  upload: DROP_AT + 420,
+  read: DONE_AT + 160,
+  map: 960,
 };
 
 /** The moments each step's picture changes. */

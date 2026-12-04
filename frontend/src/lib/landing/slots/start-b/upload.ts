@@ -5,12 +5,13 @@
  * (components/graph/KnowledgeGraph). Fixture data, never a real account.
  *
  * Honest by construction (backend paths from the repo root):
- *   - every progress line is one the row really shows: the modal's own
- *     first line (DocumentUploadModal startUpload), then the stream's
- *     (backend/services/documents/stream.py:65, services/
- *     document_pipeline.py:50-67), in its order; the replay leaves out the
- *     last two ("Merged 7 concept(s).", "Processing complete."), as a row
- *     does when the stream outruns a paint;
+ *   - this is a shortened replay: the row shows four of the lines the
+ *     backend's stream really sends, in its order
+ *     (backend/services/documents/stream.py:64-67, services/
+ *     document_pipeline.py:50-67), each held long enough to read; the
+ *     real row also shows "Starting upload…", "Classifying document...",
+ *     "Extracted 7 concept(s).", "Merged 7 concept(s)." and "Processing
+ *     complete.";
  *   - the concepts arrive importance first (agents/concept_extraction.py:47)
  *     and the row shows the first four;
  *   - an upload merges concept NODES only, at mastery 0 (agents/tools/
@@ -28,7 +29,8 @@ import { SAMPLE_GRAPH } from '@/lib/landing/sampleCourse';
 export const START_COURSE = { course_id: 'sample-ma242', course_code: 'MA 242', course_name: 'Linear Algebra' } as const;
 
 export interface StartFile {
-  /** As the student's own file is named. */
+  /** As the student's own file is named (short: the row's Course select
+   *  already says MA 242, and a phone's row has room for no more). */
   name: string;
   /** Bytes. */
   size: number;
@@ -45,17 +47,14 @@ export interface StartFile {
 }
 
 export const START_FILE: StartFile = {
-  name: 'MA 242 syllabus.pdf',
+  name: 'Syllabus.pdf',
   size: 412_000,
   category: 'syllabus',
   progress: [
-    ['Starting upload…', 220],
-    ['Document received. Processing...', 300],
-    ['Classifying document...', 300],
-    ['Classified as syllabus.', 280],
-    ['Extracting summary, concepts and syllabus in parallel...', 560],
-    ['Extracted 7 concept(s).', 280],
-    ['Merging concepts into the course graph...', 300],
+    ['Document received. Processing...', 560],
+    ['Classified as syllabus.', 560],
+    ['Extracting summary, concepts and syllabus in parallel...', 640],
+    ['Merging concepts into the course graph...', 560],
   ],
   summary: 'Linear Algebra over fourteen weeks, from vectors to diagonalization, with two exams and a final.',
   concepts: ['Vectors', 'Matrices', 'Eigenvalues', 'Determinants', 'Vector spaces', 'Orthogonality', 'Diagonalization'],

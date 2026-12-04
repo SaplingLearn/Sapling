@@ -166,6 +166,7 @@ export function mountConstellation(
     shared.uFlat.value = hand ? hand.flat : 0;
     shared.uFiller.value = hand ? hand.fillers : 1;
     aim(hand ? hand.ambient : 1);
+    shared.uHubReach.value = page.hubReach();
     renderIn(renderer, scene, camera, hand?.clip, height);
     page.draw();
   };

@@ -96,7 +96,7 @@ export function Rule({ active, from, keyed, onPick, baseId, className }: RulePro
           aria-hidden
           className={cn(
             'pointer-events-none absolute inset-x-0 top-[calc(2.5rem_-_1px)] h-0.5 origin-left bg-moss-200',
-            '[transition:transform_calc(var(--dur-slow)_*_3)_var(--ease-out)] motion-reduce:scale-x-100 motion-reduce:transition-none',
+            '[transition:scale_calc(var(--dur-slow)_*_3)_var(--ease-out)] motion-reduce:scale-x-100 motion-reduce:transition-none',
             drawn ? 'scale-x-100' : 'scale-x-0',
           )}
         >

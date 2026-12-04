@@ -22,21 +22,22 @@
 export const ARMED =
   'data-[appear=armed]:[&_[data-testid=graph-node]:not([data-node-id^="subject"])]:!opacity-0 data-[appear=armed]:[&_[data-testid=graph-node]:not([data-node-id^="subject"])_[data-testid=graph-node-circle]]:scale-[0.6] data-[appear=armed]:[&_[data-testid=graph-edge]]:opacity-0';
 
-/** How each part arrives. */
+/** How each part arrives (token durations: a concept's fade --dur-slow,
+ *  its growth --dur-slower; the spokes after the wave). */
 export const ARRIVAL =
-  '[&_[data-testid=graph-node]]:![transition:opacity_460ms_var(--ease-out)_var(--d,0ms)] [&_[data-testid=graph-node-circle]]:[transform-box:fill-box] [&_[data-testid=graph-node-circle]]:origin-center [&_[data-testid=graph-node-circle]]:[transition:scale_560ms_var(--ease-out)_var(--d,0ms)] [&_[data-testid=graph-edge]]:![transition:opacity_480ms_var(--ease-out)_520ms]';
+  '[&_[data-testid=graph-node]]:![transition:opacity_var(--dur-slow)_var(--ease-out)_var(--d,0ms)] [&_[data-testid=graph-node-circle]]:[transform-box:fill-box] [&_[data-testid=graph-node-circle]]:origin-center [&_[data-testid=graph-node-circle]]:[transition:scale_var(--dur-slower)_var(--ease-out)_var(--d,0ms)] [&_[data-testid=graph-edge]]:![transition:opacity_var(--dur-slow)_var(--ease-out)_var(--dur-slow)]';
 
 /** The concepts' delays, after the hub (child 1): 0, then 110, 95, 85, 75,
  *  65 and 60 ms apart. */
 export const WAVE =
   '[&_[data-testid=graph-node]:nth-child(3)]:[--d:110ms] [&_[data-testid=graph-node]:nth-child(4)]:[--d:205ms] [&_[data-testid=graph-node]:nth-child(5)]:[--d:290ms] [&_[data-testid=graph-node]:nth-child(6)]:[--d:365ms] [&_[data-testid=graph-node]:nth-child(7)]:[--d:430ms] [&_[data-testid=graph-node]:nth-child(8)]:[--d:490ms]';
 
-/** The hub anchors the course without leading it: its mark at 72% about
- *  its centre and toned back (the loop's map takes it to half; here the
- *  course is the subject), its name raised to meet it. There from the
- *  start: the course is, before any file. */
-export const HUB =
-  '[&_[data-node-id^="subject"]_[data-testid=graph-node-circle]]:scale-[0.72] [&_[data-node-id^="subject"]_[data-testid=graph-node-circle]]:opacity-75 [&_[data-node-id^="subject"]_text]:-translate-y-2.5';
+/** Read as the payoff, not a sketch. The app fades a legible graph's names
+ *  with its zoom (about 0.5 at the zoom a frame this size settles on, under
+ *  AA): here every name is drawn whole, in the app's own label colour. Its
+ *  dotted spokes are drawn at a weight the eye can follow. */
+export const LEGIBLE =
+  '[&_[data-testid=graph-node]_text]:opacity-100 [&_[data-testid=graph-edge]]:[stroke-opacity:0.55]';
 
 /** Under reduced motion the map is simply there. */
 export const STILL =

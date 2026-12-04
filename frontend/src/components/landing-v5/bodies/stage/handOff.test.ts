@@ -191,18 +191,18 @@ describe('the frame hand-off', () => {
     expect(bowAt({ x: 80, y: 0 }, { x: 0, y: 80 }, clear, 0.5)).toEqual({ x: 0, y: 0 });
   });
 
-  it('uncovers the rail as one sequence in reading order, each block once the card has passed its left edge', () => {
-    // Eleven blocks hung from the column's left edge (100), one indented; the card lands at 566.
-    const lefts = [100, 100, 100, 100, 140, 100, 100, 100, 100, 100, 100];
-    const gates = railGates(lefts, 566);
-    expect(handOffAt(gates[0]).left * 566).toBeGreaterThanOrEqual(100 + RAIL_CLEAR);
-    expect(handOffAt(gates[0] - 0.004).left * 566).toBeLessThan(100 + RAIL_CLEAR);
-    // Long before the card has left the column (no empty column).
-    expect(gates[0]).toBeLessThan(0.14);
-    for (let i = 0; i < lefts.length; i++) {
+  it('uncovers the rail as one sequence in reading order, each block once the card is wholly past it', () => {
+    // Words ending at: the label, the heading, the chip, the steps (one longer); the card lands at 566.
+    const rights = [265, 480, 318, 500, 520, 500, 500, 500, 500, 500, 500];
+    const gates = railGates(rights, 566);
+    expect(handOffAt(gates[0]).left * 566).toBeGreaterThanOrEqual(265 + RAIL_CLEAR);
+    expect(handOffAt(gates[0] - 0.004).left * 566).toBeLessThan(265 + RAIL_CLEAR);
+    // The label comes in while the card is still well on its way (no long-empty column).
+    expect(gates[0]).toBeLessThan(0.18);
+    for (let i = 0; i < rights.length; i++) {
       expect(railShown(gates[i] - 0.001, gates[i])).toBe(0);
       if (i) expect(gates[i] - gates[i - 1]).toBeGreaterThanOrEqual(RAIL_STEP - 1e-9);
-      expect(handOffAt(gates[i]).left * 566).toBeGreaterThanOrEqual(lefts[i] + RAIL_CLEAR);
+      expect(handOffAt(gates[i]).left * 566).toBeGreaterThanOrEqual(rights[i] + RAIL_CLEAR);
       // Every block is in by the landing.
       expect(railShown(MOVE[1], gates[i])).toBe(1);
     }

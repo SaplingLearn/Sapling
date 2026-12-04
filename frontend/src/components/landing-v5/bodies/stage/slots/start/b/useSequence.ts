@@ -8,8 +8,9 @@
  * plays waits for it; a step seen while an earlier one has never been seen
  * (scrolled past, or a jump) finishes that one at once, so nothing waits on
  * a step no one sees. Each step ends by itself after its STEP_MS. Replay
- * starts over from the steps in view. Under reduced motion every step is at
- * its end from the start.
+ * starts over from the steps in view; so does a reader who leaves the
+ * section (every frame far) and comes back (rewind). Under reduced motion
+ * every step is at its end from the start.
  *
  * `useStepTime` is a step's clock: the time since its step began, woken only
  * at the moments its picture changes (timeline EVENTS).
@@ -30,6 +31,7 @@ type Action =
   | { type: 'see'; step: number; now: number }
   | { type: 'finish'; step: number; now: number }
   | { type: 'replay' }
+  | { type: 'rewind' }
   | { type: 'end' };
 
 const COUNT = STEPS.length;
@@ -67,6 +69,8 @@ export function sequence(state: SequenceState, action: Action): SequenceState {
       return state.phases.every((p) => p === 'done') ? state : { ...state, phases: Array(COUNT).fill('done') };
     case 'replay':
       return freshSequence(state.run + 1);
+    case 'rewind':
+      return state.phases.every((p) => p === 'idle') ? state : freshSequence(state.run + 1);
     case 'finish':
       return finish(state, action.step, action.now);
     case 'see':
@@ -95,7 +99,8 @@ export function useSequence() {
 
   const onSee = useCallback((step: number) => dispatch({ type: 'see', step, now: performance.now() }), []);
   const replay = useCallback(() => dispatch({ type: 'replay' }), []);
-  return { ...state, see: onSee, replay, reduced };
+  const rewind = useCallback(() => dispatch({ type: 'rewind' }), []);
+  return { ...state, see: onSee, replay, rewind, reduced };
 }
 
 /** A step's time (timeline `timeIn`), woken at each of `events`. */

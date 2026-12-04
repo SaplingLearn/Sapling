@@ -453,12 +453,12 @@ export function UploadModalFooter({ count, uploading, allFinished, canStart, onC
   onDone: () => void;
 }) {
   return (
-    <div className="flex justify-between items-center py-3 px-5 border-t border-t-border">
-      <div className="text-sm text-text-muted">
+    <div className="flex justify-between items-center gap-3 py-3 px-5 max-sm:px-4 border-t border-t-border">
+      <div className="min-w-0 text-sm leading-[1.35] text-text-muted">
         {count} file{count === 1 ? "" : "s"} queued
         {uploading > 0 && ` · ${uploading} uploading`}
       </div>
-      <div className="flex gap-2">
+      <div className="flex shrink-0 gap-2 [&>.btn]:whitespace-nowrap">
         <button data-testid="upload-modal-cancel" className="btn btn--ghost btn--sm" onClick={onCancel}>Cancel</button>
         {allFinished ? (
           <button data-testid="upload-modal-done" className="btn btn--sm btn--primary" onClick={onDone}>Done</button>

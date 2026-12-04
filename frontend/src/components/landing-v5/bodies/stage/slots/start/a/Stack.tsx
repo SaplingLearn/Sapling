@@ -66,7 +66,7 @@ export function Stack({ active, onPick, baseId, className }: StackProps) {
               <span aria-hidden className="absolute -bottom-5 left-[calc(0.5rem_-_1px)] top-5 w-0.5 bg-moss-200">
                 <span
                   className={cn(
-                    'block h-full origin-top bg-brand-forest [transition:transform_var(--dur)_var(--ease-out)] motion-reduce:transition-none',
+                    'block h-full origin-top bg-brand-forest [transition:scale_var(--dur)_var(--ease-out)] motion-reduce:transition-none',
                     i < active && !closed ? 'scale-y-100' : 'scale-y-0',
                   )}
                 />

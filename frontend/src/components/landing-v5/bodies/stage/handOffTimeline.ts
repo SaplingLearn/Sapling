@@ -89,13 +89,12 @@ export const landingBox = (frame: Rect, foot?: number, border = 1): Rect => ({
 });
 
 /** The rail's blocks come in as one sequence, in reading order, each over
- *  RAIL_SPAN once the card's left edge has passed its own left edge by
- *  RAIL_CLEAR px (the card is solid and over the rail, so a block may come
- *  in while its end is still under the card), and never sooner than
- *  RAIL_STEP after the block before it. */
+ *  RAIL_SPAN once the card's left edge has passed its words' right edge by
+ *  RAIL_CLEAR px (wholly clear: never a block cut by the card's edge), and
+ *  never sooner than RAIL_STEP after the block before it. */
 export const RAIL_STEP = 0.022;
 export const RAIL_SPAN = 0.08;
-export const RAIL_CLEAR = 40;
+export const RAIL_CLEAR = 8;
 export const railShown = (h: number, gate: number) => smooth(gate, gate + RAIL_SPAN, h);
 
 /** The first `h` at which the card's left edge (landing at `landLeft`) is
@@ -105,10 +104,10 @@ export function edgePasses(x: number, landLeft: number): number {
   return LEFT[1];
 }
 
-/** Each block's gate (`lefts`: their left edges, in reading order). */
-export function railGates(lefts: readonly number[], landLeft: number): number[] {
+/** Each block's gate (`rights`: their words' right edges, in reading order). */
+export function railGates(rights: readonly number[], landLeft: number): number[] {
   const gates: number[] = [];
-  lefts.forEach((left, i) => gates.push(Math.max(edgePasses(left + RAIL_CLEAR, landLeft), i ? gates[i - 1] + RAIL_STEP : 0)));
+  rights.forEach((right, i) => gates.push(Math.max(edgePasses(right + RAIL_CLEAR, landLeft), i ? gates[i - 1] + RAIL_STEP : 0)));
   return gates;
 }
 

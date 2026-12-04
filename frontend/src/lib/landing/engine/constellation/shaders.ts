@@ -34,6 +34,9 @@ const SHARED = /* glsl */ `
   uniform float uGroup;
   uniform float uFiller;
   uniform vec3 uSeatMap;
+  // How far the hubs reach now, px: their disc, or the act's ring round it
+  // while it is still drawn (scenePage hubReach).
+  uniform float uHubReach;
   float ease(float t) { return t * t * (3.0 - 2.0 * t); }
   float ramp(float value, float offset, float span) { return ease(clamp((value - offset) / span, 0.0, 1.0)); }
   // From a stranger's place to its place in the course, with a slow bob.
@@ -68,7 +71,9 @@ const SHARED = /* glsl */ `
     if (d >= clear * 0.5) n = c / d;
     return n * ((clear - dot(c, n)) / (4.0 * t * (1.0 - t)) * 4.0 * f * (1.0 - f));
   }
-  // How far this point has slid onto its seat (handOff.ts slidOf).
+  // How far this point has slid onto its seat (handOff.ts slidOf); a hub
+  // (its seat its hub's) first, the others after it, by their seeds.
+  float order(vec3 seat, vec3 hubSeat, float seed) { return seed * step(0.5, distance(seat.xy, hubSeat.xy)); }
   float slid(float seed) { return ease(clamp((uFlat - ${STAGGER.toFixed(2)} * seed) / ${(1 - STAGGER).toFixed(2)}, 0.0, 1.0)); }
   vec4 handed(vec4 clip, vec3 seat, vec3 hub, vec3 hubSeat, vec2 turn, float seed) {
     vec2 px = fitted(clip);
@@ -78,8 +83,8 @@ const SHARED = /* glsl */ `
     float a = turn.x * g;
     vec2 d = mat2(cos(a), sin(a), -sin(a), cos(a)) * (px - hubPx) * mix(1.0, turn.y * uSeatMap.x / uFit.x, g);
     px = mix(hubPx, seated(hubSeat), g) + d;
-    float f = step(0.0, seat.z) * slid(seed);
-    vec2 off = hasHub * step(0.0, seat.z) * bow(d, seated(seat) - seated(hubSeat), hubSeat.z + ${HUB_CLEAR.toFixed(1)}, f);
+    float f = step(0.0, seat.z) * slid(order(seat, hubSeat, seed));
+    vec2 off = hasHub * step(0.0, seat.z) * bow(d, seated(seat) - seated(hubSeat), max(hubSeat.z, uHubReach) + ${HUB_CLEAR.toFixed(1)}, f);
     px = mix(px, seated(seat), f) + off;
     clip.xy = vec2(px.x / uView.x * 2.0 - 1.0, 1.0 - px.y / uView.y * 2.0) * clip.w;
     return clip;
@@ -124,7 +129,7 @@ export const STAR_VERTEX = /* glsl */ `
     float shown = ramp(uAppear, aSeed * 0.6, 0.4);
     float gathered = ramp(uGather, aSeed * 0.35, 0.65);
     float coloured = ramp(uColor, aWave * 0.55, 0.45);
-    float seated = step(0.0, aSeat.z) * slid(aSeed);
+    float seated = step(0.0, aSeat.z) * slid(order(aSeat, aHubSeat, aSeed));
     vColor = mix(uNeutral, aColor, coloured);
     // A stranger is a small point; it comes up to its size as it finds its
     // course. A named concept's sprite is larger than its disc: the ring's

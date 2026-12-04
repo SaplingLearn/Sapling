@@ -6,7 +6,7 @@
  */
 import { cn } from '@/lib/cn';
 
-const MOVE = '[transition:opacity_var(--dur)_var(--ease-out),transform_var(--dur)_var(--ease-out)] motion-reduce:transition-none';
+const MOVE = '[transition:opacity_var(--dur)_var(--ease-out),scale_var(--dur)_var(--ease-out)] motion-reduce:transition-none';
 
 export function Mark({ filled, current, delay = 0, className }: { filled: boolean; current: boolean; delay?: number; className?: string }) {
   const wait = { transitionDelay: `${delay}ms` };

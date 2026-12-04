@@ -242,7 +242,7 @@ export function meshes(palette: ConstellationPalette, turn: THREE.Group) {
   const shared = {
     uGather: { value: 0 }, uTime: { value: 0 }, uColor: { value: 0 }, uBob: { value: 1 },
     uView: { value: new THREE.Vector2(1, 1) }, uFit: { value: new THREE.Vector3(1, 0, 0) }, uFlat: { value: 0 }, uFiller: { value: 1 },
-    uGroup: { value: 0 }, uSeatMap: { value: new THREE.Vector3(1, 0, 0) },
+    uGroup: { value: 0 }, uSeatMap: { value: new THREE.Vector3(1, 0, 0) }, uHubReach: { value: 0 },
   };
   const starMat = new THREE.ShaderMaterial({
     uniforms: { ...shared, uAppear: { value: 0 }, uPixels: { value: 1 }, uDpr: { value: 1 }, uNeutral: { value: new THREE.Vector3(...screenRgb(NEUTRAL)) } },

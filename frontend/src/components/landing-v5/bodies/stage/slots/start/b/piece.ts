@@ -19,6 +19,8 @@ export interface PieceProps {
   run: number;
   /** The frame is half in view (and the piece ready to play). */
   onSee: () => void;
+  /** Where the frame stands, each time that changes. */
+  onStage: (stage: StageState) => void;
 }
 
 /** Children share one cell, so the cell is as tall as the tallest (and
@@ -32,8 +34,9 @@ export const BODY_PAD = 'p-4 sm:p-5';
 
 /** Tells the sequence when the frame is half in view and `ready`, and again
  *  whenever the step is back at rest (a replay) while still in view. */
-export function useSeeWhenVisible({ stage, phase, run, onSee }: PieceProps, ready = true) {
+export function useSeeWhenVisible({ stage, phase, run, onSee, onStage }: PieceProps, ready = true) {
   useEffect(() => {
     if (stage === 'visible' && ready && phase === 'idle') onSee();
   }, [stage, ready, phase, run, onSee]);
+  useEffect(() => onStage(stage), [stage, onStage]);
 }

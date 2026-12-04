@@ -10,7 +10,8 @@
  * Exam 2's study queue, Eigenvalues, and what it rests on), beside Recent
  * Activity (study/RecentActivity: the latest quizzes, each with the mastery
  * it moved). A picture: nothing in it opens, so the exam tabs' "+" (add an
- * exam) is left out. On a phone, no Up Next: the band, then the quizzes.
+ * exam) is left out. On a phone, no Up Next and no deadlines bell: the
+ * exams, the band, then the quizzes.
  */
 import { ExamTabs } from '@/components/study/ExamTabs';
 import { FocusCard } from '@/components/study/FocusCard';
@@ -36,7 +37,8 @@ export function HubStop({ compact }: { compact: boolean }) {
         'flex h-full flex-col font-sans text-md leading-[1.45] text-text',
         // The exams' "+" (add an exam): a picture adds nothing.
         '[&_button[aria-label^="Add"]]:hidden',
-        compact ? 'gap-2 p-4 sm:p-6' : 'gap-3 px-[clamp(24px,_3vw,_48px)] pt-5',
+        // On a phone, the bell too, so the three exams fit at 320 px.
+        compact ? 'gap-2 p-4 sm:p-6 [&_button[aria-label^="Upcoming"]]:hidden' : 'gap-3 px-[clamp(24px,_3vw,_48px)] pt-5',
       )}
     >
       <ExamTabs

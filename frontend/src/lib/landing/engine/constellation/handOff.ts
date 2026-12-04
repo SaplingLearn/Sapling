@@ -150,9 +150,10 @@ export const STAGGER = 0.4;
  *  has `flat` of the way. The shaders do the same (shaders.ts `slid`). */
 export const slidOf = (flat: number, seed: number) => ease(Math.min(1, Math.max(0, (flat - STAGGER * seed) / (1 - STAGGER))));
 
-/** How far past its hub's disc a point sliding by it keeps (px): room
- *  for a name hung beside or under the point. */
-export const HUB_CLEAR = 18;
+/** How far past its hub's disc (or the act's ring round it, while drawn)
+ *  a point sliding by it keeps (px): room for the point's own ring and a
+ *  name hung beside or under it. */
+export const HUB_CLEAR = 26;
 
 /** The sideways step that keeps a point sliding from `a` to `b` (each from
  *  its course's hub, as the hub stands at that end of the slide) at least

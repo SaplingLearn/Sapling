@@ -85,6 +85,20 @@ describe('how it starts (b): the order', () => {
     expect(again.run).toBe(done.run + 1);
   });
 
+  it('rewinds once the reader has left, unless nothing has played', () => {
+    const fresh = freshSequence();
+    expect(sequence(fresh, { type: 'rewind' })).toBe(fresh);
+    const played = see(fresh, 0);
+    const back = sequence(played, { type: 'rewind' });
+    expect(back.phases).toEqual(['idle', 'idle', 'idle']);
+    expect(back.run).toBe(played.run + 1);
+  });
+
+  it('holds each progress line long enough to read', () => {
+    const gaps = EVENTS.read.slice(1).map((t, i) => t - EVENTS.read[i]);
+    expect(Math.min(...gaps)).toBeGreaterThanOrEqual(550);
+  });
+
   it('shows every finished state at once under reduced motion', () => {
     expect(sequence(freshSequence(), { type: 'end' }).phases).toEqual(['done', 'done', 'done']);
   });

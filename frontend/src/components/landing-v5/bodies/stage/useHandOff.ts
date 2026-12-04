@@ -23,7 +23,9 @@
  * Every move is a smoothstep, still where it starts and lands:
  *
  *   h            what moves
- *   0    → 0.08  the scene's own motion stops; the act's ticks and foot fade
+ *   0    → 0.08  the scene's own motion stops; the act's ticks and foot fade;
+ *                at 0.01, before anything moves, the names take the real
+ *                graph's face (a cut: FACE_AT)
  *   0.02 → 0.58  THE MOVE: the card's clip from the window to the frame's
  *                graph (1 px inside its border, its foot at the graph's
  *                key), corners rounding, paper turning to the frame's; its
@@ -31,14 +33,14 @@
  *   0.02 → 0.18  the filler points and lines fade (the names the real graph
  *                does not draw, by 0.12); the concept names stay up
  *   0.02 → 0.20  each course carried, as one piece, to its place
- *   0.08 → 0.28  the named points onto their seats, one a little after
- *                another, a slide that would pass over its hub bowing
+ *   0.08 → 0.28  the named points onto their seats, each hub first, the
+ *                rest one a little after another, a slide that would pass over its hub bowing
  *                round it: the real sizes (never larger), rings, lines;
- *                the names onto the real ones, in the real face, keeping
+ *                the names onto the real ones, keeping
  *                to their points and off their hub's disc and code
- *   ~0.1 → 0.58  the rail, one block after another in reading order, each
- *                once the card's left edge has passed its own left edge
- *                (the card is solid and over it); by the landing, the
+ *   ~0.15 → 0.58 the rail, one block after another in reading order, each
+ *                once the card's left edge has passed its words' right edge
+ *                (wholly clear of the card); by the landing, the
  *                scope line and the graph's key, under the card's foot
  *   0.64 → 0.80  the card fades off the real graph: the same picture
  *   0.80 → 1     hold, then Map's first MAP_ZOOM_AT
@@ -97,7 +99,7 @@ function useFrameHandOff(sectionRef: RefObject<HTMLElement | null>, parts: HandO
     let box: Rect = { left: 0, top: 0, width: 1, height: 1 };
     let onFrame = box, land = box;
     let radius = 0;
-    let reveal: Reveal = { blocks: [], lefts: [], gates: [], scope: null, foot: null };
+    let reveal: Reveal = { blocks: [], rights: [], gates: [], scope: null, foot: null };
     // What the real graph draws (read whenever it comes to rest on the
     // semester, wherever the reader is), the scene those seats were given
     // to, and the scene last drawn without them (on the stand-in fit).
@@ -127,7 +129,7 @@ function useFrameHandOff(sectionRef: RefObject<HTMLElement | null>, parts: HandO
       reveal = measureReveal(screen, frame, top);
       onFrame = landingBox(box);
       land = landingBox(box, reveal.foot?.top);
-      reveal.gates = railGates(reveal.lefts, onFrame.left);
+      reveal.gates = railGates(reveal.rights, onFrame.left);
       stale = true;
       spread = null;
       queue();

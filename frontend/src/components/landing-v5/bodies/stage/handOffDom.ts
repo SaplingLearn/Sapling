@@ -31,6 +31,15 @@ function layerShift(frame: HTMLElement, el: Element): number {
   return layer ? layer.getBoundingClientRect().top - frame.getBoundingClientRect().top : 0;
 }
 
+/** Where `el`'s words end (its content, not its box, which may run the
+ *  column's width), viewport px. */
+function wordsRight(el: HTMLElement): number {
+  const range = document.createRange();
+  range.selectNodeContents(el);
+  const right = range.getBoundingClientRect().right;
+  return right > 0 ? right : el.getBoundingClientRect().right;
+}
+
 /** What to take off a viewport y inside `frame`'s view holding `el` to have
  *  it in the pinned window's px, its view in place (`screen`: the stage's
  *  pinned screen, wherever the page is). */
@@ -41,7 +50,7 @@ export function pinnedDy(screen: HTMLElement, frame: HTMLElement, el: Element): 
 /** What the card uncovers, measured (pinned window px; `dy`: how far the
  *  stage's screen is from its pinned place): the rail's blocks in reading
  *  order (`data-reveal` is each one's rank: label, heading, chip, steps,
- *  step lines; the page's order within a rank) and each one's left edge
+ *  step lines; the page's order within a rank) and its words' right edge
  *  (its gate, railGates, is set once the card's landing is known); the
  *  scope line; the semester graph's key (`data-reveal-foot`, under its
  *  lane): its top, where the card lands, and its words' top. */
@@ -49,14 +58,14 @@ export function measureReveal(screen: HTMLElement, frame: HTMLElement, dy: numbe
   const found = [...screen.querySelectorAll<HTMLElement>('[data-reveal]')];
   const rank = (el: HTMLElement) => Number(el.dataset.reveal) || 9;
   const blocks = found.map((el, i) => ({ el, i })).sort((a, b) => rank(a.el) - rank(b.el) || a.i - b.i).map(({ el }) => el);
-  const lefts = blocks.map((el) => el.getBoundingClientRect().left);
+  const rights = blocks.map(wordsRight);
   const scopeEl = screen.querySelector<HTMLElement>('[data-reveal-scope]');
   const scope = scopeEl ? { el: scopeEl, top: scopeEl.getBoundingClientRect().top - dy } : null;
   const footEl = laneOf(frame).lane?.parentElement?.querySelector<HTMLElement>('[data-reveal-foot]');
   const words = footEl?.firstElementChild ?? footEl;
   const fdy = footEl ? dy + layerShift(frame, footEl) : dy;
   const foot = footEl && words ? { el: footEl, top: footEl.getBoundingClientRect().top - fdy, words: words.getBoundingClientRect().top - fdy } : null;
-  return { blocks, lefts, gates: [] as number[], scope, foot };
+  return { blocks, rights, gates: [] as number[], scope, foot };
 }
 export type Reveal = ReturnType<typeof measureReveal>;
 
