@@ -40,10 +40,18 @@ import type {
   QuizV2PartMark,
 } from "@/lib/quizV2/types";
 
-/** §5.1's four outcomes, as a student reads them. */
+/**
+ * §5.1's outcomes, in the design handoff's own words.
+ *
+ * "Nice work!" / "Almost there" / "Not quite" are the feedback banners from
+ * `Quiz Shell.dc.html`, kept verbatim — the handoff's rule, and §0 gives the
+ * simulation the last word on what a student reads. They are also simply
+ * better than the labels they replaced: this card is read by someone who
+ * has just got it wrong, and there is no information in a harsher word.
+ */
 const VERDICT: Record<QuizV2Outcome, string> = {
-  correct: "Correct",
-  partial: "Partly right",
+  correct: "Nice work!",
+  partial: "Almost there",
   wrong: "Not quite",
   ungraded: "We couldn't check this one",
   skipped: "Skipped",

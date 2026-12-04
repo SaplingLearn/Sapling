@@ -39,11 +39,13 @@ function result(over: Partial<QuizV2AnswerResult> = {}): QuizV2AnswerResult {
 
 // ── the verdict ─────────────────────────────────────────────────────────────
 
-it("names each outcome in words a student reads", () => {
-  expect(verdictLabel("correct")).toBe("Correct");
-  expect(verdictLabel("partial")).toBe("Partly right");
-  // Not "Wrong": the card is read by someone who just got it wrong, and
-  // there is no information in the harsher word.
+it("uses the design handoff's banner words verbatim", () => {
+  // `Quiz Shell.dc.html`. Kept word for word per the handoff's own rule,
+  // and better than the alternatives anyway: this card is read by someone
+  // who has just got it wrong, and there is no information in a harsher
+  // word than "Not quite".
+  expect(verdictLabel("correct")).toBe("Nice work!");
+  expect(verdictLabel("partial")).toBe("Almost there");
   expect(verdictLabel("wrong")).toBe("Not quite");
 });
 
