@@ -231,7 +231,7 @@ function AssignmentSliderRow({
       className="grid grid-cols-[minmax(0,_1fr)_minmax(160px,_220px)_auto] gap-3 items-center py-2.5 px-0 border-b border-b-border"
     >
       {renderRowMeta(assignment, categoryName, row)}
-      {renderEarnedSlider(row, handleEarnedChange)}
+      {renderEarnedSlider(assignment.title, row, handleEarnedChange)}
       {renderScoreInputs(assignment, hyp, row, handleEarnedChange, handlePossibleChange)}
       {/* Inline class stats — shown when curved mode is on; overrides stored assignment stats */}
       {isCurved && renderCurveStats(assignment, hyp, row, emit)}
@@ -266,7 +266,7 @@ function renderRowMeta(assignment: GradedAssignment, categoryName: string, row: 
 }
 
 /** Slider column. */
-function renderEarnedSlider(row: SliderRowValues, onEarned: (val: number) => void) {
+function renderEarnedSlider(title: string, row: SliderRowValues, onEarned: (val: number) => void) {
   return (
     <div className="flex flex-col gap-[3px]">
       <input
@@ -276,6 +276,7 @@ function renderEarnedSlider(row: SliderRowValues, onEarned: (val: number) => voi
         step="any"
         value={row.earned}
         onChange={(e) => onEarned(Number(e.target.value))}
+        aria-label={`${title} score`}
         className="w-full accent-accent"
       />
       <div
@@ -303,6 +304,7 @@ function renderScoreInputs(
         value={row.earned}
         min={0}
         step="any"
+        aria-label={`${assignment.title} points earned`}
         onChange={(e) => { const v = parseFinite(e.target.value); if (v !== null) onEarned(v); }}
         className="w-13 py-1 px-1.5 border border-border rounded-sm text-right text-md font-sans"
       />
@@ -318,6 +320,7 @@ function renderScoreInputs(
           type="number"
           value={hyp?.possible ?? ""}
           min={1}
+          aria-label={`${assignment.title} points possible`}
           step="any"
           placeholder="—"
           onChange={(e) => {

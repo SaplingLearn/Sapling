@@ -1084,7 +1084,7 @@ export function GradeCompositionBar({
                     className="ml-1.5 text-accent"
                     title={`Drops ${drop} lowest`}
                   >
-                    · {drop} Drops
+                    · {drop} {drop === 1 ? "Drop" : "Drops"}
                   </span>
                 )}
               </div>
