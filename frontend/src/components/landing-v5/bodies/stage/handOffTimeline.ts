@@ -4,7 +4,7 @@
  * far through the hand-off's zone the scroll is (0..1), so scrolling back up
  * plays it backwards exactly.
  */
-import type { Fit, Rect } from '@/lib/landing/engine/constellation/handOff';
+import { NO_FIT, type Fit, type Rect, type SceneHandOff } from '@/lib/landing/engine/constellation/handOff';
 import { HANDOFF_BEATS, beatShown, clamp01 } from '../../kit/constellationBeats';
 
 const CARD = HANDOFF_BEATS.length - 1;
@@ -171,3 +171,11 @@ export function fitAt(act: Rect | null, seats: Rect | null, frame: Rect, e: numb
  *  act's title card has gone, then it fades in over the first 0.3 of its
  *  rise (`p`, 0..1). */
 export const stackedShownAt = (through: number, p: number) => (through < CARD_GONE ? 0 : smooth(0, 0.3, p));
+
+/** One fit `t` of the way to another. */
+export const mixFit = (a: Fit, b: Fit, t: number): Fit => ({ scale: lerp(a.scale, b.scale, t), x: lerp(a.x, b.x, t), y: lerp(a.y, b.y, t) });
+
+/** The scene's last picture, not drawn: the frame's graph has it. */
+export const gone = (clip: Rect): SceneHandOff => ({
+  ambient: 0, clip, fit: NO_FIT, seatMap: NO_FIT, group: 1, flat: 1, fillers: 0, names: 0, lead: 1, face: 1, lines: 1, drawn: false,
+});

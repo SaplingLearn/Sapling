@@ -145,16 +145,17 @@ function geometries(palette: ConstellationPalette) {
   stars.setAttribute('aFrom', new THREE.BufferAttribute(fill(3, (s) => s.from.toArray()), 3));
   const colorOf = (s: Star) => screenRgb(pointColor(s.kind, palette));
   stars.setAttribute('aColor', new THREE.BufferAttribute(fill(3, colorOf), 3));
-  stars.setAttribute('aSize', new THREE.BufferAttribute(fill(1, (s) => [s.size]), 1));
-  stars.setAttribute('aSeed', new THREE.BufferAttribute(fill(1, (s) => [s.seed]), 1));
-  stars.setAttribute('aWave', new THREE.BufferAttribute(fill(1, (s) => [wave(s)]), 1));
-  stars.setAttribute('aRing', new THREE.BufferAttribute(fill(1, (s) => [s.label ? 1 : 0]), 1));
+  // Size, seed, colour wave, ring: one attribute (a GPU has few to spare).
+  const star = (s: Star) => [s.size, s.seed, wave(s), s.label ? 1 : 0];
+  stars.setAttribute('aStar', new THREE.BufferAttribute(fill(4, star), 4));
   stars.setAttribute('aSeat', new THREE.BufferAttribute(fill(3, () => NO_SEAT), 3));
   stars.setAttribute('aFiller', new THREE.BufferAttribute(fill(1, (s) => [filler(s)]), 1));
   stars.setAttribute('aHub', new THREE.BufferAttribute(fill(3, (s) => (HUBS[s.course] ?? s).home.toArray()), 3));
   stars.setAttribute('aHubSeat', new THREE.BufferAttribute(fill(3, () => NO_SEAT), 3));
   stars.setAttribute('aSeatRing', new THREE.BufferAttribute(fill(3, () => NO_SEAT), 3));
   stars.setAttribute('aTurn', new THREE.BufferAttribute(fill(2, () => [0, 1]), 2));
+  stars.setAttribute('aBlobA', new THREE.BufferAttribute(fill(3, () => [0, 0, 0]), 3));
+  stars.setAttribute('aBlobP', new THREE.BufferAttribute(fill(3, () => [0, 0, 0]), 3));
 
   const ends = LINKS.flatMap((l) => [STARS[l.a], STARS[l.b]]);
   const perEnd = (width: number, read: (s: Star, link: number) => number[]) => {
@@ -181,8 +182,8 @@ function geometries(palette: ConstellationPalette) {
   return { stars, links, ends };
 }
 
-/** Writes each point's seat, its course hub's, its ring and its course's
- *  turn (./seatFit; and each line end's seat, hub's and turn) into the
+/** Writes each point's seat, its course hub's, its ring, its outline and
+ *  its course's turn (./seatFit; and each line end's seat, hub's and turn) into the
  *  geometries. */
 export function writeSeats(stars: THREE.BufferGeometry, links: THREE.BufferGeometry, ends: readonly Star[], seats: Seats | null, turns: readonly Turn[]) {
   const seatOf = (s: Star) => (s.id ? seats?.nodes.get(s.id) : undefined);
@@ -216,6 +217,17 @@ export function writeSeats(stars: THREE.BufferGeometry, links: THREE.BufferGeome
   put(attr(stars, 'aSeatRing'), STARS, ring);
   put(attr(links, 'aSeat'), ends, seat);
   put(attr(links, 'aHubSeat'), ends, hubSeat);
+  // Each seated mark's outline (the real graph's hand-drawn one).
+  const blob = (s: Star, from: number): [number, number, number] => {
+    const b = seatOf(s)?.blob;
+    return b ? [b[from], b[from + 2], b[from + 4]] : [0, 0, 0];
+  };
+  const blobA = attr(stars, 'aBlobA'), blobP = attr(stars, 'aBlobP');
+  STARS.forEach((s, i) => {
+    blobA.setXYZ(i, ...blob(s, 0));
+    blobP.setXYZ(i, ...blob(s, 1));
+  });
+  blobA.needsUpdate = blobP.needsUpdate = true;
   for (const [g, list] of [[stars, STARS], [links, ends]] as const) {
     const turn = attr(g, 'aTurn');
     list.forEach((s, i) => turn.setXY(i, turns[s.course]?.angle ?? 0, turns[s.course]?.scale ?? 1));

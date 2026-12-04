@@ -63,10 +63,12 @@ export const START_FILE: StartFile = {
 
 /** The new map: MA 242's hub and the syllabus' concepts, every concept
  *  unexplored (mastery 0) and the hub their average (0), joined by the
- *  hub's spokes only. Hub first, so the map draws from its centre. */
+ *  hub's spokes only. Hub first, then the concepts as the row lists them. */
 export function startGraph(): { nodes: GraphNode[]; edges: GraphEdge[] } {
+  const rank = (n: GraphNode) => (n.is_subject_root ? -1 : START_FILE.concepts.indexOf(n.name));
   const nodes = SAMPLE_GRAPH.nodes
     .filter((n) => n.course_id === START_COURSE.course_id)
+    .sort((a, b) => rank(a) - rank(b))
     .map((n): GraphNode => ({ ...n, mastery_score: 0, ...(n.is_subject_root ? {} : { mastery_tier: 'unexplored' as const }) }));
   const root = nodes.find((n) => n.is_subject_root);
   return {

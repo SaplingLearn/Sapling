@@ -36,13 +36,17 @@ export interface Halo {
 /** Where the frame's real graph draws a node (container px): its centre,
  *  its radius, its name when the graph shows it (centre, size in px, width
  *  as drawn, colour and face as computed), and its ring when it has one
- *  (the radius to the stroke's middle, the stroke's half width, opacity). */
+ *  (the radius to the stroke's middle, the stroke's half width, opacity),
+ *  and its outline's wobble. */
 export interface Seat {
   x: number;
   y: number;
   r: number;
   label?: { x: number; y: number; size: number; width?: number; color?: string; alpha?: number; face?: Face; halo?: Halo };
   ring?: { r: number; half: number; alpha: number };
+  /** Its mark's outline, when the real graph draws it hand-drawn
+   *  (lib/graph/blobShape): the harmonics a2, p2, a3, p3, a4, p4, about `r`. */
+  blob?: readonly number[];
 }
 
 /** One of the real graph's links, as drawn (container px): from `a`'s end

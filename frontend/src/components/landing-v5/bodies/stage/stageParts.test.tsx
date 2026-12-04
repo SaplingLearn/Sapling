@@ -17,6 +17,9 @@ import { THREAD_START_MASTERY, getThreadMastery, resetThreadMastery, setThreadMa
 const motion = vi.hoisted(() => ({ reduced: true }));
 vi.mock('@/lib/usePrefersReducedMotion', () => ({ usePrefersReducedMotion: () => motion.reduced }));
 vi.mock('@/components/graph/KnowledgeGraph', () => ({ KnowledgeGraph: () => <div data-testid="graph-stub" /> }));
+// The renderer itself too (a section after the loop draws it directly): its
+// lazy chunk would otherwise arrive after the test environment is gone.
+vi.mock('@/components/graph/KnowledgeGraph2D', () => ({ KnowledgeGraph2D: () => <div data-testid="graph-stub" /> }));
 vi.mock('../../kit', async (importOriginal) => {
   const kit = await importOriginal<typeof import('../../kit')>();
   return {

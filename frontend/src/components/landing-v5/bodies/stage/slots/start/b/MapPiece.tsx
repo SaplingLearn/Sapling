@@ -44,7 +44,7 @@ function useGraphLoaded(): boolean {
 const BLEED = { top: 16, right: 24, bottom: 8, left: 24 };
 const PHONE_BLEED = { top: 12, right: 10, bottom: 6, left: 10 };
 /** The course framed alone opens no closer than this (the kit's). */
-const FRAMED_ZOOM = 1.8;
+const FRAMED_ZOOM = 2.3;
 const PHONE = 600;
 
 export function MapPiece(props: PieceProps) {

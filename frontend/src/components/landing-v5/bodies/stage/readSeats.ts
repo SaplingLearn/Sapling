@@ -1,11 +1,12 @@
 /**
  * What the frame's real graph draws for the act's map to land on
- * (useHandOff): each node's mark, its name (place, size as drawn, colour
+ * (useHandOff): each node's mark (its outline too), its name (place, size as drawn, colour
  * and face), its ring, and each link (its ends, width, opacity, gradient
  * colours, dashes), in the pinned window's px (`dy`: how far the stage's
  * screen is from its pinned place). Reads only; called once the graph has
  * settled, never per frame.
  */
+import { blobProfile, wobbleFor } from '@/lib/graph/blobShape';
 import type { Point, Seat, SeatLink, Seats } from '@/lib/landing/engine/constellation/handOff';
 
 const rgb = (css: string) => (css.match(/[\d.]+/g) ?? ['0', '0', '0']).slice(0, 3).map(Number);
@@ -43,6 +44,17 @@ function markRadius(mark: Element, box: DOMRect, scale: number): number {
   return (box.width + box.height) / 4 + stroke;
 }
 
+/** A hand-drawn mark's outline (the app's own, by its id and resting
+ *  size: KnowledgeGraph2D draws `nodeBlobPath(id, rest, wobbleFor(rest))`
+ *  scaled to `data-r`), and its middle radius in px. */
+function readBlob(id: string, mark: Element, scale: number): { blob: number[]; r: number } | undefined {
+  const r = Number(mark.getAttribute('data-r'));
+  if (!id || !(r > 0) || mark.tagName.toLowerCase() !== 'path') return undefined;
+  const grown = Number(mark.getAttribute('transform')?.match(/scale\(([\d.]+)/)?.[1] ?? 1) || 1;
+  const p = blobProfile(id, wobbleFor(r / grown));
+  return { blob: [p.a2, p.p2, p.a3, p.p3, p.a4, p.p4], r: r * scale };
+}
+
 /** The scale from the drawing's units to the window's px. */
 function scaleOf(el: SVGGraphicsElement): number {
   const m = el.getScreenCTM();
@@ -56,10 +68,17 @@ function readNodes(lane: Element, dy: number) {
     const box = mark?.getBoundingClientRect();
     if (!mark || !box?.width || Number(getComputedStyle(g).opacity) < 0.5) continue;
     const scale = scaleOf(g);
-    const seat: Seat = { ...centre(box, dy), r: markRadius(mark, box, scale) };
+    const id = g.dataset.nodeId ?? '';
+    const outline = readBlob(id, mark, scale);
+    const r = markRadius(mark, box, scale);
+    // A hand-drawn mark: its outline about its origin and middle radius
+    // (and stroke), not its box's.
+    const m = outline ? g.getScreenCTM() : null;
+    const at = m ? { x: m.e, y: m.f - dy } : centre(box, dy);
+    const seat: Seat = outline ? { ...at, r: outline.r + r - (box.width + box.height) / 4, blob: outline.blob } : { ...at, r };
     seat.label = readLabel(g, dy, scale);
     seat.ring = readRing(g, scale);
-    nodes.set(g.dataset.nodeId ?? '', seat);
+    nodes.set(id, seat);
   }
   return nodes;
 }

@@ -18,7 +18,7 @@
  * and a forest marker that draws along the open row's rule (transform). The
  * read-out ends the row where a list of questions would put its toggle; a
  * small caret in it turns when the row opens. An opening pane's contents
- * come down 8 px into place as they fade in (transform and opacity, on the
+ * come down 8 px into place as they fade in (translate and opacity, on the
  * motion tokens); closing is at once; reduced motion: no transitions.
  */
 import { useState, type FocusEvent, type KeyboardEvent, type Ref } from 'react';
@@ -58,7 +58,7 @@ const MARKER = cn(
 /** The pane's contents come 8 px down into place as they fade in; a pane
  *  shown after being hidden starts from these again. */
 const ARRIVE = cn(
-  '[transition:transform_var(--dur-slow)_var(--ease-out),opacity_var(--dur-slow)_var(--ease-out)]',
+  '[transition:translate_var(--dur-slow)_var(--ease-out),opacity_var(--dur-slow)_var(--ease-out)]',
   'starting:translate-y-[-8px] starting:opacity-0 motion-reduce:transition-none',
 );
 

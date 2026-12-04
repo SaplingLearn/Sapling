@@ -62,12 +62,12 @@
  * title card has gone (useStackedFade).
  */
 import { useLayoutEffect, type RefObject } from 'react';
-import { NO_FIT, boxOf, lerp, type Fit, type Rect, type SceneHandOff, type Seats } from '@/lib/landing/engine/constellation/handOff';
+import { boxOf, type Rect, type Seats } from '@/lib/landing/engine/constellation/handOff';
 import type { Constellation as Scene } from '@/lib/landing/engine/constellation/scene';
 import type { ActPort } from '../../kit/constellationParts';
 import { cardClock } from './handOffCard';
 import { holdGraphMotion, laneOf, measureReveal, onKeyboardFocus, pinnedDy, styleWriter, writeReveal, type Reveal } from './handOffDom';
-import { clipAt, fitAt, footed, handOffAt, insetOf, landingBox, mapRect, railGates, seatMapAt, smooth, type HandOffBeat } from './handOffTimeline';
+import { clipAt, fitAt, footed, gone, handOffAt, insetOf, landingBox, mapRect, mixFit, railGates, seatMapAt, smooth, type HandOffBeat } from './handOffTimeline';
 import { readSeats } from './readSeats';
 import { useStackedFade } from './useStackedFade';
 
@@ -83,13 +83,6 @@ export interface HandOffParts {
 
 /** Seats arriving while the card shows the stand-in fit blend in over this. */
 const ARRIVE_MS = 220;
-
-const mixFit = (a: Fit, b: Fit, t: number): Fit => ({ scale: lerp(a.scale, b.scale, t), x: lerp(a.x, b.x, t), y: lerp(a.y, b.y, t) });
-
-/** The scene's last picture, not drawn: the frame's graph has it. */
-const gone = (clip: Rect): SceneHandOff => ({
-  ambient: 0, clip, fit: NO_FIT, seatMap: NO_FIT, group: 1, flat: 1, fillers: 0, names: 0, lead: 1, face: 1, lines: 1, drawn: false,
-});
 
 /** The frame hand-off's writer (see above). */
 function useFrameHandOff(sectionRef: RefObject<HTMLElement | null>, parts: HandOffParts | undefined) {
@@ -222,7 +215,11 @@ function useFrameHandOff(sectionRef: RefObject<HTMLElement | null>, parts: HandO
       // takes no pointer (opacity, as its views set visibility).
       set(section, 'opacity', state === 'before' ? '0' : '');
       set(section, 'pointerEvents', state === 'before' ? 'none' : '');
-      holdGraphMotion(laneOf(frame).lane, state !== 'after');
+      // Held again at another moment of its ring's breath: read it there.
+      if (holdGraphMotion(laneOf(frame).lane, state !== 'after')) {
+        stale = true;
+        queue();
+      }
       // Back into the zone from below: the card rises to whole until the
       // graph is at rest on the semester again (handOffCard).
       if (state === 'in' && handing === 'after' && !ready) reentered = true;

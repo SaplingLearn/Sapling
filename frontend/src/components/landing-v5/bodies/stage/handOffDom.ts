@@ -84,12 +84,17 @@ export function laneOf(frame: HTMLElement) {
 }
 
 /** Holds the graph's own timed motion (the followed concept's ring) still
- *  while the card is over it, so the card can land on it exactly. */
-export function holdGraphMotion(lane: HTMLElement | null, hold: boolean) {
+ *  while the card is over it, so the card can land on it exactly. True
+ *  when it has just been held again (held at a new moment: read it anew). */
+export function holdGraphMotion(lane: HTMLElement | null, hold: boolean): boolean {
   const svg = lane?.querySelector('svg');
-  if (!(svg instanceof SVGSVGElement) || typeof svg.pauseAnimations !== 'function') return;
-  if (hold && !svg.animationsPaused()) svg.pauseAnimations();
-  else if (!hold && svg.animationsPaused()) svg.unpauseAnimations();
+  if (!(svg instanceof SVGSVGElement) || typeof svg.pauseAnimations !== 'function') return false;
+  if (hold && !svg.animationsPaused()) {
+    svg.pauseAnimations();
+    return true;
+  }
+  if (!hold && svg.animationsPaused()) svg.unpauseAnimations();
+  return false;
 }
 
 /** Calls `jump` when keyboard focus enters `section` (Tab from the act),

@@ -99,6 +99,7 @@ describe('the rail’s fixtures', () => {
     expect(rel('Diagonalization')?.rel).toBe('Unlocks');
     expect(rel('Orthogonality')?.dim).toBe(true);
     expect(rel('Eigenvalues')?.isSel).toBe(true);
+    expect(tiles.map((x) => x.t.name).sort()).toEqual([...EXAM_2_CONCEPTS].sort());
   });
 
   it('plans Saturday from the loop: the quiz ticked, Wednesday’s session to resume, no deadline yet', () => {

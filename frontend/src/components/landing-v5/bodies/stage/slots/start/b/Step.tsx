@@ -37,7 +37,7 @@ export function Step({ index, words, phase, ms, children }: StepProps) {
       className={cn(
         'm-0 flex min-w-0 flex-col gap-5 p-0',
         'sm:grid sm:grid-cols-[minmax(0,_2fr)_minmax(0,_5fr)] sm:items-start sm:gap-10',
-        'xl:flex xl:gap-6',
+        'xl:flex xl:items-stretch xl:gap-6',
       )}
     >
       <div className="flex flex-col gap-4 sm:pt-1 xl:pt-0">

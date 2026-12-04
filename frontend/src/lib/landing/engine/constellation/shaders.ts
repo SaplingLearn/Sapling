@@ -9,8 +9,8 @@
  * hub's seat, aHubSeat, by uGroup: each course moves as one piece) and slid
  * onto its own seat in the frame's real graph (aSeat, by uFlat, each point
  * a little after another by its seed), its disc
- * taking the real node's size and, where the real graph rings it, the real
- * ring (aSeatRing); points without a seat (the unnamed fillers) fade with
+ * taking the real node's size and outline (aBlobA, aBlobP) and, where the
+ * real graph rings it, the real ring (aSeatRing); points without a seat (the unnamed fillers) fade with
  * uFiller. Seats are the real graph's as drawn once landed; uSeatMap
  * (scale, offset) sets them where that picture stands now, at the card's
  * size. The named lines leave the scene for the hand-off's own layer
@@ -89,16 +89,16 @@ const SHARED = /* glsl */ `
 export const STAR_VERTEX = /* glsl */ `
   attribute vec3 aFrom;
   attribute vec3 aColor;
-  attribute float aSize;
-  attribute float aSeed;
-  attribute float aWave;
-  attribute float aRing;
+  // Size, seed, colour wave, ring (points.ts packs them).
+  attribute vec4 aStar;
   attribute vec3 aSeat;
   attribute vec3 aHub;
   attribute vec3 aHubSeat;
   attribute vec3 aSeatRing;
   attribute vec2 aTurn;
   attribute float aFiller;
+  attribute vec3 aBlobA;
+  attribute vec3 aBlobP;
   uniform float uAppear;
   uniform float uColor;
   uniform float uPixels;
@@ -110,8 +110,14 @@ export const STAR_VERTEX = /* glsl */ `
   varying float vDisc;
   varying float vSoft;
   varying vec4 vRing;
+  varying vec3 vBlobA;
+  varying vec3 vBlobP;
   ${SHARED}
   void main() {
+    float aSize = aStar.x;
+    float aSeed = aStar.y;
+    float aWave = aStar.z;
+    float aRing = aStar.w;
     vec4 mv = modelViewMatrix * vec4(placed(aFrom, position, aSeed), 1.0);
     gl_Position = handed(projectionMatrix * mv, aSeat, aHub, aHubSeat, aTurn, aSeed);
     float depth = -mv.z;
@@ -128,13 +134,14 @@ export const STAR_VERTEX = /* glsl */ `
     float act = max(2.0, aSize * grown * spread * uPixels / depth * uFit.x);
     // Seated, its disc is the real node's, and its ring the real ring
     // (or none, where the real graph draws none), at their landed sizes
-    // (never larger on the way: the picture's spacing shrinks, not them).
+    // (never larger on the way: the picture's spacing shrinks, not them);
+    // the sprite has room for the hand-drawn outline.
     float k = uDpr * min(uSeatMap.x, 1.0);
     float seatR = max(0.0, aSeat.z) * k;
     float hasRing = step(0.0, aSeatRing.x);
     float ringR = max(0.0, aSeatRing.x) * k;
     float ringHalf = max(0.0, aSeatRing.y) * k;
-    float seatSprite = max(2.0 * seatR * spread, hasRing * 2.0 * (ringR + ringHalf + 2.0 * uDpr));
+    float seatSprite = max(2.0 * seatR * max(spread, 1.2) + 2.0 * uDpr, hasRing * 2.0 * (ringR + ringHalf + 2.0 * uDpr));
     vSprite = max(2.0, mix(act, seatSprite, seated));
     gl_PointSize = vSprite;
     vDisc = mix(act * 0.5 / spread, seatR, seated);
@@ -143,6 +150,9 @@ export const STAR_VERTEX = /* glsl */ `
     vec4 actRing = vec4(act * 0.465, act * 0.01, act * 0.025, 0.45 * aRing * coloured);
     vec4 seatRing = vec4(ringR, max(0.0, ringHalf - 0.5 * uDpr), uDpr, hasRing * aSeatRing.z);
     vRing = mix(actRing, seatRing, seated);
+    // Seated, its outline the real mark's hand-drawn one.
+    vBlobA = aBlobA * seated;
+    vBlobP = aBlobP;
     float seen = shown * haze(depth) * mix(0.62, 1.0, coloured);
     vAlpha = mix(seen, 1.0, seated) * mix(1.0, uFiller, aFiller);
   }
@@ -155,9 +165,15 @@ export const STAR_FRAGMENT = /* glsl */ `
   varying float vDisc;
   varying float vSoft;
   varying vec4 vRing;
+  varying vec3 vBlobA;
+  varying vec3 vBlobP;
   void main() {
-    float d = length(gl_PointCoord - 0.5) * vSprite;
-    float disc = 1.0 - smoothstep(vDisc - vSoft, vDisc, d);
+    vec2 c = gl_PointCoord - 0.5;
+    float d = length(c) * vSprite;
+    // The outline (lib/graph/blobShape rimFactor; y down, as SVG's).
+    float th = atan(c.y, c.x);
+    float rim = 1.0 + vBlobA.x * sin(2.0 * th + vBlobP.x) + vBlobA.y * sin(3.0 * th + vBlobP.y) + vBlobA.z * sin(4.0 * th + vBlobP.z);
+    float disc = 1.0 - smoothstep(vDisc * rim - vSoft, vDisc * rim, d);
     float inner = vRing.x - vRing.y;
     float outer = vRing.x + vRing.y;
     float ring = vRing.w * smoothstep(inner - vRing.z, inner, d) * (1.0 - smoothstep(outer, outer + vRing.z, d));

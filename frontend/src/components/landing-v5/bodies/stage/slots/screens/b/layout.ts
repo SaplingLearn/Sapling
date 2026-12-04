@@ -56,7 +56,7 @@ const rect = (x: number, y: number, w: number, h: number) => ({ x: x / W, y: y /
  *  row left to right, then the bottom row. `z` stacks them. */
 export const WINDOWS: readonly DeskWindow[] = [
   { id: 'study', label: 'Study', icon: 'study', rect: rect(0, 0, 432, 300), rest: -0.7, z: 1, stack: { dx: -12, dy: -6, rot: -2.2 }, delay: 0.12 },
-  { id: 'calendar', label: 'Calendar', icon: 'calendar', rect: rect(352, 40, 528, 330), rest: 0, z: 4, stack: { dx: 0, dy: 0, rot: 0 }, delay: 0.05 },
+  { id: 'calendar', label: 'Calendar', icon: 'calendar', rect: rect(352, 40, 528, 300), rest: 0, z: 4, stack: { dx: 0, dy: 0, rot: 0 }, delay: 0.05 },
   { id: 'library', label: 'Library', icon: 'library', rect: rect(864, 0, 256, 300), rest: 0.9, z: 2, stack: { dx: 10, dy: -10, rot: 2.4 }, delay: 0.1 },
   { id: 'cards', label: 'Flashcards', icon: 'cards', rect: rect(16, 326, 404, 294), rest: 0, z: 3, stack: { dx: -8, dy: 12, rot: 1.6 }, delay: 0.075 },
   { id: 'guide', label: 'Study guides', icon: 'file', rect: rect(436, 384, 296, 236), rest: 0, z: 5, stack: { dx: 6, dy: 14, rot: -1.2 }, delay: 0.025 },
