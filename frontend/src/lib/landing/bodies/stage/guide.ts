@@ -6,8 +6,9 @@
  * recorded run's (learning), or the visitor's own once they have submitted
  * a quiz (./story `growTarget`). The page's time only runs forward: Map on
  * Monday, the tutor on Wednesday, the quiz and Grow on Saturday, then this
- * guide, three days before the exam, as Grow's chip says. It gives
- * Eigenvalues the most room whatever its tier: the exam is about it.
+ * guide, three days before the exam, as Grow's chip says. Its space is
+ * re-shared from the tiers as the app's planner shares it (lib/landing/
+ * planWeights), so a concept Grow lifted gets less room, as it would.
  *
  * Formulas keep their spaces unbreakable, so a narrow reader never breaks
  * "det(A − λI) = 0" in the middle.
@@ -16,6 +17,7 @@ import { tierFor } from '@/lib/graph/nodeStyle';
 import { GUIDE_READ_ON, STRIP_GUIDE } from '@/lib/landing/guide';
 import { THREAD_CONCEPT, THREAD_START_MASTERY } from '@/lib/landing/thread';
 import type { GuideDetail } from '@/lib/studyGuide/types';
+import { weighed } from '@/lib/landing/planWeights';
 import { growTarget } from './story';
 
 /** The day the guide is read: Saturday, Grow's day. */
@@ -28,7 +30,7 @@ const keepWhole = (line: string) => line.replace(/\(([^)]*)\) = (\S+)/g, (_, inn
  *  Grow shows it (`store`: the thread store's mastery). */
 export function stageGuide(store: number): GuideDetail {
   const after = tierFor(growTarget(store));
-  const sections = STRIP_GUIDE.content.sections.map((s) => (s.concept === THREAD_CONCEPT ? { ...s, tier: after } : s));
+  const sections = weighed(STRIP_GUIDE.content.sections.map((s) => (s.concept === THREAD_CONCEPT ? { ...s, tier: after } : s)));
   return {
     ...STRIP_GUIDE,
     bars: sections.map(({ title, tier, weight }) => ({ title, tier, weight })),

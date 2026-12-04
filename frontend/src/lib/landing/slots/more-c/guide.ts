@@ -23,28 +23,8 @@ import { tierFor } from '@/lib/graph/nodeStyle';
 import { SAMPLE_GRAPH } from '@/lib/landing/sampleCourse';
 import type { GuideDetail, Section, Source, Tier } from '@/lib/studyGuide/types';
 
-/** plan.py TIER_ROOM: the weaker the concept, the more space. */
-export const TIER_ROOM: Record<Tier, number> = { struggling: 5, learning: 3, unexplored: 3, mastered: 1 };
-
-/** plan.py `weights` with history on (the default): whole shares that sum to
- *  exactly 100, none below 1. */
-export function weights(tiers: readonly Tier[]): number[] {
-  if (tiers.length === 0) return [];
-  const room = tiers.map((t) => TIER_ROOM[t]);
-  const total = room.reduce((a, b) => a + b, 0);
-  const shares = room.map((r) => Math.floor((100 * r) / total));
-  // Array.prototype.sort is stable, as Python's sorted is.
-  const byRemainder = room.map((_, i) => i).sort((a, b) => ((100 * room[b]) % total) - ((100 * room[a]) % total));
-  const left = 100 - shares.reduce((a, b) => a + b, 0);
-  for (const i of byRemainder.slice(0, left)) shares[i] += 1;
-  shares.forEach((share, i) => {
-    if (share === 0) {
-      shares[shares.indexOf(Math.max(...shares))] -= 1;
-      shares[i] = 1;
-    }
-  });
-  return shares;
-}
+export { TIER_ROOM, weights } from '@/lib/landing/planWeights';
+import { weights } from '@/lib/landing/planWeights';
 
 export const GUIDE_COURSE_ID = 'sample-stat101';
 

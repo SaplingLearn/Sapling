@@ -5,15 +5,17 @@
  * guide spends its space", the takeaways) render it as they render a guide
  * from the server. Nothing here is fetched or written.
  *
- * It sits on the sample semester (./sampleCourse) and spends its most room on
- * Eigenvalues, the thread concept (./thread), at the tier the graph opens
- * with. A guide records mastery as it was when it was written and is not
+ * It sits on the sample semester (./sampleCourse), with Eigenvalues, the
+ * thread concept (./thread), at the tier the graph opens with; its space is
+ * shared by tier, as the app's planner shares it (./planWeights), so the
+ * weakest concept gets the most room. A guide records mastery as it was when it was written and is not
  * rewritten by a later quiz, so the strip never follows the thread store.
  * Its sources are whole documents and the student's quiz history, as the
  * guide's sources are. Ideas taken from the week body's guide
  * (lib/landing/bodies/week/guide), which stays its own.
  */
 import { tierFor } from '@/lib/graph/nodeStyle';
+import { weighed } from './planWeights';
 import type { GuideDetail, Section, Source } from '@/lib/studyGuide/types';
 import { THREAD_CONCEPT, THREAD_COURSE_CODE, THREAD_COURSE_ID, THREAD_START_MASTERY } from './thread';
 
@@ -36,12 +38,14 @@ const section = (id: string, title: string, concept: string, tier: Section['tier
   id, title, concept, tier, weight, one_line: oneLine, status: 'written', items: [],
 });
 
-const SECTIONS: Section[] = [
+/** The weights typed here are placeholders: `weighed` works them out from
+ *  the tiers, as the app's planner does (./planWeights). */
+const SECTIONS: Section[] = weighed([
   section('eigenvalues', 'Eigenvalues: the directions a matrix only stretches', THREAD_CONCEPT, tierFor(THREAD_START_MASTERY), 38, 'Av = λv: A only scales v, by λ.'),
   section('diagonalization', 'Diagonalization', 'Diagonalization', 'unexplored', 26, 'With n independent eigenvectors, A = PDP⁻¹.'),
   section('determinants', 'Determinants, the tool you need first', 'Determinants', 'learning', 22, 'A matrix is invertible exactly when its determinant is not zero.'),
   section('vector-spaces', 'Vector spaces', 'Vector spaces', 'mastered', 14, 'A set closed under addition and scaling, with a basis that spans it.'),
-];
+]);
 
 const TITLE = 'Exam 2: eigenvalues and diagonalization';
 
