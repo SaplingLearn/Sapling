@@ -78,7 +78,7 @@ const HIDDEN = 'pointer-events-none opacity-0 motion-reduce:translate-y-0 [trans
 /** Where a stacked crop is relative to the active one. */
 const POSITION = {
   before: cn(HIDDEN, '-translate-y-4'),
-  active: 'opacity-100 translate-y-0 [transition:opacity_var(--dur-slow)_var(--ease-out)_80ms,_translate_var(--dur-slower)_var(--ease-out)_80ms]',
+  active: 'opacity-100 translate-y-0 [transition:opacity_var(--dur-slow)_var(--ease-out)_80ms,_translate_var(--dur-slower)_var(--ease-out)_80ms] motion-reduce:[transition-delay:0ms]',
   after: cn(HIDDEN, 'translate-y-4'),
 } as const;
 

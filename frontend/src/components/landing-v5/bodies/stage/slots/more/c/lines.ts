@@ -14,12 +14,12 @@
  *               student's own library documents for the course. (There is
  *               no review scheduler: `rate_card` records the rating only, so
  *               nothing here says cards come back on a schedule.)
- *   note        routes/notes.py "extract-concepts" (:434) finds the concepts
- *               a note mentions, puts them on the graph and links them: the
- *               notetaker's "Extract concepts" button, one tap, no confirm
- *               (app/(shell)/notetaker/page.tsx onExtract). A concept can
- *               also be linked by hand. Linking is never automatic, so the
- *               line says "one tap", not "as you write".
+ *   note        a note links to concepts on the student's graph
+ *               (routes/notes.py link_concept, :313; "Extract concepts",
+ *               :434, finds and links the ones a note mentions), and the
+ *               notetaker's card shows each with its mastery, as the crop
+ *               does. Linking is never automatic, so the line says what the
+ *               card shows, not "as you write".
  *
  * A line is its question, then its answer, each on its own line (C.tsx
  * balances the answer's own wrap).
@@ -72,7 +72,7 @@ export const LINES: readonly Line[] = [
   {
     key: 'note',
     question: 'Notes?',
-    answer: 'One tap links their concepts.',
+    answer: 'Tied to the concepts on your map.',
     name: 'Note',
     summary: (store) =>
       `A lecture note’s linked concepts, each with its mastery: ${THREAD_CONCEPT}, ${tierWord(growTarget(store))}; Determinants, learning; Diagonalization, unexplored.`,

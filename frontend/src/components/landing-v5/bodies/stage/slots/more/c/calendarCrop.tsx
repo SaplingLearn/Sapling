@@ -24,11 +24,13 @@ import type { Placement } from './Crop';
 const still = () => {};
 
 /** The grid's width as a multiple of the crop's, after its inset:
- *  7 / 5.4 days on a wide crop (1.296), 7 / 3.3 on a phone (2.121). */
-const WIDE = 'ml-6 mt-6 w-[calc((100%_-_1.5rem)_*_1.296)]';
+ *  7 / 5.4 days on a wide crop (1.296), 7 / 3.3 on a phone (2.121); never
+ *  under 660 px, so a day stays wide enough for "◆ Exam 2" whole (about
+ *  92 px) and a narrow crop cuts later in the week instead. */
+const WIDE_W = 'w-[max(calc((100%_-_1.5rem)_*_1.296),_660px)]';
 const WIDTH: Record<Placement, string> = {
-  stack: WIDE,
-  flow: cn('ml-4 mt-4 w-[calc((100%_-_1rem)_*_2.121)]', 'sm:ml-6 sm:mt-6 sm:w-[calc((100%_-_1.5rem)_*_1.296)]'),
+  stack: cn('ml-6 mt-6', WIDE_W),
+  flow: cn('ml-4 mt-4 w-[max(calc((100%_-_1rem)_*_2.121),_660px)]', 'sm:ml-6 sm:mt-6 sm:w-[max(calc((100%_-_1.5rem)_*_1.296),_660px)]'),
 };
 
 export function CalendarCrop({ placement }: { placement: Placement }) {
