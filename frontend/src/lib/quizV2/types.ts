@@ -229,7 +229,10 @@ export interface QuizV2Preset {
   key: string;
   name: string;
   types: QuizV2TypeKey[];
-  description?: string;
+  /** The one-line "Common exam formats" under the name. `catalog.py` sends
+   *  it as `blurb`; the exam preset's is deliberately empty, because
+   *  "Best for next exam" already says what it is. */
+  blurb?: string;
 }
 
 export interface QuizV2Length {
