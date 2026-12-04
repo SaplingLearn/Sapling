@@ -1,34 +1,36 @@
 /**
  * The rail's tiles, in order (variant c of the screens slot). Each is one
- * page of the app reduced to its one telling detail, at the app's own size:
- * a wide tile (696 px) holds a piece of a page that runs off its edge, a
- * narrow one (372 px) a single component in the middle. Wide and narrow
- * alternate, so the row never reads as an inventory of equal cards.
+ * corner of the app the page has not shown yet (the loop showed the graph,
+ * the tutor and the quiz; the section before this one the calendar, study
+ * guides, flashcards and grades), cut down to its one telling detail at the
+ * app's own size: a wide tile (696 px) holds a piece of a page that runs off
+ * its edges, a narrow one (372 px) a single card in the middle.
  *
- * Every caption is a bold lead-in (the page) and what it does for the
- * student, true of the app as it is.
+ * Every caption is a bold lead-in, what it does for the student, then one
+ * short line, true of the app as it is (where each is checked: the report
+ * of the round, and the fixture each piece reads, lib/landing/slots/screens-c).
  */
 
-export type TileKey = 'calendar' | 'study' | 'library' | 'flashcards' | 'grades';
+export type TileKey = 'roadmap' | 'today' | 'library' | 'readiness' | 'badges' | 'daily';
 
 export interface TileSpec {
   key: TileKey;
   size: 'wide' | 'narrow';
-  /** The caption's bold lead-in: the page's name. */
+  /** The caption's bold lead-in. */
   lead: string;
-  /** The rest of the caption: one short sentence. */
+  /** The rest of the caption: one short sentence that names the page. */
   line: string;
   /** The picture's accessible name. */
   name: string;
   /** One sentence for a reader who cannot see the picture. */
   summary: string;
-  /** `bleed`: a piece of a page, from the top left, running off the tile's
-   *  right and bottom edges. `centre`: one component alone in the middle. */
+  /** `bleed`: a piece of a page, from its top left, running off the tile's
+   *  right and bottom edges. `centre`: one card alone in the middle. */
   layout: 'bleed' | 'centre';
   /** The frame's box on the tile, per breakpoint. */
   place: string;
-  /** The frame's surface: none (the piece is a card or a panel of its own)
-   *  or the app's paper, for a piece that lies on the page in the app. */
+  /** The frame's surface: none (the piece is a card of its own) or the
+   *  app's page, for a piece that lies on the page in the app. */
   frame: string;
   /** Classes for the box the piece fills (padding). */
   inner?: string;
@@ -36,73 +38,86 @@ export interface TileSpec {
 
 /** A piece with no surface of its own: it lies on the tile's ground. */
 const BARE = 'rounded-none border-0 bg-transparent shadow-none';
-/** A piece that sits on the page's paper in the app: a window of it. */
-const PAPER = 'rounded-lg border-border bg-bg-panel shadow-none';
+/** A piece that lies on the app's page: a window onto that page. */
+const PAGE = 'rounded-lg border-border bg-bg shadow-none';
+/** Where a bleeding window starts on its tile. */
+const BLEED = 'absolute left-5 top-5 sm:left-10 sm:top-10';
 
 export const TILES: readonly TileSpec[] = [
   {
-    key: 'calendar',
+    key: 'roadmap',
     size: 'wide',
-    lead: 'Calendar.',
-    line: 'Every exam and deadline from your syllabi, dated.',
-    name: 'Calendar, month view',
+    lead: 'See what comes first.',
+    line: 'Pick a concept on the Study roadmap and it marks what it needs and what it unlocks.',
+    name: 'Study, MA 242’s roadmap for Exam 2',
     summary:
-      'March in the calendar’s month view: an MA 242 problem set on Wednesday the 3rd, a CS 112 lab on Friday the 5th, MA 242’s Exam 2 on Tuesday the 9th, then a CS 112 problem set and a STAT 101 quiz.',
+      'The roadmap of the five concepts on Exam 2 in columns, Eigenvalues picked: Vector spaces and Determinants are tagged Needed first, Diagonalization Unlocks, and Orthogonality is dimmed.',
     layout: 'bleed',
-    place: 'absolute left-5 top-5 h-[560px] w-[640px] sm:left-10 sm:top-10 sm:w-[880px]',
-    frame: BARE,
+    place: `${BLEED} h-[560px] w-[880px] max-sm:-left-[164px]`,
+    frame: PAGE,
+    inner: 'px-6 pt-2',
   },
   {
-    key: 'study',
+    key: 'today',
     size: 'narrow',
-    lead: 'Study.',
-    line: 'How ready you are for the next exam, concept by concept.',
-    name: 'Study, readiness for Exam 2',
+    lead: 'A plan for today.',
+    line: 'The dashboard picks your last session, your weakest concept and the nearest deadline.',
+    name: 'Dashboard, today’s plan',
     summary:
-      'The study hub’s readiness for MA 242’s Exam 2: a percentage, this week’s change, and a square for each of the five concepts on the exam in its mastery colour.',
+      'Six days in a row, Monday to Saturday; then today’s plan, 1 of 2 done: a quiz on Eigenvalues, reviewed today and ticked, and Resume Eigenvalues in MA 242, left off 3 days ago.',
     layout: 'centre',
-    place: 'relative w-[calc(100%_-_16px)] sm:w-[316px]',
-    frame: PAPER,
-    // A chip is one line: on a phone the figure's column is narrow.
-    inner: 'p-3 sm:p-6 [&_.chip]:whitespace-nowrap',
+    place: 'relative w-[calc(100%_-_32px)] sm:w-[316px]',
+    frame: BARE,
   },
   {
     key: 'library',
     size: 'wide',
-    lead: 'Library.',
-    line: 'Every file you upload is read, summarized and sorted by type.',
+    lead: 'Upload once.',
+    line: 'The Library reads every file, sums it up, files it by type and finds its concepts.',
     name: 'Library, MA 242’s files',
     summary:
       'Six of MA 242’s files as cards, each with a miniature first page: its title, the first lines of its summary and the first concept found in it, then its course, type and page count.',
     layout: 'bleed',
-    place: 'absolute left-5 top-5 h-[560px] w-[704px] sm:left-10 sm:top-10',
+    place: `${BLEED} h-[560px] w-[756px]`,
     frame: BARE,
   },
   {
-    key: 'flashcards',
+    key: 'readiness',
     size: 'narrow',
-    lead: 'Flashcards.',
-    line: 'Sets made for an exam. Cards come back when they’re due.',
-    name: 'Flashcards, the Exam 2 set',
+    lead: 'Know where you stand.',
+    line: 'One figure for the next exam, from the concepts it covers.',
+    name: 'Study, readiness for Exam 2',
     summary:
-      'A flashcard set named Exam 2 review: five concepts, 22 cards, 7 due, how many of its concepts are mastered, learning or struggling, and Exam 2 in three days.',
+      'The Study page’s readiness for MA 242’s Exam 2: a percentage, this week’s change, and a square for each of the five concepts on the exam in its mastery colour.',
     layout: 'centre',
-    place: 'relative w-[248px]',
-    frame: BARE,
-    inner: 'pb-3',
+    place: 'relative w-[calc(100%_-_16px)] sm:w-[316px]',
+    frame: `${PAGE} bg-bg-panel`,
+    // A chip is one line: on a phone the figure's column is narrow.
+    inner: 'p-3 sm:p-6 [&_.chip]:whitespace-nowrap',
   },
   {
-    key: 'grades',
+    key: 'badges',
     size: 'wide',
-    lead: 'Grades.',
-    line: 'Where you stand, and what the rest of the course needs.',
-    name: 'Grades, MA 242',
+    lead: 'Badges along the way.',
+    line: 'Sessions, streaks, cards and quizzes earn them, and each one pays XP.',
+    name: 'Achievements, Activity badges',
     summary:
-      'MA 242’s grade: 87.3 percent, a B plus, 6 of 13 assignments graded; on a wide screen the projector adds 29.3 percent if nothing more is handed in, 96 percent at most, and the average the rest needs for an A minus.',
+      'The Activity badges, 2 of 9 earned: First Steps and Quick Draw with the day each was earned; Early Bird locked; Night Owl at 0 of 1; On Fire at 6 of a 7-day streak.',
+    layout: 'bleed',
+    place: `${BLEED} h-[560px] w-[900px] max-sm:w-[600px]`,
+    frame: PAGE,
+    inner: 'px-7 pt-6',
+  },
+  {
+    key: 'daily',
+    size: 'narrow',
+    lead: 'Set a daily goal.',
+    line: 'Minutes are estimated from your quizzes, flashcards and tutor chats.',
+    name: 'Study, daily goal',
+    summary:
+      '22 of a 30-minute goal today; this week’s bars, the goal met 2 of 6 days; today 6 minutes of quiz, 16 of flashcards and none with the tutor.',
     layout: 'centre',
-    // A phone gets the gradebook's course card, which has its own surface.
-    place: 'relative w-[248px] sm:w-[min(616px,_calc(100%_-_48px))]',
-    frame: `${PAPER} max-sm:rounded-none max-sm:border-0 max-sm:bg-transparent`,
-    inner: 'sm:px-8 sm:pb-7 sm:pt-8',
+    place: 'relative w-[calc(100%_-_32px)] sm:w-[300px]',
+    frame: BARE,
   },
 ];

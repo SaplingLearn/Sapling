@@ -738,7 +738,7 @@ function renderGraphLayers({
   );
 }
 
-function renderHeroBlock({
+export function renderHeroBlock({
   centered, isMobile, greetingText, greetingDone, onGreetingDone, quote,
 }: {
   /** Legacy (top-nav) desktop centres the hero. */
