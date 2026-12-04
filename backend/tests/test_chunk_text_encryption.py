@@ -258,9 +258,9 @@ def test_the_dedupe_script_groups_on_plaintext():
 def test_the_ciphertext_oracle_covers_the_column():
     """Without a manifest entry, "chunk_text is always ciphertext" is a claim in
     an ADR rather than something a lane can fail on."""
-    from e2e_oracles.gather import _CIPHERTEXT_MANIFEST
+    from e2e_oracles.gather import ciphertext_manifest
 
-    assert ("course_chunks", "id", "chunk_text") in _CIPHERTEXT_MANIFEST
+    assert ("course_chunks", "id", "chunk_text") in ciphertext_manifest()
 
 
 if __name__ == "__main__":

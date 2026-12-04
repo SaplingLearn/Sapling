@@ -606,6 +606,31 @@ class TestUpdateSettingsVisibility:
         # And nothing was written — the bad value never reached the DB.
         assert "data" not in captured
 
+    @pytest.mark.parametrize("field,value", [
+        ("theme", "system"), ("theme", "Dark"), ("theme", ""),
+        ("font_size", "xl"), ("font_size", "MEDIUM"),
+    ])
+    def test_theme_and_font_size_outside_their_check_are_rejected_400(self, field, value):
+        """user_settings_theme_check / _font_size_check: the same failure mode
+        as profile_visibility, answered the same way."""
+        table_side_effect, captured = self._tables()
+        with _mock_self(), patch_profile_table(side_effect=table_side_effect):
+            r = client.patch(f"/api/profile/{USER_ID}/settings", json={field: value})
+        assert r.status_code == 400
+        assert r.json()["detail"] == f"Invalid {field}"
+        assert "data" not in captured
+
+    @pytest.mark.parametrize("field,values", [
+        ("theme", ("light", "dark")), ("font_size", ("small", "medium", "large")),
+    ])
+    def test_every_value_the_checks_allow_is_written(self, field, values):
+        for value in values:
+            table_side_effect, captured = self._tables()
+            with _mock_self(), patch_profile_table(side_effect=table_side_effect):
+                r = client.patch(f"/api/profile/{USER_ID}/settings", json={field: value})
+            assert r.status_code == 200, value
+            assert captured["data"][field] == value
+
 
 # ── POST /api/profile/{user_id}/equip ──────────────────────────────────────
 

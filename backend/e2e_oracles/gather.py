@@ -169,10 +169,12 @@ def run_counts(args: argparse.Namespace) -> tuple[list[Finding], int]:
     return findings, 0
 
 
-# (table, pk_col, column) manifest — hardcoded, so identifiers never come from
-# user input; every value is read via a parameterized `%s`, never interpolated.
+# The ciphertext manifest is DERIVED from `services.encryption.ENCRYPTED_COLUMNS`
+# (the registry every seal and open already goes through), so a new 🔒 column
+# is sampled the day it is registered. It used to be a hand-kept list here and
+# had fallen ten columns behind the registry.
 #
-# This lists the ENCRYPTED columns only. Absences are therefore claims. On
+# The registry lists the ENCRYPTED columns only, so absences are claims. On
 # `quiz_responses` (#541 C2) only `answer_text` is listed: it carries the
 # student's written answer (short-answer/numeric/algebra formats,
 # 20261018010000_quiz_written_responses.sql), so it is encrypted like
@@ -181,58 +183,54 @@ def run_counts(args: argparse.Namespace) -> tuple[list[Finding], int]:
 # is a plaintext behavioural scalar, the same category as `quiz_attempts.score`
 # and `.total`, which #521 also left plaintext on purpose so analytics can
 # aggregate without a decrypt. Full rationale in the migration header:
-# db/migrations/20260812214402_quiz_responses.sql.
-_CIPHERTEXT_MANIFEST: tuple[tuple[str, str, str], ...] = (
-    ("topic_checklists", "enrollment_id", "content"),
-    ("users", "id", "email"),
-    ("user_profiles", "user_id", "name"),
-    ("user_profiles", "user_id", "first_name"),
-    ("user_profiles", "user_id", "last_name"),
-    ("messages", "id", "content"),
-    ("room_messages", "id", "text"),
-    ("sessions", "id", "summary_json"),
-    ("documents", "id", "summary"),
-    ("documents", "id", "concept_notes"),
-    ("documents", "id", "extracted_text"),
-    ("notes", "id", "title"),
-    ("notes", "id", "body"),
-    ("notes", "id", "last_summary"),
-    ("assignments", "id", "notes"),
-    ("assignments", "id", "points_possible"),
-    ("assignments", "id", "points_earned"),
-    ("feedback", "id", "comment"),
-    ("feedback", "id", "topic"),
-    ("issue_reports", "id", "topic"),
-    ("issue_reports", "id", "description"),
-    ("quiz_attempts", "id", "questions_json"),
-    ("quiz_attempts", "id", "answers_json"),
-    ("quiz_responses", "id", "answer_text"),
-    ("quiz_context", "id", "context_json"),
-    ("flashcards", "id", "front"),
-    ("flashcards", "id", "back"),
-    ("study_guides", "id", "content"),
-    # NULL until a guide is updated/regenerated or a check is answered; the
-    # sample below skips NULLs.
-    ("study_guides", "id", "previous_content"),
-    ("study_guides", "id", "answers"),
-    ("room_summaries", "room_id", "summary"),
-    # ADR 0025 / #484. UNIFORM across the table — document and catalog rows
-    # alike — which is exactly what makes it assertable here: "chunk_text is
-    # always ciphertext" is one invariant, while "ciphertext unless
-    # category='catalog'" is a rule this oracle could not express.
-    ("course_chunks", "id", "chunk_text"),
-    # #116 queued uploads. `file_data` (raw file bytes, encrypt_bytes) is not
-    # listed: it is binary, so the text decrypt-and-compare judge cannot read
-    # it, and it is NULL once an upload finishes.
-    ("document_uploads", "id", "result"),
-    # #117 a pending tutor session's greeting (the messages.content format);
-    # NULL on a tombstone.
-    ("tutor_pending_sessions", "session_id", "assistant_reply"),
-)
+# db/migrations/20260812214402_quiz_responses.sql. `course_chunks.chunk_text`
+# (ADR 0025 / #484) is UNIFORM across the table — document and catalog rows
+# alike — which is exactly what makes it assertable here: "chunk_text is
+# always ciphertext" is one invariant, while "ciphertext unless
+# category='catalog'" is a rule this oracle could not express.
+
+#: 🔒 columns the oracle deliberately does NOT sample: (table, column) -> why.
+#: Anything else in the registry is sampled; tests/test_e2e_oracles_manifest.py
+#: fails when the two disagree, and on an exclusion that is not listed there.
+CIPHERTEXT_EXCLUDED: dict[tuple[str, str], str] = {
+    ("document_uploads", "file_data"): (
+        "#116 raw file bytes (encrypt_bytes): binary, so the text "
+        "decrypt-and-compare judge cannot read it, and NULL once an upload finishes"
+    ),
+    ("encryption_key_check", "canary"): (
+        "the key canary, not data: every boot opens it "
+        "(services/encryption_canary.py), and it is seeded and kept as legacy v1 "
+        "on purpose, which this oracle reports as a finding once the stack writes v2"
+    ),
+}
+
+
+def ciphertext_manifest() -> tuple[tuple[str, str, str], ...]:
+    """`(table, pk_col, column)` for every 🔒 column the oracle samples: the
+    encryption registry, less `CIPHERTEXT_EXCLUDED`.
+
+    Identifiers come only from that registry (literals in
+    services/encryption.py), never from user input; every value is read via a
+    parameterized `%s`, never interpolated. A function, not a module constant:
+    this module imports no `services.*` at module scope (see the docstring).
+    A value that is NULL is skipped by the sample (`study_guides
+    .previous_content` until a guide is regenerated, a tombstoned
+    `tutor_pending_sessions.assistant_reply`, an unset profile field)."""
+    from services import encryption
+
+    manifest = []
+    for spec in encryption.ENCRYPTED_COLUMNS:
+        if (spec.table, spec.column) in CIPHERTEXT_EXCLUDED:
+            continue
+        # The pk is what a finding names. Every 🔒 table has a one-column pk
+        # today; a composite one fails loudly here rather than being mis-read.
+        (pk_col,) = spec.pk
+        manifest.append((spec.table, pk_col, spec.column))
+    return tuple(manifest)
 
 
 def run_ciphertext(args: argparse.Namespace) -> tuple[list[Finding], int]:
-    """`ciphertext`: sample rows off `_CIPHERTEXT_MANIFEST`, decrypt-and-compare.
+    """`ciphertext`: sample rows off `ciphertext_manifest()`, decrypt-and-compare.
 
     Each value is opened under its OWN row's binding (finding M13), so a v2
     value moved in from another row is a finding. When this process writes v2
@@ -242,12 +240,12 @@ def run_ciphertext(args: argparse.Namespace) -> tuple[list[Finding], int]:
     conn = _db_conn()
     require_v2 = encryption.write_v2_enabled()
     findings: list[Finding] = []
-    for table, pk_col, column in _CIPHERTEXT_MANIFEST:
+    for table, pk_col, column in ciphertext_manifest():
         key_cols = encryption.column_spec(table, column).key
         cols = ", ".join(f'"{c}"' for c in dict.fromkeys([pk_col, *key_cols, column]))
-        # Identifiers come only from the hardcoded manifest above and the
-        # registry in services/encryption.py, never from user input — safe to
-        # interpolate directly into SQL text.
+        # Identifiers come only from the registry in services/encryption.py
+        # (the manifest above is derived from it), never from user input —
+        # safe to interpolate directly into SQL text.
         rows = conn.execute(
             f'SELECT {cols} FROM "{table}" '
             f'WHERE "{column}" IS NOT NULL LIMIT 50'

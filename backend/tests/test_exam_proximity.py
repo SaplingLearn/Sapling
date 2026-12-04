@@ -279,37 +279,30 @@ class TestPromptHorizon:
         assert f"in {PROMPT_HORIZON_DAYS} days" in msg
 
 
-def test_the_attempt_insert_survives_a_schema_without_the_column():
-    """Pre-migration (or before PostgREST reloads its schema cache) the column
-    is unknown and the insert 400s — and it strikes exactly the students who
-    HAVE an upcoming exam, so it looks like a random partial outage. It would
-    land after the agent already ran and was billed: quiz lost, no attempt
-    row, no failure event, no rate-limit refund. Retry without the key."""
+def test_an_attempt_insert_the_schema_refuses_is_not_retried_without_the_column():
+    """`exam_days_away` has been in every environment since 20260822090747.
+    The insert used to be retried without it on ANY failure, which is how a
+    schema that really lost the column would have gone unnoticed: quizzes
+    kept working and the measurement silently stopped. A refused insert now
+    surfaces, once, and `generate_quiz` answers it like any other failed
+    insert (refund, `quiz.generation_failed`, a retryable 502; #760)."""
     from unittest.mock import MagicMock
+
+    import pytest as _pytest
 
     from routes.quiz import _insert_attempt
 
-    calls: list = []
     tbl = MagicMock()
-
-    def _insert(row):
-        calls.append(row)
-        if "exam_days_away" in row:
-            raise RuntimeError("PGRST204: column not found")
-        return []
-
-    tbl.insert.side_effect = _insert
+    tbl.insert.side_effect = RuntimeError("PGRST204: column not found")
     with patch_quiz("table", return_value=tbl):
-        _insert_attempt({"id": "q1", "user_id": "u1", "exam_days_away": 3})
+        with _pytest.raises(RuntimeError, match="PGRST204"):
+            _insert_attempt({"id": "q1", "user_id": "u1", "exam_days_away": 3})
 
-    assert len(calls) == 2
-    assert "exam_days_away" not in calls[1]
-    assert calls[1]["id"] == "q1"
+    tbl.insert.assert_called_once_with({"id": "q1", "user_id": "u1", "exam_days_away": 3})
 
 
 def test_an_insert_failure_unrelated_to_the_column_still_raises():
-    """The retry must not become a blanket swallow — a genuine write failure
-    has to keep surfacing."""
+    """A genuine write failure has to keep surfacing."""
     from unittest.mock import MagicMock
 
     import pytest as _pytest

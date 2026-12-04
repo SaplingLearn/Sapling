@@ -1046,30 +1046,31 @@ class TestUploadDocumentStreaming:
         assert "1 MB" in detail
         assert "15 MB" not in detail
 
-    def test_post_result_persistence_failure_is_terminal_not_double_result(self):
-        """#132 item 11: a persistence failure AFTER the terminal result event
-        emits the terminal error:failed + status:done pair and never a second
-        result.
+    def test_a_failed_save_is_terminal_and_sends_no_result(self):
+        """#132 item 11, as it stands now that the document is saved BEFORE
+        the graph merge (`DocumentSave`, so the attempt that loses a
+        request_id race merges nothing): a failed insert ends the stream with
+        the terminal error:failed + status:done pair, saying the document
+        could not be saved, and no result at all.
 
-        Before the fix, the post-roll block (syllabus save, graph backstop,
-        document insert) shared the pipeline's try/except, so a failed insert
-        re-ran the whole pipeline via the (now-deleted, #151b) legacy
-        fallback: the client saw result → error → result → done, and a second
-        model call was spent on a document that had already been fully
-        processed. Contract: exactly ONE result event, then the same terminal
-        error+done tail the pre-result failure branches use.
+        The contract #132 fixed still holds (never a second result, never a
+        second model run for one upload); a result for a document that was not
+        saved is no longer sent first. Nothing is merged into the graph and
+        no side effect runs for a document that does not exist.
         """
         cls_p, sum_p, cpt_p, syl_p, doc_p = self._mock_agent_runs()
         with (
             _mock_validate_user(),
             patch_documents("extract_text_from_file", return_value=_doc_text("text")),
-            cls_p, sum_p, cpt_p, syl_p, doc_p,
+            cls_p, sum_p, cpt_p, syl_p, doc_p as merge,
             patch_documents(
                 "_persist_document",
                 side_effect=RuntimeError("documents insert blew up"),
             ),
             patch_documents("table", return_value=fake_table()) as t,
             patch_documents("_spawn_post_roll") as spawn,
+            patch_documents("_save_orchestrator_syllabus") as syllabus,
+            patch_documents("_graph_backstop") as backstop,
         ):
             t.return_value.select.return_value = []  # no idempotency cache hit
             with client.stream(
@@ -1082,18 +1083,21 @@ class TestUploadDocumentStreaming:
 
         events = _parse_sse_stream(body)
         types_steps = [(e["event"], json.loads(e["data"])["step"]) for e in events]
-        # Exactly ONE result event — never a second one.
-        assert [ts for ts in types_steps if ts[0] == "result"] == [("result", "finalize")]
-        # Terminal tail matches the pre-result failure branches.
+        assert not [ts for ts in types_steps if ts[0] == "result"]
+        # Terminal tail matches the other failure branches.
         assert types_steps[-2:] == [("error", "failed"), ("status", "done")]
-        # Side-effect tasks are never spawned when persistence failed.
+        # Nothing was merged, and no side effect ran, for an unsaved document.
+        merge.assert_not_called()
+        syllabus.assert_not_called()
+        backstop.assert_not_called()
         spawn.assert_not_called()
-        # The failure event carries the request_id for support.
-        failed_data = next(
+        # The failure event says what happened and carries the request_id.
+        failed = next(
             json.loads(e["data"]) for e in events
             if e["event"] == "error" and json.loads(e["data"])["step"] == "failed"
         )
-        assert failed_data.get("data", {}).get("request_id")
+        assert "could not be saved" in failed["message"]
+        assert failed.get("data", {}).get("request_id")
 
 
 # ── Streaming /upload — agent failure is terminal (#151b) ───────────────────
