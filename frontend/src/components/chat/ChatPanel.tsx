@@ -252,8 +252,8 @@ function avatarRuns(messages: readonly ChatMsg[]): { first: boolean[]; endsOnTut
 
 /** A card or an action row under a tutor turn, lined up with its bubble
  *  (Chat.dc.html `.x-ind`: past the 32px avatar and its 12px gap). */
-export function ChatIndent({ children, wide = false }: { children: React.ReactNode; wide?: boolean }) {
-  return <div className={cn("box-border pl-11", !wide && "max-w-[85%]")}>{children}</div>;
+export function ChatIndent({ children }: { children: React.ReactNode }) {
+  return <div className="box-border max-w-[85%] pl-11">{children}</div>;
 }
 
 interface ChatInputBarProps {
