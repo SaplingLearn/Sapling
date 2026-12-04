@@ -1,21 +1,21 @@
 /**
- * "Sapling at a glance" (stage slot `trust`, variant b): a spec sheet, the
- * way hardware pages set their tech specs. Three groups of three rows; each
- * row is a short term, its value (the figure) and at most one plain line.
+ * The spec sheet (stage slot `trust`, variant b): the fine print, set the
+ * way hardware pages set their tech specs. Two groups; each row is a short
+ * term, its value (the figure) and at most one plain line, and three rows
+ * show the thing itself: the mastery scale, and the app's own Class intel
+ * switch and profile-visibility select at their default values.
  *
- * Every value is something the code makes true. Each row carries its
- * `sources`: a file (repo root) and a piece of text that must still be in
- * it, which the test reads, so a change there fails here. The comments give
- * the lines as of 2026-12-04.
+ * Every value is something the code makes true. Each row carries `sources`:
+ * a file (repo root) and text that must still be in it, which the test
+ * reads, so a change there fails here. Lines in the comments are as of
+ * 2026-12-04.
  *
  * Kept off the sheet, and why:
- *   - anything the FAQ just below already says (hints not answers, grounded
- *     in your files, weak topics get the most room, AES-256, notes private);
- *   - "erased after 30 days": the purge is behind the `account_purge` flag,
- *     default off (backend/services/feature_flags.py:230-233);
- *   - what moves mastery: a submitted quiz does (services/quiz/config.py:
- *     102-114), and so can the tutor (agents/tools/graph.py:345, registered
- *     on every mode, agents/chat_tutor.py:183). The sheet names tiers only;
+ *   - what the loop above and the FAQ below already show (the graph, the
+ *     tutor's modes, hints not answers, grounding in your files, weak topics
+ *     getting the most room, AES-256, notes private);
+ *   - "erased after 30 days": the purge is behind `account_purge`, default
+ *     off (backend/services/feature_flags.py:230-233);
  *   - flashcard review timing: there is no scheduler (`due_at` is None);
  *   - counts, speeds, prices (the price is the ending's line).
  */
@@ -27,6 +27,9 @@ export interface Source {
   has: string;
 }
 
+/** The thing a row shows beside its words. */
+export type SpecShows = 'mastery-scale' | 'class-intel' | 'profile-visibility';
+
 export interface Spec {
   /** The row's name: a word or two. */
   term: string;
@@ -34,8 +37,7 @@ export interface Spec {
   figure: string;
   /** At most one plain line under it. */
   note?: string;
-  /** Draw the mastery scale under the figure. */
-  scale?: boolean;
+  shows?: SpecShows;
   sources: readonly Source[];
 }
 
@@ -46,19 +48,18 @@ export interface SpecGroup {
 }
 
 export const SPECS_LABEL = 'Specs';
-export const SPECS_STATEMENT = 'Sapling at a glance.';
-export const SPECS_SENTENCE = 'What it reads, how it teaches, and who sees your work.';
+export const SPECS_STATEMENT = 'The fine print, up front.';
+export const SPECS_SENTENCE = 'What it reads, what it tracks, and who sees your work.';
 
 export const SPEC_GROUPS: readonly SpecGroup[] = [
   {
     id: 'reads',
-    heading: 'What it reads',
+    heading: 'Files and quizzes',
     specs: [
       {
         // backend/routes/documents.py:108-111 (100 MB; .pdf .docx .pptx,
         // checked at :233-241); the upload windows match
-        // (frontend/src/components/DocumentUploadModal.tsx:24-26). No batch
-        // cap: the Library uploader queues any number of files.
+        // (frontend/src/components/DocumentUploadModal.tsx:24-26).
         term: 'Files',
         figure: 'PDF, DOCX, PPTX',
         note: 'Up to 100 MB each.',
@@ -68,23 +69,10 @@ export const SPEC_GROUPS: readonly SpecGroup[] = [
         ],
       },
       {
-        // backend/agents/document.py:186-217 run_document_agents: classify
-        // (kinds at agents/classifier.py:24-32), then summary and concepts,
-        // then the concepts merge into the course graph (:214).
-        term: 'Each file',
-        figure: 'Summarized and mapped',
-        note: 'Sorted by kind, its concepts added to your graph.',
-        sources: [
-          { file: 'backend/agents/document.py', has: 'summary_task = _step_summary(text, deps)' },
-          { file: 'backend/agents/document.py', has: 'merged = await _step_apply_graph(' },
-          { file: 'backend/agents/classifier.py', has: 'DocumentCategory = Literal[' },
-        ],
-      },
-      {
-        // Syllabus extraction runs for a file read as a syllabus
-        // (agents/document.py:206-208); items without a date are dropped
-        // before the save (services/documents/persistence.py:329-331), the
-        // rest saved with source "syllabus" (:342).
+        // Extraction runs for a file read as a syllabus
+        // (backend/agents/document.py:206-208); items without a date are
+        // dropped before the save (services/documents/persistence.py:329-331),
+        // the rest saved as the calendar's syllabus items (:342).
         term: 'Syllabus',
         figure: 'Deadlines on your calendar',
         note: 'Only items with a date are added.',
@@ -92,26 +80,6 @@ export const SPEC_GROUPS: readonly SpecGroup[] = [
           { file: 'backend/agents/document.py', has: 'if classification.is_syllabus:' },
           { file: 'backend/services/documents/persistence.py', has: 'if a.due_date is None:' },
           { file: 'backend/services/documents/persistence.py', has: 'save_assignments_to_db(user_id, legacy, source="syllabus")' },
-        ],
-      },
-    ],
-  },
-  {
-    id: 'teaches',
-    heading: 'How it teaches',
-    specs: [
-      {
-        // backend/agents/chat_tutor.py:121-151 (one prompt per mode); the app
-        // writes the third "Teach-back" (frontend/src/components/screens/
-        // learn/TutorModeRow.tsx:15). Switching mid-session:
-        // backend/services/tutor/sessions.py:369-394 mode_switch.
-        term: 'Tutor',
-        figure: 'Socratic, Expository, Teach-back',
-        note: 'Switch modes mid-session.',
-        sources: [
-          { file: 'backend/agents/chat_tutor.py', has: '"teachback": _TEACHBACK_PROMPT' },
-          { file: 'frontend/src/components/screens/learn/TutorModeRow.tsx', has: 'name: "Teach-back"' },
-          { file: 'backend/services/tutor/sessions.py', has: 'async def mode_switch(' },
         ],
       },
       {
@@ -128,17 +96,21 @@ export const SPEC_GROUPS: readonly SpecGroup[] = [
         ],
       },
       {
-        // backend/config.py:394-411 get_mastery_tier: struggling from 0.10,
-        // learning from 0.45, mastered from 0.75, unexplored below. The scale
-        // under the figure carries the numbers (MASTERY_CUTS, pinned to the
-        // frontend's tierFor by the test).
+        // Tiers: backend/config.py:394-411 (struggling 0.10, learning 0.45,
+        // mastered 0.75). What moves it: a submitted quiz
+        // (services/quiz/config.py:102-114, mastery_after) and the tutor's
+        // update_mastery_tool (agents/tools/graph.py:345), registered on
+        // every mode (agents/chat_tutor.py:183).
         term: 'Mastery',
-        figure: 'Struggling, learning, mastered',
-        scale: true,
+        figure: 'Four tiers per concept',
+        note: 'Quizzes move it; so can the tutor.',
+        shows: 'mastery-scale',
         sources: [
           { file: 'backend/config.py', has: 'MASTERY_MASTERED_MIN = 0.75' },
           { file: 'backend/config.py', has: 'MASTERY_LEARNING_MIN = 0.45' },
           { file: 'backend/config.py', has: 'MASTERY_STRUGGLING_MIN = 0.1' },
+          { file: 'backend/services/quiz/config.py', has: 'def mastery_after(' },
+          { file: 'backend/agents/chat_tutor.py', has: '        update_mastery_tool,' },
         ],
       },
     ],
@@ -148,44 +120,52 @@ export const SPEC_GROUPS: readonly SpecGroup[] = [
     heading: 'Who sees what',
     specs: [
       {
-        // The switch is user_settings.share_class_context, on unless set false
-        // (services/chunk_visibility.py:109-120). Off: new uploads are indexed
-        // private (visibility_for, :150-152) and your graph and quiz data are
-        // left out of the class aggregates (services/course_context_service.py:
-        // 63-90 _filter_shared_context_users, applied at every refresh,
-        // :272; turning the switch off refreshes them, routes/profile.py:
-        // 370-382).
+        // On unless set false (services/chunk_visibility.py:109-120). On: a
+        // file that reads as course material joins the class's shared pool
+        // (decide_visibility :155-224; only `course_material`, :207-208).
+        // Off: new uploads go private (:150-152), the uploads already shared
+        // are withdrawn (routes/profile.py:377-382 ->
+        // resync_user_chunk_visibility, chunk_visibility.py:469), and your
+        // graph and quiz data leave the class aggregates
+        // (services/course_context_service.py:63-90, refreshed at
+        // routes/profile.py:370-376).
         term: 'Class intel',
-        figure: 'On by default',
-        note: 'Off keeps new uploads and your scores out of class-wide stats.',
+        figure: 'Course slides help your class',
+        note: 'On by default. Off withdraws your uploads and mastery.',
+        shows: 'class-intel',
         sources: [
           { file: 'backend/services/chunk_visibility.py', has: 'return rows[0].get("share_class_context") is not False' },
-          { file: 'backend/services/chunk_visibility.py', has: 'return SHARED if shares_class_context(user_id) else PRIVATE' },
+          { file: 'backend/services/chunk_visibility.py', has: 'if shareability != COURSE_MATERIAL:' },
+          { file: 'backend/routes/profile.py', has: 'background_tasks.add_task(resync_user_chunk_visibility, user_id)' },
           { file: 'backend/services/course_context_service.py', has: 'def _filter_shared_context_users(' },
         ],
       },
       {
-        // backend/services/social/overview.py:36-58 room_overview: a member
-        // only (_require_member), and every member's graph is in it.
+        // DEFAULT 'public' (backend/db/migrations/0005_profile_settings.sql:19;
+        // 'school' added by 0031). A public profile shows name, year, majors,
+        // minors, bio, location, achievements and stats to any signed-in
+        // user (services/profile/public.py:39-45, 88-99). The setting:
+        // frontend/src/components/screens/Settings.tsx:496.
+        term: 'Your profile',
+        figure: 'Public by default',
+        note: 'Set it to school or private in Settings.',
+        shows: 'profile-visibility',
+        sources: [
+          { file: 'backend/db/migrations/0005_profile_settings.sql', has: "profile_visibility TEXT DEFAULT 'public'" },
+          { file: 'backend/db/migrations/0031_profile_visibility_school.sql', has: "CHECK (profile_visibility IN ('public', 'school', 'private'))" },
+          { file: 'backend/services/profile/public.py', has: 'visibility = settings.get("profile_visibility") or "public"' },
+          { file: 'frontend/src/components/screens/Settings.tsx', has: '["Profile visibility", "profile_visibility", ["public", "school", "private"]]' },
+        ],
+      },
+      {
+        // backend/services/social/overview.py:36 (_require_member) and
+        // :49-58 (every member's graph).
         term: 'Study rooms',
         figure: 'Members see your graph',
         note: 'Only in rooms you join.',
         sources: [
           { file: 'backend/services/social/overview.py', has: '_require_member(room_id, viewer_id)' },
           { file: 'backend/services/social/overview.py', has: '"graph": get_graph(uid),' },
-        ],
-      },
-      {
-        // backend/services/social/directory.py:60-122: students at your school
-        // see your name, streak and courses (:74, :119-122), no mastery; a
-        // private profile is left out (:20-40, Settings' "Profile
-        // visibility").
-        term: 'Your school',
-        figure: 'Name, streak, courses',
-        note: 'A private profile keeps you out of the directory.',
-        sources: [
-          { file: 'backend/services/social/directory.py', has: 'name, streak, course names' },
-          { file: 'backend/services/social/directory.py', has: 'if s.get("profile_visibility") == "private"' },
         ],
       },
     ],
@@ -204,4 +184,9 @@ export type CutTier = (typeof MASTERY_CUTS)[number]['tier'];
 
 /** The scale's words, for a reader who cannot see it. */
 export const MASTERY_SCALE_LABEL =
-  'Mastery from 0 to 100%: unexplored below 10, struggling from 10, learning from 45, mastered from 75.';
+  'Mastery from 0 to 100%: unexplored below 10%, struggling from 10%, learning from 45%, mastered from 75%.';
+
+/** The two settings as the app draws them, at their defaults. */
+export const CLASS_INTEL_DEFAULT = true;
+export const PROFILE_VISIBILITY_DEFAULT = 'public';
+export const PROFILE_VISIBILITY_OPTIONS = ['public', 'school', 'private'] as const;
