@@ -1,0 +1,262 @@
+// @vitest-environment jsdom
+/**
+ * Concept types (Phase 3 step 7; spec §4.11–§4.15).
+ *
+ * These ask a student to say what they understand rather than recognise it,
+ * so the interaction has to be unambiguous: a student unsure what the widget
+ * wants writes less, and less writing is less evidence.
+ *
+ * `connect` and `compare` are grids with no dragging at all — §13 A135 wants
+ * a keyboard path for every drag type, and these two never needed dragging:
+ * a select per row is the same answer, works on a phone, and reads properly
+ * to a screen reader.
+ */
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import React from "react";
+import { afterEach, expect, it, vi } from "vitest";
+
+import {
+  CompareQuestion,
+  ConnectQuestion,
+  DIALOGUE_MAX_TURNS,
+  DialogueQuestion,
+  ExplainQuestion,
+  FlawQuestion,
+  compareAnswered,
+  connectAnswered,
+  dialogueAnswered,
+  explainAnswered,
+  flawAnswered,
+  studentTurns,
+} from "./TypeC";
+import { rendererFor } from "./index";
+
+afterEach(() => cleanup());
+
+// ── explain (§4.11) ─────────────────────────────────────────────────────────
+
+it("needs three words", () => {
+  expect(explainAnswered({ text: "two words" })).toBe(false);
+  expect(explainAnswered({ text: "now three words" })).toBe(true);
+});
+
+it("invites the student's own words", () => {
+  render(<ExplainQuestion payload={{ prompt: "Why?" }} draft={null} onDraft={vi.fn()} />);
+  expect(screen.getByTestId("quiz-v2-explain-input")).toHaveAttribute(
+    "placeholder",
+    "In your own words…",
+  );
+});
+
+// ── connect (§4.12) ─────────────────────────────────────────────────────────
+
+const CONNECT = {
+  left: ["Mitochondria", "Ribosome"],
+  right: ["Protein synthesis", "Respiration"],
+};
+
+it("pairs with a select rather than a drag", () => {
+  // The whole point: no drag means no parallel keyboard path to maintain,
+  // and it works on a phone.
+  render(<ConnectQuestion payload={CONNECT} draft={null} onDraft={vi.fn()} />);
+  expect(screen.getByTestId("quiz-v2-connect-0").tagName).toBe("SELECT");
+});
+
+it("names each pairing for a screen reader", () => {
+  render(<ConnectQuestion payload={CONNECT} draft={null} onDraft={vi.fn()} />);
+  expect(screen.getByLabelText("Mitochondria pairs with")).toBeInTheDocument();
+});
+
+it("records a pairing and keeps the others", () => {
+  const onDraft = vi.fn();
+  render(<ConnectQuestion payload={CONNECT} draft={{ pairs: { "0": 1 } }} onDraft={onDraft} />);
+  fireEvent.change(screen.getByTestId("quiz-v2-connect-1"), { target: { value: "0" } });
+  expect(onDraft).toHaveBeenCalledWith({ pairs: { "0": 1, "1": 0 } });
+});
+
+it("needs every row paired", () => {
+  expect(connectAnswered({ pairs: { "0": 1 } }, CONNECT)).toBe(false);
+  expect(connectAnswered({ pairs: { "0": 1, "1": 0 } }, CONNECT)).toBe(true);
+});
+
+it("counts a pairing to the first option", () => {
+  expect(connectAnswered({ pairs: { "0": 0, "1": 0 } }, CONNECT)).toBe(true);
+});
+
+// ── compare (§4.13) ─────────────────────────────────────────────────────────
+
+const COMPARE = {
+  columns: ["Mitosis", "Meiosis"],
+  rows: ["Divisions", "Daughter cells"],
+};
+
+it("is a real table with row and column headers", () => {
+  render(<CompareQuestion payload={COMPARE} draft={null} onDraft={vi.fn()} />);
+  expect(screen.getAllByRole("rowheader")).toHaveLength(2);
+  expect(screen.getAllByRole("columnheader").length).toBeGreaterThanOrEqual(2);
+});
+
+it("names each cell by its row and column", () => {
+  // "Divisions, Meiosis" tells a screen reader user where they are; a bare
+  // "cell" does not.
+  render(<CompareQuestion payload={COMPARE} draft={null} onDraft={vi.fn()} />);
+  expect(screen.getByLabelText("Divisions, Meiosis")).toBeInTheDocument();
+});
+
+it("uses a select when the payload offers cell options", () => {
+  render(
+    <CompareQuestion
+      payload={{ ...COMPARE, cell_options: ["One", "Two"] }}
+      draft={null}
+      onDraft={vi.fn()}
+    />,
+  );
+  expect(screen.getByTestId("quiz-v2-cell-0-0").tagName).toBe("SELECT");
+});
+
+it("uses a text box when it does not", () => {
+  render(<CompareQuestion payload={COMPARE} draft={null} onDraft={vi.fn()} />);
+  expect(screen.getByTestId("quiz-v2-cell-0-0").tagName).toBe("INPUT");
+});
+
+it("needs every cell", () => {
+  expect(compareAnswered({ cells: { "0.0": "one", "0.1": "two" } }, COMPARE)).toBe(false);
+  expect(
+    compareAnswered(
+      { cells: { "0.0": "a", "0.1": "b", "1.0": "c", "1.1": "d" } },
+      COMPARE,
+    ),
+  ).toBe(true);
+});
+
+it("does not count a whitespace cell", () => {
+  expect(
+    compareAnswered({ cells: { "0.0": "a", "0.1": " ", "1.0": "c", "1.1": "d" } }, COMPARE),
+  ).toBe(false);
+});
+
+// ── flaw (§4.14) ────────────────────────────────────────────────────────────
+
+const FLAW = { lines: ["All swans are white.", "This is a swan.", "So it is white."] };
+
+it("asks for the fix only after a line is picked", () => {
+  // §4.14 scores a wrong line at 0 whatever the fix says. Asking for the
+  // fix first invites a paragraph that cannot earn anything.
+  const { rerender } = render(<FlawQuestion payload={FLAW} draft={null} onDraft={vi.fn()} />);
+  expect(screen.queryByTestId("quiz-v2-flaw-fix-input")).toBeNull();
+  rerender(<FlawQuestion payload={FLAW} draft={{ line: 0 }} onDraft={vi.fn()} />);
+  expect(screen.getByTestId("quiz-v2-flaw-fix-input")).toBeInTheDocument();
+});
+
+it("needs both a line and a fix", () => {
+  expect(flawAnswered({ line: 0 })).toBe(false);
+  expect(flawAnswered({ fix: "swans can be black" })).toBe(false);
+  expect(flawAnswered({ line: 0, fix: "swans can be black" })).toBe(true);
+});
+
+it("counts line 0 as a pick", () => {
+  expect(flawAnswered({ line: 0, fix: "x" })).toBe(true);
+});
+
+it("keeps the fix when the line changes", () => {
+  const onDraft = vi.fn();
+  render(<FlawQuestion payload={FLAW} draft={{ line: 0, fix: "my fix" }} onDraft={onDraft} />);
+  fireEvent.click(screen.getByTestId("quiz-v2-flaw-lines-option-2"));
+  expect(onDraft).toHaveBeenCalledWith({ line: 2, fix: "my fix" });
+});
+
+// ── dialogue (§4.15) ────────────────────────────────────────────────────────
+
+const DIALOGUE = { persona: "Sam", opening: "I think heavier things fall faster." };
+
+it("shows the opening and the persona", () => {
+  render(<DialogueQuestion payload={DIALOGUE} draft={null} onDraft={vi.fn()} />);
+  expect(screen.getByTestId("quiz-v2-dialogue-opening")).toHaveTextContent("heavier things");
+  expect(screen.getByLabelText("Reply to Sam")).toBeInTheDocument();
+});
+
+it("finishes after a single turn", () => {
+  // §4.15. A conversation that corrected the misunderstanding in one
+  // sentence is a complete answer; demanding more would reward padding.
+  expect(dialogueAnswered({ transcript: [{ role: "student", text: "Not in a vacuum." }] })).toBe(true);
+  expect(dialogueAnswered(null)).toBe(false);
+});
+
+it("does not count the persona's turns as the student's", () => {
+  const draft = { transcript: [{ role: "persona", text: "I think…" }] };
+  expect(studentTurns(draft)).toBe(0);
+  expect(dialogueAnswered(draft)).toBe(false);
+});
+
+it("appends a reply to the transcript", () => {
+  const onDraft = vi.fn();
+  render(<DialogueQuestion payload={DIALOGUE} draft={null} onDraft={onDraft} />);
+  fireEvent.change(screen.getByTestId("quiz-v2-dialogue-reply-input"), {
+    target: { value: "Only with air resistance." },
+  });
+  fireEvent.click(screen.getByTestId("quiz-v2-dialogue-send"));
+  expect(onDraft).toHaveBeenCalledWith(
+    expect.objectContaining({
+      transcript: [{ role: "student", text: "Only with air resistance." }],
+    }),
+  );
+});
+
+it("will not send an empty reply", () => {
+  const onDraft = vi.fn();
+  render(<DialogueQuestion payload={DIALOGUE} draft={null} onDraft={onDraft} />);
+  fireEvent.click(screen.getByTestId("quiz-v2-dialogue-send"));
+  expect(onDraft).not.toHaveBeenCalled();
+});
+
+it("says which turn the student is on", () => {
+  render(<DialogueQuestion payload={DIALOGUE} draft={null} onDraft={vi.fn()} />);
+  expect(screen.getByTestId("quiz-v2-dialogue-turns")).toHaveTextContent(
+    `Turn 1 of ${DIALOGUE_MAX_TURNS}`,
+  );
+});
+
+it("stops at six turns and says why", () => {
+  const transcript = Array.from({ length: DIALOGUE_MAX_TURNS }, (_, i) => ({
+    role: "student",
+    text: `turn ${i}`,
+  }));
+  render(<DialogueQuestion payload={DIALOGUE} draft={{ transcript }} onDraft={vi.fn()} />);
+  expect(screen.getByTestId("quiz-v2-dialogue-send")).toBeDisabled();
+  expect(screen.getByTestId("quiz-v2-dialogue-turns")).toHaveTextContent("all six turns");
+});
+
+it("names who said what for a screen reader", () => {
+  const transcript = [
+    { role: "persona", text: "Heavier falls faster." },
+    { role: "student", text: "Not in a vacuum." },
+  ];
+  render(<DialogueQuestion payload={DIALOGUE} draft={{ transcript }} onDraft={vi.fn()} />);
+  expect(screen.getByTestId("quiz-v2-turn-0")).toHaveTextContent("Sam:");
+  expect(screen.getByTestId("quiz-v2-turn-1")).toHaveTextContent("You:");
+});
+
+it("hides the composer once the answer is in", () => {
+  render(
+    <DialogueQuestion
+      payload={DIALOGUE}
+      draft={{ transcript: [{ role: "student", text: "x" }] }}
+      onDraft={vi.fn()}
+      locked
+    />,
+  );
+  expect(screen.queryByTestId("quiz-v2-dialogue-send")).toBeNull();
+});
+
+// ── registry ────────────────────────────────────────────────────────────────
+
+it("routes every concept type to its own renderer", () => {
+  for (const type of ["explain", "connect", "compare", "flaw", "dialogue"]) {
+    expect(rendererFor(type).type).toBe(type);
+  }
+});
+
+it("treats an empty grid as unanswerable", () => {
+  expect(connectAnswered({ pairs: {} }, { left: [], right: [] })).toBe(false);
+  expect(compareAnswered({ cells: {} }, { columns: [], rows: [] })).toBe(false);
+});
