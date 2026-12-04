@@ -2,6 +2,7 @@
 
 import React, { useEffect, useRef, useState } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
+import { ActiveTourPathContext } from "./onboarding/tour/tourNavigation";
 import { useUser } from "@/context/UserContext";
 import { releaseFeedbackSlot, tryClaimFeedbackSlot } from "@/lib/feedbackSlot";
 import {
@@ -16,6 +17,10 @@ const LEARN_PATH = "/learn";
 const LAST_SESSION_CTX_KEY = "sapling_last_session_context";
 
 export function SessionFeedbackGlobal() {
+  return React.useContext(ActiveTourPathContext) === null ? <SessionFeedbackPrompt /> : null;
+}
+
+function SessionFeedbackPrompt() {
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const { isAuthenticated } = useUser();

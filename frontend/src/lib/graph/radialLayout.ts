@@ -34,10 +34,11 @@
 // Pure functions + one custom d3 force; the component owns the simulation.
 
 import type { GraphEdge, GraphNode } from "@/lib/data";
+import { isDirected } from "./conceptImportance";
+export { importanceRadii, isDirected } from "./conceptImportance";
 
 export type RelationshipType = NonNullable<GraphEdge["relationship_type"]>;
 
-const DIRECTED: ReadonlySet<string> = new Set(["prerequisite", "builds_on", "part_of"]);
 
 // Spacing. A concept is a mark up to 46 across with a caption under it of up
 // to 18 characters, about 100 wide at 10.5px.
@@ -122,14 +123,19 @@ const UNTANGLE_ROUNDS = 16;
 const UNTANGLE_LARGE = 400;
 
 type Pt = { x: number; y: number };
+
+/** Optional concept coordinates relative to their course roots, in graph units. */
+export type GraphLayoutPreset = {
+  centers: ReadonlyMap<string, Pt>;
+  seats: ReadonlyMap<string, Pt>;
+  spokes: ReadonlySet<string>;
+};
 /** Where a course's marks and captions reach, relative to its course root. */
 export type Box = { minX: number; minY: number; maxX: number; maxY: number };
 /** The box of a course root with no concepts. */
 const ROOT_BOX: Box = Object.freeze({ minX: -ROOT_REACH.x, minY: -ROOT_REACH.up, maxX: ROOT_REACH.x, maxY: ROOT_REACH.down });
 
-export function isDirected(e: Pick<GraphEdge, "relationship_type">): boolean {
-  return DIRECTED.has(e.relationship_type ?? "");
-}
+
 
 /** The synthesized course spokes: any edge touching a course root. */
 export function splitEdges(nodes: GraphNode[], edges: GraphEdge[]) {
@@ -1087,6 +1093,20 @@ export type RadialPlan = {
   middle: Pt;
 };
 
+function applyLayoutPreset(course: CoursePlan, rootId: string | null, preset?: GraphLayoutPreset): CoursePlan {
+  if (!preset) return course;
+  const seats = new Map(course.seats);
+  const spokes = new Set(course.spokes);
+  for (const id of seats.keys()) {
+    const position = preset.seats.get(id);
+    if (!position) continue;
+    seats.set(id, position);
+    spokes.delete(id);
+    if (preset.spokes.has(id)) spokes.add(id);
+  }
+  return { ...course, seats, spokes, box: boxOf([...seats.values()], rootId != null) };
+}
+
 /**
  * Plan every course and where each sits. Concepts whose course root is not
  * in the node set (a quiz neighbourhood fragment) are planned round the
@@ -1107,6 +1127,7 @@ export function planRadial(
   width: number,
   height: number,
   openZoom = 1,
+  layoutPreset?: GraphLayoutPreset,
 ): RadialPlan {
   const roots = nodes.filter((n) => n.is_subject_root);
   const rootByCourse = new Map(roots.map((r) => [r.course_id, r.id]));
@@ -1123,7 +1144,7 @@ export function planRadial(
   const courses = new Map<string | null, CoursePlan>();
   const boxes: RadialPlan["boxes"] = new Map();
   for (const [rootId, ids] of groups) {
-    const course = coursePlan(ids, conceptEdges, rootId);
+    const course = applyLayoutPreset(coursePlan(ids, conceptEdges, rootId), rootId, layoutPreset);
     courses.set(rootId, course);
     boxes.set(rootId, { ...course.box });
   }
@@ -1131,7 +1152,7 @@ export function planRadial(
 
   // Opening zoomed out: the room the window shows then, less a margin at its
   // edges, and how much further apart the concepts can sit and still fit it.
-  const spread = openZoom > 0 && openZoom < 1;
+  const spread = !layoutPreset && openZoom > 0 && openZoom < 1;
   const roomX = Math.max(width / (spread ? openZoom : 1) - 2 * COURSE_MARGIN, 1);
   const roomY = Math.max(height / (spread ? openZoom : 1) - 2 * COURSE_MARGIN, 1);
   let grow = 1;
@@ -1165,7 +1186,10 @@ export function planRadial(
   const packed = loose ? [...rootBoxes, loose] : rootBoxes;
   const spots = spread ? spreadCourses(packed, roomX, roomY) : packCourses(packed, width, height);
   const centers: RadialPlan["centers"] = new Map(
-    roots.map((r, i) => [r.id, { x: width / 2 + spots[i].x, y: height / 2 + spots[i].y }]),
+    roots.map((r, i) => {
+      const position = layoutPreset?.centers.get(r.id) ?? spots[i];
+      return [r.id, { x: width / 2 + position.x, y: height / 2 + position.y }];
+    }),
   );
   const at = loose ? spots[roots.length] : { x: 0, y: 0 };
   return { centers, orbit, boxes, middle: { x: width / 2 + at.x, y: height / 2 + at.y } };
@@ -1310,49 +1334,6 @@ export function forceOrbit<N extends Positioned>(
     nodes = ns;
   };
   return force;
-}
-
-/**
- * Node radius by importance (Obsidian sizes notes by their links): how many
- * concepts sit downstream of this one through prerequisite / builds_on /
- * part_of edges, so foundations read big. With no directed edges at all it
- * falls back to plain link count; with no edges every concept is the base size.
- */
-export function importanceRadii(
-  nodes: GraphNode[],
-  conceptEdges: GraphEdge[],
-  { base = 9, extra = 14 }: { base?: number; extra?: number } = {},
-): Map<string, number> {
-  const ids = nodes.filter((n) => !n.is_subject_root).map((n) => n.id);
-  const known = new Set(ids);
-  const edges = conceptEdges.filter((e) => known.has(e.source) && known.has(e.target));
-  const directed = edges.filter(isDirected);
-  const score = new Map(ids.map((id) => [id, 0]));
-  if (directed.length) {
-    const out = new Map<string, string[]>();
-    for (const e of directed) {
-      if (!out.has(e.source)) out.set(e.source, []);
-      out.get(e.source)!.push(e.target);
-    }
-    for (const id of ids) {
-      const seen = new Set<string>();
-      const stack = [...(out.get(id) || [])];
-      while (stack.length) {
-        const next = stack.pop()!;
-        if (seen.has(next) || next === id) continue;
-        seen.add(next);
-        stack.push(...(out.get(next) || []));
-      }
-      score.set(id, seen.size);
-    }
-  } else {
-    for (const e of edges) {
-      score.set(e.source, (score.get(e.source) ?? 0) + 1);
-      score.set(e.target, (score.get(e.target) ?? 0) + 1);
-    }
-  }
-  const max = Math.max(0, ...score.values());
-  return new Map(ids.map((id) => [id, max ? base + extra * Math.sqrt((score.get(id) ?? 0) / max) : base + 2]));
 }
 
 /** The zoom at which concept labels start to show, and the zoom they are full by. */

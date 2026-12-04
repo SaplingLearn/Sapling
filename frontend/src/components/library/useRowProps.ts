@@ -18,6 +18,8 @@ import type { LibraryActions } from "./useLibraryActions";
 import type { LibraryUi } from "./useLibraryUi";
 import type { Loc } from "./libraryModel";
 
+import { LIBRARY_TOUR_SAMPLE_ID } from "./tourSample";
+
 export type RowPropsFn = (doc: Doc, index: number)
   => Omit<DocRowProps, "columns" | "showCourse">;
 export type FolderPropsFn = (folderId: string, index: number)
@@ -114,7 +116,7 @@ export function useRowProps(input: RowPropsInput): RowPropsBundle {
         ui.setSelected(doc.id);
         ui.openDocMenu({
           docId: doc.id,
-          position: menuPositionFor(e.currentTarget as HTMLElement, section),
+          position: menuPositionFor(e.currentTarget as HTMLElement, section, doc.id === LIBRARY_TOUR_SAMPLE_ID),
           sub: null,
         });
       },

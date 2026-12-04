@@ -12,7 +12,7 @@ import { SessionSummary } from "../chat/SessionSummary";
 import { SharedContextToggle, useSharedContext } from "../chat/SharedContextToggle";
 import { ModelToggle, useModelPref, type ModelPref } from "../chat/ModelToggle";
 import { SearchField, Toggle } from "@/components/ui";
-import { DisclaimerModal } from "../DisclaimerModal";
+import { TutorDisclaimer } from "../onboarding/tour/TutorDisclaimer";
 import { useCrisisSupport } from "../safety/CrisisSupportCard";
 import { crisisSupportIn, crisisSupportInError, takeNoteCardShown, type WithCrisisSupport } from "@/lib/crisisSupport";
 import { AIDisclaimerChip } from "../chat/AIDisclaimerChip";
@@ -438,8 +438,8 @@ function LearnInner() {
   if (session.resuming && !sessionId) {
     return (
       <FullHeightScreen>
-        <DisclaimerModal />
-        <div data-testid="tutor-resume-loading" className="p-10 text-text-dim">
+        <TutorDisclaimer />
+        <div data-testid="tutor-resume-loading" data-tour-page-pending="" className="p-10 text-text-dim">
           Loading…
         </div>
       </FullHeightScreen>
@@ -449,7 +449,7 @@ function LearnInner() {
   if (!sessionId && !starting) {
     return (
       <FullHeightScreen className="fade-in">
-        <DisclaimerModal />
+        <TutorDisclaimer />
         {session.crisisDialog}
         <TopBar
           title="Start a session"
@@ -489,7 +489,7 @@ function LearnInner() {
   // ────────── Active session ──────────
   return (
     <FullHeightScreen>
-      <DisclaimerModal />
+      <TutorDisclaimer />
       {session.crisisDialog}
 
       {isMobile && (
@@ -1755,7 +1755,7 @@ function EntryStartCard({
   userId: string;
 }) {
   return (
-    <div className="card p-(--pad-xl)">
+    <div className="card p-(--pad-xl)" data-tour-anchor="tutor-setup">
       <div className="label-micro mb-2">Course (optional)</div>
       <CustomSelect<string>
         value={selectedCourseId}
@@ -1801,7 +1801,7 @@ function RecentSessionsCard({ recentSessions, onResume, onDelete, onRename }: {
   onRename: (s: Session, newTopic: string) => void;
 }) {
   return (
-    <div className="card p-(--pad-lg)">
+    <div className="card p-(--pad-lg)" data-tour-anchor="tutor-recent">
       <div className="label-micro mb-2.5">Recent sessions</div>
       {recentSessions.length === 0 && (
         <div className="text-sm text-text-muted">No recent sessions yet.</div>

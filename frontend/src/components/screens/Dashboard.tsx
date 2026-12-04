@@ -1,4 +1,5 @@
 "use client";
+import { useDashboardTourGraph } from "../onboarding/tour/studyExample";
 import React from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { TopBar } from "../TopBar";
@@ -440,9 +441,10 @@ export function Dashboard() {
     router.replace(qs ? `/dashboard?${qs}` : "/dashboard");
   };
 
+  const displayedGraph = useDashboardTourGraph(nodes, edges, scopedCourses);
   if (loading && !courses.length) {
     return (
-      <div className="min-h-full flex flex-col">
+      <div className="min-h-full flex flex-col" data-tour-page-pending="">
         <DashboardSkeleton />
       </div>
     );
@@ -470,8 +472,8 @@ export function Dashboard() {
     <div className="flex flex-col gap-4 min-w-0 flex-1 min-h-0">
       {renderGraphCard({
         stats,
-        nodes,
-        scopedCourses,
+        nodes: displayedGraph.nodes,
+        scopedCourses: displayedGraph.courses,
         useLegacyPanels,
         focus,
         onFullscreen: () => setFullscreen(true),
@@ -481,10 +483,9 @@ export function Dashboard() {
           // The card grows with its content, so the graph's own height counts:
           // at least 420, as it has always opened (the pre-measurement guess
           // used to hold the card at that height).
-          <div ref={gRefCb} className="relative flex-1 min-h-105">
+          <div ref={gRefCb} data-tour-anchor="dashboard-graph" data-tour-target-pending={!size ? "" : undefined} className="relative flex-1 min-h-105">
             {size && renderGraphLayers({
-              nodes,
-              edges,
+              ...displayedGraph,
               courseProgress,
               useLegacyPanels,
               focus,
@@ -596,12 +597,11 @@ export function Dashboard() {
           actions={<DashboardActions navigate={navigate} />}
           suggest={suggestBlock}
           panels={rightPanel}
-          nodes={nodes}
-          edges={edges}
+          {...displayedGraph}
           highlightId={highlightId}
           focus={focus}
-          conceptCount={stats.total || nodes.filter((n) => !n.is_subject_root).length}
-          courseCount={scopedCourses.length}
+          conceptCount={stats.total || displayedGraph.nodes.filter((n) => !n.is_subject_root).length}
+          courseCount={displayedGraph.courses.length}
           userId={userId}
           reload={load}
           focusNodeId={focusNodeId}
@@ -692,14 +692,14 @@ function renderGraphCard({
 }
 
 function renderGraphLayers({
-  nodes, edges, courseProgress, useLegacyPanels, focus, size, highlightId, concepts,
+  nodes, edges, layoutPreset, courseProgress, useLegacyPanels, focus, size, highlightId, concepts,
 }: {
   nodes: GraphNode[];
   edges: GraphEdge[];
   courseProgress: CourseProgressEntry[];
   useLegacyPanels: boolean;
   focus: CourseFocus;
-  size: { w: number; h: number };
+  layoutPreset?: import("@/lib/graph/radialLayout").GraphLayoutPreset; size: { w: number; h: number };
   highlightId: string | undefined;
   concepts: ConceptsProps;
 }) {
@@ -710,7 +710,7 @@ function renderGraphLayers({
   return (
     <>
       <ConceptGraph
-        scope="dashboard-graph"
+        scope="dashboard-graph" layoutPreset={layoutPreset}
         {...concepts}
         legible
         nodes={nodes}
@@ -910,7 +910,7 @@ function renderLegacyCoursesPanel({
         ))}
       </div>
 
-      <div className="card p-(--pad-lg)">
+      <div className="card p-(--pad-lg)" data-tour-anchor="dashboard-upcoming">
         <div className="flex justify-between items-center mb-3">
           <div className="label-micro">Upcoming</div>
           <button className="btn btn--ghost btn--sm" onClick={() => navigate("/calendar")}>Calendar →</button>

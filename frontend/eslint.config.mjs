@@ -322,6 +322,20 @@ const eslintConfig = [
       ],
     },
   },
+  {
+    name: "product-tour-testids",
+    files: ["src/components/onboarding/tour/{TourIntro,TourPopup}.tsx"],
+    rules: {
+      "no-restricted-syntax": [
+        "error",
+        ...DESIGN_SYNTAX,
+        {
+          selector: 'JSXOpeningElement[name.name=/^(button|Button)$/]:not(:has(JSXAttribute[name.name="data-testid"]))',
+          message: "Product tour buttons need a product-tour-* data-testid. See docs/frontend-testids.md.",
+        },
+      ],
+    },
+  },
 ];
 
 export default eslintConfig.map(promoteWarnings);

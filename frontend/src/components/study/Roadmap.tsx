@@ -84,7 +84,7 @@ export function Roadmap({ columns, pending = false, scope, cards, tileMenu, open
   const grid = React.useRef<HTMLDivElement | null>(null);
   useFlip(grid, scope?.id ?? "");
   return (
-    <section aria-label="Roadmap" className={cn(`${s.areaRoadmap} ${s.paneEnter}`, "relative pt-4 pr-1.5 pb-6 pl-0")}
+    <section aria-label="Roadmap" data-tour-target-pending={pending ? "" : undefined} className={cn(`${s.areaRoadmap} ${s.paneEnter}`, "relative pt-4 pr-1.5 pb-6 pl-0")}
       style={{ zIndex: lift(!!tileMenu) }}>
       <div className="flex items-baseline gap-2.5 mb-3">
         <span className="label-micro shrink-0">Roadmap</span>

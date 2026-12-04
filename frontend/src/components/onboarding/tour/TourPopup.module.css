@@ -1,0 +1,4 @@
+/* Keep the illustrated control legible while the tour locks the Library. */
+body:has(.overlay[data-tour-step="library-upload"]) [data-testid="library-upload"]:disabled {
+  opacity: 1;
+}
