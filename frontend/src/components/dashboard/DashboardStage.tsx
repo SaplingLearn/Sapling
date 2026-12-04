@@ -10,6 +10,8 @@ import { ConceptCard } from "./ConceptCard";
 import { cardMastery } from "../graph/concept/conceptModel";
 import { useConceptHistory } from "../graph/concept/useConceptActions";
 import { cn } from "@/lib/cn";
+import Link from "next/link";
+import { useFlag } from "@/context/FlagsContext";
 import { MASTERY_PALETTE, TIER_LABEL, TIER_OPACITY, type MasteryTier } from "@/lib/graph/nodeStyle";
 
 /** Whether the panels are showing, remembered on this device. */
@@ -348,9 +350,29 @@ export function DashboardStage({
             <path d="M15 4v16" />
           </svg>
         </button>
+        <GraphModeLink />
         <span aria-hidden="true" className="w-px h-4 mx-0.5 bg-border" />
         <div ref={setZoomSlot} />
       </div>
     </div>
+  );
+}
+
+/** Switches to Graph Mode (flag `graph_mode`); this graph keeps its own view. */
+function GraphModeLink() {
+  if (useFlag("graph_mode") !== "on") return null;
+  return (
+    <Link
+      href="/dashboard/graph"
+      data-testid="dashboard-graph-mode"
+      aria-label="Open Graph Mode"
+      title="Graph Mode"
+      className={cn(BAR_BUTTON, "w-auto gap-1 px-1.5 text-xs font-medium no-underline")}
+    >
+      <svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7" />
+      </svg>
+      Graph Mode
+    </Link>
   );
 }

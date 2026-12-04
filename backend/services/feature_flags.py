@@ -273,6 +273,15 @@ REGISTRY: dict[str, FlagDef] = {f.key: f for f in (
             "until the owner has reviewed the copy in "
             "services/crisis_support_copy.py (checklist: "
             "docs/safety/crisis-support.md).", False),
+    # docs/design/graph-mode.md: the full-screen knowledge map (/dashboard/graph)
+    # and the dashboard button that opens it. Client-visible: the frontend
+    # reads it to show the button and to let the page render. Frontend-only
+    # (it reads the same graph/courses/calendar APIs as the dashboard), so
+    # there is no API to 404 when it is off.
+    FlagDef("graph_mode", ("off", "on"),
+            "Graph Mode: the full-screen knowledge map with lenses, status "
+            "icons, routes, what-if and Clov, opened from the dashboard graph.",
+            True),
 )}
 
 STEPS = ("env_override", "fail_closed", "user", "role", "rollout", "default")

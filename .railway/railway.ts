@@ -152,6 +152,9 @@ const FLAG_KILL_SWITCHES = [
   // in the auth guard. No job reads it; shared so the switch reads the same
   // everywhere.
   "open_access",
+  // docs/design/graph-mode.md: the full-screen knowledge map. Frontend-only;
+  // no job reads it. Shared so the switch reads the same everywhere.
+  "graph_mode",
 ].map((key) => `SAPLING_FLAG_${key.toUpperCase()}`);
 
 /** Per-slot model overrides (agents/_providers.py: `SAPLING_MODEL_<TASK>`,
