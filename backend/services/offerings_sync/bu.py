@@ -242,6 +242,7 @@ class BuClassSearch:
                 try:
                     page_count = max(page_count, int(data.get("pageCount") or 0))
                 except (TypeError, ValueError):
+                    # An unreadable count is no count: keep the one we have.
                     pass
                 classes = data.get("classes") or []
                 for raw in classes:
