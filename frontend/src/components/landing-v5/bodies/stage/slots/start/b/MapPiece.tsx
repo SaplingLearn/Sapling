@@ -3,12 +3,12 @@
 /**
  * Step 3, map: the app's own knowledge graph (components/graph/
  * KnowledgeGraph, legible and bare, in mastery colours, as the stage above
- * draws it) on MA 242 as the upload left it: the course's hub and its seven
- * concepts, every one unexplored, since an upload's concepts start at
- * mastery 0 and only a submitted quiz moves one. Its one change: the map
- * appears, hub first, then the concepts in syllabus order, then the links
- * (mapClasses). The foot says how many concepts, and that none is explored
- * yet, in the stage key's type.
+ * draws it) on MA 242 as the syllabus left it: the course's hub, its seven
+ * concepts and the hub's spokes, every concept unexplored, since an
+ * upload's concepts start at mastery 0 and only a submitted quiz moves one
+ * (lib/landing/slots/start-b/upload). Its one change: the map appears, hub
+ * first, then the concepts, then the spokes (mapClasses). The foot says how
+ * many concepts, and that none is explored yet.
  *
  * The graph is a chunk of its own, fetched when the frame first comes near;
  * the step plays once it is in and laid out, so the change is never missed.
@@ -47,12 +47,13 @@ const PHONE_BLEED = { top: 12, right: 10, bottom: 6, left: 10 };
 const FRAMED_ZOOM = 1.8;
 const PHONE = 600;
 
-export function MapPiece({ stage, phase, onSee }: PieceProps) {
+export function MapPiece(props: PieceProps) {
+  const { stage, phase } = props;
   const graph = useMemo(() => startGraph(), []);
   const [laneRef, size] = useGraphSize<HTMLDivElement>({ w: 640, h: 420 });
   const loaded = useGraphLoaded();
   const ready = Boolean(loaded && size);
-  useSeeWhenVisible(stage, onSee, ready);
+  useSeeWhenVisible(props, ready);
   const shown = stage === 'static' || phase !== 'idle';
   const phone = Boolean(size && size.w < PHONE);
 

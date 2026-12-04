@@ -4,37 +4,46 @@
  * moments its picture changes, so the clock wakes only then (no frame
  * loop). `t < 0` is before the step plays; `Infinity` is its end state (a
  * step finished, skipped, or shown under reduced motion).
+ *
+ * The whole run is under five seconds (WCAG 2.2.2: motion that starts by
+ * itself and stops within five seconds needs no pause control); a Replay
+ * button runs it again.
  */
-import { START_FILES, type StartFile } from '@/lib/landing/slots/start-b/upload';
+import { START_FILE, type StartFile } from '@/lib/landing/slots/start-b/upload';
 
 export type Phase = 'idle' | 'play' | 'done';
 
-/** The steps, in order, with the words each says (at most eight). */
+/** The steps, in order, with the words each says. */
 export const STEPS = [
-  { key: 'upload', words: 'Upload your syllabus and notes.' },
-  { key: 'read', words: 'Sapling reads them.' },
+  { key: 'upload', words: 'Drop in your syllabus.' },
+  { key: 'read', words: 'Sapling reads it.' },
   { key: 'map', words: 'Your map appears.' },
 ] as const;
 
 export type StepKey = (typeof STEPS)[number]['key'];
 
-/* Upload: files dragged over the drop area, then dropped; the rows land in
-   the list. */
-export const DRAG_AT = 250;
-export const DROP_AT = 1050;
+/* Upload: the file dragged over the drop area, then dropped; its row lands
+   in the list, queued. */
+export const DRAG_AT = 200;
+export const DROP_AT = 760;
 
 export function uploadAt(t: number): { dragging: boolean; dropped: boolean } {
   return { dragging: t >= DRAG_AT && t < DROP_AT, dropped: t >= DROP_AT };
 }
 
-/* Read: all three files upload at once (the modal's Start upload), each
-   row stepping through its stream's lines at its own pace, the small notes
-   first and the syllabus, the longest read, last. */
-const LINE_MS = [430, 370, 390] as const;
-/** After its last line, a row settles as processed. */
-const SETTLE_MS = 160;
+/** When each progress line comes up, from the step's start. */
+const LINE_AT: readonly number[] = START_FILE.progress.map((_, i) => START_FILE.progress.slice(0, i).reduce((sum, [, ms]) => sum + ms, 0));
+/** The row settles as processed once its last line has had its time. */
+const DONE_AT = START_FILE.progress.reduce((sum, [, ms]) => sum + ms, 0);
 
-const doneAt = (i: number) => START_FILES[i].progress.length * LINE_MS[i] + SETTLE_MS;
+/** The line up at `t` (the last that has come up). */
+function lineAt(t: number): number {
+  let line = 0;
+  LINE_AT.forEach((at, i) => {
+    if (at <= t) line = i;
+  });
+  return line;
+}
 
 export interface RowState {
   status: 'pending' | 'uploading' | 'processed';
@@ -44,26 +53,25 @@ export interface RowState {
   category?: StartFile['category'];
 }
 
-export function rowAt(i: number, t: number): RowState {
-  const file = START_FILES[i];
+export function rowAt(t: number): RowState {
   if (t < 0) return { status: 'pending' };
-  if (t >= doneAt(i)) return { status: 'processed', summary: file.summary, conceptNames: [...file.concepts], category: file.category };
-  const line = Math.min(file.progress.length - 1, Math.floor(t / LINE_MS[i]));
-  return { status: 'uploading', progress: file.progress[line] };
+  if (t >= DONE_AT) return { status: 'processed', summary: START_FILE.summary, conceptNames: [...START_FILE.concepts], category: START_FILE.category };
+  return { status: 'uploading', progress: START_FILE.progress[lineAt(t)][0] };
 }
 
-/** How long each step plays (its progress rule fills over it). The read
- *  ends a beat after its last row; the map once its links are in. */
+/** How long each step plays (its rule fills over it): the upload a beat
+ *  after its row lands, the read a beat after done, the map once its
+ *  spokes are in. */
 export const STEP_MS: Record<StepKey, number> = {
-  upload: DROP_AT + 600,
-  read: Math.max(...START_FILES.map((_, i) => doneAt(i))) + 340,
-  map: 1300,
+  upload: DROP_AT + 520,
+  read: DONE_AT + 260,
+  map: 1100,
 };
 
 /** The moments each step's picture changes. */
 export const EVENTS: Record<StepKey, readonly number[]> = {
   upload: [DRAG_AT, DROP_AT],
-  read: START_FILES.flatMap((f, i) => [...f.progress.map((_, k) => k * LINE_MS[i]), doneAt(i)]).sort((a, b) => a - b),
+  read: [...LINE_AT, DONE_AT],
   map: [0],
 };
 

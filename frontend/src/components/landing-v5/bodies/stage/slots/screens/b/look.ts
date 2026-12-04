@@ -31,8 +31,8 @@ export const RING =
  *  the desk box (a test holds the two together). */
 export const POS: Record<WindowId, string> = {
   study: 'left-[0%] top-[0%] w-[38.571%] h-[48.387%]',
-  calendar: 'left-[26.429%] top-[6.452%] w-[50%] h-[66.129%]',
-  library: 'left-[77.143%] top-[0.968%] w-[22.857%] h-[48.387%]',
+  calendar: 'left-[31.429%] top-[6.452%] w-[47.143%] h-[53.226%]',
+  library: 'left-[77.143%] top-[0%] w-[22.857%] h-[48.387%]',
   cards: 'left-[1.429%] top-[52.581%] w-[36.071%] h-[47.419%]',
   guide: 'left-[38.929%] top-[61.935%] w-[26.429%] h-[38.065%]',
   grades: 'left-[66.429%] top-[53.226%] w-[33.571%] h-[46.774%]',

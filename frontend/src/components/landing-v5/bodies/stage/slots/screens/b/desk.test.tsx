@@ -6,7 +6,7 @@
  * composition holds (every sheet on the desk, no sheet over another's label
  * strip, the front one the largest, the phone's pile dealing all six), and it
  * renders as one section with one statement and six named pictures, each in
- * the tab order, a focused one lifted.
+ * the tab order, a focused one lifted in place (focus over the pointer).
  */
 import React from 'react';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
@@ -22,6 +22,7 @@ vi.mock('./crops', () => ({ Crop: ({ id }: { id: string }) => <div data-testid={
 
 import { Variant } from '../B';
 import { FRONT, MAX_DELAY, PILE_ORDER, WINDOWS, type DeskWindow } from './layout';
+import { POS, SHEET_LIFTED, Z } from './look';
 
 afterEach(() => {
   cleanup();
@@ -95,14 +96,32 @@ describe('the desk’s composition', () => {
     expect([...PILE_ORDER].sort()).toEqual(WINDOWS.map((w) => w.id).sort());
     expect(PILE_ORDER[0]).toBe(FRONT);
   });
+
+  it('turns only the sheets under the front one', () => {
+    const front = WINDOWS.find((w) => w.id === FRONT)!;
+    for (const w of WINDOWS) if (w.rest !== 0) expect(w.z, w.id).toBeLessThan(front.z);
+  });
+
+  it('places each sheet by literal classes that match its rectangle and pile order', () => {
+    const pct = (cls: string, key: string) => Number(new RegExp(`(?:^|\\s)${key}-\\[([\\d.]+)%\\]`).exec(cls)![1]) / 100;
+    for (const w of WINDOWS) {
+      const cls = POS[w.id];
+      expect(pct(cls, 'left'), `${w.id} left`).toBeCloseTo(w.rect.x, 4);
+      expect(pct(cls, 'top'), `${w.id} top`).toBeCloseTo(w.rect.y, 4);
+      expect(pct(cls, 'w'), `${w.id} width`).toBeCloseTo(w.rect.w, 4);
+      expect(pct(cls, 'h'), `${w.id} height`).toBeCloseTo(w.rect.h, 4);
+      expect(Z[w.id]).toBe(`z-${w.z}`);
+    }
+  });
 });
 
 describe('the desk, rendered', () => {
-  it('is one section with one statement and six named pictures, a focused one lifted', () => {
+  it('is one section with one statement and six named pictures, a focused one lifted in place', () => {
     render(<Variant onBeta={() => {}} />);
     const section = document.getElementById('app-pages')!;
     expect(section.getAttribute('aria-labelledby')).toBe('app-pages-title');
     expect(screen.getByRole('heading', { level: 2 }).textContent).toBe('Everything a course needs.');
+    expect(screen.getByText('More of the app')).toBeTruthy();
     const desk = screen.getAllByRole('list', { name: 'Six pages of the app' })[0];
     const windows = [...desk.querySelectorAll('[role="img"]')];
     expect(windows.map((w) => w.getAttribute('aria-label'))).toEqual(WINDOWS.map((w) => w.label));
@@ -111,11 +130,18 @@ describe('the desk, rendered', () => {
       const summary = document.getElementById(w.getAttribute('aria-describedby')!);
       expect(summary?.textContent?.length).toBeGreaterThan(20);
     }
-    const z = (i: number) => (windows[i].closest('li') as HTMLElement).style.zIndex;
-    expect(z(0)).toBe(String(WINDOWS[0].z));
+    const lift = SHEET_LIFTED.split(' ')[0];
+    const lifted = () => windows.filter((w) => w.classList.contains(lift)).map((w) => w.getAttribute('aria-label'));
+    const order = () => windows.map((w) => (w.closest('li') as HTMLElement).className);
+    const before = order();
+    fireEvent.pointerEnter(windows[1]);
+    expect(lifted()).toEqual([WINDOWS[1].label]);
     fireEvent.focus(windows[0]);
-    expect(z(0)).toBe('30');
+    expect(lifted()).toEqual([WINDOWS[0].label]);
+    expect(order()).toEqual(before);
     fireEvent.blur(windows[0]);
-    expect(z(0)).toBe(String(WINDOWS[0].z));
+    expect(lifted()).toEqual([WINDOWS[1].label]);
+    fireEvent.pointerLeave(windows[1]);
+    expect(lifted()).toEqual([]);
   });
 });

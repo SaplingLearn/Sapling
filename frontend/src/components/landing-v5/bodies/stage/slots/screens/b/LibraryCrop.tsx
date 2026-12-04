@@ -7,8 +7,8 @@
  * concept, its format and page count) on the page's sample documents
  * (lib/landing/slots/more-a/library), the lectures the study guide cites
  * first. A card's checkbox and "…" menu act on a student's own files, so
- * they are not drawn; as a picture nothing in it can be pressed. One column
- * at the sheet's width, as the Library's grid draws a narrow folder.
+ * they are not drawn; as a picture nothing in it can be pressed. The first
+ * file only (the sheet's foot would cut a second), at the sheet's width.
  */
 import { DocCard } from '@/components/library/LibraryPanel';
 import { LIBRARY_VIEWS } from '@/lib/landing/slots/more-a/library';
@@ -22,7 +22,7 @@ export function LibraryCrop() {
   return (
     <div className={cn('w-full bg-bg px-5 pt-4 max-sm:px-4', NO_DEAD_ENDS)}>
       <div className="grid grid-cols-1 gap-4">
-        {LIBRARY_VIEWS.map(({ doc, view }) => (
+        {LIBRARY_VIEWS.slice(0, 1).map(({ doc, view }) => (
           <DocCard
             key={doc.id}
             view={{ ...view, anim: 'none' }}

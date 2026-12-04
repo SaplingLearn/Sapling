@@ -20,8 +20,8 @@
  *   └──────────┘  └──────────────┘└────────────────┘
  *
  * Motion (motion allowed): once, as the desk comes into view, the sheets
- * are dealt from a neat stack onto the desk (useAssemble), the calendar
- * first, then the desk is still. Hover or focus lifts a sheet in place.
+ * are dealt from a neat stack onto the desk (useAssemble), the top sheet first,
+ * then the desk is still. Hover or focus lifts a sheet in place.
  * Reduced motion: the finished desk, still. Under 1024 px: the pile
  * (Pile.tsx), each page in its own phone layout.
  *

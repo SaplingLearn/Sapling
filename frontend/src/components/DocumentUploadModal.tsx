@@ -423,30 +423,57 @@ export function DocumentUploadModal({ open, userId, courses, onClose, onComplete
           </div>
         </div>
 
-        <div className="flex justify-between items-center py-3 px-5 border-t border-t-border">
-          <div className="text-sm text-text-muted">
-            {items.length} file{items.length === 1 ? "" : "s"} queued
-            {activeUploads > 0 && ` · ${activeUploads} uploading`}
-          </div>
-          <div className="flex gap-2">
-            <button data-testid="upload-modal-cancel" className="btn btn--ghost btn--sm" onClick={handleClose}>Cancel</button>
-            {allFinished ? (
-              <button data-testid="upload-modal-done" className="btn btn--sm btn--primary" onClick={finish}>Done</button>
-            ) : (
-              <button
-                data-testid="upload-modal-submit"
-                className="btn btn--sm btn--primary"
-                disabled={items.length === 0 || items.every(i => i.status !== "pending")}
-                onClick={startAll}
-              >
-                <Icon name="upload" size={12} /> Start upload
-              </button>
-            )}
-          </div>
-        </div>
+        <UploadModalFooter
+          count={items.length}
+          uploading={activeUploads}
+          allFinished={allFinished}
+          canStart={items.length > 0 && items.some(i => i.status === "pending")}
+          onCancel={handleClose}
+          onStart={startAll}
+          onDone={finish}
+        />
       </div>
     </div>,
     document.body,
+  );
+}
+
+/**
+ * The modal's footer: how many files are queued and uploading, Cancel, and
+ * Start upload (Done once every file has finished). Exported for the
+ * landing page, as the drop area and file row are.
+ */
+export function UploadModalFooter({ count, uploading, allFinished, canStart, onCancel, onStart, onDone }: {
+  count: number;
+  uploading: number;
+  allFinished: boolean;
+  canStart: boolean;
+  onCancel: () => void;
+  onStart: () => void;
+  onDone: () => void;
+}) {
+  return (
+    <div className="flex justify-between items-center py-3 px-5 border-t border-t-border">
+      <div className="text-sm text-text-muted">
+        {count} file{count === 1 ? "" : "s"} queued
+        {uploading > 0 && ` · ${uploading} uploading`}
+      </div>
+      <div className="flex gap-2">
+        <button data-testid="upload-modal-cancel" className="btn btn--ghost btn--sm" onClick={onCancel}>Cancel</button>
+        {allFinished ? (
+          <button data-testid="upload-modal-done" className="btn btn--sm btn--primary" onClick={onDone}>Done</button>
+        ) : (
+          <button
+            data-testid="upload-modal-submit"
+            className="btn btn--sm btn--primary"
+            disabled={!canStart}
+            onClick={onStart}
+          >
+            <Icon name="upload" size={12} /> Start upload
+          </button>
+        )}
+      </div>
+    </div>
   );
 }
 

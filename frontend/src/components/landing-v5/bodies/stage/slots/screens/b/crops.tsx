@@ -10,8 +10,9 @@
  *   study      the Study hub: header, MA 242's exam row, "Ready for Exam 2"
  *              (StudyCrop)
  *   calendar   the calendar page (calendar/v2/CalendarV2), as it opens: the
- *              Agenda, Exam 2 first, in 3 days (the strip names the page, so
- *              its header and the "At a glance" rail are left out)
+ *              Agenda's next week, Exam 2 first, in 3 days, then PS 7 (the
+ *              strip names the page, so its header and the "At a glance"
+ *              rail are left out)
  *   grades     MA 242's page in the gradebook: the masthead and the bar that
  *              splits the grade by the syllabus's weights (without "Edit
  *              Weights", which a picture cannot do)
@@ -49,9 +50,10 @@ import { StudyCrop } from './StudyCrop';
 const still = () => {};
 
 /** The page's header (its title repeats the strip's; its actions cannot be
- *  used in a picture), its "At a glance" rail and every week after the first
- *  are not drawn, so the sheet ends below a whole week. */
-const AGENDA_ONLY = '[&_header]:hidden [&_aside]:hidden [&_[data-testid="calendar-agenda"]>section~section]:hidden';
+ *  used in a picture) and its "At a glance" rail are not drawn, and only the
+ *  first two dates of next week are: the sheet ends below a whole row. */
+const AGENDA_ONLY =
+  '[&_header]:hidden [&_aside]:hidden [&_[data-testid="calendar-agenda"]>section~section]:hidden [&_[data-testid="calendar-agenda"]_li:nth-child(n+3)]:hidden';
 
 function CalendarCrop() {
   return (

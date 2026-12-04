@@ -1,88 +1,103 @@
 // @vitest-environment jsdom
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-import { START_CONCEPT_COUNT, START_COURSE, START_FILES, startGraph } from '@/lib/landing/slots/start-b/upload';
+import { START_CONCEPT_COUNT, START_COURSE, START_FILE, startGraph } from '@/lib/landing/slots/start-b/upload';
 import { EVENTS, STEPS, STEP_MS, rowAt, uploadAt } from './timeline';
-import { sequence, type SequenceState } from './useSequence';
+import { freshSequence, sequence, type SequenceState } from './useSequence';
 import { Variant } from '../B';
 
-const idle = (): SequenceState => ({ phases: ['idle', 'idle', 'idle'], startedAt: [null, null, null] });
+const see = (s: SequenceState, step: number, now = 0) => sequence(s, { type: 'see', step, now });
+const finish = (s: SequenceState, step: number, now = 0) => sequence(s, { type: 'finish', step, now });
 
 describe('how it starts (b): the steps', () => {
-  it('says each step in at most eight words', () => {
-    for (const s of STEPS) expect(s.words.split(/\s+/).length).toBeLessThanOrEqual(8);
+  it('says each step in at most five words', () => {
+    for (const s of STEPS) expect(s.words.split(/\s+/).length).toBeLessThanOrEqual(5);
   });
 
-  it('drops the files only after dragging them over the drop area', () => {
+  it('drops the file only after dragging it over the drop area', () => {
     expect(uploadAt(-1)).toEqual({ dragging: false, dropped: false });
     expect(uploadAt(EVENTS.upload[0])).toEqual({ dragging: true, dropped: false });
     expect(uploadAt(Infinity)).toEqual({ dragging: false, dropped: true });
   });
 
-  it('reads every file through its own lines to done, the syllabus last', () => {
-    const done = START_FILES.map((_, i) => EVENTS.read.find((t) => rowAt(i, t).status === 'processed') ?? Infinity);
-    expect(Math.max(...done)).toBe(done[0]);
-    expect(STEP_MS.read).toBeGreaterThan(done[0]);
-    START_FILES.forEach((f, i) => {
-      expect(rowAt(i, -1).status).toBe('pending');
-      expect(rowAt(i, 0)).toEqual({ status: 'uploading', progress: f.progress[0] });
-      expect(rowAt(i, Infinity)).toMatchObject({ status: 'processed', summary: f.summary, category: f.category });
-    });
+  it('reads the file through each of its lines, in order, to done', () => {
+    expect(rowAt(-1).status).toBe('pending');
+    const shown = EVENTS.read.map((t) => rowAt(t).progress).filter(Boolean);
+    expect(shown).toEqual(START_FILE.progress.map(([line]) => line));
+    expect(rowAt(Infinity)).toMatchObject({ status: 'processed', summary: START_FILE.summary, category: 'syllabus' });
+    expect(STEP_MS.read).toBeGreaterThan(EVENTS.read[EVENTS.read.length - 1]);
   });
 
   it('only says lines the backend stream sends, or the modal’s own first line', () => {
-    const SENT = /^(Starting upload…|Document received\. Processing\.\.\.|Classifying document\.\.\.|Classified as (syllabus|slides)\.|Extracting summary, concepts( and syllabus)? in parallel\.\.\.|Extracted \d+ concept\(s\)\.|Merging concepts into the course graph\.\.\.)$/;
-    for (const f of START_FILES) for (const line of f.progress) expect(line).toMatch(SENT);
+    // services/documents/stream.py:65, services/document_pipeline.py:50-67,
+    // DocumentUploadModal startUpload ("Starting upload…").
+    const SENT = /^(Starting upload…|Document received\. Processing\.\.\.|Classifying document\.\.\.|Classified as syllabus\.|Extracting summary, concepts and syllabus in parallel\.\.\.|Extracted 7 concept\(s\)\.|Merging concepts into the course graph\.\.\.)$/;
+    for (const [line] of START_FILE.progress) expect(line).toMatch(SENT);
   });
 
-  it('accepts only the formats the modal does', () => {
-    for (const f of START_FILES) expect(f.name).toMatch(/\.(pdf|docx|pptx)$/);
+  it('plays the whole run in under five seconds (no pause control needed)', () => {
+    expect(STEP_MS.upload + STEP_MS.read + STEP_MS.map).toBeLessThan(5000);
   });
 
-  it('draws the new map with every concept unexplored', () => {
-    const { nodes } = startGraph();
-    const concepts = nodes.filter((n) => !n.is_subject_root);
+  it('draws the new map as the upload leaves it: spokes only, every concept unexplored', () => {
+    const { nodes, edges } = startGraph();
+    const root = nodes[0];
+    const concepts = nodes.slice(1);
+    expect(root.is_subject_root).toBe(true);
     expect(concepts).toHaveLength(START_CONCEPT_COUNT);
-    expect(nodes[0].is_subject_root).toBe(true);
     expect(concepts.every((n) => n.mastery_score === 0 && n.mastery_tier === 'unexplored')).toBe(true);
-    expect(concepts.map((n) => n.name)).toEqual(START_FILES[0].concepts);
+    expect(root.mastery_score).toBe(0);
+    expect(new Set(concepts.map((n) => n.name))).toEqual(new Set(START_FILE.concepts));
+    expect(edges).toHaveLength(START_CONCEPT_COUNT);
+    expect(edges.every((e) => e.source === root.id && e.relationship_type === 'related')).toBe(true);
     expect(nodes.every((n) => n.course_id === START_COURSE.course_id)).toBe(true);
   });
 });
 
 describe('how it starts (b): the order', () => {
-  it('plays a step once it is seen', () => {
-    const s = sequence(idle(), { type: 'see', step: 0, now: 5 });
+  it('plays a step once it is seen, and only once', () => {
+    const s = see(freshSequence(), 0, 5);
     expect(s.phases).toEqual(['play', 'idle', 'idle']);
     expect(s.startedAt[0]).toBe(5);
-    expect(sequence(s, { type: 'see', step: 0, now: 9 })).toBe(s);
+    expect(see(s, 0, 9)).toBe(s);
   });
 
-  it('finishes every earlier step when a later one is seen', () => {
-    const s = sequence(sequence(idle(), { type: 'see', step: 0, now: 0 }), { type: 'see', step: 2, now: 10 });
+  it('runs side-by-side steps one after another', () => {
+    let s = see(see(see(freshSequence(), 0), 1), 2);
+    expect(s.phases).toEqual(['play', 'idle', 'idle']);
+    s = finish(s, 0, 100);
+    expect(s.phases).toEqual(['done', 'play', 'idle']);
+    expect(s.startedAt[1]).toBe(100);
+    s = finish(s, 1, 200);
     expect(s.phases).toEqual(['done', 'done', 'play']);
+    expect(finish(s, 2).phases).toEqual(['done', 'done', 'done']);
   });
 
-  it('ends a playing step once, and never replays it', () => {
-    const playing = sequence(idle(), { type: 'see', step: 1, now: 0 });
-    const done = sequence(playing, { type: 'finish', step: 1 });
-    expect(done.phases).toEqual(['done', 'done', 'idle']);
-    expect(sequence(done, { type: 'see', step: 1, now: 50 })).toBe(done);
-    expect(sequence(done, { type: 'finish', step: 1 })).toBe(done);
+  it('finishes an unseen earlier step when a later one is seen first', () => {
+    expect(see(freshSequence(), 2).phases).toEqual(['done', 'done', 'play']);
+  });
+
+  it('starts over on replay, and reports again', () => {
+    const done = sequence(freshSequence(), { type: 'end' });
+    const again = sequence(done, { type: 'replay' });
+    expect(again.phases).toEqual(['idle', 'idle', 'idle']);
+    expect(again.seen).toEqual([false, false, false]);
+    expect(again.run).toBe(done.run + 1);
   });
 
   it('shows every finished state at once under reduced motion', () => {
-    expect(sequence(idle(), { type: 'end' }).phases).toEqual(['done', 'done', 'done']);
+    expect(sequence(freshSequence(), { type: 'end' }).phases).toEqual(['done', 'done', 'done']);
   });
 });
 
 describe('how it starts (b): the section', () => {
-  it('is one heading and an ordered list of the three steps', () => {
+  it('is one heading, an ordered list of the three steps, and a replay', () => {
     render(<Variant onBeta={() => {}} />);
-    expect(screen.getByRole('heading', { level: 2, name: 'From your first upload to your map.' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 2, name: 'From your syllabus to your map.' })).toBeInTheDocument();
     const steps = screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent);
     expect(steps).toEqual(STEPS.map((s) => s.words));
     expect(screen.getByRole('list').tagName).toBe('OL');
-    expect(screen.getByText(/replay/)).toBeInTheDocument();
+    expect(screen.getByText(/sped-up replay/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Replay' })).toBeInTheDocument();
   });
 });

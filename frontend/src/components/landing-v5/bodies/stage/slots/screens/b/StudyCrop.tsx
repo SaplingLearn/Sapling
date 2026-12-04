@@ -1,21 +1,21 @@
 'use client';
 
 /**
- * The desk's Study page (screens variant b): the Study hub under its header
- * as the app draws it at the sheet's width, in the hub's own container
- * (components/study: ExamTabs, MA 242's exams with Exam 2 selected and the
- * deadlines bell; ReadinessBand, "Ready for Exam 2") on the sample
- * semester's fixtures (lib/landing/slots/screens-b/readiness). Eigenvalues
- * sits where the stage's Grow left it (`store`), so the figure follows the
- * visitor's own quiz above. The header (its title repeats the strip's, its
- * course picker and tools cannot be used in a picture) and the exam row's
- * "+" are not drawn. Every handler is a no-op: the window is a picture.
+ * The desk's Study page (screens variant b): the Study hub under its header,
+ * as the app draws it at the sheet's width in the hub's own container
+ * (components/study: ExamTabs, MA 242's exams with Exam 2 selected;
+ * ReadinessBand, "Ready for Exam 2" over a square per concept) on the
+ * sample semester's fixtures (lib/landing/slots/screens-b/readiness).
+ * Eigenvalues sits where the stage's Grow left it (`store`), so the figure
+ * follows the visitor's own quiz above. The header (its title repeats the
+ * strip's; its course picker and tools cannot be used in a picture) and the
+ * controls listed at NO_ADD are not drawn. Every handler is a no-op.
  */
 import { ExamTabs } from '@/components/study/ExamTabs';
 import { ReadinessBand } from '@/components/study/ReadinessBand';
 import { dueThisWeek } from '@/components/study/hubModel';
 import { cn } from '@/lib/cn';
-import { DESK_COURSES, DESK_NOW } from '@/lib/landing/slots/screens-b/calendar';
+import { DESK_NOW } from '@/lib/landing/slots/screens-b/calendar';
 import { DESK_EXAMS, DESK_UPCOMING, deskReadiness } from '@/lib/landing/slots/screens-b/readiness';
 import { THREAD_COURSE_ID } from '@/lib/landing/thread';
 
@@ -23,9 +23,11 @@ const still = () => {};
 const TODAY = new Date(DESK_NOW.getFullYear(), DESK_NOW.getMonth(), DESK_NOW.getDate());
 const SOON = dueThisWeek(DESK_UPCOMING, TODAY);
 
-/** The exam row's "+" and the legend's filter chips (they act on the hub's
- *  roadmap, which the sheet does not reach) are not drawn. */
-const NO_ADD = '[&_button[aria-label="Add_exam_or_deadline"]]:hidden [&_button[title="Highlight_these_on_the_roadmap"]]:hidden';
+/** The exam row's "+" and deadlines bell, and the legend's filter chips
+ *  (they act on the hub's roadmap, which the sheet does not reach), are not
+ *  drawn. */
+const NO_ADD =
+  '[&_button[aria-label="Add_exam_or_deadline"]]:hidden [&_button[aria-label^="Upcoming_deadlines"]]:hidden [&_button[title="Highlight_these_on_the_roadmap"]]:hidden';
 
 export function StudyCrop({ store }: { store: number }) {
   const band = deskReadiness(store);

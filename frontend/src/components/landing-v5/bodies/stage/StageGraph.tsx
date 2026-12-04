@@ -123,6 +123,17 @@ function useCamera(zoomed: boolean, ready: boolean, instant: boolean, settled: b
   return zoom;
 }
 
+/** useCamera, once the picture has first come to rest on the whole
+ *  semester, wherever the page is (a reload below the stage): the act's
+ *  hand-off reads its seats there, so they are known before the reader
+ *  comes back up. */
+function usePrimedCamera(zoomed: boolean, ready: boolean, instant: boolean, settled: boolean) {
+  const [primed, setPrimed] = useState(false);
+  const zoom = useCamera(zoomed && primed, ready, instant, settled);
+  if (!primed && settled && (zoom?.courseId ?? null) === null) setPrimed(true);
+  return zoom;
+}
+
 /** The colours: mastery, or the course colours the key switches to at Map;
  *  back to mastery whenever Map is left. */
 function useColours(atMap: boolean) {
@@ -179,13 +190,8 @@ export function StageGraph({ view, mastery, zoomed = false, foot, shown = true, 
   const colours = useColours(atMap);
   const drawn = Boolean(loaded && size);
   const [settled, settleKey] = useSettled(lane, instant);
-  // The camera first comes to rest on the whole semester, once, wherever
-  // the page is (a reload below the stage): the act's hand-off reads its
-  // seats there, so they are known before the reader comes back up.
-  const [primed, setPrimed] = useState(false);
-  const zoom = useCamera(view === 'semester' && zoomed && primed, drawn, instant, settled);
+  const zoom = usePrimedCamera(view === 'semester' && zoomed, drawn, instant, settled);
   const course = zoom?.courseId ?? null;
-  if (!primed && settled && course === null) setPrimed(true);
   settleKey(`${drawn}|${size?.w}x${size?.h}|${zoom?.seq ?? 0}|${colours.mode}|${mastery}`);
   const phone = Boolean(size && size.w < PHONE);
   const storeMastery = useThreadMastery();

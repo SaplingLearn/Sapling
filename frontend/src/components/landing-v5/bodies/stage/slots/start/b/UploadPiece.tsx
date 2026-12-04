@@ -1,65 +1,54 @@
 'use client';
 
 /**
- * Step 1, upload: the upload modal's own drop area and file list
- * (components/DocumentUploadModal), inline. Its one change: three files are
- * dragged over the drop area (its "Drop to add files" state), then dropped,
- * and land in the list, queued for MA 242. The list's room is held by an
- * unseen copy of its finished state, so nothing below it moves.
+ * Step 1, upload: the upload modal's own body (components/
+ * DocumentUploadModal), inline: its drop area, its list and its footer. Its
+ * one change: the syllabus is dragged over the drop area (its "Drop to add
+ * files" state), then dropped; its row lands in the list, queued for MA 242,
+ * and the footer's Start upload comes on. The row's room is held by an
+ * unseen copy, so nothing moves but the row.
+ *
+ * On a wide window the three steps' frames are one height; the drop area
+ * takes the room this one has spare, as a large drop target.
  */
-import { UploadDropArea, UploadFileRow } from '@/components/DocumentUploadModal';
-import { START_COURSE, START_FILES } from '@/lib/landing/slots/start-b/upload';
+import { UploadDropArea } from '@/components/DocumentUploadModal';
 import { cn } from '@/lib/cn';
 import { EVENTS, uploadAt } from './timeline';
 import { useStepTime } from './useSequence';
-import { GHOST, PIECE_PAD, STACK, useSeeWhenVisible, type PieceProps } from './piece';
+import { FileRow, Footer } from './parts';
+import { BODY_PAD, GHOST, STACK, useSeeWhenVisible, type PieceProps } from './piece';
 
 const noop = () => {};
-const COURSES = [START_COURSE];
 
-/** Each row drops in from the drop area above it, a little after the row
- *  before (shrinking steps). */
-const LAND = [
-  '[transition:opacity_420ms_var(--ease-out),translate_420ms_var(--ease-out)]',
-  '[transition:opacity_420ms_var(--ease-out)_90ms,translate_420ms_var(--ease-out)_90ms]',
-  '[transition:opacity_420ms_var(--ease-out)_150ms,translate_420ms_var(--ease-out)_150ms]',
-] as const;
+/** The row drops in from the drop area above it. */
+const LAND = '[transition:opacity_var(--dur-slow)_var(--ease-out),translate_var(--dur-slower)_var(--ease-out)] starting:-translate-y-4 starting:opacity-0 motion-reduce:transition-none';
 
-function Rows({ landing }: { landing?: boolean }) {
-  return START_FILES.map((f, i) => (
-    <div key={f.name} className={cn(landing && [LAND[i], 'starting:-translate-y-3 starting:opacity-0 motion-reduce:transition-none'])}>
-      <UploadFileRow
-        item={{ file: { name: f.name, size: f.size }, status: 'pending', courseId: START_COURSE.course_id }}
-        index={i}
-        courses={COURSES}
-        onRemove={noop}
-        onCourse={noop}
-        onCategory={noop}
-        onReanalyze={noop}
-        onRetry={noop}
-        onCopyRequestId={noop}
-      />
-    </div>
-  ));
-}
+/** The drop area grows into the frame's spare room, its words centred. */
+const FILL = 'flex flex-1 flex-col [&>div]:flex [&>div]:flex-1 [&>div]:flex-col [&>div]:items-center [&>div]:justify-center';
 
-export function UploadPiece({ stage, phase, startedAt, onSee }: PieceProps) {
-  useSeeWhenVisible(stage, onSee);
+export function UploadPiece(props: PieceProps) {
+  const { stage, phase, startedAt } = props;
+  useSeeWhenVisible(props);
   const t = useStepTime(stage === 'static' ? 'done' : phase, startedAt, EVENTS.upload);
   const { dragging, dropped } = uploadAt(t);
   return (
-    <div className={PIECE_PAD}>
-      <UploadDropArea dragging={dragging} onDragging={noop} onFiles={noop} />
-      <div className={cn(STACK, 'mt-5')}>
-        <div className={GHOST}>
-          <Rows />
+    <div className="flex flex-1 flex-col">
+      <div className={cn(BODY_PAD, 'flex flex-1 flex-col gap-5')}>
+        <div className={FILL}>
+          <UploadDropArea dragging={dragging} onDragging={noop} onFiles={noop} />
         </div>
-        {dropped && (
-          <div>
-            <Rows landing />
+        <div className={cn(STACK, '[&_[data-testid^="upload-modal-file-row"]]:mb-0')}>
+          <div className={GHOST}>
+            <FileRow state={{ status: 'pending' }} />
           </div>
-        )}
+          {dropped && (
+            <div className={LAND}>
+              <FileRow state={{ status: 'pending' }} />
+            </div>
+          )}
+        </div>
       </div>
+      <Footer files={dropped ? 1 : 0} status={dropped ? 'pending' : undefined} />
     </div>
   );
 }

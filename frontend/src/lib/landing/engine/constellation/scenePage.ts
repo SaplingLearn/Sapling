@@ -4,7 +4,7 @@
  * carried with their course), so the page's names (./sceneNames) and the
  * named lines' own layer (./sceneLinks) follow the points the shaders draw.
  */
-import { HUB_CLEAR, bowAt, carried, mapPoint, slidOf, type Point, type SceneHandOff, type Seats, type Turn } from './handOff';
+import { HUB_CLEAR, bowAt, carried, lerp, mapPoint, slidOf, type Point, type SceneHandOff, type Seats, type Turn } from './handOff';
 import type { ConstellationPalette } from './palette';
 import { HUBS, LINKS, STARS, linkInks, type Star } from './points';
 import type { LineNow, lineLayer } from './sceneLinks';
@@ -39,7 +39,7 @@ export function pageSide({ labels, palette, namesAt, toScreen, now }: PageSideOp
 
   /** Each node star's place, carried with its course when handed off,
    *  and its slide's bow round its hub (handOff.ts bowAt, as the shaders). */
-  const pose = (hand: SceneHandOff | null, seats: Seats | null, turns: readonly Turn[]) => {
+  const pose = (hand: SceneHandOff | null, seats: Seats | null, turns: readonly Turn[], pixelsPerUnit: number) => {
     const placed = new Map<number, { p: Screen; carried?: Point; bow?: Point; avoid?: Avoid; own?: Point & { r: number }; slid: number }>();
     for (const i of NODES) placed.set(i, { p: toScreen(STARS[i], hand ? hand.ambient : 1), slid: hand ? slidOf(hand.flat, STARS[i].seed) : 0 });
     if (!hand) return placed;
@@ -63,7 +63,9 @@ export function pageSide({ labels, palette, namesAt, toScreen, now }: PageSideOp
       v.bow = bowAt(a, { x: to.x - hubTo.x, y: to.y - hubTo.y }, hubSeat.r + HUB_CLEAR, v.slid);
       // Its hub's disc now, for its name to keep off (and the act's ring
       // round it, going as the points take their seats).
-      v.avoid = { x: from.x, y: from.y, r: hubSeat.r + 6 + 8 * (1 - hand.flat) };
+      const hubAt = placed.get(HUB_AT[star.course]);
+      const ring = hubAt ? ((hub.size * RING_SPREAD * pixelsPerUnit) / hubAt.p.depth / 2) * hand.fit.scale : 0;
+      v.avoid = { x: from.x, y: from.y, r: lerp(Math.max(ring, hubSeat.r), hubSeat.r, hubAt?.slid ?? 1) + 6 };
     }
     return placed;
   };
@@ -98,7 +100,7 @@ export function pageSide({ labels, palette, namesAt, toScreen, now }: PageSideOp
   return {
     draw() {
       const { hand, seats, turns, through, lines, pixelsPerUnit } = now();
-      const placed = pose(hand, seats, turns);
+      const placed = pose(hand, seats, turns, pixelsPerUnit);
       placeNames(placed, hand, through, pixelsPerUnit);
       if (lines) drawLines(placed, hand, lines);
     },

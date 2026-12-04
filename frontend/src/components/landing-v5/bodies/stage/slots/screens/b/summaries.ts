@@ -3,6 +3,7 @@
  * variant b), from the same fixtures the sheet draws, so the two never
  * disagree. The Study sentence follows the thread store, as its sheet does.
  */
+import { LIBRARY_DOCS } from '@/lib/landing/slots/more-a/library';
 import { TOUR_GRADES } from '@/lib/landing/slots/more-b/grades';
 import { DECK, DECK_AT } from '@/lib/landing/slots/more-c/study';
 import { deskReadiness } from '@/lib/landing/slots/screens-b/readiness';
@@ -21,9 +22,9 @@ export function windowSummary(id: WindowId, store: number): string {
     case 'study':
       return studyLine(store);
     case 'calendar':
-      return 'The calendar page on its Agenda: MA 242’s Exam 2 on Tuesday, October 20, in 3 days, then the problem sets and quizzes of three courses.';
+      return 'The calendar page on its Agenda: MA 242’s Exam 2 on Tuesday, October 20, in 3 days, then CS 112’s PS 7 the next day.';
     case 'library':
-      return 'MA 242’s files in the Library: lecture slides, notes, readings, a problem set and the syllabus, each shown with its summary.';
+      return `MA 242’s folder in the Library, opening on ${LIBRARY_DOCS[0].file_name}, drawn with the summary Sapling read from it.`;
     case 'cards':
       return `A flashcard review on Eigenvalues: card ${DECK_AT + 1} of ${DECK.length}, “${DECK[DECK_AT].front}”, before it is turned over.`;
     case 'guide':
