@@ -128,9 +128,15 @@ class TestDictAndModelAreEquivalent:
         writes = [(t, v, json.loads(body)) for t, v, body in
                   (e for e in log if e[0] in ("graph_nodes", "graph_edges", "node_mastery_events")
                    and e[1] != "select")]
-        node_rows = [w[2][0][0] for w in writes if w[0] == "graph_nodes"]
-        assert [(r["concept_name"], r["mastery_score"]) for r in node_rows] == [
-            ("Big O", 0.4), ("Trees", 1.0),
+        # A concept is created without a mastery value (audit L6: a student's
+        # token cannot write one); a non-zero starting mastery follows as its
+        # own write on the row just created.
+        node_rows = [w[2][0][0] for w in writes if w[0] == "graph_nodes" and w[1] == "upsert"]
+        assert [r["concept_name"] for r in node_rows] == ["Big O", "Trees"]
+        assert not any("mastery_score" in r or "mastery_tier" in r for r in node_rows)
+        seeded = [w[2] for w in writes if w[0] == "graph_nodes" and w[1] == "update"]
+        assert [(args[0]["mastery_score"], kw["filters"]["id"]) for args, kw in seeded] == [
+            (0.4, f"eq.{node_rows[0]['id']}"), (1.0, f"eq.{node_rows[1]['id']}"),
         ]
         events = [w[2][0][0] for w in writes if w[0] == "node_mastery_events"]
         assert events[0]["event_type"] == "quiz_correct"

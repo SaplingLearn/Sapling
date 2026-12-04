@@ -143,6 +143,15 @@ ALLOWLIST: dict[tuple[str, str, str], str] = {
     ("services/graph_service.py", "ensure_user_exists", "runs_as_service"): "inserts a users row",
     ("services/graph_service.py", "aensure_user_exists", "runs_as_service"):
         "inserts a users row (#117 async twin)",
+    # Schema audit 2026-12, L6: mastery is server-decided. A student's token cannot
+    # write graph_nodes.mastery_* / times_studied / last_studied_at, call
+    # apply_mastery_delta or insert into node_mastery_events (20261203211919).
+    ("services/graph_service.py", "_apply_mastery_delta", "runs_as_service"):
+        "L6: the atomic mastery move; called with the caller's own user id and a node read as that user",
+    ("services/graph_service.py", "_insert_mastery_event", "runs_as_service"):
+        "L6: node_mastery_events is server-written; node_id is one apply_graph_update just moved",
+    ("services/graph_service.py", "_set_initial_mastery", "runs_as_service"):
+        "L6: a starting mastery on the node the caller just created (filter: id + user_id + untouched)",
     # Schema audit 2026-12, L5: gradescope_credentials is service-only (20261203211919).
     # Every function refuses an id that is not the request's own session subject
     # (credentials._own_row), which replaces the token's own-row policy.
