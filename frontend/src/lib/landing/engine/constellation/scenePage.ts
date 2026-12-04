@@ -76,7 +76,8 @@ export function pageSide({ labels, palette, namesAt, toScreen, now }: PageSideOp
       const own = star.id ? seats?.nodes.get(star.id) : undefined;
       const hubSeat = hub?.id ? seats?.nodes.get(hub.id) : undefined;
       const from = placed.get(HUB_AT[star.course])?.carried;
-      if (own) v.own = { ...mapPoint(own, hand.seatMap), r: own.r };
+      // A hub is where its course's carry has it (no slide of its own).
+      if (own) v.own = { ...(star.hub && v.carried ? v.carried : mapPoint(own, hand.seatMap)), r: own.r };
       if (star.hub || !own || !hubSeat || !from || !v.carried) continue;
       const to = mapPoint(own, hand.seatMap), hubTo = mapPoint(hubSeat, hand.seatMap);
       const a = { x: v.carried.x - from.x, y: v.carried.y - from.y };

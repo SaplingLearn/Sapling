@@ -165,7 +165,7 @@ export const FAQS: Faq[] = [
   },
   {
     q: 'What happens to my notes and documents?',
-    a: 'They stay yours. Uploads, notes, and messages are encrypted at rest (AES-256), used only to build your graph and study materials, and never sold or used to train outside models. Delete a document and its data goes with it.',
+    a: 'They stay yours. Uploads, notes, and messages are encrypted at rest (AES-256), used to build your graph and study materials, and never sold or used to train outside models. Your notes and finished work stay private; with Class intel on, course material like slides can also help your class. Delete a document and its data goes with it.',
   },
   {
     q: 'Are tools like Sapling allowed in my classes?',

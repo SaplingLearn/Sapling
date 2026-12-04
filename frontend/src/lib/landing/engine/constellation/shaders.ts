@@ -73,7 +73,8 @@ const SHARED = /* glsl */ `
     return n * lacks * ease(min(1.0, f / 0.1)) * ease(min(1.0, (1.0 - f) / 0.1));
   }
   // How far this point has slid onto its seat (handOff.ts slidOf, by its
-  // seed); a hub (its seat its hub's) with its course's carry (uGroup).
+  // seed); a hub (its seat its hub's) takes its seat's size with its
+  // course's carry (uGroup).
   float slid(float seed) { return ease(clamp((uFlat - ${STAGGER.toFixed(2)} * seed) / ${(1 - STAGGER).toFixed(2)}, 0.0, 1.0)); }
   float slidAt(vec3 seat, vec3 hubSeat, float seed) { return mix(uGroup, slid(seed), step(0.5, distance(seat.xy, hubSeat.xy))); }
   vec4 handed(vec4 clip, vec3 seat, vec3 hub, vec3 hubSeat, vec2 turn, float seed) {
@@ -89,7 +90,8 @@ const SHARED = /* glsl */ `
     float own = step(0.0, seat.z) * step(0.5, distance(seat.xy, hubSeat.xy));
     d *= mix(1.0, max(1.0, clear / max(length(d), 1.0)), ease(min(1.0, g * 4.0)) * own);
     px = mix(hubPx, seated(hubSeat), g) + d;
-    float f = step(0.0, seat.z) * slidAt(seat, hubSeat, seed);
+    // A hub is where its course's carry has it: no slide of its own.
+    float f = own * slid(seed);
     vec2 off = hasHub * step(0.0, seat.z) * bow(d, seated(seat) - seated(hubSeat), clear, f);
     px = mix(px, seated(seat), f) + off;
     clip.xy = vec2(px.x / uView.x * 2.0 - 1.0, 1.0 - px.y / uView.y * 2.0) * clip.w;
