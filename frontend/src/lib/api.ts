@@ -1048,15 +1048,16 @@ export interface OnboardingCourse {
 }
 
 export const onboardingCoursesSearch = (q: string) =>
-  fetchJSON<{ courses: OnboardingCourse[] }>(
-    `/api/onboarding/courses${q ? `?q=${encodeURIComponent(q)}` : ''}`,
-  );
+  fetchJSON<{ courses: OnboardingCourse[] }>(`/api/onboarding/courses${q ? `?q=${encodeURIComponent(q)}` : ''}`);
 
 export interface OnboardingProfilePayload {
   user_id: string;
   first_name: string;
   last_name: string;
   year: string;
+  /** The studies screen's answers; either may be empty or left out. */
+  majors?: string[];
+  minors?: string[];
   /** Catalog course ids; empty when the student will add their courses later. */
   course_ids: string[];
   /** Under 18: the account starts with a private profile and class sharing off. */

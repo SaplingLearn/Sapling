@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it } from 'vitest';
 import {
-  AGE_GATE_MS, YEAR_SPAN, ageGateKey, ageOn, dayOptions, daysInMonth, isMinor, isUnder13, keepDay,
-  rememberUnder13, under13Remembered, yearOptions,
+  AGE_GATE_MS, YEAR_SPAN, ageGateKey, ageOn, daysInMonth, isMinor, isUnder13,
+  rememberUnder13, under13Remembered,
 } from './age';
 import { USER_SCOPED_LOCAL_KEYS, USER_SCOPED_LOCAL_PREFIXES, clearUserScopedStorage } from '@/lib/userScopedStorage';
 
@@ -20,30 +20,17 @@ describe('ageOn', () => {
   });
 });
 
-describe('the day and year lists', () => {
+describe('the days a month has and the years a birthday can be in', () => {
   it('has only the days the month and year have', () => {
     expect(daysInMonth('', '')).toBe(31);
     expect(daysInMonth('2', '')).toBe(29);
     expect(daysInMonth('2', '2001')).toBe(28);
     expect(daysInMonth('2', '2000')).toBe(29);
     expect(daysInMonth('4', '2001')).toBe(30);
-    expect(dayOptions('4', '2001')).toHaveLength(30);
-    expect(dayOptions('4', '2001').at(-1)).toEqual(['30', '30']);
-  });
-
-  it('drops a day the new month or year no longer has', () => {
-    expect(keepDay('31', '4', '2001')).toBe('');
-    expect(keepDay('29', '2', '2001')).toBe('');
-    expect(keepDay('29', '2', '2004')).toBe('29');
-    expect(keepDay('', '2', '2001')).toBe('');
   });
 
   it('goes back 100 years', () => {
-    const years = yearOptions(new Date(2026, 0, 1));
     expect(YEAR_SPAN).toBe(100);
-    expect(years[0]).toEqual(['2026', '2026']);
-    expect(years.at(-1)).toEqual(['1926', '1926']);
-    expect(years).toHaveLength(101);
   });
 });
 

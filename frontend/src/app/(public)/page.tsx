@@ -19,6 +19,7 @@ import { Navbar } from '@/components/landing-v5/Navbar';
 import { NAV_LIGHT } from '@/components/landing-v5/navTheme';
 import { useLanding, type ScrambleStep } from '@/components/landing/useLanding';
 import { useOpenAccess } from '@/lib/openAccess';
+import { useUser } from '@/context/UserContext';
 
 const HERO_CASCADE: ScrambleStep[] = [
   { slot: 2, text: 'Grow Your Knowledge', durationMs: 1200, delayMs: 200 },
@@ -53,6 +54,13 @@ export default function LandingPage() {
   // box ("Get started."), and onboarding follows sign-in. A signed-in visitor
   // goes straight to /onboarding or /dashboard.
   const getStarted = useGetStarted(useCallback(() => openSignIn('start'), [openSignIn]));
+  // A visitor who is already signed in is normally sent on to the app by the
+  // middleware before this page renders; one who still sees it (an account
+  // not let in yet, or a /me check that could not answer) gets "Open app",
+  // which routes like Get Started — and opens the sign-in box ("Welcome
+  // back.") if the session turns out to be dead.
+  const { isAuthenticated } = useUser();
+  const openApp = useGetStarted(useCallback(() => openSignIn('signin'), [openSignIn]));
   // Open access (docs/design/open-access-gate.md): with the waitlist lifted,
   // the beta CTAs say "Sign up" and go straight to sign-in, which lets anyone
   // in. Otherwise they open the waitlist dialog.
@@ -97,7 +105,8 @@ export default function LandingPage() {
         exploring={state.exploring}
         theme={navTheme}
         onLogoClick={actions.scrollTop}
-        onSignIn={() => openSignIn('signin')}
+        onSignIn={isAuthenticated ? () => void openApp() : () => openSignIn('signin')}
+        signInLabel={isAuthenticated ? 'Open app' : 'Sign In'}
         onGetStarted={() => void getStarted()}
       />
 
