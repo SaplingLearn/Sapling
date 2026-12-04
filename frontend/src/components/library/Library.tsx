@@ -154,6 +154,7 @@ export function Library() {
         // Scopes the design's custom scrollbar and its reduced-motion override
         // to this screen; see library-notes.css.
         data-sap-surface=""
+        data-tour-page-pending={!booted || data.loading ? "" : undefined}
         onDragOver={e => { if (e.dataTransfer.types.includes("Files")) e.preventDefault(); }}
         onDrop={e => {
           const files = [...(e.dataTransfer.files || [])];

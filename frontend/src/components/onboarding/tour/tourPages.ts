@@ -35,28 +35,18 @@ export const TOUR_PAGES = [
       {
         id: "library-upload", target: '[data-testid="library-upload"]',
         title: "Add your course materials",
-        description: "This is where your syllabus, slides, and notes become part of your Knowledge Tree. Choose a course when you upload. Add a course first if Upload is disabled.",
-      },
-      {
-        id: "library-organize", target: '[data-testid="library-course-switcher"]',
-        title: "Organize by course",
-        description: "Use the course picker to switch between classes, all documents, and Trash. Create folders from the Upload menu when you want to group your files.",
+        description: "Add a course first, then upload your syllabus, slides, or notes.",
       },
       {
         id: "library-search", target: 'div:has(> [data-testid="library-search"])',
         title: "Find what you need",
-        description: "Search document titles, summaries, or concepts. Use Type to narrow the results and Sort to change their order.",
+        description: "Search by title or concept. Use Type and Sort to narrow the list.",
       },
       {
         id: "library-documents", target: '[data-testid^="library-doc-"], [data-testid="library-course-switcher"]',
         practice: { control: '[aria-haspopup="dialog"]', details: '[data-testid="library-doc-menu"]' },
         title: "Work with a document",
-        description: "Open the document’s three-dot menu to see its summary and key concepts. If your Library is empty, try the sample document.",
-      },
-      {
-        id: "library-guides", target: '[data-testid="library-guides"]', feature: "hide_study",
-        title: "Find your study guides",
-        description: "Open Study Guides to find and revisit guides for your classes.",
+        description: "Open the three-dot menu to see the document’s summary and key concepts.",
       },
     ],
   },
@@ -66,41 +56,18 @@ export const TOUR_PAGES = [
     steps: [
       {
         id: "calendar-views", target: '[data-testid="calendar-view"]',
-        practice: {},
         title: "Choose a calendar view",
-        description: "Use Agenda for upcoming work, or switch to Week, Month, or Semester. Use the arrows to move through dates and Today to jump back.",
-      },
-      {
-        id: "calendar-courses", target: '[data-testid="calendar-courses"]',
-        practice: { details: '[data-testid="calendar-courses-menu"]' },
-        title: "Filter by course",
-        description: "Use the course menu to show the classes you want to plan for. Choose all courses to see your deadlines together again.",
-        fallback: {
-          target: '[data-testid="calendar-empty"]',
-          title: "Course filters appear when you have calendar items",
-          description: "Add an event or import a syllabus to get started. Once Calendar has items, you can filter them by course.",
-        },
+        description: "See deadlines in Agenda, Week, Month, or Semester.",
       },
       {
         id: "calendar-import", target: '[data-testid="calendar-import-syllabus"]',
         title: "Import syllabus dates",
-        description: "Import a syllabus to bring its assignment and exam dates into Calendar. Review the dates against your syllabus after importing.",
-      },
-      {
-        id: "calendar-events", target: '[data-testid^="calendar-item-"], [data-testid^="calendar-pill-"], [data-testid^="calendar-mark-"]',
-        practice: { control: "button", details: '[data-testid="calendar-popover"], [data-testid^="calendar-expanded-"]' },
-        fallback: {
-          target: '[data-testid="calendar-empty"]',
-          title: "Open assignments and events",
-          description: "Once you have Calendar items, select one to see its date, course, and notes.",
-        },
-        title: "Open an assignment or event",
-        description: "Select an item to see its date, course, and notes. Try a sample if one is shown. Your own items can also be edited here.",
+        description: "Bring assignment and exam dates into Calendar from a syllabus.",
       },
       {
         id: "calendar-more", target: '[data-testid="calendar-more"]',
-        title: "Add dates, export, or connect Google",
-        description: "Use the More menu to add a date yourself, export your calendar, or manage Google Calendar. Sharing dates with Google is optional.",
+        title: "Manage your Calendar",
+        description: "Use More to add a date, export your calendar, or connect Google Calendar.",
       },
     ],
   },
@@ -128,16 +95,24 @@ export function buildTourSteps(
       kind: "handoff", id: `handoff:${page.path}`, path: page.path, page: page.title,
       destination: { href: next.path, label: nav?.label ?? next.title, icon: nav?.icon ?? "chev" },
       target: `a[href=${JSON.stringify(next.path)}]`,
-      title: `Find ${next.title} in the navigation`,
-      description: `Click ${next.title} in the navigation to start its walkthrough.`,
+      title: `${page.title} walkthrough complete`,
+      description: `When you’re ready, select the ${next.title} icon in the navigation.`,
     }];
   });
 }
 
 const fullTour = buildTourSteps(TOUR_PAGES, {});
 
+const retiredSteps = new Map([
+  ["library-organize", "library-search"],
+  ["library-guides", "handoff:/library"],
+  ["calendar-courses", "calendar-import"],
+  ["calendar-events", "calendar-more"],
+]);
+
 export function resumeTourIndex(steps: TourStep[], savedId: string | undefined): number {
-  const savedPosition = fullTour.findIndex(step => step.id === savedId);
+  const currentId = retiredSteps.get(savedId ?? "") ?? savedId;
+  const savedPosition = fullTour.findIndex(step => step.id === currentId);
   const positionById = new Map(fullTour.map((step, position) => [step.id, position]));
   return steps.findIndex(step => (positionById.get(step.id) ?? -1) >= savedPosition);
 }

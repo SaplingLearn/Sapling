@@ -35,7 +35,6 @@ import { CustomSelect } from "@/components/CustomSelect";
 import { countdown, courseLabel, longDate, parseDay, type CalItem } from "./calendarModel";
 import { KindMark } from "./CalendarViews";
 import { FORM_COPY, TYPES, draftOf, useDeleteItem, useSave, type Draft } from "./ItemForm";
-import { isCalendarTourSample } from "./tourSample";
 import { useCoverage, type CoveredConcept } from "./useCoverage";
 
 export const CARD_COPY = {
@@ -236,8 +235,7 @@ function CardEdit({ draft, set, courses, error, saving, onSave, onCancel, delete
 function CardView({ item, today, userId, onGoogle, inline, actions }: {
   item: CalItem; today: Date; userId: string; onGoogle: boolean; inline: boolean; actions: React.ReactNode;
 }) {
-  const sample = isCalendarTourSample(item.id);
-  const coverage = useCoverage(sample ? "" : userId, item);
+  const coverage = useCoverage(userId, item);
   const studyShown = useFlag("hide_study") !== "on";
   const studyLink = studyLinkFor(item, coverage, studyShown);
   const courseName = item.raw.course_name;
@@ -271,7 +269,7 @@ function CardView({ item, today, userId, onGoogle, inline, actions }: {
           </Row>
         )}
       </div>
-      <Coverage concepts={coverage} reading={!sample && !!item.courseId && coverage === null} />
+      <Coverage concepts={coverage} reading={!!item.courseId && coverage === null} />
       {(studyLink || inline) && (
         <div className="flex items-center gap-1">
           {inline && actions}
@@ -364,9 +362,8 @@ export function ItemCard({ item, userId, courses, today, googleConnected, onChan
   const onGoogle = !!item.raw.google_event_id || sent;
   const send = () => { exportToGoogleCalendar(userId, [item.id]).then(() => setSent(true)).catch(() => setSent(false)); };
 
-  const sample = isCalendarTourSample(item.id);
-  const google = !sample && googleConnected && <GoogleButton onGoogle={onGoogle} onSend={send} />;
-  const edit = !sample && (
+  const google = googleConnected && <GoogleButton onGoogle={onGoogle} onSend={send} />;
+  const edit = (
     <Tooltip content={CARD_COPY.edit}>
       <Button ref={editButton} variant="ghost" size="sm" className={ACTION} aria-label={CARD_COPY.edit} onClick={startEdit} data-testid="calendar-card-edit">
         <Icon name="pencil" size={15} />

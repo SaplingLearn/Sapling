@@ -5,8 +5,6 @@
 // the page: Agenda (the default), Month, Week and Semester views, a course
 // filter, an opened item, and an empty state for a calendar with nothing on it.
 import React from "react";
-import { CalendarTourContext } from "@/components/onboarding/tour/tourNavigation";
-import { calendarTourAssignments } from "./tourSample";
 import { useUser } from "@/context/UserContext";
 import type { Assignment, EnrolledCourse } from "@/lib/api";
 import { TopBar } from "../../TopBar";
@@ -366,11 +364,7 @@ export function CalendarV2(props: CalendarV2Props) {
   const period = usePeriod(view, today);
   const [hidden, setHidden] = React.useState<ReadonlySet<string>>(new Set());
 
-  const tour = React.useContext(CalendarTourContext);
-  const all = React.useMemo(() => {
-    const assignments = tour && !props.assignments.length ? calendarTourAssignments(today) : props.assignments;
-    return toItems(assignments, props.courses);
-  }, [props.assignments, props.courses, today, tour]);
+  const all = React.useMemo(() => toItems(props.assignments, props.courses), [props.assignments, props.courses]);
   const undated = React.useMemo(() => undatedOf(props.assignments, props.courses), [props.assignments, props.courses]);
   const { peeking, expandedId, editing, item: openItemNow, anchor, openItem, closeItem } = useOpenItem(all, undated);
   const items = React.useMemo(() => all.filter((i) => !hidden.has(i.courseId ?? "none")), [all, hidden]);

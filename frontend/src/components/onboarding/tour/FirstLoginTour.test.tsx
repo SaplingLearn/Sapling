@@ -27,8 +27,6 @@ vi.mock("@/context/FlagsContext", () => ({
   useFlagMap: () => ({ flags: state.flags, ready: state.ready }),
 }));
 
-vi.mock("@/lib/api", () => ({ getCourses: async () => ({ courses: [{ course_code: "CS101" }] }) }));
-
 function visibleTarget(element: HTMLElement | null, width = 96) {
   if (!element) return;
   const rect = new DOMRect(12, 12, width, 36);
@@ -40,18 +38,17 @@ function visibleTarget(element: HTMLElement | null, width = 96) {
 const pageAction = vi.fn();
 const documentAction = vi.fn();
 
-function view(calendarTarget?: "empty" | "courses" | "view" | "item-sample", sampleOpen = false) {
+function view(calendarTarget?: "view", sampleOpen = false, pageLoading = false, showSample = true) {
   return (
     <FirstLoginTour>
       <nav><a href="/calendar" ref={visibleTarget}>Calendar</a></nav>
       <main id="main-content">
-        <section>
+        <section data-tour-page-pending={pageLoading ? "" : undefined}>
           {calendarTarget && (
             <div data-testid={`calendar-${calendarTarget}`} style={{ borderRadius: "999px" }} ref={element => visibleTarget(element, 280)}>
-              {calendarTarget === "item-sample" && <button ref={visibleTarget}>Sample reading</button>}
             </div>
           )}
-          {state.path === "/library" && <div data-testid="library-doc-tour-sample" ref={element => visibleTarget(element, 280)}>
+          {state.path === "/library" && showSample && <div data-testid="library-doc-tour-sample" ref={element => visibleTarget(element, 280)}>
             <button type="button" aria-haspopup="dialog" ref={visibleTarget} onClick={documentAction}>Document menu</button>
           </div>}
           {sampleOpen && <div data-testid="library-doc-menu" ref={visibleTarget}>Sample details</div>}
@@ -106,25 +103,43 @@ describe("first login product tour", () => {
     expect(state.replace).toHaveBeenCalledWith("/library");
     expect(await screen.findByRole("dialog", { name: "Add your course materials" })).toBeTruthy();
     expect(document.getElementById("main-content")?.parentElement?.hasAttribute("inert")).toBe(true);
+    expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "0");
     expect((screen.getByRole("button", { name: "Next" }) as HTMLButtonElement).disabled).toBe(true);
 
     state.path = "/library";
     result.rerender(view());
     fireEvent.click(screen.getByRole("button", { name: "Next" }));
-    expect(parseTour(readTour("u1"))?.step).toBe("library-organize");
+    expect(parseTour(readTour("u1"))?.step).toBe("library-search");
     result.unmount();
 
     render(view());
-    const dialog = await screen.findByRole("dialog", { name: "Organize by course" });
-    expect(await screen.findByText("Your courses include CS101.")).toBeTruthy();
+    const dialog = await screen.findByRole("dialog", { name: "Find what you need" });
     fireEvent.keyDown(dialog, { key: "Escape" });
-    expect(parseTour(readTour("u1"))?.step).toBe("library-organize");
+    expect(parseTour(readTour("u1"))?.step).toBe("library-search");
     fireEvent.click(screen.getByRole("button", { name: "Back" }));
     expect(screen.getByRole("heading", { name: "Add your course materials" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Skip tour" }));
     expect(parseTour(readTour("u1"))?.step).toBe("done");
     expect(state.replace).toHaveBeenLastCalledWith("/dashboard");
     expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("reveals the first coach at its target without animating from the center", async () => {
+    state.path = "/library";
+    saveTour("u1", { step: "library-documents", returnTo: "/library" });
+    const result = render(view(undefined, false, true, false));
+    const coach = await screen.findByTestId("product-tour-popup");
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 180)); });
+    expect(coach).toHaveStyle({ opacity: "0" });
+    expect(screen.queryByTestId("product-tour-spotlight")).toBeNull();
+    result.rerender(view(undefined, false, false, false));
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 60)); });
+    expect(coach).toHaveStyle({ opacity: "0" });
+    result.rerender(view());
+    await screen.findByTestId("product-tour-spotlight");
+    expect(coach).toHaveStyle({ opacity: "1" });
+    expect(coach.style.transform).not.toContain("50vw");
+    expect(coach).not.toHaveClass("motion-safe:transition-transform");
   });
 
   it("unlocks only the featured Library control and keeps the coach beside its details", async () => {
@@ -160,58 +175,52 @@ describe("first login product tour", () => {
     expect(document.getElementById("main-content")?.parentElement?.hasAttribute("inert")).toBe(true);
   });
 
-  it.each([
-    ["calendar-views", "view", false],
-    ["calendar-events", "item-sample", true],
-  ] as const)("frames the whole Calendar target as a rectangle on %s", async (step, target, hasCue) => {
+  it("frames the whole Calendar view switcher as a rectangle", async () => {
     state.path = "/calendar";
-    saveTour("u1", { step, returnTo: "/calendar" });
-    render(view(target));
+    saveTour("u1", { step: "calendar-views", returnTo: "/calendar" });
+    render(view("view"));
     const frame = await screen.findByTestId("product-tour-spotlight");
     expect(frame.getAttribute("rx")).toBe("4");
     expect(frame.getAttribute("width")).toBe("288");
-    expect(Boolean(screen.queryByTestId("product-tour-action-cue"))).toBe(hasCue);
-  });
-
-  it("explains the missing course filter on an empty Calendar and updates when it appears", async () => {
-    state.path = "/calendar";
-    saveTour("u1", { step: "calendar-courses", returnTo: "/calendar" });
-    const result = render(view("empty"));
-    await screen.findByRole("heading", { name: "Course filters appear when you have calendar items" });
-    result.rerender(view("courses"));
-    await screen.findByRole("heading", { name: "Filter by course" });
-    fireEvent.click(screen.getByRole("button", { name: "Next" }));
-    expect(screen.getByRole("heading", { name: "Import syllabus dates" })).toBeTruthy();
+    expect(screen.queryByTestId("product-tour-action-cue")).toBeNull();
   });
 
   it("moves between Library and Calendar, then returns to the onboarding destination", async () => {
     state.path = "/library";
-    saveTour("u1", { step: "library-guides", returnTo: "/gradebook" });
+    saveTour("u1", { step: "library-documents", returnTo: "/gradebook" });
     const result = render(view());
     await screen.findByRole("dialog");
-    expect(screen.getByText("Step 5 of 5")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Finish" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Next" }));
-    expect(screen.getByRole("heading", { name: "Find Calendar in the navigation" })).toBeTruthy();
-    expect(screen.queryByText(/Step /)).toBeNull();
+    expect(screen.getByRole("heading", { name: "Library walkthrough complete" })).toBeTruthy();
+    expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "50");
     expect(state.replace).not.toHaveBeenCalled();
     expect(document.getElementById("main-content")?.parentElement?.hasAttribute("inert")).toBe(true);
     result.unmount();
 
     const resumed = render(view());
-    await screen.findByRole("heading", { name: "Find Calendar in the navigation" });
+    await screen.findByRole("heading", { name: "Library walkthrough complete" });
     expect(state.replace).not.toHaveBeenCalled();
     expect(screen.queryByRole("button", { name: "Open Calendar" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Next" })).toBeNull();
-    fireEvent.click(await screen.findByTestId("product-tour-navigation-target"));
+    const navTarget = await screen.findByTestId("product-tour-navigation-target");
+    const handoffPosition = screen.getByTestId("product-tour-popup").style.transform;
+    fireEvent.click(navTarget);
+    expect(screen.queryByTestId("product-tour-spotlight")).toBeNull();
     expect(state.replace).toHaveBeenLastCalledWith("/calendar");
 
     state.path = "/calendar";
     resumed.rerender(view());
     expect(screen.getByRole("heading", { name: "Choose a calendar view" })).toBeTruthy();
-    expect(screen.getByText("Step 1 of 5")).toBeTruthy();
+    expect(screen.getByTestId("product-tour-popup").style.transform).toBe(handoffPosition);
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 180)); });
+    expect(screen.queryByTestId("product-tour-spotlight")).toBeNull();
+    expect(screen.getByTestId("product-tour-popup").style.transform).toBe(handoffPosition);
+    resumed.rerender(view("view"));
+    expect(await screen.findByTestId("product-tour-spotlight")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Back" })).toBeNull();
-    for (let i = 0; i < 4; i++) fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    for (let i = 0; i < 2; i++) fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "100");
     fireEvent.click(screen.getByRole("button", { name: "Finish" }));
     expect(state.replace).toHaveBeenLastCalledWith("/gradebook");
     expect(screen.queryByRole("dialog")).toBeNull();

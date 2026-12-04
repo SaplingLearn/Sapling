@@ -1,12 +1,15 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
+import { MousePointerClick } from "lucide-react";
 import { createPortal } from "react-dom";
 import { useOverlayBehaviour } from "@/components/Dialog";
+import { Icon } from "@/components/Icon";
 import { Button } from "@/components/ui/Button";
 import { createPracticeLock } from "./practiceLock";
 import { TourExample } from "./TourExample";
 import type { TourStep } from "./tourPages";
+import styles from "./TourPopup.module.css";
 
 const GAP = 12;
 const PADDING = 4;
@@ -83,30 +86,61 @@ function SpotlightShape({ rect, fill, outline = false }: { rect: Spotlight; fill
   );
 }
 
-function popupPosition(spotlight: { stepId: string; rect: Spotlight | null } | null, id: string, pageReady: boolean) {
+type SpotlightState = { stepId: string; path: string; rect: Spotlight | null; animateCoach: boolean };
+
+function settleDestination() {
+  let stableSince = 0;
+  let previous = "";
+  return (rect: Spotlight) => {
+    const now = performance.now();
+    const position = [rect.left, rect.top, rect.width, rect.height, rect.popupLeft, rect.popupTop].map(Math.round).join(",");
+    if (position !== previous) {
+      previous = position;
+      stableSince = now;
+    }
+    return now - stableSince >= 64;
+  };
+}
+
+type HandoffPosition = { stepId: string; transform: string };
+
+function popupPosition(spotlight: SpotlightState | null, step: TourStep, pageReady: boolean, handoffPosition: HandoffPosition | null) {
   const rect = spotlight?.rect;
-  const navigationRect = pageReady && spotlight?.stepId === id ? rect : null;
+  const navigationRect = pageReady && spotlight?.stepId === step.id ? rect : null;
   const popupTransform = rect
     ? `translate3d(${rect.popupLeft}px, ${rect.popupTop}px, 0)`
     : "translate3d(calc(50vw - 50%), calc(50dvh - 50%), 0)";
-  return { rect, navigationRect, popupTransform };
+  const pinned = handoffPosition && spotlight?.stepId === handoffPosition.stepId ? handoffPosition : null;
+  const coachMotion = !pinned && spotlight?.animateCoach ? "motion-safe:transition-transform motion-safe:duration-300 motion-safe:ease-out" : "";
+  const coachStyle = { transform: pinned?.transform ?? popupTransform, opacity: spotlight ? 1 : 0 };
+  return { rect: pageReady && spotlight?.path === step.path ? rect : null, navigationRect, coachMotion, coachStyle };
 }
 
-export function TourPopup({ step, index, total, pageReady, last, interactive, courseSummary, onBack, onNext, onSkip }: {
+function TourProgress({ index, total }: { index: number; total: number }) {
+  const percent = Math.round(100 * index / Math.max(1, total - 1));
+  return (
+    <div role="progressbar" aria-label="Tour progress" aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}
+      className="mt-4 h-1.5 overflow-hidden rounded-full bg-sap-100">
+      <div className="h-full origin-left rounded-full bg-brand-forest motion-safe:transition-transform motion-safe:duration-300 motion-safe:ease-out"
+        style={{ transform: `scaleX(${percent / 100})` }} />
+    </div>
+  );
+}
+
+export function TourPopup({ step, index, total, pageReady, last, interactive, onBack, onNext, onSkip }: {
   step: TourStep;
   index: number;
   total: number;
   pageReady: boolean;
   last: boolean;
   interactive: boolean;
-  courseSummary?: string;
   onBack?: () => void;
   onNext: () => void;
   onSkip: () => void;
 }) {
   const destination = step.kind === "handoff" ? step.destination : null;
   const handoff = destination !== null;
-  const { id, target } = step;
+  const { id, target, path } = step;
   const [fallbackStep, setFallbackStep] = useState<string>();
   const copy = (fallbackStep === id && step.fallback) || step;
   const maskId = useId();
@@ -114,7 +148,9 @@ export function TourPopup({ step, index, total, pageReady, last, interactive, co
   const descriptionId = useId();
   const heading = useRef<HTMLHeadingElement>(null);
   const popupRef = useRef<HTMLDivElement>(null);
-  const [spotlight, setSpotlight] = useState<{ stepId: string; rect: Spotlight | null } | null>(null);
+  const placedPath = useRef<string>(null);
+  const [handoffPosition, setHandoffPosition] = useState<HandoffPosition | null>(null);
+  const [spotlight, setSpotlight] = useState<SpotlightState | null>(null);
   const { mounted, panelRef, onKeyDown } = useOverlayBehaviour({ open: !interactive, dismissible: false, onClose: onSkip, initialFocusRef: heading });
 
   useEffect(() => {
@@ -147,8 +183,22 @@ export function TourPopup({ step, index, total, pageReady, last, interactive, co
       schedule();
     });
 
+    const destinationSettled = settleDestination();
+    const canPlace = (rect: Spotlight | null) => {
+      // A missing anchor can occur after the loading marker clears but before
+      // the first control mounts. The center is only a fallback after placement.
+      if (!rect) return Boolean(placedPath.current) && !waitingForTarget;
+      if (placedPath.current !== path && !destinationSettled(rect)) {
+        schedule();
+        return false;
+      }
+      placedPath.current = path;
+      waitingForTarget = false;
+      return true;
+    };
     const measure = () => {
       frame = undefined;
+      if (main.querySelector("[data-tour-page-pending]")) return;
       const { primary, control, details } = targets();
       const alternate = !primary && step.fallback ? findTarget(main, step.fallback.target) : undefined;
       setFallbackStep(alternate ? id : undefined);
@@ -165,12 +215,13 @@ export function TourPopup({ step, index, total, pageReady, last, interactive, co
       }
       if (anchor?.getAnimations?.().some(animation => animation.playState === "running")) schedule();
       const rect = anchor ? measureSpotlight(anchor, panel.offsetHeight, Boolean(details), cue, anchor === details ? primary : undefined) : null;
-      // Keep the previous position while a destination mounts so the popup
-      // can travel straight to its next target without jumping via the center.
-      if (rect) waitingForTarget = false;
-      if (waitingForTarget) return;
-      setSpotlight(previous => previous?.stepId === id && JSON.stringify(previous.rect) === JSON.stringify(rect)
-        ? previous : { stepId: id, rect });
+      // Leave the coach at the handoff until the destination has settled.
+      if (!canPlace(rect)) return;
+      setSpotlight(previous => {
+        if (!rect && previous && previous.path !== path) return previous;
+        if (previous?.stepId === id && JSON.stringify(previous.rect) === JSON.stringify(rect)) return previous;
+        return { stepId: id, path, rect, animateCoach: Boolean(previous?.rect) };
+      });
     };
 
     function schedule() {
@@ -183,6 +234,7 @@ export function TourPopup({ step, index, total, pageReady, last, interactive, co
     mutation.observe(interactive ? document.body : main, {
       childList: true,
       subtree: true,
+      attributeFilter: ["data-tour-page-pending"],
     });
     window.addEventListener("scroll", schedule, true);
     window.addEventListener("resize", schedule);
@@ -200,12 +252,13 @@ export function TourPopup({ step, index, total, pageReady, last, interactive, co
       window.removeEventListener("scroll", schedule, true);
       window.removeEventListener("resize", schedule);
     };
-  }, [mounted, pageReady, id, target, handoff, interactive, step.fallback, step.practice]);
+  }, [mounted, pageReady, id, path, target, handoff, interactive, step.fallback, step.practice]);
 
   if (!mounted) return null;
-  const { rect, navigationRect, popupTransform } = popupPosition(spotlight, id, pageReady);
+  const { rect, navigationRect, coachMotion, coachStyle } = popupPosition(spotlight, step, pageReady, handoffPosition);
+  const actionTarget = rect?.cue ?? (destination ? navigationRect : null);
   return createPortal(
-    <div className={`fixed inset-0 z-[2000] isolate grid place-items-center p-3 ${interactive ? "pointer-events-none" : ""}`} data-testid="product-tour-overlay"
+    <div className={`fixed inset-0 z-[2000] isolate grid place-items-center p-3 ${styles.overlay} ${interactive ? "pointer-events-none" : ""}`} data-testid="product-tour-overlay" data-tour-step={id}
       ref={panelRef} role="dialog" aria-modal={!interactive} aria-labelledby={titleId} aria-describedby={descriptionId}
       onKeyDown={event => {
         if (interactive) return;
@@ -239,23 +292,34 @@ export function TourPopup({ step, index, total, pageReady, last, interactive, co
             fill="none" stroke="var(--accent)" strokeWidth={2.5} />
         )}
       </svg>
+      {actionTarget && (
+        <span aria-hidden="true" data-testid="product-tour-click-badge"
+          className="pointer-events-none absolute z-20 grid size-6 place-items-center rounded-full border border-bg-panel bg-brand-forest text-accent-fg shadow-sm"
+          style={{ left: `min(calc(100% - 1.5rem), ${actionTarget.left + actionTarget.width - 10}px)`, top: Math.max(0, actionTarget.top - 10) }}>
+          <MousePointerClick size={13} />
+        </span>
+      )}
       {destination && navigationRect && (
-        <a href={destination.href} aria-label={destination.label} onClick={event => { event.preventDefault(); onNext(); }}
+        <a href={destination.href} aria-label={destination.label} onClick={event => {
+          event.preventDefault();
+          const panel = popupRef.current;
+          if (panel) setHandoffPosition({ stepId: id, transform: getComputedStyle(panel).transform });
+          onNext();
+        }}
           data-testid="product-tour-navigation-target"
           className="absolute z-10 rounded-sm outline-offset-2 focus-visible:outline-2 focus-visible:outline-accent"
           style={{ left: navigationRect.left, top: navigationRect.top, width: navigationRect.width, height: navigationRect.height }} />
       )}
       <div ref={popupRef}
         data-testid="product-tour-popup"
-        className="pointer-events-auto absolute left-0 top-0 w-[calc(100%-24px)] max-w-95 max-h-[calc(100dvh-24px)] overflow-y-auto rounded-lg border border-border bg-bg-panel p-5 text-text shadow-lg motion-safe:transition-transform motion-safe:duration-300 motion-safe:ease-out motion-reduce:transition-none"
-        style={{ transform: popupTransform }}>
-        <div className="mb-2 flex items-center justify-between gap-2 text-sm font-semibold text-text-dim">
-          <span>{handoff ? "Next up" : `${step.page} tour`}</span>
-          {!handoff && <span>Step {index + 1} of {total}</span>}
+        className={`pointer-events-auto absolute left-0 top-0 w-[calc(100%-24px)] max-w-95 max-h-[calc(100dvh-24px)] overflow-y-auto rounded-lg border border-border bg-bg-panel p-5 text-text shadow-lg ${coachMotion}`}
+        style={coachStyle}>
+        <div className="mb-2 flex items-center gap-2 text-sm font-semibold text-text-dim">
+          {destination && <span aria-hidden="true" className="inline-flex text-brand-forest"><Icon name={destination.icon} size={16} /></span>}
+          <span>{destination ? `Next up · ${destination.label}` : `${step.page} tour`}</span>
         </div>
         <h2 id={titleId} ref={heading} tabIndex={-1} className="font-serif text-2xl font-semibold outline-none">{copy.title}</h2>
         <p id={descriptionId} className="mt-2 text-base leading-relaxed text-text-dim">{copy.description}</p>
-        {courseSummary && <p className="mt-2 text-sm text-text-dim">{courseSummary}</p>}
         {step.example && <TourExample key={id} example={step.example} />}
         <div className="mt-5 flex flex-wrap items-center gap-2">
           <Button variant="link" className="mr-auto" data-testid="product-tour-skip" onClick={onSkip}>Skip tour</Button>
@@ -264,6 +328,7 @@ export function TourPopup({ step, index, total, pageReady, last, interactive, co
             {last ? "Finish" : "Next"}
           </Button>}
         </div>
+        <TourProgress index={index} total={total} />
       </div>
     </div>,
     document.body,

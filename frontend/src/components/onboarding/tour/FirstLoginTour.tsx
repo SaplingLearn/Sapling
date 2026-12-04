@@ -4,27 +4,12 @@ import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useFlagMap } from "@/context/FlagsContext";
 import { useUser } from "@/context/UserContext";
-import { getCourses } from "@/lib/api";
 import { CALENDAR_ERROR_PARAM } from "@/lib/calendarConnect";
 import { emptyTour, parseTour, PRODUCT_TOUR_FLAG, readTour, saveTour, subscribeTour } from "./productTour";
 import { buildTourSteps, resumeTourIndex, TOUR_PAGES, type TourStep } from "./tourPages";
-import { CalendarTourContext, LibraryDocumentTourContext, TourNavigationContext } from "./tourNavigation";
+import { LibraryDocumentTourContext, TourNavigationContext } from "./tourNavigation";
 import { TourIntro } from "./TourIntro";
 import { TourPopup } from "./TourPopup";
-
-function useTourCourses(userId: string, active: boolean) {
-  const [result, setResult] = useState<{ userId: string; codes: string[] }>();
-  useEffect(() => {
-    if (!active || !userId) return;
-    let current = true;
-    void getCourses(userId).then(({ courses }) => {
-      const codes = [...new Set(courses.map(course => course.course_code).filter(Boolean))].slice(0, 3);
-      if (current) setResult({ userId, codes });
-    }).catch(() => {});
-    return () => { current = false; };
-  }, [active, userId]);
-  return result?.userId === userId ? result.codes : [];
-}
 
 // Let Calendar show its own connection result before the welcome overlay.
 const CALENDAR_NOTICE_MS = 5000;
@@ -39,28 +24,6 @@ function useCalendarHandoff(path: string | null, search: URLSearchParams | null)
     return () => window.clearTimeout(timer);
   }, [callback, showNoticeFirst]);
   return path === "/calendar" && (callback || showNoticeFirst);
-}
-
-function tourPractice(step: TourStep | undefined, pathname: string | null) {
-  const libraryPractice = step?.id === "library-documents" && pathname === step.path;
-  const calendarPractice = step?.path === "/calendar" && pathname === step.path;
-  return {
-    libraryPractice,
-    calendarPractice,
-    interactive: Boolean(step?.practice && pathname === step.path),
-  };
-}
-
-function tourPresentation(steps: TourStep[], index: number, codes: string[]) {
-  const step = steps[index];
-  const destination = step?.kind === "handoff" ? step.destination : null;
-  const pageSteps = steps.filter(item => item.path === step?.path && item.kind === "feature");
-  const pageIndex = pageSteps.findIndex(item => item.id === step?.id);
-  const previous = steps[index - 1];
-  const next = steps[index + 1];
-  const courseSummary = (step?.id === "library-organize" || step?.id === "calendar-courses") && codes.length
-    ? `Your courses include ${new Intl.ListFormat("en").format(codes)}.` : undefined;
-  return { destination, pageSteps, pageIndex, previous, next, courseSummary };
 }
 
 function useTourRoute({
@@ -125,9 +88,8 @@ export function FirstLoginTour({ children }: { children: ReactNode }) {
   const index = active ? resumeTourIndex(steps, savedStep) : -1;
   const step = steps[index];
   const returnTo = progress?.returnTo ?? pathname ?? "/dashboard";
-  const { libraryPractice, calendarPractice, interactive } = tourPractice(step, pathname);
+  const interactive = Boolean(step?.practice && pathname === step.path);
   const intro = pending && awaitingChoice && steps.length > 0 && locationAllowsIntro;
-  const courseCodes = useTourCourses(userId, Boolean(step));
   useTourRoute({ active, step, savedStep, savedReturnTo: progress?.returnTo, returnTo, pathname, userId });
 
   function finish() {
@@ -140,7 +102,9 @@ export function FirstLoginTour({ children }: { children: ReactNode }) {
     if (first) saveTour(userId, { step: first.id, returnTo });
   }
 
-  const { destination, pageSteps, pageIndex, previous, next, courseSummary } = tourPresentation(steps, index, courseCodes);
+  const destination = step?.kind === "handoff" ? step.destination : null;
+  const previous = steps[index - 1];
+  const next = steps[index + 1];
 
   function advance() {
     if (next) saveTour(userId, { step: next.id, returnTo });
@@ -150,10 +114,8 @@ export function FirstLoginTour({ children }: { children: ReactNode }) {
   return (
     <>
       <TourNavigationContext.Provider value={destination}>
-        <LibraryDocumentTourContext.Provider value={libraryPractice}>
-          <CalendarTourContext.Provider value={calendarPractice}>
-            <div data-product-tour-app="" inert={Boolean((step && !interactive) || intro)}>{children}</div>
-          </CalendarTourContext.Provider>
+        <LibraryDocumentTourContext.Provider value={interactive && pathname === "/library"}>
+          <div data-product-tour-app="" inert={Boolean((step && !interactive) || intro)}>{children}</div>
         </LibraryDocumentTourContext.Provider>
       </TourNavigationContext.Provider>
       {intro && (
@@ -162,8 +124,8 @@ export function FirstLoginTour({ children }: { children: ReactNode }) {
           onStart={begin} onSkip={finish} />
       )}
       {step && (
-        <TourPopup step={step} index={pageIndex} total={pageSteps.length} pageReady={pathname === step.path}
-          last={!next} courseSummary={courseSummary} interactive={interactive}
+        <TourPopup step={step} index={index} total={steps.length} pageReady={pathname === step.path}
+          last={!next} interactive={interactive}
           onBack={previous?.path === step.path ? () => saveTour(userId, { step: previous.id, returnTo }) : undefined}
           onNext={advance} onSkip={finish} />
       )}
