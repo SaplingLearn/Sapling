@@ -55,23 +55,47 @@ const CONNECT = {
   right: ["Protein synthesis", "Respiration"],
 };
 
-it("pairs with a select rather than a drag", () => {
-  // The whole point: no drag means no parallel keyboard path to maintain,
-  // and it works on a phone.
-  render(<ConnectQuestion payload={CONNECT} draft={null} onDraft={vi.fn()} />);
-  expect(screen.getByTestId("quiz-v2-connect-0").tagName).toBe("SELECT");
+it("pairs by clicking an item then its match", () => {
+  // The handoff's own interaction. Every item is a button, so this is
+  // already the keyboard path — nothing parallel to maintain.
+  const onDraft = vi.fn();
+  render(<ConnectQuestion payload={CONNECT} draft={null} onDraft={onDraft} />);
+  fireEvent.click(screen.getByTestId("quiz-v2-connect-left-0"));
+  fireEvent.click(screen.getByTestId("quiz-v2-connect-right-1"));
+  expect(onDraft).toHaveBeenCalledWith({ pairs: { "0": 1 } });
 });
 
-it("names each pairing for a screen reader", () => {
+it("says what it is matching", () => {
   render(<ConnectQuestion payload={CONNECT} draft={null} onDraft={vi.fn()} />);
-  expect(screen.getByLabelText("Mitochondria pairs with")).toBeInTheDocument();
+  expect(screen.getByTestId("quiz-v2-connect-how")).toHaveTextContent("Click an item, then its match");
+  fireEvent.click(screen.getByTestId("quiz-v2-connect-left-1"));
+  expect(screen.getByTestId("quiz-v2-connect-how")).toHaveTextContent("Ribosome");
+});
+
+it("tells a screen reader what is paired with what", () => {
+  render(<ConnectQuestion payload={CONNECT} draft={{ pairs: { "0": 1 } }} onDraft={vi.fn()} />);
+  expect(screen.getByLabelText("Mitochondria, paired with Respiration")).toBeInTheDocument();
+  expect(screen.getByLabelText("Ribosome, not paired")).toBeInTheDocument();
 });
 
 it("records a pairing and keeps the others", () => {
   const onDraft = vi.fn();
   render(<ConnectQuestion payload={CONNECT} draft={{ pairs: { "0": 1 } }} onDraft={onDraft} />);
-  fireEvent.change(screen.getByTestId("quiz-v2-connect-1"), { target: { value: "0" } });
+  fireEvent.click(screen.getByTestId("quiz-v2-connect-left-1"));
+  fireEvent.click(screen.getByTestId("quiz-v2-connect-right-0"));
   expect(onDraft).toHaveBeenCalledWith({ pairs: { "0": 1, "1": 0 } });
+});
+
+it("drags an item onto its match", () => {
+  // Both paths call the same `pair`, so they cannot drift.
+  const onDraft = vi.fn();
+  render(<ConnectQuestion payload={CONNECT} draft={null} onDraft={onDraft} />);
+  const source = screen.getByTestId("quiz-v2-connect-left-0");
+  const target = screen.getByTestId("quiz-v2-connect-right-1");
+  fireEvent.dragStart(source);
+  fireEvent.dragOver(target);
+  fireEvent.drop(target);
+  expect(onDraft).toHaveBeenCalledWith({ pairs: { "0": 1 } });
 });
 
 it("needs every row paired", () => {

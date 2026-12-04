@@ -4,19 +4,21 @@
  * Visual types (Phase 3 step 8; spec §4.16–§4.21):
  * label, sequence (and its rank variant), sketch, sort, highlight, position.
  *
- * **Every one of these has a keyboard path** (§13 A135). Four of them are
- * described in the spec as dragging, and dragging is the interaction that
- * fails on a phone, fails with a screen reader, and fails for anyone whose
- * hands are not steady. So none of them is drag-ONLY:
+ * **They drag, and none of them is drag-ONLY.** The handoff asks for
+ * dragging ("Drag labels onto the diagram", "Drop each item into the right
+ * group") and A135 asks for a keyboard path; those are not in tension, so
+ * both are here and both call the same mover:
  *
- * - `label` and `sort` place by picking a chip then picking a target, which
- *   is two clicks, two taps or two key presses;
- * - `sequence` moves rows with the arrow keys as well as by dragging;
- * - `position` is a slider, which is a native keyboard control;
- * - `sketch` offers the shape as a choice when pointer drawing is not on.
+ * - `label` and `sort` drag, or pick a chip then pick a target — two
+ *   clicks, two taps or two key presses;
+ * - `sequence` drags, or moves rows with named buttons;
+ * - `position` is a slider, which is dragged AND is a native keyboard
+ *   control, so it needed nothing extra;
+ * - `sketch` draws with a pointer, or states the shape as a choice.
  *
- * Dragging can be added on top of any of them later; what cannot be added
- * later is a student who gave up on question 7.
+ * Dragging is what most students will do. The other path is what keeps the
+ * question answerable for the ones who cannot — on a phone, with a screen
+ * reader, or with hands that are not steady.
  */
 
 import React from "react";
@@ -26,6 +28,7 @@ import { cn } from "@/lib/cn";
 import type { Draft, TypeProps } from "./contract";
 import { asArray, asRecord, isIndex } from "./contract";
 import { AI_DRAWN_LABEL, GeneratedDiagram, parseDiagram } from "./GeneratedDiagram";
+import { useDragDrop } from "./useDragDrop";
 import TEMPLATES from "@/lib/quizV2/diagramTemplates.json";
 
 // ── label (§4.16) ──────────────────────────────────────────────────────────
@@ -95,6 +98,12 @@ export function LabelQuestion({ payload, draft, onDraft, locked, result }: TypeP
     setHeld(null);
   };
 
+  const drag = useDragDrop((source, target) => {
+    if (locked) return;
+    onDraft({ slots: { ...placed, [String(target)]: source } });
+    setHeld(null);
+  }, !locked);
+
   const clear = (slotId: string) => {
     if (locked) return;
     const next = { ...placed };
@@ -113,6 +122,7 @@ export function LabelQuestion({ payload, draft, onDraft, locked, result }: TypeP
         <foreignObject x={-48} y={-14} width={96} height={28}>
           <button
             type="button"
+            {...drag.target(slot.id)}
             onClick={() => (isIndex(chipIndex) ? clear(slot.id) : place(slot.id))}
             disabled={locked}
             aria-label={
@@ -164,6 +174,7 @@ export function LabelQuestion({ payload, draft, onDraft, locked, result }: TypeP
             <button
               key={index}
               type="button"
+              {...drag.source(index)}
               onClick={() => !locked && setHeld(held === index ? null : index)}
               disabled={locked || used}
               aria-pressed={held === index}
@@ -182,12 +193,12 @@ export function LabelQuestion({ payload, draft, onDraft, locked, result }: TypeP
           );
         })}
       </div>
-      {/* Two clicks, not a drag (A135): pick a label, then pick where it
-          goes. The same two taps on a phone and the same two key presses
-          with a keyboard. */}
+      {/* The handoff says "Drag labels onto the diagram", and dragging
+          works. Clicking is the path A135 needs, so this line names it too:
+          a student who cannot drag must be told what else to do. */}
       <p className="text-xs text-text-muted" data-testid="quiz-v2-label-how">
         {held === null
-          ? "Choose a label, then choose where it goes."
+          ? "Drag a label onto the diagram, or choose a label then choose where it goes."
           : `Holding “${chips[held]}”. Choose where it goes.`}
       </p>
     </div>
@@ -216,6 +227,10 @@ export function SequenceQuestion({ payload, draft, onDraft, locked, result }: Ty
     next.splice(to, 0, moved);
     onDraft({ order: next });
   };
+  // Declared AFTER `move`: the React Compiler refuses a closure that reads
+  // a `const` from above its declaration, and it is right to — the hook
+  // would capture a binding that is not initialised yet.
+  const drag = useDragDrop((source, target) => move(source, Number(target)), !locked);
 
   return (
     <ol className="flex flex-col gap-1.5" data-testid="quiz-v2-sequence">
@@ -224,8 +239,11 @@ export function SequenceQuestion({ payload, draft, onDraft, locked, result }: Ty
         return (
           <li
             key={itemIndex}
+            {...drag.source(position)}
+            {...drag.target(position)}
             className={cn(
               "flex items-center gap-2 rounded-sm border bg-bg-panel p-2",
+              drag.over === position && "border-accent",
               marked === true ? "border-accent" : marked === false ? "border-err" : "border-border",
             )}
             data-testid={`quiz-v2-sequence-${position}`}
@@ -283,12 +301,71 @@ export function SketchQuestion({ payload, draft, onDraft, locked }: TypeProps) {
   const yLabel = String(axes.y_label ?? "");
   const xLabels = asArray(axes.x_labels).map((l) => String(l ?? ""));
   const shape = typeof draft?.shape === "string" ? draft.shape : "";
+  const strokes = asArray(draft?.strokes)
+    .map((pt) => asArray(pt).map((n) => Number(n)))
+    .filter((pt) => pt.length === 2 && pt.every(Number.isFinite));
+  const [drawing, setDrawing] = React.useState(false);
+  const boardRef = React.useRef<SVGSVGElement>(null);
+
+  /** Pointer position as a 0..1 fraction of the board, y up. */
+  const at = (e: React.PointerEvent): [number, number] | null => {
+    const box = boardRef.current?.getBoundingClientRect();
+    if (!box || box.width === 0 || box.height === 0) return null;
+    const x = (e.clientX - box.left) / box.width;
+    const y = 1 - (e.clientY - box.top) / box.height;
+    // Rounded: this goes to the server as the answer, and
+    // 0.19999999999999996 is noise in a payload — four places is finer
+    // than anyone can draw, and §4.18 grades against a tolerance anyway.
+    const clamp = (n: number) => Math.round(Math.min(1, Math.max(0, n)) * 1e4) / 1e4;
+    return [clamp(x), clamp(y)];
+  };
+
+  const extend = (e: React.PointerEvent, first = false) => {
+    if (locked) return;
+    const point = at(e);
+    if (!point) return;
+    onDraft({ ...asRecord(draft), strokes: first ? [point] : [...strokes, point] });
+  };
 
   return (
     <div className="flex flex-col gap-3" data-testid="quiz-v2-sketch">
       <div className="flex gap-2">
-        <span className="text-xs text-text-muted">{yLabel}</span>
-        <div className="flex-1 rounded-sm border border-border bg-bg-subtle p-3">
+        <span className="self-center text-xs text-text-muted">{yLabel}</span>
+        <div className="flex-1">
+          {/* "Draw on the graph" (handoff). Pointer events rather than
+              mouse: one path covers a mouse, a finger and a stylus, and
+              `setPointerCapture` keeps the line going if the student
+              wanders outside the box mid-stroke. */}
+          <svg
+            ref={boardRef}
+            viewBox="0 0 100 60"
+            className="h-40 w-full touch-none rounded-sm border border-border bg-bg-subtle"
+            role="application"
+            aria-label="Draw the shape of the relationship"
+            onPointerDown={(e) => {
+              if (locked) return;
+              (e.target as Element).setPointerCapture?.(e.pointerId);
+              setDrawing(true);
+              extend(e, true);
+            }}
+            onPointerMove={(e) => drawing && extend(e)}
+            onPointerUp={() => setDrawing(false)}
+            onPointerCancel={() => setDrawing(false)}
+            data-testid="quiz-v2-sketch-board"
+          >
+            <path d="M4 56 L98 56 M4 56 L4 2" className="stroke-border" fill="none" strokeWidth="0.8" />
+            {strokes.length > 1 && (
+              <polyline
+                points={strokes.map(([x, y]) => `${4 + x * 94},${56 - y * 54}`).join(" ")}
+                className="stroke-accent"
+                fill="none"
+                strokeWidth="1.8"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                data-testid="quiz-v2-sketch-line"
+              />
+            )}
+          </svg>
           <div className="flex justify-between text-2xs text-text-muted">
             {xLabels.map((label, i) => (
               <span key={i}>{label}</span>
@@ -296,11 +373,11 @@ export function SketchQuestion({ payload, draft, onDraft, locked }: TypeProps) {
           </div>
         </div>
       </div>
-      {/* A135: pointer drawing is an enhancement, not the only way in. The
-          shape is what §4.18 actually grades, so choosing it IS an answer
-          rather than a lesser one. */}
+      {/* A135: drawing needs a pointer, so the shape is also a choice — and
+          the shape is what §4.18 actually grades, which makes choosing it a
+          full answer rather than a lesser one. */}
       <fieldset className="flex flex-col gap-2">
-        <legend className="text-md text-text">What shape does it have?</legend>
+        <legend className="text-md text-text">Or say what shape it has</legend>
         <div className="flex flex-wrap gap-1.5">
           {SKETCH_SHAPES.map((option) => (
             <button
@@ -322,6 +399,16 @@ export function SketchQuestion({ payload, draft, onDraft, locked }: TypeProps) {
           ))}
         </div>
       </fieldset>
+      {strokes.length > 1 && !locked && (
+        <button
+          type="button"
+          onClick={() => onDraft({ ...asRecord(draft), strokes: [] })}
+          className="self-start text-xs text-text-muted underline"
+          data-testid="quiz-v2-sketch-clear"
+        >
+          Clear the line
+        </button>
+      )}
     </div>
   );
 }
@@ -345,6 +432,11 @@ export function SortQuestion({ payload, draft, onDraft, locked, result }: TypePr
     onDraft({ bucket_of: { ...placed, [String(held)]: bucket } });
     setHeld(null);
   };
+  const drag = useDragDrop((source, target) => {
+    if (locked) return;
+    onDraft({ bucket_of: { ...placed, [String(source)]: Number(target) } });
+    setHeld(null);
+  }, !locked);
 
   return (
     <div className="flex flex-col gap-3" data-testid="quiz-v2-sort">
@@ -354,6 +446,7 @@ export function SortQuestion({ payload, draft, onDraft, locked, result }: TypePr
             <button
               key={index}
               type="button"
+              {...drag.source(index)}
               onClick={() => !locked && setHeld(held === index ? null : index)}
               disabled={locked}
               aria-pressed={held === index}
@@ -375,9 +468,13 @@ export function SortQuestion({ payload, draft, onDraft, locked, result }: TypePr
           <div key={b} className="flex flex-col gap-1.5">
             <button
               type="button"
+              {...drag.target(b)}
               onClick={() => drop(b)}
-              disabled={locked || held === null}
-              className="rounded-sm border border-dashed border-border p-2 text-left text-md text-text disabled:opacity-60"
+              disabled={locked || (held === null && drag.dragging === null)}
+              className={cn(
+                "rounded-sm border border-dashed p-2 text-left text-md text-text disabled:opacity-60",
+                drag.over === b ? "border-accent bg-accent/10" : "border-border",
+              )}
               data-testid={`quiz-v2-bucket-${b}`}
             >
               {bucket}

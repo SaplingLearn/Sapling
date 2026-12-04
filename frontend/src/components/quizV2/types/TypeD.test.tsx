@@ -135,7 +135,7 @@ it("places a label in two steps rather than a drag", () => {
 
 it("says what it is holding", () => {
   render(<LabelQuestion payload={LABEL} draft={null} onDraft={vi.fn()} />);
-  expect(screen.getByTestId("quiz-v2-label-how")).toHaveTextContent("Choose a label");
+  expect(screen.getByTestId("quiz-v2-label-how")).toHaveTextContent("Drag a label");
   fireEvent.click(screen.getByTestId("quiz-v2-chip-1"));
   expect(screen.getByTestId("quiz-v2-label-how")).toHaveTextContent("Membrane");
 });
@@ -349,4 +349,93 @@ it("treats an empty visual payload as unanswerable", () => {
   expect(labelAnswered({ slots: {} }, { slots: [] })).toBe(false);
   expect(sortAnswered({ bucket_of: {} }, { items: [] })).toBe(false);
   expect(positionAnswered({ positions: [] }, { markers: [] })).toBe(false);
+});
+
+// ── dragging, with the keyboard path kept (handoff + A135) ──────────────────
+
+it("drags a label onto a slot", () => {
+  // "Drag labels onto the diagram" (handoff). Both paths call the same
+  // mover, so they cannot drift.
+  const onDraft = vi.fn();
+  render(<LabelQuestion payload={LABEL} draft={null} onDraft={onDraft} />);
+  fireEvent.dragStart(screen.getByTestId("quiz-v2-chip-2"));
+  const slot = screen.getByTestId("quiz-v2-slot-s1");
+  fireEvent.dragOver(slot);
+  fireEvent.drop(slot);
+  expect(onDraft).toHaveBeenCalledWith({ slots: { s1: 2 } });
+});
+
+it("tells a student who cannot drag what else to do", () => {
+  render(<LabelQuestion payload={LABEL} draft={null} onDraft={vi.fn()} />);
+  expect(screen.getByTestId("quiz-v2-label-how")).toHaveTextContent("or choose a label");
+});
+
+it("drags an item into a bucket", () => {
+  const onDraft = vi.fn();
+  render(<SortQuestion payload={SORT} draft={null} onDraft={onDraft} />);
+  fireEvent.dragStart(screen.getByTestId("quiz-v2-sort-item-2"));
+  const bucket = screen.getByTestId("quiz-v2-bucket-0");
+  fireEvent.dragOver(bucket);
+  fireEvent.drop(bucket);
+  expect(onDraft).toHaveBeenCalledWith({ bucket_of: { "2": 0 } });
+});
+
+it("drags a card to a new place in the order", () => {
+  const onDraft = vi.fn();
+  render(<SequenceQuestion payload={SEQUENCE} draft={null} onDraft={onDraft} />);
+  fireEvent.dragStart(screen.getByTestId("quiz-v2-sequence-0"));
+  const row = screen.getByTestId("quiz-v2-sequence-2");
+  fireEvent.dragOver(row);
+  fireEvent.drop(row);
+  expect(onDraft).toHaveBeenCalledWith({ order: [1, 2, 0] });
+});
+
+// ── sketch really draws (handoff: "Draw on the graph") ──────────────────────
+
+function board() {
+  const el = screen.getByTestId("quiz-v2-sketch-board");
+  // jsdom gives every element a zero-sized box, so the component would
+  // divide by zero and refuse the point. Give it a real one.
+  el.getBoundingClientRect = () =>
+    ({ left: 0, top: 0, width: 100, height: 100, right: 100, bottom: 100, x: 0, y: 0 }) as DOMRect;
+  return el;
+}
+
+const AXES = { axes: { y_label: "Rate", x_labels: ["0", "10"] } };
+
+it("records a drawn point", () => {
+  const onDraft = vi.fn();
+  render(<SketchQuestion payload={AXES} draft={null} onDraft={onDraft} />);
+  fireEvent.pointerDown(board(), { clientX: 20, clientY: 80 });
+  // y is measured UP from the bottom, the way a student reads a graph.
+  expect(onDraft).toHaveBeenCalledWith({ strokes: [[0.2, 0.2]] });
+});
+
+it("extends the line only while the pointer is down", () => {
+  const onDraft = vi.fn();
+  render(<SketchQuestion payload={AXES} draft={{ strokes: [[0, 0]] }} onDraft={onDraft} />);
+  fireEvent.pointerMove(board(), { clientX: 50, clientY: 50 });
+  expect(onDraft).not.toHaveBeenCalled();
+});
+
+it("draws the line it has so far", () => {
+  render(
+    <SketchQuestion payload={AXES} draft={{ strokes: [[0, 0], [1, 1]] }} onDraft={vi.fn()} />,
+  );
+  expect(screen.getByTestId("quiz-v2-sketch-line")).toBeInTheDocument();
+});
+
+it("lets a student clear a line they are unhappy with", () => {
+  const onDraft = vi.fn();
+  render(
+    <SketchQuestion payload={AXES} draft={{ strokes: [[0, 0], [1, 1]] }} onDraft={onDraft} />,
+  );
+  fireEvent.click(screen.getByTestId("quiz-v2-sketch-clear"));
+  expect(onDraft).toHaveBeenCalledWith({ strokes: [] });
+});
+
+it("still accepts the shape without any drawing", () => {
+  render(<SketchQuestion payload={AXES} draft={null} onDraft={vi.fn()} />);
+  expect(screen.getByTestId("quiz-v2-sketch-curve")).toBeInTheDocument();
+  expect(sketchAnswered({ shape: "curve" })).toBe(true);
 });

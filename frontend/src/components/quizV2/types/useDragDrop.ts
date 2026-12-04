@@ -57,9 +57,11 @@ export function useDragDrop(
     onDragStart: (e: React.DragEvent) => {
       setDragging(index);
       // Some browsers refuse to start a drag with no payload, and Firefox
-      // needs the data set before dragstart returns.
-      e.dataTransfer.setData("text/plain", String(index));
-      e.dataTransfer.effectAllowed = "move";
+      // needs the data set before dragstart returns. Optional because not
+      // every environment supplies one — the React state above is the
+      // source of truth, and the payload is the fallback.
+      e.dataTransfer?.setData("text/plain", String(index));
+      if (e.dataTransfer) e.dataTransfer.effectAllowed = "move";
     },
     onDragEnd: () => {
       setDragging(null);
@@ -72,7 +74,7 @@ export function useDragDrop(
       // Without preventDefault the browser refuses the drop entirely —
       // the single commonest way HTML drag-and-drop silently does nothing.
       e.preventDefault();
-      e.dataTransfer.dropEffect = "move";
+      if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
     },
     onDragEnter: (e: React.DragEvent) => {
       e.preventDefault();
@@ -81,7 +83,10 @@ export function useDragDrop(
     onDragLeave: () => setOver(null),
     onDrop: (e: React.DragEvent) => {
       e.preventDefault();
-      const raw = e.dataTransfer.getData("text/plain");
+      // React state first, the payload second: the state is set by our own
+      // dragstart and is the thing a test or a stripped-down environment
+      // can rely on.
+      const raw = e.dataTransfer?.getData("text/plain") ?? "";
       const index = dragging ?? (raw === "" ? NaN : Number(raw));
       setDragging(null);
       setOver(null);

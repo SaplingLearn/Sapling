@@ -9,10 +9,11 @@
  * interaction has to be unambiguous. A student who is unsure what the widget
  * wants will write less, and less writing is less evidence.
  *
- * `connect` and `compare` are grids. Both are keyboard-reachable without
- * dragging: §13 A135 requires every drag type to have a keyboard path, and
- * these two never needed dragging in the first place — a dropdown per row
- * says the same thing and reads better to a screen reader.
+ * `connect` pairs by clicking an item then its match, which is the
+ * handoff's own interaction and needs no parallel keyboard path — every
+ * item is already a button. Dragging works too. `compare` is a real table
+ * whose cells are labelled by row and column, so a screen reader user
+ * knows where they are.
  */
 
 import React from "react";
@@ -22,6 +23,7 @@ import { cn } from "@/lib/cn";
 import type { Draft, TypeProps } from "./contract";
 import { asArray, asRecord, hasText, isIndex } from "./contract";
 import { ChoiceGroup, Stem, TextAnswer, wordCount } from "./shared";
+import { useDragDrop } from "./useDragDrop";
 
 /** Spec §4.11: an explanation needs three words before Check lights up. */
 export const EXPLAIN_MIN_WORDS = 3;
@@ -57,54 +59,100 @@ export function explainAnswered(draft: Draft): boolean {
 // ── connect (§4.12) ────────────────────────────────────────────────────────
 
 /**
- * A `<select>` per row rather than dragging.
+ * Click an item, then its match — the handoff's own interaction ("Click an
+ * item, then its match."), with dragging on top.
  *
- * Dragging a pair list is the interaction people get wrong on a phone, and
- * it needs a whole parallel keyboard path to meet A135. A dropdown is the
- * same answer, works everywhere, and a screen reader reads it as what it is:
- * "Mitochondria, pairs with, Respiration".
+ * Both paths call the same `pair`, so they cannot drift. Clicking is what
+ * makes this reachable without a pointer (A135): every item is a button, so
+ * Tab reaches it and Enter picks it, and nothing here needs a parallel
+ * keyboard implementation of a drag.
  */
 export function ConnectQuestion({ payload, draft, onDraft, locked, result }: TypeProps) {
   const left = asArray(payload.left).map((s) => String(s ?? ""));
   const right = asArray(payload.right).map((s) => String(s ?? ""));
   const pairs = asRecord(draft?.pairs);
   const parts = result?.parts ?? null;
+  const [held, setHeld] = React.useState<number | null>(null);
+
+  const pair = (leftIndex: number, rightIndex: number) => {
+    if (locked) return;
+    onDraft({ pairs: { ...pairs, [String(leftIndex)]: rightIndex } });
+    setHeld(null);
+  };
+  const drag = useDragDrop((source, target) => pair(source, Number(target)), !locked);
+
+  const matchedBy = (rightIndex: number) =>
+    left.findIndex((_item, i) => pairs[String(i)] === rightIndex);
 
   return (
-    <div className="flex flex-col gap-2" data-testid="quiz-v2-connect">
-      {left.map((item, index) => {
-        const value = pairs[String(index)];
-        const marked = parts?.[String(index)];
-        return (
-          <div key={index} className="flex items-center gap-2">
-            <span className="flex-1 text-md text-text">{item}</span>
-            <span aria-hidden="true" className="text-text-muted">
-              →
-            </span>
-            <select
-              value={isIndex(value) ? String(value) : ""}
-              onChange={(e) =>
-                !locked &&
-                onDraft({ pairs: { ...pairs, [String(index)]: Number(e.target.value) } })
-              }
+    <div className="grid grid-cols-2 gap-3" data-testid="quiz-v2-connect">
+      <div className="flex flex-col gap-1.5" role="group" aria-label="Items">
+        {left.map((item, index) => {
+          const marked = parts?.[String(index)];
+          const done = isIndex(pairs[String(index)]);
+          return (
+            <button
+              key={index}
+              type="button"
+              {...drag.source(index)}
+              onClick={() => !locked && setHeld(held === index ? null : index)}
               disabled={locked}
-              aria-label={`${item} pairs with`}
+              aria-pressed={held === index}
+              aria-label={
+                done
+                  ? `${item}, paired with ${right[pairs[String(index)] as number]}`
+                  : `${item}, not paired`
+              }
               className={cn(
-                "flex-1 rounded-sm border bg-bg-panel p-1.5 text-md text-text outline-none focus-visible:border-accent",
-                marked === true ? "border-accent" : marked === false ? "border-err" : "border-border",
+                "rounded-sm border px-2 py-1.5 text-left text-md",
+                held === index
+                  ? "border-accent bg-accent/15 text-text"
+                  : marked === true
+                    ? "border-accent text-text"
+                    : marked === false
+                      ? "border-err text-text"
+                      : done
+                        ? "border-border bg-bg-subtle text-text"
+                        : "border-border bg-bg-panel text-text",
               )}
-              data-testid={`quiz-v2-connect-${index}`}
+              data-testid={`quiz-v2-connect-left-${index}`}
             >
-              <option value="">Choose…</option>
-              {right.map((option, i) => (
-                <option key={i} value={i}>
-                  {option}
-                </option>
-              ))}
-            </select>
-          </div>
-        );
-      })}
+              {item}
+              {done && (
+                <span className="ml-1 text-xs text-text-muted">
+                  → {right[pairs[String(index)] as number]}
+                </span>
+              )}
+            </button>
+          );
+        })}
+      </div>
+      <div className="flex flex-col gap-1.5" role="group" aria-label="Matches">
+        {right.map((option, index) => (
+          <button
+            key={index}
+            type="button"
+            {...drag.target(index)}
+            onClick={() => held !== null && pair(held, index)}
+            disabled={locked || held === null}
+            aria-label={`Match with ${option}`}
+            className={cn(
+              "rounded-sm border px-2 py-1.5 text-left text-md",
+              matchedBy(index) >= 0
+                ? "border-border bg-bg-subtle text-text"
+                : "border-border bg-bg-panel text-text",
+              drag.over === index && "border-accent bg-accent/10",
+              held === null && !locked && "opacity-70",
+            )}
+            data-testid={`quiz-v2-connect-right-${index}`}
+          >
+            {option}
+          </button>
+        ))}
+      </div>
+      <p className="col-span-2 text-xs text-text-muted" data-testid="quiz-v2-connect-how">
+        {held === null ? "Click an item, then its match." : `Matching “${left[held]}”.`}
+      </p>
     </div>
   );
 }
