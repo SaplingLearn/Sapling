@@ -966,13 +966,12 @@ function KnowledgeGraph2DImpl({
   // The host's key asked to zoom to a course (Dashboard: click a row).
   const zoomSeq = zoomRequest?.seq;
   const zoomCourse = zoomRequest?.courseId;
-  const zoomInstant = zoomRequest?.instant === true;
   React.useEffect(() => {
     if (zoomSeq == null) return;
     if (!zoomCourse) {
       // Zoom back out to the whole graph, as the reset button does.
       viewTouchedRef.current = false;
-      easeView(fittedViewRef.current ?? initialView(), zoomInstant);
+      easeView(fittedViewRef.current ?? initialView(), zoomRequest?.instant);
       return;
     }
     const rootId = planned.rootOfCourse.get(zoomCourse);
@@ -991,7 +990,7 @@ function KnowledgeGraph2DImpl({
     const mx = c.x + (box.minX + box.maxX) / 2;
     const my = c.y + (box.minY + box.maxY) / 2;
     viewTouchedRef.current = true;
-    easeView({ tx: width / 2 - mx * scale, ty: height / 2 - my * scale, scale }, zoomInstant);
+    easeView({ tx: width / 2 - mx * scale, ty: height / 2 - my * scale, scale }, zoomRequest?.instant);
     // Only a new request zooms; layout changes alone don't re-zoom.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [zoomSeq, zoomCourse]);
@@ -1137,10 +1136,9 @@ function KnowledgeGraph2DImpl({
   // over a few frames instead of jumping — in every mode (the plain mode used
   // to jump, so quiz home's preview felt nothing like the tree). Test mode
   // and reduced motion still jump.
-  const easeView = (target: { tx: number; ty: number; scale: number }, now = false) => {
+  const easeView = (target: { tx: number; ty: number; scale: number }, now?: boolean) => {
     const instant =
-      now ||
-      IS_TEST_MODE ||
+      now || IS_TEST_MODE ||
       typeof requestAnimationFrame === "undefined" ||
       (typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches);
     if (instant) {

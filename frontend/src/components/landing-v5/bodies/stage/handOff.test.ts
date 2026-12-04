@@ -8,7 +8,7 @@
  * nothing is drawn outside a visible frame; and the zone's CSS twins agree.
  */
 import { describe, expect, it } from 'vitest';
-import { nameAt } from '@/lib/landing/engine/constellation/handOff';
+import { carried, nameAt } from '@/lib/landing/engine/constellation/handOff';
 import { FRAME_RUNWAY } from '../../kit/Constellation';
 import { FRAME_QUERY, FRAME_ZONE, HANDOFF_BEATS, beatShown } from '../../kit/constellationBeats';
 import { CARD_GONE, CROSS, GROUP, MOVE, SEAT, blockShown, clipAt, fitAt, handOffAt, insetOf, landingBox, scopeShown, stackedShownAt } from './handOffTimeline';
@@ -64,7 +64,8 @@ describe('the frame hand-off', () => {
   it('stops the scene’s own motion before the picture moves, and lands the named points with the move', () => {
     for (const h of samples()) {
       const b = handOffAt(h);
-      if (b.e > 0.05) expect(b.ambient).toBe(0);
+      // (It fades out over the move's still first stretch.)
+      if (b.e > 0.1) expect(b.ambient).toBe(0);
       // The points slide onto their seats as the map travels, and are on
       // them when it lands; the fillers and the names the real graph does
       // not draw are gone well before.
@@ -94,14 +95,9 @@ describe('the frame hand-off', () => {
         const { e } = handOffAt(h);
         const clip = clipAt(view, card, e);
         expect(inside(card, clip)).toBe(true);
-        for (const spread of [undefined, 0.5, 1.4]) {
-          const fit = fitAt(act, seats, frame, e, spread);
-          const map = { left: act.left * fit.scale + fit.x, top: act.top * fit.scale + fit.y, width: act.width * fit.scale, height: act.height * fit.scale };
-          expect(inside(map, clip)).toBe(true);
-          // A course never shrinks only to grow again: the scale only ever
-          // moves one way, and never past the act's own size.
-          expect(fit.scale).toBeLessThanOrEqual(1);
-        }
+        const fit = fitAt(act, seats, frame, e);
+        const map = { left: act.left * fit.scale + fit.x, top: act.top * fit.scale + fit.y, width: act.width * fit.scale, height: act.height * fit.scale };
+        expect(inside(map, clip)).toBe(true);
       }
       // It lands 1 px inside the frame, so the frame's own border shows,
       // its map fitted to its seats, whole.
@@ -109,6 +105,41 @@ describe('the frame hand-off', () => {
       const end = fitAt(act, seats, frame, 1);
       expect(inside({ left: act.left * end.scale + end.x, top: act.top * end.scale + end.y, width: act.width * end.scale, height: act.height * end.scale }, seats)).toBe(true);
       expect(fitAt(act, seats, frame, 0)).toEqual({ scale: 1, x: 0, y: 0 });
+    }
+  });
+
+  it('carries each course whole to its place inside the card, never shrinking it only to grow it again', () => {
+    for (const { view, frame, act, seats } of WINDOWS) {
+      const card = landingBox(frame);
+      for (const spread of [0.6, 0.9, 1.3]) {
+        // Three courses: a hub and six points round it, in the act's map
+        // and on their seats (the real graph draws a course `spread` times
+        // the act's size; the seats lie inside their box).
+        const reach = act.height * 0.25;
+        const seatReach = Math.min(reach * spread, seats.height / 4, seats.width / 6);
+        const courses = [
+          { hub: { x: act.left + act.width * 0.2, y: act.top + reach }, seat: { x: seats.left + seats.width / 2, y: seats.top + seatReach } },
+          { hub: { x: act.left + act.width / 2, y: act.top + act.height - reach }, seat: { x: seats.left + seatReach, y: seats.top + seats.height - seatReach } },
+          { hub: { x: act.left + act.width * 0.8, y: act.top + act.height / 2 }, seat: { x: seats.left + seats.width - seatReach, y: seats.top + seats.height - seatReach } },
+        ];
+        let last = Infinity;
+        for (const h of samples()) {
+          const b = handOffAt(h);
+          const clip = clipAt(view, card, b.e);
+          const fit = fitAt(act, seats, frame, b.e, spread);
+          expect(fit.scale).toBeLessThanOrEqual(last + 1e-9);
+          last = fit.scale;
+          for (const { hub, seat } of courses) {
+            for (let k = 0; k <= 6; k++) {
+              const dir = k ? { x: Math.cos(k), y: Math.sin(k) } : { x: 0, y: 0 };
+              const p = carried({ x: hub.x + dir.x * reach, y: hub.y + dir.y * reach }, fit, hub, seat, b.group);
+              const on = { x: seat.x + dir.x * seatReach, y: seat.y + dir.y * seatReach };
+              const at = { left: p.x + (on.x - p.x) * b.flat, top: p.y + (on.y - p.y) * b.flat, width: 0, height: 0 };
+              expect(inside(at, clip, 1)).toBe(true);
+            }
+          }
+        }
+      }
     }
   });
 
