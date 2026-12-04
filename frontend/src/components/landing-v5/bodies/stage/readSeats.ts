@@ -11,8 +11,8 @@ import type { Point, Seat, SeatLink, Seats } from '@/lib/landing/engine/constell
 const rgb = (css: string) => (css.match(/[\d.]+/g) ?? ['0', '0', '0']).slice(0, 3).map(Number);
 const centre = (r: DOMRect, dy: number): Point => ({ x: r.left + r.width / 2, y: r.top + r.height / 2 - dy });
 
-/** A node's name: its box, size (its font's, as drawn), colour, opacity
- *  and face. */
+/** A node's name: its box, size (its font's, as drawn), colour, opacity,
+ *  face and paper halo. */
 function readLabel(g: Element, dy: number, scale: number): Seat['label'] {
   const text = g.querySelector('text');
   if (!text) return undefined;
@@ -21,7 +21,9 @@ function readLabel(g: Element, dy: number, scale: number): Seat['label'] {
   if (alpha <= 0.5) return undefined;
   const t = text.getBoundingClientRect();
   const face = { family: cs.fontFamily, weight: cs.fontWeight, spacing: cs.letterSpacing };
-  return { ...centre(t, dy), size: (parseFloat(cs.fontSize) || 13) * scale, width: t.width, color: cs.fill, alpha, face };
+  const stroked = cs.paintOrder.startsWith('stroke') && cs.stroke !== 'none';
+  const halo = stroked ? { width: (parseFloat(cs.strokeWidth) || 0) * scale, color: cs.stroke } : undefined;
+  return { ...centre(t, dy), size: (parseFloat(cs.fontSize) || 13) * scale, width: t.width, color: cs.fill, alpha, face, halo };
 }
 
 /** The ring: the highlight's stroke, its middle's radius (an SVG box is

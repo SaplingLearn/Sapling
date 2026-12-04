@@ -50,8 +50,8 @@ export function nameLayer(labels: readonly (HTMLElement | null)[], named: readon
     };
   });
 
-  const write = (el: HTMLElement | null, prop: 'opacity' | 'color' | 'textShadow' | 'transform', value: string) => {
-    if (el && el.style[prop] !== value) el.style[prop] = value;
+  const write = (el: HTMLElement | null, prop: string, value: string) => {
+    if (el && el.style.getPropertyValue(prop) !== value) el.style.setProperty(prop, value);
   };
 
   /** As the act draws it. */
@@ -59,7 +59,10 @@ export function nameLayer(labels: readonly (HTMLElement | null)[], named: readon
     write(n.el, 'opacity', fixed(p.shown, 3));
     write(n.el, 'transform', `translate(${fixed(p.at.x + p.reach)}px, ${fixed(p.at.y)}px) translateY(-50%)`);
     write(n.el, 'color', '');
-    write(n.el, 'textShadow', '');
+    write(n.el, 'text-shadow', '');
+    write(n.el, '-webkit-text-stroke', '');
+    write(n.el, 'paint-order', '');
+    write(n.el, 'will-change', '');
     write(n.own, 'opacity', '');
     write(n.twin, 'opacity', '');
   };
@@ -74,8 +77,14 @@ export function nameLayer(labels: readonly (HTMLElement | null)[], named: readon
     write(n.el, 'transform', `translate(${fixed(to.x)}px, ${fixed(to.y)}px) translate(${fixed(to.shift)}%, -50%) scale(${fixed(to.scale, 3)})`);
     // Its colour goes to the real name's as it goes onto it.
     write(n.el, 'color', seat?.color ? `color-mix(in oklab, ${seat.color} ${fixed(hand.flat * 100, 0)}%, ${n.ink})` : '');
-    // Its paper halo goes to the frame's paper with the card's.
-    write(n.el, 'textShadow', hand.flat > 0.5 ? PANEL_HALO : '');
+    // Its paper halo goes to the frame's paper with the card's, then to the
+    // real one's (a stroke under the letters, as wide as drawn).
+    const halo = seat?.halo && hand.flat > 0.5 ? seat.halo : null;
+    write(n.el, 'text-shadow', hand.flat > 0.5 && !halo ? PANEL_HALO : '');
+    write(n.el, '-webkit-text-stroke', halo ? `${fixed((halo.width * hand.seatMap.scale) / to.scale, 2)}px ${halo.color}` : '');
+    write(n.el, 'paint-order', halo ? 'stroke fill' : '');
+    // Drawn at its size, not scaled from its first (crisp on its seat).
+    write(n.el, 'will-change', 'auto');
     // Its face goes to the real one's (the twin), while it moves.
     const face = seat?.face && n.twin ? hand.face : 0;
     write(n.own, 'opacity', face > 0 ? fixed(1 - face, 3) : '');

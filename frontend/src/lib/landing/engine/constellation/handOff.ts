@@ -26,6 +26,13 @@ export interface Face {
   spacing: string;
 }
 
+/** A name's paper halo, as the real graph strokes it under the letters
+ *  (its full width in px, its colour). */
+export interface Halo {
+  width: number;
+  color: string;
+}
+
 /** Where the frame's real graph draws a node (container px): its centre,
  *  its radius, its name when the graph shows it (centre, size in px, width
  *  as drawn, colour and face as computed), and its ring when it has one
@@ -34,7 +41,7 @@ export interface Seat {
   x: number;
   y: number;
   r: number;
-  label?: { x: number; y: number; size: number; width?: number; color?: string; alpha?: number; face?: Face };
+  label?: { x: number; y: number; size: number; width?: number; color?: string; alpha?: number; face?: Face; halo?: Halo };
   ring?: { r: number; half: number; alpha: number };
 }
 
