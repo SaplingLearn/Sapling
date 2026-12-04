@@ -11,8 +11,7 @@
  *
  * The pane leaves out the guide's deck (a guide may have none; the reader
  * then goes from the title to the chips), so its three takeaways fit the
- * pane whole on a wide window; a phone's pane is as tall as the guide and
- * keeps it.
+ * pane whole on a wide window, and a phone's pane stays near one screen.
  *
  * Illustrative: the menu saves or regenerates a student's own guide, so
  * nothing here is pressed (the frame is one picture).
@@ -55,8 +54,8 @@ export function GuidePane({ phone = false }: { phone?: boolean }) {
   const store = useThreadMastery();
   const guide = useMemo(() => {
     const g = stageGuide(store);
-    return phone ? g : { ...g, content: { ...g.content, deck: '' } };
-  }, [store, phone]);
+    return { ...g, content: { ...g.content, deck: '' } };
+  }, [store]);
   const value = useMemo(() => reader(guide), [guide]);
   return (
     <ReaderProvider value={value}>

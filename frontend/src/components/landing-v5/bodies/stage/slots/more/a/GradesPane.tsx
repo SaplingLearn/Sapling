@@ -31,6 +31,10 @@ const still = () => {};
  *  slider and the score under them. */
 const PHONE_ROWS =
   '[&_div:has(>div>input[type="range"])]:grid-cols-[minmax(0,_1fr)_auto] [&_div:has(>div>input[type="range"])>div:first-child]:col-span-full';
+/** Phone: the composition's head ("82.9% B- · Need 84%+ avg on the rest
+ *  for B") wraps under the grade instead of ending in "Need …". */
+const PHONE_HEAD =
+  '[&_div:has(>.chip)]:flex-wrap [&_div:has(>.chip)]:gap-y-2 [&_div:has(>span.text-ellipsis)]:flex-wrap [&_span.text-ellipsis]:basis-full [&_span.text-ellipsis]:ml-0 [&_span.text-ellipsis]:whitespace-normal';
 
 /** The course's work with the predictor's scores in place of the missing
  *  ones (the course screen's augmentedAssignments, without a curve). */
@@ -57,7 +61,7 @@ export function GradesPane({ phone = false }: { phone?: boolean }) {
   }, []);
 
   return (
-    <div className={cn('h-full overflow-y-auto overscroll-contain', phone ? cn('px-4 pb-2 pt-5', PHONE_ROWS) : 'px-9 pb-4 pt-8')}>
+    <div className={cn('h-full overflow-y-auto overscroll-contain', phone ? cn('px-4 pb-2 pt-5', PHONE_ROWS, PHONE_HEAD) : 'px-9 pb-4 pt-8')}>
       <div inert>
         <GradeCompositionBar
           categories={GRADE_CATEGORIES}

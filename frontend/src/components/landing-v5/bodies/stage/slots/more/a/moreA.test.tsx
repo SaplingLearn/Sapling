@@ -53,6 +53,14 @@ describe('the tool index on a wide window', () => {
     expect(tabs()[0].getAttribute('aria-selected')).toBe('true');
   });
 
+  it('fills the chosen tool’s underline only, as the loop’s rail does', () => {
+    render(<ToolTabs />);
+    const fills = () => screen.getAllByTestId('more-a-fill').map((f) => f.dataset.on);
+    expect(fills()).toEqual(['true', 'false', 'false', 'false', 'false']);
+    fireEvent.click(tabs()[2]);
+    expect(fills()).toEqual(['false', 'false', 'true', 'false', 'false']);
+  });
+
   it('chooses with the arrows, Home and End, moving focus and wrapping', () => {
     render(<ToolTabs />);
     act(() => tabs()[0].focus());
@@ -140,6 +148,13 @@ describe('the grades pane', () => {
     fireEvent.change(exam2, { target: { value: '100' } });
     expect(screen.queryByText('82.9%')).toBeNull();
     expect(screen.getByText('87.5%')).toBeTruthy();
+  });
+});
+
+describe('the copy', () => {
+  it('never says cards come back on a schedule (the app has no review scheduler)', () => {
+    const cards = TOOLS.find((t) => t.key === 'cards')!;
+    expect(cards.line).not.toMatch(/schedul|forget|come back|spaced/i);
   });
 });
 

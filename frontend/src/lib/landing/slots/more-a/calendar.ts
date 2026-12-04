@@ -9,6 +9,10 @@
  * month view shows October whole, past dates included, as the app's does;
  * the phone shows the Agenda, the calendar's default view, with what is
  * still ahead.
+ *
+ * Titles are as short as a course's own syllabus writes them (PS 6, HW 6,
+ * Lab 4), so the month view's pills, as narrow as the app draws them in a
+ * pane this size, show them whole rather than "Proble…".
  */
 import {
   agendaOf, monthCells, monthLine, monthTitle, toItems, type AgendaGroup, type CalItem, type DayCell,
@@ -30,17 +34,17 @@ const date = (id: string, course_id: string, title: string, due_date: string, as
 });
 
 const ASSIGNMENTS = [
-  date('cs-ps5', CS112, 'Problem set 5', '2026-10-02'),
-  date('ma-ps5', MA242.course_id, 'Problem set 5', '2026-10-07'),
+  date('cs-ps5', CS112, 'HW 5', '2026-10-02'),
+  date('ma-ps5', MA242.course_id, 'PS 5', '2026-10-07'),
   date('st-quiz3', STAT101, 'Quiz 3', '2026-10-08', 'quiz'),
-  date('cs-lab3', CS112, 'Lab 3: stacks', '2026-10-09'),
-  date('ma-ps6', MA242.course_id, 'Problem set 6', '2026-10-14'),
-  date('cs-lab4', CS112, 'Lab 4: linked lists', '2026-10-16'),
+  date('cs-lab3', CS112, 'Lab 3', '2026-10-09'),
+  date('ma-ps6', MA242.course_id, 'PS 6', '2026-10-14'),
+  date('cs-lab4', CS112, 'Lab 4', '2026-10-16'),
   date('ma-exam2', MA242.course_id, 'Exam 2', EXAM_2_ISO, 'exam'),
   date('st-quiz4', STAT101, 'Quiz 4', '2026-10-22', 'quiz'),
-  date('cs-ps6', CS112, 'Problem set 6: hashing', '2026-10-23'),
-  date('ma-ps7', MA242.course_id, 'Problem set 7', '2026-10-28'),
-  date('cs-lab5', CS112, 'Lab 5: trees', '2026-10-30'),
+  date('cs-ps6', CS112, 'HW 6', '2026-10-23'),
+  date('ma-ps7', MA242.course_id, 'PS 7', '2026-10-28'),
+  date('cs-lab5', CS112, 'Lab 5', '2026-10-30'),
   date('st-quiz5', STAT101, 'Quiz 5', '2026-11-05', 'quiz'),
 ];
 

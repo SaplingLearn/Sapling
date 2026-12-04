@@ -19,6 +19,11 @@ import { SAMPLE_DECK } from '@/lib/landing/slots/more-a/cards';
 import { THREAD_COURSE_COLOR } from '@/lib/landing/thread';
 import { cn } from '@/lib/cn';
 
+/** On a touch screen the review's key hints ("Space or ↑ ↓ to flip …")
+ *  name keys the visitor does not have; the Delete card button stays. */
+const NO_KEY_HINTS =
+  '[@media(pointer:coarse)]:[&_div:has(>button[title^="Delete"])>span]:hidden [@media(pointer:coarse)]:[&_div:has(>button[title^="Delete"])]:justify-end';
+
 const KEEPS_NOTHING: ReviewStore = { rate: async () => undefined, remove: async () => undefined };
 const still = () => {};
 
@@ -28,7 +33,7 @@ export function CardsPane({ keys, phone = false }: { keys: boolean; phone?: bool
   // A deck emptied by deletes offers "Back to all sets": here, the deck again.
   const restore = useCallback(() => setDeck([...SAMPLE_DECK]), []);
   return (
-    <div className={cn('flex h-full flex-col', phone ? 'px-4 pb-4' : 'px-10 pb-6 pt-2')}>
+    <div className={cn('flex h-full flex-col', NO_KEY_HINTS, phone ? 'px-4 pb-4' : 'justify-center px-12 py-8')}>
       <Review
         deck={deck}
         accent={THREAD_COURSE_COLOR}

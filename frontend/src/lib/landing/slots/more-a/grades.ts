@@ -39,12 +39,12 @@ const work = (id: string, title: string, cat: string, possible: number, earned: 
 });
 
 export const GRADE_ASSIGNMENTS: GradedAssignment[] = [
-  work('ps1', 'Problem set 1', 'problem-sets', 10, 9, '2026-09-09'),
-  work('ps2', 'Problem set 2', 'problem-sets', 10, 10, '2026-09-16'),
-  work('ps3', 'Problem set 3', 'problem-sets', 10, 8, '2026-09-23'),
-  work('ps4', 'Problem set 4', 'problem-sets', 10, 9, '2026-09-30'),
-  work('ps5', 'Problem set 5', 'problem-sets', 10, 7, '2026-10-07'),
-  work('ps6', 'Problem set 6', 'problem-sets', 10, 9, '2026-10-14'),
+  work('ps1', 'PS 1', 'problem-sets', 10, 9, '2026-09-09'),
+  work('ps2', 'PS 2', 'problem-sets', 10, 10, '2026-09-16'),
+  work('ps3', 'PS 3', 'problem-sets', 10, 8, '2026-09-23'),
+  work('ps4', 'PS 4', 'problem-sets', 10, 9, '2026-09-30'),
+  work('ps5', 'PS 5', 'problem-sets', 10, 7, '2026-10-07'),
+  work('ps6', 'PS 6', 'problem-sets', 10, 9, '2026-10-14'),
   work('quiz1', 'Quiz 1', 'quizzes', 10, 8, '2026-09-18'),
   work('quiz2', 'Quiz 2', 'quizzes', 10, 7, '2026-09-25'),
   work('quiz3', 'Quiz 3', 'quizzes', 10, 9, '2026-10-09'),

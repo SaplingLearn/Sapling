@@ -6,36 +6,44 @@
  * Home / End move along the list and choose as they go, wrapping), and one
  * fixed pane on the right that holds the chosen tool's real component.
  *
- * The pane's box is fixed, so nothing on the page moves when the choice
- * changes. Every pane is stacked in it; the chosen one is shown and the
- * one it replaces fades out under it (opacity only, 120 ms out, 180 ms in,
- * starting together), so a switch reads as one surface changing, never as
- * an empty frame. Reduced motion: the swap is instant. A pane mounts the
- * first time it is chosen and is kept after, so a flashcard review half
- * done is where it was on the way back. Nothing moves by itself.
+ * It is laid out on the study loop's grid (STAGE_GRID in bodies/stage/
+ * PinnedLoop), so the pane stands exactly under the loop's frame, and the
+ * list is the loop's rail in the same type (ToolText): the chosen tool is
+ * told by its darker name and line and its filled underline. The rows
+ * spread down the pane's height, so the two columns end level.
  *
- * The chosen row is marked by one paper block (the frame's own surface)
- * that travels behind the list (useIndicator), and by its name's darker
- * ink. Pointing at or focusing a row fetches its pane's chunk ahead.
+ * The pane's box is fixed, so nothing on the page moves when the choice
+ * changes. Every pane is stacked in it; the chosen one fades in and settles
+ * 6 px (opacity and transform only, --dur-slow), while the one it replaces
+ * fades out under it faster, so a switch reads as one surface changing,
+ * never as an empty frame. Reduced motion: the swap is instant. A pane
+ * mounts the first time it is chosen and is kept after, so a flashcard
+ * review half done is where it was on the way back. Nothing moves by
+ * itself. Pointing at or focusing a row fetches its pane's chunk ahead.
  */
 import { useCallback, useId, useRef, useState, type FocusEvent, type KeyboardEvent } from 'react';
 import { SCOPE_LINE } from '@/lib/landing/bodies/stage/story';
 import { cn } from '@/lib/cn';
 import { ToolPane, preloadTool } from './ToolPane';
-import { ToolText } from './ToolText';
+import { ToolRule, ToolText } from './ToolText';
 import { TOOLS, toolForKey, type ToolKey } from './tools';
-import { useIndicator } from './useIndicator';
 
-const ON = 'visible z-1 opacity-100 [transition:opacity_180ms_var(--ease-out),visibility_0s]';
-const OFF = 'invisible opacity-0 [transition:opacity_120ms_var(--ease-out),visibility_0s_linear_120ms]';
+/** The loop's grid (bodies/stage/PinnedLoop STAGE_GRID), copied so this
+ *  chunk does not pull in the pinned stage. */
+const GRID = 'grid grid-cols-[minmax(0,_4.5fr)_minmax(0,_7.5fr)] items-start gap-x-14 xl:grid-cols-[minmax(0,_4fr)_minmax(0,_8fr)] xl:gap-x-12';
+const ON =
+  'visible z-1 opacity-100 [transform:translateY(0)] [transition:opacity_var(--dur-slow)_var(--ease-out),transform_var(--dur-slow)_var(--ease-out),visibility_0s]';
+const OFF =
+  'invisible opacity-0 [transform:translateY(6px)] [transition:opacity_var(--dur-fast)_var(--ease-out),transform_0s_linear_var(--dur-fast),visibility_0s_linear_var(--dur-fast)]';
 /** The pane's height, and the list's: the two columns end level. */
-const TALL = 'h-[620px]';
-/** The marker: the frame's own paper, with a forest rule at its left edge
- *  so the choice reads at a glance (the paper alone is too close to the
- *  page's ground to mark a state). */
-const MARK =
-  "pointer-events-none absolute inset-x-0 top-0 rounded-lg border border-border bg-bg shadow-sm [transition:transform_200ms_var(--ease-out)] motion-reduce:transition-none before:absolute before:inset-y-5 before:left-0 before:w-[3px] before:rounded-r-full before:bg-brand-forest before:content-['']";
-const ROW = 'relative z-1 flex min-h-0 w-full flex-1 cursor-pointer touch-manipulation flex-col justify-center rounded-lg border-0 bg-transparent px-6 py-3 text-left';
+const TALL = 'h-[640px]';
+/** The whole row is the target and carries the focus ring (as the rail's). */
+const ROW = cn(
+  'group relative flex w-full cursor-pointer touch-manipulation flex-col border-0 bg-transparent p-0 text-left outline-none',
+  "after:absolute after:inset-x-[-12px] after:inset-y-[-8px] after:rounded-lg after:content-['']",
+  'focus-visible:after:outline-2 focus-visible:after:outline-offset-0 focus-visible:after:outline-brand-forest focus-visible:after:[outline-style:solid]',
+  '[@media(hover:hover)]:hover:[&_[data-part="name"]]:text-moss-700',
+);
 
 /** Panes whose first focusable thing is not at their top take focus
  *  themselves (the tabs pattern): all but the predictor, which opens on a
@@ -48,7 +56,6 @@ export function ToolTabs() {
   const [visited, setVisited] = useState<ReadonlySet<ToolKey>>(() => new Set([TOOLS[0].key]));
   const [inPane, setInPane] = useState(false);
   const list = useRef<HTMLDivElement>(null);
-  const mark = useIndicator(list, active);
 
   const choose = useCallback((i: number, focus: boolean) => {
     const key = TOOLS[i].key;
@@ -69,9 +76,8 @@ export function ToolTabs() {
   const id = (part: 'tab' | 'panel', key: ToolKey) => `${base}-${part}-${key}`;
 
   return (
-    <div className="grid grid-cols-[minmax(0,_19rem)_minmax(0,_1fr)] items-start gap-x-[clamp(32px,_4vw,_64px)]" data-testid="more-a-tabs">
-      <div ref={list} role="tablist" aria-orientation="vertical" aria-label="Tools" onKeyDown={onKeyDown} className={cn(TALL, 'relative flex flex-col gap-1')}>
-        {mark && <span aria-hidden data-testid="more-a-mark" className={MARK} style={{ transform: `translateY(${mark.y}px)`, height: mark.h }} />}
+    <div className={GRID} data-testid="more-a-tabs">
+      <div ref={list} role="tablist" aria-orientation="vertical" aria-label="Tools" onKeyDown={onKeyDown} className={cn(TALL, 'flex flex-col justify-between py-2')}>
         {TOOLS.map((tool, i) => {
           const on = i === active;
           return (
@@ -86,9 +92,10 @@ export function ToolTabs() {
               onClick={() => choose(i, false)}
               onPointerEnter={() => preloadTool(tool.key)}
               onFocus={() => preloadTool(tool.key)}
-              className={cn(ROW, !on && '[@media(hover:hover)]:hover:[&>span:first-child]:text-moss-900')}
+              className={ROW}
             >
               <ToolText tool={tool} on={on} />
+              <ToolRule on={on} className="mt-3.5 w-full" />
             </button>
           );
         })}

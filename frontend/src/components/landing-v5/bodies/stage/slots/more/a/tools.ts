@@ -5,6 +5,20 @@
  * Saturday's quiz first, then the cards on the same concept, the calendar
  * with Exam 2 on it, what Exam 2 does to the grade, and the files it all
  * came from).
+ *
+ * Each line is checked in the backend:
+ *   guides     services/study_guides (a guide is for an exam, an assignment
+ *              or the whole course; models/study_guide.py)
+ *   cards      services/flashcards/generation.py generate (grounded on the
+ *              course's library documents) and importing.py generate_flashcards
+ *              ("LOW MASTERY on these concepts — prioritize them"). The app
+ *              has no review scheduler (cards.py: due_at is always None), so
+ *              no line may say cards come back on a schedule.
+ *   calendar   agents/syllabus_extraction.py (dated work read off a syllabus)
+ *   grades     the gradebook's predictor (components/Gradebook/
+ *              GradePredictorPanel): scores on ungraded work, never saved
+ *   library    services/documents/stream.py (every upload is classified,
+ *              then summarized and its concepts read)
  */
 
 export type ToolKey = 'guide' | 'cards' | 'calendar' | 'grades' | 'library';
@@ -17,7 +31,7 @@ export interface Tool {
 
 export const TOOLS: readonly Tool[] = [
   { key: 'guide', name: 'Study guides', line: 'For an exam, an assignment or the whole course.' },
-  { key: 'cards', name: 'Flashcards', line: 'Scheduled to come back before you forget them.' },
+  { key: 'cards', name: 'Flashcards', line: 'Written from your course files, weak concepts first.' },
   { key: 'calendar', name: 'Calendar', line: 'Exam and due dates, read off your syllabi.' },
   { key: 'grades', name: 'Grades', line: 'Try a score on what’s left and see the grade.' },
   { key: 'library', name: 'Library', line: 'Every file you upload, summarized.' },

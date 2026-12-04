@@ -17,11 +17,11 @@ import { useId, useState, type FocusEvent } from 'react';
 import { SCOPE_LINE } from '@/lib/landing/bodies/stage/story';
 import { cn } from '@/lib/cn';
 import { ToolPane, preloadTool } from './ToolPane';
-import { ToolText } from './ToolText';
+import { ToolRule, ToolText } from './ToolText';
 import { TOOLS, type ToolKey } from './tools';
 
 const ROW =
-  'flex min-h-11 w-full cursor-pointer touch-manipulation items-start justify-between gap-4 border-0 bg-transparent py-5 text-left [@media(hover:hover)]:hover:[&_span>span:first-child]:text-moss-900';
+  'flex min-h-11 w-full cursor-pointer touch-manipulation items-start justify-between gap-4 border-0 bg-transparent pb-3.5 pt-5 text-left [@media(hover:hover)]:hover:[&_[data-part="name"]]:text-moss-700';
 const ARRIVE = 'animate-[fade-in_180ms_var(--ease-out)_both] motion-reduce:animate-none';
 
 function Chevron({ open }: { open: boolean }) {
@@ -57,13 +57,13 @@ export function ToolDisclosures() {
 
   return (
     <div className="flex flex-col gap-4" data-testid="more-a-disclosures">
-      <ul className="m-0 list-none border-t border-moss-200 p-0">
+      <ul className="m-0 list-none p-0">
         {TOOLS.map((tool) => {
           const isOpen = open.has(tool.key);
           const region = `${base}-${tool.key}`;
           const cards = tool.key === 'cards';
           return (
-            <li key={tool.key} className="border-b border-moss-200">
+            <li key={tool.key}>
               <h3 className="m-0">
                 <button type="button" aria-expanded={isOpen} aria-controls={region} onClick={() => toggle(tool.key)} onFocus={() => preloadTool(tool.key)} className={ROW}>
                   <span className="flex min-w-0 flex-col">
@@ -72,6 +72,7 @@ export function ToolDisclosures() {
                   <Chevron open={isOpen} />
                 </button>
               </h3>
+              <ToolRule on={isOpen} />
               <div
                 id={region}
                 hidden={!isOpen}
@@ -79,7 +80,7 @@ export function ToolDisclosures() {
                 aria-label={cards ? `${tool.name}: Space flips the card, 1, 2 and 3 rate it` : undefined}
                 onFocus={cards ? () => setInCards(true) : undefined}
                 onBlur={cards ? onCardsBlur : undefined}
-                className={cn('rounded-xl pb-6', ARRIVE)}
+                className={cn('rounded-xl pb-4 pt-5', ARRIVE)}
               >
                 {seen.has(tool.key) && <ToolPane tool={tool.key} phone keys={cards && isOpen && inCards} />}
               </div>

@@ -8,7 +8,23 @@
  * `line` is the one sentence under the frame: what changes for the student,
  * not the tool's name again. `summary` is the frame's text alternative: what
  * is on it, for a reader who cannot see it. Every claim is something the app
- * does (owner rules: no behaviour it lacks).
+ * does (owner rules: no behaviour it lacks), checked in backend/:
+ *
+ *   - calendar: a syllabus's dated work is saved as the student's dates
+ *     (services/documents/persistence.py _save_orchestrator_syllabus,
+ *     source "syllabus"), the upload's own step.
+ *   - guide: the weaker the concept, the more room (services/study_guides/
+ *     plan.py TIER_ROOM), with the student's history on by default
+ *     (models/study_guide.py use_history = True).
+ *   - cards: generated from the student's library documents for the course,
+ *     with the concepts they are weak on (services/flashcards/generation.py
+ *     generate; context.py _get_weak_concepts). There is NO review schedule:
+ *     every card's due_at is None (services/flashcards/cards.py), so nothing
+ *     here says when a card comes back.
+ *   - grades: the categories are the syllabus's weights once the student
+ *     applies it (services/gradebook/syllabus.py), and the grade page works
+ *     out what the rest of the term needs for the next letter
+ *     (screens/Gradebook/Course CompositionStatus) and predicts a score.
  */
 import dynamic from 'next/dynamic';
 import type { ComponentType } from 'react';
@@ -21,6 +37,8 @@ export interface Tool {
   key: string;
   /** The tab. */
   name: string;
+  /** The tab on a phone's segmented control, where `name` would not fit. */
+  short?: string;
   /** The sentence under the frame. */
   line: string;
   /** The frame's accessible name. */
@@ -50,6 +68,7 @@ export const TOOLS: readonly Tool[] = [
   tool({
     key: 'guide',
     name: 'Study guides',
+    short: 'Guides',
     line: 'Your guide for Exam 2 gives the most room to what you know least.',
     frame: 'Study guide',
     summary:
@@ -59,7 +78,7 @@ export const TOOLS: readonly Tool[] = [
   tool({
     key: 'cards',
     name: 'Flashcards',
-    line: 'Each card comes back just before you would forget it.',
+    line: 'Cards written from your own course files, aimed at your weakest concepts.',
     frame: 'Flashcards',
     summary:
       'A sample MA 242 deck in review, card 3 of 8 with two cards rated: the card turns over to its answer and is rated easy, and the next one turns over.',
@@ -71,7 +90,7 @@ export const TOOLS: readonly Tool[] = [
     line: 'See what you need on Exam 2 for the grade you want.',
     frame: 'Grades',
     summary:
-      'MA 242’s grade page with sample scores: the grade split by the syllabus’s weights, and the predictor with 44 of 50 on Exam 2 and the grade that would give.',
+      'MA 242’s grade page with sample scores: the grade split by the syllabus’s weights and what the rest of the term needs for a B+; on a wide screen, the predictor with 44 of 50 on Exam 2 and the grade that would give.',
     load: () => import('./panes/GradesPane'),
   }),
 ];

@@ -14,49 +14,52 @@
  * row (a laptop's short window), the page glides up to it once
  * (./useGlideTo). The frame is a picture (illustrative): nothing inside can
  * be pressed.
+ *
+ * On a phone the predictor's row keeps its slider column at 160 px and
+ * squeezes the assignment's name to nothing, so there the page is shown as
+ * it opens, the predictor closed: the grade as it stands, and the
+ * composition's own line on what the rest of the term needs for a B+.
  */
 import { useRef } from 'react';
 import { GradePredictorPanel } from '@/components/Gradebook/GradePredictorPanel';
 import { GradeCompositionBar, Masthead } from '@/components/screens/Gradebook/Course';
 import { TOUR_GRADES, TOUR_HYPOTHETICALS, TOUR_PREDICTED_ASSIGNMENTS, TOUR_PREDICTION, TOUR_UNGRADED } from '@/lib/landing/slots/more-b/grades';
 import { cn } from '@/lib/cn';
+import { useIsMobile } from '@/lib/useIsMobile';
 import type { PaneProps } from '../tools';
 import { useGlideTo } from './useGlideTo';
 
 const still = (): void => {};
 
-/** The predictor's first row (Exam 2): the row its first slider sits in.
- *  On a phone's width the predictor's row squeezes its name to nothing (its
- *  slider column keeps 160 px), so there the crop holds the composition,
- *  which already says what 44 of 50 would make the grade. */
-const examRow = (page: HTMLElement) =>
-  page.clientWidth < 600 ? null : (page.querySelector('input[type="range"]')?.closest('.grid') ?? null);
+/** The predictor's first row (Exam 2): the row its first slider sits in. */
+const examRow = (page: HTMLElement) => page.querySelector('input[type="range"]')?.closest('.grid') ?? null;
 
 export function Pane({ stage }: PaneProps) {
   const frame = useRef<HTMLDivElement>(null);
   const page = useRef<HTMLDivElement>(null);
   const { shift, glide } = useGlideTo(frame, page, examRow, stage);
   const data = TOUR_GRADES;
+  const predicting = !useIsMobile(640);
   return (
     <div ref={frame} className="h-full overflow-hidden bg-bg">
       <div
         ref={page}
-        className={cn('relative p-(--pad-xl)', glide && '[transition:transform_900ms_var(--ease-in-out)_500ms] motion-reduce:transition-none')}
+        className={cn('relative p-(--pad-xl) max-sm:px-5', glide && '[transition:transform_900ms_var(--ease-in-out)_500ms] motion-reduce:transition-none')}
         style={{ transform: `translateY(${-shift}px)` }}
       >
         <div className="relative z-1 mx-auto my-0 max-w-310">
           <Masthead data={data} />
           <GradeCompositionBar
             categories={data.categories}
-            assignments={TOUR_PREDICTED_ASSIGNMENTS}
+            assignments={predicting ? TOUR_PREDICTED_ASSIGNMENTS : data.assignments}
             letterScale={data.letter_scale}
-            currentPercent={TOUR_PREDICTION.percent}
+            currentPercent={predicting ? TOUR_PREDICTION.percent : data.percent}
             onEditWeights={still}
             onSegmentClick={still}
-            isPredicted
+            isPredicted={predicting}
           />
           <GradePredictorPanel
-            open
+            open={predicting}
             onToggle={still}
             ungradedAssignments={TOUR_UNGRADED}
             categories={data.categories}

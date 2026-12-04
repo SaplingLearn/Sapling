@@ -18,10 +18,19 @@ import { TOUR_GRADES, TOUR_PREDICTION } from '@/lib/landing/slots/more-b/grades'
 
 const motion = vi.hoisted(() => ({ reduced: false }));
 vi.mock('@/lib/usePrefersReducedMotion', () => ({ usePrefersReducedMotion: () => motion.reduced }));
-vi.mock('@/components/landing-v5/bodies/stage/slots/more/b/panes/CalendarPane', () => ({ Pane: () => <div data-testid="pane-calendar" /> }));
-vi.mock('@/components/landing-v5/bodies/stage/slots/more/b/panes/GuidePane', () => ({ Pane: () => <div data-testid="pane-guide" /> }));
-vi.mock('@/components/landing-v5/bodies/stage/slots/more/b/panes/FlashcardsPane', () => ({ Pane: () => <div data-testid="pane-cards" /> }));
-vi.mock('@/components/landing-v5/bodies/stage/slots/more/b/panes/GradesPane', () => ({ Pane: () => <div data-testid="pane-grades" /> }));
+// The screens are stood in for: each pane is the app's own component, tested
+// where it lives. The stand-ins replace each tool's loader, so no test ever
+// fetches a real pane's chunk (one arriving after a test ends would load the
+// app's reader into a torn-down environment).
+vi.mock('./tools', async (original) => {
+  const { TOOLS } = await original<typeof import('./tools')>();
+  return {
+    TOOLS: TOOLS.map((t) => {
+      const Pane = () => <div data-testid={`pane-${t.key}`} />;
+      return { ...t, load: () => Promise.resolve({ Pane }), Pane };
+    }),
+  };
+});
 
 import { TOOLS } from './tools';
 import { ToolTabs } from './ToolTabs';
@@ -47,13 +56,26 @@ afterEach(() => {
 
 const tabs = () => screen.getAllByRole('tab');
 const selected = () => tabs().find((t) => t.getAttribute('aria-selected') === 'true');
+/** A tab's name (its full name; a phone shows the short one beside it). */
+const nameOf = (t: HTMLElement | undefined) => t?.querySelector('[data-name]')?.textContent;
+/** A finger's stroke across the frame. */
+const stroke = (el: Element, dx: number, dy = 0) => {
+  const at = (type: string, x: number, y: number) => {
+    const e = new MouseEvent(type, { bubbles: true, clientX: x, clientY: y });
+    Object.defineProperties(e, { pointerType: { value: 'touch' }, pointerId: { value: 1 } });
+    fireEvent(el, e);
+  };
+  at('pointerdown', 200, 300);
+  at('pointerup', 200 + dx, 300 + dy);
+};
 const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 20)); });
 
 describe('the tools tour', () => {
   it('is a tablist of the tools, one tab stop, its panel labelled by the selected tab', async () => {
     render(<ToolTabs id="t" />);
     await settle();
-    expect(tabs().map((t) => t.textContent)).toEqual(TOOLS.map((t) => t.name));
+    expect(tabs().map(nameOf)).toEqual(TOOLS.map((t) => t.name));
+    expect(tabs().map((t) => t.getAttribute('aria-label') ?? t.textContent)).toEqual(TOOLS.map((t) => t.name));
     expect(tabs().filter((t) => t.tabIndex === 0)).toHaveLength(1);
     const panel = screen.getByRole('tabpanel');
     expect(panel.getAttribute('aria-labelledby')).toBe(selected()!.id);
@@ -65,18 +87,18 @@ describe('the tools tour', () => {
     render(<ToolTabs id="t" />);
     await settle();
     fireEvent.keyDown(tabs()[0], { key: 'ArrowRight' });
-    expect(selected()!.textContent).toBe(TOOLS[1].name);
+    expect(nameOf(selected())).toBe(TOOLS[1].name);
     expect(document.activeElement).toBe(selected());
     const frame = screen.getByRole('img', { name: TOOLS[1].frame });
     expect(document.getElementById(frame.getAttribute('aria-describedby')!)!.textContent).toBe(TOOLS[1].summary);
     expect(screen.getByText(TOOLS[1].line)).toBeTruthy();
     fireEvent.keyDown(selected()!, { key: 'End' });
-    expect(selected()!.textContent).toBe(TOOLS[TOOLS.length - 1].name);
+    expect(nameOf(selected())).toBe(TOOLS[TOOLS.length - 1].name);
     fireEvent.keyDown(selected()!, { key: 'ArrowRight' });
-    expect(selected()!.textContent).toBe(TOOLS[0].name);
+    expect(nameOf(selected())).toBe(TOOLS[0].name);
     fireEvent.keyDown(selected()!, { key: 'ArrowLeft' });
     fireEvent.keyDown(selected()!, { key: 'Home' });
-    expect(selected()!.textContent).toBe(TOOLS[0].name);
+    expect(nameOf(selected())).toBe(TOOLS[0].name);
     expect(await screen.findByTestId('pane-calendar')).toBeTruthy();
   });
 
@@ -85,9 +107,9 @@ describe('the tools tour', () => {
     await settle();
     expect(screen.getByRole('button', { name: 'Pause autoplay' })).toBeTruthy();
     act(() => fills.at(-1)!.onfinish!());
-    expect(selected()!.textContent).toBe(TOOLS[1].name);
+    expect(nameOf(selected())).toBe(TOOLS[1].name);
     fireEvent.click(tabs()[2]);
-    expect(selected()!.textContent).toBe(TOOLS[2].name);
+    expect(nameOf(selected())).toBe(TOOLS[2].name);
     expect(screen.getByRole('button', { name: 'Play autoplay' })).toBeTruthy();
     const made = fills.length;
     await settle();
@@ -113,6 +135,29 @@ describe('the tools tour', () => {
     expect(screen.getByRole('button', { name: 'Play autoplay' })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Play autoplay' }));
     expect(screen.getByRole('button', { name: 'Pause autoplay' })).toBeTruthy();
+  });
+
+  it('goes round once: after the last tool it rests on the first', async () => {
+    render(<ToolTabs id="t" />);
+    await settle();
+    for (let i = 0; i < TOOLS.length; i++) act(() => fills.at(-1)!.onfinish!());
+    expect(nameOf(selected())).toBe(TOOLS[0].name);
+    expect(screen.getByRole('button', { name: 'Play autoplay' })).toBeTruthy();
+  });
+
+  it('moves with a sideways swipe on the frame, not a scroll, and the swipe stops autoplay', async () => {
+    render(<ToolTabs id="t" />);
+    await settle();
+    const frame = screen.getByTestId('landing-tools-frame');
+    stroke(frame, -20, 220);
+    expect(nameOf(selected())).toBe(TOOLS[0].name);
+    expect(screen.getByRole('button', { name: 'Pause autoplay' })).toBeTruthy();
+    stroke(frame, -90, 10);
+    expect(nameOf(selected())).toBe(TOOLS[1].name);
+    expect(screen.getByRole('button', { name: 'Play autoplay' })).toBeTruthy();
+    stroke(frame, 90);
+    stroke(frame, 90);
+    expect(nameOf(selected())).toBe(TOOLS[TOOLS.length - 1].name);
   });
 
   it('never moves on its own under reduced motion, and has no Pause button', async () => {

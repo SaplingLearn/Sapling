@@ -1,9 +1,9 @@
 /*
  * The constellation handing its map to a frame (scene.ts `handOff`; the
  * landing's stage body drives it, bodies/stage/useHandOff): what the page
- * tells the scene each frame, where the frame's real graph seats each named
- * point, and where a point's name goes on the way. Pure, so the stage's
- * tests hold it without a browser.
+ * tells the scene each frame, where the frame's real graph draws each named
+ * point, its name, its ring and its links, and where a point and its name
+ * go on the way. Pure, so the stage's tests hold it without a browser.
  */
 
 /** A box in the scene's container, px (the act's screen: the window). */
@@ -14,14 +14,48 @@ export interface Rect {
   height: number;
 }
 
+export interface Point {
+  x: number;
+  y: number;
+}
+
+/** How the real graph sets a name: its face, read off the real text. */
+export interface Face {
+  family: string;
+  weight: string;
+  spacing: string;
+}
+
 /** Where the frame's real graph draws a node (container px): its centre,
- *  its radius, and its name when the graph shows it (centre, font px, and
- *  its colour as computed, so the act's name can take it on the way). */
+ *  its radius, its name when the graph shows it (centre, size in px, width
+ *  as drawn, colour and face as computed), and its ring when it has one
+ *  (the radius to the stroke's middle, the stroke's half width, opacity). */
 export interface Seat {
   x: number;
   y: number;
   r: number;
-  label?: { x: number; y: number; size: number; color?: string };
+  label?: { x: number; y: number; size: number; width?: number; color?: string; face?: Face };
+  ring?: { r: number; half: number; alpha: number };
+}
+
+/** One of the real graph's links, as drawn (container px): from `a`'s end
+ *  (`from`) to `b`'s (`to`), its width, opacity, end colours (r, g, b,
+ *  0..255) and dashes (px; empty: a solid line). */
+export interface SeatLink {
+  a: string;
+  b: string;
+  from: Point;
+  to: Point;
+  width: number;
+  alpha: number;
+  colors: [number[], number[]];
+  dash: number[];
+}
+
+/** Everything the real graph draws that the scene lands on. */
+export interface Seats {
+  nodes: ReadonlyMap<string, Seat>;
+  links: readonly SeatLink[];
 }
 
 /** The whole picture's fit: container px to container px, `p * scale + (x, y)`. */
@@ -41,31 +75,52 @@ export interface SceneHandOff {
   /** Nothing is drawn outside it. */
   clip: Rect;
   fit: Fit;
+  /** How far each course has moved, as one piece, to where the real graph
+   *  draws it (its hub onto the hub's seat), 0..1. */
+  group: number;
   /** How far the named points have slid onto their seats, 0..1. */
   flat: number;
   /** How visible the unnamed filler points and their lines are, 0..1. */
   fillers: number;
   /** How visible the names the real graph does not draw are, 0..1. */
   names: number;
+  /** How visible the concept names the real graph draws are (they leave
+   *  while the courses rearrange, and come back on their seats), 0..1. */
+  lead: number;
+  /** How far the names have taken the real graph's face, 0..1. */
+  face: number;
+  /** How far the named links are drawn by the hand-off's own layer (with
+   *  the real links' widths) rather than the scene's hairlines, 0..1. */
+  lines: number;
   /** False: the frame's graph has taken over; nothing is drawn. */
   drawn: boolean;
 }
 
-const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
+export const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 
-/** Where one name stands: its point's place (the act's: left edge `reach`
- *  past the point, centred on it) going to the real graph's name (centred
- *  on it), and its scale going to the real name's size. `x`, `y` px; the
- *  name is then shifted by `shift` of its own width and half its height. */
-export function nameAt(point: { x: number; y: number }, reach: number, fit: Fit, flat: number, seat: Seat['label'] | undefined, fontPx: number) {
-  const x = point.x * fit.scale + fit.x + reach * fit.scale;
-  const y = point.y * fit.scale + fit.y;
-  if (!seat) return { x, y, shift: 0, scale: 1 };
-  return { x: lerp(x, seat.x, flat), y: lerp(y, seat.y, flat), shift: -50 * flat, scale: lerp(1, seat.size / Math.max(1, fontPx), flat) };
+/** A point of the act's picture (window px) fitted, then moved with its
+ *  course (`hub`: where the fit puts its course's hub; `hubSeat`: where
+ *  the real graph draws it) by `group`. */
+export function carried(p: Point, fit: Fit, hub: Point | null, hubSeat: Point | null, group: number): Point {
+  const x = p.x * fit.scale + fit.x;
+  const y = p.y * fit.scale + fit.y;
+  if (!hub || !hubSeat) return { x, y };
+  return { x: x + (hubSeat.x - (hub.x * fit.scale + fit.x)) * group, y: y + (hubSeat.y - (hub.y * fit.scale + fit.y)) * group };
+}
+
+/** Where one name stands: beside its point (its left edge `reach` past
+ *  the point, `at` the point carried), going onto the real graph's name
+ *  (centred on it), its scale going to the real name's (`scale`). `x`, `y`
+ *  px; the name is then shifted by `shift` of its own width and half its
+ *  height. */
+export function nameAt(at: Point, reach: number, fit: Fit, flat: number, seat: Seat['label'] | undefined, scale: number) {
+  const x = at.x + reach * fit.scale;
+  if (!seat) return { x, y: at.y, shift: 0, scale: 1 };
+  return { x: lerp(x, seat.x, flat), y: lerp(at.y, seat.y, flat), shift: -50 * flat, scale: lerp(1, scale, flat) };
 }
 
 /** The bounding box of `points`, or null when there are none. */
-export function boxOf(points: readonly { x: number; y: number }[]): Rect | null {
+export function boxOf(points: readonly Point[]): Rect | null {
   if (!points.length) return null;
   let l = Infinity, t = Infinity, r = -Infinity, b = -Infinity;
   for (const p of points) {

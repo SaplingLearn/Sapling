@@ -10,6 +10,12 @@
  * calendar with Exam 2 three days out, MA 242's grade and what Exam 2 can
  * do to it, and the files it all came from.
  *
+ * It speaks the study loop's language: the list and the pane sit on the
+ * loop's grid, so the pane stands exactly under the loop's frame, and the
+ * list is set like the loop's rail (names at 24 px, lines, an underline that
+ * fills for the chosen tool). The loop showed one concept going round; the
+ * index shows what else the same week has in it.
+ *
  * Wide windows get the tab list and the pane (a/ToolTabs); narrower ones
  * get a disclosure per tool, each opening its pane at the phone's own
  * layout (a/ToolDisclosures). The server and the first paint assume wide;

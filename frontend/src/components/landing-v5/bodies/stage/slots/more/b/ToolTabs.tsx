@@ -14,13 +14,21 @@
  * Autoplay (./useAutoplay) runs while the frame is half in view, until the
  * visitor takes over. Every tool's chunk is fetched once the frame is near,
  * the next one first, so autoplay never lands on an empty frame.
+ *
+ * On a phone the tabs are a segmented control the column's width, the frame
+ * runs the screen's width, a sideways swipe across it moves to the next or
+ * the previous tool (./useSwipe), and the Pause button stands beside the
+ * sentence under it.
  */
 import { useEffect, useRef, useState } from 'react';
 import { ProductFrame, SENTENCE, useStage } from '@/components/landing-v5/kit';
 import { cn } from '@/lib/cn';
+import { useIsMobile } from '@/lib/useIsMobile';
+import { AutoplayButton } from './AutoplayButton';
 import { TabRow, panelId, tabId } from './TabRow';
 import { TOOLS } from './tools';
 import { useAutoplay } from './useAutoplay';
+import { SWIPE_AREA, useSwipe } from './useSwipe';
 
 /** A new screen or sentence arriving: opacity only, on the page's ease. */
 const ARRIVE = '[transition:opacity_200ms_var(--ease-out)] starting:opacity-0 motion-reduce:transition-none';
@@ -37,6 +45,11 @@ export function ToolTabs({ id }: { id: string }) {
   const frameRef = useRef<HTMLDivElement>(null);
   const { stage } = useStage(frameRef);
   const autoplay = useAutoplay({ index, count: TOOLS.length, inView: stage === 'visible', onAdvance: setIndex });
+  const phone = useIsMobile(640);
+  const swipe = useSwipe((step) => {
+    autoplay.stop();
+    setIndex((i) => (i + step + TOOLS.length) % TOOLS.length);
+  });
   const tool = TOOLS[index];
   const Pane = tool.Pane;
 
@@ -52,7 +65,7 @@ export function ToolTabs({ id }: { id: string }) {
 
   return (
     <div {...autoplay.sectionHandlers} className="flex w-full flex-col gap-[clamp(20px,_3vh,_32px)]">
-      <TabRow id={id} tools={TOOLS} index={index} onPick={setIndex} autoplay={autoplay} />
+      <TabRow id={id} tools={TOOLS} index={index} onPick={setIndex} autoplay={autoplay} phone={phone} />
       <div
         role="tabpanel"
         id={panelId(id)}
@@ -60,7 +73,7 @@ export function ToolTabs({ id }: { id: string }) {
         tabIndex={0}
         className="rounded-xl outline-none focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-brand-forest focus-visible:[outline-style:solid]"
       >
-        <div ref={frameRef} {...autoplay.frameHandlers} data-tool={tool.key}>
+        <div ref={frameRef} {...autoplay.frameHandlers} {...swipe} data-tool={tool.key} className={SWIPE_AREA}>
           <ProductFrame
             name={tool.frame}
             summary={tool.summary}
@@ -77,9 +90,12 @@ export function ToolTabs({ id }: { id: string }) {
             )}
           </ProductFrame>
         </div>
-        <p key={tool.key} className={cn(SENTENCE, ARRIVE, 'mx-auto mt-5 min-h-[3.1em] max-w-[46ch] text-center text-balance sm:min-h-0')}>
-          {tool.line}
-        </p>
+        <div className="mt-5 flex items-start gap-4 max-sm:min-h-13 sm:justify-center">
+          <p key={tool.key} className={cn(SENTENCE, ARRIVE, 'max-w-[64ch] text-balance max-sm:flex-1 sm:text-center')}>
+            {tool.line}
+          </p>
+          {phone && <AutoplayButton autoplay={autoplay} controls={panelId(id)} className="-mt-0.5" />}
+        </div>
       </div>
     </div>
   );

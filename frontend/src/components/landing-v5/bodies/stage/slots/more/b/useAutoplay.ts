@@ -4,9 +4,10 @@
  * The tour's autoplay: while the frame is at least half in view and the
  * visitor has not touched the section, the selected tab's hairline fills
  * over DWELL_MS and the next tab is picked when it is full (Linear's and
- * Raycast's feature tabs). The fill is a Web Animation on a transform
- * (compositor only), paused, not restarted, while the frame is out of view
- * or the page is hidden.
+ * Raycast's feature tabs). It goes round once: after the last tool it comes
+ * back to the first and rests there. The fill is a Web Animation on a
+ * transform (compositor only), paused, not restarted, while the frame is out
+ * of view or the page is hidden.
  *
  * Any click, key or focus in the section, or the mouse moving over the
  * frame, is the visitor taking over: autoplay stops for good (WCAG 2.2.2's
@@ -41,6 +42,8 @@ export interface Autoplay {
   fillRef: (el: HTMLElement | null) => void;
   /** The Pause / Play button. */
   toggle: () => void;
+  /** The visitor took over some other way (a swipe): stop for good. */
+  stop: () => void;
   /** Spread on the section: clicks, keys and focus take over. */
   sectionHandlers: {
     onClickCapture: (e: SyntheticEvent) => void;
@@ -70,7 +73,12 @@ export function useAutoplay({ index, count, inView, onAdvance }: { index: number
     if (!playing || !fill || typeof fill.animate !== 'function') return;
     const a = fill.animate([{ transform: 'scaleX(0)' }, { transform: 'scaleX(1)' }], { duration: DWELL_MS, easing: 'linear', fill: 'forwards' });
     a.pause();
-    a.onfinish = () => advance.current((index + 1) % count);
+    a.onfinish = () => {
+      const next = (index + 1) % count;
+      advance.current(next);
+      // One round: back on the first tool, it rests.
+      if (next === 0) setStopped(true);
+    };
     anim.current = a;
     return () => {
       a.onfinish = null;
@@ -97,6 +105,7 @@ export function useAutoplay({ index, count, inView, onAdvance }: { index: number
     available,
     fillRef: setFill,
     toggle: () => setStopped((s) => !s),
+    stop,
     sectionHandlers: { onClickCapture: onTakeOver, onKeyDownCapture: onTakeOver, onFocusCapture: onTakeOver },
     frameHandlers: {
       onPointerMove: (e) => {
