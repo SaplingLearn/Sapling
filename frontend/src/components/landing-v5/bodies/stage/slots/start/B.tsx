@@ -56,7 +56,7 @@ const FRAMES = [
 /** Every frame's floor: its piece's finished height on a phone, and one
  *  height for the three side by side (the tallest piece's, plus room for
  *  the map). */
-const RESERVE = ['min-h-[400px] sm:min-h-[330px]', 'min-h-[400px] sm:min-h-[330px]', 'h-[min(400px,_102vw)] sm:h-[420px] xl:h-auto'] as const;
+const RESERVE = ['min-h-[404px]', 'min-h-[400px] sm:min-h-[330px]', 'h-[min(400px,_102vw)] sm:h-[420px] xl:h-auto'] as const;
 const FRAME = 'xl:min-h-[420px] xl:flex-1';
 /** Wide: the map's column the widest. */
 const COLUMNS = 'xl:grid-cols-[minmax(0,_0.9fr)_minmax(0,_1.2fr)_minmax(0,_1.3fr)]';

@@ -68,12 +68,15 @@ export function Step({ index, last, words, phase, ms, children }: StepProps) {
       className={cn(
         'm-0 flex min-w-0 flex-col gap-5 p-0',
         'sm:grid sm:grid-cols-[minmax(0,_2fr)_minmax(0,_5fr)] sm:items-center sm:gap-10',
-        'xl:flex xl:items-stretch xl:gap-6',
+        // Wide: each step is a two-row subgrid of the list, so the three
+        // headings share one row (however their words wrap) and the three
+        // frames start and end level.
+        'xl:row-span-2 xl:grid-cols-1 xl:grid-rows-subgrid xl:items-stretch xl:gap-6',
         '[&>[data-stage]]:[transition:opacity_var(--dur-slower)_var(--ease-out)] motion-reduce:[&>[data-stage]]:transition-none',
         started ? '[&>[data-stage]]:opacity-100' : '[&>[data-stage]]:opacity-45',
       )}
     >
-      <div className="flex flex-col gap-4">
+      <div className="flex flex-col gap-4 xl:justify-end">
         <div className="flex items-baseline gap-4 sm:flex-col sm:gap-3 xl:flex-row xl:gap-4">
           <span
             aria-hidden

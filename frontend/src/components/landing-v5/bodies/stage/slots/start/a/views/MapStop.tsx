@@ -27,7 +27,7 @@ import { cn } from '@/lib/cn';
 import { LAST_WEEK, setMapWeek, useMapWeek } from '../mapWeek';
 
 const TIERS: MasteryTier[] = ['mastered', 'learning', 'struggling', 'unexplored'];
-const WIDE_BLEED = { top: 24, right: 40, bottom: 8, left: 40 };
+const WIDE_BLEED = { top: 20, right: 24, bottom: 8, left: 24 };
 /* The lane's margins are the bleed: the graph draws into them, so no label
    meets the frame's edge. */
 const PHONE_BLEED = { top: 12, right: 12, bottom: 6, left: 12 };
@@ -58,7 +58,16 @@ export function MapStop({ compact }: { compact: boolean }) {
     <div className="flex h-full flex-col">
       <div
         ref={laneRef}
-        className={cn('relative min-h-0 flex-1 [&_[data-testid="graph-zoom-controls"]]:hidden', compact ? 'mx-3 mt-3' : 'mx-10 mt-6')}
+        className={cn(
+          'relative min-h-0 flex-1 [&_[data-testid="graph-zoom-controls"]]:hidden',
+          // A halo in the frame's colour under every label, so an edge that
+          // runs under a caption never cuts through its letters; and no
+          // arrowheads, which land on the caption under the concept they
+          // point at (a caption sits under its concept, and most
+          // prerequisites come up from below).
+          '[&_text]:stroke-bg-panel [&_text]:[paint-order:stroke] [&_text]:[stroke-linejoin:round] [&_text]:[stroke-width:4px] [&_line]:[marker-end:none]',
+          compact ? 'mx-3 mt-3' : 'mx-6 mt-5',
+        )}
       >
         {size && (
           <KnowledgeGraph
