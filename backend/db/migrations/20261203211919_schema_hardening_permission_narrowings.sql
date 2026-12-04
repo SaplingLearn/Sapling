@@ -229,6 +229,17 @@ REVOKE ALL ON FUNCTION app_auth.is_token_session() FROM PUBLIC;
 -- SECURITY DEFINER (see the header), and the `by_token` clause. The WHERE
 -- clause is otherwise the same, and it is the whole access rule now: there
 -- is no row-level policy behind a SECURITY DEFINER read.
+--
+-- No SET clause in the CREATE, on purpose. Postgres checks a LANGUAGE sql
+-- body when the function is created, under the function's own SET clauses,
+-- and the body needs pgvector's `<=>`. With `SET search_path = public,
+-- pg_temp` here, a database that holds pgvector outside `public` (a hosted
+-- project's `extensions` schema) fails the CREATE with "operator does not
+-- exist", and this file rolls back. Without one, the body is checked under
+-- the migration session's path, which is also what resolves VECTOR(768) in
+-- the signature (as in 0039 and 20261203101453). The path is pinned by the
+-- statement straight after the CREATE, inside this file's transaction, so no
+-- other session ever sees the function without one.
 CREATE OR REPLACE FUNCTION public.match_course_chunks(
     query_embedding  VECTOR(768),
     match_count      INTEGER DEFAULT 5,
@@ -243,9 +254,6 @@ RETURNS TABLE (
     similarity FLOAT
 )
 LANGUAGE sql STABLE SECURITY DEFINER
--- Never without a pinned path, even for the moment before the block below
--- widens it to pgvector's schema and restores the scan settings.
-SET search_path = public, pg_temp
 AS $$
     WITH reader AS MATERIALIZED (
         SELECT app_auth.effective_reader(filter_user_id) AS id,
@@ -296,10 +304,17 @@ AS $$
     ORDER BY n.distance + 0, n.id;
 $$;
 
+-- A SECURITY DEFINER function always has a pinned path: this one first,
+-- unconditionally (ALTER does not re-check the body), so every way through
+-- the block below ends with one, its early exit included.
+ALTER FUNCTION public.match_course_chunks(vector, integer, text, text) SET search_path = public, pg_temp;
+
 -- The function settings of 20261203101453 section 3, for match_course_chunks
 -- only (CREATE OR REPLACE cleared them): the search_path with pgvector's
--- schema on it, hnsw.ef_search, and hnsw.iterative_scan where the installed
--- pgvector has it. tests/integration/test_rls_lockdown_db.py pins them.
+-- schema on it (where that is not `public`, the body cannot run without it),
+-- hnsw.ef_search, and hnsw.iterative_scan where the installed pgvector has
+-- it. The path ALTER is outside the inner exception block: if it fails, the
+-- file fails. tests/integration/test_rls_lockdown_db.py pins all three.
 DO $$
 DECLARE
     f          regprocedure;
@@ -314,7 +329,7 @@ BEGIN
       JOIN pg_namespace n ON n.oid = e.extnamespace
      WHERE e.extname = 'vector';
     IF v_schema IS NULL THEN
-        RAISE NOTICE 'pgvector is not installed: match_course_chunks settings skipped';
+        RAISE NOTICE 'pgvector is not installed: match_course_chunks keeps search_path = public, pg_temp and no hnsw settings';
         RETURN;
     END IF;
     IF v_schema <> 'public' THEN

@@ -49,6 +49,8 @@ def test_every_function_pins_its_search_path():
     heads = re.findall(r"CREATE OR REPLACE FUNCTION\s+([\w.]+)\s*\((.*?)\bAS \$\$", CODE, re.S)
     assert len(heads) == 8, [h[0] for h in heads]
     for name, head in heads:
+        if name == "public.match_course_chunks":
+            continue                                # pinned by ALTER: the test below
         assert re.search(r"\bSET search_path\s*=", head), f"{name} does not pin search_path"
     definer = {name for name, head in heads if "SECURITY DEFINER" in head}
     assert definer == {
@@ -63,6 +65,42 @@ def test_every_function_pins_its_search_path():
         assert invoker not in definer
         body = SQL[SQL.index(f"FUNCTION {invoker}"):]
         assert "current_user" in body[:body.index("END $$;")]
+
+
+def test_match_course_chunks_is_created_where_pgvector_is_not_in_public():
+    # Postgres checks a LANGUAGE sql body at CREATE time under the function's
+    # OWN SET clauses. A hosted project may hold pgvector in `extensions`, and
+    # with `SET search_path = public, pg_temp` in the CREATE the body's `<=>`
+    # does not resolve there: "operator does not exist", and the whole file
+    # rolls back. So the CREATE carries no SET clause (the body is checked
+    # under the migration session's path, which also resolved VECTOR(768) in
+    # the signature), and the very next statement pins the path whatever the
+    # settings block after it does.
+    start = CODE.index("CREATE OR REPLACE FUNCTION public.match_course_chunks")
+    head = CODE[start:CODE.index("AS $$", start)]
+    assert "LANGUAGE sql" in head and "SECURITY DEFINER" in head
+    assert not re.search(r"\bSET\b", head), "a SET clause in the CREATE is applied to the body check"
+    after = CODE[CODE.index("$$;", start) + len("$$;"):].lstrip()
+    pin = "ALTER FUNCTION public.match_course_chunks(vector, integer, text, text) SET search_path = public, pg_temp;"
+    assert after.startswith(pin), after[:200]
+    # The settings block widens that path to pgvector's schema. Its one early
+    # exit comes after the pin above, and its path ALTER is outside the inner
+    # exception block, so a failure there fails the file rather than passing.
+    block = after[len(pin):after.index("END $$;")]
+    assert "format('public, %I, pg_temp', v_schema)" in block
+    assert block.index("SET search_path = %s") < block.index("hnsw.ef_search")
+    assert block.index("SET search_path = %s") < block.rindex("EXCEPTION WHEN OTHERS")
+    # Everything the body names is schema-qualified but pgvector's operator.
+    body = CODE[CODE.index("AS $$", start):CODE.index("$$;", start)]
+    relations = re.findall(r"\b(?:FROM|JOIN)\s+([\w.]+)", body)
+    assert {r for r in relations if "." not in r} <= {"reader", "nearest"}, relations
+    for call in re.findall(r"\b(effective_reader|is_token_session|chunk_in_reader_school|chunk_has_live_source)\(", body):
+        assert f"app_auth.{call}(" in body
+    assert not re.search(r"(?<!app_auth\.)\b(effective_reader|is_token_session|chunk_in_reader_school|chunk_has_live_source)\(", body)
+    # The only other LANGUAGE sql function names nothing outside pg_catalog,
+    # so its empty path cannot fail the same way. A third one draws a look.
+    sql_fns = re.findall(r"CREATE OR REPLACE FUNCTION\s+([\w.]+)\s*\((?:(?!AS \$\$).)*?LANGUAGE sql\b", CODE, re.S)
+    assert sql_fns == ["app_auth.is_token_session", "public.match_course_chunks"], sql_fns
 
 
 def test_a_definer_function_takes_its_subject_from_the_token_not_the_argument():
