@@ -38,6 +38,19 @@ export const LOOP_STEPS: readonly LoopStep[] = [
  *  after a held breath past the hand-off's landing (its zone's last 0.22
  *  and this), so one picture lands and holds before the next move. */
 export const MAP_ZOOM_AT = 0.12;
+/** Scrolling back up, the camera leaves MA 242 this much sooner (0.2 of a
+ *  screen above MAP_ZOOM_AT), so its 700 ms move home is done before the
+ *  hand-off's zone at a reader's pace. */
+export const MAP_UNZOOM_UP = MAP_ZOOM_AT + 0.25;
+
+/** Map's camera on MA 242 at step `index`, `local` through it: from
+ *  MAP_ZOOM_AT down, until MAP_UNZOOM_UP on the way up (`dir`: the scroll's
+ *  direction, +1 down, -1 up, 0 unknown; `was`: on it before). */
+export function zoomedAt(index: number, local: number, dir: number, was: boolean): boolean {
+  if (index > 0) return true;
+  if (dir < 0) return was && local >= MAP_UNZOOM_UP;
+  return local >= MAP_ZOOM_AT;
+}
 /** How far through Map the views after it mount: once the camera's move is
  *  done (it takes 700 ms), well before Ask. */
 export const WARM_AT = 0.3;

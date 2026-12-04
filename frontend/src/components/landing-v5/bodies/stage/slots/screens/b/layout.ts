@@ -78,7 +78,7 @@ export const MAX_DELAY = Math.max(...WINDOWS.map((w) => w.delay));
  *  first: each card sticks 44 px (one strip) lower than the one before and
  *  is never more than 44 px shorter than it (look.ts PILE_BODY, at every
  *  width), so it covers all of the card under it but its strip. */
-export const PILE_ORDER: readonly WindowId[] = ['study', 'library', 'grades', 'guide', 'calendar', 'cards'];
+export const PILE_ORDER: readonly WindowId[] = ['study', 'library', 'calendar', 'grades', 'guide', 'cards'];
 
 export const windowById = (id: WindowId): DeskWindow => {
   const w = WINDOWS.find((x) => x.id === id);

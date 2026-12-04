@@ -128,7 +128,7 @@ export function ProofFrame({ className }: { className?: string }) {
       role="operable"
       touch="interactive"
       size="grow"
-      reserve="min-h-[clamp(520px,_64svh,_600px)] max-sm:min-h-[760px]"
+      reserve="min-h-[clamp(520px,_64svh,_600px)] max-sm:min-h-[680px]"
       className={className}
       innerClassName={FIT}
       testid="guardrails-frame"

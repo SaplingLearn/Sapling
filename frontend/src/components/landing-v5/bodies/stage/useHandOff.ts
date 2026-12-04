@@ -101,7 +101,7 @@ function useFrameHandOff(sectionRef: RefObject<HTMLElement | null>, parts: HandO
     let box: Rect = { left: 0, top: 0, width: 1, height: 1 };
     let onFrame = box, land = box;
     let radius = 0;
-    let reveal: Reveal = { blocks: [], rights: [], gates: [], scope: null, foot: null };
+    let reveal: Reveal = { blocks: [], lefts: [], gates: [], scope: null, foot: null };
     // What the real graph draws (read whenever it comes to rest on the
     // semester, wherever the reader is), the scene those seats were given
     // to, and the scene last drawn without them (on the stand-in fit).
@@ -116,8 +116,9 @@ function useFrameHandOff(sectionRef: RefObject<HTMLElement | null>, parts: HandO
     // Back in the zone from below, the graph not yet at rest.
     let reentered = false;
     let handing: 'before' | 'in' | 'after' = 'before';
-    // The graph at rest on the whole semester (its key says so).
-    let onSemester = false;
+    // The graph's camera on (or heading home to) the whole semester: its
+    // key is the semester's, so it may show (never MA 242's under the card).
+    let home = false;
 
     const measure = () => {
       const top = screen.getBoundingClientRect().top;
@@ -131,7 +132,7 @@ function useFrameHandOff(sectionRef: RefObject<HTMLElement | null>, parts: HandO
       reveal = measureReveal(screen, frame, top);
       onFrame = landingBox(box);
       land = landingBox(box, reveal.foot?.top);
-      reveal.gates = railGates(reveal.rights, onFrame.left);
+      reveal.gates = railGates(reveal.lefts, onFrame.left);
       stale = true;
       spread = null;
       queue();
@@ -141,6 +142,7 @@ function useFrameHandOff(sectionRef: RefObject<HTMLElement | null>, parts: HandO
      *  has changed (reads, before any write); says whether it is at rest. */
     const readLane = (): boolean => {
       const { lane, settled } = laneOf(frame);
+      home = lane?.dataset.course === '';
       if (!settled || !lane) return false;
       if (stale) {
         holdGraphMotion(frame, lane, true);
@@ -211,7 +213,7 @@ function useFrameHandOff(sectionRef: RefObject<HTMLElement | null>, parts: HandO
       set(port.screen, 'opacity', shown >= 1 ? '' : shown.toFixed(3));
       set(port.ticks, 'opacity', b.parts.toFixed(3));
       set(port.foot, 'opacity', b.parts.toFixed(3));
-      writeReveal(set, reveal, { h, e: b.e, clip, key: onSemester });
+      writeReveal(set, reveal, { h, e: b.e, clip, key: home });
       if (scene) drawScene(scene, b, over, clip, now);
     };
 
@@ -247,8 +249,7 @@ function useFrameHandOff(sectionRef: RefObject<HTMLElement | null>, parts: HandO
       const now = performance.now();
       const h = (window.scrollY - zoneStart) / zoneLen;
       const port = parts.act.current;
-      onSemester = readLane();
-      const ready = onSemester && Boolean(seats);
+      const ready = readLane() && Boolean(seats);
       give(port?.scene ?? null, h, now);
       write(h, port, ready, now);
       // Still blending in seats, or the card on its own clock: next frame too.

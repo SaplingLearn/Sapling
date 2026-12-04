@@ -116,7 +116,7 @@ describe('the desk’s composition', () => {
         const hit = cls.split(' ').find((c) => c.startsWith(`${bp}:h-[`));
         return hit ? Number(hit.slice(bp.length + 4, -3)) : v;
       }, Number(cls.split(' ').find((c) => c.startsWith('h-['))!.slice(3, -3)));
-    for (const bps of [[], ['max-[359px]'], ['sm'], ['sm', 'min-[900px]']]) {
+    for (const bps of [[], ['max-[388px]'], ['max-[388px]', 'max-[359px]'], ['sm']]) {
       const h = PILE_ORDER.map((id) => height(PILE_BODY[id], bps));
       for (let i = 1; i < h.length; i++) expect(h[i] + 44, `${PILE_ORDER[i]} over ${PILE_ORDER[i - 1]} at ${bps.join('+') || 'base'}`).toBeGreaterThanOrEqual(h[i - 1]);
     }

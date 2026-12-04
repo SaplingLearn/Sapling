@@ -22,7 +22,7 @@ import { CAMERA_CLOSER, FADED_COURSES, LEAD_NAME, NAMED } from './graphClasses';
 import { FRAME_ZONE } from '../../kit/constellationBeats';
 import { placeLabel } from './GrowCallout';
 import { CROSS } from './handOffTimeline';
-import { LOOP_STEPS, MAP_ZOOM_AT, PINNED_SCREENS, TRACK_HEIGHT, WARM_AT, fillsAt, inline, lineFor, stepAt, stepStart } from './steps';
+import { LOOP_STEPS, MAP_UNZOOM_UP, MAP_ZOOM_AT, PINNED_SCREENS, TRACK_HEIGHT, WARM_AT, fillsAt, inline, lineFor, stepAt, stepStart, zoomedAt } from './steps';
 import { SEARCHING, lastReplyAt, statusFor } from './useLastReply';
 import { HIDE_IF_PINS, PIN_QUERY, SHOW_IF_PINS } from './usePinnedLoop';
 
@@ -55,6 +55,19 @@ describe('the pinned scroll', () => {
     // Ask, Check and Grow mount once the camera has moved, well before Ask.
     expect(WARM_AT).toBeGreaterThan(MAP_ZOOM_AT);
     expect((1 - WARM_AT) * LOOP_STEPS[0].weight).toBeGreaterThanOrEqual(0.5);
+  });
+
+  it('leaves MA 242 sooner on the way back up, so the camera is home before the hand-off', () => {
+    expect(zoomedAt(0, MAP_ZOOM_AT, 1, false)).toBe(true);
+    expect(zoomedAt(0, MAP_ZOOM_AT - 0.01, 1, true)).toBe(false);
+    expect(zoomedAt(2, 0, -1, true)).toBe(true);
+    // Up: home at MAP_UNZOOM_UP, and not back on MA 242 until the reader turns down again.
+    expect(zoomedAt(0, MAP_UNZOOM_UP + 0.01, -1, true)).toBe(true);
+    expect(zoomedAt(0, MAP_UNZOOM_UP - 0.01, -1, true)).toBe(false);
+    expect(zoomedAt(0, 0.9, -1, false)).toBe(false);
+    // A camera move takes 700 ms: going home starts ~0.3 screen before the zone.
+    expect(MAP_UNZOOM_UP * LOOP_STEPS[0].weight).toBeGreaterThanOrEqual(0.28);
+    expect(MAP_UNZOOM_UP).toBeLessThan(1);
   });
 
   it('lands a jump just inside its step', () => {

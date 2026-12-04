@@ -17,12 +17,13 @@
  * it: a keyboard reader moving on from the step's button keeps the step.
  *
  * It also says when Map's camera is on MA 242 (`zoomed`): once the scroll is
- * MAP_ZOOM_AT through Map, and at every later step; and when the views after
+ * MAP_ZOOM_AT through Map, and at every later step (scrolling back up, it
+ * leaves sooner, MAP_UNZOOM_UP: zoomedAt); and when the views after
  * Map should mount (`warm`): once the scroll is WARM_AT through Map, after
  * the camera's move, so their first layout never competes with it.
  */
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
-import { MAP_ZOOM_AT, PINNED_SCREENS, WARM_AT, fillsAt, stepAt, stepStart } from './steps';
+import { PINNED_SCREENS, WARM_AT, fillsAt, stepAt, stepStart, zoomedAt } from './steps';
 
 /** A jump that never arrives (the page could not scroll that far) gives up. */
 const JUMP_GIVE_UP_MS = 1600;
@@ -84,6 +85,7 @@ export function useLoopScroll(trackRef: RefObject<HTMLElement | null>, fillsRef:
     if (!track) return;
     let raf = 0;
     let top = 0;
+    let lastY = window.scrollY;
     const place = () => {
       top = track.getBoundingClientRect().top + window.scrollY;
       queue();
@@ -96,10 +98,12 @@ export function useLoopScroll(trackRef: RefObject<HTMLElement | null>, fillsRef:
       const jumping = targetRef.current;
       writeFills(fillsRef.current, jumping === null ? screens : stepStart(jumping));
       const { index, local } = stepAt(screens);
-      const zoomed = index > 0 || local >= MAP_ZOOM_AT;
-      // Once warm, always warm: a view mounted is kept.
-      const warm = told.current.warm || index > 0 || local >= WARM_AT;
       const was = told.current;
+      const dir = Math.sign(window.scrollY - lastY);
+      lastY = window.scrollY;
+      const zoomed = zoomedAt(index, local, dir, was.zoomed);
+      // Once warm, always warm: a view mounted is kept.
+      const warm = was.warm || index > 0 || local >= WARM_AT;
       if (index !== was.index || zoomed !== was.zoomed || warm !== was.warm || before !== was.before) {
         const entered = index !== was.index;
         told.current = { index, zoomed, warm, before };

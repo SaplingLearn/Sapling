@@ -74,11 +74,11 @@ export const PILE_TOPS = ['top-[76px]', 'top-[120px]', 'top-[164px]', 'top-[208p
  *  meets the list's end). Each card inside is as tall as its page's natural
  *  stop (PILE_BODY). */
 export const PILE_SLOT = 'h-[460px]';
-/** Measured at 320, 390, 640 and 1024 px (the calendar and the grades
- *  change layout at 640 and 900, the guide's title takes a third line under
- *  360): each card ends 16-20 px below its page's last row. */
+/** Measured from 320 to 1279 px (the grades change layout at 640, the
+ *  calendar's rows wrap a chip under 389, the guide's title takes a third
+ *  line under 360): each card ends 16-36 px below its page's last row. */
 export const PILE_BODY: Record<WindowId, string> = {
-  calendar: 'h-[396px] sm:h-[360px] min-[900px]:h-[300px]',
+  calendar: 'h-[292px] max-[388px]:h-[312px] sm:h-[296px]',
   study: 'h-[216px]',
   cards: 'h-[412px]',
   guide: 'h-[344px] max-[359px]:h-[372px]',
