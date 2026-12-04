@@ -143,6 +143,21 @@ ALLOWLIST: dict[tuple[str, str, str], str] = {
     ("services/graph_service.py", "ensure_user_exists", "runs_as_service"): "inserts a users row",
     ("services/graph_service.py", "aensure_user_exists", "runs_as_service"):
         "inserts a users row (#117 async twin)",
+    # Schema audit 2026-12, L5: gradescope_credentials is service-only (20261203211919).
+    # Every function refuses an id that is not the request's own session subject
+    # (credentials._own_row), which replaces the token's own-row policy.
+    ("services/gradescope/credentials.py", "_write_connection_state", "runs_as_service"):
+        "L5: sync bookkeeping on the caller's own credentials row",
+    ("services/gradescope/credentials.py", "_load_creds", "runs_as_service"):
+        "L5: the caller's own sealed Gradescope session",
+    ("services/gradescope/credentials.py", "_convert_password_row", "runs_as_service"):
+        "L5: replaces the caller's own legacy password row with its session",
+    ("services/gradescope/credentials.py", "connection_status", "runs_as_service"):
+        "L5: the caller's own connection state (no secret leaves the function)",
+    ("services/gradescope/credentials.py", "_save_creds", "runs_as_service"):
+        "L5: upsert of the caller's own credentials row",
+    ("services/gradescope/credentials.py", "delete_creds", "runs_as_service"):
+        "L5: the caller disconnects their own Gradescope account",
     ("services/gradescope/jobs.py", "stage_sync", "runs_as_service"):
         "#116 gradescope_syncs is service-only (bucket E): staged sync",
     ("services/gradescope/jobs.py", "enqueue_sync", "runs_as_service"):
