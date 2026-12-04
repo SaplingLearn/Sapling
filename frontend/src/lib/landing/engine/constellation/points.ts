@@ -203,7 +203,8 @@ export function writeSeats(stars: THREE.BufferGeometry, links: THREE.BufferGeome
   };
   const hubSeat = (s: Star): [number, number, number] | null => {
     const at = hubSeatOf(s);
-    return at ? [at.x, at.y, 1] : null;
+    // Its radius too (the slides bow round it: shaders.ts `bow`).
+    return at ? [at.x, at.y, at.r] : null;
   };
   const ring = (s: Star): [number, number, number] | null => {
     const at = seatOf(s)?.ring;

@@ -10,8 +10,16 @@
 import { lerp, mapPoint, nameAt, type Point, type SceneHandOff, type Seat, type Seats } from './handOff';
 import type { Star } from './points';
 
-/** A name's paper halo on the frame's paper (the kit draws it on the page's). */
-const PANEL_HALO = '0 0 6px var(--bg-panel), 0 0 2px var(--bg-panel)';
+/** A name's paper halo on the frame's paper (the kit draws it on the
+ *  page's), `k` of the way in. */
+const panelHalo = (k: number) => {
+  const ink = `color-mix(in oklab, var(--bg-panel) ${(k * 100).toFixed(0)}%, transparent)`;
+  return `0 0 6px ${ink}, 0 0 2px ${ink}`;
+};
+const smoothStep = (from: number, to: number, v: number) => {
+  const t = Math.min(1, Math.max(0, (v - from) / (to - from)));
+  return t * t * (3 - 2 * t);
+};
 
 /** One name's place this frame: its point on screen, how far from the point
  *  its left edge stands, how visible it is, and (handed off) the point
@@ -21,6 +29,28 @@ export interface NamePlace {
   reach: number;
   shown: number;
   carried?: Point;
+  /** Its point's slide bowing round its hub (handOff.ts bowAt). */
+  bow?: Point;
+  /** Its course's hub's disc, which it keeps off on the way. */
+  avoid?: Avoid;
+}
+
+/** A disc a name keeps off (px). */
+export interface Avoid {
+  x: number;
+  y: number;
+  r: number;
+}
+
+/** How far up or down a name (its box: centre `cx`, `cy`, half sizes `hw`,
+ *  `hh`) moves to clear `hub`'s disc: none where it is clear, and growing
+ *  smoothly as it comes over the disc's side (never a jump). */
+export function clearOf(cx: number, cy: number, hw: number, hh: number, hub: Avoid): number {
+  const dy = cy - hub.y;
+  const need = hub.r + hh - Math.abs(dy);
+  if (need <= 0) return 0;
+  const over = Math.min(1, Math.max(0, (hw + hub.r - Math.abs(cx - hub.x)) / 12));
+  return (dy < 0 ? -1 : 1) * need * over;
 }
 
 interface Name {
@@ -33,6 +63,9 @@ interface Name {
   seat?: Seat['label'];
   /** The name's scale on its seat. */
   scale: number;
+  /** Its box as laid out, unscaled (read with the seats). */
+  w: number;
+  h: number;
 }
 
 const fixed = (v: number, d = 1) => v.toFixed(d);
@@ -45,7 +78,7 @@ export function nameLayer(labels: readonly (HTMLElement | null)[], named: readon
     if (!el) return null;
     const cs = getComputedStyle(el);
     return {
-      el, hub: Boolean(star.hub), ink: cs.color, fontPx: parseFloat(cs.fontSize) || 16, scale: 1,
+      el, hub: Boolean(star.hub), ink: cs.color, fontPx: parseFloat(cs.fontSize) || 16, scale: 1, w: 0, h: 0,
       own: el.querySelector<HTMLElement>('[data-own]'), twin: el.querySelector<HTMLElement>('[data-twin]'),
     };
   });
@@ -70,18 +103,32 @@ export function nameLayer(labels: readonly (HTMLElement | null)[], named: readon
   /** Handed off: onto its seat, or fading where its point goes. */
   const placeHanded = (n: Name, p: NamePlace, hand: SceneHandOff) => {
     const seat = n.seat && { ...n.seat, ...mapPoint(n.seat, hand.seatMap) };
-    const to = nameAt(p.carried ?? p.at, p.reach, hand.fit, hand.flat, seat, n.scale * hand.seatMap.scale);
+    // At its landed size on the way (the picture's spacing shrinks, not it).
+    const size = Math.min(1, hand.seatMap.scale);
+    const to = nameAt(p.carried ?? p.at, p.reach, hand.fit, hand.flat, seat, n.scale * size);
+    if (seat && p.bow) {
+      to.x += p.bow.x;
+      to.y += p.bow.y;
+    }
+    // Off its hub's disc on the way (never at either end).
+    if (seat && p.avoid && n.w) {
+      const k = smoothStep(0, 0.12, hand.flat) * (1 - smoothStep(0.88, 1, hand.flat));
+      const cx = to.x + (to.shift / 100 + 0.5) * n.w;
+      to.y += k * clearOf(cx, to.y, (n.w * to.scale) / 2, (n.h * to.scale) / 2, p.avoid);
+    }
     // Seated, as the real name draws (its own opacity), else fading.
     const seen = seat ? (n.hub ? 1 : hand.lead) * lerp(1, seat.alpha ?? 1, hand.flat) : hand.names;
     write(n.el, 'opacity', fixed(p.shown * seen, 3));
     write(n.el, 'transform', `translate(${fixed(to.x)}px, ${fixed(to.y)}px) translate(${fixed(to.shift)}%, -50%) scale(${fixed(to.scale, 3)})`);
     // Its colour goes to the real name's as it goes onto it.
     write(n.el, 'color', seat?.color ? `color-mix(in oklab, ${seat.color} ${fixed(hand.flat * 100, 0)}%, ${n.ink})` : '');
-    // Its paper halo goes to the frame's paper with the card's, then to the
-    // real one's (a stroke under the letters, as wide as drawn).
-    const halo = seat?.halo && hand.flat > 0.5 ? seat.halo : null;
-    write(n.el, 'text-shadow', hand.flat > 0.5 && !halo ? PANEL_HALO : '');
-    write(n.el, '-webkit-text-stroke', halo ? `${fixed((halo.width * hand.seatMap.scale) / to.scale, 2)}px ${halo.color}` : '');
+    // Its paper halo comes in as it slides onto the frame's paper: the real
+    // one's (a stroke under the letters, as wide as drawn), else the
+    // frame's paper as a soft shadow; ramped, never switched on at once.
+    const paper = smoothStep(0.25, 0.75, hand.flat);
+    const halo = seat?.halo && paper > 0 ? seat.halo : null;
+    write(n.el, 'text-shadow', paper > 0 && !halo ? panelHalo(paper) : '');
+    write(n.el, '-webkit-text-stroke', halo ? `${fixed((halo.width * size * paper) / to.scale, 2)}px ${halo.color}` : '');
     write(n.el, 'paint-order', halo ? 'stroke fill' : '');
     // Drawn at its size, not scaled from its first (crisp on its seat).
     write(n.el, 'will-change', 'auto');
@@ -117,6 +164,8 @@ export function nameLayer(labels: readonly (HTMLElement | null)[], named: readon
       });
       for (const n of names) {
         if (!n?.seat) continue;
+        n.w = n.el.offsetWidth;
+        n.h = n.el.offsetHeight;
         const wide = n.twin && n.seat.face ? n.twin.offsetWidth : 0;
         n.scale = wide && n.seat.width ? n.seat.width / wide : n.seat.size / n.fontPx;
       }

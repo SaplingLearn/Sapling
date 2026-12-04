@@ -145,8 +145,8 @@ export const HUB_CLEAR = 18;
  *  its course's hub, as the hub stands at that end of the slide) at least
  *  `clear` px from the hub, `f` of the way: a bow out from the hub that
  *  peaks where the straight slide comes closest (a point whose straight
- *  slide passes over its hub goes round it, below and right, the side its
- *  name hangs on); none where the straight slide keeps clear. The shaders
+ *  slide passes near the hub's middle goes round it below and right, the
+ *  side its name hangs on); none where the straight slide keeps clear. The shaders
  *  do the same (shaders.ts `bow`). */
 export function bowAt(a: Point, b: Point, clear: number, f: number): Point {
   const dx = b.x - a.x, dy = b.y - a.y;
@@ -156,10 +156,12 @@ export function bowAt(a: Point, b: Point, clear: number, f: number): Point {
   const cx = a.x + dx * t, cy = a.y + dy * t;
   const d = Math.hypot(cx, cy);
   if (d >= clear) return { x: 0, y: 0 };
+  // Out from the hub; unless the slide passes near its middle, then below
+  // and right, whichever side it passes.
   let nx = -dy / len, ny = dx / len;
-  if (d > 2) [nx, ny] = [cx / d, cy / d];
-  else if (nx + ny < 0) [nx, ny] = [-nx, -ny];
-  const k = ((clear - d) / (4 * t * (1 - t))) * 4 * f * (1 - f);
+  if (nx + ny < 0) [nx, ny] = [-nx, -ny];
+  if (d >= clear / 2) [nx, ny] = [cx / d, cy / d];
+  const k = ((clear - (cx * nx + cy * ny)) / (4 * t * (1 - t))) * 4 * f * (1 - f);
   return { x: nx * k, y: ny * k };
 }
 

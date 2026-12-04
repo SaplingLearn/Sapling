@@ -18,6 +18,9 @@ import { lerp, mapPoint, type Point, type SceneHandOff, type SeatLink, type Seat
 export interface LineNow {
   a: Point;
   b: Point;
+  /** Each end's slide bowing round its hub (handOff.ts bowAt). */
+  bowA?: Point;
+  bowB?: Point;
   alpha: number;
   colors: [number[], number[]];
 }
@@ -60,9 +63,10 @@ export function lineLayer(container: HTMLElement, under: HTMLElement, ids: reado
     ctx.stroke();
   };
 
-  /** A real link where the real picture stands now (`k`: its scale). */
+  /** A real link where the real picture stands now (`k`: its scale; its
+   *  width and dashes at their landed size, never larger on the way). */
   const placed = (l: SeatLink, k: number, hand: SceneHandOff): SeatLink => ({
-    ...l, from: mapPoint(l.from, hand.seatMap), to: mapPoint(l.to, hand.seatMap), width: l.width * k, dash: l.dash.map((d) => d * k),
+    ...l, from: mapPoint(l.from, hand.seatMap), to: mapPoint(l.to, hand.seatMap), width: l.width * Math.min(1, k), dash: l.dash.map((d) => d * Math.min(1, k)),
   });
 
   /** A scene line on its way to its real link (or fading, with none). */
@@ -79,8 +83,8 @@ export function lineLayer(container: HTMLElement, under: HTMLElement, ids: reado
       stroke(now.a, now.b, 1, now.colors, now.alpha * hand.lines * (known ? hand.fillers : 1), []);
       return;
     }
-    const from = { x: lerp(now.a.x, real.from.x, t), y: lerp(now.a.y, real.from.y, t) };
-    const to = { x: lerp(now.b.x, real.to.x, t), y: lerp(now.b.y, real.to.y, t) };
+    const from = { x: lerp(now.a.x, real.from.x, t) + (now.bowA?.x ?? 0), y: lerp(now.a.y, real.from.y, t) + (now.bowA?.y ?? 0) };
+    const to = { x: lerp(now.b.x, real.to.x, t) + (now.bowB?.x ?? 0), y: lerp(now.b.y, real.to.y, t) + (now.bowB?.y ?? 0) };
     const colors: [number[], number[]] = [mixColor(now.colors[0], real.colors[0], t), mixColor(now.colors[1], real.colors[1], t)];
     const alpha = lerp(now.alpha, real.alpha, t) * hand.lines;
     const width = lerp(1, real.width, t);

@@ -8,7 +8,7 @@
  * nothing is drawn outside a visible frame; and the zone's CSS twins agree.
  */
 import { describe, expect, it } from 'vitest';
-import { carried, mapPoint, nameAt } from '@/lib/landing/engine/constellation/handOff';
+import { HUB_CLEAR, bowAt, carried, mapPoint, nameAt } from '@/lib/landing/engine/constellation/handOff';
 import { FRAME_RUNWAY } from '../../kit/Constellation';
 import { FRAME_QUERY, FRAME_ZONE, HANDOFF_BEATS, beatShown } from '../../kit/constellationBeats';
 import { RELEASE_MS, RISE_MS, UNSEATED, cardClock } from './handOffCard';
@@ -157,7 +157,33 @@ describe('the frame hand-off', () => {
     // reach beside it, scaled with the picture.
     expect(nameAt({ x: 200, y: 300 }, 20, fit, 0, undefined, 1)).toEqual({ x: 210, y: 300, shift: 0, scale: 1 });
     expect(nameAt({ x: 200, y: 300 }, 20, fit, 1, { x: 700, y: 500, size: 20 }, 1.25)).toEqual({ x: 700, y: 500, shift: -50, scale: 1.25 });
-    expect(nameAt({ x: 200, y: 300 }, 20, fit, 0.5, { x: 700, y: 500, size: 20 }, 1.25)).toEqual({ x: 455, y: 400, shift: -25, scale: 1.125 });
+    // On the way it drops first, beside its point, then slides in under it.
+    const mid = nameAt({ x: 200, y: 300 }, 20, fit, 0.5, { x: 700, y: 500, size: 20 }, 1.25);
+    expect((mid.y - 300) / 200).toBeGreaterThan(0.85);
+    expect((mid.x - 210) / 490).toBeLessThan(0.25);
+    expect(mid.scale).toBeCloseTo(1.125);
+    const early = nameAt({ x: 200, y: 300 }, 20, fit, 0.25, { x: 700, y: 500, size: 20 }, 1.25);
+    expect([early.x, Math.abs(early.shift)]).toEqual([210, 0]);
+  });
+
+  it('bows a slide round its hub where the straight slide would pass over it, and nowhere else', () => {
+    const clear = 14 + HUB_CLEAR;
+    // Eigenvalues: below-left of MA 242 in the act, above-right on its seat.
+    const a = { x: -28, y: 32 }, b = { x: 30, y: -45 };
+    let nearest = Infinity;
+    for (let f = 0; f <= 1.0001; f += 0.02) {
+      const off = bowAt(a, b, clear, f);
+      const p = { x: a.x + (b.x - a.x) * f + off.x, y: a.y + (b.y - a.y) * f + off.y };
+      nearest = Math.min(nearest, Math.hypot(p.x, p.y));
+    }
+    expect(nearest).toBeGreaterThan(Math.min(Math.hypot(a.x, a.y), Math.hypot(b.x, b.y), clear) - 3);
+    // Round the side its name hangs on: below and right.
+    const mid = bowAt(a, b, clear, 0.5);
+    expect(mid.x + mid.y).toBeGreaterThan(0);
+    // Still where it starts and lands; no bow for a slide that keeps clear.
+    expect(bowAt(a, b, clear, 0)).toEqual({ x: 0, y: 0 });
+    expect(bowAt(a, b, clear, 1)).toEqual({ x: 0, y: 0 });
+    expect(bowAt({ x: 80, y: 0 }, { x: 0, y: 80 }, clear, 0.5)).toEqual({ x: 0, y: 0 });
   });
 
   it('uncovers the rail as one sequence in reading order, each block once the card has passed its left edge', () => {

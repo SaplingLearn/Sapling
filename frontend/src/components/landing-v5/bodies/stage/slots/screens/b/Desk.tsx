@@ -3,30 +3,29 @@
 /**
  * The desk (screens variant b, from 1024 px): six sheets lying where
  * layout.ts puts them, each the top of one app page at the page's own size
- * under a strip with the page's name, the calendar in front. The scroll
- * deals them from a stack (useAssemble); hovering or focusing one lifts it
- * to the top.
+ * under a strip with the page's name, the calendar in front. They are dealt
+ * from a stack once, as the desk comes into view (useAssemble).
+ *
+ * Hovering or focusing a sheet lifts it in place (translate and shadow, no
+ * change of pile order, so it never covers another sheet's name); focus wins
+ * over the pointer. A keyboard's focus ring is drawn above the whole desk
+ * (RING), so no neighbour hides any of it.
  *
  * Each sheet is one picture with a name and a sentence (role img, in the
- * tab order so a keyboard can lift it too); what is inside is inert and
- * hidden. A keyboard reaching a sheet while the desk is still a stack
- * finishes the deal first (`settle`), so focus never lands on a sheet that
- * is still moving. The pages mount the first time the desk comes within a
- * screen.
+ * tab order); what is inside is inert and hidden. The pages mount the first
+ * time the desk comes within a screen.
  */
 import dynamic from 'next/dynamic';
-import { useId, useRef, useState, type RefObject } from 'react';
+import { useId, useRef, useState } from 'react';
 import { useStage } from '@/components/landing-v5/kit';
 import { cn } from '@/lib/cn';
-import { FRONT, WINDOWS, type DeskWindow, type WindowId } from './layout';
-import { SHEET, SHEET_BODY, SHEET_FRONT, SHEET_LIFTED } from './look';
+import { FRONT, WINDOWS, windowById, type DeskWindow, type WindowId } from './layout';
+import { POS, RING, RING_BOX, SHEET, SHEET_BODY, SHEET_FRONT, SHEET_LIFTED, Z } from './look';
 import { SheetHead } from './SheetHead';
 import { windowSummary } from './summaries';
 import { useAssemble } from './useAssemble';
 
 const Crop = dynamic(() => import('./crops').then((m) => m.Crop), { ssr: false, loading: () => null });
-
-const pct = (v: number) => `${(v * 100).toFixed(3)}%`;
 
 interface WindowProps {
   win: DeskWindow;
@@ -41,12 +40,7 @@ interface WindowProps {
 function Window({ win, store, mounted, lifted, onHover, onFocusWin, setRef }: WindowProps) {
   const summaryId = useId();
   return (
-    <li
-      ref={setRef}
-      data-window={win.id}
-      className="absolute"
-      style={{ left: pct(win.rect.x), top: pct(win.rect.y), width: pct(win.rect.w), height: pct(win.rect.h), zIndex: lifted ? 30 : win.z }}
-    >
+    <li ref={setRef} data-window={win.id} className={cn('absolute', POS[win.id], Z[win.id])}>
       <div
         role="img"
         tabIndex={0}
@@ -70,28 +64,35 @@ function Window({ win, store, mounted, lifted, onHover, onFocusWin, setRef }: Wi
   );
 }
 
+/** The keyboard's ring on the focused sheet's place, above every sheet. */
+function Ring({ id }: { id: WindowId }) {
+  return (
+    <li aria-hidden data-ring={id} className={cn(RING_BOX, POS[id])} style={{ rotate: `${windowById(id).rest}deg` }}>
+      <span className={RING} />
+    </li>
+  );
+}
+
 export interface DeskProps {
-  /** The pinned track the scroll is measured on. */
-  trackRef: RefObject<HTMLElement | null>;
-  /** The deal plays (a window that pins, motion allowed). */
+  /** The deal plays (motion allowed). */
   active: boolean;
   /** The thread concept's mastery. */
   store: number;
   className?: string;
 }
 
-export function Desk({ trackRef, active, store, className }: DeskProps) {
+export function Desk({ active, store, className }: DeskProps) {
   const deskRef = useRef<HTMLUListElement>(null);
   const winsRef = useRef<(HTMLElement | null)[]>([]);
   const { seen } = useStage(deskRef);
-  // The pointer's sheet wins over the focused one; either lifts.
   const [hovered, setHovered] = useState<WindowId | null>(null);
-  const [focused, setFocused] = useState<WindowId | null>(null);
-  const lifted = hovered ?? focused;
-  const settle = useAssemble(trackRef, deskRef, winsRef, active);
+  const [focused, setFocused] = useState<{ id: WindowId; ring: boolean } | null>(null);
+  const lifted = focused?.id ?? hovered;
+  const deal = useAssemble(deskRef, winsRef, active);
   const onFocusWin = (id: WindowId | null, el: HTMLElement) => {
-    if (id && el.matches(':focus-visible')) settle();
-    setFocused(id);
+    const ring = !!id && el.matches(':focus-visible');
+    if (ring) deal(true);
+    setFocused(id ? { id, ring } : null);
   };
 
   return (
@@ -110,6 +111,7 @@ export function Desk({ trackRef, active, store, className }: DeskProps) {
           }}
         />
       ))}
+      {focused?.ring && <Ring id={focused.id} />}
     </ul>
   );
 }

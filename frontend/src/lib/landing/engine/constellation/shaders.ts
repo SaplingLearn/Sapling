@@ -18,6 +18,8 @@
  * did, and each sprite is drawn as it always was.
  */
 
+import { HUB_CLEAR } from './handOff';
+
 /** How much wider than its disc a named concept's sprite is, for its ring. */
 export const RING_SPREAD = 1.9;
 
@@ -50,14 +52,32 @@ const SHARED = /* glsl */ `
   vec2 seated(vec3 seat) { return seat.xy * uSeatMap.x + uSeatMap.yz; }
   // The course turns round its hub as it goes (turn: angle, scale onto
   // the real graph's; handOff.ts carried).
+  // The slide onto the seat bows out round the hub where the straight
+  // slide would pass over it (handOff.ts bowAt): a and b from the hub.
+  vec2 bow(vec2 a, vec2 b, float clear, float f) {
+    vec2 ab = b - a;
+    float len = length(ab);
+    if (len < 1.0 || f <= 0.0 || f >= 1.0) return vec2(0.0);
+    float t = clamp(-dot(a, ab) / (len * len), 0.2, 0.8);
+    vec2 c = a + ab * t;
+    float d = length(c);
+    if (d >= clear) return vec2(0.0);
+    vec2 n = vec2(-ab.y, ab.x) / len;
+    if (n.x + n.y < 0.0) n = -n;
+    if (d >= clear * 0.5) n = c / d;
+    return n * ((clear - dot(c, n)) / (4.0 * t * (1.0 - t)) * 4.0 * f * (1.0 - f));
+  }
   vec4 handed(vec4 clip, vec3 seat, vec3 hub, vec3 hubSeat, vec2 turn) {
     vec2 px = fitted(clip);
     vec2 hubPx = fitted(projectionMatrix * modelViewMatrix * vec4(hub, 1.0));
-    float g = step(0.0, hubSeat.z) * uGroup;
+    float hasHub = step(0.0, hubSeat.z);
+    float g = hasHub * uGroup;
     float a = turn.x * g;
     vec2 d = mat2(cos(a), sin(a), -sin(a), cos(a)) * (px - hubPx) * mix(1.0, turn.y * uSeatMap.x / uFit.x, g);
     px = mix(hubPx, seated(hubSeat), g) + d;
-    px = mix(px, seated(seat), step(0.0, seat.z) * uFlat);
+    float f = step(0.0, seat.z) * uFlat;
+    vec2 off = hasHub * step(0.0, seat.z) * bow(d, seated(seat) - seated(hubSeat), hubSeat.z + ${HUB_CLEAR.toFixed(1)}, f);
+    px = mix(px, seated(seat), f) + off;
     clip.xy = vec2(px.x / uView.x * 2.0 - 1.0, 1.0 - px.y / uView.y * 2.0) * clip.w;
     return clip;
   }
@@ -104,8 +124,9 @@ export const STAR_VERTEX = /* glsl */ `
     float grown = (0.5 + 0.5 * shown) * mix(0.5, 1.0, gathered);
     float act = max(2.0, aSize * grown * spread * uPixels / depth * uFit.x);
     // Seated, its disc is the real node's, and its ring the real ring
-    // (or none, where the real graph draws none).
-    float k = uDpr * uSeatMap.x;
+    // (or none, where the real graph draws none), at their landed sizes
+    // (never larger on the way: the picture's spacing shrinks, not them).
+    float k = uDpr * min(uSeatMap.x, 1.0);
     float seatR = max(0.0, aSeat.z) * k;
     float hasRing = step(0.0, aSeatRing.x);
     float ringR = max(0.0, aSeatRing.x) * k;

@@ -66,7 +66,7 @@ export function handOffAt(h: number) {
     lead: 1,
     group: smooth(GROUP[0], GROUP[1], h),
     flat: smooth(SEAT[0], SEAT[1], h),
-    face: smooth(0.2, 0.25, h),
+    face: smooth(0.2, 0.23, h),
     lines: smooth(0, 0.03, h),
     paper: smooth(0.2, 0.9, e),
     act: 1 - smooth(CROSS[0], CROSS[1], h),

@@ -16,7 +16,7 @@ import { useId, useRef } from 'react';
 import { useStage } from '@/components/landing-v5/kit';
 import { cn } from '@/lib/cn';
 import { PILE_ORDER, windowById, type WindowId } from './layout';
-import { PILE_CARD, PILE_HEIGHT, PILE_TOPS } from './look';
+import { PILE_BODY, PILE_CARD, PILE_TOPS } from './look';
 import { SheetHead } from './SheetHead';
 import { windowSummary } from './summaries';
 
@@ -32,7 +32,7 @@ function Card({ id, index, store, mounted }: { id: WindowId; index: number; stor
           {windowSummary(id, store)}
         </span>
         <SheetHead win={win} size="pile" />
-        <div inert aria-hidden className={cn('relative overflow-hidden', PILE_HEIGHT[id])}>
+        <div inert aria-hidden className={cn('relative overflow-hidden', PILE_BODY)}>
           {mounted && <Crop id={id} store={store} />}
         </div>
       </div>

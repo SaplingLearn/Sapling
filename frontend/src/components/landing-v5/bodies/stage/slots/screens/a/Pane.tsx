@@ -17,10 +17,9 @@
  * as WAI-ARIA's tabs pattern asks. Its focus ring is drawn on a layer above
  * the pages (they are opaque and would cover an outline on the panel).
  */
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { TourPage } from '@/lib/landing/slots/screens-a/pages';
 import { cn } from '@/lib/cn';
-import { usePrefersReducedMotion } from '@/lib/usePrefersReducedMotion';
 import { LIVE_PAGES, prefetchPage } from './livePages';
 
 /** Inset 2 px forest ring above the page layers, on keyboard focus. */
@@ -61,8 +60,9 @@ export function Pane({ pages, index, id, className }: PaneProps) {
   const [under, setUnder] = useState<number | null>(null);
   if (shown !== index) {
     if (index === under) {
-      // Back to the page beneath: it is whole already.
-      setUnder(ready ? shown : null);
+      // Back to the page beneath: it is whole already, and covers the one
+      // that was showing at once.
+      setUnder(null);
       setReady(true);
     } else {
       if (ready) setUnder(shown);
@@ -72,15 +72,24 @@ export function Pane({ pages, index, id, className }: PaneProps) {
   }
   const onReady = useCallback(() => setReady(true), []);
   // The page beneath goes once the new one has faded in over it: at the end
-  // of its fade, or at once when nothing fades.
-  const reduced = usePrefersReducedMotion();
+  // of its fade (transitionend), or, when nothing fades (it became ready
+  // before its first paint, or motion is reduced), a frame later.
+  const top = useRef<HTMLDivElement>(null);
   const covered = useCallback(() => setUnder(null), []);
+  useEffect(() => {
+    if (!ready || under === null) return;
+    const f = requestAnimationFrame(() => {
+      const fading = top.current?.getAnimations?.().some((a) => a.playState === 'running');
+      if (!fading) covered();
+    });
+    return () => cancelAnimationFrame(f);
+  }, [ready, under, covered]);
   useEffect(() => {
     prefetchPage(pages[(index + 1) % pages.length].kind);
   }, [pages, index]);
 
   const page = pages[index];
-  const below = under !== null && under !== index && !(reduced && ready) ? pages[under] : null;
+  const below = under !== null && under !== index ? pages[under] : null;
   return (
     <div
       id={id}
@@ -96,6 +105,7 @@ export function Pane({ pages, index, id, className }: PaneProps) {
       )}
       <div
         key={page.href}
+        ref={top}
         className={cn(LAYER, ready ? 'opacity-100' : 'opacity-0')}
         data-ready={ready || undefined}
         onTransitionEnd={(e) => {
