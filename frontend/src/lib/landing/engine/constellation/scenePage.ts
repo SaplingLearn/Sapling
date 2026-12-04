@@ -4,7 +4,7 @@
  * carried with their course), so the page's names (./sceneNames) and the
  * named lines' own layer (./sceneLinks) follow the points the shaders draw.
  */
-import { carried, type Point, type SceneHandOff, type Seats } from './handOff';
+import { carried, mapPoint, type Point, type SceneHandOff, type Seats, type Turn } from './handOff';
 import type { ConstellationPalette } from './palette';
 import { HUBS, LINKS, STARS, linkInks, type Star } from './points';
 import type { LineNow, lineLayer } from './sceneLinks';
@@ -30,7 +30,7 @@ interface PageSideOptions {
   /** A star on screen, px, and its depth (`bob`: how much of its bob). */
   toScreen: (s: Star, bob?: number) => Screen;
   /** The scene's state this frame. */
-  now: () => { hand: SceneHandOff | null; seats: Seats | null; through: number; lines: ReturnType<typeof lineLayer> | null; pixelsPerUnit: number };
+  now: () => { hand: SceneHandOff | null; seats: Seats | null; turns: readonly Turn[]; through: number; lines: ReturnType<typeof lineLayer> | null; pixelsPerUnit: number };
 }
 
 export function pageSide({ labels, palette, namesAt, toScreen, now }: PageSideOptions) {
@@ -38,7 +38,7 @@ export function pageSide({ labels, palette, namesAt, toScreen, now }: PageSideOp
   const inks = linkInks(palette);
 
   /** Each node star's place, carried with its course when handed off. */
-  const pose = (hand: SceneHandOff | null, seats: Seats | null) => {
+  const pose = (hand: SceneHandOff | null, seats: Seats | null, turns: readonly Turn[]) => {
     const placed = new Map<number, { p: Screen; carried?: Point }>();
     for (const i of NODES) placed.set(i, { p: toScreen(STARS[i], hand ? hand.ambient : 1) });
     if (!hand) return placed;
@@ -46,8 +46,9 @@ export function pageSide({ labels, palette, namesAt, toScreen, now }: PageSideOp
       const course = STARS[i].course;
       const hub = HUBS[course];
       const hubAt = hub ? placed.get(HUB_AT[course])?.p ?? null : null;
-      const hubSeat = hub?.id ? seats?.nodes.get(hub.id) ?? null : null;
-      v.carried = carried(v.p, hand.fit, hubAt, hubSeat, hand.group);
+      const hubSeat = hub?.id ? seats?.nodes.get(hub.id) : undefined;
+      const seat = hubSeat ? mapPoint(hubSeat, hand.seatMap) : null;
+      v.carried = carried(v.p, hand.fit, hubAt, seat, hand.group, turns[course], hand.seatMap.scale);
     }
     return placed;
   };
@@ -81,8 +82,8 @@ export function pageSide({ labels, palette, namesAt, toScreen, now }: PageSideOp
 
   return {
     draw() {
-      const { hand, seats, through, lines, pixelsPerUnit } = now();
-      const placed = pose(hand, seats);
+      const { hand, seats, turns, through, lines, pixelsPerUnit } = now();
+      const placed = pose(hand, seats, turns);
       placeNames(placed, hand, through, pixelsPerUnit);
       if (lines) drawLines(placed, hand, lines);
     },

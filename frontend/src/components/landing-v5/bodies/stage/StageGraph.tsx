@@ -204,7 +204,8 @@ export function StageGraph({ view, mastery, zoomed = false, foot, shown = true, 
         )}
         <GrowCallout laneRef={lane} on={growing} change={growCallout(storeMastery)} links={links} />
       </div>
-      <div className="relative grid px-7 pb-5 pt-3 max-sm:px-[22px] max-sm:pb-4 [&>*]:[grid-area:1/1]">
+      {/* The key: uncovered by the act's card as it lands (useHandOff). */}
+      <div data-reveal-foot className="relative grid px-7 pb-5 pt-3 max-sm:px-[22px] max-sm:pb-4 [&>*]:[grid-area:1/1]">
         <MapKey on={foot === 'map'} course={view === 'semester' ? course : THREAD_COURSE_ID} colorMode={colours.mode} onColors={colours.toggle} />
         <GrowFoot on={foot === 'grow'} mastery={storeMastery} onAction={onAction} />
       </div>

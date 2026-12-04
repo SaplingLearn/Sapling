@@ -1,15 +1,17 @@
 // @vitest-environment jsdom
 /**
  * The app tour (screens, variant a): its pages are the app's own nav rows in
- * the nav's order; every crop covers the pane it is drawn in at the largest
- * pane (so no edge of a shot ever shows); the tour plays once through and
+ * the nav's order, each a live page (never a gallery screenshot), opening on
+ * the calendar; no caption claims a review schedule; the tour plays once
+ * round and
  * hands over to the visitor for good; the picker is a tab list whose tabs
  * show their page and its caption.
  */
 import { afterEach, describe, expect, it } from 'vitest';
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import { NAV_SECTIONS } from '@/lib/navFeatures';
-import { SHOT_H, SHOT_W, TOUR_PAGES, TOUR_SECTIONS, type Crop } from '@/lib/landing/slots/screens-a/pages';
+import { START_INDEX, TOUR_PAGES, TOUR_SECTIONS } from '@/lib/landing/slots/screens-a/pages';
+import { LOADERS } from './livePages';
 import { TourWindow } from './TourWindow';
 import { useTour } from './useTour';
 
@@ -30,16 +32,13 @@ describe('tour pages', () => {
     expect(TOUR_SECTIONS.flatMap((s) => s.items).map((i) => i.href)).toEqual(hrefs);
   });
 
-  // The largest panes: wide, 1240 - 200 - 8 by 680 - 16; a phone, 430 by 600.
-  const covers = (c: Crop, w: number, h: number) => (SHOT_W - c.x) * c.scale >= w && (SHOT_H - c.y) * c.scale >= h;
-
-  it('crop every shot so it covers the pane, keeping 13 px app text at 9 px or more', () => {
+  it('are each a live page, open on the calendar, and promise no review schedule', () => {
     for (const page of TOUR_PAGES) {
-      if (page.view.kind !== 'shot') continue;
-      expect(covers(page.view.wide, 1032, 664), page.href).toBe(true);
-      expect(covers(page.view.phone, 430, 600), page.href).toBe(true);
-      expect(Math.min(page.view.wide.scale, page.view.phone.scale) * 13).toBeGreaterThanOrEqual(9);
+      expect(LOADERS[page.kind], page.href).toBeTypeOf('function');
+      expect(`${page.lead} ${page.rest} ${page.alt}`, page.href).not.toMatch(/gallery|\.png|\bdue\b|before you forget|come back/i);
     }
+    expect(TOUR_PAGES[START_INDEX].kind).toBe('calendar');
+    expect(TOUR_PAGES.map((p) => p.href)).not.toContain('/social');
   });
 });
 
@@ -68,6 +67,15 @@ describe('useTour', () => {
     expect(result.current.index).toBe(0);
   });
 
+  it('opens on its start page and comes back round to it', () => {
+    const { result } = renderHook(() => useTour(3, true, 1));
+    expect(result.current.index).toBe(1);
+    act(() => result.current.next());
+    act(() => result.current.next());
+    act(() => result.current.next());
+    expect([result.current.index, result.current.playing]).toEqual([1, false]);
+  });
+
   it('never plays without autoplay (reduced motion)', () => {
     const { result } = renderHook(() => useTour(3, false));
     expect(result.current.playing).toBe(false);
@@ -87,7 +95,7 @@ describe('TourWindow', () => {
     expect(panel.getAttribute('role')).toBe('tabpanel');
     expect(panel.getAttribute('aria-label')).toBe('Library page');
     expect(screen.getByRole('img', { name: /^The library:/ })).toBeTruthy();
-    expect(screen.getByText('Everything you upload, summarised.')).toBeTruthy();
+    expect(screen.getByText('Everything you upload, read for you.')).toBeTruthy();
   });
 
   it('moves between tabs with the arrow keys, focus following the selection', async () => {
@@ -97,18 +105,20 @@ describe('TourWindow', () => {
     const lists = screen.getAllByRole('tablist');
     const rail = within(lists.find((l) => l.getAttribute('aria-orientation') === 'vertical')!);
     const chips = within(lists.find((l) => l.getAttribute('aria-orientation') === 'horizontal')!);
-    const dashboard = rail.getByRole('tab', { name: 'Dashboard' });
-    dashboard.focus();
-    fireEvent.keyDown(dashboard, { key: 'ArrowDown' });
-    const tutor = rail.getByRole('tab', { name: 'Tutor' });
-    expect(tutor.getAttribute('aria-selected')).toBe('true');
-    expect(document.activeElement).toBe(tutor);
-    fireEvent.keyDown(tutor, { key: 'End' });
-    expect(rail.getByRole('tab', { name: 'Notetaker' }).getAttribute('aria-selected')).toBe('true');
+    // It opens on the calendar, the one tab in the tab order.
+    const calendar = rail.getByRole('tab', { name: 'Calendar' });
+    expect(calendar.getAttribute('tabindex')).toBe('0');
+    calendar.focus();
+    fireEvent.keyDown(calendar, { key: 'ArrowUp' });
+    const library = rail.getByRole('tab', { name: 'Library' });
+    expect(library.getAttribute('aria-selected')).toBe('true');
+    expect(document.activeElement).toBe(library);
+    fireEvent.keyDown(library, { key: 'End' });
+    expect(rail.getByRole('tab', { name: 'Grades' }).getAttribute('aria-selected')).toBe('true');
     // The chips are the same tabs, the other way round.
-    const notetaker = chips.getByRole('tab', { name: 'Notetaker' });
-    expect(notetaker.getAttribute('tabindex')).toBe('0');
-    fireEvent.keyDown(notetaker, { key: 'ArrowRight' });
+    const grades = chips.getByRole('tab', { name: 'Grades' });
+    expect(grades.getAttribute('tabindex')).toBe('0');
+    fireEvent.keyDown(grades, { key: 'ArrowRight' });
     expect(chips.getByRole('tab', { name: 'Dashboard' }).getAttribute('aria-selected')).toBe('true');
   });
 });

@@ -11,14 +11,17 @@ import type { Point, Seat, SeatLink, Seats } from '@/lib/landing/engine/constell
 const rgb = (css: string) => (css.match(/[\d.]+/g) ?? ['0', '0', '0']).slice(0, 3).map(Number);
 const centre = (r: DOMRect, dy: number): Point => ({ x: r.left + r.width / 2, y: r.top + r.height / 2 - dy });
 
-function readLabel(g: Element, dy: number): Seat['label'] {
+/** A node's name: its box, size (its font's, as drawn), colour, opacity
+ *  and face. */
+function readLabel(g: Element, dy: number, scale: number): Seat['label'] {
   const text = g.querySelector('text');
   if (!text) return undefined;
   const cs = getComputedStyle(text);
-  if (Number(cs.opacity) <= 0.5) return undefined;
+  const alpha = Number(cs.opacity) * (Number(cs.fillOpacity) || 1);
+  if (alpha <= 0.5) return undefined;
   const t = text.getBoundingClientRect();
   const face = { family: cs.fontFamily, weight: cs.fontWeight, spacing: cs.letterSpacing };
-  return { ...centre(t, dy), size: t.height / 1.22, width: t.width, color: cs.fill, face };
+  return { ...centre(t, dy), size: (parseFloat(cs.fontSize) || 13) * scale, width: t.width, color: cs.fill, alpha, face };
 }
 
 /** The ring: the highlight's stroke, its middle's radius (an SVG box is
@@ -52,7 +55,7 @@ function readNodes(lane: Element, dy: number) {
     if (!mark || !box?.width || Number(getComputedStyle(g).opacity) < 0.5) continue;
     const scale = scaleOf(g);
     const seat: Seat = { ...centre(box, dy), r: markRadius(mark, box, scale) };
-    seat.label = readLabel(g, dy);
+    seat.label = readLabel(g, dy, scale);
     seat.ring = readRing(g, scale);
     nodes.set(g.dataset.nodeId ?? '', seat);
   }

@@ -8,10 +8,10 @@
  * nothing is drawn outside a visible frame; and the zone's CSS twins agree.
  */
 import { describe, expect, it } from 'vitest';
-import { carried, nameAt } from '@/lib/landing/engine/constellation/handOff';
+import { carried, mapPoint, nameAt } from '@/lib/landing/engine/constellation/handOff';
 import { FRAME_RUNWAY } from '../../kit/Constellation';
 import { FRAME_QUERY, FRAME_ZONE, HANDOFF_BEATS, beatShown } from '../../kit/constellationBeats';
-import { CARD_GONE, CROSS, GROUP, MOVE, SEAT, blockShown, clipAt, fitAt, handOffAt, insetOf, landingBox, scopeShown, stackedShownAt } from './handOffTimeline';
+import { CARD_GONE, CROSS, GROUP, LEFT, MOVE, SEAT, clipAt, fitAt, handOffAt, insetOf, landingBox, mapRect, railGate, railShown, scopeShown, seatMapAt, stackedShownAt } from './handOffTimeline';
 import { PIN_PULL_UP, ZONE_TRACK } from './pinnedParts';
 import { TRACK_HEIGHT } from './steps';
 import { PIN_QUERY } from './usePinnedLoop';
@@ -61,21 +61,20 @@ describe('the frame hand-off', () => {
     expect(1 - handOffAt(MOVE[1] - 0.005).e).toBeLessThan(0.001);
   });
 
-  it('stops the scene’s own motion before the picture moves, and lands the named points with the move', () => {
+  it('stops the scene’s own motion first, and seats the named points while the picture is still large', () => {
     for (const h of samples()) {
       const b = handOffAt(h);
-      // (It fades out over the move's still first stretch.)
-      if (b.e > 0.1) expect(b.ambient).toBe(0);
-      // The points slide onto their seats as the map travels, and are on
-      // them when it lands; the fillers and the names the real graph does
-      // not draw are gone well before.
-      if (b.e >= 1) expect(b.flat).toBe(1);
+      if (b.e > 0.04) expect(b.ambient).toBe(0);
+      // The concept names stay up the whole way.
+      expect(b.lead).toBe(1);
       if (b.flat > 0) expect(b.e).toBeGreaterThan(0);
-      if (b.e > 0.8) expect(b.fillers + b.names).toBe(0);
+      // Seated, the fillers and the names the real graph does not draw
+      // are gone, and the rest of the move is one shrink.
+      if (b.flat >= 1) expect([b.group, b.fillers, b.names]).toEqual([1, 0, 0]);
     }
-    expect(SEAT[1]).toBe(MOVE[1]);
-    // Each course is carried to its place before its points spread onto
-    // their seats, so no point has to cross another course's.
+    expect(handOffAt(SEAT[1]).e).toBeLessThan(0.5);
+    // Each course is carried to its place before its points finish
+    // spreading onto their seats.
     expect(GROUP[1]).toBeLessThan(SEAT[1]);
   });
 
@@ -88,27 +87,26 @@ describe('the frame hand-off', () => {
     expect(1 - CROSS[1]).toBeGreaterThan(0.2 - 1e-9);
   });
 
-  it('keeps the frame inside the card and the map inside the card, at every width that pins', () => {
-    for (const { view, frame, act, seats } of WINDOWS) {
-      const card = landingBox(frame);
+  it('keeps the card round the frame and the real picture inside the card, its left edge leading, at every width that pins', () => {
+    for (const { view, frame, seats } of WINDOWS) {
+      const card = landingBox(frame, frame.top + frame.height - 60);
       for (const h of samples()) {
-        const { e } = handOffAt(h);
-        const clip = clipAt(view, card, e);
+        const b = handOffAt(h);
+        const clip = clipAt(view, card, b.e, b.left);
         expect(inside(card, clip)).toBe(true);
-        const fit = fitAt(act, seats, frame, e);
-        const map = { left: act.left * fit.scale + fit.x, top: act.top * fit.scale + fit.y, width: act.width * fit.scale, height: act.height * fit.scale };
-        expect(inside(map, clip)).toBe(true);
+        expect(inside(mapRect(seats, seatMapAt(clip, card)), clip)).toBe(true);
+        if (h >= LEFT[1]) expect(clip.left).toBeCloseTo(card.left);
       }
       // It lands 1 px inside the frame, so the frame's own border shows,
-      // its map fitted to its seats, whole.
-      expect(clipAt(view, card, 1)).toEqual({ left: frame.left + 1, top: frame.top + 1, width: frame.width - 2, height: frame.height - 2 });
-      const end = fitAt(act, seats, frame, 1);
-      expect(inside({ left: act.left * end.scale + end.x, top: act.top * end.scale + end.y, width: act.width * end.scale, height: act.height * end.scale }, seats)).toBe(true);
-      expect(fitAt(act, seats, frame, 0)).toEqual({ scale: 1, x: 0, y: 0 });
+      // its foot on the key's top, the real picture where the graph has it.
+      const landed = clipAt(view, card, 1, 1);
+      const want = { left: frame.left + 1, top: frame.top + 1, width: frame.width - 2, height: frame.height - 61 };
+      for (const k of ['left', 'top', 'width', 'height'] as const) expect(landed[k]).toBeCloseTo(want[k], 6);
+      expect(seatMapAt(card, card)).toEqual({ scale: 1, x: 0, y: 0 });
     }
   });
 
-  it('carries each course whole to its place inside the card, never shrinking it only to grow it again', () => {
+  it('carries each course whole to its place inside the card, then only shrinks the picture', () => {
     for (const { view, frame, act, seats } of WINDOWS) {
       const card = landingBox(frame);
       for (const spread of [0.6, 0.9, 1.3]) {
@@ -125,17 +123,20 @@ describe('the frame hand-off', () => {
         let last = Infinity;
         for (const h of samples()) {
           const b = handOffAt(h);
-          const clip = clipAt(view, card, b.e);
-          const fit = fitAt(act, seats, frame, b.e, spread);
-          expect(fit.scale).toBeLessThanOrEqual(last + 1e-9);
-          last = fit.scale;
+          const clip = clipAt(view, card, b.e, b.left);
+          const map = seatMapAt(clip, card);
+          if (b.flat >= 1) expect(map.scale).toBeLessThanOrEqual(last + 1e-9);
+          last = map.scale;
+          const fit = fitAt(act, mapRect(seats, map), card, b.group, spread * map.scale);
           for (const { hub, seat } of courses) {
             for (let k = 0; k <= 6; k++) {
               const dir = k ? { x: Math.cos(k), y: Math.sin(k) } : { x: 0, y: 0 };
-              const p = carried({ x: hub.x + dir.x * reach, y: hub.y + dir.y * reach }, fit, hub, seat, b.group);
-              const on = { x: seat.x + dir.x * seatReach, y: seat.y + dir.y * seatReach };
+              const p = carried({ x: hub.x + dir.x * reach, y: hub.y + dir.y * reach }, fit, hub, mapPoint(seat, map), b.group);
+              const on = mapPoint({ x: seat.x + dir.x * seatReach, y: seat.y + dir.y * seatReach }, map);
               const at = { left: p.x + (on.x - p.x) * b.flat, top: p.y + (on.y - p.y) * b.flat, width: 0, height: 0 };
-              expect(inside(at, clip, 1)).toBe(true);
+              // Before the points are seated, a course may still reach past
+              // the card's edge, as the act draws it; seated, never.
+              if (b.flat >= 1) expect(inside(at, clip, 1)).toBe(true);
             }
           }
         }
@@ -158,15 +159,20 @@ describe('the frame hand-off', () => {
     expect(nameAt({ x: 200, y: 300 }, 20, fit, 0.5, { x: 700, y: 500, size: 20 }, 1.25)).toEqual({ x: 455, y: 400, shift: -25, scale: 1.125 });
   });
 
-  it('shows a rail block only once the moving edge has passed all of its words', () => {
-    // Words end at 300; the frame starts at 565.
-    expect(blockShown(250, 300, 565)).toBe(0);
-    expect(blockShown(300, 300, 565)).toBe(0);
-    expect(blockShown(320, 300, 565)).toBeGreaterThan(0);
-    expect(blockShown(340, 300, 565)).toBe(1);
-    // Words that end right at the frame still come in by the time it lands.
-    expect(blockShown(566, 565, 565)).toBe(1);
-    for (let left = 0; left <= 565; left += 5) expect(blockShown(left, 300, 565)).toBeGreaterThanOrEqual(blockShown(left - 5, 300, 565));
+  it('uncovers the rail as one sequence in reading order, once the card has left its column', () => {
+    // The column ends at 520; the card lands at 566.
+    const gate = railGate(520, 566);
+    expect(handOffAt(gate).left * 566).toBeGreaterThanOrEqual(528);
+    expect(handOffAt(gate - 0.004).left * 566).toBeLessThan(528);
+    expect(gate).toBeLessThan(0.3);
+    for (let i = 0; i < 11; i++) {
+      expect(railShown(gate - 0.001, gate, i)).toBe(0);
+      if (i) for (const h of samples()) expect(railShown(h, gate, i)).toBeLessThanOrEqual(railShown(h, gate, i - 1));
+      // Every block is in by the landing.
+      expect(railShown(MOVE[1], gate, i)).toBe(1);
+    }
+    // A column that reaches the frame waits for the left edge's end.
+    expect(railGate(600, 566)).toBe(LEFT[1]);
   });
 
   it('shows the scope line only near the end, and never under the moving card', () => {

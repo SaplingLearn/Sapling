@@ -11,7 +11,7 @@
  * fillers; a real link the scene has no line for comes in as the points
  * land. The real graph can then take over with nothing to see change.
  */
-import { lerp, type Point, type SceneHandOff, type SeatLink, type Seats } from './handOff';
+import { lerp, mapPoint, type Point, type SceneHandOff, type SeatLink, type Seats } from './handOff';
 
 /** One named line this frame: its ends (carried, before the slide onto
  *  the seats), its opacity and end colours as the scene draws it. */
@@ -60,9 +60,14 @@ export function lineLayer(container: HTMLElement, under: HTMLElement, ids: reado
     ctx.stroke();
   };
 
+  /** A real link where the real picture stands now (`k`: its scale). */
+  const placed = (l: SeatLink, k: number, hand: SceneHandOff): SeatLink => ({
+    ...l, from: mapPoint(l.from, hand.seatMap), to: mapPoint(l.to, hand.seatMap), width: l.width * k, dash: l.dash.map((d) => d * k),
+  });
+
   /** A scene line on its way to its real link (or fading, with none). */
   const drawPair = (p: Pair, now: LineNow | undefined, hand: SceneHandOff) => {
-    const { real } = p;
+    const real = p.real && placed(p.real, hand.seatMap.scale, hand);
     const t = hand.flat;
     if (!now && real) {
       // A real link the scene has no line for: comes in as the points land.

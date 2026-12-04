@@ -10,7 +10,9 @@
  * onto its own seat in the frame's real graph (aSeat, by uFlat), its disc
  * taking the real node's size and, where the real graph rings it, the real
  * ring (aSeatRing); points without a seat (the unnamed fillers) fade with
- * uFiller. The named lines leave the scene for the hand-off's own layer
+ * uFiller. Seats are the real graph's as drawn once landed; uSeatMap
+ * (scale, offset) sets them where that picture stands now, at the card's
+ * size. The named lines leave the scene for the hand-off's own layer
  * (uLines: scene.ts links). With the hand-off at rest (uFit 1,0,0; uGroup,
  * uFlat, uLines 0; uFiller 1; uBob 1) every vertex lands where it always
  * did, and each sprite is drawn as it always was.
@@ -28,6 +30,7 @@ const SHARED = /* glsl */ `
   uniform float uFlat;
   uniform float uGroup;
   uniform float uFiller;
+  uniform vec3 uSeatMap;
   float ease(float t) { return t * t * (3.0 - 2.0 * t); }
   float ramp(float value, float offset, float span) { return ease(clamp((value - offset) / span, 0.0, 1.0)); }
   // From a stranger's place to its place in the course, with a slow bob.
@@ -43,12 +46,18 @@ const SHARED = /* glsl */ `
   }
   // The hand-off, in the window's pixels: the picture's fit, the course
   // carried onto its hub's seat, then the slide onto the point's own seat
-  // (z < 0: no seat).
-  vec4 handed(vec4 clip, vec3 seat, vec3 hub, vec3 hubSeat) {
+  // (z < 0: no seat), seats where the real picture stands now.
+  vec2 seated(vec3 seat) { return seat.xy * uSeatMap.x + uSeatMap.yz; }
+  // The course turns round its hub as it goes (turn: angle, scale onto
+  // the real graph's; handOff.ts carried).
+  vec4 handed(vec4 clip, vec3 seat, vec3 hub, vec3 hubSeat, vec2 turn) {
     vec2 px = fitted(clip);
     vec2 hubPx = fitted(projectionMatrix * modelViewMatrix * vec4(hub, 1.0));
-    px += (hubSeat.xy - hubPx) * step(0.0, hubSeat.z) * uGroup;
-    px = mix(px, seat.xy, step(0.0, seat.z) * uFlat);
+    float g = step(0.0, hubSeat.z) * uGroup;
+    float a = turn.x * g;
+    vec2 d = mat2(cos(a), sin(a), -sin(a), cos(a)) * (px - hubPx) * mix(1.0, turn.y * uSeatMap.x / uFit.x, g);
+    px = mix(hubPx, seated(hubSeat), g) + d;
+    px = mix(px, seated(seat), step(0.0, seat.z) * uFlat);
     clip.xy = vec2(px.x / uView.x * 2.0 - 1.0, 1.0 - px.y / uView.y * 2.0) * clip.w;
     return clip;
   }
@@ -65,6 +74,7 @@ export const STAR_VERTEX = /* glsl */ `
   attribute vec3 aHub;
   attribute vec3 aHubSeat;
   attribute vec3 aSeatRing;
+  attribute vec2 aTurn;
   attribute float aFiller;
   uniform float uAppear;
   uniform float uColor;
@@ -80,7 +90,7 @@ export const STAR_VERTEX = /* glsl */ `
   ${SHARED}
   void main() {
     vec4 mv = modelViewMatrix * vec4(placed(aFrom, position, aSeed), 1.0);
-    gl_Position = handed(projectionMatrix * mv, aSeat, aHub, aHubSeat);
+    gl_Position = handed(projectionMatrix * mv, aSeat, aHub, aHubSeat, aTurn);
     float depth = -mv.z;
     float shown = ramp(uAppear, aSeed * 0.6, 0.4);
     float gathered = ramp(uGather, aSeed * 0.35, 0.65);
@@ -95,10 +105,11 @@ export const STAR_VERTEX = /* glsl */ `
     float act = max(2.0, aSize * grown * spread * uPixels / depth * uFit.x);
     // Seated, its disc is the real node's, and its ring the real ring
     // (or none, where the real graph draws none).
-    float seatR = max(0.0, aSeat.z) * uDpr;
+    float k = uDpr * uSeatMap.x;
+    float seatR = max(0.0, aSeat.z) * k;
     float hasRing = step(0.0, aSeatRing.x);
-    float ringR = max(0.0, aSeatRing.x) * uDpr;
-    float ringHalf = max(0.0, aSeatRing.y) * uDpr;
+    float ringR = max(0.0, aSeatRing.x) * k;
+    float ringHalf = max(0.0, aSeatRing.y) * k;
     float seatSprite = max(2.0 * seatR * spread, hasRing * 2.0 * (ringR + ringHalf + 2.0 * uDpr));
     vSprite = max(2.0, mix(act, seatSprite, seated));
     gl_PointSize = vSprite;
@@ -142,6 +153,7 @@ export const LINK_VERTEX = /* glsl */ `
   attribute vec3 aSeat;
   attribute vec3 aHub;
   attribute vec3 aHubSeat;
+  attribute vec2 aTurn;
   attribute float aFiller;
   uniform float uLinks;
   uniform float uLines;
@@ -152,7 +164,7 @@ export const LINK_VERTEX = /* glsl */ `
   ${SHARED}
   void main() {
     vec4 mv = modelViewMatrix * vec4(placed(aFrom, position, aSeed), 1.0);
-    gl_Position = handed(projectionMatrix * mv, aSeat, aHub, aHubSeat);
+    gl_Position = handed(projectionMatrix * mv, aSeat, aHub, aHubSeat, aTurn);
     float coloured = ramp(uColor, aWave * 0.55, 0.45);
     vColor = mix(uNeutral, aColor, coloured * 0.8);
     // A filler's line goes with the fillers; a named line, to the

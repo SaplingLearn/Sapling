@@ -13,6 +13,7 @@ import { useEffect } from 'react';
 import { ChatPanel, type ChatMsg } from '@/components/chat/ChatPanel';
 import { TutorModeRow } from '@/components/screens/learn/TutorModeRow';
 import { THREAD_SESSIONS, THREAD_TOPIC } from '@/lib/landing/threadSessions';
+import { cn } from '@/lib/cn';
 
 const still = () => {};
 const RECORDED = 'A recorded session, replayed';
@@ -24,6 +25,15 @@ const MESSAGES: ChatMsg[] = SESSION.turns.map((t, i) => ({ id: `tour-turn-${i}`,
  *  inline maths never broken in the middle of an expression. */
 const READABLE =
   '[&_[role=log]_p]:text-pretty [&_.katex]:whitespace-nowrap max-sm:[&_[role=log]]:px-3 max-sm:[&_[role=log]>div]:max-w-full max-sm:[&_[role=log]>div.self-end]:max-w-[90%]';
+/** Where the pane is narrow (a phone; a window under 1200 px wide, whose
+ *  bubbles wrap to more lines) the log would open on its first bubble cut by
+ *  the top edge: there it opens on the tutor's second question instead, a
+ *  whole bubble. The talk sits on the composer, as a chat's does. */
+const WHOLE_BUBBLES = cn(
+  '[&_[role=log]>:first-child]:mt-auto',
+  'max-sm:[&_[role=log]>:nth-child(-n+2)]:hidden max-sm:[&_[role=log]>:nth-child(3)]:mt-auto',
+  '[@media(max-width:1199px)]:[&_[role=log]>:nth-child(-n+2)]:hidden [@media(max-width:1199px)]:[&_[role=log]>:nth-child(3)]:mt-auto',
+);
 
 function Header() {
   return (
@@ -42,7 +52,7 @@ function Header() {
 export function TutorPage({ onReady }: { onReady: () => void }) {
   useEffect(() => onReady(), [onReady]);
   return (
-    <div inert aria-hidden className={`flex h-full flex-col bg-bg ${READABLE}`}>
+    <div inert aria-hidden className={cn('flex h-full flex-col bg-bg', READABLE, WHOLE_BUBBLES)}>
       <ChatPanel messages={MESSAGES} onSend={still} disabled placeholder={RECORDED} header={<Header />} />
     </div>
   );

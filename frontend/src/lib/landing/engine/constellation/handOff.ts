@@ -34,7 +34,7 @@ export interface Seat {
   x: number;
   y: number;
   r: number;
-  label?: { x: number; y: number; size: number; width?: number; color?: string; face?: Face };
+  label?: { x: number; y: number; size: number; width?: number; color?: string; alpha?: number; face?: Face };
   ring?: { r: number; half: number; alpha: number };
 }
 
@@ -67,6 +67,14 @@ export interface Fit {
 
 export const NO_FIT: Fit = { scale: 1, x: 0, y: 0 };
 
+/** A course's turn (radians) and scale onto the real graph (./seatFit). */
+export interface Turn {
+  angle: number;
+  scale: number;
+}
+
+export const NO_TURN: Turn = { angle: 0, scale: 1 };
+
 /** One frame of the hand-off, as the scene draws it. */
 export interface SceneHandOff {
   /** How much of the scene's own motion is left (slow turn, lean, bob,
@@ -75,6 +83,10 @@ export interface SceneHandOff {
   /** Nothing is drawn outside it. */
   clip: Rect;
   fit: Fit;
+  /** Where the real graph's picture stands now: its seats (where it draws
+   *  each node, name and link once the card has landed) scaled and moved by
+   *  this, sizes too, so it is the real graph drawn at the card's size. */
+  seatMap: Fit;
   /** How far each course has moved, as one piece, to where the real graph
    *  draws it (its hub onto the hub's seat), 0..1. */
   group: number;
@@ -84,8 +96,7 @@ export interface SceneHandOff {
   fillers: number;
   /** How visible the names the real graph does not draw are, 0..1. */
   names: number;
-  /** How visible the concept names the real graph draws are (they leave
-   *  while the courses rearrange, and come back on their seats), 0..1. */
+  /** How visible the concept names the real graph draws are, 0..1. */
   lead: number;
   /** How far the names have taken the real graph's face, 0..1. */
   face: number;
@@ -98,14 +109,23 @@ export interface SceneHandOff {
 
 export const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 
-/** A point of the act's picture (window px) fitted, then moved with its
- *  course (`hub`: where the fit puts its course's hub; `hubSeat`: where
- *  the real graph draws it) by `group`. */
-export function carried(p: Point, fit: Fit, hub: Point | null, hubSeat: Point | null, group: number): Point {
+/** `p` (a seat, px) where `map` puts it. */
+export const mapPoint = (p: Point, map: Fit): Point => ({ x: p.x * map.scale + map.x, y: p.y * map.scale + map.y });
+
+/** A point of the act's picture (window px) fitted, then carried with its
+ *  course by `group`: round its hub (`hub`, the act's) by the course's
+ *  `turn`, to the real graph's scale (`seatScale`: the real picture's
+ *  scale now), and with the hub onto its seat (`hubSeat`, where the real
+ *  picture has it now). The shaders do the same (shaders.ts `handed`). */
+export function carried(p: Point, fit: Fit, hub: Point | null, hubSeat: Point | null, group: number, turn = NO_TURN, seatScale = 1): Point {
   const x = p.x * fit.scale + fit.x;
   const y = p.y * fit.scale + fit.y;
   if (!hub || !hubSeat) return { x, y };
-  return { x: x + (hubSeat.x - (hub.x * fit.scale + fit.x)) * group, y: y + (hubSeat.y - (hub.y * fit.scale + fit.y)) * group };
+  const hx = hub.x * fit.scale + fit.x, hy = hub.y * fit.scale + fit.y;
+  const a = turn.angle * group;
+  const k = lerp(1, (turn.scale * seatScale) / fit.scale, group);
+  const dx = (x - hx) * k, dy = (y - hy) * k;
+  return { x: lerp(hx, hubSeat.x, group) + dx * Math.cos(a) - dy * Math.sin(a), y: lerp(hy, hubSeat.y, group) + dx * Math.sin(a) + dy * Math.cos(a) };
 }
 
 /** Where one name stands: beside its point (its left edge `reach` past

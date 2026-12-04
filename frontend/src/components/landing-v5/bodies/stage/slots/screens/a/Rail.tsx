@@ -10,6 +10,9 @@
  * show the pages. The real SideNav is not mounted here: its rows are links
  * into a signed-in app.
  *
+ * The account block names no one: the page's student is a sample, and a
+ * name there would read as a real person's.
+ *
  * The rail's fill is the brand's forest, a step darker than the app's
  * rail (--sidenav-bg is 4.23:1 under white, short of AA; the forest is
  * 7.4:1, and 5:1 under the selected row's fill).
@@ -73,10 +76,10 @@ export function Rail({ pages, sections, index, tabId, panelId, onPick, onTakeOve
         ))}
       </div>
       <div aria-hidden className="mt-1 flex shrink-0 items-center gap-2.5 border-t border-white/15 px-3 pb-1 pt-3">
-        <Avatar name="Maya Ellis" size={30} />
+        <Avatar name="Sample student" size={30} />
         <span className="min-w-0 flex-1">
-          <span className="block truncate font-sans text-md font-semibold">Maya Ellis</span>
-          <span className="block font-sans text-xs text-white/80">Account</span>
+          <span className="block truncate font-sans text-md font-semibold">Sample student</span>
+          <span className="block font-sans text-xs text-white/80">Fall 2026</span>
         </span>
       </div>
     </div>

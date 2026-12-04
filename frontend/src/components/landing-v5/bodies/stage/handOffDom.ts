@@ -1,12 +1,12 @@
 /**
  * The frame hand-off's DOM side (useHandOff): a writer that touches a style
- * only when its value changes, the rail's blocks and the scope line
- * revealed by the card's moving edge, the semester graph's lane, and the
+ * only when its value changes, what the card uncovers (the rail, the scope
+ * line, the graph's key), the semester graph's lane, and the
  * keyboard-only jump past the zone. Measuring happens on mount and resize,
  * never per frame.
  */
 import type { Rect } from '@/lib/landing/engine/constellation/handOff';
-import { blockShown, scopeShown } from './handOffTimeline';
+import { footShown, railShown, scopeShown } from './handOffTimeline';
 
 type Prop = 'opacity' | 'zIndex' | 'pointerEvents' | 'clipPath' | 'backgroundColor' | 'translate';
 
@@ -23,12 +23,6 @@ export function styleWriter() {
 }
 export type Write = ReturnType<typeof styleWriter>;
 
-/** A rail block (`data-reveal`): where its words end on the right. */
-interface Block {
-  el: HTMLElement;
-  right: number;
-}
-
 /** The right edge of what `el` draws: its words, else its box. */
 function rightOf(el: HTMLElement): number {
   const range = document.createRange();
@@ -37,27 +31,40 @@ function rightOf(el: HTMLElement): number {
   return words.width ? words.right : el.getBoundingClientRect().right;
 }
 
-/** The rail's blocks and the scope line, measured (pinned window px; `dy`:
- *  how far the stage's screen is from its pinned place). */
-export function measureReveal(screen: HTMLElement, dy: number) {
-  const blocks: Block[] = [...screen.querySelectorAll<HTMLElement>('[data-reveal]')].map((el) => ({ el, right: rightOf(el) }));
+/** What the card uncovers, measured (pinned window px; `dy`: how far the
+ *  stage's screen is from its pinned place): the rail's blocks in reading
+ *  order (`data-reveal` is each one's rank: label, heading, chip, steps,
+ *  step lines; the page's order within a rank) and the column's right edge;
+ *  the scope line; the semester graph's key (`data-reveal-foot`, under its
+ *  lane): its top, where the card lands, and its words' top. */
+export function measureReveal(screen: HTMLElement, frame: HTMLElement, dy: number) {
+  const found = [...screen.querySelectorAll<HTMLElement>('[data-reveal]')];
+  const rank = (el: HTMLElement) => Number(el.dataset.reveal) || 9;
+  const blocks = found.map((el, i) => ({ el, i })).sort((a, b) => rank(a.el) - rank(b.el) || a.i - b.i).map(({ el }) => el);
+  const right = Math.max(0, ...blocks.map(rightOf));
   const scopeEl = screen.querySelector<HTMLElement>('[data-reveal-scope]');
   const scope = scopeEl ? { el: scopeEl, top: scopeEl.getBoundingClientRect().top - dy } : null;
-  return { blocks, scope };
+  const footEl = laneOf(frame).lane?.parentElement?.querySelector<HTMLElement>('[data-reveal-foot]');
+  const words = footEl?.firstElementChild ?? footEl;
+  const foot = footEl && words ? { el: footEl, top: footEl.getBoundingClientRect().top - dy, words: words.getBoundingClientRect().top - dy } : null;
+  return { blocks, right, gate: 1, scope, foot };
 }
 export type Reveal = ReturnType<typeof measureReveal>;
 
-/** The rail's blocks and the scope line at this moment of the move (`clip`
- *  the card, `frame` the frame), or (null) as the page draws them. */
-export function writeReveal(set: Write, reveal: Reveal, at: { clip: Rect; frame: Rect; e: number } | null) {
-  for (const { el, right } of reveal.blocks) {
-    const shown = at ? blockShown(at.clip.left, right, at.frame.left) : 1;
-    set(el, 'opacity', shown >= 1 ? '' : shown.toFixed(3));
-    set(el, 'translate', shown >= 1 ? '' : `0 ${((1 - shown) * 8).toFixed(1)}px`);
-  }
-  if (!reveal.scope) return;
-  const shown = at ? scopeShown(at.e, at.clip.top + at.clip.height, reveal.scope.top) : 1;
-  set(reveal.scope.el, 'opacity', shown >= 1 ? '' : shown.toFixed(3));
+const fade = (set: Write, el: HTMLElement, shown: number, rise = false) => {
+  set(el, 'opacity', shown >= 1 ? '' : shown.toFixed(3));
+  if (rise) set(el, 'translate', shown >= 1 ? '' : `0 ${((1 - shown) * 8).toFixed(1)}px`);
+};
+
+/** What the card uncovers at this moment of the move (`h`, `e`, the card
+ *  `clip`), or (null) as the page draws it: the rail's blocks in sequence,
+ *  each rising 8 px, once the card's edge has passed the column; the scope
+ *  line and the graph's key once the card's foot is above them. */
+export function writeReveal(set: Write, reveal: Reveal, at: { h: number; e: number; clip: Rect } | null) {
+  reveal.blocks.forEach((el, i) => fade(set, el, at ? railShown(at.h, reveal.gate, i) : 1, true));
+  const bottom = at ? at.clip.top + at.clip.height : 0;
+  if (reveal.scope) fade(set, reveal.scope.el, at ? scopeShown(at.e, bottom, reveal.scope.top) : 1);
+  if (reveal.foot) fade(set, reveal.foot.el, at ? footShown(at.h, bottom, reveal.foot.words) : 1);
 }
 
 /** The semester graph's lane in the frame, and whether its camera is at

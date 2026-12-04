@@ -84,8 +84,8 @@ const PAGES: Record<string, PageCopy> = {
     // gradebook's own (components/Gradebook/GradePredictorPanel).
     kind: 'grades',
     lead: 'Your grade, by your syllabus’s weights.',
-    rest: 'Try a score on Exam 2 and see where the course lands.',
-    alt: 'MA 242’s grade page: the grade so far, a bar splitting it by the syllabus’s weights, and the grade predictor with 44 of 50 tried on Exam 2.',
+    rest: 'And what the rest of the term needs for the next letter.',
+    alt: 'MA 242’s grade page: a B so far, a bar splitting the grade by the syllabus’s weights, and what the rest of the term needs for a B+; wide, the grade predictor with 44 of 50 tried on Exam 2.',
   },
 };
 

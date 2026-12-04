@@ -8,7 +8,8 @@
  * thread store has it (a quiz submitted above recolours it here too), over
  * the dashboard's key: the concept count and the tier key (kit
  * graphFrameParts, the dashboard stage's). A picture: nothing in it is
- * pressed. On a phone the labels are held at 12 px.
+ * pressed. On a phone the labels are held at 12 px, and on a touch screen
+ * the zoom buttons (a mouse's) are not drawn, as the kit's graph frame does.
  */
 import { useEffect, useMemo, useState } from 'react';
 import { useGraphSize } from '@/components/graph/useGraphSize';
@@ -54,7 +55,7 @@ export function DashboardPage({ onReady }: { onReady: () => void }) {
   const phone = Boolean(size && size.w < PHONE);
   return (
     <div inert aria-hidden className="flex h-full flex-col bg-bg">
-      <div ref={laneRef} className="relative mx-8 mt-6 min-h-0 flex-1 max-sm:mx-3 max-sm:mt-3">
+      <div ref={laneRef} className="relative mx-8 mt-6 min-h-0 flex-1 max-sm:mx-3 max-sm:mt-3 [@media(pointer:coarse)]:[&_[data-testid=graph-zoom-controls]]:hidden">
         {size && loaded && LoadedGraph && (
           <LoadedGraph
             legible bare tooltip={false} nodes={nodes} edges={SAMPLE_GRAPH.edges} width={size.w} height={size.h}

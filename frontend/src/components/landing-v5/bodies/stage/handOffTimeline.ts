@@ -26,39 +26,48 @@ export const smooth = (from: number, to: number, v: number) => {
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 
 /** The stretches of the zone (0..1 of `h`). MOVE: the card from the window
- *  to the frame; GROUP: each course carried, as one piece, to where the
- *  real graph draws it; SEAT: each named point onto its own seat; CROSS:
- *  the card fading off the real graph. */
+ *  to the frame (its top, right and bottom edges); LEFT: its left edge,
+ *  which leads, so the rail's column is clear early; GROUP: each course
+ *  carried, as one piece, to where the real graph's picture stands; SEAT:
+ *  each named point onto its own seat, both while the picture is still
+ *  large, so the rest of the move is one shrink; CROSS: the card fading off
+ *  the real graph. */
 export const MOVE = [0.02, 0.58] as const;
-export const GROUP = [0.06, 0.44] as const;
-export const SEAT = [0.2, 0.58] as const;
+export const LEFT = [0.02, 0.3] as const;
+export const GROUP = [0.02, 0.2] as const;
+export const SEAT = [0.08, 0.28] as const;
 export const CROSS = [0.64, 0.8] as const;
+/** The card's foot rising from the frame's foot to the graph's key's top,
+ *  once the card is all but on the frame (the key then comes in). */
+export const FOOT = [0.52, 0.6] as const;
 
 /** One moment of the hand-off: `e` the move (the clip from the window to
- *  the frame, the picture's fit, the corners); `ambient` the scene's own
- *  motion left; `parts` the act's ticks and captions' foot; `fillers` the
- *  unnamed points and their lines; `names` the names the real graph does
- *  not draw; `lead` the concept names it does (they leave while the
- *  courses rearrange, so no name ever crosses another, and come back on
- *  their seats); `group` the courses carried; `flat` the named points on
- *  their seats; `face` the names in the real face; `lines` the named lines
- *  drawn as the real links are; `paper` the card's colour, the page's to
- *  the frame's; `act` the card itself (the real graph is under it). Every
- *  move is a smoothstep: still where it starts and lands, at most 1.5x its
- *  mean speed. */
+ *  the frame, the corners), `left` its left edge's, `foot` its foot's
+ *  onto the key's top; `ambient` the
+ *  scene's own motion left; `parts` the act's ticks and captions' foot;
+ *  `fillers` the unnamed points and their lines; `names` the names the real
+ *  graph does not draw; `lead` the concept names it does (up the whole
+ *  way); `group` the courses carried; `flat` the named points on their
+ *  seats; `face` the names in the real face; `lines` the named lines drawn
+ *  as the real links are; `paper` the card's colour, the page's to the
+ *  frame's; `act` the card itself (the real graph is under it). Every move
+ *  is a smoothstep: still where it starts and lands, at most 1.5x its mean
+ *  speed. */
 export function handOffAt(h: number) {
   const e = smooth(MOVE[0], MOVE[1], h);
   return {
     e,
-    ambient: 1 - smooth(0, 0.12, h),
-    parts: 1 - smooth(0, 0.1, h),
-    fillers: 1 - smooth(0.04, 0.32, h),
-    names: 1 - smooth(0.04, 0.2, h),
-    lead: 1 - smooth(0.1, 0.18, h) + smooth(0.48, 0.58, h),
+    left: smooth(LEFT[0], LEFT[1], h),
+    foot: smooth(FOOT[0], FOOT[1], h),
+    ambient: 1 - smooth(0, 0.08, h),
+    parts: 1 - smooth(0, 0.08, h),
+    fillers: 1 - smooth(0.02, 0.18, h),
+    names: 1 - smooth(0.02, 0.12, h),
+    lead: 1,
     group: smooth(GROUP[0], GROUP[1], h),
     flat: smooth(SEAT[0], SEAT[1], h),
-    face: smooth(0.26, 0.34, h),
-    lines: smooth(0, 0.04, h),
+    face: smooth(0.2, 0.25, h),
+    lines: smooth(0, 0.03, h),
     paper: smooth(0.2, 0.9, e),
     act: 1 - smooth(CROSS[0], CROSS[1], h),
   };
@@ -66,35 +75,60 @@ export function handOffAt(h: number) {
 export type HandOffBeat = ReturnType<typeof handOffAt>;
 
 /** The card on its frame: 1 px inside the frame's edge, so the frame's own
- *  border is the card's as it lands, and its corners the frame's. */
-export const landingBox = (frame: Rect, border = 1): Rect => ({
+ *  border is the card's as it lands, and its corners the frame's; its foot
+ *  at `foot` (the graph's key's top), so the key is uncovered as it lands. */
+export const landingBox = (frame: Rect, foot?: number, border = 1): Rect => ({
   left: frame.left + border,
   top: frame.top + border,
   width: frame.width - 2 * border,
-  height: frame.height - 2 * border,
+  height: (foot ?? frame.top + frame.height - border) - frame.top - border,
 });
 
-/** How visible a rail block is (and how far it has risen, 0..1): only once
- *  the card's left edge has passed its right edge (`right`), so no word is
- *  ever cut by the moving edge; in over the next `span` px of the edge's
- *  travel, held clear of the frame (`frameLeft`). */
-export function blockShown(clipLeft: number, right: number, frameLeft: number): number {
-  const span = Math.max(1, Math.min(40, frameLeft + 1 - right));
-  return smooth(right, right + span, clipLeft);
+/** The rail's blocks come in as one sequence, in reading order (`i`: a
+ *  block's place in it), from `gate`, the moment the card's left edge has
+ *  passed the rail's column; each over RAIL_SPAN, RAIL_STEP after the last. */
+export const RAIL_STEP = 0.022;
+export const RAIL_SPAN = 0.08;
+export const railShown = (h: number, gate: number, i: number) => smooth(gate + i * RAIL_STEP, gate + i * RAIL_STEP + RAIL_SPAN, h);
+
+/** The first `h` at which the card's left edge (landing at `landLeft`) is
+ *  `clear` px past `right`, the rail column's right edge (else LEFT's end). */
+export function railGate(right: number, landLeft: number, clear = 8): number {
+  for (let h = LEFT[0]; h < LEFT[1]; h += 0.002) if (smooth(LEFT[0], LEFT[1], h) * landLeft >= right + clear) return h;
+  return LEFT[1];
 }
 
-/** The scope line under the frame: once the card has nearly landed and its
- *  foot is above the line (`clipBottom` ≤ the line's top). */
+/** What stands under the card's foot (the scope line, the graph's key):
+ *  once the card has nearly landed and its foot is above it
+ *  (`clipBottom` ≤ its `top`). */
 export const scopeShown = (e: number, clipBottom: number, top: number) => (clipBottom <= top ? smooth(0.9, 1, e) : 0);
 
-/** The clip `e` of the way from the window (`view`) to the frame. */
-export function clipAt(view: { width: number; height: number }, frame: Rect, e: number): Rect {
+/** The graph's key, once the card's foot has risen past its words' `top`. */
+export const footShown = (h: number, clipBottom: number, top: number) => (clipBottom <= top ? smooth(0.6, 0.66, h) : 0);
+
+/** The card `clip` with its foot `foot` of the way up to `bottom`. */
+export const footed = (clip: Rect, bottom: number, foot: number): Rect => ({ ...clip, height: lerp(clip.top + clip.height, bottom, foot) - clip.top });
+
+/** Where the real graph's picture stands while the card is `clip`: its
+ *  landed picture (in `land`) scaled to fit the clip, and centred in it. */
+export function seatMapAt(clip: Rect, land: Rect): Fit {
+  const scale = Math.min(clip.width / land.width, clip.height / land.height);
   return {
-    left: lerp(0, frame.left, e),
-    top: lerp(0, frame.top, e),
-    width: lerp(view.width, frame.width, e),
-    height: lerp(view.height, frame.height, e),
+    scale,
+    x: clip.left + clip.width / 2 - (land.left + land.width / 2) * scale,
+    y: clip.top + clip.height / 2 - (land.top + land.height / 2) * scale,
   };
+}
+
+/** `r` where `map` puts it. */
+export const mapRect = (r: Rect, map: Fit): Rect => ({ left: r.left * map.scale + map.x, top: r.top * map.scale + map.y, width: r.width * map.scale, height: r.height * map.scale });
+
+/** The clip `e` of the way from the window (`view`) to the frame, its left
+ *  edge `left` of the way. */
+export function clipAt(view: { width: number; height: number }, frame: Rect, e: number, left = e): Rect {
+  const l = lerp(0, frame.left, left);
+  const r = lerp(view.width, frame.left + frame.width, e);
+  return { left: l, top: lerp(0, frame.top, e), width: r - l, height: lerp(view.height, frame.height, e) };
 }
 
 /** The clip as the act's screen's clip-path, its corners `radius`. */
@@ -105,7 +139,8 @@ export function insetOf(clip: Rect, view: { width: number; height: number }, rad
 
 /** The picture's fit `e` of the way: its map (`act`, the box of the points
  *  the real graph seats) scaled, uniformly, and centred on the box of their
- *  seats (`seats`; without them, the frame's middle). The scale is the one
+ *  seats (`seats`, where the real picture stands; without them, the
+ *  frame's middle). The scale is the one
  *  that fits the map in the seats' box, or, when the courses will be
  *  carried apart to their own places (`spread`: how much larger the real
  *  graph draws a course than the act does), as near that as it can be

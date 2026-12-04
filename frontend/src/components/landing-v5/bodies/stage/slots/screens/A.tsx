@@ -3,9 +3,8 @@
 /**
  * App screens, variant a: "One window". The app's pages shown as pictures,
  * in one window whose sidebar is the picker (a/TourWindow): the app's own
- * nav list, eight of its pages (real screenshots cropped to the page, the
- * calendar live on fixture data), one at a time, playing through once while
- * in view. One label, one statement, one sentence above it; under it, one
+ * nav list, six of its pages (each the app's own component on the sample
+ * semester), one at a time, playing round once while in view. One label, one statement, one sentence above it; under it, one
  * line on what the page does for the student.
  */
 import { LandingSection } from '../../../../kit';
@@ -18,7 +17,7 @@ export function Variant(_props: SlotProps) {
       id="app-tour"
       label="The whole app"
       statement="One app for the whole semester."
-      sentence="The tutor sits in one sidebar with your library, calendar, notes and grades."
+      sentence="Your tutor, library, calendar and grades, one click apart."
       layout="text"
       testid="landing-screens-a"
     >

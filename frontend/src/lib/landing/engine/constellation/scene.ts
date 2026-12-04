@@ -18,10 +18,11 @@
  */
 import * as THREE from 'three';
 import { IS_TEST_MODE } from '@/lib/testMode';
-import { NO_FIT, boxOf, type Rect, type SceneHandOff, type Seats } from './handOff';
+import { NO_FIT, boxOf, type Rect, type SceneHandOff, type Seats, type Turn } from './handOff';
 import type { ConstellationPalette } from './palette';
 import { trackPointer } from './pointer';
-import { CONSTELLATION_LABELS, LINKS, STARS, isFillerLink, meshes, restRatios, writeSeats, type Star } from './points';
+import { CONSTELLATION_LABELS, LINKS, STARS, isFillerLink, meshes, writeSeats, type Star } from './points';
+import { courseTurns, restRatios } from './seatFit';
 import { lineLayer } from './sceneLinks';
 import { pageSide } from './scenePage';
 import { CAMERA_Z, FOV, clamp01, createRenderer, fitView, renderIn, smooth } from './sceneView';
@@ -40,13 +41,11 @@ export interface Constellation {
   /** What the frame's real graph draws, by node id (container px); null:
    *  nothing known yet. */
   setSeats(seats: Seats | null): void;
-  /** The box of the points that have seats (else of the named concepts and
-   *  hubs), container px, as the act's finished map draws them, its own
-   *  motion stopped. */
+  /** The box of the seated points (else of the named ones), container px,
+   *  as the act's finished map draws them, its own motion stopped. */
   restBox(): Rect | null;
   /** How much larger the real graph draws a course than the finished map
-   *  does (the median of each seated point's distance from its hub, real
-   *  over the act's); null without seats. */
+   *  (the median over seated points; ./seatFit); null without seats. */
   restSpread(): number | null;
   dispose(): void;
 }
@@ -62,11 +61,9 @@ export interface ConstellationOptions {
   namesAt?: readonly [number, number];
 }
 
-/**
- * Mounts the constellation into `container` (which it fills). `labels` are
- * the page's own elements for CONSTELLATION_LABELS, in that order: the scene
- * only moves them and sets how visible they are.
- */
+/** Mounts the constellation into `container` (which it fills). `labels`: the
+ *  page's elements for CONSTELLATION_LABELS, in order, which it only moves
+ *  and fades. */
 export function mountConstellation(
   container: HTMLElement,
   labels: readonly (HTMLElement | null)[],
@@ -108,6 +105,7 @@ export function mountConstellation(
   // map's box (once per size and seats).
   let hand: SceneHandOff | null = null;
   let seats: Seats | null = null;
+  let turns: Turn[] = [];
   let rest: Rect | null = null;
   const hidden = () => Boolean(hand && !hand.drawn);
   /** Runs on its own clock: the act, or a hand-off whose motion has not stopped. */
@@ -134,7 +132,7 @@ export function mountConstellation(
   // The names and the named lines: the page's side of each frame.
   const page = pageSide({
     labels, palette, namesAt, toScreen,
-    now: () => ({ hand, seats, through, lines, pixelsPerUnit }),
+    now: () => ({ hand, seats, turns, through, lines, pixelsPerUnit }),
   });
 
   /** `read` with the finished map's own pose: the scroll's turn, none of
@@ -163,6 +161,8 @@ export function mountConstellation(
     const fit = hand?.fit ?? NO_FIT;
     shared.uFit.value.set(fit.scale, fit.x, fit.y);
     shared.uGroup.value = hand ? hand.group : 0;
+    const seatMap = hand?.seatMap ?? NO_FIT;
+    shared.uSeatMap.value.set(seatMap.scale, seatMap.x, seatMap.y);
     shared.uFlat.value = hand ? hand.flat : 0;
     shared.uFiller.value = hand ? hand.fillers : 1;
     aim(hand ? hand.ambient : 1);
@@ -263,7 +263,8 @@ export function mountConstellation(
     },
     setSeats(next) {
       seats = next;
-      writeSeats(starGeom, linkGeom, ends, next);
+      turns = next ? atRest(() => courseTurns(next, (s) => toScreen(s))) : [];
+      writeSeats(starGeom, linkGeom, ends, next, turns);
       page.seat(next);
       rest = null;
       if (hand && !looping() && !hidden()) draw();

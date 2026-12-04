@@ -7,7 +7,7 @@
  * kit's ConstellationLines renders it), so the real name can take over
  * with nothing to see change. The others fade.
  */
-import { lerp, nameAt, type Fit, type Point, type SceneHandOff, type Seat, type Seats } from './handOff';
+import { lerp, mapPoint, nameAt, type Point, type SceneHandOff, type Seat, type Seats } from './handOff';
 import type { Star } from './points';
 
 /** A name's paper halo on the frame's paper (the kit draws it on the page's). */
@@ -66,9 +66,10 @@ export function nameLayer(labels: readonly (HTMLElement | null)[], named: readon
 
   /** Handed off: onto its seat, or fading where its point goes. */
   const placeHanded = (n: Name, p: NamePlace, hand: SceneHandOff) => {
-    const seat = n.seat;
-    const to = nameAt(p.carried ?? p.at, p.reach, hand.fit, hand.flat, seat, n.scale);
-    const seen = seat ? (n.hub ? 1 : hand.lead) : hand.names;
+    const seat = n.seat && { ...n.seat, ...mapPoint(n.seat, hand.seatMap) };
+    const to = nameAt(p.carried ?? p.at, p.reach, hand.fit, hand.flat, seat, n.scale * hand.seatMap.scale);
+    // Seated, as the real name draws (its own opacity), else fading.
+    const seen = seat ? (n.hub ? 1 : hand.lead) * lerp(1, seat.alpha ?? 1, hand.flat) : hand.names;
     write(n.el, 'opacity', fixed(p.shown * seen, 3));
     write(n.el, 'transform', `translate(${fixed(to.x)}px, ${fixed(to.y)}px) translate(${fixed(to.shift)}%, -50%) scale(${fixed(to.scale, 3)})`);
     // Its colour goes to the real name's as it goes onto it.
@@ -113,9 +114,3 @@ export function nameLayer(labels: readonly (HTMLElement | null)[], named: readon
     },
   };
 }
-
-/** Fit `p` (window px) by `fit`. */
-export const fitPoint = (p: Point, fit: Fit): Point => ({ x: p.x * fit.scale + fit.x, y: p.y * fit.scale + fit.y });
-
-/** `a` toward `b` by `t`. */
-export const mixPoint = (a: Point, b: Point, t: number): Point => ({ x: lerp(a.x, b.x, t), y: lerp(a.y, b.y, t) });

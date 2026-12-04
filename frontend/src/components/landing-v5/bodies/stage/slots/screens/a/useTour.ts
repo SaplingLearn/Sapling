@@ -2,8 +2,8 @@
 
 /**
  * The app tour's state: which page the window shows, and whether the tour
- * plays by itself. It plays once through, from the first page back to the
- * first, then rests. A press, a key or focus on the picker hands it to the
+ * plays by itself. It plays once through, from the page it opens on (`start`)
+ * back to that page, then rests. A press, a key or focus on the picker hands it to the
  * visitor for good (the page they chose stays); Pause stops it in place and
  * Play starts a new pass from the page it is on. Under reduced motion it
  * never plays (the caller passes `autoplay` false).
@@ -20,7 +20,8 @@ export interface Tour {
   playing: boolean;
   /** The visitor picked a page: show it and stop for good. */
   pick: (i: number) => void;
-  /** The progress line ran out: the next page; past the last, the first, and rest. */
+  /** The progress line ran out: the next page (past the last, the first); once
+   *  round, rest. */
   next: () => void;
   /** The visitor reached for the picker: stop where it is. */
   takeOver: () => void;
@@ -35,8 +36,8 @@ interface State {
   steps: number;
 }
 
-export function useTour(count: number, autoplay: boolean): Tour {
-  const [state, setState] = useState<State>({ index: 0, playing: true, steps: 0 });
+export function useTour(count: number, autoplay: boolean, start = 0): Tour {
+  const [state, setState] = useState<State>({ index: start, playing: true, steps: 0 });
   const pick = useCallback((i: number) => setState((s) => ({ ...s, index: i, playing: false })), []);
   const next = useCallback(
     () =>

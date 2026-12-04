@@ -20,8 +20,9 @@
  * darker (8.5:1); a name not current is moss-500 (4.2:1), held at 24 px at
  * every width, so it is large text.
  * The rail has no entrance of its own: the act's hand-off uncovers it,
- * block by block (each `data-reveal`: the label, the heading, the chip,
- * each step's name and its line), as the act's card leaves it (useHandOff).
+ * block by block in reading order (each `data-reveal` is its rank: the
+ * label, the heading, the chip, the steps' names, their lines), once the
+ * act's card has left its column (useHandOff).
  * After that only its colours, its lines arriving and its underlines move.
  *
  * The rail runs the frame's height: its steps spread down to the frame's
@@ -57,23 +58,26 @@ export interface LoopRailProps {
   onPick: (i: number) => void;
   /** The frame the steps change. */
   frameId: string;
+  /** No transitions: the scroll is above the stage, where its steps snap
+   *  back to Map unseen (PinnedLoop). */
+  cut?: boolean;
 }
 
-export function LoopRail({ active, fillsRef, buttonsRef, onPick, frameId }: LoopRailProps) {
+export function LoopRail({ active, fillsRef, buttonsRef, onPick, frameId, cut }: LoopRailProps) {
   const mastery = useThreadMastery();
   return (
     // Under the act's card in the hand-off, uncovered as it passes (useHandOff).
-    <div className={cn('flex h-full min-h-0 flex-col', RAIL_FOOT)}>
+    <div className={cn('flex h-full min-h-0 flex-col', RAIL_FOOT, cut && '[&_*]:![transition:none]')}>
       <div className="flex flex-wrap items-center gap-x-4">
-        <p data-reveal className={cn(LABEL, 'basis-full [@media(max-height:820px)]:basis-auto')}>{LOOP_LABEL}</p>
+        <p data-reveal="1" className={cn(LABEL, 'basis-full [@media(max-height:820px)]:basis-auto')}>{LOOP_LABEL}</p>
         <h2
           id="loop-title"
-          data-reveal
+          data-reveal="2"
           className={cn(D3, 'order-2 mt-4 max-w-[13ch] basis-full [@media(max-height:820px)]:mt-3 [@media(max-height:820px)]:text-[length:clamp(2rem,_3.6vw,_2.25rem)]')}
         >
           {LOOP_STATEMENT}
         </h2>
-        <StakeChip reveal days={LOOP_STEPS[active].days} className={cn('order-3 mt-4 [@media(max-height:820px)]:order-1 [@media(max-height:820px)]:mt-0')} />
+        <StakeChip reveal={3} days={LOOP_STEPS[active].days} className={cn('order-3 mt-4 [@media(max-height:820px)]:order-1 [@media(max-height:820px)]:mt-0')} />
       </div>
       <ol className={cn('m-0 mt-[clamp(16px,_3svh,_44px)] flex flex-1 list-none flex-col justify-between p-0 [@media(max-height:820px)]:mt-2')}>
         {LOOP_STEPS.map((step, i) => {
@@ -82,7 +86,7 @@ export function LoopRail({ active, fillsRef, buttonsRef, onPick, frameId }: Loop
           return (
             // On a laptop's short window the steps close up, so all four fit.
             <li key={step.key} className="group relative py-[clamp(6px,_1.2svh,_18px)] last:pb-0 [@media(max-height:820px)]:py-1">
-              <h3 data-reveal className="m-0">
+              <h3 data-reveal="4" className="m-0">
                 <button
                   ref={(el) => { buttonsRef.current[i] = el; }}
                   type="button"
@@ -120,7 +124,7 @@ export function LoopRail({ active, fillsRef, buttonsRef, onPick, frameId }: Loop
                   </span>
                 </button>
               </h3>
-              <div data-reveal>
+              <div data-reveal="5">
                 {/* Keyed on its words: a new line is a new node, fading in. */}
                 <p key={line} id={`loop-line-${step.key}`} className={cn(STEP_LINE, 'mt-1', LINE_MOTION, step.key === 'grow' && 'min-h-[3em]', on ? 'text-moss-900' : 'text-moss-700')}>
                   {line}

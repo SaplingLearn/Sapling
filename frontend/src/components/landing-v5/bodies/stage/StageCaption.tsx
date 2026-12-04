@@ -20,11 +20,12 @@ import { Chip } from '@/components/ui';
 import { SCOPE_LINE } from '@/lib/landing/bodies/stage/story';
 import { cn } from '@/lib/cn';
 
-export function StakeChip({ days, className, reveal }: { days: number; className?: string; reveal?: boolean }) {
+/** `reveal`: its place in the hand-off's reveal of the rail (useHandOff). */
+export function StakeChip({ days, className, reveal }: { days: number; className?: string; reveal?: number }) {
   return (
     <Chip
       variant="err"
-      data-reveal={reveal || undefined}
+      data-reveal={reveal}
       data-testid="landing-stage-stake"
       icon={<CalendarClock aria-hidden size={16} strokeWidth={2} className="shrink-0" />}
       className={cn('h-8 shrink-0 gap-2 pl-3 pr-3.5 text-base font-semibold tracking-normal tabular-nums', className)}

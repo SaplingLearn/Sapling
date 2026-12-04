@@ -165,7 +165,7 @@ export function PinnedLoop({ next, quiz, act }: { next: string; quiz: LandingQui
       <div ref={trackRef} className={cn('relative bg-moss-75', ZONE_TRACK)}>
         <div ref={screenRef} className={cn('sticky top-0 flex h-svh flex-col', PIN_PAD_CLASSES)}>
           <div className={cn(WRAP, 'my-auto grid min-h-0 flex-1', STAGE_GRID, FRAME_MAX_CLASS)}>
-            <LoopRail active={index} fillsRef={fillsRef} buttonsRef={buttonsRef} onPick={jump} frameId="loop-frame" />
+            <LoopRail active={index} fillsRef={fillsRef} buttonsRef={buttonsRef} onPick={jump} frameId="loop-frame" cut={before} />
             <div className={cn('flex min-h-0 flex-col', CAPTION_GAP_CLASS)}>
               <div id="loop-frame" ref={frameRef} data-stage-frame className={cn('relative isolate min-h-0 flex-1 overflow-clip', STAGE_FRAME)}>
                 {mapReady && (
