@@ -1,0 +1,196 @@
+/*
+ * The constellation's points and lines (scene.ts): the sample semester's
+ * concepts, each course's hub and its named concepts, and the unnamed
+ * filler points round each course, seeded so the layout is the same on
+ * every load; and their geometries, the hand-off's seats included.
+ */
+import * as THREE from 'three';
+import type { MasteryTier } from '@/lib/graph/nodeStyle';
+import { SAMPLE_GRAPH } from '@/lib/landing/sampleCourse';
+import type { Seat } from './handOff';
+import { pointColor, type ConstellationPalette, type PointKind } from './palette';
+import { LINK_FRAGMENT, LINK_VERTEX, STAR_FRAGMENT, STAR_VERTEX } from './shaders';
+
+const NEUTRAL = '#A6AA9F';
+const LINK = '#8F9488';
+
+/** Where each course gathers, world units, left to right. */
+const CENTRES: [number, number, number][] = [[-3.7, 0.45, 0.2], [0.1, -0.55, 0.9], [3.75, 0.6, -0.5]];
+/** Unnamed concepts round each course: with the named ones, about a hundred. */
+const EXTRAS_PER_COURSE = 26;
+/** Concepts that carry their name (and a ring) once the colours are in. */
+const NAMED = new Set(['Recursion', 'Sorting', 'Hashing', 'Graphs', 'Vectors', 'Eigenvalues', 'Probability', 'Sampling']);
+
+/** A point with no seat (shaders.ts `aSeat`). */
+const NO_SEAT = [0, 0, -1];
+
+export interface Star {
+  home: THREE.Vector3;
+  from: THREE.Vector3;
+  size: number;
+  /** What colours it once mastery does (./palette). */
+  kind: PointKind;
+  seed: number;
+  course: number;
+  /** The semester graph's node it is (fillers have none). */
+  id?: string;
+  label?: string;
+  hub?: boolean;
+}
+
+/** The same layout on every load: a small seeded generator. */
+function seeded(seed: number) {
+  let s = seed >>> 0;
+  return () => {
+    s = (s + 0x6d2b79f5) >>> 0;
+    let t = s;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function build() {
+  const rand = seeded(11);
+  const stars: Star[] = [];
+  const links: { a: number; b: number; strength: number }[] = [];
+  const indexOf = new Map<string, number>();
+  const onShell = (centre: [number, number, number], near: number, far: number) => {
+    const u = rand() * 2 - 1, phi = rand() * Math.PI * 2, r = near + rand() * (far - near);
+    const flat = Math.sqrt(1 - u * u);
+    return new THREE.Vector3(centre[0] + r * flat * Math.cos(phi), centre[1] + r * u * 0.82, centre[2] + r * flat * Math.sin(phi) * 0.75);
+  };
+  const scattered = () => new THREE.Vector3((rand() * 2 - 1) * 7.4, (rand() * 2 - 1) * 3.7, (rand() * 2 - 1) * 3.2);
+  const tiers: MasteryTier[] = ['mastered', 'mastered', 'mastered', 'learning', 'learning', 'struggling', 'unexplored'];
+
+  const courses = [...new Set(SAMPLE_GRAPH.nodes.map((n) => n.course_id))];
+  courses.forEach((courseId, c) => {
+    const centre = CENTRES[c % CENTRES.length];
+    const members: number[] = [];
+    for (const node of SAMPLE_GRAPH.nodes.filter((n) => n.course_id === courseId)) {
+      indexOf.set(node.id, stars.length);
+      if (node.is_subject_root) {
+        stars.push({ home: new THREE.Vector3(...centre), from: scattered(), size: 0.36, kind: { tier: node.mastery_tier, hub: true, courseColor: node.color }, seed: rand(), course: c, id: node.id, hub: true, label: node.name.split(' - ')[0] });
+        continue;
+      }
+      members.push(stars.length);
+      stars.push({
+        home: onShell(centre, 1.1, 2.0), from: scattered(), size: 0.15 + node.mastery_score * 0.1,
+        kind: { tier: node.mastery_tier, courseColor: node.color }, seed: rand(), course: c, id: node.id, label: NAMED.has(node.name) ? node.name : undefined,
+      });
+    }
+    for (let i = 0; i < EXTRAS_PER_COURSE; i++) {
+      const at = stars.length;
+      // (In this order: the seeded draws are the layout.)
+      stars.push({
+        home: onShell(centre, 1.5, 3.1), from: scattered(), size: 0.06 + rand() * 0.06,
+        kind: { tier: tiers[Math.floor(rand() * tiers.length)], filler: true, courseColor: '' }, seed: rand(), course: c,
+      });
+      // Each joins the nearest concept of its course, some a second one.
+      const byDistance = [...members].sort((p, q) => stars[p].home.distanceTo(stars[at].home) - stars[q].home.distanceTo(stars[at].home));
+      links.push({ a: at, b: byDistance[0], strength: 0.42 });
+      if (rand() < 0.3) links.push({ a: at, b: byDistance[1], strength: 0.3 });
+      members.push(at);
+    }
+  });
+  for (const edge of SAMPLE_GRAPH.edges) {
+    const a = indexOf.get(edge.source), b = indexOf.get(edge.target);
+    if (a === undefined || b === undefined) continue;
+    links.push({ a, b, strength: edge.relationship_type === 'prerequisite' ? 0.8 : 0.34 });
+  }
+  return { stars, links };
+}
+
+export const { stars: STARS, links: LINKS } = build();
+
+/** The stars that carry a name, in the order the page renders their labels. */
+export const CONSTELLATION_LABELS = STARS.filter((s) => s.label).map((s) => ({ text: s.label as string, hub: Boolean(s.hub) }));
+
+/** A hex colour as the three numbers the screen shows (these shaders write
+ *  straight to the canvas; see tree/floatingDots.ts). */
+function screenRgb(hex: string): [number, number, number] {
+  const n = parseInt(hex.slice(1), 16);
+  return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255];
+}
+
+function geometries(palette: ConstellationPalette) {
+  const count = STARS.length;
+  const spread = STARS.reduce((m, s) => Math.max(m, Math.abs(s.home.x)), 1);
+  const wave = (s: Star) => (s.home.x / spread + 1) / 2;
+  const fill = (width: number, read: (s: Star) => number[]) => {
+    const out = new Float32Array(count * width);
+    STARS.forEach((s, i) => out.set(read(s), i * width));
+    return out;
+  };
+  const filler = (s: Star) => (s.kind.filler ? 1 : 0);
+  const stars = new THREE.BufferGeometry();
+  stars.setAttribute('position', new THREE.BufferAttribute(fill(3, (s) => s.home.toArray()), 3));
+  stars.setAttribute('aFrom', new THREE.BufferAttribute(fill(3, (s) => s.from.toArray()), 3));
+  const colorOf = (s: Star) => screenRgb(pointColor(s.kind, palette));
+  stars.setAttribute('aColor', new THREE.BufferAttribute(fill(3, colorOf), 3));
+  stars.setAttribute('aSize', new THREE.BufferAttribute(fill(1, (s) => [s.size]), 1));
+  stars.setAttribute('aSeed', new THREE.BufferAttribute(fill(1, (s) => [s.seed]), 1));
+  stars.setAttribute('aWave', new THREE.BufferAttribute(fill(1, (s) => [wave(s)]), 1));
+  stars.setAttribute('aRing', new THREE.BufferAttribute(fill(1, (s) => [s.label ? 1 : 0]), 1));
+  stars.setAttribute('aSeat', new THREE.BufferAttribute(fill(3, () => NO_SEAT), 3));
+  stars.setAttribute('aFiller', new THREE.BufferAttribute(fill(1, (s) => [filler(s)]), 1));
+
+  const ends = LINKS.flatMap((l) => [STARS[l.a], STARS[l.b]]);
+  const perEnd = (width: number, read: (s: Star, link: number) => number[]) => {
+    const out = new Float32Array(ends.length * width);
+    ends.forEach((s, i) => out.set(read(s, i >> 1), i * width));
+    return out;
+  };
+  const order = seeded(5);
+  const linkOrder = LINKS.map(() => order());
+  const links = new THREE.BufferGeometry();
+  links.setAttribute('position', new THREE.BufferAttribute(perEnd(3, (s) => s.home.toArray()), 3));
+  links.setAttribute('aFrom', new THREE.BufferAttribute(perEnd(3, (s) => s.from.toArray()), 3));
+  links.setAttribute('aColor', new THREE.BufferAttribute(perEnd(3, colorOf), 3));
+  links.setAttribute('aSeed', new THREE.BufferAttribute(perEnd(1, (s) => [s.seed]), 1));
+  links.setAttribute('aWave', new THREE.BufferAttribute(perEnd(1, (s) => [wave(s)]), 1));
+  links.setAttribute('aOrder', new THREE.BufferAttribute(perEnd(1, (_, l) => [linkOrder[l]]), 1));
+  links.setAttribute('aStrength', new THREE.BufferAttribute(perEnd(1, (_, l) => [LINKS[l].strength]), 1));
+  links.setAttribute('aSeat', new THREE.BufferAttribute(perEnd(3, () => NO_SEAT), 3));
+  // A line to a filler point goes with the fillers.
+  links.setAttribute('aFiller', new THREE.BufferAttribute(perEnd(1, (_, l) => [Math.max(filler(STARS[LINKS[l].a]), filler(STARS[LINKS[l].b]))]), 1));
+  return { stars, links, ends };
+}
+
+/** Writes each point's seat (and each line end's) into the geometries. */
+export function writeSeats(stars: THREE.BufferGeometry, links: THREE.BufferGeometry, ends: readonly Star[], seats: ReadonlyMap<string, Seat> | null) {
+  const put = (attr: THREE.BufferAttribute, list: readonly Star[]) => {
+    list.forEach((s, i) => {
+      const seat = s.id ? seats?.get(s.id) : undefined;
+      attr.setXYZ(i, seat?.x ?? 0, seat?.y ?? 0, seat ? seat.r : -1);
+    });
+    attr.needsUpdate = true;
+  };
+  put(stars.getAttribute('aSeat') as THREE.BufferAttribute, STARS);
+  put(links.getAttribute('aSeat') as THREE.BufferAttribute, ends);
+}
+
+/** The points and the lines, their materials (one set of shared uniforms:
+ *  shaders.ts), added to `turn`. */
+export function meshes(palette: ConstellationPalette, turn: THREE.Group) {
+  const { stars: starGeom, links: linkGeom, ends } = geometries(palette);
+  const shared = {
+    uGather: { value: 0 }, uTime: { value: 0 }, uColor: { value: 0 }, uBob: { value: 1 },
+    uView: { value: new THREE.Vector2(1, 1) }, uFit: { value: new THREE.Vector3(1, 0, 0) }, uFlat: { value: 0 }, uFiller: { value: 1 },
+  };
+  const starMat = new THREE.ShaderMaterial({
+    uniforms: { ...shared, uAppear: { value: 0 }, uPixels: { value: 1 }, uDpr: { value: 1 }, uNeutral: { value: new THREE.Vector3(...screenRgb(NEUTRAL)) } },
+    vertexShader: STAR_VERTEX, fragmentShader: STAR_FRAGMENT, transparent: true, depthWrite: false,
+  });
+  const linkMat = new THREE.ShaderMaterial({
+    uniforms: { ...shared, uLinks: { value: 0 }, uNeutral: { value: new THREE.Vector3(...screenRgb(LINK)) } },
+    vertexShader: LINK_VERTEX, fragmentShader: LINK_FRAGMENT, transparent: true, depthWrite: false,
+  });
+  const lines = new THREE.LineSegments(linkGeom, linkMat);
+  const points = new THREE.Points(starGeom, starMat);
+  lines.frustumCulled = false;
+  points.frustumCulled = false;
+  turn.add(lines);
+  turn.add(points);
+  return { starGeom, linkGeom, ends, shared, starMat, linkMat };
+}

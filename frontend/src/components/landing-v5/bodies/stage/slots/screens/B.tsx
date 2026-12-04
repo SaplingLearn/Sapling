@@ -1,0 +1,73 @@
+'use client';
+
+/**
+ * App screens, variant b: the desk. The app's pages shown as pictures, as
+ * one composed picture: six windows overlapping on a desk, each a 1:1 crop
+ * of one page's one telling part (the calendar's exam day, the study
+ * guide's space bar, the Study hub's readiness, a flashcard, the grade
+ * projector, the library's list), all on the sample semester's MA 242 the
+ * week of Exam 2, the calendar in front. Rank 2 of research_notes/Award
+ * components catalog/screens_showcase.md (§5), against the rail it replaces:
+ * no sidebar in any crop, nothing shrunk, mixed sizes, one front window.
+ *
+ *   The whole app                                  (label)
+ *   The same exam, on every page.                  (D3)
+ *   ┌flashcards──┐               ┌readiness┐
+ *   │      ┌calendar (front)────┐──┘
+ *   └──────│  Mon  Tue  Wed     │
+ *   ┌guide┐│       Exam 2       │
+ *   │     │└───┌library─┐ ┌grades┴──────┐
+ *   └─────┘    └────────┘ └─────────────┘
+ *
+ * Motion (a window that pins, motion allowed): one sticky screen for 0.9 of
+ * a screen of scroll; the windows are dealt from a neat stack onto the desk
+ * as it rises and pins (useAssemble), then the desk holds. Hover or focus
+ * lifts a window with its label. Reduced motion, or a window too short to
+ * pin: the finished desk, still. Under 1024 px: the pile (Pile.tsx).
+ *
+ * Honesty: every window is the app's own component on fixture data, except
+ * the flashcard, which is the gallery's own screenshot of the review (the
+ * review component takes the page's Space and arrow keys). Its words are
+ * sample data, as the stage's are. The study guide and the readiness figure
+ * follow the visitor's own quiz above (the thread store), as Grow does.
+ */
+import { useRef } from 'react';
+import { ENTER, LABEL, WRAP, D3, useEntrance } from '@/components/landing-v5/kit';
+import { cn } from '@/lib/cn';
+import { useThreadMastery } from '@/lib/landing/thread';
+import { usePinnedLoop } from '../../usePinnedLoop';
+import type { SlotProps } from '../types';
+import { Desk } from './b/Desk';
+import { DESK_BOX, FRAME, TRACK } from './b/look';
+import { Pile } from './b/Pile';
+
+const ID = 'app-pages';
+
+export function Variant(_props: SlotProps) {
+  const trackRef = useRef<HTMLDivElement>(null);
+  const copyRef = useRef<HTMLDivElement>(null);
+  useEntrance(copyRef);
+  const pins = usePinnedLoop();
+  const store = useThreadMastery();
+
+  return (
+    <section id={ID} aria-labelledby={`${ID}-title`} className="relative z-1" data-testid="screens-desk">
+      <div ref={trackRef} className={TRACK}>
+        <div className={FRAME}>
+          <div ref={copyRef} className={cn(WRAP, ENTER.group, 'flex flex-col gap-4')}>
+            <p className={cn(LABEL, ENTER.label)}>The whole app</p>
+            <h2 id={`${ID}-title`} className={cn(D3, ENTER.statement, 'max-w-[20ch] lg:max-w-none')}>
+              The same exam, on every page.
+            </h2>
+          </div>
+          <div className={cn(WRAP, DESK_BOX)}>
+            <Desk trackRef={trackRef} active={pins} store={store} className="h-full" />
+          </div>
+          <div className={cn(WRAP, 'lg:hidden')}>
+            <Pile store={store} />
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}

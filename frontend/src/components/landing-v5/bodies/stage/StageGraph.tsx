@@ -1,0 +1,201 @@
+'use client';
+
+/**
+ * The knowledge graph as the loop stage shows it at Map and at Grow: the
+ * app's own graph (components/graph/KnowledgeGraph, the one the dashboard's
+ * stage mounts: legible, bare, in mastery colours, the followed concept
+ * ringed and its label leading) on the sample semester. The kit's GraphFrame
+ * draws the same graph; the stage draws its own so that the scroll, not the
+ * frame's visibility, moves the camera, and so that Map always shows Monday
+ * while Grow shows the change (the caller says what mastery to draw).
+ *
+ *   semester       every course, as the act leaves the map; `zoomed` eases
+ *                  the camera onto MA 242 (the app's zoom-to-course, as the
+ *                  dashboard key asks for it, a step closer: CAMERA_CLOSER)
+ *                  and the other courses leave the picture.
+ *   course         MA 242 alone, framed to fill the lane (a phone's Map,
+ *                  labels never under 12 px).
+ *   neighbourhood  Eigenvalues, its neighbours and one concept further out
+ *                  on two sides, close up: Grow, so the change sits in a
+ *                  full frame and Map and Grow are never the same picture.
+ *
+ * Presentation choices of the stage's own, all CSS on the app's marks
+ * (graphClasses): names never under 13 px, each with a paper halo; no
+ * arrowheads (a head never meets a name or the ring); the whole semester a
+ * step larger, its hubs full size as the act drew them, until the camera
+ * moves; then each hub's mark at half size and toned back, and Eigenvalues'
+ * name always drawn, so Eigenvalues, ringed, is what the picture is about;
+ * no zoom stack (the scroll drives the camera). The foot
+ * is the map's key or Grow's words (graphFoot); the change is written beside
+ * the node at Grow (GrowCallout). The wheel scrolls the page; on a touch
+ * screen a finger on the graph scrolls it too.
+ *
+ * The colour key a visitor switches at Map is put back once Map is left.
+ */
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useGraphSize } from '@/components/graph/useGraphSize';
+import type { GraphColorMode } from '@/lib/graph/nodeStyle';
+import { stageGraph, type GraphView } from '@/lib/landing/bodies/stage/graphData';
+import { growCallout, type GrowAction } from '@/lib/landing/bodies/stage/story';
+import { THREAD_CONCEPT_ID, THREAD_COURSE_ID, useThreadMastery } from '@/lib/landing/thread';
+import { cn } from '@/lib/cn';
+import { GrowCallout } from './GrowCallout';
+import { CAMERA_CLOSER, CUT, EASED, FADED_COURSES, HUB_DOWN, LABEL_HALO, LEAD_NAME, NO_ARROWS, NO_ZOOM_STACK, SEMESTER_CLOSER } from './graphClasses';
+import { GrowFoot, MapKey } from './graphFoot';
+
+type Graph = typeof import('@/components/graph/KnowledgeGraph').KnowledgeGraph;
+
+/** The graph component, once fetched (d3-force and the renderer are a chunk
+ *  of their own), shared by every StageGraph on the page. */
+let LoadedGraph: Graph | null = null;
+
+function useGraphLoaded(): boolean {
+  const [loaded, setLoaded] = useState(LoadedGraph !== null);
+  useEffect(() => {
+    // Asked even when another instance has the module already: one that
+    // mounted before it arrived would otherwise wait for it forever.
+    let live = true;
+    void import('@/components/graph/KnowledgeGraph').then((m) => {
+      LoadedGraph = m.KnowledgeGraph;
+      if (live) setLoaded(true);
+    });
+    return () => {
+      live = false;
+    };
+  }, []);
+  return loaded;
+}
+
+/** Room round the graph's box it may draw into, up to the frame's edge
+ *  (on a phone, the screen's: the lane keeps the page's gutter). */
+const BLEED = { top: 20, right: 24, bottom: 8, left: 24 };
+const PHONE_BLEED = { top: 12, right: 8, bottom: 6, left: 8 };
+/** A view framed on its own nodes opens no closer than this. */
+const FRAMED_ZOOM: Record<GraphView, number> = { semester: 1, course: 1.8, neighbourhood: 1.7 };
+/** Below this lane width a framed view is a phone's: labels held at 12 px. */
+const PHONE = 600;
+
+export interface StageGraphProps {
+  view: GraphView;
+  /** The thread concept's mastery as drawn. */
+  mastery: number;
+  /** Semester: the camera is on MA 242. */
+  zoomed?: boolean;
+  /** Which foot shows: the map's key, or Grow's words. */
+  foot: 'map' | 'grow';
+  /** The graph is on screen (the pinned stage hides Map's at every other
+   *  step): leaving Map puts back the colour key. */
+  shown?: boolean;
+  /** Grow's change is on the graph: the callout shows, the node leads. */
+  grown?: boolean;
+  /** A colour change cuts instead of fading (Grow's graph going back to
+   *  Monday out of sight). */
+  cut?: boolean;
+  /** Grow's next steps (the visitor's turn, back to the tutor, another go). */
+  onAction?: (a: GrowAction) => void;
+}
+
+/** The camera: on MA 242 while `zoomed`, else the whole semester; `seq`
+ *  makes each ask a new request. */
+function useCamera(zoomed: boolean, ready: boolean) {
+  const [zoom, setZoom] = useState<{ courseId: string | null; seq: number } | null>(null);
+  const asked = zoomed && ready;
+  useEffect(() => {
+    if (!ready) return;
+    // A frame later: a request the graph's own mount would swallow.
+    const id = requestAnimationFrame(() => {
+      const courseId = asked ? THREAD_COURSE_ID : null;
+      // Already there: nothing to ask.
+      setZoom((z) => ((z?.courseId ?? null) === courseId ? z : { courseId, seq: (z?.seq ?? 0) + 1 }));
+    });
+    return () => cancelAnimationFrame(id);
+  }, [asked, ready]);
+  return zoom;
+}
+
+/** The colours: mastery, or the course colours the key switches to at Map;
+ *  back to mastery whenever Map is left. */
+function useColours(atMap: boolean) {
+  const [mode, setMode] = useState<GraphColorMode>('mastery');
+  const [was, setWas] = useState(atMap);
+  if (was !== atMap) {
+    setWas(atMap);
+    if (!atMap && mode !== 'mastery') setMode('mastery');
+  }
+  return { mode, toggle: () => setMode((m) => (m === 'mastery' ? 'course' : 'mastery')) };
+}
+
+/** The lane's state, as the presentation's CSS reads it (graphClasses):
+ *  the camera's course, the hubs toned back once the picture is about one
+ *  course, the whole semester drawn a step larger before the camera moves. */
+function laneData(view: GraphView, course: string | null, growing: boolean) {
+  const wide = view === 'semester' && !course;
+  return {
+    'data-view': view,
+    'data-course': course ?? '',
+    'data-grown': growing || undefined,
+    'data-hubs': wide ? undefined : 'down',
+    'data-wide': wide || undefined,
+  };
+}
+
+/** The lane's classes: its air, and every presentation rule. */
+function laneClasses(view: GraphView, cut: boolean) {
+  return cn(
+    // On a phone the names it draws past the lane stay inside the page's
+    // 22 px gutter.
+    'relative mx-7 min-h-0 flex-1 max-sm:mx-[30px] max-sm:mt-3 [@media(pointer:coarse)]:pointer-events-none',
+    view === 'neighbourhood' ? 'mt-4 max-sm:mt-0' : 'mt-7',
+    LABEL_HALO, NO_ZOOM_STACK, NO_ARROWS, HUB_DOWN, LEAD_NAME, FADED_COURSES, SEMESTER_CLOSER, CAMERA_CLOSER,
+    cut ? CUT : EASED,
+  );
+}
+
+export function StageGraph({ view, mastery, zoomed = false, foot, shown = true, grown = false, cut = false, onAction }: StageGraphProps) {
+  const graph = useMemo(() => stageGraph(view, mastery), [view, mastery]);
+  const links = useMemo(() => graph.edges.map((e) => [e.source, e.target] as const), [graph.edges]);
+  const [sizeRef, size] = useGraphSize<HTMLDivElement>({ w: 620, h: 520 });
+  const lane = useRef<HTMLDivElement | null>(null);
+  const laneRef = useCallback(
+    (el: HTMLDivElement | null) => {
+      lane.current = el;
+      sizeRef(el);
+    },
+    [sizeRef],
+  );
+  const loaded = useGraphLoaded();
+  const atMap = foot === 'map' && shown;
+  const colours = useColours(atMap);
+  const zoom = useCamera(view === 'semester' && zoomed, Boolean(loaded && size));
+  const course = zoom?.courseId ?? null;
+  const phone = Boolean(size && size.w < PHONE);
+  const storeMastery = useThreadMastery();
+  const growing = foot === 'grow' && grown;
+
+  return (
+    <div className="flex h-full min-h-0 flex-1 flex-col">
+      <div
+        ref={laneRef}
+        data-landing-graph-lane
+        {...laneData(view, course, growing)}
+        // The wheel belongs to the page (it drives the stage).
+        onWheelCapture={(e) => e.stopPropagation()}
+        className={laneClasses(view, cut)}
+      >
+        {size && loaded && LoadedGraph && (
+          <LoadedGraph
+            legible bare tooltip={false} nodes={graph.nodes} edges={graph.edges} width={size.w} height={size.h}
+            colorMode={colours.mode} bleed={phone ? PHONE_BLEED : BLEED} initialZoom={FRAMED_ZOOM[view]}
+            labelMinPx={phone ? 12 : 13} highlightId={THREAD_CONCEPT_ID} highlightLabel refreshKey={Math.round(mastery * 100)}
+            zoomRequest={zoom} focusCourseId={view === 'semester' ? course : null}
+          />
+        )}
+        <GrowCallout laneRef={lane} on={growing} change={growCallout(storeMastery)} links={links} />
+      </div>
+      <div className="relative grid px-7 pb-5 pt-3 max-sm:px-[22px] max-sm:pb-4 [&>*]:[grid-area:1/1]">
+        <MapKey on={foot === 'map'} course={view === 'semester' ? course : THREAD_COURSE_ID} colorMode={colours.mode} onColors={colours.toggle} />
+        <GrowFoot on={foot === 'grow'} mastery={storeMastery} onAction={onAction} />
+      </div>
+    </div>
+  );
+}

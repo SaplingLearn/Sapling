@@ -16,9 +16,7 @@ import {
   courseLabel,
   edgeWidthFor,
   thinEdgeWidthFor,
-  masteryFillFor,
   radiusFor,
-  shadeFor,
   truncateLabel,
   type GraphColorMode,
 } from "@/lib/graph/nodeStyle";
@@ -44,7 +42,10 @@ import {
   linkEnd,
   linkIncident,
   linkMarker,
+  linkCourseFill,
   linkStroke,
+  nodeFill,
+  courseFill,
   nodeOpacity,
   nodeStrokeOpacity,
   organicLinkSegment,
@@ -140,6 +141,13 @@ type Props = {
   /** Legible: zoom to a course (null = back out to the whole graph); a new
    *  `seq` asks again for the same course. */
   zoomRequest?: { courseId: string | null; seq: number } | null;
+  /** A new value re-reads the nodes' data (mastery, tier, colour) into the
+   *  drawing where they stand, as a new node set or size does. */
+  refreshKey?: string | number;
+  /** The highlighted concept's label leads: larger, heavier, in text colour. */
+  highlightLabel?: boolean;
+  /** Concept labels never draw smaller than this many screen pixels. */
+  labelMinPx?: number;
 };
 
 // The pure node-style layer (shade, radius, tier opacity, edge width, label
@@ -464,6 +472,9 @@ function KnowledgeGraph2DImpl({
   onNodeHover,
   tooltip = true,
   zoomRequest = null,
+  refreshKey,
+  highlightLabel,
+  labelMinPx,
 }: Props) {
   const mastery = colorMode === "mastery";
   // `organism` (the default) is the hand-drawn graph: each node an imperfect
@@ -927,7 +938,7 @@ function KnowledgeGraph2DImpl({
     return () => {
       // Simulation is kept across renders; only stop on full unmount below.
     };
-  }, [dataKey, width, height, openZoom]);
+  }, [dataKey, width, height, openZoom, refreshKey]);
 
   // Stop the simulation on unmount.
   React.useEffect(() => {
@@ -994,19 +1005,8 @@ function KnowledgeGraph2DImpl({
     }
     return set;
   }, [focusId, planned]);
-  const courseColor = (n?: GraphNode) => {
-    if (!n) return "var(--c-sage)";
-    const base = n.color || "var(--c-sage)";
-    if (n.is_subject_root) return base;
-    return shadeFor(base, n.id);
-  };
-  // A hand-drawn link in course colours is its course's own colour, unshaded:
-  // one flat bar per link, in the family its two nodes are shades of.
-  const linkCourseColor = (n: GraphNode) => n.color || "var(--c-sage)";
-  // In legible mastery mode the course dot keeps its course colour, so it
-  // matches the disc behind it and the legend.
-  const fillFor = (n: GraphNode) =>
-    mastery && !(legible && n.is_subject_root) ? masteryFillFor(n) : courseColor(n);
+  // Course colours, link colours and fills: knowledgeGraph2DPaint.
+  const fillFor = (n: GraphNode) => nodeFill(n, mastery, legible);
 
   // ── Pause simulation when offscreen ─────────────────────────────────────
   React.useEffect(() => {
@@ -1448,7 +1448,7 @@ function KnowledgeGraph2DImpl({
           y1={y1}
           x2={x2}
           y2={y2}
-          stroke={linkStroke(mastery, gradId, incident, organic ? linkCourseColor(s) : undefined)}
+          stroke={linkStroke(mastery, gradId, incident, organic ? linkCourseFill(s) : undefined)}
           strokeOpacity={op}
           markerEnd={linkMarker(arrow, gradPrefix, incident)}
           style={legible ? { transition: "stroke-opacity 150ms ease" } : undefined}
@@ -1469,6 +1469,7 @@ function KnowledgeGraph2DImpl({
     const color = fillFor(n);
     const op = nodeOpacity(n, mastery);
     const isHl = highlightId === n.id;
+    const lead = isHl && highlightLabel === true;
     const isHovered = hovered?.id === n.id;
     const isPinned = isDragPinned(n);
     // The outline's irregularity follows the resting radius, so a node keeps
@@ -1643,9 +1644,9 @@ function KnowledgeGraph2DImpl({
             y={r + 13}
             textAnchor="middle"
             fontFamily="var(--font-sans)"
-            fontSize={conceptLabelSize(legible, focusSet.has(n.id), view.scale)}
-            fontWeight={conceptLabelWeight(legible, focusId === n.id)}
-            fill="var(--text-dim)"
+            fontSize={conceptLabelSize(legible, focusSet.has(n.id), view.scale, lead, labelMinPx)}
+            fontWeight={conceptLabelWeight(legible, focusId === n.id, lead)}
+            fill={lead ? "var(--text)" : "var(--text-dim)"}
             opacity={conceptLabelOpacity(legible, focusId, focusSet.has(n.id), zoomLabels)}
             pointerEvents="none"
           >
@@ -1718,7 +1719,7 @@ function KnowledgeGraph2DImpl({
         onReset={resetView}
       />
 
-      {tooltip && hovered && !dragRef.current && renderTooltip(hovered, tooltipRef, tooltipPos, courseColor(hovered), hoveredMastery)}
+      {tooltip && hovered && !dragRef.current && renderTooltip(hovered, tooltipRef, tooltipPos, courseFill(hovered), hoveredMastery)}
       {/* The a11y node list doubles as the browser suite's data seam (#395):
           `graph-node-item` mirrors the `nodes` prop 1:1 and carries the node
           id as `data-node-id` so tests assert by identity, never by label

@@ -1,0 +1,59 @@
+/* The landing's one entrance per section (kit/Entrance.tsx). Server HTML is
+   the finished, readable state: nothing here applies until the script that
+   will reveal a group has armed it (data-enter="armed"), and it is revealed
+   ("in") the first time it is scrolled to. Opacity and translate only, so
+   the compositor runs it while the main thread is busy.
+
+   The timeline (the choreograph skill's marketing pattern, shrinking steps):
+     label      decoration   0 ms   fade in place
+     statement  lead         0 ms   fade + 14 px rise, 600 ms
+     sentence   support    120 ms   fade +  8 px rise, 500 ms
+     after      support    200 ms   fade +  6 px rise, 500 ms
+   Under reduced motion every part is an opacity fade with no delay. */
+
+.group[data-enter='armed'] .part {
+  opacity: 0;
+}
+
+.group[data-enter='in'] .part {
+  transition:
+    opacity var(--part-duration, 500ms) var(--ease-out),
+    translate var(--part-duration, 500ms) var(--ease-out);
+  transition-delay: var(--part-delay, 0ms);
+}
+
+.label {
+  --part-duration: 400ms;
+}
+
+.statement {
+  --part-duration: 600ms;
+}
+
+.sentence {
+  --part-delay: 120ms;
+}
+
+.after {
+  --part-delay: 200ms;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .group[data-enter='armed'] .statement {
+    translate: 0 14px;
+  }
+
+  .group[data-enter='armed'] .sentence {
+    translate: 0 8px;
+  }
+
+  .group[data-enter='armed'] .after {
+    translate: 0 6px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .group[data-enter='in'] .part {
+    transition-delay: 0ms;
+  }
+}

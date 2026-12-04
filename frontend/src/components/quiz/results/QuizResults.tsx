@@ -87,6 +87,61 @@ export function missedEyebrow(
   return "Focused on what you missed";
 }
 
+/** The concept's name and how far the submitted quiz moved it
+ *  ("31% → 46% · struggling → learning"). The tier after is the one value
+ *  with no tier on the wire, so it is worked out from the mastery (R-12). */
+export function ResultsDelta({ name, before, after, tierBefore }: {
+  name: string;
+  before: number;
+  after: number;
+  tierBefore: string;
+}) {
+  return (
+    <>
+      <h2 className="h-serif quiz-results__name">{name}</h2>
+      <p className="quiz-results__delta" data-testid="quiz-results-mastery">
+        {pct(before)}% → {pct(after)}% · {tierBefore} → {tierFor(after)}
+      </p>
+    </>
+  );
+}
+
+/** The score rule: the score, and the XP line when it is known. */
+export function ResultsScore({ score, total, xp }: {
+  score: number;
+  total: number;
+  /** R-9: submit returns no deltas, so the XP line is a separate read. If
+   *  either half of it failed it is omitted (null), never invented. */
+  xp: { delta: number; streak: number } | null;
+}) {
+  return (
+    <div className="quiz-results__rule">
+      <span className="quiz-results__score" data-testid="quiz-results-score">
+        {score} of {total} correct
+      </span>
+      {xp && (
+        <span className="quiz-results__xp" data-testid="quiz-results-xp">
+          +{xp.delta} XP · {xp.streak}-day streak
+        </span>
+      )}
+    </div>
+  );
+}
+
+/** What is worth another look: the questions missed, or the perfect line. */
+export function ResultsReview({ missed, conceptName, onAsk }: {
+  missed: MissedItem[];
+  conceptName: string;
+  onAsk?: (item: MissedItem, trigger: HTMLElement) => void;
+}) {
+  if (missed.length > 0) return <MissedList items={missed} onAsk={onAsk} />;
+  return (
+    <p className="quiz-results__perfect" data-testid="quiz-results-perfect">
+      Nothing to review — every answer was right. {conceptName} keeps growing on your tree.
+    </p>
+  );
+}
+
 export function QuizResults({
   session,
   actions,
@@ -113,14 +168,12 @@ export function QuizResults({
   const before = result.mastery_before;
   const after = result.mastery_after;
   const tierBefore = concept.tier;
-  const tierAfter = tierFor(after);
   // "grew" is the whole promise of the screen; a mastery that went down still
   // gets an honest verb rather than a cheerful one.
   const verb = after >= before ? "grew" : "moved";
   const growthLabel = `${concept.name} node ${verb} from ${pct(before)}% to ${pct(after)}% mastery`;
 
   const missed = buildMissedItems(session);
-  const isPerfect = missed.length === 0;
 
   const queue = queueOf(session.scope);
   const hasNext = session.queueIndex + 1 < queue.length;
@@ -169,37 +222,17 @@ export function QuizResults({
         </div>
       )}
 
-      <h2 className="h-serif quiz-results__name">{concept.name}</h2>
-      <p className="quiz-results__delta" data-testid="quiz-results-mastery">
-        {pct(before)}% → {pct(after)}% · {tierBefore} → {tierAfter}
-      </p>
+      <ResultsDelta name={concept.name} before={before} after={after} tierBefore={tierBefore} />
+      <ResultsScore score={result.score} total={result.total} xp={xpDelta !== null && session.xp ? { delta: xpDelta, streak: session.xp.streak } : null} />
 
-      <div className="quiz-results__rule">
-        <span className="quiz-results__score" data-testid="quiz-results-score">
-          {result.score} of {result.total} correct
-        </span>
-        {/* R-9: submit returns no deltas, so the XP line is a separate read.
-            If either half of it failed it is omitted — never invented. */}
-        {xpDelta !== null && session.xp && (
-          <span className="quiz-results__xp" data-testid="quiz-results-xp">
-            +{xpDelta} XP · {session.xp.streak}-day streak
-          </span>
-        )}
-      </div>
-
-      {isPerfect ? (
-        <p className="quiz-results__perfect" data-testid="quiz-results-perfect">
-          Nothing to review — every answer was right. {concept.name} keeps growing on your tree.
-        </p>
-      ) : (
-        <MissedList
-          items={missed}
-          onAsk={(item, trigger) => {
-            askTrigger.current = trigger;
-            setAsking(item);
-          }}
-        />
-      )}
+      <ResultsReview
+        missed={missed}
+        conceptName={concept.name}
+        onAsk={(item, trigger) => {
+          askTrigger.current = trigger;
+          setAsking(item);
+        }}
+      />
 
       <hr className="quiz-results__divider" />
 

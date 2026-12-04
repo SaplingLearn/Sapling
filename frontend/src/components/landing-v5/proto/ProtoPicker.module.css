@@ -1,6 +1,6 @@
-/* Temporary harness chrome (the prototype skill's picker, verbatim): switches
-   the split hero's placements while they are compared. Deleted with
-   splitPlacements.ts. */
+/* Temporary harness chrome: the prototype skill's picker, verbatim
+   (~/.claude/skills/prototype/PICKER.md). It switches variants while they are
+   compared (the split hero's placements, the landing bodies). */
 .picker {
   position: fixed;
   bottom: 24px;
@@ -98,4 +98,18 @@
 .picker[data-position="top"] {
   bottom: auto;
   top: 24px;
+}
+
+/* In the page's flow, above a section whose variants are compared (the
+   stage body's slots). */
+.picker[data-position="inline"] {
+  position: relative;
+  top: auto;
+  bottom: auto;
+  left: auto;
+  transform: none;
+  z-index: 5;
+  width: max-content;
+  max-width: calc(100vw - 32px);
+  overflow-x: auto;
 }

@@ -1,0 +1,51 @@
+'use client';
+
+/**
+ * The tour's one live page: the app's own calendar page (calendar/v2/
+ * CalendarV2: its header, the week strip, the Agenda, the month and the
+ * busiest week) on the sample student's semester (lib/landing/slots/
+ * screens-a/calendar), at whatever width the window gives it, so a phone
+ * gets the calendar's own phone layout. A picture: nothing in it can be
+ * pressed (an item would open a card that edits a student's own calendar),
+ * so it is inert and hidden from the accessibility tree, and the pane names
+ * it with one sentence. Its own chunk, fetched when the page is next.
+ *
+ * On a phone the Agenda's title line wraps and leaves the course swatch
+ * alone on a line (the week body's calendar frame keeps the two together the
+ * same way, bodies/week/CalendarFrame): here too, the title takes the rest
+ * of the swatch's line and wraps inside it.
+ */
+import { useEffect } from 'react';
+import { CalendarV2 } from '@/components/calendar/v2/CalendarV2';
+import { cn } from '@/lib/cn';
+import { TOUR_ASSIGNMENTS, TOUR_COURSES, TOUR_NOW } from '@/lib/landing/slots/screens-a/calendar';
+
+const still = () => {};
+
+/** Phone only: the title (the row's one button) fills the swatch's line. */
+const TITLE_WITH_SWATCH =
+  'max-sm:[&_li_button]:min-w-0 max-sm:[&_li_button]:grow max-sm:[&_li_button]:basis-[calc(100%_-_10px_-_var(--sp-4))] max-sm:[&_[data-testid="calendar-swatch"]]:self-start max-sm:[&_[data-testid="calendar-swatch"]]:mt-[7px]';
+
+/** `onReady`: told once the page has mounted (the pane fades it in then). */
+export function CalendarPage({ onReady }: { onReady: () => void }) {
+  useEffect(() => onReady(), [onReady]);
+  return (
+    <div inert aria-hidden className={cn('pointer-events-none min-h-full bg-bg', TITLE_WITH_SWATCH)}>
+      <CalendarV2
+        assignments={TOUR_ASSIGNMENTS}
+        courses={TOUR_COURSES}
+        now={TOUR_NOW}
+        googleConnected={false}
+        importingGoogle={false}
+        disconnectArmed={false}
+        onImportSyllabus={still}
+        onConnectGoogle={still}
+        onSyncGoogle={still}
+        onViewGoogleEvents={still}
+        onDisconnectGoogle={still}
+        onExportCsv={still}
+        onReload={still}
+      />
+    </div>
+  );
+}

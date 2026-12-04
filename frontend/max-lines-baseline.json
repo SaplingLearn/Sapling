@@ -1,13 +1,13 @@
 {
   "_comment": "File-size ratchet: the source files already over the max-lines limit (800 lines; blank lines and comments not counted), each with the line count it may not pass. Keyed by path relative to frontend/. Entries may only be lowered or deleted (npm run max-lines:shrink). eslint.config.mjs turns each entry into that file's own max-lines ceiling; scripts/max_lines_ratchet.test.ts enforces the rest.",
   "max-lines": {
-    "src/app/(shell)/notetaker/page.tsx": 1388,
+    "src/app/(shell)/notetaker/page.tsx": 1339,
     "src/components/Gradebook/GradescopeSyncModal.tsx": 1173,
     "src/components/graph/KnowledgeGraph2D.tsx": 1323,
     "src/components/screens/Admin.tsx": 1050,
     "src/components/screens/Dashboard.tsx": 997,
     "src/components/screens/Gradebook/Course.tsx": 1274,
-    "src/components/screens/Learn.tsx": 1871,
+    "src/components/screens/Learn.tsx": 1857,
     "src/components/screens/Settings.tsx": 935,
     "src/components/screens/Social.tsx": 1444,
     "src/lib/api.ts": 1608,
