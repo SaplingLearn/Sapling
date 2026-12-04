@@ -22,7 +22,7 @@ export interface IndexItem {
 
 export const INDEX_ITEMS: readonly IndexItem[] = [
   { name: 'Study guides', line: 'For an exam, an assignment or the whole course.' },
-  { name: 'Flashcards', line: 'Scheduled to come back before you forget them.' },
+  { name: 'Flashcards', line: 'Written from your course files.' },
   { name: 'Notes', line: 'Linked to the concepts they cover.' },
 ];
 
