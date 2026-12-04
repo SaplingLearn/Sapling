@@ -23,22 +23,84 @@ from services.encryption import bind, decrypt_if_present, decrypt_json
 logger = logging.getLogger(__name__)
 
 
-#: Columns the Library reads (`folder_id` and `page_count` are
-#: 20261125062932's).
+#: Columns the Library reads.
 _LIBRARY_COLS = (
     "id,user_id,offering_id,folder_id,file_name,category,summary,"
     "concept_notes,page_count,created_at,processed_at"
 )
 
+#: The two of them that 20261125062932_library_folders.sql adds. That
+#: migration is newer than the last production promotion (2026-11-17), so
+#: this code can run against a `documents` table without them. Both are
+#: display-only (a document with no `folder_id` is loose in its course, one
+#: with no `page_count` shows an em dash), so the read drops them rather than
+#: failing: a thinner page, where a 400 would be no page at all.
+#:
+#: The upload's insert tolerates the same migration
+#: (`persistence._DROPPABLE_COLUMNS`). The two go together: delete this, the
+#: fallback in `_read_documents` and that one once 20261125062932 is on
+#: production. No other column is read around; one that is absent is schema
+#: drift and fails the read.
+_UNPROMOTED_COLS = ("folder_id", "page_count")
+
+#: `_LIBRARY_COLS` without them (a literal, so the schema-drift check can
+#: read it; a test holds the two lists together).
+_LIBRARY_COLS_LEGACY = (
+    "id,user_id,offering_id,file_name,category,summary,"
+    "concept_notes,created_at,processed_at"
+)
+
+#: The PostgREST wording for "that column does not exist" (the same markers
+#: `services/documents/persistence.py` reads on the insert side).
+_MISSING_COLUMN_MARKERS = ("PGRST204", "does not exist", "Could not find the")
+
+
+def _is_missing_unpromoted_column(exc: Exception) -> bool:
+    """Does this error say one of `_UNPROMOTED_COLS` is absent, rather than
+    another column being absent or the read failing?
+
+    Reads the RESPONSE BODY, not `str(exc)`: `db/connection.py` raises through
+    httpx's `raise_for_status()`, whose message never carries the payload that
+    names the column. A guard written against the exception string would never
+    fire, which is exactly how the insert side's first escape hatch shipped
+    dead.
+    """
+    body = ""
+    response = getattr(exc, "response", None)
+    if response is not None:
+        try:
+            body = response.text or ""
+        except httpx.StreamError:
+            # A streamed body that was never read (or was closed unread) has
+            # no text to give; the exception string is still checked below.
+            body = ""
+    text = body or str(exc)
+    return (any(marker in text for marker in _MISSING_COLUMN_MARKERS)
+            and any(col in text for col in _UNPROMOTED_COLS))
+
 
 async def _read_documents(
     filters: dict, order: str, extra: str = "",
 ) -> list[dict[str, Any]]:
-    """Read the Library's columns. A failed read is the caller's to surface,
-    a missing column included: there is no fallback to an older column set,
-    which is how real schema drift would stay quiet."""
-    return await table("documents").aselect(
-        _LIBRARY_COLS + extra, filters=filters, order=order) or []
+    """Read the Library's columns, without `_UNPROMOTED_COLS` where their
+    migration has not run.
+
+    Only that is caught. Any other failure, another absent column included,
+    is the caller's to surface, so a real outage or real drift still reads as
+    one.
+    """
+    try:
+        return await table("documents").aselect(
+            _LIBRARY_COLS + extra, filters=filters, order=order) or []
+    except Exception as exc:
+        if not _is_missing_unpromoted_column(exc):
+            raise
+        logger.warning(
+            "documents is missing the Library's new columns; reading without them "
+            "until the migration runs", exc_info=True,
+        )
+        return await table("documents").aselect(
+            _LIBRARY_COLS_LEGACY + extra, filters=filters, order=order) or []
 
 
 async def _hydrate(docs: list[dict[str, Any]]) -> list[dict[str, Any]]:

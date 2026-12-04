@@ -100,8 +100,9 @@ _MISSING_COLUMN_MARKERS = ("PGRST204", "does not exist", "Could not find the")
 #: `index_status` / `index_attempts` / `shareability_confidence`
 #: (20260921063714) and `share_block_reason` (20261114192924) are on every
 #: environment, and a retry that dropped one of them is how a real loss of
-#: the column would have stayed quiet. Delete this (and the retry below) once
-#: 20261125062932 is on production.
+#: the column would have stayed quiet. The Library's read tolerates the same
+#: migration (`library._UNPROMOTED_COLS`). The two go together: delete this,
+#: the retry below and that fallback once 20261125062932 is on production.
 _DROPPABLE_COLUMNS = ("page_count",)
 
 
