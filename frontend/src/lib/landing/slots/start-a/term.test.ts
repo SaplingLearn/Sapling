@@ -10,7 +10,7 @@ import { THREAD_START_MASTERY } from '@/lib/landing/thread';
 import { graphOn, masteryOn } from './history';
 import { finalsDecks } from './shelf';
 import { STOPS, stopSummary } from './stops';
-import { EXAM_2_ISO, STOP_DAY, TERM_START, day, weekOf } from './term';
+import { EXAM_2_ISO, STOP_DAY, SYLLABUS_DATES, TERM_START, day, weekOf } from './term';
 import { agendaView, hubView, semesterView } from './views';
 
 describe('the sample term', () => {
@@ -36,12 +36,15 @@ describe('the sample term', () => {
     for (const s of STOPS) expect(s.name.split(' ').length).toBeLessThanOrEqual(5);
   });
 
-  it('leaves MA 242 on the stage’s Monday where the sample semester has it', () => {
-    const monday = masteryOn(new Date(2026, 9, 12, 9, 0));
-    for (const n of SAMPLE_GRAPH.nodes.filter((x) => x.course_id === 'sample-ma242' && !x.is_subject_root)) {
-      expect(monday.get(n.id) ?? 0).toBeCloseTo(n.mastery_score, 5);
+  it('leaves every concept on the stage’s Monday where the sample semester has it, on the map', () => {
+    const monday = new Date(2026, 9, 12, 9, 0);
+    const mastery = masteryOn(monday);
+    const onMap = new Set(graphOn(new Date(2026, 9, 11)).nodes.map((n) => n.id));
+    for (const n of SAMPLE_GRAPH.nodes.filter((x) => !x.is_subject_root)) {
+      expect(mastery.get(n.id) ?? 0).toBeCloseTo(n.mastery_score, 5);
+      expect(onMap.has(n.id)).toBe(true);
     }
-    expect(monday.get('sample-ma242:Eigenvalues')).toBe(THREAD_START_MASTERY);
+    expect(mastery.get('sample-ma242:Eigenvalues')).toBe(THREAD_START_MASTERY);
   });
 });
 
@@ -49,10 +52,23 @@ describe('each stop’s frame', () => {
   it('syllabus: eight weeks from the week before the first class, Exam 2’s week the busiest', () => {
     const v = semesterView();
     expect(v.loads).toHaveLength(8);
-    expect(v.lanes.map((l) => l.label)).toEqual(['CS 112', 'STAT 101', 'MA 242']);
+    expect(v.lanes.map((l) => l.label)).toEqual(['MA 242', 'STAT 101', 'CS 112']);
     expect(v.heavyStart?.getTime()).toBe(day(2026, 10, 19).getTime());
+    // No week but Exam 2's holds three with an exam in it.
+    expect(v.loads.map((w) => w.count)).toEqual([0, 2, 2, 3, 2, 3, 2, 3]);
     const agenda = agendaView();
-    expect(agenda.groups.flatMap((g) => g.items.map((i) => i.title))).toEqual(['PS 1', 'Exam 1', 'Exam 2', 'Final exam']);
+    expect(agenda.groups.flatMap((g) => g.items.map((i) => i.title))).toEqual(['PS 1', 'PS 2', 'Exam 1', 'Exam 2', 'Final exam']);
+  });
+
+  it('syllabus: the dates around Exam 2 are the page’s shared ones, each read off a syllabus', () => {
+    const at = (iso: string) => SYLLABUS_DATES.filter((d) => d.due_date === iso).map((d) => `${d.title} ${d.course_id}`);
+    expect(at('2026-10-14')).toEqual(['PS 6 sample-ma242']);
+    expect(at('2026-10-16')).toEqual(['Lab 4 sample-cs112']);
+    expect(at('2026-10-20')).toEqual(['Exam 2 sample-ma242']);
+    expect(at('2026-10-21')).toEqual(['PS 7 sample-cs112']);
+    expect(at('2026-10-23')).toEqual(['Quiz 4 sample-stat101']);
+    expect(at('2026-10-28')).toEqual(['PS 8 sample-ma242']);
+    expect(SYLLABUS_DATES.every((d) => d.source === 'syllabus' && d.assignment_type === 'other')).toBe(true);
   });
 
   it('map: nine concepts after three weeks, five of them quizzed', () => {
@@ -74,16 +90,21 @@ describe('each stop’s frame', () => {
     expect(stopSummary('quizzes', THREAD_START_MASTERY)).toContain('42 percent, up 11 points');
   });
 
-  it('finals: 14 due, 52 in all, the final in 3 days', () => {
+  it('finals: no due deck (the app keeps no review schedule), 52 in all, the final in 3 days', () => {
     const decks = finalsDecks();
-    expect(decks.map((d) => d.kind)).toEqual(['due', 'all', 'set', 'set']);
-    expect(decks[0].cards).toBe(14);
-    expect(decks[1].cards).toBe(52);
-    expect(decks[2].fact).toEqual({ text: 'Exam in 3 days', urgent: true });
-    expect(decks[3].fact).toBeNull();
-    const said = stopSummary('finals', THREAD_START_MASTERY);
-    expect(said).toContain('14 cards due');
-    expect(said).toContain('all 52 cards');
+    expect(decks.map((d) => d.kind)).toEqual(['all', 'set', 'set']);
+    expect(decks[0].cards).toBe(52);
+    expect(decks[1].name).toBe('Final review');
+    expect(decks[1].cards).toBe(33);
+    expect(decks[1].fact).toEqual({ text: 'Exam in 3 days', urgent: true });
+    expect(decks[2].fact).toBeNull();
+    expect(decks.some((d) => /due/i.test(`${d.meta} ${d.tag} ${d.name}`))).toBe(false);
+    expect(stopSummary('finals', THREAD_START_MASTERY)).toContain('all 52 cards');
+    expect(stopSummary('finals', THREAD_START_MASTERY, true)).toContain('Final review set of 33');
+  });
+
+  it('no line claims a review schedule, or that only a quiz moves mastery', () => {
+    for (const s of STOPS) expect(s.line).not.toMatch(/forget|come back|due|only/i);
   });
 });
 
