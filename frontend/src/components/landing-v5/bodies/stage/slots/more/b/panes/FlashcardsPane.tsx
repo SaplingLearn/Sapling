@@ -54,12 +54,16 @@ export function Pane({ stage }: { stage: StageState }) {
   const played = useRef(false);
   const zoom = useReviewZoom(ref);
 
-  // Reduced motion: card 3 turned over at once, ready to be rated.
+  // Reduced motion: card 3 turned over at once, ready to be rated. After the
+  // review's own mount (it turns the card face up when it opens).
   useEffect(() => {
     const root = ref.current;
     if (stage !== 'static' || played.current || !root) return;
-    control(root, 'card')?.click();
-    played.current = true;
+    const t = window.setTimeout(() => {
+      control(root, 'card')?.click();
+      played.current = true;
+    }, 60);
+    return () => window.clearTimeout(t);
   }, [stage]);
 
   useEffect(() => {

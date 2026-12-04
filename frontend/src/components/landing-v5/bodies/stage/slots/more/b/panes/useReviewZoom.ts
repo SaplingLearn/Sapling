@@ -11,8 +11,9 @@
 import { useEffect, useState, type RefObject } from 'react';
 
 /** The review's own size with the rows the picture leaves out gone: its
- *  column's width, and its padding, strip, card (320 px), gaps and ratings. */
-const REVIEW = { width: 620, height: 450 } as const;
+ *  column's width, and its padding (32 px over, 8 under), strip, card
+ *  (320 px), gaps and ratings, measured at 1440 x 900. */
+const REVIEW = { width: 620, height: 490 } as const;
 /** Frames narrower than this keep the review at its own size. */
 const WIDE = 900;
 const MAX = 1.3;
@@ -20,7 +21,7 @@ const MAX = 1.3;
 export function zoomFor(width: number, height: number): number {
   if (width < WIDE) return 1;
   const fit = Math.min((width * 0.7) / REVIEW.width, (height - 32) / REVIEW.height, MAX);
-  return Math.max(1, Math.round(fit * 100) / 100);
+  return Math.max(1, Math.floor(fit * 100) / 100);
 }
 
 export function useReviewZoom(frame: RefObject<HTMLElement | null>): number {

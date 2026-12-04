@@ -44,13 +44,14 @@ const NO_DEAD_ENDS = cn(
 
 /** Phone: a predictor row is name, slider and score on one line, and at a
  *  phone's width the name gets a word's room, so the name and its date take
- *  their own line; the composition's head wraps under the grade instead of
- *  ending in "Need …"; and the bar's category names, cut to "Proble…" at
- *  this width, are left out (the legend and the bar still read). */
+ *  their own line; the composition's head keeps the grade and its letter and
+ *  leaves out the next-letter note after it (cut to "· B+ out of…" at this
+ *  width); and the bar's category names, cut to "Proble…", are left out too
+ *  (the legend and the bar still read). */
 const PHONE = cn(
   '[&_div:has(>div>input[type="range"])]:grid-cols-[minmax(0,_1fr)_auto] [&_div:has(>div>input[type="range"])>div:first-child]:col-span-full',
-  '[&_div:has(>.chip)]:flex-wrap [&_div:has(>.chip)]:gap-y-2 [&_div:has(>span.text-ellipsis)]:flex-wrap',
-  '[&_span.text-ellipsis]:ml-0 [&_span.text-ellipsis]:basis-full [&_span.text-ellipsis]:whitespace-normal',
+  '[&_div:has(>.chip)]:flex-wrap [&_div:has(>.chip)]:gap-y-2',
+  '[&_span.text-ellipsis.ml-1]:hidden',
   '[&_section_div:has(>button[title])]:hidden',
 );
 

@@ -22,10 +22,13 @@
  * squeezes the assignment's name to nothing, so there the page is shown as
  * it opens, the predictor closed: the grade as it stands, and the
  * composition's own line on what the rest of the term needs for a B+,
- * let wrap so it is read whole; the category names under the bar, cut to
- * their first letters at a phone's width, are left out.
+ * let wrap so it is read whole (the category names under the bar, cut to
+ * their first letters at a phone's width, are left out), then the page's
+ * own list of the work, Exam 2 still to be graded, running on past the
+ * frame's foot as the page runs on past a phone's screen.
  */
 import { useRef } from 'react';
+import { AssignmentList } from '@/components/Gradebook/AssignmentList';
 import { GradePredictorPanel } from '@/components/Gradebook/GradePredictorPanel';
 import { GradeCompositionBar, Masthead } from '@/components/screens/Gradebook/Course';
 import { TOUR_GRADES, TOUR_HYPOTHETICALS, TOUR_PREDICTED_ASSIGNMENTS, TOUR_PREDICTION, TOUR_UNGRADED } from '@/lib/landing/slots/more-b/grades';
@@ -44,12 +47,16 @@ const masthead = (page: HTMLElement) => page.querySelector('[data-grade-page]')?
 
 /** What the crop leaves out, by the pieces' own classes (the components are
  *  the app's, untouched): the composition's legend (its only `mt-5.5`), the
- *  predictor's rows after the first (its only `gap-0.5` list) and its
- *  footnote. On a phone, the status line wraps (`ml-1` + `text-ellipsis`:
- *  only it) and the row of category names under the bar (`mt-3.5` on a
- *  flex row) goes. */
+ *  predictor's header row with Reset All (`mb-4` + `pb-3`), its rows after
+ *  the first (its only `gap-0.5` list) and its footnote; and the air under
+ *  the masthead and the composition is drawn tighter (`mb-8` + `pb-5`, the
+ *  section's `mb-11`), so the page down to Exam 2 fits a laptop's frame
+ *  without a glide. On a phone, the status line wraps (`ml-1` +
+ *  `text-ellipsis`: only it) and the row of category names under the bar
+ *  (`mt-3.5` on a flex row) goes. */
 const TRIM = cn(
-  '[&_[class~="mt-5.5"]]:hidden [&_[class~="gap-0.5"]>*:nth-child(n+2)]:hidden [&_p[class~="mt-3.5"]]:hidden',
+  'sm:[&_[class~="mt-5.5"]]:hidden [&_[class~="mb-4"][class~="pb-3"]]:hidden [&_[class~="gap-0.5"]>*:nth-child(n+2)]:hidden [&_p[class~="mt-3.5"]]:hidden',
+  'sm:[&_[class~="mb-8"][class~="pb-5"]]:mb-5 [&_section[class~="mb-11"]]:mb-6',
   'max-sm:[&_[class~="ml-1"][class~="text-ellipsis"]]:whitespace-normal max-sm:[&_div[class~="mt-3.5"]]:hidden',
 );
 
@@ -91,6 +98,15 @@ export function Pane({ stage }: PaneProps) {
             predictorCurveEnabled={false}
             onTogglePredictorCurve={still}
           />
+          {!predicting && (
+            <AssignmentList
+              assignments={data.assignments}
+              categories={data.categories}
+              onAdd={still}
+              onEditFull={still}
+              onEditGrade={still}
+            />
+          )}
         </div>
       </div>
     </div>

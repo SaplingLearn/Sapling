@@ -78,7 +78,7 @@ const META: Record<ToolKey, Meta> = {
   cards: { name: 'Flashcards', role: 'operable', phoneFloor: 'min-h-[520px]' },
   calendar: { name: 'Calendar', role: 'illustrative', phoneFloor: 'min-h-[420px]' },
   grades: { name: 'Grades', role: 'operable', phoneFloor: 'min-h-[520px]' },
-  library: { name: 'Library', role: 'illustrative', phoneFloor: 'min-h-[620px]' },
+  library: { name: 'Library', role: 'illustrative', phoneFloor: 'min-h-[560px]' },
 };
 
 /** The guide's sentence, with Eigenvalues where Grow left it. Its space is

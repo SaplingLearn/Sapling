@@ -32,6 +32,7 @@ vi.mock('./tools', async (original) => {
   };
 });
 
+import { zoomFor } from './panes/useReviewZoom';
 import { TOOLS } from './tools';
 import { ToolTabs } from './ToolTabs';
 
@@ -187,5 +188,15 @@ describe('the tour’s sample data', () => {
     expect(TOUR_GRADES.percent).not.toBeNull();
     expect(TOUR_GRADES.letter).toBe('B');
     expect(TOUR_PREDICTION.percent!).toBeGreaterThan(TOUR_GRADES.percent!);
+  });
+});
+
+describe('the flashcard review’s size in the frame', () => {
+  it('is its own on a phone or a narrow frame, larger on a wide one, as far as the height allows', () => {
+    expect(zoomFor(390, 600)).toBe(1);
+    expect(zoomFor(880, 600)).toBe(1);
+    expect(zoomFor(1120, 594)).toBeGreaterThan(1);
+    expect(zoomFor(1120, 594) * 490).toBeLessThanOrEqual(594 - 32);
+    expect(zoomFor(2400, 2000)).toBe(1.3);
   });
 });
