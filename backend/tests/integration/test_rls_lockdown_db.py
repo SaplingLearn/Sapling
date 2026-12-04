@@ -92,13 +92,17 @@ AUTHENTICATED_TABLE_GRANTS: dict[str, frozenset[str]] = {
     "users": _S,
     "user_profiles": frozenset({"SELECT", "INSERT", "UPDATE"}),
     "user_settings": frozenset({"SELECT", "INSERT", "UPDATE"}),
+    # Not gradescope_credentials: service-only since 20261203211919 (audit L5).
     **{t: _SIUD for t in (
-        "oauth_tokens", "gradescope_credentials", "enrollments", "notes", "flashcards",
+        "oauth_tokens", "enrollments", "notes", "flashcards",
         "flashcard_sets",  # 20261112060028_flashcard_sets.sql
         "document_folders",  # 20261125062932_library_folders.sql
-        "sessions", "quiz_attempts", "quiz_context", "study_guides", "graph_nodes",
+        "sessions", "quiz_context", "study_guides", "graph_nodes",
         "graph_edges",
     )},
+    # 20261203211919 (audit L6): an attempt's state and score are the server's.
+    # No UPDATE at all; INSERT only on the columns generation writes (below).
+    "quiz_attempts": frozenset({"SELECT", "DELETE"}),
     # 20261203101453: a request is answered, never re-pointed (column UPDATE below).
     "friend_requests": frozenset({"SELECT", "INSERT", "DELETE"}),
     "documents": frozenset({"SELECT", "INSERT", "DELETE"}),   # + column UPDATE below
@@ -111,7 +115,8 @@ AUTHENTICATED_TABLE_GRANTS: dict[str, frozenset[str]] = {
     "friendships": frozenset({"SELECT", "INSERT", "DELETE"}),
     # bucket B: owned through a parent
     "messages": _SIUD,
-    "node_mastery_events": frozenset({"SELECT", "INSERT"}),
+    # 20261203211919 (audit L6): the mastery journal is server-written.
+    "node_mastery_events": _S,
     "note_concepts": frozenset({"SELECT", "INSERT", "DELETE"}),
     **{t: _SIUD for t in (
         "quiz_responses", "gradebook_categories", "assignments", "gradescope_course_links",
@@ -127,9 +132,13 @@ AUTHENTICATED_TABLE_GRANTS: dict[str, frozenset[str]] = {
     # write goes through the backend as service_role.
     "room_messages": _S,
     **{t: _S for t in (
-        "room_summaries", "offering_concept_stats", "offering_summary", "course_chunks",
-        "course_chunk_contributors", "course_chunk_sources",
+        "room_summaries", "offering_concept_stats", "offering_summary",
+        "course_chunk_contributors",
     )},
+    # 20261203211919 (audit L2): no table-level SELECT. A student's token reads
+    # five columns (below), never the uploader, the source document or the
+    # vector. course_chunk_sources is service-only and so not listed at all.
+    "course_chunks": frozenset(),
     # bucket D: catalog
     **{t: _S for t in (
         "schools", "terms", "courses", "course_offerings", "achievements",
@@ -141,11 +150,25 @@ AUTHENTICATED_TABLE_GRANTS: dict[str, frozenset[str]] = {
 # Column-level grants on top of the table-level ones: (table, privilege) -> columns.
 AUTHENTICATED_COLUMN_GRANTS: dict[tuple[str, str], frozenset[str]] = {
     # Never the index_* lease columns: document_indexing (service_role) owns them.
+    # Nor the share decision (shareability, its confidence): the server's since
+    # 20261203211425. documents.flashcards was dropped by 20261203211239.
     ("documents", "UPDATE"): frozenset({
-        "file_name", "category", "summary", "concept_notes", "flashcards", "processed_at",
-        "deleted_at", "extracted_text", "shareability", "shareability_confidence",
+        "file_name", "category", "summary", "concept_notes", "processed_at",
+        "deleted_at", "extracted_text",
         "offering_id",
         "folder_id",  # the Library's filing PATCH runs as the student (20261203101453)
+    }),
+    # 20261203211919 (audit L2): what the tutor's and the topic checklist's
+    # catalog reads name. Not uploader_id, doc_id, embedding or visibility.
+    ("course_chunks", "SELECT"): frozenset({
+        "id", "course_id", "chunk_text", "category", "created_at",
+    }),
+    # 20261203211919 (audit L6): what services/quiz/generation.py writes
+    # (services/quiz/attempts.py::ATTEMPT_INSERT_COLUMNS). Never a score, a
+    # completion or abandon stamp, the answers or the mastery snapshot.
+    ("quiz_attempts", "INSERT"): frozenset({
+        "id", "user_id", "concept_node_id", "difficulty", "questions_json",
+        "exam_days_away", "created_at",
     }),
     # Neither party may change who a request is from or to (20261203101453).
     ("friend_requests", "UPDATE"): frozenset({"status", "responded_at", "created_at"}),
@@ -153,9 +176,16 @@ AUTHENTICATED_COLUMN_GRANTS: dict[tuple[str, str], frozenset[str]] = {
     ("user_achievements", "UPDATE"): frozenset({"is_featured"}),
 }
 
-# Public functions authenticated may execute (step 2c). Both SECURITY INVOKER,
-# so RLS on course_chunks / graph_nodes still applies inside them.
-AUTHENTICATED_RPCS = frozenset({"match_course_chunks", "apply_mastery_delta"})
+# Public functions authenticated may execute. Since 20261203211919 that is
+# retrieval only: apply_mastery_delta is the service role's (audit L6).
+AUTHENTICATED_RPCS = frozenset({"match_course_chunks"})
+
+# The authenticated RPCs that run as their owner, each a reviewed decision.
+# match_course_chunks reads course_chunks.embedding and uploader_id, which a
+# student's token can no longer SELECT (audit L2), so no row-level policy
+# stands behind it: its WHERE clause is the access rule, and the reader comes
+# from the token (app_auth.effective_reader), never from its argument.
+DEFINER_AUTHENTICATED_RPCS = frozenset({"match_course_chunks"})
 
 
 def test_anon_holds_no_table_privileges(db_conn):
@@ -279,9 +309,9 @@ def test_every_command_granted_to_authenticated_has_a_policy(db_conn):
 
 
 # (table, policy) -> the table whose own RLS the policy's subquery relies on.
-_ANCHORED_VIA_NESTED_RLS = {
-    ("course_chunk_sources", "course_chunk_sources_select_readable"),  # course_chunks
-}
+# None today: the one there was, course_chunk_sources_select_readable, went
+# when 20261203211919 closed that table to authenticated.
+_ANCHORED_VIA_NESTED_RLS: set[tuple[str, str]] = set()
 
 
 def test_policies_are_authenticated_only_and_anchored_on_app_auth(db_conn):
@@ -365,11 +395,9 @@ def test_postgrest_refuses_every_table_to_the_anon_key(db_conn):
 # ── Step 2a: function EXECUTE, app_auth, room_messages ─────────────────────
 
 # Every function the backend calls through PostgREST (`db.connection.rpc`), as
-# service_role. canopy_active_users is the pre-#654 image's metric RPC, kept
-# until no deployed image calls it (20260921055024_canopy_metrics.sql).
+# service_role.
 BACKEND_RPCS = frozenset({
     "apply_mastery_delta",           # services/graph_service.py
-    "canopy_active_users",           # previous image, routes/internal_metrics.py
     "canopy_metrics",                # routes/internal_metrics.py (METRICS_RPC)
     "claim_accounts_for_purge",      # services/account_purge_sweeper.py (20261114192918)
     "claim_documents_for_indexing",  # services/index_sweeper.py
@@ -463,8 +491,9 @@ def test_backend_rpc_list_matches_the_call_sites():
 
 
 def test_anon_and_authenticated_execute_only_the_planned_public_functions(db_conn):
-    # anon: nothing. authenticated: exactly AUTHENTICATED_RPCS (step 2c), which
-    # are SECURITY INVOKER so table RLS still applies inside them.
+    # anon: nothing. authenticated: exactly AUTHENTICATED_RPCS. One that runs
+    # as its owner has no RLS behind it, so it must be a reviewed entry of
+    # DEFINER_AUTHENTICATED_RPCS and take the caller from the token.
     roles = _existing_roles(db_conn, UNPRIVILEGED)
     assert roles, "local stack has no anon/authenticated roles; is this Supabase?"
     rows = db_conn.execute(_OWN_ROUTINES, ("public",)).fetchall()
@@ -489,14 +518,24 @@ def test_anon_and_authenticated_execute_only_the_planned_public_functions(db_con
         got = {name for role, name, _ in held if role == "authenticated"}
         assert got == AUTHENTICATED_RPCS, f"authenticated RPC grants: {sorted(got)}"
         definer = db_conn.execute(
-            "SELECT proname FROM pg_proc WHERE pronamespace = 'public'::regnamespace "
-            "AND proname = ANY(%s) AND prosecdef",
+            "SELECT proname, prosrc, coalesce(proconfig, '{}') AS cfg FROM pg_proc "
+            "WHERE pronamespace = 'public'::regnamespace AND proname = ANY(%s) AND prosecdef",
             (sorted(AUTHENTICATED_RPCS),),
         ).fetchall()
-        assert not definer, (
-            f"{[r['proname'] for r in definer]} became SECURITY DEFINER: as an "
-            "authenticated RPC it would read past RLS"
+        unreviewed = sorted({r["proname"] for r in definer} - DEFINER_AUTHENTICATED_RPCS)
+        assert not unreviewed, (
+            f"{unreviewed} became SECURITY DEFINER: as an authenticated RPC it "
+            "reads past RLS. If that is intended, its body must take the caller "
+            "from the token, and it goes in DEFINER_AUTHENTICATED_RPCS."
         )
+        assert {r["proname"] for r in definer} == DEFINER_AUTHENTICATED_RPCS
+        for r in definer:
+            # No policy behind it: the function itself resolves who is asking
+            # from the token, refuses a token the backend did not mint, and
+            # never resolves a name through the caller's search_path.
+            assert "app_auth.effective_reader(" in r["prosrc"], r["proname"]
+            assert "app_auth.is_token_session()" in r["prosrc"], r["proname"]
+            assert any(c.startswith("search_path=") for c in r["cfg"]), r["proname"]
 
 
 def test_service_role_can_execute_every_backend_rpc(db_conn):

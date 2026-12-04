@@ -35,7 +35,7 @@ A, B, C = "rlsp-user-a", "rlsp-user-b", "rlsp-user-c"
 # docs/security/rls-step2/gen_policies.py::BUCKETS.
 BUCKETS: dict[str, frozenset[str]] = {
     "A_owned": frozenset({
-        "users", "user_profiles", "user_settings", "oauth_tokens", "gradescope_credentials",
+        "users", "user_profiles", "user_settings", "oauth_tokens",
         "enrollments", "documents", "notes", "flashcards", "sessions", "quiz_attempts",
         "quiz_context", "study_guides", "graph_nodes", "graph_edges", "feedback",
         "issue_reports", "user_achievements", "user_cosmetics", "user_roles", "xp_events",
@@ -51,7 +51,7 @@ BUCKETS: dict[str, frozenset[str]] = {
     "C_shared": frozenset({
         "rooms", "room_members", "room_bans", "room_messages", "room_reactions",
         "room_activity", "room_summaries", "offering_concept_stats", "offering_summary",
-        "course_chunks", "course_chunk_contributors", "course_chunk_sources",
+        "course_chunks", "course_chunk_contributors",
     }),
     "D_catalog": frozenset({
         "schools", "terms", "courses", "course_offerings", "achievements",
@@ -71,6 +71,8 @@ BUCKETS: dict[str, frozenset[str]] = {
         "legal_acceptances",  # onboarding: Terms / Privacy versions accepted
         "email_alert_suppressions",  # #890 ops-alert unsubscribes
         "auth_handoff_consumptions",  # sec2 M2: single-use OAuth handoffs
+        # 20261203211919 (schema audit L5, L2): closed to authenticated.
+        "gradescope_credentials", "course_chunk_sources",
     }),
 }
 
@@ -423,14 +425,26 @@ def test_match_course_chunks_serves_a_classmates_sourced_chunk_under_rls(world):
     assert _match(world, B) == set()
 
 
-def test_apply_mastery_delta_cannot_touch_another_students_node(world):
-    _as(world, _api(B))
-    rows, err = _try(world, "SELECT * FROM apply_mastery_delta('rlsp-node-a', %s, 0.3, 0.8, 0.5, 0.2)", (A,))
-    assert (rows, err) == ([], None)
+def test_apply_mastery_delta_is_the_servers_and_moves_only_the_named_owners_node(world):
+    # 20261203211919 (audit L6): mastery is server-decided. No student's token
+    # may call the function any more, on a classmate's node or on its own.
+    for caller in (B, A):
+        _as(world, _api(caller))
+        rows, err = _try(world, "SELECT * FROM apply_mastery_delta('rlsp-node-a', %s, 0.3, 0.8, 0.5, 0.2)", (A,))
+        assert (rows, err) == ([], DENIED), f"{caller} moved mastery under a student's token"
+        # Nor by writing the column directly, the owner included.
+        _, err = _try(world, "UPDATE graph_nodes SET mastery_score = 1.0 WHERE id = 'rlsp-node-a'")
+        assert err == (DENIED if caller == A else None)      # B: no row is B's to update
     _as_owner(world)
     assert world.execute("SELECT mastery_score AS s FROM graph_nodes "
                          "WHERE id = 'rlsp-node-a'").fetchone()["s"] == 0.5
-    _as(world, _api(A))
+    # The backend (services/graph_service.py, as the service role) names the
+    # owner: a node that is not theirs is left alone, their own one moves.
+    world.execute("SET LOCAL ROLE service_role")
+    world.execute("SELECT set_config('request.jwt.claims', %s, true)",
+                  (json.dumps({"iss": "supabase", "role": "service_role"}),))
+    rows, err = _try(world, "SELECT * FROM apply_mastery_delta('rlsp-node-a', %s, 0.3, 0.8, 0.5, 0.2)", (B,))
+    assert (rows, err) == ([], None)
     rows, err = _try(world, "SELECT * FROM apply_mastery_delta('rlsp-node-a', %s, 0.3, 0.8, 0.5, 0.2)", (A,))
     assert err is None and len(rows) == 1 and rows[0]["after_score"] == pytest.approx(0.8)
 
@@ -478,8 +492,13 @@ def test_foreign_tokens_read_nothing_anywhere(world, token):
     assert _match(world, A) == set()
     _, err = _try(world, f"INSERT INTO notes (id, user_id, offering_id) VALUES ('rlsp-y', '{A}', 'rlsp-off-1')")
     assert err == DENIED
+    # Not callable under any student-role token since 20261203211919.
     rows, err = _try(world, "SELECT * FROM apply_mastery_delta('rlsp-node-a', %s, 0.3, 0.8, 0.5, 0.2)", (A,))
-    assert (rows, err) == ([], None)
+    assert (rows, err) == ([], DENIED)
+    # And the two tables that migration closed are refused, not merely empty.
+    for closed in ("gradescope_credentials", "course_chunk_sources"):
+        _, err = _try(world, f"SELECT count(*) FROM {closed}")
+        assert err == DENIED, closed
 
 
 # ── Step 2e: room_messages under RLS, read through the Realtime bridge ──────
@@ -641,21 +660,30 @@ def test_course_chunks_direct_read_stays_inside_the_readers_school(two_schools):
     # RPC had the school scope. Now a direct read equals what the RPC returns.
     _as(two_schools, _api(B))                    # A's classmate, school 1
     assert _chunks(two_schools) == {"rlsp-cc-shared", "rlsp-cc-catalog"}
-    assert {r["chunk_id"] for r in two_schools.execute(
-        "SELECT chunk_id FROM course_chunk_sources WHERE chunk_id LIKE 'rlsp-%'"
-    ).fetchall()} == {"rlsp-cc-shared"}
+    # The source ledger named which document a readable chunk came from; it is
+    # closed to a student's token since 20261203211919 (audit L2).
+    _, err = _try(two_schools, "SELECT chunk_id FROM course_chunk_sources WHERE chunk_id LIKE 'rlsp-%'")
+    assert err == DENIED
     _as(two_schools, _api(D))                    # school 2: own row + catalog
     assert _chunks(two_schools) == {"rlsp-cc-d", "rlsp-cc-catalog"}
     _as(two_schools, _api(A))                    # own private row is still A's
     assert _chunks(two_schools) == {"rlsp-cc-priv", "rlsp-cc-shared", "rlsp-cc-catalog"}
     _as(two_schools, _api(C))                    # enrolled nowhere: unsourced rows only
     assert _chunks(two_schools) == {"rlsp-cc-catalog"}
-    # The coverage count quiz grounding makes as the student (services/quiz/
-    # grounding.py::_course_chunk_coverage) counts what the student can retrieve.
+    # Who uploaded a chunk is no longer a student's to read or to filter on
+    # (20261203211919, audit L2), so the coverage count quiz grounding makes
+    # (services/quiz/grounding.py::_course_chunk_coverage) runs as the service
+    # role. There its filter is the whole rule: the course code's shared rows
+    # plus the student's own, the other school's shared row included, exactly
+    # as with `db_user_scope` off.
+    coverage = f"course_id = 'rlsp-course' AND (visibility = 'shared' OR uploader_id = '{B}')"
     _as(two_schools, _api(B))
-    assert _count(two_schools, "course_chunks",
-                  f"course_id = 'rlsp-course' AND (visibility = 'shared' OR uploader_id = '{B}')") == 2
+    _, err = _try(two_schools, f"SELECT count(*) FROM course_chunks WHERE {coverage}")
+    assert err == DENIED
+    _, err = _try(two_schools, "SELECT uploader_id, doc_id, embedding FROM course_chunks")
+    assert err == DENIED
     _as_service(two_schools)
+    assert _count(two_schools, "course_chunks", coverage) == 3
     assert _chunks(two_schools) == {
         "rlsp-cc-priv", "rlsp-cc-shared", "rlsp-cc-d", "rlsp-cc-catalog"}
 
@@ -957,9 +985,6 @@ _CROSS_OWNER_WRITES = [
      f"VALUES ('rlsp-quiz-x', '{A}', 'rlsp-node-b', 'medium') RETURNING id",
      f"INSERT INTO quiz_attempts (id, user_id, concept_node_id, difficulty) "
      f"VALUES ('rlsp-quiz-x', '{A}', 'rlsp-node-a2', 'medium') RETURNING id"),
-    ("quiz attempt update",
-     "UPDATE quiz_attempts SET concept_node_id = 'rlsp-node-b' WHERE id = 'rlsp-quiz-a' RETURNING id",
-     "UPDATE quiz_attempts SET score = 3, total = 5 WHERE id = 'rlsp-quiz-a' RETURNING id"),
     ("document insert",
      f"INSERT INTO documents (id, user_id, offering_id, file_name, category, folder_id) "
      f"VALUES ('rlsp-doc-x', '{A}', 'rlsp-off-1', 'x.pdf', 'other', 'rlsp-folder-b') RETURNING id",
@@ -996,6 +1021,34 @@ def test_a_row_cannot_point_at_another_students_row(owned_world, what, theirs, o
         "DELETE FROM feedback WHERE id = 'rlsp-fb-x'")
     rows, err = _try(owned_world, theirs)
     assert (err, len(rows)) == (None, 1), f"{what}: the service role was refused"
+
+
+def test_a_student_cannot_update_a_quiz_attempt_at_all(owned_world):
+    # Until 20261203211919 the owner's token could UPDATE its attempts: this
+    # was the "quiz attempt update" case above, whose own-row half set
+    # `score = 3, total = 5`. Completion, score, answers and the mastery
+    # snapshot are the server's (audit L6), so every UPDATE is refused now,
+    # the re-point at a classmate's node with it.
+    _as(owned_world, _api(A))
+    for change in (
+        "concept_node_id = 'rlsp-node-b'",      # B's node
+        "concept_node_id = 'rlsp-node-a2'",     # A's own other node
+        "score = 3, total = 5",
+        "completed_at = now()",
+        "abandoned_at = now()",
+        "mastery_before = 0.0, mastery_after = 1.0",
+    ):
+        _, err = _try(owned_world, f"UPDATE quiz_attempts SET {change} WHERE id = 'rlsp-quiz-a' RETURNING id")
+        assert err == DENIED, change
+    # Born scored is refused too: the INSERT grant stops at what generation writes.
+    _, err = _try(owned_world, f"INSERT INTO quiz_attempts (id, user_id, concept_node_id, difficulty, score, total) "
+                               f"VALUES ('rlsp-quiz-s', '{A}', 'rlsp-node-a', 'medium', 5, 5)")
+    assert err == DENIED
+    # The backend scores it as the service role (services/quiz/submission.py).
+    _as_service(owned_world)
+    rows, err = _try(owned_world, f"UPDATE quiz_attempts SET score = 3, total = 5 "
+                                  f"WHERE id = 'rlsp-quiz-a' AND user_id = '{A}' RETURNING id")
+    assert (err, len(rows)) == (None, 1)
 
 
 def test_null_references_still_pass(owned_world):
