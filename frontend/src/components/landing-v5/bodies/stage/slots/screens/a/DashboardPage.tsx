@@ -7,11 +7,12 @@
  * the app's own knowledge graph (components/graph/KnowledgeGraph, legible
  * and bare, as the stage mounts it) on the sample semester (lib/landing/
  * sampleCourse: CS 112, MA 242, STAT 101), in mastery colours, Eigenvalues
- * ringed and named and where the page's thread store has it (a quiz
- * submitted above recolours it here too), over the stage's key: the concept
- * count and the tier key (kit graphFrameParts). A picture: nothing in it is
- * pressed, and the zoom buttons (a mouse's) are not drawn. Labels are held
- * at 12 px at the least, so the concepts read in a window this size.
+ * ringed and where the page's thread store has it (a quiz submitted above
+ * recolours it here too), over the stage's key: the concept count and the
+ * tier key (kit graphFrameParts). A picture: nothing in it is pressed, and
+ * the zoom buttons (a mouse's) are not drawn. As in the app, a concept's
+ * name shows only on hover or zoomed in (the legible graph), so at the
+ * whole term only the courses are named.
  */
 import { useEffect, useMemo, useState } from 'react';
 import dynamic from 'next/dynamic';
@@ -76,8 +77,7 @@ function GraphPage({ onReady }: { onReady: () => void }) {
         {size && loaded && LoadedGraph && (
           <LoadedGraph
             legible bare tooltip={false} nodes={nodes} edges={SAMPLE_GRAPH.edges} width={size.w} height={size.h}
-            colorMode="mastery" bleed={BLEED} highlightId={THREAD_CONCEPT_ID} highlightLabel refreshKey={tierFor(mastery)}
-            labelMinPx={12}
+            colorMode="mastery" bleed={BLEED} highlightId={THREAD_CONCEPT_ID} refreshKey={tierFor(mastery)}
           />
         )}
       </div>
