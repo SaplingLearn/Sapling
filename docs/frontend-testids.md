@@ -582,7 +582,8 @@ stateful component) inside `QuizV2Root.tsx`, switching between
 `-position`, `-calc`, `-manip`, `-predict`, `-build`, `-data`, `-scenario`,
 `-why`, `-case`, `-passage`, `-design`, `-steps`. Their inner controls are keyed
 by index or by the payload's own ids, under their own type's prefix —
-`quiz-v2-{type}-option-{label}`,
+`quiz-v2-{type}-option-{index}` (`quiz-v2-tf-options-{index}` for
+true/false, whose prefix is written out),
 `quiz-v2-blank-{id}`, `quiz-v2-slot-{id}`, `quiz-v2-chip-{i}`,
 `quiz-v2-sequence-{pos}` (+ `-up-`/`-down-`, the keyboard path A135 requires for
 every drag), `quiz-v2-cell-{r}-{c}`, `quiz-v2-bucket-{key}`,
