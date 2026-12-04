@@ -1,24 +1,23 @@
 /**
  * The rail's tiles, in order (variant c of the screens slot). Each is one
  * corner of the app the page has not shown yet (the loop showed the graph,
- * the tutor and the quiz; the section before this one the calendar, study
- * guides, flashcards and grades), cut down to its one telling detail at the
- * app's own size. Three widths, never an even row: the first tile is the
- * largest (920 px, the roadmap's four columns whole), a wide tile (696 px)
- * holds a piece of a page that runs off its edges, a narrow one (372 px) a
- * single card in the middle. A wide tile follows the first, so at any window
- * width the row's right edge cuts a tile well short of its end.
+ * the tutor and the quiz), cut down to its one telling detail at the app's
+ * own size. Three widths, never an even row: the roadmap first (580 px, the
+ * hub's grid in two columns, needs above the picked concept and what it
+ * unlocks), a narrow tile (336 px) next with one column of cards, then a
+ * wide one (696 px) holding a piece of a page that runs off its edges. At
+ * 1440 px the first screen shows two tiles whole and most of half a third.
  *
  * Every caption is a bold lead-in, what it does for the student, then one
  * short line, true of the app as it is (where each is checked: the report
  * of the round, and the fixture each piece reads, lib/landing/slots/screens-c).
  */
 
-export type TileKey = 'roadmap' | 'today' | 'library' | 'readiness' | 'badges' | 'daily';
+export type TileKey = 'roadmap' | 'today' | 'library' | 'daily';
 
 export interface TileSpec {
   key: TileKey;
-  size: 'hero' | 'wide' | 'narrow';
+  size: 'feature' | 'wide' | 'narrow';
   /** The caption's bold lead-in. */
   lead: string;
   /** The rest of the caption: one short sentence that names the page. */
@@ -28,8 +27,10 @@ export interface TileSpec {
   /** One sentence for a reader who cannot see the picture. */
   summary: string;
   /** `bleed`: a piece of a page, from its top left, running off the tile's
-   *  right and bottom edges. `centre`: one card alone in the middle. */
-  layout: 'bleed' | 'centre';
+   *  right and bottom edges. `centre`: the piece whole in the middle.
+   *  `centre-sm`: whole in the middle from the small breakpoint up; on a
+   *  phone it bleeds, its place choosing which part shows. */
+  layout: 'bleed' | 'centre' | 'centre-sm';
   /** The frame's box on the tile, per breakpoint. */
   place: string;
   /** The frame's surface: none (the piece is a card of its own) or the
@@ -49,18 +50,33 @@ const BLEED = 'absolute left-5 top-5 sm:left-10 sm:top-10';
 export const TILES: readonly TileSpec[] = [
   {
     key: 'roadmap',
-    size: 'hero',
+    size: 'feature',
     lead: 'See what comes first.',
     line: 'Pick a concept on the Study roadmap and it marks what it needs and what it unlocks.',
     name: 'Study, MA 242’s roadmap for Exam 2',
     summary:
       'The roadmap of the five concepts on Exam 2 in columns, Eigenvalues picked: Vector spaces and Determinants are tagged Needed first, Diagonalization Unlocks, and Orthogonality is dimmed.',
-    layout: 'bleed',
-    // The hub's grid at this width: three columns, Goal folding under the
-    // first, so every marked concept is in the picture; a phone gets two.
-    place: `${BLEED} h-[560px] w-[888px] max-sm:w-[480px]`,
+    layout: 'centre-sm',
+    // Two columns from the small breakpoint up: what it needs in the first
+    // row, the picked concept and what it unlocks in the second. A phone's
+    // single column is taller than the tile, so the window starts at
+    // Building On: Determinants, Eigenvalues and Diagonalization all show.
+    place:
+      'relative w-[536px] max-sm:absolute max-sm:inset-x-2 max-sm:top-[-112px] max-sm:w-auto',
     frame: PAGE,
     inner: 'px-6 pt-2',
+  },
+  {
+    key: 'today',
+    size: 'narrow',
+    lead: 'A plan for today.',
+    line: 'Your last session and a quiz on a weak spot; a deadline joins once it is three days out.',
+    name: 'Dashboard, today’s plan and courses',
+    summary:
+      'Today’s plan, 1 of 2 done: a quiz on Eigenvalues, reviewed today and ticked, and Resume Eigenvalues in MA 242, left off 3 days ago; then the three courses and how many concepts are mastered.',
+    layout: 'centre',
+    place: 'relative w-[calc(100%_-_16px)] sm:w-[300px]',
+    frame: BARE,
   },
   {
     key: 'library',
@@ -73,47 +89,6 @@ export const TILES: readonly TileSpec[] = [
     layout: 'bleed',
     place: `${BLEED} h-[560px] w-[756px]`,
     frame: BARE,
-  },
-  {
-    key: 'today',
-    size: 'narrow',
-    lead: 'A plan for today.',
-    line: 'The dashboard picks your last session, your weakest concept and the nearest deadline.',
-    name: 'Dashboard, today’s plan',
-    summary:
-      'Six days in a row, Monday to Saturday; then today’s plan, 1 of 2 done: a quiz on Eigenvalues, reviewed today and ticked, and Resume Eigenvalues in MA 242, left off 3 days ago.',
-    layout: 'centre',
-    place: 'relative w-[calc(100%_-_16px)] sm:w-[316px]',
-    frame: BARE,
-  },
-  {
-    key: 'readiness',
-    size: 'narrow',
-    lead: 'Know where you stand.',
-    line: 'One figure for the next exam, from the concepts it covers.',
-    name: 'Study, readiness for Exam 2',
-    summary:
-      'The Study page’s readiness for MA 242’s Exam 2: a percentage, this week’s change, and a square for each of the five concepts on the exam in its mastery colour.',
-    layout: 'centre',
-    place: 'relative w-[calc(100%_-_16px)] sm:w-[316px]',
-    frame: `${PAGE} bg-bg-panel`,
-    // A chip is one line: on a phone the figure's column is narrow.
-    inner: 'p-3 sm:p-6 [&_.chip]:whitespace-nowrap',
-  },
-  {
-    key: 'badges',
-    size: 'wide',
-    lead: 'Badges along the way.',
-    line: 'Sessions, streaks, cards and quizzes earn them, and each one pays XP.',
-    name: 'Achievements, Activity badges',
-    summary:
-      'The Activity badges, 2 of 9 earned: First Steps and Quick Draw with the day each was earned; Early Bird locked; Night Owl at 0 of 1; On Fire at 6 of a 7-day streak.',
-    layout: 'bleed',
-    // Closer to the corner than the other windows, so the second row's
-    // progress (On Fire, 6 of 7) is in the picture.
-    place: 'absolute left-5 top-5 h-[560px] w-[900px] sm:left-6 sm:top-6 max-sm:w-[600px]',
-    frame: PAGE,
-    inner: 'px-6 pt-5',
   },
   {
     key: 'daily',

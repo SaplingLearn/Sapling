@@ -10,10 +10,12 @@
  * where the row stands (a hairline with a thumb) and carries two paddles at
  * the measure's right edge.
  *
- * Snapping is proximity on a fine pointer (a trackpad's swipe ends where the
- * hand let go unless a tile's start is close) and mandatory on a touch
- * screen (a swipe lands on a tile). Every piece mounts when the row first
- * comes within a screen (one chunk, pieces.tsx).
+ * Snapping is mandatory on a touch screen (a swipe lands on a tile) and off
+ * on a fine pointer: a trackpad's swipe or a wheel ends where the hand let
+ * go, never pulled back to where it started; a mouse drag settles on a tile
+ * itself, in the drag's direction (useRail), and the paddles and keys land
+ * on tile starts. Every piece mounts when the row first comes within a
+ * screen (one chunk, pieces.tsx).
  */
 import dynamic from 'next/dynamic';
 import { useRef, type ComponentType } from 'react';
@@ -23,7 +25,7 @@ import { Tile } from './Tile';
 import { TILES, type TileKey } from './tiles';
 import { useRail } from './useRail';
 
-type PieceName = 'RoadmapPiece' | 'TodayPiece' | 'LibraryPiece' | 'ReadinessPiece' | 'BadgesPiece' | 'DailyPiece';
+type PieceName = 'RoadmapPiece' | 'TodayPiece' | 'LibraryPiece' | 'DailyPiece';
 
 const piece = (name: PieceName) => dynamic(() => import('./pieces').then((m) => m[name]), { ssr: false, loading: () => null });
 
@@ -31,8 +33,6 @@ const PIECES: Record<TileKey, ComponentType> = {
   roadmap: piece('RoadmapPiece'),
   today: piece('TodayPiece'),
   library: piece('LibraryPiece'),
-  readiness: piece('ReadinessPiece'),
-  badges: piece('BadgesPiece'),
   daily: piece('DailyPiece'),
 };
 
@@ -46,9 +46,9 @@ const ROW = cn(
   'relative overflow-x-auto overscroll-x-contain py-3',
   INSET,
   'outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand-forest focus-visible:[outline-style:solid]',
-  'snap-x snap-mandatory [@media(pointer:fine)]:snap-proximity',
+  'snap-x snap-mandatory [@media(pointer:fine)]:snap-none',
   '[scrollbar-width:none] [&::-webkit-scrollbar]:hidden',
-  '[@media(pointer:fine)]:cursor-grab data-[dragging]:cursor-grabbing data-[dragging]:snap-none data-[dragging]:select-none',
+  '[@media(pointer:fine)]:cursor-grab data-[dragging]:cursor-grabbing data-[dragging]:select-none',
 );
 
 function Paddle({ dir, off, onGo, controls }: { dir: 1 | -1; off: boolean; onGo: () => void; controls: string }) {

@@ -21,6 +21,9 @@ export interface LineNow {
   /** Each end's slide bowing round its hub (handOff.ts bowAt). */
   bowA?: Point;
   bowB?: Point;
+  /** How far each end has slid onto its seat (handOff.ts slidOf). */
+  slidA?: number;
+  slidB?: number;
   alpha: number;
   colors: [number[], number[]];
 }
@@ -83,8 +86,9 @@ export function lineLayer(container: HTMLElement, under: HTMLElement, ids: reado
       stroke(now.a, now.b, 1, now.colors, now.alpha * hand.lines * (known ? hand.fillers : 1), []);
       return;
     }
-    const from = { x: lerp(now.a.x, real.from.x, t) + (now.bowA?.x ?? 0), y: lerp(now.a.y, real.from.y, t) + (now.bowA?.y ?? 0) };
-    const to = { x: lerp(now.b.x, real.to.x, t) + (now.bowB?.x ?? 0), y: lerp(now.b.y, real.to.y, t) + (now.bowB?.y ?? 0) };
+    const ta = now.slidA ?? t, tb = now.slidB ?? t;
+    const from = { x: lerp(now.a.x, real.from.x, ta) + (now.bowA?.x ?? 0), y: lerp(now.a.y, real.from.y, ta) + (now.bowA?.y ?? 0) };
+    const to = { x: lerp(now.b.x, real.to.x, tb) + (now.bowB?.x ?? 0), y: lerp(now.b.y, real.to.y, tb) + (now.bowB?.y ?? 0) };
     const colors: [number[], number[]] = [mixColor(now.colors[0], real.colors[0], t), mixColor(now.colors[1], real.colors[1], t)];
     const alpha = lerp(now.alpha, real.alpha, t) * hand.lines;
     const width = lerp(1, real.width, t);

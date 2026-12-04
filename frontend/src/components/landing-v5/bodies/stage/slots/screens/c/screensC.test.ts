@@ -1,16 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { buildTodayPlan } from '@/components/dashboard/TodayColumn';
 import { goalStats } from '@/components/study/dailyGoalModel';
-import { ACTIVITY_BADGES, EARNED } from '@/lib/landing/slots/screens-c/badges';
 import { DAILY } from '@/lib/landing/slots/screens-c/daily';
 import { LIBRARY_VIEWS } from '@/lib/landing/slots/screens-c/library';
 import { examRoadmap } from '@/lib/landing/slots/screens-c/roadmap';
 import { EXAM_2, MA242, TODAY } from '@/lib/landing/slots/screens-c/semester';
-import { EXAM_2_CONCEPTS, examReadiness } from '@/lib/landing/slots/screens-c/study';
+import { EXAM_2_CONCEPTS } from '@/lib/landing/slots/screens-c/study';
 import { todayProps } from '@/lib/landing/slots/screens-c/today';
-import { RECORDED_RUN } from '@/lib/landing/bodies/stage/story';
 import { THREAD_START_MASTERY } from '@/lib/landing/thread';
-import { nearestIndex, railKey, stepIndex } from './railMath';
+import { CARRY, nearestIndex, railKey, settleIndex, stepIndex } from './railMath';
 import { TILES } from './tiles';
 
 describe('the rail’s arithmetic', () => {
@@ -33,6 +31,17 @@ describe('the rail’s arithmetic', () => {
     expect(stepIndex(starts, 900, -1)).toBe(1);
   });
 
+  it('settles a drag on a tile, and a deliberate one never back where it began', () => {
+    // A long throw lands nearest its end.
+    expect(settleIndex(starts, 0, 1000)).toBe(2);
+    // A short drag (under CARRY) goes back.
+    expect(settleIndex(starts, 0, CARRY - 10)).toBe(0);
+    // Past CARRY but nearer the start: on to the next tile, either way.
+    expect(settleIndex(starts, 0, 250)).toBe(1);
+    expect(settleIndex(starts, 1108, 1108 - 200)).toBe(1);
+    expect(settleIndex(starts, 716, 716 + 120)).toBe(2);
+  });
+
   it('takes the arrows, Home and End, and leaves every other key alone', () => {
     expect(railKey('ArrowRight')).toBe('next');
     expect(railKey('ArrowLeft')).toBe('prev');
@@ -44,12 +53,17 @@ describe('the rail’s arithmetic', () => {
 });
 
 describe('the tiles', () => {
-  it('mix three widths, the largest first and a wide one next, never three of a size in a row', () => {
+  it('mix three widths, the roadmap first, never two of a size in a row', () => {
     const sizes = TILES.map((t) => t.size);
-    expect(sizes.slice(0, 2)).toEqual(['hero', 'wide']);
-    expect(sizes.filter((s) => s === 'hero')).toHaveLength(1);
-    expect(new Set(sizes)).toEqual(new Set(['hero', 'wide', 'narrow']));
-    sizes.forEach((s, i) => expect(i < 2 || s !== sizes[i - 1] || s !== sizes[i - 2]).toBe(true));
+    expect(TILES[0].key).toBe('roadmap');
+    expect(sizes).toEqual(['feature', 'narrow', 'wide', 'narrow']);
+    sizes.forEach((s, i) => expect(i === 0 || s !== sizes[i - 1]).toBe(true));
+  });
+
+  it('say only what the dashboard’s plan does: no deadline promised inside three days', () => {
+    const today = TILES.find((t) => t.key === 'today');
+    expect(today?.line).toMatch(/three days out/);
+    expect(today?.line).not.toMatch(/weakest|nearest deadline/);
   });
 
   it('lead each caption with one short sentence, in sentence case', () => {
@@ -75,20 +89,6 @@ describe('the rail’s day', () => {
 });
 
 describe('the rail’s fixtures', () => {
-  it('reads Exam 2’s readiness by the hub’s own rule, the quiz’s change the week’s only one', () => {
-    // Until the visitor has a result, the recording's Saturday: Eigenvalues
-    // at 61%, (78 + 60 + 50 + 61 + 0) / 5 = 50%, and +30 points on one of
-    // five concepts this week.
-    const recorded = examReadiness(THREAD_START_MASTERY);
-    expect(recorded.label).toBe('Ready for Exam 2');
-    expect(recorded.note).toBeNull();
-    expect(recorded.concepts.map((c) => c.name).sort()).toEqual([...EXAM_2_CONCEPTS].sort());
-    expect(recorded.concepts.find((c) => c.name === 'Eigenvalues')?.m).toBe(Math.round(RECORDED_RUN.after * 100));
-    expect(recorded.ready).toEqual({ pct: 50, trend: 6 });
-    const slipped = examReadiness(0.2);
-    expect(slipped.ready.pct).toBe(42);
-  });
-
   it('marks what Eigenvalues needs and unlocks on the roadmap, as the summary says', () => {
     const { columns, scope } = examRoadmap(THREAD_START_MASTERY);
     expect(scope?.ids.size).toBe(5);
@@ -117,12 +117,5 @@ describe('the rail’s fixtures', () => {
     expect([s.done, s.goal, s.hit, s.pastDays]).toEqual([22, 30, 2, 6]);
     expect(s.today).toMatchObject({ quiz: 6, flashcards: 16, tutor: 0 });
     expect(TILES.find((t) => t.key === 'daily')?.summary).toContain('22 of a 30-minute goal');
-  });
-
-  it('shows the live Activity badges, two earned, On Fire one day short', () => {
-    expect(ACTIVITY_BADGES).toHaveLength(9);
-    expect(EARNED.size).toBe(2);
-    expect(ACTIVITY_BADGES.find((a) => a.slug === 'on-fire')?.progress).toEqual({ current: 6, target: 7 });
-    expect(todayProps(THREAD_START_MASTERY).stats.streak).toBe(6);
   });
 });

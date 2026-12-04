@@ -4,7 +4,7 @@
  * carried with their course), so the page's names (./sceneNames) and the
  * named lines' own layer (./sceneLinks) follow the points the shaders draw.
  */
-import { HUB_CLEAR, bowAt, carried, lerp, mapPoint, type Point, type SceneHandOff, type Seats, type Turn } from './handOff';
+import { HUB_CLEAR, bowAt, carried, mapPoint, slidOf, type Point, type SceneHandOff, type Seats, type Turn } from './handOff';
 import type { ConstellationPalette } from './palette';
 import { HUBS, LINKS, STARS, linkInks, type Star } from './points';
 import type { LineNow, lineLayer } from './sceneLinks';
@@ -40,8 +40,8 @@ export function pageSide({ labels, palette, namesAt, toScreen, now }: PageSideOp
   /** Each node star's place, carried with its course when handed off,
    *  and its slide's bow round its hub (handOff.ts bowAt, as the shaders). */
   const pose = (hand: SceneHandOff | null, seats: Seats | null, turns: readonly Turn[]) => {
-    const placed = new Map<number, { p: Screen; carried?: Point; bow?: Point; avoid?: Avoid; own?: Point & { r: number } }>();
-    for (const i of NODES) placed.set(i, { p: toScreen(STARS[i], hand ? hand.ambient : 1) });
+    const placed = new Map<number, { p: Screen; carried?: Point; bow?: Point; avoid?: Avoid; own?: Point & { r: number }; slid: number }>();
+    for (const i of NODES) placed.set(i, { p: toScreen(STARS[i], hand ? hand.ambient : 1), slid: hand ? slidOf(hand.flat, STARS[i].seed) : 0 });
     if (!hand) return placed;
     for (const [i, v] of placed) {
       const course = STARS[i].course;
@@ -60,10 +60,10 @@ export function pageSide({ labels, palette, namesAt, toScreen, now }: PageSideOp
       if (star.hub || !own || !hubSeat || !from || !v.carried) continue;
       const to = mapPoint(own, hand.seatMap), hubTo = mapPoint(hubSeat, hand.seatMap);
       const a = { x: v.carried.x - from.x, y: v.carried.y - from.y };
-      v.bow = bowAt(a, { x: to.x - hubTo.x, y: to.y - hubTo.y }, hubSeat.r + HUB_CLEAR, hand.flat);
+      v.bow = bowAt(a, { x: to.x - hubTo.x, y: to.y - hubTo.y }, hubSeat.r + HUB_CLEAR, v.slid);
       // Its hub's disc now, for its name to keep off (and the act's ring
       // round it, going as the points take their seats).
-      v.avoid = { x: lerp(from.x, hubTo.x, hand.flat), y: lerp(from.y, hubTo.y, hand.flat), r: hubSeat.r + 6 + 8 * (1 - hand.flat) };
+      v.avoid = { x: from.x, y: from.y, r: hubSeat.r + 6 + 8 * (1 - hand.flat) };
     }
     return placed;
   };
@@ -77,7 +77,7 @@ export function pageSide({ labels, palette, namesAt, toScreen, now }: PageSideOp
       if (!v) return names.place(i, null, hand);
       const shown = (star.hub ? hubs : concepts) * (1 - smooth(14, 20, v.p.depth));
       const reach = (star.size * RING_SPREAD * pixelsPerUnit) / v.p.depth / 2 + 7;
-      const place: NamePlace = { at: v.p, reach, shown, carried: v.carried, bow: v.bow, avoid: v.avoid, own: v.own };
+      const place: NamePlace = { at: v.p, reach, shown, carried: v.carried, bow: v.bow, avoid: v.avoid, own: v.own, slid: v.slid };
       names.place(i, place, hand);
     });
   };
@@ -89,7 +89,7 @@ export function pageSide({ labels, palette, namesAt, toScreen, now }: PageSideOp
       LINKS.forEach((l, i) => {
         const a = placed.get(l.a), b = placed.get(l.b);
         if (!a?.carried || !b?.carried || !lines.drawn(i)) return;
-        out.set(i, { a: a.carried, b: b.carried, bowA: a.bow, bowB: b.bow, alpha: l.strength * haze((a.p.depth + b.p.depth) / 2), colors: inks[i] });
+        out.set(i, { a: a.carried, b: b.carried, bowA: a.bow, bowB: b.bow, slidA: a.slid, slidB: b.slid, alpha: l.strength * haze((a.p.depth + b.p.depth) / 2), colors: inks[i] });
       });
     }
     lines.draw(hand, out);

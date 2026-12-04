@@ -4,7 +4,7 @@
  * The index: five full-width rows, one per tool, each its name and its one
  * line, and the chosen row opened in place onto the tool's live pane (the
  * app's real component on the sample semester). One row is open at a time;
- * pressing the open row closes it. Calendar starts open. Nothing opens by
+ * pressing the open row closes it. Grades starts open. Nothing opens by
  * itself.
  *
  * It reads as an index, top to bottom, with no side column, so it is not a
@@ -15,7 +15,8 @@
  * The page never jumps under the visitor: the header they pressed stays put
  * on screen (useHeldHeader). A row picked for the first time opens once its
  * pane has been drawn (useShownPane), so it never opens onto an empty frame;
- * pointing at, touching or focusing a header fetches its pane ahead.
+ * pointing at, touching or focusing a header mounts its pane ahead, hidden,
+ * so by the click it is drawn and opens at once.
  */
 import { useId, useRef, useState, type KeyboardEvent } from 'react';
 import { preloadTool } from './ToolPane';
@@ -25,10 +26,11 @@ import { useHeldHeader } from './useHeldHeader';
 import { usePhone } from './usePhone';
 import { useShownPane } from './useShownPane';
 
-/** The row open on arrival: the calendar, Exam 2 three days out. It is the
- *  middle row, so a visitor arriving sees rows above and below the open one
- *  and reads the section as a list, not as one screen. */
-export const FIRST_OPEN = 2;
+/** The row open on arrival: Grades, the pane a visitor can try (what Exam
+ *  2 does to MA 242's grade). It is the middle row, so a visitor arriving
+ *  sees rows above and below the open one and reads the section as a list,
+ *  not as one screen. */
+export const FIRST_OPEN = TOOLS.findIndex((t) => t.key === 'grades');
 
 /** What the rows are, said once (the loop above has its own scope line). */
 export const INDEX_NOTE = 'Each row opens the app’s own screen, on a sample semester.';
@@ -42,11 +44,18 @@ export function ToolIndex() {
   const headers = useRef<(HTMLButtonElement | null)[]>([]);
   const hold = useHeldHeader(headers, shown);
 
+  /** Mount a pane (hidden) as soon as its row is pointed at, touched or
+   *  focused, so it has been drawn by the time the row is pressed. */
+  const warm = (i: number) => {
+    const key = TOOLS[i].key;
+    preloadTool(key);
+    setVisited((v) => (v.has(key) ? v : new Set(v).add(key)));
+  };
+
   const toggle = (i: number) => {
     hold(i);
-    const key = TOOLS[i].key;
+    warm(i);
     setActive((a) => (a === i ? -1 : i));
-    setVisited((v) => (v.has(key) ? v : new Set(v).add(key)));
   };
 
   const onKey = (i: number) => (e: KeyboardEvent<HTMLButtonElement>) => {
@@ -74,7 +83,7 @@ export function ToolIndex() {
             }}
             onToggle={() => toggle(i)}
             onKey={onKey(i)}
-            onWarm={() => preloadTool(tool.key)}
+            onWarm={() => warm(i)}
             onReady={onReady[i]}
             eager={i !== FIRST_OPEN}
           />

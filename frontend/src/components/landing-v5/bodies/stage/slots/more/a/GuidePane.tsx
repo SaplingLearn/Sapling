@@ -16,13 +16,13 @@
  * Illustrative: the menu saves or regenerates a student's own guide, so
  * nothing here is pressed (the frame is one picture).
  */
-import { useMemo, type CSSProperties } from 'react';
+import { useMemo } from 'react';
+import { ONE_PALETTE } from '@/components/landing-v5/kit/guideStripReader';
 import { GuideHeader } from '@/components/studyGuide/reader/GuideHeader';
 import { ReaderProvider, type Reader } from '@/components/studyGuide/reader/ReaderContext';
 import s from '@/components/studyGuide/reader/reader.module.css';
 import { daysUntil } from '@/components/studyGuide/reader/readerModel';
 import { Takeaways } from '@/components/studyGuide/reader/Takeaways';
-import { MASTERY_PALETTE } from '@/lib/graph/nodeStyle';
 import { STAGE_GUIDE_READ_ON, stageGuide } from '@/lib/landing/bodies/stage/guide';
 import { useThreadMastery } from '@/lib/landing/thread';
 import { cn } from '@/lib/cn';
@@ -48,14 +48,6 @@ const reader = (guide: Reader['guide']): Reader => ({
   askTutor: async () => {},
   tutorBusy: false,
 });
-
-/** The reader's tier fills pointed at the graph's colours, as on the stage. */
-const ONE_PALETTE = {
-  '--state-mastery': MASTERY_PALETTE.mastered,
-  '--state-progress': MASTERY_PALETTE.learning,
-  '--state-struggle': MASTERY_PALETTE.struggling,
-  '--state-neutral': MASTERY_PALETTE.unexplored,
-} as CSSProperties;
 
 export function GuidePane({ phone = false }: { phone?: boolean }) {
   const store = useThreadMastery();

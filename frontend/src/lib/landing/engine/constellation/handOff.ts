@@ -137,6 +137,15 @@ export function carried(p: Point, fit: Fit, hub: Point | null, hubSeat: Point | 
 
 const ease = (t: number) => t * t * (3 - 2 * t);
 
+/** How much of the slide onto the seats each point waits, by its seed
+ *  (0..1): the points land one after another, not all at once, so two
+ *  whose slides cross are seldom there together. */
+export const STAGGER = 0.4;
+
+/** How far point (of seed `seed`) has slid onto its seat when the picture
+ *  has `flat` of the way. The shaders do the same (shaders.ts `slid`). */
+export const slidOf = (flat: number, seed: number) => ease(Math.min(1, Math.max(0, (flat - STAGGER * seed) / (1 - STAGGER))));
+
 /** How far past its hub's disc a point sliding by it keeps (px): room
  *  for a name hung beside or under the point. */
 export const HUB_CLEAR = 18;
@@ -194,7 +203,7 @@ export function nameAt({ at, reach, fit, flat, label, scale, own }: NameWay) {
   const across = ease(Math.max(0, (flat - 0.3) / 0.7));
   const seat = own ?? { ...label, r: reach };
   const point = { x: lerp(at.x, seat.x, flat), y: lerp(at.y, seat.y, flat) };
-  const beside = lerp(reach * fit.scale, seat.r + 5, down);
+  const beside = lerp(reach * fit.scale, seat.r + 5, flat);
   return {
     x: point.x + lerp(beside, label.x - seat.x, across),
     y: point.y + lerp(0, label.y - seat.y, down),

@@ -13,10 +13,12 @@
  *     takes a slot.
  *
  * The streak strip counts a day with any study (./daily's days): Monday
- * to Saturday, six in a row.
+ * to Saturday, six in a row. The courses card's rows are the Dashboard's
+ * own reading of the graph (`courseProgressFor`), one per sample course.
  */
 import type { Session } from '@/lib/api';
 import { getWeekDays, relativeTime } from '@/components/dashboard/dashboardModel';
+import { courseProgressFor } from '@/components/graph/CoursesKey';
 import { THREAD_CONCEPT, THREAD_COURSE_CODE, THREAD_COURSE_ID } from '@/lib/landing/thread';
 import { STUDIED_DAYS } from './daily';
 import { at, EXAM_2, MA242, TODAY } from './semester';
@@ -53,7 +55,11 @@ export function todayProps(store: number) {
   const nodes = saturdayNodes(store);
   const concepts = nodes.filter((n) => !n.is_subject_root);
   const count = (tier: string) => concepts.filter((n) => n.mastery_tier === tier).length;
+  const courses = nodes
+    .filter((n) => n.is_subject_root)
+    .map((n) => ({ course_id: n.course_id, course_code: n.name.split(' - ')[0], course_name: n.name.split(' - ')[1] ?? n.name, color: n.color }));
   return {
+    courses: courseProgressFor(courses, nodes),
     sessions: SESSIONS,
     nodes,
     assignments: ASSIGNMENTS,

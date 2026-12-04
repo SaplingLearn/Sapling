@@ -21,17 +21,18 @@
  * (there is nothing above to enter grades in), and the head's next-letter
  * note: the course screen works it out as if predicted scores were already
  * earned, so with both exams set it calls the next letter "out of reach"
- * while the sliders can still reach it (the app's to fix, not this page's). The bar itself is a read-out: its category
- * labels jump to parts of the course screen this pane does not have, so it
- * is inert, and only the predictor can be used.
+ * while the sliders can still reach it (the app's to fix, not this page's).
+ * The bar itself is a read-out: its category labels jump to parts of the
+ * course screen this pane does not have, so it is inert, and only the
+ * predictor can be used. The bar is drawn on the course's own scale
+ * (GRADE_SCALE), so the letter it names and the tick it marks agree.
  */
 import { useCallback, useMemo, useState } from 'react';
 import { GradePredictorPanel } from '@/components/Gradebook/GradePredictorPanel';
 import { projectGrade } from '@/components/Gradebook/GradeProjector';
 import type { HypotheticalScore } from '@/components/Gradebook/predictorRow';
 import { GradeCompositionBar } from '@/components/screens/Gradebook/Course';
-import { GRADE_ASSIGNMENTS, GRADE_CATEGORIES, STARTING_SCORES, UNGRADED } from '@/lib/landing/slots/more-a/grades';
-import type { GradedAssignment } from '@/lib/types';
+import { GRADE_CATEGORIES, GRADE_SCALE, STARTING_SCORES, UNGRADED, letterFor, withScores } from '@/lib/landing/slots/more-a/grades';
 import { cn } from '@/lib/cn';
 
 const still = () => {};
@@ -58,19 +59,9 @@ const PHONE = cn(
   '[&_section_div:has(>button[title])]:hidden',
 );
 
-/** The course's work with the predictor's scores in place of the missing
- *  ones (the course screen's augmentedAssignments, without a curve). */
-function withHypotheticals(hyp: ReadonlyMap<string, HypotheticalScore>): GradedAssignment[] {
-  return GRADE_ASSIGNMENTS.map((a) => {
-    const h = hyp.get(a.id);
-    if (a.points_earned !== null || !h) return a;
-    return { ...a, points_earned: h.earned, points_possible: h.possible > 0 ? h.possible : a.points_possible };
-  });
-}
-
 export function GradesPane({ phone = false }: { phone?: boolean }) {
   const [hyp, setHyp] = useState<Map<string, HypotheticalScore>>(() => new Map(STARTING_SCORES));
-  const assignments = useMemo(() => withHypotheticals(hyp), [hyp]);
+  const assignments = useMemo(() => withScores(hyp), [hyp]);
   const predicted = projectGrade(GRADE_CATEGORIES, assignments)?.current ?? null;
   const onChange = useCallback((id: string, score: HypotheticalScore) => setHyp((prev) => new Map(prev).set(id, score)), []);
 
@@ -80,7 +71,7 @@ export function GradesPane({ phone = false }: { phone?: boolean }) {
         <GradeCompositionBar
           categories={GRADE_CATEGORIES}
           assignments={assignments}
-          letterScale={null}
+          letterScale={GRADE_SCALE}
           currentPercent={predicted}
           onEditWeights={still}
           onSegmentClick={still}
@@ -96,7 +87,7 @@ export function GradesPane({ phone = false }: { phone?: boolean }) {
         onHypotheticalChange={onChange}
         onReset={() => setHyp(new Map(STARTING_SCORES))}
         predictedPercent={predicted}
-        predictedLetter={null}
+        predictedLetter={predicted === null ? null : letterFor(predicted)}
         isCurved={false}
         predictorCurveEnabled={false}
         onTogglePredictorCurve={still}

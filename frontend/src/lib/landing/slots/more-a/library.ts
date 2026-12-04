@@ -66,5 +66,13 @@ export const LIBRARY_VIEWS: readonly { doc: Doc; view: RowView }[] = LIBRARY_DOC
   view: rowView({ doc: d, index, q: '', courses: COURSE_MAP, leaving: false, showCourse: false }),
 }));
 
-export const LIBRARY_SUMMARY =
-  'MA 242’s files in the library: Lecture 14 and 15 slides, Problem set 6, the chapter 5 and 6 readings, the Lecture 9 and 13 notes and the syllabus, each with the summary and the concepts Sapling read from it.';
+/** How many files a phone's pane shows (one under another). */
+export const PHONE_FILES = 2;
+
+const listed = (names: readonly string[]) =>
+  names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
+
+/** The pane's sentence for a screen reader, naming exactly the files it
+ *  shows (a phone shows the first PHONE_FILES). */
+export const librarySummary = (count: number) =>
+  `MA 242’s files in the library: ${listed(LIBRARY_DOCS.slice(0, count).map((d) => d.file_name))}, each with the summary and the concepts Sapling read from it.`;

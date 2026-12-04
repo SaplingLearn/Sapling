@@ -25,7 +25,7 @@ import { growTarget, tierWord } from '@/lib/landing/bodies/stage/story';
 import { CALENDAR_SUMMARY } from '@/lib/landing/slots/more-a/calendar';
 import { CARDS_SUMMARY } from '@/lib/landing/slots/more-a/cards';
 import { GRADES_SUMMARY } from '@/lib/landing/slots/more-a/grades';
-import { LIBRARY_SUMMARY } from '@/lib/landing/slots/more-a/library';
+import { LIBRARY_DOCS, PHONE_FILES, librarySummary } from '@/lib/landing/slots/more-a/library';
 import { useThreadMastery } from '@/lib/landing/thread';
 import type { ToolKey } from './tools';
 
@@ -85,14 +85,26 @@ const META: Record<ToolKey, Meta> = {
  *  shared by mastery (lib/landing/planWeights), so it names no single
  *  concept as getting the most. */
 const guideSummary = (store: number) =>
-  `A study guide for MA 242’s Exam 2, three days away, written after Saturday’s quiz: its space bar gives the concepts not yet mastered, Eigenvalues (${tierWord(growTarget(store))}) among them, more room than the one already mastered, and it opens with three takeaways.`;
+  'A study guide for MA 242’s Exam 2, three days away, written after Saturday’s quiz: its space bar gives the ' +
+  `concepts not yet mastered, Eigenvalues (${tierWord(growTarget(store))}) among them, more room than the one ` +
+  'already mastered, and it opens with three takeaways.';
 
-const SUMMARIES: Record<Exclude<ToolKey, 'guide'>, string> = {
-  cards: CARDS_SUMMARY,
-  calendar: CALENDAR_SUMMARY,
-  grades: GRADES_SUMMARY,
-  library: LIBRARY_SUMMARY,
-};
+/** Each pane's sentence for a screen reader; the library's names the
+ *  files the pane shows (fewer on a phone). */
+function summaryOf(tool: ToolKey, store: number, phone: boolean): string {
+  switch (tool) {
+    case 'guide':
+      return guideSummary(store);
+    case 'cards':
+      return CARDS_SUMMARY;
+    case 'calendar':
+      return CALENDAR_SUMMARY;
+    case 'grades':
+      return GRADES_SUMMARY;
+    case 'library':
+      return librarySummary(phone ? PHONE_FILES : LIBRARY_DOCS.length);
+  }
+}
 
 export function ToolPane({ tool, phone = false, keys = false, onReady, eager = false }: { tool: ToolKey; eager?: boolean } & PaneProps) {
   const store = useThreadMastery();
@@ -101,7 +113,7 @@ export function ToolPane({ tool, phone = false, keys = false, onReady, eager = f
   return (
     <ProductFrame
       name={meta.name}
-      summary={tool === 'guide' ? guideSummary(store) : SUMMARIES[tool]}
+      summary={summaryOf(tool, store, phone)}
       role={meta.role}
       touch={meta.role === 'operable' ? 'interactive' : 'scroll-through'}
       size="grow"

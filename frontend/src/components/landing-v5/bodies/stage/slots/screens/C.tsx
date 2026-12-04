@@ -10,27 +10,27 @@
  *
  *   Around the loop
  *   Everything a course needs.          (D3)
- *   More of the app, on the same sample semester.
- *   ┌────────────────────────┐ ┌──────────┐ ┌────────────────────────┐ ┌──
- *   │ Roadmap, runs off the  │ │  Today's │ │ Library cards, run off │ │
- *   │ edges                  │ │  plan    │ │ the edges              │ │
- *   └────────────────────────┘ └──────────┘ └────────────────────────┘ └──
- *   See what comes first. …    A plan for…   Upload once. …
+ *   What to learn first, what to do today, your files read for you, …
+ *   ┌──────────────────┐ ┌──────────┐ ┌────────────────────────┐ ┌──
+ *   │ Roadmap, its two │ │  Today's │ │ Library cards, run off │ │
+ *   │ columns whole    │ │  plan    │ │ the edges              │ │
+ *   └──────────────────┘ └──────────┘ └────────────────────────┘ └──
+ *   See what comes first. A plan for…   Upload once. …
  *   ━━━━━━━━──────────────────────────────────────────────  (‹) (›)
  *
- * Six corners of the app the page has not shown yet (the loop shows the
- * graph, tutor and quiz; the section before, the calendar, study guides,
- * flashcards and grades), each its one telling detail at the app's own
+ * Four corners of the app the page has not shown yet (the loop shows the
+ * graph, tutor and quiz), each its one telling detail at the app's own
  * size, on the real component and the sample semester's Saturday 17
- * October, after the loop's quiz: the Study roadmap, the dashboard's day,
- * the Library, Exam 2's readiness, the Activity badges, the daily goal
- * (lib/landing/slots/screens-c). Wide tiles (696 px) hold a piece of a page
- * running off their edges; narrow ones (372 px) a single card in the middle.
- * The row starts on the page's measure and runs off the right edge, the
- * next tile peeking; on a phone the tiles are most of the screen wide.
+ * October, after the loop's quiz: the Study roadmap, the dashboard's plan,
+ * the Library, the daily goal (lib/landing/slots/screens-c). The roadmap
+ * (580 px) shows its two columns whole; the wide tile (696 px) holds a piece
+ * of a page running off its edges; narrow ones (336 px) a column of cards in
+ * the middle. The row starts on the page's measure and runs off the right
+ * edge, two and a half tiles on a wide first screen; on a phone the tiles
+ * are most of the screen wide, the next one peeking.
  *
- * Motion: only the reader's. Native scroll with snap, a mouse drag that
- * settles on a tile, paddles and arrow keys that bring the next tile to the
+ * Motion: only the reader's. Native scroll (snapping on touch), a mouse drag
+ * that settles on a tile in its direction, paddles and arrow keys that bring the next tile to the
  * start (instant under reduced motion). The copy has the kit's one entrance.
  *
  * Accessibility: one h2; the row is a named, focusable scroll region holding
@@ -56,7 +56,7 @@ export function Variant(_props: SlotProps) {
         <h2 id={`${ID}-title`} className={cn(D3, ENTER.statement, 'max-w-[26ch]')}>
           Everything a course needs.
         </h2>
-        <p className={cn(SENTENCE, ENTER.sentence, 'max-w-[44ch]')}>More of the app, on the same sample semester.</p>
+        <p className={cn(SENTENCE, ENTER.sentence, 'max-w-[48ch]')}>What to learn first, what to do today, your files read for you, and the time you put in.</p>
       </div>
       <div className="mt-[clamp(32px,_5vh,_56px)]">
         <Rail id={ID} />

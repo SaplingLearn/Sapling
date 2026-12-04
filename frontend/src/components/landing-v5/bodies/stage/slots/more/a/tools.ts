@@ -2,9 +2,10 @@
  * The index's tools, in the order its rows read: a name and one line
  * each, every line a fact the app supports. What each pane shows lives in
  * ToolPane; the order follows the stage's week (the guide written after
- * Saturday's quiz first, then the cards on the same concept, the calendar
- * with Exam 2 on it, what Exam 2 does to the grade, and the files it all
- * came from).
+ * Saturday's quiz first, then the cards on the same concept, what Exam 2
+ * can do to the grade, the calendar with Exam 2 on it, and the files it all
+ * came from). Grades, the one a visitor can try, is the middle row, open on
+ * arrival.
  *
  * Each line is checked in the backend:
  *   guides     services/study_guides (a guide is for an exam, an assignment
@@ -32,8 +33,8 @@ export interface Tool {
 export const TOOLS: readonly Tool[] = [
   { key: 'guide', name: 'Study guides', line: 'For an exam, an assignment or the whole course.' },
   { key: 'cards', name: 'Flashcards', line: 'Written from your course files, your weak spots prioritized.' },
-  { key: 'calendar', name: 'Calendar', line: 'Exam and due dates, read off your syllabi.' },
   { key: 'grades', name: 'Grades', line: 'Try a score on what’s left and see the grade.' },
+  { key: 'calendar', name: 'Calendar', line: 'Exam and due dates, read off your syllabi.' },
   { key: 'library', name: 'Library', line: 'Every file you upload, summarized.' },
 ];
 

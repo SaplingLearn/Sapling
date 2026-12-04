@@ -2,19 +2,19 @@
  * The Study hub's reading of MA 242 for the screens rail (variant c): the
  * course's concepts as the hub's own model reads them off the graph
  * (components/study/studyModel `conceptsForCourse`), Exam 2's concepts by the
- * hub's own rule (`readinessBand`, `examScope`, from a topic outline that puts
- * five of the course's concepts on it) and the figure by `readiness`. Nothing
- * is computed here that the hub does not compute itself.
+ * hub's own rule (`examScope`, from a topic outline that puts five of the
+ * course's concepts on it). Nothing is computed here that the hub does not
+ * compute itself.
  *
  * The rail reads the semester on Saturday, after the quiz: the thread concept
  * (Eigenvalues) is where Grow left it, the visitor's result or the
  * recording's (bodies/stage/story `growTarget`). Its change is the week's only
- * one, so the trend chip is that quiz and nothing else.
+ * one.
  */
-import { conceptsForCourse, examScope, readiness, readinessBand, type Concept, type ExamTopic } from '@/components/study/studyModel';
+import { conceptsForCourse, examScope, type Concept, type ExamTopic } from '@/components/study/studyModel';
 import { growTarget } from '@/lib/landing/bodies/stage/story';
 import { SAMPLE_GRAPH } from '@/lib/landing/sampleCourse';
-import { THREAD_CONCEPT_ID, THREAD_COURSE_CODE, THREAD_COURSE_ID, THREAD_START_MASTERY, withThreadMastery } from '@/lib/landing/thread';
+import { THREAD_CONCEPT_ID, THREAD_COURSE_ID, THREAD_START_MASTERY, withThreadMastery } from '@/lib/landing/thread';
 import { at, EXAM_2, TODAY } from './semester';
 
 /** What MA 242's outline puts on Exam 2 (Exam 1 had vectors and matrices). */
@@ -43,12 +43,6 @@ export function courseConcepts(store: number): Concept[] {
       week_delta: n.id === THREAD_CONCEPT_ID ? after - THREAD_START_MASTERY : 0,
     }));
   return conceptsForCourse(nodes, SAMPLE_GRAPH.edges, THREAD_COURSE_ID, TODAY);
-}
-
-/** The band's props: "Ready for Exam 2", its concepts, the figure and trend. */
-export function examReadiness(store: number) {
-  const band = readinessBand(courseConcepts(store), OUTLINE, EXAM_2, THREAD_COURSE_CODE, TODAY);
-  return { ...band, ready: readiness(band.concepts) };
 }
 
 /** Exam 2's scope on the roadmap ("5 concepts on Exam 2"). */

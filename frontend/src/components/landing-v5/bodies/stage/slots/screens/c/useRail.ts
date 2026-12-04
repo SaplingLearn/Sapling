@@ -11,10 +11,11 @@
  *     bring the next or previous tile to the start, Home and End go to the
  *     ends (Tab leaves it, as from any control: no trap);
  *   - drag, on a mouse only: the rail follows the hand, then settles on the
- *     tile nearest where the throw would end (snapping is off while it
- *     moves, so the two never fight);
+ *     tile nearest where the throw would end, and a drag past a short way
+ *     always goes on in its direction (railMath `settleIndex`);
  *   - progress: a thumb on a hairline says how much there is and where the
- *     rail stands, written to the node (no re-render per scroll frame);
+ *     rail stands, written to the node (no re-render per scroll frame; the
+ *     rail's widths are read on resize, not per frame);
  *     `ends` says whether either paddle has anywhere to go.
  *
  * Under reduced motion every programmatic scroll is instant and a throw
@@ -22,7 +23,7 @@
  */
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 import { usePrefersReducedMotion } from '@/lib/usePrefersReducedMotion';
-import { nearestIndex, railKey, stepIndex } from './railMath';
+import { railKey, settleIndex, stepIndex } from './railMath';
 
 const tilesOf = (rail: HTMLElement) => Array.from(rail.querySelectorAll<HTMLElement>('[data-tile]'));
 
@@ -57,11 +58,15 @@ export function useRail() {
   const [ends, setEnds] = useState({ start: true, end: false });
   const behavior: ScrollBehavior = reduced ? 'auto' : 'smooth';
 
+  /** The rail's widths, read on mount and resize only. */
+  const size = useRef({ max: 0, shown: 1 });
+  /** The pending settle's fallback timer, cleared on unmount. */
+  const settleTimer = useRef(0);
+
   const sync = useCallback(() => {
     const rail = railRef.current;
     if (!rail) return;
-    const max = rail.scrollWidth - rail.clientWidth;
-    const shown = rail.scrollWidth > 0 ? rail.clientWidth / rail.scrollWidth : 1;
+    const { max, shown } = size.current;
     const at = max > 0 ? rail.scrollLeft / max : 0;
     const thumb = thumbRef.current;
     if (thumb) {
@@ -77,16 +82,31 @@ export function useRail() {
     const rail = railRef.current;
     if (!rail) return;
     let frame = 0;
+    const measure = () => {
+      size.current = {
+        max: rail.scrollWidth - rail.clientWidth,
+        shown: rail.scrollWidth > 0 ? rail.clientWidth / rail.scrollWidth : 1,
+      };
+    };
     const onScroll = () => {
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(sync);
     };
+    const onResize = () => {
+      measure();
+      onScroll();
+    };
+    measure();
     sync();
     rail.addEventListener('scroll', onScroll, { passive: true });
-    const ro = new ResizeObserver(onScroll);
+    // The row's size changes as pieces mount, as well as with the window.
+    const ro = new ResizeObserver(onResize);
     ro.observe(rail);
+    const row = rail.firstElementChild;
+    if (row) ro.observe(row);
     return () => {
       cancelAnimationFrame(frame);
+      window.clearTimeout(settleTimer.current);
       rail.removeEventListener('scroll', onScroll);
       ro.disconnect();
     };
@@ -127,22 +147,25 @@ export function useRail() {
     [go, scrollToTile],
   );
 
-  /** Snapping back on once the settle has finished (or a beat later where
-   *  there is no scrollend). */
+  /** The drag's settle: to the tile `settleIndex` picks, the dragging
+   *  state cleared once it has arrived (or a beat later where there is no
+   *  scrollend). */
   const settle = useCallback(
-    (rail: HTMLElement, left: number) => {
+    (rail: HTMLElement, from: number, to: number) => {
       const done = () => {
+        window.clearTimeout(settleTimer.current);
         delete rail.dataset.dragging;
         rail.removeEventListener('scrollend', done);
       };
       const starts = startsOf(rail, tilesOf(rail));
-      const target = starts[nearestIndex(starts, left)] ?? 0;
+      const target = starts[settleIndex(starts, from, to)] ?? 0;
       if (Math.abs(target - rail.scrollLeft) < 1) {
         done();
         return;
       }
       rail.addEventListener('scrollend', done);
-      window.setTimeout(done, 700);
+      window.clearTimeout(settleTimer.current);
+      settleTimer.current = window.setTimeout(done, 700);
       rail.scrollTo({ left: target, behavior });
     },
     [behavior],
@@ -179,7 +202,7 @@ export function useRail() {
       drag.current = null;
       if (!rail || !d?.moved) return;
       if (rail.hasPointerCapture(e.pointerId)) rail.releasePointerCapture(e.pointerId);
-      settle(rail, rail.scrollLeft - (reduced ? 0 : d.v * THROW_MS));
+      settle(rail, d.left, rail.scrollLeft - (reduced ? 0 : d.v * THROW_MS));
     },
     [reduced, settle],
   );

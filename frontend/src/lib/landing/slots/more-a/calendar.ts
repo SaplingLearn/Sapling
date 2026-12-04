@@ -40,7 +40,7 @@ const date = (id: string, course_id: string, title: string, due_date: string, as
 });
 
 const ASSIGNMENTS = [
-  date('cs-ps6', CS112, 'PS 6', '2026-10-02'),
+  date('cs-lab2', CS112, 'Lab 2', '2026-10-02'),
   date('st-ps3', STAT101, 'PS 3', '2026-10-06'),
   date('ma-ps5', MA242.course_id, 'PS 5', '2026-10-07'),
   date('ma-quiz3', MA242.course_id, 'Quiz 3', '2026-10-08', 'quiz'),

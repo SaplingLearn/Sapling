@@ -22,11 +22,12 @@ import { cn } from '@/lib/cn';
 /** Delete card would only drop a card from this sample deck, so it is not
  *  drawn; and on a touch screen the review's key hints ("Space or ↑ ↓ to
  *  flip …") and the card's "Click or press Space to reveal" (the front
- *  face's last line) name a mouse and keys the visitor does not have: the
- *  card still turns over at a tap. */
+ *  face's last line) and the 1 / 2 / 3 key on each rating name a mouse and
+ *  keys the visitor does not have: the card still turns over at a tap. */
 const NO_DEAD_ENDS = cn(
   '[&_button[title^="Delete"]]:hidden [@media(pointer:coarse)]:[&_div:has(>button[title^="Delete"])>span]:hidden',
   '[@media(pointer:coarse)]:[&_[data-testid="flashcards-card"]>div:first-child>div:last-child]:hidden',
+  '[@media(pointer:coarse)]:[&_button[data-kind]>span.mono]:hidden',
 );
 
 const KEEPS_NOTHING: ReviewStore = { rate: async () => undefined, remove: async () => undefined };

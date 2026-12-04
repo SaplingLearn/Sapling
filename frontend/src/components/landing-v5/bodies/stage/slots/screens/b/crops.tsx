@@ -49,8 +49,9 @@ import { StudyCrop } from './StudyCrop';
 const still = () => {};
 
 /** The page's header (its title repeats the strip's; its actions cannot be
- *  used in a picture) and its "At a glance" rail are not drawn. */
-const AGENDA_ONLY = '[&_header]:hidden [&_aside]:hidden';
+ *  used in a picture), its "At a glance" rail and every week after the first
+ *  are not drawn, so the sheet ends below a whole week. */
+const AGENDA_ONLY = '[&_header]:hidden [&_aside]:hidden [&_[data-testid="calendar-agenda"]>section~section]:hidden';
 
 function CalendarCrop() {
   return (
@@ -74,8 +75,10 @@ function CalendarCrop() {
   );
 }
 
-/** "Edit Weights" (the bar's only underlined button) is not drawn. */
-const NO_EDIT = '[&_button.underline]:hidden';
+/** "Edit Weights" (the bar's only underlined button) is not drawn, nor the
+ *  masthead's letter and percent (the bar's line says both), so the course
+ *  name keeps one line and the bar is whole. */
+const NO_EDIT = '[&_button.underline]:hidden [&_header>div[title]]:hidden';
 
 function GradesCrop() {
   const data = TOUR_GRADES;
@@ -116,9 +119,12 @@ function CardsCrop() {
 
 const QUIZ_COLOR = paletteFor(CROP_GUIDE.course_id);
 
+/** A card's "Most room" line is not drawn: the card ends at its bar. */
+const TO_THE_BAR = '[&_[data-testid^="guides-card-room-"]]:hidden';
+
 function GuideCrop({ store }: { store: number }) {
   return (
-    <div className="w-full bg-bg">
+    <div className={cn('w-full bg-bg', TO_THE_BAR)}>
       <ul className={cn(gridStyles.grid, 'grid-cols-1! px-6 pt-5 max-sm:px-4 max-sm:pt-4')}>
         <GuideCard guide={stageGuide(store)} now={STAGE_GUIDE_READ_ON} color={THREAD_COURSE_COLOR} />
         <GuideCard guide={CROP_GUIDE} now={STAGE_GUIDE_READ_ON} color={QUIZ_COLOR} />

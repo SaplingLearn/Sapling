@@ -7,8 +7,8 @@
  * concept, its format and page count) on the page's sample documents
  * (lib/landing/slots/more-a/library), the lectures the study guide cites
  * first. A card's checkbox and "…" menu act on a student's own files, so
- * they are not drawn; as a picture nothing in it can be pressed. The grid is
- * the Library's (cards at least 220 px wide), so a phone gets one column.
+ * they are not drawn; as a picture nothing in it can be pressed. One column
+ * at the sheet's width, as the Library's grid draws a narrow folder.
  */
 import { DocCard } from '@/components/library/LibraryPanel';
 import { LIBRARY_VIEWS } from '@/lib/landing/slots/more-a/library';
@@ -20,8 +20,8 @@ const NO_DEAD_ENDS = '[&_[data-testid^="library-doc"]>span]:hidden [&_button[ari
 
 export function LibraryCrop() {
   return (
-    <div className={cn('w-[780px] bg-bg px-6 pt-5 max-sm:w-full max-sm:px-4 max-sm:pt-4', NO_DEAD_ENDS)}>
-      <div className="grid grid-cols-[repeat(auto-fill,_minmax(220px,_1fr))] gap-5 max-sm:gap-4">
+    <div className={cn('w-full bg-bg px-5 pt-4 max-sm:px-4', NO_DEAD_ENDS)}>
+      <div className="grid grid-cols-1 gap-4">
         {LIBRARY_VIEWS.map(({ doc, view }) => (
           <DocCard
             key={doc.id}

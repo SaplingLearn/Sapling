@@ -33,7 +33,7 @@ const READER: Reader = {
 
 /** The app's tier fills (studyModel), pointed at the graph's colours: one
  *  mastery palette on the page. */
-const ONE_PALETTE = {
+export const ONE_PALETTE = {
   '--state-mastery': MASTERY_PALETTE.mastered,
   '--state-progress': MASTERY_PALETTE.learning,
   '--state-struggle': MASTERY_PALETTE.struggling,

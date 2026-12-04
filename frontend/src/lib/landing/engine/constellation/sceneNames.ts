@@ -31,6 +31,8 @@ export interface NamePlace {
   carried?: Point;
   /** Its point's slide bowing round its hub (handOff.ts bowAt). */
   bow?: Point;
+  /** How far its point has slid onto its seat (handOff.ts slidOf). */
+  slid?: number;
   /** Its point's seat, where the real picture has it now, and its
    *  radius as landed. */
   own?: Point & { r: number };
@@ -63,6 +65,7 @@ interface Name {
   own: HTMLElement | null;
   twin: HTMLElement | null;
   hub: boolean;
+  course: number;
   ink: string;
   fontPx: number;
   seat?: Seat['label'];
@@ -75,15 +78,32 @@ interface Name {
 
 const fixed = (v: number, d = 1) => v.toFixed(d);
 
+/** A name's box on screen: centre and half sizes, px. */
+interface Box {
+  x: number;
+  y: number;
+  hw: number;
+  hh: number;
+}
+
+/** How much of `a` lies over `b`, 0..1 of its area. */
+function overlap(a: Box, b: Box): number {
+  const w = Math.min(a.x + a.hw, b.x + b.hw) - Math.max(a.x - a.hw, b.x - b.hw);
+  const h = Math.min(a.y + a.hh, b.y + b.hh) - Math.max(a.y - a.hh, b.y - b.hh);
+  return w > 0 && h > 0 ? (w * h) / Math.max(1, 4 * a.hw * a.hh) : 0;
+}
+
 /** The names of `named` (in order: `labels[i]` is `named[i]`'s). Reads
  *  each name's own colour and size once, here, before anything is written. */
 export function nameLayer(labels: readonly (HTMLElement | null)[], named: readonly Star[]) {
+  /** Each course's code where it stands now (handed off), by course. */
+  const hubBoxes = new Map<number, Box>();
   const names: (Name | null)[] = named.map((star, i) => {
     const el = labels[i];
     if (!el) return null;
     const cs = getComputedStyle(el);
     return {
-      el, hub: Boolean(star.hub), ink: cs.color, fontPx: parseFloat(cs.fontSize) || 16, scale: 1, w: 0, h: 0,
+      el, hub: Boolean(star.hub), course: star.course, ink: cs.color, fontPx: parseFloat(cs.fontSize) || 16, scale: 1, w: 0, h: 0,
       own: el.querySelector<HTMLElement>('[data-own]'), twin: el.querySelector<HTMLElement>('[data-twin]'),
     };
   });
@@ -110,19 +130,25 @@ export function nameLayer(labels: readonly (HTMLElement | null)[], named: readon
     const seat = n.seat && { ...n.seat, ...mapPoint(n.seat, hand.seatMap) };
     // At its landed size on the way (the picture's spacing shrinks, not it).
     const size = Math.min(1, hand.seatMap.scale);
-    const to = nameAt({ at: p.carried ?? p.at, reach: p.reach, fit: hand.fit, flat: hand.flat, label: seat, scale: n.scale * size, own: p.own });
+    const to = nameAt({ at: p.carried ?? p.at, reach: p.reach, fit: hand.fit, flat: p.slid ?? hand.flat, label: seat, scale: n.scale * size, own: p.own });
     if (seat && p.bow) {
       to.x += p.bow.x;
       to.y += p.bow.y;
     }
+    const box = { x: to.x + (to.shift / 100 + 0.5) * n.w, y: to.y, hw: (n.w * to.scale) / 2, hh: (n.h * to.scale) / 2 };
     // Off its hub's disc on the way (never at either end).
     if (seat && p.avoid && n.w) {
       const k = smoothStep(0, 0.12, hand.flat) * (1 - smoothStep(0.88, 1, hand.flat));
-      const cx = to.x + (to.shift / 100 + 0.5) * n.w;
-      to.x += k * clearOf(cx, to.y, (n.w * to.scale) / 2, (n.h * to.scale) / 2, p.avoid);
+      const dx = k * clearOf(box.x, box.y, box.hw, box.hh, p.avoid);
+      to.x += dx;
+      box.x += dx;
     }
+    if (n.hub) hubBoxes.set(n.course, box);
+    // Passing over its course's code on the way, it gives way (smoothly).
+    const code = !n.hub && seat && n.w ? hubBoxes.get(n.course) : undefined;
+    const under = code ? 1 - 0.85 * smoothStep(0, 0.2, overlap(box, code)) : 1;
     // Seated, as the real name draws (its own opacity), else fading.
-    const seen = seat ? (n.hub ? 1 : hand.lead) * lerp(1, seat.alpha ?? 1, hand.flat) : hand.names;
+    const seen = under * (seat ? (n.hub ? 1 : hand.lead) * lerp(1, seat.alpha ?? 1, hand.flat) : hand.names);
     write(n.el, 'opacity', fixed(p.shown * seen, 3));
     write(n.el, 'transform', `translate(${fixed(to.x)}px, ${fixed(to.y)}px) translate(${fixed(to.shift)}%, -50%) scale(${fixed(to.scale, 3)})`);
     // Its colour goes to the real name's as it goes onto it.

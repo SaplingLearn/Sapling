@@ -9,17 +9,14 @@
  */
 import { useMemo } from 'react';
 import { Roadmap } from '@/components/study/Roadmap';
-import { ReadinessBand } from '@/components/study/ReadinessBand';
 import { DailyGoalCard } from '@/components/study/DailyGoalCard';
 import type { ToolNav } from '@/components/study/useToolNav';
 import { TodayColumn } from '@/components/dashboard/TodayColumn';
-import { BadgeGrid } from '@/components/screens/achievements/BadgeGrid';
+import { CourseProgressRow } from '@/components/dashboard/CourseProgressRow';
 import { DocCard } from '@/components/library/LibraryPanel';
-import { ACTIVITY_BADGES, EARNED } from '@/lib/landing/slots/screens-c/badges';
 import { DAILY } from '@/lib/landing/slots/screens-c/daily';
 import { LIBRARY_VIEWS } from '@/lib/landing/slots/screens-c/library';
 import { examRoadmap } from '@/lib/landing/slots/screens-c/roadmap';
-import { examReadiness } from '@/lib/landing/slots/screens-c/study';
 import { todayProps } from '@/lib/landing/slots/screens-c/today';
 import { useThreadMastery } from '@/lib/landing/thread';
 
@@ -47,14 +44,15 @@ export function RoadmapPiece() {
   );
 }
 
-/** Dashboard: the streak and today's plan (the column's course card is the
- *  next card down, left out). */
+/** Dashboard: today's plan and the courses card under it (the streak card
+ *  above them is left out: its warm wash would outshout every other tile). */
 export function TodayPiece() {
   const store = useThreadMastery();
-  const props = useMemo(() => todayProps(store), [store]);
+  const { courses, ...props } = useMemo(() => todayProps(store), [store]);
+  const rows = courses.map((entry) => <CourseProgressRow key={entry.course.course_id} entry={entry} spacing={0} />);
   return (
-    <div className='[&_[data-testid="dashboard-mastery"]]:hidden'>
-      <TodayColumn {...props} navigate={still} openCourses={still} variant="stage" />
+    <div className='[&_[data-testid="dashboard-streak"]]:hidden'>
+      <TodayColumn {...props} courseRows={rows} navigate={still} openCourses={still} variant="stage" />
     </div>
   );
 }
@@ -90,29 +88,6 @@ export function LibraryPiece() {
       ))}
     </div>
   );
-}
-
-/** Study: the readiness figure for Exam 2. */
-export function ReadinessPiece() {
-  const store = useThreadMastery();
-  const band = useMemo(() => examReadiness(store), [store]);
-  return (
-    <ReadinessBand
-      label={band.label}
-      note={band.note}
-      concepts={band.concepts}
-      ready={band.ready}
-      selectedId={null}
-      level={null}
-      onSelect={still}
-      onLevel={still}
-    />
-  );
-}
-
-/** Achievements: the Activity badges. */
-export function BadgesPiece() {
-  return <BadgeGrid achievements={[...ACTIVITY_BADGES]} earnedById={EARNED} onOpen={still} category="activity" />;
 }
 
 /** Study: the daily goal card. */

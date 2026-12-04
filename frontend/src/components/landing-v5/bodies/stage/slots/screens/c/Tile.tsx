@@ -18,13 +18,21 @@ import { ProductFrame } from '../../../../../kit';
 import { cn } from '@/lib/cn';
 import type { TileSpec } from './tiles';
 
-/** Tile widths: phone first (most of the screen, the next one peeking;
- *  never under 296 px, what the narrowest card needs at the app's size),
- *  then the first, larger tile and Apple's wide and narrow ones. */
+/** Tile widths: phone first (most of the screen, the next one always
+ *  peeking, even at 320 px), then the first tile and Apple's wide and
+ *  narrow ones. */
+const PHONE = 'w-[min(max(84vw,_296px),_calc(100vw_-_56px))]';
 const SIZE: Record<TileSpec['size'], string> = {
-  hero: 'w-[max(84vw,_296px)] sm:w-[min(920px,_84vw)]',
-  wide: 'w-[max(84vw,_296px)] sm:w-[min(696px,_82vw)]',
-  narrow: 'w-[max(84vw,_296px)] sm:w-[372px]',
+  feature: cn(PHONE, 'sm:w-[min(580px,_80vw)]'),
+  wide: cn(PHONE, 'sm:w-[min(696px,_82vw)]'),
+  narrow: cn(PHONE, 'sm:w-[336px]'),
+};
+
+/** How the ground holds its piece (see TileSpec `layout`). */
+const GROUND: Record<TileSpec['layout'], string | false> = {
+  bleed: false,
+  centre: 'flex items-center justify-center',
+  'centre-sm': 'sm:flex sm:items-center sm:justify-center',
 };
 
 const CAPTION =
@@ -32,14 +40,13 @@ const CAPTION =
 
 export function Tile({ tile, mount, children }: { tile: TileSpec; mount: boolean; children: ReactNode }) {
   const captionId = useId();
-  const centred = tile.layout === 'centre';
   return (
     <li data-tile={tile.key} className={cn('shrink-0 snap-start list-none', SIZE[tile.size])}>
       <figure aria-labelledby={captionId} className="m-0">
         <div
           className={cn(
             'relative h-[420px] overflow-hidden rounded-xl bg-moss-75 sm:h-[468px]',
-            centred && 'flex items-center justify-center',
+            GROUND[tile.layout],
           )}
         >
           <ProductFrame
@@ -48,7 +55,7 @@ export function Tile({ tile, mount, children }: { tile: TileSpec; mount: boolean
             role="illustrative"
             touch="scroll-through"
             reserve={tile.place}
-            size={centred ? 'grow' : 'fixed'}
+            size={tile.layout === 'bleed' ? 'fixed' : 'grow'}
             offscreen="keep"
             eager={mount}
             className={tile.frame}

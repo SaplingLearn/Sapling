@@ -7,7 +7,8 @@
  * uniform fit (uFit: scale, then offset, so the whole picture shrinks and
  * travels as one image), carried with its course (its hub, aHub, onto the
  * hub's seat, aHubSeat, by uGroup: each course moves as one piece) and slid
- * onto its own seat in the frame's real graph (aSeat, by uFlat), its disc
+ * onto its own seat in the frame's real graph (aSeat, by uFlat, each point
+ * a little after another by its seed), its disc
  * taking the real node's size and, where the real graph rings it, the real
  * ring (aSeatRing); points without a seat (the unnamed fillers) fade with
  * uFiller. Seats are the real graph's as drawn once landed; uSeatMap
@@ -18,7 +19,7 @@
  * did, and each sprite is drawn as it always was.
  */
 
-import { HUB_CLEAR } from './handOff';
+import { HUB_CLEAR, STAGGER } from './handOff';
 
 /** How much wider than its disc a named concept's sprite is, for its ring. */
 export const RING_SPREAD = 1.9;
@@ -67,7 +68,9 @@ const SHARED = /* glsl */ `
     if (d >= clear * 0.5) n = c / d;
     return n * ((clear - dot(c, n)) / (4.0 * t * (1.0 - t)) * 4.0 * f * (1.0 - f));
   }
-  vec4 handed(vec4 clip, vec3 seat, vec3 hub, vec3 hubSeat, vec2 turn) {
+  // How far this point has slid onto its seat (handOff.ts slidOf).
+  float slid(float seed) { return ease(clamp((uFlat - ${STAGGER.toFixed(2)} * seed) / ${(1 - STAGGER).toFixed(2)}, 0.0, 1.0)); }
+  vec4 handed(vec4 clip, vec3 seat, vec3 hub, vec3 hubSeat, vec2 turn, float seed) {
     vec2 px = fitted(clip);
     vec2 hubPx = fitted(projectionMatrix * modelViewMatrix * vec4(hub, 1.0));
     float hasHub = step(0.0, hubSeat.z);
@@ -75,7 +78,7 @@ const SHARED = /* glsl */ `
     float a = turn.x * g;
     vec2 d = mat2(cos(a), sin(a), -sin(a), cos(a)) * (px - hubPx) * mix(1.0, turn.y * uSeatMap.x / uFit.x, g);
     px = mix(hubPx, seated(hubSeat), g) + d;
-    float f = step(0.0, seat.z) * uFlat;
+    float f = step(0.0, seat.z) * slid(seed);
     vec2 off = hasHub * step(0.0, seat.z) * bow(d, seated(seat) - seated(hubSeat), hubSeat.z + ${HUB_CLEAR.toFixed(1)}, f);
     px = mix(px, seated(seat), f) + off;
     clip.xy = vec2(px.x / uView.x * 2.0 - 1.0, 1.0 - px.y / uView.y * 2.0) * clip.w;
@@ -110,12 +113,12 @@ export const STAR_VERTEX = /* glsl */ `
   ${SHARED}
   void main() {
     vec4 mv = modelViewMatrix * vec4(placed(aFrom, position, aSeed), 1.0);
-    gl_Position = handed(projectionMatrix * mv, aSeat, aHub, aHubSeat, aTurn);
+    gl_Position = handed(projectionMatrix * mv, aSeat, aHub, aHubSeat, aTurn, aSeed);
     float depth = -mv.z;
     float shown = ramp(uAppear, aSeed * 0.6, 0.4);
     float gathered = ramp(uGather, aSeed * 0.35, 0.65);
     float coloured = ramp(uColor, aWave * 0.55, 0.45);
-    float seated = step(0.0, aSeat.z) * uFlat;
+    float seated = step(0.0, aSeat.z) * slid(aSeed);
     vColor = mix(uNeutral, aColor, coloured);
     // A stranger is a small point; it comes up to its size as it finds its
     // course. A named concept's sprite is larger than its disc: the ring's
@@ -185,7 +188,7 @@ export const LINK_VERTEX = /* glsl */ `
   ${SHARED}
   void main() {
     vec4 mv = modelViewMatrix * vec4(placed(aFrom, position, aSeed), 1.0);
-    gl_Position = handed(projectionMatrix * mv, aSeat, aHub, aHubSeat, aTurn);
+    gl_Position = handed(projectionMatrix * mv, aSeat, aHub, aHubSeat, aTurn, aSeed);
     float coloured = ramp(uColor, aWave * 0.55, 0.45);
     vColor = mix(uNeutral, aColor, coloured * 0.8);
     // A filler's line goes with the fillers; a named line, to the

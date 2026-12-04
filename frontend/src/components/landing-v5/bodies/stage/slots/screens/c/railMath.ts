@@ -16,6 +16,19 @@ export function nearestIndex(starts: readonly number[], left: number): number {
   return best;
 }
 
+/** Movement past this, released, always carries to a new tile. */
+export const CARRY = 48;
+
+/** Where a mouse drag that started at `from` and would end at `to` (its
+ *  throw included) settles: the tile nearest `to`, but never back where it
+ *  started once it has moved past CARRY (a short, deliberate drag goes on
+ *  in its direction instead of being pulled back). */
+export function settleIndex(starts: readonly number[], from: number, to: number): number {
+  const near = nearestIndex(starts, to);
+  if (Math.abs(to - from) < CARRY || near !== nearestIndex(starts, from)) return near;
+  return stepIndex(starts, from, to > from ? 1 : -1);
+}
+
 /** The tile a paddle brings in: the first that starts past `left` going
  *  on, the last that starts before it going back. At either end, the end. */
 export function stepIndex(starts: readonly number[], left: number, dir: 1 | -1): number {
