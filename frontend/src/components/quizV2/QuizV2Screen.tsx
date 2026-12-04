@@ -35,6 +35,7 @@ import { frameEvent, initialState, reduce } from "@/lib/quizV2/machine";
 import type { QuizV2Event, QuizV2State } from "@/lib/quizV2/machine";
 import type { QuizV2Config, QuizV2Item, QuizV2Wager } from "@/lib/quizV2/types";
 
+import { QuizV2Builder } from "./builder/QuizV2Builder";
 import { QuizV2Loading } from "./QuizV2Loading";
 import { QuizV2Preview } from "./QuizV2Preview";
 import { readEntry } from "@/lib/quizV2/entry";
@@ -116,6 +117,88 @@ function SessionPane({
   );
 }
 
+/**
+ * Browse, or configure (§9.1).
+ *
+ * `chosen` is null until the student says, so a link's concepts — which
+ * arrive a render after the screen mounts — still get to decide. Someone
+ * who named a concept has already browsed somewhere else; someone who
+ * opened /quiz with nothing in hand has not.
+ */
+export function browseByDefault(
+  chosen: boolean | null,
+  fromLink: readonly string[],
+  picked: readonly string[],
+): boolean {
+  if (chosen !== null) return chosen;
+  return fromLink.length === 0 && picked.length === 0;
+}
+
+/** A type's display name, or none — the catalog is the only source. */
+function typeNameOf(config: QuizV2Config | null, key: string): string | undefined {
+  return config?.types.find((t) => t.key === key)?.name;
+}
+
+/**
+ * Choosing what the quiz is about, then how it works (§9.1).
+ *
+ * The Builder and Setup are one step of the flow with two screens, and they
+ * share a selection, so they share a component rather than two copies of
+ * the same `choice.concepts` plumbing.
+ */
+function PickPane({
+  config,
+  concepts,
+  choice,
+  setChoice,
+  browsing,
+  setBrowsing,
+  onStart,
+  starting,
+  backLabel,
+  onBack,
+  onMap,
+}: {
+  config: QuizV2Config;
+  concepts: Parameters<typeof QuizV2Setup>[0]["concepts"];
+  choice: SetupChoice;
+  setChoice: React.Dispatch<React.SetStateAction<SetupChoice>>;
+  browsing: boolean;
+  setBrowsing: (next: boolean) => void;
+  onStart: () => void;
+  starting: boolean;
+  backLabel?: string;
+  onBack?: () => void;
+  onMap: () => void;
+}) {
+  if (browsing) {
+    return (
+      <QuizV2Builder
+        concepts={concepts}
+        selected={choice.concepts}
+        onSelected={(next) => setChoice((c) => ({ ...c, concepts: next }))}
+        onSetUp={() => setBrowsing(false)}
+        backLabel={backLabel}
+        onBack={onBack}
+        onMap={onMap}
+      />
+    );
+  }
+  return (
+    <QuizV2Setup
+      config={config}
+      concepts={concepts}
+      value={choice}
+      onChange={setChoice}
+      onStart={onStart}
+      starting={starting}
+      backLabel={backLabel}
+      onBack={onBack}
+      onBrowse={() => setBrowsing(true)}
+    />
+  );
+}
+
 export function QuizV2Screen() {
   const router = useRouter();
   const params = useSearchParams();
@@ -125,6 +208,10 @@ export function QuizV2Screen() {
   const [concepts, setConcepts] = React.useState<Parameters<typeof QuizV2Setup>[0]["concepts"]>([]);
   const [choice, setChoice] = React.useState<SetupChoice>(EMPTY_CHOICE);
   const [leaving, setLeaving] = React.useState(false);
+  // Browse or configure (§9.1). A student who arrived naming a concept has
+  // already browsed somewhere else, so they go straight to Setup; one who
+  // opened /quiz with nothing in hand gets the Builder.
+  const [browsing, setBrowsing] = React.useState<boolean | null>(null);
   const [starting, setStarting] = React.useState(false);
 
   // The one read of the URL (§9.1). Memoised on the query string, so the
@@ -288,6 +375,10 @@ export function QuizV2Screen() {
   const onBack = back ? () => router.push(back.href) : undefined;
   const leaveTo = () => router.push(back?.href ?? "/study");
   const reconfigure = () => router.refresh();
+  // Browsing is the default only when nothing was asked for. `browsing`
+  // starts null so a link's concepts, which arrive one render later, still
+  // decide it.
+  const showBuilder = browseByDefault(browsing, entry.concepts, choice.concepts);
 
   if (!config && screen === "setup") {
     return <QuizV2Root errorCode="QUIZ_V2_SESSION_NOT_FOUND" onSetup={reconfigure} />;
@@ -301,15 +392,18 @@ export function QuizV2Screen() {
       onSetup={reconfigure}
     >
       {screen === "setup" && config && (
-        <QuizV2Setup
+        <PickPane
           config={config}
           concepts={concepts}
-          value={choice}
-          onChange={setChoice}
+          choice={choice}
+          setChoice={setChoice}
+          browsing={showBuilder}
+          setBrowsing={setBrowsing}
           onStart={start}
           starting={starting}
           backLabel={backLabel}
           onBack={onBack}
+          onMap={() => router.push("/dashboard")}
         />
       )}
 
@@ -346,7 +440,7 @@ export function QuizV2Screen() {
           onCheck={check}
           onHint={hint}
           onLeave={() => setLeaving(true)}
-          typeName={config?.types.find((t) => t.key === item.type)?.name}
+          typeName={typeNameOf(config, item.type)}
         />
       )}
 

@@ -10,12 +10,16 @@
  * - a time estimate that is written down rather than computed, which drifts
  *   the moment a preset changes — and a student plans their evening around
  *   that number.
+ *
+ * The picker itself is a modal now (the handoff's), so the type tests open
+ * it first. That is not incidental: twenty-six checkboxes on the page was
+ * the shape that made "which types am I actually getting" unanswerable.
  */
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import React from "react";
 import { afterEach, expect, it, vi } from "vitest";
 
-import { QuizV2Setup, estimateMinutes } from "./QuizV2Setup";
+import { QuizV2Setup, estimateMinutes, setupTitle, suggestionsFor } from "./QuizV2Setup";
 import type { SetupChoice } from "./QuizV2Setup";
 import type { QuizV2Config, QuizV2ConceptTile } from "@/lib/quizV2/types";
 
@@ -68,6 +72,8 @@ function setup(over: Partial<SetupChoice> = {}, props: Record<string, unknown> =
   return { onChange, onStart };
 }
 
+const openPicker = () => fireEvent.click(screen.getByTestId("quiz-v2-open-types"));
+
 // ── the estimate is computed ────────────────────────────────────────────────
 
 it("estimates from the types actually chosen", () => {
@@ -86,17 +92,52 @@ it("never estimates zero minutes for a real quiz", () => {
   expect(estimateMinutes(CONFIG.types, ["mc"], 1)).toBeGreaterThanOrEqual(1);
 });
 
-it("shows the estimate beside each length", () => {
+it("shows how many questions each length is", () => {
   setup();
   expect(screen.getByTestId("quiz-v2-length-quick")).toHaveTextContent("5 questions");
-  expect(screen.getByTestId("quiz-v2-length-quick")).toHaveTextContent("about 5 min");
+  expect(screen.getByTestId("quiz-v2-length-standard")).toHaveTextContent("12 questions");
+});
+
+it("puts the estimate where the stopwatch is decided", () => {
+  // The minutes belong beside the switch that turns timing on, not beside
+  // each length: a student reading "about 12 min" with the stopwatch off
+  // has been told something that does not apply to them.
+  setup();
+  expect(screen.getByTestId("quiz-v2-stopwatch-toggle")).toHaveTextContent("About 12 min");
+  cleanup();
+  setup({ stopwatchOn: false });
+  expect(screen.getByTestId("quiz-v2-stopwatch-toggle")).toHaveTextContent("won't be tracked");
+});
+
+it("picks a length", () => {
+  const { onChange } = setup();
+  fireEvent.click(screen.getByTestId("quiz-v2-length-quick"));
+  expect(onChange).toHaveBeenCalledWith(expect.objectContaining({ length: "quick" }));
 });
 
 // ── §16.4: the preset is its type set ───────────────────────────────────────
 
+it("names the preset the current set actually is", () => {
+  // Not the one that was clicked last: the button is a claim about what the
+  // quiz will contain, and a student who edited the mix can see it changed.
+  setup();
+  expect(screen.getByTestId("quiz-v2-open-types")).toHaveTextContent("Quick recall");
+  cleanup();
+  setup({ types: ["mc"] });
+  expect(screen.getByTestId("quiz-v2-open-types")).toHaveTextContent("Custom mix");
+});
+
+it("summarises the types without making the student open the menu", () => {
+  setup();
+  expect(screen.getByTestId("quiz-v2-type-summary")).toHaveTextContent("2 types");
+  expect(screen.getByTestId("quiz-v2-type-summary")).toHaveTextContent("Multiple choice");
+});
+
 it("replaces the types when a preset is chosen", () => {
   const { onChange } = setup();
+  openPicker();
   fireEvent.click(screen.getByTestId("quiz-v2-preset-ai_next_exam"));
+  fireEvent.click(screen.getByTestId("quiz-v2-type-picker-apply"));
   expect(onChange).toHaveBeenCalledWith(
     expect.objectContaining({ preset: "ai_next_exam", types: ["explain", "short"] }),
   );
@@ -106,64 +147,168 @@ it("makes the mix custom as soon as a type is touched", () => {
   // Otherwise the planner would weight a preset the student has edited —
   // including types they just turned off.
   const { onChange } = setup();
+  openPicker();
   fireEvent.click(screen.getByTestId("quiz-v2-type-explain"));
+  fireEvent.click(screen.getByTestId("quiz-v2-type-picker-apply"));
   expect(onChange).toHaveBeenCalledWith(
     expect.objectContaining({ preset: "custom", types: ["mc", "short", "explain"] }),
   );
 });
 
+it("calls an edited set by its preset's name when it lands back on one", () => {
+  // Set equality, not click history: a student who unticked a type and
+  // ticked it back has the preset they started with.
+  const { onChange } = setup();
+  openPicker();
+  fireEvent.click(screen.getByTestId("quiz-v2-type-mc"));
+  fireEvent.click(screen.getByTestId("quiz-v2-type-mc"));
+  fireEvent.click(screen.getByTestId("quiz-v2-type-picker-apply"));
+  expect(onChange).toHaveBeenCalledWith(expect.objectContaining({ preset: "recall" }));
+});
+
 it("unticks a type that was on", () => {
   const { onChange } = setup();
+  openPicker();
   fireEvent.click(screen.getByTestId("quiz-v2-type-mc"));
+  fireEvent.click(screen.getByTestId("quiz-v2-type-picker-apply"));
   expect(onChange).toHaveBeenCalledWith(expect.objectContaining({ types: ["short"] }));
 });
 
-it("leaves the student's own set alone when they pick Custom mix", () => {
-  const { onChange } = setup();
-  fireEvent.click(screen.getByTestId("quiz-v2-preset-custom"));
-  expect(onChange).toHaveBeenCalledWith({ ...CHOICE, preset: "custom" });
-});
-
-it("counts the types chosen", () => {
+it("counts the types chosen, live", () => {
   setup();
+  openPicker();
   expect(screen.getByTestId("quiz-v2-type-count")).toHaveTextContent("2 out of 3 types chosen");
+  fireEvent.click(screen.getByTestId("quiz-v2-type-explain"));
+  expect(screen.getByTestId("quiz-v2-type-count")).toHaveTextContent("3 out of 3 types chosen");
 });
 
-it("shows a preset's blurb, and nothing where there is none", () => {
+it("throws the draft away on Cancel", () => {
+  // The whole reason the picker has a draft: Cancel has to put back exactly
+  // what was there, not the last thing clicked.
+  const { onChange } = setup();
+  openPicker();
+  fireEvent.click(screen.getByTestId("quiz-v2-type-explain"));
+  fireEvent.click(screen.getByTestId("quiz-v2-type-picker-cancel"));
+  expect(onChange).not.toHaveBeenCalled();
+  expect(screen.queryByTestId("quiz-v2-type-picker")).toBeNull();
+});
+
+it("will not apply an empty set", () => {
+  setup({ types: [] });
+  openPicker();
+  expect(screen.getByTestId("quiz-v2-type-picker-apply")).toBeDisabled();
+});
+
+it("shows a preset's blurb, and its name where there is none", () => {
   setup();
+  openPicker();
   expect(screen.getByTestId("quiz-v2-preset-recall")).toHaveTextContent("Fast fact checks");
   expect(screen.getByTestId("quiz-v2-preset-ai_next_exam")).toHaveTextContent("Best for next exam");
 });
 
+it("never offers Custom mix as something to pick", () => {
+  // It is what the picker BECOMES, not a choice: a "Custom mix" tile would
+  // have to mean "keep what I have", which is what Cancel already does.
+  setup();
+  openPicker();
+  expect(screen.queryByTestId("quiz-v2-preset-custom")).toBeNull();
+});
+
+it("says why the exam preset chose what it did", () => {
+  // §16.4: with no past paper read, it falls back to the general exam
+  // weights AND SAYS SO, rather than quietly downgrading.
+  setup({ types: ["explain", "short"] });
+  openPicker();
+  expect(screen.getByTestId("quiz-v2-type-picker-why")).toHaveTextContent("exam weights");
+});
+
+it("badges the types the exam preset contributed", () => {
+  setup({ types: ["explain", "short"] });
+  openPicker();
+  expect(screen.getByTestId("quiz-v2-type-exampick-explain")).toBeInTheDocument();
+  expect(screen.queryByTestId("quiz-v2-type-exampick-mc")).toBeNull();
+});
+
+it("groups the types the way the catalog does", () => {
+  setup();
+  openPicker();
+  const picker = screen.getByTestId("quiz-v2-type-picker");
+  expect(picker).toHaveTextContent("Recall");
+  expect(picker).toHaveTextContent("Concepts");
+});
+
 // ── concepts ────────────────────────────────────────────────────────────────
 
-it("adds and removes concepts", () => {
+it("shows what was picked, with its mastery", () => {
+  setup();
+  const card = screen.getByTestId("quiz-v2-setup-concept-n1");
+  expect(card).toHaveTextContent("Meiosis");
+  expect(card).toHaveTextContent("52%");
+  expect(screen.getByTestId("quiz-v2-setup-tier-n1")).toHaveTextContent("Learning");
+});
+
+it("offers the rest as suggestions, with the reason", () => {
+  setup();
+  expect(screen.getByTestId("quiz-v2-setup-add-n2")).toHaveTextContent("Osmosis");
+  expect(screen.getByTestId("quiz-v2-setup-add-n2")).toHaveTextContent("Going stale");
+});
+
+it("adds a suggested concept", () => {
   const { onChange } = setup();
-  fireEvent.click(screen.getByTestId("quiz-v2-concept-n2"));
+  fireEvent.click(screen.getByTestId("quiz-v2-setup-add-n2"));
   expect(onChange).toHaveBeenCalledWith(expect.objectContaining({ concepts: ["n1", "n2"] }));
 });
 
-it("marks a stale concept as stale rather than as a lower tier", () => {
-  // The handoff keeps the four tiers and adds a badge: a concept you knew
-  // and have not seen is not a concept you never learned.
-  setup();
-  expect(screen.getByTestId("quiz-v2-concept-n2")).toHaveTextContent("Stale");
-  expect(screen.getByTestId("quiz-v2-concept-n1")).not.toHaveTextContent("Stale");
+it("removes a concept, but never the last one", () => {
+  // A quiz about nothing is not a quiz, and a remove button that empties
+  // the screen is a trap.
+  const { onChange } = setup({ concepts: ["n1", "n2"] });
+  fireEvent.click(screen.getByTestId("quiz-v2-setup-remove-n2"));
+  expect(onChange).toHaveBeenCalledWith(expect.objectContaining({ concepts: ["n1"] }));
+  cleanup();
+  setup({ concepts: ["n1"] });
+  expect(screen.queryByTestId("quiz-v2-setup-remove-n1")).toBeNull();
 });
 
-// ── the type picker's preview ───────────────────────────────────────────────
-
-it("previews a type on hover", () => {
-  setup();
-  expect(screen.queryByTestId("quiz-v2-preview")).toBeNull();
-  fireEvent.mouseEnter(screen.getByTestId("quiz-v2-type-mc"));
-  expect(screen.getByTestId("quiz-v2-preview")).toHaveTextContent("Pick one answer");
+it("flags a stale concept without demoting its tier", () => {
+  // A concept you knew and have not seen is not a concept you never
+  // learned: the tier pill and the flag are different claims.
+  setup({ concepts: ["n2"] });
+  expect(screen.getByTestId("quiz-v2-setup-tier-n2")).toHaveTextContent("Mastered");
+  expect(screen.getByTestId("quiz-v2-setup-flag-n2")).toHaveTextContent("Going stale");
 });
 
-it("previews on focus too, so it is not pointer-only", () => {
-  setup();
-  fireEvent.focus(screen.getByTestId("quiz-v2-type-explain"));
-  expect(screen.getByTestId("quiz-v2-preview")).toBeInTheDocument();
+it("flags a weak point above everything else", () => {
+  // The single most useful reason to pick a concept today.
+  render(
+    <QuizV2Setup
+      config={CONFIG}
+      concepts={[{ ...CONCEPTS[0], misconception: true, stale: true }]}
+      value={{ ...CHOICE }}
+      onChange={vi.fn()}
+      onStart={vi.fn()}
+    />,
+  );
+  expect(screen.getByTestId("quiz-v2-setup-flag-n1")).toHaveTextContent("Weak point");
+});
+
+it("titles the quiz by what is in it", () => {
+  expect(setupTitle([CONCEPTS[0]])).toBe("Meiosis quiz");
+  expect(setupTitle(CONCEPTS)).toBe("Meiosis + Osmosis");
+  expect(setupTitle([...CONCEPTS, { ...CONCEPTS[0], concept_id: "n3" }])).toBe("Meiosis + 2 more");
+  expect(setupTitle([])).toBe("New quiz");
+});
+
+it("suggests by need, and never suggests what is already in", () => {
+  expect(suggestionsFor(CONCEPTS, ["n1"]).map((t) => t.concept_id)).toEqual(["n2"]);
+  expect(suggestionsFor(CONCEPTS, ["n1", "n2"])).toEqual([]);
+});
+
+it("splits the questions across the concepts", () => {
+  setup({ concepts: ["n1", "n2"] });
+  const split = screen.getByTestId("quiz-v2-setup-split");
+  expect(split).toHaveTextContent("Meiosis 6");
+  expect(split).toHaveTextContent("Osmosis 6");
 });
 
 // ── starting ────────────────────────────────────────────────────────────────
@@ -194,7 +339,7 @@ it("says so while it is starting", () => {
   expect(screen.getByTestId("quiz-v2-start")).toBeDisabled();
 });
 
-// ── the switches and the way back ───────────────────────────────────────────
+// ── the switches and the way out ────────────────────────────────────────────
 
 it("toggles the stopwatch and the prerequisite warm-ups", () => {
   const { onChange } = setup();
@@ -218,4 +363,11 @@ it("goes back where the student came from", () => {
 it("shows no back link when there is nowhere to go", () => {
   setup();
   expect(screen.queryByTestId("quiz-v2-setup-back")).toBeNull();
+});
+
+it("offers the full list when there is one to browse", () => {
+  const onBrowse = vi.fn();
+  setup({}, { onBrowse });
+  fireEvent.click(screen.getByTestId("quiz-v2-setup-browse"));
+  expect(onBrowse).toHaveBeenCalled();
 });

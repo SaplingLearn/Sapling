@@ -281,9 +281,19 @@ export interface QuizV2ConceptTile {
   stale: boolean;
   /** §6.3's `need`: higher means more items. Orders the tiles. */
   need: number;
+  /** §16.4: the student has a logged mix-up on this concept. The card's
+   *  "Weak point" flag, and the single most useful reason to pick one. */
+  misconception?: boolean;
+  /** The course outline's unit, so the Builder shelves a concept where the
+   *  roadmap already does. Empty when the course has no outline yet. */
+  unit?: string;
+  /** The exams this concept is on, by title. */
+  exams?: string[];
 }
 
 export interface QuizV2Setup {
+  /** The concepts the request asked for that the student actually has. */
+  chosen?: string[];
   concepts: QuizV2ConceptTile[];
   presets: QuizV2Preset[];
   lengths: QuizV2Length[];

@@ -3,38 +3,53 @@
 /**
  * Setting up a quiz (Phase 3 step 11; spec §16.4, §9.1).
  *
- * Concepts, length, preset, the type picker, and the two switches. The
- * screen the design handoff calls `Quiz Setup.dc.html`, and everything a
- * student chooses here is a hard constraint on what gets generated.
+ * The screen the handoff calls `Quiz Setup.dc.html`: the concepts on the
+ * left, everything that changes the quiz in a rail on the right, and the
+ * twenty-six types behind one button rather than spread across the page.
  *
- * **The estimate is computed, not written down.** The handoff shows "6 min"
- * / "15 min" / "25 min" beside Quick / Standard / Deep. Those are real: each
- * type carries its own `recommended_ms`, so the estimate follows the mix the
- * student actually picked. Hardcoding them would make the number drift the
- * moment a preset changed, and a time estimate nobody maintains is worse
- * than none — a student plans their evening around it.
+ * **Setup is about a chosen set, not a catalogue.** A student arrives here
+ * having already picked — from the hub's Up next card, a concept on the map,
+ * the Builder's tray — so the main column shows what they picked and offers
+ * a few related ones, and "Browse all concepts" is the way back to the full
+ * list. A second full picker here would be the Builder again, one screen
+ * later.
+ *
+ * **The estimate is computed, not written down.** Each type carries its own
+ * `recommended_ms`, so the minutes follow the mix actually chosen.
+ * Hardcoding "15 min" would drift the moment a preset changed, and a time
+ * estimate nobody maintains is worse than none — a student plans their
+ * evening around it.
  *
  * **Choosing a preset replaces the type set; touching a type makes it
- * custom.** §16.4: the picker is a hard constraint on the SET. A student who
- * unticks one type of a preset has not chosen that preset any more, and
- * pretending otherwise would have the planner weight types they turned off.
+ * custom.** §16.4: the picker is a hard constraint on the SET, so a student
+ * who unticks one type of a preset has not chosen that preset any more.
+ *
+ * One control from the handoff is deliberately absent: Difficulty. The
+ * quiz's difficulty is chosen per item from the student's own mastery
+ * (§6.3), and a control that let them lower it would change what the quiz
+ * MEASURES, not just how it feels — an easy quiz passed is not evidence of
+ * knowing the hard thing.
  */
 
 import React from "react";
 
-import { cn } from "@/lib/cn";
 import type {
   QuizV2ConceptTile,
   QuizV2Config,
-  QuizV2Length,
   QuizV2Preset,
   QuizV2TypeInfo,
 } from "@/lib/quizV2/types";
 
-import { HowToAnswer } from "./previews/HowToAnswer";
+import { ConceptCard, SuggestionCard, reasonFor } from "./setup/ConceptCard";
+import { SettingsRail } from "./setup/SettingsRail";
+import { TypePicker, presetFor } from "./setup/TypePicker";
 
 /** §16.4: the student picked the set themselves. */
 export const CUSTOM = "custom";
+
+/** How many related concepts to offer. Three is the handoff's row, and the
+ *  point at which a suggestion stops being a suggestion. */
+export const MAX_SUGGESTIONS = 3;
 
 export interface SetupChoice {
   concepts: string[];
@@ -64,38 +79,36 @@ export function estimateMinutes(
   return Math.max(1, Math.round((meanMs * items) / 60000));
 }
 
-function ConceptTile({
-  tile,
-  selected,
-  onToggle,
-}: {
-  tile: QuizV2ConceptTile;
-  selected: boolean;
-  onToggle: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onToggle}
-      aria-pressed={selected}
-      className={cn(
-        "flex flex-col items-start gap-1 rounded-md border p-3 text-left",
-        selected
-          ? "border-accent bg-accent/10 text-text"
-          : "border-border bg-bg-panel text-text hover:bg-bg-subtle",
-      )}
-      data-testid={`quiz-v2-concept-${tile.concept_id}`}
-    >
-      <span className="text-md">{tile.name}</span>
-      <span className="text-xs text-text-muted">
-        {Math.round(tile.mastery * 100)}%
-        {/* The handoff keeps the tier and adds a "Stale" badge rather than
-            inventing a fifth tier — a concept you knew and have not seen is
-            not a concept you never learned. */}
-        {tile.stale && <span className="ml-1.5 text-text-dim">Stale</span>}
-      </span>
-    </button>
-  );
+/**
+ * What to call this quiz.
+ *
+ * One name, two names joined, then a count — the handoff's rule, and the
+ * only one that keeps a 38px heading on one line.
+ */
+export function setupTitle(chosen: QuizV2ConceptTile[]): string {
+  const names = chosen.map((c) => c.name).filter(Boolean);
+  if (names.length === 0) return "New quiz";
+  if (names.length === 1) return `${names[0]} quiz`;
+  if (names.length === 2) return names.join(" + ");
+  return `${names[0]} + ${names.length - 1} more`;
+}
+
+/**
+ * The concepts worth offering next.
+ *
+ * Ordered by the planner's own `need`, because that is the app's existing
+ * answer to "what should this student do next" and a second ranking here
+ * would quietly disagree with the hub's.
+ */
+export function suggestionsFor(
+  tiles: QuizV2ConceptTile[],
+  chosen: string[],
+): QuizV2ConceptTile[] {
+  return tiles
+    .filter((t) => !chosen.includes(t.concept_id))
+    .slice()
+    .sort((a, b) => (b.need ?? 0) - (a.need ?? 0))
+    .slice(0, MAX_SUGGESTIONS);
 }
 
 export interface QuizV2SetupProps {
@@ -107,6 +120,8 @@ export interface QuizV2SetupProps {
   /** Where the student came from, so Back goes back (§9.1's `?from=`). */
   backLabel?: string;
   onBack?: () => void;
+  /** "Browse all concepts" → the Builder. Omitted when it is not reachable. */
+  onBrowse?: () => void;
   starting?: boolean;
 }
 
@@ -118,214 +133,134 @@ export function QuizV2Setup({
   onStart,
   backLabel,
   onBack,
+  onBrowse,
   starting = false,
 }: QuizV2SetupProps) {
-  const [hovered, setHovered] = React.useState<string | null>(null);
+  const [picking, setPicking] = React.useState(false);
   const set = (patch: Partial<SetupChoice>) => onChange({ ...value, ...patch });
 
+  const byId = new Map(concepts.map((c) => [c.concept_id, c]));
+  // The student's own order, not the tile list's: they picked them in an
+  // order, and the split bar below reads in that same order.
+  const chosen = value.concepts.map((id) => byId.get(id)).filter(Boolean) as QuizV2ConceptTile[];
   const length = config.lengths.find((l) => l.key === value.length) ?? config.lengths[0];
   const minutes = estimateMinutes(config.types, value.types, length?.items ?? 0);
+  const typeNames = config.types.filter((t) => value.types.includes(t.key)).map((t) => t.name);
+  const presetKey = presetFor(config.presets, value.types);
+  const preset: QuizV2Preset | undefined = config.presets.find((p) => p.key === presetKey);
 
-  const choosePreset = (preset: QuizV2Preset) => {
-    // A preset IS its type set. `custom` carries no mix, so it leaves the
-    // student's own selection alone.
-    set(
-      preset.key === CUSTOM
-        ? { preset: CUSTOM }
-        : { preset: preset.key, types: [...preset.types] },
-    );
-  };
-
-  const toggleType = (key: string) => {
-    const next = value.types.includes(key)
-      ? value.types.filter((t) => t !== key)
-      : [...value.types, key];
-    // §16.4: touching a type means this is no longer the preset's mix.
-    set({ types: next, preset: CUSTOM });
-  };
+  const blocked =
+    chosen.length === 0
+      ? "Choose at least one concept."
+      : value.types.length === 0
+        ? "Choose at least one question type."
+        : null;
 
   return (
-    <div className="flex flex-col gap-6" data-testid="quiz-v2-setup">
-      {onBack && (
-        <button
-          type="button"
-          onClick={onBack}
-          className="self-start text-md text-text-muted hover:text-text"
-          data-testid="quiz-v2-setup-back"
-        >
-          ‹ {backLabel ?? "Back"}
-        </button>
-      )}
-
-      <section className="flex flex-col gap-2">
-        <h2 className="text-lg text-text">What are you revising?</h2>
-        <div className="grid gap-2 sm:grid-cols-3" role="group" aria-label="Concepts">
-          {concepts.map((tile) => (
-            <ConceptTile
-              key={tile.concept_id}
-              tile={tile}
-              selected={value.concepts.includes(tile.concept_id)}
-              onToggle={() =>
-                set({
-                  concepts: value.concepts.includes(tile.concept_id)
-                    ? value.concepts.filter((c) => c !== tile.concept_id)
-                    : [...value.concepts, tile.concept_id],
-                })
-              }
-            />
-          ))}
-        </div>
-      </section>
-
-      <section className="flex flex-col gap-2">
-        <h2 className="text-lg text-text">How long?</h2>
-        <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="How long?">
-          {config.lengths.map((option: QuizV2Length) => {
-            const picked = option.key === value.length;
-            const mins = estimateMinutes(config.types, value.types, option.items);
-            return (
-              <button
-                key={option.key}
-                type="button"
-                role="radio"
-                aria-checked={picked}
-                onClick={() => set({ length: option.key })}
-                className={cn(
-                  "rounded-sm border px-3 py-2 text-left",
-                  picked ? "border-accent bg-accent/10" : "border-border bg-bg-panel hover:bg-bg-subtle",
-                )}
-                data-testid={`quiz-v2-length-${option.key}`}
-              >
-                <span className="block text-md text-text">{option.name}</span>
-                <span className="block text-xs text-text-muted">
-                  {option.items} questions · about {mins} min
-                </span>
-              </button>
-            );
-          })}
-        </div>
-      </section>
-
-      <section className="flex flex-col gap-2">
-        <h2 className="text-lg text-text">What kind of questions?</h2>
-        <div className="grid gap-2 sm:grid-cols-3" role="radiogroup" aria-label="Question mix">
-          {config.presets.map((preset) => {
-            const picked = preset.key === value.preset;
-            return (
-              <button
-                key={preset.key}
-                type="button"
-                role="radio"
-                aria-checked={picked}
-                onClick={() => choosePreset(preset)}
-                className={cn(
-                  "rounded-md border p-3 text-left",
-                  picked ? "border-accent bg-accent/10" : "border-border bg-bg-panel hover:bg-bg-subtle",
-                )}
-                data-testid={`quiz-v2-preset-${preset.key}`}
-              >
-                <span className="block text-md text-text">{preset.name}</span>
-                {preset.blurb && (
-                  <span className="block text-xs text-text-muted">{preset.blurb}</span>
-                )}
-              </button>
-            );
-          })}
-        </div>
-      </section>
-
-      <section className="flex flex-col gap-2">
-        <h2 className="text-lg text-text">
-          Question types
-          <span className="ml-2 text-xs text-text-muted" data-testid="quiz-v2-type-count">
-            {value.types.length} out of {config.types.length} types chosen
-          </span>
-        </h2>
-        <div className="flex flex-wrap gap-1.5" role="group" aria-label="Question types">
-          {config.types.map((type) => {
-            const on = value.types.includes(type.key);
-            return (
-              <button
-                key={type.key}
-                type="button"
-                onClick={() => toggleType(type.key)}
-                onMouseEnter={() => setHovered(type.key)}
-                onMouseLeave={() => setHovered((h) => (h === type.key ? null : h))}
-                onFocus={() => setHovered(type.key)}
-                onBlur={() => setHovered((h) => (h === type.key ? null : h))}
-                aria-pressed={on}
-                className={cn(
-                  "rounded-xs border px-2 py-1 text-md",
-                  on
-                    ? "border-accent bg-accent/15 text-text"
-                    : "border-border bg-bg-panel text-text-muted hover:bg-bg-subtle",
-                )}
-                data-testid={`quiz-v2-type-${type.key}`}
-              >
-                {type.name}
-              </button>
-            );
-          })}
-        </div>
-        {/* The handoff's hover preview. Focus opens it too, so it is not a
-            pointer-only affordance. */}
-        {hovered && (
-          <HowToAnswer
-            type={hovered}
-            typeName={config.types.find((t) => t.key === hovered)?.name}
-            playing={false}
-            className="rounded-md border border-border p-3"
-          />
+    <div className="flex flex-col" data-testid="quiz-v2-setup">
+      <header className="flex items-center gap-4 border-b border-border pb-4">
+        {onBack && (
+          <button
+            type="button"
+            onClick={onBack}
+            className="inline-flex h-9 items-center gap-1 rounded-xs px-2 text-md text-text-muted hover:bg-bg-subtle hover:text-text"
+            data-testid="quiz-v2-setup-back"
+          >
+            ‹ {backLabel ?? "Back"}
+          </button>
         )}
-      </section>
-
-      <section className="flex flex-col gap-2">
-        <label className="flex items-center gap-2 text-md text-text">
-          <input
-            type="checkbox"
-            checked={value.stopwatchOn}
-            onChange={(e) => set({ stopwatchOn: e.target.checked })}
-            className="accent-accent"
-            data-testid="quiz-v2-stopwatch-toggle"
-          />
-          Stopwatch
-        </label>
-        <label className="flex items-center gap-2 text-md text-text">
-          <input
-            type="checkbox"
-            checked={value.prereqWarmups}
-            onChange={(e) => set({ prereqWarmups: e.target.checked })}
-            className="accent-accent"
-            data-testid="quiz-v2-prereq-toggle"
-          />
-          Warm up with prerequisites
-        </label>
-      </section>
-
-      <div className="flex items-center gap-3">
-        <button
-          type="button"
-          onClick={onStart}
-          disabled={value.concepts.length === 0 || value.types.length === 0 || starting}
-          className="rounded-sm bg-accent px-4 py-2 text-md text-bg disabled:opacity-50"
-          data-testid="quiz-v2-start"
-        >
-          {starting ? "Starting…" : "Start Quiz"}
-        </button>
-        {/* Why Start is dark. A student who has unticked every type is one
-            click from a quiz that cannot be built, and a disabled button
-            with no reason reads as a broken screen. */}
-        {(value.concepts.length === 0 || value.types.length === 0) && (
-          <span className="text-xs text-text-muted" data-testid="quiz-v2-start-why">
-            {value.concepts.length === 0
-              ? "Choose at least one concept."
-              : "Choose at least one question type."}
-          </span>
+        <span className="flex-1" />
+        {onBrowse && (
+          <button
+            type="button"
+            onClick={onBrowse}
+            className="text-md font-semibold text-accent hover:underline"
+            data-testid="quiz-v2-setup-browse"
+          >
+            Browse all concepts
+          </button>
         )}
-        <span className="ml-auto text-xs text-text-muted" data-testid="quiz-v2-estimate">
-          {length?.items ?? 0} questions · about {minutes} min
-        </span>
+      </header>
+
+      <div className="grid gap-8 pt-7 lg:grid-cols-[minmax(0,1fr)_392px]">
+        <div className="flex min-w-0 flex-col gap-7">
+          <h1 className="font-serif text-3xl text-text" data-testid="quiz-v2-setup-title">
+            {setupTitle(chosen)}
+          </h1>
+
+          {chosen.length > 0 ? (
+            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3" aria-label="Concepts">
+              {chosen.map((tile) => (
+                <ConceptCard
+                  key={tile.concept_id}
+                  tile={tile}
+                  onRemove={
+                    chosen.length > 1
+                      ? () =>
+                          set({ concepts: value.concepts.filter((c) => c !== tile.concept_id) })
+                      : undefined
+                  }
+                />
+              ))}
+            </div>
+          ) : (
+            <p className="text-base text-text-muted" data-testid="quiz-v2-setup-empty">
+              Nothing picked yet. Choose a concept below, or browse all of them.
+            </p>
+          )}
+
+          {suggestionsFor(concepts, value.concepts).length > 0 && (
+            <section className="flex flex-col gap-3">
+              <h2 className="font-serif text-xl text-text">
+                {chosen.length > 0 ? "Add to this quiz" : "What are you revising?"}
+              </h2>
+              <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+                {suggestionsFor(concepts, value.concepts).map((tile) => (
+                  <SuggestionCard
+                    key={tile.concept_id}
+                    tile={tile}
+                    reason={reasonFor(tile)}
+                    onAdd={() => set({ concepts: [...value.concepts, tile.concept_id] })}
+                  />
+                ))}
+              </div>
+            </section>
+          )}
+        </div>
+
+        <SettingsRail
+          lengths={config.lengths}
+          length={value.length}
+          onLength={(key) => set({ length: key })}
+          preset={preset}
+          typeCount={value.types.length}
+          typeNames={typeNames}
+          onOpenTypes={() => setPicking(true)}
+          stopwatchOn={value.stopwatchOn}
+          onStopwatch={(on) => set({ stopwatchOn: on })}
+          prereqWarmups={value.prereqWarmups}
+          onPrereqWarmups={(on) => set({ prereqWarmups: on })}
+          minutes={minutes}
+          concepts={chosen}
+          items={length?.items ?? 0}
+          onStart={onStart}
+          starting={starting}
+          blocked={blocked}
+        />
       </div>
+
+      {picking && (
+        <TypePicker
+          config={config}
+          value={value.types}
+          preset={presetKey}
+          onApply={(next) => {
+            set({ types: next.types, preset: next.preset });
+            setPicking(false);
+          }}
+          onClose={() => setPicking(false)}
+        />
+      )}
     </div>
   );
 }

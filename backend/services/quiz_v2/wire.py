@@ -232,7 +232,8 @@ def _refund_generation(user_id: str, slot) -> None:
         logger.warning("quiz_v2: could not refund a generation", exc_info=True)
 
 
-def _concept_needs(user_id: str, course_id, chosen: list) -> tuple[list, str | None]:
+def _concept_needs(user_id: str, course_id, chosen: list, *,
+                   fallback: bool = True) -> tuple[list, str | None]:
     """The planner's input: the chosen concepts, what is known of them, and
     the course they belong to.
 
@@ -259,9 +260,18 @@ def _concept_needs(user_id: str, course_id, chosen: list) -> tuple[list, str | N
     nodes = {
         str(n["id"]): n
         for n in (graph.get("nodes") or [])
-        if n.get("id") and (not course_id or n.get("course_id") == course_id)
+        # A subject root is the COURSE wearing a node's clothes. It has no
+        # material of its own, so a quiz about it is a quiz about nothing —
+        # and in the picker it reads as a concept the student has never
+        # heard of, sitting above the ones they have.
+        if n.get("id") and not n.get("is_subject_root")
+        and (not course_id or n.get("course_id") == course_id)
     }
-    wanted = [c for c in chosen if c in nodes] or list(nodes)[:3]
+    # The planner's fallback is three concepts — enough to build a quiz for
+    # a student who named none. The PICKER wants the course, so it asks for
+    # no fallback rather than seeing a course of thirty as a course of three.
+    wanted = [c for c in chosen if c in nodes] or (
+        list(nodes)[:3] if fallback else list(nodes))
     states = read_states(user_id, wanted) if wanted else {}
     # A concept the student already has a logged mix-up on needs more items
     # (§6.3's `need`), so the planner is told rather than left to guess.
@@ -867,21 +877,89 @@ async def resume(*, user_id: str, course_id) -> dict:
     return {"session": session, **details}
 
 
+def _units_for(user_id: str, course_id) -> dict[str, dict]:
+    """Which unit each concept belongs to, and which exams cover it.
+
+    Read from the course outline the Study hub's roadmap already groups by,
+    so a shelf in the Quiz Builder is the SAME shelf the student knows from
+    the roadmap. A second grouping of the same concepts — alphabetical, or
+    by mastery — would be a second mental model of one course.
+
+    Best effort by design. A course with no outline yet still has concepts
+    worth quizzing, and they come back under one unnamed shelf rather than
+    not at all.
+    """
+    if not course_id:
+        return {}
+    try:
+        from services.topic_checklist_service import get_checklist
+
+        checklist = get_checklist(user_id, course_id)
+    except Exception:  # noqa: BLE001 - one shelf is a worse screen, not a broken one
+        logger.warning("quiz_v2: course outline unavailable", exc_info=True)
+        return {}
+    by_id = {str(t.get("id")): t for t in (checklist.get("topics") or [])}
+    out: dict[str, dict] = {}
+    for topic in by_id.values():
+        node_id = topic.get("node_id")
+        if not node_id:
+            continue
+        parent = by_id.get(str(topic.get("parent_id") or ""))
+        out[str(node_id)] = {
+            "unit": str((parent or topic).get("name") or ""),
+            "exams": [
+                str(a.get("title") or "")
+                for a in (topic.get("assessments") or [])
+                if a.get("title")
+            ],
+        }
+    return out
+
+
+def _setup_tiles(user_id: str, course_id, chosen: list) -> list[dict]:
+    """Every concept the student could quiz on, as the picker draws them.
+
+    The WHOLE course, not the three the planner would fall back to: this
+    feeds the Builder, whose entire job is browsing. `need` orders them, so
+    the first shelf a student sees is the one the learner model would have
+    chosen for them anyway.
+    """
+    everything, _course = _concept_needs(
+        user_id, course_id, [], fallback=False)
+    units = _units_for(user_id, course_id)
+    by_id = {c.node_id: c for c in everything}
+    tiles = [
+        {
+            "concept_id": c.node_id,
+            "name": c.name,
+            "mastery": c.mastery,
+            "stale": c.stale,
+            "need": c.need,
+            # §16.4's flag on a tile: a concept the student has a logged
+            # mix-up on. The planner already knows; the picker should say
+            # so, because "Weak point" is the single most useful reason to
+            # choose a concept.
+            "misconception": c.has_misconception,
+            "unit": units.get(c.node_id, {}).get("unit", ""),
+            "exams": units.get(c.node_id, {}).get("exams", []),
+        }
+        for c in by_id.values()
+    ]
+    tiles.sort(key=lambda t: -t["need"])
+    return tiles
+
+
 async def setup(*, user_id: str, course_id, concepts: list, entry) -> dict:
-    """Spec §7 `GET /setup`: the tiles, read from the learner model."""
-    needs, _course = await asyncio.to_thread(
-        _concept_needs, user_id, course_id, concepts)
+    """Spec §7 `GET /setup`: the tiles, read from the learner model.
+
+    `chosen` echoes what the link asked for, so Setup can show those cards
+    and the Builder can show them ticked without either having to re-parse
+    the URL it was reached by.
+    """
+    tiles = await asyncio.to_thread(_setup_tiles, user_id, course_id, concepts)
     return {
-        "concepts": [
-            {
-                "concept_id": c.node_id,
-                "name": c.name,
-                "mastery": c.mastery,
-                "stale": c.stale,
-                "need": c.need,
-            }
-            for c in needs
-        ],
+        "concepts": tiles,
+        "chosen": [c for c in concepts if any(t["concept_id"] == c for t in tiles)],
         "presets": catalog.config_payload()["presets"],
         "lengths": catalog.config_payload()["lengths"],
         "entry": entry,

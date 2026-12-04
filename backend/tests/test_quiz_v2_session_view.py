@@ -301,3 +301,95 @@ def test_a_concept_with_no_course_leaves_the_session_without_one(monkeypatch):
                         lambda user_id, ids: [])
     _needs, course = wire._concept_needs("u1", None, ["n1"])
     assert course is None
+
+
+# ── the picker's tiles (§7, §16.4) ──────────────────────────────────────────
+
+
+@pytest.fixture
+def course_graph(monkeypatch):
+    """Four concepts on one course, so the picker has a course to browse."""
+    nodes = [
+        {"id": f"n{i}", "concept_name": name, "course_id": "c1"}
+        for i, name in enumerate(["Recursion", "Control Flow", "Pointers", "Types"])
+    ]
+    monkeypatch.setattr("services.graph_service.get_graph",
+                        lambda user_id: {"nodes": nodes})
+    monkeypatch.setattr("learning.learner_state.read_states",
+                        lambda user_id, ids: {})
+    monkeypatch.setattr("learning.misconceptions.open_for",
+                        lambda user_id, ids: [])
+    monkeypatch.setattr("learning.shown_mastery.shown_mastery", lambda state: 0.0)
+    return nodes
+
+
+def test_the_picker_gets_the_whole_course_not_the_planner_fallback(
+        course_graph, monkeypatch):
+    """The Builder's whole job is browsing. Three concepts is what the
+    PLANNER falls back to when nobody chose, and serving that to a picker
+    would hide most of the course behind nothing."""
+    monkeypatch.setattr(wire, "_units_for", lambda user_id, course_id: {})
+    found = run(wire.setup(user_id="u1", course_id="c1", concepts=[], entry=None))
+    assert len(found["concepts"]) == 4
+
+
+def test_a_chosen_concept_is_still_in_the_list(course_graph, monkeypatch):
+    """Setup draws the chosen cards from this same list, so dropping them
+    would leave the screen unable to name what the student picked."""
+    monkeypatch.setattr(wire, "_units_for", lambda user_id, course_id: {})
+    found = run(wire.setup(user_id="u1", course_id="c1", concepts=["n2"], entry=None))
+    assert "n2" in [c["concept_id"] for c in found["concepts"]]
+    assert found["chosen"] == ["n2"]
+
+
+def test_a_concept_the_student_does_not_have_is_not_echoed(course_graph, monkeypatch):
+    """A stale link naming a deleted concept must not pre-tick a card that
+    does not exist."""
+    monkeypatch.setattr(wire, "_units_for", lambda user_id, course_id: {})
+    found = run(wire.setup(user_id="u1", course_id="c1", concepts=["gone"], entry=None))
+    assert found["chosen"] == []
+
+
+def test_a_tile_carries_the_unit_it_belongs_to(course_graph, monkeypatch):
+    """A shelf in the Builder is the same shelf as the roadmap's, because
+    both read the course outline. A second grouping of one course is a
+    second mental model of it."""
+    monkeypatch.setattr(wire, "_units_for", lambda user_id, course_id: {
+        "n0": {"unit": "Program Structure", "exams": ["Midterm 2"]}})
+    found = run(wire.setup(user_id="u1", course_id="c1", concepts=[], entry=None))
+    tile = next(t for t in found["concepts"] if t["concept_id"] == "n0")
+    assert tile["unit"] == "Program Structure"
+    assert tile["exams"] == ["Midterm 2"]
+
+
+def test_a_course_with_no_outline_still_has_concepts(course_graph, monkeypatch):
+    """Worth quizzing either way: they come back unshelved rather than not
+    at all."""
+    def explode(user_id, course_id):
+        raise RuntimeError("no outline")
+
+    monkeypatch.setattr("services.topic_checklist_service.get_checklist", explode)
+    found = run(wire.setup(user_id="u1", course_id="c1", concepts=[], entry=None))
+    assert len(found["concepts"]) == 4
+    assert all(t["unit"] == "" for t in found["concepts"])
+
+
+def test_the_course_root_is_not_a_concept(monkeypatch):
+    """A subject root is the COURSE wearing a node's clothes: no material of
+    its own, so a quiz about it is a quiz about nothing. In the picker it
+    reads as a concept the student has never heard of."""
+    monkeypatch.setattr(
+        "services.graph_service.get_graph",
+        lambda user_id: {"nodes": [
+            {"id": "subject_root__c1", "concept_name": "CS101", "course_id": "c1",
+             "is_subject_root": True},
+            {"id": "n1", "concept_name": "Recursion", "course_id": "c1"},
+        ]},
+    )
+    monkeypatch.setattr("learning.learner_state.read_states",
+                        lambda user_id, ids: {})
+    monkeypatch.setattr("learning.misconceptions.open_for",
+                        lambda user_id, ids: [])
+    monkeypatch.setattr(wire, "_units_for", lambda user_id, course_id: {})
+    found = run(wire.setup(user_id="u1", course_id="c1", concepts=[], entry=None))
+    assert [c["concept_id"] for c in found["concepts"]] == ["n1"]
