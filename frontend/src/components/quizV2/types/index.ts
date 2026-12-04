@@ -49,6 +49,20 @@ import {
   explainAnswered,
   flawAnswered,
 } from "./TypeC";
+import {
+  HighlightQuestion,
+  LabelQuestion,
+  PositionQuestion,
+  SequenceQuestion,
+  SketchQuestion,
+  SortQuestion,
+  highlightAnswered,
+  labelAnswered,
+  positionAnswered,
+  sequenceAnswered,
+  sketchAnswered,
+  sortAnswered,
+} from "./TypeD";
 
 export * from "./contract";
 export * from "./shared";
@@ -69,6 +83,12 @@ const ENTRIES: QuizV2TypeRenderer[] = [
   { type: "compare", Component: CompareQuestion, answered: compareAnswered },
   { type: "flaw", Component: FlawQuestion, answered: flawAnswered },
   { type: "dialogue", Component: DialogueQuestion, answered: dialogueAnswered },
+  { type: "label", Component: LabelQuestion, answered: labelAnswered },
+  { type: "sequence", Component: SequenceQuestion, answered: sequenceAnswered },
+  { type: "sketch", Component: SketchQuestion, answered: sketchAnswered },
+  { type: "sort", Component: SortQuestion, answered: sortAnswered },
+  { type: "highlight", Component: HighlightQuestion, answered: highlightAnswered },
+  { type: "position", Component: PositionQuestion, answered: positionAnswered },
 ];
 
 export const RENDERERS: Record<string, QuizV2TypeRenderer> = Object.fromEntries(
