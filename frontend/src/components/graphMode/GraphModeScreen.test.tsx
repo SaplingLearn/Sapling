@@ -157,7 +157,7 @@ describe("GraphModeScreen", () => {
     render(<GraphModeScreen />);
     await screen.findByRole("button", { name: "Loops, 50%" });
     const ready = screen.getByRole("region", { name: "Ready now" });
-    expect(ready.textContent).toMatch(/top 1 of 1/);
+    expect(ready.textContent).not.toMatch(/top \d+ of/);
     expect(ready.textContent).toMatch(/Loops/);
     // Nothing is faded until a lens is picked.
     for (const g of document.querySelectorAll("[data-gm-node]")) expect(g.getAttribute("opacity")).toBe("1");

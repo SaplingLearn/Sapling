@@ -67,7 +67,7 @@ Misconceptions currently exist only as class-level aggregates for quiz prompts
 | Key: pick a status to light up every concept wearing it, and Clov lists them | `GraphModePanels.tsx` `KeyPanel` | — |
 | Hover neighbourhood: Needed first in warn, Unlocks in info | Canvas | Prerequisite and builds_on edges |
 | **Concept card** on hover (peek) and click (open): the home graph's card plus the map tools | `GraphModeCard` in `GraphModeScreen.tsx`, `CardMapTools` | `lib/graphMode/facts.ts` |
-| **Lens panels** (top left: Lenses; top right: what the open lens found, with "top 3 of N" / "in N days" / "same idea, two courses"). Graph Mode opens on Ready now with both panels up and the map unfaded; picking a lens lights what it found. Each panel compresses to one line and opens again | `LensPanel`, `LensDetail`, `SizeButton` | — |
+| **Lens panels** (top left: Lenses; top right: what the open lens found, with "in N days" for an exam and "same idea, two courses" for Bridges). Graph Mode opens on Ready now with both panels up and the map unfaded; picking a lens lights what it found. Each panel compresses to one line and opens again | `LensPanel`, `LensDetail`, `SizeButton` | — |
 | **Lens: Ready now.** The top 3 unblocked concepts, ranked by how much they unlock | `LensDetail` | `model.ready` |
 | **Lens: By exam day.** Pick an exam to see the 3 concepts that slip most before it (now → then bar, hatched loss) | `ExamRows` | Calendar `/api/calendar/all` (`/upcoming` stops at 20 items), read with the backend's `is_exam_strict` rule; forecast in `forecast.ts` |
 | **Lens: Bridges.** The same idea in two courses, strong side to weak side; hover draws the arc | `BridgeRows`, `BridgeArc` | Name match across courses (`bridges.ts`) |

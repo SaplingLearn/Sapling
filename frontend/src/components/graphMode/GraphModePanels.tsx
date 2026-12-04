@@ -216,12 +216,10 @@ function BridgeRows({ gm, onFocus }: { gm: GraphModeState; onFocus: (id: string)
 
 const LENS_TITLE: Record<Lens, string> = { ready: "Ready now", exam: "By exam day", bridges: "Bridges" };
 
-/** The line beside the open lens's title: how much it found. */
+/** The line beside the open lens's title: when the exam is, or what a bridge is. */
 function lensMeta(gm: GraphModeState): string {
-  if (gm.lens === "ready") {
-    const all = [...gm.model.concepts.values()].filter((c) => c.ready).length;
-    return all ? `top ${gm.ready.length} of ${all}` : "";
-  }
+  // Ready now lists its rows and needs no count (design v56).
+  if (gm.lens === "ready") return "";
   if (gm.lens === "exam") return gm.exam ? (gm.exam.days === 0 ? "today" : `in ${gm.exam.days} day${gm.exam.days === 1 ? "" : "s"}`) : "";
   return "same idea, two courses";
 }
