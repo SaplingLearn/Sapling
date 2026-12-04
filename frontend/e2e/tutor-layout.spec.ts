@@ -149,9 +149,12 @@ test("a session: the stepper follows the phase, the plan's pills and pane, tutor
   // the seeded student's course has no check-in items left: the session opens on its plan
   await expect(phase).toHaveAttribute("data-phase", "plan");
   await expectStepperAt(page);
-  // the plan's concepts are the header's pills, and the plan is open in the pane
+  // the plan's concepts are the header's pills; its card in the chat opens it
+  // in the pane (the pane opens only when asked for)
   await expect(page.locator('[data-testid^="tutor-plan-pill-"]').first()).toBeVisible();
   const pane = page.getByTestId("artifact-pane");
+  await expect(pane).toHaveCount(0);
+  await page.getByTestId("artifact-card-plan").click();
   await expect(pane.getByTestId("artifact-plan")).toBeVisible();
 
   await page.getByTestId("loop-plan-approve").click();

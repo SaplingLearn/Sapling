@@ -1780,7 +1780,7 @@ export function LoopLearn() {
     courseId, starting: planStarting, closed: state.phase === "close", plan: panelPlan, hasMap,
     materials: lists.materials && lists.materials.filter((m) => m.course_id === courseId),
     currentNodeId: teaching ? currentNodeId : null, skills: panelSkills(), skillWords: graphUsesSkill(railGraph.nodes),
-    close,
+    close, checked: state.practiced, cursor: approvedPlan && state.phase !== "plan" ? approvedPlan.cursor : undefined,
   });
   const arts = useSessionArtifacts(sessionArtsInput());
   /** An artifact a card in the chat opens: in the pane, opened if it was hidden. */
@@ -1845,7 +1845,7 @@ export function LoopLearn() {
   const renderPlanPills = () => (
     <PlanPills concepts={liveSession && !ungraded && state.phase !== "probe" ? panelPlan ?? [] : []}
       cursor={approvedPlan && state.phase !== "plan" ? approvedPlan.cursor : -1}
-      currentNodeId={teaching ? currentNodeId : null} names={conceptNames} />
+      currentNodeId={teaching ? currentNodeId : null} checked={state.practiced} names={conceptNames} />
   );
 
   // docs/safety/crisis-support.md × spec §13 A128: while a crisis-support card is
@@ -2174,7 +2174,7 @@ export function LoopLearn() {
   };
 
   const renderRail = () => (
-    <RailSlot key="rail" arts={arts} courseId={courseId} plan={panelPlan} skillWords={graphUsesSkill(railGraph.nodes)}
+    <RailSlot key="rail" arts={arts} courseId={courseId} courseLabel={course?.course_code || course?.course_name || ""} held={!!item || !!probeItem} plan={panelPlan} skillWords={graphUsesSkill(railGraph.nodes)}
       sessionId={readOnly ? null : sessionId} openId={paneOpenId} setOpenId={setPaneOpenId} onAsk={send} onHide={layout.hidePanel}
       map={hasMap ? (
         <SessionMap

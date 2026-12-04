@@ -129,8 +129,10 @@ function Headline({ eyebrow, title, children }: { eyebrow: string; title: string
   );
 }
 
-const TAG: Record<ConceptRow["state"], string> = { done: "Done", now: "Now", next: "Next" };
-const SEG: Record<ConceptRow["state"], string> = { done: "bg-brand-forest", now: "bg-sap-300", next: "bg-bg-soft" };
+const TAG: Record<ConceptRow["state"], string> = { done: "Checked", now: "Now", next: "Next", skipped: "Not checked" };
+const SEG: Record<ConceptRow["state"], string> = { done: "bg-brand-forest", now: "bg-sap-300", next: "bg-bg-soft", skipped: "bg-bg-soft" };
+/** The plan has moved past this concept, with a graded answer or without one. */
+const passed = (r: ConceptRow) => r.state === "done" || r.state === "skipped";
 
 /** The plan's concepts, a segment per concept, as the Flashcards deck marks progress. */
 function Segments({ rows }: { rows: ConceptRow[] }) {
@@ -146,18 +148,22 @@ export const PLAN_COPY = {
   map: "See on your map",
   left: "Click a concept to go straight to it.",
   done: "All done. Wrap up when you’re ready.",
+  unchecked: "Some concepts had no question ready, so they weren’t checked. Your skill levels only move on a checked one.",
+  through: "You’ve been through today’s plan",
+  end: "End of the plan",
   onNow: "You’re on",
   upFirst: "Up first",
   finished: "All done",
   allDone: "Today’s plan is done",
   route: "Today’s concepts, in order",
   where: (n: number, of: number, done: number) =>
-    of === 1 ? "The one concept today" : done === 0 ? `Concept ${n} of ${of}` : `Concept ${n} of ${of} · ${done} done`,
+    of === 1 ? "The one concept today" : done === 0 ? `Concept ${n} of ${of}` : `Concept ${n} of ${of} · ${done} checked`,
 };
 
 /** Where the student is on the route: the concept being taught, else the first still to come. */
 function planHeadline(rows: ConceptRow[], done: number): { eyebrow: string; title: string; sub: string } {
-  if (done === rows.length) return { eyebrow: PLAN_COPY.finished, title: PLAN_COPY.allDone, sub: `${done} of ${rows.length} done` };
+  if (done === rows.length) return { eyebrow: PLAN_COPY.finished, title: PLAN_COPY.allDone, sub: `${done} of ${rows.length} checked` };
+  if (rows.every(passed)) return { eyebrow: PLAN_COPY.end, title: PLAN_COPY.through, sub: `${done} of ${rows.length} checked` };
   const now = rows.findIndex((r) => r.state === "now");
   const at = Math.max(0, now >= 0 ? now : rows.findIndex((r) => r.state === "next"));
   return { eyebrow: now >= 0 ? PLAN_COPY.onNow : PLAN_COPY.upFirst, title: rows[at].name, sub: PLAN_COPY.where(at + 1, rows.length, done) };
@@ -165,12 +171,12 @@ function planHeadline(rows: ConceptRow[], done: number): { eyebrow: string; titl
 
 export function PlanView({ a, onConcept, onMap }: { a: Of<"plan">; onConcept?: (id: string) => void; onMap?: () => void }) {
   const done = a.rows.filter((r) => r.state === "done").length;
-  const note = done === a.rows.length ? PLAN_COPY.done : onConcept ? PLAN_COPY.left : null;
+  const note = done === a.rows.length ? PLAN_COPY.done : a.rows.every(passed) ? PLAN_COPY.unchecked : onConcept ? PLAN_COPY.left : null;
   const head = planHeadline(a.rows, done);
   return (
     <div className="@container">
       <Block tone={KIND.plan.tone} icon={KIND.plan.icon} label="Plan" title={a.goal ?? PLAN_COPY.forSession} testId="artifact-plan"
-        actions={<Counter>{done}/{a.rows.length} done</Counter>}
+        actions={<Counter>{done}/{a.rows.length} checked</Counter>}
         footer={note ? <span>{note}</span> : undefined}>
         <Body className="gap-4 @md:px-6 @md:py-5">
           <Headline eyebrow={head.eyebrow} title={head.title}>
@@ -182,11 +188,11 @@ export function PlanView({ a, onConcept, onMap }: { a: Of<"plan">; onConcept?: (
               const status = conceptStatus(r.score, a.ladder);
               return (
                 <Stop key={r.id} current={r.state === "now"} testId={`artifact-plan-${r.id}`}
-                  marker={<Marker n={i + 1} state={r.state} />}
-                  rail={i === a.rows.length - 1 ? null : r.state === "done" ? "travelled" : "ahead"}
+                  marker={<Marker n={i + 1} state={r.state === "skipped" ? "next" : r.state} />}
+                  rail={i === a.rows.length - 1 ? null : passed(r) ? "travelled" : "ahead"}
                   onClick={onConcept ? () => onConcept(r.id) : undefined}
                   label={onConcept ? `${i + 1}. ${r.name}: ${TAG[r.state]}, ${status}` : undefined}>
-                  <ConceptLine name={r.name} big={r.state === "now"} dim={r.state === "done"}
+                  <ConceptLine name={r.name} big={r.state === "now"} dim={passed(r)}
                     tag={<Tag on={r.state === "now"}>{TAG[r.state]}</Tag>}
                     level={<span className={ink(r.score, a.ladder)}>{status}</span>}
                     meter={<Meter score={r.score} ladder={a.ladder} />} />

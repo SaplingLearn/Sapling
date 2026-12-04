@@ -69,6 +69,9 @@ export interface ChatMsg {
    *  and read in order — but is not painted, so nothing renders twice. Clearing
    *  the flag only paints it: no node is added, so nothing is announced again. */
   visuallyHidden?: boolean;
+  /** The student's message arrived with its page (a session started from a
+   *  page fades in whole): it does not rise out of the composer as well. */
+  still?: boolean;
   /** W4.3: this turn's prompt included the student's course passages — calm
    *  "Grounded in your materials" chrome (no cite list; loop teach only). */
   materialsGrounded?: boolean;
@@ -139,11 +142,13 @@ export function ChatPanel({
 }: ChatPanelProps) {
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const isStreaming = streamingText !== null && streamingText !== undefined;
+  const hasTail = !!tail;
 
   // Whether the student is reading the latest turn: then the log stays pinned
   // to it when its box resizes (a card appearing or growing at its end); scrolled
   // up to read history, it is left alone.
   const pinned = useRef(true);
+  const lastTop = useRef(0);
   useEffect(() => {
     const el = scrollRef.current;
     if (!el) return;
@@ -159,7 +164,10 @@ export function ChatPanel({
     ro.observe(el);
     for (const child of Array.from(el.children)) ro.observe(child);
     return () => ro.disconnect();
-  }, []);
+    // Observed again when the log gains a row: a child that arrives after the
+    // first render (the action row under a resumed session's last turn) was
+    // never watched, so what grew inside it (a note, a card) stayed below the fold.
+  }, [messages.length, isStreaming, hasTail]);
 
   const runs = avatarRuns(messages);
   const rows = messages.map((msg, i) => (
@@ -177,8 +185,14 @@ export function ChatPanel({
       <div
         ref={scrollRef}
         onScroll={(e) => {
+          // Only scrolling UP lets go of the latest turn. A scroll that moves
+          // down but stops short of the end (focus moving to a row the log
+          // just grew) is not the student reading history: the log stays
+          // pinned and the resize that follows brings the end into view.
           const el = e.currentTarget;
-          pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 8;
+          if (el.scrollHeight - el.scrollTop - el.clientHeight < 8) pinned.current = true;
+          else if (el.scrollTop < lastTop.current) pinned.current = false;
+          lastTop.current = el.scrollTop;
         }}
         role="log"
         aria-live="polite"
@@ -238,8 +252,8 @@ function avatarRuns(messages: readonly ChatMsg[]): { first: boolean[]; endsOnTut
 
 /** A card or an action row under a tutor turn, lined up with its bubble
  *  (Chat.dc.html `.x-ind`: past the 32px avatar and its 12px gap). */
-export function ChatIndent({ children, wide = false }: { children: React.ReactNode; wide?: boolean }) {
-  return <div className={cn("box-border pl-11", !wide && "max-w-[85%]")}>{children}</div>;
+export function ChatIndent({ children }: { children: React.ReactNode }) {
+  return <div className="box-border max-w-[85%] pl-11">{children}</div>;
 }
 
 interface ChatInputBarProps {
@@ -471,7 +485,7 @@ const Message = React.memo(function Message({
   if (isUser) {
     return (
       <div data-role="user" data-visually-hidden={m.visuallyHidden ? "true" : undefined}
-        className={cn("chat-sent box-border max-w-[70%] self-end whitespace-pre-wrap rounded-lg bg-accent px-4 py-3 font-sans text-base leading-[1.6] text-accent-fg [overflow-wrap:anywhere]", m.visuallyHidden && "sr-only")}>
+        className={cn(!m.still && "chat-sent", "box-border max-w-[70%] self-end whitespace-pre-wrap rounded-lg bg-accent px-4 py-3 font-sans text-base leading-[1.6] text-accent-fg [overflow-wrap:anywhere]", m.visuallyHidden && "sr-only")}>
         {m.content}
       </div>
     );

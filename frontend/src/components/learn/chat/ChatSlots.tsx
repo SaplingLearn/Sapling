@@ -108,7 +108,7 @@ export function HomeSlot({ courses, onCourse, ...props }: Omit<React.ComponentPr
 /** The session's artifacts: what the session made (plan, map, summary, its
  *  files) and what the course holds. Read in
  *  LoopLearn so the header's Artifacts button can count them. */
-export function useSessionArtifacts({ courseId, starting, closed, materials, plan, currentNodeId, skills, skillWords, hasMap, close }: {
+export function useSessionArtifacts({ courseId, starting, closed, materials, plan, currentNodeId, cursor, checked, skills, skillWords, hasMap, close }: {
   courseId: string | null;
   /** Where each planned concept started (`/plan`'s `starting`), for the summary. */
   starting: LoopPlanStarting[];
@@ -118,6 +118,9 @@ export function useSessionArtifacts({ courseId, starting, closed, materials, pla
   materials: SessionArtifactsInput["materials"];
   plan: LoopPanelConcept[] | null;
   currentNodeId: string | null;
+  /** The approved plan's cursor, and the concepts graded this session (`planRows`). */
+  cursor?: number;
+  checked?: readonly string[];
   skills: PanelConcept[];
   /** The map and its meters are on the skill ladder (`lib/levels.ts`). */
   skillWords: boolean;
@@ -130,7 +133,7 @@ export function useSessionArtifacts({ courseId, starting, closed, materials, pla
   const held = useCourseArtifacts(userId, courseId);
   const planIds = new Set((plan ?? []).map((c) => c.node_id));
   const artifacts: Artifact[] = [
-    ...sessionArtifacts({ plan, currentNodeId, skills, starting, ladder: skillWords, closed, hasMap, materials, close }),
+    ...sessionArtifacts({ plan, currentNodeId, cursor, checked, skills, starting, ladder: skillWords, closed, hasMap, materials, close }),
     ...courseArtifactsOf(held.data, courseId, planIds.size > 0 ? planIds : undefined),
   ];
   return {
@@ -141,9 +144,13 @@ export function useSessionArtifacts({ courseId, starting, closed, materials, pla
 }
 
 /** The session's artifacts pane, docked beside the conversation or full screen. */
-export function RailSlot({ arts, courseId, plan, skillWords, map, sessionId, openId, setOpenId, onAsk, onHide }: {
+export function RailSlot({ arts, courseId, courseLabel, plan, skillWords, map, sessionId, held, openId, setOpenId, onAsk, onHide }: {
   arts: ReturnType<typeof useSessionArtifacts>;
   courseId: string | null;
+  /** The course's code, over the list (the pane holds the session's things and the course's). */
+  courseLabel: string;
+  /** A graded question is open: nothing is made until it is answered. */
+  held: boolean;
   plan: LoopPanelConcept[] | null;
   skillWords: boolean;
   /** The session's concept map (`SessionMap`); absent while the course has no concepts. */
@@ -159,8 +166,8 @@ export function RailSlot({ arts, courseId, plan, skillWords, map, sessionId, ope
   const { userId } = useUser();
   const links = useArtifactLinks(courseId);
   return (
-    <ArtifactWindow artifacts={arts.artifacts} label="This session" openId={openId} setOpenId={setOpenId}
-      onClose={onHide} closeTestId="tutor-panel-hide"
+    <ArtifactWindow artifacts={arts.artifacts} label={courseLabel} openId={openId} setOpenId={setOpenId}
+      onClose={onHide} closeTestId="tutor-panel-hide" held={held}
       userId={userId} courseId={courseId} sessionId={sessionId} topics={(plan ?? []).map((c) => c.concept_name).filter(Boolean)} links={links}
       map={map} word={(s) => tierWord(meterTier(s, skillWords), skillWords)} onAsk={onAsk}
       onMade={(_note, id) => { arts.refresh(); if (id) setOpenId(id); }}

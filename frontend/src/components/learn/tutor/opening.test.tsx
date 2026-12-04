@@ -37,7 +37,7 @@ describe("useOpening: a start from a page", () => {
     rerender({ sid: "s9" });
     expect(result.current.pending).toBe(false);
     expect(shape(result.current.log(HISTORY))).toEqual(["user:recursion for the midterm", "assistant:Hello there"]);
-    // the same message: its bubble is not remounted, so it does not rise twice
+    // the same message: its bubble is not remounted when the session arrives
     expect(result.current.log(HISTORY)[0]).toBe(said);
     // the header keeps the name until the session's own row is listed
     expect(result.current.row(null)?.topic).toBe(" recursion for the midterm ");

@@ -47,7 +47,7 @@ WEIGHT_LOW_CONFIDENCE = 0.5
 # tracing) the apex's effective slip exceeds the item channel's: a partial
 # observation, at the loop's one partial weight.
 WEIGHT_MULTI_CONCEPT = 0.5
-# † spec §13 A156 (quiz v2 §8.2): one PART of a multi-part item — a case's
+# † spec §13 A167 (quiz v2 §8.2): one PART of a multi-part item — a case's
 # sub-question, a worked problem's step, a design's role. Each part is its own
 # observation on its own channel, but answering five parts of one case is not
 # five independent measurements of the concept: the parts share a stem, a
@@ -65,7 +65,7 @@ WEIGHT_NEAR = 0.5
 # † The credit a structured answer needs before `near` applies. The quiz's
 # graders read it from here so the flag and the threshold cannot drift apart.
 NEAR_CREDIT_MIN = 0.8
-# † spec §13 A156: an item with fewer than this many parts has no parts, so
+# † spec §13 A167: an item with fewer than this many parts has no parts, so
 # `part_of` would multiply by 1 — a flag that says nothing is a flag that
 # will be set by mistake.
 EVIDENCE_MIN_PARTS = 2

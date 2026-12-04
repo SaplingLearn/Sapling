@@ -63,6 +63,41 @@ describe("the list", () => {
     expect(p.setOpenId).toHaveBeenCalledWith("guide:g1");
   });
 
+  it("keeps the session's own apart from what the course holds", () => {
+    const made: Artifact = { kind: "example", id: "made:x1", title: "Base cases", storedId: "x1", topic: "Recursion", sessionId: "s1", problem: "p", steps: [] };
+    const older: Artifact = { ...made, id: "made:x0", storedId: "x0", title: "Loops", sessionId: "s0" };
+    pane({ artifacts: [DECK, PLAN, GUIDE, made, older], sessionId: "s1" });
+    const ids = (group: string) => within(screen.getByTestId(group)).getAllByRole("button").map((t) => t.dataset.testid);
+    expect(within(screen.getByTestId("artifact-group-session")).getByRole("heading").textContent).toBe(PANE_COPY.session);
+    expect(ids("artifact-group-session")).toEqual(["artifact-row-plan", "artifact-row-made:x1"]);
+    // an artifact another session made is the course's, like the student's decks and guides
+    expect(ids("artifact-group-course")).toEqual(["artifact-row-cards:Trees", "artifact-row-made:x0", "artifact-row-guide:g1"]);
+  });
+
+  it("is one ungrouped gallery where there is no session (the course page)", () => {
+    pane({ canDock: false });
+    expect(screen.queryByTestId("artifact-group-session")).toBeNull();
+    expect(within(screen.getByTestId("artifact-list")).getAllByRole("button")).toHaveLength(3);
+  });
+
+  it("makes nothing while a graded question is open", () => {
+    const p = pane({ held: true });
+    expect(screen.getByTestId("artifact-make-held").textContent).toBe(MAKE_COPY.held);
+    for (const kind of ["cards", "example", "trace", "diagram", "sheet"]) expect(screen.getByTestId(`artifact-make-${kind}`)).toBeDisabled();
+    fireEvent.click(screen.getByTestId("artifact-make-example"));
+    expect(p.setOpenId).not.toHaveBeenCalled();
+    // what already exists still opens
+    fireEvent.click(screen.getByTestId("artifact-row-plan"));
+    expect(p.setOpenId).toHaveBeenCalledWith("plan");
+  });
+
+  it("holds a set-up that was already open when the question came", () => {
+    pane({ held: true, openId: "setup:example" });
+    fireEvent.click(screen.getByTestId("artifact-make-example-go"));
+    expect(make).not.toHaveBeenCalled();
+    expect(screen.getByTestId("artifact-setup").textContent).toContain(MAKE_COPY.held);
+  });
+
   it("says how to get one when there is nothing, and names a failed read", () => {
     pane({ artifacts: [], failed: ["notes"] });
     expect(screen.getByText(PANE_COPY.empty)).toBeTruthy();
@@ -82,7 +117,7 @@ describe("one artifact", () => {
     const p = pane({ openId: "plan" });
     expect(screen.getByRole("heading", { level: 2 }).textContent).toBe("Today's plan");
     expect(screen.getByTestId("artifact-plan-b").getAttribute("aria-current")).toBe("step");
-    expect(screen.getByTestId("artifact-plan").textContent).toContain("1/3 done");
+    expect(screen.getByTestId("artifact-plan").textContent).toContain("1/3 checked");
     fireEvent.click(screen.getByTestId("artifact-pane-wide"));
     expect(p.setWide).toHaveBeenCalledWith(true);
     fireEvent.click(screen.getByTestId("artifact-pane-back"));

@@ -557,9 +557,11 @@ test("learning loop: New session, check-in, plan, teaching with the artifacts pa
     await expect(phase).toHaveAttribute("data-phase", "teach");
     await expect(page.getByTestId("loop-check-me")).toBeEnabled({ timeout: 30_000 });
     await expect(page.getByTestId("tutor-stop")).toHaveCount(0);
-    // the session panel: the artifacts pane, today's plan open in it
+    // the session panel: the Artifacts button opens the pane, today's plan in it
     const pane = page.getByTestId("artifact-pane");
+    await page.getByTestId("tutor-panel-toggle").click();
     await expect(pane).toBeVisible();
+    await pane.getByTestId("artifact-row-plan").click();
     await expect(pane.getByTestId("artifact-plan")).toBeVisible();
     await expectAccessible(page, "learn loop: teaching, with the artifacts pane");
     // every artifact, then the knowledge map: it shows once opened

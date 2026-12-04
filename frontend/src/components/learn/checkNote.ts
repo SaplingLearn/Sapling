@@ -31,6 +31,13 @@ export function checksUnavailableCopy(names: string[]): string {
   return `No check questions are ready yet for ${listNames(names)}. You can keep learning with the tutor, or wrap up the session when you're ready.`;
 }
 
+/** The note says there is nothing to check (no question ready, or the plan
+ *  ran out): the session cannot measure anything right now, so the action row
+ *  says it as a notice and Check me stops being the lead action. */
+export function isNoCheckNote(note: string | null): boolean {
+  return !!note && (note === PLAN_DONE_COPY || note === NO_ITEM_COPY || note.startsWith("No check questions are ready yet for "));
+}
+
 /**
  * What "Check me" says when /check/next posed nothing (`check` null). The
  * fresh-practice notice speaks for itself (null here). Then, in order: the

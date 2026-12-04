@@ -24,7 +24,7 @@ depending on the item), and when it did, that wins.
 
 **3. One observation or several?** A multi-part item is one observation per
 part, each carrying ``part_of`` so the whole item is worth about one
-observation (A156). A ``why`` is two: the answer on ``mc`` and the reason on
+observation (A167). A ``why`` is two: the answer on ``mc`` and the reason on
 ``mc_reasoned``.
 
 **4. At what weight?** Never computed here. The flags — assisted, recheck,
@@ -294,7 +294,7 @@ def map_answer(grade: Grade, facts: ItemFacts) -> Mapping:
 
     if facts.type_key in MULTI_PART_TYPES and len(parts) > 1:
         # One observation per part, each carrying part_of so the whole item
-        # is worth about one observation rather than n (A156).
+        # is worth about one observation rather than n (A167).
         evidence = [
             _observation(
                 node_id, facts,

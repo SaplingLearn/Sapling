@@ -246,7 +246,7 @@ function Rail({ onHide }: { onHide: () => void }) {
   });
   const [openId, setOpenId] = React.useState<string | null>(null);
   return (
-    <RailSlot arts={arts} courseId="cs" plan={null} skillWords={false} sessionId={null} openId={openId} setOpenId={setOpenId}
+    <RailSlot arts={arts} courseId="cs" courseLabel="CS 112" held={false} plan={null} skillWords={false} sessionId={null} openId={openId} setOpenId={setOpenId}
       onHide={onHide} map={<SessionMap nodes={NODES} edges={EDGES} />} />
   );
 }
@@ -261,7 +261,10 @@ describe("the session's panel", () => {
     const p = rail();
     await screen.findByTestId("artifact-row-cards:Trees");
     const tiles = within(screen.getByTestId("artifact-list")).getAllByRole("button").map((b) => b.dataset.testid);
-    expect(tiles).toEqual(["artifact-row-plan", "artifact-row-cards:Trees", "artifact-row-practice", "artifact-row-map"]);
+    // the session's own first (plan, map), then what the course holds
+    expect(tiles).toEqual(["artifact-row-plan", "artifact-row-map", "artifact-row-cards:Trees", "artifact-row-practice"]);
+    expect(within(screen.getByTestId("artifact-group-session")).getAllByRole("button")).toHaveLength(2);
+    expect(within(screen.getByTestId("artifact-group-course")).getAllByRole("button")).toHaveLength(2);
     fireEvent.click(screen.getByTestId("tutor-panel-hide"));
     expect(p.onHide).toHaveBeenCalled();
   });

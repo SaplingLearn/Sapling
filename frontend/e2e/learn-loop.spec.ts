@@ -2183,10 +2183,11 @@ test("W3.1 plan dependencies: GET /plan carries the goal plan's prerequisite edg
     expect(plan.prereq_edges).toEqual([{ prerequisite: binary, dependent: bitwise }]);
     expect(plan.concepts.map((c) => c.node_id)).toContain(binary);
 
-    // The plan (the header's pills and the plan open in the artifacts pane)
-    // lists the prerequisite, before its dependent when both are planned.
+    // The plan (the header's pills and the plan its card opens in the artifacts
+    // pane) lists the prerequisite, before its dependent when both are planned.
     await expect(page.getByTestId(`tutor-plan-pill-${binary}`)).toBeVisible();
     const pane = page.getByTestId("artifact-pane");
+    await page.getByTestId("artifact-card-plan").click();
     await expect(pane.getByTestId("artifact-plan")).toBeVisible();
     await expect(pane.getByTestId(`artifact-plan-${binary}`)).toBeVisible();
     const order = plan.concepts.map((c) => c.node_id);

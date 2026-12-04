@@ -30,6 +30,16 @@ describe("the session's artifacts", () => {
     expect(planRows({ ...BASE, closed: true }).map((r) => r.state)).toEqual(["done", "done", "done"]);
   });
 
+  it("calls a passed concept done only when it was checked", () => {
+    // the plan moved past all three (no question was ready), one was graded
+    const past = planRows({ ...BASE, currentNodeId: null, cursor: 3, checked: ["a"] });
+    expect(past.map((r) => r.state)).toEqual(["done", "skipped", "skipped"]);
+    // wrapped up: the same rule, not a row of ticks
+    expect(planRows({ ...BASE, closed: true, checked: ["b"] }).map((r) => r.state)).toEqual(["skipped", "done", "skipped"]);
+    // mid-plan: the concept being taught stays "now" whether or not it has a graded answer yet
+    expect(planRows({ ...BASE, cursor: 1, checked: ["b"] }).map((r) => r.state)).toEqual(["skipped", "now", "next"]);
+  });
+
   it("has no plan before there is one, and no summary until the wrap-up", () => {
     expect(sessionArtifacts({ ...BASE, plan: null })).toEqual([]);
     const live = sessionArtifacts({ ...BASE, starting: [{ node_id: "a", p_known: 0.5 }] });

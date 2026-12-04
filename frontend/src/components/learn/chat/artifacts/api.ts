@@ -34,7 +34,8 @@ export const listMistakes = (userId: string, courseId: string) =>
 
 export const makeArtifact = (userId: string, courseId: string, kind: LessonKind, topic: string, sessionId?: string | null) =>
   // docs/safety/crisis-support.md: a crisis answer carries `crisis_support` and no artifact.
-  fetchJSON<{ artifact: TutorArtifactRow | null } & WithCrisisSupport>(base, {
+  // `check_help` (spec §13 A156): made while a check was open, so it counted as help on it at this hint rung.
+  fetchJSON<{ artifact: (TutorArtifactRow & { check_help?: { rung: number; checks: number } | null }) | null } & WithCrisisSupport>(base, {
     method: "POST", headers: json,
     body: JSON.stringify({ user_id: userId, course_id: courseId, kind, topic, session_id: sessionId ?? undefined }),
   });

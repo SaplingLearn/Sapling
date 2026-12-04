@@ -8,6 +8,12 @@ import type { Artifact, ConceptRow, SummaryStats } from "./model";
 export type SessionArtifactsInput = {
   plan: readonly LoopPanelConcept[] | null;
   currentNodeId: string | null;
+  /** The approved plan's cursor: concepts before it are passed. Absent: read
+   *  off `currentNodeId` (everything before the concept being taught). */
+  cursor?: number;
+  /** The concepts with a graded answer this session. Given, a passed concept
+   *  that is not among them is "skipped", never "done". */
+  checked?: readonly string[];
   /** Each concept's measured skill (SessionPanel's `skills`). */
   skills: readonly { nodeId: string; name: string; score: number | null }[];
   /** Where each planned concept started; empty before the plan. */
@@ -24,16 +30,20 @@ export type SessionArtifactsInput = {
   close?: { stats?: { graded_checks: number; right_first_time: number; hints_used: number } | null; close?: { if_then?: string; summary?: string } | null } | null;
 };
 
-/** The plan's rows: before the concept being taught are done, it is now, the rest next. */
-export function planRows(input: Pick<SessionArtifactsInput, "plan" | "currentNodeId" | "skills" | "closed">): ConceptRow[] {
+/** The plan's rows: the concept being taught is now, the ones the plan has
+ *  passed are done (skipped, when `checked` says no graded answer was given on
+ *  it: the plan moves past a concept that has no question ready), the rest next. */
+export function planRows(input: Pick<SessionArtifactsInput, "plan" | "currentNodeId" | "skills" | "closed" | "cursor" | "checked">): ConceptRow[] {
   const plan = input.plan ?? [];
   const at = input.currentNodeId ? plan.findIndex((c) => c.node_id === input.currentNodeId) : -1;
+  const passedTo = input.cursor ?? Math.max(0, at);
   const score = new Map(input.skills.map((s) => [s.nodeId, s.score]));
+  const past = (id: string): ConceptRow["state"] => (input.checked && !input.checked.includes(id) ? "skipped" : "done");
   return plan.map((c, i) => ({
     id: c.node_id,
     name: c.concept_name,
     score: score.get(c.node_id) ?? null,
-    state: input.closed || (at >= 0 && i < at) ? "done" : i === at ? "now" : "next",
+    state: i === at && !input.closed ? "now" : input.closed || i < passedTo ? past(c.node_id) : "next",
   }));
 }
 

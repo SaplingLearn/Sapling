@@ -188,11 +188,11 @@ class Evidence(BaseModel):
     # only then), because the item's own row can be withdrawn or retired.
     # Absent from the dump, so from the fingerprint, when False.
     multi_concept: bool = False
-    # Spec §13 A156 (quiz v2 §8.2): how many parts the item this answer came
+    # Spec §13 A167 (quiz v2 §8.2): how many parts the item this answer came
     # from has. One part of a five-part case is one observation at a fifth of
     # the weight, floored at WEIGHT_PART_MIN, so the case is worth about one
     # observation rather than five. None (the default) is an item with no
-    # parts, and dumps nothing, so every evidence row written before A156 —
+    # parts, and dumps nothing, so every evidence row written before A167 —
     # and every one the loop writes now — has the dict it always had.
     part_of: int | None = Field(default=None, ge=EVIDENCE_MIN_PARTS)
     # Spec §13 A157 (quiz v2 §8.2): a structured answer at or above
@@ -293,7 +293,7 @@ class Evidence(BaseModel):
 
     @model_serializer(mode="wrap")
     def _dump(self, handler):
-        """Spec §13 A141, A156-A158, A164: `multi_concept`, `part_of`,
+        """Spec §13 A141, A157, A158, A164, A167: `multi_concept`, `part_of`,
         `near`, `surface_type`, `part_index` and `copied` are dumped only
         when set, so every other observation's dict — the
         pending evidence a grade checkpoint seals, its fingerprint, its
@@ -358,7 +358,7 @@ def evidence_weight(ev: Evidence) -> float:
     incorrect observation: WEIGHT_ASSISTED applies to correct answers only.
     A multi-concept item's observation on its apex (spec §13 A141) is a
     partial one either way: WEIGHT_MULTI_CONCEPT for a correct and a wrong
-    answer alike. So is one part of a multi-part item (A156): a part of a
+    answer alike. So is one part of a multi-part item (A167): a part of a
     wrong answer is still only a part.
     """
     if ev.correct and ev.max_rung >= RUNG_NO_CREDIT_MIN:
@@ -386,7 +386,7 @@ _FACTOR_WEIGHT: dict[str, float] = {
 
 def _factor_weight(factor: WeightFactor, ev: Evidence) -> float:
     """The multiplier for one factor. Every factor but `part` is a constant;
-    `part` is 1/part_of, floored at WEIGHT_PART_MIN (§13 A156), so it is the
+    `part` is 1/part_of, floored at WEIGHT_PART_MIN (§13 A167), so it is the
     one that has to read the observation."""
     if factor == "part":
         return max(1.0 / float(ev.part_of or 1), WEIGHT_PART_MIN)
@@ -398,7 +398,7 @@ def weight_factors(ev: Evidence) -> list[WeightFactor]:
     order: a correct answer after H1..H3 (`hint`), a same-session re-check
     (A76, `recheck`), a low-confidence grade (`low_confidence`), a
     multi-concept apex (A141, `multi_concept`), one part of a multi-part item
-    (A156, `part`) and a nearly-right structured answer (A157, `near`).
+    (A167, `part`) and a nearly-right structured answer (A157, `near`).
     Empty for a full-weight observation, and for a correct answer after
     H4..H6, whose weight is 0 for the rung alone (§3.3)."""
     if ev.correct and ev.max_rung >= RUNG_NO_CREDIT_MIN:

@@ -19,7 +19,7 @@ without a validated cut-point" (a candidate for an A/B test, not a research
 finding); "reopen" means the row changed a package that was already built;
 "owner decision" means the product owner decided it, not a reviewer.
 
-**Numbering.** Rows run from A1 to A154. **A56–A59 and A64–A69 were never
+**Numbering.** Rows run from A1 to A167. **A56–A59 and A64–A69 were never
 assigned** (packages built in parallel reserved number ranges; nothing in the
 repository cites those numbers; since A142 the spec's table says so where
 they would be). There are 143 rows, all indexed below. A143–A147 are one
@@ -500,13 +500,15 @@ in §13:
   `GET /api/learn/loop/review/active`, `POST /api/learn/end-session` (its body
   still ends a session for `POST /close`), `POST /api/learn/action` (the
   loop's own `/action` stays) and `POST /api/learn/mode-switch`.
+- **A156**: a lesson artifact made while a check is open is made and counts
+  as help on that check at its hint-ladder step: a worked example and a
+  step-through at H4 (no unassisted credit), a diagram and a cheat sheet at
+  H2 (assisted). The checks are the student's open ones on the course
+  (`services/loop/posed.py::open_checks`), whatever session the request
+  names; unreadable checks or a lost help row make nothing (503). Owner
+  decision 2026-12-03; amends A125 and A154. Code:
+  `services/tutor_artifacts/generation.py::OPEN_CHECK_RUNG`.
 
-- **A156**: one part of a multi-part quiz v2 item is an observation at
-  `1/part_of` weight, floored at 0.25 (`params.WEIGHT_PART_MIN`), so a
-  five-part case moves belief about as much as one full observation rather
-  than five. Derived in code from `Evidence.part_of`; absent from the dump
-  when unset, so older rows and sealed checkpoints are unchanged.
-  Approved by owner (2026-12-03).
 - **A157**: a structured answer at or above 0.8 credit and short of full
   marks (`params.NEAR_CREDIT_MIN`) is a CORRECT observation at half weight
   (`params.WEIGHT_NEAR`), not an incorrect one — one adjacent swap is not
@@ -554,3 +556,9 @@ in §13:
   seed. The quiz still serves no check item — a seed passes A119, A124 and
   A132 like any draft, because staff attention says "worth checking", not
   "correct". Approved by owner (2026-12-03).
+- **A167**: one part of a multi-part quiz v2 item is an observation at
+  `1/part_of` weight, floored at 0.25 (`params.WEIGHT_PART_MIN`), so a
+  five-part case moves belief about as much as one full observation rather
+  than five. Derived in code from `Evidence.part_of`; absent from the dump
+  when unset, so older rows and sealed checkpoints are unchanged.
+  Approved by owner (2026-12-03).
