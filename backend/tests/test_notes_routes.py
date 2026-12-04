@@ -715,3 +715,30 @@ class TestGenerateQuizFromNote:
                 json={"user_id": "u1"},
             )
         assert r.status_code == 400
+
+
+class TestLookupConceptNodesByName:
+    """P4I: the names are model output read off the student's note, so each
+    one is quoted in the PostgREST in-list; a bare comma or paren used to
+    split or close the list (the read 400'd after the concepts were merged)."""
+
+    def test_names_are_quoted_and_scoped_to_the_caller(self):
+        import asyncio
+
+        from routes.notes import _lookup_concept_nodes_by_name
+
+        seen: dict = {}
+
+        class FakeTable:
+            def select(self, cols, filters=None, **kw):
+                seen.update(filters or {})
+                return []
+
+        names = ["Big-O (time, space)", 'Say "hi"', "a\\b"]
+        with patch("routes.notes.table", return_value=FakeTable()):
+            asyncio.run(_lookup_concept_nodes_by_name("u1", "c1", names))
+        assert seen["user_id"] == "eq.u1"
+        assert seen["course_id"] == "eq.c1"
+        assert seen["concept_name"] == (
+            'in.("Big-O (time, space)","Say \\"hi\\"","a\\\\b")'
+        )

@@ -5,6 +5,10 @@
  */
 import { expect, test } from "./support/fixtures";
 
+// A crawler is signed out. With the seeded student's session, `/` now
+// redirects into the app and these asserts would read the dashboard's HTML.
+test.use({ storageState: { cookies: [], origins: [] } });
+
 test("robots.txt allows the public surface and points at the sitemap", async ({ request }) => {
   const res = await request.get("/robots.txt");
   expect(res.status()).toBe(200);

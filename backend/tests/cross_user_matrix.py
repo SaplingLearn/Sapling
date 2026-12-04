@@ -256,7 +256,7 @@ EXCLUDED_PARAMS: dict[str, str] = {
 #: Route-level coverage outside the per-param matrix. Admin and server routes
 #: are covered wholesale by their group (B is rejected before any id is read).
 ADMIN_PREFIX = "/api/admin/"
-ADMIN_EXTRA = frozenset({("GET", "/api/gemini-test")})
+ADMIN_EXTRA: frozenset[tuple[str, str]] = frozenset()
 SERVER_PREFIX = "/api/internal/"
 
 #: Routes whose resource case is not run, with the reason. Their swap case

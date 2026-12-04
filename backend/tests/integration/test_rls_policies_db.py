@@ -395,6 +395,28 @@ def test_match_course_chunks_cannot_be_widened_by_naming_another_reader(world):
     assert _match(world, A) == {"rlsp-cc-priv", "rlsp-cc-shared"}
 
 
+def test_match_course_chunks_serves_a_classmates_sourced_chunk_under_rls(world):
+    """Under a user token `documents_select_own` hides a classmate's document,
+    so the RPC's source checks (#758 live source, P4-02 same school) must not
+    read `documents` as the caller (code review of #980). A's shared chunk,
+    sourced from A's live document, reaches classmate B; it never reaches C,
+    who is enrolled nowhere, even when C names B as the reader; and once A's
+    document is deleted it reaches nobody else."""
+    _as_owner(world)
+    world.execute(
+        "INSERT INTO course_chunk_sources (chunk_id, doc_id) VALUES ('rlsp-cc-shared', 'rlsp-doc-a')"
+    )
+    _as(world, _api(B))
+    assert _match(world, B) == {"rlsp-cc-shared"}
+    _as(world, _api(C))
+    assert _match(world, C) == set()
+    assert _match(world, B) == set()  # the JWT names the reader, not the parameter
+    _as_owner(world)
+    world.execute("UPDATE documents SET deleted_at = now() WHERE id = 'rlsp-doc-a'")
+    _as(world, _api(B))
+    assert _match(world, B) == set()
+
+
 def test_apply_mastery_delta_cannot_touch_another_students_node(world):
     _as(world, _api(B))
     rows, err = _try(world, "SELECT * FROM apply_mastery_delta('rlsp-node-a', %s, 0.3, 0.8, 0.5, 0.2)", (A,))

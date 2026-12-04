@@ -38,7 +38,6 @@ ALLOWLIST: dict[tuple[str, str, str], str] = {
     ("main.py", "/api/admin/llm admin_llm_router", "admin_service_route"):
         "#119 llm_budgets / llm_usage are service-only",
     ("main.py", "/api/admin/flags admin_flags_router", "admin_service_route"): "feature_flags is service-only",
-    ("main.py", "gemini_test", "admin_service_route"): "admin LLM probe (records usage)",
     ("main.py", "/api/auth auth_handoff_router", "service_route"):
         "sec2 M2 handoff exchange: before a session exists; auth_handoff_consumptions is service-only",
     ("main.py", "/api/careers careers.router", "service_route"): "public; job_applications is service-only",
@@ -68,6 +67,8 @@ ALLOWLIST: dict[tuple[str, str, str], str] = {
         "Google redirect: no session, user from the signed state cookie",
     ("routes/gamification.py", "get_leaderboard", "service_route"):
         "cross-user projection (everyone's weekly XP); scope + privacy applied in code",
+    ("routes/onboarding.py", "get_onboarding_term", "service_route"):
+        "public catalog read (the onboarding term's label), no session",
     ("routes/onboarding.py", "search_courses", "service_route"): "public catalog search, no session",
     ("routes/onboarding.py", "save_onboarding_profile", "service_scope"):
         "users.onboarding_completed: users is SELECT-only for students",
@@ -104,6 +105,8 @@ ALLOWLIST: dict[tuple[str, str, str], str] = {
         "class stats over every classmate (silently wrong under a user scope)",
     ("services/document_indexing.py", "index_document", "runs_as_service"):
         "owns documents.index_* lease + shared course_chunks",
+    ("services/document_indexing.py", "requeue_document", "runs_as_service"):
+        "Trash restore resets documents.index_* (not granted to authenticated); caller checked ownership",
     ("services/document_jobs.py", "stage_upload", "runs_as_service"):
         "#116 document_uploads is service-only (bucket E): staged upload bytes",
     ("services/document_jobs.py", "enqueue_process", "runs_as_service"):

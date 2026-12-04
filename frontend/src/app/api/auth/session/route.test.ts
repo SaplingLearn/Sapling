@@ -311,15 +311,16 @@ describe('session route — local http keeps the plain cookie name', () => {
 });
 
 describe('session route — minted session lifetime', () => {
-  it('mints a 7-day session carrying iat', async () => {
+  it('mints a 14-day session carrying iat, and auth_time = iat (a sign-in)', async () => {
     mockBackend();
     const res = await exchange(await handoff('user_1'));
     const [cookie] = cookieNamed(res, '__Host-sapling_session');
     const payload = payloadOf(cookie.value);
     const now = Math.floor(Date.now() / 1000);
     expect(Math.abs((payload.iat as number) - now)).toBeLessThanOrEqual(2);
-    expect((payload.exp as number) - Math.floor(payload.iat as number)).toBe(7 * 86400);
-    expect(cookie.attrs.get('max-age')).toBe(String(7 * 86400));
+    expect((payload.exp as number) - Math.floor(payload.iat as number)).toBe(14 * 86400);
+    expect(cookie.attrs.get('max-age')).toBe(String(14 * 86400));
+    expect(payload.auth_time).toBe(payload.iat);
   });
 
   it('mints iat to the millisecond and exp in whole seconds', async () => {
@@ -333,7 +334,7 @@ describe('session route — minted session lifetime', () => {
       const payload = payloadOf(cookieNamed(res, '__Host-sapling_session')[0].value);
       expect(payload.iat).toBe(1_700_000_012.345);
       expect(payload.iat_precision).toBe('ms');
-      expect(payload.exp).toBe(1_700_000_012 + 7 * 86400);
+      expect(payload.exp).toBe(1_700_000_012 + 14 * 86400);
     } finally {
       spy.mockRestore();
     }

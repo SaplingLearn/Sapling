@@ -15,7 +15,7 @@ from starlette.requests import Request
 
 from db.connection import table
 from models import AnswerQuestionBody
-from services.auth_guard import require_self, guard_off_loop
+from services.auth_guard import get_session_user_id, guard_off_loop, require_self
 from services.quiz.config import QUIZ_ATTEMPT_ABANDON_TTL_HOURS
 from services.quiz.errors import QuizAPIError, QuizErrorCode
 from services.encryption import bind, encrypt_json, decrypt_json_column
@@ -92,7 +92,15 @@ def _load_owned_attempt(attempt_id: str, request: Request, columns: str = "*") -
     answer_question, submit_quiz, abandon_attempt). `columns` is a projection
     knob, not a policy one: `user_id` must be in it, because the ownership
     check is the whole point.
+
+    The session is checked BEFORE the read: a request with none is a 401, not
+    a lookup. Read first, it told a caller with no session which attempt ids
+    exist (404 vs 401), and under `db_user_scope=enforce` the subjectless read
+    was refused as a 500 (found by the security range, `make sec`). A
+    signed-in stranger still gets 404 for an unknown id and 403 for another
+    student's: the ids are random UUIDs, so that says nothing guessable.
     """
+    get_session_user_id(request)
     rows = table("quiz_attempts").select(columns, filters={"id": f"eq.{attempt_id}"})
     if not rows:
         raise _attempt_not_found()
@@ -103,6 +111,7 @@ def _load_owned_attempt(attempt_id: str, request: Request, columns: str = "*") -
 
 async def _aload_owned_attempt(attempt_id: str, request: Request, columns: str = "*") -> dict:
     """`_load_owned_attempt` on the async seam (#117), for `async def` routes."""
+    await guard_off_loop(get_session_user_id, request)
     rows = await table("quiz_attempts").aselect(columns, filters={"id": f"eq.{attempt_id}"})
     if not rows:
         raise _attempt_not_found()

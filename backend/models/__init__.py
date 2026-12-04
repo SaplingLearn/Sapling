@@ -418,12 +418,32 @@ class SubmitFeedbackBody(BaseModel):
     topic: Optional[ShortText] = None
 
 
+#: The most screenshots one issue report carries: the report UI's own cap
+#: (ReportIssueFlow's MAX_SCREENSHOTS).
+MAX_ISSUE_SCREENSHOTS = 5
+
+#: A storage path exactly as POST /api/issue-reports/screenshot returns it
+#: (storage_service.upload_issue_screenshot): `<user id>/<uuid4>.<ext>`, the
+#: extension one the upload sniffs. Nothing else (a URL, a `javascript:` or
+#: `../` string) can be stored, so a future admin view that renders these can
+#: never be handed a link (P1-09). The route also requires the user id segment
+#: to be the caller's own.
+IssueScreenshotPath = Annotated[str, StringConstraints(
+    max_length=ID_MAX + 64,
+    pattern=(
+        r"^[^/\s]+/[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}"
+        r"\.(?:png|jpg|gif|webp)$"
+    ),
+)]
+
+
 class SubmitIssueReportBody(BaseModel):
     user_id: Id
     topic: ShortText
     description: LongText
-    # The report UI attaches at most 5 (ReportIssueFlow's MAX_SCREENSHOTS).
-    screenshot_urls: list[Url] = Field(default_factory=list, max_length=10)
+    screenshot_urls: list[IssueScreenshotPath] = Field(
+        default_factory=list, max_length=MAX_ISSUE_SCREENSHOTS,
+    )
 
 
 # ── Documents ──────────────────────────────────────────────────────────────────
@@ -471,8 +491,9 @@ class OnboardingBody(BaseModel):
     first_name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]
     last_name: Annotated[str, StringConstraints(strip_whitespace=True, max_length=80)]
     year: OnboardingYear
-    # The redesigned onboarding (school -> year + courses) no longer asks for
-    # majors or a learning style; both stay accepted for older clients.
+    # Onboarding's studies screen asks for the year and, optionally, up to two
+    # majors and two minors. It no longer asks for a learning style, which
+    # stays accepted for older clients.
     majors: list[ShortText] = Field(default_factory=list, max_length=20)
     minors: list[ShortText] = Field(default_factory=list, max_length=20)
     # Abstract catalog course ids; enrollment resolves each to an offering of

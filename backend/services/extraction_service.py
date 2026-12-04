@@ -27,7 +27,9 @@ from typing import Callable, Tuple
 from pypdf import PdfReader
 
 from services import cache
-from services.image_safety import ImageTooLarge, render_pdf_page
+from services.image_safety import ImageTooLarge
+from services.pdf_safety import check_pdf_streams
+from services.pdf_sandbox import PdfUnreadable, SandboxedPdf
 from services.extraction_backends import tesseract_backend
 from services.extraction_backends.docling_backend import (
     DoclingUnavailableError,
@@ -205,10 +207,14 @@ def extract_text_from_pdf_ocr(
     pdf_bytes: bytes, max_pages: int = 20, lang: str = "eng"
 ) -> Tuple[str, int]:
     engine = _engine()
+    # P6-U2: refuse a decompression bomb before anything parses the streams
+    # (ImageTooLarge, the routes' "too large to scan").
+    check_pdf_streams(pdf_bytes)
 
     if engine == "tesseract":
         return tesseract_backend.extract_text_from_pdf_ocr_impl(pdf_bytes, max_pages=max_pages, lang=lang)
 
+    _probe_before_docling(pdf_bytes, max_pages)
     try:
         markdown, page_count, metadata = extract_pdf_with_docling(pdf_bytes, max_pages=max_pages)
     except Exception as e:
@@ -216,6 +222,8 @@ def extract_text_from_pdf_ocr(
         state = "unavailable" if isinstance(e, DoclingUnavailableError) else "failed"
         try:
             return tesseract_backend.extract_text_from_pdf_ocr_impl(pdf_bytes, max_pages=max_pages, lang=lang)
+        except ImageTooLarge:
+            raise
         except Exception as tess_err:
             raise RuntimeError(f"Docling {state} ({e}) and tesseract fallback failed ({tess_err})") from e
 
@@ -255,6 +263,30 @@ def extract_text_from_pdf_ocr(
     return markdown, page_count
 
 
+#: Scale of the docling probe: small, since only surviving the page matters.
+_PROBE_SCALE = 0.25
+
+
+def _probe_before_docling(pdf_bytes: bytes, max_pages: int) -> None:
+    """P6-U2: Docling renders and parses pages with pdfium (and its own
+    parser) IN this process, where an allocation failure aborts it. Before it
+    runs, the pages it will read are loaded and rendered in the capped
+    sandbox; one that ends the sandbox raises ImageTooLarge here instead.
+    Skipped when Docling is not installed (Tesseract renders sandboxed
+    anyway). A file pdfium cannot open is left for Docling to report."""
+    if not _docling_package_installed():
+        return
+    try:
+        with SandboxedPdf(pdf_bytes) as pdf:
+            for i in range(min(len(pdf), max_pages)):
+                try:
+                    pdf.render(i, scale=_PROBE_SCALE)
+                except PdfUnreadable:
+                    continue
+    except PdfUnreadable:
+        return
+
+
 def _budget_error_in(exc: BaseException):
     from services.llm_budget import budget_error_in  # lazy: keeps this module light
 
@@ -287,26 +319,25 @@ def _rescue_flagged_pages(
     otherwise burn a failed call per page.
     """
     try:
-        import pypdfium2 as pdfium
-    except ImportError:
-        return None
-
-    try:
-        pdf = pdfium.PdfDocument(pdf_bytes)
+        pdf = SandboxedPdf(pdf_bytes)  # P6-U2: pdfium renders in a capped child
     except Exception:
         return None
 
+    with pdf:
+        return _rescue_pages(pdf, per_page, pages, transcribe, unavailable_error)
+
+
+def _rescue_pages(pdf: SandboxedPdf, per_page: list, pages: list,
+                  transcribe: Callable[[bytes], str], unavailable_error: type) -> tuple:
     per_page = list(per_page)
     rescued: set = set()
     for idx in pages:
         if idx >= len(pdf) or idx >= len(per_page):
             continue
         try:
-            page = pdf[idx]
-            pil = render_pdf_page(page, scale=2)
+            pil = pdf.render(idx, scale=2)
             buf = io.BytesIO()
             pil.save(buf, format="PNG")
-            page.close()
             text = transcribe(buf.getvalue())
             if text:
                 per_page[idx] = text

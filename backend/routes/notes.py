@@ -21,7 +21,7 @@ from agents.note_concepts import note_concepts_agent
 from agents.note_summary import note_summary_agent
 from agents.tools.graph import apply_concepts_to_graph
 from agents.usage import record_agent_usage
-from db.connection import table
+from db.connection import pg_quote_value, table
 from models import CHAT_MESSAGE_MAX, Id
 from services import crisis_support, events_service
 from services.academics import (
@@ -358,7 +358,11 @@ async def _lookup_concept_nodes_by_name(
     import asyncio as _asyncio
     if not names:
         return []
-    in_clause = "in.(" + ",".join(names) + ")"
+    # The names are model output (note_concepts reads the student's note): a
+    # bare value ends at the first comma or paren, so "Big-O (time, space)"
+    # split the list and failed the read after the concepts were already
+    # merged. Quote each one, the repo's rule for interpolated values.
+    in_clause = "in.(" + ",".join(pg_quote_value(n) for n in names) + ")"
     filters = {"user_id": f"eq.{user_id}", "concept_name": in_clause}
     if course_id:
         filters["course_id"] = f"eq.{course_id}"

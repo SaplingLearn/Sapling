@@ -489,6 +489,71 @@ def test_a_live_document_is_not_withdrawn(db, events, visibility, monkeypatch):
     assert db.withdrawn == []
 
 
+def _decide(monkeypatch, outcome):
+    monkeypatch.setattr(di, "decide_visibility", lambda user_id, **kw: outcome)
+
+
+def test_a_private_reindex_withdraws_the_shared_copy_an_earlier_index_wrote(
+        db, events, monkeypatch):
+    """The re-index writes PRIVATE-namespace ids, which never meet the shared
+    ids an earlier index wrote: unless those are withdrawn first, a decision
+    that tightened since (a share-screen rule added later) never applies and
+    the old copy stays in every classmate's retrieval."""
+    _doc(db, index_status="indexed")
+    _decide(monkeypatch, "private")
+    monkeypatch.setattr(di, "_feeds_shared_chunks", lambda doc_id: True)
+    order = []
+    monkeypatch.setattr(di, "withdraw_document_chunks",
+                        lambda doc_id, user_id: order.append(("withdraw", doc_id, user_id)))
+
+    def index(course_code, doc_id, uploader_id, chunks, *, visibility, category):
+        order.append(("index", visibility))
+        return _Chunks(4, 4)
+
+    monkeypatch.setattr(di, "index_document_chunks_detailed", index)
+
+    assert index_document("doc-1", force=True).status == "indexed"
+    assert order == [("withdraw", "doc-1", "u1"), ("index", "private")]
+
+
+@pytest.mark.parametrize("outcome,feeds", [("private", False), ("shared", True)])
+def test_nothing_is_withdrawn_unless_a_private_decision_meets_a_shared_copy(
+        db, events, monkeypatch, outcome, feeds):
+    _doc(db)
+    _decide(monkeypatch, outcome)
+    monkeypatch.setattr(di, "_feeds_shared_chunks", lambda doc_id: feeds)
+    _rag(monkeypatch, _Chunks(4, 4))
+
+    index_document("doc-1")
+
+    assert db.withdrawn == []
+
+
+def test_feeds_shared_chunks_reads_the_ledger_and_fails_toward_withdrawing(monkeypatch):
+    reads = []
+
+    def fake_table(name):
+        class _T:
+            def select(self, columns, filters=None, limit=None, **_):
+                reads.append((name, dict(filters or {})))
+                if name == "course_chunk_sources":
+                    return [{"chunk_id": "c1"}, {"chunk_id": "c2"}]
+                if name == "course_chunks" and filters.get("id") == "in.(c1,c2)":
+                    return [{"id": "c2"}]
+                return []
+        return _T()
+
+    monkeypatch.setattr(di, "table", fake_table)
+    assert di._feeds_shared_chunks("doc-1") is True
+    assert ("course_chunks", {"id": "in.(c1,c2)", "visibility": "eq.shared"}) in reads
+
+    def broken(name):
+        raise httpx.TransportError("PostgREST down")
+
+    monkeypatch.setattr(di, "table", broken)
+    assert di._feeds_shared_chunks("doc-1") is True
+
+
 # ── the claim: one attempt, one increment, one winner ───────────────────────
 
 

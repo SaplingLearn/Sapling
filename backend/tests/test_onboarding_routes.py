@@ -1,8 +1,8 @@
 """
 Unit tests for routes/onboarding.py
 
-Tests the POST /api/onboarding/profile and GET /api/onboarding/courses
-endpoints with DB mocked.
+Tests the POST /api/onboarding/profile, GET /api/onboarding/courses and
+GET /api/onboarding/term endpoints with DB mocked.
 """
 import json
 import re
@@ -177,6 +177,72 @@ class TestSearchCourses:
         # All four survive: two distinct codes + two blank-code rows are not
         # collapsed into each other.
         assert ids == ["a", "b", "c", "d"]
+
+
+# ── GET /api/onboarding/term ─────────────────────────────────────────────────
+
+
+class TestOnboardingTerm:
+    """The courses screen labels the student's picks with the term the save
+    enrolls them into: the server's `onboarding_term`, never a browser guess."""
+
+    def _get(self, term):
+        with patch("routes.onboarding.onboarding_term", return_value=term) as onboarding_term:
+            res = client.get("/api/onboarding/term")
+        onboarding_term.assert_called_once_with()
+        return res
+
+    def test_returns_the_onboarding_terms_label(self):
+        res = self._get({
+            "id": "fall-2026", "label": "Fall 2026",
+            "start_date": "2026-09-01", "end_date": "2026-12-20", "sort_key": 20263,
+        })
+
+        assert res.status_code == 200
+        assert res.json() == {"label": "Fall 2026"}
+
+    def test_the_label_is_null_when_no_term_is_seeded(self):
+        res = self._get(None)
+
+        assert res.status_code == 200
+        assert res.json() == {"label": None}
+
+    @pytest.mark.parametrize("term", [{"id": "t"}, {"id": "t", "label": None}, {"id": "t", "label": ""}])
+    def test_a_term_without_a_label_is_null_too(self, term):
+        assert self._get(term).json() == {"label": None}
+
+    def test_only_the_label_leaves_the_server(self):
+        res = self._get({"id": "fall-2026", "label": "Fall 2026", "start_date": "2026-09-01"})
+
+        assert set(res.json()) == {"label"}
+
+    def test_it_is_the_term_the_save_enrolls_into(self):
+        """In a gap between terms the label is the NEXT term's, the one
+        `save_onboarding_profile` enrolls into, not the term that just ended."""
+        from datetime import date
+
+        from services import academics
+
+        ended = {"id": "fall-2026", "label": "Fall 2026", "start_date": "2026-09-01", "end_date": "2026-12-20"}
+        upcoming = {"id": "spring-2027", "label": "Spring 2027", "start_date": "2027-01-19", "end_date": "2027-05-10"}
+        terms = MagicMock()
+        terms.select.return_value = [upcoming]
+        with patch("services.academics.current_term", return_value=ended), \
+             patch("services.academics.table", return_value=terms), \
+             patch("routes.onboarding.onboarding_term",
+                   side_effect=lambda: academics.onboarding_term(date(2026, 12, 28))):
+            res = client.get("/api/onboarding/term")
+
+        assert res.json() == {"label": "Spring 2027"}
+
+    def test_needs_no_session_like_the_catalog_search(self):
+        """The search beside it is public (no cookie on the test client), and
+        this is the same kind of catalog read: a 401 here would leave the label
+        on its fallback for a student whose session cookie is slow to land."""
+        with patch("routes.onboarding.onboarding_term", return_value=None):
+            res = TestClient(app).get("/api/onboarding/term")
+
+        assert res.status_code == 200
 
 
 # ── POST /api/onboarding/profile ─────────────────────────────────────────────

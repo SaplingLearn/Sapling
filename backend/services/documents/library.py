@@ -16,7 +16,7 @@ from starlette.concurrency import run_in_threadpool
 
 from db.connection import table
 from services.academics import offering_course_id
-from services.document_indexing import PENDING, schedule_document_index
+from services.document_indexing import requeue_document, schedule_document_index
 from services.encryption import bind, decrypt_if_present, decrypt_json
 
 logger = logging.getLogger(__name__)
@@ -193,16 +193,11 @@ async def restore_document(document_id: str, user_id: str) -> None:
         filters={"id": f"eq.{document_id}", "user_id": f"eq.{user_id}"},
     )
     try:
-        await table("documents").aupdate(
-            {
-                "index_status": PENDING,
-                "index_attempts": 0,
-                "index_leased_at": None,
-                "index_error": None,
-            },
-            filters={"id": f"eq.{document_id}", "user_id": f"eq.{user_id}"},
-            prefer_return_minimal=True,
-        )
+        # The index_* columns belong to document_indexing and are not granted
+        # to `authenticated`, so the reset runs there, as the service role.
+        # Written here as the student, it was refused under db_user_scope
+        # =enforce and the restored document was never indexed again.
+        await requeue_document(document_id, user_id)
         await run_in_threadpool(schedule_document_index, document_id, user_id)
     except Exception:
         logger.exception(
