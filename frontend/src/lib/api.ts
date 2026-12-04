@@ -1598,10 +1598,10 @@ export interface Semester {
   sort_key: number;
 }
 
-export const getSemesters = () =>
-  // current_term_id: the server's current term (#766) — prefer it over the
-  // browser clock (lib/semesters.ts::currentTerm).
-  fetchJSON<{ semesters: Semester[]; current_term_id?: string | null }>('/api/semesters');
+// current_term_id: the server's current term (#766), preferred over the browser clock. enroll_term_id: the term a
+// new enrollment goes to (the upcoming one once the current has ended; absent on an older backend). lib/semesters.ts.
+export interface SemestersResponse { semesters: Semester[]; current_term_id?: string | null; enroll_term_id?: string | null }
+export const getSemesters = () => fetchJSON<SemestersResponse>('/api/semesters');
 
 // ── Gradebook ────────────────────────────────────────────────────────────────
 

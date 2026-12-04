@@ -168,6 +168,9 @@ def _llm_budget_off(request, monkeypatch):
         return
     monkeypatch.setenv("SAPLING_FLAG_LLM_BUDGET", "off")
     monkeypatch.setenv("SAPLING_FLAG_LLM_OUTAGE_DRILL", "off")
+    # `rag_term_preference` likewise: read on a retrieval that named its
+    # reader. tests/test_rag_term_preference.py turns it on per test.
+    monkeypatch.setenv("SAPLING_FLAG_RAG_TERM_PREFERENCE", "off")
 
 
 @pytest.fixture(autouse=True)

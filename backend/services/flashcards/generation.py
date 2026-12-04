@@ -10,8 +10,9 @@ from services import events_service
 from services.academics import (
     COURSE_NOT_ENROLLED_DETAIL,
     enrolled_offering_for_course,
-    resolve_offering,
+    term_for_offering,
     term_id_for_label,
+    user_offering_ids_for_course,
 )
 from services.achievement_service import check_achievements
 from services.flashcards.cards import encrypted_card, new_card_rows
@@ -68,10 +69,10 @@ def _card_offering(user_id: str, course_id: str | None, semester: str | None) ->
     its cards would otherwise be filed under a class the student is not in.
 
     The card list scopes by the SELECTED semester's offerings
-    (``cards.list_flashcards``), so the first choice is that term's offering
-    of the course: filed anywhere else, the cards vanish from the list on the
-    next load and the page generates (and bills) them again. Otherwise the
-    offering the student is enrolled in.
+    (``cards.list_flashcards``), so the first choice is the offering the
+    student is enrolled in for that term: filed anywhere else, the cards vanish
+    from the list on the next load and the page generates (and bills) them
+    again. Otherwise the offering the student is enrolled in.
     """
     if not course_id:
         return None
@@ -79,10 +80,15 @@ def _card_offering(user_id: str, course_id: str | None, semester: str | None) ->
     if not enrolled:
         raise NotFound(COURSE_NOT_ENROLLED_DETAIL)
     term_id = term_id_for_label(semester) if semester else None
-    return (
-        (resolve_offering(course_id, term_id, fallback=False) if term_id else None)
-        or enrolled
-    )
+    if not term_id:
+        return enrolled
+    # The selected term's offering only when the student is ENROLLED in it: a
+    # term can hold several offerings of a course (one per section), and "the
+    # term's first offering" may be a section, or a term, the student is not in.
+    for oid in user_offering_ids_for_course(user_id, course_id):
+        if (term_for_offering(oid) or {}).get("id") == term_id:
+            return oid
+    return enrolled
 
 
 def _save(rows: list[dict]) -> None:

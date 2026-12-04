@@ -14,6 +14,7 @@ from starlette.concurrency import run_in_threadpool
 
 from db.connection import table
 from models import StartSessionBody
+from services import academics
 from services.academics import offering_course_id, require_course_enrollment, resolve_offering
 from services.encryption import bind, decrypt_if_present
 
@@ -173,8 +174,19 @@ def _get_catalog_chunk(course_code: str) -> str:
 def _session_offering(body: StartSessionBody, course_id: str) -> str:
     """The offering a new session row keys on. A client-named
     ``body.course_id`` passes the #115 enrollment gate (404 unless the student
-    is enrolled) and lands on the offering it returns; a topic-derived course
-    keeps the current-term resolution."""
+    is enrolled) and lands on the offering it returns. A topic-derived course
+    lands on the offering the student is enrolled in when there is one (after a
+    term rollover that is last term's, where their documents and class stats
+    for the course live; resolving the current term instead minted an offering
+    nobody is enrolled in and filed the session there), and only for a course
+    they hold no enrollment in keeps the current-term resolution."""
     if body.course_id:
         return require_course_enrollment(body.user_id, body.course_id)
-    return resolve_offering(course_id, create=True) if course_id else ""
+    if not course_id:
+        return ""
+    # Through the module, as `require_course_enrollment` reads it: one patch
+    # of `academics.enrolled_offering_for_course` covers both.
+    return (
+        academics.enrolled_offering_for_course(body.user_id, course_id)
+        or resolve_offering(course_id, create=True)
+    )

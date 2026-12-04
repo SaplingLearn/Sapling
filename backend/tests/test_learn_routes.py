@@ -1035,6 +1035,15 @@ class TestStartSessionAgent:
     _prepare_chat_run) with the same lazy PENDING_SESSIONS contract the
     legacy pipeline had, and the shared guardrail → status mapping."""
 
+    @pytest.fixture(autouse=True)
+    def _not_enrolled_in_the_topics_course(self, monkeypatch):
+        """A topic-started session lands on the offering the student is
+        enrolled in, else on the current-term one (`resolve_offering`, which
+        `_stack` pins). Here the student holds no enrollment in the course."""
+        monkeypatch.setattr(
+            "services.academics.enrolled_offering_for_course", lambda *_a: None
+        )
+
     def _post(self, **body_extra):
         return client.post("/api/learn/start-session", json={
             "user_id": "user_andres",

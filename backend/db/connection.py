@@ -112,9 +112,14 @@ def _submit_shadow(fn, *args) -> None:
 #: rpc functions that only READ (`LANGUAGE sql STABLE`, no writes), so a
 #: shadow re-run is safe. match_course_chunks is plan §6.3's riskiest read: RLS
 #: filters AFTER the ANN scan, so a student can get fewer than match_count
-#: chunks — shadow measures it. Adding a function here re-runs it: never list
-#: one that writes.
-SHADOW_READ_RPCS = frozenset({"match_course_chunks"})
+#: chunks — shadow measures it. chunk_term_affinity (STABLE, SECURITY DEFINER)
+#: answers for COALESCE(app_auth.uid(), p_reader), and rag_service passes the
+#: reader it retrieved for, so both identities must give the same rows: a
+#: shadow difference there means the student role cannot run it (a missing
+#: grant) before enforce depends on it. Its rows carry no `id`, so the
+#: comparison is the row count and the status. Adding a function here re-runs
+#: it: never list one that writes.
+SHADOW_READ_RPCS = frozenset({"match_course_chunks", "chunk_term_affinity"})
 
 
 def _row_ids(rows) -> set:

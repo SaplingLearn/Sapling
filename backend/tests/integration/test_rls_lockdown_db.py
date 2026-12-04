@@ -177,15 +177,27 @@ AUTHENTICATED_COLUMN_GRANTS: dict[tuple[str, str], frozenset[str]] = {
 }
 
 # Public functions authenticated may execute. Since 20261203211919 that is
-# retrieval only: apply_mastery_delta is the service role's (audit L6).
-AUTHENTICATED_RPCS = frozenset({"match_course_chunks"})
+# retrieval and its ranking helper only: apply_mastery_delta is the service
+# role's (audit L6).
+AUTHENTICATED_RPCS = frozenset({"match_course_chunks", "chunk_term_affinity"})
 
-# The authenticated RPCs that run as their owner, each a reviewed decision.
-# match_course_chunks reads course_chunks.embedding and uploader_id, which a
-# student's token can no longer SELECT (audit L2), so no row-level policy
-# stands behind it: its WHERE clause is the access rule, and the reader comes
-# from the token (app_auth.effective_reader), never from its argument.
-DEFINER_AUTHENTICATED_RPCS = frozenset({"match_course_chunks"})
+# The authenticated RPCs that run as their owner, each a reviewed decision: no
+# row-level policy stands behind one, so its body must take the reader from
+# the token, never from an argument. The value is the text that proves it.
+#   match_course_chunks reads course_chunks.embedding and uploader_id, which a
+#   student's token can no longer SELECT (audit L2): its WHERE clause is the
+#   access rule, and the reader comes from app_auth.effective_reader.
+#   chunk_term_affinity (20261203094242) must read classmates' `documents`
+#   rows (hidden by documents_select_own) to learn a chunk's source term. It
+#   returns one small integer for EVERY chunk id the caller passed, whether
+#   or not the chunk exists or is readable, answers for the JWT's user only,
+#   and is non-zero only for a shared chunk in the reader's school
+#   (test_chunk_term_affinity_db.py).
+DEFINER_RPC_TOKEN_PROOF = {
+    "match_course_chunks": ("app_auth.effective_reader(", "app_auth.is_token_session()"),
+    "chunk_term_affinity": ("current_setting('role', true)", "THEN app_auth.uid()"),
+}
+DEFINER_AUTHENTICATED_RPCS = frozenset(DEFINER_RPC_TOKEN_PROOF)
 
 
 def test_anon_holds_no_table_privileges(db_conn):
@@ -399,6 +411,7 @@ def test_postgrest_refuses_every_table_to_the_anon_key(db_conn):
 BACKEND_RPCS = frozenset({
     "apply_mastery_delta",           # services/graph_service.py
     "canopy_metrics",                # routes/internal_metrics.py (METRICS_RPC)
+    "chunk_term_affinity",           # services/rag_service.py (rag_term_preference, 20261203094242)
     "claim_accounts_for_purge",      # services/account_purge_sweeper.py (20261114192918)
     "claim_documents_for_indexing",  # services/index_sweeper.py
     "claim_jobs",                    # services/jobs.py (#116)
@@ -526,15 +539,17 @@ def test_anon_and_authenticated_execute_only_the_planned_public_functions(db_con
         assert not unreviewed, (
             f"{unreviewed} became SECURITY DEFINER: as an authenticated RPC it "
             "reads past RLS. If that is intended, its body must take the caller "
-            "from the token, and it goes in DEFINER_AUTHENTICATED_RPCS."
+            "from the token, and it goes in DEFINER_RPC_TOKEN_PROOF."
         )
+        # ...and one that stopped being a definer would, under a student's
+        # token, read only what RLS and the column grants show that student.
         assert {r["proname"] for r in definer} == DEFINER_AUTHENTICATED_RPCS
         for r in definer:
             # No policy behind it: the function itself resolves who is asking
-            # from the token, refuses a token the backend did not mint, and
-            # never resolves a name through the caller's search_path.
-            assert "app_auth.effective_reader(" in r["prosrc"], r["proname"]
-            assert "app_auth.is_token_session()" in r["prosrc"], r["proname"]
+            # from the token, and never resolves a name through the caller's
+            # search_path.
+            for proof in DEFINER_RPC_TOKEN_PROOF[r["proname"]]:
+                assert proof in r["prosrc"], (r["proname"], proof)
             assert any(c.startswith("search_path=") for c in r["cfg"]), r["proname"]
 
 

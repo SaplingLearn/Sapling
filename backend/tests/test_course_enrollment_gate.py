@@ -454,6 +454,22 @@ class TestStartSessionGate:
              patch_tutor("_prepare_chat_run",
                    side_effect=RuntimeError("reached the agent")) as prep:
             lenient_client.post(path, json={"user_id": "u1", "topic": "Cells"})
-        gate.assert_not_called()
+        # The enrollment read is consulted for WHERE the session goes, never
+        # as a gate: not enrolled in the topic's course, the session starts
+        # anyway, on the current-term offering.
+        gate.assert_called_once_with("u1", "c-topic")
         ro.assert_called_with("c-topic", create=True)
+        assert prep.called
+
+    def test_a_topic_only_session_lands_on_the_enrolled_offering(self, path):
+        """After a term rollover the topic's course is last term's: the session
+        goes to the offering the student is enrolled in, and no current-term
+        offering is resolved (or created) for a class they are not in."""
+        with _enrolled("off-fall"), \
+             patch_tutor("_get_course_id_for_topic", return_value="c-topic"), \
+             patch_tutor("resolve_offering", return_value="off-cur") as ro, \
+             patch_tutor("_prepare_chat_run",
+                   side_effect=RuntimeError("reached the agent")) as prep:
+            lenient_client.post(path, json={"user_id": "u1", "topic": "Cells"})
+        ro.assert_not_called()
         assert prep.called
