@@ -9,6 +9,7 @@ import { BAR_BUTTON, StageSearch } from "./StageSearch";
 import { ConceptCard } from "./ConceptCard";
 import { cardMastery } from "../graph/concept/conceptModel";
 import { useConceptHistory } from "../graph/concept/useConceptActions";
+import { factsReader } from "@/lib/graphMode/facts";
 import { cn } from "@/lib/cn";
 import Link from "next/link";
 import { useFlag } from "@/context/FlagsContext";
@@ -199,6 +200,8 @@ export function DashboardStage({
   // straight to /learn: Learn this is one press away there).
   const concepts = useStageConcepts({ nodes, edges, focusNodeId });
   const history = useConceptHistory(userId);
+  // Status, Needed first and Unlocks on the card, as Graph Mode reads them.
+  const factsFor = React.useMemo(() => factsReader(nodes, edges), [nodes, edges]);
   const toggleLabel = shown ? "Hide panels" : "Show panels";
   const [colorMode, setColorMode] = useGraphColorMode();
   const mastery = colorMode === "mastery";
@@ -259,6 +262,7 @@ export function DashboardStage({
           node={concepts.card.node}
           state={concepts.card.state}
           mastery={cardMastery(concepts.card.node, nodes)}
+          facts={factsFor(concepts.card.node.id)}
           userId={userId}
           reload={reload}
           onClose={() => concepts.setSelected(null)}

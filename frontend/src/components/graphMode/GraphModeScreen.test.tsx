@@ -12,6 +12,9 @@ vi.mock("@/context/FlagsContext", () => ({
   useFlag: (key: string) => flags[key] ?? "off",
 }));
 vi.mock("@/lib/useActiveSemester", () => ({ useActiveSemester: () => ["", vi.fn(), true] }));
+const toast = { success: vi.fn(), error: vi.fn() };
+vi.mock("../ToastProvider", () => ({ useToast: () => toast }));
+vi.mock("@/lib/quiz/api", () => ({ listAttempts: vi.fn(async () => ({ attempts: [] })) }));
 vi.mock("../graph/useGraphSize", () => ({ useGraphSize: () => [() => {}, { w: 1200, h: 800 }] }));
 
 const day = (d: number) => new Date(Date.now() - d * 86_400_000).toISOString();
@@ -21,6 +24,9 @@ function dueIn(d: number) {
   return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, "0")}-${String(x.getDate()).padStart(2, "0")}`;
 }
 vi.mock("@/lib/api", () => ({
+  getSessions: vi.fn(async () => ({ sessions: [] })),
+  addGraphNode: vi.fn(),
+  deleteGraphNode: vi.fn(),
   getCourses: vi.fn(async () => ({ courses: [{ course_id: "c1", course_name: "Intro CS", course_code: "CS 111", color: "#60842c" }] })),
   getGraph: vi.fn(async () => ({
     nodes: [
@@ -48,6 +54,7 @@ vi.mock("@/lib/api", () => ({
 import { GraphModeScreen } from "./GraphModeScreen";
 
 const clov = () => screen.getByTestId("graph-mode-clov-text");
+const card = () => screen.getByTestId("stage-concept-card");
 
 describe("GraphModeScreen", () => {
   afterEach(cleanup);
@@ -74,7 +81,9 @@ describe("GraphModeScreen", () => {
   it("routes to a concept through what it still needs", async () => {
     render(<GraphModeScreen />);
     fireEvent.click(await screen.findByRole("button", { name: "Recursion, 0%" }));
-    fireEvent.click(screen.getByRole("button", { name: "Route here" }));
+    fireEvent.click(within(card()).getByRole("button", { name: "Route here" }));
+    // Choosing a map tool closes the card so the map shows the route.
+    await waitFor(() => expect(screen.queryByTestId("stage-concept-card")).toBeNull());
     expect(screen.getByTestId("graph-mode-route-card").textContent).toMatch(/Route to Recursion.*2 stops/);
     fireEvent.click(within(screen.getByTestId("graph-mode-route-card")).getByRole("button", { name: "Clear" }));
     expect(screen.queryByTestId("graph-mode-route-card")).toBeNull();
@@ -103,7 +112,26 @@ describe("GraphModeScreen", () => {
     render(<GraphModeScreen />);
     fireEvent.click(await screen.findByRole("button", { name: "Recursion, 0%" }));
     expect(screen.queryByRole("button", { name: /^Start Recursion/ })).toBeNull();
-    expect(screen.getByRole("button", { name: "Route here" })).toBeTruthy();
+    expect(within(card()).queryByRole("button", { name: /Learn this/ })).toBeNull();
+    expect(within(card()).getByRole("button", { name: /Quick quiz/ })).toBeTruthy();
+    expect(within(card()).getByRole("button", { name: "Route here" })).toBeTruthy();
+  });
+
+  it("opens the home graph's concept card on a click, in the shared status words", async () => {
+    render(<GraphModeScreen />);
+    fireEvent.click(await screen.findByRole("button", { name: "Loops, 50%" }));
+    const c = card();
+    expect(c.getAttribute("data-card-state")).toBe("open");
+    // Studied 25 days ago: Fading, as on the map and in the key.
+    expect(within(c).getByTestId("stage-concept-card-status").textContent).toMatch(/^Fading · Studied/);
+    expect(within(c).getByTestId("stage-concept-card-links").textContent).toBe("Needed first 1Unlocks 1");
+    expect(within(c).getByRole("button", { name: /Learn this/ })).toBeTruthy();
+    // Its one prerequisite is mastered: nothing weak underneath to trace.
+    expect(within(c).queryByRole("button", { name: "What's under this?" })).toBeNull();
+    expect(within(c).getByRole("button", { name: "What if I master this?" })).toBeTruthy();
+    fireEvent.click(within(c).getByRole("button", { name: /Quick quiz/ }));
+    const href = new URL(push.mock.calls[0][0], "http://x");
+    expect(href.searchParams.get("return")).toBe("/dashboard/graph?node=b");
   });
 
   it("finds an upcoming exam anywhere on the calendar, never a past one", async () => {

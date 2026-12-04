@@ -40,9 +40,11 @@ using the Study page's own rules. The code imports these from
 - **Why only four tiles:** Mastered, Learning and Not Started already show in the
   node's fill. Only the four statuses that ask for something get a tile, so the
   map stays readable.
-- **Hover card:** it uses the Roadmap's relation words and colours,
-  **Needed First** (`--warn`) and **Unlocks** (`--info`). The status line reads
-  "{status} · N%", the same as a Roadmap tile.
+- **Concept card:** hovering or clicking a concept shows the same card as the
+  home graph (see [The concept card](#the-concept-card-both-graphs)). Its
+  status line is the tile plus "{status} · Studied {when}", and under it the
+  Roadmap's relation words and colours, **Needed first** (`--warn`) and
+  **Unlocks** (`--info`).
 - **Tests:** `lib/graphMode/graphMode.test.ts` checks that the four base
   statuses carry `ST_LABEL`/`TC` exactly.
 
@@ -63,7 +65,8 @@ Misconceptions currently exist only as class-level aggregates for quiz prompts
 | Full-screen map, pan (drag), wheel zoom, zoom ±, whole-map fit | `GraphModeCanvas.tsx`, `layout.ts` | The house layout (`planRadial`), read once as fixed positions |
 | Status tiles on the rim of each concept, in screen pixels | `GraphModeCanvas.tsx` `Overlay`, `StatusTile.tsx` | `lib/graphMode/status.ts` |
 | Key: pick a status to light up every concept wearing it, and Clov lists them | `GraphModePanels.tsx` `KeyPanel` | — |
-| Hover neighbourhood: Needed First in warn, Unlocks in info, plus the hover card | Canvas + `HoverCard` | Prerequisite and builds_on edges |
+| Hover neighbourhood: Needed first in warn, Unlocks in info | Canvas | Prerequisite and builds_on edges |
+| **Concept card** on hover (peek) and click (open): the home graph's card plus the map tools | `GraphModeCard` in `GraphModeScreen.tsx`, `CardMapTools` | `lib/graphMode/facts.ts` |
 | **Lens: Ready now.** The top 3 unblocked concepts, ranked by how much they unlock | `LensDetail` | `model.ready` |
 | **Lens: By exam day.** Pick an exam to see the 3 concepts that slip most before it (now → then bar, hatched loss) | `ExamRows` | Calendar `/api/calendar/upcoming`, read with the backend's `is_exam_strict` rule; forecast in `forecast.ts` |
 | **Lens: Bridges.** The same idea in two courses, strong side to weak side; hover draws the arc | `BridgeRows`, `BridgeArc` | Name match across courses (`bridges.ts`) |
@@ -84,9 +87,70 @@ Misconceptions currently exist only as class-level aggregates for quiz prompts
     courses, calendar)
   - `useGraphMode` (state), `GraphModeCanvas`, `GraphModePanels`,
     `GraphModeToolbar`, `StatusTile`, `layout`
-- **Edits outside Graph Mode:** `studyModel.ts` now exports `TIER`,
-  `REVIEW_AFTER_DAYS` and `daysSinceStudied`. Quick Reviews uses them with
-  unchanged behaviour. `lib/data.ts` `apiToGraphNode` now carries `week_delta`.
+- **Edits outside Graph Mode:**
+  - `studyModel.ts` now exports `TIER`, `REVIEW_AFTER_DAYS` and
+    `daysSinceStudied`. Quick Reviews uses them with unchanged behaviour.
+  - `lib/data.ts` `apiToGraphNode` now carries `week_delta`.
+  - `ConceptCard.tsx` takes `facts`, `returnPath` and `tools`, and hides
+    Learn this under `hide_tutor`. `DashboardStage.tsx` and `ConceptGraph.tsx`
+    pass `facts`.
+  - `lib/quiz/exits.ts` labels a return to `/dashboard/graph` "Graph Mode".
+
+## The concept card (both graphs)
+
+The home graph and Graph Mode show one card, `components/dashboard/ConceptCard.tsx`.
+It keeps the staging card's layout and adds the new design's status:
+
+1. **Head** (the same on peek and open): course dot and name, close, title,
+   mastery bar and %.
+2. **Status line:** the status tile, then "{status} · Studied {when}", e.g.
+   "Fading · Studied 25 days ago". The words are Study's (`STAGES`, built on
+   `ST_LABEL`), so Struggling, Learning, Mastered and Not Started read the same
+   everywhere. Fading, Growing and Ready come from the rules in the table above.
+   Hovering the line shows the one-sentence reason.
+3. **Needed first N · Unlocks N**, only the sides that are non-zero.
+4. **Open only:** Learn this (primary) and Quick quiz. Learn this is left out
+   while Tutor is hidden (`hide_tutor`), and Quick quiz becomes the primary.
+5. **Graph Mode only:** "On the map": Route here, What's under this?, What if
+   I master this?, each shown only when it has an answer. Choosing one closes
+   the card so the map shows it, and Clov explains.
+6. Recent quizzes, sessions, + Add related concept, Delete. These are unchanged.
+
+A quiz started from the card comes back to where it started, with the card
+open: `/dashboard?node=` on the home graph, `/dashboard/graph?node=` in Graph
+Mode (its back button reads "Graph Mode"). A delete or add in Graph Mode
+re-reads the map without resetting the view.
+
+### Updating the home knowledge graph
+
+This is already done in this branch; follow the same steps for any new
+surface that draws concepts with cards.
+
+1. **Draw nodes the card can find.** Each concept's element needs
+   `data-testid="graph-node"` and `data-node-id={id}`, and its dot
+   `data-testid="graph-node-circle"`, inside a container whose `data-testid`
+   is passed to the card as `scope`. The home graphs already do this
+   (`dashboard-stage`, and each `ConceptGraph` scope). Graph Mode uses
+   `graph-mode`.
+2. **Build the facts once per graph and pass them in:**
+   ```tsx
+   const factsFor = React.useMemo(() => factsReader(nodes, edges), [nodes, edges]);
+   <ConceptCard ... facts={factsFor(card.node.id)} />
+   ```
+   `DashboardStage.tsx` and `ConceptGraph.tsx` do this. A course root gets
+   `null` and reads "Course · Average mastery" as before. Leaving `facts` out
+   falls back to the server tier word, with no tile and no counts.
+3. **Optional props:** `returnPath` (where a quiz comes back to; defaults to
+   the dashboard) and `tools` (extra actions under Learn this and Quick quiz).
+4. **Check it:** `ConceptCard.test.tsx` covers the status line and counts, and
+   `GraphModeScreen.test.tsx` covers the Graph Mode card. Existing E2E
+   journeys keep their testids (`stage-concept-card`,
+   `stage-concept-card-quizzes`, `stage-concept-delete`, `graph-add-concept`).
+   They now also see `stage-concept-card-status` and `stage-concept-card-links`.
+
+The home card's status changed in one visible way: "Unexplored" now reads
+**Not Started** (or **Ready** when its prerequisites are mastered), and a
+studied concept can read **Fading** or **Growing**, the same as Study.
 
 ## Caveats
 

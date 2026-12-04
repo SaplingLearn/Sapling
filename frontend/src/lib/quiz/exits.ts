@@ -59,6 +59,7 @@ export function cancelTarget(session: QuizSession): string {
 const BACK_LABELS: Record<string, string> = {
   "/study": "Study",
   "/dashboard": "Dashboard",
+  "/dashboard/graph": "Graph Mode",
   "/notetaker": "Notes",
 };
 

@@ -62,6 +62,27 @@ beforeEach(() => vi.clearAllMocks());
 afterEach(() => cleanup());
 
 describe("ConceptCard", () => {
+  it("reads its status as Study and Graph Mode do, with what it needs first and unlocks", () => {
+    render(
+      <>
+        <DrawnNode id={MATRICES.id} />
+        <Card
+          node={MATRICES} state="peek" mastery={0.5} userId="u1" reload={vi.fn()} onClose={vi.fn()}
+          facts={{ stage: "fading", needs: 2, unlocks: 0 }}
+        />
+      </>,
+    );
+    expect(screen.getByTestId("stage-concept-card-status").textContent).toMatch(/^Fading · /);
+    // Only the side that has any: nothing it unlocks yet.
+    expect(screen.getByTestId("stage-concept-card-links").textContent).toBe("Needed first 2");
+  });
+
+  it("without facts keeps the server tier, and a course root says Course", () => {
+    renderCard(MATRICES, "peek");
+    expect(screen.getByTestId("stage-concept-card-status").textContent).toMatch(/^Learning · /);
+    expect(screen.queryByTestId("stage-concept-card-links")).toBeNull();
+  });
+
   it("draws nothing until its node is on the stage", () => {
     render(<Card node={MATRICES} state="peek" mastery={0.5} userId="u1" reload={vi.fn()} onClose={vi.fn()} />);
     expect(screen.queryByTestId("stage-concept-card")).toBeNull();

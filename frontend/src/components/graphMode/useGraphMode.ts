@@ -126,6 +126,9 @@ export function useGraphMode(data: GraphModeData) {
       case "endWhatIf":
       case "clear":
         clearTools();
+        // The concepts picked while pretending were selections too: none
+        // should open as a card once the tool is gone.
+        setSelectedId(null);
         say(welcome(model));
         return {};
     }

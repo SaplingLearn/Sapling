@@ -12,6 +12,7 @@ import { KnowledgeGraph } from "../graph/KnowledgeGraph";
 import type { GraphEdge, GraphNode } from "@/lib/data";
 import { cardMastery } from "../graph/concept/conceptModel";
 import { useConceptHistory } from "../graph/concept/useConceptActions";
+import { factsReader } from "@/lib/graphMode/facts";
 import { ConceptCard } from "./ConceptCard";
 import { useStageConcepts } from "./useStageConcepts";
 
@@ -39,6 +40,8 @@ export function ConceptGraph({
 }) {
   const concepts = useStageConcepts({ nodes, edges, focusNodeId });
   const history = useConceptHistory(userId);
+  // Status, Needed first and Unlocks on the card, as Graph Mode reads them.
+  const factsFor = React.useMemo(() => factsReader(nodes, edges), [nodes, edges]);
   return (
     <div data-testid={scope} className="contents">
       <KnowledgeGraph
@@ -57,6 +60,7 @@ export function ConceptGraph({
           node={concepts.card.node}
           state={concepts.card.state}
           mastery={cardMastery(concepts.card.node, nodes)}
+          facts={factsFor(concepts.card.node.id)}
           userId={userId}
           reload={reload}
           onClose={() => concepts.setSelected(null)}

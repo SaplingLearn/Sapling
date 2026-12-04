@@ -33,13 +33,18 @@ export function useGraphModeData(
   userId: string | null | undefined,
   semester: string,
   ready: boolean,
-): Load & { retry: () => void } {
+): Load & { retry: () => void; refresh: () => void } {
   const [load, setLoad] = React.useState<Load>({ status: "loading" });
   const [attempt, setAttempt] = React.useState(0);
+  // A refresh (a concept added or deleted from a card) keeps the map on
+  // screen while it re-reads; a retry shows the loading state again.
+  const silent = React.useRef(false);
   React.useEffect(() => {
     if (!userId || !ready) return;
     let live = true;
-    setLoad({ status: "loading" });
+    const quiet = silent.current;
+    silent.current = false;
+    if (!quiet) setLoad({ status: "loading" });
     Promise.all([
       getGraph(userId, semester || undefined),
       getCourses(userId),
@@ -58,11 +63,15 @@ export function useGraphModeData(
           },
         });
       })
-      .catch(() => live && setLoad({ status: "error" }));
+      .catch(() => live && !quiet && setLoad({ status: "error" }));
     return () => {
       live = false;
     };
   }, [userId, semester, ready, attempt]);
   const retry = React.useCallback(() => setAttempt((a) => a + 1), []);
-  return { ...load, retry };
+  const refresh = React.useCallback(() => {
+    silent.current = true;
+    setAttempt((a) => a + 1);
+  }, []);
+  return { ...load, retry, refresh };
 }

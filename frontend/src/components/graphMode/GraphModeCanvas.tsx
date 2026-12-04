@@ -167,6 +167,8 @@ function NodeMark({ gm, n, p, r, view }: { gm: GraphModeState; n: GraphNode; p: 
   return (
     <g
       data-gm-node=""
+      data-testid="graph-node"
+      data-node-id={n.id}
       role={m.root ? undefined : "button"}
       aria-label={m.root ? undefined : `${n.name}, ${Math.round(n.mastery_score * 100)}%`}
       className={m.root ? undefined : "cursor-pointer"}
@@ -176,6 +178,7 @@ function NodeMark({ gm, n, p, r, view }: { gm: GraphModeState; n: GraphNode; p: 
       onClick={() => !m.root && gm.selectConcept(n.id)}
     >
       <circle
+        data-testid="graph-node-circle"
         cx={p.x} cy={p.y} r={r}
         fill={m.picked ? "var(--positive)" : n.color}
         fillOpacity={fillOpacity}

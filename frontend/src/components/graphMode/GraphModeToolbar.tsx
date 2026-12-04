@@ -62,6 +62,7 @@ function Search({ gm, onFind }: { gm: GraphModeState; onFind: (id: string) => vo
           }}
           placeholder="Find a concept"
           aria-label="Find a concept"
+          data-testid="graph-mode-search"
           className="min-w-0 flex-1 bg-transparent text-md text-text outline-none placeholder:text-text-muted"
         />
         <kbd className="rounded-xs border border-border px-1 text-2xs">/</kbd>

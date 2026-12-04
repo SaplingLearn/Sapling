@@ -3,7 +3,7 @@
 /**
  * The panels floating over the Graph Mode map: Lenses (top left), the open
  * lens's answer (top right), the Key (bottom right), Clov (bottom left) and
- * the hover card. Each reads `useGraphMode`'s state and calls back into it.
+ * the concept card's map tools. Each reads `useGraphMode`'s state and calls back into it.
  */
 import React from "react";
 import { cn } from "@/lib/cn";
@@ -13,6 +13,7 @@ import { KEY_ORDER, STAGES, isOnMap } from "@/lib/graphMode/status";
 import { bridgeSentence } from "@/lib/graphMode/bridges";
 import { examDateLabel } from "@/lib/graphMode/exams";
 import type { Action } from "@/lib/graphMode/messages";
+import { routeTo, traceChain } from "@/lib/graphMode/paths";
 import { StatusTile } from "./StatusTile";
 import type { GraphModeState, Lens } from "./useGraphMode";
 
@@ -240,25 +241,41 @@ export function ClovPanel({ gm, onAction, canLearn = true }: { gm: GraphModeStat
   );
 }
 
-export function HoverCard({ gm, at }: { gm: GraphModeState; at: { x: number; y: number } | null }) {
-  const c = gm.hoverId ? gm.model.concepts.get(gm.hoverId) : null;
-  if (!c || !at) return null;
-  const stage = gm.stages.get(c.id) ?? "new";
+type ToolAction = Extract<Action, { kind: "route" | "trace" | "whatif" }>["kind"];
+
+/**
+ * Graph Mode's own actions on a concept's card (ConceptCard's `tools`):
+ * each one that has an answer for this concept. Choosing one closes the card
+ * so the map shows the answer, and Clov says it.
+ */
+export function CardMapTools({ gm, id, onPick }: { gm: GraphModeState; id: string; onPick: () => void }) {
+  const c = gm.model.concepts.get(id);
+  if (!c) return null;
+  const items: { kind: ToolAction; label: string }[] = [];
+  if (routeTo(gm.model, id)) items.push({ kind: "route", label: "Route here" });
+  if (traceChain(gm.model, id)) items.push({ kind: "trace", label: "What's under this?" });
+  if (c.st !== "mastered") items.push({ kind: "whatif", label: "What if I master this?" });
+  if (!items.length) return null;
   return (
-    <div role="tooltip" className={cn(PANEL, "pointer-events-none z-10 w-60 p-2.5")} style={{ left: at.x + 16, top: at.y + 16 }}>
-      <div className="flex items-baseline gap-2">
-        <span className="truncate text-md font-semibold text-text">{c.name}</span>
-        <span className="ml-auto text-sm font-semibold text-text">{pct(c.p)}%</span>
-      </div>
-      <div className="text-xs text-text-muted">{gm.courseName(c.courseId)}</div>
-      <div className="mt-1.5 flex gap-3 text-xs">
-        <span className="text-warn">Needed First {c.pre.length}</span>
-        <span className="text-info">Unlocks {c.post.length}</span>
-      </div>
-      <div className="mt-2 flex items-start gap-2 border-t border-border pt-2 text-sm text-text-dim">
-        <StatusTile stage={stage} className="mt-px shrink-0" />
-        <span><b className="text-text">{STAGES[stage].name} · {pct(c.p)}%.</b> {STAGES[stage].why(true)}</span>
-      </div>
-    </div>
+    <section aria-label="On the map" data-testid="graph-mode-card-tools">
+      <h4 className="m-0 mb-1 label-micro">On the map</h4>
+      <ul className="m-0 flex list-none flex-col p-0">
+        {items.map((it) => (
+          <li key={it.kind}>
+            <button
+              type="button"
+              onClick={() => {
+                onPick();
+                gm.act({ kind: it.kind, id });
+              }}
+              className="flex w-full cursor-pointer items-center justify-between gap-2 border-0 bg-transparent px-0 py-1 text-left text-sm hover:text-accent"
+            >
+              {it.label}
+              <span className="text-text-muted"><Icon name="chev" size={12} /></span>
+            </button>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }

@@ -16,18 +16,83 @@ import { Button } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
 import type { Action } from "@/lib/graphMode/messages";
 import { useGraphModeData, type GraphModeData } from "./useGraphModeData";
-import { useGraphMode } from "./useGraphMode";
+import { useGraphMode, type GraphModeState } from "./useGraphMode";
 import { useGraphSize } from "../graph/useGraphSize";
 import { GraphModeCanvas } from "./GraphModeCanvas";
-import { ClovPanel, HoverCard, KeyPanel, LensDetail, LensPanel } from "./GraphModePanels";
+import { CardMapTools, ClovPanel, KeyPanel, LensDetail, LensPanel } from "./GraphModePanels";
+import { ConceptCard } from "../dashboard/ConceptCard";
+import { PEEK_DELAY_MS } from "../dashboard/useStageConcepts";
+import { useConceptHistory } from "../graph/concept/useConceptActions";
+import { conceptFacts } from "@/lib/graphMode/facts";
 import { GraphModeToolbar } from "./GraphModeToolbar";
 import { centreOn, fitView, zoomAt, type View } from "./layout";
 
 export const GRAPH_MODE_FLAG = "graph_mode";
 /** Zoom a concept is brought to when found or picked from a lens. */
 const FOCUS_SCALE = 1;
+/** The card's id in the DOM: ConceptCard finds its node inside it. */
+const SCOPE = "graph-mode";
 
-export function GraphModeMap({ data, width, height }: { data: GraphModeData; width: number; height: number }) {
+/** Where a quiz from a Graph Mode card comes back to: this screen, with
+ *  that concept's card open again. */
+export function graphModeConceptHref(conceptId?: string): string {
+  return conceptId ? `/dashboard/graph?node=${encodeURIComponent(conceptId)}` : "/dashboard/graph";
+}
+
+/** The hovered id once the pointer has rested on it (as the home graph
+ *  peeks), cleared at once when it leaves. */
+function usePeek(hoverId: string | null): string | null {
+  const [peek, setPeek] = React.useState<string | null>(null);
+  React.useEffect(() => {
+    if (!hoverId) {
+      setPeek(null);
+      return;
+    }
+    const t = window.setTimeout(() => setPeek(hoverId), PEEK_DELAY_MS);
+    return () => window.clearTimeout(t);
+  }, [hoverId]);
+  return hoverId ? peek : null;
+}
+
+/**
+ * A concept's card: the home graph's ConceptCard (Learn this, Quick quiz,
+ * recent quizzes, add and delete), with Graph Mode's map tools added. Click
+ * opens it, hover peeks it; while What-if is on a click picks instead.
+ */
+function GraphModeCard({ gm, data, reload }: { gm: GraphModeState; data: GraphModeData; reload: () => void }) {
+  const { userId } = useUser();
+  const history = useConceptHistory(userId);
+  const peekId = usePeek(gm.hoverId);
+  const openId = gm.whatIfOn ? null : gm.selectedId;
+  const id = openId ?? peekId;
+  const node = id ? data.nodes.find((n) => n.id === id && !n.is_subject_root) : undefined;
+  if (!node) return null;
+  const close = () => gm.selectConcept(null);
+  return (
+    <ConceptCard
+      key={node.id}
+      scope={SCOPE}
+      node={node}
+      state={openId === node.id ? "open" : "peek"}
+      mastery={node.mastery_score}
+      facts={conceptFacts(gm.model, node.id, gm.stages.get(node.id))}
+      userId={userId}
+      reload={reload}
+      onClose={close}
+      history={history}
+      returnPath={graphModeConceptHref}
+      tools={<CardMapTools gm={gm} id={node.id} onPick={close} />}
+    />
+  );
+}
+
+export function GraphModeMap({ data, width, height, reload = () => {} }: {
+  data: GraphModeData;
+  width: number;
+  height: number;
+  /** Re-read the map after a card adds or deletes a concept. */
+  reload?: () => void;
+}) {
   const router = useRouter();
   const gm = useGraphMode(data);
   // Clov's Start/Review chips open the tutor; with Tutor hidden (hide_tutor)
@@ -49,10 +114,16 @@ export function GraphModeMap({ data, width, height }: { data: GraphModeData; wid
     }
   }, [gm, router]);
 
-  const hoverAt = React.useMemo(() => {
-    const p = gm.hoverId ? gm.placed.pos.get(gm.hoverId) : null;
-    return p ? { x: view.x + p.x * view.s, y: view.y + p.y * view.s } : null;
-  }, [gm.hoverId, gm.placed, view]);
+  // `?node=<id>` (a quiz from a card coming back): centre on it with its
+  // card open, once. Read off the location, not useSearchParams, so the
+  // page needs no Suspense boundary.
+  const landed = React.useRef(false);
+  React.useEffect(() => {
+    if (landed.current) return;
+    landed.current = true;
+    const id = new URLSearchParams(window.location.search).get("node");
+    if (id && gm.model.concepts.has(id)) focusOn(id);
+  }, [gm.model, focusOn]);
 
   return (
     <>
@@ -61,7 +132,7 @@ export function GraphModeMap({ data, width, height }: { data: GraphModeData; wid
       <LensDetail gm={gm} onFocus={focusOn} />
       <KeyPanel gm={gm} />
       <ClovPanel gm={gm} onAction={onAction} canLearn={canLearn} />
-      <HoverCard gm={gm} at={hoverAt} />
+      <GraphModeCard gm={gm} data={data} reload={reload} />
       <GraphModeToolbar
         gm={gm}
         scale={view.s}
@@ -79,7 +150,7 @@ function GraphModeBody() {
   const load = useGraphModeData(userId, semester, semesterReady);
   const [ref, size] = useGraphSize({ w: 1200, h: 800 });
   return (
-    <div ref={ref} className="relative h-full min-h-120 w-full overflow-hidden bg-bg" data-testid="graph-mode">
+    <div ref={ref} className="relative h-full min-h-120 w-full overflow-hidden bg-bg" data-testid={SCOPE}>
       <h1 className="sr-only">Graph Mode</h1>
       {load.status === "loading" && <p className="grid h-full place-items-center text-md text-text-muted">Drawing your map…</p>}
       {load.status === "error" && (
@@ -89,7 +160,7 @@ function GraphModeBody() {
       )}
       {load.status === "ready" && size && (
         load.data.nodes.some((n) => !n.is_subject_root)
-          ? <GraphModeMap data={load.data} width={size.w} height={size.h} />
+          ? <GraphModeMap data={load.data} width={size.w} height={size.h} reload={load.refresh} />
           : <div className="grid h-full place-items-center"><EmptyState title="Nothing on your map yet" body="Upload a lecture or add a course and its concepts appear here." /></div>
       )}
     </div>
