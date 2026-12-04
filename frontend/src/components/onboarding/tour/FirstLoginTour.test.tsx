@@ -87,6 +87,7 @@ afterEach(() => {
 
 describe("first login product tour", () => {
   it("starts only after account setup queues it, dims and locks the page, and resumes on reload", async () => {
+    state.path = "/settings";
     const result = render(view());
     expect(screen.queryByRole("dialog")).toBeNull();
 
@@ -100,27 +101,27 @@ describe("first login product tour", () => {
     expect(await screen.findByRole("dialog", { name: "Welcome to Sapling, Ada" })).toBeTruthy();
     expect(state.replace).not.toHaveBeenCalled();
     fireEvent.click(screen.getByTestId("product-tour-start"));
-    expect(state.replace).toHaveBeenCalledWith("/library");
-    expect(await screen.findByRole("dialog", { name: "Add your course materials" })).toBeTruthy();
+    expect(state.replace).toHaveBeenCalledWith("/dashboard");
+    expect(await screen.findByRole("dialog", { name: "Explore your knowledge graph" })).toBeTruthy();
     expect(document.getElementById("main-content")?.parentElement?.hasAttribute("inert")).toBe(true);
     expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "0");
     expect((screen.getByRole("button", { name: "Next" }) as HTMLButtonElement).disabled).toBe(true);
 
-    state.path = "/library";
+    state.path = "/dashboard";
     result.rerender(view());
     fireEvent.click(screen.getByRole("button", { name: "Next" }));
-    expect(parseTour(readTour("u1"))?.step).toBe("library-search");
+    expect(parseTour(readTour("u1"))?.step).toBe("dashboard-plan");
     result.unmount();
 
     render(view());
-    const dialog = await screen.findByRole("dialog", { name: "Find what you need" });
+    const dialog = await screen.findByRole("dialog", { name: "See what’s next" });
     fireEvent.keyDown(dialog, { key: "Escape" });
-    expect(parseTour(readTour("u1"))?.step).toBe("library-search");
+    expect(parseTour(readTour("u1"))?.step).toBe("dashboard-plan");
     fireEvent.click(screen.getByRole("button", { name: "Back" }));
-    expect(screen.getByRole("heading", { name: "Add your course materials" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Explore your knowledge graph" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Skip tour" }));
     expect(parseTour(readTour("u1"))?.step).toBe("done");
-    expect(state.replace).toHaveBeenLastCalledWith("/dashboard");
+    expect(state.replace).toHaveBeenLastCalledWith("/settings");
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
@@ -187,13 +188,17 @@ describe("first login product tour", () => {
 
   it("moves between Library and Calendar, then returns to the onboarding destination", async () => {
     state.path = "/library";
+    state.flags = {
+      ...state.flags, hide_tutor: "on", hide_study: "on", hide_social: "on", hide_achievements: "on",
+      hide_grades: "on", hide_notetaker: "on", hide_course_planner: "on",
+    };
     saveTour("u1", { step: "library-documents", returnTo: "/gradebook" });
     const result = render(view());
     await screen.findByRole("dialog");
     expect(screen.queryByRole("button", { name: "Finish" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Next" }));
     expect(screen.getByRole("heading", { name: "Library walkthrough complete" })).toBeTruthy();
-    expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "50");
+    expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "67");
     expect(state.replace).not.toHaveBeenCalled();
     expect(document.getElementById("main-content")?.parentElement?.hasAttribute("inert")).toBe(true);
     result.unmount();
@@ -286,7 +291,7 @@ describe("first login product tour", () => {
     await screen.findByRole("dialog");
     expect(within(screen.getByRole("dialog")).getAllByRole("button").map(button => button.textContent)).toEqual(["Start tour", "Skip for now"]);
     fireEvent.click(screen.getByTestId("product-tour-start"));
-    expect(state.replace).toHaveBeenLastCalledWith("/calendar");
+    expect(parseTour(readTour("u1"))?.step).toBe("dashboard-graph");
     state.userId = "u2";
     result.rerender(view());
     expect(screen.queryByRole("dialog")).toBeNull();

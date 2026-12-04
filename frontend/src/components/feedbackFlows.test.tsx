@@ -24,6 +24,7 @@ vi.mock("@/context/UserContext", () => ({
 vi.mock("@/lib/api", () => ({ submitFeedback: vi.fn(async () => ({})) }));
 
 import { FeedbackFlow, FIRST_SEEN_KEY, PULSE_COOLDOWN_MS, PULSE_DELAY_MS, PULSE_GRACE_MS } from "./FeedbackFlow";
+import { ActiveTourPathContext } from "./onboarding/tour/tourNavigation";
 import { SessionFeedbackGlobal } from "./SessionFeedbackGlobal";
 import { ToastProvider } from "./ToastProvider";
 import { __resetScrollLocksForTests } from "@/lib/useScrollLock";
@@ -94,6 +95,19 @@ describe("only one feedback prompt at a time", () => {
     navigate(view, "/dashboard");
     expect(screen.getByText(SESSION_TITLE)).toBeInTheDocument();
   });
+});
+
+it("suppresses Tutor’s feedback prompt during the tour and its handoff", () => {
+  const tour = (path: string | null) => (
+    <ActiveTourPathContext.Provider value={path}><Shell /></ActiveTourPathContext.Provider>
+  );
+  const view = render(tour("/learn"));
+  nav.pathname = "/study";
+  view.rerender(tour("/study"));
+  expect(screen.queryByText(SESSION_TITLE)).toBeNull();
+  view.rerender(tour(null));
+  expect(screen.queryByText(SESSION_TITLE)).toBeNull();
+  view.unmount();
 });
 
 describe("last-session context", () => {

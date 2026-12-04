@@ -7,7 +7,7 @@ import { useUser } from "@/context/UserContext";
 import { CALENDAR_ERROR_PARAM } from "@/lib/calendarConnect";
 import { emptyTour, parseTour, PRODUCT_TOUR_FLAG, readTour, saveTour, subscribeTour } from "./productTour";
 import { buildTourSteps, resumeTourIndex, TOUR_PAGES, type TourStep } from "./tourPages";
-import { LibraryDocumentTourContext, TourNavigationContext } from "./tourNavigation";
+import { ActiveTourPathContext, LibraryDocumentTourContext, TourNavigationContext } from "./tourNavigation";
 import { TourIntro } from "./TourIntro";
 import { TourPopup } from "./TourPopup";
 
@@ -68,6 +68,14 @@ function isEligibleForTour(
     && account.isAuthenticated && account.onboardingCompleted === true;
 }
 
+function isPracticeStep(step: TourStep | undefined, pathname: string | null) {
+  return Boolean(step?.practice && pathname === step.path);
+}
+
+function activeTourPath(step: TourStep | undefined, intro: boolean, pathname: string | null) {
+  return step?.path ?? (intro ? pathname : null);
+}
+
 export function FirstLoginTour({ children }: { children: ReactNode }) {
   const account = useUser();
   const { userId, userName } = account;
@@ -88,7 +96,7 @@ export function FirstLoginTour({ children }: { children: ReactNode }) {
   const index = active ? resumeTourIndex(steps, savedStep) : -1;
   const step = steps[index];
   const returnTo = progress?.returnTo ?? pathname ?? "/dashboard";
-  const interactive = Boolean(step?.practice && pathname === step.path);
+  const interactive = isPracticeStep(step, pathname);
   const intro = pending && awaitingChoice && steps.length > 0 && locationAllowsIntro;
   useTourRoute({ active, step, savedStep, savedReturnTo: progress?.returnTo, returnTo, pathname, userId });
 
@@ -115,7 +123,9 @@ export function FirstLoginTour({ children }: { children: ReactNode }) {
     <>
       <TourNavigationContext.Provider value={destination}>
         <LibraryDocumentTourContext.Provider value={interactive && pathname === "/library"}>
-          <div data-product-tour-app="" inert={Boolean((step && !interactive) || intro)}>{children}</div>
+          <ActiveTourPathContext.Provider value={activeTourPath(step, intro, pathname)}>
+            <div data-product-tour-app="" inert={Boolean((step && !interactive) || intro)}>{children}</div>
+          </ActiveTourPathContext.Provider>
         </LibraryDocumentTourContext.Provider>
       </TourNavigationContext.Provider>
       {intro && (

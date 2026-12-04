@@ -25,6 +25,8 @@ import { useFlagMap } from "@/context/FlagsContext";
 import { useUser } from "@/context/UserContext";
 import type { EnrolledCourse } from "@/lib/api";
 import type { ChecklistTopic } from "@/lib/topicChecklistApi";
+import { ActiveTourPathContext } from "../onboarding/tour/tourNavigation";
+import { STUDY_TOUR_GRAPH, STUDY_TOUR_RECORDS, TOUR_COURSE, TOUR_COURSES } from "../onboarding/tour/studyExample";
 import { StudyHubSkeleton } from "../Skeleton";
 import { DailyGoalCard } from "./DailyGoalCard";
 import { DatesEditorModal } from "./DatesEditorModal";
@@ -66,6 +68,7 @@ export function StudyHub({ courses, coursesReady = true, semester, semesterReady
   const { flags, ready: flagsReady } = useFlagMap();
   const quizShown = flagsReady && flags.hide_quiz !== "on";
   const { userId } = useUser();
+  const tourPath = React.useContext(ActiveTourPathContext);
   const today = React.useMemo(() => todayProp ?? new Date(), [todayProp]);
 
   const { graph, cards } = useConceptGraph(userId, semester, semesterReady);
@@ -84,6 +87,11 @@ export function StudyHub({ courses, coursesReady = true, semester, semesterReady
   // their concepts: without this it rendered the "Add a course" empty state,
   // then the chrome, then the roadmap, in three visible steps.
   if (!coursesReady || !semesterReady) return <StudyHubSkeleton isMobile={isMobile} />;
+  if (tourPath === "/study" && shouldPreviewStudy(course, graph)) {
+    return <HubPage courses={TOUR_COURSES} course={TOUR_COURSE} onPickCourse={() => {}} userId="" today={today}
+      isMobile={isMobile} quizShown={quizShown} graph={STUDY_TOUR_GRAPH} cards={[]} records={STUDY_TOUR_RECORDS}
+      outline={[]} outlineReady reloadOutline={() => {}} st={st} set={set} closeTileMenu={closeTileMenu} />;
+  }
   if (!course) return <NoCourses />;
   if (!graph) return <StudyHubSkeleton isMobile={isMobile} />;
 
@@ -94,11 +102,16 @@ export function StudyHub({ courses, coursesReady = true, semester, semesterReady
   );
 }
 
+function shouldPreviewStudy(course: EnrolledCourse | null, graph: StudyGraph | null) {
+  if (!course) return true;
+  return graph?.nodes.every(node => node.course_id !== course.course_id || node.is_subject_root) ?? false;
+}
+
 /** A student with no course this term: what the hub would show once they add one. */
 function NoCourses() {
   return (
     <div className="h-full flex items-center justify-center bg-bg font-sans text-text p-8">
-      <div className="text-center max-w-105">
+      <div className="text-center max-w-105" data-tour-anchor="study-empty">
         <h1 className="h-serif m-0 text-[42px] tracking-[-0.02em]">Study</h1>
         <p className="text-base text-text-dim">Add a course to get a study roadmap, readiness for each exam, and quick reviews.</p>
       </div>

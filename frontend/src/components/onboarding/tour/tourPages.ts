@@ -1,5 +1,6 @@
 import { NAV_SECTIONS, navFlagForPath, type NavItem } from "@/lib/navFeatures";
 
+import { DASHBOARD_TOUR, STUDY_TOUR, TUTOR_TOUR } from "./additionalTourPages";
 import type { TourExampleAsset } from "./TourExample";
 
 type StepDefinition = {
@@ -28,6 +29,9 @@ export type TourStep = TourStepBase & ({ kind: "feature" } | { kind: "handoff"; 
 // Optional examples accept a video or animation, a still poster, dimensions,
 // and a text description. Put media in public/tour and add captions to narrated videos.
 export const TOUR_PAGES = [
+  DASHBOARD_TOUR,
+  TUTOR_TOUR,
+  STUDY_TOUR,
   {
     path: "/library",
     title: "Library",

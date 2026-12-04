@@ -14,7 +14,6 @@ import styles from "./TourPopup.module.css";
 const GAP = 12;
 const PADDING = 4;
 const MAX_WIDTH = 380;
-const TARGET_GRACE_MS = 160;
 
 type Bounds = {
   left: number;
@@ -70,6 +69,10 @@ function measureSpotlight(anchor: HTMLElement, panelHeight: number, beside: bool
   const popupLeft = Math.max(GAP, Math.min(left, viewportWidth - popupWidth - GAP));
   const fitsBelow = bottom + GAP + panelHeight <= viewportHeight - GAP;
   const fitsAbove = top - GAP - panelHeight >= GAP;
+  const right = left + bounds.width;
+  if (!fitsAbove && !fitsBelow && right + popupWidth + 2 * GAP <= viewportWidth) {
+    return { ...geometry, popupLeft: right + GAP, popupTop: Math.max(GAP, Math.min(top, viewportHeight - panelHeight - GAP)) };
+  }
   const popupTop = fitsBelow ? bottom + GAP : fitsAbove ? top - GAP - panelHeight : Math.max(GAP, viewportHeight - panelHeight - GAP);
   return { ...geometry, popupLeft, popupTop };
 }
@@ -87,6 +90,15 @@ function SpotlightShape({ rect, fill, outline = false }: { rect: Spotlight; fill
 }
 
 type SpotlightState = { stepId: string; path: string; rect: Spotlight | null; animateCoach: boolean };
+
+function targetIsEntering(anchor: HTMLElement, root: HTMLElement) {
+  for (let node: HTMLElement | null = anchor; node && root.contains(node); node = node.parentElement) {
+    if (node.getAnimations?.().some(animation =>
+      animation.playState === "running" && Number.isFinite(animation.effect?.getComputedTiming().endTime),
+    )) return true;
+  }
+  return false;
+}
 
 function settleDestination() {
   let stableSince = 0;
@@ -164,7 +176,6 @@ export function TourPopup({ step, index, total, pageReady, last, interactive, on
     if (!main || !panel) return;
     let frame: number | undefined;
     let anchor: HTMLElement | undefined;
-    let waitingForTarget = true;
     const resize = new ResizeObserver(schedule);
     const targets = () => {
       const primary = findTarget(main, target);
@@ -184,16 +195,14 @@ export function TourPopup({ step, index, total, pageReady, last, interactive, on
     });
 
     const destinationSettled = settleDestination();
-    const canPlace = (rect: Spotlight | null) => {
-      // A missing anchor can occur after the loading marker clears but before
-      // the first control mounts. The center is only a fallback after placement.
-      if (!rect) return Boolean(placedPath.current) && !waitingForTarget;
-      if (placedPath.current !== path && !destinationSettled(rect)) {
+    const canPlace = (rect: Spotlight | null, node: HTMLElement): rect is Spotlight => {
+      if (!rect) return false;
+      const entering = placedPath.current !== path;
+      if (entering && (targetIsEntering(node, main) || !destinationSettled(rect))) {
         schedule();
         return false;
       }
       placedPath.current = path;
-      waitingForTarget = false;
       return true;
     };
     const measure = () => {
@@ -216,9 +225,8 @@ export function TourPopup({ step, index, total, pageReady, last, interactive, on
       if (anchor?.getAnimations?.().some(animation => animation.playState === "running")) schedule();
       const rect = anchor ? measureSpotlight(anchor, panel.offsetHeight, Boolean(details), cue, anchor === details ? primary : undefined) : null;
       // Leave the coach at the handoff until the destination has settled.
-      if (!canPlace(rect)) return;
+      if (!anchor || anchor.hasAttribute("data-tour-target-pending") || !canPlace(rect, anchor)) return;
       setSpotlight(previous => {
-        if (!rect && previous && previous.path !== path) return previous;
         if (previous?.stepId === id && JSON.stringify(previous.rect) === JSON.stringify(rect)) return previous;
         return { stepId: id, path, rect, animateCoach: Boolean(previous?.rect) };
       });
@@ -234,17 +242,12 @@ export function TourPopup({ step, index, total, pageReady, last, interactive, on
     mutation.observe(interactive ? document.body : main, {
       childList: true,
       subtree: true,
-      attributeFilter: ["data-tour-page-pending"],
+      attributeFilter: ["data-tour-page-pending", "data-tour-target-pending"],
     });
     window.addEventListener("scroll", schedule, true);
     window.addEventListener("resize", schedule);
     schedule();
-    const fallback = window.setTimeout(() => {
-      waitingForTarget = false;
-      schedule();
-    }, TARGET_GRACE_MS);
     return () => {
-      window.clearTimeout(fallback);
       if (frame !== undefined) cancelAnimationFrame(frame);
       lock?.dispose();
       resize.disconnect();
