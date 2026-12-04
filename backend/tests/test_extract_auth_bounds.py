@@ -87,6 +87,38 @@ class TestExtractParseCap:
         for _ in range(n):
             extract._parse_slots.release()
 
+    def _ocr_calls_charged(self):
+        return sum(len(v) for k, v in request_limits._rate_state.items() if k.startswith("ocr:"))
+
+    def test_one_student_holds_one_slot_and_leaves_the_rest_to_others(self):
+        import routes.extract as extract
+
+        assert extract._take_slot("student-a") is None
+        try:
+            again = extract._take_slot("student-a")
+            assert again is not None and again.status_code == 429
+            assert again.headers["Retry-After"] == str(extract.PARSE_BUSY_RETRY_SECONDS)
+            # the refusal took nothing: another student still gets a slot
+            assert extract._take_slot("student-b") is None
+            extract._give_slot_back("student-b")
+        finally:
+            extract._give_slot_back("student-a")
+        assert extract._user_parses == {}
+        held = self._hold_every_slot()
+        self._free(held)
+        assert held == extract.MAX_CONCURRENT_PARSES
+
+    def test_a_student_already_scanning_is_429_and_nothing_is_parsed_or_charged(self, monkeypatch):
+        request_limits._rate_state.clear()
+        monkeypatch.setattr("routes.extract.MAX_PARSES_PER_USER", 0)  # as if one were running
+        with patch("routes.extract.extract_text_from_pdf_native") as parse, \
+             patch("routes.extract.validate_lang", lambda lang: lang):
+            r = client.post("/api/extract/pdf", files=_pdf_files())
+        assert r.status_code == 429
+        assert r.json()["detail"] == "You already have a scan running. Try again when it finishes."
+        parse.assert_not_called()
+        assert self._ocr_calls_charged() == 0
+
     def test_pdf_past_the_cap_is_503_and_nothing_is_parsed(self):
         import routes.extract as extract
 
@@ -94,11 +126,14 @@ class TestExtractParseCap:
         held = self._hold_every_slot()
         try:
             assert held == extract.MAX_CONCURRENT_PARSES
-            with patch("routes.extract.extract_text_from_pdf_native") as parse:
+            with patch("routes.extract.extract_text_from_pdf_native") as parse, \
+                 patch("routes.extract.validate_lang", lambda lang: lang):
                 r = client.post("/api/extract/pdf", files=_pdf_files())
             assert r.status_code == 503
             assert r.headers["Retry-After"] == str(extract.PARSE_BUSY_RETRY_SECONDS)
             parse.assert_not_called()
+            # Nothing was scanned, so the call is not charged to the student.
+            assert self._ocr_calls_charged() == 0
         finally:
             self._free(held)
 
@@ -130,20 +165,30 @@ class TestExtractParseCap:
 
     def test_a_request_cancelled_before_its_thread_starts_gives_the_slot_back(self):
         import asyncio
+        import contextlib
 
         import routes.extract as extract
 
         ran = []
 
+        async def never_starts(fn, *args, **kwargs):
+            # The work is queued behind a full executor: its thread never starts.
+            await asyncio.Event().wait()
+
         async def scenario():
-            task = asyncio.ensure_future(extract._parse_off_loop(ran.append, 1))
-            task.cancel()  # before the coroutine's first step: no thread yet
-            try:
-                await task
-            except asyncio.CancelledError:
-                pass
+            with patch("routes.extract.asyncio.to_thread", never_starts):
+                task = asyncio.ensure_future(
+                    extract._parse_off_loop(extract._OcrCaller("student-c"), ran.append, 1))
+                await asyncio.sleep(0)  # it takes its slot and reaches the executor
+                assert extract._user_parses.get("student-c") == 1
+                task.cancel()
+                # The cancellation is the point of the test, not a failure.
+                with contextlib.suppress(asyncio.CancelledError):
+                    await task
 
         asyncio.run(scenario())
+        assert ran == []
+        assert "student-c" not in extract._user_parses
         held = self._hold_every_slot()
         self._free(held)
         assert held == extract.MAX_CONCURRENT_PARSES
