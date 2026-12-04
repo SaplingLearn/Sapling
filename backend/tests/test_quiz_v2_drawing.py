@@ -421,10 +421,23 @@ async def test_the_real_wiring_produces_a_valid_label_item(monkeypatch):
     exactly the kind of bug that passes every unit test and fails the first
     time a student asks for a label question.
     """
-    monkeypatch.setenv("SAPLING_MODEL_MODE", "function")
-    import agents.function_handlers_e2e  # noqa: F401  (registers the handlers)
+    import importlib
+
+    import agents._providers as providers
     from services.quiz_v2 import wire
     from services.quiz_v2.types import label
+
+    monkeypatch.setenv("SAPLING_MODEL_MODE", "function")
+    monkeypatch.setenv("SAPLING_FUNCTION_HANDLERS", "agents.function_handlers_e2e")
+    monkeypatch.setattr(providers, "_FROZEN_MODE", None, raising=False)
+    # The env var alone is not enough: `_providers` imports the named module
+    # to register its handlers, and a module import is CACHED. Any earlier
+    # test that called `clear_function_handlers()` leaves the registry empty,
+    # and re-importing a module Python already has registers nothing —
+    # a failure that depends on which tests ran first.
+    handlers = importlib.import_module("agents.function_handlers_e2e")
+    if "quiz_v2_diagram" not in providers._FUNCTION_HANDLERS:
+        importlib.reload(handlers)
 
     out = await drawing.resolve_all(
         [Spec()], {},
