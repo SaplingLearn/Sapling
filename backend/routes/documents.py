@@ -84,6 +84,7 @@ from services.documents.post_roll import (  # noqa: F401  (re-export, #118)
     _refresh_course_context,
     _spawn_post_roll,
     drain_post_roll,
+    hold_task,
 )
 from services.documents.scan import (  # noqa: F401  (re-export, #118)
     _course_label,
@@ -99,7 +100,7 @@ from services.documents.library import (  # noqa: F401  (re-export, #118)
 )
 from services.documents import folders as folders_service, library_api
 from services.documents.page_count import page_count_of
-from services.documents.stream import upload_event_stream
+from services.documents.stream import abandon_upload, spawn_upload_post_roll, upload_event_stream
 
 from agents.deps import SaplingDeps
 from agents.document import merge_gate, process_document, DocumentProcessingResult
@@ -248,6 +249,56 @@ async def _read_upload(file: UploadFile) -> tuple[str, bytes, str]:
     return filename, file_bytes, content_type
 
 
+async def _process_and_save(
+    save: DocumentSave, text: str, deps: SaplingDeps,
+) -> DocumentProcessingResult:
+    """`/upload/sync`'s work from the first model call to the last write that
+    belongs to the document: the pipeline, the save, the syllabus dates and
+    the graph backstop. Run in a held task (`hold_task`), because once the
+    document is saved a retry only replays it, so these steps must not be
+    lost with the request.
+
+    The document is saved inside the pipeline, before its graph merge
+    (`merge_gate` + `DocumentSave`). Raises what the pipeline or the save
+    raised when nothing was saved; once the row exists it returns, whatever
+    the merge did.
+
+    The DBOS workflow id is scoped to user_id + request_id, not request_id
+    alone: X-Request-ID is client-supplied, so an unscoped id would let one
+    user's replay attach to another user's in-flight/completed workflow
+    (state poisoning). No-op (nullcontext) when DBOS is off."""
+    try:
+        with workflow_id(f"doc:{save.user_id}:{save.request_id}"), merge_gate(save.before_merge):
+            result = await process_document(text, deps)
+        # A pipeline that ran without the gate (DBOS active: its workflow id
+        # is what makes two attempts one merge) is saved here, after it.
+        await save.ensure_saved(result)
+    except Exception:
+        if save.doc_id is None or save.result is None:
+            raise
+        # The document is saved, so this is the graph merge failing after it:
+        # answer with the saved row (a 502 would report a document that sits
+        # in the library as lost) and let the backstop retry the merge once.
+        logger.exception("Graph merge failed for '%s' after document %s was saved",
+                         save.filename, save.doc_id)
+        save.merge_failed = True
+        result = save.result
+
+    # Synchronous PostgREST round-trips, kept off the event loop, same as the
+    # SSE generator's post-roll (#132 item 22).
+    await asyncio.to_thread(
+        _save_orchestrator_syllabus, user_id=save.user_id, course_id=save.course_id,
+        filename=save.filename, result=result,
+    )
+    await asyncio.to_thread(
+        _graph_backstop, user_id=save.user_id, course_id=save.course_id,
+        filename=save.filename, result=result, any_category=save.merge_failed,
+    )
+    if save.abandoned:  # no response will be sent, so no BackgroundTasks run
+        spawn_upload_post_roll(save)
+    return result
+
+
 def _replay_response(saved: dict) -> dict:
     """`/upload/sync`'s answer for a document that is already saved: an
     idempotent replay, or the row a duplicate of this request saved first."""
@@ -345,26 +396,22 @@ async def upload_document_sync(
     # both branches surface a retry-friendly 502: guardrail trips (budget /
     # degenerate output) log at WARNING, anything else is a bug and logs the
     # full exception.
-    # Scope the DBOS workflow id to user_id + request_id, not request_id
-    # alone: X-Request-ID is client-supplied, so an unscoped id would let
-    # one user's replay attach to another user's in-flight/completed
-    # workflow (state poisoning). No-op (nullcontext) when DBOS is off.
-    #
-    # The document is saved inside the pipeline, before its graph merge
-    # (`merge_gate` + `DocumentSave`): a duplicate of this request that saved
-    # first ends this one there (`UploadSuperseded`) with nothing merged, and
-    # the answer is that saved row, as the replay at the top would have given.
+    # The pipeline, the save and the steps after it run in a task this request
+    # does not own (`_process_and_save`): a duplicate of this request that
+    # saved first ends it with `UploadSuperseded`, answered as the replay at
+    # the top would have been; a client that goes away after the save began
+    # does not take the merge and the syllabus save with it (`abandon_upload`).
     save = DocumentSave(
         user_id=user_id, offering_id=offering_id, filename=filename,
         request_id=request_id, course_id=course_id, extracted_text=extracted_text,
         page_count=lambda: page_count_of(file_bytes, filename, file.content_type or ""),
     )
+    work = hold_task(_process_and_save(save, extracted_text, deps), "upload_sync", log_failure=False)
     try:
-        with workflow_id(f"doc:{user_id}:{request_id}"), merge_gate(save.before_merge):
-            result: DocumentProcessingResult = await process_document(extracted_text, deps)
-        # A pipeline that ran without the gate (DBOS active: its workflow id
-        # is what makes two attempts one merge) is saved here, after it.
-        await save.ensure_saved(result)
+        result: DocumentProcessingResult = await asyncio.shield(work)
+    except asyncio.CancelledError:
+        abandon_upload(save, work)
+        raise
     except UploadSuperseded as lost:
         return _replay_response(lost.winner)
     except UploadNotSaved as e:
@@ -378,30 +425,11 @@ async def upload_document_sync(
         )
         raise HTTPException(status_code=502, detail=UPLOAD_FAILED_DETAIL) from e
     except Exception as e:
-        if save.doc_id is None or save.result is None:
-            logger.exception(
-                "Unexpected agent failure for '%s'; returning 502",
-                filename,
-            )
-            raise HTTPException(status_code=502, detail=UPLOAD_FAILED_DETAIL) from e
-        # The document is saved, so this is the graph merge failing after it:
-        # answer with the saved row (a 502 would report a document that sits
-        # in the library as lost) and let the backstop retry the merge once.
-        logger.exception("Graph merge failed for '%s' after document %s was saved",
-                         filename, save.doc_id)
-        save.merge_failed = True
-        result = save.result
-
-    # async def route: these are synchronous PostgREST round-trips — keep them
-    # off the event loop, same as the SSE generator's post-roll (#132 item 22).
-    await asyncio.to_thread(
-        _save_orchestrator_syllabus, user_id=user_id, course_id=course_id,
-        filename=filename, result=result,
-    )
-    await asyncio.to_thread(
-        _graph_backstop, user_id=user_id, course_id=course_id,
-        filename=filename, result=result, any_category=save.merge_failed,
-    )
+        logger.exception(
+            "Unexpected agent failure for '%s'; returning 502",
+            filename,
+        )
+        raise HTTPException(status_code=502, detail=UPLOAD_FAILED_DETAIL) from e
     doc_id, full_row = save.saved()
 
     # update_course_context aggregates an OFFERING's enrollments (#759: the

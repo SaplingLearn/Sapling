@@ -32,6 +32,7 @@ from services.documents.post_roll import (
     _check_upload_achievements,
     _refresh_course_context,
     _spawn_post_roll,
+    hold_task,
 )
 from services.documents.upload import (
     UNREADABLE_DOCUMENT_DETAIL,
@@ -162,6 +163,109 @@ async def _pipeline_frames(save: DocumentSave, deps: SaplingDeps):
     ))
 
 
+def spawn_upload_post_roll(save: DocumentSave) -> None:
+    """Hand a saved document's follow-up work to held tasks, once: the class
+    context refresh, the achievement check and the index.
+
+    The stream calls it for every upload (its response is the stream, so
+    BackgroundTasks would run too late to be of use). `/upload/sync` calls it
+    only for a request that went away after the save (`abandon_upload`):
+    BackgroundTasks never run for a response that is never sent."""
+    if save.doc_id is None or save.post_roll_spawned:
+        return
+    save.post_roll_spawned = True
+    _spawn_post_roll(
+        # update_course_context aggregates an OFFERING (#759).
+        ("update_course_context", _refresh_course_context, save.offering_id, save.user_id),
+        ("check_upload_achievements", _check_upload_achievements, save.user_id),
+        # #482: the id only. The indexer reads everything else off
+        # the stored row, which is what lets the sweeper re-drive
+        # this same work if the attempt below dies with the process.
+        ("index_document", schedule_document_index, save.doc_id, save.user_id),
+    )
+
+
+def abandon_upload(save: DocumentSave, work: asyncio.Task) -> None:
+    """The request running an upload in the held task ``work`` was cancelled
+    (its client went away). Called from the request's own cancellation, so it
+    cannot await.
+
+    Nothing saved and no insert on its way: the work is cancelled too, as it
+    always was, and a retry starts over. Once the save has started the work
+    is left to finish (merge, syllabus, backstop), because a retry of the
+    same X-Request-ID will only replay the saved row. It hands off the
+    follow-up work itself when it ends (`save.abandoned`); if it has ended
+    already, that is done here."""
+    if not save.started:
+        work.cancel()
+        return
+    save.abandoned = True
+    logger.info("Upload %r: the request ended after the save began; finishing without it",
+                save.filename)
+    if work.done():
+        spawn_upload_post_roll(save)
+
+
+async def _held_frames(save: DocumentSave, frames):
+    """Relay ``frames`` from a task this request does not own.
+
+    The document is saved in the middle of the pipeline (`DocumentSave`), and
+    a retry of the request then only replays the saved row. So the steps
+    after the save must not die with the request: a client that closes the
+    upload modal while the graph merge runs would be left with a document
+    that has no concepts in the graph, no syllabus dates and no index, and
+    nothing would ever redo them. The frames are therefore produced by a
+    held task (`hold_task`) and read here through a queue.
+
+    Until the save starts the task moves one frame at a time, only when the
+    reader has come back for the next one: the same pace as a generator the
+    request drives itself, so a reader that is gone stops the model work as
+    it always did. When this generator is cancelled or closed the task is
+    stopped only if the save has not started (`abandon_upload`); after that
+    it runs to its last frame with nobody reading.
+
+    The reader can also be dropped while it is suspended at a ``yield`` (the
+    server failed to send a frame). Nothing runs here then until the
+    generator is finalised; the task has either stopped at its next frame
+    (save not started) or is finishing on its own (started)."""
+    queue: asyncio.Queue = asyncio.Queue()
+
+    async def pump() -> None:
+        try:
+            async with aclosing(frames) as produced:
+                async for frame in produced:
+                    queue.put_nowait(frame)
+                    if not save.started:
+                        await queue.join()  # until the reader asks for the next
+        finally:
+            queue.put_nowait(None)
+
+    work = hold_task(pump(), "upload_stream")
+    ended = False
+    try:
+        while (frame := await queue.get()) is not None:
+            yield frame
+            queue.task_done()
+        ended = True
+    finally:
+        if not ended:  # cancelled, or closed, before the last frame was read
+            abandon_upload(save, work)
+    await work  # ended by itself: what it raised, if anything, is the stream's
+
+
+async def _upload_frames(save: DocumentSave, deps: SaplingDeps):
+    """The pipeline's frames, then the post-roll's, for one upload."""
+    async with aclosing(_pipeline_frames(save, deps)) as frames:
+        async for frame in frames:
+            yield frame
+    final = save.final
+    if final is None:
+        return  # the pipeline ended the stream with its own terminal pair
+    async with aclosing(_post_roll_frames(save, final)) as frames:
+        async for frame in frames:
+            yield frame
+
+
 async def _post_roll_frames(save: DocumentSave, final: DocumentProcessingResult):
     """What follows the `result` frame (#132 item 11): the side effects of a
     saved document, then `status:done` with its id. A post-result failure
@@ -210,15 +314,7 @@ async def _post_roll_frames(save: DocumentSave, final: DocumentProcessingResult)
                 filename=filename, result=final,
                 any_category=save.merge_failed,
             )
-            _spawn_post_roll(
-                # update_course_context aggregates an OFFERING (#759).
-                ("update_course_context", _refresh_course_context, save.offering_id, user_id),
-                ("check_upload_achievements", _check_upload_achievements, user_id),
-                # #482: the id only. The indexer reads everything else off
-                # the stored row, which is what lets the sweeper re-drive
-                # this same work if the attempt below dies with the process.
-                ("index_document", schedule_document_index, doc_id, user_id),
-            )
+            spawn_upload_post_roll(save)
         except Exception:
             logger.exception("Post-save steps failed for '%s' (document %s saved)",
                              filename, doc_id)
@@ -359,9 +455,6 @@ async def upload_event_stream(
             request_id=request_id, course_id=course_id, extracted_text=extracted_text,
             page_count=lambda: page_count_of(file_bytes, filename, content_type or ""),
         )
-        async with aclosing(_pipeline_frames(save, deps)) as frames:
-            async for frame in frames:
-                yield frame
     except LLMBudgetExceeded as e:
         # #119: the per-user LLM budget refused the upload before the
         # pipeline; nothing was persisted.
@@ -376,9 +469,8 @@ async def upload_event_stream(
             yield frame
         return
 
-    final = save.final
-    if final is None:
-        return  # the pipeline ended the stream with its own terminal pair
-    async with aclosing(_post_roll_frames(save, final)) as frames:
+    # From here the frames come from a held task: once the document is saved
+    # the upload finishes whether or not this request is still there.
+    async with aclosing(_held_frames(save, _upload_frames(save, deps))) as frames:
         async for frame in frames:
             yield frame

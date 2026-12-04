@@ -324,6 +324,20 @@ def test_an_insert_that_fails_without_writing_is_raised_as_itself():
     award.assert_not_called()
 
 
+def test_a_read_back_that_fails_too_leaves_the_inserts_own_error():
+    docs = _Documents()
+    boom = httpx.ReadTimeout("timed out")
+    with patch.object(docs, "insert", _commits_then_raises(docs, boom)), \
+         patch.object(docs, "select", MagicMock(side_effect=httpx.ConnectError("down"))), \
+         patch_documents("table", side_effect=docs), \
+         patch_documents("award_xp_safe") as award:
+        with pytest.raises(httpx.ReadTimeout) as raised:
+            _persist(docs)
+
+    assert raised.value is boom
+    award.assert_not_called()
+
+
 @pytest.mark.parametrize("refusal", [
     _pg_error(409, "23505", "duplicate key value violates unique constraint"),
     _pg_error(409, "23503", "violates foreign key constraint"),

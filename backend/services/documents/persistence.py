@@ -160,6 +160,8 @@ def _written_despite(exc: Exception, doc_id: str, user_id: str) -> dict | None:
         rows = table("documents").select(
             "*", filters={"id": f"eq.{doc_id}", "user_id": f"eq.{user_id}"}, limit=1)
     except Exception:
+        # Not known either way; the insert's own error is what gets raised.
+        logger.exception("Could not check whether document %s was written", doc_id)
         return None
     if isinstance(rows, list) and rows and isinstance(rows[0], dict) and rows[0].get("id") == doc_id:
         return rows[0]
@@ -386,10 +388,14 @@ class DocumentSave:
 
     What that costs: a merge that fails after the save no longer fails the
     upload (the document is in the library; the caller logs it, sets
-    `merge_failed` and `_graph_backstop` tries once more), and a process
-    killed between the insert and the merge leaves a saved document whose
-    concepts were never merged, where before it left nothing and the retry
-    redid both.
+    `merge_failed` and `_graph_backstop` tries once more), and the steps
+    after the save are no longer redone by a retry (the retry replays the
+    saved row). So once `started` is set they must not be lost with the
+    request: both callers run the upload in a task the request does not own
+    (`post_roll.hold_task`), and a request cancelled after the save began
+    leaves that task running to its end. Only the process dying between the
+    insert and the merge still leaves a saved document whose concepts were
+    never merged, where before it left nothing and the retry redid both.
 
     The queued path does not use this: its worker is alone on the upload row
     (every stage is a compare-and-swap on its owner token) and a re-delivered
@@ -413,11 +419,22 @@ class DocumentSave:
     #: DONE result, or `result` when the merge raised after the save.
     final: DocumentProcessingResult | None = None
     merge_failed: bool = False
+    #: True from the moment the insert is about to be sent. From then on a
+    #: row may exist, so the upload has to run to its end even if its request
+    #: is cancelled (the client closed the modal, the connection dropped):
+    #: the callers run it in a held task and, when cancelled, stop that task
+    #: only while this is still False.
+    started: bool = False
+    #: The request went away after `started`; nothing will read the answer.
+    abandoned: bool = False
+    #: The follow-up work (index, class context, achievements) was handed off.
+    post_roll_spawned: bool = False
 
     async def before_merge(self, result: DocumentProcessingResult) -> None:
         """Save the document, or raise: `UploadSuperseded` when another
         attempt of the request holds the key, `UploadNotSaved` otherwise."""
         self.result = result
+        self.started = True
         try:
             self.doc_id, self.row = await asyncio.to_thread(
                 _persist_document,
