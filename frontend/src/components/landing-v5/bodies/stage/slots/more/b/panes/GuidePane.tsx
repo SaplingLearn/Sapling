@@ -12,7 +12,8 @@
  * The crop ends on the rule under the space panel at every size: the
  * article stops at its header (the takeaways and sections below it would be
  * cut through a line), and the rail's ask box and AI note are left out
- * (CROP), so the frame's foot never falls mid-field. Under 360 px the title
+ * (CROP), so the frame's foot never falls mid-field; on a phone, where the
+ * rail stacks under the article, it is left out whole. Under 360 px the title
  * is a step smaller and may hyphenate, so "diagonalization" never breaks
  * mid-word.
  *
@@ -39,7 +40,7 @@ const still = () => {};
 /** Left out of the crop: the rail's ask box (its only form) and the AI note
  *  under it (its only paragraph); under 360 px the title a step smaller. */
 const CROP = cn(
-  '[&_aside>form]:hidden [&_aside>p]:hidden',
+  '[&_aside>form]:hidden [&_aside>p]:hidden max-sm:[&_aside]:hidden',
   'max-[359px]:[&_[data-testid="guide-title"]]:text-4xl max-[359px]:[&_[data-testid="guide-title"]]:hyphens-auto',
 );
 
