@@ -276,17 +276,30 @@ if __name__ == "__main__":
     pytest.main([__file__])
 
 
-# ── #630 review: the not-yet-migrated retry must stay an escape hatch ───────
+# ── The not-yet-migrated retry covers one column, and only that one ─────────
+
+#: Columns the insert used to drop when PostgREST said they were absent. Every
+#: one is on every environment now (0018, 20260920080526, 20260921063714,
+#: 20261114192924), so a missing one is schema drift and has to surface.
+_ON_EVERY_ENVIRONMENT = (
+    "request_id", "shareability", "index_status", "index_attempts",
+    "shareability_confidence", "share_block_reason",
+)
+
+
+def _names(column):
+    return Exception(
+        "{'code': 'PGRST204', 'message': \"Could not find the "
+        f"'{column}' column of 'documents' in the schema cache\"}}"
+    )
 
 
 class TestPersistRetry:
-    """`_persist_document` retries the INSERT without `request_id` /
-    `shareability` so code can ship ahead of its migration. Keyed on which
-    columns happen to be in the row, that became a UNIVERSAL retry the moment
-    `shareability` started being set unconditionally: any insert failure would
-    trigger a blind second insert with `request_id` STRIPPED — defeating the
-    idempotent-replay detection it exists for — and would surface the retry's
-    exception instead of the real one."""
+    """`_persist_document` retries the INSERT without `page_count`, so the
+    Library redesign's code can run ahead of 20261125062932 (the one migration
+    this insert names that is newer than the last production promotion). It
+    used to do the same for six older columns; those retries could only hide a
+    column the schema had lost, and they are gone."""
 
     @staticmethod
     def _result():
@@ -322,36 +335,40 @@ class TestPersistRetry:
             _persist_document(
                 user_id="u1", offering_id="off-1", filename="f.pdf",
                 result=self._result(), request_id="req-1",
-                course_id="c1", char_count=10,
+                course_id="c1", char_count=10, page_count=7,
             )
         return calls
 
-    def test_a_missing_column_error_retries_without_THAT_column(self):
-        """Only the column the error names is dropped. This test used to assert
-        both went — which was pinning the defect the #484 review found: losing
-        `request_id` stops a same-X-Request-ID retry from being recognised as a
-        replay, so the orchestrator re-runs and persists a duplicate document."""
-        def fail_first(n):
-            if n == 1:
-                return Exception(
-                    "{'code': 'PGRST204', 'message': \"Could not find the "
-                    "'shareability' column of 'documents' in the schema cache\"}"
-                )
-            return None
-
-        calls = self._persist(fail_first)
+    def test_a_missing_page_count_is_retried_without_it_and_nothing_else(self):
+        """Only the column the error names is dropped: the replay key and the
+        stored sharing decision are in the second insert as they were in the
+        first."""
+        calls = self._persist(lambda n: _names("page_count") if n == 1 else None)
 
         assert len(calls) == 2
-        assert "shareability" in calls[0]
-        assert "shareability" not in calls[1]
+        assert calls[0]["page_count"] == 7
+        assert "page_count" not in calls[1]
+        assert {k: v for k, v in calls[0].items() if k != "page_count"} == calls[1]
         assert calls[1]["request_id"] == "req-1"
+        assert calls[1]["shareability"] == "course_material"
+
+    @pytest.mark.parametrize("column", _ON_EVERY_ENVIRONMENT)
+    def test_a_column_that_is_on_every_environment_is_never_dropped(self, column):
+        """A PGRST204 for one of these is the schema having lost a column the
+        share decision, the indexing queue or the replay depends on. It is
+        raised from the first attempt, not written around."""
+        calls: list[dict] = []
+
+        def fail(n):
+            calls.append(n)
+            return _names(column)
+
+        with pytest.raises(Exception, match=column):
+            self._persist(fail)
+        assert calls == [1]
 
     def test_an_unrelated_insert_failure_is_raised_not_retried(self):
-        """An FK violation or a transport error must surface as itself. Retrying
-        it silently strips `request_id`, and the caller is then told about the
-        second failure rather than the first."""
-        from routes.documents import _persist_document  # noqa: F401
-
+        """An FK violation or a transport error must surface as itself."""
         boom = Exception(
             'insert or update on table "documents" violates foreign key '
             'constraint "documents_offering_id_fkey"'
@@ -361,55 +378,38 @@ class TestPersistRetry:
             self._persist(lambda n: boom)
 
     def test_a_missing_column_error_naming_no_droppable_column_is_raised(self):
-        """A PGRST204 that names no column this route may ship ahead of is a
-        real schema problem, and must surface on the first attempt.
-
-        This test was called `test_the_retry_happens_at_most_once`, with the
-        stated policy that "a second missing-column failure is a real problem,
-        not another column to drop". #482 deliberately reversed that policy —
-        see the two tests below — and this assertion only ever held because the
-        error names no droppable column, which is what it now says."""
         missing = Exception("PGRST204 could not find the column")
 
         with pytest.raises(Exception, match="PGRST204"):
             self._persist(lambda n: missing)
 
-    @staticmethod
-    def _names(column):
-        return Exception(
-            "{'code': 'PGRST204', 'message': \"Could not find the "
-            f"'{column}' column of 'documents' in the schema cache\"}}"
-        )
+    def test_a_second_absent_column_after_page_count_is_raised(self):
+        """The retry is for one column. If the insert without `page_count`
+        is refused over another column, that is drift: raised, with the
+        replay key never dropped on the way."""
+        errors = {1: _names("page_count"), 2: _names("request_id")}
+        seen: list[int] = []
 
-    def test_two_absent_columns_are_each_dropped_in_turn(self):
-        """#482: a single migration can add several columns to this insert. A
-        retry that drops exactly one and gives up would fail every upload in
-        precisely the ship-code-before-migration window the hatch exists for."""
-        errors = {1: self._names("shareability"), 2: self._names("request_id")}
+        def fail(n):
+            seen.append(n)
+            return errors.get(n)
 
-        calls = self._persist(lambda n: errors.get(n))
+        with pytest.raises(Exception, match="request_id"):
+            self._persist(fail)
+        assert seen == [1, 2]
 
-        assert len(calls) == 3
-        assert "shareability" not in calls[2]
-        assert "request_id" not in calls[2]
-        # Each pass dropped only the column its error named.
-        assert "request_id" in calls[1]
-
-    def test_a_column_named_again_after_being_dropped_is_raised(self):
+    def test_page_count_named_again_after_being_dropped_is_raised(self):
         """If PostgREST keeps naming a column that is no longer in the row, the
         drop is not what is failing. Raise instead of looping on it."""
-        calls_seen = []
+        seen: list[int] = []
 
-        def always_shareability(n):
-            calls_seen.append(n)
-            return self._names("shareability")
+        def always(n):
+            seen.append(n)
+            return _names("page_count")
 
-        with pytest.raises(Exception, match="shareability"):
-            self._persist(always_shareability)
-        assert len(calls_seen) == 2
-
-
-# ── #484 review: the escape hatch was dead code ─────────────────────────────
+        with pytest.raises(Exception, match="page_count"):
+            self._persist(always)
+        assert seen == [1, 2]
 
 
 class TestMissingColumnDetection:
@@ -417,9 +417,7 @@ class TestMissingColumnDetection:
     message is only `Client error '400 Bad Request' for url …` plus an MDN link.
     The PostgREST payload naming the absent column is in the RESPONSE BODY and
     never in the exception string — so the first version of this guard, which
-    read `str(exc)`, could never fire. That made the ship-code-before-migration
-    escape hatch it was written to preserve into dead code, and left every
-    upload failing where the older key-based retry had succeeded."""
+    read `str(exc)`, could never fire."""
 
     @staticmethod
     def _http_400(body: str):
@@ -433,23 +431,29 @@ class TestMissingColumnDetection:
             return e
         raise AssertionError("expected raise_for_status to raise")
 
+    def _absent(self, column):
+        return self._http_400(
+            '{"code":"PGRST204","message":"Could not find the '
+            f"'{column}' column of 'documents' in the schema cache\"}}"
+        )
+
     def test_the_column_is_read_off_the_response_body(self):
         from routes.documents import _missing_column
 
-        exc = self._http_400(
-            '{"code":"PGRST204","message":"Could not find the '
-            "'shareability' column of 'documents' in the schema cache\"}"
-        )
-        assert _missing_column(exc) == "shareability"
+        assert _missing_column(self._absent("page_count")) == "page_count"
 
-    def test_request_id_is_named_when_it_is_the_absent_one(self):
+    def test_the_droppable_list_is_page_count_alone(self):
+        from routes.documents import _DROPPABLE_COLUMNS
+
+        assert _DROPPABLE_COLUMNS == ("page_count",)
+
+    @pytest.mark.parametrize("column", (*_ON_EVERY_ENVIRONMENT, "offering_id", "extracted_text"))
+    def test_a_missing_column_we_do_not_drop_names_nothing(self, column):
+        """Anything else absent is a real schema problem and must surface,
+        not be retried away."""
         from routes.documents import _missing_column
 
-        exc = self._http_400(
-            '{"code":"PGRST204","message":"Could not find the '
-            "'request_id' column of 'documents' in the schema cache\"}"
-        )
-        assert _missing_column(exc) == "request_id"
+        assert _missing_column(self._absent(column)) is None
 
     def test_an_unrelated_failure_names_no_column(self):
         from routes.documents import _missing_column
@@ -460,107 +464,9 @@ class TestMissingColumnDetection:
         )
         assert _missing_column(exc) is None
 
-    def test_a_missing_column_we_do_not_drop_names_nothing(self):
-        """Only the columns this route is willing to ship ahead of
-        (`_DROPPABLE_COLUMNS`) are droppable. Anything else absent is a real schema problem and must
-        surface, not be retried away."""
-        from routes.documents import _missing_column
-
-        exc = self._http_400(
-            '{"code":"PGRST204","message":"Could not find the '
-            "'offering_id' column of 'documents' in the schema cache\"}"
-        )
-        assert _missing_column(exc) is None
-
     def test_an_exception_with_no_response_falls_back_to_its_text(self):
         from routes.documents import _missing_column
 
         assert _missing_column(
-            Exception("PGRST204 Could not find the 'shareability' column")
-        ) == "shareability"
-
-
-class TestRetryDropsOnlyTheNamedColumn:
-    """In the window this exists for, exactly ONE column is absent. Dropping
-    both loses `request_id` — so a client retrying with the same X-Request-ID is
-    no longer recognised as a replay, the whole orchestrator re-runs and a
-    duplicate document is persisted. That defeats the only thing `request_id`
-    is for."""
-
-    @staticmethod
-    def _result():
-        result = MagicMock()
-        result.classification.category = "lecture_notes"
-        result.classification.shareability = "course_material"
-        result.summary.abstract = "abstract"
-        result.concepts.concepts = []
-        return result
-
-    def _persist(self, body):
-        import httpx
-
-        from routes.documents import _persist_document
-
-        calls: list[dict] = []
-
-        def _table(name):
-            m = MagicMock()
-            if name == "documents":
-                def _insert(row):
-                    calls.append(dict(row))
-                    if len(calls) == 1:
-                        req = httpx.Request("POST", "http://x/rest/v1/documents")
-                        httpx.Response(400, request=req, text=body).raise_for_status()
-                    return [dict(row)]
-                m.insert = _insert
-            return m
-
-        with (
-            patch_documents("table", side_effect=_table),
-            patch_documents("award_xp_safe"),
-            patch("routes.documents.events_service.log_event"),
-        ):
-            _persist_document(
-                user_id="u1", offering_id="off-1", filename="f.pdf",
-                result=self._result(), request_id="req-1",
-                course_id="c1", char_count=10,
-            )
-        return calls
-
-    def test_a_missing_shareability_keeps_request_id(self):
-        calls = self._persist(
-            '{"code":"PGRST204","message":"Could not find the '
-            "'shareability' column of 'documents' in the schema cache\"}"
-        )
-        assert len(calls) == 2
-        assert "shareability" not in calls[1]
-        assert calls[1]["request_id"] == "req-1"
-
-    def test_a_missing_request_id_keeps_shareability(self):
-        calls = self._persist(
-            '{"code":"PGRST204","message":"Could not find the '
-            "'request_id' column of 'documents' in the schema cache\"}"
-        )
-        assert len(calls) == 2
-        assert "request_id" not in calls[1]
-        assert calls[1]["shareability"] == "course_material"
-
-
-def test_every_registered_classifier_handler_answers_shareability():
-    """#484 review: `function_handlers_showcase.py` has its own `classifier`
-    handler and was missed, so every showcase upload stored NULL, logged a
-    WARNING and indexed private. Pinning one module's constant could not catch
-    that; pinning the invariant across both modules can."""
-    import importlib
-
-    from services.chunk_visibility import SHAREABILITY_VALUES
-
-    for module in (
-        "agents.function_handlers_e2e",
-        "agents.function_handlers_showcase",
-    ):
-        mod = importlib.import_module(module)
-        names = [n for n in dir(mod) if n.endswith("_DOC_SHAREABILITY")]
-        assert names, f"{module} declares no *_DOC_SHAREABILITY constant"
-        for name in names:
-            assert getattr(mod, name) in SHAREABILITY_VALUES, f"{module}.{name}"
+            Exception("PGRST204 Could not find the 'page_count' column")
+        ) == "page_count"

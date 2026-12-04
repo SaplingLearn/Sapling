@@ -31,7 +31,9 @@ key but sits in an unlisted column fails the export (`_assert_no_unlisted_cipher
 The mirror risk on import — a column the source has and the target's schema
 does not (staging is usually migrations ahead of prod) — is caught by a
 per-table probe BEFORE the wipe, so a schema mismatch never leaves the target
-account emptied.
+account emptied. The one exception is `RETIRED_COLUMNS`: dead columns that
+a migration drops. They never move in either direction, so a bundle from an
+environment that still has one imports cleanly into one that has dropped it.
 
 Import is not atomic (PostgREST has no transactions): everything that can be
 checked or computed is done before `wipe_account_data`, and a failure after it
@@ -291,6 +293,27 @@ SPECS: tuple[_Spec, ...] = (
     _Spec("user_achievements", order="achievement_id"),
 )
 
+#: Dead columns the copy never moves: nothing reads them, and a migration
+#: drops each one where no row holds a value (20261203 "drop dead schema").
+#: Export is `select=*` and import inserts the row as it came, and the two
+#: environments can be on different schema versions, so without this a bundle
+#: from the side that still has the column names it on the side that does not
+#: and the copy is refused. Export leaves these keys out; import drops them
+#: from a bundle an older peer produced. Add a column here in the release
+#: BEFORE the migration that drops it. Never an encrypted column.
+RETIRED_COLUMNS: dict[str, frozenset[str]] = {
+    "documents": frozenset({"flashcards"}),
+    "sessions": frozenset({"name"}),
+}
+
+
+def _without_retired(table_name: str, row: dict) -> dict:
+    retired = RETIRED_COLUMNS.get(table_name)
+    if not retired:
+        return dict(row)
+    return {k: v for k, v in row.items() if k not in retired}
+
+
 # Tables whose rows carry an `offering_id` to remap.
 _OFFERING_TABLES = ("documents", "enrollments", "notes", "flashcards", "sessions", "study_guides")
 
@@ -402,7 +425,7 @@ def _plain(table_name: str, row: dict) -> dict:
     """`row` with every 🔒 column strictly decrypted (and swept for strays)."""
     cols = ENCRYPTED.get(table_name, {})
     _assert_no_unlisted_ciphertext(table_name, row, cols)
-    out = dict(row)
+    out = _without_retired(table_name, row)
     rid = row.get("id") or row.get("enrollment_id") or row.get("user_id") or "?"
     for column, kind in cols.items():
         if column in out:
@@ -690,7 +713,7 @@ def _target_row(name: str, row: dict, user_id: str, offering_map: dict, course_m
     """One bundle row → the row to insert here: remapped and re-encrypted."""
     if not isinstance(row, dict):
         raise BundleError(f"{name}: row is not an object")
-    out = dict(row)
+    out = _without_retired(name, row)
     if "user_id" in out:
         out["user_id"] = user_id
     if name in _OFFERING_TABLES and out.get("offering_id") is not None:

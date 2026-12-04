@@ -1,8 +1,19 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import type { SemestersResponse } from "@/lib/api";
+import { loadSemesters, peekSemesters, resolveTerms, termHasEnded } from "@/lib/semesters";
 
 export const ACTIVE_SEMESTER_STORAGE_KEY = "sapling_active_semester";
+/** Beside the label: the id of the term new enrollments went to when the
+ *  student made the choice (the current term; the upcoming one once that has
+ *  ended). It is how a term picked while it was running is told apart from a
+ *  past term picked on purpose. Missing = a choice stored before this key
+ *  existed. */
+export const ACTIVE_SEMESTER_EPOCH_STORAGE_KEY = "sapling_active_semester_epoch";
+/** Epoch of a choice made before the term list had loaded; the next
+ *  successful load replaces it with the real id and resets nothing. */
+export const ACTIVE_SEMESTER_EPOCH_PENDING = "pending";
 const CHANGE_EVENT = "sapling-active-semester-change";
 
 type TermScoped = { term?: string | null; terms?: string[] | null };
@@ -45,6 +56,70 @@ function read(): string {
   return window.localStorage.getItem(ACTIVE_SEMESTER_STORAGE_KEY) ?? "";
 }
 
+function epochOf(data: SemestersResponse | null): string | null {
+  if (!data) return null;
+  const terms = resolveTerms(data);
+  return terms.enroll?.id ?? null;
+}
+
+/**
+ * What to do with a stored selection now that the term list is known.
+ *
+ *  - "reset": the term has ended and the choice was made in an earlier term
+ *    (or carries no epoch: a legacy plain value) — it is a leftover from the
+ *    term that was running then, not a decision to browse the past.
+ *  - "stamp": the choice was made before the term list loaded; record the
+ *    epoch now and keep it.
+ *  - "keep": everything else — no label, a term still running or unknown to
+ *    the list, or a past term picked in this epoch (a student may browse
+ *    Fall 2026 on purpose).
+ */
+export function judgeStoredSemester(
+  label: string,
+  epoch: string | null,
+  data: SemestersResponse | null,
+  today?: Date | string,
+): "keep" | "reset" | "stamp" {
+  if (!label) return "keep";
+  const terms = resolveTerms(data, today);
+  const currentEpoch = terms.enroll?.id ?? null;
+  if (!currentEpoch) return "keep";
+  if (epoch === ACTIVE_SEMESTER_EPOCH_PENDING) return "stamp";
+  if (epoch === currentEpoch) return "keep";
+  const term = terms.semesters.find((s) => s.label === label);
+  if (!term || !termHasEnded(term, terms.today)) return "keep";
+  return "reset";
+}
+
+/**
+ * Check the stored selection against the shared term list (one request per
+ * page load, lib/semesters.ts::loadSemesters) and drop a leftover from an
+ * ended term back to "All semesters". Never throws, never blocks a render:
+ * a failed or missing term list leaves the selection as it is.
+ */
+export async function revalidateActiveSemester(): Promise<void> {
+  if (typeof window === "undefined") return;
+  try {
+    if (!read()) return;
+    const data = await loadSemesters();
+    // Read again: the student may have picked something while it loaded.
+    const label = read();
+    const epoch = window.localStorage.getItem(ACTIVE_SEMESTER_EPOCH_STORAGE_KEY);
+    const verdict = judgeStoredSemester(label, epoch, data);
+    if (verdict === "stamp") {
+      const id = epochOf(data);
+      if (id) window.localStorage.setItem(ACTIVE_SEMESTER_EPOCH_STORAGE_KEY, id);
+    } else if (verdict === "reset") {
+      window.localStorage.setItem(ACTIVE_SEMESTER_STORAGE_KEY, "");
+      window.localStorage.removeItem(ACTIVE_SEMESTER_EPOCH_STORAGE_KEY);
+      // Same-tab consumers; other tabs hear the storage event.
+      window.dispatchEvent(new Event(CHANGE_EVENT));
+    }
+  } catch {
+    // No term list (offline, an older backend, storage refused): keep it.
+  }
+}
+
 /** [activeSemester, setActiveSemester, hydrated] — persisted to localStorage, cross-tab + same-tab
  *  reactive. `hydrated` is false until the localStorage read completes after mount.
  *
@@ -53,7 +128,10 @@ function read(): string {
  *  applies only once the user picks a term in the Courses & Semesters hub
  *  (which stores the term label here); the hub's "All semesters" tab clears it
  *  back to "". Nothing auto-resolves a default term — an auto-picked term
- *  silently hides cross-term data (vetoed by the e2e lane, see #360). */
+ *  silently hides cross-term data (vetoed by the e2e lane, see #360).
+ *
+ *  The one automatic change is back to "": a term stored while it was the
+ *  running term is cleared once that term has ended (judgeStoredSemester). */
 export function useActiveSemester(): [string, (v: string) => void, boolean] {
   const [sem, setSem] = useState<string>("");
   // `hydrated` flips true once we've read localStorage after mount. We start at
@@ -71,6 +149,9 @@ export function useActiveSemester(): [string, (v: string) => void, boolean] {
     const onCustom = () => setSem(read());
     window.addEventListener("storage", onStorage);
     window.addEventListener(CHANGE_EVENT, onCustom);
+    // After rollover a term stored while it was running would keep every
+    // surface filtered to it; a reset arrives through CHANGE_EVENT above.
+    void revalidateActiveSemester();
     return () => {
       window.removeEventListener("storage", onStorage);
       window.removeEventListener(CHANGE_EVENT, onCustom);
@@ -81,6 +162,18 @@ export function useActiveSemester(): [string, (v: string) => void, boolean] {
   const update = useCallback((v: string) => {
     if (typeof window === "undefined") return;
     window.localStorage.setItem(ACTIVE_SEMESTER_STORAGE_KEY, v);
+    if (v) {
+      // Stamp the choice with the term it was made in, so a past term picked
+      // on purpose survives revalidateActiveSemester.
+      const epoch = epochOf(peekSemesters());
+      window.localStorage.setItem(
+        ACTIVE_SEMESTER_EPOCH_STORAGE_KEY,
+        epoch ?? ACTIVE_SEMESTER_EPOCH_PENDING,
+      );
+      if (!epoch) void revalidateActiveSemester();
+    } else {
+      window.localStorage.removeItem(ACTIVE_SEMESTER_EPOCH_STORAGE_KEY);
+    }
     setSem(v);
     window.dispatchEvent(new Event(CHANGE_EVENT));
   }, []);

@@ -792,8 +792,10 @@ class TestApplyGraphUpdate:
         inserted, kwargs = mocks["graph_nodes"].upsert.call_args
         payload = inserted[0]
         assert payload["concept_name"] == "Recursion"
-        assert payload["mastery_score"] == 0.0
-        assert payload["mastery_tier"] == "unexplored"
+        # The create carries no mastery (audit L6): the columns' defaults are
+        # a new concept's starting state, and a student's token cannot write them.
+        assert "mastery_score" not in payload and "mastery_tier" not in payload
+        mocks["graph_nodes"].update.assert_not_called()
         # mastery_events column is gone (replaced by node_mastery_events).
         assert "mastery_events" not in payload
         assert kwargs["on_conflict"] == "user_id,course_id,concept_name"
@@ -885,7 +887,9 @@ class TestApplyGraphUpdate:
             apply_graph_update("u1", graph_update, course_id="c1")
 
         payload = mocks["graph_nodes"].upsert.call_args[0][0]
-        assert payload["mastery_score"] == 0.0
+        assert "mastery_score" not in payload
+        # None coerces to 0.0, the column default: nothing more is written.
+        mocks["graph_nodes"].update.assert_not_called()
 
     def test_clamps_initial_mastery_above_one(self):
         factory, mocks = _bulk_factory(existing_nodes=[])
@@ -898,7 +902,10 @@ class TestApplyGraphUpdate:
             apply_graph_update("u1", graph_update, course_id="c1")
 
         payload = mocks["graph_nodes"].upsert.call_args[0][0]
-        assert payload["mastery_score"] == 1.0
+        assert "mastery_score" not in payload
+        # The clamped value lands in the separate, service-role write.
+        fields = mocks["graph_nodes"].update.call_args[0][0]
+        assert fields == {"mastery_score": 1.0, "mastery_tier": "mastered"}
 
     def test_updates_mastery_score(self):
         existing = [

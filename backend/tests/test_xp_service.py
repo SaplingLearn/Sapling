@@ -398,3 +398,107 @@ class TestSettleLedgerWrites:
             assert settle_ledger_writes("u1") == (500, 3, True)
         r.assert_called_once_with("u1")
         d.assert_called_once_with("u1", leveled_up=True)
+
+
+def _rpc_missing(*_args, **_kwargs):
+    """What `db.connection.rpc` raises while the migration has not run:
+    PostgREST's 404 for a function that is not in its schema cache."""
+    request = httpx.Request("POST", "http://test/rest/v1/rpc/xp_ledger_total")
+    response = httpx.Response(404, request=request, json={
+        "code": "PGRST202", "details": None, "hint": None,
+        "message": "Could not find the function public.xp_ledger_total(p_user_id) in the schema cache",
+    })
+    raise httpx.HTTPStatusError("Client error '404 Not Found'", request=request, response=response)
+
+
+class TestLedgerTotalFunction:
+    """The ledger sum is one `xp_ledger_total()` call (20261203100843), not a
+    paged read of every xp_events row on every award. The paged read stays as
+    the fallback, so the code runs before the migration does."""
+
+    def _award(self, tbl, rpc):
+        with patch("services.xp_service.table", side_effect=tbl), \
+             patch("services.xp_service.rpc", rpc), \
+             patch("services.xp_service.level_for_xp", side_effect=_level):
+            from services.xp_service import award_xp
+            return award_xp("u1", "quiz_completed", source_type="quiz", source_id="q1")
+
+    def test_the_total_comes_from_the_function_and_no_ledger_page_is_read(self):
+        tbl, handles = _tables(user_rows=[{"total_xp": 40, "level": 1}])
+        rpc = MagicMock(return_value=70)  # PostgREST answers a scalar function with a bare number
+        result = self._award(tbl, rpc)
+
+        rpc.assert_called_once_with("xp_ledger_total", {"p_user_id": "u1"})
+        handles["xp_events"].select_with_count.assert_not_called()
+        assert (result.total_xp, result.level, result.leveled_up) == (70, 2, True)
+        assert handles["users"].update.call_args.args[0] == {"total_xp": 70, "level": 2}
+
+    def test_the_function_is_called_as_the_service_role(self):
+        from db.scope import in_service_scope
+
+        seen = []
+
+        def rpc(name, params):
+            seen.append(in_service_scope())
+            return 30
+        tbl, _ = _tables()
+        self._award(tbl, rpc)
+        assert seen == [True]
+
+    def test_a_total_of_zero_is_an_answer_not_a_reason_to_page(self):
+        from services.xp_service import _ledger_total
+
+        tbl, handles = _tables()
+        with patch("services.xp_service.table", side_effect=tbl), \
+             patch("services.xp_service.rpc", return_value=0):
+            assert _ledger_total("u1") == 0
+        handles["xp_events"].select_with_count.assert_not_called()
+
+    def test_a_missing_function_falls_back_to_the_paged_read(self):
+        tbl, handles = _tables(user_rows=[{"total_xp": 40, "level": 1}])
+        result = self._award(tbl, MagicMock(side_effect=_rpc_missing))
+
+        assert result.total_xp == 70  # 40 seeded + this award, summed from the ledger rows
+        assert handles["xp_events"].select_with_count.call_count == 1
+        assert handles["users"].update.call_args.args[0]["total_xp"] == 70
+
+    @pytest.mark.parametrize("answer", [[], None, "70", 70.5, True, {"xp_ledger_total": 70}])
+    def test_an_answer_that_is_not_a_count_is_never_cached(self, answer):
+        """`users.total_xp` is written from this number. Anything but an
+        integer (the hermetic test client's `[]`, a string, a row) is refused
+        and the ledger is paged."""
+        tbl, handles = _tables(user_rows=[{"total_xp": 40, "level": 1}])
+        result = self._award(tbl, MagicMock(return_value=answer))
+
+        assert result.total_xp == 70
+        assert handles["xp_events"].select_with_count.call_count == 1
+
+    def test_each_cas_retry_asks_again(self):
+        """The sum is re-read on every compare-and-set attempt (#767): a
+        competitor's row must be in the total the retry writes."""
+        tbl, handles = _tables(user_rows=[{"total_xp": 0, "level": 1}])
+        cas = handles["users"].update.side_effect
+        state = {"raced": False}
+
+        def racing_update(data, filters=None, **kw):
+            if not state["raced"]:
+                state["raced"] = True
+                handles["users"].select.return_value = [{"total_xp": 10, "level": 1}]
+            return cas(data, filters=filters, **kw)
+        handles["users"].update.side_effect = racing_update
+
+        rpc = MagicMock(side_effect=[30, 40])
+        result = self._award(tbl, rpc)
+        assert rpc.call_count == 2 and result.total_xp == 40
+
+    @pytest.mark.parametrize("failure", [
+        httpx.ConnectError("connection refused"),
+        httpx.ReadTimeout("timed out"),
+        ValueError("Expecting value: line 1 column 1 (char 0)"),
+    ])
+    def test_a_call_that_fails_in_transport_falls_back_too(self, failure):
+        tbl, handles = _tables(user_rows=[{"total_xp": 40, "level": 1}])
+        result = self._award(tbl, MagicMock(side_effect=failure))
+
+        assert result.total_xp == 70
+        assert handles["xp_events"].select_with_count.call_count == 1

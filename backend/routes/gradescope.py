@@ -60,6 +60,7 @@ from services.gradescope.credentials import (  # noqa: F401  (re-export, #118)
     AuthMode,
     StoredCreds,
     connection_status,
+    delete_creds,
     reauth_message,
     reveal,
     save_cookie_creds,
@@ -338,7 +339,7 @@ def delete_credentials(user_id: str, request: Request):
     so a surviving link never reads as a working connection.
     """
     require_self(user_id, request)
-    table("gradescope_credentials").delete(filters={"user_id": f"eq.{user_id}"})
+    delete_creds(user_id)  # service role: the table is service-only (audit L5)
     return {"ok": True}
 
 

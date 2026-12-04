@@ -112,9 +112,14 @@ def _submit_shadow(fn, *args) -> None:
 #: rpc functions that only READ (`LANGUAGE sql STABLE`, no writes), so a
 #: shadow re-run is safe. match_course_chunks is plan §6.3's riskiest read: RLS
 #: filters AFTER the ANN scan, so a student can get fewer than match_count
-#: chunks — shadow measures it. Adding a function here re-runs it: never list
-#: one that writes.
-SHADOW_READ_RPCS = frozenset({"match_course_chunks"})
+#: chunks — shadow measures it. chunk_term_affinity (STABLE, SECURITY DEFINER)
+#: answers for COALESCE(app_auth.uid(), p_reader), and rag_service passes the
+#: reader it retrieved for, so both identities must give the same rows: a
+#: shadow difference there means the student role cannot run it (a missing
+#: grant) before enforce depends on it. Its rows carry no `id`, so the
+#: comparison is the row count and the status. Adding a function here re-runs
+#: it: never list one that writes.
+SHADOW_READ_RPCS = frozenset({"match_course_chunks", "chunk_term_affinity"})
 
 
 def _row_ids(rows) -> set:
@@ -132,6 +137,28 @@ def _pg_code(r) -> Optional[str]:
     if isinstance(code, str) and 0 < len(code) <= 16 and code.isalnum():
         return code
     return None
+
+
+#: Postgres `unique_violation`.
+UNIQUE_VIOLATION = "23505"
+
+
+def is_unique_violation(exc: BaseException) -> bool:
+    """Whether a write failed on a UNIQUE or primary key (SQLSTATE 23505).
+
+    PostgREST answers 409 for a foreign-key violation (23503) as well, so the
+    status alone does not say "this row already exists"; only the body's
+    `code` does. A caller that treats a lost insert race as "the other request
+    won" tests the exception with this, the same way under the service role
+    and a user-scoped token, sync and async (both raise through
+    `_raise_for_status`, which passes a 409 on unchanged).
+    """
+    if not isinstance(exc, httpx.HTTPStatusError):
+        return False
+    response = getattr(exc, "response", None)
+    if response is None or response.status_code != 409:
+        return False
+    return _pg_code(response) == UNIQUE_VIOLATION
 
 
 def _maybe_shadow(name: str, url: str, params: dict, headers: Optional[dict],

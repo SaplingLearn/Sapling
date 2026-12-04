@@ -79,7 +79,9 @@ class GenerateFlashcardsBody(BaseModel):
 class FlashcardRatingBody(BaseModel):
     user_id: Id
     card_id: Id
-    rating: int  # 1 = forgot, 2 = hard, 3 = easy
+    #: 1 = forgot, 2 = hard, 3 = easy: the review screen's three buttons, and
+    #: all `flashcards.last_rating` holds.
+    rating: int = Field(ge=1, le=3)
 
 
 #: Cards one import may carry (a large Anki deck is a few thousand).
