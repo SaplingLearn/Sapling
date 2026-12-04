@@ -1,0 +1,288 @@
+// @vitest-environment jsdom
+/**
+ * One question, assembled (Phase 3; spec §9.2).
+ *
+ * The other test files check each piece alone. This one checks that they
+ * fit — which is where the bugs actually are, because every one of them is
+ * a disagreement between two pieces that each pass their own tests:
+ *
+ * - the type says "answered" but Check stays dark because the wager is not
+ *   in yet;
+ * - Enter fires the hint shortcut because the student was typing;
+ * - the renderer is handed the key while Try again is still on offer;
+ * - focus is lost after Next and a keyboard user is dropped at the top of
+ *   the page with no idea what happened.
+ */
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import React from "react";
+import { afterEach, expect, it, vi } from "vitest";
+
+import type { QuizV2SessionProps } from "./QuizV2Session";
+import { QuizV2Session, isTyping } from "./QuizV2Session";
+import { initialState } from "@/lib/quizV2/machine";
+import type { QuizV2State } from "@/lib/quizV2/machine";
+import type { QuizV2AnswerResult, QuizV2Item } from "@/lib/quizV2/types";
+
+afterEach(() => cleanup());
+
+const ITEM = {
+  id: "qi_1",
+  session_id: "qs_1",
+  position: 0,
+  type: "mc",
+  difficulty: "medium",
+  payload: { prompt: "Which organelle makes ATP?", options: ["Nucleus", "Mitochondrion"] },
+  recommended_ms: 45000,
+  responses: [],
+} as unknown as QuizV2Item;
+
+function state(over: Partial<QuizV2State> = {}): QuizV2State {
+  return {
+    ...initialState,
+    sessionId: "qs_1",
+    phase: "answering",
+    items: [ITEM],
+    index: 0,
+    ...over,
+  };
+}
+
+function result(over: Partial<QuizV2AnswerResult> = {}): QuizV2AnswerResult {
+  return {
+    outcome: "wrong",
+    credit: 0,
+    feedback: { verdict: "wrong", explanation: "It is the mitochondrion.", parts: [] },
+    key: { correct: 1 },
+    mastery: { moved: true, concepts: [] },
+    xp: { delta: 0, total: 0, enabled: false },
+    can_try_again: false,
+    ...over,
+  } as QuizV2AnswerResult;
+}
+
+function props(over: Partial<QuizV2State> = {}): QuizV2SessionProps {
+  return {
+    state: state(over),
+    dispatch: vi.fn(),
+    onCheck: vi.fn(),
+    onHint: vi.fn(),
+    onSkip: vi.fn(),
+    onTryAgain: vi.fn(),
+    onSelfAssess: vi.fn(),
+    onReport: vi.fn(),
+    onNext: vi.fn(),
+  };
+}
+
+function renderSession(
+  over: Partial<QuizV2State> = {},
+  extra: Partial<QuizV2SessionProps> = {},
+) {
+  const all = { ...props(over), ...extra };
+  render(<QuizV2Session {...all} />);
+  return all;
+}
+
+// ── the pieces fit ──────────────────────────────────────────────────────────
+
+it("renders the question through its own type", () => {
+  renderSession();
+  expect(screen.getByTestId("quiz-v2-prompt")).toHaveTextContent("ATP");
+  expect(screen.getByTestId("quiz-v2-mc")).toBeInTheDocument();
+});
+
+it("keeps Check dark until the question is answered", () => {
+  renderSession();
+  expect(screen.getByTestId("quiz-v2-check")).toBeDisabled();
+  expect(screen.getByTestId("quiz-v2-check-why")).toHaveTextContent("Answer the question first");
+});
+
+it("keeps Check dark until the wager is in, and says so", () => {
+  // The commonest confusion: the student HAS answered, and Check is still
+  // dark. Some decide the quiz is broken.
+  renderSession({ draft: { selected: 1 } });
+  expect(screen.getByTestId("quiz-v2-check")).toBeDisabled();
+  expect(screen.getByTestId("quiz-v2-check-why")).toHaveTextContent("how sure");
+});
+
+it("lights Check once both are in", () => {
+  renderSession({ draft: { selected: 1 }, wager: "fairly" });
+  expect(screen.getByTestId("quiz-v2-check")).not.toBeDisabled();
+});
+
+it("passes the draft back through the type", () => {
+  const props = renderSession({ wager: "fairly" });
+  fireEvent.click(screen.getByTestId("quiz-v2-option-1"));
+  expect(props.dispatch).toHaveBeenCalledWith({ type: "answer/draft", value: { selected: 1 } });
+});
+
+// ── the keyboard ────────────────────────────────────────────────────────────
+
+it("checks on Enter", () => {
+  const props = renderSession({ draft: { selected: 1 }, wager: "fairly" });
+  fireEvent.keyDown(window, { key: "Enter" });
+  expect(props.onCheck).toHaveBeenCalled();
+});
+
+it("does not check on Enter when Check is dark", () => {
+  const props = renderSession({ draft: { selected: 1 } });
+  fireEvent.keyDown(window, { key: "Enter" });
+  expect(props.onCheck).not.toHaveBeenCalled();
+});
+
+it("leaves Shift+Enter alone", () => {
+  // A written answer needs paragraphs.
+  const props = renderSession({ draft: { selected: 1 }, wager: "fairly" });
+  fireEvent.keyDown(window, { key: "Enter", shiftKey: true });
+  expect(props.onCheck).not.toHaveBeenCalled();
+});
+
+it("takes a hint on H", () => {
+  const props = renderSession({ draft: { selected: 1 }, wager: "fairly" });
+  fireEvent.keyDown(window, { key: "h" });
+  expect(props.onHint).toHaveBeenCalled();
+});
+
+it("does not eat the letter H while the student is typing", () => {
+  // The bug that makes a written answer impossible to write.
+  expect(isTyping(document.createElement("textarea"))).toBe(true);
+  expect(isTyping(document.createElement("input"))).toBe(true);
+  expect(isTyping(document.createElement("div"))).toBe(false);
+
+  const props = renderSession({ draft: { selected: 1 }, wager: "fairly" });
+  const box = document.createElement("textarea");
+  document.body.appendChild(box);
+  fireEvent.keyDown(box, { key: "h" });
+  expect(props.onHint).not.toHaveBeenCalled();
+});
+
+it("sets the wager with 1–3", () => {
+  const props = renderSession({ draft: { selected: 1 } });
+  fireEvent.keyDown(window, { key: "2" });
+  expect(props.dispatch).toHaveBeenCalledWith({ type: "answer/wager", wager: "fairly" });
+});
+
+it("ignores shortcuts held with a modifier", () => {
+  // Ctrl+H is the browser's.
+  const props = renderSession({ draft: { selected: 1 }, wager: "fairly" });
+  fireEvent.keyDown(window, { key: "h", ctrlKey: true });
+  expect(props.onHint).not.toHaveBeenCalled();
+});
+
+it("opens the how-to with ?", () => {
+  renderSession();
+  expect(screen.queryByTestId("quiz-v2-preview")).toBeNull();
+  fireEvent.keyDown(window, { key: "?" });
+  expect(screen.getByTestId("quiz-v2-preview")).toBeInTheDocument();
+});
+
+// ── the how-to ──────────────────────────────────────────────────────────────
+
+it("opens the how-to from the button too", () => {
+  renderSession();
+  fireEvent.click(screen.getByTestId("quiz-v2-how-to"));
+  expect(screen.getByTestId("quiz-v2-preview")).toBeInTheDocument();
+  expect(screen.getByTestId("quiz-v2-how-to")).toHaveAttribute("aria-expanded", "true");
+});
+
+// ── hints and skip ──────────────────────────────────────────────────────────
+
+it("counts the hints taken", () => {
+  renderSession({ hints: [{ rung: 1, text: "Think about respiration." }] as never });
+  expect(screen.getByTestId("quiz-v2-hint")).toHaveTextContent("1/3");
+  expect(screen.getByTestId("quiz-v2-hints")).toHaveTextContent("respiration");
+});
+
+it("offers Skip only after three hints", () => {
+  const { unmount } = render(
+    <QuizV2Session {...props({ hints: [{ rung: 1, text: "a" }] as never })} />,
+  );
+  expect(screen.queryByTestId("quiz-v2-skip")).toBeNull();
+  unmount();
+
+  renderSession({ hints: [{ rung: 1 }, { rung: 2 }, { rung: 3 }] as never });
+  expect(screen.getByTestId("quiz-v2-skip")).toBeInTheDocument();
+});
+
+// ── feedback ────────────────────────────────────────────────────────────────
+
+it("shows the feedback card once graded", () => {
+  renderSession({ phase: "feedback", result: result(), draft: { selected: 0 }, wager: "fairly" });
+  expect(screen.getByTestId("quiz-v2-feedback")).toBeInTheDocument();
+  expect(screen.queryByTestId("quiz-v2-check")).toBeNull();
+});
+
+it("hands the key to the renderer once the answer is final", () => {
+  renderSession({ phase: "feedback", result: result(), draft: { selected: 0 } });
+  expect(screen.getByTestId("quiz-v2-option-1")).toHaveClass("answer-option--correct");
+});
+
+it("withholds the key from the renderer while Try again is on offer", () => {
+  // Otherwise the second attempt is a copying exercise.
+  renderSession({
+    phase: "feedback",
+    result: result({ can_try_again: true }),
+    draft: { selected: 0 },
+  });
+  expect(screen.getByTestId("quiz-v2-option-1")).not.toHaveClass("answer-option--correct");
+  expect(screen.getByTestId("quiz-v2-try-again")).toBeInTheDocument();
+});
+
+it("locks the question while the feedback is up", () => {
+  const props = renderSession({ phase: "feedback", result: result(), draft: { selected: 0 } });
+  fireEvent.click(screen.getByTestId("quiz-v2-option-0"));
+  expect(props.dispatch).not.toHaveBeenCalled();
+});
+
+it("offers self-assessment only when we could not check", () => {
+  renderSession({
+    phase: "feedback",
+    result: result({ outcome: "ungraded" }),
+    draft: { selected: 0 },
+  });
+  expect(screen.getByTestId("quiz-v2-self-assess")).toBeInTheDocument();
+});
+
+it("says Finish on the last question", () => {
+  renderSession({ phase: "feedback", result: result(), draft: { selected: 0 } });
+  expect(screen.getByTestId("quiz-v2-next")).toHaveTextContent("Finish");
+});
+
+// ── focus and announcements (A135) ──────────────────────────────────────────
+
+it("puts focus on the question", () => {
+  // Without this a keyboard user who presses Next is dropped at the top of
+  // the document with no idea what happened.
+  renderSession();
+  expect(document.activeElement).toBe(screen.getByTestId("quiz-v2-question"));
+});
+
+it("names which question the student is on", () => {
+  renderSession();
+  expect(screen.getByTestId("quiz-v2-question")).toHaveAttribute("aria-label", "Question 1 of 1");
+});
+
+it("marks a warm-up as one", () => {
+  renderSession({ items: [{ ...ITEM, is_prereq_warmup: true }] });
+  expect(screen.getByTestId("quiz-v2-warmup")).toHaveTextContent("Warm-up");
+});
+
+// ── the chrome ──────────────────────────────────────────────────────────────
+
+it("hides the XP chip when the flag is off", () => {
+  renderSession({ phase: "feedback", result: result(), draft: { selected: 0 } });
+  expect(screen.queryByTestId("quiz-v2-xp-chip")).toBeNull();
+});
+
+it("offers a way out", () => {
+  const onLeave = vi.fn();
+  renderSession({}, { onLeave });
+  fireEvent.click(screen.getByTestId("quiz-v2-leave"));
+  expect(onLeave).toHaveBeenCalled();
+});
+
+it("renders nothing when there is no item", () => {
+  // A session mid-load must not throw on the way to its first question.
+  const { container } = render(<QuizV2Session {...props({ items: [] })} />);
+  expect(container.firstChild).toBeNull();
+});
