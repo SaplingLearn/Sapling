@@ -181,6 +181,19 @@ def spring_sections(db_conn):
     """CHEM121 in Spring 2027 as the offerings sync leaves it: two registrar
     sections written first, then the sectionless class row."""
     ids = {s: f"it-off-s27-{s or 'class'}".lower() for s in ("A1", "B2", "")}
+    # Start from no Spring 2027 offering of the course. Something that ran
+    # against this database before the lane may have added one (the E2E
+    # semester-rollover journey enrolls into exactly this class row), and
+    # UNIQUE (course_id, term_id, section) would refuse the rows below.
+    stale = [
+        r["id"] for r in db_conn.execute(
+            "SELECT id FROM course_offerings WHERE course_id = %s AND term_id = 'spring-2027'",
+            (COURSE_CHEM,),
+        ).fetchall()
+    ]
+    if stale:
+        db_conn.execute("DELETE FROM enrollments WHERE offering_id = ANY(%s)", (stale,))
+        db_conn.execute("DELETE FROM course_offerings WHERE id = ANY(%s)", (stale,))
     for i, (section, oid) in enumerate(ids.items()):
         db_conn.execute(
             "INSERT INTO course_offerings (id, course_id, term_id, section, created_at) "
