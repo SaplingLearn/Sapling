@@ -40,7 +40,7 @@ const NoteCrop = chunk(() => import('./noteCrop').then((m) => m.NoteCrop));
  *  about that height until its chunk arrives. */
 const BOX: Record<LineKey, { size: 'fixed' | 'grow' } & Record<Placement, string>> = {
   calendar: { size: 'fixed', stack: 'h-[400px]', flow: 'h-[300px]' },
-  guide: { size: 'grow', stack: 'min-h-[300px]', flow: 'min-h-[380px]' },
+  guide: { size: 'grow', stack: 'min-h-[230px]', flow: 'min-h-[300px]' },
   flashcards: { size: 'grow', stack: 'min-h-[430px]', flow: 'min-h-[420px]' },
   note: { size: 'grow', stack: 'min-h-[250px]', flow: 'min-h-[250px]' },
 };

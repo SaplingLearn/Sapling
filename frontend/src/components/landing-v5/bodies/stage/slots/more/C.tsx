@@ -30,7 +30,8 @@
  * the active line (c/useActiveLine). The crop sticks with its top on the
  * band's top (the window's middle less half a band), so when the last line
  * becomes active and the section runs out, the crop lets go level with that
- * line and the two leave together: no trailing half-block of empty page.
+ * line and the two leave together: no trailing half-block of empty page
+ * (the last block's own room under its line is the section's bottom air).
  * The active line is moss-900; the others recede to moss-500 (4.6:1 on the
  * page, still text anyone can read; never an opacity dim). The question is
  * the smaller, coloured half; the answer is the statement (D3).
@@ -92,7 +93,7 @@ export function Variant(_props: SlotProps) {
   useEntrance(labelRef);
 
   return (
-    <section id="also" aria-labelledby="also-title" className={cn('relative z-1', SECTION_Y_TIGHT)} data-testid="landing-more-c">
+    <section id="also" aria-labelledby="also-title" className={cn('relative z-1', SECTION_Y_TIGHT, 'lg:pb-4')} data-testid="landing-more-c">
       <div className={cn(WRAP, 'grid grid-cols-[minmax(0,1fr)] lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)] lg:gap-x-12')}>
         <div ref={labelRef} className={cn(ENTER.group, 'mb-8 lg:mb-6')}>
           <h2 id="also-title" className={cn(LABEL, ENTER.label)}>

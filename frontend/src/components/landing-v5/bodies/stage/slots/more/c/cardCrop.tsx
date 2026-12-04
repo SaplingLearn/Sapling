@@ -14,7 +14,7 @@
  * already turned it. Under reduced motion (stage `static`) it starts on its
  * answer, the end state, with no turn.
  */
-import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
+import { useEffect, useState, type CSSProperties, type KeyboardEvent } from 'react';
 import { FlipCard, Progress } from '@/components/flashcards/review/Review';
 import rv from '@/components/flashcards/review/review.module.css';
 import { DECK, DECK_ACCENT, DECK_AT, DECK_RATINGS } from '@/lib/landing/slots/more-c/study';
@@ -30,28 +30,20 @@ const ACCENT = { '--fc-accent': DECK_ACCENT } as CSSProperties;
 
 const FOCUS = 'rounded-xl outline-none focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-brand-forest focus-visible:[outline-style:solid]';
 
-/** The card's side: its end state under reduced motion; else the question,
- *  turned once by itself (`turn`) unless the visitor turned it first. */
+/** The card's side: the visitor's own choice once they have turned it;
+ *  before that, the answer under reduced motion (the end state), else the
+ *  question until it has turned once by itself (`turn`). */
 function useCardSide(turn: boolean, reduced: boolean) {
-  const [flipped, setFlipped] = useState(reduced);
-  const touched = useRef(false);
+  const [own, setOwn] = useState<boolean | null>(null);
+  const [turned, setTurned] = useState(false);
+  const untouched = own === null;
   useEffect(() => {
-    if (reduced && !touched.current) setFlipped(true);
-  }, [reduced]);
-  useEffect(() => {
-    if (!turn || reduced || touched.current) return;
-    const id = window.setTimeout(() => {
-      if (touched.current) return;
-      touched.current = true;
-      setFlipped(true);
-    }, TURN_AFTER_MS);
+    if (!turn || reduced || !untouched) return;
+    const id = window.setTimeout(() => setTurned(true), TURN_AFTER_MS);
     return () => window.clearTimeout(id);
-  }, [turn, reduced]);
-  const flip = () => {
-    touched.current = true;
-    setFlipped((f) => !f);
-  };
-  return { flipped, flip };
+  }, [turn, reduced, untouched]);
+  const flipped = own ?? (reduced || turned);
+  return { flipped, flip: () => setOwn(!flipped) };
 }
 
 export function CardCrop({ turn, reduced, onFocus }: { turn: boolean; reduced: boolean; onFocus?: () => void }) {
