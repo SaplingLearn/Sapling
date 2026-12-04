@@ -208,9 +208,15 @@ it("shows the summary when the session is done", () => {
 });
 
 it("treats every answering phase as the session", () => {
-  for (const phase of ["answering", "feedback", "retry-intro", "preview"]) {
+  for (const phase of ["answering", "feedback", "retry-intro"]) {
     expect(screenOf({ error: null, phase, sessionId: "qs_1" }, false)).toBe("session");
   }
+});
+
+it("holds a built quiz on the preview rather than starting it", () => {
+  // §9.1: the confirm screen. Falling through to the session here would
+  // start the clock on a quiz the student has not agreed to yet.
+  expect(screenOf({ error: null, phase: "preview", sessionId: "qs_1" }, false)).toBe("preview");
 });
 
 // ── where Back goes (§9.1's ?from=) ─────────────────────────────────────────

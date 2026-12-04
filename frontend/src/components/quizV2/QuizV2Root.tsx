@@ -21,7 +21,13 @@ import React from "react";
 
 import { QuizV2Error } from "./QuizV2States";
 
-export type QuizV2Screen = "setup" | "loading" | "session" | "summary" | "error";
+export type QuizV2Screen =
+  | "setup"
+  | "loading"
+  | "preview"
+  | "session"
+  | "summary"
+  | "error";
 
 /**
  * Which screen a session's status means (§3.1).
@@ -81,6 +87,10 @@ export function screenOf(
 ): QuizV2Screen {
   if (state.error) return "error";
   if (state.phase === "summary") return "summary";
+  // The quiz is built and waiting to be confirmed (§9.1). Its own screen,
+  // not the session's: nothing has been asked yet, so nothing is measured
+  // yet, and a student who backs out here has spent no attempt.
+  if (state.phase === "preview") return "preview";
   if (state.phase !== "loading") return "session";
   // `loading` with no session is the state before anything was asked for:
   // Setup, not a spinner. With one, or while the request is in flight, it

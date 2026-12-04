@@ -171,6 +171,91 @@ describe("resume (§9.6)", () => {
   });
 });
 
+describe("what the session is about (step 13)", () => {
+  const loaded = (over = {}) =>
+    run([
+      {
+        type: "session/loaded",
+        view: {
+          session: {
+            id: "qs_1",
+            entry: "builder",
+            status: "ready",
+            length: "quick",
+            preset: "learn",
+            types: ["mc"],
+            stopwatch_on: true,
+            elapsed_ms: 0,
+            budget_ms: 300_000,
+          },
+          items: [item("qi_1")],
+          resume_position: 0,
+          ...over,
+        },
+      },
+    ] as QuizV2Event[]);
+
+  it("keeps the session row, not just its id", () => {
+    // The preview reads `budget_ms` off it. Handing the screen a hand-built
+    // stand-in is how a preview starts quoting a time nobody computed.
+    expect(loaded().session?.budget_ms).toBe(300_000);
+  });
+
+  it("remembers the concepts the quiz is about", () => {
+    const state = loaded({
+      concepts: [{ concept_id: "n1", name: "Recursion", mastery: 0.3 }],
+    });
+    expect(state.concepts).toEqual([{ concept_id: "n1", name: "Recursion", mastery: 0.3 }]);
+  });
+
+  it("copes with a server that does not send them", () => {
+    expect(loaded().concepts).toEqual([]);
+  });
+
+  it("holds a loaded session on the preview", () => {
+    // §9.1: built, not started. The clock begins when the student confirms.
+    expect(loaded().phase).toBe("preview");
+  });
+});
+
+describe("mastery across the session (§9.5)", () => {
+  const graded = (conceptId: string, before: number, after: number) =>
+    ({
+      type: "answer/graded",
+      result: result({
+        mastery: {
+          moved: true,
+          concepts: [{ concept_id: conceptId, name: "Recursion", before, after }],
+        },
+      }),
+    }) as QuizV2Event;
+
+  it("keeps the reading a concept STARTED at", () => {
+    // Taking the last answer's pair instead would show a student who
+    // climbed 20% → 60% across three questions only the final 55% → 60%
+    // step, and have them conclude the quiz barely moved them.
+    const state = run([graded("n1", 0.2, 0.4), graded("n1", 0.4, 0.6)], answering());
+    expect(state.mastery).toEqual([
+      { concept_id: "n1", name: "Recursion", before: 0.2, after: 0.6 },
+    ]);
+  });
+
+  it("keeps a row per concept", () => {
+    const state = run([graded("n1", 0.2, 0.4), graded("n2", 0.5, 0.5)], answering());
+    expect(state.mastery.map((m) => m.concept_id)).toEqual(["n1", "n2"]);
+  });
+
+  it("records nothing when an answer moved nothing", () => {
+    // §8.2: `moved: false` is a rule, not a failure. A flat bar for a
+    // concept the quiz never measured would be a claim we cannot make.
+    const state = run(
+      [{ type: "answer/graded", result: result({ mastery: { moved: false, concepts: [] } }) }],
+      answering(),
+    );
+    expect(state.mastery).toEqual([]);
+  });
+});
+
 describe("the wager (§9.2)", () => {
   it("is required before Check in the main round", () => {
     const state = answering();

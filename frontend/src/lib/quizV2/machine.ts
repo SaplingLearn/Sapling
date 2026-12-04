@@ -18,8 +18,12 @@
 
 import type {
   QuizV2AnswerResult,
+  QuizV2GenerationFrame,
   QuizV2Hint,
   QuizV2Item,
+  QuizV2MasteryChange,
+  QuizV2Session,
+  QuizV2SessionConcept,
   QuizV2SessionView,
   QuizV2Wager,
 } from "./types";
@@ -42,6 +46,10 @@ export const MAX_ATTEMPTS = 2;
 export interface QuizV2State {
   phase: QuizV2Phase;
   sessionId: string | null;
+  /** The session row itself, once one has been loaded. The preview reads
+   *  its `budget_ms` and the summary its totals, and both would otherwise
+   *  have to be handed a hand-built stand-in. */
+  session: QuizV2Session | null;
   items: QuizV2Item[];
   /** Index into `items`, not an item id: the retry round re-orders them. */
   index: number;
@@ -55,6 +63,14 @@ export interface QuizV2State {
   hints: QuizV2Hint[];
   /** The last graded result, shown on the feedback card. */
   result: QuizV2AnswerResult | null;
+  /** What the session asks about, named: the preview's focus list. */
+  concepts: QuizV2SessionConcept[];
+  /** What the session MOVED, accumulated answer by answer: `before` is the
+   *  first reading we were given for a concept and `after` the latest, so
+   *  the summary's meters span the whole session rather than the last
+   *  question. The server sends both on every graded answer (§8.2); the
+   *  client only remembers them. */
+  mastery: QuizV2MasteryChange[];
   /** §6.1's four steps, for the loading screen. */
   step: string | null;
   stepDetail: string | null;
@@ -70,7 +86,10 @@ export interface QuizV2State {
 export const initialState: QuizV2State = {
   phase: "loading",
   sessionId: null,
+  session: null,
   items: [],
+  concepts: [],
+  mastery: [],
   index: 0,
   round: "main",
   attempt: 1,
@@ -111,6 +130,61 @@ export type QuizV2Event =
  *  A function, not a frozen literal: each reset needs its OWN `hints` array,
  *  and a shared one would have every question appending to the same list.
  */
+/** A session view's concept list, or none. Here rather than inline in the
+ *  reducer: `reduce` is one branch from the complexity ceiling, and the
+ *  ratchet is right that a switch this long should not grow new ones. */
+const conceptsOf = (view: QuizV2SessionView): QuizV2SessionConcept[] =>
+  view.concepts ?? [];
+
+/**
+ * What an SSE generation frame means to the machine (§6.1).
+ *
+ * `ready` maps to nothing, because it is not a state change on its own: it
+ * is the server saying the session exists, and what happens next is a fetch
+ * the caller has to make. Keeping that asymmetry here rather than in the
+ * screen means the three frames that ARE plain events stay one lookup.
+ */
+export function frameEvent(frame: QuizV2GenerationFrame): QuizV2Event | null {
+  if (frame.event === "status") {
+    return { type: "generation/step", step: frame.step ?? "", detail: frame.detail ?? "" };
+  }
+  if (frame.event === "tip") {
+    return frame.text ? { type: "generation/tip", text: frame.text } : null;
+  }
+  if (frame.event === "error") {
+    return {
+      type: "generation/error",
+      code: frame.code ?? "QUIZ_V2_GENERATION_FAILED",
+      retryable: Boolean(frame.retryable),
+    };
+  }
+  return null;
+}
+
+/**
+ * The session's mastery movement, one answer at a time.
+ *
+ * A concept keeps the `before` it was FIRST seen with. Taking the latest
+ * answer's pair instead would make a three-question concept report only its
+ * last question's movement, so a student who climbed from 20% to 60% across
+ * the session would be shown the final 55% → 60% step and conclude the
+ * quiz barely moved them.
+ */
+export function mergeMastery(
+  known: QuizV2MasteryChange[],
+  result: QuizV2AnswerResult,
+): QuizV2MasteryChange[] {
+  const incoming = result.mastery?.concepts;
+  if (!incoming?.length) return known;
+  const out = known.slice();
+  for (const change of incoming) {
+    const at = out.findIndex((m) => m.concept_id === change.concept_id);
+    if (at < 0) out.push({ ...change });
+    else out[at] = { ...out[at], name: change.name, after: change.after };
+  }
+  return out;
+}
+
 const freshItem = (): Pick<
   QuizV2State,
   "draft" | "wager" | "hints" | "result" | "attempt"
@@ -145,7 +219,9 @@ export function reduce(state: QuizV2State, event: QuizV2Event): QuizV2State {
       return {
         ...state,
         sessionId: view.session.id,
+        session: view.session,
         items: view.items,
+        concepts: conceptsOf(view),
         // §9.6: a resume lands on the first unanswered item, not at the
         // start — re-asking what they already answered would be a second
         // attempt they did not ask for.
@@ -166,7 +242,12 @@ export function reduce(state: QuizV2State, event: QuizV2Event): QuizV2State {
       return { ...state, wager: event.wager };
 
     case "answer/graded":
-      return { ...state, phase: "feedback", result: event.result };
+      return {
+        ...state,
+        phase: "feedback",
+        result: event.result,
+        mastery: mergeMastery(state.mastery, event.result),
+      };
 
     case "hint/received":
       // Idempotent per rung (§9.2): asking for H2 twice is one help event,

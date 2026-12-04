@@ -31,10 +31,12 @@ import {
   startQuizV2Session,
 } from "@/lib/quizV2/api";
 import { fetchQuizV2Hint } from "@/lib/quizV2/api";
-import { initialState, reduce } from "@/lib/quizV2/machine";
-import type { QuizV2Config, QuizV2Wager } from "@/lib/quizV2/types";
+import { frameEvent, initialState, reduce } from "@/lib/quizV2/machine";
+import type { QuizV2Event, QuizV2State } from "@/lib/quizV2/machine";
+import type { QuizV2Config, QuizV2Item, QuizV2Wager } from "@/lib/quizV2/types";
 
 import { QuizV2Loading } from "./QuizV2Loading";
+import { QuizV2Preview } from "./QuizV2Preview";
 import { QuizV2Root, backFrom, screenOf } from "./QuizV2Root";
 import { QuizV2Session } from "./QuizV2Session";
 import { QuizV2Setup } from "./QuizV2Setup";
@@ -50,6 +52,68 @@ const EMPTY_CHOICE: SetupChoice = {
   stopwatchOn: true,
   prereqWarmups: false,
 };
+
+/**
+ * The question itself, and the three side-effect buttons beside it.
+ *
+ * Its own component so `QuizV2Screen` stays under the complexity ratchet —
+ * but it earns the split on its own terms too: skip, self-assess and report
+ * are the three places a click goes to the server AND moves the machine,
+ * and having them in one small file is how "what does Skip actually do"
+ * stays answerable.
+ *
+ * Every one of them fires and forgets. The machine moves whatever the
+ * request does, because a student who pressed Skip has skipped the
+ * question — a failed POST is a lost telemetry row, not a reason to leave
+ * them staring at a question they are done with.
+ */
+function SessionPane({
+  userId,
+  item,
+  state,
+  dispatch,
+  onCheck,
+  onHint,
+  onLeave,
+  typeName,
+}: {
+  userId: string | null;
+  item: QuizV2Item;
+  state: QuizV2State;
+  dispatch: React.Dispatch<QuizV2Event>;
+  onCheck: () => void;
+  onHint: () => void;
+  onLeave: () => void;
+  typeName?: string;
+}) {
+  return (
+    <QuizV2Session
+      state={state}
+      dispatch={dispatch}
+      onCheck={onCheck}
+      onHint={onHint}
+      onSkip={() => {
+        if (userId) {
+          void skipQuizV2Item(userId, item.id, {
+            hints_taken: state.hints.length,
+            last_position: state.index,
+          });
+        }
+        dispatch({ type: "item/skipped" });
+      }}
+      onTryAgain={() => dispatch({ type: "attempt/again" })}
+      onSelfAssess={(gotIt) => {
+        if (userId) void selfAssessQuizV2Item(userId, item.id, gotIt);
+      }}
+      onReport={() => {
+        if (userId) void reportQuizV2Item(userId, item.id, { reason: "other" });
+      }}
+      onNext={() => dispatch({ type: "item/next" })}
+      onLeave={onLeave}
+      typeName={typeName}
+    />
+  );
+}
 
 export function QuizV2Screen() {
   const router = useRouter();
@@ -112,26 +176,18 @@ export function QuizV2Screen() {
         stopwatch_on: choice.stopwatchOn,
         prereq_warmups: choice.prereqWarmups,
       })) {
-        if (frame.event === "status") {
-          dispatch({ type: "generation/step", step: frame.step ?? "", detail: frame.detail ?? "" });
-        } else if (frame.event === "tip" && frame.text) {
-          dispatch({ type: "generation/tip", text: frame.text });
-        } else if (frame.event === "ready" && frame.session_id) {
+        const event = frameEvent(frame);
+        if (event) dispatch(event);
+        if (frame.event === "ready" && frame.session_id) {
           dispatch({
             type: "generation/ready",
             sessionId: frame.session_id,
             short: Boolean(frame.short),
           });
+          // Loaded, NOT started: `session/loaded` lands on the preview
+          // (§9.1), and the clock begins only when the student confirms.
           const view = await fetchQuizV2Session(userId, frame.session_id);
           dispatch({ type: "session/loaded", view });
-          await startQuizV2Session(userId, frame.session_id);
-          dispatch({ type: "session/start" });
-        } else if (frame.event === "error") {
-          dispatch({
-            type: "generation/error",
-            code: frame.code ?? "QUIZ_V2_GENERATION_FAILED",
-            retryable: Boolean(frame.retryable),
-          });
         }
       }
     } catch {
@@ -142,6 +198,15 @@ export function QuizV2Screen() {
       setStarting(false);
     }
   }, [userId, starting, courseId, from, choice]);
+
+  const begin = React.useCallback(async () => {
+    if (!userId || !state.sessionId) return;
+    // The stopwatch choice rides the start call, which is the only request
+    // that can still set it: after this the session is in progress and its
+    // clock is running one way or the other.
+    await startQuizV2Session(userId, state.sessionId, choice.stopwatchOn);
+    dispatch({ type: "session/start" });
+  }, [userId, state.sessionId, choice.stopwatchOn]);
 
   const item = state.items[state.index] ?? null;
 
@@ -174,9 +239,15 @@ export function QuizV2Screen() {
   // status. Not a local flag: a student who reloads mid-generation must
   // land where the session actually is.
   const screen = screenOf(state, starting);
+  // Hoisted: four screens offer the same Back, and computing it four times
+  // was four chances for them to disagree about where it goes.
+  const backLabel = back?.label;
+  const onBack = back ? () => router.push(back.href) : undefined;
+  const leaveTo = () => router.push(back?.href ?? "/study");
+  const reconfigure = () => router.refresh();
 
   if (!config && screen === "setup") {
-    return <QuizV2Root errorCode="QUIZ_V2_SESSION_NOT_FOUND" onSetup={() => router.refresh()} />;
+    return <QuizV2Root errorCode="QUIZ_V2_SESSION_NOT_FOUND" onSetup={reconfigure} />;
   }
 
   return (
@@ -184,7 +255,7 @@ export function QuizV2Screen() {
       status={state.phase}
       errorCode={state.error?.code ?? null}
       onRetry={state.error?.retryable ? start : undefined}
-      onSetup={() => router.refresh()}
+      onSetup={reconfigure}
     >
       {screen === "setup" && config && (
         <QuizV2Setup
@@ -194,8 +265,23 @@ export function QuizV2Screen() {
           onChange={setChoice}
           onStart={start}
           starting={starting}
-          backLabel={back?.label}
-          onBack={back ? () => router.push(back.href) : undefined}
+          backLabel={backLabel}
+          onBack={onBack}
+        />
+      )}
+
+      {screen === "preview" && state.session && (
+        <QuizV2Preview
+          session={state.session}
+          items={state.items}
+          concepts={state.concepts}
+          types={config?.types}
+          lengthName={config?.lengths.find((l) => l.key === choice.length)?.name}
+          stopwatchOn={choice.stopwatchOn}
+          onStopwatchChange={(on) => setChoice((c) => ({ ...c, stopwatchOn: on }))}
+          onStart={begin}
+          backLabel={backLabel}
+          onBack={onBack}
         />
       )}
 
@@ -209,44 +295,30 @@ export function QuizV2Screen() {
       )}
 
       {screen === "session" && item && (
-        <QuizV2Session
+        <SessionPane
+          userId={userId}
+          item={item}
           state={state}
           dispatch={dispatch}
           onCheck={check}
           onHint={hint}
-          onSkip={() => {
-            if (userId && item) {
-              void skipQuizV2Item(userId, item.id, {
-                hints_taken: state.hints.length,
-                last_position: state.index,
-              });
-            }
-            dispatch({ type: "item/skipped" });
-          }}
-          onTryAgain={() => dispatch({ type: "attempt/again" })}
-          onSelfAssess={(gotIt) => {
-            if (userId && item) void selfAssessQuizV2Item(userId, item.id, gotIt);
-          }}
-          onReport={() => {
-            if (userId && item) void reportQuizV2Item(userId, item.id, { reason: "other" });
-          }}
-          onNext={() => dispatch({ type: "item/next" })}
           onLeave={() => setLeaving(true)}
           typeName={config?.types.find((t) => t.key === item.type)?.name}
         />
       )}
 
-      {screen === "summary" && state.sessionId && (
+      {screen === "summary" && state.session && (
         <QuizV2Summary
-          session={{ id: state.sessionId, budget_ms: 0 } as never}
+          session={state.session}
           items={state.items}
+          mastery={state.mastery}
           onHub={() => router.push("/study")}
         />
       )}
 
       {leaving && (
         <QuizV2LeaveDialog
-          onLeave={() => router.push(back?.href ?? "/study")}
+          onLeave={leaveTo}
           onStay={() => setLeaving(false)}
         />
       )}

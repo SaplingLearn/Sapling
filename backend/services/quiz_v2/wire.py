@@ -744,6 +744,76 @@ def _grade_with_ai(user_id: str, course_id):
 # ── the rest of the surface ─────────────────────────────────────────────────
 
 
+def _session_concept_ids(items: list) -> list[str]:
+    """The concepts a session asks about, in the order it asks about them.
+
+    Ordered rather than sorted because this list is read out loud on the
+    preview screen: a student who chose Recursion first should see it first,
+    not wherever the alphabet puts it.
+    """
+    seen: dict[str, None] = {}
+    for item in items:
+        node_id = item.get("concept_node_id")
+        if node_id:
+            seen.setdefault(str(node_id), None)
+    return list(seen)
+
+
+def _named_concepts(user_id: str, node_ids: list[str]) -> list[dict]:
+    """Name and current mastery for a session's concepts.
+
+    An item carries a node id and nothing else — §3.2 keeps text out of the
+    item rows on purpose — so without this the preview and the summary would
+    have to show a student `rich-node-cs-recursion`. The graph is the one
+    place a concept's own name lives, and `shown_mastery` is the one number
+    the app is allowed to display (Q10).
+
+    A concept that is no longer on the student's graph is DROPPED rather
+    than named from the session: a deleted course's node has no mastery to
+    report, and inventing a row for it would put a number next to a concept
+    the learner model no longer knows.
+    """
+    from learning.learner_state import read_states
+    from learning.shown_mastery import shown_mastery
+    from services.graph_service import get_graph
+
+    if not node_ids:
+        return []
+    graph = get_graph(user_id) or {}
+    nodes = {str(n["id"]): n for n in (graph.get("nodes") or []) if n.get("id")}
+    known = [node_id for node_id in node_ids if node_id in nodes]
+    states = read_states(user_id, known) if known else {}
+    return [
+        {
+            "concept_id": node_id,
+            "name": str(nodes[node_id].get("concept_name") or ""),
+            "mastery": shown_mastery(states.get(node_id)),
+        }
+        for node_id in known
+    ]
+
+
+async def session_view(session_id: str, *, user_id: str) -> dict:
+    """Spec §7 `GET /sessions/{id}`, plus the names its screens need.
+
+    The names ride ALONGSIDE the session rather than inside its items, so
+    the item rows stay what §3.2 says they are. They are also the only part
+    of this payload that may fail without the screen failing: a quiz whose
+    focus list is short still asks its questions, so a graph read that
+    throws costs the preview a section rather than costing the student
+    their session.
+    """
+    rendered = await asyncio.to_thread(
+        session_service.render, session_id, user_id=user_id)
+    try:
+        rendered["concepts"] = await asyncio.to_thread(
+            _named_concepts, user_id, _session_concept_ids(rendered["items"]))
+    except Exception:  # noqa: BLE001 - a nameless focus list, never a 500
+        logger.warning("quiz_v2: concept names unavailable", exc_info=True)
+        rendered["concepts"] = []
+    return rendered
+
+
 async def setup(*, user_id: str, course_id, concepts: list, entry) -> dict:
     """Spec §7 `GET /setup`: the tiles, read from the learner model."""
     needs = await asyncio.to_thread(_concept_needs, user_id, course_id, concepts)
@@ -1040,5 +1110,6 @@ __all__ = [
     "history",
     "history_detail",
     "retry",
+    "session_view",
     "setup",
 ]

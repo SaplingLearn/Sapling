@@ -125,9 +125,11 @@ async def get_session(session_id: str,
     """The whole session, for a first render or a resume (spec §7).
 
     No keys: an unanswered item's answer is not in this payload and is not
-    read to build it (invariant 6).
+    read to build it (invariant 6). `concepts` rides alongside: the names
+    and mastery the preview's focus list and the summary's meters show,
+    which the item rows deliberately do not carry.
     """
-    return session_service.render(session_id, user_id=user_id)
+    return await wire.session_view(session_id, user_id=user_id)
 
 
 @router.post("/sessions/{session_id}/start")

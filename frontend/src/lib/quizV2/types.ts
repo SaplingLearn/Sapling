@@ -210,6 +210,20 @@ export interface QuizV2SessionView {
   /** Where a resume lands: the first unanswered position, or `null` when
    *  every item is answered. */
   resume_position: number | null;
+  /** The concepts this session asks about, in the order it asks about them,
+   *  with the mastery the graph shows today. Rides beside the items rather
+   *  than inside them: §3.2 keeps names out of an item row, and the preview
+   *  still has to call a concept something a student recognises. Absent on
+   *  an older server, so every reader treats it as optional. */
+  concepts?: QuizV2SessionConcept[];
+}
+
+/** One row of the preview's "Focus concepts" list. */
+export interface QuizV2SessionConcept {
+  concept_id: string;
+  name: string;
+  /** Shown mastery, 0..1 — the same number the graph displays (Q10). */
+  mastery: number;
 }
 
 /** `GET /config` (§7). The one source of the type list — a component that
