@@ -18,7 +18,7 @@
  * here.
  */
 
-import { fetchJSON } from "@/lib/api";
+import { API_URL, fetchJSON } from "@/lib/api";
 import type {
   QuizV2AnswerRequest,
   QuizV2AnswerResult,
@@ -66,10 +66,6 @@ export function fetchQuizV2Setup(
   return fetchJSON<QuizV2Setup>(`${BASE}/setup?${params.toString()}`);
 }
 
-/** The API origin, matching `lib/api.ts`'s. Read here rather than imported
- *  because the SSE call bypasses `fetchJSON` (it must not `res.json()` a
- *  stream). */
-const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "";
 
 /**
  * `POST /sessions` — build a quiz, yielding each frame as it arrives (§6.1).
@@ -87,6 +83,11 @@ export async function* generateQuizV2Session(
   body: QuizV2GenerateRequest,
   signal?: AbortSignal,
 ): AsyncGenerator<QuizV2GenerationFrame> {
+  // `API_URL` from `lib/api`, which is deliberately EMPTY: the API is
+  // reached same-origin through the `/api` rewrite, and a cross-origin
+  // `NEXT_PUBLIC_API_URL` fetch drops the `sapling_session` cookie. This
+  // call bypasses `fetchJSON` only because it must not `res.json()` a
+  // stream — not because it gets to pick its own origin.
   const res = await fetch(`${API_URL}${withUser("/sessions", userId)}`, {
     method: "POST",
     credentials: "include",

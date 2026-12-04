@@ -157,7 +157,7 @@ def no_item(monkeypatch):
     from services.quiz_v2 import store, wire
 
     monkeypatch.setattr(store, "get_item", lambda *a, **k: None)
-    monkeypatch.setattr(wire, "_concept_needs", lambda *a, **k: [])
+    monkeypatch.setattr(wire, "_concept_needs", lambda *a, **k: ([], None))
     return store
 
 

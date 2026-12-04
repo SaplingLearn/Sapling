@@ -164,7 +164,7 @@ async def generate(*, user_id: str, body: dict) -> AsyncIterator[dict]:
     if claim.retry_after is not None:
         raise errors.rate_limited(claim.retry_after)
 
-    concepts = await asyncio.to_thread(
+    concepts, course_id = await asyncio.to_thread(
         _concept_needs, user_id, course_id, body.get("concepts") or [])
     if not concepts:
         yield session_service.event(
@@ -232,13 +232,22 @@ def _refund_generation(user_id: str, slot) -> None:
         logger.warning("quiz_v2: could not refund a generation", exc_info=True)
 
 
-def _concept_needs(user_id: str, course_id, chosen: list) -> list:
-    """The planner's input: the chosen concepts and what is known of them.
+def _concept_needs(user_id: str, course_id, chosen: list) -> tuple[list, str | None]:
+    """The planner's input: the chosen concepts, what is known of them, and
+    the course they belong to.
 
     Reads the learner model; writes nothing. A concept the student does not
     have is dropped rather than invented — planning a quiz about a node that
     is not on their graph would produce items nothing could ever be evidence
     for.
+
+    The COURSE comes back because the caller often does not have one. The
+    app's deep links address a concept ("Quiz this concept", the hub's Up
+    next card), and `buildQuizHref` carries exactly one target, so a quiz
+    started from either arrives with no course id at all. A session with no
+    course is invisible to the hub's resume card, absent from that course's
+    history, and grounded against nothing — and the node the student picked
+    knows its course perfectly well.
     """
     from learning.learner_state import read_states
     from learning.misconceptions import open_for
@@ -272,7 +281,10 @@ def _concept_needs(user_id: str, course_id, chosen: list) -> list:
             stale=rollups.is_due(state, n_scheduled=len(wanted)),
             has_misconception=node_id in open_concepts,
         ))
-    return out
+    found = course_id or next(
+        (str(nodes[node_id]["course_id"]) for node_id in wanted
+         if nodes[node_id].get("course_id")), None)
+    return out, found
 
 
 def _recent_hashes(user_id: str, concepts: list) -> frozenset[str]:
@@ -857,7 +869,8 @@ async def resume(*, user_id: str, course_id) -> dict:
 
 async def setup(*, user_id: str, course_id, concepts: list, entry) -> dict:
     """Spec §7 `GET /setup`: the tiles, read from the learner model."""
-    needs = await asyncio.to_thread(_concept_needs, user_id, course_id, concepts)
+    needs, _course = await asyncio.to_thread(
+        _concept_needs, user_id, course_id, concepts)
     return {
         "concepts": [
             {

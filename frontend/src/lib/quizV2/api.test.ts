@@ -149,6 +149,29 @@ describe("the generation stream", () => {
     expect(init.method).toBe("POST");
     expect(JSON.parse(init.body)).toMatchObject({ length: "quick", preset: "learn" });
   });
+
+  it("goes to the same origin as every other call", async () => {
+    // This is the one call that bypasses `fetchJSON`, and it bypasses it
+    // only because it must not `res.json()` a stream — not because it gets
+    // to pick its own origin. A cross-origin fetch drops the
+    // `sapling_session` cookie, so a generation built this way fails for
+    // every student while the rest of the screen keeps working.
+    (globalThis.fetch as ReturnType<typeof vi.fn>).mockResolvedValue(
+      sseResponse([frame({ event: "ready", session_id: "qs_1", items: 5, short: false })]),
+    );
+    await collect(generateQuizV2Session("u1", {}));
+    const [url] = (globalThis.fetch as ReturnType<typeof vi.fn>).mock.calls[0];
+    expect(String(url).startsWith("/api/quiz/v2/sessions")).toBe(true);
+  });
+
+  it("sends the session cookie", async () => {
+    (globalThis.fetch as ReturnType<typeof vi.fn>).mockResolvedValue(
+      sseResponse([frame({ event: "ready", session_id: "qs_1", items: 5, short: false })]),
+    );
+    await collect(generateQuizV2Session("u1", {}));
+    const [, init] = (globalThis.fetch as ReturnType<typeof vi.fn>).mock.calls[0];
+    expect(init.credentials).toBe("include");
+  });
 });
 
 describe("parseFrame", () => {

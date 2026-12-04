@@ -248,3 +248,56 @@ def test_a_recognised_entry_is_kept():
     from services.quiz_v2 import catalog
 
     assert catalog.entry_or_default("hub_up_next") == "hub_up_next"
+
+
+# ── a session knows its course even when the link did not (§9.6) ────────────
+
+
+def test_the_course_is_read_off_the_concept_when_the_link_omits_it(monkeypatch):
+    """`buildQuizHref` carries exactly one target, so "Quiz this concept"
+    and the hub's Up next card both arrive with a concept and no course. A
+    session with no course is invisible to the hub's resume card and absent
+    from that course's history — and the node the student picked knows its
+    course perfectly well."""
+    monkeypatch.setattr(
+        "services.graph_service.get_graph",
+        lambda user_id: {"nodes": [
+            {"id": "n1", "concept_name": "Recursion", "course_id": "c1"},
+        ]},
+    )
+    monkeypatch.setattr("learning.learner_state.read_states",
+                        lambda user_id, ids: {})
+    monkeypatch.setattr("learning.misconceptions.open_for",
+                        lambda user_id, ids: [])
+    _needs, course = wire._concept_needs("u1", None, ["n1"])
+    assert course == "c1"
+
+
+def test_an_explicit_course_is_never_overruled(monkeypatch):
+    monkeypatch.setattr(
+        "services.graph_service.get_graph",
+        lambda user_id: {"nodes": [
+            {"id": "n1", "concept_name": "Recursion", "course_id": "c1"},
+        ]},
+    )
+    monkeypatch.setattr("learning.learner_state.read_states",
+                        lambda user_id, ids: {})
+    monkeypatch.setattr("learning.misconceptions.open_for",
+                        lambda user_id, ids: [])
+    _needs, course = wire._concept_needs("u1", "c1", ["n1"])
+    assert course == "c1"
+
+
+def test_a_concept_with_no_course_leaves_the_session_without_one(monkeypatch):
+    """Better than inventing one: a quiz filed under the wrong course would
+    show up on a hub the student never asked about it from."""
+    monkeypatch.setattr(
+        "services.graph_service.get_graph",
+        lambda user_id: {"nodes": [{"id": "n1", "concept_name": "Recursion"}]},
+    )
+    monkeypatch.setattr("learning.learner_state.read_states",
+                        lambda user_id, ids: {})
+    monkeypatch.setattr("learning.misconceptions.open_for",
+                        lambda user_id, ids: [])
+    _needs, course = wire._concept_needs("u1", None, ["n1"])
+    assert course is None
