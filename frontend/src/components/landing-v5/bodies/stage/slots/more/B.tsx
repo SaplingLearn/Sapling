@@ -1,9 +1,10 @@
 'use client';
 
 /**
- * "Everything else you study with", as tabs over one wide frame (slot
- * `more`, variant b; research_notes/Award components catalog 1.4 and 1.9,
- * after Kagi's and Linear's centred feature tabs): a centred label and
+ * "Same week, four more tools.": the rest of the app after the study loop,
+ * as tabs over one wide frame (slot `more`, variant b; research_notes/Award
+ * components catalog 1.4 and 1.9, after Kagi's and Linear's centred feature
+ * tabs): a centred label and
  * statement, a centred row of the tools' names, then one frame the page's
  * whole measure wide showing the selected tool's real screen on the sample
  * semester, on the stage's Saturday (Grow's day, the day the study guide is
@@ -28,7 +29,7 @@ export function Variant(_props: SlotProps) {
     <LandingSection
       id="more-tools"
       label="Also in Sapling"
-      statement="Everything else you study with."
+      statement="Same week, four more tools."
       layout="centred"
       testid="landing-tools"
     >

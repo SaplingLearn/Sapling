@@ -27,7 +27,7 @@ vi.mock('./tools', async (original) => {
   return {
     TOOLS: TOOLS.map((t) => {
       const Pane = () => <div data-testid={`pane-${t.key}`} />;
-      return { ...t, load: () => Promise.resolve({ Pane }), Pane };
+      return { ...t, load: () => Promise.resolve(Pane), ready: () => Pane };
     }),
   };
 });

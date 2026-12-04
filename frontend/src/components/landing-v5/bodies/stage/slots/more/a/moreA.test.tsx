@@ -26,7 +26,7 @@ import { daysBetween } from '@/components/calendar/v2/calendarModel';
 import { rateFlashcard } from '@/lib/api';
 import { CALENDAR_ITEMS } from '@/lib/landing/slots/more-a/calendar';
 import { SAMPLE_DECK } from '@/lib/landing/slots/more-a/cards';
-import { GRADE_ASSIGNMENTS, GRADE_CATEGORIES } from '@/lib/landing/slots/more-a/grades';
+import { GRADE_ASSIGNMENTS, GRADE_CATEGORIES, STARTING_SCORES } from '@/lib/landing/slots/more-a/grades';
 import { TODAY } from '@/lib/landing/slots/more-a/semester';
 import { CardsPane } from './CardsPane';
 import { GradesPane } from './GradesPane';
@@ -40,7 +40,7 @@ const tabs = () => screen.getAllByRole('tab');
 
 describe('the tool index', () => {
   it('is one horizontal tab row, one tab in the tab order, each wired to its panel', () => {
-    render(<ToolTabs />);
+    render(<ToastProvider><ToolTabs /></ToastProvider>);
     const list = screen.getByRole('tablist');
     expect(list.getAttribute('aria-orientation')).toBe('horizontal');
     expect(tabs().map((t) => t.textContent)).toEqual(TOOLS.map((t) => t.name));
@@ -54,7 +54,7 @@ describe('the tool index', () => {
   });
 
   it('shows only the chosen tool’s line, and describes the chosen tab with it', () => {
-    render(<ToolTabs />);
+    render(<ToastProvider><ToolTabs /></ToastProvider>);
     const line = (i: number) => document.getElementById(tabs()[i].getAttribute('aria-describedby') ?? '');
     expect(line(0)?.textContent).toBe(TOOLS[0].line);
     expect(screen.queryByText(TOOLS[2].line)).toBeNull();
@@ -65,7 +65,7 @@ describe('the tool index', () => {
   });
 
   it('chooses with Left / Right, Home and End, moving focus and wrapping; Up / Down stay the page’s', () => {
-    render(<ToolTabs />);
+    render(<ToastProvider><ToolTabs /></ToastProvider>);
     act(() => tabs()[0].focus());
     fireEvent.keyDown(tabs()[0], { key: 'ArrowRight' });
     expect(tabs()[1].getAttribute('aria-selected')).toBe('true');
@@ -84,18 +84,18 @@ describe('the tool index', () => {
   });
 
   it('shows the chosen pane only, once it is drawn, in one frame surface; hidden panes are inert', async () => {
-    render(<ToolTabs />);
+    render(<ToastProvider><ToolTabs /></ToastProvider>);
     const panelOf = (i: number) => document.getElementById(tabs()[i].getAttribute('aria-controls')!)!;
     expect(screen.getAllByTestId('more-a-pane')).toHaveLength(1);
     expect(panelOf(0).dataset.on).toBe('true');
     expect(panelOf(3).dataset.on).toBe('false');
-    expect(panelOf(3).inert).toBe(true);
+    expect(panelOf(3).hasAttribute('inert')).toBe(true);
     expect(within(panelOf(3)).queryByRole('group')).toBeNull();
     fireEvent.click(tabs()[3]);
     expect(tabs()[3].getAttribute('aria-selected')).toBe('true');
     await waitFor(() => expect(panelOf(3).dataset.on).toBe('true'), { timeout: HOLD_MS + 500 });
     expect(panelOf(0).dataset.on).toBe('false');
-    expect(panelOf(0).inert).toBe(true);
+    expect(panelOf(0).hasAttribute('inert')).toBe(true);
     expect(within(panelOf(3)).getByRole('group', { name: 'Grades' })).toBeTruthy();
   });
 
@@ -156,13 +156,34 @@ describe('the flashcards pane', () => {
 });
 
 describe('the grades pane', () => {
-  it('predicts with the app’s own sliders, and the bar follows', () => {
+  const pct = (hyp: ReadonlyMap<string, { earned: number; possible: number }>) =>
+    `${projectGrade(
+      GRADE_CATEGORIES,
+      GRADE_ASSIGNMENTS.map((a) => {
+        const h = hyp.get(a.id);
+        return h && a.points_earned === null ? { ...a, points_earned: h.earned, points_possible: h.possible } : a;
+      }),
+    )!.current.toFixed(1)}%`;
+
+  it('starts on its sample scores, so the sliders and the bar agree, and a higher score raises the grade', () => {
     render(<GradesPane />);
-    expect(screen.getByText('82.9%')).toBeTruthy();
-    const [exam2] = screen.getAllByRole('slider');
-    fireEvent.change(exam2, { target: { value: '100' } });
-    expect(screen.queryByText('82.9%')).toBeNull();
-    expect(screen.getByText('87.5%')).toBeTruthy();
+    const start = pct(STARTING_SCORES);
+    expect(start).toBe('84.2%');
+    expect(screen.getByText(start)).toBeTruthy();
+    const exam2 = screen.getByRole('slider', { name: 'Exam 2 score' });
+    expect((exam2 as HTMLInputElement).value).toBe('88');
+    fireEvent.change(exam2, { target: { value: '95' } });
+    const up = pct(new Map(STARTING_SCORES).set('ma242-exam2', { ...STARTING_SCORES.get('ma242-exam2')!, earned: 95 }));
+    expect(parseFloat(up)).toBeGreaterThan(parseFloat(start));
+    expect(screen.getByText(up)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /reset all/i }));
+    expect(screen.getByText(start)).toBeTruthy();
+  });
+
+  it('names every control it offers', () => {
+    render(<GradesPane />);
+    expect(screen.getByRole('slider', { name: 'Final exam score' })).toBeTruthy();
+    expect(screen.getByRole('spinbutton', { name: 'Exam 2 points earned' })).toBeTruthy();
   });
 });
 

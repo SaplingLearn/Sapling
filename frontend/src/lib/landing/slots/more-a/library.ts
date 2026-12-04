@@ -40,6 +40,18 @@ export const LIBRARY_DOCS: readonly Doc[] = [
   doc('lecture-9', 'Lecture 9 notes.docx', 'lecture_notes', null, '2026-09-24T19:30:00Z',
     'Determinants, two ways. Invertible exactly when det A ≠ 0. Cofactor expansion and row reduction, side by side.',
     ['Determinants']),
+  doc('ps-6', 'Problem set 6.pdf', 'assignment', 4, '2026-10-08T21:00:00Z',
+    'Eigenvalues by hand. Six problems on characteristic polynomials. Due Wednesday 14 October.',
+    [THREAD_CONCEPT]),
+  doc('reading', 'Chapter 6 reading.pdf', 'reading', 24, '2026-10-05T12:00:00Z',
+    'Introduction to eigenvalues. Diagonalizing a matrix. The assigned reading for weeks 6 and 7.',
+    [THREAD_CONCEPT, 'Diagonalization']),
+  doc('lecture-13', 'Lecture 13 notes.docx', 'lecture_notes', null, '2026-10-01T19:30:00Z',
+    'Vector spaces and subspaces. Span, basis and dimension. The rank of a matrix.',
+    ['Vector spaces']),
+  doc('exam-2-topics', 'Exam 2 topics.pdf', 'other', 2, '2026-10-09T16:00:00Z',
+    'What Exam 2 covers. Lectures 10 to 16, eigenvalues included. One page of notes allowed.',
+    [THREAD_CONCEPT, 'Determinants']),
   doc('syllabus', 'MA 242 syllabus.pdf', 'syllabus', 6, '2026-09-02T14:00:00Z',
     'Linear Algebra, Fall 2026. Weights, exam dates, policies. Problem sets 20%, quizzes 15%, two exams 20% each, final 25%.',
     []),
@@ -55,4 +67,4 @@ export const LIBRARY_VIEWS: readonly { doc: Doc; view: RowView }[] = LIBRARY_DOC
 }));
 
 export const LIBRARY_SUMMARY =
-  'MA 242’s files in the library: Lecture 14 and 15 slides, the Lecture 9 notes and the syllabus, each with the summary and the concepts Sapling read from it.';
+  'MA 242’s files in the library: Lecture 14 and 15 slides, Problem set 6, the chapter 6 reading, the Lecture 9 and 13 notes, the Exam 2 topics sheet and the syllabus, each with the summary and the concepts Sapling read from it.';

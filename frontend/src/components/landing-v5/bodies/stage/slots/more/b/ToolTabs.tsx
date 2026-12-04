@@ -20,7 +20,7 @@
  * the previous tool (./useSwipe), and the Pause button stands beside the
  * sentence under it.
  */
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useReducer, useRef, useState } from 'react';
 import { ProductFrame, SENTENCE, useStage } from '@/components/landing-v5/kit';
 import { cn } from '@/lib/cn';
 import { useIsMobile } from '@/lib/useIsMobile';
@@ -31,7 +31,7 @@ import { useAutoplay } from './useAutoplay';
 import { SWIPE_AREA, useSwipe } from './useSwipe';
 
 /** A new screen or sentence arriving: opacity only, on the page's ease. */
-const ARRIVE = '[transition:opacity_200ms_var(--ease-out)] starting:opacity-0 motion-reduce:transition-none';
+const ARRIVE = '[transition:opacity_var(--dur)_var(--ease-out)] starting:opacity-0 motion-reduce:transition-none';
 
 /** About 600 px wide-screen, the window's height less the tabs on a laptop;
  *  a phone's own column. */
@@ -50,8 +50,26 @@ export function ToolTabs({ id }: { id: string }) {
     autoplay.stop();
     setIndex((i) => (i + step + TOOLS.length) % TOOLS.length);
   });
-  const tool = TOOLS[index];
-  const Pane = tool.Pane;
+  // The tab moves at once; the frame and its sentence move when the new
+  // tool's screen is in hand (./tools ready), so the frame never shows empty
+  // paper and the screen never pops in after its fade.
+  const [shown, setShown] = useState(index);
+  const [, arrived] = useReducer((n: number) => n + 1, 0);
+  const ready = TOOLS[index].ready() !== null;
+  if (ready && shown !== index) setShown(index);
+  useEffect(() => {
+    if (ready) return;
+    let live = true;
+    TOOLS[index].load().then(
+      () => live && arrived(),
+      () => {},
+    );
+    return () => {
+      live = false;
+    };
+  }, [index, ready]);
+  const tool = TOOLS[shown];
+  const Pane = tool.ready();
 
   // Near the window, every tool's chunk is fetched, the next one first, so
   // autoplay or a click never lands on an empty frame.
@@ -69,7 +87,7 @@ export function ToolTabs({ id }: { id: string }) {
       <div
         role="tabpanel"
         id={panelId(id)}
-        aria-labelledby={tabId(id, tool.key)}
+        aria-labelledby={tabId(id, TOOLS[index].key)}
         tabIndex={0}
         className="rounded-xl outline-none focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-brand-forest focus-visible:[outline-style:solid]"
       >
@@ -83,11 +101,13 @@ export function ToolTabs({ id }: { id: string }) {
             className={FULL_BLEED}
             testid="landing-tools-frame"
           >
-            {(frameStage) => (
-              <div key={tool.key} className={cn('h-full', ARRIVE)}>
-                <Pane stage={frameStage} />
-              </div>
-            )}
+            {(frameStage) =>
+              Pane && (
+                <div key={tool.key} className={cn('h-full', ARRIVE)}>
+                  <Pane stage={frameStage} />
+                </div>
+              )
+            }
           </ProductFrame>
         </div>
         <div className="mt-5 flex items-start gap-4 max-sm:min-h-13 sm:justify-center">

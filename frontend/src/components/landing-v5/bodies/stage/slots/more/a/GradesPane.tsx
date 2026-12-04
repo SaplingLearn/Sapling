@@ -71,32 +71,34 @@ export function GradesPane({ phone = false }: { phone?: boolean }) {
   const onChange = useCallback((id: string, score: HypotheticalScore) => setHyp((prev) => new Map(prev).set(id, score)), []);
 
   return (
-    <div className={cn('h-full overflow-y-auto overscroll-contain', NO_DEAD_ENDS, phone ? cn('px-4 pb-2 pt-5', PHONE) : 'px-10 pb-2 pt-8')}>
-      <div inert>
-        <GradeCompositionBar
+    <div className="h-full overflow-y-auto overscroll-contain">
+      <div className={cn(NO_DEAD_ENDS, phone ? cn('px-4 pb-2 pt-5', PHONE) : 'flex min-h-full flex-col justify-center px-10 py-8')}>
+        <div inert>
+          <GradeCompositionBar
+            categories={GRADE_CATEGORIES}
+            assignments={assignments}
+            letterScale={null}
+            currentPercent={predicted}
+            onEditWeights={still}
+            onSegmentClick={still}
+            isPredicted
+          />
+        </div>
+        <GradePredictorPanel
+          open
+          onToggle={still}
+          ungradedAssignments={UNGRADED}
           categories={GRADE_CATEGORIES}
-          assignments={assignments}
-          letterScale={null}
-          currentPercent={predicted}
-          onEditWeights={still}
-          onSegmentClick={still}
-          isPredicted
+          hypotheticals={hyp}
+          onHypotheticalChange={onChange}
+          onReset={() => setHyp(new Map(STARTING_SCORES))}
+          predictedPercent={predicted}
+          predictedLetter={null}
+          isCurved={false}
+          predictorCurveEnabled={false}
+          onTogglePredictorCurve={still}
         />
       </div>
-      <GradePredictorPanel
-        open
-        onToggle={still}
-        ungradedAssignments={UNGRADED}
-        categories={GRADE_CATEGORIES}
-        hypotheticals={hyp}
-        onHypotheticalChange={onChange}
-        onReset={() => setHyp(new Map(STARTING_SCORES))}
-        predictedPercent={predicted}
-        predictedLetter={null}
-        isCurved={false}
-        predictorCurveEnabled={false}
-        onTogglePredictorCurve={still}
-      />
     </div>
   );
 }

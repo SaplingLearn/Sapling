@@ -47,7 +47,7 @@ const TAB = cn(
   // Wide: a name over its hairline.
   'sm:min-h-11 sm:rounded-md sm:px-4 sm:pb-3.5 sm:pt-2 sm:text-xl sm:leading-[1.3]',
   // Phone: one segment of the control.
-  'max-sm:min-h-10 max-sm:min-w-0 max-sm:rounded-full max-sm:px-1 max-sm:text-md',
+  'max-sm:min-h-10 max-sm:min-w-0 max-sm:rounded-full max-sm:px-1 max-sm:text-md max-[359px]:text-sm',
 );
 
 /** The selected tab, and the rest. On a phone the selected segment is filled. */

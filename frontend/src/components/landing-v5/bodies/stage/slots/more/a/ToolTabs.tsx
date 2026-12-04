@@ -32,7 +32,7 @@ import { useTabMarker } from './useTabMarker';
 /** Full bleed on a phone (the row scrolls to the window's edges), the
  *  page's gutter kept as the row's own padding. */
 const ROW =
-  'relative -mx-[max(4.2vw,_22px)] flex snap-x gap-x-[clamp(22px,_2.8vw,_44px)] overflow-x-auto overscroll-x-contain px-[max(4.2vw,_22px)] [scrollbar-width:none] md:mx-0 md:overflow-visible md:px-0 [&::-webkit-scrollbar]:hidden';
+  'relative -mx-[max(4.2vw,_22px)] flex snap-x gap-x-[clamp(22px,_2.8vw,_44px)] overflow-x-auto overscroll-x-contain px-[max(4.2vw,_22px)] scroll-px-[max(4.2vw,_22px)] [scrollbar-width:none] md:mx-0 md:overflow-visible md:px-0 md:scroll-px-0 [&::-webkit-scrollbar]:hidden';
 const TAB = cn(
   'shrink-0 snap-start cursor-pointer touch-manipulation border-0 bg-transparent px-0 pb-3.5 pt-1 text-left outline-none',
   'rounded-sm focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-brand-forest focus-visible:[outline-style:solid]',

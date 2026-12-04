@@ -81,9 +81,11 @@ const META: Record<ToolKey, Meta> = {
   library: { name: 'Library', role: 'illustrative', phoneFloor: 'min-h-[620px]' },
 };
 
-/** The guide's sentence, with Eigenvalues where Grow left it. */
+/** The guide's sentence, with Eigenvalues where Grow left it. Its space is
+ *  shared by mastery (lib/landing/planWeights), so it names no single
+ *  concept as getting the most. */
 const guideSummary = (store: number) =>
-  `A study guide for MA 242’s Exam 2, three days away, written after Saturday’s quiz: its space bar gives Eigenvalues, ${tierWord(growTarget(store))}, the most room, and it opens with three takeaways.`;
+  `A study guide for MA 242’s Exam 2, three days away, written after Saturday’s quiz: its space bar gives the concepts not yet mastered, Eigenvalues (${tierWord(growTarget(store))}) among them, more room than the one already mastered, and it opens with three takeaways.`;
 
 const SUMMARIES: Record<Exclude<ToolKey, 'guide'>, string> = {
   cards: CARDS_SUMMARY,

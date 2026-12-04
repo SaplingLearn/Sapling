@@ -23,15 +23,17 @@
  *     here says when a card comes back.
  *   - grades: the categories are the syllabus's weights once the student
  *     applies it (services/gradebook/syllabus.py), and the grade page works
- *     out what the rest of the term needs for the next letter
- *     (screens/Gradebook/Course CompositionStatus) and predicts a score.
+ *     out what the rest of the term needs for the next letter, over all the
+ *     work still to come (screens/Gradebook/Course CompositionStatus); the
+ *     predictor gives the grade for a score tried. Nothing solves for one
+ *     exam, so the line names the term, not Exam 2.
  */
-import dynamic from 'next/dynamic';
 import type { ComponentType } from 'react';
 import type { StageState } from '@/components/landing-v5/kit';
 
 export type PaneProps = { stage: StageState };
-type PaneModule = Promise<{ Pane: ComponentType<PaneProps> }>;
+export type PaneComponent = ComponentType<PaneProps>;
+type PaneModule = Promise<{ Pane: PaneComponent }>;
 
 export interface Tool {
   key: string;
@@ -45,15 +47,34 @@ export interface Tool {
   frame: string;
   /** The frame's one-sentence description. */
   summary: string;
-  /** Fetches the pane's chunk (call it early to have it ready). */
-  load: () => PaneModule;
-  Pane: ComponentType<PaneProps>;
+  /** Fetches the pane's chunk once and keeps its component (call it early
+   *  to have it ready). */
+  load: () => Promise<PaneComponent>;
+  /** The pane's component once its chunk has arrived, else null: the frame
+   *  renders it straight away, so a screen never mounts empty and pops in
+   *  later (next/dynamic suspends once even for a fetched chunk). */
+  ready: () => PaneComponent | null;
 }
 
-const tool = (t: Omit<Tool, 'Pane'>): Tool => ({
-  ...t,
-  Pane: dynamic(() => t.load().then((m) => m.Pane), { ssr: false, loading: () => null }),
-});
+type ToolSpec = Omit<Tool, 'load' | 'ready'> & { chunk: () => PaneModule };
+
+/** A tool whose pane is fetched at most once and then kept for the page's
+ *  life; a failed fetch can be tried again. */
+function tool({ chunk, ...t }: ToolSpec): Tool {
+  let pane: PaneComponent | null = null;
+  let pending: Promise<PaneComponent> | null = null;
+  const load = () => {
+    pending ??= chunk().then(
+      (m) => (pane = m.Pane),
+      (err: unknown) => {
+        pending = null;
+        throw err;
+      },
+    );
+    return pending;
+  };
+  return { ...t, load, ready: () => pane };
+}
 
 export const TOOLS: readonly Tool[] = [
   tool({
@@ -63,17 +84,17 @@ export const TOOLS: readonly Tool[] = [
     frame: 'Calendar',
     summary:
       'The calendar on a Saturday in October, with sample dates read off three syllabi: next week MA 242’s Exam 2 on Tuesday, three days away, a CS 112 problem set and a STAT 101 quiz, with the month and the busiest week beside them.',
-    load: () => import('./panes/CalendarPane'),
+    chunk: () => import('./panes/CalendarPane'),
   }),
   tool({
     key: 'guide',
     name: 'Study guides',
     short: 'Guides',
-    line: 'Your guide for Exam 2 gives the most room to what you know least.',
+    line: 'Your guide for Exam 2 gives more room to what you know less.',
     frame: 'Study guide',
     summary:
       'A study guide for MA 242’s Exam 2, three days away: its space bar gives Eigenvalues the most room, it opens with three takeaways, and its outline and progress sit beside it.',
-    load: () => import('./panes/GuidePane'),
+    chunk: () => import('./panes/GuidePane'),
   }),
   tool({
     key: 'cards',
@@ -81,16 +102,16 @@ export const TOOLS: readonly Tool[] = [
     line: 'Cards written from your own course files, aimed at your weakest concepts.',
     frame: 'Flashcards',
     summary:
-      'A sample MA 242 deck in review, card 3 of 8 with two cards rated: the card turns over to its answer and is rated easy, and the next one turns over.',
-    load: () => import('./panes/FlashcardsPane'),
+      'A sample MA 242 deck in review at card 3 of 8: the card turned over to its answer, the forgot, hard and easy ratings, and a tally of the two cards rated so far.',
+    chunk: () => import('./panes/FlashcardsPane'),
   }),
   tool({
     key: 'grades',
     name: 'Grades',
-    line: 'See what you need on Exam 2 for the grade you want.',
+    line: 'See what the rest of the term needs for the next letter.',
     frame: 'Grades',
     summary:
       'MA 242’s grade page with sample scores: the grade split by the syllabus’s weights and what the rest of the term needs for a B+; on a wide screen, the predictor with 44 of 50 on Exam 2 and the grade that would give.',
-    load: () => import('./panes/GradesPane'),
+    chunk: () => import('./panes/GradesPane'),
   }),
 ];

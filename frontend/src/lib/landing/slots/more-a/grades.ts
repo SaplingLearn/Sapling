@@ -64,12 +64,12 @@ const score = (earned: number, possible: number): HypotheticalScore => ({ earned
 
 /** The scores the pane's predictor starts on, so its sliders and its bar
  *  agree from the first frame (the app's predictor starts each slider at
- *  half marks without counting it until it is moved): 85 on Exam 2 and
- *  120 of 150 on the final. Reset All returns to these. */
+ *  half marks without counting it until it is moved): 88 on Exam 2 and
+ *  126 of 150 on the final, a B. Reset All returns to these. */
 export const STARTING_SCORES: ReadonlyMap<string, HypotheticalScore> = new Map([
-  ['ma242-exam2', score(85, 100)],
-  ['ma242-final', score(120, 150)],
+  ['ma242-exam2', score(88, 100)],
+  ['ma242-final', score(126, 150)],
 ]);
 
 export const GRADES_SUMMARY =
-  'MA 242’s grade by its syllabus weights, predicted at 82.2%, a B minus, with 85 on Exam 2 and 120 of 150 on the final; move either score and the grade follows. Nothing is saved.';
+  'MA 242’s grade by its syllabus weights, predicted at 84.2%, a B, with 88 on Exam 2 and 126 of 150 on the final; move either score and the grade follows. Nothing is saved.';
