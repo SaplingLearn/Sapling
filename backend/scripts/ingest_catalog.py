@@ -111,6 +111,24 @@ def embed_batch(texts: list[str]) -> list[list[float]]:
 
 # ── Main ───────────────────────────────────────────────────────────────────────
 
+SECOND_TAG_REFUSAL = (
+    "The catalog already holds rows under another semester tag. Chunk ids hash "
+    "the course code plus its text and nothing is ever deleted, so every course "
+    "whose text changed would end up with two catalog chunks (the old term's and "
+    "this one's), and the tutor and the quiz would read both. Clear the stale "
+    "rows first, or pass --allow-second-tag to ingest anyway."
+)
+
+
+def other_tag_present(tag: str) -> bool:
+    """True when a catalog chunk is stored under a semester tag other than
+    ``tag``: the state in which an ingest leaves duplicates behind."""
+    rows = table("course_chunks").select(
+        "id", filters={"category": "eq.catalog", "semester": f"neq.{tag}"}, limit=1,
+    )
+    return bool(rows)
+
+
 def main() -> None:
     global SEMESTER_TAG, CATALOG_FILE
     parser = argparse.ArgumentParser(description="Embed and upsert the BU catalog chunks.")
@@ -119,12 +137,22 @@ def main() -> None:
         default=SEMESTER_TAG,
         help="catalog semester tag; reads data/bu_catalog_<tag>.json (default: %(default)s)",
     )
-    SEMESTER_TAG = parser.parse_args().semester_tag
+    parser.add_argument(
+        "--allow-second-tag",
+        action="store_true",
+        help="ingest although the catalog holds rows under another tag (leaves two "
+             "catalog chunks for every course whose text changed)",
+    )
+    args = parser.parse_args()
+    SEMESTER_TAG = args.semester_tag
     CATALOG_FILE = CATALOG_FILE.with_name(f"bu_catalog_{SEMESTER_TAG}.json")
     # Abort unless ENCRYPTION_KEY opens this database's key canary
     # (services/encryption_canary.py): a wrong key writes unreadable rows.
     # Before the (billable) embedding pass, not just before the upsert.
     abort_unless_key_verified("scripts.ingest_catalog")
+    # Also before the embedding pass: refusing after it would bill for nothing.
+    if not args.allow_second_tag and other_tag_present(SEMESTER_TAG):
+        sys.exit(SECOND_TAG_REFUSAL)
     with open(CATALOG_FILE, encoding="utf-8") as f:
         catalog: list[dict] = json.load(f)
 
