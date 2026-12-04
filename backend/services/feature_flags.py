@@ -282,6 +282,13 @@ REGISTRY: dict[str, FlagDef] = {f.key: f for f in (
             "Graph Mode: the full-screen knowledge map with lenses, status "
             "icons, routes, what-if and Clov, opened from the dashboard graph.",
             True),
+    # Frontend-only: the mic uses the browser's speech recognition and the
+    # reply goes through the tutor's existing chat stream (its Claude agent),
+    # so there is no API to 404 when it is off.
+    FlagDef("voice_tutor", ("off", "on"),
+            "Tutor voice: a mic in the tutor's message box (browser speech "
+            "recognition) that sends what you say, and the reply read aloud.",
+            True),
 )}
 
 STEPS = ("env_override", "fail_closed", "user", "role", "rollout", "default")

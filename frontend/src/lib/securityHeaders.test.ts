@@ -41,7 +41,7 @@ describe("securityHeaders", () => {
       "X-Content-Type-Options": "nosniff",
       "Referrer-Policy": "strict-origin-when-cross-origin",
       "X-Frame-Options": "DENY",
-      "Permissions-Policy": "camera=(), microphone=(), geolocation=(), payment=(), usb=()",
+      "Permissions-Policy": "camera=(), microphone=(self), geolocation=(), payment=(), usb=()",
       "Content-Security-Policy": ENFORCED_PROD,
       "Content-Security-Policy-Report-Only": REPORT_ONLY_PROD,
     });

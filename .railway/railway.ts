@@ -155,6 +155,8 @@ const FLAG_KILL_SWITCHES = [
   // docs/design/graph-mode.md: the full-screen knowledge map. Frontend-only;
   // no job reads it. Shared so the switch reads the same everywhere.
   "graph_mode",
+  // Tutor voice (dictation + read aloud). Frontend-only, like graph_mode.
+  "voice_tutor",
 ].map((key) => `SAPLING_FLAG_${key.toUpperCase()}`);
 
 /** Per-slot model overrides (agents/_providers.py: `SAPLING_MODEL_<TASK>`,

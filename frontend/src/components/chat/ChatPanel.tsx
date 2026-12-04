@@ -1,12 +1,15 @@
 "use client";
 
-import React, { useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import { Icon } from "../Icon";
 import { CHAT_MESSAGE_MAX } from "@/lib/inputLimits";
 import { CrisisSupportCard } from "../safety/CrisisSupportCard";
 import type { CrisisSupport } from "@/lib/crisisSupport";
 import { cn } from "@/lib/cn";
+import { useFlag } from "@/context/FlagsContext";
+import { useDictation, useReadAloud } from "./useVoice";
+import { MicButton, ReadAloudToggle, VoiceStatus, type ReadAloud } from "./VoiceControls";
 
 // MarkdownChat statically imports mermaid, katex, highlight.js, and the
 // remark/rehype stack. Static-importing it from a client component still
@@ -103,6 +106,7 @@ export function ChatPanel({
 }: ChatPanelProps) {
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const isStreaming = streamingText !== null && streamingText !== undefined;
+  const voice = useVoiceTurns(messages, isStreaming, onSend);
 
   useEffect(() => {
     const el = scrollRef.current;
@@ -148,7 +152,9 @@ export function ChatPanel({
       </div>
 
       <ChatInputBar
-        onSend={onSend}
+        onSend={voice.on ? voice.sendTyped : onSend}
+        onVoiceSend={voice.on ? voice.sendSpoken : undefined}
+        readAloud={voice.on ? voice.readAloud : undefined}
         onAction={onAction}
         disabled={disabled || isStreaming}
         placeholder={placeholder}
@@ -161,8 +167,49 @@ export function ChatPanel({
   );
 }
 
+/**
+ * Voice turns (flag `voice_tutor`, useVoice.ts): a message you SAY gets its
+ * reply read aloud once it has finished streaming; a typed one never does,
+ * and any new message stops a reading in progress. A stopped, failed or
+ * crisis-support turn is not read.
+ */
+function useVoiceTurns(messages: ChatMsg[], isStreaming: boolean, onSend: (text: string) => void) {
+  const on = useFlag("voice_tutor") === "on";
+  const readAloud = useReadAloud();
+  const { speak, stop } = readAloud;
+  // The last message's id when a spoken turn was sent: the reply is the
+  // first settled assistant message after it. null = no message yet.
+  const awaiting = useRef<{ after: string | null } | null>(null);
+  const lastId = messages.length ? messages[messages.length - 1].id : null;
+
+  const sendTyped = useCallback((text: string) => {
+    stop();
+    awaiting.current = null;
+    onSend(text);
+  }, [onSend, stop]);
+  const sendSpoken = useCallback((text: string) => {
+    stop();
+    awaiting.current = { after: lastId };
+    onSend(text);
+  }, [onSend, stop, lastId]);
+
+  useEffect(() => {
+    const wait = awaiting.current;
+    if (!wait || isStreaming || !messages.length) return;
+    const last = messages[messages.length - 1];
+    if (last.role !== "assistant" || last.id === wait.after || last.loading) return;
+    awaiting.current = null;
+    if (!last.interrupted && !last.crisisSupport && last.content) speak(last.content);
+  }, [messages, isStreaming, speak]);
+
+  return { on, readAloud, sendTyped, sendSpoken };
+}
+
 interface ChatInputBarProps {
   onSend: (text: string) => void;
+  /** Voice on: send what was said (its reply is read aloud). */
+  onVoiceSend?: (text: string) => void;
+  readAloud?: ReadAloud;
   onAction?: (action: "hint" | "confused" | "skip") => void;
   disabled?: boolean;
   placeholder: string;
@@ -174,6 +221,8 @@ interface ChatInputBarProps {
 
 const ChatInputBar = React.memo(function ChatInputBar({
   onSend,
+  onVoiceSend,
+  readAloud,
   onAction,
   disabled,
   placeholder,
@@ -190,6 +239,27 @@ const ChatInputBar = React.memo(function ChatInputBar({
     setText(draftSeed ?? "");
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [draftSeedKey]);
+
+  // What was said joins anything already typed. While a reply is still
+  // streaming it can't be sent yet, so it waits in the box.
+  const dictation = useDictation((spoken) => {
+    const combined = [text.trim(), spoken].filter(Boolean).join(" ");
+    if (disabled || !onVoiceSend) {
+      setText(combined);
+      return;
+    }
+    onVoiceSend(combined);
+    setText("");
+  });
+  const { listening, cancel } = dictation;
+  useEffect(() => {
+    if (!listening) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") cancel();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [listening, cancel]);
 
   const submit = () => {
     const trimmed = text.trim();
@@ -235,6 +305,12 @@ const ChatInputBar = React.memo(function ChatInputBar({
           className="flex-1 resize-none border-0 bg-transparent text-base leading-[1.5] py-1.5 px-0 font-sans max-h-40 min-h-9"
           rows={1}
         />
+        {onVoiceSend && readAloud && (
+          <>
+            <ReadAloudToggle readAloud={readAloud} />
+            <MicButton dictation={dictation} disabled={disabled} />
+          </>
+        )}
         {streaming && onStop && (
           <button
             data-testid="tutor-stop"
@@ -255,6 +331,7 @@ const ChatInputBar = React.memo(function ChatInputBar({
           <Icon name="send" size={14} />
         </button>
       </div>
+      {onVoiceSend && readAloud && <VoiceStatus dictation={dictation} readAloud={readAloud} />}
     </div>
   );
 });

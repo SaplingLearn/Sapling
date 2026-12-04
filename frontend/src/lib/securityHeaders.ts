@@ -156,10 +156,16 @@ export function contentSecurityPolicyReportOnly(env: SecurityHeaderEnv): string 
 }
 
 /**
- * Features the app never uses (no getUserMedia, geolocation, payments or
- * WebUSB anywhere in src/), denied to the page and every frame it embeds.
+ * Features the app never uses (no camera, geolocation, payments or WebUSB
+ * anywhere in src/), denied to the page and every frame it embeds.
+ *
+ * The microphone is Sapling's own pages only (`self`), never a frame they
+ * embed: the tutor's dictation (flag `voice_tutor`, components/chat/useVoice.ts)
+ * listens through the browser's speech recognition. The browser still asks
+ * the student before it opens the mic, and nothing records until they press
+ * the mic button. Denied here, speech recognition fails as `not-allowed`.
  */
-export const PERMISSIONS_POLICY = "camera=(), microphone=(), geolocation=(), payment=(), usb=()";
+export const PERMISSIONS_POLICY = "camera=(), microphone=(self), geolocation=(), payment=(), usb=()";
 
 /** Every header next.config.ts sets on `/(.*)`. */
 export function securityHeaders(env: SecurityHeaderEnv): Header[] {
