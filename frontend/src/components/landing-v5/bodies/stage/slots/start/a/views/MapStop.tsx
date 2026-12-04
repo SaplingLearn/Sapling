@@ -1,57 +1,58 @@
-'use client';
-
 /**
  * The map fills in: the knowledge graph at the end of each of the first
- * three weeks (lib/landing/slots/start-a/views MAP_WEEKS, history graphOn),
- * stepped through once when the stop opens, so the concepts each week's
- * lectures added arrive on the map that was there; under reduced motion,
- * week 3 at once. The app's own graph
- * (graph/KnowledgeGraph, legible and bare, in mastery colours, as the
- * stage draws it). Each course's hub in its colour; the concepts the
- * student has been quizzed on coloured by mastery, the rest unexplored.
- * On a phone, MA 242's part alone, as the stage frames it there.
- * Under it the graph's key, as the stage's frame writes it, not pressable.
- * This module is its own chunk (fetched when the stop is first picked), so
- * the graph comes with it.
+ * three weeks (lib/landing/slots/start-a/views mapWeek), stepped through
+ * once when the stop opens. The graph is laid out once, as week 3 has it,
+ * and every week is drawn on that layout: a concept no lecture had added
+ * yet is there but not drawn (KnowledgeGraph `hiddenIds`), and fades in
+ * (--dur-slow) in the week its lecture came, so the concepts each week
+ * added arrive on the map that was there and nothing already on it moves.
+ * Each concept is coloured by its mastery that week. Under reduced motion,
+ * week 3 at once. The day beside the frame follows the week (../mapWeek).
+ *
+ * The app's own graph (graph/KnowledgeGraph, legible and bare, in mastery
+ * colours, as the stage draws it): each course's hub in its colour, the
+ * quizzed concepts by mastery, the rest unexplored. On a phone, MA 242's
+ * part alone, as the stage frames it there. Under it the graph's key, as
+ * the stage's frame writes it, not pressable. This module is its own chunk,
+ * so the graph comes with it.
  */
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo } from 'react';
 import { KnowledgeGraph } from '@/components/graph/KnowledgeGraph';
 import { useGraphSize } from '@/components/graph/useGraphSize';
 import { MASTERY_PALETTE, TIER_LABEL, type MasteryTier } from '@/lib/graph/nodeStyle';
-import { graphOn } from '@/lib/landing/slots/start-a/history';
 import { MA242 } from '@/lib/landing/slots/start-a/term';
-import { MAP_WEEKS } from '@/lib/landing/slots/start-a/views';
+import { mapWeek } from '@/lib/landing/slots/start-a/views';
 import { usePrefersReducedMotion } from '@/lib/usePrefersReducedMotion';
 import { cn } from '@/lib/cn';
+import { LAST_WEEK, setMapWeek, useMapWeek } from '../mapWeek';
 
 const TIERS: MasteryTier[] = ['mastered', 'learning', 'struggling', 'unexplored'];
 const WIDE_BLEED = { top: 24, right: 40, bottom: 8, left: 40 };
 /* The lane's margins are the bleed: the graph draws into them, so no label
    meets the frame's edge. */
 const PHONE_BLEED = { top: 12, right: 12, bottom: 6, left: 12 };
-/** A week on the map: long enough for the new concepts to settle. */
-const WEEK_MS = 1400;
-const LAST = MAP_WEEKS.length - 1;
+/** A week on the map: the fade, then time to read what it added. */
+const WEEK_MS = 1600;
 
-/** The week shown: each in turn once, or the last at once. */
+/** The week shown: from week 1 each in turn once, or the last at once. */
 function useWeek(): number {
   const still = usePrefersReducedMotion();
-  const [week, setWeek] = useState(0);
+  const week = useMapWeek();
+  // Before the first paint, so the day beside the frame never shows another week.
+  useLayoutEffect(() => setMapWeek(still ? LAST_WEEK : 0), [still]);
   useEffect(() => {
-    if (still || week >= LAST) return;
-    const id = window.setTimeout(() => setWeek((w) => w + 1), WEEK_MS);
+    if (still || week >= LAST_WEEK) return;
+    const id = window.setTimeout(() => setMapWeek(week + 1), WEEK_MS);
     return () => window.clearTimeout(id);
   }, [still, week]);
-  return still ? LAST : week;
+  return week;
 }
 
 export function MapStop({ compact }: { compact: boolean }) {
   // On a phone the whole semester would draw its labels too small to read:
   // the course the page follows, framed to the screen, as the stage does.
   const week = useWeek();
-  const { nodes, edges } = useMemo(() => graphOn(MAP_WEEKS[week], compact ? MA242 : undefined), [compact, week]);
-  const concepts = nodes.filter((n) => !n.is_subject_root).length;
-  const courses = nodes.length - concepts;
+  const { nodes, edges, hidden, concepts, courses } = useMemo(() => mapWeek(week, compact ? MA242 : undefined), [compact, week]);
   const [laneRef, size] = useGraphSize<HTMLDivElement>({ w: 900, h: 380 });
   return (
     <div className="flex h-full flex-col">
@@ -67,6 +68,8 @@ export function MapStop({ compact }: { compact: boolean }) {
             colorMode="mastery"
             nodes={nodes}
             edges={edges}
+            hiddenIds={hidden}
+            refreshKey={week}
             width={size.w}
             height={size.h}
             bleed={compact ? PHONE_BLEED : WIDE_BLEED}

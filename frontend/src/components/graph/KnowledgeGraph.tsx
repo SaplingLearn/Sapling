@@ -114,6 +114,8 @@ type Props = {
   highlightLabel?: boolean;
   /** 2D only: the smallest concept label, in screen pixels (KnowledgeGraph2D). */
   labelMinPx?: number;
+  /** 2D legible only: laid out but not drawn yet, fading in when they leave the set (KnowledgeGraph2D). */
+  hiddenIds?: ReadonlySet<string>;
   /** 2D only: the opening zoom; a graph with one of its own is framed on
    *  where its nodes come to rest (KnowledgeGraph2D). */
   initialZoom?: number;

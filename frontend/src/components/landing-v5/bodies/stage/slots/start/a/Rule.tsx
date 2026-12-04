@@ -35,6 +35,7 @@ import { SENTENCE, useStage } from '../../../../../kit';
 import { STOPS } from '@/lib/landing/slots/start-a/stops';
 import { cn } from '@/lib/cn';
 import { STOP_NAME, STOP_WEEK, markDelay, stopAt } from './parts';
+import { useStopDay } from './mapWeek';
 import { Mark } from './Mark';
 import { StopFrame } from './StopFrame';
 
@@ -75,7 +76,8 @@ export function Rule({ active, from, keyed, onPick, baseId, className }: RulePro
     const next = active + 1;
     onPick(next);
     // The button is gone at finals: the focus goes to its tab.
-    if (next === last) tabs.current[next]?.focus();
+    // Without scrolling: the tab is above the frame, and the page stays put.
+    if (next === last) tabs.current[next]?.focus({ preventScroll: true });
   };
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     const move = KEYS[e.key];
@@ -86,6 +88,7 @@ export function Rule({ active, from, keyed, onPick, baseId, className }: RulePro
     tabs.current[next]?.focus();
   };
   const stop = STOPS[active];
+  const day = useStopDay(stop);
   return (
     <div className={className}>
       <div ref={list} role="tablist" aria-label="The term, week 1 to finals" onKeyDown={onKeyDown} className="relative grid grid-cols-5">
@@ -168,7 +171,7 @@ export function Rule({ active, from, keyed, onPick, baseId, className }: RulePro
           className={cn('flex items-baseline justify-between gap-6', !keyed && '[transition:opacity_var(--dur-slow)_var(--ease-out)] starting:opacity-0 motion-reduce:transition-none')}
         >
           <p className={cn(SENTENCE, 'm-0 text-moss-900')}>{stop.line}</p>
-          <p className={cn(STOP_WEEK, 'm-0 shrink-0')}>{stop.day}</p>
+          <p className={cn(STOP_WEEK, 'm-0 shrink-0')}>{day}</p>
         </div>
         <StopFrame active={stop.key} cut={keyed} />
         {active < last && (

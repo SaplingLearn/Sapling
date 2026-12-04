@@ -10,7 +10,7 @@
  * a step no one sees. Each step ends by itself after its STEP_MS. Replay
  * starts over from the steps in view; so does a reader who leaves the
  * section (every frame far) and comes back (rewind). Under reduced motion
- * every step is at its end from the start.
+ * every step is at its end from the start; Skip puts it there at once.
  *
  * `useStepTime` is a step's clock: the time since its step began, woken only
  * at the moments its picture changes (timeline EVENTS).
@@ -100,7 +100,8 @@ export function useSequence() {
   const onSee = useCallback((step: number) => dispatch({ type: 'see', step, now: performance.now() }), []);
   const replay = useCallback(() => dispatch({ type: 'replay' }), []);
   const rewind = useCallback(() => dispatch({ type: 'rewind' }), []);
-  return { ...state, see: onSee, replay, rewind, reduced };
+  const skip = useCallback(() => dispatch({ type: 'end' }), []);
+  return { ...state, see: onSee, replay, rewind, skip, reduced };
 }
 
 /** A step's time (timeline `timeIn`), woken at each of `events`. */

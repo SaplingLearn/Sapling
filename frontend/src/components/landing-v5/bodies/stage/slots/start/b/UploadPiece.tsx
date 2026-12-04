@@ -43,7 +43,7 @@ function DraggedFile({ at }: { at: keyof typeof DRAGGED }) {
       <div
         className={cn(
           'flex -rotate-3 items-center gap-2 rounded-md border border-border bg-bg-panel py-2 pl-2.5 pr-3.5 shadow-md',
-          '[transition:opacity_var(--dur-slow)_var(--ease-out),translate_var(--dur-slower)_var(--ease-out),scale_var(--dur-slow)_var(--ease-out)] motion-reduce:transition-none',
+          '[transition:opacity_var(--dur-slow)_var(--ease-out),translate_var(--dur-slow)_var(--ease-out),scale_var(--dur-slow)_var(--ease-out)] motion-reduce:transition-none',
           DRAGGED[at],
         )}
       >

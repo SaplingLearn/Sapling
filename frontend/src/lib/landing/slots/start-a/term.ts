@@ -60,6 +60,9 @@ export const STOP_DAY = {
 
 export type StopKey = keyof typeof STOP_DAY;
 
+/** The map as the first three Fridays left it, the last the map stop's day. */
+export const MAP_WEEKS = [day(2026, 9, 11), day(2026, 9, 18), STOP_DAY.map] as const;
+
 export const MA242 = 'sample-ma242';
 export const CS112 = 'sample-cs112';
 export const STAT101 = 'sample-stat101';

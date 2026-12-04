@@ -5,9 +5,9 @@
  * loop). `t < 0` is before the step plays; `Infinity` is its end state (a
  * step finished, skipped, or shown under reduced motion).
  *
- * The whole run is under five seconds (WCAG 2.2.2: motion that starts by
- * itself and stops within five seconds needs no pause control); a Replay
- * button runs it again.
+ * The whole run is about 5.6 s, so (WCAG 2.2.2) the section offers a way
+ * to stop it: while it plays its button reads "Skip to the end" and shows
+ * every step finished; then it reads "Replay".
  */
 import { START_FILE, type StartFile } from '@/lib/landing/slots/start-b/upload';
 
@@ -25,8 +25,8 @@ export type StepKey = (typeof STEPS)[number]['key'];
 /* Upload: the file is dragged in over the drop area, which holds its "Drop
    to add files" state while the file sits over it; then it is dropped and
    its row lands in the list, queued. */
-export const DRAG_AT = 150;
-export const DROP_AT = 1100;
+export const DRAG_AT = 120;
+export const DROP_AT = 800;
 
 export function uploadAt(t: number): { dragging: boolean; dropped: boolean } {
   return { dragging: t >= DRAG_AT && t < DROP_AT, dropped: t >= DROP_AT };
@@ -64,7 +64,7 @@ export function rowAt(t: number): RowState {
  *  after its row lands, the read a beat after done, the map once its
  *  spokes are in. */
 export const STEP_MS: Record<StepKey, number> = {
-  upload: DROP_AT + 420,
+  upload: DROP_AT + 300,
   read: DONE_AT + 160,
   map: 960,
 };

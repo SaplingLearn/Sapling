@@ -89,6 +89,9 @@ export interface GraphComparisonEntry {
   partner_name?: string;
 }
 
+/** How a hidden node or edge comes in (`hiddenIds`): none when there is no set. */
+const fadeInFor = (on: boolean) => (on ? "opacity var(--dur-slow) var(--ease-out)" : null);
+
 type Props = {
   nodes: GraphNode[];
   edges: GraphEdge[];
@@ -148,6 +151,8 @@ type Props = {
   highlightLabel?: boolean;
   /** Concept labels never draw smaller than this many screen pixels. */
   labelMinPx?: number;
+  /** Legible: these nodes and their edges are laid out but drawn at opacity 0, fading in (--dur-slow) when they leave the set. */
+  hiddenIds?: ReadonlySet<string>;
 };
 
 // The pure node-style layer (shade, radius, tier opacity, edge width, label
@@ -475,8 +480,10 @@ function KnowledgeGraph2DImpl({
   refreshKey,
   highlightLabel,
   labelMinPx,
+  hiddenIds,
 }: Props) {
   const mastery = colorMode === "mastery";
+  const fadeIn = fadeInFor(hiddenIds !== undefined);
   // `organism` (the default) is the hand-drawn graph: each node an imperfect
   // circle in one flat colour, links thick bars in their course's colour. The
   // other variants keep true circles and thin lines.
@@ -1451,7 +1458,7 @@ function KnowledgeGraph2DImpl({
           stroke={linkStroke(mastery, gradId, incident, organic ? linkCourseFill(s) : undefined)}
           strokeOpacity={op}
           markerEnd={linkMarker(arrow, gradPrefix, incident)}
-          style={legible ? { transition: "stroke-opacity 150ms ease" } : undefined}
+          style={legible ? { transition: fadeIn ? `stroke-opacity 150ms ease, ${fadeIn}` : "stroke-opacity 150ms ease", opacity: hiddenIds?.has(s.id) || hiddenIds?.has(t.id) ? 0 : undefined } : undefined}
           strokeWidth={width}
           // A hand-drawn bar meets each node's rim square-on; its dotted
           // "related" form needs round caps to make the dots.
@@ -1490,11 +1497,7 @@ function KnowledgeGraph2DImpl({
         transform={`translate(${n.x}, ${n.y})`}
         style={
           legible
-            ? {
-                cursor: "grab",
-                opacity: legibleNodeOpacity(n, focusId, focusSet, focusCourseId),
-                transition: "opacity 150ms ease",
-              }
+            ? { cursor: "grab", opacity: hiddenIds?.has(n.id) ? 0 : legibleNodeOpacity(n, focusId, focusSet, focusCourseId), transition: fadeIn ?? "opacity 150ms ease" }
             : { cursor: "grab" }
         }
         onPointerDown={(ev) => onNodePointerDown(ev, n)}

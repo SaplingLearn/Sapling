@@ -2,14 +2,15 @@
 
 /**
  * Step 3, map: the app's own knowledge graph (components/graph/
- * KnowledgeGraph, legible and bare, in course colours, the bare graph's
- * own default, KnowledgeGraph.tsx `props.bare ? "course"`) on MA 242 as the syllabus left it: the course's hub, its seven
- * concepts and the hub's spokes, every concept unexplored, since an
- * upload's concepts start at mastery 0 and only a submitted quiz moves one
- * (lib/landing/slots/start-b/upload). Its one change: the map appears, hub
- * first, then the concepts, then the spokes (mapClasses). The foot says how
- * many concepts, and that none is explored yet (the colour is the
- * course's, so the words say it).
+ * KnowledgeGraph, legible and bare, in course colours, the bare graph's own
+ * default) on MA 242 as the syllabus left it: the course's hub linked to
+ * each of its six concepts, every concept unexplored, since an upload's
+ * concepts start at mastery 0 and only a submitted quiz moves one
+ * (lib/landing/slots/start-b/upload). Six, because the app draws a hub
+ * linked to at most six concepts: with more, one would float unlinked. Its
+ * one change: the map appears, the hub there first, then the concepts, then
+ * the spokes (mapClasses). The foot says how many concepts, and that none
+ * is explored yet (the colour is the course's, so the words say it).
  *
  * The graph is a chunk of its own, fetched when the frame first comes near;
  * the step plays once it is in and laid out, so the change is never missed.
@@ -86,7 +87,7 @@ export function MapPiece(props: PieceProps) {
           shown ? 'opacity-100' : 'opacity-0',
         )}
       >
-        <p className="h-serif m-0 text-[20px] leading-[1.2] text-text">
+        <p className="h-serif m-0 text-2xl leading-[1.2] text-text">
           {START_CONCEPT_COUNT} concepts in {START_COURSE.course_code}
         </p>
         <p className="m-0 text-sm font-medium text-text-dim">All {TIER_LABEL.unexplored.toLowerCase()}</p>

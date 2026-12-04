@@ -35,7 +35,8 @@ export const WAVE =
 /** Read as the payoff, not a sketch. The app fades a legible graph's names
  *  with its zoom (about 0.5 at the zoom a frame this size settles on, under
  *  AA): here every name is drawn whole, in the app's own label colour. Its
- *  dotted spokes are drawn at a weight the eye can follow. */
+ *  spokes (solid lines, hub to concept) are drawn at a weight the eye can
+ *  follow. */
 export const LEGIBLE =
   '[&_[data-testid=graph-node]_text]:opacity-100 [&_[data-testid=graph-edge]]:[stroke-opacity:0.55]';
 

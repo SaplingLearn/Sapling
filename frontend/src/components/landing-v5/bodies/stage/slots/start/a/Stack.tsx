@@ -23,6 +23,7 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import { SENTENCE } from '../../../../../kit';
 import { STOPS } from '@/lib/landing/slots/start-a/stops';
 import { cn } from '@/lib/cn';
+import { MAP_DAYS, useMapWeek } from './mapWeek';
 import { Mark } from './Mark';
 import { STOP_NAME, STOP_WEEK } from './parts';
 import { StopFrameCompact } from './StopFrame';
@@ -54,6 +55,7 @@ export function Stack({ active, onPick, baseId, className }: StackProps) {
   const [closed, setClosed] = useState(false);
   const remember = useStayPut(active, closed);
   const last = STOPS.length - 1;
+  const mapDay = MAP_DAYS[useMapWeek()];
   return (
     <ol className={cn('relative m-0 list-none p-0', className)}>
       {STOPS.map((s, i) => {
@@ -102,7 +104,7 @@ export function Stack({ active, onPick, baseId, className }: StackProps) {
                 <div className="flex flex-col gap-4 [transition:opacity_var(--dur)_var(--ease-out),transform_var(--dur)_var(--ease-out)] starting:translate-y-2 starting:opacity-0 motion-reduce:transition-none">
                   {/* The day the frame shows, as a dateline before the line. */}
                   <p className={cn(SENTENCE, 'm-0 text-moss-900')}>
-                    <span className={cn(STOP_WEEK, 'whitespace-nowrap')}>{s.day}</span>
+                    <span className={cn(STOP_WEEK, 'whitespace-nowrap')}>{s.key === 'map' ? mapDay : s.day}</span>
                     <span aria-hidden className="px-2 text-moss-300">·</span>
                     {s.line}
                   </p>

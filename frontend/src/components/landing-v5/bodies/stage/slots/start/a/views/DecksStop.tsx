@@ -3,8 +3,9 @@
 /**
  * Finals: MA 242's flashcards home on the Monday finals start, as the page
  * lays it out: its lead (flashcards/home Hero: "What do you want to study?"
- * and the course's three figures; no example prompts, and a little less
- * padding, so the decks fit the frame), then "Your sets" (flashcards/home DeckGrid, on lib/landing/slots/
+ * and the course's three figures; its field, its "Sort it" and its example
+ * prompts left out: they would look pressable in a picture, and the field's
+ * placeholder is the app's generic CS example), then "Your sets" (flashcards/home DeckGrid, on lib/landing/slots/
  * start-a/shelf finalsDecks): every card, then the two saved sets, the
  * final review's exam three days off. No "due" deck: the app keeps no review
  * schedule. On a phone, no lead, and the first two decks, one to a row (half a phone's width
@@ -32,7 +33,7 @@ export function DecksStop({ compact }: { compact: boolean }) {
       className={cn(
         'flex h-full flex-col',
         '[&_input[type="checkbox"]]:hidden [&_[aria-haspopup="menu"]]:hidden [&_button[aria-label^="Review"]]:invisible',
-        compact ? 'p-4 pb-8 sm:p-6 [&>ul]:grid-cols-1 [&>ul>li:nth-child(n+3)]:hidden' : 'px-[clamp(24px,_3vw,_48px)] pt-3 [&>ul]:grid-cols-3 [&>section]:py-4',
+        compact ? 'p-4 pb-8 sm:p-6 [&>ul]:grid-cols-1 [&>ul>li:nth-child(n+3)]:hidden' : 'px-[clamp(24px,_3vw,_48px)] pt-7 [&>ul]:grid-cols-3 [&>section_form]:hidden',
       )}
     >
       {!compact && (

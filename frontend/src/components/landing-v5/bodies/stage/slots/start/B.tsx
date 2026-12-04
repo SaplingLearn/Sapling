@@ -15,8 +15,9 @@
  *      seven concepts and their spokes, every concept unexplored.
  *
  * The motion is the explanation: the steps play once, in order, when their
- * frames are half in view (useSequence), under five seconds in all; Replay
- * runs them again, and so does coming back after leaving the section.
+ * frames are half in view (useSequence), about 5.6 s in all; one button
+ * skips to the end while they play (WCAG 2.2.2) and then replays them, and
+ * coming back after leaving the section replays them too.
  * Reduced motion: the three finished states, no Replay. Wide: three
  * columns on one track, the map's the widest (b/Step); narrower: a step per
  * row; phone: stacked.
@@ -55,10 +56,10 @@ const FRAMES = [
 /** Every frame's floor: its piece's finished height on a phone, and one
  *  height for the three side by side (the tallest piece's, plus room for
  *  the map). */
-const RESERVE = ['min-h-[330px]', 'min-h-[330px]', 'h-[min(420px,_108vw)] sm:h-[420px] xl:h-auto'] as const;
+const RESERVE = ['min-h-[400px] sm:min-h-[330px]', 'min-h-[400px] sm:min-h-[330px]', 'h-[min(400px,_102vw)] sm:h-[420px] xl:h-auto'] as const;
 const FRAME = 'xl:min-h-[420px] xl:flex-1';
 /** Wide: the map's column the widest. */
-const COLUMNS = 'xl:grid-cols-[minmax(0,_1fr)_minmax(0,_1fr)_minmax(0,_1.3fr)]';
+const COLUMNS = 'xl:grid-cols-[minmax(0,_0.9fr)_minmax(0,_1.2fr)_minmax(0,_1.3fr)]';
 
 /** Rewinds the run once every frame is far (the reader has left), so a
  *  reader who comes back sees it play again. */
@@ -75,7 +76,8 @@ function useRewindWhenAway(rewind: () => void) {
 }
 
 export function Variant(_props: SlotProps) {
-  const { phases, startedAt, run, see, replay, rewind, reduced } = useSequence();
+  const { phases, startedAt, run, see, replay, rewind, skip, reduced } = useSequence();
+  const playing = phases.includes('play');
   const seers = useMemo(() => STEPS.map((_, i) => () => see(i)), [see]);
   const stagers = useRewindWhenAway(rewind);
   const props = useCallback(
@@ -100,8 +102,10 @@ export function Variant(_props: SlotProps) {
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
         <p className="m-0 text-sm text-moss-700">{reduced ? 'Each step as it ends, on a sample syllabus.' : 'A sped-up replay on a sample syllabus.'}</p>
         {!reduced && (
-          <button type="button" onClick={replay} className="btn btn--ghost btn--sm -my-1 text-moss-900">
-            Replay
+          // One button, so focus stays put: it stops a run (WCAG 2.2.2), then
+          // offers it again.
+          <button type="button" onClick={playing ? skip : replay} className="btn btn--ghost btn--sm -my-1 text-moss-900">
+            {playing ? 'Skip to the end' : 'Replay'}
           </button>
         )}
       </div>

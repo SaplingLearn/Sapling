@@ -18,8 +18,8 @@ import { assessmentsForCourse, dueThisWeek, examTabs, prerequisitesOf, recentAct
 import { conceptsForCourse, examQueue, examScope, readiness, readinessBand, type Concept } from '@/components/study/studyModel';
 import { tierFor } from '@/lib/graph/nodeStyle';
 import { STAGE_GUIDE } from '@/lib/landing/bodies/stage/guide';
-import { attemptsBy, courseEdges, courseNodesOn, FINALS_MASTERY } from './history';
-import { COURSES, MA242, STOP_DAY, SYLLABUS_DATES, day } from './term';
+import { attemptsBy, courseEdges, courseNodesOn, FINALS_MASTERY, graphOn } from './history';
+import { COURSES, MA242, MAP_WEEKS, STOP_DAY, SYLLABUS_DATES } from './term';
 
 // ── syllabus in: the calendar ────────────────────────────────────────────────
 
@@ -100,8 +100,25 @@ function upNext(topics: Concept[], exam: { id: string; title: string } | null) {
 
 // ── the map fills in: the graph at the end of each of the first weeks ───────
 
-/** The map as the first three Fridays left it, the last the stop's day. */
-export const MAP_WEEKS = [day(2026, 9, 11), day(2026, 9, 18), STOP_DAY.map] as const;
+export { MAP_WEEKS } from './term';
+
+/** The map at the end of week `i` (0..2), drawn on week 3's layout: week 3's
+ *  nodes and edges throughout, each concept at its mastery then, and the
+ *  ones no lecture had added yet in `hidden` (not drawn). With `course`,
+ *  that course's part alone. */
+export function mapWeek(i: number, course?: string) {
+  const all = graphOn(STOP_DAY.map, course);
+  const then = graphOn(MAP_WEEKS[i], course);
+  const on = new Map(then.nodes.map((n) => [n.id, n]));
+  const concepts = then.nodes.filter((n) => !n.is_subject_root).length;
+  return {
+    nodes: all.nodes.map((n) => on.get(n.id) ?? n),
+    edges: all.edges,
+    hidden: new Set(all.nodes.filter((n) => !on.has(n.id)).map((n) => n.id)),
+    concepts,
+    courses: then.nodes.length - concepts,
+  };
+}
 
 // ── finals: the concepts at the end of term ──────────────────────────────────
 

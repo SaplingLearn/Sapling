@@ -11,8 +11,9 @@
  *   quizzes   a submitted quiz writes the concept's new mastery
  *             (services/quiz/submission.py `mastery_after`). The line does
  *             not say "only": the tutor may adjust mastery too;
- *   guide     a guide's sections take room by tier, the most for what the
- *             student knows least (services/study_guides/plan.py TIER_ROOM);
+ *   guide     a guide's sections take room by tier, struggling the most
+ *             (5 to learning's and unexplored's 3, mastered's 1:
+ *             services/study_guides/plan.py:16 TIER_ROOM);
  *   finals    flashcards are written from the student's own course
  *             material (routes/flashcards.py `generate`), and a saved set
  *             can be tied to an exam, whose countdown its deck shows.
@@ -34,6 +35,8 @@ export interface Stop {
 
 const week = (key: StopKey) => `Week ${weekOf(STOP_DAY[key])}`;
 const DAY = new Intl.DateTimeFormat('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
+/** A day as the stops write it, "Fri, Sep 25". */
+export const dayOf = (d: Date) => DAY.format(d);
 const stop = (key: StopKey, name: string, line: string, frame: string): Stop => ({
   key,
   week: week(key),
@@ -47,7 +50,7 @@ export const STOPS: readonly Stop[] = [
   stop('syllabus', 'Syllabi in', 'Their exams and deadlines land on one calendar.', 'Calendar'),
   stop('map', 'The map fills in', 'Each lecture you add puts its concepts on the map.', 'Knowledge graph'),
   stop('quizzes', 'Weekly quizzes', 'Each quiz you submit updates your mastery.', 'Study hub'),
-  stop('guide', 'Exam 2’s guide', 'A guide for each exam, weighted to what you know least.', 'Study guides'),
+  stop('guide', 'Exam 2’s guide', 'A guide per exam, with the most room where you struggle.', 'Study guides'),
   stop('finals', 'Finals', 'Cards for the final, written from your own lectures.', 'Flashcards'),
 ];
 

@@ -3,7 +3,7 @@
 /**
  * Step 2, read: the same row of the upload modal's list (components/
  * DocumentUploadModal), after Start upload. Its one change: the row goes
- * from "processing…" through four of the lines it really shows (the
+ * from "processing…" through three of the lines it really shows (the
  * backend stream's, lib/landing/slots/start-b/upload), to "done",
  * with the category the classifier picked, the summary and the first four
  * concepts. The footer counts the upload, then offers Done, as the modal's
@@ -16,10 +16,11 @@ import { useStepTime } from './useSequence';
 import { FileRow, Footer } from './parts';
 import { BODY_PAD, GHOST, STACK, useSeeWhenVisible, type PieceProps } from './piece';
 
-/** Each new line, the summary and the concepts arrive with a short fade,
- *  not a cut (the row re-renders them; @starting-style fades them in). */
+/** The summary and the concepts arrive with a short fade, not a cut (they
+ *  mount when the row is done; @starting-style fades them in). A progress
+ *  line simply replaces the last, as in the modal, so each is read at full
+ *  strength for its whole hold. */
 const ARRIVE = cn(
-  '[&_[aria-live]]:[transition:opacity_var(--dur-slow)_var(--ease-out)] [&_[aria-live]]:starting:opacity-0',
   '[&_.chip--accent]:[transition:opacity_var(--dur-slow)_var(--ease-out)] [&_.chip--accent]:starting:opacity-0',
   '[&_.text-text-dim]:[transition:opacity_var(--dur-slow)_var(--ease-out)] [&_.text-text-dim]:starting:opacity-0',
   'motion-reduce:[&_*]:transition-none',
@@ -37,7 +38,7 @@ export function ReadPiece(props: PieceProps) {
           <FileRow state={rowAt(Infinity)} />
         </div>
         <div className={cn('self-start', ARRIVE)}>
-          <FileRow key={row.progress ?? row.status} state={row} />
+          <FileRow key={row.status} state={row} />
         </div>
       </div>
       {/* The footer's tallest state (uploading: on a narrow frame its

@@ -2,6 +2,7 @@
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { START_CONCEPT_COUNT, START_COURSE, START_FILE, startGraph } from '@/lib/landing/slots/start-b/upload';
+import { MAX_SPOKES } from '@/lib/graph/radialLayout';
 import { EVENTS, STEPS, STEP_MS, rowAt, uploadAt } from './timeline';
 import { freshSequence, sequence, type SequenceState } from './useSequence';
 import { Variant } from '../B';
@@ -31,12 +32,12 @@ describe('how it starts (b): the steps', () => {
   it('only says lines the backend stream sends, or the modal’s own first line', () => {
     // services/documents/stream.py:65, services/document_pipeline.py:50-67,
     // DocumentUploadModal startUpload ("Starting upload…").
-    const SENT = /^(Starting upload…|Document received\. Processing\.\.\.|Classifying document\.\.\.|Classified as syllabus\.|Extracting summary, concepts and syllabus in parallel\.\.\.|Extracted 7 concept\(s\)\.|Merging concepts into the course graph\.\.\.)$/;
+    const SENT = /^(Starting upload…|Document received\. Processing\.\.\.|Classifying document\.\.\.|Classified as syllabus\.|Extracting summary, concepts and syllabus in parallel\.\.\.|Extracted 6 concept\(s\)\.|Merging concepts into the course graph\.\.\.)$/;
     for (const [line] of START_FILE.progress) expect(line).toMatch(SENT);
   });
 
-  it('plays the whole run in under five seconds (no pause control needed)', () => {
-    expect(STEP_MS.upload + STEP_MS.read + STEP_MS.map).toBeLessThan(5000);
+  it('keeps the whole run short (it can be skipped: WCAG 2.2.2)', () => {
+    expect(STEP_MS.upload + STEP_MS.read + STEP_MS.map).toBeLessThan(6000);
   });
 
   it('draws the new map as the upload leaves it: spokes only, every concept unexplored', () => {
@@ -48,7 +49,11 @@ describe('how it starts (b): the steps', () => {
     expect(concepts.every((n) => n.mastery_score === 0 && n.mastery_tier === 'unexplored')).toBe(true);
     expect(root.mastery_score).toBe(0);
     expect(new Set(concepts.map((n) => n.name))).toEqual(new Set(START_FILE.concepts));
+    // The app's graph links a hub to at most MAX_SPOKES concepts: more, and
+    // one would float unlinked.
+    expect(START_CONCEPT_COUNT).toBeLessThanOrEqual(MAX_SPOKES);
     expect(edges).toHaveLength(START_CONCEPT_COUNT);
+    expect(new Set(edges.map((e) => e.target))).toEqual(new Set(concepts.map((n) => n.id)));
     expect(edges.every((e) => e.source === root.id && e.relationship_type === 'related')).toBe(true);
     expect(nodes.every((n) => n.course_id === START_COURSE.course_id)).toBe(true);
   });
@@ -96,7 +101,7 @@ describe('how it starts (b): the order', () => {
 
   it('holds each progress line long enough to read', () => {
     const gaps = EVENTS.read.slice(1).map((t, i) => t - EVENTS.read[i]);
-    expect(Math.min(...gaps)).toBeGreaterThanOrEqual(550);
+    expect(Math.min(...gaps)).toBeGreaterThanOrEqual(1100);
   });
 
   it('shows every finished state at once under reduced motion', () => {
