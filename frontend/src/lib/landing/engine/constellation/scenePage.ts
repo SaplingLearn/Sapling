@@ -39,8 +39,8 @@ export function pageSide({ labels, palette, namesAt, toScreen, now }: PageSideOp
 
   /** How far the hubs reach now (px): each one's disc, or the act's ring
    *  round it while that is still drawn (going as the hub takes its seat,
-   *  first); the farthest, which the slides keep clear of (the shaders'
-   *  uHubReach: set before each draw). */
+   *  with its course's carry); the farthest, which the slides keep clear
+   *  of (the shaders' uHubReach: set before each draw). */
   let reach = 0;
   const hubReach = (hand: SceneHandOff | null, seats: Seats | null, pixelsPerUnit: number) => {
     reach = 0;
@@ -49,7 +49,7 @@ export function pageSide({ labels, palette, namesAt, toScreen, now }: PageSideOp
       const seat = hub?.id ? seats?.nodes.get(hub.id) : undefined;
       if (!seat) continue;
       const ring = ((hub.size * RING_SPREAD * pixelsPerUnit) / toScreen(hub, hand.ambient).depth / 2) * hand.fit.scale;
-      reach = Math.max(reach, lerp(Math.max(ring, seat.r), seat.r, slidOf(hand.flat, 0)));
+      reach = Math.max(reach, lerp(Math.max(ring, seat.r), seat.r, hand.group));
     }
     return reach;
   };
@@ -58,7 +58,7 @@ export function pageSide({ labels, palette, namesAt, toScreen, now }: PageSideOp
    *  and its slide's bow round its hub (handOff.ts bowAt, as the shaders). */
   const pose = (hand: SceneHandOff | null, seats: Seats | null, turns: readonly Turn[], pixelsPerUnit: number) => {
     const placed = new Map<number, { p: Screen; carried?: Point; bow?: Point; avoid?: Avoid; own?: Point & { r: number }; slid: number }>();
-    for (const i of NODES) placed.set(i, { p: toScreen(STARS[i], hand ? hand.ambient : 1), slid: hand ? slidOf(hand.flat, STARS[i].hub ? 0 : STARS[i].seed) : 0 });
+    for (const i of NODES) placed.set(i, { p: toScreen(STARS[i], hand ? hand.ambient : 1), slid: hand ? (STARS[i].hub ? hand.group : slidOf(hand.flat, STARS[i].seed)) : 0 });
     if (!hand) return placed;
     for (const [i, v] of placed) {
       const course = STARS[i].course;

@@ -78,6 +78,8 @@ interface Name {
 }
 
 const fixed = (v: number, d = 1) => v.toFixed(d);
+/** The farthest a name moves off its hub's disc, px. */
+const NAME_PUSH = 24;
 
 /** A name's box on screen: centre and half sizes, px. */
 interface Box {
@@ -137,17 +139,21 @@ export function nameLayer(labels: readonly (HTMLElement | null)[], named: readon
       to.y += p.bow.y;
     }
     const box = { x: to.x + (to.shift / 100 + 0.5) * n.w, y: to.y, hw: (n.w * to.scale) / 2, hh: (n.h * to.scale) / 2 };
-    // Off its hub's disc on the way (never at either end).
-    if (seat && p.avoid && n.w) {
-      const k = smoothStep(0, 0.12, hand.flat) * (1 - smoothStep(0.88, 1, hand.flat));
-      const dy = k * clearOf(box.x, box.y, box.hw, box.hh, p.avoid);
-      to.y += dy;
-      box.y += dy;
+    // Off its hub's disc on the way (never at either end), but never far
+    // from its point: what is left over it gives way (below).
+    const hub = seat && p.avoid && n.w ? p.avoid : null;
+    if (hub) {
+      const k = smoothStep(0, 0.2, hand.group) * (1 - smoothStep(0.88, 1, hand.flat));
+      const dy = k * clearOf(box.x, box.y, box.hw, box.hh, hub);
+      to.y += Math.max(-NAME_PUSH, Math.min(NAME_PUSH, dy));
+      box.y = to.y;
     }
     if (n.hub) hubBoxes.set(n.course, box);
-    // Passing over its course's code on the way, it gives way (smoothly).
+    // Passing over its course's code or disc on the way, it gives way (smoothly).
     const code = !n.hub && seat && n.w ? hubBoxes.get(n.course) : undefined;
-    const under = code ? 1 - 0.85 * smoothStep(0, 0.2, overlap(box, code)) : 1;
+    const disc = hub ? { x: hub.x, y: hub.y, hw: hub.r, hh: hub.r } : null;
+    const over = Math.max(code ? overlap(box, code) : 0, disc ? overlap(box, disc) : 0);
+    const under = 1 - 0.85 * smoothStep(0, 0.2, over);
     // Seated, as the real name draws (its own opacity), else fading.
     const seen = under * (seat ? (n.hub ? 1 : hand.lead) * lerp(1, seat.alpha ?? 1, hand.flat) : hand.names);
     write(n.el, 'opacity', fixed(p.shown * seen, 3));
