@@ -31,21 +31,25 @@
  *   0.02 → 0.18  the filler points and lines fade (the names the real graph
  *                does not draw, by 0.12); the concept names stay up
  *   0.02 → 0.20  each course carried, as one piece, to its place
- *   0.08 → 0.28  the named points onto their seats: the real sizes, rings,
- *                lines; the names onto the real ones, in the real face
- *   gate → 0.58  the rail, one block after another in reading order, once
- *                the card's edge has passed its column; by the landing, the
+ *   0.08 → 0.28  the named points onto their seats, one a little after
+ *                another, a slide that would pass over its hub bowing
+ *                round it: the real sizes (never larger), rings, lines;
+ *                the names onto the real ones, in the real face, keeping
+ *                to their points and off their hub's disc and code
+ *   ~0.1 → 0.58  the rail, one block after another in reading order, each
+ *                once the card's left edge has passed its own left edge
+ *                (the card is solid and over it); by the landing, the
  *                scope line and the graph's key, under the card's foot
  *   0.64 → 0.80  the card fades off the real graph: the same picture
  *   0.80 → 1     hold, then Map's first MAP_ZOOM_AT
  *
  * The real graph is mounted and settled well before the zone (PinnedLoop),
  * its ring's breathing held while the card is over it. Its seats are read
- * once its camera is at rest on the semester (StageGraph `data-settled`),
- * and again whenever that changes; seats that arrive while the reader is in
- * the zone are blended in over 220 ms, never snapped. While the graph is not
- * at rest the card does not fade further (coming back into the zone from
- * below it is whole until the graph is), then eases to the scroll's value.
+ * whenever its camera is at rest on the whole semester, wherever the
+ * reader is: Map's camera waits for that once before it first moves
+ * (StageGraph), so a page loaded below the stage has them before the reader
+ * comes back up. What the card does while they are not known, or the graph
+ * is not at rest on them, is handOffCard's: never two pictures at once.
  *
  * Before the zone the stage is not drawn and takes no pointer; in it, only
  * the card takes the pointer (its clip is its hit area), so the uncovered

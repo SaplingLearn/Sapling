@@ -44,14 +44,16 @@ export function RoadmapPiece() {
   );
 }
 
-/** Dashboard: today's plan and the courses card under it (the streak card
- *  above them is left out: its warm wash would outshout every other tile). */
+/** Dashboard: today's plan and the courses under it. Cropped: the streak
+ *  card above is left out (its warm wash would outshout every other tile),
+ *  and so is the courses card's foot, the all-course mastery total (the
+ *  card's third child on; the rows already say it per course). */
 export function TodayPiece() {
   const store = useThreadMastery();
   const { courses, ...props } = useMemo(() => todayProps(store), [store]);
   const rows = courses.map((entry) => <CourseProgressRow key={entry.course.course_id} entry={entry} spacing={0} />);
   return (
-    <div className='[&_[data-testid="dashboard-streak"]]:hidden'>
+    <div className='[&_[data-testid="dashboard-streak"]]:hidden [&_[data-testid="dashboard-mastery"]>:nth-child(n+3)]:hidden'>
       <TodayColumn {...props} courseRows={rows} navigate={still} openCourses={still} variant="stage" />
     </div>
   );

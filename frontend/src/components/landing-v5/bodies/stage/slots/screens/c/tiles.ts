@@ -62,7 +62,7 @@ export const TILES: readonly TileSpec[] = [
     // single column is taller than the tile, so the window starts at
     // Building On: Determinants, Eigenvalues and Diagonalization all show.
     place:
-      'relative w-[536px] max-sm:absolute max-sm:inset-x-2 max-sm:top-[-112px] max-sm:w-auto',
+      'relative w-[536px] max-sm:absolute max-sm:inset-x-2 max-sm:top-[-150px] max-sm:w-auto',
     frame: PAGE,
     inner: 'px-6 pt-2',
   },
@@ -73,7 +73,7 @@ export const TILES: readonly TileSpec[] = [
     line: 'Your last session and a quiz on a weak spot; a deadline joins once it is three days out.',
     name: 'Dashboard, today’s plan and courses',
     summary:
-      'Today’s plan, 1 of 2 done: a quiz on Eigenvalues, reviewed today and ticked, and Resume Eigenvalues in MA 242, left off 3 days ago; then the three courses and how many concepts are mastered.',
+      'Today’s plan, 1 of 2 done: a quiz on Eigenvalues, reviewed today and ticked, and Resume Eigenvalues in MA 242, left off 3 days ago; then the three courses, each with its share of concepts mastered.',
     layout: 'centre',
     place: 'relative w-[calc(100%_-_16px)] sm:w-[300px]',
     frame: BARE,
