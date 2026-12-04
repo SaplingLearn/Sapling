@@ -76,8 +76,7 @@ export function pageSide({ labels, palette, namesAt, toScreen, now }: PageSideOp
       const own = star.id ? seats?.nodes.get(star.id) : undefined;
       const hubSeat = hub?.id ? seats?.nodes.get(hub.id) : undefined;
       const from = placed.get(HUB_AT[star.course])?.carried;
-      // A hub is where its course's carry has it (no slide of its own).
-      if (own) v.own = { ...(star.hub && v.carried ? v.carried : mapPoint(own, hand.seatMap)), r: own.r };
+      if (own) v.own = { ...mapPoint(own, hand.seatMap), r: own.r };
       if (star.hub || !own || !hubSeat || !from || !v.carried) continue;
       const to = mapPoint(own, hand.seatMap), hubTo = mapPoint(hubSeat, hand.seatMap);
       const a = { x: v.carried.x - from.x, y: v.carried.y - from.y };
@@ -113,7 +112,9 @@ export function pageSide({ labels, palette, namesAt, toScreen, now }: PageSideOp
       LINKS.forEach((l, i) => {
         const a = placed.get(l.a), b = placed.get(l.b);
         if (!a?.carried || !b?.carried || !lines.drawn(i)) return;
-        out.set(i, { a: a.carried, b: b.carried, bowA: a.bow, bowB: b.bow, slidA: a.slid, slidB: b.slid, alpha: l.strength * haze((a.p.depth + b.p.depth) / 2), colors: inks[i] });
+        // A hub's end is where its disc is: the carry's (no slide of its own).
+        const slid = (at: number, v: typeof a) => (STARS[at].hub ? 0 : v.slid);
+        out.set(i, { a: a.carried, b: b.carried, bowA: a.bow, bowB: b.bow, slidA: slid(l.a, a), slidB: slid(l.b, b), alpha: l.strength * haze((a.p.depth + b.p.depth) / 2), colors: inks[i] });
       });
     }
     lines.draw(hand, out);

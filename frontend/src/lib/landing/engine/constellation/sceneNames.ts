@@ -138,6 +138,13 @@ export function nameLayer(labels: readonly (HTMLElement | null)[], named: readon
       to.x += p.bow.x;
       to.y += p.bow.y;
     }
+    // A hub has no slide of its own (its course's carry seats it): its name
+    // stays with its disc, as laid out round its seat.
+    if (n.hub && p.carried && p.own) {
+      const k = p.slid ?? hand.flat;
+      to.x += k * (p.carried.x - p.own.x);
+      to.y += k * (p.carried.y - p.own.y);
+    }
     const box = { x: to.x + (to.shift / 100 + 0.5) * n.w, y: to.y, hw: (n.w * to.scale) / 2, hh: (n.h * to.scale) / 2 };
     // Off its hub's disc on the way (never at either end), but never far
     // from its point: what is left over it gives way (below).
