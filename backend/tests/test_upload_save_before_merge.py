@@ -32,6 +32,7 @@ import io
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 
@@ -264,6 +265,118 @@ def test_stream_upload_whose_insert_is_refused_for_another_reason_merges_nothing
     env.merge.assert_not_called()
     env.syllabus.assert_not_called()
     env.spawn.assert_not_called()
+
+
+# ── an insert that commits and still raises ─────────────────────────────────
+#
+# The answer to an insert can be lost after the row is written: a read
+# timeout or a reset connection on a large sealed row. The row found under
+# the request id is then THIS attempt's own. Read as "another attempt saved
+# it first", the upload answered as a replay and ran none of its own merge,
+# syllabus save or index scheduling, and no other attempt ever would.
+
+
+def _commits_then_raises(docs: _Documents, exc: Exception):
+    real = docs.insert
+
+    def insert(row):
+        real(row)
+        raise exc
+
+    return insert
+
+
+def _persist(docs: _Documents):
+    return persistence._persist_document(
+        user_id=USER, offering_id=OFFERING, filename="notes.pdf", result=_result(),
+        request_id=REQUEST_ID, course_id="c-1", char_count=10, extracted_text="text",
+    )
+
+
+def test_an_insert_that_commits_and_then_times_out_is_this_attempts_own_save():
+    docs = _Documents()
+    lost_answer = httpx.ReadTimeout("timed out")
+    with patch.object(docs, "insert", _commits_then_raises(docs, lost_answer)), \
+         patch_documents("table", side_effect=docs), \
+         patch_documents("award_xp_safe") as award, \
+         patch.object(persistence.events_service, "log_event") as log_event:
+        doc_id, row = _persist(docs)
+
+    (saved,) = docs.live()
+    assert doc_id == saved["id"] == row["id"]
+    # Returned in the shape a clean insert returns: plaintext, no text column.
+    assert row["summary"] == "A concise overview." and "extracted_text" not in row
+    # The side effects of a saved document ran, once.
+    assert award.call_count == 1 and award.call_args.kwargs["source_id"] == doc_id
+    assert log_event.call_count == 1
+
+
+def test_an_insert_that_fails_without_writing_is_raised_as_itself():
+    docs = _Documents()
+    boom = httpx.ReadTimeout("timed out")
+    with patch.object(docs, "insert", MagicMock(side_effect=boom)), \
+         patch_documents("table", side_effect=docs), \
+         patch_documents("award_xp_safe") as award:
+        with pytest.raises(httpx.ReadTimeout) as raised:
+            _persist(docs)
+
+    assert raised.value is boom
+    award.assert_not_called()
+
+
+@pytest.mark.parametrize("refusal", [
+    _pg_error(409, "23505", "duplicate key value violates unique constraint"),
+    _pg_error(409, "23503", "violates foreign key constraint"),
+    _pg_error(400, "PGRST102", "bad request"),
+], ids=["unique", "foreign_key", "bad_request"])
+def test_a_refusal_postgrest_answered_is_not_read_back(refusal):
+    """A 4xx is the database saying no: nothing was written, so there is
+    nothing to look for and the refusal is raised with no further read."""
+    docs = _Documents()
+    reads = MagicMock(side_effect=docs.select)
+    with patch.object(docs, "insert", MagicMock(side_effect=refusal)), \
+         patch.object(docs, "select", reads), \
+         patch_documents("table", side_effect=docs), patch_documents("award_xp_safe"):
+        with pytest.raises(httpx.HTTPStatusError):
+            _persist(docs)
+
+    reads.assert_not_called()
+
+
+@pytest.mark.parametrize("upload", [_sync_post, _stream_post], ids=["sync", "stream"])
+def test_an_upload_whose_insert_answer_was_lost_still_finishes_its_own_work(upload):
+    docs = _Documents()
+    with patch.object(docs, "insert", _commits_then_raises(docs, httpx.ReadTimeout("timed out"))), \
+         _upload_env(docs) as env:
+        answer = upload()
+
+    (saved,) = docs.live()
+    assert env.order == ["insert", "merge"]
+    assert env.syllabus.call_count == 1
+    if upload is _sync_post:
+        assert answer.status_code == 200 and answer.json()["id"] == saved["id"]
+        assert env.sched.call_count == 1
+    else:
+        steps = [(t, d["step"]) for t, d in answer]
+        assert steps[-2:] == [("result", "finalize"), ("status", "done")]
+        # A fresh result, not the replay of somebody else's document.
+        assert answer[-2][1]["message"] == "Processing complete."
+        assert answer[-1][1]["data"] == {"document_id": saved["id"]}
+        assert env.spawn.call_count == 1
+
+
+def test_a_failed_insert_is_not_a_lost_race_just_because_a_row_holds_the_request():
+    """Superseded means the unique key refused this insert. Any other failure
+    is this attempt's own failure, whatever else is stored."""
+    other = {"id": "doc-other", "summary": "s"}
+    boom = httpx.ReadTimeout("timed out")
+    with patch.object(persistence, "_persist_document", side_effect=boom), \
+         patch.object(persistence, "_existing_doc_by_request_id", return_value=other) as lookup:
+        with pytest.raises(UploadNotSaved) as raised:
+            asyncio.run(_save().before_merge(_result()))
+
+    assert raised.value.__cause__ is boom
+    lookup.assert_not_called()
 
 
 # ── DocumentSave and the pipeline's step ────────────────────────────────────

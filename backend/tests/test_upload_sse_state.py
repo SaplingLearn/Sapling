@@ -161,6 +161,8 @@ class TestReplayLookup:
         lookup; the unique (user_id, request_id) index rejects the loser's
         insert. That document WAS saved — by the other attempt — so the loser
         reports it as saved instead of telling the student it was lost."""
+        from tests.test_upload_request_key import _key_conflict
+
         winner = {"id": "doc-winner", "summary": None, "concept_notes": []}
         lookups = iter([None, winner])
         a, b, c, d = _agent_patches()
@@ -170,8 +172,9 @@ class TestReplayLookup:
             patch_documents("_existing_doc_by_request_id",
                   side_effect=lambda *_: next(lookups)),
             a, b, c, d,
-            patch_documents("_persist_document",
-                  side_effect=RuntimeError("409 duplicate key value (23505)")),
+            # The refusal as db.connection raises it: only a real unique
+            # violation means another attempt holds the request.
+            patch_documents("_persist_document", side_effect=_key_conflict()),
             patch_documents("_spawn_post_roll") as spawn,
         ):
             events = _stream_upload({"X-Request-ID": "trace-race-1"})

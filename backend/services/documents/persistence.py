@@ -16,7 +16,7 @@ from datetime import datetime, timezone
 from typing import Callable
 
 from agents.document import DocumentProcessingResult
-from db.connection import table
+from db.connection import is_unique_violation, table
 from db.scope import service_scope
 from services import events_service
 from services.calendar_service import save_assignments_to_db
@@ -136,6 +136,36 @@ def _missing_column(exc: Exception) -> str | None:
     return None
 
 
+def _written_despite(exc: Exception, doc_id: str, user_id: str) -> dict | None:
+    """The row a failed insert call left behind, or None when it left none.
+
+    An insert can be written and still raise: the answer is lost to a read
+    timeout or a reset connection (the row carries the sealed text, so it is
+    the largest write the upload makes). The row is then this attempt's own
+    save, and the upload has to carry on from it: read as a failure, or as
+    another attempt's document, nothing would ever run the merge, the
+    syllabus save or the indexing for it.
+
+    A 4xx is PostgREST answering that the insert was refused, so nothing was
+    written and nothing is read. The id is minted by the caller, so a row
+    under it can only be the one this call sent. A row that is written after
+    this read (the insert still running server-side when the client gave up)
+    is not seen: the upload reports a failure and the row stays as a saved
+    document nothing finished.
+    """
+    status = getattr(getattr(exc, "response", None), "status_code", None)
+    if isinstance(status, int) and 400 <= status < 500:
+        return None
+    try:
+        rows = table("documents").select(
+            "*", filters={"id": f"eq.{doc_id}", "user_id": f"eq.{user_id}"}, limit=1)
+    except Exception:
+        return None
+    if isinstance(rows, list) and rows and isinstance(rows[0], dict) and rows[0].get("id") == doc_id:
+        return rows[0]
+    return None
+
+
 def _stored_confidence(classification) -> float | None:
     """The classifier's confidence as the row can hold it, or None.
 
@@ -194,6 +224,10 @@ def _persist_document(
     caller reads the saved row back with `_existing_doc_by_request_id` and
     answers as the replay does. The inline routes make this insert BEFORE the
     graph merge (`DocumentSave`), so the attempt that loses merges nothing.
+
+    An exception from here means this call's row is NOT in the table. A call
+    that raised after its row was written (`_written_despite`) returns as a
+    save does.
 
     The insert runs as the service role whatever `db_user_scope` says: the
     row carries what the server decided about the document (`shareability`,
@@ -267,14 +301,25 @@ def _persist_document(
             break
         except Exception as exc:
             column = _missing_column(exc)
-            if column is None or column not in row:
+            if column is not None and column in row:
+                logger.warning(
+                    "documents insert rejected %r as absent — retrying without it. "
+                    "The migration that adds it has not run in this environment.",
+                    column,
+                )
+                row.pop(column)
+                continue
+            # The call raised, but did the row go in? See `_written_despite`.
+            with service_scope():
+                written = _written_despite(exc, doc_id, user_id)
+            if written is None:
                 raise
             logger.warning(
-                "documents insert rejected %r as absent — retrying without it. "
-                "The migration that adds it has not run in this environment.",
-                column,
+                "documents insert for %s raised (%s) after the row was written; "
+                "carrying on with the saved row", doc_id, type(exc).__name__,
             )
-            row.pop(column)
+            inserted = [written]
+            break
     else:  # pragma: no cover — unreachable: each pass removes a column or raises
         raise RuntimeError("documents insert kept naming absent columns")
     full_row = dict(inserted[0] if inserted else row)
@@ -320,8 +365,9 @@ class UploadSuperseded(Exception):
 
 
 class UploadNotSaved(Exception):
-    """The documents insert failed and no other attempt holds the request:
-    nothing was saved. The insert's own error is ``__cause__``."""
+    """The documents insert failed for a reason other than the unique key
+    refusing it (or the key refused it and no saved row can be read back):
+    this attempt saved nothing. The insert's own error is ``__cause__``."""
 
 
 @dataclass
@@ -382,10 +428,14 @@ class DocumentSave:
                 extracted_text=self.extracted_text, page_count=self.page_count(),
             )
         except Exception as exc:
+            # Superseded only when the unique key refused the insert. Any
+            # other failure is this attempt's own (`_persist_document` has
+            # already checked that its row was not written), whatever else
+            # is stored under the request id.
             winner = (
                 await asyncio.to_thread(
                     _existing_doc_by_request_id, self.user_id, self.request_id)
-                if self.request_id else None
+                if self.request_id and is_unique_violation(exc) else None
             )
             if winner and winner.get("id"):
                 logger.info("Upload %r lost the request_id race; answering with %s",
