@@ -42,15 +42,17 @@ export interface Avoid {
   r: number;
 }
 
-/** How far up or down a name (its box: centre `cx`, `cy`, half sizes `hw`,
- *  `hh`) moves to clear `hub`'s disc: none where it is clear, and growing
- *  smoothly as it comes over the disc's side (never a jump). */
+/** How far aside a name (its box: centre `cx`, `cy`, half sizes `hw`,
+ *  `hh`) moves to clear `hub`'s disc, px: off the side its middle is on
+ *  (for a name hung right of its point, right), as far as it overlaps,
+ *  coming in smoothly as the name comes level with the disc (never a jump);
+ *  none where it is clear. */
 export function clearOf(cx: number, cy: number, hw: number, hh: number, hub: Avoid): number {
-  const dy = cy - hub.y;
-  const need = hub.r + hh - Math.abs(dy);
+  const right = cx >= hub.x;
+  const need = right ? hub.x + hub.r - (cx - hw) : cx + hw - (hub.x - hub.r);
   if (need <= 0) return 0;
-  const over = Math.min(1, Math.max(0, (hw + hub.r - Math.abs(cx - hub.x)) / 12));
-  return (dy < 0 ? -1 : 1) * need * over;
+  const level = Math.min(1, Math.max(0, (hub.r + hh - Math.abs(cy - hub.y)) / (hh + 8)));
+  return (right ? 1 : -1) * need * level * level * (3 - 2 * level);
 }
 
 interface Name {
@@ -114,7 +116,7 @@ export function nameLayer(labels: readonly (HTMLElement | null)[], named: readon
     if (seat && p.avoid && n.w) {
       const k = smoothStep(0, 0.12, hand.flat) * (1 - smoothStep(0.88, 1, hand.flat));
       const cx = to.x + (to.shift / 100 + 0.5) * n.w;
-      to.y += k * clearOf(cx, to.y, (n.w * to.scale) / 2, (n.h * to.scale) / 2, p.avoid);
+      to.x += k * clearOf(cx, to.y, (n.w * to.scale) / 2, (n.h * to.scale) / 2, p.avoid);
     }
     // Seated, as the real name draws (its own opacity), else fading.
     const seen = seat ? (n.hub ? 1 : hand.lead) * lerp(1, seat.alpha ?? 1, hand.flat) : hand.names;
