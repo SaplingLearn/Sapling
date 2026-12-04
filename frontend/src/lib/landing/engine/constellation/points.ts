@@ -122,6 +122,22 @@ function screenRgb(hex: string): [number, number, number] {
   return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255];
 }
 
+/** For each seated point, how far the real graph draws it from its hub
+ *  over how far the act does (`toScreen`: a star on screen). */
+export function restRatios(seats: Seats, toScreen: (s: Star) => { x: number; y: number }): number[] {
+  const out: number[] = [];
+  for (const s of STARS) {
+    const hub = HUBS[s.course];
+    const seat = s.id ? seats.nodes.get(s.id) : undefined;
+    const hubSeat = hub?.id ? seats.nodes.get(hub.id) : undefined;
+    if (s.hub || !hub || !seat || !hubSeat) continue;
+    const a = toScreen(s), h = toScreen(hub);
+    const act = Math.hypot(a.x - h.x, a.y - h.y);
+    if (act > 4) out.push(Math.hypot(seat.x - hubSeat.x, seat.y - hubSeat.y) / act);
+  }
+  return out;
+}
+
 /** Each line's end colours (0..255) as the finished map draws them (the
  *  shaders' link colour, all colour in), for the hand-off's own layer. */
 export function linkInks(palette: ConstellationPalette): [number[], number[]][] {

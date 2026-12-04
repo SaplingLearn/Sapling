@@ -10,6 +10,7 @@ import { HUBS, LINKS, STARS, linkInks, type Star } from './points';
 import type { LineNow, lineLayer } from './sceneLinks';
 import { nameLayer, type NamePlace } from './sceneNames';
 import { RING_SPREAD } from './shaders';
+import { smooth } from './sceneView';
 
 /** The stars the page side follows: the semester's own nodes (the named
  *  ones, the hubs, the ends of its lines). */
@@ -18,11 +19,6 @@ const NAMED = STARS.filter((s) => s.label);
 const NAMED_AT = NAMED.map((s) => STARS.indexOf(s));
 const HUB_AT = HUBS.map((h) => STARS.indexOf(h));
 
-const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
-const smooth = (from: number, to: number, v: number) => {
-  const t = clamp01((v - from) / (to - from));
-  return t * t * (3 - 2 * t);
-};
 const haze = (depth: number) => 1 - smooth(14, 22, depth);
 
 type Screen = { x: number; y: number; depth: number };

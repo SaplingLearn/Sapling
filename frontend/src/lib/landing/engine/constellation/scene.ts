@@ -1,43 +1,33 @@
 /*
- * The constellation: a course's concepts as points in space, for the landing
- * page's scroll act. A hundred points that start as strangers scattered
- * through the frame, gather into three courses as lines join them, take
- * their mastery colours, and then hold still to be turned by hand. It is the
- * page's earlier node scene (the same four screens, the same colours, a ring
- * round each named concept and its name beside it), redrawn in the hero's
- * own material: three.js points and hairlines, with real depth. It draws the
- * sample semester the live graph below it draws (lib/landing/sampleCourse).
+ * The constellation: the sample semester's concepts (lib/landing/sampleCourse)
+ * as three.js points and hairlines with real depth, for the landing page's
+ * scroll act. A hundred strangers scattered through the frame gather into
+ * three courses as lines join them, take their mastery colours, and hold
+ * still to be turned by hand. The page drives it with two numbers (how far
+ * the stage has entered the window, how far through the pinned scroll the
+ * reader is); the slow turn, the lean toward the pointer and the bob are
+ * ambient. Under reduced motion, or in a test build, it is one still frame.
  *
- * The page drives it with two numbers: how far the stage has entered the
- * window, and how far through the pinned scroll the reader is. A sideways
- * drag turns it. Everything else (the slow turn, the lean toward the
- * pointer, the bob) is ambient. Under reduced motion, or in a test build, it
- * is one still frame.
- *
- * A page may then hand the finished map to a frame of its own (`handOff`,
- * ./handOff): the scene's own motion stops, it draws only inside the clip
- * it is given, the whole picture is fitted as one image, each course is
- * carried as one piece to where the frame's real graph draws it, and each
- * named point, its name, its ring and its lines (./sceneNames,
- * ./sceneLinks) slide onto what the real graph draws for them (`setSeats`),
- * the filler points fading, so that the real graph can take over with no
- * change to see. While its own motion is still running the scene draws on
- * its own clock, once a frame; once it has stopped, only when the page
- * hands it a new frame.
+ * A page may hand the finished map to a frame of its own (`handOff`,
+ * ./handOff): the scene's motion stops, it draws only inside the given clip,
+ * each course is carried as one piece to where the frame's real graph draws
+ * it, and each named point, its name, ring and lines (./sceneNames,
+ * ./sceneLinks) slide onto what that graph draws (`setSeats`), so the real
+ * graph can take over with no change to see. It draws on its own clock only
+ * while its own motion runs; after that, only when handed a new frame.
  */
 import * as THREE from 'three';
 import { IS_TEST_MODE } from '@/lib/testMode';
 import { NO_FIT, boxOf, type Rect, type SceneHandOff, type Seats } from './handOff';
 import type { ConstellationPalette } from './palette';
 import { trackPointer } from './pointer';
-import { CONSTELLATION_LABELS, LINKS, STARS, isFillerLink, meshes, writeSeats, type Star } from './points';
+import { CONSTELLATION_LABELS, LINKS, STARS, isFillerLink, meshes, restRatios, writeSeats, type Star } from './points';
 import { lineLayer } from './sceneLinks';
 import { pageSide } from './scenePage';
+import { CAMERA_Z, FOV, clamp01, createRenderer, fitView, renderIn, smooth } from './sceneView';
 
 export { CONSTELLATION_LABELS };
 
-const FOV = 38;
-const CAMERA_Z = 12.5;
 const REDUCED_MOTION_QUERY = '(prefers-reduced-motion: reduce)';
 
 export interface Constellation {
@@ -54,21 +44,11 @@ export interface Constellation {
    *  hubs), container px, as the act's finished map draws them, its own
    *  motion stopped. */
   restBox(): Rect | null;
+  /** How much larger the real graph draws a course than the finished map
+   *  does (the median of each seated point's distance from its hub, real
+   *  over the act's); null without seats. */
+  restSpread(): number | null;
   dispose(): void;
-}
-
-const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
-const smooth = (from: number, to: number, v: number) => {
-  const t = clamp01((v - from) / (to - from));
-  return t * t * (3 - 2 * t);
-};
-
-function createRenderer(): THREE.WebGLRenderer | null {
-  try {
-    return new THREE.WebGLRenderer({ antialias: true, alpha: true });
-  } catch {
-    return null;
-  }
 }
 
 export interface ConstellationOptions {
@@ -82,7 +62,6 @@ export interface ConstellationOptions {
   namesAt?: readonly [number, number];
 }
 
-
 /**
  * Mounts the constellation into `container` (which it fills). `labels` are
  * the page's own elements for CONSTELLATION_LABELS, in that order: the scene
@@ -94,12 +73,8 @@ export function mountConstellation(
   { palette = 'landing', colourAt = [0.46, 0.7], namesAt = [0.6, 0.74] }: ConstellationOptions = {},
 ): Constellation {
   const renderer = createRenderer();
-  if (!renderer) return { set() {}, handOff() {}, setSeats() {}, restBox: () => null, dispose() {} };
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-  renderer.setClearColor(0x000000, 0);
+  if (!renderer) return { set() {}, handOff() {}, setSeats() {}, restBox: () => null, restSpread: () => null, dispose() {} };
   const canvas = renderer.domElement;
-  canvas.style.display = 'block';
-  canvas.style.position = 'relative';
   container.appendChild(canvas);
 
   const scene = new THREE.Scene();
@@ -162,20 +137,19 @@ export function mountConstellation(
     now: () => ({ hand, seats, through, lines, pixelsPerUnit }),
   });
 
-  const render = (clip: Rect | undefined) => {
-    if (!clip) {
-      renderer.render(scene, camera);
-      return;
-    }
-    // Only inside the clip (its corners and the names: the page's clip-path).
-    renderer.setScissorTest(false);
-    renderer.clear();
-    renderer.setScissorTest(true);
-    renderer.setScissor(clip.left, height - clip.top - clip.height, clip.width, clip.height);
-    renderer.autoClear = false;
-    renderer.render(scene, camera);
-    renderer.autoClear = true;
-    renderer.setScissorTest(false);
+  /** `read` with the finished map's own pose: the scroll's turn, none of
+   *  its own. */
+  const atRest = <T,>(read: () => T): T => {
+    const saved = [turn.rotation.x, turn.rotation.y];
+    const wasThrough = through;
+    through = 1;
+    aim(0);
+    const out = read();
+    through = wasThrough;
+    turn.rotation.x = saved[0];
+    turn.rotation.y = saved[1];
+    rig.updateMatrixWorld(true);
+    return out;
   };
 
   const draw = () => {
@@ -192,25 +166,15 @@ export function mountConstellation(
     shared.uFlat.value = hand ? hand.flat : 0;
     shared.uFiller.value = hand ? hand.fillers : 1;
     aim(hand ? hand.ambient : 1);
-    render(hand?.clip);
+    renderIn(renderer, scene, camera, hand?.clip, height);
     page.draw();
   };
 
   const fit = () => {
     width = container.clientWidth || 1;
     height = container.clientHeight || 1;
-    renderer.setSize(width, height);
+    pixelsPerUnit = fitView(renderer, camera, rig, width, height);
     lines?.resize(width, height, renderer.getPixelRatio());
-    const aspect = width / height;
-    camera.aspect = aspect;
-    camera.updateProjectionMatrix();
-    const upright = aspect < 0.95;
-    rig.rotation.z = upright ? Math.PI / 2 : 0;
-    rig.scale.setScalar(upright ? 0.44 : Math.min(1, Math.max(0.62, aspect / 1.7)));
-    // The picture stands in the upper part of the frame: the captions have
-    // the foot of it.
-    rig.position.y = upright ? 1.2 : 0.75;
-    pixelsPerUnit = (height / (2 * Math.tan((FOV * Math.PI) / 360))) * rig.scale.x;
     starMat.uniforms.uPixels.value = pixelsPerUnit * renderer.getPixelRatio();
     starMat.uniforms.uDpr.value = renderer.getPixelRatio();
     shared.uView.value.set(width, height);
@@ -307,17 +271,13 @@ export function mountConstellation(
     restBox() {
       if (rest) return rest;
       const seated = STARS.filter((s) => (seats ? s.id && seats.nodes.has(s.id) : s.id));
-      // The finished map's own pose: the scroll's turn, none of its own.
-      const saved = [turn.rotation.x, turn.rotation.y];
-      const wasThrough = through;
-      through = 1;
-      aim(0);
-      rest = boxOf(seated.map((s) => toScreen(s)));
-      through = wasThrough;
-      turn.rotation.x = saved[0];
-      turn.rotation.y = saved[1];
-      rig.updateMatrixWorld(true);
+      rest = boxOf(atRest(() => seated.map((s) => toScreen(s))));
       return rest;
+    },
+    restSpread() {
+      if (!seats) return null;
+      const ratios = atRest(() => restRatios(seats as Seats, toScreen));
+      return ratios.length ? ratios.sort((a, b) => a - b)[ratios.length >> 1] : null;
     },
     dispose() {
       cancelAnimationFrame(raf);

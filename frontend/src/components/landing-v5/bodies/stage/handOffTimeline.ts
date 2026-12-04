@@ -57,7 +57,7 @@ export function handOffAt(h: number) {
     lead: 1 - smooth(0.1, 0.18, h) + smooth(0.48, 0.58, h),
     group: smooth(GROUP[0], GROUP[1], h),
     flat: smooth(SEAT[0], SEAT[1], h),
-    face: smooth(0.22, 0.42, h),
+    face: smooth(0.26, 0.34, h),
     lines: smooth(0, 0.04, h),
     paper: smooth(0.2, 0.9, e),
     act: 1 - smooth(CROSS[0], CROSS[1], h),
@@ -104,13 +104,18 @@ export function insetOf(clip: Rect, view: { width: number; height: number }, rad
 }
 
 /** The picture's fit `e` of the way: its map (`act`, the box of the points
- *  the real graph seats) scaled, uniformly, into the box of their seats
- *  (`seats`; without them, the frame's middle), and centred on it. Every
- *  edge of the map's box moves linearly, so it stays inside the clip. */
-export function fitAt(act: Rect | null, seats: Rect | null, frame: Rect, e: number): Fit {
+ *  the real graph seats) scaled, uniformly, and centred on the box of their
+ *  seats (`seats`; without them, the frame's middle). The scale is the one
+ *  that fits the map in the seats' box, or, when the courses will be
+ *  carried apart to their own places (`spread`: how much larger the real
+ *  graph draws a course than the act does), as near that as it can be
+ *  without growing the map (so a course never shrinks on the way only to
+ *  grow again). Every edge of the map's box moves linearly. */
+export function fitAt(act: Rect | null, seats: Rect | null, frame: Rect, e: number, spread?: number | null): Fit {
   if (!act || act.width <= 0 || act.height <= 0) return { scale: 1, x: 0, y: 0 };
   const to = seats ?? { left: frame.left + frame.width * 0.1, top: frame.top + frame.height * 0.1, width: frame.width * 0.8, height: frame.height * 0.8 };
-  const s = Math.min(to.width / act.width, to.height / act.height);
+  const boxed = Math.min(to.width / act.width, to.height / act.height);
+  const s = seats && spread ? Math.min(1, Math.max(boxed, spread)) : boxed;
   const x = to.left + (to.width - act.width * s) / 2 - act.left * s;
   const y = to.top + (to.height - act.height * s) / 2 - act.top * s;
   return { scale: lerp(1, s, e), x: x * e, y: y * e };

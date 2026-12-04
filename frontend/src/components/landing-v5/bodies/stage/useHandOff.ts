@@ -114,7 +114,7 @@ function useFrameHandOff(sectionRef: RefObject<HTMLElement | null>, parts: HandO
     // What the card lands on, and whether it must be read again.
     let stale = true;
     let seats: Seats | null = null;
-    let actBox: Rect | null = null, seatBox: Rect | null = null;
+    let actBox: Rect | null = null, seatBox: Rect | null = null, spread: number | null = null;
     let arrive: { at: number; act: Rect | null } | null = null;
     // The card held while the graph is not at rest, and since when it is again.
     let held: number | null = null, readyAt: number | null = null;
@@ -151,6 +151,7 @@ function useFrameHandOff(sectionRef: RefObject<HTMLElement | null>, parts: HandO
           seats = next;
           actBox = port.scene.restBox();
           seatBox = boxOf([...next.nodes.values()]);
+          spread = port.scene.restSpread();
         }
       }
       return Boolean(seats);
@@ -204,7 +205,7 @@ function useFrameHandOff(sectionRef: RefObject<HTMLElement | null>, parts: HandO
       const scene = port.scene;
       if (!scene) return;
       const blend = arrive ? smooth(0, ARRIVE_MS, now - arrive.at) : 1;
-      let fit = fitAt(actBox ?? scene.restBox(), seats ? seatBox : null, land, b.e);
+      let fit = fitAt(actBox ?? scene.restBox(), seats ? seatBox : null, land, b.e, spread);
       if (arrive && blend < 1) fit = mixFit(fitAt(arrive.act, null, land, b.e), fit, blend);
       else arrive = null;
       const { ambient, fillers, names, lead, face, lines } = b;
