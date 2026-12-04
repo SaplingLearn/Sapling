@@ -42,16 +42,65 @@ function GoArrow() {
   );
 }
 
+const SHRINK = "M4 14h6v6M20 10h-6V4M14 10l7-7M3 21l7-7";
+const GROW = "M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7";
+/** A compressed panel: one line where the panel was. */
+const MINI = cn(PANEL, "flex items-center gap-1.5 rounded-xl py-1 pl-3.5 pr-1");
+
+/** The compress / open button in a panel's corner, as in the design. */
+function SizeButton({ mini, name, onClick }: { mini: boolean; name: string; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      aria-label={`${mini ? "Open" : "Compress"} ${name}`}
+      title={mini ? "Open" : "Compress"}
+      onClick={onClick}
+      className="grid size-6.5 shrink-0 place-items-center rounded-sm text-text-muted hover:bg-bg-subtle hover:text-text"
+    >
+      <PathIcon d={mini ? GROW : SHRINK} className="size-3.5" />
+    </button>
+  );
+}
+
 export function LensPanel({ gm }: { gm: GraphModeState }) {
+  const [mini, setMini] = React.useState(false);
   const next = gm.exams[0];
   const rows: { key: Lens; name: string; sub: string }[] = [
     { key: "ready", name: "Ready now", sub: gm.ready.length ? `${[...gm.model.concepts.values()].filter((c) => c.ready).length} with nothing in the way` : "Nothing is waiting on you" },
     { key: "exam", name: "By exam day", sub: next ? `${gm.courseName(next.courseId)} ${next.title} · ${examDateLabel(next.due)}` : "No exams on your calendar" },
     { key: "bridges", name: "Bridges", sub: gm.bridges.length ? `${gm.bridges.length} idea${gm.bridges.length > 1 ? "s" : ""} you know from another course` : "None found yet" },
   ];
+  if (mini) {
+    return (
+      <div role="group" aria-label="Lenses, compressed" className={cn(MINI, "left-5 top-5")}>
+        <h2 className="mr-1 text-xs font-semibold uppercase tracking-wide text-text-muted">Lens</h2>
+        {rows.map((l) => (
+          <button
+            key={l.key}
+            type="button"
+            aria-label={l.name}
+            title={l.name}
+            aria-pressed={gm.lens === l.key}
+            onClick={() => gm.setLens(l.key)}
+            className={cn(
+              "grid size-7 place-items-center rounded-md text-sap-700 hover:bg-bg-subtle",
+              gm.lens === l.key && "bg-sap-50 ring-1 ring-sap-200",
+            )}
+          >
+            <PathIcon d={LENS_ICON[l.key]} />
+          </button>
+        ))}
+        <SizeButton mini name="Lenses" onClick={() => setMini(false)} />
+      </div>
+    );
+  }
   return (
     <section aria-label="Lenses" className={cn(PANEL, "left-5 top-5 w-64 p-2")}>
-      <h2 className="px-1.5 pb-1 text-xs font-semibold uppercase tracking-wide text-text-muted">Lenses</h2>
+      <div className="flex items-center pb-1 pl-1.5">
+        <h2 className="text-xs font-semibold uppercase tracking-wide text-text-muted">Lenses</h2>
+        <span className="ml-auto" />
+        <SizeButton mini={false} name="Lenses" onClick={() => setMini(true)} />
+      </div>
       {rows.map((l) => (
         <button
           key={l.key}
@@ -167,14 +216,38 @@ function BridgeRows({ gm, onFocus }: { gm: GraphModeState; onFocus: (id: string)
 
 const LENS_TITLE: Record<Lens, string> = { ready: "Ready now", exam: "By exam day", bridges: "Bridges" };
 
+/** The line beside the open lens's title: how much it found. */
+function lensMeta(gm: GraphModeState): string {
+  if (gm.lens === "ready") {
+    const all = [...gm.model.concepts.values()].filter((c) => c.ready).length;
+    return all ? `top ${gm.ready.length} of ${all}` : "";
+  }
+  if (gm.lens === "exam") return gm.exam ? (gm.exam.days === 0 ? "today" : `in ${gm.exam.days} day${gm.exam.days === 1 ? "" : "s"}`) : "";
+  return "same idea, two courses";
+}
+
 export function LensDetail({ gm, onFocus }: { gm: GraphModeState; onFocus: (id: string) => void }) {
+  const [mini, setMini] = React.useState(false);
   if (!gm.lens) return null;
+  const title = LENS_TITLE[gm.lens];
+  const meta = lensMeta(gm);
+  if (mini) {
+    return (
+      <div role="group" aria-label={`${title}, compressed`} className={cn(MINI, "right-5 top-5")}>
+        <h2 className="text-xs font-semibold uppercase tracking-wide text-text-muted">{title}</h2>
+        {meta && <span className="whitespace-nowrap text-sm text-text-muted">{meta}</span>}
+        <SizeButton mini name={title} onClick={() => setMini(false)} />
+      </div>
+    );
+  }
   return (
-    <section aria-label={LENS_TITLE[gm.lens]} className={cn(PANEL, "right-5 top-5 w-76 p-2")}>
-      <div className="flex items-center px-1.5 pb-1.5">
-        <h2 className="text-base font-semibold text-text">{LENS_TITLE[gm.lens]}</h2>
-        <button type="button" aria-label="Close lens" onClick={() => gm.setLens(null)} className="ml-auto rounded-sm p-1 text-text-muted hover:bg-bg-subtle">
-          <Icon name="close" size={14} />
+    <section aria-label={title} className={cn(PANEL, "right-5 top-5 w-76 p-2")}>
+      <div className="flex items-center gap-1.5 pb-1.5 pl-1.5">
+        <h2 className="text-xs font-semibold uppercase tracking-wide text-text-muted">{title}</h2>
+        <span className="ml-auto whitespace-nowrap text-xs text-text-muted">{meta}</span>
+        <SizeButton mini={false} name={title} onClick={() => setMini(true)} />
+        <button type="button" aria-label="Close lens" title="Close" onClick={() => gm.setLens(null)} className="grid size-6.5 shrink-0 place-items-center rounded-sm text-text-muted hover:bg-bg-subtle hover:text-text">
+          <Icon name="close" size={13} />
         </button>
       </div>
       {gm.lens === "ready" && <ReadyRows gm={gm} onFocus={onFocus} />}

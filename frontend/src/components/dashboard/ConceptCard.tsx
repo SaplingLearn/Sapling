@@ -10,8 +10,8 @@
  * the Study page's, with Graph Mode's tile beside it (`lib/graphMode/facts`),
  * so a concept reads the same on the home graph, in Graph Mode and on Study. Clicking the node opens the SAME card: its head stays put
  * (the card is aligned to the node's top) and the rest grows down out of it,
- * the actions first: Learn this (left out while Tutor is hidden), Quick
- * quiz, then any tools the host adds (Graph Mode's map tools), its recent quizzes and
+ * the actions first: Learn this and Quick quiz (each left out while its
+ * page is hidden, hide_tutor / hide_quiz), then any tools the host adds (Graph Mode's map tools), its recent quizzes and
  * sessions, then Add concept (a course's card adds to that course; a
  * concept's adds a related one, linked to it) and Delete. Escape (after
  * leaving a half-typed concept), the close button or a press outside closes
@@ -96,8 +96,10 @@ export function ConceptCard({
     userId, selected: open ? node : null, setSelected: (n) => { if (!n) onClose(); }, reload,
     source: "dashboard", returnPath, history,
   });
-  // With Tutor hidden, /learn only bounces to the dashboard.
+  // With Tutor or Quiz hidden, /learn or /quiz only bounces to the
+  // dashboard, so the button is left out (as the Study hub leaves Quiz out).
   const canLearn = useFlag("hide_tutor") !== "on";
+  const canQuiz = useFlag("hide_quiz") !== "on";
   const courseId = node.course_id || (node.is_subject_root ? node.id.replace(/^subject_root__/, "") : null);
   const add = useAddConcept({ userId, courseId, selected: node.is_subject_root ? null : node, reload });
   const content = React.useRef<HTMLDivElement>(null);
@@ -169,20 +171,24 @@ export function ConceptCard({
                 open ? "opacity-100 motion-safe:[transition-delay:60ms]" : "opacity-0",
               )}
             >
-              <div className="flex gap-2">
-                {canLearn && (
-                  <button type="button" className="btn btn--sm btn--primary flex-1 justify-center" onClick={() => actions.onLearn(node)}>
-                    <Icon name="brain" size={13} /> Learn this
-                  </button>
-                )}
-                <button
-                  type="button"
-                  className={cn("btn btn--sm flex-1 justify-center", !canLearn && "btn--primary")}
-                  onClick={() => actions.onQuiz(node)}
-                >
-                  <Icon name="bolt" size={13} /> Quick quiz
-                </button>
-              </div>
+              {(canLearn || canQuiz) && (
+                <div className="flex gap-2">
+                  {canLearn && (
+                    <button type="button" className="btn btn--sm btn--primary flex-1 justify-center" onClick={() => actions.onLearn(node)}>
+                      <Icon name="brain" size={13} /> Learn this
+                    </button>
+                  )}
+                  {canQuiz && (
+                    <button
+                      type="button"
+                      className={cn("btn btn--sm flex-1 justify-center", !canLearn && "btn--primary")}
+                      onClick={() => actions.onQuiz(node)}
+                    >
+                      <Icon name="bolt" size={13} /> Quick quiz
+                    </button>
+                  )}
+                </div>
+              )}
               {tools}
               <CardHistory actions={actions} root={!!node.is_subject_root} />
               <CardFooter add={add} actions={actions} root={!!node.is_subject_root} canAdd={!!courseId} />

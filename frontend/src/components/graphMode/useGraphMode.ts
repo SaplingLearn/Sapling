@@ -30,7 +30,10 @@ function readyRows(m: GraphModel): Concept[] {
   return [...m.concepts.values()].filter((c) => c.ready).sort((a, b) => b.down - a.down || b.p - a.p).slice(0, 3);
 }
 
-function useLensData(model: GraphModel, data: GraphModeData, lens: Lens | null, examId: string | null) {
+/** `lit`: the student picked the lens. Graph Mode opens on Ready now (its
+ *  panels are up, as in the design) without fading the map; picking a lens
+ *  lights what it found. */
+function useLensData(model: GraphModel, data: GraphModeData, lens: Lens | null, examId: string | null, lit: boolean) {
   const exams = React.useMemo(() => examsFrom(data.assignments, data.courses), [data]);
   const bridges = React.useMemo(() => findBridges(model), [model]);
   const ready = React.useMemo(() => readyRows(model), [model]);
@@ -38,16 +41,17 @@ function useLensData(model: GraphModel, data: GraphModeData, lens: Lens | null, 
   const slips: ExamRow[] = React.useMemo(() => (exam ? examSlips(model, exam) : []), [model, exam]);
   const examRisk = React.useMemo(() => {
     const out = new Set<string>();
-    if (lens !== "exam" || !exam) return out;
+    if (!lit || lens !== "exam" || !exam) return out;
     for (const c of model.concepts.values()) if (c.courseId === exam.courseId && atRisk(c, exam.days)) out.add(c.id);
     return out;
-  }, [model, lens, exam]);
+  }, [model, lit, lens, exam]);
   const lensFocus = React.useMemo<Set<string> | null>(() => {
+    if (!lit) return null;
     if (lens === "ready") return new Set([...model.concepts.values()].filter((c) => c.ready).map((c) => c.id));
     if (lens === "exam") return examRisk;
     if (lens === "bridges") return new Set(bridges.flatMap((b) => [b.strong.id, b.weak.id]));
     return null;
-  }, [lens, model, examRisk, bridges]);
+  }, [lit, lens, model, examRisk, bridges]);
   return { exams, exam, slips, bridges, ready, examRisk, lensFocus };
 }
 
@@ -59,7 +63,8 @@ export function useGraphMode(data: GraphModeData) {
     [data.courses, model],
   );
 
-  const [lens, setLensState] = React.useState<Lens | null>(null);
+  const [lens, setLensState] = React.useState<Lens | null>("ready");
+  const [lensLit, setLensLit] = React.useState(false);
   const [examId, setExamId] = React.useState<string | null>(null);
   const [tool, setTool] = React.useState<Tool>(NONE);
   const [pretend, setPretend] = React.useState<ReadonlySet<string> | null>(null);
@@ -68,7 +73,7 @@ export function useGraphMode(data: GraphModeData) {
   const [bridgeHover, setBridgeHover] = React.useState<Bridge | null>(null);
   const [message, setMessage] = React.useState<ClovMessage>(() => welcome(model));
 
-  const lensData = useLensData(model, data, lens, examId);
+  const lensData = useLensData(model, data, lens, examId, lensLit);
   const stages = React.useMemo(() => {
     const out = new Map<string, Stage>();
     for (const c of model.concepts.values()) out.set(c.id, stageOf(c, lensData.examRisk.has(c.id)));
@@ -158,6 +163,7 @@ export function useGraphMode(data: GraphModeData) {
 
   const setLens = React.useCallback((next: Lens | null) => {
     setLensState((cur) => (cur === next ? null : next));
+    setLensLit(true);
     // A lens answers for the whole map: drop a key filter that would hide it.
     setTool((t) => (t.kind === "key" ? NONE : t));
   }, []);

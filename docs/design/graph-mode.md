@@ -67,8 +67,9 @@ Misconceptions currently exist only as class-level aggregates for quiz prompts
 | Key: pick a status to light up every concept wearing it, and Clov lists them | `GraphModePanels.tsx` `KeyPanel` | — |
 | Hover neighbourhood: Needed first in warn, Unlocks in info | Canvas | Prerequisite and builds_on edges |
 | **Concept card** on hover (peek) and click (open): the home graph's card plus the map tools | `GraphModeCard` in `GraphModeScreen.tsx`, `CardMapTools` | `lib/graphMode/facts.ts` |
+| **Lens panels** (top left: Lenses; top right: what the open lens found, with "top 3 of N" / "in N days" / "same idea, two courses"). Graph Mode opens on Ready now with both panels up and the map unfaded; picking a lens lights what it found. Each panel compresses to one line and opens again | `LensPanel`, `LensDetail`, `SizeButton` | — |
 | **Lens: Ready now.** The top 3 unblocked concepts, ranked by how much they unlock | `LensDetail` | `model.ready` |
-| **Lens: By exam day.** Pick an exam to see the 3 concepts that slip most before it (now → then bar, hatched loss) | `ExamRows` | Calendar `/api/calendar/upcoming`, read with the backend's `is_exam_strict` rule; forecast in `forecast.ts` |
+| **Lens: By exam day.** Pick an exam to see the 3 concepts that slip most before it (now → then bar, hatched loss) | `ExamRows` | Calendar `/api/calendar/all` (`/upcoming` stops at 20 items), read with the backend's `is_exam_strict` rule; forecast in `forecast.ts` |
 | **Lens: Bridges.** The same idea in two courses, strong side to weak side; hover draws the arc | `BridgeRows`, `BridgeArc` | Name match across courses (`bridges.ts`) |
 | **Trace** ("What's under this?"): the weakest prerequisite chain down | `paths.ts::traceChain` | — |
 | **Route** ("Route here"): numbered stops in build order, rough minutes, a road on the map | `paths.ts::routeTo`, route card | — |
@@ -92,7 +93,7 @@ Misconceptions currently exist only as class-level aggregates for quiz prompts
     `daysSinceStudied`. Quick Reviews uses them with unchanged behaviour.
   - `lib/data.ts` `apiToGraphNode` now carries `week_delta`.
   - `ConceptCard.tsx` takes `facts`, `returnPath` and `tools`, and hides
-    Learn this under `hide_tutor`. `DashboardStage.tsx` and `ConceptGraph.tsx`
+    Learn this under `hide_tutor` and Quick quiz under `hide_quiz`. `DashboardStage.tsx` and `ConceptGraph.tsx`
     pass `facts`.
   - `lib/quiz/exits.ts` labels a return to `/dashboard/graph` "Graph Mode".
 
@@ -109,8 +110,9 @@ It keeps the staging card's layout and adds the new design's status:
    everywhere. Fading, Growing and Ready come from the rules in the table above.
    Hovering the line shows the one-sentence reason.
 3. **Needed first N · Unlocks N**, only the sides that are non-zero.
-4. **Open only:** Learn this (primary) and Quick quiz. Learn this is left out
-   while Tutor is hidden (`hide_tutor`), and Quick quiz becomes the primary.
+4. **Open only:** Learn this (primary) and Quick quiz. Each is left out while
+   its page is hidden (`hide_tutor`, `hide_quiz`), as the Study hub leaves
+   Quiz out; with Learn this gone, Quick quiz becomes the primary.
 5. **Graph Mode only:** "On the map": Route here, What's under this?, What if
    I master this?, each shown only when it has an answer. Choosing one closes
    the card so the map shows it, and Clov explains.
@@ -151,6 +153,20 @@ surface that draws concepts with cards.
 The home card's status changed in one visible way: "Unexplored" now reads
 **Not Started** (or **Ready** when its prerequisites are mastered), and a
 studied concept can read **Fading** or **Growing**, the same as Study.
+
+## Connections checked
+
+| Connection | Status |
+|---|---|
+| `/dashboard/graph` behind sign-in and onboarding | Covered by the middleware's `/dashboard` prefix (`SHELL_PREFIXES`), which also makes flags load there |
+| Graph Mode button on the dashboard | Only with `graph_mode` on; the route sends everyone else to `/dashboard` |
+| Graph, courses | `/api/graph`, `/api/courses`: no `hide_*` gate |
+| Calendar for By exam day | `GET /api/calendar/all/{id}` stays callable under `hide_calendar` (`NAV_FEATURE_API` exempts it); a failure only empties that lens |
+| Card history | `GET /api/quiz/attempts` is exempt under `hide_quiz`; `/api/learn/sessions` is not gated on the API |
+| Card add / delete | `/api/graph` node add/delete; the map re-reads without losing the view |
+| Learn this, Clov's Start/Review chips | `learnHrefForNode`; left out under `hide_tutor` |
+| Quick quiz | `buildQuizHref` with `return=/dashboard/graph?node=…`; left out under `hide_quiz`; the quiz's back button reads "Graph Mode" and lands with the card open |
+| Flag | `graph_mode` in `REGISTRY`, kill switch shared in `.railway/railway.ts` |
 
 ## Caveats
 

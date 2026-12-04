@@ -134,6 +134,49 @@ describe("GraphModeScreen", () => {
     expect(href.searchParams.get("return")).toBe("/dashboard/graph?node=b");
   });
 
+  it("leaves Quick quiz off the card when Quiz is hidden", async () => {
+    flags = { graph_mode: "on", hide_quiz: "on" };
+    render(<GraphModeScreen />);
+    fireEvent.click(await screen.findByRole("button", { name: "Loops, 50%" }));
+    expect(within(card()).queryByRole("button", { name: /Quick quiz/ })).toBeNull();
+    expect(within(card()).getByRole("button", { name: /Learn this/ })).toBeTruthy();
+  });
+
+  it("comes back from a quiz with that concept's card open (?node=)", async () => {
+    window.history.replaceState(null, "", "/dashboard/graph?node=b");
+    try {
+      render(<GraphModeScreen />);
+      await waitFor(() => expect(card().getAttribute("data-card-state")).toBe("open"));
+      expect(within(card()).getByRole("heading", { name: "Loops" })).toBeTruthy();
+    } finally {
+      window.history.replaceState(null, "", "/");
+    }
+  });
+
+  it("opens with both top panels up, on Ready now, without fading the map", async () => {
+    render(<GraphModeScreen />);
+    await screen.findByRole("button", { name: "Loops, 50%" });
+    const ready = screen.getByRole("region", { name: "Ready now" });
+    expect(ready.textContent).toMatch(/top 1 of 1/);
+    expect(ready.textContent).toMatch(/Loops/);
+    // Nothing is faded until a lens is picked.
+    for (const g of document.querySelectorAll("[data-gm-node]")) expect(g.getAttribute("opacity")).toBe("1");
+  });
+
+  it("compresses each top panel to one line and opens it again", async () => {
+    render(<GraphModeScreen />);
+    await screen.findByRole("button", { name: "Loops, 50%" });
+    fireEvent.click(screen.getByRole("button", { name: "Compress Lenses" }));
+    const lenses = screen.getByRole("group", { name: "Lenses, compressed" });
+    // The lenses still work from the compressed bar.
+    fireEvent.click(within(lenses).getByRole("button", { name: "Bridges" }));
+    expect(screen.getByRole("region", { name: "Bridges" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Compress Bridges" }));
+    expect(screen.getByRole("group", { name: "Bridges, compressed" }).textContent).toMatch(/same idea, two courses/);
+    fireEvent.click(screen.getByRole("button", { name: "Open Lenses" }));
+    expect(screen.getByRole("region", { name: "Lenses" })).toBeTruthy();
+  });
+
   it("finds an upcoming exam anywhere on the calendar, never a past one", async () => {
     render(<GraphModeScreen />);
     await screen.findByRole("button", { name: "Loops, 50%" });
