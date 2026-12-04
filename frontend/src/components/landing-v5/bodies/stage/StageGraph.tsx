@@ -12,7 +12,9 @@
  *   semester       every course, as the act leaves the map; `zoomed` eases
  *                  the camera onto MA 242 (the app's zoom-to-course, as the
  *                  dashboard key asks for it, a step closer: CAMERA_CLOSER)
- *                  and the other courses leave the picture.
+ *                  and the other courses leave the picture; never before
+ *                  the picture has been at rest on the whole semester once
+ *                  (the act's hand-off reads its seats there).
  *   course         MA 242 alone, framed to fill the lane (a phone's Map,
  *                  labels never under 12 px).
  *   neighbourhood  Eigenvalues, its neighbours and one concept further out
@@ -177,8 +179,13 @@ export function StageGraph({ view, mastery, zoomed = false, foot, shown = true, 
   const colours = useColours(atMap);
   const drawn = Boolean(loaded && size);
   const [settled, settleKey] = useSettled(lane, instant);
-  const zoom = useCamera(view === 'semester' && zoomed, drawn, instant, settled);
+  // The camera first comes to rest on the whole semester, once, wherever
+  // the page is (a reload below the stage): the act's hand-off reads its
+  // seats there, so they are known before the reader comes back up.
+  const [primed, setPrimed] = useState(false);
+  const zoom = useCamera(view === 'semester' && zoomed && primed, drawn, instant, settled);
   const course = zoom?.courseId ?? null;
+  if (!primed && settled && course === null) setPrimed(true);
   settleKey(`${drawn}|${size?.w}x${size?.h}|${zoom?.seq ?? 0}|${colours.mode}|${mastery}`);
   const phone = Boolean(size && size.w < PHONE);
   const storeMastery = useThreadMastery();

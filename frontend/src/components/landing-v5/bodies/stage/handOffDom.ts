@@ -23,31 +23,40 @@ export function styleWriter() {
 }
 export type Write = ReturnType<typeof styleWriter>;
 
-/** The right edge of what `el` draws: its words, else its box. */
-function rightOf(el: HTMLElement): number {
-  const range = document.createRange();
-  range.selectNodeContents(el);
-  const words = range.getBoundingClientRect();
-  return words.width ? words.right : el.getBoundingClientRect().right;
+/** How far the view holding `el` in `frame` stands from its place (a
+ *  layer not shown is moved 8 px down, ready to rise: pinnedParts Layer). */
+function layerShift(frame: HTMLElement, el: Element): number {
+  let layer: Element | null = el;
+  while (layer && layer.parentElement !== frame) layer = layer.parentElement;
+  return layer ? layer.getBoundingClientRect().top - frame.getBoundingClientRect().top : 0;
+}
+
+/** What to take off a viewport y inside `frame`'s view holding `el` to have
+ *  it in the pinned window's px, its view in place (`screen`: the stage's
+ *  pinned screen, wherever the page is). */
+export function pinnedDy(screen: HTMLElement, frame: HTMLElement, el: Element): number {
+  return screen.getBoundingClientRect().top + layerShift(frame, el);
 }
 
 /** What the card uncovers, measured (pinned window px; `dy`: how far the
  *  stage's screen is from its pinned place): the rail's blocks in reading
  *  order (`data-reveal` is each one's rank: label, heading, chip, steps,
- *  step lines; the page's order within a rank) and the column's right edge;
- *  the scope line; the semester graph's key (`data-reveal-foot`, under its
+ *  step lines; the page's order within a rank) and each one's left edge
+ *  (its gate, railGates, is set once the card's landing is known); the
+ *  scope line; the semester graph's key (`data-reveal-foot`, under its
  *  lane): its top, where the card lands, and its words' top. */
 export function measureReveal(screen: HTMLElement, frame: HTMLElement, dy: number) {
   const found = [...screen.querySelectorAll<HTMLElement>('[data-reveal]')];
   const rank = (el: HTMLElement) => Number(el.dataset.reveal) || 9;
   const blocks = found.map((el, i) => ({ el, i })).sort((a, b) => rank(a.el) - rank(b.el) || a.i - b.i).map(({ el }) => el);
-  const right = Math.max(0, ...blocks.map(rightOf));
+  const lefts = blocks.map((el) => el.getBoundingClientRect().left);
   const scopeEl = screen.querySelector<HTMLElement>('[data-reveal-scope]');
   const scope = scopeEl ? { el: scopeEl, top: scopeEl.getBoundingClientRect().top - dy } : null;
   const footEl = laneOf(frame).lane?.parentElement?.querySelector<HTMLElement>('[data-reveal-foot]');
   const words = footEl?.firstElementChild ?? footEl;
-  const foot = footEl && words ? { el: footEl, top: footEl.getBoundingClientRect().top - dy, words: words.getBoundingClientRect().top - dy } : null;
-  return { blocks, right, gate: 1, scope, foot };
+  const fdy = footEl ? dy + layerShift(frame, footEl) : dy;
+  const foot = footEl && words ? { el: footEl, top: footEl.getBoundingClientRect().top - fdy, words: words.getBoundingClientRect().top - fdy } : null;
+  return { blocks, lefts, gates: [] as number[], scope, foot };
 }
 export type Reveal = ReturnType<typeof measureReveal>;
 
@@ -58,10 +67,10 @@ const fade = (set: Write, el: HTMLElement, shown: number, rise = false) => {
 
 /** What the card uncovers at this moment of the move (`h`, `e`, the card
  *  `clip`), or (null) as the page draws it: the rail's blocks in sequence,
- *  each rising 8 px, once the card's edge has passed the column; the scope
+ *  each rising 8 px, once the card's edge has passed it; the scope
  *  line and the graph's key once the card's foot is above them. */
 export function writeReveal(set: Write, reveal: Reveal, at: { h: number; e: number; clip: Rect } | null) {
-  reveal.blocks.forEach((el, i) => fade(set, el, at ? railShown(at.h, reveal.gate, i) : 1, true));
+  reveal.blocks.forEach((el, i) => fade(set, el, at ? railShown(at.h, reveal.gates[i] ?? 0) : 1, true));
   const bottom = at ? at.clip.top + at.clip.height : 0;
   if (reveal.scope) fade(set, reveal.scope.el, at ? scopeShown(at.e, bottom, reveal.scope.top) : 1);
   if (reveal.foot) fade(set, reveal.foot.el, at ? footShown(at.h, bottom, reveal.foot.words) : 1);

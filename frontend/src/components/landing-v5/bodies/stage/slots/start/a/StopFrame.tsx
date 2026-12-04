@@ -84,7 +84,7 @@ export function StopFrame({ active, cut = false }: { active: StopKey; cut?: bool
       summary={stopSummary(active, store)}
       role="illustrative"
       touch="scroll-through"
-      reserve="h-[clamp(408px,_49svh,_448px)]"
+      reserve="h-[clamp(448px,_52svh,_472px)]"
       className="bg-bg-panel"
       testid="landing-term-frame"
     >

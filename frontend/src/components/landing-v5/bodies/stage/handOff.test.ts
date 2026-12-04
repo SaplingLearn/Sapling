@@ -11,7 +11,8 @@ import { describe, expect, it } from 'vitest';
 import { carried, mapPoint, nameAt } from '@/lib/landing/engine/constellation/handOff';
 import { FRAME_RUNWAY } from '../../kit/Constellation';
 import { FRAME_QUERY, FRAME_ZONE, HANDOFF_BEATS, beatShown } from '../../kit/constellationBeats';
-import { CARD_GONE, CROSS, GROUP, LEFT, MOVE, SEAT, clipAt, fitAt, handOffAt, insetOf, landingBox, mapRect, railGate, railShown, scopeShown, seatMapAt, stackedShownAt } from './handOffTimeline';
+import { RELEASE_MS, RISE_MS, UNSEATED, cardClock } from './handOffCard';
+import { CARD_GONE, CROSS, GROUP, LEFT, MOVE, RAIL_CLEAR, RAIL_STEP, SEAT, clipAt, edgePasses, fitAt, handOffAt, insetOf, landingBox, mapRect, railGates, railShown, scopeShown, seatMapAt, stackedShownAt } from './handOffTimeline';
 import { PIN_PULL_UP, ZONE_TRACK } from './pinnedParts';
 import { TRACK_HEIGHT } from './steps';
 import { PIN_QUERY } from './usePinnedLoop';
@@ -159,20 +160,55 @@ describe('the frame hand-off', () => {
     expect(nameAt({ x: 200, y: 300 }, 20, fit, 0.5, { x: 700, y: 500, size: 20 }, 1.25)).toEqual({ x: 455, y: 400, shift: -25, scale: 1.125 });
   });
 
-  it('uncovers the rail as one sequence in reading order, once the card has left its column', () => {
-    // The column ends at 520; the card lands at 566.
-    const gate = railGate(520, 566);
-    expect(handOffAt(gate).left * 566).toBeGreaterThanOrEqual(528);
-    expect(handOffAt(gate - 0.004).left * 566).toBeLessThan(528);
-    expect(gate).toBeLessThan(0.3);
-    for (let i = 0; i < 11; i++) {
-      expect(railShown(gate - 0.001, gate, i)).toBe(0);
-      if (i) for (const h of samples()) expect(railShown(h, gate, i)).toBeLessThanOrEqual(railShown(h, gate, i - 1));
+  it('uncovers the rail as one sequence in reading order, each block once the card has passed its left edge', () => {
+    // Eleven blocks hung from the column's left edge (100), one indented; the card lands at 566.
+    const lefts = [100, 100, 100, 100, 140, 100, 100, 100, 100, 100, 100];
+    const gates = railGates(lefts, 566);
+    expect(handOffAt(gates[0]).left * 566).toBeGreaterThanOrEqual(100 + RAIL_CLEAR);
+    expect(handOffAt(gates[0] - 0.004).left * 566).toBeLessThan(100 + RAIL_CLEAR);
+    // Long before the card has left the column (no empty column).
+    expect(gates[0]).toBeLessThan(0.14);
+    for (let i = 0; i < lefts.length; i++) {
+      expect(railShown(gates[i] - 0.001, gates[i])).toBe(0);
+      if (i) expect(gates[i] - gates[i - 1]).toBeGreaterThanOrEqual(RAIL_STEP - 1e-9);
+      expect(handOffAt(gates[i]).left * 566).toBeGreaterThanOrEqual(lefts[i] + RAIL_CLEAR);
       // Every block is in by the landing.
-      expect(railShown(MOVE[1], gate, i)).toBe(1);
+      expect(railShown(MOVE[1], gates[i])).toBe(1);
     }
-    // A column that reaches the frame waits for the left edge's end.
-    expect(railGate(600, 566)).toBe(LEFT[1]);
+    // A block the card never passes waits for the left edge's end.
+    expect(edgePasses(600, 566)).toBe(LEFT[1]);
+  });
+
+  it('re-enters from below with no seats: the card is not drawn, the real graph shows', () => {
+    const card = cardClock();
+    card.reset(0);
+    for (const h of [0.99, 0.92, 0.8, 0.7, CROSS[0], UNSEATED[1]]) {
+      expect(card.at({ act: handOffAt(h).act, h, seats: false, ready: false, whole: true, now: 0 })).toBe(0);
+    }
+    // Before the landing it is the stand-in card, whole.
+    expect(card.at({ act: 1, h: 0.3, seats: false, ready: false, whole: true, now: 0 })).toBe(1);
+  });
+
+  it('re-enters from below with seats: the card rises to whole over the graph’s move, then eases back', () => {
+    const card = cardClock();
+    card.reset(0);
+    const at = (now: number, ready: boolean, h = 0.92) => card.at({ act: handOffAt(h).act, h, seats: true, ready, whole: !ready, now });
+    // Never in one frame.
+    expect(at(0, false)).toBe(0);
+    expect(at(16, false)).toBeLessThan(0.15);
+    expect(at(RISE_MS / 2, false)).toBeCloseTo(0.5, 1);
+    expect(at(RISE_MS, false)).toBe(1);
+    expect(card.busy(RISE_MS + 1)).toBe(false);
+    // At rest: back to the scroll's value, eased.
+    expect(at(500, true)).toBe(1);
+    expect(card.busy(510)).toBe(true);
+    expect(at(500 + RELEASE_MS / 2, true)).toBeCloseTo(0.5, 1);
+    expect(at(500 + RELEASE_MS, true)).toBe(0);
+    expect(card.busy(500 + RELEASE_MS + 1)).toBe(false);
+    // Mid-zone, a graph not at rest only stops the card fading further.
+    card.reset(1);
+    expect(card.at({ act: 0.6, h: 0.7, seats: true, ready: true, whole: false, now: 0 })).toBe(0.6);
+    expect(card.at({ act: 0.3, h: 0.75, seats: true, ready: false, whole: false, now: 10 })).toBe(0.6);
   });
 
   it('shows the scope line only near the end, and never under the moving card', () => {

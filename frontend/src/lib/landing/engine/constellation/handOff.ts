@@ -135,15 +135,46 @@ export function carried(p: Point, fit: Fit, hub: Point | null, hubSeat: Point | 
   return { x: lerp(hx, hubSeat.x, group) + dx * Math.cos(a) - dy * Math.sin(a), y: lerp(hy, hubSeat.y, group) + dx * Math.sin(a) + dy * Math.cos(a) };
 }
 
+const ease = (t: number) => t * t * (3 - 2 * t);
+
+/** How far past its hub's disc a point sliding by it keeps (px): room
+ *  for a name hung beside or under the point. */
+export const HUB_CLEAR = 18;
+
+/** The sideways step that keeps a point sliding from `a` to `b` (each from
+ *  its course's hub, as the hub stands at that end of the slide) at least
+ *  `clear` px from the hub, `f` of the way: a bow out from the hub that
+ *  peaks where the straight slide comes closest (a point whose straight
+ *  slide passes over its hub goes round it, below and right, the side its
+ *  name hangs on); none where the straight slide keeps clear. The shaders
+ *  do the same (shaders.ts `bow`). */
+export function bowAt(a: Point, b: Point, clear: number, f: number): Point {
+  const dx = b.x - a.x, dy = b.y - a.y;
+  const len = Math.hypot(dx, dy);
+  if (len < 1 || f <= 0 || f >= 1) return { x: 0, y: 0 };
+  const t = Math.min(0.8, Math.max(0.2, -(a.x * dx + a.y * dy) / (len * len)));
+  const cx = a.x + dx * t, cy = a.y + dy * t;
+  const d = Math.hypot(cx, cy);
+  if (d >= clear) return { x: 0, y: 0 };
+  let nx = -dy / len, ny = dx / len;
+  if (d > 2) [nx, ny] = [cx / d, cy / d];
+  else if (nx + ny < 0) [nx, ny] = [-nx, -ny];
+  const k = ((clear - d) / (4 * t * (1 - t))) * 4 * f * (1 - f);
+  return { x: nx * k, y: ny * k };
+}
+
 /** Where one name stands: beside its point (its left edge `reach` past
  *  the point, `at` the point carried), going onto the real graph's name
- *  (centred on it), its scale going to the real name's (`scale`). `x`, `y`
- *  px; the name is then shifted by `shift` of its own width and half its
- *  height. */
+ *  (centred on it), its scale going to the real name's (`scale`). It drops
+ *  first, beside its point, then slides in under it, so it never crosses
+ *  its own point. `x`, `y` px; the name is then shifted by `shift` of its
+ *  own width and half its height. */
 export function nameAt(at: Point, reach: number, fit: Fit, flat: number, seat: Seat['label'] | undefined, scale: number) {
   const x = at.x + reach * fit.scale;
   if (!seat) return { x, y: at.y, shift: 0, scale: 1 };
-  return { x: lerp(x, seat.x, flat), y: lerp(at.y, seat.y, flat), shift: -50 * flat, scale: lerp(1, scale, flat) };
+  const down = ease(Math.min(1, flat / 0.6));
+  const across = ease(Math.max(0, (flat - 0.3) / 0.7));
+  return { x: lerp(x, seat.x, across), y: lerp(at.y, seat.y, down), shift: -50 * across, scale: lerp(1, scale, flat) };
 }
 
 /** The bounding box of `points`, or null when there are none. */

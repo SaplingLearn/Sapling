@@ -7,7 +7,7 @@
  * hands over to the visitor for good; the picker is a tab list whose tabs
  * show their page and its caption.
  */
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, describe, expect, it } from 'vitest';
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import { NAV_SECTIONS } from '@/lib/navFeatures';
 import { START_INDEX, TOUR_PAGES, TOUR_SECTIONS } from '@/lib/landing/slots/screens-a/pages';
@@ -17,6 +17,9 @@ import { TourWindow } from './TourWindow';
 import { useTour } from './useTour';
 
 afterEach(cleanup);
+// The window fetches pages ahead of showing them: let every page's chunk
+// finish loading before the test environment goes.
+afterAll(() => Promise.all(Object.values(LOADERS).map((load) => load())).then(() => undefined));
 
 const NAV_ORDER = NAV_SECTIONS.flatMap((s) => s.items.map((i) => i.href));
 

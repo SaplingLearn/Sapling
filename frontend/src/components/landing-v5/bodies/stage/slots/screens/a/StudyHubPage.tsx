@@ -54,6 +54,10 @@ const RECORDS: StudyRecords = {
  *  tile's "…" menu. */
 const NO_DEAD_ENDS = '[&_[role="tablist"]+button[aria-label^="Add"]]:hidden [&_[data-tile-actions]]:hidden';
 
+/** Under 360 px the header's three tool buttons run past the screen's edge
+ *  (the hub's own phone layout is for 375 px up): there they are not drawn. */
+const SMALLEST = 'max-[359px]:[&_header_nav]:hidden';
+
 /** The landing page's link colour (.landing-dc a) outranks the Up Next
  *  block's own: its second action is white on the block, as in the app. */
 const APP_LINKS = '[&_[data-testid="focus-card"]_nav>a+a]:text-accent-fg';
@@ -79,7 +83,7 @@ export function StudyHubPage({ onReady }: { onReady: () => void }) {
   const cid = HUB_COURSE.course_id;
   const { focus } = view;
   return (
-    <div inert aria-hidden className={cn(s.shell, 'pointer-events-none h-full overflow-hidden bg-bg', NO_DEAD_ENDS, APP_LINKS)}>
+    <div inert aria-hidden className={cn(s.shell, 'pointer-events-none h-full overflow-hidden bg-bg', NO_DEAD_ENDS, APP_LINKS, SMALLEST)}>
       <div className={cn(s.hub, 'text-text font-sans text-md leading-[1.45]')}>
         <HubHeader courses={[...COURSES]} courseId={cid} onPickCourse={still} upcomingIn={upcomingIn} isMobile={isMobile} quizShown onTool={still} />
         <ExamTabs

@@ -8,14 +8,24 @@
  * student meets them, each one real component on the sample semester
  * (lib/landing/slots/start-a), the stage's own MA 242 and its Exam 2:
  *
- *   Week 1   Syllabus in        the calendar, every date from three syllabi
+ *   Week 1   Syllabi in         the calendar's Semester view, eight weeks of
+ *                               dates from three syllabi, Exam 2's week
+ *                               already marked the busiest
  *   Week 3   The map fills in   the knowledge graph after three weeks
  *   Week 5   Weekly quizzes     the Study hub: readiness for Exam 2, the
  *                               quizzes that moved it
  *   Week 6   Exam 2’s guide     the guides home, the stage's guide first
  *   Week 15  Finals             the flashcard decks, the final in 3 days
  *
- * Words: one label, one statement, five names, a line for the picked stop.
+ * The stops before the stage's week show only mastery earned by a submitted
+ * quiz (lib/landing/slots/start-a/history, which ends exactly where the
+ * stage's map starts); the guide follows the visitor's own quiz. None of
+ * these crops appears elsewhere on the page: the 'more' slot shows the
+ * calendar's month, a flipped card and the guide's reader; the loop the
+ * whole graph, the tutor and the quiz.
+ *
+ * Words: one label, one statement, five names, a line and its day for the
+ * picked stop.
  * The first stop is how it starts (the syllabus upload), picked at first;
  * nothing plays by itself. Wide, the stops are a tablist on the rule
  * (./a/Rule); narrow, a list down a standing rule, the picked one open in

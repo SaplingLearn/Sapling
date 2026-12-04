@@ -84,18 +84,28 @@ export const landingBox = (frame: Rect, foot?: number, border = 1): Rect => ({
   height: (foot ?? frame.top + frame.height - border) - frame.top - border,
 });
 
-/** The rail's blocks come in as one sequence, in reading order (`i`: a
- *  block's place in it), from `gate`, the moment the card's left edge has
- *  passed the rail's column; each over RAIL_SPAN, RAIL_STEP after the last. */
+/** The rail's blocks come in as one sequence, in reading order, each over
+ *  RAIL_SPAN once the card's left edge has passed its own left edge by
+ *  RAIL_CLEAR px (the card is solid and over the rail, so a block may come
+ *  in while its end is still under the card), and never sooner than
+ *  RAIL_STEP after the block before it. */
 export const RAIL_STEP = 0.022;
 export const RAIL_SPAN = 0.08;
-export const railShown = (h: number, gate: number, i: number) => smooth(gate + i * RAIL_STEP, gate + i * RAIL_STEP + RAIL_SPAN, h);
+export const RAIL_CLEAR = 40;
+export const railShown = (h: number, gate: number) => smooth(gate, gate + RAIL_SPAN, h);
 
 /** The first `h` at which the card's left edge (landing at `landLeft`) is
- *  `clear` px past `right`, the rail column's right edge (else LEFT's end). */
-export function railGate(right: number, landLeft: number, clear = 8): number {
-  for (let h = LEFT[0]; h < LEFT[1]; h += 0.002) if (smooth(LEFT[0], LEFT[1], h) * landLeft >= right + clear) return h;
+ *  at `x` or past it (else LEFT's end). */
+export function edgePasses(x: number, landLeft: number): number {
+  for (let h = LEFT[0]; h < LEFT[1]; h += 0.002) if (smooth(LEFT[0], LEFT[1], h) * landLeft >= x) return h;
   return LEFT[1];
+}
+
+/** Each block's gate (`lefts`: their left edges, in reading order). */
+export function railGates(lefts: readonly number[], landLeft: number): number[] {
+  const gates: number[] = [];
+  lefts.forEach((left, i) => gates.push(Math.max(edgePasses(left + RAIL_CLEAR, landLeft), i ? gates[i - 1] + RAIL_STEP : 0)));
+  return gates;
 }
 
 /** What stands under the card's foot (the scope line, the graph's key):

@@ -59,9 +59,11 @@
  */
 import { useLayoutEffect, type RefObject } from 'react';
 import { NO_FIT, boxOf, lerp, type Fit, type Rect, type SceneHandOff, type Seats } from '@/lib/landing/engine/constellation/handOff';
+import type { Constellation as Scene } from '@/lib/landing/engine/constellation/scene';
 import type { ActPort } from '../../kit/constellationParts';
-import { holdGraphMotion, laneOf, measureReveal, onKeyboardFocus, styleWriter, writeReveal, type Reveal } from './handOffDom';
-import { clipAt, fitAt, footed, handOffAt, insetOf, landingBox, mapRect, railGate, seatMapAt, smooth } from './handOffTimeline';
+import { cardClock } from './handOffCard';
+import { holdGraphMotion, laneOf, measureReveal, onKeyboardFocus, pinnedDy, styleWriter, writeReveal, type Reveal } from './handOffDom';
+import { clipAt, fitAt, footed, handOffAt, insetOf, landingBox, mapRect, railGates, seatMapAt, smooth, type HandOffBeat } from './handOffTimeline';
 import { readSeats } from './readSeats';
 import { useStackedFade } from './useStackedFade';
 
@@ -75,9 +77,8 @@ export interface HandOffParts {
   frame: RefObject<HTMLElement | null>;
 }
 
-/** Seats arriving mid-zone blend in over this; a held card eases back over that. */
+/** Seats arriving while the card shows the stand-in fit blend in over this. */
 const ARRIVE_MS = 220;
-const RELEASE_MS = 250;
 
 const mixFit = (a: Fit, b: Fit, t: number): Fit => ({ scale: lerp(a.scale, b.scale, t), x: lerp(a.x, b.x, t), y: lerp(a.y, b.y, t) });
 
@@ -99,21 +100,27 @@ function useFrameHandOff(sectionRef: RefObject<HTMLElement | null>, parts: HandO
     let box: Rect = { left: 0, top: 0, width: 1, height: 1 };
     let onFrame = box, land = box;
     let radius = 0;
-    let reveal: Reveal = { blocks: [], right: 0, gate: 1, scope: null, foot: null };
-    // What the card lands on, and whether it must be read again.
+    let reveal: Reveal = { blocks: [], lefts: [], gates: [], scope: null, foot: null };
+    // What the real graph draws (read whenever it comes to rest on the
+    // semester, wherever the reader is), the scene those seats were given
+    // to, and the scene last drawn without them (on the stand-in fit).
     let stale = true;
     let seats: Seats | null = null;
-    let actBox: Rect | null = null, seatBox: Rect | null = null, spread: number | null = null;
+    let gave: { scene: Scene; seats: Seats } | null = null;
+    let unseated: Scene | null = null;
+    let seatBox: Rect | null = null, spread: number | null = null;
     let arrive: { at: number; act: Rect | null } | null = null;
-    // The card held while the graph is not at rest, and since when it is again.
-    let held: number | null = null, readyAt: number | null = null;
+    const card = cardClock();
+    let shown = 1;
+    // Back in the zone from below, the graph not yet at rest.
+    let reentered = false;
     let handing: 'before' | 'in' | 'after' = 'before';
 
     const measure = () => {
-      const port = parts.act.current;
       const top = screen.getBoundingClientRect().top;
       zoneStart = track.getBoundingClientRect().top + window.scrollY;
       zoneLen = Math.max(1, section.getBoundingClientRect().top + window.scrollY - zoneStart);
+      const port = parts.act.current;
       view = { width: port?.screen.clientWidth || window.innerWidth, height: port?.screen.clientHeight || window.innerHeight };
       const fr = frame.getBoundingClientRect();
       box = { left: fr.left, top: fr.top - top, width: fr.width, height: fr.height };
@@ -121,48 +128,37 @@ function useFrameHandOff(sectionRef: RefObject<HTMLElement | null>, parts: HandO
       reveal = measureReveal(screen, frame, top);
       onFrame = landingBox(box);
       land = landingBox(box, reveal.foot?.top);
-      reveal.gate = railGate(reveal.right, onFrame.left);
+      reveal.gates = railGates(reveal.lefts, onFrame.left);
       stale = true;
-      actBox = null;
+      spread = null;
       queue();
     };
 
-    /** Reads what the graph draws when it is at rest and has changed (reads,
-     *  before any write); says whether the card may fade off it. */
-    const seat = (port: ActPort, h: number, now: number): boolean => {
+    /** Reads what the graph draws, once it is at rest on the semester and
+     *  has changed (reads, before any write); says whether it is at rest. */
+    const readLane = (): boolean => {
       const { lane, settled } = laneOf(frame);
-      if (!settled || !lane || !port.scene) return false;
+      if (!settled || !lane) return false;
       if (stale) {
         holdGraphMotion(lane, true);
-        const next = readSeats(lane, screen.getBoundingClientRect().top);
+        const next = readSeats(lane, pinnedDy(screen, frame, lane));
         stale = false;
-        if (next) {
-          const before = seats ? null : actBox ?? port.scene.restBox();
-          port.scene.setSeats(next);
-          if (before && h > 0 && h < 1) arrive = { at: now, act: before };
-          seats = next;
-          actBox = port.scene.restBox();
-          seatBox = boxOf([...next.nodes.values()]);
-          spread = port.scene.restSpread();
-        }
+        if (next) seats = next;
       }
-      return Boolean(seats);
+      return true;
     };
 
-    /** The card's opacity: the scroll's, but never fading further while the
-     *  graph is not at rest, and easing back to the scroll's once it is. */
-    const cardAt = (act: number, ready: boolean, now: number) => {
-      if (!ready) {
-        held = Math.max(act, held ?? act);
-        readyAt = null;
-        return held;
-      }
-      if (held === null) return act;
-      readyAt ??= now;
-      const k = smooth(0, RELEASE_MS, now - readyAt);
-      const card = Math.max(act, held * (1 - k));
-      if (k >= 1) held = null;
-      return card;
+    /** Gives the scene the seats it has not had; if it was showing the
+     *  stand-in fit, the picture blends from it onto them. */
+    const give = (scene: Scene | null, h: number, now: number) => {
+      if (!scene || !seats || (gave?.scene === scene && gave.seats === seats)) return;
+      const from = unseated === scene ? scene.restBox() : null;
+      scene.setSeats(seats);
+      gave = { scene, seats };
+      unseated = null;
+      seatBox = boxOf([...seats.nodes.values()]);
+      spread = null;
+      if (from && shown > 0 && h > 0 && h < 1 && handOffAt(h).e < 0.98) arrive = { at: now, act: from };
     };
 
     const resetAct = (port: ActPort | null, hide: boolean) => {
@@ -177,36 +173,43 @@ function useFrameHandOff(sectionRef: RefObject<HTMLElement | null>, parts: HandO
       set(port?.foot, 'opacity', '');
     };
 
+    /** The scene in the card at this moment of the move. */
+    const drawScene = (scene: Scene, b: HandOffBeat, over: Rect, clip: Rect, now: number) => {
+      const seated = gave?.scene === scene;
+      unseated = seated ? null : scene;
+      const blend = arrive ? smooth(0, ARRIVE_MS, now - arrive.at) : 1;
+      // The real graph's picture at the card's size, now; the act's map
+      // fitted onto it as the courses are carried there.
+      const seatMap = seatMapAt(over, onFrame);
+      const onto = seated && seatBox ? mapRect(seatBox, seatMap) : null;
+      if (seated) spread ??= scene.restSpread();
+      let fit = fitAt(scene.restBox(), onto, onFrame, b.group, seated && spread ? spread * seatMap.scale : null);
+      if (arrive && blend < 1) fit = mixFit(fitAt(arrive.act, null, onFrame, b.group), fit, blend);
+      else arrive = null;
+      const { ambient, fillers, names, lead, face, lines } = b;
+      scene.handOff({ ambient, clip, fit, seatMap, group: b.group * blend, flat: b.flat * blend, fillers, names, lead, face, lines, drawn: shown > 0 });
+    };
+
     /** Inside the zone: the card at `h`, the scene in it, the rail round it. */
     const writeIn = (h: number, port: ActPort, ready: boolean, now: number) => {
       const b = handOffAt(h);
       // The card over the whole frame, then its foot rising to the key's top.
       const over = clipAt(view, onFrame, b.e, b.left, 1);
       const clip = footed(over, land.top + land.height, b.foot);
-      const card = cardAt(b.act, ready, now);
+      const scene = port.scene;
+      shown = card.at({ act: b.act, h, seats: Boolean(scene && gave?.scene === scene), ready, whole: reentered, now });
       // Over the stage; only the card takes the pointer (its clip is its
       // hit area): round it, the stage's rail is live.
       set(port.section, 'zIndex', '2');
       set(port.section, 'pointerEvents', 'none');
-      set(port.screen, 'pointerEvents', 'auto');
+      set(port.screen, 'pointerEvents', shown > 0 ? 'auto' : 'none');
       set(port.screen, 'clipPath', b.e > 0 || b.left > 0 ? insetOf(clip, view, radius * b.e) : '');
       set(port.screen, 'backgroundColor', `color-mix(in oklab, var(--bg-panel) ${(b.paper * 100).toFixed(1)}%, var(--ld-page))`);
-      set(port.screen, 'opacity', card >= 1 ? '' : card.toFixed(3));
+      set(port.screen, 'opacity', shown >= 1 ? '' : shown.toFixed(3));
       set(port.ticks, 'opacity', b.parts.toFixed(3));
       set(port.foot, 'opacity', b.parts.toFixed(3));
       writeReveal(set, reveal, { h, e: b.e, clip });
-      const scene = port.scene;
-      if (!scene) return;
-      const blend = arrive ? smooth(0, ARRIVE_MS, now - arrive.at) : 1;
-      // The real graph's picture at the card's size, now; the act's map
-      // fitted onto it as the courses are carried there.
-      const seatMap = seatMapAt(over, onFrame);
-      const onto = seats && seatBox ? mapRect(seatBox, seatMap) : null;
-      let fit = fitAt(actBox ?? scene.restBox(), onto, onFrame, b.group, spread && spread * seatMap.scale);
-      if (arrive && blend < 1) fit = mixFit(fitAt(arrive.act, null, onFrame, b.group), fit, blend);
-      else arrive = null;
-      const { ambient, fillers, names, lead, face, lines } = b;
-      scene.handOff({ ambient, clip, fit, seatMap, group: b.group * blend, flat: b.flat * blend, fillers, names, lead, face, lines, drawn: card > 0 });
+      if (scene) drawScene(scene, b, over, clip, now);
     };
 
     const write = (h: number, port: ActPort | null, ready: boolean, now: number) => {
@@ -216,14 +219,17 @@ function useFrameHandOff(sectionRef: RefObject<HTMLElement | null>, parts: HandO
       set(section, 'opacity', state === 'before' ? '0' : '');
       set(section, 'pointerEvents', state === 'before' ? 'none' : '');
       holdGraphMotion(laneOf(frame).lane, state !== 'after');
-      // Back into the zone from below: the card whole until the graph is
-      // at rest on the semester again.
-      if (state === 'in' && handing === 'after' && !ready) held = 1;
+      // Back into the zone from below: the card rises to whole until the
+      // graph is at rest on the semester again (handOffCard).
+      if (state === 'in' && handing === 'after' && !ready) reentered = true;
+      if (state !== 'in' || ready) reentered = false;
       if (state === 'in' && port) writeIn(h, port, ready, now);
       else {
         resetAct(port, state === 'after');
         writeReveal(set, reveal, null);
-        held = null;
+        shown = state === 'after' ? 0 : 1;
+        card.reset(shown);
+        arrive = null;
       }
       if (state !== 'in' && state !== handing) port?.scene?.handOff(state === 'after' ? gone(land) : null);
       handing = state;
@@ -234,10 +240,11 @@ function useFrameHandOff(sectionRef: RefObject<HTMLElement | null>, parts: HandO
       const now = performance.now();
       const h = (window.scrollY - zoneStart) / zoneLen;
       const port = parts.act.current;
-      const ready = port ? seat(port, h, now) : false;
+      const ready = readLane() && Boolean(seats);
+      give(port?.scene ?? null, h, now);
       write(h, port, ready, now);
-      // Still blending in seats, or easing a held card back: next frame too.
-      if (h > 0 && h < 1 && (arrive || held !== null)) queue();
+      // Still blending in seats, or the card on its own clock: next frame too.
+      if (h > 0 && h < 1 && (arrive || card.busy(now))) queue();
     };
     function queue() {
       if (!raf) raf = requestAnimationFrame(tick);

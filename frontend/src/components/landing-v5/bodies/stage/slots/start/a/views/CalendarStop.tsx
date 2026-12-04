@@ -25,7 +25,7 @@ export function CalendarStop({ compact }: { compact: boolean }) {
     );
   }
   return (
-    <div className="flex h-full flex-col justify-center-safe p-[clamp(20px,_2.4vw,_36px)]">
+    <div className="flex h-full flex-col justify-center-safe px-[clamp(20px,_2.4vw,_36px)] py-[clamp(16px,_2vw,_28px)]">
       <SemesterView {...SEMESTER} onOpen={still} />
     </div>
   );
