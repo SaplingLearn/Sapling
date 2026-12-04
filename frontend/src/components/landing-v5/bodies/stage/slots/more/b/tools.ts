@@ -93,7 +93,7 @@ export const TOOLS: readonly Tool[] = [
     line: 'Your guide for Exam 2 gives more room to what you know less.',
     frame: 'Study guide',
     summary:
-      'A study guide for MA 242’s Exam 2, three days away: its space bar gives Eigenvalues the most room, it opens with three takeaways, and its outline and progress sit beside it.',
+      'The top of a study guide for MA 242’s Exam 2, three days away: its space bar gives each of the three concepts not yet mastered three times the room of the one mastered, with its outline and progress beside it.',
     chunk: () => import('./panes/GuidePane'),
   }),
   tool({
@@ -102,7 +102,7 @@ export const TOOLS: readonly Tool[] = [
     line: 'Cards written from your own course files, aimed at your weakest concepts.',
     frame: 'Flashcards',
     summary:
-      'A sample MA 242 deck in review at card 3 of 8: the card turned over to its answer, the forgot, hard and easy ratings, and a tally of the two cards rated so far.',
+      'A sample MA 242 deck in review, a few cards in: one card, the forgot, hard and easy ratings, and a tally of the cards rated so far.',
     chunk: () => import('./panes/FlashcardsPane'),
   }),
   tool({
@@ -111,7 +111,7 @@ export const TOOLS: readonly Tool[] = [
     line: 'See what the rest of the term needs for the next letter.',
     frame: 'Grades',
     summary:
-      'MA 242’s grade page with sample scores: the grade split by the syllabus’s weights and what the rest of the term needs for a B+; on a wide screen, the predictor with 44 of 50 on Exam 2 and the grade that would give.',
+      'MA 242’s grade page with sample scores: the grade split by the syllabus’s weights and what the rest of the term needs for a B+; on a wide screen, the predictor with 44 of 50 on Exam 2, the final still to try, and the grade that would give.',
     chunk: () => import('./panes/GradesPane'),
   }),
 ];

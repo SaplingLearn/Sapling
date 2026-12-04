@@ -124,9 +124,10 @@ export function seatMapAt(clip: Rect, land: Rect): Fit {
 export const mapRect = (r: Rect, map: Fit): Rect => ({ left: r.left * map.scale + map.x, top: r.top * map.scale + map.y, width: r.width * map.scale, height: r.height * map.scale });
 
 /** The clip `e` of the way from the window (`view`) to the frame, its left
- *  edge `left` of the way. */
-export function clipAt(view: { width: number; height: number }, frame: Rect, e: number, left = e): Rect {
-  const l = lerp(0, frame.left, left);
+ *  edge `left` of the way (to `inset` px short of the frame's left, which
+ *  it closes with `e`, so the frame's border is covered until the end). */
+export function clipAt(view: { width: number; height: number }, frame: Rect, e: number, left = e, inset = 0): Rect {
+  const l = lerp(0, frame.left - inset, left) + inset * e;
   const r = lerp(view.width, frame.left + frame.width, e);
   return { left: l, top: lerp(0, frame.top, e), width: r - l, height: lerp(view.height, frame.height, e) };
 }

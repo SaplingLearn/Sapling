@@ -11,11 +11,11 @@
  *
  * The crop starts under the page's bar (its breadcrumb and its curve and
  * letter-scale actions) and ends on a rule, not through a line: the bar's
- * legend, the predictor's rows after Exam 2 and its footnote are left out
- * (TRIM), so the predictor's box closes under Exam 2. Where the frame is
- * still too short to reach that row (a short window), the page glides up
- * once by the masthead's height, so the frame's top edge falls on its rule
- * (./useGlideTo). The frame is a picture (illustrative): nothing inside can
+ * legend, the predictor's header row and its footnote are left out (TRIM),
+ * so the predictor's box closes under its two rows, Exam 2 and the final:
+ * the rest of the term. Where the frame is too short to reach the final's
+ * row (a laptop's short window), the page glides up once by the masthead's
+ * height, so the frame's top edge falls on its rule (./useGlideTo). The frame is a picture (illustrative): nothing inside can
  * be pressed.
  *
  * On a phone the predictor's row keeps its slider column at 160 px and
@@ -23,9 +23,8 @@
  * it opens, the predictor closed: the grade as it stands, and the
  * composition's own line on what the rest of the term needs for a B+,
  * let wrap so it is read whole (the category names under the bar, cut to
- * their first letters at a phone's width, are left out), then the page's
- * own list of the work, Exam 2 still to be graded, running on past the
- * frame's foot as the page runs on past a phone's screen.
+ * their first letters at a phone's width, are left out), ending on the
+ * closed predictor's rule.
  */
 import { useRef } from 'react';
 import { GradePredictorPanel } from '@/components/Gradebook/GradePredictorPanel';
@@ -47,11 +46,10 @@ const masthead = (page: HTMLElement) => page.querySelector('[data-grade-page]')?
 
 /** What the crop leaves out, by the pieces' own classes (the components are
  *  the app's, untouched): the composition's legend (its only `mt-5.5`), the
- *  predictor's header row with Reset All (`mb-4` + `pb-3`), its rows after
- *  the first (its only `gap-0.5` list) and its footnote; and the air under
- *  the masthead and the composition is drawn tighter (`mb-8` + `pb-5`, the
- *  section's `mb-11`), so the page down to Exam 2 fits a laptop's frame
- *  without a glide. On a phone, the status line wraps (`ml-1` +
+ *  predictor's header row with Reset All (`mb-4` + `pb-3`) and its
+ *  footnote; and the air under the masthead and the composition is drawn
+ *  tighter (`mb-8` + `pb-5`, the section's `mb-11`), so the page down to
+ *  the final's row fits a wide frame without a glide. On a phone, the status line wraps (`ml-1` +
  *  `text-ellipsis`: only it) and the row of category names under the bar
  *  (`mt-3.5` on a flex row) goes. */
 const TRIM = cn(

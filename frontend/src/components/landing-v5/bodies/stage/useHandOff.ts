@@ -181,7 +181,7 @@ function useFrameHandOff(sectionRef: RefObject<HTMLElement | null>, parts: HandO
     const writeIn = (h: number, port: ActPort, ready: boolean, now: number) => {
       const b = handOffAt(h);
       // The card over the whole frame, then its foot rising to the key's top.
-      const over = clipAt(view, onFrame, b.e, b.left);
+      const over = clipAt(view, onFrame, b.e, b.left, 1);
       const clip = footed(over, land.top + land.height, b.foot);
       const card = cardAt(b.act, ready, now);
       // Over the stage; only the card takes the pointer (its clip is its
