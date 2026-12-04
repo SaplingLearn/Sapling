@@ -1,17 +1,18 @@
 'use client';
 
 /**
- * "Sapling at a glance": the spec sheet. One sheet of the app's panel paper
- * on the page, set like a hardware page's tech specs: a dark rule and a
- * heading open each group, then its rows (term, the value set large, at
- * most one plain line) with hairlines between them.
+ * The spec sheet: "The fine print, up front." One sheet of the app's panel
+ * paper on the page, set like a hardware page's tech specs: a dark rule and
+ * a small group tag open each group, then its rows (term, the value set
+ * large, at most one plain line, and for three rows the thing itself: the
+ * mastery scale and two settings drawn by the app's own controls).
  * No icons, no cards, no counts: every value is a fact the code makes true
  * (lib/landing/slots/trust-b/specs, its sources beside each).
  *
  * The header is the statement on the left and the one sentence on the
- * right, on the statement's baseline; the groups run the sheet's full width
- * under it, three rows across. The copy enters once (kit Entrance); each
- * group then draws its rule and lifts its heading and rows (./SpecGroup).
+ * right, on the statement's baseline; the groups run the sheet's width
+ * under it. The copy enters once (kit Entrance); each group then draws its
+ * rule and lifts its tag and rows (./SpecGroup).
  */
 import { useRef } from 'react';
 import { D3, ENTER, LABEL, SENTENCE, WRAP, useEntrance } from '../../../../../kit';
@@ -45,7 +46,7 @@ export function SpecSheet() {
             </div>
             <p className={cn(SENTENCE, ENTER.sentence, 'max-w-[34ch] lg:pb-1.5')}>{SPECS_SENTENCE}</p>
           </div>
-          <div className="flex flex-col gap-[clamp(48px,_8vh,_88px)]">
+          <div className="flex flex-col gap-[clamp(32px,_5vh,_56px)]">
             {SPEC_GROUPS.map((group) => (
               <SpecGroup key={group.id} group={group} />
             ))}

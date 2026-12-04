@@ -43,7 +43,8 @@ export interface DeskWindow {
   icon: string;
   /** Where it lies on the finished desk, in pixels. */
   rect: { x: number; y: number; w: number; h: number };
-  /** Its turn at rest, in degrees (the front window lies square). */
+  /** Its turn at rest, in degrees (look.ts ROT; the front window lies
+   *  square). */
   rest: number;
   /** Its place in the pile, bottom (1) to top. */
   z: number;
@@ -59,12 +60,12 @@ const rect = (x: number, y: number, w: number, h: number) => ({ x, y, w, h });
 /** In reading order (the tab order and what a screen reader lists): the top
  *  row left to right, then the bottom row. `z` stacks them. */
 export const WINDOWS: readonly DeskWindow[] = [
-  { id: 'study', label: 'Study', icon: 'study', rect: rect(0, 24, 470, 330), rest: -1.8, z: 1, stack: { dx: -12, dy: -6, rot: -3 }, delay: 500 },
-  { id: 'calendar', label: 'Calendar', icon: 'calendar', rect: rect(300, 40, 590, 470), rest: 0, z: 3, stack: { dx: 0, dy: 0, rot: 0 }, delay: 300 },
-  { id: 'library', label: 'Library', icon: 'library', rect: rect(658, 0, 460, 324), rest: 1.6, z: 2, stack: { dx: 10, dy: -10, rot: 2.6 }, delay: 400 },
-  { id: 'cards', label: 'Flashcards', icon: 'cards', rect: rect(0, 276, 340, 451), rest: 0, z: 4, stack: { dx: -8, dy: 12, rot: 1.6 }, delay: 200 },
-  { id: 'guide', label: 'Study guides', icon: 'file', rect: rect(324, 384, 364, 383), rest: 0, z: 5, stack: { dx: 6, dy: 14, rot: -1.2 }, delay: 100 },
-  { id: 'grades', label: 'Grades', icon: 'star', rect: rect(672, 384, 448, 409), rest: 0, z: 6, stack: { dx: 12, dy: 8, rot: -1.8 }, delay: 0 },
+  { id: 'study', label: 'Study', icon: 'study', rect: rect(0, 24, 420, 330), rest: -1.8, z: 1, stack: { dx: -12, dy: -6, rot: -3 }, delay: 500 },
+  { id: 'calendar', label: 'Calendar', icon: 'calendar', rect: rect(300, 36, 590, 470), rest: 0, z: 3, stack: { dx: 0, dy: 0, rot: 0 }, delay: 300 },
+  { id: 'library', label: 'Library', icon: 'library', rect: rect(660, 0, 460, 340), rest: 1.6, z: 2, stack: { dx: 10, dy: -10, rot: 2.6 }, delay: 400 },
+  { id: 'cards', label: 'Flashcards', icon: 'cards', rect: rect(0, 276, 300, 451), rest: 0, z: 4, stack: { dx: -8, dy: 12, rot: 1.6 }, delay: 200 },
+  { id: 'guide', label: 'Study guides', icon: 'file', rect: rect(324, 391, 364, 383), rest: 0, z: 5, stack: { dx: 6, dy: 14, rot: -1.2 }, delay: 100 },
+  { id: 'grades', label: 'Grades', icon: 'star', rect: rect(672, 336, 448, 409), rest: 0, z: 6, stack: { dx: 12, dy: 8, rot: -1.8 }, delay: 0 },
 ];
 
 /** The one window in front: the largest, square, in the middle. */

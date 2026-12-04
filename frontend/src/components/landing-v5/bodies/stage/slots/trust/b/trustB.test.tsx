@@ -52,8 +52,19 @@ describe('the spec sheet', () => {
     expect(screen.getByRole('img', { name: MASTERY_SCALE_LABEL })).toBeTruthy();
   });
 
-  it('has three groups of three short rows', () => {
-    expect(SPEC_GROUPS.map((g) => g.specs.length)).toEqual([3, 3, 3]);
+  it('shows the two settings with the app’s own controls, inert, at their defaults', () => {
+    render(<Variant onBeta={() => {}} />);
+    const intel = screen.getByTestId('spec-shows-class-intel');
+    expect(intel.getAttribute('role')).toBe('img');
+    expect(intel.hasAttribute('inert')).toBe(true);
+    expect(within(intel).getByRole('switch', { hidden: true }).getAttribute('aria-checked')).toBe('true');
+    const profile = screen.getByTestId('spec-shows-profile');
+    expect(profile.hasAttribute('inert')).toBe(true);
+    expect(profile.textContent).toContain('Public');
+  });
+
+  it('has two groups of short rows, seven in all', () => {
+    expect(SPEC_GROUPS.map((g) => g.specs.length)).toEqual([4, 3]);
     for (const s of SPEC_GROUPS.flatMap((g) => g.specs)) {
       expect(s.term.split(' ').length).toBeLessThanOrEqual(2);
       expect(s.figure.split(' ').length).toBeLessThanOrEqual(5);
@@ -95,6 +106,6 @@ describe('the spec sheet', () => {
     vi.stubGlobal('IntersectionObserver', IO);
     render(<Variant onBeta={() => {}} />);
     for (const g of SPEC_GROUPS) expect(screen.getByTestId(`spec-group-${g.id}`).dataset.enter).toBeUndefined();
-    expect(screen.getAllByTestId('spec-row')).toHaveLength(9);
+    expect(screen.getAllByTestId('spec-row')).toHaveLength(7);
   });
 });

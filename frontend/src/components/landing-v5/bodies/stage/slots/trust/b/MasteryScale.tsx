@@ -32,7 +32,7 @@ export function MasteryScale() {
           <span key={s.tier} className="flex min-w-0 flex-col" style={{ width: `${s.width}%` }}>
             <span className="tabular-nums">{s.from}%</span>
             {/* The first stretch is too narrow to name; the label says it. */}
-            {s.from > 0 && <span className="truncate capitalize max-sm:hidden">{s.tier}</span>}
+            {s.from > 0 && <span className="truncate capitalize">{s.tier}</span>}
           </span>
         ))}
       </div>

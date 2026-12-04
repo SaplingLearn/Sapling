@@ -15,23 +15,36 @@ import type { WindowId } from './layout';
 const FOCUS_RING =
   'outline-none focus-visible:[outline-style:solid] focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-brand-forest';
 
-export const SHEET = `relative flex h-full scroll-mt-24 flex-col overflow-hidden rounded-lg border border-border bg-bg shadow-sm [transition:translate_var(--dur)_var(--ease-out),box-shadow_var(--dur)_var(--ease-out)] motion-reduce:transition-none focus-visible:shadow-lg motion-safe:focus-visible:-translate-y-1.5 ${FOCUS_RING}`;
+export const SHEET = `relative flex h-full scroll-mt-24 flex-col overflow-hidden rounded-lg border border-border bg-bg shadow-sm [transition:translate_var(--dur)_var(--ease-out),rotate_var(--dur)_var(--ease-out),box-shadow_var(--dur)_var(--ease-out)] motion-reduce:transition-none focus-visible:shadow-lg motion-safe:focus-visible:-translate-y-1.5 ${FOCUS_RING}`;
 /** The front sheet at rest: the medium shadow. */
 export const SHEET_FRONT = 'shadow-md';
 /** The page under the strip: cropped by the sheet's edge, never scaled. */
 export const SHEET_BODY = 'relative min-h-0 flex-1 overflow-hidden';
-/** A keyboard-focused sheet's place: above every other sheet. */
+/** A keyboard-focused sheet is picked up: above every other sheet, square,
+ *  and only as tall as its page's natural stop (RAISED_H), so its edges
+ *  land between a neighbour's lines, never through one. */
 export const RAISED = 'z-30';
+export const RAISED_H: Partial<Record<WindowId, string>> = {
+  study: 'h-[258px]',
+  calendar: 'h-[336px]',
+};
+
+/** The back sheets' turn at rest (layout.ts `rest`; a test holds them); a
+ *  picked-up sheet lies square (rotate-0). */
+export const ROT: Partial<Record<WindowId, string>> = {
+  study: '-rotate-[1.8deg]',
+  library: 'rotate-[1.6deg]',
+};
 
 /** Each sheet's place on the desk: layout.ts's rectangles, in pixels (a
  *  test holds the two together). */
 export const POS: Record<WindowId, string> = {
-  study: 'left-[0px] top-[24px] w-[470px] h-[330px]',
-  calendar: 'left-[300px] top-[40px] w-[590px] h-[470px]',
-  library: 'left-[658px] top-[0px] w-[460px] h-[324px]',
-  cards: 'left-[0px] top-[276px] w-[340px] h-[451px]',
-  guide: 'left-[324px] top-[384px] w-[364px] h-[383px]',
-  grades: 'left-[672px] top-[384px] w-[448px] h-[409px]',
+  study: 'left-[0px] top-[24px] w-[420px] h-[330px]',
+  calendar: 'left-[300px] top-[36px] w-[590px] h-[470px]',
+  library: 'left-[660px] top-[0px] w-[460px] h-[340px]',
+  cards: 'left-[0px] top-[276px] w-[300px] h-[451px]',
+  guide: 'left-[324px] top-[391px] w-[364px] h-[383px]',
+  grades: 'left-[672px] top-[336px] w-[448px] h-[409px]',
 };
 
 /** Each sheet's place in the pile (layout.ts's z, a test holds them). */

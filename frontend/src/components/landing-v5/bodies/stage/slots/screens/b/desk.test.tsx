@@ -23,7 +23,7 @@ vi.mock('./crops', () => ({ Crop: ({ id }: { id: string }) => <div data-testid={
 
 import { Variant } from '../B';
 import { DESK_H, DESK_W, FRONT, MAX_DELAY, PILE_ORDER, WINDOWS, type DeskWindow } from './layout';
-import { PILE_BODY, POS, RAISED, Z } from './look';
+import { PILE_BODY, POS, RAISED, ROT, Z } from './look';
 
 afterEach(() => {
   cleanup();
@@ -128,6 +128,8 @@ describe('the desk’s composition', () => {
       const cls = POS[w.id];
       expect([px(cls, 'left'), px(cls, 'top'), px(cls, 'w'), px(cls, 'h')], w.id).toEqual([w.rect.x, w.rect.y, w.rect.w, w.rect.h]);
       expect(Z[w.id]).toBe(`z-${w.z}`);
+      const rot = ROT[w.id];
+      expect(rot ? (rot.startsWith('-') ? -1 : 1) * Number(/\[([\d.]+)deg\]/.exec(rot)![1]) : 0, `${w.id} turn`).toBe(w.rest);
     }
   });
 });

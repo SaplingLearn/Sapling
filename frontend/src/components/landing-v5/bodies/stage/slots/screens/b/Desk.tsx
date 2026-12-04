@@ -8,16 +8,16 @@
  *
  * The sheets are pictures: a pointer does nothing to them, so nothing
  * promises a click. A keyboard can reach each one (role img, in the tab
- * order, with a name and a sentence); the focused sheet rises above the
- * desk, ringed, so all of it can be seen. What is inside is inert and
- * hidden. The pages mount the first time the desk comes within a screen.
+ * order, with a name and a sentence); the focused sheet is picked up:
+ * above the desk, square, ringed, down to its page's natural stop. What is
+ * inside is inert and hidden. The pages mount the first time the desk comes within a screen.
  */
 import dynamic from 'next/dynamic';
 import { useId, useRef, useState } from 'react';
 import { useStage } from '@/components/landing-v5/kit';
 import { cn } from '@/lib/cn';
 import { FRONT, WINDOWS, type DeskWindow, type WindowId } from './layout';
-import { POS, RAISED, SHEET, SHEET_BODY, SHEET_FRONT, Z } from './look';
+import { POS, RAISED, RAISED_H, ROT, SHEET, SHEET_BODY, SHEET_FRONT, Z } from './look';
 import { SheetHead } from './SheetHead';
 import { windowSummary } from './summaries';
 import { useAssemble } from './useAssemble';
@@ -36,7 +36,7 @@ interface WindowProps {
 function Window({ win, store, mounted, raised, onFocusWin, setRef }: WindowProps) {
   const summaryId = useId();
   return (
-    <li ref={setRef} data-window={win.id} className={cn('absolute', POS[win.id], Z[win.id], raised && RAISED)}>
+    <li ref={setRef} data-window={win.id} className={cn('absolute', POS[win.id], Z[win.id], raised && [RAISED, RAISED_H[win.id]])}>
       <div
         role="img"
         tabIndex={0}
@@ -44,7 +44,7 @@ function Window({ win, store, mounted, raised, onFocusWin, setRef }: WindowProps
         aria-describedby={summaryId}
         onFocus={(e) => onFocusWin(win.id, e.currentTarget)}
         onBlur={(e) => onFocusWin(null, e.currentTarget)}
-        className={cn(SHEET, win.id === FRONT && SHEET_FRONT)}
+        className={cn(SHEET, win.id === FRONT && SHEET_FRONT, raised ? 'rotate-0' : ROT[win.id])}
       >
         <span id={summaryId} hidden>
           {windowSummary(win.id, store)}

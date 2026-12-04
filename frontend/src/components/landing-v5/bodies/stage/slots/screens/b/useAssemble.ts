@@ -20,13 +20,14 @@ import { DESK_H, DESK_W, WINDOWS } from './layout';
 
 const TRAVEL = 'transform calc(var(--dur-slower) + var(--dur-slow)) var(--ease-out)';
 
-/** Where each sheet rests: its own slight turn, nothing else. */
+/** Where each sheet rests: in its place (its own turn is its sheet's class,
+ *  look.ts ROT). */
 function rest(wins: (HTMLElement | null)[], animate: boolean) {
   WINDOWS.forEach((w, i) => {
     const el = wins[i];
     if (!el) return;
     el.style.transition = animate ? `${TRAVEL} ${w.delay}ms` : '';
-    el.style.transform = `translate3d(0px, 0px, 0) rotate(${w.rest}deg)`;
+    el.style.transform = 'translate3d(0px, 0px, 0) rotate(0deg)';
   });
 }
 
@@ -39,7 +40,7 @@ function stack(wins: (HTMLElement | null)[]) {
     const dx = DESK_W / 2 - (w.rect.x + w.rect.w / 2) + w.stack.dx;
     const dy = DESK_H / 2 - (w.rect.y + w.rect.h / 2) + w.stack.dy;
     el.style.transition = '';
-    el.style.transform = `translate3d(${dx.toFixed(1)}px, ${dy.toFixed(1)}px, 0) rotate(${w.stack.rot}deg)`;
+    el.style.transform = `translate3d(${dx.toFixed(1)}px, ${dy.toFixed(1)}px, 0) rotate(${w.stack.rot - w.rest}deg)`;
   });
 }
 
