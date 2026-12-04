@@ -3,7 +3,7 @@
  * scene only moves, fades and colours. Each stands just right of its
  * point's ring. Handed off (./handOff), a name the frame's real graph draws
  * goes onto the real one: centred on it, its size, its colour, and its face
- * (the label's twin, set in the real face, takes over as it moves; the
+ * (the label's twin, set in the real face, takes over before it moves; the
  * kit's ConstellationLines renders it), so the real name can take over
  * with nothing to see change. The others fade.
  */
@@ -163,7 +163,7 @@ export function nameLayer(labels: readonly (HTMLElement | null)[], named: readon
     write(n.el, 'paint-order', halo ? 'stroke fill' : '');
     // Drawn at its size, not scaled from its first (crisp on its seat).
     write(n.el, 'will-change', 'auto');
-    // Its face goes to the real one's (the twin), while it moves.
+    // Its face is the real one's (the twin) once the hand-off is under way.
     const face = seat?.face && n.twin ? hand.face : 0;
     write(n.own, 'opacity', face > 0 ? fixed(1 - face, 3) : '');
     write(n.twin, 'opacity', face > 0 ? fixed(face, 3) : '');

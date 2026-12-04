@@ -36,7 +36,7 @@ export function HubStop({ compact }: { compact: boolean }) {
         'flex h-full flex-col font-sans text-md leading-[1.45] text-text',
         // The exams' "+" (add an exam): a picture adds nothing.
         '[&_button[aria-label^="Add"]]:hidden',
-        compact ? 'gap-2 p-4 sm:p-6' : 'gap-4 px-[clamp(24px,_3vw,_48px)] pt-6',
+        compact ? 'gap-2 p-4 sm:p-6' : 'gap-3 px-[clamp(24px,_3vw,_48px)] pt-5',
       )}
     >
       <ExamTabs
@@ -54,7 +54,7 @@ export function HubStop({ compact }: { compact: boolean }) {
         onAdd={still}
         onManage={still}
       />
-      <div className={cn('grid items-start', compact ? 'gap-6 pt-2' : 'grid-cols-[minmax(0,_1fr)_minmax(0,_1.1fr)] gap-x-14 pt-4')}>
+      <div className={cn('grid items-start', compact ? 'gap-6 pt-2' : 'grid-cols-[minmax(0,_1fr)_minmax(0,_1.1fr)] gap-x-14 pt-3')}>
         {/* Its own box: the band stretches to its parent and centres itself
             there; here it starts level with Recent Activity, Up Next under it. */}
         <div className="flex flex-col gap-4">

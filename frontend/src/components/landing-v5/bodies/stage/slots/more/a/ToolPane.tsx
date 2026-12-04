@@ -78,7 +78,7 @@ const META: Record<ToolKey, Meta> = {
   guide: { name: 'Study guide', role: 'illustrative', floor: 'min-h-[860px] md:min-h-[550px]' },
   cards: { name: 'Flashcards', role: 'operable', floor: 'min-h-[520px] md:min-h-[540px]' },
   calendar: { name: 'Calendar', role: 'illustrative', floor: 'min-h-[620px] md:min-h-[540px]' },
-  grades: { name: 'Grades', role: 'operable', floor: 'min-h-[530px] md:min-h-[510px]' },
+  grades: { name: 'Grades', role: 'operable', floor: 'min-h-[530px] md:min-h-[514px]' },
   library: { name: 'Library', role: 'illustrative', floor: 'min-h-[560px] md:min-h-[580px]' },
 };
 

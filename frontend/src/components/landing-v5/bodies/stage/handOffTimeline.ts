@@ -40,6 +40,10 @@ export const CROSS = [0.64, 0.8] as const;
 /** The card's foot rising from the frame's foot to the graph's key's top,
  *  once the card is all but on the frame (the key then comes in). */
 export const FOOT = [0.52, 0.6] as const;
+/** The names take the real graph's face here, at once: before anything
+ *  moves, as the scene's own motion stops (two faces crossfaded while the
+ *  names move draw each name twice, at two widths). */
+export const FACE_AT = 0.01;
 
 /** One moment of the hand-off: `e` the move (the clip from the window to
  *  the frame, the corners), `left` its left edge's, `foot` its foot's
@@ -48,7 +52,7 @@ export const FOOT = [0.52, 0.6] as const;
  *  `fillers` the unnamed points and their lines; `names` the names the real
  *  graph does not draw; `lead` the concept names it does (up the whole
  *  way); `group` the courses carried; `flat` the named points on their
- *  seats; `face` the names in the real face; `lines` the named lines drawn
+ *  seats; `face` the names in the real face (a cut, FACE_AT); `lines` the named lines drawn
  *  as the real links are; `paper` the card's colour, the page's to the
  *  frame's; `act` the card itself (the real graph is under it). Every move
  *  is a smoothstep: still where it starts and lands, at most 1.5x its mean
@@ -66,7 +70,7 @@ export function handOffAt(h: number) {
     lead: 1,
     group: smooth(GROUP[0], GROUP[1], h),
     flat: smooth(SEAT[0], SEAT[1], h),
-    face: smooth(0.2, 0.23, h),
+    face: h >= FACE_AT ? 1 : 0,
     lines: smooth(0, 0.03, h),
     paper: smooth(0.2, 0.9, e),
     act: 1 - smooth(CROSS[0], CROSS[1], h),
