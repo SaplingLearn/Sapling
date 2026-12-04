@@ -23,14 +23,35 @@ import {
   shortAnswered,
   tfAnswered,
 } from "./TypeA";
+import {
+  CaseQuestion,
+  DataQuestion,
+  DesignQuestion,
+  PassageQuestion,
+  ScenarioQuestion,
+  WhyQuestion,
+  caseAnswered,
+  dataAnswered,
+  designAnswered,
+  passageAnswered,
+  scenarioAnswered,
+  whyAnswered,
+} from "./TypeB";
 
 export * from "./contract";
+export * from "./shared";
 
 const ENTRIES: QuizV2TypeRenderer[] = [
   { type: "mc", Component: McQuestion, answered: mcAnswered },
   { type: "tf", Component: TfQuestion, answered: tfAnswered },
   { type: "fill", Component: FillQuestion, answered: fillAnswered },
   { type: "short", Component: ShortQuestion, answered: shortAnswered },
+  { type: "data", Component: DataQuestion, answered: dataAnswered },
+  { type: "passage", Component: PassageQuestion, answered: passageAnswered },
+  { type: "design", Component: DesignQuestion, answered: designAnswered },
+  { type: "scenario", Component: ScenarioQuestion, answered: scenarioAnswered },
+  { type: "why", Component: WhyQuestion, answered: whyAnswered },
+  { type: "case", Component: CaseQuestion, answered: caseAnswered },
 ];
 
 export const RENDERERS: Record<string, QuizV2TypeRenderer> = Object.fromEntries(

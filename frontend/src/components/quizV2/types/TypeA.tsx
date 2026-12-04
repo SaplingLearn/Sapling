@@ -16,36 +16,18 @@
 
 import React from "react";
 
-import type { AnswerState } from "@/components/ui/AnswerOption";
-import { AnswerOption } from "@/components/ui/AnswerOption";
 import { cn } from "@/lib/cn";
 
 import type { Draft, TypeProps } from "./contract";
-import { asArray, asRecord, hasText, isIndex, letterFor } from "./contract";
+import { asArray, asRecord, hasText, isIndex } from "./contract";
+import { ChoiceGroup, TextAnswer, wordCount } from "./shared";
+
+export { wordCount };
 
 // ── mc (§4.1) ──────────────────────────────────────────────────────────────
 
 function optionsOf(payload: Record<string, unknown>): string[] {
   return asArray(payload.options).map((o) => String(o ?? ""));
-}
-
-/**
- * The state of one option once the answer is marked.
- *
- * Only after Check: before it, an option is `selected` or `default` and nothing
- * on screen says which is right. §9.2's rule — the key is shown with the
- * feedback, never before it.
- */
-function optionState(
-  index: number,
-  picked: number[],
-  locked: boolean,
-  key: number[] | null,
-): AnswerState {
-  const chosen = picked.includes(index);
-  if (!locked || key === null) return chosen ? "selected" : "default";
-  if (key.includes(index)) return "correct";
-  return chosen ? "chosen-wrong" : "muted";
 }
 
 function keyIndices(result: TypeProps["result"]): number[] | null {
@@ -64,11 +46,8 @@ export function McQuestion({ payload, draft, onDraft, locked, result }: TypeProp
     : isIndex(selected)
       ? [selected as number]
       : [];
-  const key = keyIndices(result);
-  const [focus, setFocus] = React.useState(0);
 
   const choose = (index: number) => {
-    if (locked) return;
     if (!multi) {
       onDraft({ selected: index });
       return;
@@ -79,53 +58,18 @@ export function McQuestion({ payload, draft, onDraft, locked, result }: TypeProp
     onDraft({ selected: next });
   };
 
-  const onKeyDown = (event: React.KeyboardEvent) => {
-    if (locked || options.length === 0) return;
-    const digit = Number(event.key);
-    if (Number.isInteger(digit) && digit >= 1 && digit <= options.length) {
-      event.preventDefault();
-      setFocus(digit - 1);
-      choose(digit - 1);
-      return;
-    }
-    const step = event.key === "ArrowDown" || event.key === "ArrowRight" ? 1
-      : event.key === "ArrowUp" || event.key === "ArrowLeft" ? -1
-        : 0;
-    if (step === 0) return;
-    event.preventDefault();
-    const next = (focus + step + options.length) % options.length;
-    setFocus(next);
-    // Single-choice moves the selection with the focus, the way a native
-    // radiogroup does. Multi only moves focus — arrowing through a
-    // multi-select that ticked as it went would be unusable.
-    if (!multi) choose(next);
-  };
-
   return (
-    <div
-      role={multi ? "group" : "radiogroup"}
-      aria-label={multi ? "Choose all that apply" : "Choose one"}
-      className="flex flex-col gap-2"
-      onKeyDown={onKeyDown}
-      data-testid="quiz-v2-mc"
-    >
-      {options.map((text, index) => (
-        <AnswerOption
-          key={index}
-          letter={letterFor(index)}
-          text={text}
-          state={optionState(index, picked, Boolean(locked), key)}
-          checked={picked.includes(index)}
-          disabled={locked}
-          onSelect={() => {
-            setFocus(index);
-            choose(index);
-          }}
-          tabIndex={index === focus ? 0 : -1}
-          testid={`quiz-v2-option-${index}`}
-        />
-      ))}
-    </div>
+    <ChoiceGroup
+      options={options}
+      picked={picked}
+      onPick={choose}
+      multi={multi}
+      locked={locked}
+      answerKey={keyIndices(result)}
+      label={multi ? "Choose all that apply" : "Choose one"}
+      testid="quiz-v2-mc"
+      optionTestid="quiz-v2-option"
+    />
   );
 }
 
@@ -146,28 +90,25 @@ const TF_OPTIONS = ["True", "False"];
 export function TfQuestion({ payload, draft, onDraft, locked, result }: TypeProps) {
   const statement = String(payload.statement ?? "");
   const value = draft?.value;
-  const picked = value === true ? 0 : value === false ? 1 : -1;
+  const picked = value === true ? [0] : value === false ? [1] : [];
   const keyValue = result?.key?.value;
-  const key = typeof keyValue === "boolean" ? [keyValue ? 0 : 1] : null;
 
   return (
     <div className="flex flex-col gap-3" data-testid="quiz-v2-tf">
       {statement && <p className="text-base text-text">{statement}</p>}
-      <div role="radiogroup" aria-label="True or false" className="flex flex-col gap-2">
-        {TF_OPTIONS.map((text, index) => (
-          <AnswerOption
-            key={text}
-            letter={text[0]}
-            text={text}
-            state={optionState(index, picked >= 0 ? [picked] : [], Boolean(locked), key)}
-            checked={picked === index}
-            disabled={locked}
-            onSelect={() => !locked && onDraft({ value: index === 0 })}
-            tabIndex={index === Math.max(0, picked) ? 0 : -1}
-            testid={`quiz-v2-tf-${index}`}
-          />
-        ))}
-      </div>
+      <ChoiceGroup
+        options={TF_OPTIONS}
+        picked={picked}
+        onPick={(index) => onDraft({ value: index === 0 })}
+        locked={locked}
+        answerKey={typeof keyValue === "boolean" ? [keyValue ? 0 : 1] : null}
+        label="True or false"
+        testid="quiz-v2-tf-options"
+        // The options keep their original testids: they are the public
+        // contract (docs/frontend-testids.md), and a journey that finds
+        // `quiz-v2-tf-1` should keep finding it.
+        optionTestid="quiz-v2-tf"
+      />
     </div>
   );
 }
@@ -260,41 +201,18 @@ export function fillAnswered(draft: Draft, payload: Record<string, unknown>): bo
 
 // ── short (§4.4) ───────────────────────────────────────────────────────────
 
-export function wordCount(text: string): number {
-  const trimmed = text.trim();
-  return trimmed ? trimmed.split(/\s+/).length : 0;
-}
-
 export function ShortQuestion({ payload, draft, onDraft, locked }: TypeProps) {
   const maxWords = typeof payload.max_words === "number" ? payload.max_words : null;
-  const text = typeof draft?.text === "string" ? draft.text : "";
-  const words = wordCount(text);
-  const over = maxWords !== null && words > maxWords;
-
   return (
-    <div className="flex flex-col gap-1.5" data-testid="quiz-v2-short">
-      <textarea
-        value={text}
-        onChange={(e) => !locked && onDraft({ text: e.target.value })}
-        disabled={locked}
-        rows={3}
-        aria-label="Your answer"
-        aria-describedby={maxWords !== null ? "quiz-v2-short-count" : undefined}
-        className="w-full rounded-sm border border-border bg-bg-panel p-2 text-base text-text outline-none focus-visible:border-accent"
-        data-testid="quiz-v2-short-input"
+    <div data-testid="quiz-v2-short">
+      <TextAnswer
+        value={typeof draft?.text === "string" ? draft.text : ""}
+        onChange={(text) => onDraft({ text })}
+        locked={locked}
+        label="Your answer"
+        testid="quiz-v2-short"
+        maxWords={maxWords}
       />
-      {maxWords !== null && (
-        <p
-          id="quiz-v2-short-count"
-          // Over the suggested length is NOT an error — §4.4 grades the
-          // answer, not its length, and a hard stop would lose a student's
-          // sentence mid-thought. It is a nudge, in the dim colour.
-          className={cn("text-xs", over ? "text-text-dim" : "text-text-muted")}
-          data-testid="quiz-v2-short-words"
-        >
-          {words} / {maxWords} words{over ? " — a bit long, but it will still be marked" : ""}
-        </p>
-      )}
     </div>
   );
 }
