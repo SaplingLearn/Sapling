@@ -245,7 +245,7 @@ function useFrameHandOff(sectionRef: RefObject<HTMLElement | null>, parts: HandO
       give(port?.scene ?? null, h, now);
       write(h, port, ready, now);
       // Still blending in seats, or the card on its own clock: next frame too.
-      if (h > 0 && h < 1 && (arrive || card.busy(now))) queue();
+      if (h > 0 && h < 1 && (arrive || card.busy())) queue();
     };
     function queue() {
       if (!raf) raf = requestAnimationFrame(tick);

@@ -69,16 +69,17 @@ export const preloadTool = (key: ToolKey) => {
 interface Meta {
   name: string;
   role: 'operable' | 'illustrative';
-  /** The frame's floor before the component is in (phone, then wide). */
+  /** The frame's floor before the component is in (phone, then wide): just
+   *  under the drawn pane's height, so nothing below moves as it arrives. */
   floor: string;
 }
 
 const META: Record<ToolKey, Meta> = {
-  guide: { name: 'Study guide', role: 'illustrative', floor: 'min-h-[560px] md:min-h-[460px]' },
-  cards: { name: 'Flashcards', role: 'operable', floor: 'min-h-[520px] md:min-h-[480px]' },
-  calendar: { name: 'Calendar', role: 'illustrative', floor: 'min-h-[420px] md:min-h-[520px]' },
-  grades: { name: 'Grades', role: 'operable', floor: 'min-h-[520px] md:min-h-[400px]' },
-  library: { name: 'Library', role: 'illustrative', floor: 'min-h-[560px] md:min-h-[480px]' },
+  guide: { name: 'Study guide', role: 'illustrative', floor: 'min-h-[860px] md:min-h-[550px]' },
+  cards: { name: 'Flashcards', role: 'operable', floor: 'min-h-[520px] md:min-h-[540px]' },
+  calendar: { name: 'Calendar', role: 'illustrative', floor: 'min-h-[620px] md:min-h-[540px]' },
+  grades: { name: 'Grades', role: 'operable', floor: 'min-h-[530px] md:min-h-[510px]' },
+  library: { name: 'Library', role: 'illustrative', floor: 'min-h-[560px] md:min-h-[580px]' },
 };
 
 /** The guide's sentence, with Eigenvalues where Grow left it. Its space is

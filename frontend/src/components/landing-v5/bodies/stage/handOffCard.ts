@@ -11,9 +11,10 @@
  *     two pictures);
  *   - while the seats are known but the graph is not at rest on them (its
  *     camera coming back from MA 242, a resize), the card fades no further;
- *     coming back into the zone from below (`whole`), it rises to whole
- *     over RISE_MS, covering the camera's move with the very picture the
- *     graph is going to (never in one frame);
+ *     coming back into the zone from below (`whole`), it is whole at once,
+ *     covering the graph's cut back to the semester with the very picture
+ *     the graph is going to (leaving Ask is a cut anyway: a card rising
+ *     over the graph still on MA 242 would show both);
  *   - once the graph is at rest again, it eases back to the scroll's value
  *     over RELEASE_MS.
  */
@@ -21,7 +22,6 @@ import { smooth } from './handOffTimeline';
 
 /** h over which a card with no seats fades off: its last few px of the move. */
 export const UNSEATED = [0.5, 0.6] as const;
-export const RISE_MS = 120;
 export const RELEASE_MS = 250;
 
 export interface CardNow {
@@ -39,13 +39,8 @@ export interface CardNow {
 
 export function cardClock() {
   let last = 1;
-  let hold: { from: number; to: number; at: number } | null = null;
+  let hold: number | null = null;
   let release: { from: number; at: number } | null = null;
-
-  const held = (now: number) => {
-    if (!hold) return last;
-    return hold.from + (hold.to - hold.from) * smooth(0, RISE_MS, now - hold.at);
-  };
 
   return {
     /** The card's opacity now. */
@@ -57,27 +52,26 @@ export function cardClock() {
       }
       if (!ready) {
         release = null;
-        if (!hold || (whole && hold.to < 1)) hold = { from: last, to: whole ? 1 : last, at: now };
-        last = Math.max(act, held(now));
+        hold = whole ? 1 : hold ?? last;
+        last = Math.max(act, hold);
         return last;
       }
-      if (hold) {
+      if (hold !== null) {
         release = { from: last, at: now };
         hold = null;
       }
       if (release) {
         const k = smooth(0, RELEASE_MS, now - release.at);
-        const out = Math.max(act, release.from * (1 - k));
+        last = Math.max(act, release.from * (1 - k));
         if (k >= 1) release = null;
-        last = out;
-        return out;
+        return last;
       }
       last = act;
       return act;
     },
-    /** Still moving on its own clock (rising or easing back): draw the next frame too. */
-    busy(now: number): boolean {
-      return release !== null || (hold !== null && now - hold.at < RISE_MS);
+    /** Still moving on its own clock (easing back): draw the next frame too. */
+    busy(): boolean {
+      return release !== null;
     },
     /** Outside the zone: the card as drawn there (`shown`: 1 before, 0 after). */
     reset(shown: number) {

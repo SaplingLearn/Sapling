@@ -11,7 +11,7 @@ import { describe, expect, it } from 'vitest';
 import { HUB_CLEAR, bowAt, carried, mapPoint, nameAt } from '@/lib/landing/engine/constellation/handOff';
 import { FRAME_RUNWAY } from '../../kit/Constellation';
 import { FRAME_QUERY, FRAME_ZONE, HANDOFF_BEATS, beatShown } from '../../kit/constellationBeats';
-import { RELEASE_MS, RISE_MS, UNSEATED, cardClock } from './handOffCard';
+import { RELEASE_MS, UNSEATED, cardClock } from './handOffCard';
 import { CARD_GONE, CROSS, GROUP, LEFT, MOVE, RAIL_CLEAR, RAIL_STEP, SEAT, clipAt, edgePasses, fitAt, handOffAt, insetOf, landingBox, mapRect, railGates, railShown, scopeShown, seatMapAt, stackedShownAt } from './handOffTimeline';
 import { PIN_PULL_UP, ZONE_TRACK } from './pinnedParts';
 import { TRACK_HEIGHT } from './steps';
@@ -220,22 +220,20 @@ describe('the frame hand-off', () => {
     expect(card.at({ act: 1, h: 0.3, seats: false, ready: false, whole: true, now: 0 })).toBe(1);
   });
 
-  it('re-enters from below with seats: the card rises to whole over the graph’s move, then eases back', () => {
+  it('re-enters from below with seats: the card is whole at once over the graph’s cut back, then eases back', () => {
     const card = cardClock();
     card.reset(0);
     const at = (now: number, ready: boolean, h = 0.92) => card.at({ act: handOffAt(h).act, h, seats: true, ready, whole: !ready, now });
-    // Never in one frame.
-    expect(at(0, false)).toBe(0);
-    expect(at(16, false)).toBeLessThan(0.15);
-    expect(at(RISE_MS / 2, false)).toBeCloseTo(0.5, 1);
-    expect(at(RISE_MS, false)).toBe(1);
-    expect(card.busy(RISE_MS + 1)).toBe(false);
+    // Never the card part-way over a graph still on MA 242.
+    expect(at(0, false, 0.7)).toBe(1);
+    expect(at(16, false)).toBe(1);
+    expect(card.busy()).toBe(false);
     // At rest: back to the scroll's value, eased.
     expect(at(500, true)).toBe(1);
-    expect(card.busy(510)).toBe(true);
+    expect(card.busy()).toBe(true);
     expect(at(500 + RELEASE_MS / 2, true)).toBeCloseTo(0.5, 1);
     expect(at(500 + RELEASE_MS, true)).toBe(0);
-    expect(card.busy(500 + RELEASE_MS + 1)).toBe(false);
+    expect(card.busy()).toBe(false);
     // Mid-zone, a graph not at rest only stops the card fading further.
     card.reset(1);
     expect(card.at({ act: 0.6, h: 0.7, seats: true, ready: true, whole: false, now: 0 })).toBe(0.6);

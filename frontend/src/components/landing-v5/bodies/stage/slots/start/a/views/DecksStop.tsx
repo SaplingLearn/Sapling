@@ -32,7 +32,7 @@ export function DecksStop({ compact }: { compact: boolean }) {
       className={cn(
         'flex h-full flex-col',
         '[&_input[type="checkbox"]]:hidden [&_[aria-haspopup="menu"]]:hidden [&_button[aria-label^="Review"]]:invisible',
-        compact ? 'p-4 pb-8 sm:p-6 [&>ul]:grid-cols-1 [&>ul>li:nth-child(n+3)]:hidden' : 'px-[clamp(24px,_3vw,_48px)] pt-6 [&>ul]:grid-cols-3',
+        compact ? 'p-4 pb-8 sm:p-6 [&>ul]:grid-cols-1 [&>ul>li:nth-child(n+3)]:hidden' : 'px-[clamp(24px,_3vw,_48px)] pt-4 [&>ul]:grid-cols-3',
       )}
     >
       {!compact && (
@@ -41,7 +41,7 @@ export function DecksStop({ compact }: { compact: boolean }) {
           <ToastProvider>
             <Hero courseId={MA242} columns={[]} canSort examples={[]} figures={FIGURES} onSorted={still} />
           </ToastProvider>
-          <div className={cn(h.setsHead, 'mt-5')}>
+          <div className={cn(h.setsHead, 'mb-2.5 mt-3')}>
             <span className="label-micro">Your sets</span>
           </div>
         </>
