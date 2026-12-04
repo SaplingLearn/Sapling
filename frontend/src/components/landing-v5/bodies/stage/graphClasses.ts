@@ -62,6 +62,11 @@ export const EASED =
   '[&_[data-testid=graph-node]]:![transition:opacity_520ms_var(--ease-out)] [&_[data-testid=graph-node-circle]]:[transition:fill_700ms_var(--ease-out),scale_700ms_var(--ease-out),opacity_700ms_var(--ease-out)] [&_[data-testid=graph-node-highlight]]:[transition:scale_700ms_var(--ease-out)] [&_[data-testid=graph-node]_text]:[transition:translate_700ms_var(--ease-out)]';
 /** A change that must cut (Grow straight back to Map): nothing eases. */
 export const CUT = '[&_[data-testid=graph-node]]:![transition:none]';
+/** The camera and every presentation change cut (Map while the act's card
+ *  is over it: a reader coming back from a later step finds the semester
+ *  already at rest, never mid-move under the card). */
+export const STILL =
+  '[&_svg[role=img]]:![transition:none] [&_[data-testid=graph-node]]:![transition:none] [&_[data-testid=graph-node-circle]]:![transition:none] [&_[data-testid=graph-node-highlight]]:![transition:none] [&_[data-testid=graph-node]_text]:![transition:none]';
 
 /** What the literals name, for the test to hold to the fixtures. */
 export const NAMED = {

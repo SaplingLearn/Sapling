@@ -22,10 +22,13 @@
  * frame opens on the map the act left. The section's top is the end of
  * that zone (the step's scroll counts from it; the act's skip link lands
  * there); its track starts a screen above it, on the stage's moss ground.
- * Map's view mounts once the frame is near and the page is idle, well
- * before the zone, so its layout has settled when its seats are read; the
- * other three once the scroll is part way through Map (useLoopScroll
- * `warm`), after the camera's move.
+ * Map's view mounts once the act is near (within three screens) and the
+ * page is idle, so its layout has settled long before its seats are read;
+ * the other three once the scroll is part way through Map (useLoopScroll
+ * `warm`), after the camera's move. Above the stage's own pin (`before`,
+ * the hand-off's zone) the frame is Map on the whole semester and every
+ * change in it cuts, so a reader coming back from a later step finds it
+ * at rest under the act's card, never mid-move.
  *
  * The frame is one surface that never moves or resizes; its views are
  * layers in it (pinnedParts Layer). The arriving view fades in and rises
@@ -90,6 +93,19 @@ function useStepFocus(index: number, frame: RefObject<HTMLElement | null>, layer
   }, []);
 }
 
+/** True once `el` is within `margin` of the window (once: never false again). */
+function useNear(el: RefObject<HTMLElement | null>, margin: string): boolean {
+  const [near, setNear] = useState(false);
+  useEffect(() => {
+    const node = el.current;
+    if (near || !node || typeof IntersectionObserver === 'undefined') return;
+    const io = new IntersectionObserver(([entry]) => entry.isIntersecting && setNear(true), { rootMargin: margin });
+    io.observe(node);
+    return () => io.disconnect();
+  }, [el, margin, near]);
+  return near;
+}
+
 /** True once `on` and the page has been idle a moment (Map's graph: its
  *  layout's one long task kept off a scroll). */
 function useIdle(on: boolean): boolean {
@@ -118,9 +134,9 @@ export function PinnedLoop({ next, quiz, act }: { next: string; quiz: LandingQui
   const layersRef = useRef<(HTMLDivElement | null)[]>([]);
   const frameRef = useRef<HTMLDivElement>(null);
   // The steps count from the section's top: the zone's end.
-  const { index, enteredAt, jumping, jump, zoomed, warm } = useLoopScroll(sectionRef, fillsRef);
+  const { index, enteredAt, jumping, jump, zoomed, warm, before } = useLoopScroll(sectionRef, fillsRef);
   const { seen } = useStage(frameRef);
-  const mapReady = useIdle(seen);
+  const mapReady = useIdle(useNear(trackRef, '300% 0px'));
   const store = useThreadMastery();
   const key = LOOP_STEPS[index].key;
   const graph = useGraphMastery(key, store);
@@ -153,25 +169,27 @@ export function PinnedLoop({ next, quiz, act }: { next: string; quiz: LandingQui
             <div className={cn('flex min-h-0 flex-col', CAPTION_GAP_CLASS)}>
               <div id="loop-frame" ref={frameRef} data-stage-frame className={cn('relative isolate min-h-0 flex-1 overflow-clip', STAGE_FRAME)}>
                 {mapReady && (
-                  <Layer on={key === 'map'} name="Knowledge graph" summary={graphSummary(zoomed ? 'course' : 'semester', THREAD_START_MASTERY)} testid="landing-stage-graph" layerRef={layer(0)} next={onward(0)}>
-                    <StageGraph view="semester" mastery={THREAD_START_MASTERY} zoomed={zoomed} foot="map" shown={key === 'map'} />
+                  <Layer on={key === 'map'} cut={before} name="Knowledge graph" summary={graphSummary(zoomed ? 'course' : 'semester', THREAD_START_MASTERY)} testid="landing-stage-graph" layerRef={layer(0)} next={onward(0)}>
+                    <StageGraph view="semester" mastery={THREAD_START_MASTERY} zoomed={zoomed} foot="map" shown={key === 'map'} instant={before} />
                   </Layer>
                 )}
                 {seen && warm && (
                   <>
-                    <Layer on={key === 'ask'} name="Tutor" summary={TUTOR_SUMMARY} testid="landing-stage-tutor" layerRef={layer(1)} next={onward(1)}>
+                    <Layer on={key === 'ask'} cut={before} name="Tutor" summary={TUTOR_SUMMARY} testid="landing-stage-tutor" layerRef={layer(1)} next={onward(1)}>
                       <StageTutor run={ask.run} finished={ask.finished} />
                     </Layer>
-                    <Layer on={key === 'check'} name="Quiz" summary={QUIZ_SUMMARY} testid="landing-stage-quiz" layerRef={layer(2)} next={onward(2)}>
+                    <Layer on={key === 'check'} cut={before} name="Quiz" summary={QUIZ_SUMMARY} testid="landing-stage-quiz" layerRef={layer(2)} next={onward(2)}>
                       <StageQuiz state={quiz} opening={THREAD_START_MASTERY} onSeeMap={() => goTo(STEP_INDEX.grow)} />
                     </Layer>
-                    <Layer on={key === 'grow'} name="Knowledge graph" summary={graphSummary('neighbourhood', growTarget(store))} testid="landing-stage-grow-graph" layerRef={layer(3)}>
+                    <Layer on={key === 'grow'} cut={before} name="Knowledge graph" summary={graphSummary('neighbourhood', growTarget(store))} testid="landing-stage-grow-graph" layerRef={layer(3)}>
                       <StageGraph view="neighbourhood" mastery={graph.mastery} foot="grow" grown={graph.grown} cut={graph.cut} onAction={onGrowAction} />
                     </Layer>
                   </>
                 )}
               </div>
-              <ScopeLine className="flex min-h-7 items-center" />
+              <div data-reveal-scope>
+                <ScopeLine className="flex min-h-7 items-center" />
+              </div>
             </div>
           </div>
         </div>

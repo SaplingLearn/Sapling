@@ -40,8 +40,9 @@ import { growCallout, type GrowAction } from '@/lib/landing/bodies/stage/story';
 import { THREAD_CONCEPT_ID, THREAD_COURSE_ID, useThreadMastery } from '@/lib/landing/thread';
 import { cn } from '@/lib/cn';
 import { GrowCallout } from './GrowCallout';
-import { CAMERA_CLOSER, CUT, EASED, FADED_COURSES, HUB_DOWN, LABEL_HALO, LEAD_NAME, NO_ARROWS, NO_ZOOM_STACK, SEMESTER_CLOSER } from './graphClasses';
+import { CAMERA_CLOSER, CUT, EASED, FADED_COURSES, HUB_DOWN, LABEL_HALO, LEAD_NAME, NO_ARROWS, NO_ZOOM_STACK, SEMESTER_CLOSER, STILL } from './graphClasses';
 import { GrowFoot, MapKey } from './graphFoot';
+import { useSettled } from './useSettled';
 
 type Graph = typeof import('@/components/graph/KnowledgeGraph').KnowledgeGraph;
 
@@ -93,23 +94,30 @@ export interface StageGraphProps {
   cut?: boolean;
   /** Grow's next steps (the visitor's turn, back to the tutor, another go). */
   onAction?: (a: GrowAction) => void;
+  /** Every change cuts, the camera's too (Map under the act's card). */
+  instant?: boolean;
 }
 
 /** The camera: on MA 242 while `zoomed`, else the whole semester; `seq`
- *  makes each ask a new request. */
-function useCamera(zoomed: boolean, ready: boolean) {
-  const [zoom, setZoom] = useState<{ courseId: string | null; seq: number } | null>(null);
+ *  makes each ask a new request. `instant`: there at once, and a move
+ *  still under way (`settled` false) is finished at once. */
+function useCamera(zoomed: boolean, ready: boolean, instant: boolean, settled: boolean) {
+  const [zoom, setZoom] = useState<{ courseId: string | null; seq: number; instant: boolean } | null>(null);
   const asked = zoomed && ready;
   useEffect(() => {
     if (!ready) return;
     // A frame later: a request the graph's own mount would swallow.
     const id = requestAnimationFrame(() => {
       const courseId = asked ? THREAD_COURSE_ID : null;
-      // Already there: nothing to ask.
-      setZoom((z) => ((z?.courseId ?? null) === courseId ? z : { courseId, seq: (z?.seq ?? 0) + 1 }));
+      setZoom((z) => {
+        // Already there (or on its way, and it may ease there).
+        const same = (z?.courseId ?? null) === courseId;
+        if (same && (!instant || settled || z?.instant)) return z;
+        return { courseId, seq: (z?.seq ?? 0) + 1, instant };
+      });
     });
     return () => cancelAnimationFrame(id);
-  }, [asked, ready]);
+  }, [asked, ready, instant, settled]);
   return zoom;
 }
 
@@ -128,11 +136,12 @@ function useColours(atMap: boolean) {
 /** The lane's state, as the presentation's CSS reads it (graphClasses):
  *  the camera's course, the hubs toned back once the picture is about one
  *  course, the whole semester drawn a step larger before the camera moves. */
-function laneData(view: GraphView, course: string | null, growing: boolean) {
+function laneData(view: GraphView, course: string | null, growing: boolean, settled: boolean) {
   const wide = view === 'semester' && !course;
   return {
     'data-view': view,
     'data-course': course ?? '',
+    'data-settled': settled || undefined,
     'data-grown': growing || undefined,
     'data-hubs': wide ? undefined : 'down',
     'data-wide': wide || undefined,
@@ -140,18 +149,18 @@ function laneData(view: GraphView, course: string | null, growing: boolean) {
 }
 
 /** The lane's classes: its air, and every presentation rule. */
-function laneClasses(view: GraphView, cut: boolean) {
+function laneClasses(view: GraphView, cut: boolean, instant: boolean) {
   return cn(
     // On a phone the names it draws past the lane stay inside the page's
     // 22 px gutter.
     'relative mx-7 min-h-0 flex-1 max-sm:mx-[30px] max-sm:mt-3 [@media(pointer:coarse)]:pointer-events-none',
     view === 'neighbourhood' ? 'mt-4 max-sm:mt-0' : 'mt-7',
     LABEL_HALO, NO_ZOOM_STACK, NO_ARROWS, HUB_DOWN, LEAD_NAME, FADED_COURSES, SEMESTER_CLOSER, CAMERA_CLOSER,
-    cut ? CUT : EASED,
+    cut ? CUT : instant ? STILL : EASED,
   );
 }
 
-export function StageGraph({ view, mastery, zoomed = false, foot, shown = true, grown = false, cut = false, onAction }: StageGraphProps) {
+export function StageGraph({ view, mastery, zoomed = false, foot, shown = true, grown = false, cut = false, onAction, instant = false }: StageGraphProps) {
   const graph = useMemo(() => stageGraph(view, mastery), [view, mastery]);
   const links = useMemo(() => graph.edges.map((e) => [e.source, e.target] as const), [graph.edges]);
   const [sizeRef, size] = useGraphSize<HTMLDivElement>({ w: 620, h: 520 });
@@ -166,8 +175,11 @@ export function StageGraph({ view, mastery, zoomed = false, foot, shown = true, 
   const loaded = useGraphLoaded();
   const atMap = foot === 'map' && shown;
   const colours = useColours(atMap);
-  const zoom = useCamera(view === 'semester' && zoomed, Boolean(loaded && size));
+  const drawn = Boolean(loaded && size);
+  const [settled, settleKey] = useSettled(lane, instant);
+  const zoom = useCamera(view === 'semester' && zoomed, drawn, instant, settled);
   const course = zoom?.courseId ?? null;
+  settleKey(`${drawn}|${size?.w}x${size?.h}|${zoom?.seq ?? 0}|${colours.mode}|${mastery}`);
   const phone = Boolean(size && size.w < PHONE);
   const storeMastery = useThreadMastery();
   const growing = foot === 'grow' && grown;
@@ -177,10 +189,10 @@ export function StageGraph({ view, mastery, zoomed = false, foot, shown = true, 
       <div
         ref={laneRef}
         data-landing-graph-lane
-        {...laneData(view, course, growing)}
+        {...laneData(view, course, growing, settled)}
         // The wheel belongs to the page (it drives the stage).
         onWheelCapture={(e) => e.stopPropagation()}
-        className={laneClasses(view, cut)}
+        className={laneClasses(view, cut, instant)}
       >
         {size && loaded && LoadedGraph && (
           <LoadedGraph

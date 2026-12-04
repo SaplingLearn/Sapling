@@ -7,7 +7,7 @@
 import * as THREE from 'three';
 import type { MasteryTier } from '@/lib/graph/nodeStyle';
 import { SAMPLE_GRAPH } from '@/lib/landing/sampleCourse';
-import type { Seat } from './handOff';
+import type { Seats } from './handOff';
 import { pointColor, type ConstellationPalette, type PointKind } from './palette';
 import { LINK_FRAGMENT, LINK_VERTEX, STAR_FRAGMENT, STAR_VERTEX } from './shaders';
 
@@ -21,7 +21,7 @@ const EXTRAS_PER_COURSE = 26;
 /** Concepts that carry their name (and a ring) once the colours are in. */
 const NAMED = new Set(['Recursion', 'Sorting', 'Hashing', 'Graphs', 'Vectors', 'Eigenvalues', 'Probability', 'Sampling']);
 
-/** A point with no seat (shaders.ts `aSeat`). */
+/** A point with no seat (shaders.ts `aSeat`, `aHubSeat`, `aSeatRing`). */
 const NO_SEAT = [0, 0, -1];
 
 export interface Star {
@@ -103,6 +103,15 @@ function build() {
 
 export const { stars: STARS, links: LINKS } = build();
 
+/** Each course's hub, by course. */
+export const HUBS = STARS.filter((s) => s.hub).reduce<Star[]>((all, s) => {
+  all[s.course] = s;
+  return all;
+}, []);
+
+/** Whether a line joins a filler point (it goes with the fillers). */
+export const isFillerLink = (l: { a: number; b: number }) => Boolean(STARS[l.a].kind.filler || STARS[l.b].kind.filler);
+
 /** The stars that carry a name, in the order the page renders their labels. */
 export const CONSTELLATION_LABELS = STARS.filter((s) => s.label).map((s) => ({ text: s.label as string, hub: Boolean(s.hub) }));
 
@@ -111,6 +120,14 @@ export const CONSTELLATION_LABELS = STARS.filter((s) => s.label).map((s) => ({ t
 function screenRgb(hex: string): [number, number, number] {
   const n = parseInt(hex.slice(1), 16);
   return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255];
+}
+
+/** Each line's end colours (0..255) as the finished map draws them (the
+ *  shaders' link colour, all colour in), for the hand-off's own layer. */
+export function linkInks(palette: ConstellationPalette): [number[], number[]][] {
+  const grey = screenRgb(LINK);
+  const ink = (s: Star) => screenRgb(pointColor(s.kind, palette)).map((v, i) => Math.round((grey[i] + (v - grey[i]) * 0.8) * 255));
+  return LINKS.map((l) => [ink(STARS[l.a]), ink(STARS[l.b])]);
 }
 
 function geometries(palette: ConstellationPalette) {
@@ -134,6 +151,9 @@ function geometries(palette: ConstellationPalette) {
   stars.setAttribute('aRing', new THREE.BufferAttribute(fill(1, (s) => [s.label ? 1 : 0]), 1));
   stars.setAttribute('aSeat', new THREE.BufferAttribute(fill(3, () => NO_SEAT), 3));
   stars.setAttribute('aFiller', new THREE.BufferAttribute(fill(1, (s) => [filler(s)]), 1));
+  stars.setAttribute('aHub', new THREE.BufferAttribute(fill(3, (s) => (HUBS[s.course] ?? s).home.toArray()), 3));
+  stars.setAttribute('aHubSeat', new THREE.BufferAttribute(fill(3, () => NO_SEAT), 3));
+  stars.setAttribute('aSeatRing', new THREE.BufferAttribute(fill(3, () => NO_SEAT), 3));
 
   const ends = LINKS.flatMap((l) => [STARS[l.a], STARS[l.b]]);
   const perEnd = (width: number, read: (s: Star, link: number) => number[]) => {
@@ -152,22 +172,46 @@ function geometries(palette: ConstellationPalette) {
   links.setAttribute('aOrder', new THREE.BufferAttribute(perEnd(1, (_, l) => [linkOrder[l]]), 1));
   links.setAttribute('aStrength', new THREE.BufferAttribute(perEnd(1, (_, l) => [LINKS[l].strength]), 1));
   links.setAttribute('aSeat', new THREE.BufferAttribute(perEnd(3, () => NO_SEAT), 3));
+  links.setAttribute('aHub', new THREE.BufferAttribute(perEnd(3, (s) => (HUBS[s.course] ?? s).home.toArray()), 3));
+  links.setAttribute('aHubSeat', new THREE.BufferAttribute(perEnd(3, () => NO_SEAT), 3));
   // A line to a filler point goes with the fillers.
-  links.setAttribute('aFiller', new THREE.BufferAttribute(perEnd(1, (_, l) => [Math.max(filler(STARS[LINKS[l].a]), filler(STARS[LINKS[l].b]))]), 1));
+  links.setAttribute('aFiller', new THREE.BufferAttribute(perEnd(1, (_, l) => [isFillerLink(LINKS[l]) ? 1 : 0]), 1));
   return { stars, links, ends };
 }
 
-/** Writes each point's seat (and each line end's) into the geometries. */
-export function writeSeats(stars: THREE.BufferGeometry, links: THREE.BufferGeometry, ends: readonly Star[], seats: ReadonlyMap<string, Seat> | null) {
-  const put = (attr: THREE.BufferAttribute, list: readonly Star[]) => {
+/** Writes each point's seat, its course hub's and its ring (and each line
+ *  end's seat and hub's) into the geometries. */
+export function writeSeats(stars: THREE.BufferGeometry, links: THREE.BufferGeometry, ends: readonly Star[], seats: Seats | null) {
+  const seatOf = (s: Star) => (s.id ? seats?.nodes.get(s.id) : undefined);
+  const hubSeatOf = (s: Star) => {
+    const hub = HUBS[s.course];
+    return hub ? seatOf(hub) : undefined;
+  };
+  const put = (attr: THREE.BufferAttribute, list: readonly Star[], read: (s: Star) => [number, number, number] | null) => {
     list.forEach((s, i) => {
-      const seat = s.id ? seats?.get(s.id) : undefined;
-      attr.setXYZ(i, seat?.x ?? 0, seat?.y ?? 0, seat ? seat.r : -1);
+      const v = read(s);
+      attr.setXYZ(i, v?.[0] ?? 0, v?.[1] ?? 0, v ? v[2] : -1);
     });
     attr.needsUpdate = true;
   };
-  put(stars.getAttribute('aSeat') as THREE.BufferAttribute, STARS);
-  put(links.getAttribute('aSeat') as THREE.BufferAttribute, ends);
+  const seat = (s: Star): [number, number, number] | null => {
+    const at = seatOf(s);
+    return at ? [at.x, at.y, at.r] : null;
+  };
+  const hubSeat = (s: Star): [number, number, number] | null => {
+    const at = hubSeatOf(s);
+    return at ? [at.x, at.y, 1] : null;
+  };
+  const ring = (s: Star): [number, number, number] | null => {
+    const at = seatOf(s)?.ring;
+    return at ? [at.r, at.half, at.alpha] : null;
+  };
+  const attr = (g: THREE.BufferGeometry, name: string) => g.getAttribute(name) as THREE.BufferAttribute;
+  put(attr(stars, 'aSeat'), STARS, seat);
+  put(attr(stars, 'aHubSeat'), STARS, hubSeat);
+  put(attr(stars, 'aSeatRing'), STARS, ring);
+  put(attr(links, 'aSeat'), ends, seat);
+  put(attr(links, 'aHubSeat'), ends, hubSeat);
 }
 
 /** The points and the lines, their materials (one set of shared uniforms:
@@ -177,13 +221,14 @@ export function meshes(palette: ConstellationPalette, turn: THREE.Group) {
   const shared = {
     uGather: { value: 0 }, uTime: { value: 0 }, uColor: { value: 0 }, uBob: { value: 1 },
     uView: { value: new THREE.Vector2(1, 1) }, uFit: { value: new THREE.Vector3(1, 0, 0) }, uFlat: { value: 0 }, uFiller: { value: 1 },
+    uGroup: { value: 0 },
   };
   const starMat = new THREE.ShaderMaterial({
     uniforms: { ...shared, uAppear: { value: 0 }, uPixels: { value: 1 }, uDpr: { value: 1 }, uNeutral: { value: new THREE.Vector3(...screenRgb(NEUTRAL)) } },
     vertexShader: STAR_VERTEX, fragmentShader: STAR_FRAGMENT, transparent: true, depthWrite: false,
   });
   const linkMat = new THREE.ShaderMaterial({
-    uniforms: { ...shared, uLinks: { value: 0 }, uNeutral: { value: new THREE.Vector3(...screenRgb(LINK)) } },
+    uniforms: { ...shared, uLinks: { value: 0 }, uLines: { value: 0 }, uNeutral: { value: new THREE.Vector3(...screenRgb(LINK)) } },
     vertexShader: LINK_VERTEX, fragmentShader: LINK_FRAGMENT, transparent: true, depthWrite: false,
   });
   const lines = new THREE.LineSegments(linkGeom, linkMat);

@@ -2,20 +2,39 @@
 
 /**
  * The calendar crop (its own chunk): the app's month grid (calendar/v2
- * MonthView) on the exam's weeks (lib/landing/slots/more-c/calendar), at the
- * width a laptop gives it, cut by the frame at its right and bottom edges as
- * a crop of the screen is. Exam 2 sits in the second row, under the
- * weekday header, a clay diamond on MA 242's colour.
+ * MonthView) on the exam's weeks (lib/landing/slots/more-c/calendar), cut by
+ * the frame at its right and bottom edges as a crop of the screen is. The
+ * grid is sized from the crop's own width, so the cut always falls in the
+ * same place, past whole days:
+ *
+ *   wide (sm and up)  Monday to Friday whole, and the start of Saturday,
+ *                     today (the grid's wash on the 17th);
+ *   phone             a window around the exam: Monday to Wednesday whole
+ *                     (Exam 2 on Tuesday 20, PS 7 the day after), and the
+ *                     start of Thursday.
+ *
+ * Exam 2 sits in the second row, under the weekday header, a clay diamond
+ * on MA 242's colour.
  */
 import { MonthView } from '@/components/calendar/v2/CalendarViews';
 import { EXAM_WEEKS } from '@/lib/landing/slots/more-c/calendar';
+import { cn } from '@/lib/cn';
+import type { Placement } from './Crop';
 
 const still = () => {};
 
-export function CalendarCrop() {
+/** The grid's width as a multiple of the crop's, after its inset:
+ *  7 / 5.4 days on a wide crop (1.296), 7 / 3.3 on a phone (2.121). */
+const WIDE = 'ml-6 mt-6 w-[calc((100%_-_1.5rem)_*_1.296)]';
+const WIDTH: Record<Placement, string> = {
+  stack: WIDE,
+  flow: cn('ml-4 mt-4 w-[calc((100%_-_1rem)_*_2.121)]', 'sm:ml-6 sm:mt-6 sm:w-[calc((100%_-_1.5rem)_*_1.296)]'),
+};
+
+export function CalendarCrop({ placement }: { placement: Placement }) {
   return (
     <div className="absolute inset-0 overflow-hidden bg-bg">
-      <div className="w-[760px] pl-6 pt-6 max-sm:pl-4 max-sm:pt-4">
+      <div className={WIDTH[placement]}>
         <MonthView cells={EXAM_WEEKS} onOpen={still} onMore={still} />
       </div>
     </div>

@@ -11,10 +11,12 @@
  *          and only the active one is shown (C.tsx).
  *   flow   phones: each follows its line in the page's flow.
  *
- * The flashcard is the only crop with a motion of its own (cardCrop): it
- * turns once, the first time it is shown (stacked: when its line is the
- * active one; in the flow: when half of it is in view), never under reduced
- * motion.
+ * The flashcard is the one crop you can use (an `operable` frame, touch
+ * interactive): click, tap, Space or Enter turns the card (cardCrop). It is
+ * also the only crop with a motion of its own: it turns once by itself, the
+ * first time it is shown (stacked: when its line is the active one; in the
+ * flow: when half of it is in view); under reduced motion it starts on its
+ * answer. The others are pictures (`illustrative`, inert).
  */
 import dynamic from 'next/dynamic';
 import type { ComponentType } from 'react';
@@ -43,33 +45,45 @@ const BOX: Record<LineKey, { size: 'fixed' | 'grow' } & Record<Placement, string
   note: { size: 'grow', stack: 'min-h-[250px]', flow: 'min-h-[250px]' },
 };
 
-function Inside({ line, stage, turn }: { line: LineKey; stage: StageState; turn: boolean }) {
+interface InsideProps {
+  line: LineKey;
+  stage: StageState;
+  turn: boolean;
+  placement: Placement;
+  onFocus?: () => void;
+}
+
+function Inside({ line, stage, turn, placement, onFocus }: InsideProps) {
   switch (line) {
     case 'calendar':
-      return <CalendarCrop />;
+      return <CalendarCrop placement={placement} />;
     case 'guide':
       return <GuideCrop />;
     case 'flashcards':
-      return <CardCrop turn={turn && stage !== 'static' && stage !== 'far'} />;
+      return <CardCrop turn={turn && stage !== 'far'} reduced={stage === 'static'} onFocus={onFocus} />;
     case 'note':
       return <NoteCrop />;
   }
 }
 
-export function Crop({ line, placement, shown }: { line: Line; placement: Placement; shown: boolean }) {
+/** `onFocus`: the operable crop took focus (C.tsx brings its line in). */
+export function Crop({ line, placement, shown, onFocus }: { line: Line; placement: Placement; shown: boolean; onFocus?: () => void }) {
   const store = useThreadMastery();
+  const operable = line.key === 'flashcards';
   return (
     <ProductFrame
       name={line.name}
       summary={line.summary(store)}
-      role="illustrative"
-      touch="scroll-through"
+      role={operable ? 'operable' : 'illustrative'}
+      touch={operable ? 'interactive' : 'scroll-through'}
       size={BOX[line.key].size}
       reserve={BOX[line.key][placement]}
       className="w-full"
       testid={`more-c-crop-${line.key}`}
     >
-      {(stage) => <Inside line={line.key} stage={stage} turn={placement === 'stack' ? shown : stage === 'visible'} />}
+      {(stage) => (
+        <Inside line={line.key} stage={stage} placement={placement} onFocus={onFocus} turn={placement === 'stack' ? shown : stage === 'visible'} />
+      )}
     </ProductFrame>
   );
 }

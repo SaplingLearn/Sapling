@@ -111,10 +111,18 @@ function useAct(beats: typeof BEATS, frame: boolean, port: RefObject<ActPort | n
     const handed: ActPort = { section, screen, ticks: ticksRef.current, foot: footRef.current, scene: null };
     const pins = window.matchMedia(FRAME_QUERY);
     if (port) port.current = handed;
+    // The section's place on the page, measured on mount and whenever the
+    // page's size changes: each frame then reads only scrollY.
+    let place = { top: 0, height: 0, vh: 1 };
+    const remeasure = () => {
+      place = { top: section.getBoundingClientRect().top + window.scrollY, height: section.offsetHeight, vh: window.innerHeight };
+      queue();
+    };
     const measure = () => {
       raf = 0;
-      const rect = section.getBoundingClientRect();
-      const vh = window.innerHeight;
+      const top = place.top - window.scrollY;
+      const rect = { top, bottom: top + place.height, height: place.height };
+      const vh = place.vh;
       const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
       const enter = still ? 1 : clamp01(1 - rect.top / vh);
       const through = still ? 1 : clamp01(-rect.top / beatsSpan(rect.height, vh, frame && pins.matches));
@@ -146,13 +154,16 @@ function useAct(beats: typeof BEATS, frame: boolean, port: RefObject<ActPort | n
     function queue() {
       if (!raf) raf = requestAnimationFrame(measure);
     }
+    const ro = new ResizeObserver(remeasure);
+    ro.observe(document.documentElement);
     window.addEventListener('scroll', queue, { passive: true });
-    window.addEventListener('resize', queue);
-    queue();
+    window.addEventListener('resize', remeasure);
+    remeasure();
     return () => {
       cancelled = true;
+      ro.disconnect();
       window.removeEventListener('scroll', queue);
-      window.removeEventListener('resize', queue);
+      window.removeEventListener('resize', remeasure);
       cancelAnimationFrame(raf);
       if (port?.current === handed) port.current = null;
       scene?.dispose();
@@ -189,7 +200,7 @@ export function Constellation({ id = 'constellation', skipTo, runway = 'full', h
 
       <div ref={screenRef} className="sticky top-0 h-svh overflow-hidden motion-reduce:relative motion-reduce:h-[62svh]">
         <div ref={stageRef} aria-hidden className="absolute inset-0" />
-        <ConstellationLines labels={CONSTELLATION_LABELS} refs={labels} skip={SKIP} />
+        <ConstellationLines labels={CONSTELLATION_LABELS} refs={labels} skip={SKIP} twins={frame} />
 
         {/* The four-tick progress mark: how much of the act is left. */}
         <div

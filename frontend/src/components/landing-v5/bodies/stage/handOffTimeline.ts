@@ -23,37 +23,69 @@ export const smooth = (from: number, to: number, v: number) => {
   const t = seg(v, from, to);
   return t * t * (3 - 2 * t);
 };
-/** In-out cubic (CSS cubic-bezier(0.65, 0, 0.35, 1)): a scrubbed move that
- *  starts and lands with no speed, so it never jolts where the scroll
- *  starts or stops it, and reads the same backwards. */
-export const inOutCubic = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2);
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 
-/** The stretches of the zone (0..1 of `h`). */
-export const MOVE = [0.02, 0.56] as const;
-export const SEAT = [0.12, 0.56] as const;
-export const CROSS = [0.62, 0.78] as const;
+/** The stretches of the zone (0..1 of `h`). MOVE: the card from the window
+ *  to the frame; GROUP: each course carried, as one piece, to where the
+ *  real graph draws it; SEAT: each named point onto its own seat; CROSS:
+ *  the card fading off the real graph. */
+export const MOVE = [0.02, 0.58] as const;
+export const GROUP = [0.06, 0.44] as const;
+export const SEAT = [0.2, 0.58] as const;
+export const CROSS = [0.64, 0.8] as const;
 
 /** One moment of the hand-off: `e` the move (the clip from the window to
  *  the frame, the picture's fit, the corners); `ambient` the scene's own
  *  motion left; `parts` the act's ticks and captions' foot; `fillers` the
- *  unnamed points; `names` the names the real graph does not draw; `flat`
- *  the named points on their seats; `paper` the card's colour, the page's
- *  to the frame's; `act` the card itself (the real graph is under it). */
+ *  unnamed points and their lines; `names` the names the real graph does
+ *  not draw; `lead` the concept names it does (they leave while the
+ *  courses rearrange, so no name ever crosses another, and come back on
+ *  their seats); `group` the courses carried; `flat` the named points on
+ *  their seats; `face` the names in the real face; `lines` the named lines
+ *  drawn as the real links are; `paper` the card's colour, the page's to
+ *  the frame's; `act` the card itself (the real graph is under it). Every
+ *  move is a smoothstep: still where it starts and lands, at most 1.5x its
+ *  mean speed. */
 export function handOffAt(h: number) {
-  const e = inOutCubic(seg(h, MOVE[0], MOVE[1]));
+  const e = smooth(MOVE[0], MOVE[1], h);
   return {
     e,
-    ambient: 1 - smooth(0, 0.14, h),
+    ambient: 1 - smooth(0, 0.12, h),
     parts: 1 - smooth(0, 0.1, h),
-    fillers: 1 - smooth(0.04, 0.34, h),
-    names: 1 - smooth(0.04, 0.26, h),
-    flat: inOutCubic(seg(h, SEAT[0], SEAT[1])),
+    fillers: 1 - smooth(0.04, 0.32, h),
+    names: 1 - smooth(0.04, 0.2, h),
+    lead: 1 - smooth(0.1, 0.18, h) + smooth(0.48, 0.58, h),
+    group: smooth(GROUP[0], GROUP[1], h),
+    flat: smooth(SEAT[0], SEAT[1], h),
+    face: smooth(0.22, 0.42, h),
+    lines: smooth(0, 0.04, h),
     paper: smooth(0.2, 0.9, e),
     act: 1 - smooth(CROSS[0], CROSS[1], h),
   };
 }
 export type HandOffBeat = ReturnType<typeof handOffAt>;
+
+/** The card on its frame: 1 px inside the frame's edge, so the frame's own
+ *  border is the card's as it lands, and its corners the frame's. */
+export const landingBox = (frame: Rect, border = 1): Rect => ({
+  left: frame.left + border,
+  top: frame.top + border,
+  width: frame.width - 2 * border,
+  height: frame.height - 2 * border,
+});
+
+/** How visible a rail block is (and how far it has risen, 0..1): only once
+ *  the card's left edge has passed its right edge (`right`), so no word is
+ *  ever cut by the moving edge; in over the next `span` px of the edge's
+ *  travel, held clear of the frame (`frameLeft`). */
+export function blockShown(clipLeft: number, right: number, frameLeft: number): number {
+  const span = Math.max(1, Math.min(40, frameLeft + 1 - right));
+  return smooth(right, right + span, clipLeft);
+}
+
+/** The scope line under the frame: once the card has nearly landed and its
+ *  foot is above the line (`clipBottom` ≤ the line's top). */
+export const scopeShown = (e: number, clipBottom: number, top: number) => (clipBottom <= top ? smooth(0.9, 1, e) : 0);
 
 /** The clip `e` of the way from the window (`view`) to the frame. */
 export function clipAt(view: { width: number; height: number }, frame: Rect, e: number): Rect {

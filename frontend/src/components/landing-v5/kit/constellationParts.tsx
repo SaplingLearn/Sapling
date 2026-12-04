@@ -23,15 +23,19 @@ export interface ActPort {
 /** The names the scene moves (course codes, then a few concepts); the scene
  *  writes their place and opacity. A phone's frame has room for the course
  *  codes only. Names in `skip` are never shown (their places crowd a
- *  course code or another name). */
+ *  course code or another name). With `twins` (a frame hand-off) each name
+ *  has a twin the scene sets in the real graph's face, centred on it, to
+ *  take over as the name moves onto the real one. */
 export function ConstellationLines({
   labels,
   refs,
   skip,
+  twins = false,
 }: {
   labels: readonly { text: string; hub: boolean }[];
   refs: RefObject<(HTMLSpanElement | null)[]>;
   skip?: ReadonlySet<string>;
+  twins?: boolean;
 }) {
   return (
     <div aria-hidden className="pointer-events-none absolute inset-0">
@@ -45,7 +49,16 @@ export function ConstellationLines({
             skip?.has(label.text) && 'hidden sm:hidden',
           )}
         >
-          {label.text}
+          {twins ? (
+            <>
+              <span data-own>{label.text}</span>
+              <span data-twin className="absolute left-1/2 top-0 -translate-x-1/2 opacity-0">
+                {label.text}
+              </span>
+            </>
+          ) : (
+            label.text
+          )}
         </span>
       ))}
     </div>

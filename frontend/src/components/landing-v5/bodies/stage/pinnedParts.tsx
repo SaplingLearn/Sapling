@@ -28,6 +28,8 @@ export interface LayerProps {
   layerRef?: Ref<HTMLDivElement>;
   /** The way on from the end of the view: the next step's name. */
   next?: { name: string; go: () => void };
+  /** Shown or hidden at once (the act's hand-off: the frame at rest). */
+  cut?: boolean;
   children: ReactNode;
 }
 
@@ -38,7 +40,7 @@ export interface LayerProps {
  *  not current cannot be tabbed into, so Tab alone would otherwise leave the
  *  stage after the first view; with it, Tab walks Map, Ask, Check and Grow
  *  in turn, then leaves. */
-export function Layer({ on, name, summary, testid, layerRef, next, children }: LayerProps) {
+export function Layer({ on, name, summary, testid, layerRef, next, cut = false, children }: LayerProps) {
   const summaryId = useId();
   return (
     <div
@@ -50,7 +52,7 @@ export function Layer({ on, name, summary, testid, layerRef, next, children }: L
       inert={!on || undefined}
       data-on={on || undefined}
       data-testid={testid}
-      className={cn('absolute inset-0 flex flex-col', on ? LAYER_ON : LAYER_OFF)}
+      className={cn('absolute inset-0 flex flex-col', on ? LAYER_ON : LAYER_OFF, cut && '![transition:none]')}
     >
       <span id={summaryId} hidden>
         {summary}

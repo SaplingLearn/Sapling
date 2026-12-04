@@ -16,37 +16,40 @@
  *
  * A page may then hand the finished map to a frame of its own (`handOff`,
  * ./handOff): the scene's own motion stops, it draws only inside the clip
- * it is given, the whole picture is fitted as one image, and each named
- * point slides onto where the frame's real graph draws the same concept
- * (`setSeats`), the filler points fading, so that the real graph can take
- * over with no change to see.
+ * it is given, the whole picture is fitted as one image, each course is
+ * carried as one piece to where the frame's real graph draws it, and each
+ * named point, its name, its ring and its lines (./sceneNames,
+ * ./sceneLinks) slide onto what the real graph draws for them (`setSeats`),
+ * the filler points fading, so that the real graph can take over with no
+ * change to see. While its own motion is still running the scene draws on
+ * its own clock, once a frame; once it has stopped, only when the page
+ * hands it a new frame.
  */
 import * as THREE from 'three';
 import { IS_TEST_MODE } from '@/lib/testMode';
-import { NO_FIT, boxOf, nameAt, type Rect, type SceneHandOff, type Seat } from './handOff';
+import { NO_FIT, boxOf, type Rect, type SceneHandOff, type Seats } from './handOff';
 import type { ConstellationPalette } from './palette';
 import { trackPointer } from './pointer';
-import { CONSTELLATION_LABELS, STARS, meshes, writeSeats } from './points';
-import { RING_SPREAD } from './shaders';
+import { CONSTELLATION_LABELS, LINKS, STARS, isFillerLink, meshes, writeSeats, type Star } from './points';
+import { lineLayer } from './sceneLinks';
+import { pageSide } from './scenePage';
 
 export { CONSTELLATION_LABELS };
 
 const FOV = 38;
 const CAMERA_Z = 12.5;
 const REDUCED_MOTION_QUERY = '(prefers-reduced-motion: reduce)';
-/** A name's paper halo on the frame's paper (the kit draws it on the page's). */
-const PANEL_HALO = '0 0 6px var(--bg-panel), 0 0 2px var(--bg-panel)';
 
 export interface Constellation {
   /** `enter`: how far the stage has come into the window, 0..1. `through`:
    *  how far through the pinned scroll the reader is, 0..1. */
   set(enter: number, through: number): void;
-  /** One frame of the hand-off (./handOff), drawn at once; null puts the
-   *  scene back as the act draws it. */
+  /** One frame of the hand-off (./handOff); null puts the scene back as the
+   *  act draws it. */
   handOff(state: SceneHandOff | null): void;
-  /** Where the frame's real graph draws each node, by node id (container
-   *  px); null: nowhere yet. */
-  setSeats(seats: ReadonlyMap<string, Seat> | null): void;
+  /** What the frame's real graph draws, by node id (container px); null:
+   *  nothing known yet. */
+  setSeats(seats: Seats | null): void;
   /** The box of the points that have seats (else of the named concepts and
    *  hubs), container px, as the act's finished map draws them, its own
    *  motion stopped. */
@@ -79,6 +82,7 @@ export interface ConstellationOptions {
   namesAt?: readonly [number, number];
 }
 
+
 /**
  * Mounts the constellation into `container` (which it fills). `labels` are
  * the page's own elements for CONSTELLATION_LABELS, in that order: the scene
@@ -93,8 +97,10 @@ export function mountConstellation(
   if (!renderer) return { set() {}, handOff() {}, setSeats() {}, restBox: () => null, dispose() {} };
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
   renderer.setClearColor(0x000000, 0);
-  renderer.domElement.style.display = 'block';
-  container.appendChild(renderer.domElement);
+  const canvas = renderer.domElement;
+  canvas.style.display = 'block';
+  canvas.style.position = 'relative';
+  container.appendChild(canvas);
 
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(FOV, 1, 0.1, 60);
@@ -107,8 +113,9 @@ export function mountConstellation(
   scene.add(rig);
 
   const { starGeom, linkGeom, ends, shared, starMat, linkMat } = meshes(palette, turn);
+  // The named lines' own layer, made on the first hand-off.
+  let lines: ReturnType<typeof lineLayer> | null = null;
 
-  const named = STARS.filter((s) => s.label);
   const reduceMotion = window.matchMedia(REDUCED_MOTION_QUERY);
   const still = () => IS_TEST_MODE || reduceMotion.matches;
 
@@ -122,15 +129,14 @@ export function mountConstellation(
   let raf = 0;
   let last = performance.now();
   const at = new THREE.Vector3();
-  // The hand-off: its frame, where the real graph seats each node, the
-  // names' seats and sizes, and the finished map's box (once per size).
+  // The hand-off: its frame, what the real graph draws, and the finished
+  // map's box (once per size and seats).
   let hand: SceneHandOff | null = null;
-  let seats: ReadonlyMap<string, Seat> | null = null;
-  let nameSeats: (Seat['label'] | undefined)[] = [];
-  let fontPx: number[] = [];
-  let inks: string[] = [];
+  let seats: Seats | null = null;
   let rest: Rect | null = null;
   const hidden = () => Boolean(hand && !hand.drawn);
+  /** Runs on its own clock: the act, or a hand-off whose motion has not stopped. */
+  const looping = () => !still() && visible && !hidden() && !(hand && hand.ambient <= 0);
 
   /** The picture's turn: the scroll's, and `ambient` of its own motion. */
   const aim = (ambient: number) => {
@@ -139,13 +145,22 @@ export function mountConstellation(
     turn.rotation.x = 0.05 + ambient * (leanY * 0.07 + pitch);
     rig.updateMatrixWorld(true);
   };
-  /** A world point as the window sees it, px, and its depth. */
-  const toScreen = (v: THREE.Vector3) => {
-    at.copy(v).applyMatrix4(turn.matrixWorld);
+  /** A star as the window sees it, px, and its depth (`bob`: how much of
+   *  its slow bob, as the shaders add it). */
+  const toScreen = (s: Star, bob = 0) => {
+    at.copy(s.home);
+    at.y += Math.sin(time * 0.5 + s.seed * 40) * 0.05 * bob;
+    at.applyMatrix4(turn.matrixWorld);
     const depth = camera.position.z - at.z;
     at.project(camera);
     return { x: ((at.x + 1) / 2) * width, y: ((1 - at.y) / 2) * height, depth };
   };
+
+  // The names and the named lines: the page's side of each frame.
+  const page = pageSide({
+    labels, palette, namesAt, toScreen,
+    now: () => ({ hand, seats, through, lines, pixelsPerUnit }),
+  });
 
   const render = (clip: Rect | undefined) => {
     if (!clip) {
@@ -163,56 +178,29 @@ export function mountConstellation(
     renderer.setScissorTest(false);
   };
 
-  // The names: the course codes come in with the lines, the concepts'
-  // with the colours. Each stands just right of its point's ring; handed
-  // off, a name the real graph draws goes onto it, the others fade.
-  const placeNames = () => {
-    const hubs = smooth(0.3, 0.44, through);
-    const concepts = smooth(namesAt[0], namesAt[1], through);
-    named.forEach((star, i) => {
-      const el = labels[i];
-      if (!el) return;
-      const p = toScreen(star.home);
-      const shown = (star.hub ? hubs : concepts) * (1 - smooth(14, 20, p.depth));
-      const reach = (star.size * RING_SPREAD * pixelsPerUnit) / p.depth / 2 + 7;
-      if (!hand) {
-        el.style.opacity = shown.toFixed(3);
-        el.style.transform = `translate(${(p.x + reach).toFixed(1)}px, ${p.y.toFixed(1)}px) translateY(-50%)`;
-        if (el.style.color) el.style.color = '';
-        if (el.style.textShadow) el.style.textShadow = '';
-        return;
-      }
-      const seat = nameSeats[i];
-      const to = nameAt(p, reach, hand.fit, hand.flat, seat, fontPx[i]);
-      el.style.opacity = (shown * (seat ? 1 : hand.names)).toFixed(3);
-      el.style.transform = `translate(${to.x.toFixed(1)}px, ${to.y.toFixed(1)}px) translate(${to.shift.toFixed(1)}%, -50%) scale(${to.scale.toFixed(3)})`;
-      // Its colour goes to the real name's as it goes onto it.
-      el.style.color = seat?.color && inks[i] ? `color-mix(in oklab, ${seat.color} ${(hand.flat * 100).toFixed(0)}%, ${inks[i]})` : '';
-      // Its paper halo goes to the frame's paper with the card's.
-      el.style.textShadow = hand.flat > 0.5 ? PANEL_HALO : '';
-    });
-  };
-
   const draw = () => {
     shared.uTime.value = time;
     shared.uBob.value = hand ? hand.ambient : 1;
     starMat.uniforms.uAppear.value = smooth(0.15, 1, enter);
     shared.uGather.value = smooth(0.14, 0.38, through);
     linkMat.uniforms.uLinks.value = smooth(0.2, 0.46, through);
+    linkMat.uniforms.uLines.value = hand ? hand.lines : 0;
     shared.uColor.value = smooth(colourAt[0], colourAt[1], through);
     const fit = hand?.fit ?? NO_FIT;
     shared.uFit.value.set(fit.scale, fit.x, fit.y);
+    shared.uGroup.value = hand ? hand.group : 0;
     shared.uFlat.value = hand ? hand.flat : 0;
     shared.uFiller.value = hand ? hand.fillers : 1;
     aim(hand ? hand.ambient : 1);
     render(hand?.clip);
-    placeNames();
+    page.draw();
   };
 
   const fit = () => {
     width = container.clientWidth || 1;
     height = container.clientHeight || 1;
     renderer.setSize(width, height);
+    lines?.resize(width, height, renderer.getPixelRatio());
     const aspect = width / height;
     camera.aspect = aspect;
     camera.updateProjectionMatrix();
@@ -230,7 +218,7 @@ export function mountConstellation(
   };
 
   const frame = () => {
-    raf = requestAnimationFrame(frame);
+    raf = 0;
     const now = performance.now();
     const dt = Math.min((now - last) / 1000, 0.1);
     last = now;
@@ -241,27 +229,30 @@ export function mountConstellation(
     through += (wantThrough - through) * k;
     leanX += (pointer.state.x - leanX) * (1 - Math.exp(-dt * 2.5));
     leanY += (pointer.state.y - leanY) * (1 - Math.exp(-dt * 2.5));
-    // Handed off and still: the page draws each change itself.
-    if (hand && hand.ambient <= 0) return;
     draw();
+    if (looping()) raf = requestAnimationFrame(frame);
   };
 
-  const run = () => {
-    cancelAnimationFrame(raf);
-    raf = 0;
-    if (still()) {
-      enter = wantEnter;
-      through = wantThrough;
-      if (!hidden()) draw();
+  /** Starts or stops the scene's own clock; `drawNow`: when it is not
+   *  running, draw this state at once. */
+  const run = (drawNow = true) => {
+    if (looping()) {
+      if (!raf) {
+        last = performance.now();
+        raf = requestAnimationFrame(frame);
+      }
       return;
     }
-    if (!visible || hidden()) return;
-    last = performance.now();
-    frame();
+    cancelAnimationFrame(raf);
+    raf = 0;
+    if (still() && !hand) {
+      enter = wantEnter;
+      through = wantThrough;
+    }
+    if (drawNow && !hidden() && (still() || hand)) draw();
   };
 
   // A drag turns the picture (not while a page has handed it off).
-  const canvas = renderer.domElement;
   const pointer = trackPointer(canvas, () => Boolean(hand), () => {
     if (still()) draw();
   });
@@ -275,7 +266,8 @@ export function mountConstellation(
     if (still() || hand) draw();
   });
   ro.observe(container);
-  reduceMotion.addEventListener('change', run);
+  const onMotion = () => run();
+  reduceMotion.addEventListener('change', onMotion);
   fit();
   run();
 
@@ -287,48 +279,40 @@ export function mountConstellation(
     },
     handOff(next) {
       if (!next && hand) canvas.style.cursor = 'grab';
-      hand = next;
-      if (next) {
+      if (next && !hand) {
         // The act's beats are over: no easing toward the scroll now.
         enter = wantEnter = 1;
         through = wantThrough = 1;
         pointer.release();
         // Not to be dragged while handed off.
         canvas.style.cursor = '';
+        if (!lines) {
+          lines = lineLayer(container, canvas, LINKS.map((l) => (isFillerLink(l) ? null : [STARS[l.a].id ?? '', STARS[l.b].id ?? ''])));
+          lines.resize(width, height, renderer.getPixelRatio());
+          lines.seat(seats);
+        }
       }
-      if (hidden() || still()) {
-        cancelAnimationFrame(raf);
-        raf = 0;
-      } else if (!raf && visible) {
-        last = performance.now();
-        raf = requestAnimationFrame(frame);
-      }
-      if (!hidden()) draw();
+      hand = next;
+      // On its own clock, the next frame draws this; else draw it now.
+      run();
+      if (!next) lines?.draw(null, new Map());
     },
     setSeats(next) {
       seats = next;
       writeSeats(starGeom, linkGeom, ends, next);
-      nameSeats = named.map((s) => (s.id ? next?.get(s.id)?.label : undefined));
-      fontPx = labels.map((el) => (el ? parseFloat(getComputedStyle(el).fontSize) || 16 : 16));
-      inks = labels.map((el) => {
-        if (!el) return '';
-        const was = el.style.color;
-        el.style.color = '';
-        const ink = getComputedStyle(el).color;
-        el.style.color = was;
-        return ink;
-      });
+      page.seat(next);
       rest = null;
+      if (hand && !looping() && !hidden()) draw();
     },
     restBox() {
       if (rest) return rest;
-      const seated = STARS.filter((s) => (seats ? s.id && seats.has(s.id) : s.id));
+      const seated = STARS.filter((s) => (seats ? s.id && seats.nodes.has(s.id) : s.id));
       // The finished map's own pose: the scroll's turn, none of its own.
       const saved = [turn.rotation.x, turn.rotation.y];
       const wasThrough = through;
       through = 1;
       aim(0);
-      rest = boxOf(seated.map((s) => toScreen(s.home)));
+      rest = boxOf(seated.map((s) => toScreen(s)));
       through = wasThrough;
       turn.rotation.x = saved[0];
       turn.rotation.y = saved[1];
@@ -339,14 +323,15 @@ export function mountConstellation(
       cancelAnimationFrame(raf);
       io.disconnect();
       ro.disconnect();
-      reduceMotion.removeEventListener('change', run);
+      reduceMotion.removeEventListener('change', onMotion);
       pointer.dispose();
+      lines?.dispose();
       starGeom.dispose();
       linkGeom.dispose();
       starMat.dispose();
       linkMat.dispose();
       renderer.dispose();
-      renderer.domElement.remove();
+      canvas.remove();
     },
   };
 }

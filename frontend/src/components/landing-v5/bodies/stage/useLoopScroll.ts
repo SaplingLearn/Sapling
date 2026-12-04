@@ -41,14 +41,17 @@ export interface LoopScroll {
   zoomed: boolean;
   /** The views after Map may mount. */
   warm: boolean;
+  /** The page is above the stage's own pin (the act's hand-off). */
+  before: boolean;
   /** Scrolls to step `i`. */
   jump: (i: number) => void;
 }
 
-/** Screens of the track scrolled past the window's top, 0..PINNED_SCREENS. */
-function screensInto(track: HTMLElement): number {
+/** Screens of the track (its top `top` px down the page) scrolled past the
+ *  window's top, 0..PINNED_SCREENS. */
+function screensInto(top: number): number {
   const vh = window.innerHeight || 1;
-  return Math.min(PINNED_SCREENS, Math.max(0, -track.getBoundingClientRect().top / vh));
+  return Math.min(PINNED_SCREENS, Math.max(0, (window.scrollY - top) / vh));
 }
 
 function writeFills(fills: (HTMLElement | null)[], screens: number) {
@@ -59,9 +62,9 @@ function writeFills(fills: (HTMLElement | null)[], screens: number) {
 }
 
 export function useLoopScroll(trackRef: RefObject<HTMLElement | null>, fillsRef: RefObject<(HTMLElement | null)[]>): LoopScroll {
-  const [scrolled, setScrolled] = useState({ index: 0, enteredAt: 0, zoomed: false, warm: false });
+  const [scrolled, setScrolled] = useState({ index: 0, enteredAt: 0, zoomed: false, warm: false, before: true });
   /** What React was last told, so state changes only when it does. */
-  const told = useRef({ index: 0, zoomed: false, warm: false });
+  const told = useRef({ index: 0, zoomed: false, warm: false, before: true });
   const [target, setTarget] = useState<number | null>(null);
   const targetRef = useRef<number | null>(null);
   const giveUp = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -80,9 +83,15 @@ export function useLoopScroll(trackRef: RefObject<HTMLElement | null>, fillsRef:
     const track = trackRef.current;
     if (!track) return;
     let raf = 0;
+    let top = 0;
+    const place = () => {
+      top = track.getBoundingClientRect().top + window.scrollY;
+      queue();
+    };
     const measure = () => {
       raf = 0;
-      const screens = screensInto(track);
+      const screens = screensInto(top);
+      const before = window.scrollY < top - 0.5;
       // In flight, the underlines hold at the picked step's start.
       const jumping = targetRef.current;
       writeFills(fillsRef.current, jumping === null ? screens : stepStart(jumping));
@@ -90,10 +99,11 @@ export function useLoopScroll(trackRef: RefObject<HTMLElement | null>, fillsRef:
       const zoomed = index > 0 || local >= MAP_ZOOM_AT;
       // Once warm, always warm: a view mounted is kept.
       const warm = told.current.warm || index > 0 || local >= WARM_AT;
-      if (index !== told.current.index || zoomed !== told.current.zoomed || warm !== told.current.warm) {
-        const entered = index !== told.current.index;
-        told.current = { index, zoomed, warm };
-        setScrolled((s) => ({ index, enteredAt: entered ? local : s.enteredAt, zoomed, warm }));
+      const was = told.current;
+      if (index !== was.index || zoomed !== was.zoomed || warm !== was.warm || before !== was.before) {
+        const entered = index !== was.index;
+        told.current = { index, zoomed, warm, before };
+        setScrolled((s) => ({ index, enteredAt: entered ? local : s.enteredAt, zoomed, warm, before }));
       }
       if (targetRef.current === index) endJump();
     };
@@ -106,15 +116,18 @@ export function useLoopScroll(trackRef: RefObject<HTMLElement | null>, fillsRef:
     const onKey = (e: KeyboardEvent) => {
       if (SCROLL_KEYS.has(e.key) && !(e.target instanceof Element && e.target.closest('[role="radiogroup"], button, input, textarea'))) endJump();
     };
+    const ro = new ResizeObserver(place);
+    ro.observe(document.documentElement);
     window.addEventListener('scroll', queue, { passive: true });
-    window.addEventListener('resize', queue);
+    window.addEventListener('resize', place);
     window.addEventListener('wheel', takeOver, { passive: true });
     window.addEventListener('touchstart', takeOver, { passive: true });
     window.addEventListener('keydown', onKey);
-    queue();
+    place();
     return () => {
+      ro.disconnect();
       window.removeEventListener('scroll', queue);
-      window.removeEventListener('resize', queue);
+      window.removeEventListener('resize', place);
       window.removeEventListener('wheel', takeOver);
       window.removeEventListener('touchstart', takeOver);
       window.removeEventListener('keydown', onKey);
@@ -139,13 +152,16 @@ export function useLoopScroll(trackRef: RefObject<HTMLElement | null>, fillsRef:
     [trackRef, endJump],
   );
 
-  // A picked step is entered at its start (it plays from there).
+  // A picked step is entered at its start (it plays from there). Above
+  // the pin, the frame is Map on the whole semester whatever was picked.
+  const { before } = scrolled;
   return {
-    index: target ?? scrolled.index,
-    enteredAt: target === null ? scrolled.enteredAt : 0,
+    index: before ? 0 : target ?? scrolled.index,
+    enteredAt: target === null || before ? scrolled.enteredAt : 0,
     jumping: target !== null,
-    zoomed: target === null ? scrolled.zoomed : target > 0,
+    zoomed: !before && (target === null ? scrolled.zoomed : target > 0),
     warm: scrolled.warm || target !== null,
+    before,
     jump,
   };
 }

@@ -12,6 +12,10 @@
  * positions decide. Asking the positions, not trusting which entry fired,
  * keeps it right after a jump (Home, End, a link) or a layout shift above
  * the section. Native scroll only: no scroll listener, nothing pinned.
+ *
+ * `bringIn(i)` scrolls block `i` to the window's middle (smoothly, unless
+ * reduced motion is asked for), so it becomes the active one: what a crop
+ * that takes keyboard focus while its line is not the active one calls.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 
@@ -43,5 +47,16 @@ export function useActiveLine(count: number) {
     [],
   );
 
-  return { active, block };
+  /** Bring block `i` to the window's middle, if it is not the active one. */
+  const bringIn = useCallback(
+    (i: number) => {
+      const el = blocks.current[i];
+      if (!el || i === active) return;
+      const still = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+      el.scrollIntoView({ block: 'center', behavior: still ? 'auto' : 'smooth' });
+    },
+    [active],
+  );
+
+  return { active, block, bringIn };
 }

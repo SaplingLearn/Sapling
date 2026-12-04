@@ -107,7 +107,7 @@ type Props = {
   onNodeHover?: (n: GraphNode | null) => void;
   /** 2D only: the built-in hover tooltip (default on). */
   tooltip?: boolean;
-  zoomRequest?: { courseId: string | null; seq: number } | null;
+  zoomRequest?: { courseId: string | null; seq: number; instant?: boolean } | null;
   /** 2D only: re-read node data into the drawing (KnowledgeGraph2D). */
   refreshKey?: string | number;
   /** 2D only: the highlighted concept's label leads (KnowledgeGraph2D). */

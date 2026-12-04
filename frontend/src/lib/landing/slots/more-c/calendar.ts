@@ -6,16 +6,19 @@
  *
  * The dates agree with the rest of the page: the kit's study guide
  * (lib/landing/guide) is read on Saturday 17 October 2026 with Exam 2
- * "in 3 days", so the exam is Tuesday 20 October, and the stage's Map step
- * (Monday, "Exam 2 in 8 days") is Monday 12 October: the calendar's today.
+ * "in 3 days", so the exam is Tuesday 20 October, and the calendar's today
+ * is that Saturday, the stage's Grow day (the section comes after the loop).
+ * The guide crop beside it (./guide) is for STAT 101's Quiz 4, Friday 23.
  * The three courses are the sample semester's (lib/landing/sampleCourse), so
- * each date carries the colour the graph draws its course in.
+ * each date carries the colour the graph draws its course in. Titles are as
+ * short as a syllabus writes them, so a pill reads whole in a narrow cell.
  *
  * The crop shows the exam's weeks: the month grid's cells from the Monday of
  * today's week, three weeks of them, under the grid's weekday header.
  */
 import { monthCells, toItems, type DayCell } from '@/components/calendar/v2/calendarModel';
 import type { Assignment, EnrolledCourse } from '@/lib/api';
+import { GUIDE_READ_ON, QUIZ_DAY_ISO } from './guide';
 
 const course = (course_id: string, course_code: string, course_name: string): EnrolledCourse => ({
   enrollment_id: `${course_id}-enrollment`,
@@ -51,20 +54,22 @@ const date = (id: string, course_id: string, title: string, due_date: string, as
 export const EXAM_DAY_ISO = '2026-10-20';
 
 const ASSIGNMENTS = [
-  date('ps6', 'sample-ma242', 'Problem set 6', '2026-10-14'),
-  date('lab4', 'sample-cs112', 'Lab 4: linked lists', '2026-10-16'),
+  date('ps6', 'sample-ma242', 'PS 6', '2026-10-14'),
+  date('lab4', 'sample-cs112', 'Lab 4', '2026-10-16'),
   date('exam2', 'sample-ma242', 'Exam 2', EXAM_DAY_ISO, 'exam'),
-  date('ps7', 'sample-cs112', 'Problem set 7: hashing', '2026-10-21'),
-  date('quiz4', 'sample-stat101', 'Quiz 4', '2026-10-23', 'quiz'),
-  date('ps8', 'sample-ma242', 'Problem set 8', '2026-10-28'),
+  date('ps7', 'sample-cs112', 'PS 7', '2026-10-21'),
+  date('quiz4', 'sample-stat101', 'Quiz 4', QUIZ_DAY_ISO, 'quiz'),
+  date('ps8', 'sample-ma242', 'PS 8', '2026-10-28'),
 ];
 
-/** The calendar's "today": the Monday of the stage's Map step. */
-export const CALENDAR_TODAY = new Date(2026, 9, 12);
+/** The calendar's "today": Saturday, the stage's Grow day, the day both
+ *  guides are read. */
+export const CALENDAR_TODAY = new Date(GUIDE_READ_ON.getFullYear(), GUIDE_READ_ON.getMonth(), GUIDE_READ_ON.getDate());
 
 const ITEMS = toItems(ASSIGNMENTS, COURSES);
 const MONTH = monthCells(CALENDAR_TODAY, ITEMS, CALENDAR_TODAY);
-const FROM = MONTH.findIndex((c) => c.today);
+/** Today's Monday (the grid's weeks start on Monday). */
+const FROM = MONTH.findIndex((c) => c.today) - ((CALENDAR_TODAY.getDay() + 6) % 7);
 
 /** Three weeks of the month grid, from today's Monday. */
 export const EXAM_WEEKS: DayCell[] = MONTH.slice(FROM, FROM + 21);

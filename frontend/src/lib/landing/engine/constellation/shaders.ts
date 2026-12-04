@@ -5,10 +5,15 @@
  * Both share the hand-off (scene.ts `handOff`, the landing's stage body):
  * once projected, a vertex is taken to the window's pixels, moved by one
  * uniform fit (uFit: scale, then offset, so the whole picture shrinks and
- * travels as one image) and slid onto its seat in the frame's real graph
- * (aSeat, by uFlat); points without a seat (the unnamed fillers) fade with
- * uFiller. With the hand-off at rest (uFit 1,0,0; uFlat 0; uFiller 1;
- * uBob 1) every vertex lands where it always did.
+ * travels as one image), carried with its course (its hub, aHub, onto the
+ * hub's seat, aHubSeat, by uGroup: each course moves as one piece) and slid
+ * onto its own seat in the frame's real graph (aSeat, by uFlat), its disc
+ * taking the real node's size and, where the real graph rings it, the real
+ * ring (aSeatRing); points without a seat (the unnamed fillers) fade with
+ * uFiller. The named lines leave the scene for the hand-off's own layer
+ * (uLines: scene.ts links). With the hand-off at rest (uFit 1,0,0; uGroup,
+ * uFlat, uLines 0; uFiller 1; uBob 1) every vertex lands where it always
+ * did, and each sprite is drawn as it always was.
  */
 
 /** How much wider than its disc a named concept's sprite is, for its ring. */
@@ -21,6 +26,7 @@ const SHARED = /* glsl */ `
   uniform vec2 uView;
   uniform vec3 uFit;
   uniform float uFlat;
+  uniform float uGroup;
   uniform float uFiller;
   float ease(float t) { return t * t * (3.0 - 2.0 * t); }
   float ramp(float value, float offset, float span) { return ease(clamp((value - offset) / span, 0.0, 1.0)); }
@@ -31,11 +37,17 @@ const SHARED = /* glsl */ `
     return p;
   }
   float haze(float depth) { return 1.0 - smoothstep(14.0, 22.0, depth); }
-  // The hand-off, in the window's pixels: the picture's fit, then the slide
-  // onto the seat (aSeat.z < 0: no seat).
-  vec4 handed(vec4 clip, vec3 seat) {
-    vec2 px = vec2(clip.x / clip.w + 1.0, 1.0 - clip.y / clip.w) * 0.5 * uView;
-    px = px * uFit.x + uFit.yz;
+  // Clip space to the window's pixels, fitted.
+  vec2 fitted(vec4 clip) {
+    return vec2(clip.x / clip.w + 1.0, 1.0 - clip.y / clip.w) * 0.5 * uView * uFit.x + uFit.yz;
+  }
+  // The hand-off, in the window's pixels: the picture's fit, the course
+  // carried onto its hub's seat, then the slide onto the point's own seat
+  // (z < 0: no seat).
+  vec4 handed(vec4 clip, vec3 seat, vec3 hub, vec3 hubSeat) {
+    vec2 px = fitted(clip);
+    vec2 hubPx = fitted(projectionMatrix * modelViewMatrix * vec4(hub, 1.0));
+    px += (hubSeat.xy - hubPx) * step(0.0, hubSeat.z) * uGroup;
     px = mix(px, seat.xy, step(0.0, seat.z) * uFlat);
     clip.xy = vec2(px.x / uView.x * 2.0 - 1.0, 1.0 - px.y / uView.y * 2.0) * clip.w;
     return clip;
@@ -50,6 +62,9 @@ export const STAR_VERTEX = /* glsl */ `
   attribute float aWave;
   attribute float aRing;
   attribute vec3 aSeat;
+  attribute vec3 aHub;
+  attribute vec3 aHubSeat;
+  attribute vec3 aSeatRing;
   attribute float aFiller;
   uniform float uAppear;
   uniform float uColor;
@@ -58,43 +73,59 @@ export const STAR_VERTEX = /* glsl */ `
   uniform vec3 uNeutral;
   varying vec3 vColor;
   varying float vAlpha;
-  varying float vRinged;
-  varying float vRing;
+  varying float vSprite;
+  varying float vDisc;
+  varying float vSoft;
+  varying vec4 vRing;
   ${SHARED}
   void main() {
     vec4 mv = modelViewMatrix * vec4(placed(aFrom, position, aSeed), 1.0);
-    gl_Position = handed(projectionMatrix * mv, aSeat);
+    gl_Position = handed(projectionMatrix * mv, aSeat, aHub, aHubSeat);
     float depth = -mv.z;
     float shown = ramp(uAppear, aSeed * 0.6, 0.4);
     float gathered = ramp(uGather, aSeed * 0.35, 0.65);
     float coloured = ramp(uColor, aWave * 0.55, 0.45);
     float seated = step(0.0, aSeat.z) * uFlat;
     vColor = mix(uNeutral, aColor, coloured);
-    // A named concept's sprite is larger than its disc: the ring's room.
-    // The ring goes as the point takes its seat (the real graph has none).
-    vRinged = aRing;
-    vRing = aRing * coloured * (1.0 - uFlat);
     // A stranger is a small point; it comes up to its size as it finds its
-    // course. Seated, its disc is the real node's.
+    // course. A named concept's sprite is larger than its disc: the ring's
+    // room. All in device px.
     float spread = 1.0 + aRing * ${(RING_SPREAD - 1).toFixed(2)};
     float grown = (0.5 + 0.5 * shown) * mix(0.5, 1.0, gathered);
-    float size = aSize * grown * spread * uPixels / depth * uFit.x;
-    gl_PointSize = max(2.0, mix(size, aSeat.z * 2.0 * spread * uDpr, seated));
-    vAlpha = shown * haze(depth) * mix(0.62, 1.0, coloured) * mix(1.0, uFiller, aFiller);
+    float act = max(2.0, aSize * grown * spread * uPixels / depth * uFit.x);
+    // Seated, its disc is the real node's, and its ring the real ring
+    // (or none, where the real graph draws none).
+    float seatR = max(0.0, aSeat.z) * uDpr;
+    float hasRing = step(0.0, aSeatRing.x);
+    float ringR = max(0.0, aSeatRing.x) * uDpr;
+    float ringHalf = max(0.0, aSeatRing.y) * uDpr;
+    float seatSprite = max(2.0 * seatR * spread, hasRing * 2.0 * (ringR + ringHalf + 2.0 * uDpr));
+    vSprite = max(2.0, mix(act, seatSprite, seated));
+    gl_PointSize = vSprite;
+    vDisc = mix(act * 0.5 / spread, seatR, seated);
+    vSoft = mix(act * 0.035, uDpr, seated);
+    // The ring: centre, half width, soft edge (px) and opacity.
+    vec4 actRing = vec4(act * 0.465, act * 0.01, act * 0.025, 0.45 * aRing * coloured);
+    vec4 seatRing = vec4(ringR, max(0.0, ringHalf - 0.5 * uDpr), uDpr, hasRing * aSeatRing.z);
+    vRing = mix(actRing, seatRing, seated);
+    float seen = shown * haze(depth) * mix(0.62, 1.0, coloured);
+    vAlpha = mix(seen, 1.0, seated) * mix(1.0, uFiller, aFiller);
   }
 `;
 
 export const STAR_FRAGMENT = /* glsl */ `
   varying vec3 vColor;
   varying float vAlpha;
-  varying float vRinged;
-  varying float vRing;
+  varying float vSprite;
+  varying float vDisc;
+  varying float vSoft;
+  varying vec4 vRing;
   void main() {
-    float d = length(gl_PointCoord - 0.5);
-    // The disc fills the sprite, or its middle where a ring will stand.
-    float edge = mix(0.5, ${(0.5 / RING_SPREAD).toFixed(4)}, step(0.5, vRinged));
-    float disc = 1.0 - smoothstep(edge - 0.035, edge, d);
-    float ring = vRing * 0.45 * smoothstep(0.43, 0.455, d) * (1.0 - smoothstep(0.475, 0.5, d));
+    float d = length(gl_PointCoord - 0.5) * vSprite;
+    float disc = 1.0 - smoothstep(vDisc - vSoft, vDisc, d);
+    float inner = vRing.x - vRing.y;
+    float outer = vRing.x + vRing.y;
+    float ring = vRing.w * smoothstep(inner - vRing.z, inner, d) * (1.0 - smoothstep(outer, outer + vRing.z, d));
     float a = vAlpha * max(disc, ring);
     if (a < 0.01) discard;
     gl_FragColor = vec4(vColor, a);
@@ -109,8 +140,11 @@ export const LINK_VERTEX = /* glsl */ `
   attribute float aStrength;
   attribute float aWave;
   attribute vec3 aSeat;
+  attribute vec3 aHub;
+  attribute vec3 aHubSeat;
   attribute float aFiller;
   uniform float uLinks;
+  uniform float uLines;
   uniform float uColor;
   uniform vec3 uNeutral;
   varying vec3 vColor;
@@ -118,10 +152,13 @@ export const LINK_VERTEX = /* glsl */ `
   ${SHARED}
   void main() {
     vec4 mv = modelViewMatrix * vec4(placed(aFrom, position, aSeed), 1.0);
-    gl_Position = handed(projectionMatrix * mv, aSeat);
+    gl_Position = handed(projectionMatrix * mv, aSeat, aHub, aHubSeat);
     float coloured = ramp(uColor, aWave * 0.55, 0.45);
     vColor = mix(uNeutral, aColor, coloured * 0.8);
-    vAlpha = aStrength * ramp(uLinks, aOrder * 0.7, 0.3) * haze(-mv.z) * mix(0.7, 1.0, coloured) * mix(1.0, uFiller, aFiller);
+    // A filler's line goes with the fillers; a named line, to the
+    // hand-off's own layer.
+    float kept = mix(1.0 - uLines, uFiller, aFiller);
+    vAlpha = aStrength * ramp(uLinks, aOrder * 0.7, 0.3) * haze(-mv.z) * mix(0.7, 1.0, coloured) * kept;
   }
 `;
 
