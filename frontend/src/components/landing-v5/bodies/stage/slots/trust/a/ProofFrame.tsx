@@ -37,9 +37,12 @@ const ignore = () => {};
 
 /** The panel in a frame narrower than the Tutor screen (as the kit's
  *  TutorFrame): gutters close up and bubbles widen under 520 px, the
- *  tutor's lines balanced, maths never broken mid-expression. */
+ *  tutor's lines balanced, maths never broken mid-expression. The app's
+ *  bubbles fade in when they mount, and a streamed line remounts as a
+ *  settled message when it ends, so here that fade is off: a finished line
+ *  stays put instead of blinking. */
 const FIT =
-  '@container @max-[520px]:[&_[role=log]]:px-4 @max-[520px]:[&_[role=log]>div]:max-w-full @max-[520px]:[&_[role=log]>div.self-end]:max-w-[90%] [&_[role=log]>div.self-start]:max-w-[94%] [&_[role=log]_p]:text-pretty [&_.katex]:whitespace-nowrap';
+  '@container [&_.fade-in]:animate-none @max-[520px]:[&_[role=log]]:px-4 @max-[520px]:[&_[role=log]>div]:max-w-full @max-[520px]:[&_[role=log]>div.self-end]:max-w-[90%] [&_[role=log]>div.self-start]:max-w-[94%] [&_[role=log]_p]:text-pretty [&_.katex]:whitespace-nowrap';
 
 const ALL: ChatMsg[] = EXCHANGE.map((t, i) => ({ id: `turn-${i}`, role: t.role, content: t.text }));
 
@@ -115,7 +118,7 @@ export function Exchange({ stage }: { stage: StageState }) {
 }
 
 export const PROOF_SUMMARY =
-  'A replay of a sample Socratic session: a student asks for the answers to a graded problem, and the tutor works the method on a different matrix, then asks for the student’s own equation and how to check their roots. The Class intel switch starts on, its default; flipping it here saves nothing.';
+  'A replay of a sample Socratic session: a student asks for the answers to a graded problem; the tutor won’t solve it, points to the same method in Lecture 9, asks for the student’s own equation, then asks how they could check their roots. The Class intel switch starts on, its default; flipping it here saves nothing.';
 
 export function ProofFrame({ className }: { className?: string }) {
   return (
@@ -125,7 +128,7 @@ export function ProofFrame({ className }: { className?: string }) {
       role="operable"
       touch="interactive"
       size="grow"
-      reserve="min-h-[clamp(520px,_64svh,_600px)] max-sm:min-h-[440px]"
+      reserve="min-h-[clamp(520px,_64svh,_600px)] max-sm:min-h-[760px]"
       className={className}
       innerClassName={FIT}
       testid="guardrails-frame"

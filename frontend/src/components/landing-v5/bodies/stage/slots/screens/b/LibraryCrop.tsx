@@ -23,7 +23,7 @@ const NO_DEAD_ENDS = '[&_[data-testid^="library-doc"]>span]:hidden [&_button[ari
 export function LibraryCrop() {
   return (
     <div className={cn('w-full bg-bg px-3 pt-4 max-sm:px-4', NO_DEAD_ENDS)}>
-      <div className="grid grid-cols-[210px_210px] gap-4 max-sm:grid-cols-1 max-sm:[&>*:nth-child(n+2)]:hidden">
+      <div className="grid grid-cols-[210px_210px] justify-center gap-4 max-sm:grid-cols-1 max-sm:[&>*:nth-child(n+2)]:hidden">
         {LIBRARY_VIEWS.slice(0, 2).map(({ doc, view }) => (
           <DocCard
             key={doc.id}

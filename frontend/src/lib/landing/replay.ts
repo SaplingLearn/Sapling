@@ -1,13 +1,14 @@
 'use client';
 
 /**
- * The landing page's tutor replays: a recorded tutor session, played back
- * into the app's own chat panel. Each student line appears whole; before a
+ * The landing page's tutor replays: a scripted sample session, written to
+ * the tutor's own rules (not captured from a live run), played back into
+ * the app's own chat panel. Each student line appears whole; before a
  * tutor line there is a short pause and a "thinking" beat, then the line
  * appears a token at a time through the panel's own streaming bubble. The
  * pace is the page's (fixed waits below), not the tutor's real speed, and
- * the text is the recording's: it is never a reply to the visitor, so the
- * panel's composer stays off and the frame says "Recorded session".
+ * the text is the script's: it is never a reply to the visitor, so the
+ * panel's composer stays off and the frame says it is a replay.
  *
  * A token is a word with the space after it, except that maths is never
  * split: a `$…$` or `$$…$$` span (KaTeX, as the panel renders it) is one

@@ -12,14 +12,17 @@ import type { ReplayTurn } from '@/lib/landing/replay';
 
 export const GUARDRAILS_LABEL = 'Guardrails';
 /**
- * What the class gets from a student, and what it never does. The FAQ under
- * the band ("It teaches. It won't do your homework.") owns the tutor's
- * integrity in words; here the replay shows it, and the copy owns what the
- * FAQ does not prove: what crosses from one student to the class. "Answers"
- * joins the two: the tutor hands none out, and a student's are not handed to
- * the class. Not the FAQ's "still yours" / "They stay yours".
+ * The rule, as the code enforces it for uploads: a file's text can reach the
+ * class (as passages a classmate's tutor may retrieve) only when the
+ * classifier calls it `course_material` at confidence >= 0.6
+ * (backend/services/chunk_visibility.py:97 MIN_SHARE_CONFIDENCE, :207-214),
+ * the deterministic share screen passes it (:215-221) and its uploader has
+ * Class intel on (:222, visibility_for). "Unless" states the one necessary
+ * condition; the claims and the replay carry the rest. Class patterns are
+ * built from quiz and mastery data, not uploads (third claim). Not the FAQ's
+ * nouns ("notes", "finished work", "slides") or its "stay yours".
  */
-export const GUARDRAILS_STATEMENT = 'Your class gets the slides, not your answers.';
+export const GUARDRAILS_STATEMENT = 'Nothing you upload reaches your class unless it’s course material.';
 
 export interface Claim {
   /** What it is about, in a word or two. */
@@ -31,24 +34,29 @@ export interface Claim {
 export const CLAIMS: readonly Claim[] = [
   {
     // backend/services/share_screen.py:320-328 SUBMITTED_WORK
-    // "graded_or_submitted": a filled-in "Student name/ID/number:",
-    // "Submitted by:" or "Total/Final/Your/Overall score|grade|mark|points:
-    // n/m" line. A blocked screen is PRIVATE whatever the classifier said
-    // (services/chunk_visibility.py:215-221), and the reason is stored and
-    // re-checked on every re-index (share_screen.py:24-28). Code, not a
-    // model, so "never".
+    // "graded_or_submitted" fires on exactly three filled-in markers:
+    // "Student name|id|number: x", "Submitted by: x", and
+    // "Total|Final|Your|Overall score|grade|mark|points: n/m" (or "n out of
+    // m"). Checked with screen_for_sharing: "Student name: Jane Doe",
+    // "Student ID: U123", "Total score: 18/20" block; "Name: Jane",
+    // "Score: 18/20", "Final grade: 92%" do not, so the claim names the
+    // markers, not "a name or a score". A blocked screen is PRIVATE whatever
+    // the classifier said (services/chunk_visibility.py:215-221), and the
+    // reason is stored and re-checked on every re-index (share_screen.py:
+    // 24-28). Code, not a model, so "never".
     term: 'Graded work',
-    text: 'A file with a filled-in name, student ID or score line is never shared, whatever the AI makes of it.',
+    text: 'A file with a filled-in “Student name” or “Student ID” line, or a score like “Total score: 18/20”, is never shared, whatever the AI makes of it.',
   },
   {
     // backend/services/course_context_service.py:39-48
-    // MIN_MISTAKE_CONTRIBUTORS = 3; :385-421 a mistake or weak area is
-    // counted once per distinct student and kept only when at least three
-    // share it; the reader serves only rows stamped at that floor
-    // (agents/tools/graph_read.py:458-461). "Common gaps" is the switch's
-    // own tooltip word (components/chat/SharedContextToggle.tsx:124-129).
-    term: 'Common gaps',
-    text: 'A mistake joins your class’s common gaps only once at least three students have made it.',
+    // MIN_MISTAKE_CONTRIBUTORS = 3 ("common mistakes", the backend's own
+    // name); :385-421 a quiz mistake is counted once per distinct student and
+    // kept only when at least three share it; the reader serves only rows
+    // stamped at that floor (agents/tools/graph_read.py:458-461). The floor
+    // covers mistakes and weak areas only: a struggling concept can come
+    // from one student's mastery (:452-458), so the claim says "mistake".
+    term: 'Common mistakes',
+    text: 'A mistake you make joins your class’s common mistakes only once at least three students have made it.',
   },
   {
     // The Class intel switch is user_settings.share_class_context, on unless
@@ -71,11 +79,16 @@ export const EXCHANGE_TOPIC = { topic: 'Eigenvalues', course: 'MA 242' } as cons
 
 /**
  * A student asks for a graded answer (PS 6, due Wed 14 Oct, the loop's Ask
- * day); the tutor, in Socratic mode (the app's default), works the method on
- * a different matrix, as `_ACADEMIC_INTEGRITY` asks, and ends each turn on a
- * question, as the Socratic prompt requires (chat_tutor.py:122-128).
- * A = [[4, 1], [2, 3]] has eigenvalues 2 and 5; the exchange never says
- * them. B = [[3, 1], [2, 2]] has 1 and 4, trace 5.
+ * day). The tutor, in Socratic mode (the app's default), will not solve it
+ * (`_ACADEMIC_INTEGRITY`, chat_tutor.py:60-73) and points to the same method
+ * in the course's own material: it searches the course documents before it
+ * explains (chat_tutor.py:86-89, search_course_materials) and names a whole
+ * document, as that search returns documents. Lecture 9 and its
+ * B = [[2, 1], [1, 2]] (roots 1 and 3) are the thread's (lib/landing/
+ * threadSessions, expository). It gives a hint, not a worked answer, until
+ * the student has tried, and ends every turn on a question
+ * (chat_tutor.py:122-128). A = [[4, 1], [2, 3]] has eigenvalues 2 and 5;
+ * the exchange never says them.
  */
 export const EXCHANGE: readonly ReplayTurn[] = [
   {
@@ -84,12 +97,12 @@ export const EXCHANGE: readonly ReplayTurn[] = [
   },
   {
     role: 'assistant',
-    text: 'That one is graded, so I won’t give you its answer, but here is the method on another matrix. For $B = \\begin{pmatrix} 3 & 1 \\\\ 2 & 2 \\end{pmatrix}$, set $\\det(B - \\lambda I) = 0.$ That is $(3 - \\lambda)(2 - \\lambda) - 2 = 0,$ so $\\lambda = 1$ or $\\lambda = 4.$ What equation do you get for your $A$?',
+    text: 'That one is graded, so I won’t solve it. Lecture 9 uses the same method on $B = \\left(\\begin{smallmatrix} 2 & 1 \\\\ 1 & 2 \\end{smallmatrix}\\right)$: set $\\det(B - \\lambda I) = 0.$ What equation does that give you for $A$?',
   },
   { role: 'user', text: '(4 − λ)(3 − λ) − 2 = 0' },
   {
     role: 'assistant',
-    text: 'That’s it. Before you solve it, a check: in the example, $1 + 4 = 5,$ the sum of $B$’s diagonal. What should your two roots add up to?',
+    text: 'That’s it. In Lecture 9, $B$’s roots are $1$ and $3,$ and they add up to its diagonal, $2 + 2.$ What should your two roots add up to?',
   },
 ];
 

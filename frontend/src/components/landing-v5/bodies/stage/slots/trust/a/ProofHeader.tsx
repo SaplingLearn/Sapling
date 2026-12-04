@@ -25,7 +25,9 @@ import { cn } from '@/lib/cn';
 import { EXCHANGE_TOPIC, REPLAY_NOTE, REPLAY_NOTE_SHORT } from '@/lib/landing/slots/trust-a/guardrails';
 
 const ignore = () => {};
-const COARSE_44 = '[@media(pointer:coarse)]:[&_button]:min-h-11';
+/** A 44 px target around a pill button, unseen, so a touch reaches it
+ *  without the pill growing (as ./ReplayControl). */
+const TARGET_44 = "[&_button]:relative [&_button]:after:absolute [&_button]:after:-inset-2 [&_button]:after:content-['']";
 
 export interface ProofHeaderProps {
   shared: boolean;
@@ -35,7 +37,7 @@ export interface ProofHeaderProps {
 
 function Chip({ className }: { className?: string }) {
   return (
-    <span data-ai-chip className={cn(COARSE_44, 'whitespace-nowrap', className)}>
+    <span data-ai-chip className={cn(TARGET_44, 'whitespace-nowrap', className)}>
       <AIDisclaimerChip />
     </span>
   );
@@ -49,7 +51,7 @@ export function ProofHeader({ shared, onShared, control }: ProofHeaderProps) {
           <span className="h-serif text-2xl text-text">{EXCHANGE_TOPIC.topic}</span>
           <span className="text-sm text-text-dim">{EXCHANGE_TOPIC.course}</span>
         </span>
-        <span data-testid="guardrails-class-intel" className={cn(COARSE_44, '@max-[520px]:ml-auto')}>
+        <span data-testid="guardrails-class-intel" className={cn(TARGET_44, '@max-[520px]:ml-auto')}>
           <SharedContextToggle enabled={shared} onChange={onShared} />
         </span>
         <span className="ml-auto flex items-center gap-2.5 @max-[520px]:ml-0 @max-[520px]:w-full @max-[520px]:flex-wrap @max-[520px]:gap-y-1.5">
