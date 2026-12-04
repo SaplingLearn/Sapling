@@ -148,7 +148,7 @@ def answered(type_key: str, answer: Any) -> bool:
 MAX_SHAPE_DEPTH = 2
 
 
-def _shape(model) -> str:
+def _shape(model, skip: tuple[str, ...] = ()) -> str:
     """One model as a compact field list for the writer's brief.
 
     The Pydantic JSON schema rather than a hand-written shape per type: 26
@@ -162,16 +162,61 @@ def _shape(model) -> str:
     spelled out to `MAX_SHAPE_DEPTH`.
     """
     schema = model.model_json_schema()
-    return _object(schema, schema.get("$defs") or {}, 0)
+    return _object(schema, schema.get("$defs") or {}, 0, skip)
 
 
-def _object(schema: dict, defs: dict, depth: int) -> str:
+def _object(schema: dict, defs: dict, depth: int, skip: tuple[str, ...] = ()) -> str:
     required = set(schema.get("required") or ())
     fields = [
         f"{name}: {_kind(spec, defs, depth + 1)}" + ("" if name in required else "?")
         for name, spec in (schema.get("properties") or {}).items()
+        if name not in skip
     ]
     return "{" + ", ".join(fields) + "}"
+
+
+def _count(spec: dict) -> str:
+    """How many items a list must hold, where it is bounded.
+
+    `build` needs four blocks and the model wrote three; nothing in the
+    brief had ever mentioned a minimum.
+    """
+    low, high = spec.get("minItems"), spec.get("maxItems")
+    if low and high:
+        return f" ({low}-{high})" if low != high else f" (exactly {low})"
+    if low:
+        return f" ({low}+)"
+    return f" (max {high})" if high else ""
+
+
+#: `^(a|b|c)$` — a closed set written as a regex. Anything more complex is
+#: a real constraint the brief cannot usefully summarise.
+_CHOICE_RE = r"\^\(?([\w|-]+)\)?\$"
+
+
+def _range(spec: dict) -> str:
+    """The bounds a number must sit inside, where it has any."""
+    low = spec.get("minimum", spec.get("exclusiveMinimum"))
+    high = spec.get("maximum", spec.get("exclusiveMaximum"))
+    if low is not None and high is not None:
+        return f" ({_num(low)}-{_num(high)})"
+    if low is not None:
+        return f" ({_num(low)}+)"
+    return f" (max {_num(high)})" if high is not None else ""
+
+
+def _num(value) -> str:
+    return str(int(value)) if isinstance(value, (int, float)) and value == int(value) else str(value)
+
+
+def _choices(pattern) -> str:
+    """The alternatives in a `^(a|b|c)$` pattern, or "" for a real regex."""
+    import re as _re
+
+    if not isinstance(pattern, str):
+        return ""
+    match = _re.fullmatch(_CHOICE_RE, pattern)
+    return match.group(1) if match else ""
 
 
 def _kind(spec: dict, defs: dict, depth: int) -> str:
@@ -188,7 +233,12 @@ def _kind(spec: dict, defs: dict, depth: int) -> str:
     for union in ("anyOf", "oneOf"):
         branches = [b for b in (spec.get(union) or []) if b.get("type") != "null"]
         if branches:
-            return _kind(branches[0], defs, depth)
+            # EVERY branch, joined. Taking the first collapsed `fill`'s
+            # `(string | BlankSegment)[]` to `string[]`, so the writer was
+            # told a fill question is a list of plain strings — and wrote
+            # sentences with no gaps in them. It was obeying the brief.
+            kinds = dict.fromkeys(_kind(b, defs, depth) for b in branches)
+            return "|".join(kinds)
 
     ref = spec.get("$ref")
     if ref:
@@ -202,9 +252,33 @@ def _kind(spec: dict, defs: dict, depth: int) -> str:
             return "|".join(str(v) for v in target["enum"])
         return name
 
+    # A fixed value — `Literal["slider"]` — is the whole field. Shown as
+    # plain `string` the model wrote whatever it liked and the item was
+    # refused by a pattern it had never been told about.
+    if "const" in spec:
+        return f'"{spec["const"]}"'
+
     kind = spec.get("type")
     if kind == "array":
-        return f"{_kind(spec.get('items') or {}, defs, depth)}[]"
+        inner = _kind(spec.get("items") or {}, defs, depth)
+        # Parenthesised when the item type is itself a union, or `a|b[]`
+        # reads as "an a, or a list of b" — which is a different shape.
+        inner = f"({inner})" if "|" in inner else inner
+        return f"{inner}[]{_count(spec)}"
+    if kind == "string":
+        # A `^(cells|bar|line|text)$` pattern is a closed set the writer
+        # must choose from, and "string" does not say so.
+        choices = _choices(spec.get("pattern"))
+        # No length hint: a cap is CLIPPED on the way in rather than
+        # enforced (frontend/CLAUDE.md on Claude's strict JSON), so telling
+        # the writer about it spends prompt on every slot and changes
+        # nothing it can act on.
+        return choices or "string"
+    if kind in ("number", "integer"):
+        # `sketch`'s points are fractions of the plot, 0..1. Shown as plain
+        # "number" the model wrote pixel coordinates — every point out of
+        # range, every sketch item refused.
+        return f"{kind}{_range(spec)}"
     if kind == "object":
         # A dict field (`dict[str, BlankKey]`) carries its value shape in
         # `additionalProperties`. Rendered bare as "object" the writer has
@@ -219,9 +293,36 @@ def _kind(spec: dict, defs: dict, depth: int) -> str:
     return str(kind) if kind else "object"
 
 
+#: Payload fields the SERVER fills in, so the writer is never shown them.
+#:
+#: `concept` and `source` are overwritten after the model answers
+#: (`writing._candidate`) because they route the evidence and name what was
+#: actually used — neither is the model's to decide. `explanation` arrives
+#: on its own `WrittenItem` field, and `group`/`media` are the planner's.
+#: Showing them cost prompt on every slot and invited the model to spend
+#: its attention filling fields that were about to be thrown away.
+SERVER_OWNED = ("concept", "source", "explanation", "group", "media")
+
+#: Fields one TYPE's server stage owns on top of those.
+#:
+#: `label`'s diagram is the drawing stage's (§4.16): a generated one never
+#: reaches the writer at all, and a curated one has its geometry written
+#: back over whatever the writer said. Showing the writer a diagram spec it
+#: cannot influence spent most of that slot's brief describing shapes and
+#: coordinates, leaving less attention for the one thing it does own — the
+#: chips.
+SERVER_OWNED_BY_TYPE = {
+    "label": ("diagram", "slots", "drawn_by"),
+}
+
+
 def payload_shape(type_key: str) -> str:
-    """What this type's `payload_json` must look like (spec §4)."""
-    return _shape(module_for(type_key).Payload)
+    """What this type's `payload_json` must look like (spec §4).
+
+    Only the fields the WRITER owns: see `SERVER_OWNED`.
+    """
+    skip = SERVER_OWNED + SERVER_OWNED_BY_TYPE.get(type_key, ())
+    return _shape(module_for(type_key).Payload, skip=skip)
 
 
 def key_shape(type_key: str) -> str:

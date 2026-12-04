@@ -269,6 +269,17 @@ async def _draw_diagrams(specs, sources, concepts, *, types, draw):
     return out, templates, finished, notes
 
 
+def _retry_specs(specs: list, outcome) -> list:
+    """The specs whose items were dropped, in the plan's order.
+
+    One hole, one retry. A slot that survived is left alone: rewriting it
+    would risk replacing a good question with a worse one, and spends the
+    single top-up round §6.5 allows on a slot that did not need it.
+    """
+    holes = {checked.candidate.slot for checked in outcome.dropped}
+    return [spec for spec in specs if spec.position in holes]
+
+
 def _finish_payload(payload: dict, spec, sources: dict) -> dict:
     """The server's facts on a generated label item.
 
@@ -358,8 +369,12 @@ async def _run(
     outcome = checking.check_batch(
         written, wanted=wanted, recent_hashes=recent_hashes)
     if outcome.short_by and checking.MAX_TOPUP_ROUNDS:
+        # The slots that actually DROPPED, not the last N of the plan.
+        # Taking the tail re-wrote slots that had already passed and left
+        # the real holes unfilled — so a session short by two could spend a
+        # whole top-up round rewriting two good questions.
         extra = await write_batch(
-            specs[-outcome.short_by:], sources, stems, templates)
+            _retry_specs(specs, outcome), sources, stems, templates)
         more = checking.check_batch(
             extra, wanted=outcome.short_by, recent_hashes=recent_hashes)
         outcome = checking.Outcome(

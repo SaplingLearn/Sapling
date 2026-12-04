@@ -119,3 +119,65 @@ def test_the_same_normalisation_reaches_every_type():
     assert "misconception" in BaseKey.model_fields
     for type_key in TYPE_KEYS:
         assert issubclass(types.module_for(type_key).Key, BaseKey), type_key
+
+
+# ── a constraint the validator enforces must be in the brief ────────────────
+
+
+def test_a_union_shows_every_branch():
+    """Taking the first branch collapsed `fill`'s `(string | BlankSegment)[]`
+    to `string[]`, so the writer was told a fill question is a list of plain
+    strings — and wrote sentences with no gaps. It was obeying."""
+    shape = types.payload_shape("fill")
+    assert "(string|{" in shape and "blank" in shape
+
+
+def test_a_union_inside_a_list_is_parenthesised():
+    """`a|b[]` reads as "an a, or a list of b", which is a different shape."""
+    assert ")[]" in types.payload_shape("fill")
+
+
+def test_a_fixed_value_is_named():
+    # `Literal["slider"]`. Shown as plain `string` the model wrote whatever
+    # it liked and the item was refused by a pattern it had never seen.
+    assert "slider" in types.payload_shape("manip")
+
+
+def test_a_closed_set_lists_its_options():
+    assert "cells|bar|line|text" in types.payload_shape("manip")
+
+
+def test_a_bounded_list_says_how_many():
+    # `build` needs four blocks and the model wrote three.
+    assert "(4-10)" in types.payload_shape("build")
+
+
+def test_a_bounded_number_says_its_range():
+    # `sketch` points are fractions of the plot. Shown as plain "number"
+    # the model wrote pixel coordinates and every point was out of range.
+    assert "number (0-1)" in types.key_shape("sketch")
+
+
+def test_the_brief_does_not_ask_for_fields_the_server_overwrites():
+    """`concept` and `source` are replaced after the model answers, so
+    asking for them spent prompt on every slot and invited the model to
+    fill fields that were about to be thrown away."""
+    for type_key in TYPE_KEYS:
+        shape = types.payload_shape(type_key)
+        for owned in types.SERVER_OWNED:
+            assert f"{owned}:" not in shape, f"{type_key} still asks for {owned}"
+
+
+def test_a_label_writer_is_asked_only_for_the_chips():
+    """§4.16: the diagram is the drawing stage's — a generated one never
+    reaches the writer, and a curated one has its geometry written back
+    over whatever the writer said."""
+    shape = types.payload_shape("label")
+    assert "chips" in shape
+    assert "diagram" not in shape and "viewbox" not in shape
+
+
+def test_the_brief_stays_small_enough_to_repeat_per_slot():
+    for type_key in TYPE_KEYS:
+        both = types.payload_shape(type_key) + types.key_shape(type_key)
+        assert len(both) < 500, (type_key, len(both))
