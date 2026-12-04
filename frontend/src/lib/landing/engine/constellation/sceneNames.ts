@@ -2,10 +2,10 @@
  * The constellation's names (scene.ts): the page's own elements, which the
  * scene only moves, fades and colours. Each stands just right of its
  * point's ring. Handed off (./handOff), a name the frame's real graph draws
- * goes onto the real one: centred on it, its size, its colour, and its face
- * (the label's twin, set in the real face, takes over before it moves; the
- * kit's ConstellationLines renders it), so the real name can take over
- * with nothing to see change. The others fade.
+ * goes onto the real one: centred on it, its size and its colour (its face
+ * is the real one's from the start: the kit's ConstellationLines
+ * `graphFaces`), so the real name can take over with nothing to see
+ * change. The others fade.
  */
 import { lerp, mapPoint, nameAt, type Point, type SceneHandOff, type Seat, type Seats } from './handOff';
 import type { Star } from './points';
@@ -50,8 +50,6 @@ export interface Avoid {
 
 interface Name {
   el: HTMLElement;
-  own: HTMLElement | null;
-  twin: HTMLElement | null;
   hub: boolean;
   course: number;
   ink: string;
@@ -62,8 +60,8 @@ interface Name {
   /** Its box as laid out, unscaled (read with the seats). */
   w: number;
   h: number;
-  /** How far the twin's letters' middle stands above the box's (its face
-   *  sets them another way in the line), unscaled px. */
+  /** How far its letters' middle stands above its box's, unscaled px
+   *  (the real graph's text box is its letters'). */
   rise: number;
 }
 
@@ -77,12 +75,12 @@ interface Box {
   hh: number;
 }
 
-/** How far the letters of `twin` (their box, as the real graph's text
- *  box is) stand above the middle of `el`, its name, unscaled px. */
-function riseOf(el: HTMLElement, twin: HTMLElement): number {
+/** How far the letters of `el` (their box, as the real graph's text box
+ *  is) stand above its box's middle, unscaled px. */
+function riseOf(el: HTMLElement): number {
   const box = el.getBoundingClientRect();
   const range = document.createRange();
-  range.selectNodeContents(twin);
+  range.selectNodeContents(el);
   const t = range.getBoundingClientRect();
   const k = box.height / (el.offsetHeight || 1);
   return k > 0 && t.height > 0 ? (box.top + box.height / 2 - (t.top + t.height / 2)) / k : 0;
@@ -106,7 +104,6 @@ export function nameLayer(labels: readonly (HTMLElement | null)[], named: readon
     const cs = getComputedStyle(el);
     return {
       el, hub: Boolean(star.hub), course: star.course, ink: cs.color, fontPx: parseFloat(cs.fontSize) || 16, scale: 1, w: 0, h: 0, rise: 0,
-      own: el.querySelector<HTMLElement>('[data-own]'), twin: el.querySelector<HTMLElement>('[data-twin]'),
     };
   });
 
@@ -123,8 +120,6 @@ export function nameLayer(labels: readonly (HTMLElement | null)[], named: readon
     write(n.el, '-webkit-text-stroke', '');
     write(n.el, 'paint-order', '');
     write(n.el, 'will-change', '');
-    write(n.own, 'opacity', '');
-    write(n.twin, 'opacity', '');
   };
 
   /** Handed off: onto its seat, or fading where its point goes. */
@@ -132,7 +127,8 @@ export function nameLayer(labels: readonly (HTMLElement | null)[], named: readon
     const seat = n.seat && { ...n.seat, ...mapPoint(n.seat, hand.seatMap) };
     // At its landed size on the way (the picture's spacing shrinks, not it).
     const size = Math.min(1, hand.seatMap.scale);
-    const to = nameAt({ at: p.carried ?? p.at, reach: p.reach, fit: hand.fit, flat: p.slid ?? hand.flat, label: seat, scale: n.scale * size, own: p.own });
+    const slid = p.slid ?? hand.flat;
+    const to = nameAt({ at: p.carried ?? p.at, reach: p.reach, fit: hand.fit, flat: slid, label: seat, scale: n.scale * size, own: p.own });
     if (seat && p.bow) {
       to.x += p.bow.x;
       to.y += p.bow.y;
@@ -140,9 +136,8 @@ export function nameLayer(labels: readonly (HTMLElement | null)[], named: readon
     // A hub has no slide of its own (its course's carry seats it): its name
     // stays with its disc, as laid out round its seat.
     if (n.hub && p.carried && p.own) {
-      const k = p.slid ?? hand.flat;
-      to.x += k * (p.carried.x - p.own.x);
-      to.y += k * (p.carried.y - p.own.y);
+      to.x += slid * (p.carried.x - p.own.x);
+      to.y += slid * (p.carried.y - p.own.y);
     }
     const box = { x: to.x + (to.shift / 100 + 0.5) * n.w, y: to.y, hw: (n.w * to.scale) / 2, hh: (n.h * to.scale) / 2 };
     const hub = seat && p.avoid && n.w ? p.avoid : null;
@@ -155,9 +150,8 @@ export function nameLayer(labels: readonly (HTMLElement | null)[], named: readon
     // Seated, as the real name draws (its own opacity), else fading.
     const seen = under * (seat ? (n.hub ? 1 : hand.lead) * lerp(1, seat.alpha ?? 1, hand.flat) : hand.names);
     write(n.el, 'opacity', fixed(p.shown * seen, 3));
-    // In the real face, its twin's middle on the real name's.
-    const face = seat?.face && n.twin ? hand.face : 0;
-    const y = to.y + face * n.rise * to.scale;
+    // Its letters' middle onto the real name's as it slides there.
+    const y = to.y + (seat ? slid * n.rise * to.scale : 0);
     write(n.el, 'transform', `translate(${fixed(to.x)}px, ${fixed(y)}px) translate(${fixed(to.shift)}%, -50%) scale(${fixed(to.scale, 3)})`);
     // Its colour goes to the real name's as it goes onto it.
     write(n.el, 'color', seat?.color ? `color-mix(in oklab, ${seat.color} ${fixed(hand.flat * 100, 0)}%, ${n.ink})` : '');
@@ -171,9 +165,6 @@ export function nameLayer(labels: readonly (HTMLElement | null)[], named: readon
     write(n.el, 'paint-order', halo ? 'stroke fill' : '');
     // Drawn at its size, not scaled from its first (crisp on its seat).
     write(n.el, 'will-change', 'auto');
-    // Its face is the real one's (the twin) once the hand-off is under way.
-    write(n.own, 'opacity', face > 0 ? fixed(1 - face, 3) : '');
-    write(n.twin, 'opacity', face > 0 ? fixed(face, 3) : '');
   };
 
   return {
@@ -185,29 +176,19 @@ export function nameLayer(labels: readonly (HTMLElement | null)[], named: readon
       else if (hand) placeHanded(n, p, hand);
       else placeAct(n, p);
     },
-    /** Where the real graph draws each name. Sets each twin in its real
-     *  face (all writes), then reads the twins' widths once (all reads),
-     *  for the scale that makes the name as wide as the real one. */
+    /** Where the real graph draws each name; reads each one's box once
+     *  (reads only), for the scale that makes it as wide as the real one. */
     seat(seats: Seats | null) {
       names.forEach((n, i) => {
         if (!n) return;
         const id = named[i].id;
         n.seat = id ? seats?.nodes.get(id)?.label : undefined;
-        const face = n.seat?.face;
-        if (n.twin && face) {
-          n.twin.style.fontFamily = face.family;
-          n.twin.style.fontWeight = face.weight;
-          n.twin.style.letterSpacing = face.spacing;
-        }
-      });
-      for (const n of names) {
-        if (!n?.seat) continue;
+        if (!n.seat) return;
         n.w = n.el.offsetWidth;
         n.h = n.el.offsetHeight;
-        const wide = n.twin && n.seat.face ? n.twin.offsetWidth : 0;
-        n.rise = n.twin && n.seat.face ? riseOf(n.el, n.twin) : 0;
-        n.scale = wide && n.seat.width ? n.seat.width / wide : n.seat.size / n.fontPx;
-      }
+        n.rise = riseOf(n.el);
+        n.scale = n.w && n.seat.width ? n.seat.width / n.w : n.seat.size / n.fontPx;
+      });
     },
   };
 }

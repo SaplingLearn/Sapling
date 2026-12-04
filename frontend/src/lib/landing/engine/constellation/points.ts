@@ -11,6 +11,9 @@ import type { Seats, Turn } from './handOff';
 import { pointColor, type ConstellationPalette, type PointKind } from './palette';
 import { LINK_FRAGMENT, LINK_VERTEX, STAR_FRAGMENT, STAR_VERTEX } from './shaders';
 
+// Shader constants, not page colours: WebGL takes numbers, so these greys
+// (a point before mastery colours it; the hairlines) live here, as the
+// app's MASTERY_PALETTE does, rather than as CSS tokens read at mount.
 const NEUTRAL = '#A6AA9F';
 const LINK = '#8F9488';
 

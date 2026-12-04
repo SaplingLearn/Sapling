@@ -23,9 +23,8 @@
  * Every move is a smoothstep, still where it starts and lands:
  *
  *   h            what moves
- *   0    → 0.08  the scene's own motion stops; the act's ticks and foot fade;
- *                at 0.01, before anything moves, the names take the real
- *                graph's face (a cut: FACE_AT)
+ *   0    → 0.08  the scene's own motion stops; the act's ticks and foot fade
+ *                (its names are in the real graph's faces from the start)
  *   0.02 → 0.58  THE MOVE: the card's clip from the window to the frame's
  *                graph (1 px inside its border, its foot at the graph's
  *                key), corners rounding, paper turning to the frame's; its
@@ -40,9 +39,8 @@
  *                round it: the real sizes (never larger), rings, lines;
  *                the names onto the real ones, keeping to their points,
  *                giving way where they pass over their hub's disc or code
- *   ~0.14 → 0.58 the rail, one block after another in reading order, each
- *                once the card's left edge has passed its words' right edge
- *                (wholly clear of the card); by the landing, the
+ *   ~0.05 → 0.3  the rail, one block after another in reading order, each
+ *                as the card's left edge passes it; by the landing, the
  *                scope line and the graph's key, under the card's foot
  *   0.64 → 0.80  the card fades off the real graph: the same picture
  *   0.80 → 1     hold, then Map's first MAP_ZOOM_AT
@@ -191,8 +189,8 @@ function useFrameHandOff(sectionRef: RefObject<HTMLElement | null>, parts: HandO
       let fit = fitAt(scene.restBox(), onto, onFrame, b.group, seated && spread ? spread * seatMap.scale : null);
       if (arrive && blend < 1) fit = mixFit(fitAt(arrive.act, null, onFrame, b.group), fit, blend);
       else arrive = null;
-      const { ambient, fillers, names, lead, face, lines } = b;
-      scene.handOff({ ambient, clip, fit, seatMap, group: b.group * blend, flat: b.flat * blend, fillers, names, lead, face, lines, drawn: shown > 0 });
+      const { ambient, fillers, names, lead, lines } = b;
+      scene.handOff({ ambient, clip, fit, seatMap, group: b.group * blend, flat: b.flat * blend, fillers, names, lead, lines, drawn: shown > 0 });
     };
 
     /** Inside the zone: the card at `h`, the scene in it, the rail round it. */

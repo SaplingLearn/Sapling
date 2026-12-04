@@ -95,11 +95,9 @@ export function mountConstellation(
   let wantEnter = 0, wantThrough = 0;
   let enter = 0, through = 0;
   let leanX = 0, leanY = 0;
-  let pixelsPerUnit = 1;
-  let time = 0;
+  let pixelsPerUnit = 1, time = 0;
   let visible = true;
-  let raf = 0;
-  let last = performance.now();
+  let raf = 0, last = performance.now();
   const at = new THREE.Vector3();
   // The hand-off: its frame, what the real graph draws, and the finished
   // map's box (once per size and seats).
@@ -138,14 +136,12 @@ export function mountConstellation(
   /** `read` with the finished map's own pose: the scroll's turn, none of
    *  its own. */
   const atRest = <T,>(read: () => T): T => {
-    const saved = [turn.rotation.x, turn.rotation.y];
-    const wasThrough = through;
+    const saved = [turn.rotation.x, turn.rotation.y], wasThrough = through;
     through = 1;
     aim(0);
     const out = read();
     through = wasThrough;
-    turn.rotation.x = saved[0];
-    turn.rotation.y = saved[1];
+    [turn.rotation.x, turn.rotation.y] = saved;
     rig.updateMatrixWorld(true);
     return out;
   };
@@ -258,8 +254,12 @@ export function mountConstellation(
         }
       }
       hand = next;
-      // On its own clock, the next frame draws this; else draw it now.
-      run();
+      // Drawn now, in step with the page's writes: its own clock running,
+      // this frame of it; else run() draws it (or starts the clock).
+      if (raf && looping()) {
+        cancelAnimationFrame(raf);
+        frame();
+      } else run();
       if (!next) lines?.draw(null, new Map());
     },
     setSeats(next) {

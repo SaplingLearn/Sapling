@@ -19,13 +19,6 @@ export interface Point {
   y: number;
 }
 
-/** How the real graph sets a name: its face, read off the real text. */
-export interface Face {
-  family: string;
-  weight: string;
-  spacing: string;
-}
-
 /** A name's paper halo, as the real graph strokes it under the letters
  *  (its full width in px, its colour). */
 export interface Halo {
@@ -35,14 +28,14 @@ export interface Halo {
 
 /** Where the frame's real graph draws a node (container px): its centre,
  *  its radius, its name when the graph shows it (centre, size in px, width
- *  as drawn, colour and face as computed), and its ring when it has one
+ *  as drawn, colour as computed), and its ring when it has one
  *  (the radius to the stroke's middle, the stroke's half width, opacity),
  *  and its outline's wobble. */
 export interface Seat {
   x: number;
   y: number;
   r: number;
-  label?: { x: number; y: number; size: number; width?: number; color?: string; alpha?: number; face?: Face; halo?: Halo };
+  label?: { x: number; y: number; size: number; width?: number; color?: string; alpha?: number; halo?: Halo };
   ring?: { r: number; half: number; alpha: number };
   /** Its mark's outline, when the real graph draws it hand-drawn
    *  (lib/graph/blobShape): the harmonics a2, p2, a3, p3, a4, p4, about `r`. */
@@ -109,8 +102,6 @@ export interface SceneHandOff {
   names: number;
   /** How visible the concept names the real graph draws are, 0..1. */
   lead: number;
-  /** How far the names have taken the real graph's face, 0..1. */
-  face: number;
   /** How far the named links are drawn by the hand-off's own layer (with
    *  the real links' widths) rather than the scene's hairlines, 0..1. */
   lines: number;
