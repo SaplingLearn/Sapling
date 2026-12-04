@@ -6,7 +6,7 @@
  */
 import * as THREE from 'three';
 import type { MasteryTier } from '@/lib/graph/nodeStyle';
-import { SAMPLE_GRAPH } from '@/lib/landing/sampleCourse';
+import { SAMPLE_GRAPH, SAMPLE_QUIZ } from '@/lib/landing/sampleCourse';
 import type { Seats, Turn } from './handOff';
 import { pointColor, type ConstellationPalette, type PointKind } from './palette';
 import { LINK_FRAGMENT, LINK_VERTEX, STAR_FRAGMENT, STAR_VERTEX } from './shaders';
@@ -113,7 +113,9 @@ export const HUBS = STARS.filter((s) => s.hub).reduce<Star[]>((all, s) => {
 export const isFillerLink = (l: { a: number; b: number }) => Boolean(STARS[l.a].kind.filler || STARS[l.b].kind.filler);
 
 /** The stars that carry a name, in the order the page renders their labels. */
-export const CONSTELLATION_LABELS = STARS.filter((s) => s.label).map((s) => ({ text: s.label as string, hub: Boolean(s.hub) }));
+/** The names, in order; `lead`: the concept the page follows (the real
+ *  graph sets its name in semibold). */
+export const CONSTELLATION_LABELS = STARS.filter((s) => s.label).map((s) => ({ text: s.label as string, hub: Boolean(s.hub), lead: s.id === SAMPLE_QUIZ.conceptId }));
 
 /** A hex colour as the three numbers the screen shows (these shaders write
  *  straight to the canvas; see tree/floatingDots.ts). */

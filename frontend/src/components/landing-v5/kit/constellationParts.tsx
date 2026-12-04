@@ -23,19 +23,20 @@ export interface ActPort {
 /** The names the scene moves (course codes, then a few concepts); the scene
  *  writes their place and opacity. A phone's frame has room for the course
  *  codes only. Names in `skip` are never shown (their places crowd a
- *  course code or another name). With `twins` (a frame hand-off) each name
- *  has a twin the scene sets in the real graph's face, centred on it, to
- *  take over as the name moves onto the real one. */
+ *  course code or another name). With `graphFaces` (a frame hand-off) they
+ *  are set in the real graph's faces from the start (its course codes in
+ *  the display face, the followed concept semibold), so nothing switches
+ *  as they move onto the real names. */
 export function ConstellationLines({
   labels,
   refs,
   skip,
-  twins = false,
+  graphFaces = false,
 }: {
-  labels: readonly { text: string; hub: boolean }[];
+  labels: readonly { text: string; hub: boolean; lead?: boolean }[];
   refs: RefObject<(HTMLSpanElement | null)[]>;
   skip?: ReadonlySet<string>;
-  twins?: boolean;
+  graphFaces?: boolean;
 }) {
   return (
     <div aria-hidden className="pointer-events-none absolute inset-0">
@@ -46,19 +47,12 @@ export function ConstellationLines({
           className={cn(
             'absolute left-0 top-0 whitespace-nowrap opacity-0 [text-shadow:0_0_6px_var(--ld-page),_0_0_2px_var(--ld-page)] [will-change:transform,opacity]',
             label.hub ? 'text-base font-semibold text-moss-900 sm:text-lg' : 'hidden text-base text-moss-700 sm:inline',
+            graphFaces && label.hub && 'font-display',
+            graphFaces && label.lead && 'font-semibold',
             skip?.has(label.text) && 'hidden sm:hidden',
           )}
         >
-          {twins ? (
-            <>
-              <span data-own>{label.text}</span>
-              <span data-twin className="absolute left-1/2 top-0 -translate-x-1/2 opacity-0">
-                {label.text}
-              </span>
-            </>
-          ) : (
-            label.text
-          )}
+          {label.text}
         </span>
       ))}
     </div>

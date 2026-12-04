@@ -200,7 +200,7 @@ export function Constellation({ id = 'constellation', skipTo, runway = 'full', h
 
       <div ref={screenRef} className="sticky top-0 h-svh overflow-hidden motion-reduce:relative motion-reduce:h-[62svh]">
         <div ref={stageRef} aria-hidden className="absolute inset-0" />
-        <ConstellationLines labels={CONSTELLATION_LABELS} refs={labels} skip={SKIP} twins={frame} />
+        <ConstellationLines labels={CONSTELLATION_LABELS} refs={labels} skip={SKIP} graphFaces={frame} />
 
         {/* The four-tick progress mark: how much of the act is left. */}
         <div
