@@ -140,6 +140,20 @@ def search_courses(request: Request, q: str = Query("", min_length=0)):
     return {"courses": deduped}
 
 
+# #115: public (no session) term read -> service role under db_user_scope.
+@router.get("/term", dependencies=[Depends(service_route)])
+def get_onboarding_term():
+    """The label of the term onboarding courses enroll into ("Fall 2026"), or
+    null when no term is seeded.
+
+    The courses screen names that term over the student's picks. It is the
+    server's answer (`academics.onboarding_term`, the term the save below
+    enrolls into), because in a gap between terms that is the NEXT term, which
+    the browser's clock cannot know."""
+    term = onboarding_term()
+    return {"label": (term or {}).get("label") or None}
+
+
 #: The `detail.code` of this route's 422s; the frontend maps each to its copy.
 LEGAL_OUTDATED = "legal_outdated"
 NO_KNOWN_COURSES = "no_known_courses"

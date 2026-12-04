@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { cn } from "@/lib/cn";
 
 export interface CustomSelectOption<T extends string = string> {
@@ -29,6 +29,27 @@ interface CustomSelectProps<T extends string = string> {
   testId?: string;
 }
 
+/**
+ * The select's look, piece by piece, for a picker that sits beside one and
+ * must match it without being one (onboarding's ProgramSelect, which adds a
+ * search to the list): the closed field, the open list's card, a row in it,
+ * the chevron and the tick.
+ */
+export const SELECT_TRIGGER =
+  "inline-flex items-center justify-between gap-2 w-full rounded-sm border border-border bg-bg-input text-left [transition:border-color_var(--dur-fast)_var(--ease)]";
+export const SELECT_CARD = "[background:var(--bg-panel)] border border-border-strong rounded-md shadow-lg";
+export const SELECT_OPTION = "py-[7px] px-2.5 rounded-sm flex items-center gap-1.5";
+
+export function SelectChevron({ open }: { open: boolean }) {
+  return (
+    <span aria-hidden className={cn("text-2xs text-text-muted [transition:transform_var(--dur-fast)_var(--ease)]", open ? "[transform:rotate(180deg)]" : "[transform:none]")}>▾</span>
+  );
+}
+
+export function SelectTick() {
+  return <span aria-hidden className="text-accent text-sm">✓</span>;
+}
+
 const LIST_MAX = 280;
 const LIST_MIN = 120;
 const LIST_GAP = 4;
@@ -36,7 +57,7 @@ const LIST_GAP = 4;
 /** The box the open list must fit inside: the viewport, narrowed by every
  *  ancestor that clips or scrolls vertically (a list that runs past a
  *  scrolling panel's edge makes the panel scroll instead of showing it). */
-function clipBox(el: HTMLElement): { top: number; bottom: number } {
+export function clipBox(el: HTMLElement): { top: number; bottom: number } {
   let top = 0;
   let bottom = window.innerHeight;
   for (let p = el.parentElement; p; p = p.parentElement) {
@@ -66,6 +87,7 @@ export function CustomSelect<T extends string = string>({
   const [highlighted, setHighlighted] = useState(-1);
   const wrapperRef = useRef<HTMLDivElement | null>(null);
   const buttonRef = useRef<HTMLButtonElement | null>(null);
+  const listRef = useRef<HTMLUListElement | null>(null);
   const listboxId = useId();
   // Opens downward unless there isn't room there and there is more above.
   const [place, setPlace] = useState<{ up: boolean; max: number }>({ up: false, max: LIST_MAX });
@@ -90,6 +112,24 @@ export function CustomSelect<T extends string = string>({
       document.removeEventListener("keydown", onKey);
     };
   }, [open, selectedIndex]);
+
+  // A list longer than its box (a hundred years) opens with the chosen option
+  // in the middle of it. Only the list is scrolled, never the page.
+  useLayoutEffect(() => {
+    const list = listRef.current;
+    const item = open ? (list?.children[selectedIndex] as HTMLElement | undefined) : undefined;
+    if (list && item) list.scrollTop = item.offsetTop - (list.clientHeight - item.offsetHeight) / 2;
+  }, [open, selectedIndex]);
+
+  /** Scrolls the list just far enough to show the option the arrow keys reached. */
+  const reveal = (idx: number) => {
+    const list = listRef.current;
+    const item = list?.children[idx] as HTMLElement | undefined;
+    if (!list || !item) return;
+    const bottom = item.offsetTop + item.offsetHeight;
+    if (item.offsetTop < list.scrollTop) list.scrollTop = item.offsetTop;
+    else if (bottom > list.scrollTop + list.clientHeight) list.scrollTop = bottom - list.clientHeight;
+  };
 
   // Measured as the list opens, so it lays out once in the right place.
   const toggle = () => {
@@ -121,25 +161,25 @@ export function CustomSelect<T extends string = string>({
     }
   };
 
+  /** The next option that can be chosen, `dir` rows on, wrapping at the ends. */
+  const step = (dir: 1 | -1) => {
+    for (let i = 1; i <= options.length; i++) {
+      const next = (highlighted + dir * i + options.length) % options.length;
+      if (!options[next].disabled) {
+        setHighlighted(next);
+        reveal(next);
+        return;
+      }
+    }
+  };
+
   const onListKey = (e: React.KeyboardEvent) => {
     if (e.key === "ArrowDown") {
       e.preventDefault();
-      setHighlighted(h => {
-        for (let i = 1; i <= options.length; i++) {
-          const next = (h + i) % options.length;
-          if (!options[next].disabled) return next;
-        }
-        return h;
-      });
+      step(1);
     } else if (e.key === "ArrowUp") {
       e.preventDefault();
-      setHighlighted(h => {
-        for (let i = 1; i <= options.length; i++) {
-          const next = (h - i + options.length) % options.length;
-          if (!options[next].disabled) return next;
-        }
-        return h;
-      });
+      step(-1);
     } else if (e.key === "Enter") {
       e.preventDefault();
       commit(highlighted);
@@ -178,12 +218,12 @@ export function CustomSelect<T extends string = string>({
         disabled={disabled}
         onClick={() => !disabled && toggle()}
         onKeyDown={onButtonKey}
-        className={cn("inline-flex items-center justify-between gap-2 w-full rounded-sm border border-border bg-bg-input text-left [transition:border-color_var(--dur-fast)_var(--ease)]", selected ? "text-text" : "text-text-muted", disabled ? "cursor-not-allowed" : "cursor-pointer", disabled ? "opacity-60" : "opacity-100")} style={{ padding, fontSize, ...triggerStyle }}
+        className={cn(SELECT_TRIGGER, selected ? "text-text" : "text-text-muted", disabled ? "cursor-not-allowed" : "cursor-pointer", disabled ? "opacity-60" : "opacity-100")} style={{ padding, fontSize, ...triggerStyle }}
       >
         <span className="overflow-hidden text-ellipsis whitespace-nowrap">
           {selected ? selected.label : placeholder}
         </span>
-        <span aria-hidden className={cn("text-2xs text-text-muted [transition:transform_var(--dur-fast)_var(--ease)]", open ? "[transform:rotate(180deg)]" : "[transform:none]")}>▾</span>
+        <SelectChevron open={open} />
       </button>
       {open && (
         <ul
@@ -191,8 +231,11 @@ export function CustomSelect<T extends string = string>({
           id={listboxId}
           tabIndex={-1}
           onKeyDown={onListKey}
-          ref={el => el?.focus({ preventScroll: true })}
-          className={cn("fade-in", "absolute z-100 min-w-full m-0 p-1 list-none [background:var(--bg-panel)] border border-border-strong rounded-md shadow-lg overflow-y-auto", align === "left" ? "left-0" : "left-auto", align === "right" ? "right-0" : "right-auto")}
+          ref={el => {
+            listRef.current = el;
+            el?.focus({ preventScroll: true });
+          }}
+          className={cn("fade-in", "absolute z-100 min-w-full m-0 p-1 list-none overflow-y-auto", SELECT_CARD, align === "left" ? "left-0" : "left-auto", align === "right" ? "right-0" : "right-auto")}
           style={{ top: place.up ? "auto" : `calc(100% + ${LIST_GAP}px)`, bottom: place.up ? `calc(100% + ${LIST_GAP}px)` : "auto", maxHeight: place.max }}
         >
           {options.map((opt, idx) => {
@@ -207,7 +250,7 @@ export function CustomSelect<T extends string = string>({
                 aria-disabled={opt.disabled}
                 onMouseEnter={() => setHighlighted(idx)}
                 onClick={() => commit(idx)}
-                className={cn("py-[7px] px-2.5 rounded-sm flex items-center gap-1.5", opt.disabled ? "cursor-not-allowed" : "cursor-pointer", opt.disabled ? "text-text-muted" : "text-text", active && !opt.disabled ? "bg-bg-subtle" : "bg-transparent")} style={{ fontSize }}
+                className={cn(SELECT_OPTION, opt.disabled ? "cursor-not-allowed" : "cursor-pointer", opt.disabled ? "text-text-muted" : "text-text", active && !opt.disabled ? "bg-bg-subtle" : "bg-transparent")} style={{ fontSize }}
               >
                 <span className="flex-1 min-w-0">
                   <span>{opt.label}</span>
@@ -215,7 +258,7 @@ export function CustomSelect<T extends string = string>({
                     <span className="block text-xs text-text-muted">{opt.description}</span>
                   )}
                 </span>
-                {isSelected && <span aria-hidden className="text-accent text-sm">✓</span>}
+                {isSelected && <SelectTick />}
               </li>
             );
           })}
