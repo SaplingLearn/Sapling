@@ -38,6 +38,10 @@ export function Step({ index, words, phase, ms, children }: StepProps) {
         'm-0 flex min-w-0 flex-col gap-5 p-0',
         'sm:grid sm:grid-cols-[minmax(0,_2fr)_minmax(0,_5fr)] sm:items-start sm:gap-10',
         'xl:flex xl:items-stretch xl:gap-6',
+        // A step not yet begun waits quietly (its frame at half strength), so
+        // the eye goes to the one playing and the order reads.
+        '[&>[data-stage]]:[transition:opacity_var(--dur-slower)_var(--ease-out)] motion-reduce:[&>[data-stage]]:transition-none',
+        started ? '[&>[data-stage]]:opacity-100' : '[&>[data-stage]]:opacity-45',
       )}
     >
       <div className="flex flex-col gap-4 sm:pt-1 xl:pt-0">
