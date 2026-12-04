@@ -17,8 +17,12 @@
  * of the swatch's line and wraps inside it. And the header's view switch
  * and course filter, which wrap there onto two lines of their own above the
  * title, are left out of the phone's picture (the page is the Agenda; the
- * calendar's own components are untouched), so the title, Import syllabus
- * and the Agenda lead.
+ * calendar's own components are untouched), so the title and the Agenda
+ * lead.
+ *
+ * The controls that act on a student's own calendar are not drawn at any
+ * width: Import syllabus, the More menu (add a date, export, Google sync)
+ * and Connect Google Calendar.
  */
 import { useEffect } from 'react';
 import { CalendarV2 } from '@/components/calendar/v2/CalendarV2';
@@ -34,11 +38,15 @@ const TITLE_WITH_SWATCH =
 /** Phone only: the view switch and the course filter are not drawn. */
 const PHONE_HEADER = 'max-sm:[&_[data-testid="calendar-view"]]:hidden max-sm:[&_[data-testid="calendar-courses"]]:hidden';
 
+/** Import syllabus, More, Connect Google Calendar. */
+const NO_DEAD_ENDS =
+  '[&_[data-testid="calendar-import-syllabus"]]:hidden [&_[data-testid="calendar-more"]]:hidden [&_[data-testid="calendar-google-connect"]]:hidden';
+
 /** `onReady`: told once the page has mounted (the pane fades it in then). */
 export function CalendarPage({ onReady }: { onReady: () => void }) {
   useEffect(() => onReady(), [onReady]);
   return (
-    <div inert aria-hidden className={cn('pointer-events-none min-h-full bg-bg', TITLE_WITH_SWATCH, PHONE_HEADER)}>
+    <div inert aria-hidden className={cn('pointer-events-none min-h-full bg-bg', TITLE_WITH_SWATCH, PHONE_HEADER, NO_DEAD_ENDS)}>
       <CalendarV2
         assignments={TOUR_ASSIGNMENTS}
         courses={TOUR_COURSES}

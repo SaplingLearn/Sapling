@@ -47,7 +47,7 @@ export function Rail({ pages, sections, index, tabId, panelId, onPick, onTakeOve
       >
         {sections.map((section) => (
           <Fragment key={section.label}>
-            <div aria-hidden className="flex h-[35px] shrink-0 items-end px-2.5 pb-1.5 font-sans text-md font-semibold leading-[17px] text-white/80">
+            <div aria-hidden className="flex h-[35px] shrink-0 items-end px-2.5 pb-1.5 font-sans text-md font-semibold leading-tight text-white/80">
               {section.label}
             </div>
             {section.items.map((item) => {

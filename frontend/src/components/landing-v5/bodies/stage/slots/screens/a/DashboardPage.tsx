@@ -1,17 +1,21 @@
 'use client';
 
 /**
- * The tour's dashboard page: the app's own knowledge graph (components/
- * graph/KnowledgeGraph, legible and bare, as the dashboard's stage mounts
- * it) on the sample semester (lib/landing/sampleCourse: CS 112, MA 242,
- * STAT 101), in mastery colours, Eigenvalues ringed and where the page's
- * thread store has it (a quiz submitted above recolours it here too), over
- * the dashboard's key: the concept count and the tier key (kit
- * graphFrameParts, the dashboard stage's). A picture: nothing in it is
- * pressed. On a phone the labels are held at 12 px, and on a touch screen
- * the zoom buttons (a mouse's) are not drawn, as the kit's graph frame does.
+ * The tour's dashboard page. Where the window is wide enough for the
+ * dashboard's own stage (its graph lane beside the 360 px Today column),
+ * that stage (./DashboardStagePage). Narrower, the dashboard's graph alone:
+ * the app's own knowledge graph (components/graph/KnowledgeGraph, legible
+ * and bare, as the stage mounts it) on the sample semester (lib/landing/
+ * sampleCourse: CS 112, MA 242, STAT 101), in mastery colours, Eigenvalues
+ * ringed and named and where the page's thread store has it (a quiz
+ * submitted above recolours it here too), over the stage's key: the concept
+ * count and the tier key (kit graphFrameParts). A picture: nothing in it is
+ * pressed, and the zoom buttons (a mouse's) are not drawn. Labels are held
+ * at 12 px at the least, so the concepts read in a window this size.
  */
 import { useEffect, useMemo, useState } from 'react';
+import dynamic from 'next/dynamic';
+import { useIsMobile } from '@/lib/useIsMobile';
 import { useGraphSize } from '@/components/graph/useGraphSize';
 import { SAMPLE_CONCEPT_COUNT, SAMPLE_COURSE_COUNT, SAMPLE_GRAPH } from '@/lib/landing/sampleCourse';
 import { THREAD_CONCEPT_ID, THREAD_COURSE_ID, useThreadMastery, withThreadMastery } from '@/lib/landing/thread';
@@ -39,11 +43,25 @@ function useGraphLoaded(): boolean {
 }
 
 const BLEED = { top: 24, right: 24, bottom: 8, left: 24 };
-const PHONE = 640;
 const still = () => {};
 
-/** `onReady`: told once the graph is in (the pane fades the page in then). */
+/** The stage wants its graph lane at least ~600 px beside the column: a
+ *  window from this wide gives the page that. */
+const STAGE_MIN_VIEWPORT = 1200;
+
+const StagePage = dynamic(() => import('./DashboardStagePage').then((m) => m.DashboardStagePage), {
+  ssr: false,
+  loading: () => null,
+});
+
+/** `onReady`: told once the page has something to show. */
 export function DashboardPage({ onReady }: { onReady: () => void }) {
+  const narrow = useIsMobile(STAGE_MIN_VIEWPORT);
+  return narrow ? <GraphPage onReady={onReady} /> : <StagePage onReady={onReady} />;
+}
+
+/** The dashboard's graph and key alone, for a narrower window. */
+function GraphPage({ onReady }: { onReady: () => void }) {
   const mastery = useThreadMastery();
   const nodes = useMemo(() => withThreadMastery(SAMPLE_GRAPH.nodes, mastery), [mastery]);
   const [laneRef, size] = useGraphSize<HTMLDivElement>({ w: 960, h: 520 });
@@ -52,20 +70,19 @@ export function DashboardPage({ onReady }: { onReady: () => void }) {
   useEffect(() => {
     if (drawn) onReady();
   }, [drawn, onReady]);
-  const phone = Boolean(size && size.w < PHONE);
   return (
     <div inert aria-hidden className="flex h-full flex-col bg-bg">
-      <div ref={laneRef} className="relative mx-8 mt-6 min-h-0 flex-1 max-sm:mx-3 max-sm:mt-3 [@media(pointer:coarse)]:[&_[data-testid=graph-zoom-controls]]:hidden">
+      <div ref={laneRef} className='relative mx-8 mt-6 min-h-0 flex-1 max-sm:mx-3 max-sm:mt-3 [&_[data-testid="graph-zoom-controls"]]:hidden'>
         {size && loaded && LoadedGraph && (
           <LoadedGraph
             legible bare tooltip={false} nodes={nodes} edges={SAMPLE_GRAPH.edges} width={size.w} height={size.h}
             colorMode="mastery" bleed={BLEED} highlightId={THREAD_CONCEPT_ID} highlightLabel refreshKey={tierFor(mastery)}
-            labelMinPx={phone ? 12 : 0}
+            labelMinPx={12}
           />
         )}
       </div>
       <div className="flex flex-col gap-2 px-8 pb-6 pt-2 max-sm:px-4 max-sm:pb-4">
-        <p className="h-serif m-0 text-[20px] leading-[1.2] text-text">
+        <p className="h-serif m-0 text-xl leading-tight text-text">
           {SAMPLE_CONCEPT_COUNT} concepts across {SAMPLE_COURSE_COUNT} courses
         </p>
         <TierKeyButton mastery hubColor={courseOf(THREAD_COURSE_ID)?.color ?? ''} onToggle={still} />

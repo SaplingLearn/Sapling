@@ -43,10 +43,13 @@ export function semesterView() {
 }
 
 /** On a phone: the Agenda (the calendar's default view) for MA 242's
- *  syllabus alone, the course the page follows. */
+ *  syllabus, the course the page follows: its next two weeks, then its
+ *  exams (a phone's frame holds five rows, not the term's dozen). */
 export function agendaView() {
   const today = STOP_DAY.syllabus;
-  return { ...agendaOf(ITEMS.filter((i) => i.courseId === MA242), today), today };
+  const twoWeeks = new Date(today.getFullYear(), today.getMonth(), today.getDate() + 14);
+  const shown = ITEMS.filter((i) => i.courseId === MA242 && (i.day < twoWeeks || i.kind === 'Exam'));
+  return { ...agendaOf(shown, today), today };
 }
 
 // ── weekly quizzes: the Study hub ────────────────────────────────────────────

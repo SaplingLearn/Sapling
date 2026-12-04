@@ -14,7 +14,9 @@
  * so there the page is as it opens: the grade, the bar, the predictor
  * closed, then the page's own list of the work.
  *
- * A picture: nothing in it can be pressed.
+ * A picture: nothing in it can be pressed, and the controls that change a
+ * student's own gradebook are not drawn (Edit Weights, the predictor's
+ * Reset All, + Add Assignment).
  */
 import { useEffect } from 'react';
 import { AssignmentList } from '@/components/Gradebook/AssignmentList';
@@ -37,6 +39,11 @@ const EXAM_2_ONLY = '[&_[class~="gap-0.5"]>*:nth-child(n+2)]:hidden';
  *  whole. */
 const STATUS_WRAPS = 'max-sm:[&_[class~="ml-1"][class~="text-ellipsis"]]:whitespace-normal';
 
+/** Edit Weights (the composition's section head), Reset All, + Add
+ *  Assignment. */
+const NO_DEAD_ENDS =
+  '[&_section_[class~="justify-between"][class~="flex-wrap"]>button]:hidden [&_button.btn.bg-accent-fg]:hidden [&_[data-testid="gradebook-add-assignment"]]:hidden';
+
 /** `onReady`: told once the page has mounted (the pane fades it in then). */
 export function GradesPage({ onReady }: { onReady: () => void }) {
   useEffect(() => onReady(), [onReady]);
@@ -44,7 +51,7 @@ export function GradesPage({ onReady }: { onReady: () => void }) {
   const data = TOUR_GRADES;
   return (
     <div inert aria-hidden className="h-full overflow-hidden bg-bg px-10 pt-8 max-sm:px-5 max-sm:pt-6">
-      <div className={cn('mx-auto max-w-310', EXAM_2_ONLY, STATUS_WRAPS)}>
+      <div className={cn('mx-auto max-w-310', EXAM_2_ONLY, STATUS_WRAPS, NO_DEAD_ENDS)}>
         <Masthead data={data} />
         <GradeCompositionBar
           categories={data.categories}

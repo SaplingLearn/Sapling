@@ -39,7 +39,7 @@ function Header() {
   return (
     <>
       <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 bg-bg-panel px-8 pb-1 pt-3.5 max-sm:px-5">
-        <span className="h-serif text-[22px] text-text">{THREAD_TOPIC.topic}</span>
+        <span className="h-serif text-2xl text-text">{THREAD_TOPIC.topic}</span>
         <span className="text-sm text-text-dim">{THREAD_TOPIC.course}</span>
         <span className="ml-auto text-sm text-text-dim">Recorded session</span>
       </div>

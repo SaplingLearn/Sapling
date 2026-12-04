@@ -43,8 +43,13 @@ export const DASH_SESSIONS: Session[] = [
 
 type DatedAssignment = Assignment & { due_date: string };
 
-/** The calendar's dated work. */
-export const DASH_ASSIGNMENTS: DatedAssignment[] = TOUR_ASSIGNMENTS.filter((a): a is DatedAssignment => !!a.due_date);
+const CODE = new Map(COURSES.map((c) => [c.course_id, c.course_code]));
+
+/** The calendar's dated work from today on, with its course's code, as
+ *  /api/calendar/upcoming sends it. */
+export const DASH_ASSIGNMENTS: DatedAssignment[] = TOUR_ASSIGNMENTS.filter(
+  (a): a is DatedAssignment => !!a.due_date && a.due_date >= '2026-10-17',
+).map((a) => ({ ...a, course_code: CODE.get(a.course_id ?? '') }));
 
 /** Days with study this week (Thursday to today). */
 export const DASH_XP_DAYS = new Set(['2026-10-15', '2026-10-16', '2026-10-17']);
@@ -62,8 +67,6 @@ export function dashStats(nodes: GraphNode[]) {
     unexplored: count('unexplored'),
   };
 }
-
-const CODE = new Map(COURSES.map((c) => [c.course_id, c.course_code]));
 
 /** A course id as its code ("MA 242"). */
 export const dashCourseLabel = (id: string | null | undefined) => (id ? (CODE.get(id) ?? null) : null);

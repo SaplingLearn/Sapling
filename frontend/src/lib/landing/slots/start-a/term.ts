@@ -11,8 +11,16 @@
  * is that same Saturday's guide.
  *
  * The dates are the ones the syllabi would give the calendar (lib/api's
- * Assignment, each marked as read off a syllabus), a few per course: exams,
- * quizzes and the large deadlines.
+ * Assignment, each marked as read off a syllabus, its type "other" as the
+ * upload saves it, backend/services/documents/persistence.py
+ * `_save_orchestrator_syllabus`, so the calendar reads exam or quiz off the
+ * title). Around Exam 2 they are the page's shared dates (the 'more' slot's
+ * calendar, ../more-c/calendar): PS 6 MA 242 Wed 14, Lab 4 CS 112 Fri 16,
+ * Exam 2 Tue 20, PS 7 CS 112 Wed 21, Quiz 4 STAT 101 Fri 23, PS 8 MA 242
+ * Wed 28 October. The weeks before are filled in at the same rhythm (MA 242
+ * a problem set each Wednesday, STAT 101 a quiz every other Friday, CS 112's
+ * labs on Fridays), never three things in a week with an exam in it, so the
+ * Semester view's "Busiest" mark lands on Exam 2's week, as it would.
  */
 import type { Assignment, EnrolledCourse } from '@/lib/api';
 import { STAGE_GUIDE, STAGE_GUIDE_READ_ON } from '@/lib/landing/bodies/stage/guide';
@@ -76,26 +84,37 @@ export const COURSES: EnrolledCourse[] = [
   course(STAT101, 'STAT 101', 'Statistics'),
 ];
 
-const date = (id: string, course_id: string, title: string, due_date: string, assignment_type?: string): Assignment & { source: string } => ({
+const date = (id: string, course_id: string, title: string, due_date: string): Assignment & { source: string } => ({
   id,
   user_id: 'sample-student',
   title,
   due_date,
   course_id,
   source: 'syllabus',
-  ...(assignment_type ? { assignment_type } : {}),
+  assignment_type: 'other',
 });
 
 /** Every date the three syllabi give, soonest first. */
 export const SYLLABUS_DATES = [
-  date('cs-lab1', CS112, 'Lab 1', '2026-09-11', 'lab'),
-  date('stat-quiz1', STAT101, 'Quiz 1', '2026-09-16', 'quiz'),
-  date('ma-ps1', MA242, 'PS 1', '2026-09-18', 'homework'),
-  date('ma-exam1', MA242, 'Exam 1', '2026-09-29', 'exam'),
-  date('stat-quiz2', STAT101, 'Quiz 2', '2026-10-07', 'quiz'),
-  date('ma-exam2', MA242, 'Exam 2', EXAM_2_ISO, 'exam'),
-  date('cs-midterm', CS112, 'Midterm', '2026-10-22', 'exam'),
-  date('cs-project', CS112, 'Final project', '2026-12-11', 'project'),
-  date('stat-final', STAT101, 'Final exam', '2026-12-15', 'exam'),
-  date('ma-final', MA242, 'Final exam', '2026-12-17', 'exam'),
+  date('ma-ps1', MA242, 'PS 1', '2026-09-09'),
+  date('stat-quiz1', STAT101, 'Quiz 1', '2026-09-11'),
+  date('ma-ps2', MA242, 'PS 2', '2026-09-16'),
+  date('cs-lab1', CS112, 'Lab 1', '2026-09-18'),
+  date('ma-ps3', MA242, 'PS 3', '2026-09-23'),
+  date('cs-lab2', CS112, 'Lab 2', '2026-09-25'),
+  date('stat-quiz2', STAT101, 'Quiz 2', '2026-09-25'),
+  date('ma-exam1', MA242, 'Exam 1', '2026-09-29'),
+  date('ma-ps4', MA242, 'PS 4', '2026-09-30'),
+  date('ma-ps5', MA242, 'PS 5', '2026-10-07'),
+  date('cs-lab3', CS112, 'Lab 3', '2026-10-09'),
+  date('stat-quiz3', STAT101, 'Quiz 3', '2026-10-09'),
+  date('ma-ps6', MA242, 'PS 6', '2026-10-14'),
+  date('cs-lab4', CS112, 'Lab 4', '2026-10-16'),
+  date('ma-exam2', MA242, 'Exam 2', EXAM_2_ISO),
+  date('cs-ps7', CS112, 'PS 7', '2026-10-21'),
+  date('stat-quiz4', STAT101, 'Quiz 4', '2026-10-23'),
+  date('ma-ps8', MA242, 'PS 8', '2026-10-28'),
+  date('cs-project', CS112, 'Project', '2026-12-11'),
+  date('stat-final', STAT101, 'Final exam', '2026-12-15'),
+  date('ma-final', MA242, 'Final exam', '2026-12-17'),
 ];
