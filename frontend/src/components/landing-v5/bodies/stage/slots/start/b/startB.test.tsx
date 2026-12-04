@@ -97,7 +97,7 @@ describe('how it starts (b): the section', () => {
     const steps = screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent);
     expect(steps).toEqual(STEPS.map((s) => s.words));
     expect(screen.getByRole('list').tagName).toBe('OL');
-    expect(screen.getByText(/sped-up replay/)).toBeInTheDocument();
+    expect(screen.getByText(/sample syllabus/)).toBeInTheDocument();
     // vitest.setup.ts: reduced motion is on, so the steps are at their ends
     // and there is nothing to replay.
     expect(screen.queryByRole('button', { name: 'Replay' })).toBeNull();

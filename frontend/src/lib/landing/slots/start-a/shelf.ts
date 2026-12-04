@@ -17,7 +17,9 @@ import { deckFact, masteryCounts, peekNames, plural } from '@/components/flashca
 import type { FlashcardSet } from '@/lib/flashcardSetsApi';
 import type { GuideCard, Tier } from '@/lib/studyGuide/types';
 import { weights } from '@/lib/landing/planWeights';
+import { tierFor } from '@/lib/graph/nodeStyle';
 import { CROP_GUIDE } from '../more-c/guide';
+import { masteryOn } from './history';
 import { MA242, STOP_DAY, SYLLABUS_DATES } from './term';
 import { finalsConcepts } from './views';
 
@@ -34,10 +36,16 @@ const guide = (card: Omit<GuideCard, 'semester' | 'scope_kind' | 'goal' | 'depth
   new_materials: 0,
 });
 
-/** Exam 1's sections at their tiers on 26 September (./history: Matrices
- *  55%, Vector spaces 78%, Vectors 95%), weighed as the planner does. */
-const EXAM_1_TIERS: Tier[] = ['learning', 'learning', 'mastered'];
-const EXAM_1_BARS = ['Matrices', 'Vector spaces', 'Vectors'].map((title, i) => ({
+/** When the Exam 1 guide was written: the Saturday of week 3. */
+const EXAM_1_MADE = new Date(2026, 8, 26, 14, 0);
+const EXAM_1_CONCEPTS = ['Matrices', 'Vector spaces', 'Vectors'];
+/** Its sections at the tiers their mastery had then (./history), weighed as
+ *  the planner does. */
+const EXAM_1_TIERS: Tier[] = (() => {
+  const then = masteryOn(EXAM_1_MADE);
+  return EXAM_1_CONCEPTS.map((c) => tierFor(then.get(`${MA242}:${c}`) ?? 0));
+})();
+const EXAM_1_BARS = EXAM_1_CONCEPTS.map((title, i) => ({
   title,
   tier: EXAM_1_TIERS[i],
   weight: weights(EXAM_1_TIERS)[i],
@@ -54,7 +62,7 @@ export const EARLIER_GUIDES: GuideCard[] = [
     course_name: 'Linear Algebra',
     course_code: 'MA 242',
     scope_label: 'Exam 1',
-    generated_at: new Date(2026, 8, 26, 14, 0).toISOString(),
+    generated_at: EXAM_1_MADE.toISOString(),
     saved_at: new Date(2026, 8, 26, 14, 5).toISOString(),
     bars: EXAM_1_BARS,
     // plan.py MINUTES_PER_SECTION: 5 a section at standard depth.

@@ -77,7 +77,7 @@ export function Variant(_props: SlotProps) {
         })}
       </ol>
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-        <p className="m-0 text-sm text-moss-700">A sped-up replay on a sample syllabus.</p>
+        <p className="m-0 text-sm text-moss-700">{reduced ? 'Each step as it ends, on a sample syllabus.' : 'A sped-up replay on a sample syllabus.'}</p>
         {!reduced && (
           <button type="button" onClick={replay} className="btn btn--ghost btn--sm -my-1 text-moss-900">
             Replay

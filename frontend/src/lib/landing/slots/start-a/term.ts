@@ -47,12 +47,12 @@ export function weekOf(d: Date): number {
 export const EXAM_2_ISO: string = STAGE_GUIDE.due_date ?? '';
 
 /** The day each stop is seen on: the syllabus goes in on the first class,
- *  the map is three weeks of lectures, the quizzes are a week of them (the
+ *  the map is three weeks of lectures (the Friday of week 3), the quizzes are a week of them (the
  *  Friday before the stage's Monday, so its masteries are the stage's), the
  *  guide is the stage's Saturday, and finals start on the Monday. */
 export const STOP_DAY = {
   syllabus: day(2026, 9, 8),
-  map: day(2026, 9, 21),
+  map: day(2026, 9, 25),
   quizzes: day(2026, 10, 9),
   guide: STAGE_GUIDE_READ_ON,
   finals: day(2026, 12, 14),
