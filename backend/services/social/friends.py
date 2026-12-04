@@ -167,10 +167,12 @@ def send_friend_request(body: FriendRequestBody):
         # A row for this (from_user_id, to_user_id) pair already exists —
         # declined, or accepted-then-unfriended (remove_friend only deletes
         # the symmetric friendships rows, it deliberately leaves the
-        # historical friend_requests row in place). UNIQUE(from_user_id,
+        # historical friend_requests row in place; the database then marks
+        # it `unfriended`, see remove_friend). UNIQUE(from_user_id,
         # to_user_id) means a second insert here would 409/500 on the
         # constraint, so reactivate the existing row instead of inserting
-        # a duplicate. created_at is re-stamped on purpose: it is the send time
+        # a duplicate. Back to `pending` is the one move the status trigger
+        # allows out of `declined` and `unfriended`. created_at is re-stamped on purpose: it is the send time
         # of the LIVE request the recipient sees, and the cooldown above (keyed
         # on responded_at) is what bounds re-sends. Conditional on the status
         # we read, so a concurrent transition is a 409 rather than a blind
@@ -317,6 +319,13 @@ def cancel_friend_request(request_id: str, user_id: str):
 
 
 def remove_friend(friend_id: str, user_id: str):
+    """Unfriend. Only the friendship rows are deleted here; the accepted
+    request between the two is retired BY THE DATABASE in the same statement
+    (trigger `trg_friendships_retire_request`, schema audit 2026-12 M4: its
+    status becomes `unfriended`, so the old consent cannot be used to write
+    the friendship back). This code never writes that status itself: where
+    the migration has not been applied yet the status CHECK would refuse it.
+    Asking again is `send_friend_request`'s reactivation of that row."""
     table("friendships").delete(
         filters={"user_id": f"eq.{user_id}", "friend_id": f"eq.{friend_id}"}
     )
