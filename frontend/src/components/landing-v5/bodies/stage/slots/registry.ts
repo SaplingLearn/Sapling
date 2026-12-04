@@ -57,7 +57,7 @@ export const SLOTS: Record<SlotKey, SlotEntry> = {
     title: 'Trust',
     variants: [
       { key: 'a', name: 'Guardrails', axis: 'One statement, three verified claims, a replayed tutor session' },
-      { key: 'b', name: 'At a glance', axis: 'A spec sheet of facts about Sapling, each true in the code' },
+      { key: 'b', name: 'Spec sheet', axis: 'Sapling at a glance: a tech-specs sheet, every value true in the code' },
       { key: OFF, name: 'Off', axis: 'Leave the section out' },
     ],
   },
