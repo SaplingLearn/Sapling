@@ -197,6 +197,10 @@ export interface QuizV2Session {
   xp_delta?: number;
   /** Counts and enums only: served, wanted, drop reasons, gate verdicts. */
   generation_json?: Record<string, unknown>;
+  /** The plan behind the quiz. Only `notes` is read by the client: §16.4's
+   *  substitution lines ("Label isn't available for these concepts, so we
+   *  used Sequence instead"), which the preview has to list. */
+  plan?: { notes?: string[] };
   created_at?: string;
   started_at?: string | null;
   completed_at?: string | null;
@@ -224,6 +228,13 @@ export interface QuizV2SessionConcept {
   name: string;
   /** Shown mastery, 0..1 — the same number the graph displays (Q10). */
   mastery: number;
+}
+
+/** `GET /resume` (§9.6). Everything the hub's card says, in one request. */
+export interface QuizV2Resumable {
+  session: QuizV2Session | null;
+  progress?: { answered: number; total: number };
+  concepts?: QuizV2SessionConcept[];
 }
 
 /** `GET /config` (§7). The one source of the type list — a component that

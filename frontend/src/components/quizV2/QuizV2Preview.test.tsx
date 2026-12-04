@@ -201,6 +201,28 @@ it("still has a title when it has no names", () => {
   expect(previewTitle([])).toBe("Your quiz");
 });
 
+// ── §16.4: what the quiz could not do ───────────────────────────────────────
+
+it("lists the types it had to swap out", () => {
+  // §16.4: a type the student chose that the material could not support was
+  // replaced by another one they chose. Saying so is the difference between
+  // a quiz that ignored them and one that could not do what they asked.
+  view({
+    session: {
+      ...SESSION,
+      plan: { notes: ["Label isn't available for these concepts, so we used Sequence instead."] },
+    } as unknown as QuizV2Session,
+  });
+  expect(screen.getByTestId("quiz-v2-preview-notes")).toHaveTextContent(
+    "Label isn't available",
+  );
+});
+
+it("says nothing when the quiz did exactly what was asked", () => {
+  view();
+  expect(screen.queryByTestId("quiz-v2-preview-notes")).toBeNull();
+});
+
 // ── starting, and backing out ───────────────────────────────────────────────
 
 it("starts when asked", () => {

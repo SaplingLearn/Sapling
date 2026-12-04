@@ -146,6 +146,59 @@ describe("resume (§9.6)", () => {
     expect(state.elapsedMs).toBe(90_000);
   });
 
+  it("goes straight back to the question, not back to the preview", () => {
+    // A session in progress has already started its clock. Asking a
+    // student to confirm a quiz they are halfway through would be the
+    // screen forgetting what they already did.
+    const state = run([
+      {
+        type: "session/loaded",
+        view: {
+          session: {
+            id: "qs_1",
+            entry: "hub",
+            status: "in_progress",
+            length: "quick",
+            preset: "learn",
+            types: ["mc"],
+            stopwatch_on: true,
+            elapsed_ms: 90_000,
+            budget_ms: 1000,
+          },
+          items: [item("qi_1"), item("qi_2")],
+          resume_position: 1,
+        },
+      },
+    ]);
+    expect(state.phase).toBe("answering");
+  });
+
+  it("treats an abandoned session as resumable, not as an ending", () => {
+    // §9.6: Leave keeps the progress for seven days. The hub's resume card
+    // is the only way back in, and it must not land on a dead screen.
+    const state = run([
+      {
+        type: "session/loaded",
+        view: {
+          session: {
+            id: "qs_1",
+            entry: "hub",
+            status: "abandoned",
+            length: "quick",
+            preset: "learn",
+            types: ["mc"],
+            stopwatch_on: true,
+            elapsed_ms: 0,
+            budget_ms: 1000,
+          },
+          items: [item("qi_1")],
+          resume_position: 0,
+        },
+      },
+    ]);
+    expect(state.phase).toBe("answering");
+  });
+
   it("a completed session opens on its summary", () => {
     const state = run([
       {

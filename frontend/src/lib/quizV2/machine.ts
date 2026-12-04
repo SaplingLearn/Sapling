@@ -130,6 +130,21 @@ export type QuizV2Event =
  *  A function, not a frozen literal: each reset needs its OWN `hints` array,
  *  and a shared one would have every question appending to the same list.
  */
+/**
+ * Where a loaded session puts the student (§9.1, §9.6).
+ *
+ * `ready` is a quiz that was built and never begun, so it stops at the
+ * preview to be confirmed. Anything further along has already started its
+ * clock — re-confirming it would be asking a student to agree to a quiz
+ * they are halfway through — so a resume goes straight back to the
+ * question it left off at.
+ */
+function phaseFor(status: string): QuizV2Phase {
+  if (status === "completed") return "summary";
+  if (status === "ready") return "preview";
+  return "answering";
+}
+
 /** A session view's concept list, or none. Here rather than inline in the
  *  reducer: `reduce` is one branch from the complexity ceiling, and the
  *  ratchet is right that a switch this long should not grow new ones. */
@@ -226,7 +241,7 @@ export function reduce(state: QuizV2State, event: QuizV2Event): QuizV2State {
         // start — re-asking what they already answered would be a second
         // attempt they did not ask for.
         index: view.resume_position ?? 0,
-        phase: view.session.status === "completed" ? "summary" : "preview",
+        phase: phaseFor(view.session.status),
         elapsedMs: view.session.elapsed_ms ?? 0,
         ...freshItem(),
       };

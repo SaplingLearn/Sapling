@@ -175,7 +175,7 @@ async def generate(*, user_id: str, body: dict) -> AsyncIterator[dict]:
     async for frame in session_service.generate(
         user_id=user_id,
         course_id=course_id,
-        entry=str(body.get("entry") or "builder"),
+        entry=catalog.entry_or_default(body.get("entry")),
         length=str(body.get("length") or catalog.DEFAULT_LENGTH),
         preset=str(body.get("preset") or catalog.DEFAULT_PRESET),
         types=list(body.get("types") or []),
@@ -814,6 +814,47 @@ async def session_view(session_id: str, *, user_id: str) -> dict:
     return rendered
 
 
+def _resume_details(user_id: str, session_id: str) -> dict:
+    """What the hub's resume card says beyond the session row itself.
+
+    The row knows the quiz's length but not how far in the student got, and
+    it knows node ids but not names — which are the two facts the card is
+    for. "Question 9 of 12, Recursion" is a decision a student can make at a
+    glance; a session id is not.
+    """
+    items = store.session_items(session_id)
+    answers = store.responses_for([str(item["id"]) for item in items])
+    return {
+        "progress": {
+            "answered": sum(1 for i in items if answers.get(str(i["id"]))),
+            "total": len(items),
+        },
+        "concepts": _named_concepts(user_id, _session_concept_ids(items)),
+    }
+
+
+async def resume(*, user_id: str, course_id) -> dict:
+    """Spec §9.6: the newest session the student can walk back into.
+
+    `plan_json` is dropped on the way out. It is the session's ciphertext
+    and the card has no use for it — sending a column the browser cannot
+    read and must not need is how a payload grows a dependency nobody
+    intended.
+    """
+    found = await asyncio.to_thread(
+        session_service.resumable, user_id, course_id=course_id)
+    if not found:
+        return {"session": None}
+    session = {key: value for key, value in found.items() if key != "plan_json"}
+    try:
+        details = await asyncio.to_thread(
+            _resume_details, user_id, str(found["id"]))
+    except Exception:  # noqa: BLE001 - a plainer card, never a broken hub
+        logger.warning("quiz_v2: resume details unavailable", exc_info=True)
+        details = {"progress": {"answered": 0, "total": 0}, "concepts": []}
+    return {"session": session, **details}
+
+
 async def setup(*, user_id: str, course_id, concepts: list, entry) -> dict:
     """Spec §7 `GET /setup`: the tiles, read from the learner model."""
     needs = await asyncio.to_thread(_concept_needs, user_id, course_id, concepts)
@@ -1109,6 +1150,7 @@ __all__ = [
     "get_source_set",
     "history",
     "history_detail",
+    "resume",
     "retry",
     "session_view",
     "setup",

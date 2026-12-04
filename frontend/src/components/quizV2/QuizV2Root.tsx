@@ -56,24 +56,6 @@ export function screenFor(status: string | null | undefined): QuizV2Screen {
   }
 }
 
-/** §9.1: where the student came from, so the back link goes back. */
-export function backFrom(from: string | null | undefined): { label: string; href: string } | null {
-  switch (from) {
-    case "hub":
-      return { label: "Study Hub", href: "/study" };
-    case "guide":
-      return { label: "Study Guide", href: "/study-guide" };
-    case "tree":
-      return { label: "Knowledge Tree", href: "/tree" };
-    case "builder":
-      return { label: "Quiz Builder", href: "/quiz" };
-    default:
-      // No `from` means they typed the URL or followed a bare link. A back
-      // link to somewhere they have never been is worse than none.
-      return null;
-  }
-}
-
 /**
  * Which screen the machine's state means.
  *

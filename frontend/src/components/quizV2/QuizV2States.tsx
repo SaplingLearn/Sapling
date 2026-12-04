@@ -186,44 +186,83 @@ export function QuizV2LeaveDialog({
   );
 }
 
-/** §9.6: the Study hub's resume card. */
+/**
+ * §9.6: the Study hub's resume card (`Study Hub v3.dc.html`, 11-hub-resume).
+ *
+ * A quiz left half-finished is the most valuable thing on the hub's rail:
+ * the student already chose it, already waited for it to build, and already
+ * answered part of it. The card's job is to make walking back in cost one
+ * click and no thinking, which is why it says how far in they were and when
+ * they stopped — "Question 5 of 12" is a different decision from "Question
+ * 11 of 12", and a session paused three days ago is a different decision
+ * from one paused at lunch.
+ *
+ * Discard is deliberately quiet and optional. A student who means to come
+ * back and finds the card gone has lost real work; one who meant to drop it
+ * loses a card that would have expired in seven days anyway.
+ */
 export function QuizV2ResumeCard({
   title,
   done,
   total,
+  pausedLabel,
   onResume,
   onDiscard,
 }: {
   title: string;
   done: number;
   total: number;
+  /** "Paused 2 hours ago", already phrased by the caller — the card does no
+   *  clock arithmetic of its own. */
+  pausedLabel?: string;
   onResume: () => void;
   onDiscard?: () => void;
 }) {
+  // The question they are ON, not the count behind them: a student reading
+  // "4 of 12" after answering four has to do the sum themselves.
+  const at = Math.min(done + 1, total);
   return (
     <div
-      className="flex items-center gap-3 rounded-md border border-border bg-bg-panel p-3"
+      className="flex flex-col gap-3 rounded-md border border-border bg-bg-panel p-4"
       data-testid="quiz-v2-resume-card"
     >
+      <span className="text-2xs font-medium uppercase tracking-[0.14em] text-text-muted">
+        Pick up where you left off
+      </span>
       <div className="flex flex-col gap-0.5">
-        <span className="text-md text-text">{title}</span>
+        <span className="truncate text-base font-medium text-text">{title}</span>
         <span className="text-xs text-text-muted" data-testid="quiz-v2-resume-progress">
-          {done} of {total} answered
+          Question {at} of {total}
+          {pausedLabel ? ` · ${pausedLabel}` : ""}
         </span>
       </div>
+      <span
+        role="progressbar"
+        aria-label={`${done} of ${total} answered`}
+        aria-valuenow={done}
+        aria-valuemin={0}
+        aria-valuemax={total}
+        className="h-1.5 overflow-hidden rounded-xs bg-bg-subtle"
+      >
+        <span
+          className="block h-full rounded-xs bg-accent"
+          // Runtime: how far in they actually got.
+          style={{ width: `${total > 0 ? Math.round((done / total) * 100) : 0}%` }}
+        />
+      </span>
       <button
         type="button"
         onClick={onResume}
-        className="ml-auto rounded-sm bg-accent px-3 py-1.5 text-md text-bg"
+        className="rounded-sm bg-accent px-3 py-2 text-md font-medium text-bg"
         data-testid="quiz-v2-resume"
       >
-        Pick up where you left off
+        Resume quiz
       </button>
       {onDiscard && (
         <button
           type="button"
           onClick={onDiscard}
-          className="text-xs text-text-muted underline"
+          className="self-start text-xs text-text-muted underline"
           data-testid="quiz-v2-resume-discard"
         >
           Discard

@@ -195,9 +195,10 @@ async def resume(user_id: str = Depends(self_user),
 
     Read by the Study hub's "Resume quiz" card, which is why it is exempt
     from the `hide_quiz` gate: the card is on a surface Quiz does not own.
+    Carries the card's own two facts with it — how far in they got and what
+    the quiz is about — so the hub needs one request, not three.
     """
-    found = session_service.resumable(user_id, course_id=course_id)
-    return {"session": found}
+    return await wire.resume(user_id=user_id, course_id=course_id)
 
 
 @router.get("/history")

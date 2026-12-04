@@ -23,7 +23,7 @@ import {
   QuizV2ResumeCard,
   errorFor,
 } from "./QuizV2States";
-import { backFrom, screenOf } from "./QuizV2Root";
+import { screenOf } from "./QuizV2Root";
 
 afterEach(() => cleanup());
 
@@ -136,11 +136,40 @@ it("leaves when asked", () => {
 
 // ── resuming (§9.6) ─────────────────────────────────────────────────────────
 
-it("says how far in they were", () => {
+it("says which question they are on, not how many are behind them", () => {
+  // A student reading "8 of 12 answered" has to do the sum before they know
+  // what they are walking back into.
   render(
     <QuizV2ResumeCard title="Cell Division" done={8} total={12} onResume={vi.fn()} />,
   );
-  expect(screen.getByTestId("quiz-v2-resume-progress")).toHaveTextContent("8 of 12 answered");
+  expect(screen.getByTestId("quiz-v2-resume-progress")).toHaveTextContent("Question 9 of 12");
+});
+
+it("does not run past the end on a session with every item answered", () => {
+  render(<QuizV2ResumeCard title="x" done={12} total={12} onResume={vi.fn()} />);
+  expect(screen.getByTestId("quiz-v2-resume-progress")).toHaveTextContent("Question 12 of 12");
+});
+
+it("says when they stopped, when the caller knows", () => {
+  // A quiz paused three days ago is a different decision from one paused at
+  // lunch, and the card is where that decision is made.
+  render(
+    <QuizV2ResumeCard
+      title="Cell Division"
+      done={4}
+      total={12}
+      pausedLabel="Paused 2 hours ago"
+      onResume={vi.fn()}
+    />,
+  );
+  expect(screen.getByTestId("quiz-v2-resume-progress")).toHaveTextContent("Paused 2 hours ago");
+});
+
+it("shows the progress as a bar a screen reader can read", () => {
+  render(<QuizV2ResumeCard title="x" done={4} total={12} onResume={vi.fn()} />);
+  const bar = screen.getByRole("progressbar");
+  expect(bar).toHaveAccessibleName("4 of 12 answered");
+  expect(bar).toHaveAttribute("aria-valuenow", "4");
 });
 
 it("resumes and discards", () => {
@@ -217,18 +246,4 @@ it("holds a built quiz on the preview rather than starting it", () => {
   // §9.1: the confirm screen. Falling through to the session here would
   // start the clock on a quiz the student has not agreed to yet.
   expect(screenOf({ error: null, phase: "preview", sessionId: "qs_1" }, false)).toBe("preview");
-});
-
-// ── where Back goes (§9.1's ?from=) ─────────────────────────────────────────
-
-it("goes back where the student came from", () => {
-  expect(backFrom("hub")?.href).toBe("/study");
-  expect(backFrom("guide")?.label).toBe("Study Guide");
-  expect(backFrom("tree")?.label).toBe("Knowledge Tree");
-});
-
-it("offers no back link when there is nowhere to go", () => {
-  // A link to somewhere they have never been is worse than none.
-  expect(backFrom(null)).toBeNull();
-  expect(backFrom("somewhere-else")).toBeNull();
 });

@@ -130,6 +130,7 @@ export function QuizV2Preview({
   const mix = typeMix(items, types);
   const minutes = recommendedMinutes(session.budget_ms ?? 0);
   const title = previewTitle(concepts);
+  const notes = session.plan?.notes ?? [];
 
   return (
     <div className="flex flex-col gap-7" data-testid="quiz-v2-session-preview">
@@ -177,6 +178,23 @@ export function QuizV2Preview({
               </li>
             ))}
           </ul>
+        </section>
+      )}
+
+      {notes.length > 0 && (
+        <section
+          className="flex flex-col gap-1 rounded-sm border border-border bg-bg-subtle p-3"
+          data-testid="quiz-v2-preview-notes"
+        >
+          {/* §16.4: a type the student chose that the material could not
+              support was swapped for another one they chose. Saying so here
+              is the difference between a quiz that ignored them and a quiz
+              that could not do what they asked. */}
+          {notes.map((note) => (
+            <span key={note} className="text-md text-text-dim">
+              {note}
+            </span>
+          ))}
         </section>
       )}
 

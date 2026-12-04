@@ -174,6 +174,31 @@ PRESET_BY_KEY: dict[str, Preset] = {p.key: p for p in PRESETS}
 DEFAULT_PRESET = "ai_next_exam"
 
 
+#: Spec §3.1: where a session was started from. The same eight values the
+#: `quiz_v2_sessions.entry` CHECK constraint allows — a row with anything
+#: else is REFUSED by the database, so an unrecognised entry has to be
+#: normalised here rather than passed through. The client's `?from=` uses a
+#: different vocabulary (`hub`, `link`, `nav`); mapping it is the frontend's
+#: job (`lib/quizV2/entry.ts`), and this is the backstop for everything that
+#: does not.
+ENTRIES: tuple[str, ...] = (
+    "hub_up_next", "builder", "study_guide", "tree",
+    "quick_review", "files", "notes", "dashboard",
+)
+DEFAULT_ENTRY = "builder"
+
+
+def entry_or_default(value) -> str:
+    """One of §3.1's entries, whatever the caller sent.
+
+    A quiz that fails to generate because a link spelled its origin
+    differently is the worst possible trade: the entry is telemetry, and
+    telemetry must never be the reason a student does not get their quiz.
+    """
+    found = str(value or "")
+    return found if found in ENTRIES else DEFAULT_ENTRY
+
+
 def session_budget_ms(type_keys) -> int:
     """The session stopwatch budget: the sum of the served items' recommended
     times (spec §3.1 ``budget_ms``). An unknown key raises rather than being
@@ -210,6 +235,7 @@ def config_payload() -> dict:
 
 __all__ = [
     "BY_KEY",
+    "DEFAULT_ENTRY",
     "DEFAULT_LENGTH",
     "DEFAULT_PRESET",
     "GROUPS",
@@ -218,6 +244,7 @@ __all__ = [
     "LONG_FORM_MAX_SHARE",
     "MAX_DIALOGUE_PER_SESSION",
     "PRESETS",
+    "ENTRIES",
     "PRESET_BY_KEY",
     "TYPES",
     "TYPE_KEYS",
@@ -227,5 +254,6 @@ __all__ = [
     "Preset",
     "QuestionType",
     "config_payload",
+    "entry_or_default",
     "session_budget_ms",
 ]

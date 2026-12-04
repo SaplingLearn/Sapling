@@ -26,6 +26,7 @@ import type {
   QuizV2GenerateRequest,
   QuizV2GenerationFrame,
   QuizV2Hint,
+  QuizV2Resumable,
   QuizV2RetrySet,
   QuizV2Session,
   QuizV2SessionView,
@@ -285,7 +286,7 @@ export const abandonQuizV2Session = (
 export const fetchQuizV2Resume = (
   userId: string,
   courseId?: string | null,
-): Promise<{ session: QuizV2Session | null }> =>
+): Promise<QuizV2Resumable> =>
   fetchJSON(
     withUser("/resume", userId, courseId ? { course_id: courseId } : undefined),
   );

@@ -1,4 +1,4 @@
-"""Naming a session's concepts (`GET /sessions/{id}`; spec §7, §9.1).
+"""Naming a session's concepts (`GET /sessions/{id}`, `/resume`; §7, §9.1).
 
 An item row carries a concept NODE ID and nothing else — §3.2 keeps text out
 of those rows on purpose — so the preview screen would otherwise have to ask
@@ -148,3 +148,103 @@ def test_no_graph_is_read_when_no_item_names_a_concept(monkeypatch, rendered):
     view = run(wire.session_view("qs_1", user_id="u1"))
     assert view["concepts"] == []
     assert calls == []
+
+
+# ── the hub's resume card (§9.6) ────────────────────────────────────────────
+
+
+@pytest.fixture
+def resumable(monkeypatch):
+    """`sessions.resumable` and the item/response reads behind the card."""
+    box: dict = {"session": None, "items": [], "answers": {}}
+
+    monkeypatch.setattr(wire.session_service, "resumable",
+                        lambda user_id, *, course_id=None: box["session"])
+    monkeypatch.setattr(wire.store, "session_items",
+                        lambda session_id: box["items"])
+    monkeypatch.setattr(wire.store, "responses_for",
+                        lambda ids: box["answers"])
+    return box
+
+
+def test_no_session_is_a_real_answer(resumable):
+    """A student with nothing to resume gets no card, not an empty one."""
+    assert run(wire.resume(user_id="u1", course_id=None)) == {"session": None}
+
+
+def test_the_card_is_told_how_far_in_they_got(graph, resumable):
+    resumable["session"] = {"id": "qs_1", "status": "abandoned"}
+    resumable["items"] = items("n1", "n1", "n1", "n1")
+    resumable["answers"] = {"qi_0": [{"outcome": "correct"}],
+                            "qi_1": [{"outcome": "wrong"}]}
+    found = run(wire.resume(user_id="u1", course_id=None))
+    assert found["progress"] == {"answered": 2, "total": 4}
+
+
+def test_the_card_is_told_what_the_quiz_was_about(graph, resumable):
+    """"Resume Recursion" is a decision a student can make at a glance; a
+    session id is not."""
+    resumable["session"] = {"id": "qs_1", "status": "abandoned"}
+    resumable["items"] = items("n1")
+    found = run(wire.resume(user_id="u1", course_id=None))
+    assert [c["name"] for c in found["concepts"]] == ["Recursion"]
+
+
+def test_the_sessions_ciphertext_never_leaves(graph, resumable):
+    """`plan_json` is the encrypted plan. The card has no use for it, and a
+    payload that carries a column the browser cannot read is how a
+    dependency nobody intended gets made."""
+    resumable["session"] = {"id": "qs_1", "status": "abandoned",
+                            "plan_json": "enc2:0:zzz"}
+    resumable["items"] = items("n1")
+    found = run(wire.resume(user_id="u1", course_id=None))
+    assert "plan_json" not in found["session"]
+    assert found["session"]["id"] == "qs_1"
+
+
+def test_a_failed_detail_read_still_offers_the_card(monkeypatch, resumable):
+    """A plainer card beats a hub that will not paint."""
+    resumable["session"] = {"id": "qs_1", "status": "abandoned"}
+
+    def explode(session_id):
+        raise RuntimeError("db down")
+
+    monkeypatch.setattr(wire.store, "session_items", explode)
+    found = run(wire.resume(user_id="u1", course_id=None))
+    assert found["session"]["id"] == "qs_1"
+    assert found["progress"] == {"answered": 0, "total": 0}
+
+
+# ── where a session says it came from (§3.1) ────────────────────────────────
+
+
+def test_every_entry_the_catalog_allows_is_one_the_database_allows():
+    """`quiz_v2_sessions.entry` is a CHECK constraint. A value the catalog
+    hands through that the constraint refuses does not log a bad label — it
+    fails the INSERT, and the student's quiz never generates."""
+    from pathlib import Path
+
+    from services.quiz_v2 import catalog
+
+    sql = Path("db/migrations/20261203100000_quiz_v2_sessions.sql").read_text(
+        encoding="utf-8")
+    allowed = sql.split("entry           TEXT NOT NULL CHECK (entry IN (", 1)[1]
+    allowed = allowed.split("))", 1)[0]
+    named = {part.strip().strip("',") for part in allowed.replace("\n", " ").split()}
+    assert set(catalog.ENTRIES) <= named - {""}
+
+
+def test_an_entry_nobody_recognises_becomes_the_default():
+    """The client's `?from=` has its own vocabulary (`link`, `nav`, `hub`).
+    Telemetry must never be the reason a quiz does not get built."""
+    from services.quiz_v2 import catalog
+
+    assert catalog.entry_or_default("link") == catalog.DEFAULT_ENTRY
+    assert catalog.entry_or_default(None) == catalog.DEFAULT_ENTRY
+    assert catalog.entry_or_default("") == catalog.DEFAULT_ENTRY
+
+
+def test_a_recognised_entry_is_kept():
+    from services.quiz_v2 import catalog
+
+    assert catalog.entry_or_default("hub_up_next") == "hub_up_next"

@@ -37,7 +37,8 @@ import type { QuizV2Config, QuizV2Item, QuizV2Wager } from "@/lib/quizV2/types";
 
 import { QuizV2Loading } from "./QuizV2Loading";
 import { QuizV2Preview } from "./QuizV2Preview";
-import { QuizV2Root, backFrom, screenOf } from "./QuizV2Root";
+import { readEntry } from "@/lib/quizV2/entry";
+import { QuizV2Root, screenOf } from "./QuizV2Root";
 import { QuizV2Session } from "./QuizV2Session";
 import { QuizV2Setup } from "./QuizV2Setup";
 import type { SetupChoice } from "./QuizV2Setup";
@@ -126,9 +127,11 @@ export function QuizV2Screen() {
   const [leaving, setLeaving] = React.useState(false);
   const [starting, setStarting] = React.useState(false);
 
-  const from = params.get("from");
-  const back = backFrom(from);
-  const courseId = params.get("course");
+  // The one read of the URL (§9.1). Memoised on the query string, so the
+  // effects below depend on a value that changes when the link changes and
+  // not on every render.
+  const entry = React.useMemo(() => readEntry(params), [params]);
+  const { back, courseId } = entry;
 
   // Setup's data. One trip: §7's `/config` carries everything the screen
   // needs to draw itself, so the picker is never half-rendered.
@@ -149,7 +152,7 @@ export function QuizV2Screen() {
           types: c.types.length
             ? c.types
             : (cfg.presets.find((p) => p.key === c.preset)?.types ?? []),
-          concepts: c.concepts.length ? c.concepts : (params.get("concept") ? [params.get("concept")!] : []),
+          concepts: c.concepts.length ? c.concepts : entry.concepts,
         }));
       } catch {
         // Setup with no config is a screen a student cannot use. The error
@@ -160,7 +163,7 @@ export function QuizV2Screen() {
     return () => {
       live = false;
     };
-  }, [userId, courseId, params]);
+  }, [userId, courseId, entry.concepts]);
 
   const start = React.useCallback(async () => {
     if (!userId || starting) return;
@@ -168,7 +171,7 @@ export function QuizV2Screen() {
     try {
       for await (const frame of generateQuizV2Session(userId, {
         course_id: courseId,
-        entry: from ?? "builder",
+        entry: entry.entry,
         length: choice.length,
         preset: choice.preset,
         types: choice.types,
@@ -197,7 +200,47 @@ export function QuizV2Screen() {
     } finally {
       setStarting(false);
     }
-  }, [userId, starting, courseId, from, choice]);
+  }, [userId, starting, courseId, entry.entry, choice]);
+
+  // §9.1: "Start quiz" on the hub's Up next card skips Setup. The student
+  // already chose there, so asking them again on a screen they did not ask
+  // for would be the app making them repeat themselves.
+  //
+  // Guarded on `started` rather than on the machine's state: generation
+  // takes ten seconds, and without a latch a re-render during it would
+  // build a second quiz and spend a second slot of the day's twenty.
+  const started = React.useRef(false);
+  React.useEffect(() => {
+    if (!entry.start || entry.sessionId || !config || started.current) return;
+    started.current = true;
+    void start();
+  }, [entry.start, entry.sessionId, config, start]);
+
+  // §9.6: the hub's resume card links with `?session=`. Walking back into
+  // a session is a read, never a POST — the clock is already running and
+  // starting it again would reset `started_at` on a quiz the student is
+  // halfway through.
+  React.useEffect(() => {
+    if (!userId || !entry.sessionId || state.sessionId) return;
+    let live = true;
+    void (async () => {
+      try {
+        const view = await fetchQuizV2Session(userId, entry.sessionId!);
+        if (live) dispatch({ type: "session/loaded", view });
+      } catch {
+        if (live) {
+          dispatch({
+            type: "generation/error",
+            code: "QUIZ_V2_SESSION_NOT_FOUND",
+            retryable: false,
+          });
+        }
+      }
+    })();
+    return () => {
+      live = false;
+    };
+  }, [userId, entry.sessionId, state.sessionId]);
 
   const begin = React.useCallback(async () => {
     if (!userId || !state.sessionId) return;
