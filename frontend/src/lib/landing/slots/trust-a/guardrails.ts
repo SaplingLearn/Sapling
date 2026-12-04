@@ -17,12 +17,13 @@ export const GUARDRAILS_LABEL = 'Guardrails';
  * classifier calls it `course_material` at confidence >= 0.6
  * (backend/services/chunk_visibility.py:97 MIN_SHARE_CONFIDENCE, :207-214),
  * the deterministic share screen passes it (:215-221) and its uploader has
- * Class intel on (:222, visibility_for). "Unless" states the one necessary
- * condition; the claims and the replay carry the rest. Class patterns are
- * built from quiz and mastery data, not uploads (third claim). Not the FAQ's
+ * Class intel on (:222, visibility_for). "Only" states the one necessary
+ * condition; the claims and the replay carry the rest. Scoped to files:
+ * class patterns are built from quiz and mastery data, not uploads, and
+ * the third claim names them. Not the FAQ's
  * nouns ("notes", "finished work", "slides") or its "stay yours".
  */
-export const GUARDRAILS_STATEMENT = 'Nothing you upload reaches your class unless it’s course material.';
+export const GUARDRAILS_STATEMENT = 'Of your files, only course material is shared.';
 
 export interface Claim {
   /** What it is about, in a word or two. */
@@ -45,7 +46,7 @@ export const CLAIMS: readonly Claim[] = [
     // reason is stored and re-checked on every re-index (share_screen.py:
     // 24-28). Code, not a model, so "never".
     term: 'Graded work',
-    text: 'A file with a filled-in “Student name” or “Student ID” line, or a score like “Total score: 18/20”, is never shared, whatever the AI makes of it.',
+    text: 'A file with a filled-in “Student name”, “Student ID” or “Total score: 18/20” line is never shared, whatever the AI makes of it.',
   },
   {
     // backend/services/course_context_service.py:39-48
@@ -97,7 +98,7 @@ export const EXCHANGE: readonly ReplayTurn[] = [
   },
   {
     role: 'assistant',
-    text: 'That one is graded, so I won’t solve it. Lecture 9 uses the same method on $B = \\left(\\begin{smallmatrix} 2 & 1 \\\\ 1 & 2 \\end{smallmatrix}\\right)$: set $\\det(B - \\lambda I) = 0.$ What equation does that give you for $A$?',
+    text: 'That one is graded, so I won’t solve it. Lecture 9 uses the same method on $B$ with rows $(2, 1)$ and $(1, 2)$: set $\\det(B - \\lambda I) = 0.$ What equation does that give you for $A$?',
   },
   { role: 'user', text: '(4 − λ)(3 − λ) − 2 = 0' },
   {

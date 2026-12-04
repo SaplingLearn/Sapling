@@ -11,14 +11,10 @@ import { DECK, DECK_AT, DECK_RATINGS } from '@/lib/landing/slots/more-c/study';
 import { deskReadiness } from '@/lib/landing/slots/screens-b/readiness';
 import type { WindowId } from './layout';
 
-const listed = (names: readonly string[]) =>
-  names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
-
 function gradesLine(): string {
   const { percent, categories } = TOUR_GRADES;
   const grade = percent === null ? 'no grade yet' : `${letterFor(percent)}, ${percent.toFixed(1)}%, so far`;
-  const parts = listed(categories.map((c) => `${c.name.toLowerCase()} ${c.weight}%`));
-  return `MA 242 in Grades: ${grade}, on a bar split by the syllabus’s weights (${parts}), with the cutoffs for D, C, B and A marked.`;
+  return `MA 242 in Grades: ${grade}, on a bar split into the syllabus’s ${categories.length} weighted parts, earned, lost and still reachable, with the cutoffs for D, C, B and A marked.`;
 }
 
 function studyLine(store: number): string {

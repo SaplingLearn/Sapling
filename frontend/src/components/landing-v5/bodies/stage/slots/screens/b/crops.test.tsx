@@ -26,7 +26,7 @@ function hidden(root: Element): string[] {
 }
 
 const MEANT: Record<WindowId, string[]> = {
-  calendar: ['Import syllabus', 'At a glance', 'Later'],
+  calendar: ['Import syllabus', 'At a glance', 'This week', 'Later'],
   study: ['Add exam or deadline', 'Upcoming deadlines', 'Highlight these on the roadmap'],
   grades: ['Edit Weights', 'Letter scale', 'Need', 'Jump to Quizzes assignments'],
   cards: ['Click or press Space to reveal'],

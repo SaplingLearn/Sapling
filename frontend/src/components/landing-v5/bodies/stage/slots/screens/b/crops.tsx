@@ -50,9 +50,11 @@ import { StudyCrop } from './StudyCrop';
 const still = () => {};
 
 /** The page's header (its title repeats the strip's; its actions cannot be
- *  used in a picture), its "At a glance" rail and every week after next are
- *  not drawn: the sheet ends below next week's three dates. */
-const AGENDA_ONLY = '[&_header]:hidden [&_aside]:hidden [&_[data-testid="calendar-agenda"]>section~section]:hidden';
+ *  used in a picture), its "At a glance" rail, the phone's "This week" day
+ *  strip and every week after next are not drawn: the sheet ends below next
+ *  week's three dates, the same picture at every width. */
+const AGENDA_ONLY =
+  '[&_header]:hidden [&_aside]:hidden [&_[role="group"][aria-label="This_week"]]:hidden [&_[data-testid="calendar-agenda"]>section~section]:hidden';
 
 function CalendarCrop() {
   return (
