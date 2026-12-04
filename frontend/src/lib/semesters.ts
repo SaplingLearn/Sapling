@@ -173,6 +173,23 @@ export function resolveTerms(
 }
 
 /**
+ * True when a new enrollment can no longer go into `term`.
+ *
+ * The server's enroll term settles it: a term ranked below it is over by the
+ * server's clock, which is the clock that files the enrollment. The browser's
+ * date would disagree for a few hours at every rollover (the evening of the
+ * last day in a timezone behind the server's) and add a course into the term
+ * that just ended. The date is the fallback when either rank is unknown.
+ */
+export function termClosedToEnrollment(term: Semester, terms: ResolvedTerms): boolean {
+  const enrollRank = terms.enroll?.sort_key;
+  if (typeof enrollRank === "number" && typeof term.sort_key === "number") {
+    return term.sort_key < enrollRank;
+  }
+  return termHasEnded(term, terms.today);
+}
+
+/**
  * The semester tabs of the Courses & Semesters hub, most recent first: every
  * term the student holds a course in, plus every term they can still enroll
  * in — the enroll term and any term that has not ended, so an upcoming term
@@ -187,7 +204,7 @@ export function semesterTabLabels(heldLabels: string[], terms: ResolvedTerms): s
   }
   if (terms.enroll?.label) labels.add(terms.enroll.label);
   for (const s of terms.semesters) {
-    if (s.label && !termHasEnded(s, terms.today)) labels.add(s.label);
+    if (s.label && !termClosedToEnrollment(s, terms)) labels.add(s.label);
   }
   return Array.from(labels).sort((a, b) => compareLabels(a, b, index));
 }
@@ -207,7 +224,7 @@ export function addTermLabel(activeLabel: string, terms: ResolvedTerms): string 
   if (!activeLabel) return fallback;
   if (!fallback) return activeLabel;
   const known = terms.semesters.find((s) => s.label === activeLabel);
-  if (known) return termHasEnded(known, terms.today) ? fallback : activeLabel;
+  if (known) return termClosedToEnrollment(known, terms) ? fallback : activeLabel;
   const rank = termRankFromLabel(activeLabel);
   const enrollRank = terms.enroll?.sort_key ?? null;
   return rank !== null && enrollRank !== null && rank < enrollRank ? fallback : activeLabel;

@@ -235,6 +235,20 @@ describe("rollover helpers (enroll term, tabs, add target)", () => {
     expect(addTermLabel("Winter 2031", january)).toBe("Winter 2031");
   });
 
+  it("on the rollover evening the server's enroll term decides, not the browser's date", () => {
+    // 7 pm US Eastern on Fall 2026's last day: the server's date is already
+    // the next day and it enrolls into Spring 2027.
+    const evening = resolveTerms(
+      { semesters: ALL, current_term_id: "fall-2026", enroll_term_id: "spring-2027" },
+      "2027-01-03",
+      true,
+    );
+    expect(addTermLabel("Fall 2026", evening)).toBe("Spring 2027");
+    // No tab offers the ended term to a student who holds nothing in it.
+    expect(semesterTabLabels([], evening)).not.toContain("Fall 2026");
+    expect(semesterTabLabels(["Fall 2026"], evening)).toContain("Fall 2026");
+  });
+
   it("with no term list an add sends the viewed tab as before, or nothing", () => {
     const none = resolveTerms(null, "2027-01-25", true);
     expect(addTermLabel("", none)).toBeUndefined();
