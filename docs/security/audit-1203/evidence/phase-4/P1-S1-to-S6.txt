@@ -1,0 +1,41 @@
+### Phase 1 suspects on the range. db_user_scope=enforce, 2026-12-03T10:57:42Z (follow-ups 10:58:15Z)
+## P1-S1: eq. takes a request id literally (as sec-user-outsider)
+GET /api/notes/user/sec-user-outsider?course_id=x,y)                       -> 200  {"notes":[]}
+GET /api/notes/user/sec-user-outsider?course_id=x),user_id.neq.(zz         -> 200  {"notes":[]}
+GET /api/notes/user/sec-user-outsider?course_id=x%29%2Cuser_id.neq.%28zz   -> 200  {"notes":[]}
+## P1-S2: the onboarding in-list is quoted
+as sec-user-outsider: POST /api/onboarding/profile {…, "course_ids": ["a,b", "c)", "d\"e"], …} -> 409 {"detail":"Onboarding is already complete."}
+   (the persona never reaches _known_course_ids, so a throwaway approved account with onboarding_completed = false:)
+as aud-user-onboard: POST /api/onboarding/profile {"user_id": "aud-user-onboard", "first_name": "Nia", "last_name": "Newcomer", "year": "junior", "course_ids": ["a,b", "c)", "d\"e"], "accepted_terms_version": "2026-10-22", "accepted_privacy_version": "2026-11-16"}
+   -> 422  {"detail":{"code":"no_known_courses","message":"We couldn't find any of the courses you picked. …"}}
+as aud-user-onboard: the same with "course_ids": ["x),id.neq.(y", "rich-course-cs101,rich-course-math210"]
+   -> 422  no_known_courses           (two real ids joined by a comma are ONE unknown value)
+   afterwards: enrollments 0, onboarding_completed f; the account deleted
+## P1-S3: catalog search cannot be reshaped (no session)
+GET /api/onboarding/courses?q=a)b,(c               -> 200  {"courses":[{"id":"seed-course-bio110","course_code":"BIO110",…},{"id":"sec-course-noschool-b","course_code":"SEC900",…}]}  (ordinary matches for the letters)
+GET /api/onboarding/courses?q=*                    -> 200  {"courses":[]}
+GET /api/onboarding/courses?q=%25                  -> 200  {"courses":[]}
+GET /api/onboarding/courses?q=x),id.neq.(y         -> 200  {"courses":[]}
+GET /api/onboarding/courses?q=x%29%2Cid.neq.%28y   -> 200  {"courses":[]}
+## P1-S4: username check ignores wildcards (as sec-user-outsider)
+GET /api/profile/username/check?username=*     -> 200  {"available":false,"reason":"invalid"}
+GET /api/profile/username/check?username=a%25  -> 200  {"available":false,"reason":"invalid"}
+## P1-S5: study-guide ids are quoted (as rich-user-second)
+POST /api/study-guide/rich-user-second/guides {"course_id": "rich-course-cs101", "scope_kind": "exam", "scope_id": "x,y)", "material_ids": ["x,y)"]}
+   -> 404  {"detail":"That exam or assignment was not found. Pick another one."}
+POST /api/study-guide/rich-user-second/guides {"course_id": "rich-course-cs101", "scope_kind": "course", "material_ids": ["x,y)", "sec-canary-doc-private"]}
+   -> 422  {"detail":"Choose at least one of this class's materials."}        (the victim's private document is not "this class's material" for a classmate)
+POST /api/study-guide/rich-user-second/plan {"course_id": "rich-course-cs101", "scope_kind": "exam", "scope_id": "x),user_id.neq.(zz", "material_ids": ["x),id.neq.(y"]}
+   -> 200  {"sections":[],"minutes":0}
+POST /api/study-guide/rich-user-second/plan {"course_id": "rich-course-cs101", "scope_kind": "course", "material_ids": ["x,y)", "sec-canary-doc-private"]}
+   -> 200  {"sections":[],"minutes":0}
+## P1-S6 (AUD-P1-01 end to end; range only): a user id with a comma and a paren on the leaderboard
+seeded user "aud,user)x" (approved, live), one xp_events row of 10 this week
+as rich-user-active: GET /api/gamification/leaderboard?user_id=rich-user-active&scope=everyone -> HTTP 200   (phase 1 expected a 500)
+rows: [(1, 'sec-user-outsider', 80), (2, 'rich-user-second', 70), (3, 'sec-user-noschool-b', 70), (4, 'sec-user-optout', 70), (5, 'rich-user-active', 0)]
+      the persona has 10 XP this week and is NOT listed
+-- the same in-list sent to PostgREST by hand (service role), bare and quoted:
+bare   users?id=in.(rich-user-active,aud,user)x)        -> ['rich-user-active']                 (split into "aud" and "user)x", no error)
+quoted users?id=in.("rich-user-active","aud,user)x")    -> ['rich-user-active', 'aud,user)x']
+backend log: "GET /api/gamification/leaderboard HTTP/1.1" 200 OK, no traceback
+-- the persona, its profile, settings and XP row deleted
