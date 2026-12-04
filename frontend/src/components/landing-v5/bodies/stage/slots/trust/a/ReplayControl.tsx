@@ -16,7 +16,7 @@ const WORD: Record<ReplayState, string> = { playing: 'Pause', paused: 'Play', do
 const GLYPH = { playing: Pause, paused: Play, done: RotateCcw } as const;
 
 const BOX =
-  "relative inline-flex min-w-[72px] items-center justify-center gap-1.5 rounded-full border border-border bg-bg px-2.5 py-1 text-sm font-semibold text-brand-forest after:absolute after:inset-x-[-6px] after:inset-y-[-8px] after:content-[''] [@media(pointer:coarse)]:min-h-11";
+  "relative inline-flex min-w-[72px] shrink-0 items-center whitespace-nowrap justify-center gap-1.5 rounded-full border border-border bg-bg px-2.5 py-1 text-sm font-semibold text-brand-forest after:absolute after:inset-x-[-6px] after:inset-y-[-8px] after:content-[''] [@media(pointer:coarse)]:min-h-11";
 
 export function ReplayControl({ state, onPress, ghost = false }: { state: ReplayState; onPress?: () => void; ghost?: boolean }) {
   const Glyph = GLYPH[state];

@@ -1,15 +1,18 @@
 'use client';
 
 /**
- * Finals: MA 242's flashcard decks on the Monday finals start (flashcards/
- * home DeckGrid, on lib/landing/slots/start-a/shelf finalsDecks): every
- * card, then the two saved sets, the final review's exam three days off.
- * No "due" deck: the app keeps no review schedule. On a phone, the first
- * two, one to a row (half a phone's width cuts a deck's chips to "V..."). A
- * picture.
+ * Finals: MA 242's flashcard decks on the Monday finals start, under the
+ * home's own "Your sets" head (flashcards/home DeckGrid, on lib/landing/
+ * slots/start-a/shelf finalsDecks): every card, then the two saved sets, the
+ * final review's exam three days off. No "due" deck: the app keeps no review
+ * schedule. On a phone, the first two, one to a row (half a phone's width
+ * cuts a deck's chips to "V..."). A picture: a deck's tick, its "..." menu
+ * and its play button would look pressable and do nothing, so they are left
+ * out.
  */
 import { DeckGrid } from '@/components/flashcards/home/Decks';
 import { finalsDecks } from '@/lib/landing/slots/start-a/shelf';
+import h from '@/components/flashcards/home/home.module.css';
 import { cn } from '@/lib/cn';
 
 const DECKS = finalsDecks();
@@ -21,13 +24,15 @@ export function DecksStop({ compact }: { compact: boolean }) {
     <div
       className={cn(
         'flex h-full flex-col',
-        // A deck's tick (for mixing sets) and a set's "..." menu show on a
-        // touch screen at rest; in a picture they would look pressable and
-        // do nothing, so they are left out.
-        '[&_input[type="checkbox"]]:hidden [&_[aria-haspopup="menu"]]:hidden',
-        compact ? 'p-4 pb-8 sm:p-6 [&>ul]:grid-cols-1 [&>ul>li:nth-child(n+3)]:hidden' : 'justify-center-safe px-[clamp(24px,_3vw,_48px)] pb-12 pt-8 [&>ul]:grid-cols-3',
+        '[&_input[type="checkbox"]]:hidden [&_[aria-haspopup="menu"]]:hidden [&_button[aria-label^="Review"]]:invisible',
+        compact ? 'p-4 pb-8 sm:p-6 [&>ul]:grid-cols-1 [&>ul>li:nth-child(n+3)]:hidden' : 'px-[clamp(24px,_3vw,_48px)] pt-3 [&>ul]:grid-cols-3',
       )}
     >
+      {!compact && (
+        <div className={h.setsHead}>
+          <span className="label-micro">Your sets</span>
+        </div>
+      )}
       <DeckGrid
         decks={DECKS}
         ticked={[]}

@@ -91,4 +91,4 @@ export const EXCHANGE_OPENING = 1;
 
 /** The title row's label, and the switched-off composer. */
 export const REPLAY_NOTE = 'Replay of a sample session';
-export const COMPOSER_NOTE = 'A replay, not a live tutor';
+export const COMPOSER_NOTE = 'A replay, not live';

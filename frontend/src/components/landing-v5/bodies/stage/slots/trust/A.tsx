@@ -1,9 +1,11 @@
 'use client';
 
 /**
- * Guardrails, variant a ("Dark band"): one solid panel answering cheating
- * and files, with three claims the code backs and, as proof, a replayed
- * example of the tutor's answer to "just give me the answer" (./a/Band).
+ * Guardrails, variant a ("Guardrails band"): one solid forest panel with
+ * one statement, three claims the backend backs (file:line beside each in
+ * lib/landing/slots/trust-a/guardrails) and, as proof, the app's chat panel
+ * replaying a sample session where a student asks for a graded answer and
+ * the tutor teaches the method instead (./a/Band).
  */
 import type { SlotProps } from '../types';
 import { Band } from './a/Band';

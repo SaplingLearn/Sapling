@@ -11,7 +11,7 @@ import { graphOn, masteryOn } from './history';
 import { finalsDecks } from './shelf';
 import { STOPS, stopSummary } from './stops';
 import { EXAM_2_ISO, STOP_DAY, SYLLABUS_DATES, TERM_START, day, weekOf } from './term';
-import { agendaView, hubView, semesterView } from './views';
+import { MAP_WEEKS, agendaView, hubView, semesterView } from './views';
 
 describe('the sample term', () => {
   it('starts on a Monday, and its weeks count whole days across the clock change', () => {
@@ -57,7 +57,11 @@ describe('each stop’s frame', () => {
     // No week but Exam 2's holds three with an exam in it.
     expect(v.loads.map((w) => w.count)).toEqual([0, 2, 2, 3, 2, 3, 2, 3]);
     const agenda = agendaView();
-    expect(agenda.groups.flatMap((g) => g.items.map((i) => i.title))).toEqual(['PS 1', 'PS 2', 'Exam 1', 'Exam 2', 'Final exam']);
+    // September alone, so the agenda's dates only rise.
+    const items = agenda.groups.flatMap((g) => g.items);
+    expect(items.map((i) => i.title)).toEqual(['PS 1', 'PS 2', 'PS 3', 'Exam 1', 'PS 4']);
+    expect(items.every((i) => i.iso.startsWith('2026-09'))).toBe(true);
+    expect(items.map((i) => i.iso)).toEqual([...items.map((i) => i.iso)].sort());
   });
 
   it('syllabus: the dates around Exam 2 are the page’s shared ones, each read off a syllabus', () => {
@@ -71,23 +75,38 @@ describe('each stop’s frame', () => {
     expect(SYLLABUS_DATES.every((d) => d.source === 'syllabus' && d.assignment_type === 'other')).toBe(true);
   });
 
-  it('map: nine concepts after three weeks, five of them quizzed', () => {
-    const { nodes } = graphOn(STOP_DAY.map);
-    const concepts = nodes.filter((n) => !n.is_subject_root);
-    expect(concepts).toHaveLength(9);
-    expect(concepts.filter((n) => n.mastery_score > 0)).toHaveLength(5);
-    expect(nodes.filter((n) => n.is_subject_root)).toHaveLength(3);
+  it('map: five, nine, then twelve concepts over the first three weeks, each week’s kept', () => {
+    const weeks = MAP_WEEKS.map((d) => graphOn(d).nodes.filter((n) => !n.is_subject_root));
+    expect(weeks.map((w) => w.length)).toEqual([5, 9, 12]);
+    for (let i = 1; i < weeks.length; i++) {
+      const now = new Set(weeks[i].map((n) => n.id));
+      expect(weeks[i - 1].every((n) => now.has(n.id))).toBe(true);
+    }
+    expect(MAP_WEEKS.map((d) => weekOf(d))).toEqual([1, 2, 3]);
+    expect(MAP_WEEKS[2]).toBe(STOP_DAY.map);
+    const tiers = (c?: string) => {
+      const out: Record<string, number> = {};
+      for (const n of graphOn(STOP_DAY.map, c).nodes) if (!n.is_subject_root) out[n.mastery_tier ?? ''] = (out[n.mastery_tier ?? ''] ?? 0) + 1;
+      return out;
+    };
+    expect(tiers()).toEqual({ learning: 5, struggling: 5, unexplored: 2 });
+    expect(tiers('sample-ma242')).toEqual({ learning: 2, struggling: 1, unexplored: 1 });
+    expect(stopSummary('map', THREAD_START_MASTERY)).toContain('twelve across three courses after week 3, five learning, five struggling and two not yet quizzed');
+    expect(stopSummary('map', THREAD_START_MASTERY, true)).toContain('four concepts, two learning, one struggling and one not yet quizzed');
   });
 
-  it('quizzes: Exam 2 selected, readiness 42% and up 11 this week, the four latest quizzes', () => {
+  it('quizzes: Exam 2 selected, readiness 42% and up 14 this week, Eigenvalues up next, the latest quizzes', () => {
     const v = hubView();
     expect(v.exam?.title).toBe('Exam 2');
     expect(v.exams.map((e) => e.title)).toEqual(['Exam 1', 'Exam 2', 'Final exam']);
     expect(v.band.label).toBe('Ready for Exam 2');
     expect(v.band.note).toBeNull();
-    expect(v.ready).toEqual({ pct: 42, trend: 11 });
-    expect(v.recent.slice(0, 4).map((r) => r.title)).toEqual(['Eigenvalues Quiz', 'Determinants Quiz', 'Orthogonality Quiz', 'Matrices Quiz']);
-    expect(stopSummary('quizzes', THREAD_START_MASTERY)).toContain('42 percent, up 11 points');
+    expect(v.ready).toEqual({ pct: 42, trend: 14 });
+    expect(v.focus?.name).toBe('Eigenvalues');
+    expect(v.prereqs.map((p) => p.name)).toEqual(['Determinants', 'Vector spaces']);
+    expect(v.recent.slice(0, 3).map((r) => r.title)).toEqual(['Eigenvalues Quiz', 'Determinants Quiz', 'Eigenvalues Quiz']);
+    expect(v.recent.slice(0, 3).map((r) => r.chips.map((c) => c.delta))).toEqual([[15], [25], [10]]);
+    expect(stopSummary('quizzes', THREAD_START_MASTERY)).toContain('42 percent, up 14 points this week, Eigenvalues up next');
   });
 
   it('finals: no due deck (the app keeps no review schedule), 52 in all, the final in 3 days', () => {
@@ -109,12 +128,12 @@ describe('each stop’s frame', () => {
 });
 
 describe('a phone’s map', () => {
-  it('is MA 242 alone: three concepts, two quizzed, and its hub', () => {
+  it('is MA 242 alone: four concepts, three quizzed, and its hub', () => {
     const { nodes, edges } = graphOn(STOP_DAY.map, 'sample-ma242');
     expect(nodes.filter((n) => n.is_subject_root).map((n) => n.course_id)).toEqual(['sample-ma242']);
     const concepts = nodes.filter((n) => !n.is_subject_root);
-    expect(concepts.map((n) => n.name)).toEqual(['Vectors', 'Matrices', 'Vector spaces']);
-    expect(concepts.filter((n) => n.mastery_score > 0)).toHaveLength(2);
+    expect(concepts.map((n) => n.name)).toEqual(['Vectors', 'Matrices', 'Vector spaces', 'Determinants']);
+    expect(concepts.filter((n) => n.mastery_score > 0)).toHaveLength(3);
     expect(edges.every((e) => e.source.includes('ma242') && e.target.includes('ma242'))).toBe(true);
   });
 });

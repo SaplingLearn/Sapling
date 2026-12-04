@@ -5,13 +5,18 @@
  * landing/slots/start-a/views hubView), the hub's own pieces as its page
  * lays them: the exam tabs (study/ExamTabs; Exam 2, the next ahead,
  * selected), then the readiness band over Exam 2's concepts (study/
- * ReadinessBand: the figure, this week's gain, a square per concept) beside
- * Recent Activity (study/RecentActivity: the latest quizzes, each with the
- * mastery it moved). A picture: nothing in it opens.
+ * ReadinessBand: the figure, this week's gain, a square per concept) over
+ * the Up Next block the hub sets beside it (study/FocusCard: the head of
+ * Exam 2's study queue, Eigenvalues, and what it rests on), beside Recent
+ * Activity (study/RecentActivity: the latest quizzes, each with the mastery
+ * it moved). A picture: nothing in it opens, so the exam tabs' "+" (add an
+ * exam) is left out. On a phone, no Up Next: the band, then the quizzes.
  */
 import { ExamTabs } from '@/components/study/ExamTabs';
+import { FocusCard } from '@/components/study/FocusCard';
 import { ReadinessBand } from '@/components/study/ReadinessBand';
 import { RecentActivity } from '@/components/study/RecentActivity';
+import type { ToolNav } from '@/components/study/useToolNav';
 import { hubView } from '@/lib/landing/slots/start-a/views';
 import { MA242 } from '@/lib/landing/slots/start-a/term';
 import { cn } from '@/lib/cn';
@@ -21,13 +26,16 @@ const HUB = hubView();
  *  four). Fewer than the rail's count, so no "Show all" is offered. */
 const RECENT = HUB.recent.slice(0, 3);
 const still = () => {};
+const nowhere = () => '';
+const NAV: ToolNav = { leaving: false, leaveTo: still, toolHome: nowhere, quizHref: nowhere, cardsHref: nowhere };
 
 export function HubStop({ compact }: { compact: boolean }) {
   return (
     <div
       className={cn(
         'flex h-full flex-col font-sans text-md leading-[1.45] text-text',
-        compact ? 'gap-2 p-4 sm:p-6' : 'justify-center-safe gap-4 px-[clamp(24px,_3vw,_48px)] py-8',
+        '[&_[aria-label="Add exam or deadline"]]:hidden',
+        compact ? 'gap-2 p-4 sm:p-6' : 'gap-4 px-[clamp(24px,_3vw,_48px)] pt-7',
       )}
     >
       <ExamTabs
@@ -49,7 +57,7 @@ export function HubStop({ compact }: { compact: boolean }) {
         {/* Its own box: the band stretches to its parent and centres itself
             there, so in the hub it sits level with the block beside it; here
             it starts level with Recent Activity's label. */}
-        <div className={cn('flex', !compact && 'pt-6')}>
+        <div className={cn('flex flex-col gap-5', !compact && 'pt-6')}>
           <ReadinessBand
             label={HUB.band.label}
             note={HUB.band.note}
@@ -60,6 +68,9 @@ export function HubStop({ compact }: { compact: boolean }) {
             onSelect={still}
             onLevel={still}
           />
+          {!compact && HUB.focus && (
+            <FocusCard concept={HUB.focus} upNext masteredExam={HUB.masteredExam} prereqs={HUB.prereqs} cardCount={0} quizShown nav={NAV} />
+          )}
         </div>
         <RecentActivity rows={RECENT} onPickConcept={still} onShowAll={still} />
       </div>

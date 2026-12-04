@@ -43,10 +43,8 @@ function useGraphLoaded(): boolean {
 
 const BLEED = { top: 16, right: 24, bottom: 8, left: 24 };
 const PHONE_BLEED = { top: 12, right: 10, bottom: 6, left: 10 };
-/** The course alone, opened close: as close as its lane's width lets the
- *  outermost names stay inside (about 135 px of lane per step of zoom). */
-const MAX_ZOOM = 2.3;
-const zoomFor = (w: number) => Math.min(MAX_ZOOM, w / 135);
+/** The course framed alone opens close. */
+const FRAMED_ZOOM = 2.3;
 const PHONE = 600;
 
 export function MapPiece(props: PieceProps) {
@@ -73,7 +71,7 @@ export function MapPiece(props: PieceProps) {
         {ready && LoadedGraph && size && (
           <LoadedGraph
             legible bare tooltip={false} nodes={graph.nodes} edges={graph.edges} width={size.w} height={size.h}
-            colorMode="mastery" bleed={phone ? PHONE_BLEED : BLEED} initialZoom={zoomFor(size.w)} labelMinPx={phone ? 12 : 13}
+            colorMode="mastery" bleed={phone ? PHONE_BLEED : BLEED} initialZoom={FRAMED_ZOOM} labelMinPx={phone ? 12 : 13}
           />
         )}
       </div>

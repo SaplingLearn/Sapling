@@ -52,16 +52,16 @@ const t = (course: string, concept: string, at: string, delta: number): TermEven
 /** Per concept, in the order they happened. */
 const BY_CONCEPT: readonly TermEvent[][] = [
   // MA 242
-  [q(MA242, 'Vectors', '2026-09-11T16:20', 8), q(MA242, 'Vectors', '2026-09-18T16:40', 9), q(MA242, 'Vectors', '2026-09-25T16:45', 9), q(MA242, 'Vectors', '2026-10-02T17:00', 9)],
+  [q(MA242, 'Vectors', '2026-09-11T16:20', 8), q(MA242, 'Vectors', '2026-09-18T16:40', 10), q(MA242, 'Vectors', '2026-09-25T16:45', 8), q(MA242, 'Vectors', '2026-10-02T17:00', 9)],
   [q(MA242, 'Matrices', '2026-09-14T18:10', 7), q(MA242, 'Matrices', '2026-09-21T17:30', 8), t(MA242, 'Matrices', '2026-09-23T20:15', 0.06), q(MA242, 'Matrices', '2026-09-28T17:10', 9), q(MA242, 'Matrices', '2026-10-03T11:30', 8)],
-  [q(MA242, 'Vector spaces', '2026-09-19T15:00', 8), q(MA242, 'Vector spaces', '2026-09-24T18:00', 9), t(MA242, 'Vector spaces', '2026-09-27T19:20', 0.08), q(MA242, 'Vector spaces', '2026-10-01T18:40', 9)],
+  [q(MA242, 'Vector spaces', '2026-09-19T15:00', 8), q(MA242, 'Vector spaces', '2026-09-24T18:00', 10), t(MA242, 'Vector spaces', '2026-09-27T19:20', 0.03), q(MA242, 'Vector spaces', '2026-10-01T18:40', 9)],
   [q(MA242, 'Determinants', '2026-09-29T19:00', 7), q(MA242, 'Determinants', '2026-10-02T18:15', 8), q(MA242, 'Determinants', '2026-10-08T18:20', 9)],
   [q(MA242, 'Orthogonality', '2026-10-03T12:00', 8), q(MA242, 'Orthogonality', '2026-10-06T19:05', 10)],
   [q(MA242, 'Eigenvalues', '2026-10-07T17:40', 6), t(MA242, 'Eigenvalues', '2026-10-08T20:30', 0.06), q(MA242, 'Eigenvalues', '2026-10-09T15:50', 7)],
   // CS 112
   [q(CS112, 'Big-O', '2026-09-12T11:05', 8), q(CS112, 'Big-O', '2026-09-19T12:10', 9), t(CS112, 'Big-O', '2026-09-22T21:00', 0.07), q(CS112, 'Big-O', '2026-09-27T14:00', 8), q(CS112, 'Big-O', '2026-10-04T13:00', 8)],
   [q(CS112, 'Arrays', '2026-09-13T15:20', 7), q(CS112, 'Arrays', '2026-09-20T14:30', 9), q(CS112, 'Arrays', '2026-09-27T14:30', 9), q(CS112, 'Arrays', '2026-10-04T13:30', 9)],
-  [q(CS112, 'Linked lists', '2026-09-18T12:30', 8), q(CS112, 'Linked lists', '2026-09-25T12:00', 9), t(CS112, 'Linked lists', '2026-09-29T20:00', 0.07), q(CS112, 'Linked lists', '2026-10-03T12:40', 10)],
+  [q(CS112, 'Linked lists', '2026-09-18T12:30', 8), q(CS112, 'Linked lists', '2026-09-25T12:00', 10), t(CS112, 'Linked lists', '2026-09-29T20:00', 0.02), q(CS112, 'Linked lists', '2026-10-03T12:40', 10)],
   [q(CS112, 'Recursion', '2026-09-20T15:10', 7), q(CS112, 'Recursion', '2026-09-27T15:00', 8), t(CS112, 'Recursion', '2026-10-01T21:10', 0.06), q(CS112, 'Recursion', '2026-10-04T14:10', 9)],
   [q(CS112, 'Sorting', '2026-09-25T12:40', 8), t(CS112, 'Sorting', '2026-09-30T20:40', 0.08), q(CS112, 'Sorting', '2026-10-04T14:40', 10)],
   [q(CS112, 'Hashing', '2026-10-02T12:00', 7), t(CS112, 'Hashing', '2026-10-06T21:00', 0.07), q(CS112, 'Hashing', '2026-10-10T13:15', 9)],

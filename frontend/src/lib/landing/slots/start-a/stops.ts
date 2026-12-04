@@ -47,7 +47,7 @@ export const STOPS: readonly Stop[] = [
   stop('syllabus', 'Syllabi in', 'Their exams and deadlines land on one calendar.', 'Calendar'),
   stop('map', 'The map fills in', 'Each lecture you add puts its concepts on the map.', 'Knowledge graph'),
   stop('quizzes', 'Weekly quizzes', 'Each quiz you submit updates your mastery.', 'Study hub'),
-  stop('guide', 'Exam 2’s guide', 'One guide per exam, weighted to what you know least.', 'Study guides'),
+  stop('guide', 'Exam 2’s guide', 'A guide for each exam, weighted to what you know least.', 'Study guides'),
   stop('finals', 'Finals', 'Cards for the final, written from your own lectures.', 'Flashcards'),
 ];
 
@@ -59,14 +59,16 @@ export function stopSummary(key: StopKey, store: number, compact = false): strin
   switch (key) {
     case 'syllabus':
       return compact
-        ? 'The calendar’s agenda on the first day of class, with the dates read off MA 242’s syllabus: a problem set this week and next, then Exam 1, Exam 2 and the final exam.'
+        ? 'The calendar’s agenda on the first day of class, with MA 242’s September read off its syllabus: a problem set due each Wednesday, and Exam 1 on Tuesday the 29th.'
         : 'The calendar’s Semester view on the first day of class, eight weeks of dates read off three syllabi, one row per course. The week of MA 242’s Exam 2, with a CS 112 problem set and a STAT 101 quiz, is already marked as the busiest.';
     case 'map':
       return compact
-        ? 'MA 242 on the knowledge graph after three weeks of lectures: three concepts, two of them quizzed and learning, one unexplored.'
-        : 'The knowledge graph after three weeks of lectures: nine concepts across three courses, five of them quizzed and learning, the rest unexplored.';
+        ? 'MA 242 on the knowledge graph, filling in a week at a time: by week 3, four concepts, two learning, one struggling and one not yet quizzed.'
+        : 'The knowledge graph, filling in a week at a time: five concepts after week 1, nine after week 2, and twelve across three courses after week 3, five learning, five struggling and two not yet quizzed.';
     case 'quizzes':
-      return 'The Study hub for MA 242 on the Friday of week 5: Exam 2 selected, readiness for it at 42 percent, up 11 points this week, and the three latest quizzes with the mastery each moved.';
+      return compact
+        ? 'The Study hub for MA 242 on the Friday of week 5: Exam 2 selected, readiness for it at 42 percent, up 14 points this week, and the three latest quizzes with the mastery each moved.'
+        : 'The Study hub for MA 242 on the Friday of week 5: Exam 2 selected, readiness for it at 42 percent, up 14 points this week, Eigenvalues up next, and the three latest quizzes with the mastery each moved.';
     case 'guide': {
       const first = `the Exam 2 guide written that day, with the most room for Eigenvalues, ${tierWord(growTarget(store))}`;
       return compact

@@ -47,7 +47,7 @@ function useQuietLog(ref: React.RefObject<HTMLDivElement | null>) {
   }, [ref]);
 }
 
-function Exchange({ stage }: { stage: StageState }) {
+export function Exchange({ stage }: { stage: StageState }) {
   const still = stage === 'static';
   const [paused, setPaused] = useState(false);
   const replay = useReplay(stage === 'visible' && !paused, EXCHANGE, EXCHANGE_OPENING, { finished: still });
