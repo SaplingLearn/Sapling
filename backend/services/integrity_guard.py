@@ -33,6 +33,10 @@ and mistake log (routes/tutor_artifacts.py, A154):
    grades as assisted; items beyond the window: a marker at the window's edge
    (A88 (c), A93). Once per request, only when model text is served.
 
+A lesson artifact made while a check is open is not this guard's to refuse:
+it is made and counts as help on that check at its hint-ladder step (spec §13
+A156, services/tutor_artifacts/generation.py), on top of the two checks above.
+
 Every write follows the accepted DB-down rule (an ERROR is logged; a refusal or
 a withholding stands). Event `learn.outside_leak` {surface, stage,
 question_hashes, count, help_recorded}: hashes and enums only, never the

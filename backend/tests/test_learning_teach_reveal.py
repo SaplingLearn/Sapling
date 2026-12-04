@@ -110,6 +110,27 @@ def _by_ids(items):
     return lambda ids: [items[i] for i in ids if i in items]
 
 
+def test_open_checks_are_the_live_sessions_current_ungraded_step_and_probe_item():
+    """Spec §13 A156: what a lesson artifact made now counts as help on."""
+    asked: dict = {}
+    rows = [
+        {"id": "s1", "current": "qh-a", "steps": {"qh-a": {"first_shown_at": 10.0}, "qh-old": {"first_shown_at": 1.0}}},
+        {"id": "s2", "current": "qh-g", "steps": {"qh-g": {"graded_at": 5.0}}},  # graded: in feedback, not open
+        {"id": "s3", "current": None, "steps": {}, "probe": {"current": {"question_hash": "qh-probe"}}},
+        {"id": "s4", "current": "qh-gone", "steps": None, "probe": None},
+    ]
+
+    def _page_all(handle, columns, *, filters, order):
+        asked.update(filters)
+        return iter(rows)
+
+    with patch("services.loop.posed.page_all", _page_all), patch("services.loop.posed.table", lambda name: name):
+        assert services.loop.posed.open_checks("u1", ["off-a", "off-b"]) == [("s1", "qh-a"), ("s3", "qh-probe")]
+        assert services.loop.posed.open_checks("u1", []) == []
+    assert asked == {"user_id": "eq.u1", "offering_id": "in.(off-a,off-b)", "close_json": "is.null",
+                     "ended_at": "is.null", "mode": "neq.review"}
+
+
 def test_posed_items_reads_every_posed_ungraded_source():
 
     now = POSED + timedelta(hours=100)

@@ -19,7 +19,7 @@ without a validated cut-point" (a candidate for an A/B test, not a research
 finding); "reopen" means the row changed a package that was already built;
 "owner decision" means the product owner decided it, not a reviewer.
 
-**Numbering.** Rows run from A1 to A154. **A56–A59 and A64–A69 were never
+**Numbering.** Rows run from A1 to A156. **A56–A59 and A64–A69 were never
 assigned** (packages built in parallel reserved number ranges; nothing in the
 repository cites those numbers; since A142 the spec's table says so where
 they would be). There are 143 rows, all indexed below. A143–A147 are one
@@ -500,3 +500,11 @@ in §13:
   `GET /api/learn/loop/review/active`, `POST /api/learn/end-session` (its body
   still ends a session for `POST /close`), `POST /api/learn/action` (the
   loop's own `/action` stays) and `POST /api/learn/mode-switch`.
+- **A156**: a lesson artifact made while a check is open is made and counts
+  as help on that check at its hint-ladder step: a worked example and a
+  step-through at H4 (no unassisted credit), a diagram and a cheat sheet at
+  H2 (assisted). The checks are the student's open ones on the course
+  (`services/loop/posed.py::open_checks`), whatever session the request
+  names; unreadable checks or a lost help row make nothing (503). Owner
+  decision 2026-12-03; amends A125 and A154. Code:
+  `services/tutor_artifacts/generation.py::OPEN_CHECK_RUNG`.

@@ -7,6 +7,13 @@ the integrity guard on what the student typed first (text quoting an open
 loop check never reaches the model), then the course and the shelf, then the
 grounding reads, the run, the guard on what came back (an artifact stating an
 open check's key is withheld and not stored), and the write.
+
+Spec §13 A156 (owner decision 2026-12-03): an artifact made while one of the
+student's checks on the course is open is made all the same, and counts as
+help on that check at the hint-ladder step it stands for (`OPEN_CHECK_RUNG`).
+The help row is written after the artifact passed the guard and before it is
+stored, so nothing is served that was not recorded; when the open checks
+cannot be read or the row cannot be written, nothing is made (503).
 """
 from __future__ import annotations
 
@@ -15,9 +22,15 @@ import logging
 from agents._run import run_agent_sync
 from agents.tutor_artifact import KIND_SPECS, ArtifactDeps, tutor_artifact_agent
 from agents.usage import record_agent_usage
+from learning.help_ledger import record_help
+from learning.params import RUNG_NO_CREDIT_MIN
 from models.tutor_artifact import KINDS, parse_artifact
 from services import integrity_guard, rag_service
-from services.academics import COURSE_NOT_ENROLLED_DETAIL, enrolled_offering_for_course
+from services.academics import (
+    COURSE_NOT_ENROLLED_DETAIL,
+    enrolled_offering_for_course,
+    user_offering_ids_for_course,
+)
 from services.llm_budget import reraise_budget_refusal
 from services.prompt_safety import wrap_untrusted
 from services.request_context import current_request_id
@@ -34,6 +47,12 @@ TOPIC_MAX = 300
 PASSAGES = 6
 SHEET_MISTAKES = 6
 FAILED_DETAIL = "Couldn't make that just now. Try again."
+#: Spec §13 A156: the hint-ladder step (learning/ladder.py::RUNG_INTENT) each
+#: kind stands for when it is made while a check is open. A worked example and
+#: a step-through are the ladder's worked example (H4: no unassisted credit);
+#: a diagram and a cheat sheet restate the course without solving anything,
+#: the ladder's concept pointer (H2: assisted).
+OPEN_CHECK_RUNG = {"example": RUNG_NO_CREDIT_MIN, "trace": RUNG_NO_CREDIT_MIN, "diagram": 2, "sheet": 2}
 
 
 def open_guard(user_id: str, texts: list[str]) -> integrity_guard.Guard:
@@ -44,6 +63,29 @@ def open_guard(user_id: str, texts: list[str]) -> integrity_guard.Guard:
     if guard.refused:
         raise TutorArtifactError(409, integrity_guard.REFUSED_DETAIL)
     return guard
+
+
+def _open_checks(user_id: str, course_id: str) -> list[tuple[str, str]]:
+    """(session id, question hash) of the checks the student has open on the
+    course, in any of their offerings of it."""
+    from services.loop import open_checks  # at call time: the loop's package is not loaded at boot
+
+    return open_checks(user_id, user_offering_ids_for_course(user_id, course_id))
+
+
+def _charge_open_checks(user_id: str, course_id: str, kind: str) -> dict | None:
+    """Spec §13 A156: a 'help' row at the kind's rung on every check the student
+    has open on the course right now. Returns what was charged (None when no
+    check is open). Fails closed: unreadable checks or a lost row make nothing."""
+    rung = OPEN_CHECK_RUNG[kind]
+    try:
+        found = _open_checks(user_id, course_id)
+        for session_id, question_hash in found:
+            record_help(user_id, question_hash, rung, source=integrity_guard.SOURCE, session_id=session_id)
+    except Exception as exc:
+        logger.error("tutor_artifact: open-check help not recorded; nothing made", exc_info=True)
+        raise TutorArtifactError(503, FAILED_DETAIL) from exc
+    return {"rung": rung, "checks": len(found)} if found else None
 
 
 def _passages(user_id: str, course_id: str, topic: str) -> list[str]:
@@ -111,5 +153,8 @@ def make_artifact(user_id: str, *, course_id: str, kind: str, topic: str,
     title, body = parse_artifact(kind, result.output, fallback_title=topic)
     if not guard.screen(_served_text(title, body)):
         raise TutorArtifactError(409, integrity_guard.WITHHELD_DETAIL)
-    return store.create(user_id, course_id=course_id, session_id=session_id, kind=kind,
+    helped = _charge_open_checks(user_id, course_id, kind)
+    made = store.create(user_id, course_id=course_id, session_id=session_id, kind=kind,
                         title=title, topic=topic, content=body)
+    # `check_help` {rung, checks}: this make counted as help on an open check (A156)
+    return {**made, "check_help": helped}

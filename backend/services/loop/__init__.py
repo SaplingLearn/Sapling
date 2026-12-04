@@ -46,7 +46,8 @@ Modules, lowest first (each imports only the ones above it):
 - ``errors``: the package's one ``fastapi`` import (``HTTPException``).
 - ``posed``: the A93/A101 scan set (``posed_items``; was
   ``services/loop_posed.py``), read by the loop and by
-  ``services/integrity_guard.py``.
+  ``services/integrity_guard.py``; and ``open_checks`` (A156), the checks open
+  right now, read by ``services/tutor_artifacts``.
 - ``constants``: The loop's fixed texts and details: the 404/429 bodies, the
   feedback lines, the refusal and unavailable replies, the 409 details and the
   probe-phase opener template (moved verbatim from routes/learn_loop.py,
@@ -149,6 +150,7 @@ _PUBLIC = {
     "close": "closing",
     "hint": "attempts",
     "list_open_sessions": "sessions",
+    "open_checks": "posed",
     "plan_approve": "plan",
     "plan_get": "plan",
     "posed_items": "posed",

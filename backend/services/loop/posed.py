@@ -97,6 +97,38 @@ def posed_items(user_id: str, *, now: datetime) -> tuple[list[tuple], datetime |
         return None
 
 
+def open_checks(user_id: str, offering_ids: list[str]) -> list[tuple[str, str]]:
+    """(session id, question hash) of every check OPEN right now in the student's
+    live loop sessions on these offerings: the step a session is on, not yet graded,
+    and its check-in's current item. Spec §13 A156: the checks a lesson artifact
+    made now counts as help on. One read of the student's own `sessions` rows,
+    in the caller's scope (no service opt-out); raises when it fails (the caller
+    makes nothing)."""
+    found: list[tuple[str, str]] = []
+    if not offering_ids:
+        return found
+    for row in page_all(
+        table("sessions"),
+        "id,current:loop_state->>current,steps:loop_state->steps,probe:loop_state->probe",
+        filters={
+            "user_id": f"eq.{user_id}",
+            "offering_id": f"in.({','.join(offering_ids)})",
+            "close_json": "is.null",  # never an equality on the ciphertext (invariant 9)
+            "ended_at": "is.null",
+            **NOT_REVIEW,
+        },
+        order="id",
+    ):
+        active = row.get("current")
+        entry = (row.get("steps") or {}).get(active) if isinstance(active, str) else None
+        if isinstance(active, str) and isinstance(entry, dict) and entry.get("graded_at") is None:
+            found.append((row["id"], active))
+        cur = (row.get("probe") or {}).get("current") if isinstance(row.get("probe"), dict) else None
+        if isinstance(cur, dict) and cur.get("question_hash"):
+            found.append((row["id"], cur["question_hash"]))
+    return found
+
+
 def _keep(store: dict, key, at) -> None:
     """Record ``key`` in ``store`` at its earliest known posed time."""
     if not key:

@@ -144,6 +144,11 @@ def db(monkeypatch):
     monkeypatch.setattr(generation.rag_service, "retrieve_chunks_detailed",
                         lambda *a, **k: generation.rag_service.Retrieval(chunks=[{"chunk_text": "Recursion needs a base case."}]))
     monkeypatch.setattr(generation, "record_agent_usage", lambda result, **_: result)
+    # spec §13 A156: the checks open on the course, and the help rows a make writes on them
+    fake.open_checks, fake.help = [], []
+    monkeypatch.setattr(generation, "_open_checks", lambda uid, cid: list(fake.open_checks))
+    monkeypatch.setattr(generation, "record_help",
+                        lambda uid, qh, rung, *, source, session_id=None: fake.help.append((uid, qh, rung, source, session_id)))
     return fake
 
 
@@ -235,6 +240,41 @@ def test_the_integrity_guard_refuses_and_withholds(db, writer, monkeypatch):
     assert res.status_code == 409
     assert db.rows["tutor_artifacts"] == []
     assert any("Base case" in t for t in held.screened)  # the artifact itself was scanned
+
+
+@pytest.mark.parametrize(("kind", "rung"), [("example", 4), ("trace", 4), ("diagram", 2), ("sheet", 2)])
+def test_a_make_during_an_open_check_counts_as_help_at_its_ladder_step(db, guard, writer, kind, rung):
+    """Spec §13 A156: made all the same, and a help row on every open check."""
+    db.open_checks = [("ses-mine", "qh-open"), ("ses-other-tab", "qh-probe")]
+    writer.answers.append(E2E_TUTOR_ARTIFACTS[kind])
+    r = _make(kind=kind)  # no session named: the open checks are the course's, not the request's
+    assert r.status_code == 200, r.text
+    assert r.json()["artifact"]["check_help"] == {"rung": rung, "checks": 2}
+    assert db.help == [(ME, "qh-open", rung, "outside", "ses-mine"), (ME, "qh-probe", rung, "outside", "ses-other-tab")]
+    assert len(db.rows["tutor_artifacts"]) == 1
+
+
+def test_no_open_check_costs_nothing_and_a_withheld_artifact_charges_nothing(db, guard, writer, monkeypatch):
+    writer.answers.append(E2E_TUTOR_ARTIFACTS["example"])
+    assert _make().json()["artifact"]["check_help"] is None and db.help == []
+    db.open_checks = [("ses-mine", "qh-open")]
+    monkeypatch.setattr(generation.integrity_guard, "open_guard", lambda *a, **k: StubGuard(withhold=True))
+    writer.answers.append(E2E_TUTOR_ARTIFACTS["example"])
+    assert _make().status_code == 409 and db.help == []  # the guard's own row is the cost of a withholding
+
+
+def test_help_that_cannot_be_recorded_makes_nothing(db, guard, writer, monkeypatch):
+    db.open_checks = [("ses-mine", "qh-open")]
+
+    def lost(*a, **k):
+        raise RuntimeError("ledger down")
+
+    monkeypatch.setattr(generation, "record_help", lost)
+    writer.answers.append(E2E_TUTOR_ARTIFACTS["example"])
+    assert _make().status_code == 503 and db.rows["tutor_artifacts"] == []
+    monkeypatch.setattr(generation, "_open_checks", lost)
+    writer.answers.append(E2E_TUTOR_ARTIFACTS["example"])
+    assert _make().status_code == 503 and db.rows["tutor_artifacts"] == []
 
 
 def test_a_course_they_are_not_in_and_a_full_shelf_are_refused(db, guard, writer):
