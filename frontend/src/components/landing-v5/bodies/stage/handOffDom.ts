@@ -23,12 +23,13 @@ export function styleWriter() {
 }
 export type Write = ReturnType<typeof styleWriter>;
 
-/** How far the view holding `el` in `frame` stands from its place (a
- *  layer not shown is moved 8 px down, ready to rise: pinnedParts Layer). */
+/** How far the view holding `el` in `frame` stands from its place, inside
+ *  the frame's border (a layer not shown is moved 8 px down, ready to
+ *  rise: pinnedParts Layer). */
 function layerShift(frame: HTMLElement, el: Element): number {
   let layer: Element | null = el;
   while (layer && layer.parentElement !== frame) layer = layer.parentElement;
-  return layer ? layer.getBoundingClientRect().top - frame.getBoundingClientRect().top : 0;
+  return layer ? layer.getBoundingClientRect().top - frame.getBoundingClientRect().top - frame.clientTop : 0;
 }
 
 /** Where `el`'s words end (its content, not its box, which may run the

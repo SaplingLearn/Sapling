@@ -8,7 +8,7 @@
  * (lib/landing/slots/more-a/library), the lectures the study guide cites
  * first. A card's checkbox and "…" menu act on a student's own files, so
  * they are not drawn; as a picture nothing in it can be pressed. The first
- * two files, in two columns of 220 px: on the desk the first lies under the
+ * two files, in two columns of 210 px: on the desk the first lies under the
  * calendar and the second shows beside it; a phone shows the first alone,
  * at its width.
  */
@@ -22,8 +22,8 @@ const NO_DEAD_ENDS = '[&_[data-testid^="library-doc"]>span]:hidden [&_button[ari
 
 export function LibraryCrop() {
   return (
-    <div className={cn('w-full bg-bg px-5 pt-4 max-sm:px-4', NO_DEAD_ENDS)}>
-      <div className="grid grid-cols-[220px_220px] gap-4 max-sm:grid-cols-1 max-sm:[&>*:nth-child(n+2)]:hidden">
+    <div className={cn('w-full bg-bg px-3 pt-4 max-sm:px-4', NO_DEAD_ENDS)}>
+      <div className="grid grid-cols-[210px_210px] gap-4 max-sm:grid-cols-1 max-sm:[&>*:nth-child(n+2)]:hidden">
         {LIBRARY_VIEWS.slice(0, 2).map(({ doc, view }) => (
           <DocCard
             key={doc.id}

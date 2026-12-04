@@ -6,10 +6,12 @@
  * (no erasure, no review schedule, no counts), and the entrance: armed
  * only with an observer and full motion, never under reduced motion.
  */
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { cleanup, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { tierFor } from '@/lib/graph/nodeStyle';
-import { MASTERY_CUTS, SPEC_GROUPS, SPECS_STATEMENT } from '@/lib/landing/slots/trust-b/specs';
+import { MASTERY_CUTS, MASTERY_SCALE_LABEL, SPEC_GROUPS, SPECS_STATEMENT } from '@/lib/landing/slots/trust-b/specs';
 import { Variant } from '../B';
 
 const IO = class {
@@ -47,14 +49,25 @@ describe('the spec sheet', () => {
       expect([...list!.querySelectorAll('dt')].map((d) => d.textContent)).toEqual(g.specs.map((s) => s.term));
       expect(list!.querySelectorAll('dd')).toHaveLength(g.specs.length);
     }
+    expect(screen.getByRole('img', { name: MASTERY_SCALE_LABEL })).toBeTruthy();
   });
 
-  it('has three groups of four short rows', () => {
-    expect(SPEC_GROUPS.map((g) => g.specs.length)).toEqual([4, 4, 4]);
+  it('has three groups of three short rows', () => {
+    expect(SPEC_GROUPS.map((g) => g.specs.length)).toEqual([3, 3, 3]);
     for (const s of SPEC_GROUPS.flatMap((g) => g.specs)) {
       expect(s.term.split(' ').length).toBeLessThanOrEqual(2);
       expect(s.figure.split(' ').length).toBeLessThanOrEqual(5);
-      expect(s.note.split(' ').length).toBeLessThanOrEqual(16);
+      expect((s.note ?? '').split(' ').length).toBeLessThanOrEqual(11);
+    }
+  });
+
+  it('holds every row to the code it cites', () => {
+    const root = resolve(process.cwd(), '..');
+    for (const s of SPEC_GROUPS.flatMap((g) => g.specs)) {
+      expect(s.sources.length, s.term).toBeGreaterThan(0);
+      for (const src of s.sources) {
+        expect(readFileSync(resolve(root, src.file), 'utf8'), `${s.term}: ${src.file}`).toContain(src.has);
+      }
     }
   });
 
@@ -66,8 +79,8 @@ describe('the spec sheet', () => {
   });
 
   it('claims nothing the app does not do', () => {
-    const text = SPEC_GROUPS.flatMap((g) => g.specs.flatMap((s) => [s.figure, s.note])).join(' ');
-    expect(text).not.toMatch(/erase|deleted after|30 days|before you forget|when (it is|they are) due|never stor|users|students use/i);
+    const text = SPEC_GROUPS.flatMap((g) => g.specs.flatMap((s) => [s.figure, s.note ?? ''])).join(' ');
+    expect(text).not.toMatch(/erase|deleted after|30 days|before you forget|when (it is|they are) due|never stor|users|students use|AES|hints|not answers|stay private/i);
   });
 
   it('arms each group for its entrance with full motion', () => {
@@ -82,6 +95,6 @@ describe('the spec sheet', () => {
     vi.stubGlobal('IntersectionObserver', IO);
     render(<Variant onBeta={() => {}} />);
     for (const g of SPEC_GROUPS) expect(screen.getByTestId(`spec-group-${g.id}`).dataset.enter).toBeUndefined();
-    expect(screen.getAllByTestId('spec-row')).toHaveLength(12);
+    expect(screen.getAllByTestId('spec-row')).toHaveLength(9);
   });
 });

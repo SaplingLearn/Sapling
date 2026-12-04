@@ -60,8 +60,8 @@ const rect = (x: number, y: number, w: number, h: number) => ({ x, y, w, h });
  *  row left to right, then the bottom row. `z` stacks them. */
 export const WINDOWS: readonly DeskWindow[] = [
   { id: 'study', label: 'Study', icon: 'study', rect: rect(0, 24, 470, 330), rest: -1.8, z: 1, stack: { dx: -12, dy: -6, rot: -3 }, delay: 500 },
-  { id: 'calendar', label: 'Calendar', icon: 'calendar', rect: rect(330, 60, 540, 440), rest: 0, z: 3, stack: { dx: 0, dy: 0, rot: 0 }, delay: 300 },
-  { id: 'library', label: 'Library', icon: 'library', rect: rect(622, 16, 496, 324), rest: 1.6, z: 2, stack: { dx: 10, dy: -10, rot: 2.6 }, delay: 400 },
+  { id: 'calendar', label: 'Calendar', icon: 'calendar', rect: rect(300, 40, 590, 470), rest: 0, z: 3, stack: { dx: 0, dy: 0, rot: 0 }, delay: 300 },
+  { id: 'library', label: 'Library', icon: 'library', rect: rect(658, 0, 460, 324), rest: 1.6, z: 2, stack: { dx: 10, dy: -10, rot: 2.6 }, delay: 400 },
   { id: 'cards', label: 'Flashcards', icon: 'cards', rect: rect(0, 276, 340, 451), rest: 0, z: 4, stack: { dx: -8, dy: 12, rot: 1.6 }, delay: 200 },
   { id: 'guide', label: 'Study guides', icon: 'file', rect: rect(324, 384, 364, 383), rest: 0, z: 5, stack: { dx: 6, dy: 14, rot: -1.2 }, delay: 100 },
   { id: 'grades', label: 'Grades', icon: 'star', rect: rect(672, 384, 448, 409), rest: 0, z: 6, stack: { dx: 12, dy: 8, rot: -1.8 }, delay: 0 },
@@ -73,8 +73,11 @@ export const FRONT: WindowId = 'calendar';
 /** The latest delay: each window's own move spans the rest. */
 export const MAX_DELAY = Math.max(...WINDOWS.map((w) => w.delay));
 
-/** On a phone the windows are a pile dealt down the page, front first. */
-export const PILE_ORDER: readonly WindowId[] = ['calendar', 'study', 'cards', 'guide', 'grades', 'library'];
+/** Under 1280 px the windows are a pile dealt down the page, shortest
+ *  first: each card sticks 44 px (one strip) lower than the one before and
+ *  is never more than 44 px shorter than it (look.ts PILE_BODY, at every
+ *  width), so it covers all of the card under it but its strip. */
+export const PILE_ORDER: readonly WindowId[] = ['study', 'library', 'grades', 'guide', 'calendar', 'cards'];
 
 export const windowById = (id: WindowId): DeskWindow => {
   const w = WINDOWS.find((x) => x.id === id);

@@ -62,8 +62,8 @@ interface Name {
   /** Its box as laid out, unscaled (read with the seats). */
   w: number;
   h: number;
-  /** How far the twin's middle stands above the box's (its line box is
-   *  another height), unscaled px. */
+  /** How far the twin's letters' middle stands above the box's (its face
+   *  sets them another way in the line), unscaled px. */
   rise: number;
 }
 
@@ -75,6 +75,17 @@ interface Box {
   y: number;
   hw: number;
   hh: number;
+}
+
+/** How far the letters of `twin` (their box, as the real graph's text
+ *  box is) stand above the middle of `el`, its name, unscaled px. */
+function riseOf(el: HTMLElement, twin: HTMLElement): number {
+  const box = el.getBoundingClientRect();
+  const range = document.createRange();
+  range.selectNodeContents(twin);
+  const t = range.getBoundingClientRect();
+  const k = box.height / (el.offsetHeight || 1);
+  return k > 0 && t.height > 0 ? (box.top + box.height / 2 - (t.top + t.height / 2)) / k : 0;
 }
 
 /** How much of `a` lies over `b`, 0..1 of its area. */
@@ -194,7 +205,7 @@ export function nameLayer(labels: readonly (HTMLElement | null)[], named: readon
         n.w = n.el.offsetWidth;
         n.h = n.el.offsetHeight;
         const wide = n.twin && n.seat.face ? n.twin.offsetWidth : 0;
-        n.rise = n.twin && n.seat.face ? (n.h - n.twin.offsetHeight) / 2 : 0;
+        n.rise = n.twin && n.seat.face ? riseOf(n.el, n.twin) : 0;
         n.scale = wide && n.seat.width ? n.seat.width / wide : n.seat.size / n.fontPx;
       }
     },

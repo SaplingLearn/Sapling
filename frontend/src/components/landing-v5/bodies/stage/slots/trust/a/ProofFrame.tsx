@@ -83,7 +83,7 @@ export function Exchange({ stage }: { stage: StageState }) {
     <div ref={boxRef} className="relative flex min-h-0 min-w-0 flex-1 flex-col" onClickCapture={onChip}>
       <div
         ref={panelRef}
-        className="flex min-h-0 flex-1 flex-col"
+        className="flex min-h-0 flex-1 flex-col [&>div]:flex-1"
         style={minHeight ? { minHeight } : undefined}
         data-testid="guardrails-panel"
         data-replay={state}

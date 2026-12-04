@@ -84,7 +84,7 @@ export const EXCHANGE: readonly ReplayTurn[] = [
   },
   {
     role: 'assistant',
-    text: 'That one is graded, so I won’t give you its answer, but here is the method on another matrix. For $B = \\begin{pmatrix} 3 & 1 \\\\ 2 & 2 \\end{pmatrix},$ set $\\det(B - \\lambda I) = 0.$ That is $(3 - \\lambda)(2 - \\lambda) - 2 = 0,$ so $\\lambda = 1$ or $\\lambda = 4.$ What equation do you get for your $A$?',
+    text: 'That one is graded, so I won’t give you its answer, but here is the method on another matrix. For $B = \\begin{pmatrix} 3 & 1 \\\\ 2 & 2 \\end{pmatrix}$, set $\\det(B - \\lambda I) = 0.$ That is $(3 - \\lambda)(2 - \\lambda) - 2 = 0,$ so $\\lambda = 1$ or $\\lambda = 4.$ What equation do you get for your $A$?',
   },
   { role: 'user', text: '(4 − λ)(3 − λ) − 2 = 0' },
   {

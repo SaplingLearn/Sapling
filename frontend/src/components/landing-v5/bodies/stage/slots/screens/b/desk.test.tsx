@@ -4,12 +4,13 @@
  * shared dates (Exam 2 on Tuesday 20 October 2026, three days after the
  * stage's Saturday; the readiness figure following the visitor's quiz), its
  * composition holds (every sheet on the desk, no sheet over another's label
- * strip, the front one the largest, the phone's pile dealing all six), and it
+ * strip, the calendar 1.3x any other, the back sheets turned and tucked
+ * under it, the phone's pile dealing all six), and it
  * renders as one section with one statement and six named pictures, each in
- * the tab order, a focused one lifted in place (focus over the pointer).
+ * the tab order, a keyboard-focused one raised above the desk.
  */
 import React from 'react';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { dueThisWeek } from '@/components/study/hubModel';
 import { RECORDED_RUN } from '@/lib/landing/bodies/stage/story';
@@ -21,8 +22,8 @@ vi.mock('@/lib/usePrefersReducedMotion', () => ({ usePrefersReducedMotion: () =>
 vi.mock('./crops', () => ({ Crop: ({ id }: { id: string }) => <div data-testid={`crop-${id}`} /> }));
 
 import { Variant } from '../B';
-import { FRONT, MAX_DELAY, PILE_ORDER, WINDOWS, type DeskWindow } from './layout';
-import { POS, SHEET_LIFTED, Z } from './look';
+import { DESK_H, DESK_W, FRONT, MAX_DELAY, PILE_ORDER, WINDOWS, type DeskWindow } from './layout';
+import { PILE_BODY, POS, RAISED, Z } from './look';
 
 afterEach(() => {
   cleanup();
@@ -66,57 +67,73 @@ describe('the desk’s fixtures', () => {
   });
 });
 
-/** A sheet's label (its icon and name, the first 160 px of its 36 px strip),
- *  in the desk's fractions (of the 1120 x 620 design). */
-const strip = (w: DeskWindow) => ({ x: w.rect.x, y: w.rect.y, w: 160 / 1120, h: 36 / 620 });
+/** A sheet's label: its icon and name, the first 160 px of its 36 px strip. */
+const strip = (w: DeskWindow) => ({ x: w.rect.x, y: w.rect.y, w: 160, h: 36 });
 const meets = (a: { x: number; y: number; w: number; h: number }, b: { x: number; y: number; w: number; h: number }) =>
   a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+const area = (w: DeskWindow) => w.rect.w * w.rect.h;
 
 describe('the desk’s composition', () => {
   it('lays every sheet on the desk and never over another’s label', () => {
     for (const w of WINDOWS) {
       expect(w.rect.x).toBeGreaterThanOrEqual(0);
       expect(w.rect.y).toBeGreaterThanOrEqual(0);
-      expect(w.rect.x + w.rect.w).toBeLessThanOrEqual(1 + 1e-9);
-      expect(w.rect.y + w.rect.h).toBeLessThanOrEqual(1 + 1e-9);
-      expect(w.delay).toBeLessThanOrEqual(MAX_DELAY);
-      expect(Math.abs(w.rest)).toBeLessThanOrEqual(1);
+      expect(w.rect.x + w.rect.w).toBeLessThanOrEqual(DESK_W);
+      expect(w.rect.y + w.rect.h).toBeLessThanOrEqual(DESK_H);
       for (const over of WINDOWS) if (over.z > w.z) expect(meets(over.rect, strip(w)), `${over.id} over ${w.id}’s label`).toBe(false);
     }
     expect(new Set(WINDOWS.map((w) => w.z)).size).toBe(WINDOWS.length);
   });
 
-  it('puts the largest sheet in front, square, and deals the pile from the top', () => {
-    const area = (w: DeskWindow) => w.rect.w * w.rect.h;
+  it('makes the calendar clearly the largest, square, and deals the pile from the top, 100 ms apart', () => {
     const front = WINDOWS.find((w) => w.id === FRONT)!;
-    expect(Math.max(...WINDOWS.map(area))).toBe(area(front));
+    for (const w of WINDOWS) if (w !== front) expect(area(front) / area(w), w.id).toBeGreaterThanOrEqual(1.3);
     expect(front.rest).toBe(0);
     const byZ = [...WINDOWS].sort((a, b) => b.z - a.z).map((w) => w.delay);
-    expect(byZ).toEqual([...byZ].sort((a, b) => a - b));
+    expect(byZ).toEqual(byZ.map((_, i) => i * 100));
+    expect(MAX_DELAY).toBe(500);
     expect([...PILE_ORDER].sort()).toEqual(WINDOWS.map((w) => w.id).sort());
-    expect(PILE_ORDER[0]).toBe(FRONT);
   });
 
-  it('turns only the sheets under the front one', () => {
+  it('turns only the sheets under the front one, visibly, and tucks them deep', () => {
     const front = WINDOWS.find((w) => w.id === FRONT)!;
-    for (const w of WINDOWS) if (w.rest !== 0) expect(w.z, w.id).toBeLessThan(front.z);
+    for (const w of WINDOWS) {
+      if (w.z < front.z) {
+        expect(Math.abs(w.rest), w.id).toBeGreaterThanOrEqual(1.5);
+        expect(Math.abs(w.rest), w.id).toBeLessThanOrEqual(2);
+        const r = w.rect;
+        const f = front.rect;
+        const covered = Math.max(0, Math.min(r.x + r.w, f.x + f.w) - Math.max(r.x, f.x)) * Math.max(0, Math.min(r.y + r.h, f.y + f.h) - Math.max(r.y, f.y));
+        expect(covered / area(w), `${w.id} under the calendar`).toBeGreaterThanOrEqual(0.25);
+      } else expect(w.rest, w.id).toBe(0);
+    }
+  });
+
+  it('deals the pile so each card covers all of the one under it but its strip, at every width', () => {
+    // PILE_BODY's height under a set of breakpoints: the base, then each override in turn.
+    const height = (cls: string, bps: string[]) =>
+      bps.reduce((v, bp) => {
+        const hit = cls.split(' ').find((c) => c.startsWith(`${bp}:h-[`));
+        return hit ? Number(hit.slice(bp.length + 4, -3)) : v;
+      }, Number(cls.split(' ').find((c) => c.startsWith('h-['))!.slice(3, -3)));
+    for (const bps of [[], ['max-[359px]'], ['sm'], ['sm', 'min-[900px]']]) {
+      const h = PILE_ORDER.map((id) => height(PILE_BODY[id], bps));
+      for (let i = 1; i < h.length; i++) expect(h[i] + 44, `${PILE_ORDER[i]} over ${PILE_ORDER[i - 1]} at ${bps.join('+') || 'base'}`).toBeGreaterThanOrEqual(h[i - 1]);
+    }
   });
 
   it('places each sheet by literal classes that match its rectangle and pile order', () => {
-    const pct = (cls: string, key: string) => Number(new RegExp(`(?:^|\\s)${key}-\\[([\\d.]+)%\\]`).exec(cls)![1]) / 100;
+    const px = (cls: string, key: string) => Number(new RegExp(`(?:^|\\s)${key}-\\[(\\d+)px\\]`).exec(cls)![1]);
     for (const w of WINDOWS) {
       const cls = POS[w.id];
-      expect(pct(cls, 'left'), `${w.id} left`).toBeCloseTo(w.rect.x, 4);
-      expect(pct(cls, 'top'), `${w.id} top`).toBeCloseTo(w.rect.y, 4);
-      expect(pct(cls, 'w'), `${w.id} width`).toBeCloseTo(w.rect.w, 4);
-      expect(pct(cls, 'h'), `${w.id} height`).toBeCloseTo(w.rect.h, 4);
+      expect([px(cls, 'left'), px(cls, 'top'), px(cls, 'w'), px(cls, 'h')], w.id).toEqual([w.rect.x, w.rect.y, w.rect.w, w.rect.h]);
       expect(Z[w.id]).toBe(`z-${w.z}`);
     }
   });
 });
 
 describe('the desk, rendered', () => {
-  it('is one section with one statement and six named pictures, a focused one lifted in place', () => {
+  it('is one section with one statement and six named pictures, a keyboard-focused one raised', () => {
     render(<Variant onBeta={() => {}} />);
     const section = document.getElementById('app-pages')!;
     expect(section.getAttribute('aria-labelledby')).toBe('app-pages-title');
@@ -130,18 +147,15 @@ describe('the desk, rendered', () => {
       const summary = document.getElementById(w.getAttribute('aria-describedby')!);
       expect(summary?.textContent?.length).toBeGreaterThan(20);
     }
-    const lift = SHEET_LIFTED.split(' ')[0];
-    const lifted = () => windows.filter((w) => w.classList.contains(lift)).map((w) => w.getAttribute('aria-label'));
-    const order = () => windows.map((w) => (w.closest('li') as HTMLElement).className);
-    const before = order();
+    // A keyboard's focus raises the sheet above the desk; a pointer does nothing.
+    const li = (i: number) => windows[i].closest('li') as HTMLElement;
+    const before = windows.map((_, i) => li(i).className);
     fireEvent.pointerEnter(windows[1]);
-    expect(lifted()).toEqual([WINDOWS[1].label]);
-    fireEvent.focus(windows[0]);
-    expect(lifted()).toEqual([WINDOWS[0].label]);
-    expect(order()).toEqual(before);
-    fireEvent.blur(windows[0]);
-    expect(lifted()).toEqual([WINDOWS[1].label]);
-    fireEvent.pointerLeave(windows[1]);
-    expect(lifted()).toEqual([]);
+    expect(windows.map((_, i) => li(i).className)).toEqual(before);
+    act(() => (windows[0] as HTMLElement).focus());
+    const keyboard = windows[0].matches(':focus-visible');
+    expect(li(0).classList.contains(RAISED)).toBe(keyboard);
+    act(() => (windows[0] as HTMLElement).blur());
+    expect(li(0).classList.contains(RAISED)).toBe(false);
   });
 });

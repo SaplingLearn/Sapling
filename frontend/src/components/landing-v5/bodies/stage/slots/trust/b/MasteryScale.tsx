@@ -1,23 +1,29 @@
 /**
  * The mastery row's one drawing: the 0-100 line cut where each tier begins
- * (lib/landing/slots/trust-b MASTERY_CUTS, pinned to the app's tierFor), each
- * stretch in the graph's own mastery colour, a tick under each cut. The
- * figure above it says the numbers in words, so the drawing is decoration
- * (aria-hidden); the colours are the app's palette, passed at runtime.
+ * (lib/landing/slots/trust-b MASTERY_CUTS, pinned to the app's tierFor),
+ * each stretch in the graph's own mastery colour, read left to right as the
+ * figure above it names them (struggling, learning, mastered, after a short
+ * grey unexplored start). The ends and cuts are numbered under it. One
+ * image with its words in the label; the palette is passed at runtime.
  */
 import { MASTERY_PALETTE } from '@/lib/graph/nodeStyle';
-import { MASTERY_CUTS } from '@/lib/landing/slots/trust-b/specs';
+import { MASTERY_CUTS, MASTERY_SCALE_LABEL } from '@/lib/landing/slots/trust-b/specs';
+import { cn } from '@/lib/cn';
 
 const stretches = MASTERY_CUTS.map((cut, i) => ({
   tier: cut.tier,
-  from: cut.from,
   width: (MASTERY_CUTS[i + 1]?.from ?? 100) - cut.from,
 }));
 
+/** The numbers under the line: both ends and every cut. */
+const TICKS = [...MASTERY_CUTS.map((c) => c.from), 100];
+
+const tickPlace = (at: number) => (at === 0 ? 'translate-x-0' : at === 100 ? '-translate-x-full' : '-translate-x-1/2');
+
 export function MasteryScale() {
   return (
-    <div aria-hidden data-testid="spec-mastery-scale" className="mt-2 w-full max-w-[320px]">
-      <div className="flex h-2 gap-0.5">
+    <div role="img" aria-label={MASTERY_SCALE_LABEL} data-testid="spec-mastery-scale" className="mt-1 w-full max-w-[360px]">
+      <div className="flex h-2.5 gap-0.5">
         {stretches.map((s) => (
           <span
             key={s.tier}
@@ -27,10 +33,10 @@ export function MasteryScale() {
           />
         ))}
       </div>
-      <div className="relative mt-1.5 h-4 font-sans text-sm tabular-nums text-moss-700">
-        {stretches.slice(1).map((s) => (
-          <span key={s.tier} className="absolute top-0 -translate-x-1/2" style={{ left: `${s.from}%` }}>
-            {s.from}
+      <div aria-hidden className="relative mt-2 h-4 font-sans text-sm leading-none tabular-nums text-moss-700">
+        {TICKS.map((at) => (
+          <span key={at} className={cn('absolute top-0', tickPlace(at))} style={{ left: `${at}%` }}>
+            {at}
           </span>
         ))}
       </div>

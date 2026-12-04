@@ -27,8 +27,8 @@ export const RAISED = 'z-30';
  *  test holds the two together). */
 export const POS: Record<WindowId, string> = {
   study: 'left-[0px] top-[24px] w-[470px] h-[330px]',
-  calendar: 'left-[330px] top-[60px] w-[540px] h-[440px]',
-  library: 'left-[622px] top-[16px] w-[496px] h-[324px]',
+  calendar: 'left-[300px] top-[40px] w-[590px] h-[470px]',
+  library: 'left-[658px] top-[0px] w-[460px] h-[324px]',
   cards: 'left-[0px] top-[276px] w-[340px] h-[451px]',
   guide: 'left-[324px] top-[384px] w-[364px] h-[383px]',
   grades: 'left-[672px] top-[384px] w-[448px] h-[409px]',

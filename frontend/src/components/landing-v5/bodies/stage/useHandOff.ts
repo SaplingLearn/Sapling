@@ -32,13 +32,15 @@
  *                left edge leads (0.02 → 0.26), clearing the rail's column
  *   0.02 → 0.18  the filler points and lines fade (the names the real graph
  *                does not draw, by 0.12); the concept names stay up
- *   0.02 → 0.20  each course carried, as one piece, to its place
- *   0.08 → 0.28  the named points onto their seats, each hub first, the
- *                rest one a little after another, a slide that would pass over its hub bowing
+ *   0.02 → 0.20  each course carried, as one piece, to its place, its hub
+ *                taking its seat's size as it goes, its named points kept
+ *                clear of the hub as the course draws in
+ *   0.05 → 0.29  the named points onto their seats, one a little after
+ *                another, a slide that would pass over its hub bowing
  *                round it: the real sizes (never larger), rings, lines;
- *                the names onto the real ones, keeping
- *                to their points and off their hub's disc and code
- *   ~0.15 → 0.58 the rail, one block after another in reading order, each
+ *                the names onto the real ones, keeping to their points,
+ *                giving way where they pass over their hub's disc or code
+ *   ~0.14 → 0.58 the rail, one block after another in reading order, each
  *                once the card's left edge has passed its words' right edge
  *                (wholly clear of the card); by the landing, the
  *                scope line and the graph's key, under the card's foot
