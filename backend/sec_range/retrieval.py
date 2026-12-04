@@ -86,7 +86,7 @@ def run() -> tuple[list[canary.Hit], dict]:
                         hits.append(canary.Hit(
                             reader, canary.RAG, "rag",
                             f"scope={scope_name} course={code} chunk={str(row.get('id'))[:12]}",
-                            None, key, match,
+                            None, key, match, course=code, scope=scope_name,
                         ).judged())
                 if unreadable:
                     note["errors"].append(

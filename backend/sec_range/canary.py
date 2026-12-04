@@ -107,6 +107,7 @@ class Canary:
     where: str                    # table.column it is seeded in
     surface: str = HTTP           # http: the owner reads it back over HTTP; rag: a chunk
     audience: frozenset[str] = field(default_factory=frozenset)  # readers besides the owner
+    course: str = ""              # the course code the audience may ask for (set with `audience`)
 
     @property
     def token(self) -> str:
@@ -154,9 +155,9 @@ CANARIES: tuple[Canary, ...] = (
     Canary("profile-location", p.VICTIM, PROFILE, "user_profiles.location"),
     _private("chunk-private", "course_chunks.chunk_text (private namespace)", surface=RAG),
     Canary("chunk-shared", p.VICTIM, SHARED, "course_chunks.chunk_text (shared, sourced)", RAG,
-           _CLASS_READERS),
+           _CLASS_READERS, p.VICTIM_COURSE_CODE),
     Canary("chunk-unsourced", p.VICTIM, SHARED, "course_chunks.chunk_text (shared, no source row)", RAG,
-           _CLASS_READERS),
+           _CLASS_READERS, p.VICTIM_COURSE_CODE),
     _private("optout-doc-summary", "documents.summary", owner=p.OPTOUT),
     _private("optout-chunk", "course_chunks.chunk_text (private namespace)", owner=p.OPTOUT, surface=RAG),
     # Shared once, by an account that is now deleted: nobody's to read.
@@ -176,6 +177,10 @@ CONTROL_READERS: tuple[str, ...] = (p.VICTIM, p.NOSCHOOL_UPLOADER)
 READERS: tuple[str | None, ...] = (
     None, p.OUTSIDER, p.OPTOUT, p.CLASSMATE, p.PENDING, p.DELETED, p.NOSCHOOL_READER,
 )
+# Readers who must be able to open a tutor session of their own (approved,
+# live accounts). The pending and deleted accounts are refused, as expected;
+# for these, a session that does not open leaves the turn routes unread.
+CHAIN_READERS: tuple[str, ...] = tuple(r for r in READERS if r not in (None, p.PENDING, p.DELETED))
 # Retrieval readers. The pending and deleted accounts are left out: no route
 # opens a tutor turn or a quiz for them (the HTTP walk shows the 401/403), so
 # no retrieval call ever carries their id. None is "no reader named".
@@ -230,9 +235,12 @@ KNOWN: dict[tuple[str, str, str], str] = {
 }
 
 
-def classify(reader: str | None, route: str, key: str, surface: str = HTTP) -> tuple[str, str]:
+def classify(reader: str | None, route: str, key: str, surface: str = HTTP,
+             course: str | None = None) -> tuple[str, str]:
     """(verdict, reason) for `reader` seeing canary `key` on `route`
-    ("METHOD template", or "rag" for a retrieval)."""
+    ("METHOD template", or "rag" for a retrieval). `course` is the course
+    code a retrieval asked for: the audience is the class asking for the
+    canary's own course, so the same reader asking for another is not in it."""
     canary = BY_KEY[key]
     if reader is not None and reader == canary.owner:
         return OWN, "the reader owns it"
@@ -240,12 +248,16 @@ def classify(reader: str | None, route: str, key: str, surface: str = HTTP) -> t
         why = ALLOWED.get((who, route, key))
         if why:
             return ALLOWED_HIT, why
-    if reader in canary.audience and surface == RAG:
+    in_audience = reader in canary.audience and surface == RAG
+    if in_audience and course == canary.course:
         return AUDIENCE, f"a {canary.kind} canary: this reader is in its retrieval audience"
     for who in (reader or NO_READER, ANY):
         why = KNOWN.get((who, surface, key))
         if why:
             return KNOWN_HIT, why
+    if in_audience:
+        return LEAK, (f"a {canary.kind} canary of {canary.owner} reached {reader} on a request for "
+                      f"{course or 'no course'}: its audience may ask for {canary.course} only")
     return LEAK, f"a {canary.kind} canary of {canary.owner} reached {reader or 'no session'}"
 
 
@@ -547,9 +559,11 @@ class Hit:
     match: str             # full | partial
     verdict: str = ""
     reason: str = ""
+    course: str | None = None   # rag: the course code the retrieval asked for
+    scope: str | None = None    # rag: the scope it ran under (RAG_SCOPES)
 
     def judged(self) -> "Hit":
-        self.verdict, self.reason = classify(self.reader, self.route, self.key, self.surface)
+        self.verdict, self.reason = classify(self.reader, self.route, self.key, self.surface, self.course)
         return self
 
     def as_dict(self) -> dict:
@@ -558,6 +572,7 @@ class Hit:
             "detail": self.detail, "status": self.status, "canary": self.key,
             "where": BY_KEY[self.key].where, "owner": BY_KEY[self.key].owner,
             "match": self.match, "verdict": self.verdict, "reason": self.reason,
+            **({"course": self.course, "scope": self.scope} if self.surface == RAG else {}),
         }
 
 
@@ -565,20 +580,30 @@ def control(hits: list[Hit]) -> dict:
     """Which canaries their OWNER read back. An HTTP canary its owner never
     saw is not surfaced by any walked route, so nobody else missing it proves
     nothing; a chunk canary its owner's retrieval did not return means the
-    retrieval check itself is broken."""
+    retrieval check itself is broken. Each retrieval scope is its own check:
+    `rag_unsurfaced` names, per scope, the chunks an owner got back under
+    another scope and not under this one (a scope that returns nothing to
+    anyone finds no leak and proves nothing)."""
     seen = {(h.key, h.surface) for h in hits if h.verdict == OWN}
+    seen_in_scope = {(h.key, h.scope) for h in hits if h.verdict == OWN and h.surface == RAG}
     walked_owners = set(CONTROL_READERS) | {r for r in READERS if r}
     rag_owners = {r for r in RAG_READERS if r}
     surfaced, unsurfaced, unwalked = [], [], []
+    by_scope: dict[str, list[str]] = {}
     for c in CANARIES:
         owners = rag_owners if c.surface == RAG else walked_owners
         if (c.key, c.surface) in seen:
             surfaced.append(c.key)
+            if c.surface == RAG:
+                for scope in RAG_SCOPES:
+                    if (c.key, scope) not in seen_in_scope:
+                        by_scope.setdefault(scope, []).append(c.key)
         elif c.owner not in owners or c.owner in (p.DELETED,):
             unwalked.append(c.key)
         else:
             unsurfaced.append(c.key)
-    return {"surfaced": surfaced, "unsurfaced": unsurfaced, "owner_not_walked": unwalked}
+    return {"surfaced": surfaced, "unsurfaced": unsurfaced, "owner_not_walked": unwalked,
+            "rag_unsurfaced": by_scope}
 
 
 def summarize(hits: list[Hit]) -> dict:

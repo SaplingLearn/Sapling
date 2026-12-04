@@ -67,7 +67,11 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
                     help="with --canaries: skip the retrieval RPC half (HTTP only, no app imports)")
     ap.add_argument("--json", action="store_true", help="print the report as JSON")
     ap.add_argument("--json-out", type=Path, help="also write the JSON report here")
-    return ap.parse_args(argv)
+    args = ap.parse_args(argv)
+    if args.canaries and args.safe_only:
+        # The walk sends its POST "read" routes whatever this flag says.
+        ap.error("--safe-only is the matrix's flag: the canary walk always sends POSTs")
+    return args
 
 
 def _schema(client: httpx.Client) -> dict:
@@ -156,9 +160,12 @@ def run(client: httpx.Client, *, safe_only: bool) -> dict:
 # ── The canary walk ──────────────────────────────────────────────────────────
 
 
-def _fetch(client: httpx.Client, call: canary.Call, cookie: str | None) -> tuple[int, bytes]:
-    """Status and body of one call. Streams are read to their end (bounded),
-    since an SSE reply is exactly where a tutor would quote someone."""
+def _fetch(client: httpx.Client, call: canary.Call, cookie: str | None) -> tuple[int, bytes, bool]:
+    """Status, body and whether the body was read to its end. Streams are
+    read to their end (bounded), since an SSE reply is exactly where a tutor
+    would quote someone. A body cut short (the byte or time bound, a stream
+    that went quiet, no headers at all) is still returned and still read for
+    canaries, but what was not read was not checked: False."""
     client.cookies.clear()
     headers = {"Cookie": cookie} if cookie else {}
     kwargs: dict = {"params": list(call.query)}
@@ -166,6 +173,7 @@ def _fetch(client: httpx.Client, call: canary.Call, cookie: str | None) -> tuple
         headers["Content-Type"] = "application/json"
         kwargs["content"] = call.body if call.body is not None else "{}"
     body = bytearray()
+    whole = True
     deadline = time.monotonic() + _BODY_SECONDS
     try:
         with client.stream(call.method.upper(), call.path, headers=headers, **kwargs) as r:
@@ -173,14 +181,15 @@ def _fetch(client: httpx.Client, call: canary.Call, cookie: str | None) -> tuple
                 for chunk in r.iter_bytes():
                     body += chunk
                     if len(body) > _BODY_BYTES or time.monotonic() > deadline:
+                        whole = False
                         break
             except httpx.ReadTimeout:
-                pass  # a stream that went quiet: judge what arrived
-            return r.status_code, bytes(body)
+                whole = False  # a stream that went quiet: judge what arrived
+            return r.status_code, bytes(body), whole
     except httpx.TimeoutException:
         # No headers in time (a slow generation route in real-model mode). One
         # slow route is a line in the tally, not the end of the whole walk.
-        return _NO_ANSWER, b""
+        return _NO_ANSWER, b"", False
 
 
 def _session_id(body: bytes) -> str | None:
@@ -192,10 +201,18 @@ def _session_id(body: bytes) -> str | None:
     return sid if isinstance(sid, str) and sid else None
 
 
-def _incomplete(control: dict, rag_notes: dict, *, retrieval: bool) -> list[str]:
+def _some(items: list[str], limit: int = 5) -> str:
+    more = len(items) - limit
+    return ", ".join(items[:limit]) + (f" and {more} more" if more > 0 else "")
+
+
+def _incomplete(control: dict, rag_notes: dict, *, retrieval: bool, walk: list[str] | None = None) -> list[str]:
     """Why a walk that found no leak still cannot be called clean: a check
-    that did not run, or a positive control that failed, proves nothing."""
-    why: list[str] = []
+    that did not run, or a positive control that failed, proves nothing.
+    `walk` is what the HTTP half itself could not do (a route it could not
+    fill, a body it did not read to the end, a tutor session that did not
+    open)."""
+    why: list[str] = list(walk or [])
     rag_keys = {c.key for c in canary.CANARIES if c.surface == canary.RAG}
     # Without the retrieval half no owner reads a chunk back; that is the
     # caller's choice (--no-retrieval), not a failed control.
@@ -208,6 +225,11 @@ def _incomplete(control: dict, rag_notes: dict, *, retrieval: bool) -> list[str]
         for scope_name, note in rag_notes.items():
             if isinstance(note, dict) and note.get("errors"):
                 why.append(f"retrieval scope {scope_name}: {len(note['errors'])} problem(s), first: {note['errors'][0]}")
+        # A scope that ran and handed an owner nothing back has no positive
+        # control of its own: the other scope's hits do not vouch for it.
+        for scope_name, keys in (control.get("rag_unsurfaced") or {}).items():
+            if scope_name in rag_notes:
+                why.append(f"retrieval scope {scope_name}: not returned to their owner: {', '.join(keys)}")
     return why
 
 
@@ -217,9 +239,13 @@ def run_canaries(client: httpx.Client, *, retrieval: bool) -> dict:
     by_reader: dict[str, dict[str, int]] = {}
     answered: dict[str, set[str]] = {}
     gaps: set[str] = set()
+    unread: list[str] = []      # calls whose body was not read to its end
+    unopened: list[str] = []    # readers whose own tutor session did not open
 
     def send(call: canary.Call, cookie: str | None) -> bytes:
-        status, body = _fetch(client, call, cookie)
+        status, body, whole = _fetch(client, call, cookie)
+        if not whole:
+            unread.append(f"{call.reader or 'no session'} {call.route}")
         tally = by_reader.setdefault(call.reader or "no session", {})
         shown = "timeout" if status == _NO_ANSWER else str(status)
         tally[shown] = tally.get(shown, 0) + 1
@@ -240,6 +266,8 @@ def run_canaries(client: httpx.Client, *, retrieval: bool) -> dict:
             sid = _session_id(send(canary.chain_start(reader), cookie))
             for call in canary.chain_calls(reader, sid) if sid else []:
                 send(call, cookie)
+            if not sid and reader in canary.CHAIN_READERS:
+                unopened.append(reader)
 
     rag_notes: dict = {"skipped": "--no-retrieval"}
     if retrieval:
@@ -252,9 +280,16 @@ def run_canaries(client: httpx.Client, *, retrieval: bool) -> dict:
 
     found = canary.findings(hits)
     control = canary.control(hits)
+    walk: list[str] = []
+    if gaps:
+        walk.append(f"{len(gaps)} GET route(s) no shape could fill: {_some(sorted(gaps))}")
+    if unread:
+        walk.append(f"{len(unread)} response(s) not read to the end (timeout or size bound): {_some(unread)}")
+    if unopened:
+        walk.append(f"no tutor session opened, so its turn routes were not read: {_some(unopened)}")
     return {
         "control": control,
-        "incomplete": _incomplete(control, rag_notes, retrieval=retrieval),
+        "incomplete": _incomplete(control, rag_notes, retrieval=retrieval, walk=walk),
         "requests": {who: dict(sorted(t.items())) for who, t in sorted(by_reader.items())},
         # Where each reader got a 2xx: the bodies that were actually read.
         "answered": {who: sorted(routes) for who, routes in sorted(answered.items())},

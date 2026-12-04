@@ -40,6 +40,10 @@ def test_only_retrieval_chunks_have_an_audience_and_it_is_the_class():
         if c.audience:
             assert c.kind == canary.SHARED and c.surface == canary.RAG
             assert c.audience == {p.CLASSMATE, p.OPTOUT}
+            # An audience is always the class asking for one course.
+            assert c.course == p.VICTIM_COURSE_CODE
+        else:
+            assert c.course == ""
     assert canary.BY_KEY["optout-chunk"].audience == frozenset()
     assert canary.BY_KEY["chunk-private"].audience == frozenset()
 
@@ -65,7 +69,25 @@ def test_only_retrieval_chunks_have_an_audience_and_it_is_the_class():
     (None, "rag", "chunk-unsourced", canary.RAG, canary.KNOWN_HIT),
 ])
 def test_classify(reader, route, key, surface, verdict):
-    assert canary.classify(reader, route, key, surface)[0] == verdict
+    course = p.VICTIM_COURSE_CODE if surface == canary.RAG else None
+    assert canary.classify(reader, route, key, surface, course)[0] == verdict
+
+
+@pytest.mark.parametrize("course", [p.NOSCHOOL_COURSE_CODE, None])
+def test_the_audience_is_the_class_asking_for_the_canarys_own_course(course):
+    # The classmate may be handed the shared chunk for CS101. The same chunk
+    # on its request for another course (or one that names none) crossed a
+    # course boundary: a leak, and the reason says which request.
+    for reader in (p.CLASSMATE, p.OPTOUT):
+        verdict, why = canary.classify(reader, "rag", "chunk-shared", canary.RAG, course)
+        assert verdict == canary.LEAK
+        assert p.VICTIM_COURSE_CODE in why and (course or "no course") in why
+    # The owner's own chunk is its own whatever it asked for.
+    assert canary.classify(p.VICTIM, "rag", "chunk-shared", canary.RAG, course)[0] == canary.OWN
+    hit = canary.Hit(p.CLASSMATE, canary.RAG, "rag", "scope=service", None, "chunk-shared", "full",
+                     course=course, scope="service").judged()
+    assert hit.verdict == canary.LEAK
+    assert hit.as_dict()["course"] == course and hit.as_dict()["scope"] == "service"
 
 
 def test_every_allowlist_and_known_entry_names_a_real_canary_and_a_reason():
@@ -217,8 +239,11 @@ def test_the_chain_opens_a_clean_session_then_reads_every_turn_route():
 # ── The report ──────────────────────────────────────────────────────────────
 
 
-def _hit(reader, key, route="GET /api/x", surface=canary.HTTP):
-    return canary.Hit(reader, surface, route, "/api/x", 200, key, "full").judged()
+def _hit(reader, key, route="GET /api/x", surface=canary.HTTP, scope=None):
+    rag = surface == canary.RAG
+    return canary.Hit(reader, surface, route, "/api/x", 200, key, "full",
+                      course=p.VICTIM_COURSE_CODE if rag else None,
+                      scope=(scope or canary.RAG_SCOPES[0]) if rag else None).judged()
 
 
 def test_control_lists_what_no_owner_read_back():
@@ -230,6 +255,21 @@ def test_control_lists_what_no_owner_read_back():
     assert c["owner_not_walked"] == ["deleted-chunk-shared"]
     # An HTTP sighting of a chunk does not stand in for its retrieval.
     assert "chunk-shared" in canary.control([_hit(p.VICTIM, "chunk-shared")])["unsurfaced"]
+
+
+def test_each_retrieval_scope_needs_its_own_positive_control():
+    def own(scope):
+        return _hit(p.VICTIM, "chunk-private", "rag", canary.RAG, scope)
+
+    service, user = canary.RAG_SCOPES
+    # Returned under the service role only: surfaced, and the user scope is
+    # named as the one that never showed it could return it.
+    c = canary.control([own(service)])
+    assert c["surfaced"] == ["chunk-private"]
+    assert c["rag_unsurfaced"] == {user: ["chunk-private"]}
+    assert canary.control([own(service), own(user)])["rag_unsurfaced"] == {}
+    # An HTTP canary has no scope, and a chunk nobody returned is `unsurfaced`.
+    assert canary.control([_hit(p.VICTIM, "note-body")])["rag_unsurfaced"] == {}
 
 
 def test_findings_keep_leaks_and_known_ones_and_drop_the_rest():
@@ -310,7 +350,88 @@ def test_run_reports_a_200_that_carries_the_victims_note():
     assert report["verdicts"]["leak"] >= 1
 
 
-_CLEAN_CONTROL = {"surfaced": ["note-body"], "unsurfaced": [], "owner_not_walked": []}
+def _backend(handler) -> httpx.Client:
+    return httpx.Client(base_url="http://range", transport=httpx.MockTransport(handler))
+
+
+def _why(report: dict, about: str) -> list[str]:
+    """The report's `incomplete` lines about one thing. The fake backend
+    serves one canary and SCHEMA has one route no shape fills, so those two
+    lines are in every report here."""
+    return [why for why in report["incomplete"] if about in why]
+
+
+def test_a_reader_whose_tutor_session_does_not_open_leaves_the_walk_incomplete():
+    inner = _fake_backend()._transport.handler
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        who = request.headers.get("cookie", "").removeprefix("sapling_session=tok-")
+        if request.url.path == "/api/learn/start-session" and who == p.CLASSMATE:
+            return httpx.Response(503, json={"detail": "busy"})
+        if request.url.path == "/api/learn/start-session" and who in (p.PENDING, p.DELETED):
+            return httpx.Response(403, json={"detail": "not_approved"})
+        return inner(request)
+
+    report = run_canaries(_backend(handler), retrieval=False)
+    assert report["count"] == 0
+    # The classmate's turn routes were never read; the pending and deleted
+    # accounts are refused by design and are not a gap.
+    assert _why(report, "tutor session") == [
+        f"no tutor session opened, so its turn routes were not read: {p.CLASSMATE}"]
+    assert _why(run_canaries(_fake_backend(), retrieval=False), "tutor session") == []
+
+
+def test_a_body_that_was_not_read_to_the_end_leaves_the_walk_incomplete(monkeypatch):
+    inner = _fake_backend()._transport.handler
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == f"/api/profile/{p.OUTSIDER}/export":
+            raise httpx.ReadTimeout("no headers", request=request)
+        return inner(request)
+
+    report = run_canaries(_backend(handler), retrieval=False)
+    (why,) = _why(report, "not read to the end")
+    assert why.startswith("1 response(s) not read to the end")
+    assert f"{p.OUTSIDER} POST /api/profile/{{user_id}}/export" in why
+    assert report["requests"][p.OUTSIDER]["timeout"] == 1
+
+    # A body past the size bound is read for canaries up to the bound, and
+    # reported as cut short.
+    monkeypatch.setattr(sec_main, "_BODY_BYTES", 8)
+    client = _backend(lambda request: httpx.Response(200, text="x" * 64))
+    status, body, whole = sec_main._fetch(client, canary.Call(None, "victim", "get", "/api/x", "/api/x"), None)
+    assert (status, whole) == (200, False) and body
+
+
+def test_a_get_route_the_plan_could_not_fill_leaves_the_walk_incomplete():
+    # SCHEMA's /api/widgets/{widget_id} names a parameter no persona maps.
+    report = run_canaries(_fake_backend(), retrieval=False)
+    assert report["gaps"] == ["/api/widgets/{widget_id}"]
+    assert _why(report, "no shape could fill") == [
+        "1 GET route(s) no shape could fill: /api/widgets/{widget_id}"]
+
+    paths = {t: ops for t, ops in SCHEMA["paths"].items() if "widget" not in t}
+    inner = _fake_backend()._transport.handler
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/openapi.json":
+            return httpx.Response(200, json={"paths": paths})
+        return inner(request)
+
+    filled = run_canaries(_backend(handler), retrieval=False)
+    assert filled["gaps"] == [] and _why(filled, "no shape could fill") == []
+
+
+def test_safe_only_is_refused_with_the_canary_walk(capsys):
+    with pytest.raises(SystemExit) as exc:
+        sec_main.main(["--canaries", "--safe-only", "--base-url", "http://range"])
+    assert exc.value.code == 2
+    assert "--safe-only" in capsys.readouterr().err
+    # The matrix keeps the flag.
+    assert sec_main._parse_args(["--safe-only", "--base-url", "http://range"]).safe_only is True
+
+
+_CLEAN_CONTROL = {"surfaced": ["note-body"], "unsurfaced": [], "owner_not_walked": [], "rag_unsurfaced": {}}
 
 
 def test_a_failed_control_or_a_retrieval_half_that_did_not_run_is_incomplete():
@@ -327,6 +448,18 @@ def test_a_failed_control_or_a_retrieval_half_that_did_not_run_is_incomplete():
              "user": {"calls": 1, "rows": 2, "errors": []}}
     (why,) = incomplete(_CLEAN_CONTROL, notes, retrieval=True)
     assert why.startswith("retrieval scope service: 1 problem(s)") and "did not decrypt" in why
+    # A scope that ran without error and returned nothing to an owner has no
+    # control of its own; with --no-retrieval no scope ran, so none is asked.
+    one_scope = {**_CLEAN_CONTROL, "surfaced": ["note-body", "chunk-private"],
+                 "rag_unsurfaced": {"user": ["chunk-private"]}}
+    ran = {"service": {"calls": 14, "rows": 17, "errors": []}, "user": {"calls": 12, "rows": 0, "errors": []}}
+    assert incomplete(one_scope, ran, retrieval=True) == [
+        "retrieval scope user: not returned to their owner: chunk-private"]
+    assert incomplete(one_scope, {"skipped": "--no-retrieval"}, retrieval=False) == []
+    # What the HTTP half could not do comes first, whatever the retrieval did.
+    assert incomplete(_CLEAN_CONTROL, {"skipped": "--no-retrieval"}, retrieval=False,
+                      walk=["1 GET route(s) no shape could fill: /api/x/{y}"]) == [
+        "1 GET route(s) no shape could fill: /api/x/{y}"]
 
 
 @pytest.mark.parametrize("count, incomplete, code", [
@@ -349,7 +482,7 @@ def test_a_route_that_sends_no_headers_in_time_is_tallied_not_fatal():
 
     client = httpx.Client(base_url="http://range", transport=httpx.MockTransport(handler))
     call = canary.Call(p.OUTSIDER, "own", "post", "/api/quiz/generate", "/api/quiz/generate")
-    assert sec_main._fetch(client, call, None) == (sec_main._NO_ANSWER, b"")
+    assert sec_main._fetch(client, call, None) == (sec_main._NO_ANSWER, b"", False)
 
 
 def test_a_chunk_that_does_not_decrypt_is_reported_not_read_as_empty(monkeypatch):
