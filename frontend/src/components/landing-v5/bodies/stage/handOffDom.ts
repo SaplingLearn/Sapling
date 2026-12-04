@@ -68,12 +68,14 @@ const fade = (set: Write, el: HTMLElement, shown: number, rise = false) => {
 /** What the card uncovers at this moment of the move (`h`, `e`, the card
  *  `clip`), or (null) as the page draws it: the rail's blocks in sequence,
  *  each rising 8 px, once the card's edge has passed it; the scope
- *  line and the graph's key once the card's foot is above them. */
-export function writeReveal(set: Write, reveal: Reveal, at: { h: number; e: number; clip: Rect } | null) {
+ *  line and the graph's key once the card's foot is above them (the key
+ *  only while the graph is on the whole semester, `key`: never a key for
+ *  MA 242 under the semester's card). */
+export function writeReveal(set: Write, reveal: Reveal, at: { h: number; e: number; clip: Rect; key: boolean } | null) {
   reveal.blocks.forEach((el, i) => fade(set, el, at ? railShown(at.h, reveal.gates[i] ?? 0) : 1, true));
   const bottom = at ? at.clip.top + at.clip.height : 0;
   if (reveal.scope) fade(set, reveal.scope.el, at ? scopeShown(at.e, bottom, reveal.scope.top) : 1);
-  if (reveal.foot) fade(set, reveal.foot.el, at ? footShown(at.h, bottom, reveal.foot.words) : 1);
+  if (reveal.foot) fade(set, reveal.foot.el, at ? (at.key ? footShown(at.h, bottom, reveal.foot.words) : 0) : 1);
 }
 
 /** The semester graph's lane in the frame, and whether its camera is at

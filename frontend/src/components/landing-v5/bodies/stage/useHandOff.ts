@@ -112,6 +112,8 @@ function useFrameHandOff(sectionRef: RefObject<HTMLElement | null>, parts: HandO
     // Back in the zone from below, the graph not yet at rest.
     let reentered = false;
     let handing: 'before' | 'in' | 'after' = 'before';
+    // The graph at rest on the whole semester (its key says so).
+    let onSemester = false;
 
     const measure = () => {
       const top = screen.getBoundingClientRect().top;
@@ -205,7 +207,7 @@ function useFrameHandOff(sectionRef: RefObject<HTMLElement | null>, parts: HandO
       set(port.screen, 'opacity', shown >= 1 ? '' : shown.toFixed(3));
       set(port.ticks, 'opacity', b.parts.toFixed(3));
       set(port.foot, 'opacity', b.parts.toFixed(3));
-      writeReveal(set, reveal, { h, e: b.e, clip });
+      writeReveal(set, reveal, { h, e: b.e, clip, key: onSemester });
       if (scene) drawScene(scene, b, over, clip, now);
     };
 
@@ -220,7 +222,7 @@ function useFrameHandOff(sectionRef: RefObject<HTMLElement | null>, parts: HandO
         stale = true;
         queue();
       }
-      // Back into the zone from below: the card rises to whole until the
+      // Back into the zone from below: the card is whole until the
       // graph is at rest on the semester again (handOffCard).
       if (state === 'in' && handing === 'after' && !ready) reentered = true;
       if (state !== 'in' || ready) reentered = false;
@@ -241,7 +243,8 @@ function useFrameHandOff(sectionRef: RefObject<HTMLElement | null>, parts: HandO
       const now = performance.now();
       const h = (window.scrollY - zoneStart) / zoneLen;
       const port = parts.act.current;
-      const ready = readLane() && Boolean(seats);
+      onSemester = readLane();
+      const ready = onSemester && Boolean(seats);
       give(port?.scene ?? null, h, now);
       write(h, port, ready, now);
       // Still blending in seats, or the card on its own clock: next frame too.
