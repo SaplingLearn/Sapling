@@ -21,11 +21,11 @@ export const SHEET_FRONT = 'shadow-md';
 /** The page under the strip: cropped by the sheet's edge, never scaled. */
 export const SHEET_BODY = 'relative min-h-0 flex-1 overflow-hidden';
 /** A keyboard-focused sheet is picked up: above every other sheet, square,
- *  and only as tall as its page's natural stop (RAISED_H), so its edges
+ *  and only as big as its page's natural stop (RAISED_BOX), so its edges
  *  land between a neighbour's lines, never through one. */
 export const RAISED = 'z-30';
-export const RAISED_H: Partial<Record<WindowId, string>> = {
-  study: 'h-[258px]',
+export const RAISED_BOX: Partial<Record<WindowId, string>> = {
+  study: 'h-[258px] w-[340px]',
   calendar: 'h-[336px]',
 };
 
@@ -44,7 +44,7 @@ export const POS: Record<WindowId, string> = {
   library: 'left-[660px] top-[0px] w-[460px] h-[340px]',
   cards: 'left-[0px] top-[276px] w-[300px] h-[451px]',
   guide: 'left-[324px] top-[391px] w-[364px] h-[383px]',
-  grades: 'left-[672px] top-[336px] w-[448px] h-[409px]',
+  grades: 'left-[672px] top-[350px] w-[448px] h-[409px]',
 };
 
 /** Each sheet's place in the pile (layout.ts's z, a test holds them). */

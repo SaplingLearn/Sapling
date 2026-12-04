@@ -65,7 +65,7 @@ export const WINDOWS: readonly DeskWindow[] = [
   { id: 'library', label: 'Library', icon: 'library', rect: rect(660, 0, 460, 340), rest: 1.6, z: 2, stack: { dx: 10, dy: -10, rot: 2.6 }, delay: 400 },
   { id: 'cards', label: 'Flashcards', icon: 'cards', rect: rect(0, 276, 300, 451), rest: 0, z: 4, stack: { dx: -8, dy: 12, rot: 1.6 }, delay: 200 },
   { id: 'guide', label: 'Study guides', icon: 'file', rect: rect(324, 391, 364, 383), rest: 0, z: 5, stack: { dx: 6, dy: 14, rot: -1.2 }, delay: 100 },
-  { id: 'grades', label: 'Grades', icon: 'star', rect: rect(672, 336, 448, 409), rest: 0, z: 6, stack: { dx: 12, dy: 8, rot: -1.8 }, delay: 0 },
+  { id: 'grades', label: 'Grades', icon: 'star', rect: rect(672, 350, 448, 409), rest: 0, z: 6, stack: { dx: 12, dy: 8, rot: -1.8 }, delay: 0 },
 ];
 
 /** The one window in front: the largest, square, in the middle. */

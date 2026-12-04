@@ -17,7 +17,7 @@ import { useId, useRef, useState } from 'react';
 import { useStage } from '@/components/landing-v5/kit';
 import { cn } from '@/lib/cn';
 import { FRONT, WINDOWS, type DeskWindow, type WindowId } from './layout';
-import { POS, RAISED, RAISED_H, ROT, SHEET, SHEET_BODY, SHEET_FRONT, Z } from './look';
+import { POS, RAISED, RAISED_BOX, ROT, SHEET, SHEET_BODY, SHEET_FRONT, Z } from './look';
 import { SheetHead } from './SheetHead';
 import { windowSummary } from './summaries';
 import { useAssemble } from './useAssemble';
@@ -36,7 +36,7 @@ interface WindowProps {
 function Window({ win, store, mounted, raised, onFocusWin, setRef }: WindowProps) {
   const summaryId = useId();
   return (
-    <li ref={setRef} data-window={win.id} className={cn('absolute', POS[win.id], Z[win.id], raised && [RAISED, RAISED_H[win.id]])}>
+    <li ref={setRef} data-window={win.id} className={cn('absolute', POS[win.id], Z[win.id], raised && [RAISED, RAISED_BOX[win.id]])}>
       <div
         role="img"
         tabIndex={0}
