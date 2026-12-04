@@ -2,35 +2,36 @@
 
 /**
  * The desk's one motion (screens variant b): the page's own scroll deals the
- * windows from a neat stack onto the desk. Native scroll, no smoothing; the
+ * sheets from a neat stack onto the desk. Native scroll, no smoothing; the
  * frame is sticky inside a taller track, and how far the track has scrolled
- * decides how far each window has travelled. Written straight to each
- * window's transform every frame (no React state per frame), so only the
+ * decides how far each sheet has travelled. Written straight to each
+ * sheet's transform every frame (no React state per frame), so only the
  * compositor works; scrolling back up stacks them again.
  *
  * The timeline, in screens of scroll (the frame pins at 0):
  *
  *   -0.30  the frame is a third of the way up the window: the stack, still
  *    0.00  the frame pins
- *   +0.62  the last window lands; the desk holds until the pin lets go (0.9)
+ *   +0.62  the last sheet lands; the desk holds until the pin lets go (0.9)
  *
- * Each window leaves the stack at its own delay (layout.ts) and travels the
- * rest of the span on an ease-out, so the first ones out are still settling
- * as the last ones go: one gesture, not a queue. The desk carries
- * `data-stacked` until every window has landed, so the front window's label
- * appears only on the finished desk.
+ * The top sheet leaves first, as a pile is dealt; each leaves at its own
+ * delay (layout.ts) and travels the rest of the span on an ease-out, so the
+ * first ones out are still settling as the last ones go: one gesture, not a
+ * queue. A sheet turns from its slant in the stack to the slight turn it
+ * keeps at rest.
  *
- * Off (`active` false: reduced motion, or a window too small to pin) every
- * transform is cleared and the desk is simply finished.
+ * Off (`active` false: reduced motion, or a window too small to pin) each
+ * sheet is simply where it rests. `settle()` jumps the scroll to where the
+ * deal is done (for a keyboard arriving on a sheet mid-deal).
  */
-import { useLayoutEffect, type RefObject } from 'react';
+import { useCallback, useLayoutEffect, useRef, type RefObject } from 'react';
 import { MAX_DELAY, WINDOWS } from './layout';
 
 /** Screens before the pin when the stack starts to deal, and the span. */
 const START = 0.3;
 const SPAN = 0.92;
 
-/** The ease-out every window travels on (cubic). */
+/** The ease-out every sheet travels on (cubic). */
 const easeOut = (t: number) => 1 - (1 - t) ** 3;
 const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
 
@@ -40,28 +41,24 @@ function progress(track: HTMLElement): number {
   return clamp01((-track.getBoundingClientRect().top / vh + START) / SPAN);
 }
 
-function write(desk: HTMLElement, wins: (HTMLElement | null)[], p: number) {
+export function write(desk: HTMLElement, wins: (HTMLElement | null)[], p: number) {
   const W = desk.clientWidth;
   const H = desk.clientHeight;
   WINDOWS.forEach((w, i) => {
     const el = wins[i];
     if (!el) return;
     const k = 1 - easeOut(clamp01((p - w.delay) / (1 - MAX_DELAY)));
+    // At rest a sheet keeps the slight turn it was put down with.
+    const turn = w.rest + (w.stack.rot - w.rest) * k;
     if (k < 1e-3) {
-      el.style.transform = '';
+      el.style.transform = w.rest ? `rotate(${w.rest}deg)` : '';
       return;
     }
     // From the pile's centre (the desk's), a little off it, turned.
     const dx = ((0.5 - (w.rect.x + w.rect.w / 2)) * W + w.stack.dx) * k;
     const dy = ((0.5 - (w.rect.y + w.rect.h / 2)) * H + w.stack.dy) * k;
-    el.style.transform = `translate3d(${dx.toFixed(1)}px, ${dy.toFixed(1)}px, 0) rotate(${(w.stack.rot * k).toFixed(2)}deg)`;
+    el.style.transform = `translate3d(${dx.toFixed(1)}px, ${dy.toFixed(1)}px, 0) rotate(${turn.toFixed(2)}deg)`;
   });
-  // Only when it changes: the label's rule reads it.
-  const stacked = p < 1;
-  if (stacked !== ('stacked' in desk.dataset)) {
-    if (stacked) desk.dataset.stacked = '';
-    else delete desk.dataset.stacked;
-  }
 }
 
 export function useAssemble(
@@ -69,8 +66,10 @@ export function useAssemble(
   deskRef: RefObject<HTMLElement | null>,
   winsRef: RefObject<(HTMLElement | null)[]>,
   active: boolean,
-) {
+): () => void {
+  const activeRef = useRef(active);
   useLayoutEffect(() => {
+    activeRef.current = active;
     const desk = deskRef.current;
     const wins = winsRef.current;
     if (!desk) return;
@@ -111,4 +110,12 @@ export function useAssemble(
       write(desk, wins, 1);
     };
   }, [trackRef, deskRef, winsRef, active]);
+
+  return useCallback(() => {
+    const track = trackRef.current;
+    if (!activeRef.current || !track || progress(track) >= 1) return;
+    const vh = window.innerHeight;
+    const top = track.getBoundingClientRect().top + window.scrollY + (SPAN - START) * vh + 1;
+    window.scrollTo({ top, behavior: 'instant' });
+  }, [trackRef]);
 }

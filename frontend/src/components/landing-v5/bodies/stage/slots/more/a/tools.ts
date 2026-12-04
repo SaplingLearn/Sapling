@@ -1,5 +1,5 @@
 /**
- * The index's tools, in the order the list reads them: a name and one line
+ * The index's tools, in the order its rows read: a name and one line
  * each, every line a fact the app supports. What each pane shows lives in
  * ToolPane; the order follows the stage's week (the guide written after
  * Saturday's quiz first, then the cards on the same concept, the calendar
@@ -37,21 +37,21 @@ export const TOOLS: readonly Tool[] = [
   { key: 'library', name: 'Library', line: 'Every file you upload, summarized.' },
 ];
 
-/** The index's next tool from `at` by `by` (wrapping), for the arrow keys. */
-export const stepTool = (at: number, by: number) => (at + by + TOOLS.length) % TOOLS.length;
-
-/** A tool from a keyboard key on the (horizontal) tab row, or null for any
- *  other key: the up and down arrows stay the page's. */
-export function toolForKey(key: string, at: number): number | null {
+/** The header focus moves to from header `at` on a key (the accordion
+ *  pattern's optional keys: Up / Down step, wrapping; Home / End), or null
+ *  for any other key. Focus only: Enter and Space open (the header is a
+ *  button), so an arrow never opens a pane the visitor did not ask for. */
+export function headerForKey(key: string, at: number): number | null {
+  const n = TOOLS.length;
   switch (key) {
-    case 'ArrowRight':
-      return stepTool(at, 1);
-    case 'ArrowLeft':
-      return stepTool(at, -1);
+    case 'ArrowDown':
+      return (at + 1) % n;
+    case 'ArrowUp':
+      return (at - 1 + n) % n;
     case 'Home':
       return 0;
     case 'End':
-      return TOOLS.length - 1;
+      return n - 1;
     default:
       return null;
   }

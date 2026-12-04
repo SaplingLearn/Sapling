@@ -1,147 +1,130 @@
 'use client';
 
 /**
- * What each desk window shows (screens variant b): one telling part of one
- * page, the app's own component on the sample semester's fixtures (lib/
- * landing/slots/screens-b), laid out at the page's own size. The window's
- * edge crops it; nothing is scaled. One chunk for all six, fetched the first
- * time the desk (or the phone's pile) comes within a screen.
+ * What each desk window shows (screens variant b): the top of one app page,
+ * the app's own components on the sample semester's fixtures, at the page's
+ * own size. The window's edge crops it; nothing is scaled. One chunk for all
+ * six, fetched the first time the desk (or the phone's pile) comes within a
+ * screen.
  *
- *   calendar    October's Month view from the exam's week: Exam 2 on the
- *               Tuesday after the stage's Saturday, in MA 242's colour
- *   guide       the study guides home's card for that exam: its space bar
- *   readiness   the Study hub's "Ready for Exam 2" figure
- *   flashcards  the review screen, from its gallery screenshot (the review
- *               component takes the page's Space and arrow keys, so it is
- *               shown as the picture of itself the gallery already holds)
- *   grades      the course page's grade projector
- *   library     the Library's list inside MA 242
+ *   study      the Study hub: header, MA 242's exam row, "Ready for Exam 2"
+ *              (StudyCrop)
+ *   calendar   the calendar page (calendar/v2/CalendarV2), as it opens:
+ *              its header and the Agenda, Exam 2 first, in 3 days
+ *   grades     MA 242's page in the gradebook: the masthead and the bar that
+ *              splits the grade by the syllabus's weights
+ *   library    MA 242's folder in the Library's grid (LibraryCrop)
+ *   cards      the flashcard review, third card of the Eigenvalues deck
+ *   guide      the study guides home's grid: the Exam 2 guide and the Quiz 4 one
  *
  * Every handler is a no-op: the windows are pictures (inert, hidden from
- * assistive technology; the window carries the name and the sentence).
+ * assistive technology; the window carries the name and the sentence). On a
+ * phone the components draw their own phone layouts.
  */
-import { MonthView } from '@/components/calendar/v2/CalendarViews';
-import { GradeProjector } from '@/components/Gradebook/GradeProjector';
-import { DocRow, ListHeader } from '@/components/library/LibraryList';
-import { listColumns, rowView } from '@/components/library/rowModel';
-import { ReadinessBand } from '@/components/study/ReadinessBand';
+import { CalendarV2 } from '@/components/calendar/v2/CalendarV2';
+import { Review, type ReviewStore } from '@/components/flashcards/review/Review';
+import { GradeCompositionBar, Masthead } from '@/components/screens/Gradebook/Course';
 import { GuideCard } from '@/components/studyGuide/home/GuideCard';
+import gridStyles from '@/components/studyGuide/home/home.module.css';
+import { cn } from '@/lib/cn';
+import { paletteFor } from '@/lib/data';
 import { STAGE_GUIDE_READ_ON, stageGuide } from '@/lib/landing/bodies/stage/guide';
-import { DESK_CELLS } from '@/lib/landing/slots/screens-b/calendar';
-import { DESK_ASSIGNMENTS, DESK_CATEGORIES } from '@/lib/landing/slots/screens-b/grades';
-import { DESK_DOCS, DESK_LIBRARY_COURSES } from '@/lib/landing/slots/screens-b/library';
-import { deskReadiness } from '@/lib/landing/slots/screens-b/readiness';
+import { DESK_ASSIGNMENTS, DESK_COURSES, DESK_NOW } from '@/lib/landing/slots/screens-b/calendar';
+import { TOUR_GRADES } from '@/lib/landing/slots/more-b/grades';
+import { CROP_GUIDE } from '@/lib/landing/slots/more-c/guide';
+import { DECK, DECK_ACCENT, DECK_AT, DECK_RATINGS } from '@/lib/landing/slots/more-c/study';
 import { THREAD_COURSE_COLOR } from '@/lib/landing/thread';
 import type { WindowId } from './layout';
+import { LibraryCrop } from './LibraryCrop';
+import { StudyCrop } from './StudyCrop';
 
 const still = () => {};
 
+/** Phone only: the calendar header's view switch and course filter wrap onto
+ *  lines of their own above the title; the picture leaves them out. */
+const PHONE_HEADER = 'max-sm:[&_[data-testid="calendar-view"]]:hidden max-sm:[&_[data-testid="calendar-courses"]]:hidden';
+
 function CalendarCrop() {
   return (
-    <div className="w-[960px] p-5 max-sm:p-4">
-      <MonthView cells={DESK_CELLS} onOpen={still} onMore={still} />
+    <div className={cn('w-[880px] bg-bg max-sm:w-full', PHONE_HEADER)}>
+      <CalendarV2
+        assignments={DESK_ASSIGNMENTS}
+        courses={DESK_COURSES}
+        now={DESK_NOW}
+        googleConnected={false}
+        importingGoogle={false}
+        disconnectArmed={false}
+        onImportSyllabus={still}
+        onConnectGoogle={still}
+        onSyncGoogle={still}
+        onViewGoogleEvents={still}
+        onDisconnectGoogle={still}
+        onExportCsv={still}
+        onReload={still}
+      />
     </div>
-  );
-}
-
-function GuideCrop({ store }: { store: number }) {
-  return (
-    <ul className="m-0 flex list-none p-4">
-      <GuideCard guide={stageGuide(store)} now={STAGE_GUIDE_READ_ON} color={THREAD_COURSE_COLOR} />
-    </ul>
-  );
-}
-
-function ReadinessCrop({ store }: { store: number }) {
-  const band = deskReadiness(store);
-  return (
-    <div className="flex w-[360px] p-5 lg:pl-12">
-      <ReadinessBand {...band} note={null} selectedId={null} level={null} onSelect={still} onLevel={still} />
-    </div>
-  );
-}
-
-/** The gallery's review screenshot, at 1:1: its progress row and the card's
- *  question (the screenshot is the page at 1440 x 900). On a short window the
- *  crop starts lower, so the question still shows under the card's top. */
-function FlashcardsCrop() {
-  return (
-    <img
-      src="/gallery/shot-study.png"
-      alt=""
-      width={1440}
-      height={900}
-      loading="lazy"
-      decoding="async"
-      draggable={false}
-      className="absolute left-[-405px] top-[-186px] h-[900px] w-[1440px] max-w-none select-none [@media(max-height:780px)]:top-[-300px]"
-    />
   );
 }
 
 function GradesCrop() {
+  const data = TOUR_GRADES;
   return (
-    <div className="w-[520px] px-6 pb-5 pt-6 max-lg:w-full max-lg:px-4">
-      <GradeProjector categories={DESK_CATEGORIES} assignments={DESK_ASSIGNMENTS} currentPercent={null} letterScale={null} />
+    <div className="w-[760px] bg-bg px-8 pt-6 max-sm:w-full max-sm:px-4 max-sm:pt-4">
+      <Masthead data={data} />
+      <GradeCompositionBar
+        categories={data.categories}
+        assignments={data.assignments}
+        letterScale={data.letter_scale}
+        currentPercent={data.percent}
+        onEditWeights={still}
+        onSegmentClick={still}
+      />
     </div>
   );
 }
 
-const COLUMNS = listColumns({ isTrash: false, showCourse: false });
+const KEEPS_NOTHING: ReviewStore = { rate: async () => undefined, remove: async () => undefined };
+const AT = { idx: DECK_AT, ratings: DECK_RATINGS, round: null, done: false };
+/** The review's Delete card is never drawn (it would drop a card from a
+ *  sample deck); on a touch screen its key hints are not either. */
+const NO_DELETE = '[&_button[title^="Delete"]]:hidden [@media(pointer:coarse)]:[&_div:has(>button[title^="Delete"])>span]:hidden';
 
-function LibraryCrop() {
+function CardsCrop() {
   return (
-    <div role="table" className="w-[680px] px-3 pt-1">
-      <ListHeader columns={COLUMNS} showCourse={false} allChecked={false} onToggleAll={still} />
-      {DESK_DOCS.map((doc, index) => {
-        // The Library's own row values; no entrance (the desk is the motion).
-        const view = { ...rowView({ doc, index, q: '', courses: DESK_LIBRARY_COURSES, leaving: false, showCourse: false }), anim: 'none' };
-        return (
-          <DocRow
-            key={doc.id}
-            view={view}
-            doc={doc}
-            columns={COLUMNS}
-            showCourse={false}
-            isTrash={false}
-            selected={false}
-            checked={false}
-            dimmed={false}
-            menuOpen={false}
-            editing={false}
-            draft=""
-            onDraft={still}
-            onCommit={still}
-            onCancel={still}
-            onSelect={still}
-            onOpen={still}
-            onCheck={still}
-            onMenu={still}
-            onRestore={still}
-            onDragStart={still}
-            onDragEnd={still}
-          />
-        );
-      })}
+    <div className={cn('-mt-12 w-[600px] bg-bg px-7 max-sm:mt-0 max-sm:w-full max-sm:px-4 max-sm:pt-4', NO_DELETE)}>
+      <Review deck={DECK} accent={DECK_ACCENT} fromHome={false} onRated={still} onDeleted={still} onAllSets={still} initial={AT} store={KEEPS_NOTHING} keys={false} />
     </div>
   );
 }
 
-/** One window's content. `store` is the thread concept's mastery (the
+const QUIZ_COLOR = paletteFor(CROP_GUIDE.course_id);
+
+function GuideCrop({ store }: { store: number }) {
+  return (
+    <div className="w-[760px] bg-bg max-sm:w-full">
+      <ul className={cn(gridStyles.grid, 'grid-cols-2! px-6 pt-5 max-sm:grid-cols-1! max-sm:px-4 max-sm:pt-4')}>
+        <GuideCard guide={stageGuide(store)} now={STAGE_GUIDE_READ_ON} color={THREAD_COURSE_COLOR} />
+        <GuideCard guide={CROP_GUIDE} now={STAGE_GUIDE_READ_ON} color={QUIZ_COLOR} />
+      </ul>
+    </div>
+  );
+}
+
+/** One window's page. `store` is the thread concept's mastery (the study
  *  guide and the readiness figure follow the visitor's own quiz). */
 export function Crop({ id, store }: { id: WindowId; store: number }) {
   switch (id) {
+    case 'study':
+      return <StudyCrop store={store} />;
     case 'calendar':
       return <CalendarCrop />;
-    case 'guide':
-      return <GuideCrop store={store} />;
-    case 'readiness':
-      return <ReadinessCrop store={store} />;
-    case 'flashcards':
-      return <FlashcardsCrop />;
     case 'grades':
       return <GradesCrop />;
-    default:
+    case 'library':
       return <LibraryCrop />;
+    case 'cards':
+      return <CardsCrop />;
+    default:
+      return <GuideCrop store={store} />;
   }
 }

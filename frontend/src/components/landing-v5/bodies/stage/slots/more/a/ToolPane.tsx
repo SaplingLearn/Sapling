@@ -7,11 +7,11 @@
  * pointed at or focused: `preloadTool`), so a visitor who never opens Grades
  * never downloads the gradebook.
  *
- * `wide`: the frame is the pane's fixed box (the index reserves it; nothing
- * shifts). `phone`: the frame takes the component's own height, at the
- * phone's own layout, with a floor so it does not jump when the chunk
- * arrives. `eager`: a pane the visitor picked mounts at once (it is in
- * view), so it can say it is ready before it is shown.
+ * The frame takes the component's own height (an open row is as tall as
+ * its pane), with a floor while the chunk is on its way. `phone`: the
+ * component's phone layout. `eager`: a pane the visitor picked mounts at
+ * once (its row is hidden until it is drawn, so it could not be "near"),
+ * so it can say it is ready before it is shown.
  *
  * Roles: a pane whose controls work here is operable (the flashcards, the
  * grade predictor); one whose controls would edit a student's own account
@@ -69,16 +69,16 @@ export const preloadTool = (key: ToolKey) => {
 interface Meta {
   name: string;
   role: 'operable' | 'illustrative';
-  /** The frame's floor on a phone, before the component is in. */
-  phoneFloor: string;
+  /** The frame's floor before the component is in (phone, then wide). */
+  floor: string;
 }
 
 const META: Record<ToolKey, Meta> = {
-  guide: { name: 'Study guide', role: 'illustrative', phoneFloor: 'min-h-[560px]' },
-  cards: { name: 'Flashcards', role: 'operable', phoneFloor: 'min-h-[520px]' },
-  calendar: { name: 'Calendar', role: 'illustrative', phoneFloor: 'min-h-[420px]' },
-  grades: { name: 'Grades', role: 'operable', phoneFloor: 'min-h-[520px]' },
-  library: { name: 'Library', role: 'illustrative', phoneFloor: 'min-h-[560px]' },
+  guide: { name: 'Study guide', role: 'illustrative', floor: 'min-h-[560px] md:min-h-[460px]' },
+  cards: { name: 'Flashcards', role: 'operable', floor: 'min-h-[520px] md:min-h-[480px]' },
+  calendar: { name: 'Calendar', role: 'illustrative', floor: 'min-h-[420px] md:min-h-[520px]' },
+  grades: { name: 'Grades', role: 'operable', floor: 'min-h-[520px] md:min-h-[400px]' },
+  library: { name: 'Library', role: 'illustrative', floor: 'min-h-[560px] md:min-h-[480px]' },
 };
 
 /** The guide's sentence, with Eigenvalues where Grow left it. Its space is
@@ -94,10 +94,6 @@ const SUMMARIES: Record<Exclude<ToolKey, 'guide'>, string> = {
   library: LIBRARY_SUMMARY,
 };
 
-/** The index draws the one surface all panes share (PaneStack), so the
- *  frame itself is see-through: a swap fades the contents, never the frame. */
-const SEE_THROUGH = 'rounded-none border-0 bg-transparent shadow-none';
-
 export function ToolPane({ tool, phone = false, keys = false, onReady, eager = false }: { tool: ToolKey; eager?: boolean } & PaneProps) {
   const store = useThreadMastery();
   const meta = META[tool];
@@ -108,10 +104,9 @@ export function ToolPane({ tool, phone = false, keys = false, onReady, eager = f
       summary={tool === 'guide' ? guideSummary(store) : SUMMARIES[tool]}
       role={meta.role}
       touch={meta.role === 'operable' ? 'interactive' : 'scroll-through'}
-      size={phone ? 'grow' : 'fixed'}
-      reserve={phone ? meta.phoneFloor : 'h-full'}
+      size="grow"
+      reserve={meta.floor}
       eager={eager}
-      className={SEE_THROUGH}
       testid={`landing-more-a-${tool}`}
     >
       {() => <Pane phone={phone} keys={keys} onReady={onReady} />}

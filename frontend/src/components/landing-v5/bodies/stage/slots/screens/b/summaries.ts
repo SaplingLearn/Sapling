@@ -1,36 +1,34 @@
 /**
- * Each desk window's one sentence for a reader who cannot see it (screens
- * variant b), from the same fixtures the window draws, so the two never
- * disagree. The readiness sentence follows the thread store, as its window
- * does.
+ * Each desk sheet's one sentence for a reader who cannot see it (screens
+ * variant b), from the same fixtures the sheet draws, so the two never
+ * disagree. The Study sentence follows the thread store, as its sheet does.
  */
-import { projectGrade } from '@/components/Gradebook/GradeProjector';
-import { DESK_ASSIGNMENTS, DESK_CATEGORIES } from '@/lib/landing/slots/screens-b/grades';
+import { TOUR_GRADES } from '@/lib/landing/slots/more-b/grades';
+import { DECK, DECK_AT } from '@/lib/landing/slots/more-c/study';
 import { deskReadiness } from '@/lib/landing/slots/screens-b/readiness';
 import type { WindowId } from './layout';
 
-const projection = projectGrade(DESK_CATEGORIES, DESK_ASSIGNMENTS);
-const now = projection ? `${projection.current.toFixed(1)}%` : 'no grade yet';
+const grade = TOUR_GRADES.percent === null ? 'no grade yet' : `${TOUR_GRADES.letter}, ${TOUR_GRADES.percent.toFixed(1)}%`;
 
-function readinessLine(store: number): string {
+function studyLine(store: number): string {
   const { ready, concepts } = deskReadiness(store);
   const trend = ready.trend === 0 ? 'no change this week' : `${ready.trend > 0 ? 'up' : 'down'} ${Math.abs(ready.trend)} points this week`;
-  return `The Study hub: ${ready.pct}% ready for MA 242’s Exam 2, ${trend}, over its ${concepts.length} concepts.`;
+  return `The Study page for MA 242 with Exam 2 selected: ${ready.pct}% ready for it, ${trend}, over its ${concepts.length} concepts.`;
 }
 
 export function windowSummary(id: WindowId, store: number): string {
   switch (id) {
+    case 'study':
+      return studyLine(store);
     case 'calendar':
-      return 'The calendar’s month view around MA 242’s Exam 2 on Tuesday, October 20, with the problem sets, labs and quizzes of three courses on either side.';
+      return 'The calendar page on its Agenda: MA 242’s Exam 2 on Tuesday, October 20, in 3 days, then the problem sets and quizzes of three courses.';
+    case 'library':
+      return 'MA 242’s files in the Library: lecture slides, notes, readings, a problem set and the syllabus, each shown with its summary.';
+    case 'cards':
+      return `A flashcard review on Eigenvalues: card ${DECK_AT + 1} of ${DECK.length}, “${DECK[DECK_AT].front}”, before it is turned over.`;
     case 'guide':
-      return 'A study guide card for MA 242’s Exam 2: its space bar gives Eigenvalues the most room.';
-    case 'readiness':
-      return readinessLine(store);
-    case 'flashcards':
-      return 'A screenshot of a flashcard review: card 1 of 6, “What is an eigenvalue?”, before it is turned over.';
-    case 'grades':
-      return `MA 242’s grade projector: ${now} now, with what the remaining work must average for the next letter.`;
+      return 'The study guides page: a guide for MA 242’s Exam 2 and one for STAT 101’s Quiz 4, each showing where it spends its space.';
     default:
-      return 'MA 242 in the Library: two lectures, a problem set and the syllabus, each with a one-line summary.';
+      return `MA 242 in Grades: ${grade} so far, the grade split by the syllabus’s weights.`;
   }
 }

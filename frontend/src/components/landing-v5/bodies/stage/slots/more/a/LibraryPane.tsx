@@ -24,7 +24,7 @@ const NO_DEAD_ENDS = '[&_[data-testid^="library-doc"]>span]:hidden [&_button[ari
 export function LibraryPane({ phone = false }: { phone?: boolean }) {
   const shown = phone ? LIBRARY_VIEWS.slice(0, 2) : LIBRARY_VIEWS;
   return (
-    <div className={cn('grid grid-cols-[repeat(auto-fill,_minmax(220px,_1fr))] gap-6', NO_DEAD_ENDS, phone ? 'p-4' : 'h-full content-center px-10 py-8')}>
+    <div className={cn('grid grid-cols-[repeat(auto-fill,_minmax(220px,_1fr))] gap-6', NO_DEAD_ENDS, phone ? 'p-4' : 'px-10 py-8')}>
       {shown.map(({ doc, view }) => (
         <DocCard
           key={doc.id}

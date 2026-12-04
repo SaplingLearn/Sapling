@@ -10,8 +10,14 @@
  * the phone shows the Agenda, the calendar's default view, with what is
  * still ahead.
  *
- * Titles are as short as a course's own syllabus writes them (PS 6, HW 6,
- * Lab 4), so the month view's pills, as narrow as the app draws them in a
+ * The dates the page shares (lib/landing/slots/more-c/calendar) are here as
+ * they are there: MA 242's PS 6 on Wednesday 14, CS 112's Lab 4 on Friday
+ * 16, Exam 2 on Tuesday 20, CS 112's PS 7 on Wednesday 21, STAT 101's Quiz 4
+ * on Friday 23 and MA 242's PS 8 on Wednesday 28; the rest of October is
+ * added around them, and MA 242's Quiz 3 is the one its gradebook has.
+ *
+ * Titles are as short as a course's own syllabus writes them (PS 6, Lab 4),
+ * one name per kind of work in each course, so the month view's pills, as narrow as the app draws them in a
  * pane this size, show them whole rather than "Proble…".
  */
 import {
@@ -34,7 +40,7 @@ const date = (id: string, course_id: string, title: string, due_date: string, as
 });
 
 const ASSIGNMENTS = [
-  date('cs-ps5', CS112, 'HW 5', '2026-10-02'),
+  date('cs-ps6', CS112, 'PS 6', '2026-10-02'),
   date('st-ps3', STAT101, 'PS 3', '2026-10-06'),
   date('ma-ps5', MA242.course_id, 'PS 5', '2026-10-07'),
   date('ma-quiz3', MA242.course_id, 'Quiz 3', '2026-10-08', 'quiz'),
@@ -42,9 +48,9 @@ const ASSIGNMENTS = [
   date('ma-ps6', MA242.course_id, 'PS 6', '2026-10-14'),
   date('cs-lab4', CS112, 'Lab 4', '2026-10-16'),
   date('ma-exam2', MA242.course_id, 'Exam 2', EXAM_2_ISO, 'exam'),
-  date('st-quiz4', STAT101, 'Quiz 4', '2026-10-22', 'quiz'),
-  date('cs-ps6', CS112, 'HW 6', '2026-10-23'),
-  date('ma-ps7', MA242.course_id, 'PS 7', '2026-10-28'),
+  date('cs-ps7', CS112, 'PS 7', '2026-10-21'),
+  date('st-quiz4', STAT101, 'Quiz 4', '2026-10-23', 'quiz'),
+  date('ma-ps8', MA242.course_id, 'PS 8', '2026-10-28'),
   date('cs-lab5', CS112, 'Lab 5', '2026-10-30'),
   date('st-quiz5', STAT101, 'Quiz 5', '2026-11-05', 'quiz'),
 ];

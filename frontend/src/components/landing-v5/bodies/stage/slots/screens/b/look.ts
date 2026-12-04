@@ -2,24 +2,20 @@
  * The desk's surfaces and the frame's layout classes (screens variant b),
  * as literal class strings for the Tailwind scanner. Tokens only.
  *
- * A window is the app's own card: solid paper, a hairline, the card radius,
- * the small shadow. Lifted, it rises 6 px with the medium shadow and its
- * label shows: a dark moss tab straddling its top edge, in the app's sans.
- * Motion is the tokens' (--dur, --ease-out), translate and opacity only
- * (the shadow and the border change at once); under reduced motion a lift
- * does not travel and nothing fades.
+ * A sheet is the app's own card: solid paper, a hairline, the card radius,
+ * the small shadow (the front one the medium). Lifted, it rises 6 px with
+ * the large shadow. Motion is the tokens' (--dur, --ease-out), translate
+ * only (the shadow changes at once); under reduced motion a lift does not
+ * travel.
  */
 
 export const SHEET =
-  'relative h-full cursor-default rounded-lg border border-border bg-bg shadow-sm outline-none [transition:translate_var(--dur)_var(--ease-out)] focus-visible:[outline-style:solid] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-brand-forest motion-reduce:transition-none';
-export const SHEET_LIFTED = 'border-border-strong shadow-md motion-safe:-translate-y-1.5';
-/** The front window at rest: the medium shadow, no travel. */
+  'relative flex h-full cursor-default flex-col overflow-hidden rounded-lg border border-border bg-bg shadow-sm outline-none [transition:translate_var(--dur)_var(--ease-out)] focus-visible:[outline-style:solid] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-brand-forest motion-reduce:transition-none';
+export const SHEET_LIFTED = 'shadow-lg motion-safe:-translate-y-1.5';
+/** The front sheet at rest: the medium shadow, no travel. */
 export const SHEET_FRONT = 'shadow-md';
-
-export const LABEL_TAB =
-  'pointer-events-none absolute left-4 top-[-15px] z-10 whitespace-nowrap rounded-full bg-moss-900 px-3 py-1 font-sans text-base font-semibold leading-5 text-moss-25 [transition:opacity_var(--dur)_var(--ease-out),translate_var(--dur)_var(--ease-out)] group-data-stacked/desk:opacity-0 motion-reduce:transition-none';
-export const LABEL_ON = 'translate-y-0 opacity-100';
-export const LABEL_OFF = 'translate-y-1 opacity-0';
+/** The page under the strip: cropped by the sheet's edge, never scaled. */
+export const SHEET_BODY = 'relative min-h-0 flex-1 overflow-hidden';
 
 /** Where the desk pins: the stage's own rule (stage/usePinnedLoop
  *  PIN_QUERY), with motion allowed, as literal variants. */
@@ -41,12 +37,11 @@ export const DESK_BOX =
 export const PILE_TOPS = ['top-[76px]', 'top-[120px]', 'top-[164px]', 'top-[208px]', 'top-[252px]', 'top-[296px]'] as const;
 /** Each card's page area on the phone: as tall as its telling part needs. */
 export const PILE_HEIGHT = {
-  calendar: 'h-[244px]',
-  guide: 'h-[372px]',
-  readiness: 'h-[236px]',
-  flashcards: 'h-[290px]',
-  grades: 'h-[268px]',
-  library: 'h-[290px]',
+  calendar: 'h-[300px]',
+  study: 'h-[300px]',
+  cards: 'h-[300px]',
+  guide: 'h-[300px]',
+  grades: 'h-[300px]',
+  library: 'h-[300px]',
 } as const;
 export const PILE_CARD = 'overflow-hidden rounded-xl border border-border bg-bg shadow-sm outline-none focus-visible:[outline-style:solid] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-forest';
-export const PILE_HEAD = 'm-0 flex h-11 items-center border-b border-border bg-bg-panel px-4 font-sans text-base font-semibold text-text';

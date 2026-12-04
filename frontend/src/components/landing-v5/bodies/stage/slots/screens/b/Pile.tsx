@@ -7,14 +7,17 @@
  * size, cropped by the card. Each card sticks one header lower than the one
  * before (plain CSS sticky: the reader's own scroll, nothing animated), so
  * the next card slides over it and the pile keeps every label in view; the
- * pile leaves with the end of the list.
+ * pile leaves with the end of the list. Each page draws its own phone
+ * layout (the components read the window's width), so a card is the page as
+ * a phone shows it, cropped by the card, never the desk's crop shrunk.
  */
 import dynamic from 'next/dynamic';
 import { useId, useRef } from 'react';
 import { useStage } from '@/components/landing-v5/kit';
 import { cn } from '@/lib/cn';
 import { PILE_ORDER, windowById, type WindowId } from './layout';
-import { PILE_CARD, PILE_HEAD, PILE_HEIGHT, PILE_TOPS } from './look';
+import { PILE_CARD, PILE_HEIGHT, PILE_TOPS } from './look';
+import { SheetHead } from './SheetHead';
 import { windowSummary } from './summaries';
 
 const Crop = dynamic(() => import('./crops').then((m) => m.Crop), { ssr: false, loading: () => null });
@@ -28,9 +31,7 @@ function Card({ id, index, store, mounted }: { id: WindowId; index: number; stor
         <span id={summaryId} hidden>
           {windowSummary(id, store)}
         </span>
-        <p aria-hidden className={PILE_HEAD}>
-          {win.label}
-        </p>
+        <SheetHead win={win} size="pile" />
         <div inert aria-hidden className={cn('relative overflow-hidden', PILE_HEIGHT[id])}>
           {mounted && <Crop id={id} store={store} />}
         </div>

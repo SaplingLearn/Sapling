@@ -14,11 +14,14 @@
  * and moving a score up raises the grade. Reset All returns to them.
  * Nothing is saved.
  *
- * What would lead nowhere here is not drawn (scoped classes, the app's
- * components untouched): the bar's Edit Weights link, the predictor's
- * open / close row (it stays open), its "Hypothetical Scores" label and its
- * "Nothing is saved until you enter grades above" note (there is nothing
- * above to enter grades in). The bar itself is a read-out: its category
+ * What would lead nowhere or mislead here is not drawn (scoped classes, the
+ * app's components untouched): the bar's Edit Weights link, the predictor's
+ * open / close row (it stays open), its "Hypothetical Scores" label and the
+ * rule under it, its "Nothing is saved until you enter grades above" note
+ * (there is nothing above to enter grades in), and the head's next-letter
+ * note: the course screen works it out as if predicted scores were already
+ * earned, so with both exams set it calls the next letter "out of reach"
+ * while the sliders can still reach it (the app's to fix, not this page's). The bar itself is a read-out: its category
  * labels jump to parts of the course screen this pane does not have, so it
  * is inert, and only the predictor can be used.
  */
@@ -40,18 +43,18 @@ const NO_DEAD_ENDS = cn(
   '[&>div:last-child>button:first-child]:hidden',
   '[&>div:last-child_span.mono.text-sm]:invisible',
   '[&>div:last-child_p]:hidden',
+  '[&_span.text-ellipsis.ml-1]:hidden',
+  '[&>div:last-child>div:last-child>div:first-child]:mb-1 [&>div:last-child>div:last-child>div:first-child]:border-0 [&>div:last-child>div:last-child>div:first-child]:pb-0',
 );
 
 /** Phone: a predictor row is name, slider and score on one line, and at a
  *  phone's width the name gets a word's room, so the name and its date take
- *  their own line; the composition's head keeps the grade and its letter and
- *  leaves out the next-letter note after it (cut to "· B+ out of…" at this
- *  width); and the bar's category names, cut to "Proble…", are left out too
- *  (the legend and the bar still read). */
+ *  their own line; the composition's head wraps if it must; and the bar's
+ *  category names, cut to "Proble…", are left out (the legend and the bar
+ *  still read). */
 const PHONE = cn(
   '[&_div:has(>div>input[type="range"])]:grid-cols-[minmax(0,_1fr)_auto] [&_div:has(>div>input[type="range"])>div:first-child]:col-span-full',
   '[&_div:has(>.chip)]:flex-wrap [&_div:has(>.chip)]:gap-y-2',
-  '[&_span.text-ellipsis.ml-1]:hidden',
   '[&_section_div:has(>button[title])]:hidden',
 );
 
@@ -72,34 +75,32 @@ export function GradesPane({ phone = false }: { phone?: boolean }) {
   const onChange = useCallback((id: string, score: HypotheticalScore) => setHyp((prev) => new Map(prev).set(id, score)), []);
 
   return (
-    <div className="h-full overflow-y-auto overscroll-contain">
-      <div className={cn(NO_DEAD_ENDS, phone ? cn('px-4 pb-2 pt-5', PHONE) : 'flex min-h-full flex-col justify-center px-10 py-8')}>
-        <div inert>
-          <GradeCompositionBar
-            categories={GRADE_CATEGORIES}
-            assignments={assignments}
-            letterScale={null}
-            currentPercent={predicted}
-            onEditWeights={still}
-            onSegmentClick={still}
-            isPredicted
-          />
-        </div>
-        <GradePredictorPanel
-          open
-          onToggle={still}
-          ungradedAssignments={UNGRADED}
+    <div className={cn(NO_DEAD_ENDS, phone ? cn('px-4 pb-2 pt-5', PHONE) : 'px-10 pb-4 pt-8')}>
+      <div inert>
+        <GradeCompositionBar
           categories={GRADE_CATEGORIES}
-          hypotheticals={hyp}
-          onHypotheticalChange={onChange}
-          onReset={() => setHyp(new Map(STARTING_SCORES))}
-          predictedPercent={predicted}
-          predictedLetter={null}
-          isCurved={false}
-          predictorCurveEnabled={false}
-          onTogglePredictorCurve={still}
+          assignments={assignments}
+          letterScale={null}
+          currentPercent={predicted}
+          onEditWeights={still}
+          onSegmentClick={still}
+          isPredicted
         />
       </div>
+      <GradePredictorPanel
+        open
+        onToggle={still}
+        ungradedAssignments={UNGRADED}
+        categories={GRADE_CATEGORIES}
+        hypotheticals={hyp}
+        onHypotheticalChange={onChange}
+        onReset={() => setHyp(new Map(STARTING_SCORES))}
+        predictedPercent={predicted}
+        predictedLetter={null}
+        isCurved={false}
+        predictorCurveEnabled={false}
+        onTogglePredictorCurve={still}
+      />
     </div>
   );
 }

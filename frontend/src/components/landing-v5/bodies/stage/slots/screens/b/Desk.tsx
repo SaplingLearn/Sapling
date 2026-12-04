@@ -1,22 +1,26 @@
 'use client';
 
 /**
- * The desk (screens variant b, from 1024 px): six windows lying where
- * layout.ts puts them, each a crop of one page at the page's own size, the
- * calendar in front. The scroll deals them from a stack (useAssemble);
- * hovering or focusing one lifts it to the top with its label, and the
- * front window wears its label while nothing else is lifted.
+ * The desk (screens variant b, from 1024 px): six sheets lying where
+ * layout.ts puts them, each the top of one app page at the page's own size
+ * under a strip with the page's name, the calendar in front. The scroll
+ * deals them from a stack (useAssemble); hovering or focusing one lifts it
+ * to the top.
  *
- * Each window is one picture with a name and a sentence (role img, in the
+ * Each sheet is one picture with a name and a sentence (role img, in the
  * tab order so a keyboard can lift it too); what is inside is inert and
- * hidden. The crops mount the first time the desk comes within a screen.
+ * hidden. A keyboard reaching a sheet while the desk is still a stack
+ * finishes the deal first (`settle`), so focus never lands on a sheet that
+ * is still moving. The pages mount the first time the desk comes within a
+ * screen.
  */
 import dynamic from 'next/dynamic';
 import { useId, useRef, useState, type RefObject } from 'react';
 import { useStage } from '@/components/landing-v5/kit';
 import { cn } from '@/lib/cn';
 import { FRONT, WINDOWS, type DeskWindow, type WindowId } from './layout';
-import { LABEL_TAB, LABEL_OFF, LABEL_ON, SHEET, SHEET_FRONT, SHEET_LIFTED } from './look';
+import { SHEET, SHEET_BODY, SHEET_FRONT, SHEET_LIFTED } from './look';
+import { SheetHead } from './SheetHead';
 import { windowSummary } from './summaries';
 import { useAssemble } from './useAssemble';
 
@@ -29,13 +33,12 @@ interface WindowProps {
   store: number;
   mounted: boolean;
   lifted: boolean;
-  labelled: boolean;
   onHover: (id: WindowId | null) => void;
-  onFocusWin: (id: WindowId | null) => void;
+  onFocusWin: (id: WindowId | null, el: HTMLElement) => void;
   setRef: (el: HTMLLIElement | null) => void;
 }
 
-function Window({ win, store, mounted, lifted, labelled, onHover, onFocusWin, setRef }: WindowProps) {
+function Window({ win, store, mounted, lifted, onHover, onFocusWin, setRef }: WindowProps) {
   const summaryId = useId();
   return (
     <li
@@ -51,19 +54,17 @@ function Window({ win, store, mounted, lifted, labelled, onHover, onFocusWin, se
         aria-describedby={summaryId}
         onPointerEnter={() => onHover(win.id)}
         onPointerLeave={() => onHover(null)}
-        onFocus={() => onFocusWin(win.id)}
-        onBlur={() => onFocusWin(null)}
-        className={cn(SHEET, labelled && SHEET_FRONT, lifted && SHEET_LIFTED)}
+        onFocus={(e) => onFocusWin(win.id, e.currentTarget)}
+        onBlur={(e) => onFocusWin(null, e.currentTarget)}
+        className={cn(SHEET, win.id === FRONT && SHEET_FRONT, lifted && SHEET_LIFTED)}
       >
         <span id={summaryId} hidden>
           {windowSummary(win.id, store)}
         </span>
-        <div inert aria-hidden className="absolute inset-0 overflow-hidden rounded-[inherit]">
+        <SheetHead win={win} size="desk" />
+        <div inert aria-hidden className={SHEET_BODY}>
           {mounted && <Crop id={win.id} store={store} />}
         </div>
-        <span aria-hidden className={cn(LABEL_TAB, labelled ? LABEL_ON : LABEL_OFF)}>
-          {win.label}
-        </span>
       </div>
     </li>
   );
@@ -83,14 +84,18 @@ export function Desk({ trackRef, active, store, className }: DeskProps) {
   const deskRef = useRef<HTMLUListElement>(null);
   const winsRef = useRef<(HTMLElement | null)[]>([]);
   const { seen } = useStage(deskRef);
-  // The pointer's window wins over the focused one; either lifts.
+  // The pointer's sheet wins over the focused one; either lifts.
   const [hovered, setHovered] = useState<WindowId | null>(null);
   const [focused, setFocused] = useState<WindowId | null>(null);
   const lifted = hovered ?? focused;
-  useAssemble(trackRef, deskRef, winsRef, active);
+  const settle = useAssemble(trackRef, deskRef, winsRef, active);
+  const onFocusWin = (id: WindowId | null, el: HTMLElement) => {
+    if (id && el.matches(':focus-visible')) settle();
+    setFocused(id);
+  };
 
   return (
-    <ul ref={deskRef} data-deal={active ? 'on' : 'off'} aria-label="Six pages of the app" className={cn('group/desk relative m-0 list-none p-0', className)}>
+    <ul ref={deskRef} aria-label="Six pages of the app" className={cn('relative m-0 list-none p-0', className)}>
       {WINDOWS.map((win, i) => (
         <Window
           key={win.id}
@@ -98,9 +103,8 @@ export function Desk({ trackRef, active, store, className }: DeskProps) {
           store={store}
           mounted={seen}
           lifted={lifted === win.id}
-          labelled={lifted === win.id || (lifted === null && win.id === FRONT)}
           onHover={setHovered}
-          onFocusWin={setFocused}
+          onFocusWin={onFocusWin}
           setRef={(el) => {
             winsRef.current[i] = el;
           }}

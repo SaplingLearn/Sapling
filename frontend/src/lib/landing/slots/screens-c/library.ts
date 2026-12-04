@@ -7,24 +7,10 @@
  * title and the summary's first two sentences, its green line the first
  * concept found. The words are the sample semester's.
  */
-import type { EnrolledCourse } from '@/lib/api';
 import type { Document } from '@/lib/types';
 import { rowView, type RowView } from '@/components/library/rowModel';
-import { THREAD_COURSE_COLOR, THREAD_COURSE_CODE, THREAD_COURSE_ID } from '@/lib/landing/thread';
-
-const MA242: EnrolledCourse = {
-  enrollment_id: `${THREAD_COURSE_ID}-enrollment`,
-  course_id: THREAD_COURSE_ID,
-  course_code: THREAD_COURSE_CODE,
-  course_name: 'Linear Algebra',
-  school: '',
-  department: '',
-  color: THREAD_COURSE_COLOR,
-  nickname: null,
-  node_count: 0,
-  enrolled_at: '2027-01-19',
-  term: 'Spring 2027',
-};
+import { THREAD_COURSE_ID } from '@/lib/landing/thread';
+import { at, MA242 } from './semester';
 
 const doc = (
   id: string,
@@ -55,16 +41,16 @@ export const LIBRARY_DOCS: readonly Document[] = [
     'An eigenvector keeps its direction under A; its eigenvalue is the factor it is scaled by. The eigenvalues are the roots of det(A − λI) = 0.',
     ['Eigenvalues', 'Determinants'],
     18,
-    '2027-02-24T15:10:00Z',
+    at(7, 11, 10),
   ),
   doc(
     'sample-ma242-ps6',
     'Problem set 6.pdf',
     'assignment',
-    'Ten problems on determinants and eigenvalues. Due Wednesday, March 3.',
+    'Ten problems on determinants and eigenvalues. Due Wednesday, October 14.',
     ['Determinants'],
     4,
-    '2027-02-26T18:40:00Z',
+    at(8, 18, 40),
   ),
   doc(
     'sample-ma242-lecture13',
@@ -73,7 +59,7 @@ export const LIBRARY_DOCS: readonly Document[] = [
     'The determinant measures how A scales area and volume. It is zero exactly when A has no inverse.',
     ['Determinants'],
     24,
-    '2027-02-22T15:10:00Z',
+    at(5, 11, 10),
   ),
   doc(
     'sample-ma242-reading',
@@ -82,25 +68,25 @@ export const LIBRARY_DOCS: readonly Document[] = [
     'Why Ax = λx matters: powers of A, and the trace and determinant as the sum and product of the eigenvalues.',
     ['Eigenvalues'],
     14,
-    '2027-02-23T21:05:00Z',
+    at(6, 21, 5),
   ),
   doc(
     'sample-ma242-ps5',
     'Problem set 5.pdf',
     'assignment',
-    'Eight problems on vector spaces, bases and dimension. Graded: 16 of 20.',
+    'Eight problems on vector spaces, bases and dimension. Due Wednesday, October 7.',
     ['Vector spaces'],
     3,
-    '2027-02-19T18:40:00Z',
+    at(1, 18, 40),
   ),
   doc(
     'sample-ma242-syllabus',
     'MA 242 syllabus.pdf',
     'syllabus',
-    'Problem sets 25%, two midterms 40%, final 35%. Exam 2 is on Tuesday, March 9.',
+    'Weekly problem sets, two midterms and a final. Exam 2 is on Tuesday, October 20.',
     ['Vector spaces'],
     6,
-    '2027-01-19T14:00:00Z',
+    at(2, 14, 0, 9),
   ),
 ];
 

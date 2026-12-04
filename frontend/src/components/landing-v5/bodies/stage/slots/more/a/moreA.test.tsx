@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 /**
- * The index and its one live pane: a real tab list (one tab in the tab
- * order, the arrows and Home / End choose and move focus, wrapping), each
- * tab wired to its panel; the phone's disclosures; the flashcards pane
+ * The expanding index: five disclosure rows (a heading holding a button
+ * with aria-expanded / aria-controls, one row open at a time, the open one
+ * closing on a second press, the arrows and Home / End moving focus between
+ * headers only), a row opening once its pane is drawn; the flashcards pane
  * driving the app's own review without the account (a rating moves it on
  * and calls no API) and taking the page's keys only when asked; the grades
  * pane's predictor moving the bar; and the fixtures agreeing with the
@@ -30,81 +31,70 @@ import { GRADE_ASSIGNMENTS, GRADE_CATEGORIES, STARTING_SCORES } from '@/lib/land
 import { TODAY } from '@/lib/landing/slots/more-a/semester';
 import { CardsPane } from './CardsPane';
 import { GradesPane } from './GradesPane';
-import { ToolTabs } from './ToolTabs';
-import { TOOLS, toolForKey } from './tools';
+import { FIRST_OPEN, ToolIndex } from './ToolIndex';
+import { TOOLS, headerForKey } from './tools';
 import { HOLD_MS, useShownPane } from './useShownPane';
 
 afterEach(cleanup);
 
-const tabs = () => screen.getAllByRole('tab');
+const headers = () => TOOLS.map((t) => screen.getByTestId(`more-a-row-${t.key}`));
+const paneOf = (b: HTMLElement) => document.getElementById(b.getAttribute('aria-controls')!)!;
+const index = () => render(<ToastProvider><ToolIndex /></ToastProvider>);
 
-describe('the tool index', () => {
-  it('is one horizontal tab row, one tab in the tab order, each wired to its panel', () => {
-    render(<ToastProvider><ToolTabs /></ToastProvider>);
-    const list = screen.getByRole('tablist');
-    expect(list.getAttribute('aria-orientation')).toBe('horizontal');
-    expect(tabs().map((t) => t.textContent)).toEqual(TOOLS.map((t) => t.name));
-    expect(tabs().map((t) => t.tabIndex)).toEqual([0, -1, -1, -1, -1]);
-    for (const tab of tabs()) {
-      const panel = document.getElementById(tab.getAttribute('aria-controls')!)!;
-      expect(panel.getAttribute('role')).toBe('tabpanel');
-      expect(panel.getAttribute('aria-labelledby')).toBe(tab.id);
-    }
-    expect(tabs()[0].getAttribute('aria-selected')).toBe('true');
+describe('the expanding index', () => {
+  it('is five rows, each a heading holding a disclosure button wired to its pane', () => {
+    index();
+    expect(screen.getAllByRole('listitem')).toHaveLength(TOOLS.length);
+    headers().forEach((b, i) => {
+      expect(b.closest('h3')).toBeTruthy();
+      expect(b.textContent).toContain(TOOLS[i].name);
+      expect(document.getElementById(b.getAttribute('aria-describedby')!)?.textContent).toBe(TOOLS[i].line);
+      const pane = paneOf(b);
+      expect(pane.getAttribute('role')).toBe('region');
+      expect(pane.getAttribute('aria-labelledby')).toBe(b.id);
+    });
+    expect(headers().map((b) => b.getAttribute('aria-expanded'))).toEqual(TOOLS.map((_, i) => String(i === FIRST_OPEN)));
+    expect(paneOf(headers()[FIRST_OPEN]).hidden).toBe(false);
+    expect(paneOf(headers()[3]).hidden).toBe(true);
   });
 
-  it('shows only the chosen tool’s line, and describes the chosen tab with it', () => {
-    render(<ToastProvider><ToolTabs /></ToastProvider>);
-    const line = (i: number) => document.getElementById(tabs()[i].getAttribute('aria-describedby') ?? '');
-    expect(line(0)?.textContent).toBe(TOOLS[0].line);
-    expect(screen.queryByText(TOOLS[2].line)).toBeNull();
-    fireEvent.click(tabs()[2]);
-    expect(line(2)?.textContent).toBe(TOOLS[2].line);
-    expect(tabs()[0].getAttribute('aria-describedby')).toBeNull();
-    expect(screen.queryByText(TOOLS[0].line)).toBeNull();
+  it('opens one row at a time, once its pane is drawn, and closes the open row on a second press', async () => {
+    index();
+    fireEvent.click(headers()[3]);
+    expect(headers()[3].getAttribute('aria-expanded')).toBe('true');
+    expect(headers()[FIRST_OPEN].getAttribute('aria-expanded')).toBe('false');
+    await waitFor(() => expect(paneOf(headers()[3]).hidden).toBe(false), { timeout: HOLD_MS + 500 });
+    expect(paneOf(headers()[FIRST_OPEN]).hidden).toBe(true);
+    expect(within(paneOf(headers()[3])).getByRole('group', { name: 'Grades' })).toBeTruthy();
+    fireEvent.click(headers()[3]);
+    expect(headers().every((b) => b.getAttribute('aria-expanded') === 'false')).toBe(true);
+    expect(paneOf(headers()[3]).hidden).toBe(true);
+    expect(document.activeElement === headers()[3] || document.activeElement === document.body).toBe(true);
   });
 
-  it('chooses with Left / Right, Home and End, moving focus and wrapping; Up / Down stay the page’s', () => {
-    render(<ToastProvider><ToolTabs /></ToastProvider>);
-    act(() => tabs()[0].focus());
-    fireEvent.keyDown(tabs()[0], { key: 'ArrowRight' });
-    expect(tabs()[1].getAttribute('aria-selected')).toBe('true');
-    expect(document.activeElement).toBe(tabs()[1]);
-    expect(tabs().map((t) => t.tabIndex)).toEqual([-1, 0, -1, -1, -1]);
-    fireEvent.keyDown(tabs()[1], { key: 'ArrowDown' });
-    expect(tabs()[1].getAttribute('aria-selected')).toBe('true');
-    fireEvent.keyDown(tabs()[1], { key: 'End' });
-    expect(document.activeElement).toBe(tabs()[4]);
-    fireEvent.keyDown(tabs()[4], { key: 'ArrowRight' });
-    expect(document.activeElement).toBe(tabs()[0]);
-    fireEvent.keyDown(tabs()[0], { key: 'ArrowLeft' });
-    expect(tabs()[4].getAttribute('aria-selected')).toBe('true');
-    fireEvent.keyDown(tabs()[4], { key: 'Home' });
-    expect(tabs()[0].getAttribute('aria-selected')).toBe('true');
+  it('moves focus between headers with the arrows, Home and End, opening nothing', () => {
+    index();
+    act(() => headers()[0].focus());
+    fireEvent.keyDown(headers()[0], { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(headers()[1]);
+    expect(headers()[1].getAttribute('aria-expanded')).toBe('false');
+    fireEvent.keyDown(headers()[1], { key: 'End' });
+    expect(document.activeElement).toBe(headers()[4]);
+    fireEvent.keyDown(headers()[4], { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(headers()[0]);
+    fireEvent.keyDown(headers()[0], { key: 'ArrowUp' });
+    expect(document.activeElement).toBe(headers()[4]);
+    fireEvent.keyDown(headers()[4], { key: 'Home' });
+    expect(document.activeElement).toBe(headers()[0]);
+    expect(headers()[FIRST_OPEN].getAttribute('aria-expanded')).toBe('true');
   });
 
-  it('shows the chosen pane only, once it is drawn, in one frame surface; hidden panes are inert', async () => {
-    render(<ToastProvider><ToolTabs /></ToastProvider>);
-    const panelOf = (i: number) => document.getElementById(tabs()[i].getAttribute('aria-controls')!)!;
-    expect(screen.getAllByTestId('more-a-pane')).toHaveLength(1);
-    expect(panelOf(0).dataset.on).toBe('true');
-    expect(panelOf(3).dataset.on).toBe('false');
-    expect(panelOf(3).hasAttribute('inert')).toBe(true);
-    expect(within(panelOf(3)).queryByRole('group')).toBeNull();
-    fireEvent.click(tabs()[3]);
-    expect(tabs()[3].getAttribute('aria-selected')).toBe('true');
-    await waitFor(() => expect(panelOf(3).dataset.on).toBe('true'), { timeout: HOLD_MS + 500 });
-    expect(panelOf(0).dataset.on).toBe('false');
-    expect(panelOf(0).hasAttribute('inert')).toBe(true);
-    expect(within(panelOf(3)).getByRole('group', { name: 'Grades' })).toBeTruthy();
-  });
-
-  it('maps keys to tools, and leaves every other key alone', () => {
-    expect(toolForKey('ArrowRight', 0)).toBe(1);
-    expect(toolForKey('ArrowLeft', 0)).toBe(TOOLS.length - 1);
-    expect(toolForKey('ArrowDown', 0)).toBeNull();
-    expect(toolForKey('Enter', 2)).toBeNull();
-    expect(toolForKey(' ', 2)).toBeNull();
+  it('maps keys to headers, and leaves every other key alone', () => {
+    expect(headerForKey('ArrowDown', 0)).toBe(1);
+    expect(headerForKey('ArrowUp', 0)).toBe(TOOLS.length - 1);
+    expect(headerForKey('ArrowRight', 0)).toBeNull();
+    expect(headerForKey('Enter', 2)).toBeNull();
+    expect(headerForKey(' ', 2)).toBeNull();
   });
 });
 
@@ -124,6 +114,8 @@ describe('the shown pane', () => {
       expect(result.current.shown).toBe(4);
       rerender({ active: 2 });
       expect(result.current.shown).toBe(2);
+      rerender({ active: -1 });
+      expect(result.current.shown).toBe(-1);
     } finally {
       vi.useRealTimers();
     }
@@ -195,6 +187,23 @@ describe('the copy', () => {
 });
 
 describe('the fixtures', () => {
+  it('keep the dates the page shares', () => {
+    const shared: [string, string, string][] = [
+      ['PS 6', 'MA 242', '2026-10-14'],
+      ['Lab 4', 'CS 112', '2026-10-16'],
+      ['PS 7', 'CS 112', '2026-10-21'],
+      ['Quiz 4', 'STAT 101', '2026-10-23'],
+      ['PS 8', 'MA 242', '2026-10-28'],
+    ];
+    for (const [title, course, iso] of shared) {
+      const item = CALENDAR_ITEMS.find((i) => i.title === title && i.course === course);
+      expect(item, `${course} ${title}`).toBeTruthy();
+      expect(item!.iso).toBe(iso);
+    }
+    expect(CALENDAR_ITEMS.some((i) => i.course === 'CS 112' && i.title.startsWith('HW'))).toBe(false);
+  });
+
+
   it('stand on the stage’s Saturday: Exam 2 three days out, a B so far', () => {
     const exam = CALENDAR_ITEMS.find((i) => i.kind === 'Exam')!;
     expect(exam.course).toBe('MA 242');

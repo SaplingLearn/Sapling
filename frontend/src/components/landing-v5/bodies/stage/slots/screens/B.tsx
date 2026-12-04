@@ -32,7 +32,7 @@
  * follow the visitor's own quiz above (the thread store), as Grow does.
  */
 import { useRef } from 'react';
-import { ENTER, LABEL, WRAP, D3, useEntrance } from '@/components/landing-v5/kit';
+import { ENTER, LABEL, SENTENCE, WRAP, D3, useEntrance } from '@/components/landing-v5/kit';
 import { cn } from '@/lib/cn';
 import { useThreadMastery } from '@/lib/landing/thread';
 import { usePinnedLoop } from '../../usePinnedLoop';
@@ -57,8 +57,9 @@ export function Variant(_props: SlotProps) {
           <div ref={copyRef} className={cn(WRAP, ENTER.group, 'flex flex-col gap-4')}>
             <p className={cn(LABEL, ENTER.label)}>The whole app</p>
             <h2 id={`${ID}-title`} className={cn(D3, ENTER.statement, 'max-w-[20ch] lg:max-w-none')}>
-              The same exam, on every page.
+              Everything a course needs.
             </h2>
+            <p className={cn(SENTENCE, ENTER.sentence)}>Six pages of the sample semester, three days before Exam 2.</p>
           </div>
           <div className={cn(WRAP, DESK_BOX)}>
             <Desk trackRef={trackRef} active={pins} store={store} className="h-full" />
