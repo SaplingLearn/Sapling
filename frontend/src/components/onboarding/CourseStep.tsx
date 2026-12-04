@@ -1,15 +1,34 @@
 "use client";
 
 /**
- * The courses screen: the student's year, a catalog search, the courses they
- * picked, and a way on for a student whose courses aren't in the catalog.
+ * The courses screen: a catalog search, the courses the student picked (listed
+ * under the term they will be enrolled into), and a way on for a student
+ * whose courses aren't in the catalog.
+ *
+ * On a wide window it is two columns that start level under the heading: the
+ * search on the left, what the student has picked on the right, so a long
+ * list of courses has the height of the page instead of pushing the search
+ * off it. Narrower, they stack.
  */
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useId, useState } from "react";
 import { onboardingCoursesSearch, type OnboardingCourse } from "@/lib/api";
 import { useLatestRequest } from "@/lib/useLatestRequest";
-import { SearchField } from "@/components/ui/SearchField";
-import { YEARS } from "./flow";
-import { ScreenHead } from "./ScreenHead";
+import { Button, SearchField } from "@/components/ui";
+import { Icon } from "@/components/Icon";
+import { cn } from "@/lib/cn";
+import { GROUP_LABEL, PANEL, Screen, ScreenHead } from "./ScreenHead";
+import { onboardingCourseTerm, type CourseTermLoader } from "./term";
+
+/** A line in the results box when there are no results to list. */
+const LIST_NOTE = "p-4.5 text-center text-base leading-normal text-text-muted";
+/** A course's code and name: the same two columns in the results and in the picked list. */
+const COURSE_CODE = "mono min-w-23 text-sm font-semibold text-brand-forest";
+const COURSE_NAME = "min-w-0 flex-1 text-base font-medium leading-snug text-text";
+/** The line where the picked list will be, while there is nothing in it. */
+const PICKED_NOTE =
+  "m-0 w-full rounded-md border border-dashed border-border-strong px-4 py-2 text-base leading-snug text-text-muted min-[900px]:px-6 min-[900px]:py-10 min-[900px]:text-center";
+/** One of the screen's two columns. */
+const COLUMN = "flex min-w-0 flex-col items-center gap-2";
 
 type SearchStatus = "loading" | "ok" | "error";
 
@@ -20,7 +39,10 @@ function statusLine(status: SearchStatus, count: number): string {
   return count === 0 ? "No courses match." : `${count} course${count === 1 ? "" : "s"} found.`;
 }
 
-function useCourseSearch(query: string) {
+/** The catalog search: the API's by default, a stand-in on the dev preview. */
+export type CourseSearch = (query: string) => Promise<{ courses?: OnboardingCourse[] }>;
+
+function useCourseSearch(query: string, search: CourseSearch) {
   const [results, setResults] = useState<OnboardingCourse[]>([]);
   // The query (trimmed) the results answer. Until a new search lands, the
   // results on show are still the previous query's.
@@ -37,7 +59,7 @@ function useCourseSearch(query: string) {
     const run = searchReq.begin();
     const q = query.trim();
     const t = setTimeout(() => {
-      onboardingCoursesSearch(q)
+      search(q)
         .then(r => {
           if (!run.isCurrent()) return;
           setResults(r.courses ?? []);
@@ -56,7 +78,7 @@ function useCourseSearch(query: string) {
       clearTimeout(t);
       searchReq.cancel();
     };
-  }, [query, attempt, searchReq]);
+  }, [query, attempt, searchReq, search]);
 
   const retry = () => {
     setStatus("loading");
@@ -68,17 +90,130 @@ function useCourseSearch(query: string) {
   return { results, top, status, retry };
 }
 
-export function CourseStep({ year, courses, later, notice, onYear, onCourses, onLater }: {
-  year: string;
+/**
+ * The name of the term the picked courses go into, once the server has said
+ * it. Null until then, and for good if the call fails or there is no term:
+ * the label then names no semester rather than a guessed one.
+ */
+function useTermLabel(load: CourseTermLoader): string | null {
+  const [label, setLabel] = useState<string | null>(null);
+  useEffect(() => {
+    let live = true;
+    load()
+      .then(r => {
+        if (live) setLabel(typeof r?.label === "string" ? r.label.trim() || null : null);
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [load]);
+  return label;
+}
+
+/** The catalog's matches, each one a button that adds or removes its course. */
+function Results({ results, picked, onToggle }: {
+  results: OnboardingCourse[];
+  picked: Set<string>;
+  onToggle: (c: OnboardingCourse) => void;
+}) {
+  return results.map(c => {
+    const added = picked.has(c.id);
+    return (
+      <button
+        key={c.id}
+        type="button"
+        data-testid={`onboarding-course-result-${c.id}`}
+        className="flex w-full cursor-pointer items-center gap-3.5 border-0 border-b border-border bg-transparent px-4 py-2.5 text-left last:border-b-0 hover:bg-bg-subtle aria-pressed:bg-sap-100 aria-pressed:hover:bg-sap-100"
+        aria-pressed={added}
+        onClick={() => onToggle(c)}
+      >
+        <span className={COURSE_CODE}>{c.course_code}</span>
+        <span className={COURSE_NAME}>{c.course_name}</span>
+        <span className="inline-flex items-center gap-1 text-sm font-semibold text-brand-forest">
+          {added && <Icon name="check" size={13} />}
+          {added ? "Added" : "Add"}
+        </span>
+      </button>
+    );
+  });
+}
+
+/**
+ * The courses the student has picked, under the term they belong to: a row
+ * each, or one line saying what will be here (or that they are adding their
+ * courses later).
+ */
+function PickedCourses({ term, courses, later, onRemove }: {
+  term: string | null;
+  courses: OnboardingCourse[];
+  later: boolean;
+  onRemove: (c: OnboardingCourse) => void;
+}) {
+  const labelId = useId();
+  const some = courses.length > 0;
+  return (
+    <>
+      <div id={labelId} className={GROUP_LABEL} data-testid="onboarding-courses-label">
+        {term ? `Your ${term} courses` : "Your courses this term"}
+        {some && <span className="text-text-muted"> · {courses.length}</span>}
+      </div>
+      {some && (
+        <ul
+          aria-labelledby={labelId}
+          data-testid="onboarding-courses-picked"
+          className={cn(PANEL, "m-0 w-full list-none overflow-hidden rounded-md p-0")}
+        >
+          {courses.map(c => (
+            <li key={c.id} className="flex items-center gap-3.5 border-b border-border py-1 pr-2 pl-4 last:border-b-0 min-[721px]:py-0.5 min-[900px]:py-1.5">
+              <span className={COURSE_CODE}>{c.course_code}</span>
+              <span className={COURSE_NAME}>{c.course_name}</span>
+              <button
+                type="button"
+                data-testid={`onboarding-course-remove-${c.id}`}
+                className="inline-flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-sm border-0 bg-transparent text-text-muted hover:bg-bg-subtle hover:text-text min-[721px]:size-7"
+                aria-label={`Remove ${c.course_code}`}
+                onClick={() => onRemove(c)}
+              >
+                <Icon name="x" size={11} />
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {/* Always mounted, so a change of state is read out. */}
+      <div aria-live="polite" className={cn("w-full", some && "hidden")}>
+        {!some && later && (
+          <p className={cn(PICKED_NOTE, "text-text-dim")} data-testid="onboarding-courses-later-note">
+            You&apos;ll add your courses later, from the dashboard.
+          </p>
+        )}
+        {!some && !later && (
+          <p className={PICKED_NOTE} data-testid="onboarding-courses-empty">
+            Courses you add will show up here.
+          </p>
+        )}
+      </div>
+    </>
+  );
+}
+
+export function CourseStep({
+  courses, later, notice, search = onboardingCoursesSearch, courseTerm = onboardingCourseTerm,
+  onCourses, onLater,
+}: {
   courses: OnboardingCourse[];
   later: boolean;
   notice?: React.ReactNode;
-  onYear: (v: string) => void;
+  search?: CourseSearch;
+  /** Loads the term the courses go into; the API's by default, a stand-in on the dev preview. */
+  courseTerm?: CourseTermLoader;
   onCourses: (v: OnboardingCourse[]) => void;
   onLater: () => void;
 }) {
   const [query, setQuery] = useState("");
-  const { results, top, status, retry } = useCourseSearch(query);
+  const { results, top, status, retry } = useCourseSearch(query, search);
+  const term = useTermLabel(courseTerm);
   const picked = new Set(courses.map(c => c.id));
   const toggle = (c: OnboardingCourse) =>
     onCourses(picked.has(c.id) ? courses.filter(x => x.id !== c.id) : [...courses, c]);
@@ -93,31 +228,30 @@ export function CourseStep({ year, courses, later, notice, onYear, onCourses, on
   };
 
   return (
-    <section className="ob-screen">
+    <Screen>
       <ScreenHead
         title="What are you taking this term?"
-        sub="Pick your year and add your courses. Each one grows its own branch."
+        sub="Search for your courses and add them. Each one grows its own branch."
         notice={notice}
       />
-      <div className="ob-courses">
-        <div className="ob-label" id="ob-year-label">Your year</div>
-        <div className="ob-years" role="group" aria-labelledby="ob-year-label">
-          {YEARS.map(([v, l]) => (
-            <button key={v} data-testid={`onboarding-year-${v}`} className="ob-choice" aria-pressed={year === v} onClick={() => onYear(v)}>
-              {l}
-            </button>
-          ))}
-        </div>
-        <div className="ob-label ob-label--gap">Your courses</div>
+      <div className="grid w-full max-w-140 flex-[1_0_auto] content-start gap-x-8 gap-y-3.5 pt-2 min-[900px]:max-w-240 min-[900px]:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)] min-[900px]:pt-4">
+        <div className={COLUMN}>
+        <div className={GROUP_LABEL}>Add your courses</div>
         {/* One box: the search field and its results read as a single control. */}
-        <div className="ob-search">
+        <div
+          className={cn(
+            PANEL,
+            "w-full overflow-hidden rounded-md [transition:border-color_var(--dur-fast)_var(--ease),box-shadow_var(--dur-fast)_var(--ease)]",
+            "focus-within:border-accent focus-within:shadow-[0_0_0_3px_var(--accent-soft)]",
+          )}
+        >
           {/* The box draws the frame and focus ring; the field is its header row. */}
-          <div className="flex h-12 border-b border-b-[var(--ob-line)] bg-[var(--ob-pan2)] font-medium">
+          <div className="flex h-11 border-b border-border bg-bg-input">
             {/* The side padding is the field's own, so a press anywhere in the row focuses it. */}
             <SearchField
               variant="bare"
-              size="lg"
-              className="px-5"
+              size="md"
+              className="px-4"
               testid="onboarding-course-search"
               label="Search courses"
               value={query}
@@ -126,67 +260,42 @@ export function CourseStep({ year, courses, later, notice, onYear, onCourses, on
               placeholder="Search by code or name, like CS 111"
             />
           </div>
-          <div className="ob-results">
-            {results.map(c => {
-              const added = picked.has(c.id);
-              return (
-                <button
-                  key={c.id}
-                  data-testid={`onboarding-course-result-${c.id}`}
-                  className="ob-result"
-                  aria-pressed={added}
-                  onClick={() => toggle(c)}
-                >
-                  <span className="ob-result-code">{c.course_code}</span>
-                  <span className="ob-result-name">{c.course_name}</span>
-                  <span className="ob-result-action">{added ? "Added ✓" : "Add"}</span>
-                </button>
-              );
-            })}
+          {/* A half row at the end says there is more: three and a half rows
+              when the picked list sits under it, five and a half beside it. */}
+          <div className="max-h-35 w-full overflow-y-auto overscroll-contain [scrollbar-width:thin] min-[900px]:max-h-55">
+            <Results results={results} picked={picked} onToggle={toggle} />
             {status === "error" && (
-              <div className="ob-empty" data-testid="onboarding-course-search-error">
+              <div className={LIST_NOTE} data-testid="onboarding-course-search-error">
                 We couldn&apos;t search the course list.{" "}
-                <button data-testid="onboarding-course-search-retry" className="ob-textlink" onClick={retry}>
+                <Button variant="link" data-testid="onboarding-course-search-retry" onClick={retry}>
                   Try again
-                </button>
+                </Button>
               </div>
             )}
             {status === "ok" && results.length === 0 && (
-              <div className="ob-empty" data-testid="onboarding-course-search-empty">
+              <div className={LIST_NOTE} data-testid="onboarding-course-search-empty">
                 No courses match. Try the code, like &quot;MA 123&quot;.
               </div>
             )}
           </div>
         </div>
-        <p className="ob-sr-only" aria-live="polite" data-testid="onboarding-course-search-status">
+        <p className="sr-only" aria-live="polite" data-testid="onboarding-course-search-status">
           {statusLine(status, results.length)}
         </p>
-        {courses.length > 0 && (
-          <div className="ob-chips">
-            {courses.map(c => (
-              <button
-                key={c.id}
-                data-testid={`onboarding-course-remove-${c.id}`}
-                className="ob-chip"
-                aria-label={`Remove ${c.course_code}`}
-                onClick={() => toggle(c)}
-              >
-                {c.course_code}<span aria-hidden="true">×</span>
-              </button>
-            ))}
-          </div>
-        )}
-        <button data-testid="onboarding-courses-later" className="ob-textlink ob-later" aria-pressed={later} onClick={onLater}>
+        <Button
+          variant="link"
+          data-testid="onboarding-courses-later"
+          className="mt-1.5"
+          aria-pressed={later}
+          onClick={onLater}
+        >
           My courses aren&apos;t listed — I&apos;ll add them later
-        </button>
-        <div aria-live="polite">
-          {later && (
-            <p className="ob-note" data-testid="onboarding-courses-later-note">
-              You can add your courses from the dashboard once you&apos;re set up.
-            </p>
-          )}
+        </Button>
+        </div>
+        <div className={COLUMN}>
+          <PickedCourses term={term} courses={courses} later={later} onRemove={toggle} />
         </div>
       </div>
-    </section>
+    </Screen>
   );
 }

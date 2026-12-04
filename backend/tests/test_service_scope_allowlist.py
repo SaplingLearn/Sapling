@@ -67,6 +67,8 @@ ALLOWLIST: dict[tuple[str, str, str], str] = {
         "Google redirect: no session, user from the signed state cookie",
     ("routes/gamification.py", "get_leaderboard", "service_route"):
         "cross-user projection (everyone's weekly XP); scope + privacy applied in code",
+    ("routes/onboarding.py", "get_onboarding_term", "service_route"):
+        "public catalog read (the onboarding term's label), no session",
     ("routes/onboarding.py", "search_courses", "service_route"): "public catalog search, no session",
     ("routes/onboarding.py", "save_onboarding_profile", "service_scope"):
         "users.onboarding_completed: users is SELECT-only for students",

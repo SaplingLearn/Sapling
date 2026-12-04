@@ -11,7 +11,6 @@ import { cn } from "@/lib/cn";
 // fillStyle where CSS var() doesn't resolve. Anchored on the olive brand
 // (#445D22 = --brand-forest, #7B9E51 = --ld-mid, #B1D28B = --ld-pale) with
 // amber/coral as the warm complement and warm greys for the quiet points.
-// OnboardingGraph uses the same colors, so the landing and onboarding match.
 const CLUSTER_COLORS = ['#A39E8F', '#D97706', '#7B9E51', '#445D22', '#B1D28B', '#E27A63'];
 const CLUSTER_SEEDS_BG = [10.0, 11.3, 12.6, 13.9, 15.2, 16.5];
 const CLUSTER_INIT_POS = [
