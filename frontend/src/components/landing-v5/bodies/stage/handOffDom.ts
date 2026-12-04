@@ -94,15 +94,22 @@ export function laneOf(frame: HTMLElement) {
   return { lane, settled: Boolean(lane && lane.dataset.course === '' && lane.hasAttribute('data-settled')) };
 }
 
+/** The moment each graph's timed motion was first held at. */
+const heldAt = new WeakMap<SVGSVGElement, number>();
+
 /** Holds the graph's own timed motion (the followed concept's ring) still
- *  while the card is over it, so the card can land on it exactly. True
- *  when it has just been held again (held at a new moment: read it anew). */
+ *  while the card is over it, so the card can land on it exactly; always at
+ *  the moment it was first held, so what was read there still holds. True
+ *  when it is held for the first time (read it). */
 export function holdGraphMotion(lane: HTMLElement | null, hold: boolean): boolean {
   const svg = lane?.querySelector('svg');
   if (!(svg instanceof SVGSVGElement) || typeof svg.pauseAnimations !== 'function') return false;
   if (hold && !svg.animationsPaused()) {
     svg.pauseAnimations();
-    return true;
+    const at = heldAt.get(svg);
+    if (at === undefined) heldAt.set(svg, svg.getCurrentTime());
+    else svg.setCurrentTime(at);
+    return at === undefined;
   }
   if (!hold && svg.animationsPaused()) svg.unpauseAnimations();
   return false;

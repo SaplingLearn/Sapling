@@ -11,22 +11,25 @@
  *   - The student's request is there on arrival; the rest plays at the
  *     page's replay pace (lib/landing/replay) while the frame is half in
  *     view, and pauses where it is when the frame leaves, carrying on from
- *     the same word on return.
- *   - One control (Pause, Play, then Replay at the end), one button so focus
- *     on it survives the change of word.
+ *     the same word on return. Opening the AI disclaimer pauses it too.
+ *   - One control (Pause, Play, then Play again), one button of one size,
+ *     so focus survives every press and the title row never re-wraps.
  *   - The panel's log is not a live region here: the replay runs on its own,
  *     and announcing it word by word would talk over the page. A reader who
  *     cannot see it has the frame's one-sentence summary and the log itself.
- *   - The finished exchange, unseen and inert, shares the panel's grid cell
- *     and holds its final height, so nothing below moves as lines land.
+ *   - The finished exchange's height is measured once per width from an
+ *     unseen copy that is in the page only while it is measured (kit
+ *     useFinishedHeight), and held as the panel's minimum, so nothing below
+ *     moves as lines land.
  *   - Reduced motion: the whole exchange, still, and no control.
  */
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type MouseEvent } from 'react';
 import { ChatPanel, type ChatMsg } from '@/components/chat/ChatPanel';
 import { useReplay } from '@/lib/landing/replay';
 import { usePrefersReducedMotion } from '@/lib/usePrefersReducedMotion';
 import { COMPOSER_NOTE, EXCHANGE, EXCHANGE_OPENING } from '@/lib/landing/slots/trust-a/guardrails';
 import { ProductFrame, type StageState } from '../../../../../kit';
+import { useFinishedHeight } from '../../../../../kit/useFinishedHeight';
 import { ProofHeader } from './ProofHeader';
 import { ReplayControl, type ReplayState } from './ReplayControl';
 
@@ -59,6 +62,7 @@ export function Exchange({ stage }: { stage: StageState }) {
   const [shared, setShared] = useState(true);
   const panelRef = useRef<HTMLDivElement>(null);
   useQuietLog(panelRef);
+  const { boxRef, ghostRef, measuring, minHeight } = useFinishedHeight<HTMLDivElement>();
 
   const state: ReplayState = done ? 'done' : paused ? 'paused' : 'playing';
   const onControl = () => {
@@ -69,22 +73,21 @@ export function Exchange({ stage }: { stage: StageState }) {
       setPaused((p) => !p);
     }
   };
+  // The AI disclaimer opens a dialog over the page: the replay waits.
+  const onChip = (e: MouseEvent) => {
+    if (!done && e.target instanceof Element && e.target.closest('[data-ai-chip]')) setPaused(true);
+  };
   const control = still ? null : <ReplayControl state={state} onPress={onControl} />;
 
   return (
-    <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] [&>*]:[grid-area:1/1] [&>*]:min-w-0">
-      {/* The finished exchange, unseen: the panel's final height, with the
-          control at its widest so a header that wraps is held too. */}
-      <div aria-hidden inert className="invisible flex flex-col">
-        <ChatPanel
-          messages={ALL}
-          onSend={ignore}
-          disabled
-          placeholder={COMPOSER_NOTE}
-          header={<ProofHeader ghost shared={shared} control={still ? null : <ReplayControl state="done" ghost />} />}
-        />
-      </div>
-      <div ref={panelRef} className="flex min-h-0 flex-col" data-testid="guardrails-panel" data-replay={state}>
+    <div ref={boxRef} className="relative flex min-h-0 min-w-0 flex-1 flex-col" onClickCapture={onChip}>
+      <div
+        ref={panelRef}
+        className="flex min-h-0 flex-1 flex-col"
+        style={minHeight ? { minHeight } : undefined}
+        data-testid="guardrails-panel"
+        data-replay={state}
+      >
         <ChatPanel
           messages={messages}
           streamingText={streaming}
@@ -94,12 +97,25 @@ export function Exchange({ stage }: { stage: StageState }) {
           header={<ProofHeader shared={shared} onShared={setShared} control={control} />}
         />
       </div>
+      {/* The finished exchange, unseen, in the page only while it is being
+          measured: its height becomes the live panel's minimum. */}
+      {measuring && (
+        <div ref={ghostRef} aria-hidden inert className="invisible absolute inset-x-0 top-0">
+          <ChatPanel
+            messages={ALL}
+            onSend={ignore}
+            disabled
+            placeholder={COMPOSER_NOTE}
+            header={<ProofHeader shared={shared} onShared={ignore} control={still ? null : <ReplayControl state="done" onPress={ignore} />} />}
+          />
+        </div>
+      )}
     </div>
   );
 }
 
 export const PROOF_SUMMARY =
-  'A replay of a sample Socratic session: a student asks for the answers to a graded problem, and the tutor works the method on a different matrix, then asks for the student’s own equation and how to check their roots. Class intel is on, its default.';
+  'A replay of a sample Socratic session: a student asks for the answers to a graded problem, and the tutor works the method on a different matrix, then asks for the student’s own equation and how to check their roots. The Class intel switch starts on, its default; flipping it here saves nothing.';
 
 export function ProofFrame({ className }: { className?: string }) {
   return (
@@ -109,7 +125,7 @@ export function ProofFrame({ className }: { className?: string }) {
       role="operable"
       touch="interactive"
       size="grow"
-      reserve="min-h-[clamp(520px,_64svh,_600px)]"
+      reserve="min-h-[clamp(520px,_64svh,_600px)] max-sm:min-h-[440px]"
       className={className}
       innerClassName={FIT}
       testid="guardrails-frame"

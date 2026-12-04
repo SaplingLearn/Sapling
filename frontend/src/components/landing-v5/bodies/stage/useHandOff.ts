@@ -29,7 +29,7 @@
  *   0.02 → 0.58  THE MOVE: the card's clip from the window to the frame's
  *                graph (1 px inside its border, its foot at the graph's
  *                key), corners rounding, paper turning to the frame's; its
- *                left edge leads (0.02 → 0.30), clearing the rail's column
+ *                left edge leads (0.02 → 0.26), clearing the rail's column
  *   0.02 → 0.18  the filler points and lines fade (the names the real graph
  *                does not draw, by 0.12); the concept names stay up
  *   0.02 → 0.20  each course carried, as one piece, to its place
@@ -219,7 +219,7 @@ function useFrameHandOff(sectionRef: RefObject<HTMLElement | null>, parts: HandO
       // takes no pointer (opacity, as its views set visibility).
       set(section, 'opacity', state === 'before' ? '0' : '');
       set(section, 'pointerEvents', state === 'before' ? 'none' : '');
-      // Held again at another moment of its ring's breath: read it there.
+      // Held for the first time (a new graph): read it there.
       if (holdGraphMotion(laneOf(frame).lane, state !== 'after')) {
         stale = true;
         queue();

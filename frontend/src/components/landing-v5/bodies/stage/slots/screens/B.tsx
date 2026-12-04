@@ -3,27 +3,25 @@
 /**
  * App screens, variant b: the desk. The app's pages shown as pictures, as
  * one composed picture: six sheets lying overlapped on a desk like papers,
- * each the top of one page at the page's own size (Study, Calendar, Library,
- * Flashcards, Study guides, Grades), cropped by the sheet's edge under a
- * strip with the page's name, all on the sample semester three days before
- * MA 242's Exam 2, the calendar in front. Rank 2 of research_notes/Award
- * components catalog/screens_showcase.md (§5), against the rail it replaces:
- * no sidebar in any sheet, nothing shrunk, mixed sizes, one front sheet.
+ * each one page at the page's own size (Study, Calendar, Library,
+ * Flashcards, Study guides, Grades) under a strip with the page's name, all
+ * on the sample semester three days before MA 242's Exam 2, the calendar
+ * the largest. Rank 2 of research_notes/Award components
+ * catalog/screens_showcase.md (§5), against the rail it replaces: no
+ * sidebar in any sheet, nothing shrunk, mixed sizes, one front sheet.
  *
  *   More of the app                                (label)
  *   Everything a course needs.                     (D3)
  *   Six pages of the sample semester, …            (sentence)
- *   ┌Study───────┐                           ┌Library┐
- *   │      ┌Calendar (front)──────────────┐  │       │
- *   └──────│ Next week · Exam 2 · In 3 days│  └───────┘
- *   ┌Flashcards┐  ┌Study guides──┐┌Grades──────────┐
- *   └──────────┘  └──────────────┘└────────────────┘
+ *   the desk (b/layout.ts draws it)
  *
- * Motion (motion allowed): once, as the desk comes into view, the sheets
- * are dealt from a neat stack onto the desk (useAssemble), the top sheet first,
- * then the desk is still. Hover or focus lifts a sheet in place.
- * Reduced motion: the finished desk, still. Under 1024 px: the pile
- * (Pile.tsx), each page in its own phone layout.
+ * Motion (motion allowed): once, as the desk reaches the middle of the
+ * window, the sheets are dealt from a neat stack onto the desk
+ * (useAssemble), the top sheet first, then the desk is still. The sheets
+ * are pictures: a pointer does nothing; a keyboard's focus raises one.
+ * Reduced motion: the finished desk, still. The desk is 1120 px wide with
+ * every page at its own size, so it is drawn from 1280 px; under that, the
+ * pile (Pile.tsx), a phone-wide column of the same six pages.
  *
  * Honesty: every sheet is the app's own components on fixture data (no
  * screenshot: the gallery's are from before the redesign). Its words are
@@ -38,7 +36,7 @@ import { useThreadMastery } from '@/lib/landing/thread';
 import { usePrefersReducedMotion } from '@/lib/usePrefersReducedMotion';
 import type { SlotProps } from '../types';
 import { Desk } from './b/Desk';
-import { DESK_BOX, FRAME } from './b/look';
+import { DESK_BOX, FRAME, PILE_BOX } from './b/look';
 import { Pile } from './b/Pile';
 
 const ID = 'app-pages';
@@ -59,11 +57,9 @@ export function Variant(_props: SlotProps) {
           </h2>
           <p className={cn(SENTENCE, ENTER.sentence)}>Six pages of the sample semester, three days before Exam 2.</p>
         </div>
-        <div className={cn(WRAP, DESK_BOX)}>
-          <Desk active={!reducedMotion} store={store} className="h-full" />
-        </div>
-        <div className={cn(WRAP, 'lg:hidden')}>
-          <Pile store={store} />
+        <Desk active={!reducedMotion} store={store} className={DESK_BOX} />
+        <div className={cn(WRAP, 'xl:hidden')}>
+          <Pile store={store} className={PILE_BOX} />
         </div>
       </div>
     </section>

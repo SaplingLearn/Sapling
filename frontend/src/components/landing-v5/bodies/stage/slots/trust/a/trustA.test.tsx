@@ -26,6 +26,7 @@ afterEach(() => {
 const tick = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
 const panelText = () => screen.getByTestId('guardrails-panel').textContent ?? '';
 const control = () => screen.getByTestId('guardrails-replay');
+const name = () => control().getAttribute('aria-label');
 const state = () => screen.getByTestId('guardrails-panel').dataset.replay;
 
 describe('the guardrails copy', () => {
@@ -67,7 +68,7 @@ describe('the replay', () => {
 
   it('starts with the request said, and says what it is', () => {
     render(<Exchange stage="near" />);
-    expect(screen.getByTestId('guardrails-replayed').textContent).toBe(REPLAY_NOTE);
+    expect(screen.getByTestId('guardrails-replayed').textContent).toContain(REPLAY_NOTE);
     expect(screen.getByTestId('guardrails-panel').textContent).toContain('problem 4');
     expect(screen.getByTestId('guardrails-panel').textContent).not.toContain('That one is graded');
     expect(screen.getByTestId('guardrails-panel').querySelector('[role="log"]')?.getAttribute('aria-live')).toBe('off');
@@ -76,11 +77,11 @@ describe('the replay', () => {
   it('pauses, plays and plays again from one button that keeps focus', async () => {
     vi.useFakeTimers();
     render(<Exchange stage="visible" />);
-    expect(control().textContent).toBe('Pause');
+    expect(name()).toBe('Pause');
     control().focus();
     fireEvent.click(control());
     expect(state()).toBe('paused');
-    expect(control().textContent).toBe('Play');
+    expect(name()).toBe('Play');
     const said = panelText();
     await tick(3000);
     expect(panelText()).toBe(said);
@@ -88,11 +89,18 @@ describe('the replay', () => {
     expect(state()).toBe('playing');
     for (let ms = 0; ms < replayLength(EXCHANGE, EXCHANGE_OPENING) + 2000; ms += 250) await tick(250);
     expect(state()).toBe('done');
-    expect(control().textContent).toBe('Play again');
+    expect(name()).toBe('Play again');
     expect(document.activeElement).toBe(control());
     fireEvent.click(control());
     expect(state()).toBe('playing');
     expect(panelText()).not.toContain('(4 − λ)(3 − λ)');
+  });
+
+  it('pauses while the AI disclaimer is opened', () => {
+    render(<Exchange stage="visible" />);
+    const chip = document.querySelector('[data-ai-chip] button') as HTMLElement;
+    fireEvent.click(chip);
+    expect(state()).toBe('paused');
   });
 
   it('shows the whole exchange still under reduced motion, with no control', () => {

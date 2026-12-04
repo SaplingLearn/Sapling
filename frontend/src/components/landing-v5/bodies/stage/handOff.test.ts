@@ -188,7 +188,7 @@ describe('the frame hand-off', () => {
     // Still where it starts and lands; no bow for a slide that keeps clear.
     expect(bowAt(a, b, clear, 0)).toEqual({ x: 0, y: 0 });
     expect(bowAt(a, b, clear, 1)).toEqual({ x: 0, y: 0 });
-    expect(bowAt({ x: 80, y: 0 }, { x: 0, y: 80 }, clear, 0.5)).toEqual({ x: 0, y: 0 });
+    expect(bowAt({ x: 120, y: 0 }, { x: 0, y: 120 }, clear, 0.5)).toEqual({ x: 0, y: 0 });
   });
 
   it('uncovers the rail as one sequence in reading order, each block once the card is wholly past it', () => {

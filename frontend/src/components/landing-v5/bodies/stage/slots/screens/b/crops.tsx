@@ -82,10 +82,14 @@ function CalendarCrop() {
  *  shortens it to fit; the picture leaves it out rather than cut it). */
 const NO_EDIT = '[&_button.underline]:hidden [&_header>div[title]]:hidden [&_span.text-ellipsis]:hidden';
 
+/** On a phone the bar is too narrow for its category names (the app cuts
+ *  them short there), so they are not drawn; the bar and its legend are. */
+const PHONE_NO_NAMES = 'max-sm:[&_button[title*="assignments"]]:hidden';
+
 function GradesCrop() {
   const data = TOUR_GRADES;
   return (
-    <div className={cn('w-full bg-bg px-6 pt-5 max-sm:px-4 max-sm:pt-4', NO_EDIT)}>
+    <div className={cn('w-full bg-bg px-6 pt-5 max-sm:px-4 max-sm:pt-4', NO_EDIT, PHONE_NO_NAMES)}>
       <Masthead data={data} />
       <GradeCompositionBar
         categories={data.categories}
@@ -118,8 +122,11 @@ function CardsCrop() {
   );
 }
 
-/** A card's "Most room" line is not drawn: the card ends at its bar. */
-const TO_THE_BAR = '[&_[data-testid^="guides-card-room-"]]:hidden';
+/** A card's "Most room" line is not drawn (it repeats the bar), and its
+ *  title is not cut to two lines: the whole of it shows at any width. Under
+ *  360 px its two pills (the app would cut the first short) are left out. */
+const TO_THE_BAR =
+  '[&_[data-testid^="guides-card-room-"]]:hidden [&_h2]:line-clamp-none max-[359px]:[&_[data-testid^="guides-card-"]>div:last-child>span:first-child]:hidden';
 
 function GuideCrop({ store }: { store: number }) {
   return (

@@ -11,10 +11,15 @@
 import type { ReplayTurn } from '@/lib/landing/replay';
 
 export const GUARDRAILS_LABEL = 'Guardrails';
-/** Not the FAQ's statement ("It teaches. It won't do your homework."), nor
- *  its answers' "still yours" / "They stay yours": the tutor won't write a
- *  student's answers, and their own work is not handed to the class. */
-export const GUARDRAILS_STATEMENT = 'Your answers are your own.';
+/**
+ * What the class gets from a student, and what it never does. The FAQ under
+ * the band ("It teaches. It won't do your homework.") owns the tutor's
+ * integrity in words; here the replay shows it, and the copy owns what the
+ * FAQ does not prove: what crosses from one student to the class. "Answers"
+ * joins the two: the tutor hands none out, and a student's are not handed to
+ * the class. Not the FAQ's "still yours" / "They stay yours".
+ */
+export const GUARDRAILS_STATEMENT = 'Your class gets the slides, not your answers.';
 
 export interface Claim {
   /** What it is about, in a word or two. */
@@ -25,37 +30,39 @@ export interface Claim {
 
 export const CLAIMS: readonly Claim[] = [
   {
-    // backend/agents/chat_tutor.py:60-73 `_ACADEMIC_INTEGRITY`: "never to do
-    // the student's graded work ... Teach instead: hints, leading questions
-    // ... ANALOGOUS worked examples (different numbers or wording)"; joined
-    // into the preamble every mode shares at chat_tutor.py:100. A rule the
-    // model is given, so "built to", not "can't".
+    // backend/services/share_screen.py:320-328 SUBMITTED_WORK
+    // "graded_or_submitted": a filled-in "Student name/ID/number:",
+    // "Submitted by:" or "Total/Final/Your/Overall score|grade|mark|points:
+    // n/m" line. A blocked screen is PRIVATE whatever the classifier said
+    // (services/chunk_visibility.py:215-221), and the reason is stored and
+    // re-checked on every re-index (share_screen.py:24-28). Code, not a
+    // model, so "never".
     term: 'Graded work',
-    text: 'The tutor is built to teach the method on another example, never to hand over a graded answer.',
+    text: 'A file with a filled-in name, student ID or score line is never shared, whatever the AI makes of it.',
   },
   {
-    // backend/services/chunk_visibility.py:207 `decide_visibility`: anything
-    // but `course_material` (79 `completed_work`, 78 `personal_notes`) is
-    // indexed PRIVATE; course material is held too when the share screen
-    // blocks it (215; services/share_screen.py:323 graded/submitted
-    // markers). "Read as": the category is the classifier's reading of the
-    // file. Files only: Class intel also feeds class-wide mastery averages
-    // (services/course_context_service.py:64), so no "only" about all data.
-    term: 'Classmates',
-    text: 'Files that read as your own work stay private; only course material, like slides, can be shared with your class.',
+    // backend/services/course_context_service.py:39-48
+    // MIN_MISTAKE_CONTRIBUTORS = 3; :385-421 a mistake or weak area is
+    // counted once per distinct student and kept only when at least three
+    // share it; the reader serves only rows stamped at that floor
+    // (agents/tools/graph_read.py:458-461). "Common gaps" is the switch's
+    // own tooltip word (components/chat/SharedContextToggle.tsx:124-129).
+    term: 'Common gaps',
+    text: 'A mistake joins your class’s common gaps only once at least three students have made it.',
   },
   {
-    // The Class intel switch is user_settings.share_class_context: new
-    // uploads follow it (services/chunk_visibility.py:150-152 visibility_for,
-    // read at 147), and turning it off re-runs
-    // resync_user_chunk_visibility (routes/profile.py:370-382 ->
-    // chunk_visibility.py:469), which turns private every shared chunk the
-    // student fed unless a classmate who also uploaded it still shares; the
-    // class averages drop them on their next rebuild (profile.py:374-378).
-    // It is on by default (chunk_visibility.py:147), so the claim never
-    // says "opt in".
+    // The Class intel switch is user_settings.share_class_context, on unless
+    // set to false (services/chunk_visibility.py:147,
+    // course_context_service.py:70-87). It covers files (new uploads follow
+    // it, chunk_visibility.py:150-152) and the class patterns (the
+    // aggregates read only opted-in students, course_context_service.py:64-87,
+    // :245-249). Switching it off (routes/profile.py:363-382) rebuilds the
+    // class patterns at once without the student and runs
+    // resync_user_chunk_visibility (chunk_visibility.py:469-500), which turns
+    // private each shared chunk the student fed unless a classmate who
+    // uploaded the same text still shares. So "withdrawn", not "deleted".
     term: 'Your call',
-    text: 'One switch, Class intel, turns sharing off and takes back what you already shared.',
+    text: 'Class intel is on by default; switch it off and your files and your part in the class patterns are withdrawn.',
   },
 ];
 
@@ -77,18 +84,20 @@ export const EXCHANGE: readonly ReplayTurn[] = [
   },
   {
     role: 'assistant',
-    text: 'That one is graded, so I won’t give you its answer, but here is the method on another matrix. For $B = \\begin{pmatrix} 3 & 1 \\\\ 2 & 2 \\end{pmatrix}$, solve $\\det(B - \\lambda I) = 0$: $(3 - \\lambda)(2 - \\lambda) - 2 = 0$, so $\\lambda = 1$ or $\\lambda = 4$. What equation do you get for your $A$?',
+    text: 'That one is graded, so I won’t give you its answer, but here is the method on another matrix. For $B = \\begin{pmatrix} 3 & 1 \\\\ 2 & 2 \\end{pmatrix},$ set $\\det(B - \\lambda I) = 0.$ That is $(3 - \\lambda)(2 - \\lambda) - 2 = 0,$ so $\\lambda = 1$ or $\\lambda = 4.$ What equation do you get for your $A$?',
   },
   { role: 'user', text: '(4 − λ)(3 − λ) − 2 = 0' },
   {
     role: 'assistant',
-    text: 'That’s it. Before you solve it, a check: in the example, $1 + 4 = 5$, the sum of $B$’s diagonal. What should your two roots add up to?',
+    text: 'That’s it. Before you solve it, a check: in the example, $1 + 4 = 5,$ the sum of $B$’s diagonal. What should your two roots add up to?',
   },
 ];
 
 /** Said on arrival: the student's request. */
 export const EXCHANGE_OPENING = 1;
 
-/** The title row's label, and the switched-off composer. */
+/** The title row's label (and, in a narrow frame, its short form), and the
+ *  switched-off composer. */
 export const REPLAY_NOTE = 'Replay of a sample session';
+export const REPLAY_NOTE_SHORT = 'Sample replay';
 export const COMPOSER_NOTE = 'A replay, not live';

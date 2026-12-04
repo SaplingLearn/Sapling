@@ -156,9 +156,9 @@ export const STAGGER = 0.4;
 export const slidOf = (flat: number, seed: number) => ease(Math.min(1, Math.max(0, (flat - STAGGER * seed) / (1 - STAGGER))));
 
 /** How far past its hub's disc (or the act's ring round it, while drawn)
- *  a point sliding by it keeps (px): room for the point's own ring and a
- *  name hung beside or under it. */
-export const HUB_CLEAR = 26;
+ *  a point sliding by it keeps (px): room for the point's own ring, a
+ *  name hung beside or under it, and the hub's code under the disc. */
+export const HUB_CLEAR = 44;
 
 /** The sideways step that keeps a point sliding from `a` to `b` (each from
  *  its course's hub, as the hub stands at that end of the slide) at least

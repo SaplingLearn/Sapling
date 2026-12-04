@@ -33,7 +33,7 @@ const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
  *  large, so the rest of the move is one shrink; CROSS: the card fading off
  *  the real graph. */
 export const MOVE = [0.02, 0.58] as const;
-export const LEFT = [0.02, 0.3] as const;
+export const LEFT = [0.02, 0.26] as const;
 export const GROUP = [0.02, 0.2] as const;
 export const SEAT = [0.08, 0.28] as const;
 export const CROSS = [0.64, 0.8] as const;

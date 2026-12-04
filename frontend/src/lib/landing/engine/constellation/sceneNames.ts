@@ -40,25 +40,12 @@ export interface NamePlace {
   avoid?: Avoid;
 }
 
-/** A disc a name keeps off (px), and which side of it the name passes
- *  (`up`: above, where its real name ends up; fixed for the whole slide,
- *  so the name never jumps from one side to the other). */
+/** A hub's disc (or the act's ring round it, while drawn) a name gives
+ *  way to where it passes over it (px). */
 export interface Avoid {
   x: number;
   y: number;
   r: number;
-  up: boolean;
-}
-
-/** How far up or down a name (its box: centre `cx`, `cy`, half sizes
- *  `hw`, `hh`) moves to clear `hub`'s disc, px: to its side (`up`), as far
- *  as it overlaps, coming in smoothly as the name comes over the disc
- *  (never a jump); none where it is clear. */
-export function clearOf(cx: number, cy: number, hw: number, hh: number, hub: Avoid): number {
-  const need = hub.up ? cy + hh - (hub.y - hub.r) : hub.y + hub.r - (cy - hh);
-  if (need <= 0) return 0;
-  const over = Math.min(1, Math.max(0, (hub.r + hw - Math.abs(cx - hub.x)) / (hw + 8)));
-  return (hub.up ? -1 : 1) * need * over * over * (3 - 2 * over);
 }
 
 interface Name {
@@ -75,11 +62,12 @@ interface Name {
   /** Its box as laid out, unscaled (read with the seats). */
   w: number;
   h: number;
+  /** How far the twin's middle stands above the box's (its line box is
+   *  another height), unscaled px. */
+  rise: number;
 }
 
 const fixed = (v: number, d = 1) => v.toFixed(d);
-/** The farthest a name moves off its hub's disc, px. */
-const NAME_PUSH = 24;
 
 /** A name's box on screen: centre and half sizes, px. */
 interface Box {
@@ -106,7 +94,7 @@ export function nameLayer(labels: readonly (HTMLElement | null)[], named: readon
     if (!el) return null;
     const cs = getComputedStyle(el);
     return {
-      el, hub: Boolean(star.hub), course: star.course, ink: cs.color, fontPx: parseFloat(cs.fontSize) || 16, scale: 1, w: 0, h: 0,
+      el, hub: Boolean(star.hub), course: star.course, ink: cs.color, fontPx: parseFloat(cs.fontSize) || 16, scale: 1, w: 0, h: 0, rise: 0,
       own: el.querySelector<HTMLElement>('[data-own]'), twin: el.querySelector<HTMLElement>('[data-twin]'),
     };
   });
@@ -146,25 +134,20 @@ export function nameLayer(labels: readonly (HTMLElement | null)[], named: readon
       to.y += k * (p.carried.y - p.own.y);
     }
     const box = { x: to.x + (to.shift / 100 + 0.5) * n.w, y: to.y, hw: (n.w * to.scale) / 2, hh: (n.h * to.scale) / 2 };
-    // Off its hub's disc on the way (never at either end), but never far
-    // from its point: what is left over it gives way (below).
     const hub = seat && p.avoid && n.w ? p.avoid : null;
-    if (hub) {
-      const k = smoothStep(0, 0.2, hand.group) * (1 - smoothStep(0.88, 1, hand.flat));
-      const dy = k * clearOf(box.x, box.y, box.hw, box.hh, hub);
-      to.y += Math.max(-NAME_PUSH, Math.min(NAME_PUSH, dy));
-      box.y = to.y;
-    }
     if (n.hub) hubBoxes.set(n.course, box);
-    // Passing over its course's code or disc on the way, it gives way (smoothly).
+    // Passing over its course's code or disc on the way, it gives way
+    // (smoothly; it never leaves its point).
     const code = !n.hub && seat && n.w ? hubBoxes.get(n.course) : undefined;
     const disc = hub ? { x: hub.x, y: hub.y, hw: hub.r, hh: hub.r } : null;
-    const over = Math.max(code ? overlap(box, code) : 0, disc ? overlap(box, disc) : 0);
-    const under = 1 - 0.85 * smoothStep(0, 0.2, over);
+    const under = (1 - 0.85 * smoothStep(0, 0.2, code ? overlap(box, code) : 0)) * (1 - smoothStep(0, 0.15, disc ? overlap(box, disc) : 0));
     // Seated, as the real name draws (its own opacity), else fading.
     const seen = under * (seat ? (n.hub ? 1 : hand.lead) * lerp(1, seat.alpha ?? 1, hand.flat) : hand.names);
     write(n.el, 'opacity', fixed(p.shown * seen, 3));
-    write(n.el, 'transform', `translate(${fixed(to.x)}px, ${fixed(to.y)}px) translate(${fixed(to.shift)}%, -50%) scale(${fixed(to.scale, 3)})`);
+    // In the real face, its twin's middle on the real name's.
+    const face = seat?.face && n.twin ? hand.face : 0;
+    const y = to.y + face * n.rise * to.scale;
+    write(n.el, 'transform', `translate(${fixed(to.x)}px, ${fixed(y)}px) translate(${fixed(to.shift)}%, -50%) scale(${fixed(to.scale, 3)})`);
     // Its colour goes to the real name's as it goes onto it.
     write(n.el, 'color', seat?.color ? `color-mix(in oklab, ${seat.color} ${fixed(hand.flat * 100, 0)}%, ${n.ink})` : '');
     // Its paper halo comes in as it slides onto the frame's paper: the real
@@ -178,7 +161,6 @@ export function nameLayer(labels: readonly (HTMLElement | null)[], named: readon
     // Drawn at its size, not scaled from its first (crisp on its seat).
     write(n.el, 'will-change', 'auto');
     // Its face is the real one's (the twin) once the hand-off is under way.
-    const face = seat?.face && n.twin ? hand.face : 0;
     write(n.own, 'opacity', face > 0 ? fixed(1 - face, 3) : '');
     write(n.twin, 'opacity', face > 0 ? fixed(face, 3) : '');
   };
@@ -212,6 +194,7 @@ export function nameLayer(labels: readonly (HTMLElement | null)[], named: readon
         n.w = n.el.offsetWidth;
         n.h = n.el.offsetHeight;
         const wide = n.twin && n.seat.face ? n.twin.offsetWidth : 0;
+        n.rise = n.twin && n.seat.face ? (n.h - n.twin.offsetHeight) / 2 : 0;
         n.scale = wide && n.seat.width ? n.seat.width / wide : n.seat.size / n.fontPx;
       }
     },

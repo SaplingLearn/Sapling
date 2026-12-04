@@ -85,8 +85,7 @@ export function pageSide({ labels, palette, namesAt, toScreen, now }: PageSideOp
       // round it, going as the points take their seats).
       const hubAt = placed.get(HUB_AT[star.course]);
       const ring = hubAt ? ((hub.size * RING_SPREAD * pixelsPerUnit) / hubAt.p.depth / 2) * hand.fit.scale : 0;
-      const up = (own.label?.y ?? own.y) < hubSeat.y;
-      v.avoid = { x: from.x, y: from.y, r: lerp(Math.max(ring, hubSeat.r), hubSeat.r, hubAt?.slid ?? 1) + 6, up };
+      v.avoid = { x: from.x, y: from.y, r: lerp(Math.max(ring, hubSeat.r), hubSeat.r, hubAt?.slid ?? 1) + 6 };
     }
     return placed;
   };
