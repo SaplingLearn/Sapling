@@ -12,7 +12,7 @@
  *
  * Each stop's mark sits on a fifth of the rule, finals at its end: the run
  * from week 6 to week 15 is the longest, as it is. The rule fills from Week
- * 1 to the picked stop (a scale, 420 ms, the page's ease-out; interrupted,
+ * 1 to the picked stop (a scale, --dur-slow, the page's ease-out; interrupted,
  * it turns from where it is), and each mark it passes fills as the line
  * reaches it. The stops' names and weeks do not move.
  *
@@ -68,7 +68,7 @@ export function Rule({ active, from, keyed, onPick, baseId, className }: RulePro
         <span aria-hidden className="pointer-events-none absolute inset-x-0 top-[calc(2.5rem_-_1px)] h-0.5 bg-moss-200">
           <span
             data-term-fill
-            className="block h-full origin-left bg-brand-forest [transition:transform_420ms_var(--ease-out)] motion-reduce:transition-none"
+            className="block h-full origin-left bg-brand-forest [transition:transform_var(--dur-slow)_var(--ease-out)] motion-reduce:transition-none"
             style={{ transform: `scaleX(${stopAt(active)})` }}
           />
         </span>
@@ -130,10 +130,15 @@ export function Rule({ active, from, keyed, onPick, baseId, className }: RulePro
         tabIndex={0}
         className="mt-[clamp(28px,_4vh,_44px)] flex flex-col gap-5 rounded-xl outline-none focus-visible:outline-2 focus-visible:outline-offset-8 focus-visible:outline-brand-forest focus-visible:[outline-style:solid]"
       >
-        {/* Keyed on the stop: the new line fades in where the old one was. */}
-        <p key={stop.key} className={cn(SENTENCE, 'text-moss-900', !keyed && '[transition:opacity_var(--dur)_var(--ease-out)] starting:opacity-0 motion-reduce:transition-none')}>
-          {stop.line}
-        </p>
+        {/* Keyed on the stop: the new line fades in where the old one was.
+            The day the frame shows sits at its right, over the frame's edge. */}
+        <div
+          key={stop.key}
+          className={cn('flex items-baseline justify-between gap-6', !keyed && '[transition:opacity_var(--dur-slow)_var(--ease-out)] starting:opacity-0 motion-reduce:transition-none')}
+        >
+          <p className={cn(SENTENCE, 'm-0 text-moss-900')}>{stop.line}</p>
+          <p className={cn(STOP_WEEK, 'm-0 shrink-0')}>{stop.day}</p>
+        </div>
         <StopFrame active={stop.key} cut={keyed} />
       </div>
     </div>

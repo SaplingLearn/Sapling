@@ -8,8 +8,10 @@
  * first stop).
  *
  * A pick swaps the component in place, a crossfade: the leaving one fades
- * where it is (140 ms) and is gone; the arriving one fades in and rises 8 px
- * (220 ms, 40 ms later), both on the page's ease-out. Both are absolutely
+ * where it is (--dur, 220 ms) and is gone; the arriving one fades in and
+ * rises 8 px (--dur-slow, 420 ms, 60 ms later), both on the page's
+ * ease-out, so the new day settles slowly while the old one is already out
+ * of the way. Both are absolutely
  * placed in the reserved box, so nothing around the frame moves. A pick
  * mid-swap retargets: the panel on its way out is the one that leaves.
  * A pick from the arrow keys, and every swap under reduced motion, is a cut.
@@ -38,11 +40,11 @@ const VIEWS: Record<StopKey, View> = {
 };
 
 /** How long the leaving panel stays: its fade, and a frame to spare. */
-const LEAVE_MS = 160;
+const LEAVE_MS = 240;
 
 const ARRIVING =
-  'opacity-100 [transition:opacity_var(--dur)_var(--ease-out)_40ms,transform_var(--dur)_var(--ease-out)_40ms] starting:translate-y-2 starting:opacity-0';
-const LEAVING = 'pointer-events-none opacity-0 [transition:opacity_var(--dur-fast)_var(--ease-out)]';
+  'opacity-100 [transition:opacity_var(--dur-slow)_var(--ease-out)_60ms,transform_var(--dur-slow)_var(--ease-out)_60ms] starting:translate-y-2 starting:opacity-0';
+const LEAVING = 'pointer-events-none opacity-0 [transition:opacity_var(--dur)_var(--ease-out)]';
 
 /** The picked stop's component, and the one it replaced while it fades
  *  (none on a `cut`: a pick from the keyboard). */
@@ -96,9 +98,9 @@ export function StopFrame({ active, cut = false }: { active: StopKey; cut?: bool
 const PHONE_RESERVE: Record<StopKey, string> = {
   syllabus: 'min-h-[360px]',
   map: 'h-[min(400px,_100vw)]',
-  quizzes: 'min-h-[620px]',
+  quizzes: 'min-h-[540px]',
   guide: 'min-h-[360px]',
-  finals: 'min-h-[300px]',
+  finals: 'min-h-[560px]',
 };
 
 /** A phone's frame for one opened stop, in flow, edge to edge. */

@@ -42,10 +42,13 @@ type PageCopy = Omit<TourPage, 'href' | 'label' | 'icon'>;
 
 const PAGES: Record<string, PageCopy> = {
   '/dashboard': {
+    // The graph shades each concept by its mastery tier (lib/graph/nodeStyle
+    // TIER_OPACITY, or MASTERY_PALETTE with the key pressed); the plan and
+    // the streak are the Today column's own (dashboard/TodayColumn).
     kind: 'dashboard',
     lead: 'Every course on one map.',
-    rest: 'Each concept coloured by how well you know it.',
-    alt: 'The dashboard’s knowledge graph: CS 112, MA 242 and STAT 101, each a hub with its concepts around it, coloured by mastery, Eigenvalues ringed.',
+    rest: 'Each concept marked by how well you know it.',
+    alt: 'The dashboard: Welcome back over the knowledge graph of CS 112, MA 242 and STAT 101, each a hub with its concepts around it, Eigenvalues ringed; on a wide screen, beside it a three-day streak and today’s plan, both items done.',
   },
   '/learn': {
     kind: 'tutor',

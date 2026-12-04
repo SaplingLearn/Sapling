@@ -1,17 +1,21 @@
 /**
  * The semester timeline's stops, in term order: its week (from the stop's
- * day, ./term), its name (two to five words), its one line, and the frame's
- * name and text alternative. Every line is a thing the app does:
+ * day, ./term), the day itself, its name (two to four words), its one line,
+ * and the frame's name and text alternative. Every line is a thing the app
+ * does (file:line in the variant's report):
  *
- *   syllabus  a syllabus upload dates its exams and deadlines on the
- *             calendar (the week body says the same of the Agenda);
- *   map       an upload's concepts go on the knowledge graph, unexplored
- *             until a quiz is submitted on them;
- *   quizzes   mastery moves when a quiz is submitted, and only then;
- *   guide     a study guide for an exam gives the most room to the concepts
- *             the student knows least (the stage's guide: Eigenvalues);
- *   finals    flashcards come due again on a spaced schedule (the kit's
- *             index: "Scheduled to come back before you forget them").
+ *   syllabus  a syllabus upload saves its dated exams and deadlines, which
+ *             the calendar shows (services/documents/persistence.py);
+ *   map       an upload's concepts are merged into the knowledge graph, new
+ *             ones at mastery 0 (agents/document.py `_step_apply_graph`);
+ *   quizzes   a submitted quiz writes the concept's new mastery
+ *             (services/quiz/submission.py `mastery_after`). The line does
+ *             not say "only": the tutor may adjust mastery too;
+ *   guide     a guide's sections take room by tier, the most for what the
+ *             student knows least (services/study_guides/plan.py TIER_ROOM);
+ *   finals    flashcards are written from the student's own course
+ *             material (routes/flashcards.py `generate`), and a saved set
+ *             can be tied to an exam, whose countdown its deck shows.
  */
 import { growTarget, tierWord } from '@/lib/landing/bodies/stage/story';
 import { STOP_DAY, weekOf, type StopKey } from './term';
@@ -20,6 +24,8 @@ export interface Stop {
   key: StopKey;
   /** "Week 1". */
   week: string;
+  /** The day the frame shows, "Tue, Sep 8". */
+  day: string;
   name: string;
   line: string;
   /** The frame's accessible name: the app surface on it. */
@@ -27,13 +33,22 @@ export interface Stop {
 }
 
 const week = (key: StopKey) => `Week ${weekOf(STOP_DAY[key])}`;
+const DAY = new Intl.DateTimeFormat('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
+const stop = (key: StopKey, name: string, line: string, frame: string): Stop => ({
+  key,
+  week: week(key),
+  day: DAY.format(STOP_DAY[key]),
+  name,
+  line,
+  frame,
+});
 
 export const STOPS: readonly Stop[] = [
-  { key: 'syllabus', week: week('syllabus'), name: 'Syllabus in', line: 'Every date in it lands on your calendar.', frame: 'Calendar' },
-  { key: 'map', week: week('map'), name: 'The map fills in', line: 'Each lecture you add puts its concepts on the map.', frame: 'Knowledge graph' },
-  { key: 'quizzes', week: week('quizzes'), name: 'Weekly quizzes', line: 'Mastery moves when you submit one, and only then.', frame: 'Study hub' },
-  { key: 'guide', week: week('guide'), name: 'Exam 2’s guide', line: 'Three days out, with the most room for Eigenvalues.', frame: 'Study guides' },
-  { key: 'finals', week: week('finals'), name: 'Finals', line: 'Old cards come back before you forget them.', frame: 'Flashcards' },
+  stop('syllabus', 'Syllabi in', 'Their exams and deadlines land on one calendar.', 'Calendar'),
+  stop('map', 'The map fills in', 'Each lecture you add puts its concepts on the map.', 'Knowledge graph'),
+  stop('quizzes', 'Weekly quizzes', 'Each quiz you submit updates your mastery.', 'Study hub'),
+  stop('guide', 'Exam 2’s guide', 'One guide per exam, weighted to what you know least.', 'Study guides'),
+  stop('finals', 'Finals', 'Cards for the final, written from your own lectures.', 'Flashcards'),
 ];
 
 /** Each frame's one sentence for a reader who cannot see it. The guide's
@@ -44,8 +59,8 @@ export function stopSummary(key: StopKey, store: number, compact = false): strin
   switch (key) {
     case 'syllabus':
       return compact
-        ? 'The calendar’s agenda on the first day of class, with the dates read off MA 242’s syllabus: a problem set next week, then Exam 1, Exam 2 and the final exam.'
-        : 'The calendar’s Semester view on the first day of class, week by week: the dates read off three syllabi, Exam 1 in MA 242 at the end of September, and the week of Exam 2 and the CS 112 midterm marked as the busiest.';
+        ? 'The calendar’s agenda on the first day of class, with the dates read off MA 242’s syllabus: a problem set this week and next, then Exam 1, Exam 2 and the final exam.'
+        : 'The calendar’s Semester view on the first day of class, eight weeks of dates read off three syllabi, one row per course. The week of MA 242’s Exam 2, with a CS 112 problem set and a STAT 101 quiz, is already marked as the busiest.';
     case 'map':
       return compact
         ? 'MA 242 on the knowledge graph after three weeks of lectures: three concepts, two of them quizzed and learning, one unexplored.'
@@ -56,11 +71,11 @@ export function stopSummary(key: StopKey, store: number, compact = false): strin
       const first = `the Exam 2 guide written that day, with the most room for Eigenvalues, ${tierWord(growTarget(store))}`;
       return compact
         ? `The study guides home on the Saturday before Exam 2: ${first}.`
-        : `The study guides home on the Saturday before Exam 2: ${first}, then a CS 112 midterm guide and the Exam 1 guide.`;
+        : `The study guides home on the Saturday before Exam 2: ${first}, then a STAT 101 Quiz 4 guide from that morning and the Exam 1 guide from September.`;
     }
     default:
       return compact
-        ? 'The flashcards home for MA 242 on the first day of finals: 14 cards due today, and all 52 cards.'
-        : 'The flashcards home for MA 242 on the first day of finals: 14 cards due today, all 52 cards, a final review set with the exam in 3 days, and the set made for Exam 2.';
+        ? 'The flashcards home for MA 242 on the first day of finals: all 52 cards, and a Final review set of 33 with the exam in 3 days.'
+        : 'The flashcards home for MA 242 on the first day of finals: all 52 cards, a Final review set with the exam in 3 days, and the set made for Exam 2.';
   }
 }

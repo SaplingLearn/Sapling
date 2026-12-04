@@ -37,9 +37,9 @@ export const DESK_BOX =
 export const PILE_TOPS = ['top-[76px]', 'top-[120px]', 'top-[164px]', 'top-[208px]', 'top-[252px]', 'top-[296px]'] as const;
 /** Each card's page area on the phone: as tall as its telling part needs. */
 export const PILE_HEIGHT = {
-  calendar: 'h-[300px]',
-  study: 'h-[300px]',
-  cards: 'h-[300px]',
+  calendar: 'h-[352px]',
+  study: 'h-[392px]',
+  cards: 'h-[336px]',
   guide: 'h-[300px]',
   grades: 'h-[300px]',
   library: 'h-[300px]',

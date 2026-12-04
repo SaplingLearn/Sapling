@@ -23,10 +23,12 @@ const CHIP =
   'relative flex h-11 shrink-0 cursor-pointer touch-manipulation snap-center items-center gap-2 rounded-full border px-4 font-sans text-base transition-[background-color,border-color,color] duration-[var(--dur-fast)] ease-[var(--ease)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-forest';
 
 /** Scroll the row (only the row) so the chip is in its middle, as far as
- *  the row goes: at once the first time, smoothly after. */
+ *  the row goes: at once the first time and under reduced motion, smoothly
+ *  after. */
 function reveal(row: HTMLElement, chip: HTMLElement, smooth: boolean) {
   const left = chip.offsetLeft + chip.offsetWidth / 2 - row.clientWidth / 2;
-  row.scrollTo({ left: Math.max(0, left), behavior: smooth ? 'smooth' : 'instant' });
+  const glide = smooth && !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  row.scrollTo({ left: Math.max(0, left), behavior: glide ? 'smooth' : 'instant' });
 }
 
 export function Chips({ pages, index, tabId, panelId, onPick, onTakeOver, hairline }: PickerProps) {

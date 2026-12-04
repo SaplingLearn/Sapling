@@ -104,7 +104,9 @@ export function Stack({ active, onPick, baseId, className }: StackProps) {
             <div id={panelId} role="region" aria-label={s.name} hidden={!open} className="pb-8 pt-1">
               {open && (
                 <div className="flex flex-col gap-4 [transition:opacity_var(--dur)_var(--ease-out),transform_var(--dur)_var(--ease-out)] starting:translate-y-2 starting:opacity-0 motion-reduce:transition-none">
-                  <p className={cn(SENTENCE, 'text-moss-900')}>{s.line}</p>
+                  <p className={cn(SENTENCE, 'm-0 text-moss-900')}>
+                    {s.line} <span className={cn(STOP_WEEK, 'whitespace-nowrap')}>{s.day}</span>
+                  </p>
                   {/* Edge to edge on a phone: the frame leaves the list's indent. */}
                   <div className="-ml-9">
                     <StopFrameCompact stop={s.key} />
