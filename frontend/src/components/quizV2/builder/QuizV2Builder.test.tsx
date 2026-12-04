@@ -125,29 +125,44 @@ it("tags a concept with its exam", () => {
 
 // ── the tray ────────────────────────────────────────────────────────────────
 
+/** What the Builder asked the tray to become, given what it held. */
+const applied = (onSelected: ReturnType<typeof vi.fn>, current: string[]) =>
+  onSelected.mock.calls.at(-1)![0](current);
+
 it("adds a concept by clicking it", () => {
   const { onSelected } = view();
   fireEvent.click(screen.getByTestId("quiz-v2-builder-concept-n2"));
-  expect(onSelected).toHaveBeenCalledWith(["n2"]);
+  expect(applied(onSelected, [])).toEqual(["n2"]);
 });
 
 it("takes one back out", () => {
   const { onSelected } = view({ selected: ["n1", "n2"] });
   fireEvent.click(screen.getByTestId("quiz-v2-builder-concept-n1"));
-  expect(onSelected).toHaveBeenCalledWith(["n2"]);
+  expect(applied(onSelected, ["n1", "n2"])).toEqual(["n2"]);
+});
+
+it("keeps both of two picks made in the same render", () => {
+  // Two clicks before React re-renders both read the same `selected`
+  // prop, so a computed array would drop the first — which is exactly
+  // what clicking quickly down a shelf does.
+  const { onSelected } = view();
+  fireEvent.click(screen.getByTestId("quiz-v2-builder-concept-n1"));
+  fireEvent.click(screen.getByTestId("quiz-v2-builder-concept-n2"));
+  const first = onSelected.mock.calls[0][0]([]);
+  expect(onSelected.mock.calls[1][0](first)).toEqual(["n1", "n2"]);
 });
 
 it("adds a whole unit without throwing away what was picked", () => {
   // "Quiz unit" after picking two concepts means "and these too".
   const { onSelected } = view({ selected: ["n3"] });
   fireEvent.click(screen.getByTestId("quiz-v2-builder-quiz-unit-Cell Division"));
-  expect(onSelected).toHaveBeenCalledWith(["n3", "n1", "n2"]);
+  expect(applied(onSelected, ["n3"])).toEqual(["n3", "n1", "n2"]);
 });
 
 it("adds a unit's concepts only once", () => {
   const { onSelected } = view({ selected: ["n1"] });
   fireEvent.click(screen.getByTestId("quiz-v2-builder-quiz-unit-Cell Division"));
-  expect(onSelected).toHaveBeenCalledWith(["n1", "n2"]);
+  expect(applied(onSelected, ["n1"])).toEqual(["n1", "n2"]);
 });
 
 it("names what is in the tray", () => {

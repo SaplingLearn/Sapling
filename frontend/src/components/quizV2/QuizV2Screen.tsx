@@ -176,7 +176,7 @@ function PickPane({
       <QuizV2Builder
         concepts={concepts}
         selected={choice.concepts}
-        onSelected={(next) => setChoice((c) => ({ ...c, concepts: next }))}
+        onSelected={(update) => setChoice((c) => ({ ...c, concepts: update(c.concepts) }))}
         onSetUp={() => setBrowsing(false)}
         backLabel={backLabel}
         onBack={onBack}

@@ -100,7 +100,10 @@ export interface QuizV2BuilderProps {
   concepts: QuizV2ConceptTile[];
   /** The ids already in the tray. Owned by the caller, like Setup's. */
   selected: string[];
-  onSelected: (next: string[]) => void;
+  /** Takes an UPDATER, not a list. Two clicks inside one render both read
+   *  the same `selected` prop, so passing a computed array loses the first
+   *  one — which is exactly what fast clicking through a shelf does. */
+  onSelected: (update: (current: string[]) => string[]) => void;
   /** "Set up quiz": carries the tray to Setup. */
   onSetUp: () => void;
   courseLabel?: string;
@@ -132,12 +135,12 @@ export function QuizV2Builder({
   const byId = new Map(concepts.map((c) => [c.concept_id, c]));
 
   const toggle = (id: string) =>
-    onSelected(selected.includes(id) ? selected.filter((s) => s !== id) : [...selected, id]);
+    onSelected((cur) => (cur.includes(id) ? cur.filter((s) => s !== id) : [...cur, id]));
 
   const quizUnit = (ids: string[]) => {
     // Adds the shelf rather than replacing the tray: a student who picked
     // two concepts and then pressed "Quiz unit" meant "and these too".
-    onSelected([...selected, ...ids.filter((id) => !selected.includes(id))]);
+    onSelected((cur) => [...cur, ...ids.filter((id) => !cur.includes(id))]);
   };
 
   return (
