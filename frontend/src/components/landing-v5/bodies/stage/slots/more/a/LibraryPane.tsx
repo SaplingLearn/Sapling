@@ -20,7 +20,7 @@ const still = () => {};
 export function LibraryPane({ phone = false }: { phone?: boolean }) {
   const shown = phone ? LIBRARY_VIEWS.slice(0, 2) : LIBRARY_VIEWS;
   return (
-    <div className={cn('grid grid-cols-[repeat(auto-fill,_minmax(250px,_1fr))] gap-6', phone ? 'p-4' : 'px-8 py-7')}>
+    <div className={cn('grid grid-cols-[repeat(auto-fill,_minmax(250px,_1fr))] gap-6', phone ? 'p-4' : 'h-full content-center px-8 py-7')}>
       {shown.map(({ doc, view }) => (
         <DocCard
           key={doc.id}

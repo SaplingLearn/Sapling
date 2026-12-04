@@ -13,10 +13,12 @@
  * spread down the pane's height, so the two columns end level.
  *
  * The pane's box is fixed, so nothing on the page moves when the choice
- * changes. Every pane is stacked in it; the chosen one fades in and settles
- * 6 px (opacity and transform only, --dur-slow), while the one it replaces
- * fades out under it faster, so a switch reads as one surface changing,
- * never as an empty frame. Reduced motion: the swap is instant. A pane
+ * changes. Every pane is stacked in it; the chosen one fades in on top
+ * (opacity only, --dur-slow) while the one it replaces stays whole under
+ * it, then goes, so a switch reads as one surface changing, never as an
+ * empty or dimmed frame. A pane chosen for the first time is shown once it
+ * has been drawn (useShownPane), so its chunk arriving never shows as a
+ * blank frame. Reduced motion: the swap is instant. A pane
  * mounts the first time it is chosen and is kept after, so a flashcard
  * review half done is where it was on the way back. Nothing moves by
  * itself. Pointing at or focusing a row fetches its pane's chunk ahead.
@@ -27,14 +29,15 @@ import { cn } from '@/lib/cn';
 import { ToolPane, preloadTool } from './ToolPane';
 import { ToolRule, ToolText } from './ToolText';
 import { TOOLS, toolForKey, type ToolKey } from './tools';
+import { useShownPane } from './useShownPane';
 
 /** The loop's grid (bodies/stage/PinnedLoop STAGE_GRID), copied so this
  *  chunk does not pull in the pinned stage. */
 const GRID = 'grid grid-cols-[minmax(0,_4.5fr)_minmax(0,_7.5fr)] items-start gap-x-14 xl:grid-cols-[minmax(0,_4fr)_minmax(0,_8fr)] xl:gap-x-12';
-const ON =
-  'visible z-1 opacity-100 [transform:translateY(0)] [transition:opacity_var(--dur-slow)_var(--ease-out),transform_var(--dur-slow)_var(--ease-out),visibility_0s]';
-const OFF =
-  'invisible opacity-0 [transform:translateY(6px)] [transition:opacity_var(--dur-fast)_var(--ease-out),transform_0s_linear_var(--dur-fast),visibility_0s_linear_var(--dur-fast)]';
+/** The shown pane fades in on top (--dur-slow); the one it replaces stays
+ *  whole under it until it is in, then goes, so the frame never dims. */
+const ON = 'visible z-1 opacity-100 [transition:opacity_var(--dur-slow)_var(--ease-out),visibility_0s]';
+const OFF = 'invisible opacity-0 [transition:opacity_0s_linear_var(--dur-slow),visibility_0s_linear_var(--dur-slow)]';
 /** The pane's height, and the list's: the two columns end level. */
 const TALL = 'h-[640px]';
 /** The whole row is the target and carries the focus ring (as the rail's). */
@@ -56,6 +59,7 @@ export function ToolTabs() {
   const [visited, setVisited] = useState<ReadonlySet<ToolKey>>(() => new Set([TOOLS[0].key]));
   const [inPane, setInPane] = useState(false);
   const list = useRef<HTMLDivElement>(null);
+  const { shown, onReady } = useShownPane(active, TOOLS.length);
 
   const choose = useCallback((i: number, focus: boolean) => {
     const key = TOOLS[i].key;
@@ -103,7 +107,7 @@ export function ToolTabs() {
       <div className="flex min-w-0 flex-col gap-4">
         <div className={cn(TALL, 'relative')}>
           {TOOLS.map((tool, i) => {
-            const on = i === active;
+            const on = i === shown;
             return (
               <div
                 key={tool.key}
@@ -114,9 +118,10 @@ export function ToolTabs() {
                 aria-keyshortcuts={tool.key === 'cards' ? 'Space 1 2 3' : undefined}
                 onFocus={() => setInPane(true)}
                 onBlur={onPaneBlur}
+                inert={!on}
                 className={cn('absolute inset-0 rounded-xl motion-reduce:transition-none', on ? ON : OFF)}
               >
-                {visited.has(tool.key) && <ToolPane tool={tool.key} keys={on && inPane && tool.key === 'cards'} />}
+                {visited.has(tool.key) && <ToolPane tool={tool.key} keys={on && inPane && tool.key === 'cards'} onReady={onReady[i]} />}
               </div>
             );
           })}

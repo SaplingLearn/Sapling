@@ -18,7 +18,7 @@
  * calendar, the library).
  */
 import dynamic from 'next/dynamic';
-import type { ComponentType } from 'react';
+import { useLayoutEffect, type ComponentType } from 'react';
 import { ProductFrame } from '@/components/landing-v5/kit/ProductFrame';
 import { growTarget, tierWord } from '@/lib/landing/bodies/stage/story';
 import { CALENDAR_SUMMARY } from '@/lib/landing/slots/more-a/calendar';
@@ -32,14 +32,28 @@ export interface PaneProps {
   phone?: boolean;
   /** The pane holds focus (the flashcards listen for their keys then). */
   keys?: boolean;
+  /** Called once the pane's component is drawn (its chunk has arrived), so
+   *  the index can keep the old pane up until the new one has something in
+   *  it. */
+  onReady?: () => void;
+}
+
+/** A pane's component that says when it has been drawn. */
+function readied(Pane: ComponentType<PaneProps>): ComponentType<PaneProps> {
+  function Ready(props: PaneProps) {
+    const { onReady } = props;
+    useLayoutEffect(() => onReady?.(), [onReady]);
+    return <Pane {...props} />;
+  }
+  return Ready;
 }
 
 const LOADERS: Record<ToolKey, () => Promise<ComponentType<PaneProps>>> = {
-  guide: () => import('./GuidePane').then((m) => m.GuidePane),
-  cards: () => import('./CardsPane').then((m) => m.CardsPane as ComponentType<PaneProps>),
-  calendar: () => import('./CalendarPane').then((m) => m.CalendarPane),
-  grades: () => import('./GradesPane').then((m) => m.GradesPane),
-  library: () => import('./LibraryPane').then((m) => m.LibraryPane),
+  guide: () => import('./GuidePane').then((m) => readied(m.GuidePane)),
+  cards: () => import('./CardsPane').then((m) => readied(m.CardsPane as ComponentType<PaneProps>)),
+  calendar: () => import('./CalendarPane').then((m) => readied(m.CalendarPane)),
+  grades: () => import('./GradesPane').then((m) => readied(m.GradesPane)),
+  library: () => import('./LibraryPane').then((m) => readied(m.LibraryPane)),
 };
 
 const PANES = Object.fromEntries(
@@ -77,7 +91,7 @@ const SUMMARIES: Record<Exclude<ToolKey, 'guide'>, string> = {
   library: LIBRARY_SUMMARY,
 };
 
-export function ToolPane({ tool, phone = false, keys = false }: { tool: ToolKey } & PaneProps) {
+export function ToolPane({ tool, phone = false, keys = false, onReady }: { tool: ToolKey } & PaneProps) {
   const store = useThreadMastery();
   const meta = META[tool];
   const Pane = PANES[tool];
@@ -91,7 +105,7 @@ export function ToolPane({ tool, phone = false, keys = false }: { tool: ToolKey 
       reserve={phone ? meta.phoneFloor : 'h-full'}
       testid={`landing-more-a-${tool}`}
     >
-      {() => <Pane phone={phone} keys={keys} />}
+      {() => <Pane phone={phone} keys={keys} onReady={onReady} />}
     </ProductFrame>
   );
 }

@@ -65,7 +65,7 @@ export function ToolDisclosures() {
           return (
             <li key={tool.key}>
               <h3 className="m-0">
-                <button type="button" aria-expanded={isOpen} aria-controls={region} onClick={() => toggle(tool.key)} onFocus={() => preloadTool(tool.key)} className={ROW}>
+                <button type="button" aria-expanded={isOpen} aria-controls={region} onClick={() => toggle(tool.key)} onFocus={() => preloadTool(tool.key)} onPointerDown={() => preloadTool(tool.key)} className={ROW}>
                   <span className="flex min-w-0 flex-col">
                     <ToolText tool={tool} on={isOpen} />
                   </span>

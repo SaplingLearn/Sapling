@@ -9,7 +9,7 @@
  * stage's week (Exam 2 three days out, 82.9% so far).
  */
 import React from 'react';
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('next/dynamic', async () => (await import('@/test-utils/mockNextDynamic')).mockNextDynamicModule());
@@ -33,6 +33,7 @@ import { GradesPane } from './GradesPane';
 import { ToolDisclosures } from './ToolDisclosures';
 import { ToolTabs } from './ToolTabs';
 import { TOOLS, toolForKey } from './tools';
+import { HOLD_MS, useShownPane } from './useShownPane';
 
 afterEach(cleanup);
 
@@ -78,14 +79,15 @@ describe('the tool index on a wide window', () => {
     expect(tabs()[0].getAttribute('aria-selected')).toBe('true');
   });
 
-  it('shows the chosen pane only, and mounts a pane when it is first chosen', () => {
+  it('shows the chosen pane only, once it is drawn, and mounts a pane when it is first chosen', async () => {
     render(<ToolTabs />);
     const panelOf = (i: number) => document.getElementById(tabs()[i].getAttribute('aria-controls')!)!;
     expect(panelOf(0).className).toContain('visible');
     expect(panelOf(3).className).toContain('invisible');
     expect(within(panelOf(3)).queryByRole('group')).toBeNull();
     fireEvent.click(tabs()[3]);
-    expect(panelOf(3).className).not.toContain('invisible');
+    expect(tabs()[3].getAttribute('aria-selected')).toBe('true');
+    await waitFor(() => expect(panelOf(3).className).not.toContain('invisible'), { timeout: HOLD_MS + 500 });
     expect(panelOf(0).className).toContain('invisible');
     expect(within(panelOf(3)).getByRole('group', { name: 'Grades' })).toBeTruthy();
   });
@@ -95,6 +97,28 @@ describe('the tool index on a wide window', () => {
     expect(toolForKey('ArrowLeft', 0)).toBe(TOOLS.length - 1);
     expect(toolForKey('Enter', 2)).toBeNull();
     expect(toolForKey(' ', 2)).toBeNull();
+  });
+});
+
+describe('the shown pane', () => {
+  it('keeps the old pane up until the new one is drawn, or HOLD_MS has passed', () => {
+    vi.useFakeTimers();
+    try {
+      const { result, rerender } = renderHook(({ active }) => useShownPane(active, 5), { initialProps: { active: 0 } });
+      expect(result.current.shown).toBe(0);
+      rerender({ active: 2 });
+      expect(result.current.shown).toBe(0);
+      act(() => result.current.onReady[2]());
+      expect(result.current.shown).toBe(2);
+      rerender({ active: 4 });
+      expect(result.current.shown).toBe(2);
+      act(() => vi.advanceTimersByTime(HOLD_MS));
+      expect(result.current.shown).toBe(4);
+      rerender({ active: 2 });
+      expect(result.current.shown).toBe(2);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 
