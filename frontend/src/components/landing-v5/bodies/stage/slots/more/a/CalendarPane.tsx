@@ -23,7 +23,7 @@ const still = () => {};
 /** Six weeks in the pane, down to its shortest (540 px): each day cell a
  *  little shorter than the calendar page's, and a little less padded above
  *  and below. */
-const SHORT_CELLS = '[&_[data-testid^="calendar-day-"]]:min-h-[60px] [&_[data-testid^="calendar-day-"]]:py-3';
+const SHORT_CELLS = '[&_[data-testid^="calendar-day-"]]:min-h-[60px] [&_[data-testid^="calendar-day-"]]:py-1';
 
 /** Phone: an agenda row's title (its one button) keeps its line beside the
  *  course swatch instead of dropping under it. */
@@ -39,7 +39,7 @@ export function CalendarPane({ phone = false }: { phone?: boolean }) {
     );
   }
   return (
-    <div className="flex h-full flex-col justify-center-safe gap-4 overflow-y-auto px-8 py-5">
+    <div className="flex h-full flex-col justify-center-safe gap-3 overflow-y-auto px-8 py-4">
       <div className={styles.toolbar}>
         <h3 className={styles.periodTitle}>{MONTH_TITLE}</h3>
       </div>
