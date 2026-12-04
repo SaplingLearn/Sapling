@@ -76,6 +76,19 @@ ALLOWLIST: dict[tuple[str, str, str], str] = {
     ("routes/profile.py", "get_roles", "service_route"):
         "roles of any live user; needs a session (anonymous is a 401)",
     ("services/quiz/limits.py", "_daily_spend_exceeded", "runs_as_service"): "llm_usage is service-only (bucket E)",
+    # Schema audit 2026-12, L6: a quiz attempt's completion, score, answers, mastery
+    # snapshot and discard are server-decided; a student's token cannot UPDATE
+    # quiz_attempts (20261203211919). Each write pins user_id in its filter.
+    ("services/quiz/submission.py", "submit_quiz", "service_scope"):
+        "L6: the submit claim, the score + answers, the mastery snapshot (attempt loaded as the student first)",
+    ("services/quiz/submission.py", "_release_submit_claim", "service_scope"):
+        "L6: hands back this request's own submit claim (filter: id + user_id + its stamp)",
+    ("services/quiz/attempts.py", "abandon_attempt", "service_scope"):
+        "L6: the discard claim on an attempt the route loaded as the student",
+    ("services/quiz/attempts.py", "_sweep_abandoned", "service_scope"):
+        "L6: stamps the caller's own stale attempts abandoned (ids read as the student)",
+    ("services/quiz/grounding.py", "_course_chunk_coverage", "runs_as_service"):
+        "L2: a COUNT filtered on course_chunks.uploader_id, which the token cannot read; never text",
     # ── Services ──
     ("services/academics.py", "resolve_offering", "service_scope"): "on-demand course_offerings insert (catalog)",
     ("services/academics.py", "school_peer_user_ids", "runs_as_service"): "reads other students' enrollments",
