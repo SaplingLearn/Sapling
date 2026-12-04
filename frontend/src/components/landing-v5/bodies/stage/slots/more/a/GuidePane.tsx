@@ -29,6 +29,10 @@ import { cn } from '@/lib/cn';
 
 const still = () => {};
 
+/** The guide's "…" menu saves or regenerates a student's own guide, so in
+ *  this picture it is not drawn. */
+const NO_MENU = '[&_[data-testid="guide-menu"]]:hidden';
+
 /** Read mode, a ready guide, nothing being written. */
 const reader = (guide: Reader['guide']): Reader => ({
   userId: 'sample-student',
@@ -59,7 +63,7 @@ export function GuidePane({ phone = false }: { phone?: boolean }) {
   const value = useMemo(() => reader(guide), [guide]);
   return (
     <ReaderProvider value={value}>
-      <div className={cn(s.shell, phone ? 'px-5 py-6' : 'px-10 pb-8 pt-7')} style={ONE_PALETTE}>
+      <div className={cn(s.shell, NO_MENU, phone ? 'px-5 py-6' : 'px-12 pb-6 pt-8')} style={ONE_PALETTE}>
         <article className={cn(s.article, 'basis-auto pt-0')}>
           <GuideHeader guide={guide} days={daysUntil(guide.due_date, STAGE_GUIDE_READ_ON)} onSave={still} onRegenerate={still} />
           <Takeaways takeaways={guide.content.takeaways} generating={false} />

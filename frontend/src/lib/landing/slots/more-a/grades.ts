@@ -6,6 +6,7 @@
  * (Gradebook/GradeProjector projectGrade) makes it 82.9%, a B-, so far.
  * Nothing here is fetched.
  */
+import type { HypotheticalScore } from '@/components/Gradebook/predictorRow';
 import type { GradeCategory, GradedAssignment } from '@/lib/types';
 import { EXAM_2_ISO, MA242 } from './semester';
 
@@ -59,5 +60,16 @@ export const UNGRADED: GradedAssignment[] = GRADE_ASSIGNMENTS.filter((a) => a.po
   (a.due_date ?? '').localeCompare(b.due_date ?? ''),
 );
 
+const score = (earned: number, possible: number): HypotheticalScore => ({ earned, possible, curveClassMean: null, curveClassSd: null });
+
+/** The scores the pane's predictor starts on, so its sliders and its bar
+ *  agree from the first frame (the app's predictor starts each slider at
+ *  half marks without counting it until it is moved): 85 on Exam 2 and
+ *  120 of 150 on the final. Reset All returns to these. */
+export const STARTING_SCORES: ReadonlyMap<string, HypotheticalScore> = new Map([
+  ['ma242-exam2', score(85, 100)],
+  ['ma242-final', score(120, 150)],
+]);
+
 export const GRADES_SUMMARY =
-  'MA 242’s grade so far, 82.9%, a B minus, by its syllabus weights, and the grade predictor: set a score for Exam 2 or the final to see the grade it makes. Nothing is saved.';
+  'MA 242’s grade by its syllabus weights, predicted at 82.2%, a B minus, with 85 on Exam 2 and 120 of 150 on the final; move either score and the grade follows. Nothing is saved.';

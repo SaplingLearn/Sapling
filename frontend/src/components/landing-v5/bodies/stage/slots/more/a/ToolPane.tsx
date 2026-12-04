@@ -10,7 +10,8 @@
  * `wide`: the frame is the pane's fixed box (the index reserves it; nothing
  * shifts). `phone`: the frame takes the component's own height, at the
  * phone's own layout, with a floor so it does not jump when the chunk
- * arrives.
+ * arrives. `eager`: a pane the visitor picked mounts at once (it is in
+ * view), so it can say it is ready before it is shown.
  *
  * Roles: a pane whose controls work here is operable (the flashcards, the
  * grade predictor); one whose controls would edit a student's own account
@@ -73,11 +74,11 @@ interface Meta {
 }
 
 const META: Record<ToolKey, Meta> = {
-  guide: { name: 'Study guide', role: 'illustrative', phoneFloor: 'min-h-[618px]' },
+  guide: { name: 'Study guide', role: 'illustrative', phoneFloor: 'min-h-[560px]' },
   cards: { name: 'Flashcards', role: 'operable', phoneFloor: 'min-h-[520px]' },
   calendar: { name: 'Calendar', role: 'illustrative', phoneFloor: 'min-h-[420px]' },
-  grades: { name: 'Grades', role: 'operable', phoneFloor: 'min-h-[640px]' },
-  library: { name: 'Library', role: 'illustrative', phoneFloor: 'min-h-[540px]' },
+  grades: { name: 'Grades', role: 'operable', phoneFloor: 'min-h-[520px]' },
+  library: { name: 'Library', role: 'illustrative', phoneFloor: 'min-h-[620px]' },
 };
 
 /** The guide's sentence, with Eigenvalues where Grow left it. */
@@ -91,7 +92,11 @@ const SUMMARIES: Record<Exclude<ToolKey, 'guide'>, string> = {
   library: LIBRARY_SUMMARY,
 };
 
-export function ToolPane({ tool, phone = false, keys = false, onReady }: { tool: ToolKey } & PaneProps) {
+/** The index draws the one surface all panes share (PaneStack), so the
+ *  frame itself is see-through: a swap fades the contents, never the frame. */
+const SEE_THROUGH = 'rounded-none border-0 bg-transparent shadow-none';
+
+export function ToolPane({ tool, phone = false, keys = false, onReady, eager = false }: { tool: ToolKey; eager?: boolean } & PaneProps) {
   const store = useThreadMastery();
   const meta = META[tool];
   const Pane = PANES[tool];
@@ -103,6 +108,8 @@ export function ToolPane({ tool, phone = false, keys = false, onReady }: { tool:
       touch={meta.role === 'operable' ? 'interactive' : 'scroll-through'}
       size={phone ? 'grow' : 'fixed'}
       reserve={phone ? meta.phoneFloor : 'h-full'}
+      eager={eager}
+      className={SEE_THROUGH}
       testid={`landing-more-a-${tool}`}
     >
       {() => <Pane phone={phone} keys={keys} onReady={onReady} />}

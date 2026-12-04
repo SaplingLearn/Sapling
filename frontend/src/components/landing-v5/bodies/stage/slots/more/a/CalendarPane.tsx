@@ -20,8 +20,9 @@ import { TODAY } from '@/lib/landing/slots/more-a/semester';
 
 const still = () => {};
 
-/** Six weeks in the pane: each day cell a little shorter. */
-const SHORT_CELLS = '[&_[data-testid^="calendar-day-"]]:min-h-[78px]';
+/** Six weeks in the pane, down to its shortest (540 px): each day cell a
+ *  little shorter than the calendar page's. */
+const SHORT_CELLS = '[&_[data-testid^="calendar-day-"]]:min-h-[66px]';
 
 /** Phone: an agenda row's title (its one button) keeps its line beside the
  *  course swatch instead of dropping under it. */
@@ -37,7 +38,7 @@ export function CalendarPane({ phone = false }: { phone?: boolean }) {
     );
   }
   return (
-    <div className="flex h-full flex-col gap-4 px-6 pb-6 pt-6">
+    <div className="flex h-full flex-col justify-center gap-4 px-8 py-6">
       <div className={styles.toolbar}>
         <h3 className={styles.periodTitle}>{MONTH_TITLE}</h3>
       </div>

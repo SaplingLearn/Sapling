@@ -30,7 +30,6 @@ import { GRADE_ASSIGNMENTS, GRADE_CATEGORIES } from '@/lib/landing/slots/more-a/
 import { TODAY } from '@/lib/landing/slots/more-a/semester';
 import { CardsPane } from './CardsPane';
 import { GradesPane } from './GradesPane';
-import { ToolDisclosures } from './ToolDisclosures';
 import { ToolTabs } from './ToolTabs';
 import { TOOLS, toolForKey } from './tools';
 import { HOLD_MS, useShownPane } from './useShownPane';
@@ -39,12 +38,12 @@ afterEach(cleanup);
 
 const tabs = () => screen.getAllByRole('tab');
 
-describe('the tool index on a wide window', () => {
-  it('is a vertical tab list with one tab in the tab order, each wired to its panel', () => {
+describe('the tool index', () => {
+  it('is one horizontal tab row, one tab in the tab order, each wired to its panel', () => {
     render(<ToolTabs />);
     const list = screen.getByRole('tablist');
-    expect(list.getAttribute('aria-orientation')).toBe('vertical');
-    expect(tabs().map((t) => t.textContent)).toEqual(TOOLS.map((t) => `${t.name}${t.line}`));
+    expect(list.getAttribute('aria-orientation')).toBe('horizontal');
+    expect(tabs().map((t) => t.textContent)).toEqual(TOOLS.map((t) => t.name));
     expect(tabs().map((t) => t.tabIndex)).toEqual([0, -1, -1, -1, -1]);
     for (const tab of tabs()) {
       const panel = document.getElementById(tab.getAttribute('aria-controls')!)!;
@@ -54,47 +53,56 @@ describe('the tool index on a wide window', () => {
     expect(tabs()[0].getAttribute('aria-selected')).toBe('true');
   });
 
-  it('fills the chosen tool’s underline only, as the loop’s rail does', () => {
+  it('shows only the chosen tool’s line, and describes the chosen tab with it', () => {
     render(<ToolTabs />);
-    const fills = () => screen.getAllByTestId('more-a-fill').map((f) => f.dataset.on);
-    expect(fills()).toEqual(['true', 'false', 'false', 'false', 'false']);
+    const line = (i: number) => document.getElementById(tabs()[i].getAttribute('aria-describedby') ?? '');
+    expect(line(0)?.textContent).toBe(TOOLS[0].line);
+    expect(screen.queryByText(TOOLS[2].line)).toBeNull();
     fireEvent.click(tabs()[2]);
-    expect(fills()).toEqual(['false', 'false', 'true', 'false', 'false']);
+    expect(line(2)?.textContent).toBe(TOOLS[2].line);
+    expect(tabs()[0].getAttribute('aria-describedby')).toBeNull();
+    expect(screen.queryByText(TOOLS[0].line)).toBeNull();
   });
 
-  it('chooses with the arrows, Home and End, moving focus and wrapping', () => {
+  it('chooses with Left / Right, Home and End, moving focus and wrapping; Up / Down stay the page’s', () => {
     render(<ToolTabs />);
     act(() => tabs()[0].focus());
-    fireEvent.keyDown(tabs()[0], { key: 'ArrowDown' });
+    fireEvent.keyDown(tabs()[0], { key: 'ArrowRight' });
     expect(tabs()[1].getAttribute('aria-selected')).toBe('true');
     expect(document.activeElement).toBe(tabs()[1]);
     expect(tabs().map((t) => t.tabIndex)).toEqual([-1, 0, -1, -1, -1]);
+    fireEvent.keyDown(tabs()[1], { key: 'ArrowDown' });
+    expect(tabs()[1].getAttribute('aria-selected')).toBe('true');
     fireEvent.keyDown(tabs()[1], { key: 'End' });
     expect(document.activeElement).toBe(tabs()[4]);
-    fireEvent.keyDown(tabs()[4], { key: 'ArrowDown' });
+    fireEvent.keyDown(tabs()[4], { key: 'ArrowRight' });
     expect(document.activeElement).toBe(tabs()[0]);
-    fireEvent.keyDown(tabs()[0], { key: 'ArrowUp' });
+    fireEvent.keyDown(tabs()[0], { key: 'ArrowLeft' });
     expect(tabs()[4].getAttribute('aria-selected')).toBe('true');
     fireEvent.keyDown(tabs()[4], { key: 'Home' });
     expect(tabs()[0].getAttribute('aria-selected')).toBe('true');
   });
 
-  it('shows the chosen pane only, once it is drawn, and mounts a pane when it is first chosen', async () => {
+  it('shows the chosen pane only, once it is drawn, in one frame surface; hidden panes are inert', async () => {
     render(<ToolTabs />);
     const panelOf = (i: number) => document.getElementById(tabs()[i].getAttribute('aria-controls')!)!;
-    expect(panelOf(0).className).toContain('visible');
-    expect(panelOf(3).className).toContain('invisible');
+    expect(screen.getAllByTestId('more-a-pane')).toHaveLength(1);
+    expect(panelOf(0).dataset.on).toBe('true');
+    expect(panelOf(3).dataset.on).toBe('false');
+    expect(panelOf(3).inert).toBe(true);
     expect(within(panelOf(3)).queryByRole('group')).toBeNull();
     fireEvent.click(tabs()[3]);
     expect(tabs()[3].getAttribute('aria-selected')).toBe('true');
-    await waitFor(() => expect(panelOf(3).className).not.toContain('invisible'), { timeout: HOLD_MS + 500 });
-    expect(panelOf(0).className).toContain('invisible');
+    await waitFor(() => expect(panelOf(3).dataset.on).toBe('true'), { timeout: HOLD_MS + 500 });
+    expect(panelOf(0).dataset.on).toBe('false');
+    expect(panelOf(0).inert).toBe(true);
     expect(within(panelOf(3)).getByRole('group', { name: 'Grades' })).toBeTruthy();
   });
 
   it('maps keys to tools, and leaves every other key alone', () => {
     expect(toolForKey('ArrowRight', 0)).toBe(1);
     expect(toolForKey('ArrowLeft', 0)).toBe(TOOLS.length - 1);
+    expect(toolForKey('ArrowDown', 0)).toBeNull();
     expect(toolForKey('Enter', 2)).toBeNull();
     expect(toolForKey(' ', 2)).toBeNull();
   });
@@ -119,23 +127,6 @@ describe('the shown pane', () => {
     } finally {
       vi.useRealTimers();
     }
-  });
-});
-
-describe('the tool index on a phone', () => {
-  it('is a disclosure per tool, study guides open, the rest opening in place', () => {
-    render(<ToolDisclosures />);
-    const rows = screen.getAllByRole('button', { expanded: false });
-    expect(rows).toHaveLength(TOOLS.length - 1);
-    const open = screen.getByRole('button', { expanded: true });
-    expect(open.textContent).toContain('Study guides');
-    const calendar = rows.find((b) => b.textContent?.startsWith('Calendar'))!;
-    const region = document.getElementById(calendar.getAttribute('aria-controls')!)!;
-    expect(region.hidden).toBe(true);
-    fireEvent.click(calendar);
-    expect(calendar.getAttribute('aria-expanded')).toBe('true');
-    expect(region.hidden).toBe(false);
-    expect(open.getAttribute('aria-expanded')).toBe('true');
   });
 });
 
