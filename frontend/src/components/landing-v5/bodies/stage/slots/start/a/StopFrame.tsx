@@ -3,9 +3,9 @@
 /**
  * The frame under the rule: one ProductFrame (the kit's surface, lazy
  * mount, one picture with a sentence for a reader who cannot see it) whose
- * component follows the picked stop. Each stop's component is its own chunk,
- * fetched the first time it is picked (or the frame comes near, for the
- * first stop).
+ * component follows the picked stop. Each stop's component is its own chunk;
+ * all five are fetched once the frame comes near (it mounts then), so a
+ * pick never waits on the network.
  *
  * A pick swaps the component in place, a crossfade: the leaving one fades
  * where it is (--dur, 220 ms) and is gone; the arriving one fades in and
@@ -39,6 +39,28 @@ const VIEWS: Record<StopKey, View> = {
   finals: dynamic(() => import('./views/DecksStop').then((m) => m.DecksStop), { ssr: false, loading: none }),
 };
 
+/** The five chunks, fetched together once (the same modules as VIEWS). */
+let fetched = false;
+function prefetchStops() {
+  if (fetched) return;
+  fetched = true;
+  void Promise.all([
+    import('./views/CalendarStop'),
+    import('./views/MapStop'),
+    import('./views/HubStop'),
+    import('./views/GuidesStop'),
+    import('./views/DecksStop'),
+  ]).catch(() => {
+    fetched = false;
+  });
+}
+
+/** Fetches the five when it mounts: inside a frame, so when one is near. */
+function Prefetch() {
+  useEffect(prefetchStops, []);
+  return null;
+}
+
 /** How long the leaving panel stays: its fade, and a frame to spare. */
 const LEAVE_MS = 240;
 
@@ -50,6 +72,7 @@ const LEAVING = 'pointer-events-none opacity-0 [transition:opacity_var(--dur)_va
  *  (none on a `cut`: a pick from the keyboard). */
 function Panels({ active, cut }: { active: StopKey; cut: boolean }) {
   const [shown, setShown] = useState<{ current: StopKey; leaving: StopKey | null }>({ current: active, leaving: null });
+  useEffect(prefetchStops, []);
   // A new pick: the panel showing now becomes the one leaving.
   if (shown.current !== active) setShown({ current: active, leaving: cut ? null : shown.current });
   useEffect(() => {
@@ -120,7 +143,12 @@ export function StopFrameCompact({ stop }: { stop: StopKey }) {
       className={cn(FULL_BLEED, 'bg-bg-panel shadow-none')}
       testid={`landing-term-frame-${stop}`}
     >
-      {() => <View compact />}
+      {() => (
+        <>
+          <Prefetch />
+          <View compact />
+        </>
+      )}
     </ProductFrame>
   );
 }

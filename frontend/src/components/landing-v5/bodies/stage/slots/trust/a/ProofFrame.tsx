@@ -24,6 +24,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { ChatPanel, type ChatMsg } from '@/components/chat/ChatPanel';
 import { useReplay } from '@/lib/landing/replay';
+import { usePrefersReducedMotion } from '@/lib/usePrefersReducedMotion';
 import { COMPOSER_NOTE, EXCHANGE, EXCHANGE_OPENING } from '@/lib/landing/slots/trust-a/guardrails';
 import { ProductFrame, type StageState } from '../../../../../kit';
 import { ProofHeader } from './ProofHeader';
@@ -48,7 +49,10 @@ function useQuietLog(ref: React.RefObject<HTMLDivElement | null>) {
 }
 
 export function Exchange({ stage }: { stage: StageState }) {
-  const still = stage === 'static';
+  // Reduced motion holds the exchange still even while the frame is far
+  // (stage 'far'), so the control never flashes in on the way back.
+  const reduced = usePrefersReducedMotion();
+  const still = stage === 'static' || reduced;
   const [paused, setPaused] = useState(false);
   const replay = useReplay(stage === 'visible' && !paused, EXCHANGE, EXCHANGE_OPENING, { finished: still });
   const { messages, streaming, done, restart } = replay;
