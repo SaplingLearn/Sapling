@@ -5,11 +5,12 @@
  * a submitted quiz, so a concept's mastery on a day is the last quiz's
  * result before it, and an untested concept is unexplored (0).
  *
- * The quizzes end where the stage starts: on its Monday (12 October) MA
- * 242's concepts stand exactly where the sample semester has them
- * (../../sampleCourse: Eigenvalues 31%, struggling), and so do the other
- * courses' week-3 values below theirs. The term's later quizzes are not
- * itemised; finals carries MA 242's standing at the end of term.
+ * The lectures and quizzes end where the stage starts: on its Monday (12
+ * October) every concept of the three courses is on the map and stands
+ * exactly where the sample semester has it (../../sampleCourse: Eigenvalues
+ * 31%, struggling), so the stage's map is this history's last day. The
+ * term's later quizzes are not itemised; finals carries MA 242's standing
+ * at the end of term.
  */
 import type { GraphEdge, GraphNode } from '@/lib/data';
 import { tierFor } from '@/lib/graph/nodeStyle';
@@ -30,10 +31,19 @@ const LECTURES: readonly [course: string, concept: string, on: string][] = [
   [STAT101, 'Random variables', '2026-09-16'],
   [MA242, 'Vector spaces', '2026-09-17'],
   [CS112, 'Recursion', '2026-09-17'],
+  [CS112, 'Sorting', '2026-09-22'],
+  [STAT101, 'Normal distribution', '2026-09-23'],
   [MA242, 'Determinants', '2026-09-24'],
+  [CS112, 'Hashing', '2026-09-29'],
+  [STAT101, 'Sampling', '2026-09-30'],
   [MA242, 'Orthogonality', '2026-10-01'],
+  [CS112, 'Binary trees', '2026-10-01'],
   [MA242, 'Eigenvalues', '2026-10-06'],
+  [CS112, 'AVL rotations', '2026-10-06'],
+  [STAT101, 'Confidence intervals', '2026-10-07'],
   [MA242, 'Diagonalization', '2026-10-08'],
+  [CS112, 'Graphs', '2026-10-08'],
+  [STAT101, 'Hypothesis testing', '2026-10-09'],
 ];
 
 interface Quiz {
@@ -58,11 +68,24 @@ const QUIZZES: readonly Quiz[] = [
   quiz(CS112, 'Arrays', '2026-09-19T12:30', 2, 0.55),
   quiz(MA242, 'Vector spaces', '2026-09-24T18:00', 3, 0.78),
   quiz(MA242, 'Vectors', '2026-09-25T16:45', 3, 0.95),
+  quiz(CS112, 'Big-O', '2026-09-26T11:20', 3, 0.92),
+  quiz(CS112, 'Arrays', '2026-09-27T14:10', 3, 0.9),
+  quiz(STAT101, 'Probability', '2026-09-28T19:30', 3, 0.88),
+  quiz(STAT101, 'Random variables', '2026-09-28T19:50', 3, 0.7),
   quiz(MA242, 'Determinants', '2026-10-01T18:15', 2, 0.48),
   quiz(MA242, 'Matrices', '2026-10-02T17:30', 3, 0.86),
+  quiz(CS112, 'Linked lists', '2026-10-03T12:00', 3, 0.82),
+  quiz(CS112, 'Recursion', '2026-10-03T12:25', 2, 0.66),
+  quiz(CS112, 'Sorting', '2026-10-04T15:40', 2, 0.58),
+  quiz(STAT101, 'Normal distribution', '2026-10-04T20:05', 2, 0.52),
   quiz(MA242, 'Orthogonality', '2026-10-06T19:05', 2, 0.5),
   quiz(MA242, 'Determinants', '2026-10-08T18:20', 2, 0.6),
   quiz(MA242, 'Eigenvalues', '2026-10-09T15:50', 1, 0.31),
+  quiz(CS112, 'Hashing', '2026-10-10T13:15', 2, 0.47),
+  quiz(CS112, 'Binary trees', '2026-10-10T13:40', 1, 0.44),
+  quiz(STAT101, 'Sampling', '2026-10-10T17:00', 1, 0.36),
+  quiz(CS112, 'AVL rotations', '2026-10-11T16:30', 1, 0.24),
+  quiz(STAT101, 'Confidence intervals', '2026-10-11T17:10', 0, 0.15),
 ];
 
 /** MA 242 at the end of term, after the quizzes the page does not list. */

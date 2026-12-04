@@ -15,7 +15,7 @@ export function Variant(_props: SlotProps) {
   return (
     <LandingSection
       id="app-tour"
-      label="The whole app"
+      label="Inside the app"
       statement="One app for the whole semester."
       sentence="Your tutor, library, calendar and grades, one click apart."
       layout="text"
