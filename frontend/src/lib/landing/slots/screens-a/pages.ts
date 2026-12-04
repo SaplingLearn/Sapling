@@ -1,42 +1,28 @@
 /**
  * The app tour's pages (stage slot "screens", variant a): which of the app's
- * main-nav destinations the window shows, and how. The nav itself is the
- * app's own list (lib/navFeatures NAV_SECTIONS): its sections, order, labels
- * and icons, keeping only the destinations shown here, so the tour's sidebar
- * is the app's sidebar with two rows left out (Achievements, which has
- * nothing earned in the sample account, and Course Planner, which is not
- * built yet).
+ * main-nav destinations the window shows. The nav itself is the app's own
+ * list (lib/navFeatures NAV_SECTIONS): its sections, order, labels and
+ * icons, keeping only the destinations shown here.
  *
- * A page is either a real screenshot from public/gallery (1440 x 900, taken
- * from the sample account of Maya Ellis) cropped to its page area, or the
- * app's own component on fixture data (the calendar, ./calendar). A crop is
- * given in the screenshot's own pixels: the top-left corner the pane starts
- * at, and the scale the shot is drawn at. `wide` is the crop from a tablet
- * up (the pane is a page wide, so the scale keeps the app's 13 px text at
- * 11 px or more, and the pane's edge crops the rest); `phone` is a crop of
- * the page's top-left at a legible scale (13 px text at 9 px or more), its
- * content 16 px or more inside the pane, never the whole page shrunk.
+ * Every page is the app's own component on the sample semester (Fall 2026,
+ * CS 112, MA 242, STAT 101; "today" Saturday 17 October, MA 242's Exam 2
+ * on Tuesday 20), never a screenshot: the gallery's pictures predate the
+ * redesign and carry another account's courses. What could not be shown
+ * live and honestly is left out of the nav here: Social (a study room is
+ * other students' words, fetched), Achievements (nothing earned in a sample
+ * account), Course Planner (not built yet) and Notetaker (its editor and
+ * actions live inside the page file and cannot be mounted on their own).
+ *
+ * Study is the per-course Study hub in the app, which fetches everything it
+ * shows; its page here is the flashcard review the hub's Flashcards button
+ * opens, and its line says so.
+ *
+ * Each caption says what the page does for the student, and only what the
+ * app does (checked against the backend, file:line in the comments).
  */
 import { NAV_SECTIONS, type NavSection } from '@/lib/navFeatures';
 
-export interface Crop {
-  /** The screenshot is drawn at this scale (1 = its own pixels). */
-  scale: number;
-  /** The screenshot pixel at the pane's top-left corner. */
-  x: number;
-  y: number;
-}
-
-export interface ShotView {
-  kind: 'shot';
-  src: string;
-  wide: Crop;
-  phone: Crop;
-}
-
-export interface LiveView {
-  kind: 'calendar';
-}
+export type PageKind = 'dashboard' | 'tutor' | 'cards' | 'library' | 'calendar' | 'grades';
 
 export interface TourPage {
   /** The nav row this page is (NAV_SECTIONS href). */
@@ -49,70 +35,57 @@ export interface TourPage {
   rest: string;
   /** What the picture shows, for a reader who cannot see it. */
   alt: string;
-  view: ShotView | LiveView;
+  /** Which live page it is. */
+  kind: PageKind;
 }
-
-/** The screenshots' width and height. */
-export const SHOT_W = 1440;
-export const SHOT_H = 900;
-
-/** The September shots: a 232 px sidebar, the page from x = 232. Drawn at
- *  0.855 the page area (1208 px) fills a 1032 px pane: 13 px text is 11. */
-const PAGE: Crop = { scale: 0.855, x: 232, y: 0 };
-
-const shot = (name: string, phone: Crop, wide: Crop = PAGE): ShotView => ({ kind: 'shot', src: `/gallery/shot-${name}.png`, wide, phone });
 
 type PageCopy = Omit<TourPage, 'href' | 'label' | 'icon'>;
 
 const PAGES: Record<string, PageCopy> = {
   '/dashboard': {
+    kind: 'dashboard',
     lead: 'Every course on one map.',
     rest: 'Each concept coloured by how well you know it.',
-    alt: 'The dashboard: “Good morning, Maya” above a map of 13 concepts across four courses, each course a cluster of coloured nodes, with a key for mastered, learning, struggling and unexplored.',
-    // The November shot: the framed shell, the page a panel from (64, 8).
-    view: shot('tree', { scale: 0.7, x: 72, y: 16 }, { scale: 0.77, x: 78, y: 8 }),
+    alt: 'The dashboard’s knowledge graph: CS 112, MA 242 and STAT 101, each a hub with its concepts around it, coloured by mastery, Eigenvalues ringed.',
   },
   '/learn': {
+    kind: 'tutor',
     lead: 'A tutor that asks before it tells.',
-    rest: 'With your course’s map beside the chat.',
-    alt: 'The tutor: a Socratic session on Recursion in CS101, two questions and the tutor’s replies, beside the course’s knowledge map and the concept in focus, marked needs work.',
-    view: shot('learn', { scale: 0.86, x: 245, y: 0 }),
+    rest: 'In Socratic mode it answers with a question of its own. This one is a recording.',
+    alt: 'The tutor in Socratic mode on Eigenvalues, MA 242, marked Recorded session: it asks what a diagonal matrix does to (1, 0), and the student finds the eigenvalue herself.',
   },
   '/study': {
-    lead: 'Flashcards that come back when they’re due.',
-    rest: 'Rate each one forgot, hard or easy.',
-    alt: 'Flashcards in Study: card 1 of 6, from Linear Algebra, asks “What is an eigenvalue?”, with Forgot, Hard and Easy under it.',
-    view: shot('study', { scale: 0.72, x: 242, y: 0 }),
+    // Cards are generated from the student's material (backend/agents/
+    // flashcard.py); a rating records only the count, the rating and the
+    // time (backend/services/flashcards/cards.py rate_card): no scheduler.
+    kind: 'cards',
+    lead: 'Flashcards from your own files.',
+    rest: 'Flip one, then rate it forgot, hard or easy.',
+    alt: 'A flashcard review from Study: card 3 of 8 on Eigenvalues, MA 242, two already rated, with Forgot, Hard and Easy under the card.',
   },
   '/library': {
-    lead: 'Everything you upload, summarised.',
-    rest: 'Filed by course, with a line on each file.',
-    alt: 'The library: three uploaded files (a cell biology study guide, linear algebra lecture notes and the CS101 syllabus), each with its course, date and a one-line summary.',
-    view: shot('library', { scale: 0.95, x: 248, y: 0 }),
+    // The upload pipeline summarises each file and lists its concepts
+    // (backend/services/documents/persistence.py).
+    kind: 'library',
+    lead: 'Everything you upload, read for you.',
+    rest: 'Each file with a summary and the concepts in it.',
+    alt: 'The library: MA 242’s lecture slides, notes, readings, a problem set and the syllabus as cards, each a miniature first page with its summary and first concept.',
   },
   '/calendar': {
+    // Dates come off each syllabus (backend/agents/syllabus_extraction.py).
+    kind: 'calendar',
     lead: 'Every date from your syllabi.',
     rest: 'Exams, quizzes and homework, soonest first.',
-    alt: 'The calendar’s agenda on Monday 9 March: this week a MATH210 problem set, a CS101 lab and a BIO110 lab report; next week MATH210’s Exam 2 on Tuesday, then a CS101 problem set and an ENG150 essay draft.',
-    view: { kind: 'calendar' },
-  },
-  '/social': {
-    lead: 'A room for your class.',
-    rest: 'Plan a session with classmates and share what you made.',
-    alt: 'A study room, CS101 Study Group: Maya and a classmate plan a Thursday session on recursion, and he asks her to bring the study guide.',
-    view: shot('social', { scale: 0.8, x: 236, y: 0 }),
+    alt: 'The calendar’s agenda on Saturday 17 October: MA 242’s Exam 2 on Tuesday the 20th, in 3 days, then CS 112’s PS 7, STAT 101’s Quiz 4 and MA 242’s PS 8.',
   },
   '/gradebook': {
-    lead: 'Your grades, course by course.',
-    rest: 'Where each course stands, and the term’s GPA.',
-    alt: 'Grades for Spring 2026: CS101 at A− (90.0%) and MATH210 at B− (82.3%), with a term GPA of 3.13.',
-    view: shot('gradebook', { scale: 0.9, x: 236, y: 0 }),
-  },
-  '/notetaker': {
-    lead: 'Notes that know your course.',
-    rest: 'Summarise one, quiz yourself, or send it to the tutor.',
-    alt: 'The notetaker: a MATH210 note, Vectors Overview, open beside the list of notes, with Sapling’s actions to summarise it, extract its concepts, generate a quiz or send it to the tutor.',
-    view: shot('notetaker', { scale: 0.72, x: 243, y: 16 }),
+    // Grading weights come off the syllabus (backend/agents/
+    // syllabus_extraction.py grading_categories); the predictor is the
+    // gradebook's own (components/Gradebook/GradePredictorPanel).
+    kind: 'grades',
+    lead: 'Your grade, by your syllabus’s weights.',
+    rest: 'Try a score on Exam 2 and see where the course lands.',
+    alt: 'MA 242’s grade page: the grade so far, a bar splitting it by the syllabus’s weights, and the grade predictor with 44 of 50 tried on Exam 2.',
   },
 };
 
@@ -126,6 +99,10 @@ export const TOUR_SECTIONS: NavSection[] = NAV_SECTIONS.map((s) => ({
 export const TOUR_PAGES: TourPage[] = TOUR_SECTIONS.flatMap((s) =>
   s.items.map((i) => ({ href: i.href, label: i.label, icon: i.icon, ...PAGES[i.href] })),
 );
+
+/** The page the tour opens on: the calendar, the one every student reads
+ *  first, and one the loop above has not shown. */
+export const START_INDEX = Math.max(0, TOUR_PAGES.findIndex((p) => p.kind === 'calendar'));
 
 /** How long the tour stays on a page while it plays by itself. */
 export const DWELL_MS = 6500;
