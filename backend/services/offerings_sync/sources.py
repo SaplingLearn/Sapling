@@ -37,12 +37,14 @@ class OfferingsSource(Protocol):
         """Our ``terms`` row (``label`` is what is read) -> the feed's own code
         for that term. Raises ``TermNotPublishedError`` when the feed does not
         list it."""
+        ...
 
     def iter_sections(
         self, term_code: str, subjects: Iterable[str] | None = None
     ) -> Iterator[dict]:
         """Every active section of the term as a normalized record
         (``normalize.normalize_class``), optionally for some subjects only."""
+        ...
 
 
 #: school slug -> adapter class. Constructing one opens no connection.
