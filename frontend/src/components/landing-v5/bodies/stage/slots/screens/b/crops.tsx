@@ -50,7 +50,7 @@ const still = () => {};
 
 /** The page's header (its title repeats the strip's; its actions cannot be
  *  used in a picture) and its "At a glance" rail are not drawn. */
-const AGENDA_ONLY = '[&_header]:hidden [&_aside[aria-label="At_a_glance"]]:hidden';
+const AGENDA_ONLY = '[&_header]:hidden [&_aside]:hidden';
 
 function CalendarCrop() {
   return (
