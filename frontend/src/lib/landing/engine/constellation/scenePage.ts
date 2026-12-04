@@ -40,7 +40,7 @@ export function pageSide({ labels, palette, namesAt, toScreen, now }: PageSideOp
   /** Each node star's place, carried with its course when handed off,
    *  and its slide's bow round its hub (handOff.ts bowAt, as the shaders). */
   const pose = (hand: SceneHandOff | null, seats: Seats | null, turns: readonly Turn[]) => {
-    const placed = new Map<number, { p: Screen; carried?: Point; bow?: Point; avoid?: Avoid }>();
+    const placed = new Map<number, { p: Screen; carried?: Point; bow?: Point; avoid?: Avoid; own?: Point & { r: number } }>();
     for (const i of NODES) placed.set(i, { p: toScreen(STARS[i], hand ? hand.ambient : 1) });
     if (!hand) return placed;
     for (const [i, v] of placed) {
@@ -56,6 +56,7 @@ export function pageSide({ labels, palette, namesAt, toScreen, now }: PageSideOp
       const own = star.id ? seats?.nodes.get(star.id) : undefined;
       const hubSeat = hub?.id ? seats?.nodes.get(hub.id) : undefined;
       const from = placed.get(HUB_AT[star.course])?.carried;
+      if (own) v.own = { ...mapPoint(own, hand.seatMap), r: own.r };
       if (star.hub || !own || !hubSeat || !from || !v.carried) continue;
       const to = mapPoint(own, hand.seatMap), hubTo = mapPoint(hubSeat, hand.seatMap);
       const a = { x: v.carried.x - from.x, y: v.carried.y - from.y };
@@ -76,7 +77,7 @@ export function pageSide({ labels, palette, namesAt, toScreen, now }: PageSideOp
       if (!v) return names.place(i, null, hand);
       const shown = (star.hub ? hubs : concepts) * (1 - smooth(14, 20, v.p.depth));
       const reach = (star.size * RING_SPREAD * pixelsPerUnit) / v.p.depth / 2 + 7;
-      const place: NamePlace = { at: v.p, reach, shown, carried: v.carried, bow: v.bow, avoid: v.avoid };
+      const place: NamePlace = { at: v.p, reach, shown, carried: v.carried, bow: v.bow, avoid: v.avoid, own: v.own };
       names.place(i, place, hand);
     });
   };

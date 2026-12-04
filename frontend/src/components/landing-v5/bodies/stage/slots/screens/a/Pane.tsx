@@ -22,12 +22,14 @@ import type { TourPage } from '@/lib/landing/slots/screens-a/pages';
 import { cn } from '@/lib/cn';
 import { LIVE_PAGES, prefetchPage } from './livePages';
 
-/** Inset 2 px forest ring above the page layers, on keyboard focus. */
+/** A 2 px forest ring above the page layers, on keyboard focus, 2 px in
+ *  from the panel's edge (paper between): on the edge itself it would read
+ *  as the forest frame round the panel, not as a ring. */
 const FOCUS_RING = cn(
   'relative focus-visible:outline-none',
   "focus-visible:after:absolute focus-visible:after:inset-0 focus-visible:after:z-10 focus-visible:after:content-['']",
   'focus-visible:after:pointer-events-none focus-visible:after:rounded-[inherit]',
-  'focus-visible:after:shadow-[inset_0_0_0_2px_var(--color-brand-forest)]',
+  'focus-visible:after:shadow-[inset_0_0_0_2px_var(--color-bg),inset_0_0_0_4px_var(--color-brand-forest)]',
 );
 
 const LAYER =

@@ -165,18 +165,42 @@ export function bowAt(a: Point, b: Point, clear: number, f: number): Point {
   return { x: nx * k, y: ny * k };
 }
 
-/** Where one name stands: beside its point (its left edge `reach` past
- *  the point, `at` the point carried), going onto the real graph's name
- *  (centred on it), its scale going to the real name's (`scale`). It drops
- *  first, beside its point, then slides in under it, so it never crosses
- *  its own point. `x`, `y` px; the name is then shifted by `shift` of its
- *  own width and half its height. */
-export function nameAt(at: Point, reach: number, fit: Fit, flat: number, seat: Seat['label'] | undefined, scale: number) {
+/** One name on its way (nameAt): its point carried (`at`), how far past
+ *  the point its left edge stands in the act (`reach`, act px), the
+ *  picture's fit, how far the points have slid onto their seats (`flat`),
+ *  the real name (`label`, where the real picture stands now) and the
+ *  scale it ends at, and its point's own seat (where it stands now, and
+ *  its radius as landed). */
+export interface NameWay {
+  at: Point;
+  reach: number;
+  fit: Fit;
+  flat: number;
+  label?: Seat['label'];
+  scale: number;
+  own?: Point & { r: number };
+}
+
+/** Where one name stands: beside its point, going onto the real graph's
+ *  name (centred on it), its scale going to the real name's. It keeps to
+ *  its point as the point slides: it closes in to the point's disc as it
+ *  drops beside it, then slides in under it, so it never crosses its own
+ *  point. `x`, `y` px; the name is then shifted by `shift` of its own width
+ *  and half its height. */
+export function nameAt({ at, reach, fit, flat, label, scale, own }: NameWay) {
   const x = at.x + reach * fit.scale;
-  if (!seat) return { x, y: at.y, shift: 0, scale: 1 };
+  if (!label) return { x, y: at.y, shift: 0, scale: 1 };
   const down = ease(Math.min(1, flat / 0.6));
   const across = ease(Math.max(0, (flat - 0.3) / 0.7));
-  return { x: lerp(x, seat.x, across), y: lerp(at.y, seat.y, down), shift: -50 * across, scale: lerp(1, scale, flat) };
+  const seat = own ?? { ...label, r: reach };
+  const point = { x: lerp(at.x, seat.x, flat), y: lerp(at.y, seat.y, flat) };
+  const beside = lerp(reach * fit.scale, seat.r + 5, down);
+  return {
+    x: point.x + lerp(beside, label.x - seat.x, across),
+    y: point.y + lerp(0, label.y - seat.y, down),
+    shift: -50 * across,
+    scale: lerp(1, scale, flat),
+  };
 }
 
 /** The bounding box of `points`, or null when there are none. */

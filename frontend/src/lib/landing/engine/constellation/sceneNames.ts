@@ -31,6 +31,9 @@ export interface NamePlace {
   carried?: Point;
   /** Its point's slide bowing round its hub (handOff.ts bowAt). */
   bow?: Point;
+  /** Its point's seat, where the real picture has it now, and its
+   *  radius as landed. */
+  own?: Point & { r: number };
   /** Its course's hub's disc, which it keeps off on the way. */
   avoid?: Avoid;
 }
@@ -107,7 +110,7 @@ export function nameLayer(labels: readonly (HTMLElement | null)[], named: readon
     const seat = n.seat && { ...n.seat, ...mapPoint(n.seat, hand.seatMap) };
     // At its landed size on the way (the picture's spacing shrinks, not it).
     const size = Math.min(1, hand.seatMap.scale);
-    const to = nameAt(p.carried ?? p.at, p.reach, hand.fit, hand.flat, seat, n.scale * size);
+    const to = nameAt({ at: p.carried ?? p.at, reach: p.reach, fit: hand.fit, flat: hand.flat, label: seat, scale: n.scale * size, own: p.own });
     if (seat && p.bow) {
       to.x += p.bow.x;
       to.y += p.bow.y;

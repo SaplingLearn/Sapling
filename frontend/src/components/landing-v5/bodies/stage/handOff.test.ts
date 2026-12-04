@@ -155,15 +155,20 @@ describe('the frame hand-off', () => {
     const fit = { scale: 0.5, x: 100, y: 40 };
     // `at` is the point already fitted and carried; the name keeps its
     // reach beside it, scaled with the picture.
-    expect(nameAt({ x: 200, y: 300 }, 20, fit, 0, undefined, 1)).toEqual({ x: 210, y: 300, shift: 0, scale: 1 });
-    expect(nameAt({ x: 200, y: 300 }, 20, fit, 1, { x: 700, y: 500, size: 20 }, 1.25)).toEqual({ x: 700, y: 500, shift: -50, scale: 1.25 });
-    // On the way it drops first, beside its point, then slides in under it.
-    const mid = nameAt({ x: 200, y: 300 }, 20, fit, 0.5, { x: 700, y: 500, size: 20 }, 1.25);
-    expect((mid.y - 300) / 200).toBeGreaterThan(0.85);
-    expect((mid.x - 210) / 490).toBeLessThan(0.25);
-    expect(mid.scale).toBeCloseTo(1.125);
-    const early = nameAt({ x: 200, y: 300 }, 20, fit, 0.25, { x: 700, y: 500, size: 20 }, 1.25);
-    expect([early.x, Math.abs(early.shift)]).toEqual([210, 0]);
+    const way = { at: { x: 200, y: 300 }, reach: 20, fit, scale: 1.25, label: { x: 700, y: 520, size: 20 }, own: { x: 700, y: 500, r: 8 } };
+    expect(nameAt({ ...way, flat: 0, label: undefined, scale: 1 })).toEqual({ x: 210, y: 300, shift: 0, scale: 1 });
+    expect(nameAt({ ...way, flat: 0 })).toMatchObject({ x: 210, y: 300, scale: 1 });
+    expect(nameAt({ ...way, flat: 1 })).toEqual({ x: 700, y: 520, shift: -50, scale: 1.25 });
+    // On the way it keeps to its point, closing in to its disc as it drops
+    // beside it, then slides in under it.
+    for (const flat of [0.25, 0.5, 0.75]) {
+      const at = nameAt({ ...way, flat });
+      const point = { x: 200 + 500 * flat, y: 300 + 200 * flat };
+      expect(at.y - point.y).toBeGreaterThanOrEqual(0);
+      expect(at.y - point.y).toBeLessThanOrEqual(20);
+      if (flat <= 0.3) expect(at.x - point.x).toBeGreaterThanOrEqual(8);
+    }
+    expect(nameAt({ ...way, flat: 0.5 }).scale).toBeCloseTo(1.125);
   });
 
   it('bows a slide round its hub where the straight slide would pass over it, and nowhere else', () => {
