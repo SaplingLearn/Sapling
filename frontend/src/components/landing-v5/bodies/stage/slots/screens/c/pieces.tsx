@@ -8,42 +8,54 @@
  * This module is its own chunk, fetched when the rail first comes near.
  */
 import { useMemo } from 'react';
-import { MonthView } from '@/components/calendar/v2/CalendarViews';
+import { Roadmap } from '@/components/study/Roadmap';
 import { ReadinessBand } from '@/components/study/ReadinessBand';
+import { DailyGoalCard } from '@/components/study/DailyGoalCard';
+import type { ToolNav } from '@/components/study/useToolNav';
+import { TodayColumn } from '@/components/dashboard/TodayColumn';
+import { BadgeGrid } from '@/components/screens/achievements/BadgeGrid';
 import { DocCard } from '@/components/library/LibraryPanel';
-import { DeckGrid } from '@/components/flashcards/home/Decks';
-import { GradeProjector } from '@/components/Gradebook/GradeProjector';
-import { CourseCard } from '@/components/Gradebook/CourseCard';
-import { MONTH_CELLS } from '@/lib/landing/slots/screens-c/calendar';
-import { examReadiness } from '@/lib/landing/slots/screens-c/study';
+import { ACTIVITY_BADGES, EARNED } from '@/lib/landing/slots/screens-c/badges';
+import { DAILY } from '@/lib/landing/slots/screens-c/daily';
 import { LIBRARY_VIEWS } from '@/lib/landing/slots/screens-c/library';
-import { examDeck } from '@/lib/landing/slots/screens-c/flashcards';
-import { GRADE_CATEGORIES, GRADED_ASSIGNMENTS, GRADE_SUMMARY } from '@/lib/landing/slots/screens-c/grades';
-import { THREAD_COURSE_COLOR, useThreadMastery } from '@/lib/landing/thread';
+import { examRoadmap } from '@/lib/landing/slots/screens-c/roadmap';
+import { examReadiness } from '@/lib/landing/slots/screens-c/study';
+import { todayProps } from '@/lib/landing/slots/screens-c/today';
+import { useThreadMastery } from '@/lib/landing/thread';
 
 const still = () => {};
 const never = async () => false;
+const nowhere = () => '#';
+const NAV: ToolNav = { leaving: false, leaveTo: still, toolHome: nowhere, quizHref: nowhere, cardsHref: nowhere };
 
-/** Calendar: March's first three weeks, Exam 2 on the Tuesday. */
-export function CalendarPiece() {
-  return <MonthView cells={MONTH_CELLS} onOpen={still} onMore={still} />;
+/** Study: MA 242's roadmap for Exam 2, Eigenvalues picked. */
+export function RoadmapPiece() {
+  const store = useThreadMastery();
+  const { columns, scope } = useMemo(() => examRoadmap(store), [store]);
+  return (
+    <Roadmap
+      columns={columns}
+      scope={scope}
+      cards={new Map()}
+      tileMenu={null}
+      openCols={{}}
+      quizShown
+      nav={NAV}
+      set={still}
+      closeTileMenu={still}
+    />
+  );
 }
 
-/** Study: the hub's readiness figure for Exam 2. */
-export function StudyPiece() {
+/** Dashboard: the streak and today's plan (the column's course card is the
+ *  next card down, left out). */
+export function TodayPiece() {
   const store = useThreadMastery();
-  const band = useMemo(() => examReadiness(store), [store]);
+  const props = useMemo(() => todayProps(store), [store]);
   return (
-    <ReadinessBand
-      label={band.label}
-      note={band.note}
-      concepts={band.concepts}
-      ready={band.ready}
-      selectedId={null}
-      level={null}
-      onSelect={still}
-      onLevel={still}
-    />
+    <div className='[&_[data-testid="dashboard-mastery"]]:hidden'>
+      <TodayColumn {...props} navigate={still} openCourses={still} variant="stage" />
+    </div>
   );
 }
 
@@ -80,40 +92,30 @@ export function LibraryPiece() {
   );
 }
 
-/** Flashcards: the Exam 2 set's deck, alone. */
-export function DecksPiece() {
+/** Study: the readiness figure for Exam 2. */
+export function ReadinessPiece() {
   const store = useThreadMastery();
-  const deck = useMemo(() => examDeck(store), [store]);
+  const band = useMemo(() => examReadiness(store), [store]);
   return (
-    <div className="w-full [&>ul]:grid-cols-1">
-      <DeckGrid
-        decks={[deck]}
-        ticked={[]}
-        playing={null}
-        busy={false}
-        canBuild={false}
-        onPlay={still}
-        onOpen={still}
-        onTick={still}
-        onRename={never}
-        onDelete={still}
-        onBuild={still}
-      />
-    </div>
+    <ReadinessBand
+      label={band.label}
+      note={band.note}
+      concepts={band.concepts}
+      ready={band.ready}
+      selectedId={null}
+      level={null}
+      onSelect={still}
+      onLevel={still}
+    />
   );
 }
 
-/** Grades: MA 242's projector; on a phone, where the projector's three
- *  figures cannot sit side by side, the gradebook's own card for it. */
-export function GradesPiece() {
-  return (
-    <>
-      <div className="hidden sm:block">
-        <GradeProjector categories={[...GRADE_CATEGORIES]} assignments={[...GRADED_ASSIGNMENTS]} currentPercent={null} letterScale={null} />
-      </div>
-      <div className="sm:hidden">
-        <CourseCard course={GRADE_SUMMARY} variant="default" courseColor={THREAD_COURSE_COLOR} semester={GRADE_SUMMARY.semester} />
-      </div>
-    </>
-  );
+/** Achievements: the Activity badges. */
+export function BadgesPiece() {
+  return <BadgeGrid achievements={[...ACTIVITY_BADGES]} earnedById={EARNED} onOpen={still} category="activity" />;
+}
+
+/** Study: the daily goal card. */
+export function DailyPiece() {
+  return <DailyGoalCard daily={DAILY} onSave={never} />;
 }

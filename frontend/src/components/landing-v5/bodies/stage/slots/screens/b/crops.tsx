@@ -14,7 +14,7 @@
  *   grades     MA 242's page in the gradebook: the masthead and the bar that
  *              splits the grade by the syllabus's weights
  *   library    MA 242's folder in the Library's grid (LibraryCrop)
- *   cards      the flashcard review, third card of the Eigenvalues deck
+ *   cards      the flashcard review's card, third of the Eigenvalues deck
  *   guide      the study guides home's grid: the Exam 2 guide and the Quiz 4 one
  *
  * Every handler is a no-op: the windows are pictures (inert, hidden from
@@ -22,10 +22,11 @@
  * phone the components draw their own phone layouts.
  */
 import { CalendarV2 } from '@/components/calendar/v2/CalendarV2';
-import { Review, type ReviewStore } from '@/components/flashcards/review/Review';
+import { FlipCard, Progress } from '@/components/flashcards/review/Review';
 import { GradeCompositionBar, Masthead } from '@/components/screens/Gradebook/Course';
 import { GuideCard } from '@/components/studyGuide/home/GuideCard';
 import gridStyles from '@/components/studyGuide/home/home.module.css';
+import type { CSSProperties } from 'react';
 import { cn } from '@/lib/cn';
 import { paletteFor } from '@/lib/data';
 import { STAGE_GUIDE_READ_ON, stageGuide } from '@/lib/landing/bodies/stage/guide';
@@ -34,6 +35,7 @@ import { TOUR_GRADES } from '@/lib/landing/slots/more-b/grades';
 import { CROP_GUIDE } from '@/lib/landing/slots/more-c/guide';
 import { DECK, DECK_ACCENT, DECK_AT, DECK_RATINGS } from '@/lib/landing/slots/more-c/study';
 import { THREAD_COURSE_COLOR } from '@/lib/landing/thread';
+import { useIsMobile } from '@/lib/useIsMobile';
 import type { WindowId } from './layout';
 import { LibraryCrop } from './LibraryCrop';
 import { StudyCrop } from './StudyCrop';
@@ -83,16 +85,19 @@ function GradesCrop() {
   );
 }
 
-const KEEPS_NOTHING: ReviewStore = { rate: async () => undefined, remove: async () => undefined };
-const AT = { idx: DECK_AT, ratings: DECK_RATINGS, round: null, done: false };
-/** The review's Delete card is never drawn (it would drop a card from a
- *  sample deck); on a touch screen its key hints are not either. */
-const NO_DELETE = '[&_button[title^="Delete"]]:hidden [@media(pointer:coarse)]:[&_div:has(>button[title^="Delete"])>span]:hidden';
+/** The deck's course colour, as the review hands it to its card. */
+const ACCENT = { '--fc-accent': DECK_ACCENT } as CSSProperties;
 
+/** The review's progress strip (on a phone, where the card is tall enough
+ *  to show both) and its card, the third of the Eigenvalues deck, the first
+ *  two rated: the review's own parts (flashcards/review Progress, FlipCard),
+ *  without its rating row. */
 function CardsCrop() {
+  const isMobile = useIsMobile();
   return (
-    <div className={cn('-mt-12 w-[600px] bg-bg px-7 max-sm:mt-0 max-sm:w-full max-sm:px-4 max-sm:pt-4', NO_DELETE)}>
-      <Review deck={DECK} accent={DECK_ACCENT} fromHome={false} onRated={still} onDeleted={still} onAllSets={still} initial={AT} store={KEEPS_NOTHING} keys={false} />
+    <div style={ACCENT} className="flex w-[560px] flex-col gap-4 bg-bg px-6 pt-5 max-sm:w-full max-sm:px-4 max-sm:pt-4">
+      {isMobile && <Progress deck={DECK} ratings={DECK_RATINGS} idx={DECK_AT} />}
+      <FlipCard flipped={false} onFlip={still} card={DECK[DECK_AT]} />
     </div>
   );
 }

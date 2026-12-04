@@ -61,9 +61,12 @@ export interface ToolRowProps {
   onKey: (e: KeyboardEvent<HTMLButtonElement>) => void;
   onWarm: () => void;
   onReady: () => void;
+  /** Mount the pane at once when asked for (every row but the one open on
+   *  arrival, which mounts as it nears the screen). */
+  eager: boolean;
 }
 
-export function ToolRow({ tool, index, open, shown, visited, phone, id, headerRef, onToggle, onKey, onWarm, onReady }: ToolRowProps) {
+export function ToolRow({ tool, index, open, shown, visited, phone, id, headerRef, onToggle, onKey, onWarm, onReady, eager }: ToolRowProps) {
   const [inPane, setInPane] = useState(false);
   const onBlur = (e: FocusEvent<HTMLDivElement>) => {
     if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setInPane(false);
@@ -118,12 +121,12 @@ export function ToolRow({ tool, index, open, shown, visited, phone, id, headerRe
         onFocus={() => setInPane(true)}
         onBlur={onBlur}
         data-testid={`more-a-pane-${tool.key}`}
-        className="rounded-xl pb-[clamp(24px,_3.6svh,_44px)] outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-forest focus-visible:[outline-style:solid]"
+        className="rounded-xl outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-forest focus-visible:[outline-style:solid]"
       >
         {visited && (
-          <div className={UNCOVER}>
+          <div className={cn(UNCOVER, 'mb-[clamp(24px,_3.6svh,_44px)]')}>
             <div className={FADE_IN}>
-              <ToolPane tool={tool.key} phone={phone} keys={shown && inPane && tool.key === 'cards'} onReady={onReady} eager={index !== 0} />
+              <ToolPane tool={tool.key} phone={phone} keys={shown && inPane && tool.key === 'cards'} onReady={onReady} eager={eager} />
             </div>
           </div>
         )}

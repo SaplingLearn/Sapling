@@ -12,7 +12,7 @@ export type LivePage = ComponentType<{ onReady: () => void }>;
 export const LOADERS: Record<PageKind, () => Promise<LivePage>> = {
   dashboard: () => import('./DashboardPage').then((m) => m.DashboardPage),
   tutor: () => import('./TutorPage').then((m) => m.TutorPage),
-  cards: () => import('./CardsPage').then((m) => m.CardsPage),
+  study: () => import('./StudyHubPage').then((m) => m.StudyHubPage),
   library: () => import('./LibraryPage').then((m) => m.LibraryPage),
   calendar: () => import('./CalendarPage').then((m) => m.CalendarPage),
   grades: () => import('./GradesPage').then((m) => m.GradesPage),
@@ -23,7 +23,7 @@ const none = () => null;
 export const LIVE_PAGES: Record<PageKind, LivePage> = {
   dashboard: dynamic(LOADERS.dashboard, { ssr: false, loading: none }),
   tutor: dynamic(LOADERS.tutor, { ssr: false, loading: none }),
-  cards: dynamic(LOADERS.cards, { ssr: false, loading: none }),
+  study: dynamic(LOADERS.study, { ssr: false, loading: none }),
   library: dynamic(LOADERS.library, { ssr: false, loading: none }),
   calendar: dynamic(LOADERS.calendar, { ssr: false, loading: none }),
   grades: dynamic(LOADERS.grades, { ssr: false, loading: none }),

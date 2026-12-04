@@ -14,15 +14,22 @@
  * fetched while this one shows.
  *
  * The panel itself is in the tab order (its content has nothing to focus),
- * as WAI-ARIA's tabs pattern asks.
+ * as WAI-ARIA's tabs pattern asks. Its focus ring is drawn on a layer above
+ * the pages (they are opaque and would cover an outline on the panel).
  */
 import { useCallback, useEffect, useState } from 'react';
 import type { TourPage } from '@/lib/landing/slots/screens-a/pages';
 import { cn } from '@/lib/cn';
+import { usePrefersReducedMotion } from '@/lib/usePrefersReducedMotion';
 import { LIVE_PAGES, prefetchPage } from './livePages';
 
-/** --dur (tokens.css), the fade's length: the page beneath goes after it. */
-const FADE_MS = 220;
+/** Inset 2 px forest ring above the page layers, on keyboard focus. */
+const FOCUS_RING = cn(
+  'relative focus-visible:outline-none',
+  "focus-visible:after:absolute focus-visible:after:inset-0 focus-visible:after:z-10 focus-visible:after:content-['']",
+  'focus-visible:after:pointer-events-none focus-visible:after:rounded-[inherit]',
+  'focus-visible:after:shadow-[inset_0_0_0_2px_var(--color-brand-forest)]',
+);
 
 const LAYER =
   'absolute inset-0 overflow-hidden bg-bg transition-opacity duration-(--dur) ease-(--ease-out) motion-reduce:transition-none';
@@ -64,31 +71,37 @@ export function Pane({ pages, index, id, className }: PaneProps) {
     setShown(index);
   }
   const onReady = useCallback(() => setReady(true), []);
-  useEffect(() => {
-    if (!ready || under === null) return;
-    const t = window.setTimeout(() => setUnder(null), FADE_MS + 60);
-    return () => window.clearTimeout(t);
-  }, [ready, under]);
+  // The page beneath goes once the new one has faded in over it: at the end
+  // of its fade, or at once when nothing fades.
+  const reduced = usePrefersReducedMotion();
+  const covered = useCallback(() => setUnder(null), []);
   useEffect(() => {
     prefetchPage(pages[(index + 1) % pages.length].kind);
   }, [pages, index]);
 
   const page = pages[index];
-  const below = under !== null && under !== index ? pages[under] : null;
+  const below = under !== null && under !== index && !(reduced && ready) ? pages[under] : null;
   return (
     <div
       id={id}
       role="tabpanel"
       tabIndex={0}
       aria-label={`${page.label} page`}
-      className={cn('overflow-hidden bg-bg focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand-forest', className)}
+      className={cn(FOCUS_RING, 'overflow-hidden bg-bg', className)}
     >
       {below && (
         <div key={below.href} aria-hidden className={LAYER}>
           <Page page={below} onReady={noop} />
         </div>
       )}
-      <div key={page.href} className={cn(LAYER, ready ? 'opacity-100' : 'opacity-0')} data-ready={ready || undefined}>
+      <div
+        key={page.href}
+        className={cn(LAYER, ready ? 'opacity-100' : 'opacity-0')}
+        data-ready={ready || undefined}
+        onTransitionEnd={(e) => {
+          if (ready && e.target === e.currentTarget) covered();
+        }}
+      >
         <Page page={page} onReady={onReady} />
       </div>
     </div>

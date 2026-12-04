@@ -7,8 +7,9 @@
  *   - paddles: `go(1)` / `go(-1)` bring the next or previous tile to the
  *     rail's start, the one way across for a mouse without a trackpad
  *     (WCAG 2.5.7: a single pointer, no drag needed);
- *   - keys: on a focused tile, the arrows move focus to the next or
- *     previous tile and bring it in at once; Home and End go to the ends;
+ *   - keys: the rail is one focusable scroll region; on it the arrows
+ *     bring the next or previous tile to the start, Home and End go to the
+ *     ends (Tab leaves it, as from any control: no trap);
  *   - drag, on a mouse only: the rail follows the hand, then settles on the
  *     tile nearest where the throw would end (snapping is off while it
  *     moves, so the two never fight);
@@ -21,7 +22,7 @@
  */
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 import { usePrefersReducedMotion } from '@/lib/usePrefersReducedMotion';
-import { nearestIndex, stepIndex, keyTarget } from './railMath';
+import { nearestIndex, railKey, stepIndex } from './railMath';
 
 const tilesOf = (rail: HTMLElement) => Array.from(rail.querySelectorAll<HTMLElement>('[data-tile]'));
 
@@ -49,7 +50,7 @@ const THROW_MS = 220;
 const SLOP = 4;
 
 export function useRail() {
-  const railRef = useRef<HTMLUListElement>(null);
+  const railRef = useRef<HTMLDivElement>(null);
   const thumbRef = useRef<HTMLSpanElement>(null);
   const drag = useRef<Drag | null>(null);
   const reduced = usePrefersReducedMotion();
@@ -111,24 +112,19 @@ export function useRail() {
   );
 
   const onKeyDown = useCallback(
-    (e: KeyboardEvent<HTMLUListElement>) => {
+    (e: KeyboardEvent<HTMLDivElement>) => {
       const rail = railRef.current;
-      const tile = (e.target as HTMLElement).closest<HTMLElement>('[data-tile]');
-      if (!rail || !tile) return;
-      const tiles = tilesOf(rail);
-      const next = keyTarget(e.key, tiles.indexOf(tile), tiles.length);
-      if (next === null) return;
+      const move = railKey(e.key);
+      if (!rail || !move || e.target !== rail || e.altKey || e.ctrlKey || e.metaKey) return;
       // The key is the rail's: no page-level listener acts on it as well.
       // React listens on the document itself (the App Router's root), so
       // only an immediate stop keeps the document's other listeners out.
       e.preventDefault();
       e.nativeEvent.stopImmediatePropagation();
-      tiles[next].querySelector<HTMLElement>('figure')?.focus({ preventScroll: true });
-      // A key's move is instant, as the browser's own focus scroll is: the
-      // reader is already looking where focus lands.
-      scrollToTile(next, 'auto');
+      if (move === 'next' || move === 'prev') go(move === 'next' ? 1 : -1);
+      else scrollToTile(move === 'first' ? 0 : tilesOf(rail).length - 1);
     },
-    [scrollToTile],
+    [go, scrollToTile],
   );
 
   /** Snapping back on once the settle has finished (or a beat later where
@@ -152,13 +148,13 @@ export function useRail() {
     [behavior],
   );
 
-  const onPointerDown = useCallback((e: PointerEvent<HTMLUListElement>) => {
+  const onPointerDown = useCallback((e: PointerEvent<HTMLDivElement>) => {
     const rail = railRef.current;
     if (!rail || e.pointerType !== 'mouse' || e.button !== 0) return;
     drag.current = { x: e.clientX, left: rail.scrollLeft, moved: false, lastX: e.clientX, lastT: e.timeStamp, v: 0 };
   }, []);
 
-  const onPointerMove = useCallback((e: PointerEvent<HTMLUListElement>) => {
+  const onPointerMove = useCallback((e: PointerEvent<HTMLDivElement>) => {
     const rail = railRef.current;
     const d = drag.current;
     if (!rail || !d) return;
@@ -177,7 +173,7 @@ export function useRail() {
   }, []);
 
   const onPointerUp = useCallback(
-    (e: PointerEvent<HTMLUListElement>) => {
+    (e: PointerEvent<HTMLDivElement>) => {
       const rail = railRef.current;
       const d = drag.current;
       drag.current = null;

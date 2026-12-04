@@ -29,7 +29,10 @@ export function StudyCrop({ store }: { store: number }) {
   const isMobile = useIsMobile();
   const band = deskReadiness(store);
   return (
-    <div className={cn('flex flex-col bg-bg font-sans text-md text-text', isMobile ? 'w-full px-4 pt-1' : 'w-[760px] px-8 pt-5')}>
+    // On a phone, the hub's own container (StudyHub.module.css `.shell`), so
+    // its header wraps as the page's does there; the desk shows the wide
+    // page's single header row.
+    <div className={cn('flex flex-col bg-bg font-sans text-md text-text', isMobile ? '@container/studyhub w-full px-4 pt-1' : 'w-[760px] px-8 pt-5')}>
       <HubHeader courses={DESK_COURSES} courseId={THREAD_COURSE_ID} onPickCourse={still} upcomingIn={none} isMobile={isMobile} quizShown onTool={still} />
       <ExamTabs
         courseId={THREAD_COURSE_ID}

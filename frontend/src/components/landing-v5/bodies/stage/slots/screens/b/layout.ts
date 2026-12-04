@@ -57,8 +57,8 @@ export const WINDOWS: readonly DeskWindow[] = [
   { id: 'calendar', label: 'Calendar', icon: 'calendar', rect: rect(296, 40, 560, 410), rest: 0, z: 4, stack: { dx: 0, dy: 0, rot: 0 }, delay: 0.05 },
   { id: 'library', label: 'Library', icon: 'library', rect: rect(864, 6, 256, 300), rest: 0.9, z: 2, stack: { dx: 10, dy: -10, rot: 2.4 }, delay: 0.1 },
   { id: 'cards', label: 'Flashcards', icon: 'cards', rect: rect(16, 326, 404, 294), rest: 0.6, z: 3, stack: { dx: -8, dy: 12, rot: 1.6 }, delay: 0.075 },
-  { id: 'guide', label: 'Study guides', icon: 'file', rect: rect(440, 410, 348, 210), rest: -0.5, z: 5, stack: { dx: 6, dy: 14, rot: -1.2 }, delay: 0.025 },
-  { id: 'grades', label: 'Grades', icon: 'star', rect: rect(756, 330, 364, 290), rest: -0.8, z: 6, stack: { dx: 12, dy: 8, rot: -1.8 }, delay: 0 },
+  { id: 'guide', label: 'Study guides', icon: 'file', rect: rect(440, 384, 348, 236), rest: -0.5, z: 5, stack: { dx: 6, dy: 14, rot: -1.2 }, delay: 0.025 },
+  { id: 'grades', label: 'Grades', icon: 'star', rect: rect(744, 330, 376, 290), rest: -0.8, z: 6, stack: { dx: 12, dy: 8, rot: -1.8 }, delay: 0 },
 ];
 
 /** The one window in front: the largest, square, in the middle. */

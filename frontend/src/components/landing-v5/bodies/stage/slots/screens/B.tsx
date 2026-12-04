@@ -2,34 +2,35 @@
 
 /**
  * App screens, variant b: the desk. The app's pages shown as pictures, as
- * one composed picture: six windows overlapping on a desk, each a 1:1 crop
- * of one page's one telling part (the calendar's exam day, the study
- * guide's space bar, the Study hub's readiness, a flashcard, the grade
- * projector, the library's list), all on the sample semester's MA 242 the
- * week of Exam 2, the calendar in front. Rank 2 of research_notes/Award
+ * one composed picture: six sheets lying overlapped on a desk like papers,
+ * each the top of one page at the page's own size (Study, Calendar, Library,
+ * Flashcards, Study guides, Grades), cropped by the sheet's edge under a
+ * strip with the page's name, all on the sample semester three days before
+ * MA 242's Exam 2, the calendar in front. Rank 2 of research_notes/Award
  * components catalog/screens_showcase.md (§5), against the rail it replaces:
- * no sidebar in any crop, nothing shrunk, mixed sizes, one front window.
+ * no sidebar in any sheet, nothing shrunk, mixed sizes, one front sheet.
  *
  *   The whole app                                  (label)
- *   The same exam, on every page.                  (D3)
- *   ┌flashcards──┐               ┌readiness┐
- *   │      ┌calendar (front)────┐──┘
- *   └──────│  Mon  Tue  Wed     │
- *   ┌guide┐│       Exam 2       │
- *   │     │└───┌library─┐ ┌grades┴──────┐
- *   └─────┘    └────────┘ └─────────────┘
+ *   Everything a course needs.                     (D3)
+ *   Six pages of the sample semester, …            (sentence)
+ *   ┌Study───────┐                           ┌Library┐
+ *   │      ┌Calendar (front)──────────────┐  │       │
+ *   └──────│ Next week · Exam 2 · In 3 days│  └───────┘
+ *   ┌Flashcards┐  ┌Study guides──┐┌Grades──────────┐
+ *   └──────────┘  └──────────────┘└────────────────┘
  *
  * Motion (a window that pins, motion allowed): one sticky screen for 0.9 of
- * a screen of scroll; the windows are dealt from a neat stack onto the desk
- * as it rises and pins (useAssemble), then the desk holds. Hover or focus
- * lifts a window with its label. Reduced motion, or a window too short to
- * pin: the finished desk, still. Under 1024 px: the pile (Pile.tsx).
+ * a screen of scroll; the sheets are dealt from a neat stack onto the desk
+ * as it rises and pins (useAssemble), each keeping a slight turn, then the
+ * desk holds. Hover or focus lifts a sheet. Reduced motion, or a window too
+ * short to pin: the finished desk, still. Under 1024 px: the pile
+ * (Pile.tsx), each page in its own phone layout.
  *
- * Honesty: every window is the app's own component on fixture data, except
- * the flashcard, which is the gallery's own screenshot of the review (the
- * review component takes the page's Space and arrow keys). Its words are
- * sample data, as the stage's are. The study guide and the readiness figure
- * follow the visitor's own quiz above (the thread store), as Grow does.
+ * Honesty: every sheet is the app's own components on fixture data (no
+ * screenshot: the gallery's are from before the redesign). Its words are
+ * sample data, as the stage's are, and the sentence says so. The study
+ * guide and the readiness figure follow the visitor's own quiz above (the
+ * thread store), as Grow does.
  */
 import { useRef } from 'react';
 import { ENTER, LABEL, SENTENCE, WRAP, D3, useEntrance } from '@/components/landing-v5/kit';

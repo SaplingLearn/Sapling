@@ -13,16 +13,15 @@
  * account), Course Planner (not built yet) and Notetaker (its editor and
  * actions live inside the page file and cannot be mounted on their own).
  *
- * Study is the per-course Study hub in the app, which fetches everything it
- * shows; its page here is the flashcard review the hub's Flashcards button
- * opens, and its line says so.
+ * Study is the app's per-course Study hub, its own view over fixtures in
+ * the shapes its loaders return (lib/landing/slots/screens-a/study).
  *
  * Each caption says what the page does for the student, and only what the
  * app does (checked against the backend, file:line in the comments).
  */
 import { NAV_SECTIONS, type NavSection } from '@/lib/navFeatures';
 
-export type PageKind = 'dashboard' | 'tutor' | 'cards' | 'library' | 'calendar' | 'grades';
+export type PageKind = 'dashboard' | 'tutor' | 'study' | 'library' | 'calendar' | 'grades';
 
 export interface TourPage {
   /** The nav row this page is (NAV_SECTIONS href). */
@@ -55,13 +54,14 @@ const PAGES: Record<string, PageCopy> = {
     alt: 'The tutor in Socratic mode on Eigenvalues, MA 242, marked Recorded session: it asks what a diagonal matrix does to (1, 0), and the student finds the eigenvalue herself.',
   },
   '/study': {
-    // Cards are generated from the student's material (backend/agents/
-    // flashcard.py); a rating records only the count, the rating and the
-    // time (backend/services/flashcards/cards.py rate_card): no scheduler.
-    kind: 'cards',
-    lead: 'Flashcards from your own files.',
-    rest: 'Flip one, then rate it forgot, hard or easy.',
-    alt: 'A flashcard review from Study: card 3 of 8 on Eigenvalues, MA 242, two already rated, with Forgot, Hard and Easy under the card.',
+    // Readiness is the mean mastery of the concepts the course outline links
+    // to the selected exam (components/study/studyModel readinessBand,
+    // examScope); Up Next is the study queue over them, struggling first
+    // (studyQueue, examQueue).
+    kind: 'study',
+    lead: 'Each exam, and how ready you are for it.',
+    rest: 'With the concept to study next.',
+    alt: 'MA 242’s Study hub: the exam tabs on Exam 2, in 3 days, Ready for Exam 2 with its four concepts, Up Next Eigenvalues with Start quiz and its flashcards, and the course’s roadmap below.',
   },
   '/library': {
     // The upload pipeline summarises each file and lists its concepts

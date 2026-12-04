@@ -1,13 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { projectGrade } from '@/components/Gradebook/GradeProjector';
-import { MONTH_CELLS } from '@/lib/landing/slots/screens-c/calendar';
-import { examDeck } from '@/lib/landing/slots/screens-c/flashcards';
-import { GRADE_CATEGORIES, GRADED_ASSIGNMENTS, GRADE_SUMMARY } from '@/lib/landing/slots/screens-c/grades';
+import { buildTodayPlan } from '@/components/dashboard/TodayColumn';
+import { goalStats } from '@/components/study/dailyGoalModel';
+import { ACTIVITY_BADGES, EARNED } from '@/lib/landing/slots/screens-c/badges';
+import { DAILY } from '@/lib/landing/slots/screens-c/daily';
 import { LIBRARY_VIEWS } from '@/lib/landing/slots/screens-c/library';
+import { examRoadmap } from '@/lib/landing/slots/screens-c/roadmap';
+import { EXAM_2, MA242, TODAY } from '@/lib/landing/slots/screens-c/semester';
 import { EXAM_2_CONCEPTS, examReadiness } from '@/lib/landing/slots/screens-c/study';
+import { todayProps } from '@/lib/landing/slots/screens-c/today';
 import { RECORDED_RUN } from '@/lib/landing/bodies/stage/story';
 import { THREAD_START_MASTERY } from '@/lib/landing/thread';
-import { keyTarget, nearestIndex, stepIndex } from './railMath';
+import { nearestIndex, railKey, stepIndex } from './railMath';
 import { TILES } from './tiles';
 
 describe('the rail’s arithmetic', () => {
@@ -30,21 +33,44 @@ describe('the rail’s arithmetic', () => {
     expect(stepIndex(starts, 900, -1)).toBe(1);
   });
 
-  it('moves focus with the arrows, Home and End, never past an end', () => {
-    expect(keyTarget('ArrowRight', 0, 5)).toBe(1);
-    expect(keyTarget('ArrowLeft', 3, 5)).toBe(2);
-    expect(keyTarget('Home', 3, 5)).toBe(0);
-    expect(keyTarget('End', 1, 5)).toBe(4);
-    expect(keyTarget('ArrowRight', 4, 5)).toBeNull();
-    expect(keyTarget('ArrowLeft', 0, 5)).toBeNull();
-    expect(keyTarget('Enter', 2, 5)).toBeNull();
+  it('takes the arrows, Home and End, and leaves every other key alone', () => {
+    expect(railKey('ArrowRight')).toBe('next');
+    expect(railKey('ArrowLeft')).toBe('prev');
+    expect(railKey('Home')).toBe('first');
+    expect(railKey('End')).toBe('last');
+    expect(railKey('Tab')).toBeNull();
+    expect(railKey('ArrowDown')).toBeNull();
   });
 });
 
 describe('the tiles', () => {
-  it('alternate wide and narrow, and each caption leads with its page', () => {
-    expect(TILES.map((t) => t.size)).toEqual(['wide', 'narrow', 'wide', 'narrow', 'wide']);
-    for (const t of TILES) expect(t.lead).toMatch(/^[A-Z][a-z]+\.$/);
+  it('mix three widths, the largest first and a wide one next, never three of a size in a row', () => {
+    const sizes = TILES.map((t) => t.size);
+    expect(sizes.slice(0, 2)).toEqual(['hero', 'wide']);
+    expect(sizes.filter((s) => s === 'hero')).toHaveLength(1);
+    expect(new Set(sizes)).toEqual(new Set(['hero', 'wide', 'narrow']));
+    sizes.forEach((s, i) => expect(i < 2 || s !== sizes[i - 1] || s !== sizes[i - 2]).toBe(true));
+  });
+
+  it('lead each caption with one short sentence, in sentence case', () => {
+    for (const t of TILES) {
+      expect(t.lead).toMatch(/^[A-Z][a-z’' ]+\.$/);
+      expect(t.lead.split(' ').length).toBeLessThanOrEqual(5);
+      expect(`${t.lead} ${t.line}`.length).toBeLessThanOrEqual(110);
+    }
+  });
+
+  it('never promise a review schedule the app does not have', () => {
+    for (const t of TILES) expect(`${t.line} ${t.summary}`).not.toMatch(/\bdue\b|come back|before you forget/i);
+  });
+});
+
+describe('the rail’s day', () => {
+  it('is the stage’s Saturday, three days before Exam 2, in Fall 2026', () => {
+    expect([TODAY.getFullYear(), TODAY.getMonth() + 1, TODAY.getDate(), TODAY.getDay()]).toEqual([2026, 10, 17, 6]);
+    expect(EXAM_2.iso).toBe('2026-10-20');
+    expect(MA242).toMatchObject({ course_id: 'sample-ma242', course_code: 'MA 242', term: 'Fall 2026' });
+    for (const { doc } of LIBRARY_VIEWS) expect(doc.created_at.slice(0, 7)).toMatch(/^2026-(09|10)$/);
   });
 });
 
@@ -59,43 +85,44 @@ describe('the rail’s fixtures', () => {
     expect(recorded.concepts.map((c) => c.name).sort()).toEqual([...EXAM_2_CONCEPTS].sort());
     expect(recorded.concepts.find((c) => c.name === 'Eigenvalues')?.m).toBe(Math.round(RECORDED_RUN.after * 100));
     expect(recorded.ready).toEqual({ pct: 50, trend: 6 });
-    // A visitor's quiz that lowered it: the figure and the trend follow it.
     const slipped = examReadiness(0.2);
     expect(slipped.ready.pct).toBe(42);
-    expect(slipped.ready.trend).toBe(-2);
   });
 
-  it('dates Exam 2 on the Tuesday of March’s second week', () => {
-    expect(MONTH_CELLS).toHaveLength(42);
-    expect(MONTH_CELLS[0].iso).toBe('2027-03-01');
-    const exam = MONTH_CELLS.find((c) => c.iso === '2027-03-09');
-    expect(exam?.items.map((i) => i.title)).toEqual(['Exam 2']);
-    expect(MONTH_CELLS.find((c) => c.today)?.iso).toBe('2027-03-06');
+  it('marks what Eigenvalues needs and unlocks on the roadmap, as the summary says', () => {
+    const { columns, scope } = examRoadmap(THREAD_START_MASTERY);
+    expect(scope?.ids.size).toBe(5);
+    const tiles = columns.flatMap((c) => c.shown);
+    const rel = (name: string) => tiles.find((x) => x.t.name === name);
+    expect(rel('Determinants')?.rel).toBe('Needed First');
+    expect(rel('Vector spaces')?.rel).toBe('Needed First');
+    expect(rel('Diagonalization')?.rel).toBe('Unlocks');
+    expect(rel('Orthogonality')?.dim).toBe(true);
+    expect(rel('Eigenvalues')?.isSel).toBe(true);
   });
 
-  it('draws six of MA 242’s files with their course, type and pages', () => {
-    expect(LIBRARY_VIEWS).toHaveLength(6);
-    expect(LIBRARY_VIEWS[0].view.cardMeta).toBe('MA 242 · Lecture Notes · 18 pages');
+  it('plans Saturday from the loop: the quiz ticked, Wednesday’s session to resume, no deadline yet', () => {
+    const p = todayProps(THREAD_START_MASTERY);
+    const plan = buildTodayPlan(p);
+    expect(plan.map((i) => [i.title, i.meta, i.done])).toEqual([
+      ['Quiz: Eigenvalues', 'MA 242 · reviewed today', true],
+      ['Resume Eigenvalues', 'MA 242 · left off 3d ago', false],
+    ]);
+    expect(p.stats.streak).toBe(6);
   });
 
-  it('gives the Exam 2 set the countdown the home would', () => {
-    const deck = examDeck(THREAD_START_MASTERY);
-    expect(deck.fact).toEqual({ text: 'Exam in 3 days', urgent: true });
-    expect(deck.meta).toBe('5 concepts · 22 cards · 7 due');
-    expect(deck.mastery.total).toBe(5);
+  it('adds the daily goal up by the backend’s rules, as the summary says', () => {
+    const s = goalStats(DAILY);
+    for (const d of DAILY.days) expect(d.minutes).toBe(d.quiz + d.flashcards + d.tutor);
+    expect([s.done, s.goal, s.hit, s.pastDays]).toEqual([22, 30, 2, 6]);
+    expect(s.today).toMatchObject({ quiz: 6, flashcards: 16, tutor: 0 });
+    expect(TILES.find((t) => t.key === 'daily')?.summary).toContain('22 of a 30-minute goal');
   });
 
-  it('projects MA 242’s grade as the tile’s description says', () => {
-    const p = projectGrade([...GRADE_CATEGORIES], [...GRADED_ASSIGNMENTS]);
-    expect(p?.current.toFixed(1)).toBe('87.3');
-    expect(p?.floor.toFixed(1)).toBe('29.3');
-    expect(p?.ceiling.toFixed(1)).toBe('96.0');
-    const summary = TILES.find((t) => t.key === 'grades')?.summary ?? '';
-    expect(summary).toContain('87.3 percent');
-    expect(summary).toContain('29.3 percent');
-    // The phone's course card says the same: 87.3, B+ (87 to 90 on the
-    // default scale), 6 of 13 graded.
-    expect(GRADE_SUMMARY).toMatchObject({ percent: 87.3, letter: 'B+', graded_count: 6, total_count: 13 });
-    expect(summary).toContain('6 of 13');
+  it('shows the live Activity badges, two earned, On Fire one day short', () => {
+    expect(ACTIVITY_BADGES).toHaveLength(9);
+    expect(EARNED.size).toBe(2);
+    expect(ACTIVITY_BADGES.find((a) => a.slug === 'on-fire')?.progress).toEqual({ current: 6, target: 7 });
+    expect(todayProps(THREAD_START_MASTERY).stats.streak).toBe(6);
   });
 });

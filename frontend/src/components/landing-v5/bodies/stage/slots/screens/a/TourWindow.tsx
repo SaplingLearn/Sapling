@@ -45,7 +45,7 @@ const BREAKOUT = 'lg:mx-[calc((100%_-_min(1240px,_100vw_-_48px))_/_2)]';
 const FRAME_BOX = 'h-[min(600px,_72svh)] sm:h-[min(640px,_70svh)] lg:h-[clamp(600px,_76svh,_680px)]';
 
 const SUMMARY =
-  'The app’s sidebar beside one of its pages at a time, each on a sample student’s Fall 2026 semester: the dashboard’s map, the tutor, a flashcard review, the library, the calendar and a course’s grades. Pick a page in the sidebar to show it.';
+  'The app’s sidebar beside one of its pages at a time, each on a sample student’s Fall 2026 semester: the dashboard, the tutor, a course’s Study hub, the library, the calendar and a course’s grades. Pick a page in the sidebar to show it.';
 
 export function TourWindow() {
   const ref = useRef<HTMLDivElement>(null);

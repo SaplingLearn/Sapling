@@ -12,6 +12,7 @@ import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } 
 import { NAV_SECTIONS } from '@/lib/navFeatures';
 import { START_INDEX, TOUR_PAGES, TOUR_SECTIONS } from '@/lib/landing/slots/screens-a/pages';
 import { LOADERS } from './livePages';
+import { StudyHubPage } from './StudyHubPage';
 import { TourWindow } from './TourWindow';
 import { useTour } from './useTour';
 
@@ -39,6 +40,14 @@ describe('tour pages', () => {
     }
     expect(TOUR_PAGES[START_INDEX].kind).toBe('calendar');
     expect(TOUR_PAGES.map((p) => p.href)).not.toContain('/social');
+  });
+
+  it('show Study as the Study hub on Exam 2, Eigenvalues up next, with no control that adds an exam', () => {
+    expect(TOUR_PAGES.find((p) => p.href === '/study')?.kind).toBe('study');
+    const { container } = render(<StudyHubPage onReady={() => {}} />);
+    expect(container.textContent).toContain('Ready for Exam 2');
+    expect(within(container.querySelector<HTMLElement>('[data-testid="focus-card"]')!).getByText('Eigenvalues')).toBeTruthy();
+    expect(container.querySelector('[role="tab"][aria-selected="true"]')?.textContent).toContain('Exam 2');
   });
 });
 

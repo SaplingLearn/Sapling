@@ -4,8 +4,8 @@
  * The index: five full-width rows, one per tool, each its name and its one
  * line, and the chosen row opened in place onto the tool's live pane (the
  * app's real component on the sample semester). One row is open at a time;
- * pressing the open row closes it. Study guides starts open. Nothing opens
- * by itself.
+ * pressing the open row closes it. Calendar starts open. Nothing opens by
+ * itself.
  *
  * It reads as an index, top to bottom, with no side column, so it is not a
  * second loop, and on a phone it is the same list with nothing to scroll
@@ -25,8 +25,10 @@ import { useHeldHeader } from './useHeldHeader';
 import { usePhone } from './usePhone';
 import { useShownPane } from './useShownPane';
 
-/** The row open on arrival: the guide written after Saturday's quiz. */
-export const FIRST_OPEN = 0;
+/** The row open on arrival: the calendar, Exam 2 three days out. It is the
+ *  middle row, so a visitor arriving sees rows above and below the open one
+ *  and reads the section as a list, not as one screen. */
+export const FIRST_OPEN = 2;
 
 /** What the rows are, said once (the loop above has its own scope line). */
 export const INDEX_NOTE = 'Each row opens the app’s own screen, on a sample semester.';
@@ -74,6 +76,7 @@ export function ToolIndex() {
             onKey={onKey(i)}
             onWarm={() => preloadTool(tool.key)}
             onReady={onReady[i]}
+            eager={i !== FIRST_OPEN}
           />
         ))}
       </ol>

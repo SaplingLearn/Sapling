@@ -27,11 +27,20 @@ export function stepIndex(starts: readonly number[], left: number, dir: 1 | -1):
   return 0;
 }
 
-/** Where a key moves focus from tile `index` of `count`, or null when the
- *  key is not the rail's or would go nowhere. */
-export function keyTarget(key: string, index: number, count: number): number | null {
-  if (index < 0 || count === 0) return null;
-  const to = key === 'ArrowRight' ? index + 1 : key === 'ArrowLeft' ? index - 1 : key === 'Home' ? 0 : key === 'End' ? count - 1 : null;
-  if (to === null || to < 0 || to >= count || to === index) return null;
-  return to;
+/** What a key does on the focused rail, or null when it is not the rail's. */
+export type RailMove = 'next' | 'prev' | 'first' | 'last';
+
+export function railKey(key: string): RailMove | null {
+  switch (key) {
+    case 'ArrowRight':
+      return 'next';
+    case 'ArrowLeft':
+      return 'prev';
+    case 'Home':
+      return 'first';
+    case 'End':
+      return 'last';
+    default:
+      return null;
+  }
 }

@@ -1,5 +1,6 @@
 /**
- * The desk's readiness figure (screens variant b): the Study hub's
+ * The desk's Study page (screens variant b): MA 242's exam row (the hub's
+ * Assessment shape, below), and the readiness figure: the Study hub's
  * "Ready for Exam 2" over the concepts MA 242's Exam 2 covers (the study
  * guide's four sections, lib/landing/guide), each where the sample semester
  * has it (sampleCourse), as the hub's own model shapes a concept

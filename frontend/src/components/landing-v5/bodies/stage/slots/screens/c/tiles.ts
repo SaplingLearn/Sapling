@@ -3,8 +3,11 @@
  * corner of the app the page has not shown yet (the loop showed the graph,
  * the tutor and the quiz; the section before this one the calendar, study
  * guides, flashcards and grades), cut down to its one telling detail at the
- * app's own size: a wide tile (696 px) holds a piece of a page that runs off
- * its edges, a narrow one (372 px) a single card in the middle.
+ * app's own size. Three widths, never an even row: the first tile is the
+ * largest (920 px, the roadmap's four columns whole), a wide tile (696 px)
+ * holds a piece of a page that runs off its edges, a narrow one (372 px) a
+ * single card in the middle. A wide tile follows the first, so at any window
+ * width the row's right edge cuts a tile well short of its end.
  *
  * Every caption is a bold lead-in, what it does for the student, then one
  * short line, true of the app as it is (where each is checked: the report
@@ -15,7 +18,7 @@ export type TileKey = 'roadmap' | 'today' | 'library' | 'readiness' | 'badges' |
 
 export interface TileSpec {
   key: TileKey;
-  size: 'wide' | 'narrow';
+  size: 'hero' | 'wide' | 'narrow';
   /** The caption's bold lead-in. */
   lead: string;
   /** The rest of the caption: one short sentence that names the page. */
@@ -46,16 +49,30 @@ const BLEED = 'absolute left-5 top-5 sm:left-10 sm:top-10';
 export const TILES: readonly TileSpec[] = [
   {
     key: 'roadmap',
-    size: 'wide',
+    size: 'hero',
     lead: 'See what comes first.',
     line: 'Pick a concept on the Study roadmap and it marks what it needs and what it unlocks.',
     name: 'Study, MA 242’s roadmap for Exam 2',
     summary:
       'The roadmap of the five concepts on Exam 2 in columns, Eigenvalues picked: Vector spaces and Determinants are tagged Needed first, Diagonalization Unlocks, and Orthogonality is dimmed.',
     layout: 'bleed',
-    place: `${BLEED} h-[560px] w-[880px] max-sm:-left-[164px]`,
+    // The hub's grid at this width: three columns, Goal folding under the
+    // first, so every marked concept is in the picture; a phone gets two.
+    place: `${BLEED} h-[560px] w-[888px] max-sm:w-[480px]`,
     frame: PAGE,
     inner: 'px-6 pt-2',
+  },
+  {
+    key: 'library',
+    size: 'wide',
+    lead: 'Upload once.',
+    line: 'Every file you add to the Library is read, summed up, filed by type and linked to its concepts.',
+    name: 'Library, MA 242’s files',
+    summary:
+      'Six of MA 242’s files as cards, each with a miniature first page: its title, the first lines of its summary and the first concept found in it, then its course, type and page count.',
+    layout: 'bleed',
+    place: `${BLEED} h-[560px] w-[756px]`,
+    frame: BARE,
   },
   {
     key: 'today',
@@ -66,19 +83,7 @@ export const TILES: readonly TileSpec[] = [
     summary:
       'Six days in a row, Monday to Saturday; then today’s plan, 1 of 2 done: a quiz on Eigenvalues, reviewed today and ticked, and Resume Eigenvalues in MA 242, left off 3 days ago.',
     layout: 'centre',
-    place: 'relative w-[calc(100%_-_32px)] sm:w-[316px]',
-    frame: BARE,
-  },
-  {
-    key: 'library',
-    size: 'wide',
-    lead: 'Upload once.',
-    line: 'The Library reads every file, sums it up, files it by type and finds its concepts.',
-    name: 'Library, MA 242’s files',
-    summary:
-      'Six of MA 242’s files as cards, each with a miniature first page: its title, the first lines of its summary and the first concept found in it, then its course, type and page count.',
-    layout: 'bleed',
-    place: `${BLEED} h-[560px] w-[756px]`,
+    place: 'relative w-[calc(100%_-_16px)] sm:w-[316px]',
     frame: BARE,
   },
   {
@@ -104,9 +109,11 @@ export const TILES: readonly TileSpec[] = [
     summary:
       'The Activity badges, 2 of 9 earned: First Steps and Quick Draw with the day each was earned; Early Bird locked; Night Owl at 0 of 1; On Fire at 6 of a 7-day streak.',
     layout: 'bleed',
-    place: `${BLEED} h-[560px] w-[900px] max-sm:w-[600px]`,
+    // Closer to the corner than the other windows, so the second row's
+    // progress (On Fire, 6 of 7) is in the picture.
+    place: 'absolute left-5 top-5 h-[560px] w-[900px] sm:left-6 sm:top-6 max-sm:w-[600px]',
     frame: PAGE,
-    inner: 'px-7 pt-6',
+    inner: 'px-6 pt-5',
   },
   {
     key: 'daily',
