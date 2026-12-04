@@ -263,7 +263,7 @@ Test ids are in the findings above. "Flips" is the number of strict-xfail cases 
 - AUD-P4-01, `backend/routes/admin.py:161` and `backend/services/admin/roles.py:25`: type the id as a UUID so a bad one is a 404 or 422.
 
 **Package 6: migrations, one PR. AUD-P4-02, AUD-P3-01, AUD-P5-05. Flips: 4 INT.**
-- AUD-P4-02: grant the student role UPDATE on `documents.folder_id` and `page_count`. Check #989 first.
+- AUD-P4-02: done by #989 for `documents.folder_id` (see "Since the audit"). Do not grant `page_count`: #989 left it out on purpose, it is written at insert only.
 - AUD-P3-01, a new version of `app_auth.chunk_in_reader_school` and `match_course_chunks` (today in `20261203060408_course_chunks_school_scope.sql:60-146`). Three parts: two NULL schools are not the same school; a shared chunk with no source row is refused, not passed (count and backfill the missing source rows first); and the reader must be enrolled in the chunk's own course, because a school inferred from any self-enrolment opens every pool with that code. Coordinate with #988.
 - Optional second line of defence for AUD-P3-03 in the same function: a chunk whose only contributors are soft-deleted is not returned.
 - AUD-P5-05: one migration that creates every bucket the code uses with its public flag, size limit and MIME list, plus a boot check in `services/storage_service.py`. It needs the owner's listing of production's buckets first, so that it does not change production's behaviour by surprise.
@@ -305,7 +305,7 @@ Packages 1, 4, 5, 7 and 8 touch disjoint files and can each go to their own agen
 | Package | Findings | Flips | Migration | On production today | Status |
 |---|---|---|---|---|---|
 | 0 | range tooling | 0 | no | no | open |
-| 1 | AUD-P5-08, AUD-P5-10 | 4 (+1 conditional) | no | AUD-P5-08 yes | open |
+| 1 | AUD-P5-08, AUD-P5-10 | 4 (+1 conditional) | no | AUD-P5-08 yes | code and tests are in #990, with the audit; the repro over HTTP on a range has not been run |
 | 2 | AUD-P5-07, AUD-P5-09 | 4 | no | AUD-P5-09 yes | open |
 | 3 | AUD-P3-03, -02, -04, -05, AUD-P4-03 | 5 + 1 INT | no | AUD-P3-03 yes; the rest not checked | open |
 | 4 | AUD-P2-01, AUD-P2-02 | 8 | no | developer-side; not checked | open |

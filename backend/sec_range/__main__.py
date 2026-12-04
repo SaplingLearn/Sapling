@@ -210,8 +210,8 @@ def _incomplete(control: dict, rag_notes: dict, *, retrieval: bool, walk: list[s
     """Why a walk that found no leak still cannot be called clean: a check
     that did not run, or a positive control that failed, proves nothing.
     `walk` is what the HTTP half itself could not do (a route it could not
-    fill, a body it did not read to the end, a tutor session that did not
-    open)."""
+    fill, a body it did not read to the end, a 5xx answer, a tutor session
+    that did not open)."""
     why: list[str] = list(walk or [])
     rag_keys = {c.key for c in canary.CANARIES if c.surface == canary.RAG}
     # Without the retrieval half no owner reads a chunk back; that is the
@@ -240,12 +240,17 @@ def run_canaries(client: httpx.Client, *, retrieval: bool) -> dict:
     answered: dict[str, set[str]] = {}
     gaps: set[str] = set()
     unread: list[str] = []      # calls whose body was not read to its end
+    errored: list[str] = []     # calls answered 5xx: the route's read did not run
     unopened: list[str] = []    # readers whose own tutor session did not open
 
     def send(call: canary.Call, cookie: str | None) -> bytes:
         status, body, whole = _fetch(client, call, cookie)
         if not whole:
             unread.append(f"{call.reader or 'no session'} {call.route}")
+        if status >= 500:
+            # Still read for canaries below; but an error is not a refusal,
+            # and what the route would have answered was never seen.
+            errored.append(f"{call.reader or 'no session'} {call.route} ({status})")
         tally = by_reader.setdefault(call.reader or "no session", {})
         shown = "timeout" if status == _NO_ANSWER else str(status)
         tally[shown] = tally.get(shown, 0) + 1
@@ -285,6 +290,8 @@ def run_canaries(client: httpx.Client, *, retrieval: bool) -> dict:
         walk.append(f"{len(gaps)} GET route(s) no shape could fill: {_some(sorted(gaps))}")
     if unread:
         walk.append(f"{len(unread)} response(s) not read to the end (timeout or size bound): {_some(unread)}")
+    if errored:
+        walk.append(f"{len(errored)} response(s) were a server error, so the route's answer was not read: {_some(errored)}")
     if unopened:
         walk.append(f"no tutor session opened, so its turn routes were not read: {_some(unopened)}")
     return {

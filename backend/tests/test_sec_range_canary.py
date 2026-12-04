@@ -403,6 +403,28 @@ def test_a_body_that_was_not_read_to_the_end_leaves_the_walk_incomplete(monkeypa
     assert (status, whole) == (200, False) and body
 
 
+def test_a_server_error_is_read_for_canaries_and_leaves_the_walk_incomplete():
+    inner = _fake_backend()._transport.handler
+    token = canary.BY_KEY["note-body"].token
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        who = request.headers.get("cookie", "").removeprefix("sapling_session=tok-")
+        if request.url.path == f"/api/notes/user/{p.OUTSIDER}" and who == p.OUTSIDER:
+            return httpx.Response(503, json={"detail": "database unavailable"})
+        if request.url.path == f"/api/notes/user/{p.OPTOUT}" and who == p.OPTOUT:
+            return httpx.Response(500, json={"detail": f"could not serialise {token}"})
+        return inner(request)
+
+    report = run_canaries(_backend(handler), retrieval=False)
+    (why,) = _why(report, "server error")
+    assert why.startswith("2 response(s) were a server error")
+    assert f"{p.OUTSIDER} GET /api/notes/user/{{user_id}} (503)" in why
+    # An error body that carries someone's content is still a leak.
+    (found,) = report["findings"]
+    assert p.OPTOUT in found["summary"] and found["evidence"]["status"] == 500
+    assert _why(run_canaries(_fake_backend(), retrieval=False), "server error") == []
+
+
 def test_a_get_route_the_plan_could_not_fill_leaves_the_walk_incomplete():
     # SCHEMA's /api/widgets/{widget_id} names a parameter no persona maps.
     report = run_canaries(_fake_backend(), retrieval=False)
