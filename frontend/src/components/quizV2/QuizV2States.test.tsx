@@ -23,6 +23,7 @@ import {
   QuizV2ResumeCard,
   errorFor,
 } from "./QuizV2States";
+import { backFrom, screenOf } from "./QuizV2Root";
 
 afterEach(() => cleanup());
 
@@ -182,4 +183,46 @@ it("lets them try the connection again", () => {
   render(<QuizV2Offline onRetry={onRetry} />);
   fireEvent.click(screen.getByTestId("quiz-v2-offline-retry"));
   expect(onRetry).toHaveBeenCalled();
+});
+
+// ── which screen the state means (step 17) ──────────────────────────────────
+
+it("sends a student with no session to Setup, not a spinner", () => {
+  expect(screenOf({ error: null, phase: "loading", sessionId: null }, false)).toBe("setup");
+});
+
+it("shows the loading screen once a generation is actually in flight", () => {
+  expect(screenOf({ error: null, phase: "loading", sessionId: null }, true)).toBe("loading");
+  expect(screenOf({ error: null, phase: "loading", sessionId: "qs_1" }, false)).toBe("loading");
+});
+
+it("shows the error screen above everything else", () => {
+  // A failure mid-session must not be hidden behind the question.
+  expect(screenOf({ error: { code: "x" }, phase: "answering", sessionId: "qs_1" }, false)).toBe(
+    "error",
+  );
+});
+
+it("shows the summary when the session is done", () => {
+  expect(screenOf({ error: null, phase: "summary", sessionId: "qs_1" }, false)).toBe("summary");
+});
+
+it("treats every answering phase as the session", () => {
+  for (const phase of ["answering", "feedback", "retry-intro", "preview"]) {
+    expect(screenOf({ error: null, phase, sessionId: "qs_1" }, false)).toBe("session");
+  }
+});
+
+// ── where Back goes (§9.1's ?from=) ─────────────────────────────────────────
+
+it("goes back where the student came from", () => {
+  expect(backFrom("hub")?.href).toBe("/study");
+  expect(backFrom("guide")?.label).toBe("Study Guide");
+  expect(backFrom("tree")?.label).toBe("Knowledge Tree");
+});
+
+it("offers no back link when there is nowhere to go", () => {
+  // A link to somewhere they have never been is worse than none.
+  expect(backFrom(null)).toBeNull();
+  expect(backFrom("somewhere-else")).toBeNull();
 });
