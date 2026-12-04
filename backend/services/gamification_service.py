@@ -132,10 +132,19 @@ def me_payload(inputs: MeInputs) -> dict:
     today_xp = xp_source.xp_in_day(inputs.user_id, today)
 
     # `inputs` already carries the live ledger's total and scale.
-    into, for_level = xp_into_level(
-        inputs.total_xp // xp_source.MASTERY_XP_LEVEL_DIVISOR
-        if inputs.from_mastery else inputs.total_xp
-    )
+    #
+    # The level CURVE walks mastery XP divided by ten (§9.4's scale), but
+    # what comes back out is shown to a student beside their total, in the
+    # same sentence and under the same word. Returning the curve's own
+    # units would print "24,500 XP total — 450 / 800 XP to Level 7": two
+    # different currencies, both called XP, three inches apart. So the
+    # progress is scaled back up to the number they can actually see.
+    #
+    # Off the mastery ledger the divisor is one, so this is the old
+    # payload byte for byte.
+    scale = xp_source.MASTERY_XP_LEVEL_DIVISOR if inputs.from_mastery else 1
+    into, for_level = xp_into_level(inputs.total_xp // scale)
+    into, for_level = into * scale, for_level * scale
     stage = stage_for_level(inputs.level)
     return {
         "level": inputs.level,

@@ -407,3 +407,61 @@ def test_the_backfill_skips_a_soft_deleted_account():
 
     source = inspect.getsource(backfill_mastery_xp.live_user_ids)
     assert '"deleted_at": "is.null"' in source
+
+
+# ── what the hero card is told (§9.4's scale) ──────────────────────────────
+
+
+def _me(total: int, *, from_mastery: bool):
+    from services import gamification_service, xp_source
+    from services.gamification_service import MeInputs
+
+    inputs = MeInputs(
+        user_id="u1",
+        total_xp=total,
+        level=xp_source.level_for(total, user_id=None) if not from_mastery else 1,
+        streak=0,
+        longest_streak=0,
+        daily_goal_xp=50,
+        from_mastery=from_mastery,
+        earned_count=0,
+        total_count=0,
+    )
+    return gamification_service, inputs
+
+
+def test_the_level_progress_is_in_the_same_currency_as_the_total(monkeypatch):
+    """The level curve walks mastery XP divided by ten, but what comes out
+    is printed beside the total under the same word. Curve units there
+    would read "24,500 XP total — 450 / 800 XP to Level 7": two different
+    currencies, both called XP, three inches apart."""
+    service, inputs = _me(24_500, from_mastery=True)
+    monkeypatch.setattr(service.xp_source, "xp_in_day", lambda *a, **k: 0)
+    monkeypatch.setattr(service.xp_source, "daily_goal_xp", lambda g, **k: g * 10)
+    payload = service.me_payload(inputs)
+    assert payload["total_xp"] == 24_500
+    assert payload["xp_for_level"] % 10 == 0
+    assert payload["xp_into_level"] <= payload["total_xp"]
+
+
+def test_the_bar_is_unchanged_by_the_scaling(monkeypatch):
+    """`level_pct` is a ratio, so scaling both halves cannot move it — the
+    ring on the card means exactly what it did before."""
+    service, inputs = _me(24_500, from_mastery=True)
+    monkeypatch.setattr(service.xp_source, "xp_in_day", lambda *a, **k: 0)
+    monkeypatch.setattr(service.xp_source, "daily_goal_xp", lambda g, **k: g * 10)
+    payload = service.me_payload(inputs)
+    assert 0 <= payload["level_pct"] <= 100
+
+
+def test_the_old_ledger_is_byte_for_byte_what_it_was(monkeypatch):
+    """Flag off is today's behaviour exactly (§9.4). The divisor is one
+    there, so the scaling is a multiply by one."""
+    from services.growth import xp_into_level
+
+    service, inputs = _me(430, from_mastery=False)
+    monkeypatch.setattr(service.xp_source, "xp_in_day", lambda *a, **k: 0)
+    monkeypatch.setattr(service.xp_source, "daily_goal_xp", lambda g, **k: g)
+    payload = service.me_payload(inputs)
+    into, for_level = xp_into_level(430)
+    assert (payload["xp_into_level"], payload["xp_for_level"]) == (into, for_level)

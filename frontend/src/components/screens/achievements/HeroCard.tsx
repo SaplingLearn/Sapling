@@ -31,11 +31,15 @@ export function HeroCard({ me }: { me: GamificationMe }) {
         <div className="mt-4 max-w-140">
           <div className="flex justify-between items-baseline mb-1.5 gap-2.5">
             <span className="text-sm font-semibold">
-              <span data-testid="gamification-total-xp">{me.total_xp}</span> XP total
+              {/* Grouped: mastery XP is a four- or five-figure number
+                  (§9.4 — a mastered concept alone is 1,000), and "24500"
+                  is a number a student has to count the digits of. */}
+              <span data-testid="gamification-total-xp">{me.total_xp.toLocaleString()}</span> XP
+              total
             </span>
             <span className="text-xs text-text-muted whitespace-nowrap">
               {me.xp_for_level > 0
-                ? `${me.xp_into_level} / ${me.xp_for_level} XP → Level ${me.next_level}`
+                ? `${me.xp_into_level.toLocaleString()} / ${me.xp_for_level.toLocaleString()} XP → Level ${me.next_level}`
                 : "Highest stage reached"}
             </span>
           </div>
