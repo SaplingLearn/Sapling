@@ -253,6 +253,9 @@ def print_plan(plan: Plan, new_courses: list[dict], create_missing: bool) -> Non
             print("    (not in the catalog: pass --create-missing-courses to add them)")
     if create_missing:
         print(f"  {'courses_to_create':24} {len(new_courses):,}")
+    if plan.class_rows_kept:
+        print("    class on a hand-made section row, so no sectionless row was added: "
+              f"{', '.join(plan.class_rows_kept[:12])}")
     for d in plan.duplicates_skipped[:10]:
         print(f"    skipped {d['course_code']} {d['section']} ({d['source_ref']}): {d['reason']}")
 

@@ -393,6 +393,20 @@ def test_a_term_with_only_section_rows_keeps_resolving_to_its_oldest(on):
     assert ac.resolve_offering("cs101") == "off-a1"
 
 
+def test_the_oldest_row_is_the_class_even_when_a_later_section_sorts_first(on):
+    """The class row is the one the term's enrollments were always filed
+    under, not whichever section code comes first: registrar sections the sync
+    adds later (A1, A2) must not take the class from the older row (B1)."""
+    db = on(Db(offerings=[
+        {"id": "off-class-b1", "term_id": "fall-2026", "section": "B1"},
+        {"id": "off-a1", "term_id": "fall-2026", "section": "A1"},
+        {"id": "off-a2", "term_id": "fall-2026", "section": "A2"},
+    ]), "2026-12-03")
+    assert ac.resolve_offering("cs101") == "off-class-b1"
+    graph_service.add_course("u1", "cs101")
+    assert [e["offering_id"] for e in db.rows["enrollments"]] == ["off-class-b1"]
+
+
 # ── after rollover: reads and writes on a past-term course ───────────────────
 
 

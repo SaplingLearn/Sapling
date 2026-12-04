@@ -4,11 +4,16 @@ Rules the plan keeps, in order of importance:
 
 1. **Nothing is ever deleted**, and a section the feed no longer lists is left
    exactly as it is.
-2. **Every course in the feed has one sectionless offering** (``section = ''``)
-   for the term. That row is the one a student's enrolment attaches to
-   (``services/academics.py::resolve_offering``). The plan inserts it when it
-   is missing and otherwise never touches it: not its id, not its columns, and
-   it is never turned into a section.
+2. **Every course in the feed has one class row for the term**, the row a
+   student's enrolment attaches to (``services/academics.py::resolve_offering``).
+   That is the sectionless offering (``section = ''``). The plan inserts it
+   when the course has no row in the term at all, and otherwise never touches
+   it: not its id, not its columns, and it is never turned into a section.
+   A course whose class already lives on hand-made section rows (no
+   sectionless row; Fall 2026 on staging) is the exception: the plan adds no
+   sectionless row there, because the app would start filing new enrolments
+   under it and split the class, and it leaves those hand-made rows exactly
+   as they are (``class_rows_kept``). The app keeps resolving to the oldest.
 3. **A section row is matched by the feed's own key first** (``source`` +
    ``source_ref``), then by ``(course_id, term_id, section)``. Matched rows get
    only the feed-owned columns updated (instructor, meeting times, location,
@@ -64,6 +69,9 @@ class Plan:
     unchanged: int = 0
     duplicates_skipped: list[dict] = field(default_factory=list)
     sections_unmatched: int = 0
+    #: Course codes whose class lives on hand-made section rows this term: no
+    #: sectionless row was added and those rows were left untouched (rule 2).
+    class_rows_kept: list[str] = field(default_factory=list)
 
     @property
     def sectionless_to_insert(self) -> int:
@@ -84,6 +92,7 @@ class Plan:
             "unchanged": self.unchanged,
             "duplicates_skipped": len(self.duplicates_skipped),
             "sections_unmatched": self.sections_unmatched,
+            "class_rows_kept": len(self.class_rows_kept),
         }
 
 
@@ -120,12 +129,21 @@ def build_plan(
 
     by_key: dict[tuple[str, str], Mapping] = {}
     by_ref: dict[str, Mapping] = {}
+    handmade: dict[str, set[str]] = {}  # course_id -> ids of its section rows no feed owns
     for row in existing:
         if row.get("term_id") not in (None, term_id):
             continue
         by_key.setdefault((row["course_id"], row.get("section") or ""), row)
         if row.get("source") == source and row.get("source_ref"):
             by_ref.setdefault(row["source_ref"], row)
+        if (row.get("section") or "") and not row.get("source"):
+            handmade.setdefault(row["course_id"], set()).add(row["id"])
+    # Rule 2's exception: no sectionless row, and hand-made section rows that
+    # therefore carry the class. Those row ids are off limits to the feed.
+    class_rows: set[str] = set()
+    for course_id, ids in handmade.items():
+        if (course_id, "") not in by_key:
+            class_rows |= ids
 
     ordered = sorted(
         sections,
@@ -147,7 +165,11 @@ def build_plan(
             continue
         if code not in matched_courses:
             matched_courses[code] = course_id
-            if (course_id, "") not in by_key:
+            if (course_id, "") in by_key:
+                pass
+            elif handmade.get(course_id):
+                plan.class_rows_kept.append(code)
+            else:
                 plan.inserts.append(_row(None, id=new_id(), course_id=course_id,
                                          term_id=term_id, section=""))
                 by_key[(course_id, "")] = plan.inserts[-1]
@@ -182,6 +204,11 @@ def build_plan(
                     _skip(s, f"section code already used by {row.get('source_ref')}")
                 )
                 continue
+        if row is not None and row["id"] in class_rows:
+            plan.duplicates_skipped.append(
+                _skip(s, "section code is held by this term's class row, which is left as it is")
+            )
+            continue
         if row is not None and row["id"] in claimed_rows:
             plan.duplicates_skipped.append(_skip(s, "row already matched by another section"))
             continue

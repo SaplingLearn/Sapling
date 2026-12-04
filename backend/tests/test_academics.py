@@ -362,6 +362,33 @@ def test_course_offering_ids_a_truncated_read_is_unknown_not_a_partial_list():
         assert ac.course_offering_ids("course-1") is None
 
 
+def test_course_offering_ids_past_the_cap_counts_the_class_rows_only():
+    """After the offerings sync a large course has a row per registrar section
+    per term and passes the cap on its own. Nothing is filed under those rows,
+    so the class rows are the whole keyspace: the answer is them, not None
+    (None empties the tutor's material search for the course)."""
+    asked = []
+
+    def fake_table(name):
+        t = MagicMock(name=f"table({name})")
+
+        def select_with_count(columns, filters=None, limit=None, **_kw):
+            asked.append(dict(filters or {}))
+            if "source" in (filters or {}):
+                return [{"id": "class-fall"}, {"id": "class-spring"}], 2
+            return [{"id": f"section-{i}"} for i in range(limit)], 260
+
+        t.select_with_count.side_effect = select_with_count
+        return t
+
+    with patch.object(ac, "table", side_effect=fake_table):
+        assert ac.course_offering_ids("course-1") == ["class-fall", "class-spring"]
+    assert asked == [
+        {"course_id": "eq.course-1"},
+        {"course_id": "eq.course-1", "source": "is.null"},
+    ]
+
+
 def test_user_offering_ids_for_course_keeps_its_own_raising_read():
     """The two resolvers look alike and deliberately do not share a read.
     This one has no tri-state to express "couldn't tell", so it lets the read

@@ -471,6 +471,35 @@ def _existing(id, course_id="c-111", section="", **over):
     return row
 
 
+def test_a_class_that_lives_on_a_handmade_section_row_gets_no_sectionless_row():
+    """Fall 2026 on staging: an import renamed the sectionless row to a
+    section, and the term's enrollments sit on it. A new sectionless row would
+    win the app's resolution and split the class, so the plan adds none and
+    leaves that row untouched, on every run."""
+    held = _existing("legacy-a1", section="A1")
+    feed = [_section(section="A1", nbr=1), _section(section="B1", nbr=2, component="LAB")]
+    plan = _plan(feed, existing=[held])
+    assert plan.sectionless_to_insert == 0
+    assert plan.class_rows_kept == ["CAS CS 111"]
+    assert plan.updates == []  # not claimed by the feed
+    assert [r["section"] for r in plan.inserts] == ["B1"]
+    (skipped,) = plan.duplicates_skipped
+    assert skipped["section"] == "A1" and "class row" in skipped["reason"]
+
+    again = _plan(feed, existing=apply_plan_to_rows(plan, [held]))
+    assert again.nothing_to_do
+    assert again.class_rows_kept == ["CAS CS 111"]
+
+
+def test_a_handmade_section_beside_a_sectionless_row_is_still_claimed():
+    """The exception is only for a term with no sectionless row."""
+    existing = [_existing("anchor"), _existing("hand-a1", section="A1")]
+    plan = _plan([_section(section="A1", nbr=1)], existing=existing)
+    assert plan.class_rows_kept == [] and plan.inserts == []
+    (claimed,) = plan.updates
+    assert claimed["id"] == "hand-a1" and claimed["source"] == SOURCE
+
+
 def test_plan_inserts_one_sectionless_row_per_course_and_one_row_per_section():
     plan = _plan([
         _section(section="A1", nbr=1),
@@ -488,6 +517,7 @@ def test_plan_inserts_one_sectionless_row_per_course_and_one_row_per_section():
         "unchanged": 0,
         "duplicates_skipped": 0,
         "sections_unmatched": 1,
+        "class_rows_kept": 0,
     }
     anchors = [r for r in plan.inserts if r["section"] == ""]
     assert sorted(r["course_id"] for r in anchors) == ["c-111", "c-112"]

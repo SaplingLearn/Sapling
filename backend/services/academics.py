@@ -30,9 +30,12 @@ from db.scope import runs_as_service, service_scope
 
 logger = logging.getLogger(__name__)
 
-#: Cap on a per-course offering read. A course has one offering per
-#: (term, section), so this sits far above any real catalog row — it exists so
-#: a pathological one cannot build an unbounded ``in.(…)`` filter downstream.
+#: Cap on a per-course offering read: it exists so no course can build an
+#: unbounded ``in.(…)`` filter downstream. A course has one CLASS row per term
+#: (see ``_CLASS_OFFERING_ORDER``), which sits far below this. Registrar
+#: sections do not: once the offerings sync has run, a large course carries a
+#: row per lecture, lab and discussion section per term, and can pass the cap
+#: on its own. ``course_offering_ids`` then counts the class rows only.
 _OFFERING_SCAN_LIMIT = 200
 
 
@@ -42,10 +45,11 @@ _OFFERING_SCAN_LIMIT = 200
 #: (scripts/sync_offerings.py), one row per registrar section. Enrollments and
 #: everything keyed on them (class stats, uploads, sessions) must converge on
 #: ONE row per (course, term), or classmates split across lecture and lab
-#: sections; the sync guarantees the sectionless row exists and this order
-#: picks it. A term synced before that guarantee (Fall 2026 on staging, where
-#: a section row replaced the sectionless one) keeps resolving to its oldest
-#: row, as it always has.
+#: sections. This order puts the sectionless row first when there is one. A
+#: term whose class lives on a section row instead (Fall 2026 on staging,
+#: where an import renamed the sectionless row to a section) resolves to its
+#: OLDEST row (``_class_offering_id``), and the sync never adds a sectionless
+#: row beside it (``offerings_sync/plan.py``), so nobody moves.
 _CLASS_OFFERING_ORDER = "section.asc,created_at.asc"
 
 #: Warn when the last seeded term ends within this many days (or has ended):
@@ -241,6 +245,26 @@ def user_enrolled_course_ids(user_id: str) -> set[str]:
     return {o["course_id"] for o in offs if o.get("course_id")}
 
 
+def _class_offering_id(course_id: str, term_id: str) -> str | None:
+    """The one offering of (course, term) that enrollments attach to: the
+    sectionless row, else the oldest row. One read when the term has a
+    sectionless row (the usual shape); a second only for a term without one,
+    where "first by section code" would be a different row from the one the
+    term's enrollments were always filed under."""
+    filters = {"course_id": f"eq.{course_id}", "term_id": f"eq.{term_id}"}
+    rows = table("course_offerings").select(
+        "id,section", filters=filters, order=_CLASS_OFFERING_ORDER, limit=1,
+    )
+    if not rows:
+        return None
+    if not rows[0].get("section"):
+        return rows[0]["id"]
+    oldest = table("course_offerings").select(
+        "id", filters=filters, order="created_at.asc", limit=1,
+    )
+    return (oldest or rows)[0]["id"]
+
+
 def resolve_offering(
     course_id: str,
     term_id: str | None = None,
@@ -274,14 +298,9 @@ def resolve_offering(
         term_id = t["id"] if t else None
 
     if term_id:
-        rows = table("course_offerings").select(
-            "id",
-            filters={"course_id": f"eq.{course_id}", "term_id": f"eq.{term_id}"},
-            order=_CLASS_OFFERING_ORDER,
-            limit=1,
-        )
-        if rows:
-            return rows[0]["id"]
+        found = _class_offering_id(course_id, term_id)
+        if found:
+            return found
 
     if create and term_id:
         new_id = str(uuid.uuid4())
@@ -300,14 +319,9 @@ def resolve_offering(
             # section) rejected a second offering for (course, term) — both
             # inserts defaulted section to ''. The winner's row exists now —
             # return it.
-            rows = table("course_offerings").select(
-                "id",
-                filters={"course_id": f"eq.{course_id}", "term_id": f"eq.{term_id}"},
-                order=_CLASS_OFFERING_ORDER,
-                limit=1,
-            )
-            if rows:
-                return rows[0]["id"]
+            found = _class_offering_id(course_id, term_id)
+            if found:
+                return found
             raise
 
     if not fallback:
@@ -363,6 +377,16 @@ def course_offering_ids(course_id: str | None) -> list[str] | None:
             "id", filters={"course_id": f"eq.{course_id}"},
             limit=_OFFERING_SCAN_LIMIT,
         )
+        if total > len(rows or []):
+            # Past the cap the course carries registrar sections (the
+            # offerings sync stamps `source` on those and on nothing else).
+            # Nothing is ever filed under one: every writer resolves to the
+            # term's class row. So the class rows alone are the complete
+            # keyspace, and a small one.
+            rows, total = table("course_offerings").select_with_count(
+                "id", filters={"course_id": f"eq.{course_id}", "source": "is.null"},
+                limit=_OFFERING_SCAN_LIMIT,
+            )
     except Exception:
         # WARNING, not debug. This is a real failure on a request path, and at
         # debug it is invisible in production — a transient PostgREST outage
@@ -377,7 +401,7 @@ def course_offering_ids(course_id: str | None) -> list[str] | None:
     ids = [r["id"] for r in (rows or []) if r.get("id")]
     if total > len(ids):
         logger.warning(
-            "academics: course=%s has %s offerings, over the %s scan cap; "
+            "academics: course=%s has %s class offerings, over the %s scan cap; "
             "reporting the scope unknown rather than a partial one",
             course_id, total, _OFFERING_SCAN_LIMIT,
         )
