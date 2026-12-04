@@ -211,8 +211,9 @@ export function KeyPanel({ gm }: { gm: GraphModeState }) {
   );
 }
 
-export function ClovPanel({ gm, onAction }: { gm: GraphModeState; onAction: (a: Action) => void }) {
+export function ClovPanel({ gm, onAction, canLearn = true }: { gm: GraphModeState; onAction: (a: Action) => void; canLearn?: boolean }) {
   const m = gm.message;
+  const chips = canLearn ? m.chips : m.chips.filter((c) => c.action.kind !== "learn");
   return (
     <section aria-label="Clov" aria-live="polite" className={cn(PANEL, "bottom-5 left-5 w-80 p-3")}>
       <div className="flex items-center gap-2 pb-1.5 text-sap-700">
@@ -221,9 +222,9 @@ export function ClovPanel({ gm, onAction }: { gm: GraphModeState; onAction: (a: 
         <span className="truncate text-xs text-text-muted">on {m.label}</span>
       </div>
       <p className="text-md leading-snug text-text" data-testid="graph-mode-clov-text">{m.text}</p>
-      {m.chips.length > 0 && (
+      {chips.length > 0 && (
         <div className="flex flex-wrap gap-1.5 pt-2.5">
-          {m.chips.map((c, i) => (
+          {chips.map((c, i) => (
             <button
               key={c.label}
               type="button"

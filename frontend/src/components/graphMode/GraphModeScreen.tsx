@@ -9,7 +9,7 @@
 import React from "react";
 import { useRouter } from "next/navigation";
 import { useUser } from "@/context/UserContext";
-import { useFlagMap } from "@/context/FlagsContext";
+import { useFlag, useFlagMap } from "@/context/FlagsContext";
 import { useActiveSemester } from "@/lib/useActiveSemester";
 import { learnHrefForNode } from "@/lib/data";
 import { Button } from "@/components/ui/Button";
@@ -30,6 +30,9 @@ const FOCUS_SCALE = 1;
 export function GraphModeMap({ data, width, height }: { data: GraphModeData; width: number; height: number }) {
   const router = useRouter();
   const gm = useGraphMode(data);
+  // Clov's Start/Review chips open the tutor; with Tutor hidden (hide_tutor)
+  // /learn redirects to the dashboard, so the chips are left out.
+  const canLearn = useFlag("hide_tutor") !== "on";
   // Graph Mode opens on the whole map; the home screen's graph keeps its own zoom.
   const [view, setView] = React.useState<View>(() => fitView(gm.placed.bounds, width, height));
 
@@ -57,7 +60,7 @@ export function GraphModeMap({ data, width, height }: { data: GraphModeData; wid
       <LensPanel gm={gm} />
       <LensDetail gm={gm} onFocus={focusOn} />
       <KeyPanel gm={gm} />
-      <ClovPanel gm={gm} onAction={onAction} />
+      <ClovPanel gm={gm} onAction={onAction} canLearn={canLearn} />
       <HoverCard gm={gm} at={hoverAt} />
       <GraphModeToolbar
         gm={gm}
@@ -72,8 +75,8 @@ export function GraphModeMap({ data, width, height }: { data: GraphModeData; wid
 
 function GraphModeBody() {
   const { userId } = useUser();
-  const [semester] = useActiveSemester();
-  const load = useGraphModeData(userId, semester);
+  const [semester, , semesterReady] = useActiveSemester();
+  const load = useGraphModeData(userId, semester, semesterReady);
   const [ref, size] = useGraphSize({ w: 1200, h: 800 });
   return (
     <div ref={ref} className="relative h-full min-h-120 w-full overflow-hidden bg-bg" data-testid="graph-mode">

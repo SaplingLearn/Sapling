@@ -2,11 +2,14 @@
 
 /**
  * Everything Graph Mode reads, in one load: the graph and the student's
- * courses (as the dashboard reads them), plus upcoming calendar items for
- * the By exam day lens. A calendar failure only empties that lens.
+ * courses (as the dashboard reads them), plus every calendar item for the
+ * By exam day lens (`/all`, not `/upcoming`: that one stops at the next 20
+ * items, which can hide a final behind a term of homework; `examsFrom` drops
+ * past dates). Both stay callable when Calendar is hidden (NAV_FEATURE_API
+ * exempts them). A calendar failure only empties that lens.
  */
 import React from "react";
-import { getCourses, getGraph, getUpcomingAssignments, type Assignment, type EnrolledCourse } from "@/lib/api";
+import { getAllAssignments, getCourses, getGraph, type Assignment, type EnrolledCourse } from "@/lib/api";
 import { apiToGraphNode, type GraphEdge, type GraphNode } from "@/lib/data";
 import type { GraphEdge as ApiEdge, GraphNode as ApiNode } from "@/lib/types";
 
@@ -24,17 +27,23 @@ export type GraphModeData = {
 
 type Load = { status: "loading" } | { status: "error" } | { status: "ready"; data: GraphModeData };
 
-export function useGraphModeData(userId: string | null | undefined, semester?: string): Load & { retry: () => void } {
+/** `ready` = the stored semester has been read; until then nothing loads, so
+ *  the map is fetched once, for the right term (as the dashboard waits). */
+export function useGraphModeData(
+  userId: string | null | undefined,
+  semester: string,
+  ready: boolean,
+): Load & { retry: () => void } {
   const [load, setLoad] = React.useState<Load>({ status: "loading" });
   const [attempt, setAttempt] = React.useState(0);
   React.useEffect(() => {
-    if (!userId) return;
+    if (!userId || !ready) return;
     let live = true;
     setLoad({ status: "loading" });
     Promise.all([
       getGraph(userId, semester || undefined),
       getCourses(userId),
-      getUpcomingAssignments(userId).catch(() => ({ assignments: [] as Assignment[] })),
+      getAllAssignments(userId).catch(() => ({ assignments: [] as Assignment[] })),
     ])
       .then(([graph, courseRes, assignRes]) => {
         if (!live) return;
@@ -53,7 +62,7 @@ export function useGraphModeData(userId: string | null | undefined, semester?: s
     return () => {
       live = false;
     };
-  }, [userId, semester, attempt]);
+  }, [userId, semester, ready, attempt]);
   const retry = React.useCallback(() => setAttempt((a) => a + 1), []);
   return { ...load, retry };
 }

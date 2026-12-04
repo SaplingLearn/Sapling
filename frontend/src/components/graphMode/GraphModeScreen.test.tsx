@@ -7,11 +7,19 @@ const replace = vi.fn();
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push, replace }) }));
 vi.mock("@/context/UserContext", () => ({ useUser: () => ({ userId: "user_1", userReady: true }) }));
 let flags: Record<string, string> = { graph_mode: "on" };
-vi.mock("@/context/FlagsContext", () => ({ useFlagMap: () => ({ flags, ready: true }) }));
+vi.mock("@/context/FlagsContext", () => ({
+  useFlagMap: () => ({ flags, ready: true }),
+  useFlag: (key: string) => flags[key] ?? "off",
+}));
 vi.mock("@/lib/useActiveSemester", () => ({ useActiveSemester: () => ["", vi.fn(), true] }));
 vi.mock("../graph/useGraphSize", () => ({ useGraphSize: () => [() => {}, { w: 1200, h: 800 }] }));
 
 const day = (d: number) => new Date(Date.now() - d * 86_400_000).toISOString();
+function dueIn(d: number) {
+  const x = new Date();
+  x.setDate(x.getDate() + d);
+  return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, "0")}-${String(x.getDate()).padStart(2, "0")}`;
+}
 vi.mock("@/lib/api", () => ({
   getCourses: vi.fn(async () => ({ courses: [{ course_id: "c1", course_name: "Intro CS", course_code: "CS 111", color: "#60842c" }] })),
   getGraph: vi.fn(async () => ({
@@ -27,7 +35,14 @@ vi.mock("@/lib/api", () => ({
     ],
     stats: {},
   })),
-  getUpcomingAssignments: vi.fn(async () => ({ assignments: [] })),
+  // The whole calendar: 25 homework rows first, so an exam past the 20th item still shows.
+  getAllAssignments: vi.fn(async () => ({
+    assignments: [
+      ...Array.from({ length: 25 }, (_, i) => ({ id: `hw${i}`, user_id: "user_1", title: `HW ${i}`, course_id: "c1", due_date: dueIn(1), assignment_type: "homework" })),
+      { id: "ex1", user_id: "user_1", title: "Final", course_id: "c1", due_date: dueIn(30), assignment_type: "exam" },
+      { id: "old", user_id: "user_1", title: "Midterm", course_id: "c1", due_date: dueIn(-10), assignment_type: "exam" },
+    ],
+  })),
 }));
 
 import { GraphModeScreen } from "./GraphModeScreen";
@@ -81,5 +96,20 @@ describe("GraphModeScreen", () => {
     await waitFor(() => expect(clov().textContent).toMatch(/^Fading: Loops/));
     fireEvent.click(screen.getByRole("button", { name: "Review Loops" }));
     expect(push).toHaveBeenCalledWith(expect.stringContaining("/learn?topic=Loops"));
+  });
+
+  it("leaves out the tutor chips when Tutor is hidden", async () => {
+    flags = { graph_mode: "on", hide_tutor: "on" };
+    render(<GraphModeScreen />);
+    fireEvent.click(await screen.findByRole("button", { name: "Recursion, 0%" }));
+    expect(screen.queryByRole("button", { name: /^Start Recursion/ })).toBeNull();
+    expect(screen.getByRole("button", { name: "Route here" })).toBeTruthy();
+  });
+
+  it("finds an upcoming exam anywhere on the calendar, never a past one", async () => {
+    render(<GraphModeScreen />);
+    await screen.findByRole("button", { name: "Loops, 50%" });
+    const lenses = screen.getByRole("region", { name: "Lenses" });
+    expect(within(lenses).getByRole("button", { name: /By exam day/ }).textContent).toMatch(/Intro CS Final|CS 111 Final/);
   });
 });
