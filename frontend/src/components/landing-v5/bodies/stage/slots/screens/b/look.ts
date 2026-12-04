@@ -25,7 +25,7 @@ export const SHEET_BODY = 'relative min-h-0 flex-1 overflow-hidden';
  *  land between a neighbour's lines, never through one. */
 export const RAISED = 'z-30';
 export const RAISED_BOX: Partial<Record<WindowId, string>> = {
-  study: 'h-[258px] w-[340px]',
+  study: 'h-[258px] w-[306px]',
   calendar: 'h-[336px]',
 };
 

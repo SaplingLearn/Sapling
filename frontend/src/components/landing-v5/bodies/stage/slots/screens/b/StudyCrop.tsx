@@ -32,7 +32,7 @@ const NO_ADD =
 export function StudyCrop({ store }: { store: number }) {
   const band = deskReadiness(store);
   return (
-    <div className={cn('@container/studyhub flex w-full flex-col bg-bg px-6 pt-4 font-sans text-md text-text max-sm:px-4 max-sm:pt-3', NO_ADD)}>
+    <div className={cn('@container/studyhub flex w-full flex-col bg-bg px-5 pt-4 font-sans text-md text-text max-sm:px-4 max-sm:pt-3', NO_ADD)}>
       <ExamTabs
         courseId={THREAD_COURSE_ID}
         courseLabel="MA 242"
