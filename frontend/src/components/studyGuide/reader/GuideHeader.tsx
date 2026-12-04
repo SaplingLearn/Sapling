@@ -10,7 +10,7 @@ import s from "./reader.module.css";
 import { useWriting } from "./ReaderContext";
 import { countdownLabel, sectionBars, sourcesLabel } from "./readerModel";
 
-function GuideChips({ guide, days }: { guide: GuideDetail; days: number | null }) {
+export function GuideChips({ guide, days }: { guide: GuideDetail; days: number | null }) {
   const sources = guide.content.sources.length;
   return (
     <div className={s.chips}>
@@ -24,7 +24,7 @@ function GuideChips({ guide, days }: { guide: GuideDetail; days: number | null }
   );
 }
 
-function SpacePanel({ guide }: { guide: GuideDetail }) {
+export function SpacePanel({ guide }: { guide: GuideDetail }) {
   const bars = sectionBars(guide.content);
   if (bars.length === 0) return null;
   return (

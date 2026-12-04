@@ -5,6 +5,7 @@ import SignInModal, { type SignInVariant } from '@/components/marketing/SignInMo
 import { useSignInErrorParam, useSignInRequestParam } from '@/components/marketing/useSignInErrorParam';
 import { useGetStarted } from '@/components/marketing/useGetStarted';
 import { BetaModal } from '@/components/landing-v5/BetaModal';
+import { LandingBody } from '@/components/landing-v5/bodies/LandingBody';
 import { ClassicSections } from '@/components/landing-v5/ClassicSections';
 import { SiteFooter } from '@/components/landing-v5/Closing';
 import { Hero } from '@/components/landing-v5/Hero';
@@ -13,7 +14,6 @@ import { HERO_TAGLINE } from '@/components/landing-v5/hero/parts';
 import { IntroOverlay } from '@/components/landing-v5/IntroOverlay';
 import { Navbar } from '@/components/landing-v5/Navbar';
 import { NAV_LIGHT } from '@/components/landing-v5/navTheme';
-import { StackSections } from '@/components/landing-v5/stack/StackSections';
 import { useLandingLayout, type LandingLayout } from '@/components/landing-v5/useLandingLayout';
 import { useLanding, type ScrambleStep } from '@/components/landing/useLanding';
 import { cn } from '@/lib/cn';
@@ -27,7 +27,9 @@ const HERO_CASCADE: ScrambleStep[] = [
  * The landing page. Two bodies share the intro, the nav, the hero and the
  * footer: the stacked page (the default: three live pieces of the product
  * and little else) and the earlier scroll-cinema page, kept at
- * `/?page=classic` while the two are compared.
+ * `/?page=classic` while the two are compared. Below the hero, the stacked
+ * page is itself one of several bodies under comparison
+ * (landing-v5/bodies, `/?body=<key>`); the default is the shipped one.
  * Keyed by layout: the scroll engine is set up once per mount, and only the
  * classic page runs it.
  */
@@ -171,7 +173,7 @@ function Landing({ layout }: { layout: LandingLayout }) {
       {classic ? (
         <ClassicSections landing={landing} onBeta={betaCta} ctaLabel={betaLabel} />
       ) : (
-        <StackSections onBeta={betaCta} ctaLabel={betaLabel} />
+        <LandingBody onBeta={betaCta} ctaLabel={betaLabel} openAccess={openAccess} />
       )}
 
       <SiteFooter />

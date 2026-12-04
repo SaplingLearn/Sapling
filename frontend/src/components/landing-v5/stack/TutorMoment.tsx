@@ -10,9 +10,9 @@
  * scripted reply to whatever a visitor typed would be a lie about the tutor.
  */
 import dynamic from 'next/dynamic';
-import { useEffect, useRef, useState } from 'react';
-import type { ChatMsg } from '@/components/chat/ChatPanel';
-import { FadeIn, prefersReducedMotion } from '@/components/landing/anim';
+import { useRef, useState } from 'react';
+import { FadeIn } from '@/components/landing/anim';
+import { useReplay } from '@/lib/landing/replay';
 import { SAMPLE_SESSIONS, SAMPLE_TOPIC, type SampleMode } from '@/lib/landing/sampleCourse';
 import { cn } from '@/lib/cn';
 import { useNearby } from './motion';
@@ -25,66 +25,9 @@ const ChatPanel = dynamic(
   { ssr: false, loading: () => null },
 );
 
-type Turn = { role: 'user' | 'assistant'; text: string };
-
-/** The replay's pace, ms: the pause before a student's line, before the
- *  tutor starts, while it "thinks", and between its words. */
-const STUDENT_PAUSE_MS = 1100;
-const TUTOR_PAUSE_MS = 450;
-const THINKING_MS = 750;
-const WORD_MS = 42;
-
-/** Plays `turns` once `run` turns true: what has been said so far, and the
- *  tutor's line as far as it has streamed (null between lines). All of it at
- *  once under reduced motion. */
-export function useReplay(run: boolean, turns: readonly Turn[]) {
-  const [messages, setMessages] = useState<ChatMsg[]>([]);
-  const [streaming, setStreaming] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (!run) return;
-    let live = true;
-    const timers: ReturnType<typeof setTimeout>[] = [];
-    const wait = (ms: number) => new Promise<void>((done) => { timers.push(setTimeout(done, ms)); });
-    const all: ChatMsg[] = turns.map((turn, i) => ({ id: `turn-${i}`, role: turn.role, content: turn.text }));
-
-    void (async () => {
-      if (prefersReducedMotion()) {
-        await wait(0);
-        if (live) setMessages(all);
-        return;
-      }
-      for (const turn of all) {
-        if (turn.role === 'user') {
-          await wait(STUDENT_PAUSE_MS);
-          if (!live) return;
-          setMessages((said) => [...said, turn]);
-          continue;
-        }
-        await wait(TUTOR_PAUSE_MS);
-        if (!live) return;
-        setStreaming('');
-        await wait(THINKING_MS);
-        const words = turn.content.split(' ');
-        for (let n = 1; n <= words.length; n++) {
-          if (!live) return;
-          setStreaming(words.slice(0, n).join(' '));
-          await wait(WORD_MS);
-        }
-        if (!live) return;
-        setStreaming(null);
-        setMessages((said) => [...said, turn]);
-      }
-    })();
-
-    return () => {
-      live = false;
-      timers.forEach(clearTimeout);
-    };
-  }, [run, turns]);
-
-  return { messages, streaming };
-}
+// The replay itself lives beside the fixtures (lib/landing/replay); it is
+// re-exported here for the stack's tests.
+export { useReplay } from '@/lib/landing/replay';
 
 const ignore = () => {};
 

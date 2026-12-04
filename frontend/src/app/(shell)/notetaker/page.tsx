@@ -43,8 +43,12 @@ import {
 } from "@/lib/notes/notetakerLayout";
 import { sentenceCase } from "@/lib/sentenceCase";
 import { cn } from "@/lib/cn";
-
-type Mastery = "mastered" | "learning" | "struggling" | "unexplored";
+import {
+  LinkedConceptsCard,
+  MASTERY_COLOR,
+  type LinkedConcept as Concept,
+  type Mastery,
+} from "@/components/notetaker/LinkedConceptsCard";
 
 type NoteAction = "delete" | "summarize" | "extract" | "quiz" | "tutor";
 
@@ -53,13 +57,6 @@ type Course = {
   name: string;
   code: string;
   color: string;
-};
-
-type Concept = {
-  id: string;
-  name: string;
-  course: string;
-  mastery: Mastery;
 };
 
 type Note = {
@@ -71,13 +68,6 @@ type Note = {
   tags: string[];
   linkedConcepts: Concept[];
   lastSummary: string | null;
-};
-
-const MASTERY_COLOR: Record<Mastery, string> = {
-  mastered: "var(--state-mastery)",
-  learning: "var(--state-progress)",
-  struggling: "var(--state-struggle)",
-  unexplored: "var(--state-neutral)",
 };
 
 function normalizeMastery(tier: string): Mastery {
@@ -964,53 +954,11 @@ function NoteDetail({
     <aside
       className="flex flex-col gap-4 min-h-0 overflow-y-auto"
     >
-      <div className="card p-(--pad-lg)">
-        <div className="label-micro mb-2.5">
-          Linked concepts
-        </div>
-        {note.linkedConcepts.length === 0 ? (
-          <div className="text-sm text-text-muted">
-            No concepts linked yet. Sapling will surface them as you write.
-          </div>
-        ) : (
-          <div className="flex flex-col gap-1">
-            {note.linkedConcepts.map((c) => (
-              <div
-                key={c.id}
-                className="flex items-center gap-2.5 py-2 px-2.5 rounded-sm bg-bg-subtle w-full"
-              >
-                <span
-                  className="w-2 h-2 rounded-[50%] shrink-0" style={{ background: MASTERY_COLOR[c.mastery] }}
-                />
-                <span className="flex-1 text-md text-text">
-                  {c.name}
-                </span>
-                <span
-                  className="mono text-sm text-text-muted"
-                >
-                  {sentenceCase(c.mastery)}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => onUnlinkConcept(c.id)}
-                  title="Unlink concept"
-                  aria-label={`Unlink ${c.name}`}
-                  className="bg-transparent border-0 cursor-pointer text-text-muted p-0.5 inline-flex"
-                >
-                  <Icon name="x" size={11} />
-                </button>
-              </div>
-            ))}
-          </div>
-        )}
-        <button
-          type="button"
-          className="btn btn--ghost btn--sm mt-2.5 w-full justify-center inline-flex"
-          onClick={onOpenConceptPicker}
-        >
-          <Icon name="plus" size={11} /> Link concept
-        </button>
-      </div>
+      <LinkedConceptsCard
+        concepts={note.linkedConcepts}
+        onUnlink={onUnlinkConcept}
+        onOpenPicker={onOpenConceptPicker}
+      />
 
       <div className="card p-(--pad-lg)">
         <div className="label-micro mb-2.5">
