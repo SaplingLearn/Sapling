@@ -190,3 +190,45 @@ describe("the source chip (§6.2 step 4)", () => {
     expect(screen.getByText("Your material")).toBeInTheDocument();
   });
 });
+
+describe("anchors a journey can hold on to (docs/frontend-testids.md)", () => {
+  // The chrome had no testids at all, so an E2E journey could assert what
+  // a question said but never that the clock ran, the progress moved or a
+  // wager was offered — the four things §9.2 and §9.5 are actually about.
+  it("names the progress bar", () => {
+    render(<QuizProgress done={3} total={12} />);
+    expect(screen.getByTestId("quiz-v2-progress")).toBeInTheDocument();
+  });
+
+  it("names the clock, and its two different switches", () => {
+    // Hiding and pausing are different things: hidden still counts.
+    render(
+      <QuizStopwatch
+        elapsedMs={9000}
+        paused={false}
+        hidden={false}
+        pace="on-track"
+        onToggleHidden={vi.fn()}
+        onTogglePaused={vi.fn()}
+      />,
+    );
+    expect(screen.getByTestId("quiz-v2-stopwatch")).toBeInTheDocument();
+    expect(screen.getByTestId("quiz-v2-stopwatch-time")).toHaveTextContent("0:09");
+    expect(screen.getByTestId("quiz-v2-stopwatch-pause")).toHaveTextContent("Pause");
+  });
+
+  it("names each wager, by the value the server stores", () => {
+    const onChange = vi.fn();
+    render(<QuizWagerBar value={null} onChange={onChange} />);
+    expect(screen.getByTestId("quiz-v2-wager")).toHaveAttribute("role", "radiogroup");
+    fireEvent.click(screen.getByTestId("quiz-v2-wager-certain"));
+    expect(onChange).toHaveBeenCalledWith("certain");
+  });
+
+  it("names the XP chip, and still renders none when the flag is off", () => {
+    const { rerender } = render(<QuizXpChip total={24500} delta={118} enabled />);
+    expect(screen.getByTestId("quiz-v2-xp")).toHaveTextContent("24,500 XP");
+    rerender(<QuizXpChip total={24500} delta={118} enabled={false} />);
+    expect(screen.queryByTestId("quiz-v2-xp")).toBeNull();
+  });
+});

@@ -171,9 +171,9 @@ it("ignores shortcuts held with a modifier", () => {
 
 it("opens the how-to with ?", () => {
   renderSession();
-  expect(screen.queryByTestId("quiz-v2-preview")).toBeNull();
+  expect(screen.queryByTestId("quiz-v2-type-preview")).toBeNull();
   fireEvent.keyDown(window, { key: "?" });
-  expect(screen.getByTestId("quiz-v2-preview")).toBeInTheDocument();
+  expect(screen.getByTestId("quiz-v2-type-preview")).toBeInTheDocument();
 });
 
 // ── the how-to ──────────────────────────────────────────────────────────────
@@ -181,7 +181,7 @@ it("opens the how-to with ?", () => {
 it("opens the how-to from the button too", () => {
   renderSession();
   fireEvent.click(screen.getByTestId("quiz-v2-how-to"));
-  expect(screen.getByTestId("quiz-v2-preview")).toBeInTheDocument();
+  expect(screen.getByTestId("quiz-v2-type-preview")).toBeInTheDocument();
   expect(screen.getByTestId("quiz-v2-how-to")).toHaveAttribute("aria-expanded", "true");
 });
 

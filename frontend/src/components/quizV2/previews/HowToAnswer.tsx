@@ -433,13 +433,13 @@ export function HowToAnswer({
     // A type with no preview is a bug, not a crash: the question still works
     // and the panel says the one thing that is always true.
     return (
-      <div className={cn("text-sm text-text-muted", className)} data-testid="quiz-v2-preview">
+      <div className={cn("text-sm text-text-muted", className)} data-testid="quiz-v2-type-preview">
         Answer in the space provided, then press Check.
       </div>
     );
   }
   return (
-    <div className={cn("flex flex-col gap-2", className)} data-testid="quiz-v2-preview">
+    <div className={cn("flex flex-col gap-2", className)} data-testid="quiz-v2-type-preview">
       {typeName && (
         <p className="text-xs font-medium uppercase tracking-wide text-text-muted">{typeName}</p>
       )}

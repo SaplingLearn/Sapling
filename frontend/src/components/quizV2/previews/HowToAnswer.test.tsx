@@ -31,7 +31,7 @@ it("covers all 26 question types", () => {
 it("renders something for every type", () => {
   for (const preview of PREVIEWS) {
     const { unmount } = render(<HowToAnswer type={preview.type} />);
-    expect(screen.getByTestId("quiz-v2-preview")).toBeInTheDocument();
+    expect(screen.getByTestId("quiz-v2-type-preview")).toBeInTheDocument();
     unmount();
   }
 });
@@ -40,7 +40,7 @@ it("falls back rather than crashing on a type it does not know", () => {
   // A type with no preview is a bug in the registry, not a reason the
   // student cannot answer the question.
   render(<HowToAnswer type="not_a_type" />);
-  expect(screen.getByTestId("quiz-v2-preview")).toHaveTextContent("press Check");
+  expect(screen.getByTestId("quiz-v2-type-preview")).toHaveTextContent("press Check");
 });
 
 // ── it teaches the type, never the question ─────────────────────────────────
@@ -52,7 +52,7 @@ it("takes no payload, key or stem", () => {
   const props = HowToAnswer.length;
   expect(props).toBe(1); // a single props object
   render(<HowToAnswer type="mc" />);
-  expect(screen.getByTestId("quiz-v2-preview")).toBeInTheDocument();
+  expect(screen.getByTestId("quiz-v2-type-preview")).toBeInTheDocument();
 });
 
 it("says the same thing for two items of the same type", () => {
@@ -72,7 +72,7 @@ it("gives every type a caption and an answered rule", () => {
 
 it("tells the student what Check needs", () => {
   render(<HowToAnswer type="fill" />);
-  expect(screen.getByTestId("quiz-v2-preview")).toHaveTextContent(/Check lights up/i);
+  expect(screen.getByTestId("quiz-v2-type-preview")).toHaveTextContent(/Check lights up/i);
 });
 
 it("mentions partial credit only where the type has it", () => {
@@ -131,7 +131,7 @@ it("hides the scene from screen readers", () => {
 
 it("names the type when it is given one", () => {
   render(<HowToAnswer type="mc" typeName="Multiple choice" />);
-  expect(screen.getByTestId("quiz-v2-preview")).toHaveTextContent("Multiple choice");
+  expect(screen.getByTestId("quiz-v2-type-preview")).toHaveTextContent("Multiple choice");
 });
 
 // ── tied to the backend catalog ─────────────────────────────────────────────

@@ -44,7 +44,7 @@ export function QuizProgress({
 }) {
   const pct = total > 0 ? Math.min(100, Math.round((done / total) * 100)) : 0;
   return (
-    <div className={cn("flex items-center gap-2", className)}>
+    <div className={cn("flex items-center gap-2", className)} data-testid="quiz-v2-progress">
       <div
         className="h-1.5 flex-1 overflow-hidden rounded-xs bg-bg-subtle"
         role="progressbar"
@@ -100,10 +100,11 @@ export function QuizStopwatch({
   className?: string;
 }) {
   return (
-    <div className={cn("flex items-center gap-1", className)}>
+    <div className={cn("flex items-center gap-1", className)} data-testid="quiz-v2-stopwatch">
       <button
         type="button"
         onClick={onToggleHidden}
+        data-testid="quiz-v2-stopwatch-time"
         className="min-w-[4.5rem] rounded-xs px-1.5 py-0.5 text-right text-sm tabular-nums hover:bg-bg-subtle"
         aria-label={hidden ? "Show the timer" : "Hide the timer"}
         aria-live="off"
@@ -117,6 +118,7 @@ export function QuizStopwatch({
         onClick={onTogglePaused}
         className="rounded-xs px-1.5 py-0.5 text-xs text-text-muted hover:bg-bg-subtle"
         aria-label={paused ? "Resume the timer" : "Pause the timer"}
+        data-testid="quiz-v2-stopwatch-pause"
       >
         {paused ? "Resume" : "Pause"}
       </button>
@@ -149,7 +151,7 @@ export function QuizXpChip({
   if (!enabled) return null;
   const showsDelta = typeof delta === "number" && delta !== 0;
   return (
-    <Chip variant="neutral" className={cn("tabular-nums", className)}>
+    <Chip variant="neutral" className={cn("tabular-nums", className)} data-testid="quiz-v2-xp">
       {total.toLocaleString()} XP
       {showsDelta ? (
         <span className={cn("ml-1", delta > 0 ? "text-accent" : "text-text-dim")}>
@@ -184,6 +186,7 @@ export function QuizWagerBar({
       aria-label="How sure are you?"
       aria-required="true"
       className={cn("flex items-center gap-1.5", className)}
+      data-testid="quiz-v2-wager"
     >
       {WAGERS.map((wager) => {
         const selected = value === wager.value;
@@ -195,6 +198,7 @@ export function QuizWagerBar({
             aria-checked={selected}
             disabled={disabled}
             onClick={() => onChange(wager.value)}
+            data-testid={`quiz-v2-wager-${wager.value}`}
             className={cn(
               "rounded-sm border px-2.5 py-1 text-sm transition-colors",
               selected
