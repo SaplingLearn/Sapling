@@ -41,8 +41,18 @@ export interface ProtoPickerProps {
 const typing = (t: EventTarget | null) =>
   t instanceof HTMLElement && (/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || t.isContentEditable);
 
+/** The page's own controls keep their keys: the picker's shortcuts fire only
+ *  when nothing on the page has focus, or focus is on the picker itself. */
+const pageHasKey = (e: KeyboardEvent, own: HTMLElement | null) => {
+  if (e.defaultPrevented) return true;
+  const t = e.target;
+  if (!(t instanceof Element) || t === document.body || t === document.documentElement) return false;
+  return !own?.contains(t);
+};
+
 export function ProtoPicker({ items, index, onPick, onReplay, position = 'bottom', keys = true, label = 'Prototype variants' }: ProtoPickerProps) {
   const buttons = useRef<(HTMLButtonElement | null)[]>([]);
+  const nav = useRef<HTMLElement | null>(null);
   const [box, setBox] = useState({ x: 0, w: 0 });
   const [ready, setReady] = useState(false);
   const n = items.length;
@@ -67,7 +77,7 @@ export function ProtoPicker({ items, index, onPick, onReplay, position = 'bottom
   useEffect(() => {
     if (!keys) return;
     const onKey = (e: KeyboardEvent) => {
-      if (typing(e.target) || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (typing(e.target) || e.metaKey || e.ctrlKey || e.altKey || pageHasKey(e, nav.current)) return;
       const num = Number.parseInt(e.key, 10);
       if (num >= 1 && num <= n) onPick(num - 1);
       else if (e.key === 'ArrowRight') onPick((index + 1) % n);
@@ -79,7 +89,7 @@ export function ProtoPicker({ items, index, onPick, onReplay, position = 'bottom
   }, [keys, index, n, onPick, onReplay]);
 
   return (
-    <nav className={styles.picker} data-position={position} data-ready={ready || undefined} aria-label={label}>
+    <nav ref={nav} className={styles.picker} data-position={position} data-ready={ready || undefined} aria-label={label}>
       <span className={styles.highlight} aria-hidden="true" style={{ width: box.w, transform: `translateX(${box.x}px)` }} />
       {items.map((item, i) => (
         <button
