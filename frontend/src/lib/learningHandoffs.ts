@@ -215,3 +215,65 @@ export function practiceUnavailableHandoffCtas(input: {
   }
   return out;
 }
+
+/**
+ * The quiz summary's next step (spec §19.3.6, §9.5).
+ *
+ * The backend decides WHICH exits a result earns (`services/quiz_v2/
+ * handoffs.py::for_summary`) and sends ids and a concept name — never copy.
+ * The label is built here, so "Continue in Tutor" is spelled one way across
+ * the app and a change to it reaches every surface at once.
+ *
+ * **No exits is a real answer.** When nothing the student answered became
+ * evidence, `for_summary` returns none: sending them to the Tutor to repair
+ * a concept the quiz did not measure would be acting on a number we do not
+ * have. This returns an empty list rather than inventing a fallback, and
+ * the summary says why instead.
+ */
+export type QuizSummaryHandoff = {
+  key: string;
+  concept_id?: string | null;
+  concept_name?: string | null;
+  course_id?: string | null;
+};
+
+export function quizSummaryCtas(input: {
+  handoffs: readonly QuizSummaryHandoff[];
+  visibility: HandoffVisibility;
+}): HandoffCta[] {
+  const out: HandoffCta[] = [];
+  for (const handoff of input.handoffs) {
+    const courseId = handoff.course_id ?? null;
+    if (handoff.key === "tutor" && input.visibility.tutor) {
+      out.push({
+        key: "tutor",
+        // Names the concept: this CTA sits under a list of concepts, and
+        // a bare "Learn" would not say which one it repairs.
+        label: handoff.concept_name
+          ? LEARNING_COPY.learnConcept(handoff.concept_name)
+          : LEARNING_COPY.openTutor,
+        href: handoffLearnHref({
+          conceptId: handoff.concept_id,
+          conceptName: handoff.concept_name,
+          courseId,
+        }),
+        testId: "quiz-v2-summary-tutor-link",
+      });
+    } else if (handoff.key === "study" && input.visibility.study) {
+      out.push({
+        key: "study",
+        label: LEARNING_COPY.practiceDue,
+        href: handoffStudyHref(courseId),
+        testId: "quiz-v2-summary-study-link",
+      });
+    } else if (handoff.key === "tree" && input.visibility.tree) {
+      out.push({
+        key: "tree",
+        label: LEARNING_COPY.seeOnMap,
+        href: handoffTreeHref({ nodeId: handoff.concept_id, courseId }),
+        testId: "quiz-v2-summary-tree-link",
+      });
+    }
+  }
+  return out;
+}

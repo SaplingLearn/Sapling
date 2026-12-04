@@ -223,3 +223,28 @@ it("does not congratulate", () => {
   const text = screen.getByTestId("quiz-v2-summary").textContent ?? "";
   expect(text).not.toMatch(/great job|well done|awesome|amazing/i);
 });
+
+// ── the summary's next step (step 11b; §19.3.6) ─────────────────────────────
+
+it("offers the exits the backend decided this result earns", () => {
+  render(
+    <QuizV2Summary
+      session={SESSION}
+      items={ITEMS}
+      handoffs={[
+        { key: "tutor", label: "Learn Meiosis", href: "/learn?concept=n1", testId: "quiz-v2-summary-tutor-link" },
+      ]}
+    />,
+  );
+  const link = screen.getByTestId("quiz-v2-summary-tutor-link");
+  expect(link).toHaveTextContent("Learn Meiosis");
+  expect(link).toHaveAttribute("href", "/learn?concept=n1");
+});
+
+it("offers no next step when nothing became evidence", () => {
+  // §19.3.6: sending a student to repair a concept the quiz did not
+  // measure would be acting on a number we do not have. The backend sends
+  // no exits, and the summary shows none rather than inventing one.
+  render(<QuizV2Summary session={SESSION} items={ITEMS} handoffs={[]} />);
+  expect(screen.queryByTestId("quiz-v2-summary-handoffs")).toBeNull();
+});

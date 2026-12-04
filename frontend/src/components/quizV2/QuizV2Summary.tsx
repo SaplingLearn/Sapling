@@ -23,6 +23,8 @@ import React from "react";
 import { cn } from "@/lib/cn";
 import type { QuizV2Item, QuizV2MasteryChange, QuizV2Session } from "@/lib/quizV2/types";
 
+import type { HandoffCta } from "@/lib/learningHandoffs";
+
 import { percent, xpLabel } from "./Feedback";
 import { WAGER_LABEL, answersLine, clock, mainAnswer, tally } from "./summary";
 
@@ -38,6 +40,11 @@ export interface QuizV2SummaryProps {
    *  not something a client may compute. */
   mastery?: QuizV2MasteryChange[];
   learned?: LearnedLine[];
+  /** §19.3.6: the exits the BACKEND decided this result earns, built into
+   *  labels by `learningHandoffs.quizSummaryCtas`. An empty list is a real
+   *  answer — when nothing became evidence there is no next step to offer,
+   *  and the mastery section says why instead. */
+  handoffs?: HandoffCta[];
   xpEnabled?: boolean;
   onGraph?: () => void;
   onStudyGuide?: () => void;
@@ -59,6 +66,7 @@ export function QuizV2Summary({
   items,
   mastery = [],
   learned = [],
+  handoffs = [],
   xpEnabled = false,
   onGraph,
   onStudyGuide,
@@ -202,6 +210,24 @@ export function QuizV2Summary({
               </li>
             ))}
           </ul>
+        </section>
+      )}
+
+      {handoffs.length > 0 && (
+        <section className="flex flex-col gap-2">
+          <h2 className="text-md text-text">What next</h2>
+          <div className="flex flex-wrap gap-2" data-testid="quiz-v2-summary-handoffs">
+            {handoffs.map((cta) => (
+              <a
+                key={cta.key}
+                href={cta.href}
+                className="rounded-sm border border-border px-3 py-1.5 text-md text-text hover:bg-bg-subtle"
+                data-testid={cta.testId}
+              >
+                {cta.label}
+              </a>
+            ))}
+          </div>
         </section>
       )}
 
