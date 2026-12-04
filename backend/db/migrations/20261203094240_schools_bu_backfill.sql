@@ -28,10 +28,21 @@
 -- `courses.school_id` stays nullable and its UNIQUE unchanged: tightening it
 -- (NOT NULL / NULLS NOT DISTINCT) waits until this is verified on production.
 --
--- Deploy order: safe either way. School ids are only compared for equality
--- (#980's helper, school_peer_user_ids), and a catalog that moves from "all
--- NULL" to "all school-bu" in one statement answers every such comparison the
--- same before and after. It rewrites one reference column and removes nothing.
+-- Deploy order: safe either way for the RAG pool. #980's helper compares
+-- school ids with IS NOT DISTINCT FROM, and a catalog that moves from "all
+-- NULL" to "all school-bu" in one statement answers that comparison the same
+-- before and after. It rewrites one reference column and removes nothing.
+--
+-- NOT the same before and after: the school-scoped SOCIAL reads.
+-- `academics.school_peer_user_ids` drops a NULL school and answers "no
+-- peers", so on an all-NULL catalog (production) the student directory,
+-- partner matching, friend requests, the school leaderboard and profiles set
+-- to "school" visibility all show nobody. Stamping the catalog gives every
+-- enrolled student the same school, and those surfaces start working there
+-- as they already do on staging, with no code deploy. That is a visibility
+-- change on production: applying this migration there is the decision to
+-- make it. (`hide_social` hides the Social destination but not the friends
+-- routes or profile visibility.)
 INSERT INTO schools (id, name, slug)
 VALUES ('school-bu', 'Boston University', 'boston-university')
 ON CONFLICT DO NOTHING;
