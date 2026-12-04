@@ -16,6 +16,7 @@ vi.mock('@/components/graph/KnowledgeGraph', () => ({ KnowledgeGraph: () => <div
 
 import { STOPS } from '@/lib/landing/slots/start-a/stops';
 import { Variant } from '../A';
+import { LAST_WEEK, setMapWeek } from './mapWeek';
 
 afterEach(cleanup);
 
@@ -91,6 +92,19 @@ describe('the semester timeline', () => {
     expect(next()).toBeNull();
     expect(document.activeElement).toBe(tabs[STOPS.length - 1]);
     expect(screen.getByRole('tabpanel').tabIndex).toBe(0);
+  });
+
+  it('writes beside the map the day of the week it pictures', async () => {
+    render(<Variant onBeta={() => {}} />);
+    const tabs = within(wide()).getAllByRole('tab');
+    await act(async () => {
+      fireEvent.click(tabs[1]);
+    });
+    const panel = screen.getByRole('tabpanel');
+    expect(within(panel).getByText('Fri, Sep 25')).toBeTruthy();
+    act(() => setMapWeek(0));
+    expect(within(panel).getByText('Fri, Sep 11')).toBeTruthy();
+    act(() => setMapWeek(LAST_WEEK));
   });
 
   it('narrow: the stops are disclosures, one open at a time, the open one closing on a second press', () => {

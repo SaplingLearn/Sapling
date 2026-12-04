@@ -25,7 +25,8 @@ export function CalendarStop({ compact }: { compact: boolean }) {
     );
   }
   return (
-    <div className="flex h-full flex-col justify-center-safe px-[clamp(20px,_2.4vw,_36px)] py-[clamp(16px,_2vw,_28px)]">
+    // The grid's own border and corners are left off: the frame is its card.
+    <div className={'flex h-full flex-col justify-center-safe px-[clamp(20px,_2.4vw,_36px)] py-[clamp(16px,_2vw,_28px)] [&_[role="table"]]:rounded-none [&_[role="table"]]:border-0'}>
       <SemesterView {...SEMESTER} onOpen={still} />
     </div>
   );

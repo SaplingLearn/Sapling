@@ -2,7 +2,7 @@
 /**
  * The desk's crops, rendered for real (screens variant b): every piece a
  * crop leaves out is left out by an arbitrary variant on its root
- * (`[&_<selector>]:hidden`). jsdom applies no stylesheet, so this holds the
+ * (an ampersand-underscore variant with `:hidden`). jsdom applies no stylesheet, so this holds the
  * other half: each of those selectors still finds the piece in the app's
  * own markup (a renamed test id or label would otherwise let it back into
  * the picture), and the pieces are the ones meant.
@@ -16,8 +16,8 @@ import type { WindowId } from './layout';
 
 afterEach(cleanup);
 
-/** The selectors behind a root's `…[&_X]:hidden` classes (Tailwind reads
- *  `_` as a space). */
+/** The selectors behind a root's hiding classes (Tailwind reads an
+ *  underscore as a space). */
 function hidden(root: Element): string[] {
   return root.className
     .split(' ')

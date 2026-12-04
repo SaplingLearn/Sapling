@@ -73,8 +73,8 @@ export function MapStop({ compact }: { compact: boolean }) {
             width={size.w}
             height={size.h}
             bleed={compact ? PHONE_BLEED : WIDE_BLEED}
-            initialZoom={1.6}
-            labelMinPx={compact ? 12 : 0}
+            initialZoom={3}
+            labelMinPx={13}
           />
         )}
       </div>

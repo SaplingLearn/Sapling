@@ -112,7 +112,7 @@ export function Rule({ active, from, keyed, onPick, baseId, className }: RulePro
         {/* The break: weeks 7 to 14 are left out of the run to finals. */}
         <span
           aria-hidden
-          className="pointer-events-none absolute left-[80%] top-[calc(2.5rem_-_8px)] h-4 w-2.5 -translate-x-1/2 bg-bg before:absolute before:inset-y-0 before:left-0 before:w-0.5 before:-skew-x-[20deg] before:bg-moss-300 before:content-[''] after:absolute after:inset-y-0 after:right-0 after:w-0.5 after:-skew-x-[20deg] after:bg-moss-300 after:content-['']"
+          className="pointer-events-none absolute left-[84%] top-[calc(2.5rem_-_8px)] h-4 w-2.5 -translate-x-1/2 bg-bg before:absolute before:inset-y-0 before:left-0 before:w-0.5 before:-skew-x-[20deg] before:bg-moss-300 before:content-[''] after:absolute after:inset-y-0 after:right-0 after:w-0.5 after:-skew-x-[20deg] after:bg-moss-300 after:content-['']"
         />
         {STOPS.map((s, i) => {
           const on = i === active;
@@ -133,7 +133,9 @@ export function Rule({ active, from, keyed, onPick, baseId, className }: RulePro
               onClick={() => onPick(i)}
               className={cn(
                 'group relative flex min-h-11 cursor-pointer flex-col gap-3 border-0 bg-transparent p-0 pb-1 text-left outline-none',
-                end && 'items-end text-right',
+                // Finals' button is as wide as its words, so its focus ring
+                // keeps clear of the break mark.
+                end && 'items-end justify-self-end text-right',
                 // The whole stop is the target, and carries the focus ring.
                 "after:absolute after:inset-x-[-12px] after:-inset-y-2 after:rounded-lg after:content-['']",
                 'focus-visible:after:outline-2 focus-visible:after:outline-brand-forest focus-visible:after:[outline-style:solid]',

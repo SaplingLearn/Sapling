@@ -11,7 +11,7 @@ import { graphOn, masteryOn } from './history';
 import { finalsDecks } from './shelf';
 import { STOPS, stopSummary } from './stops';
 import { EXAM_2_ISO, STOP_DAY, SYLLABUS_DATES, TERM_START, day, weekOf } from './term';
-import { MAP_WEEKS, agendaView, hubView, semesterView } from './views';
+import { MAP_WEEKS, agendaView, hubView, mapWeek, semesterView } from './views';
 
 describe('the sample term', () => {
   it('starts on a Monday, and its weeks count whole days across the clock change', () => {
@@ -83,6 +83,19 @@ describe('each stop’s frame', () => {
       expect(weeks[i - 1].every((n) => now.has(n.id))).toBe(true);
     }
     expect(MAP_WEEKS.map((d) => weekOf(d))).toEqual([1, 2, 3]);
+    // Every week is drawn on week 3's layout: the same nodes and edges, the
+    // concepts not yet added hidden, never one added and then taken away.
+    const drawn = MAP_WEEKS.map((_, i) => mapWeek(i));
+    const ids = (i: number) => drawn[i].nodes.map((n) => n.id).sort();
+    expect(ids(0)).toEqual(ids(2));
+    expect(drawn.map((w) => w.hidden.size)).toEqual([7, 3, 0]);
+    expect(drawn.map((w) => w.concepts)).toEqual([5, 9, 12]);
+    expect(drawn.every((w) => w.edges.length === drawn[2].edges.length)).toBe(true);
+    for (let i = 0; i < 2; i++) {
+      for (const n of drawn[i].nodes.filter((x) => !drawn[i].hidden.has(x.id))) expect(drawn[i + 1].hidden.has(n.id)).toBe(false);
+      // A shown concept carries its mastery that week, never a later one.
+      for (const n of graphOn(MAP_WEEKS[i]).nodes) expect(drawn[i].nodes.find((x) => x.id === n.id)?.mastery_score).toBe(n.mastery_score);
+    }
     expect(MAP_WEEKS[2]).toBe(STOP_DAY.map);
     const tiers = (c?: string) => {
       const out: Record<string, number> = {};
