@@ -91,13 +91,15 @@ describe('how it starts (b): the order', () => {
 });
 
 describe('how it starts (b): the section', () => {
-  it('is one heading, an ordered list of the three steps, and a replay', () => {
+  it('is one heading and an ordered list of the three steps; still under reduced motion, so no replay', () => {
     render(<Variant onBeta={() => {}} />);
     expect(screen.getByRole('heading', { level: 2, name: 'From your syllabus to your map.' })).toBeInTheDocument();
     const steps = screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent);
     expect(steps).toEqual(STEPS.map((s) => s.words));
     expect(screen.getByRole('list').tagName).toBe('OL');
     expect(screen.getByText(/sped-up replay/)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Replay' })).toBeInTheDocument();
+    // vitest.setup.ts: reduced motion is on, so the steps are at their ends
+    // and there is nothing to replay.
+    expect(screen.queryByRole('button', { name: 'Replay' })).toBeNull();
   });
 });
