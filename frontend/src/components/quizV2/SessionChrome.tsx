@@ -19,11 +19,18 @@ import type { Pace } from "@/lib/quizV2/stopwatch";
 import { format } from "@/lib/quizV2/stopwatch";
 import type { QuizV2Wager } from "@/lib/quizV2/types";
 
-/** §9.2: the three wagers, in the order their keyboard shortcuts run. */
-export const WAGERS: { value: QuizV2Wager; label: string; key: string }[] = [
-  { value: "unsure", label: "Not sure", key: "1" },
-  { value: "fairly", label: "Fairly sure", key: "2" },
-  { value: "certain", label: "Certain", key: "3" },
+/**
+ * §9.2: the three wagers, in the order their keyboard shortcuts run.
+ *
+ * Labels and stakes are the design handoff's, verbatim (`Quiz Shell.dc.html`
+ * `WAGERS`). The stakes matter: a wager with no stated consequence is a
+ * question a student answers at random, and the whole point of asking is a
+ * confidence signal worth calibrating against (A127).
+ */
+export const WAGERS: { value: QuizV2Wager; label: string; stake: string; key: string }[] = [
+  { value: "unsure", label: "Unsure", stake: "No bonus, no loss", key: "1" },
+  { value: "fairly", label: "Fairly sure", stake: "+10 / −5", key: "2" },
+  { value: "certain", label: "Certain", stake: "+25 / −15", key: "3" },
 ];
 
 export function QuizProgress({
@@ -197,6 +204,7 @@ export function QuizWagerBar({
             )}
           >
             {wager.label}
+            <span className="ml-1.5 text-2xs text-text-dim">{wager.stake}</span>
             <kbd className="ml-1.5 text-2xs text-text-dim">{wager.key}</kbd>
           </button>
         );

@@ -24,6 +24,7 @@
 import React from "react";
 
 import {
+  MAX_ATTEMPTS,
   canCheck as canCheckNow,
   canHint as canHintNow,
   canSkip as canSkipNow,
@@ -273,7 +274,14 @@ export function QuizV2Session({
             )}
             <button
               type="button"
-              onClick={onHint}
+              onClick={() => {
+                // Handoff ("Hints used: wager set to Unsure."): a student
+                // who needed a hint cannot still claim Certain, and the
+                // alternative — letting them — would poison the calibration
+                // signal A127 is built on.
+                dispatch({ type: "answer/wager", wager: "unsure" });
+                onHint();
+              }}
               disabled={!canHint}
               className="ml-auto rounded-sm border border-border px-3 py-1.5 text-md text-text disabled:opacity-50"
               data-testid="quiz-v2-hint"
@@ -314,7 +322,15 @@ export function QuizV2Session({
           selfAssessed={selfAssessed}
           onReport={onReport}
           onNext={onNext}
-          nextLabel={done + 1 >= total ? "Finish" : "Next"}
+          // The handoff's CTA is "Continue"; the last question says what it
+          // actually does, because "Continue" at the end of a quiz reads as
+          // "there is more" and there is not.
+          nextLabel={done + 1 >= total ? "Finish" : "Continue"}
+          attemptLabel={
+            state.result?.can_try_again
+              ? `Attempt ${state.attempt} of ${MAX_ATTEMPTS}`
+              : undefined
+          }
         />
       )}
     </div>

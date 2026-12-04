@@ -61,6 +61,29 @@ export function verdictLabel(outcome: QuizV2Outcome): string {
   return VERDICT[outcome] ?? VERDICT.wrong;
 }
 
+/**
+ * The banner's tone, from the design handoff's `FB` table.
+ *
+ * Its hexes are already Sapling tokens — `sap-100` is the handoff's
+ * #e1ecd7, `warn-soft` its #f7e6d8, `err-soft` its #f5d8d3 — so this is the
+ * design's palette reached through the repo's own AA-checked pairs rather
+ * than through new hex (`frontend/CLAUDE.md`).
+ *
+ * Tinting the BANNER by outcome is not the same as alarming about XP: §9.2
+ * forbids red on the XP number, which stays neutral grey below.
+ */
+const TONE: Record<QuizV2Outcome, string> = {
+  correct: "bg-sap-100 text-sap-800",
+  partial: "bg-warn-soft text-warn",
+  wrong: "bg-err-soft text-err",
+  ungraded: "bg-bg-subtle text-text",
+  skipped: "bg-bg-subtle text-text-muted",
+};
+
+export function toneFor(outcome: QuizV2Outcome): string {
+  return TONE[outcome] ?? TONE.wrong;
+}
+
 /** Percent, as the meters and the graph show it (§9.4). */
 export function percent(value: number): string {
   return `${Math.round(value * 100)}%`;
@@ -147,7 +170,10 @@ export interface FeedbackProps {
   onNext?: () => void;
   /** True once the student has self-assessed, so the buttons stop offering. */
   selfAssessed?: boolean;
+  /** The CTA. "Continue" by default, per the handoff's `FB.cta`. */
   nextLabel?: string;
+  /** "Attempt 1 of 2", while a retry is still on offer. */
+  attemptLabel?: string;
 }
 
 export function Feedback({
@@ -157,7 +183,8 @@ export function Feedback({
   onReport,
   onNext,
   selfAssessed = false,
-  nextLabel = "Next",
+  nextLabel = "Continue",
+  attemptLabel,
 }: FeedbackProps) {
   const { outcome, feedback, mastery, xp } = result;
   const ungraded = outcome === "ungraded";
@@ -173,15 +200,18 @@ export function Feedback({
       data-testid="quiz-v2-feedback"
       data-outcome={outcome}
     >
-      <h2
-        className={cn(
-          "text-lg font-medium",
-          outcome === "correct" ? "text-accent" : outcome === "wrong" ? "text-err" : "text-text",
+      <div className={cn("-m-4 mb-0 flex items-baseline gap-2 rounded-t-md p-4", toneFor(outcome))}>
+        <h2 className="text-lg font-medium" data-testid="quiz-v2-verdict">
+          {verdictLabel(outcome)}
+        </h2>
+        {/* "Attempt 1 of 2" (handoff). A student offered a retry should know
+            it is the only one before they spend it. */}
+        {attemptLabel && (
+          <span className="text-xs" data-testid="quiz-v2-attempt">
+            {attemptLabel}
+          </span>
         )}
-        data-testid="quiz-v2-verdict"
-      >
-        {verdictLabel(outcome)}
-      </h2>
+      </div>
 
       {ungraded && (
         <p className="text-md text-text" data-testid="quiz-v2-ungraded">
@@ -249,6 +279,15 @@ export function Feedback({
           data-testid="quiz-v2-xp"
         >
           {xpLabel(xp.delta)}
+        </p>
+      )}
+
+      {/* §5.5: the misconception, in the handoff's own shape ("Easy to mix
+          up: they line up before they split."). It is the line that teaches
+          — the verdict says what happened, this says why it is tempting. */}
+      {feedback.misconception && (
+        <p className="text-md text-text-muted" data-testid="quiz-v2-misconception">
+          {feedback.misconception}
         </p>
       )}
 

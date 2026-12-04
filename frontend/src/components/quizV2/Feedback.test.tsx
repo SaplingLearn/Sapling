@@ -16,7 +16,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import React from "react";
 import { afterEach, expect, it, vi } from "vitest";
 
-import { Feedback, percent, revealsKey, verdictLabel, xpLabel } from "./Feedback";
+import { Feedback, percent, revealsKey, toneFor, verdictLabel, xpLabel } from "./Feedback";
 import type { QuizV2AnswerResult } from "@/lib/quizV2/types";
 
 afterEach(() => cleanup());
@@ -258,4 +258,65 @@ it("shows mastery as whole percents, like the graph", () => {
   expect(percent(0.523)).toBe("52%");
   expect(percent(1)).toBe("100%");
   expect(percent(0)).toBe("0%");
+});
+
+// ── the design handoff's banner (Quiz Shell.dc.html `FB`) ───────────────────
+
+it("tints the banner by outcome, through the repo's own tokens", () => {
+  // The handoff's hexes are already Sapling tokens: sap-100 is its #e1ecd7,
+  // warn-soft its #f7e6d8, err-soft its #f5d8d3. Reaching the design's
+  // palette through the repo's AA-checked pairs rather than new hex.
+  expect(toneFor("correct")).toContain("bg-sap-100");
+  expect(toneFor("partial")).toContain("bg-warn-soft");
+  expect(toneFor("wrong")).toContain("bg-err-soft");
+});
+
+it("tinting the banner is not alarming about XP", () => {
+  // §9.2 forbids red on the XP number. The banner's tone is the outcome's;
+  // the number below it stays neutral.
+  render(<Feedback result={result({ outcome: "wrong", xp: { delta: -5, total: 10, enabled: true } })} />);
+  expect(screen.getByTestId("quiz-v2-xp").className).not.toContain("err");
+});
+
+it("calls the button Continue, as the handoff does", () => {
+  render(<Feedback result={result()} onNext={vi.fn()} />);
+  expect(screen.getByTestId("quiz-v2-next")).toHaveTextContent("Continue");
+});
+
+it("says which attempt a retry is", () => {
+  // A student offered a retry should know it is the only one before they
+  // spend it.
+  render(
+    <Feedback
+      result={result({ outcome: "wrong", can_try_again: true })}
+      onTryAgain={vi.fn()}
+      attemptLabel="Attempt 1 of 2"
+    />,
+  );
+  expect(screen.getByTestId("quiz-v2-attempt")).toHaveTextContent("Attempt 1 of 2");
+});
+
+it("shows the misconception line", () => {
+  // The handoff's "Easy to mix up: they line up before they split." The
+  // verdict says what happened; this says why it was tempting, which is
+  // the half that teaches.
+  render(
+    <Feedback
+      result={result({
+        outcome: "wrong",
+        feedback: {
+          verdict: "wrong",
+          explanation: "They line up first.",
+          parts: [],
+          misconception: "Easy to mix up: they line up before they split.",
+        },
+      })}
+    />,
+  );
+  expect(screen.getByTestId("quiz-v2-misconception")).toHaveTextContent("Easy to mix up");
+});
+
+it("says nothing when there is no misconception to name", () => {
+  render(<Feedback result={result()} />);
+  expect(screen.queryByTestId("quiz-v2-misconception")).toBeNull();
 });

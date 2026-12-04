@@ -286,3 +286,35 @@ it("renders nothing when there is no item", () => {
   const { container } = render(<QuizV2Session {...props({ items: [] })} />);
   expect(container.firstChild).toBeNull();
 });
+
+// ── the design handoff's rules ──────────────────────────────────────────────
+
+it("sets the wager to Unsure when a hint is taken", () => {
+  // Handoff: "Hints used: wager set to Unsure." A student who needed a hint
+  // cannot still claim Certain, and letting them would poison the
+  // calibration signal A127 is built on.
+  const props = renderSession({ draft: { selected: 1 }, wager: "certain" });
+  fireEvent.click(screen.getByTestId("quiz-v2-hint"));
+  expect(props.dispatch).toHaveBeenCalledWith({ type: "answer/wager", wager: "unsure" });
+  expect(props.onHint).toHaveBeenCalled();
+});
+
+it("calls the feedback button Continue mid-quiz", () => {
+  renderSession({
+    phase: "feedback",
+    result: result(),
+    draft: { selected: 0 },
+    items: [ITEM, { ...ITEM, id: "qi_2" }],
+  });
+  expect(screen.getByTestId("quiz-v2-next")).toHaveTextContent("Continue");
+});
+
+it("passes the attempt counter through on a retry", () => {
+  renderSession({
+    phase: "feedback",
+    result: result({ can_try_again: true }),
+    draft: { selected: 0 },
+    attempt: 1,
+  });
+  expect(screen.getByTestId("quiz-v2-attempt")).toHaveTextContent("Attempt 1 of 2");
+});
