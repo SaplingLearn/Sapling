@@ -142,6 +142,12 @@ def answered(type_key: str, answer: Any) -> bool:
     return bool(module.answered(parsed))
 
 
+#: How deep a nested model is spelled out. Two levels covers every shape in
+#: §4 (a key holding a map of objects is the deepest), and a bound is what
+#: keeps a brief that is repeated once per slot from becoming the prompt.
+MAX_SHAPE_DEPTH = 2
+
+
 def _shape(model) -> str:
     """One model as a compact field list for the writer's brief.
 
@@ -150,21 +156,67 @@ def _shape(model) -> str:
     the first time a field moved, and a brief that describes a shape the
     validator then rejects wastes a whole batch.
 
-    Compact on purpose — the brief is repeated once per slot, and a full
-    JSON Schema per slot is most of the prompt.
+    Compact, but NOT shallow. A nested model rendered as its class name —
+    `rubric: Criterion[]` — tells the model nothing it can act on, so it
+    guesses and the key is rejected for missing fields. Nested shapes are
+    spelled out to `MAX_SHAPE_DEPTH`.
     """
     schema = model.model_json_schema()
+    return _object(schema, schema.get("$defs") or {}, 0)
+
+
+def _object(schema: dict, defs: dict, depth: int) -> str:
     required = set(schema.get("required") or ())
-    fields = []
-    for name, spec in (schema.get("properties") or {}).items():
-        kind = spec.get("type") or (
-            "enum" if spec.get("enum") else spec.get("$ref", "object").rsplit("/", 1)[-1]
-        )
-        if kind == "array":
-            inner = (spec.get("items") or {}).get("type") or "object"
-            kind = f"{inner}[]"
-        fields.append(f"{name}: {kind}" + ("" if name in required else "?"))
+    fields = [
+        f"{name}: {_kind(spec, defs, depth + 1)}" + ("" if name in required else "?")
+        for name, spec in (schema.get("properties") or {}).items()
+    ]
     return "{" + ", ".join(fields) + "}"
+
+
+def _kind(spec: dict, defs: dict, depth: int) -> str:
+    """One field's type, as the writer needs to read it.
+
+    **`anyOf` is handled first, and that is the point of this function.**
+    An optional field — `str | None`, which every key has at least one of —
+    becomes `anyOf: [{string}, {null}]` with NO top-level `type`. Reading
+    `type` alone fell through to the `$ref` default and described it as
+    `object`, so the writer was told to send `{...}` where a string was
+    required and EVERY key it wrote was rejected. One wrong word in the
+    brief, twenty-six types unable to generate.
+    """
+    for union in ("anyOf", "oneOf"):
+        branches = [b for b in (spec.get(union) or []) if b.get("type") != "null"]
+        if branches:
+            return _kind(branches[0], defs, depth)
+
+    ref = spec.get("$ref")
+    if ref:
+        name = ref.rsplit("/", 1)[-1]
+        target = defs.get(name) or {}
+        # Past the depth bound the NAME is all a reader gets — which is why
+        # the bound is generous enough that no §4 shape reaches it.
+        if depth <= MAX_SHAPE_DEPTH and target.get("properties"):
+            return _object(target, defs, depth)
+        if target.get("enum"):
+            return "|".join(str(v) for v in target["enum"])
+        return name
+
+    kind = spec.get("type")
+    if kind == "array":
+        return f"{_kind(spec.get('items') or {}, defs, depth)}[]"
+    if kind == "object":
+        # A dict field (`dict[str, BlankKey]`) carries its value shape in
+        # `additionalProperties`. Rendered bare as "object" the writer has
+        # no way to know what goes inside, which is exactly how `fill`'s
+        # blanks came back unparseable.
+        extra = spec.get("additionalProperties")
+        if isinstance(extra, dict):
+            return "{<id>: " + _kind(extra, defs, depth) + "}"
+        return "object"
+    if spec.get("enum"):
+        return "|".join(str(v) for v in spec["enum"])
+    return str(kind) if kind else "object"
 
 
 def payload_shape(type_key: str) -> str:

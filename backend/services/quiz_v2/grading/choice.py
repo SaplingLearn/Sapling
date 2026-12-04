@@ -29,7 +29,21 @@ MC_REASONED = "mc_reasoned"
 FREE_RESPONSE = "free_response"
 
 
-def _misconception_for(key, chosen: list[int]) -> str | None:
+def _tags(key, payload=None) -> list[str]:
+    """Per-option tags, only when they can be trusted.
+
+    A list whose length does not match the options cannot be mapped to the
+    option the student picked, and a guessed mapping records a misconception
+    under the wrong answer — wrong, rather than merely missing.
+    """
+    tags = list(getattr(key, "distractor_misconceptions", None) or [])
+    options = getattr(payload, "options", None)
+    if options is not None and len(tags) != len(options):
+        return []
+    return tags
+
+
+def _misconception_for(key, chosen: list[int], payload=None) -> str | None:
     """The tag on the distractor the student actually picked (spec §5.5).
 
     Only when they picked a TAGGED one: an item carrying a misconception is
@@ -37,7 +51,7 @@ def _misconception_for(key, chosen: list[int]) -> str | None:
     rather than the answer is how a misconception list fills up with
     everybody's.
     """
-    tags = getattr(key, "distractor_misconceptions", None) or []
+    tags = _tags(key, payload)
     for index in chosen:
         if 0 <= index < len(tags) and tags[index].strip():
             return tags[index].strip()
@@ -54,7 +68,7 @@ def grade_mc(payload, key, answer) -> Grade:
             parts=[PartMark("Answer", right, 1.0 if right else 0.0,
                             expected=payload.options[correct[0]], channel=MC)],
             feedback="" if right else "That isn't the one.",
-            misconception=None if right else _misconception_for(key, selected),
+            misconception=None if right else _misconception_for(key, selected, payload),
         )
 
     # Select all that apply (spec §4.1): hits minus extras, over the key size.
@@ -75,7 +89,7 @@ def grade_mc(payload, key, answer) -> Grade:
                         channel=MC_REASONED)],
         feedback=_multi_feedback(hits, extra, len(correct)),
         misconception=None if credit >= 1.0 else _misconception_for(
-            key, [i for i in selected if i not in correct]
+            key, [i for i in selected if i not in correct], payload
         ),
     )
 

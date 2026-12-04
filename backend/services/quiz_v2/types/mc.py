@@ -23,7 +23,6 @@ from services.quiz_v2.types.base import (
     ItemInvalid,
     check_distinct,
     check_index,
-    check_size,
 )
 
 KEY = "mc"
@@ -83,11 +82,25 @@ def validate_item(payload: Payload, key: Key) -> None:
         # Every option correct is not a question; it is a reading exercise,
         # and it makes the partial-credit formula degenerate.
         raise ItemInvalid("a multi-select mc marks every option correct")
-    if key.distractor_misconceptions:
-        check_size(
-            key.distractor_misconceptions,
-            len(payload.options), len(payload.options), "mc misconception tags",
-        )
+    # NOT validated for length, deliberately. The grader indexes these by
+    # the OPTION the student picked, so a list of the wrong length cannot be
+    # mapped — but it is an optional §5.5 analytics field, and throwing away
+    # a good question over it is the worse trade. `tags_by_option` below
+    # ignores a list it cannot trust, so a wrong length costs the tags and
+    # nothing else.
+
+
+def tags_by_option(payload: Payload, key: Key) -> list[str]:
+    """The per-option misconception tags, or none when they cannot be mapped.
+
+    The field is named for distractors and a model reasonably writes one
+    entry per WRONG option; the grader reads them by the chosen option's
+    index. Those disagree, and guessing between them would record one
+    student's misconception under another option's name — which is worse
+    than recording nothing, because it is wrong rather than missing.
+    """
+    tags = list(key.distractor_misconceptions or [])
+    return tags if len(tags) == len(payload.options) else []
 
 
 def answered(answer: Answer) -> bool:

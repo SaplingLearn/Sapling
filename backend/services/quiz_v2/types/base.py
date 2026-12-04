@@ -24,6 +24,8 @@ Pure: Pydantic and the stdlib. No I/O, no model, no database.
 
 from __future__ import annotations
 
+import re
+
 from typing import Annotated, Any
 
 from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, field_validator
@@ -136,12 +138,35 @@ class BasePayload(StrictModel):
     explanation: str | None = Field(default=None, max_length=1000)
 
 
+#: Spec §5.5: a misconception is a KEY — `confuses_meiosis_i_and_ii`, not a
+#: sentence. The store only accepts identifier-shaped keys, and a model told
+#: only "string" reasonably writes prose.
+MAX_MISCONCEPTION_CHARS = 120
+
+
+def as_misconception_key(value: Any) -> Any:
+    """A model's misconception field, as a key the store will accept.
+
+    Normalised rather than refused. It is an optional §5.5 diagnosis field,
+    and losing an otherwise good question because the model wrote a sentence
+    where a tag belongs is the worse trade — the question teaches, the tag
+    only files the mistake. A value with nothing key-like left becomes None,
+    which is exactly what "no misconception named" already means.
+    """
+    if not isinstance(value, str):
+        return value
+    key = re.sub(r"[^a-z0-9]+", "_", value.strip().lower()).strip("_")
+    return key[:MAX_MISCONCEPTION_CHARS].rstrip("_") or None
+
+
 class BaseKey(StrictModel):
     """The fields every key shares."""
 
     #: Spec §5.5: the misconception key a wrong answer records. One per item
     #: at most (A144: at most one misconception target per item).
-    misconception: str | None = Field(default=None, max_length=120)
+    misconception: Annotated[
+        str | None, BeforeValidator(as_misconception_key)
+    ] = Field(default=None, max_length=MAX_MISCONCEPTION_CHARS)
 
 
 class BaseAnswer(StrictModel):
