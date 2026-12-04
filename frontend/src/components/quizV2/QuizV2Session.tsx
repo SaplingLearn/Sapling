@@ -88,7 +88,6 @@ export function QuizV2Session({
   const [selfAssessed, setSelfAssessed] = React.useState(false);
   const [paused, setPaused] = React.useState(false);
   const [hiddenClock, setHiddenClock] = React.useState(false);
-  const checkRef = React.useRef<HTMLButtonElement>(null);
   const questionRef = React.useRef<HTMLDivElement>(null);
 
   const answered = item ? isAnswered(item.type, state.draft, item.payload) : false;
@@ -244,62 +243,19 @@ export function QuizV2Session({
       )}
 
       {state.phase === "answering" && (
-        <>
-          {wagerNeeded && (
-            <QuizWagerBar
-              value={state.wager}
-              onChange={(wager) => dispatch({ type: "answer/wager", wager })}
-            />
-          )}
-          <div className="flex items-center gap-2">
-            <button
-              ref={checkRef}
-              type="button"
-              onClick={onCheck}
-              disabled={!canCheck}
-              className="rounded-sm bg-accent px-4 py-2 text-md text-bg disabled:opacity-50"
-              data-testid="quiz-v2-check"
-            >
-              Check
-            </button>
-            {/* Why Check is dark, rather than leaving a student to guess.
-                Some decide the quiz is broken. */}
-            {!canCheck && (
-              <span className="text-xs text-text-muted" data-testid="quiz-v2-check-why">
-                {/* In the order the student will do them: answer, then say
-                    how sure. Naming the wager while the question is still
-                    blank sends them to the wrong control. */}
-                {!answered ? "Answer the question first." : "Say how sure you are first."}
-              </span>
-            )}
-            <button
-              type="button"
-              onClick={() => {
-                // Handoff ("Hints used: wager set to Unsure."): a student
-                // who needed a hint cannot still claim Certain, and the
-                // alternative — letting them — would poison the calibration
-                // signal A127 is built on.
-                dispatch({ type: "answer/wager", wager: "unsure" });
-                onHint();
-              }}
-              disabled={!canHint}
-              className="ml-auto rounded-sm border border-border px-3 py-1.5 text-md text-text disabled:opacity-50"
-              data-testid="quiz-v2-hint"
-            >
-              Hint ({state.hints.length}/3)
-            </button>
-            {canSkip && (
-              <button
-                type="button"
-                onClick={onSkip}
-                className="rounded-sm border border-border px-3 py-1.5 text-md text-text-muted"
-                data-testid="quiz-v2-skip"
-              >
-                Skip
-              </button>
-            )}
-          </div>
-        </>
+        <ActionBar
+          wagerNeeded={wagerNeeded}
+          wager={state.wager}
+          answered={answered}
+          canCheck={canCheck}
+          canHint={canHint}
+          canSkip={canSkip}
+          hintsTaken={state.hints.length}
+          dispatch={dispatch}
+          onCheck={onCheck}
+          onHint={onHint}
+          onSkip={onSkip}
+        />
       )}
 
       {showing && (
@@ -334,6 +290,91 @@ export function QuizV2Session({
         />
       )}
     </div>
+  );
+}
+
+/**
+ * The wager, Check, Hint and Skip.
+ *
+ * Split out of the session because it is the busiest branch there — and
+ * because its one rule is easy to lose in a longer function: Check says WHY
+ * it is dark, in the order a student will fix it.
+ */
+function ActionBar({
+  wagerNeeded,
+  wager,
+  answered,
+  canCheck,
+  canHint,
+  canSkip,
+  hintsTaken,
+  dispatch,
+  onCheck,
+  onHint,
+  onSkip,
+}: {
+  wagerNeeded: boolean;
+  wager: QuizV2Wager | null;
+  answered: boolean;
+  canCheck: boolean;
+  canHint: boolean;
+  canSkip: boolean;
+  hintsTaken: number;
+  dispatch: (event: QuizV2Event) => void;
+  onCheck: () => void;
+  onHint: () => void;
+  onSkip: () => void;
+}) {
+  return (
+    <>
+      {wagerNeeded && (
+        <QuizWagerBar value={wager} onChange={(w) => dispatch({ type: "answer/wager", wager: w })} />
+      )}
+      <div className="flex items-center gap-2">
+        <button
+          type="button"
+          onClick={onCheck}
+          disabled={!canCheck}
+          className="rounded-sm bg-accent px-4 py-2 text-md text-bg disabled:opacity-50"
+          data-testid="quiz-v2-check"
+        >
+          Check
+        </button>
+        {!canCheck && (
+          <span className="text-xs text-text-muted" data-testid="quiz-v2-check-why">
+            {/* In the order the student will do them: answer, then say how
+                sure. Naming the wager while the question is still blank
+                sends them to the wrong control. */}
+            {!answered ? "Answer the question first." : "Say how sure you are first."}
+          </span>
+        )}
+        <button
+          type="button"
+          onClick={() => {
+            // Handoff ("Hints used: wager set to Unsure."): a student who
+            // needed a hint cannot still claim Certain, and the alternative
+            // would poison the calibration signal A127 is built on.
+            dispatch({ type: "answer/wager", wager: "unsure" });
+            onHint();
+          }}
+          disabled={!canHint}
+          className="ml-auto rounded-sm border border-border px-3 py-1.5 text-md text-text disabled:opacity-50"
+          data-testid="quiz-v2-hint"
+        >
+          Hint ({hintsTaken}/3)
+        </button>
+        {canSkip && (
+          <button
+            type="button"
+            onClick={onSkip}
+            className="rounded-sm border border-border px-3 py-1.5 text-md text-text-muted"
+            data-testid="quiz-v2-skip"
+          >
+            Skip
+          </button>
+        )}
+      </div>
+    </>
   );
 }
 
