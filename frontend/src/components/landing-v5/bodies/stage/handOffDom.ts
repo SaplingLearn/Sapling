@@ -100,20 +100,33 @@ const heldAt = new WeakMap<SVGSVGElement, number>();
 
 /** Holds the graph's own timed motion (the followed concept's ring) still
  *  while the card is over it, so the card can land on it exactly; always at
- *  the moment it was first held, so what was read there still holds. True
- *  when it is held for the first time (read it). */
-export function holdGraphMotion(lane: HTMLElement | null, hold: boolean): boolean {
+ *  the moment it was first held, so what was read there still holds. The
+ *  frame's other graphs (Grow's, out of sight) are held with it, so nothing
+ *  restyles while the reader rests in the hand-off. True when it is held
+ *  for the first time (read it). */
+export function holdGraphMotion(frame: HTMLElement, lane: HTMLElement | null, hold: boolean): boolean {
   const svg = lane?.querySelector('svg');
   if (!(svg instanceof SVGSVGElement) || typeof svg.pauseAnimations !== 'function') return false;
-  if (hold && !svg.animationsPaused()) {
-    svg.pauseAnimations();
-    const at = heldAt.get(svg);
-    if (at === undefined) heldAt.set(svg, svg.getCurrentTime());
-    else svg.setCurrentTime(at);
-    return at === undefined;
+  if (hold === svg.animationsPaused()) return false;
+  holdOthers(frame, svg, hold);
+  if (!hold) {
+    svg.unpauseAnimations();
+    return false;
   }
-  if (!hold && svg.animationsPaused()) svg.unpauseAnimations();
-  return false;
+  svg.pauseAnimations();
+  const at = heldAt.get(svg);
+  if (at === undefined) heldAt.set(svg, svg.getCurrentTime());
+  else svg.setCurrentTime(at);
+  return at === undefined;
+}
+
+/** The frame's graphs other than `lead` held (or let go) with it. */
+function holdOthers(frame: HTMLElement, lead: SVGSVGElement, hold: boolean) {
+  frame.querySelectorAll('[data-landing-graph-lane] svg').forEach((svg) => {
+    if (svg === lead || !(svg instanceof SVGSVGElement) || typeof svg.pauseAnimations !== 'function') return;
+    if (hold) svg.pauseAnimations();
+    else svg.unpauseAnimations();
+  });
 }
 
 /** Calls `jump` when keyboard focus enters `section` (Tab from the act),

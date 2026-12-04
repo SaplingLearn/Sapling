@@ -143,7 +143,7 @@ function useFrameHandOff(sectionRef: RefObject<HTMLElement | null>, parts: HandO
       const { lane, settled } = laneOf(frame);
       if (!settled || !lane) return false;
       if (stale) {
-        holdGraphMotion(lane, true);
+        holdGraphMotion(frame, lane, true);
         const next = readSeats(lane, pinnedDy(screen, frame, lane));
         stale = false;
         if (next) seats = next;
@@ -222,7 +222,7 @@ function useFrameHandOff(sectionRef: RefObject<HTMLElement | null>, parts: HandO
       set(section, 'opacity', state === 'before' ? '0' : '');
       set(section, 'pointerEvents', state === 'before' ? 'none' : '');
       // Held for the first time (a new graph): read it there.
-      if (holdGraphMotion(laneOf(frame).lane, state !== 'after')) {
+      if (holdGraphMotion(frame, laneOf(frame).lane, state !== 'after')) {
         stale = true;
         queue();
       }
@@ -285,7 +285,7 @@ function useFrameHandOff(sectionRef: RefObject<HTMLElement | null>, parts: HandO
       section.style.pointerEvents = '';
       resetAct(port, false);
       writeReveal(set, reveal, null);
-      holdGraphMotion(laneOf(frame).lane, false);
+      holdGraphMotion(frame, laneOf(frame).lane, false);
       if (handing !== 'before') port?.scene?.handOff(null);
     };
   }, [sectionRef, parts]);
