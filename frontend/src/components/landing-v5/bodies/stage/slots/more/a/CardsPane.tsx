@@ -34,7 +34,7 @@ export function CardsPane({ keys, phone = false }: { keys: boolean; phone?: bool
   // A deck emptied by deletes offers "Back to all sets": here, the deck again.
   const restore = useCallback(() => setDeck([...SAMPLE_DECK]), []);
   return (
-    <div className={cn('flex h-full flex-col', NO_DEAD_ENDS, phone ? 'px-4 pb-4 pt-2' : 'mx-auto w-full max-w-[860px] justify-center px-10 py-6')}>
+    <div className={cn('flex h-full flex-col', NO_DEAD_ENDS, phone ? 'px-4 pb-4 pt-2' : 'mx-auto w-full max-w-[760px] justify-center px-10 py-6')}>
       <Review
         deck={deck}
         accent={THREAD_COURSE_COLOR}

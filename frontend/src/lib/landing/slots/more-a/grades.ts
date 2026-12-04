@@ -48,7 +48,7 @@ export const GRADE_ASSIGNMENTS: GradedAssignment[] = [
   work('ps6', 'PS 6', 'problem-sets', 10, 9, '2026-10-14'),
   work('quiz1', 'Quiz 1', 'quizzes', 10, 8, '2026-09-18'),
   work('quiz2', 'Quiz 2', 'quizzes', 10, 7, '2026-09-25'),
-  work('quiz3', 'Quiz 3', 'quizzes', 10, 9, '2026-10-09'),
+  work('quiz3', 'Quiz 3', 'quizzes', 10, 9, '2026-10-08'),
   work('exam1', 'Exam 1', 'exam-1', 100, 78, '2026-09-29'),
   work('exam2', 'Exam 2', 'exam-2', 100, null, EXAM_2_ISO),
   work('final', 'Final exam', 'final', 150, null, '2026-12-15'),
