@@ -123,9 +123,6 @@
   --state-progress: #c89b5e;
   --state-struggle: #b25855;
   --state-neutral:  #9a9a9a;
-  /* Graph Mode's "Resting" map icon (docs/design/graph-mode.md): a concept
-     with plenty of practice that is holding steady. */
-  --state-rest:     #a87a3e;
 
   /* Course "unknown" placeholder gray. Coincidentally equal to --state-neutral
      today, but a distinct concept (a UI fallback, not a mastery status), so a

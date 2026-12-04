@@ -30,8 +30,3 @@ export function atRisk(c: Pick<Concept, "p" | "ago">, days: number, practice = 0
   const q = project(c, days, practice);
   return tierFor(q) !== tierFor(c.p) || c.p - q >= NOTABLE_DROP;
 }
-
-/** Fading now: studied before, and a week of nothing would cost it 10+ points or a tier. */
-export function isFading(c: Pick<Concept, "p" | "ago">, practice = 0): boolean {
-  return c.ago != null && c.ago >= 3 && atRisk(c, 7, practice);
-}

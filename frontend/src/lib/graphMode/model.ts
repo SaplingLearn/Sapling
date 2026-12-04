@@ -12,10 +12,10 @@
  * `part_of` edges carry no order and are ignored here.
  */
 import type { GraphEdge, GraphNode } from "@/lib/data";
+import { TIER, daysSinceStudied, type Status } from "@/components/study/studyModel";
 
 /** Mastery at or above this counts as solid (the server's "mastered" tier). */
 export const MASTERED = 0.75;
-const DAY_MS = 86_400_000;
 const FOUNDATION: ReadonlySet<string> = new Set(["prerequisite", "builds_on"]);
 
 export type Concept = {
@@ -25,6 +25,10 @@ export type Concept = {
   color: string;
   /** Mastery, 0..1. */
   p: number;
+  /** The Study page's status for it, from the server's tier (studyModel `TIER`). */
+  st: Status;
+  /** Mastery change over the last 7 days (0..1 units), as the Study page reads it. */
+  weekDelta: number;
   /** Whole days since it was last studied; null when it never was. */
   ago: number | null;
   /** Ids of the concepts it rests on. */
@@ -35,7 +39,7 @@ export type Concept = {
   desc: number;
   /** How many of those are not mastered yet. */
   down: number;
-  /** Not mastered, and everything it rests on is. */
+  /** Not mastered, and everything it rests on is (the Study page's "no gap"). */
   ready: boolean;
 };
 
@@ -46,11 +50,10 @@ export type GraphModel = {
   courses: Map<string, Course>;
 };
 
+/** Local days since it was studied (the Study page's count); null when never. */
 function daysSince(iso: string | undefined, now: number): number | null {
-  if (!iso) return null;
-  const t = Date.parse(iso);
-  if (Number.isNaN(t)) return null;
-  return Math.max(0, Math.floor((now - t) / DAY_MS));
+  if (!iso || Number.isNaN(Date.parse(iso))) return null;
+  return daysSinceStudied(iso, new Date(now));
 }
 
 /** Every id reachable from `start` along `key`, never `start` itself, cycle-safe. */
@@ -92,6 +95,8 @@ export function buildModel(nodes: GraphNode[], edges: GraphEdge[], now = Date.no
     concepts.set(n.id, {
       id: n.id, name: n.name, courseId: n.course_id, color: n.color,
       p: Math.max(0, Math.min(1, n.mastery_score || 0)),
+      st: TIER[n.mastery_tier] ?? "new",
+      weekDelta: typeof n.week_delta === "number" ? n.week_delta : 0,
       ago: daysSince(n.last_studied_at, now),
       pre: [], post: [], desc: 0, down: 0, ready: false,
     });
@@ -101,8 +106,8 @@ export function buildModel(nodes: GraphNode[], edges: GraphEdge[], now = Date.no
   for (const c of concepts.values()) {
     const further = walk(model, c.id, "post");
     c.desc = further.length;
-    c.down = further.filter((x) => x.p < MASTERED).length;
-    c.ready = c.p < MASTERED && c.pre.every((id) => (concepts.get(id)?.p ?? 0) >= MASTERED);
+    c.down = further.filter((x) => x.st !== "mastered").length;
+    c.ready = c.st !== "mastered" && c.pre.every((id) => concepts.get(id)?.st === "mastered");
   }
   return model;
 }

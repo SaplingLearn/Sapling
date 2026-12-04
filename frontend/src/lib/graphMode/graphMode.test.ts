@@ -2,8 +2,10 @@ import { describe, expect, it } from "vitest";
 import type { GraphEdge, GraphNode } from "@/lib/data";
 import type { EnrolledCourse } from "@/lib/api";
 import { buildModel, joinNames, minutesLabel } from "./model";
-import { atRisk, isFading, project } from "./forecast";
-import { ON_MAP, stageOf } from "./status";
+import { atRisk, project } from "./forecast";
+import { tierFor } from "@/lib/graph/nodeStyle";
+import { ON_MAP, STAGES, isFading, stageOf } from "./status";
+import { ST_LABEL, TC } from "@/components/study/studyModel";
 import { routeTo, stopMinutes, traceChain, whatIf } from "./paths";
 import { findBridges, normaliseName } from "./bridges";
 import { examSlips, examsFrom } from "./exams";
@@ -14,7 +16,7 @@ const daysAgo = (d: number) => new Date(NOW - d * 86_400_000).toISOString();
 function node(id: string, course: string, p: number, extra: Partial<GraphNode> = {}): GraphNode {
   return {
     id, name: extra.name ?? id, subject: course, color: "#60842c", course_id: course,
-    mastery_score: p, mastery_tier: "learning", ...extra,
+    mastery_score: p, mastery_tier: tierFor(p), ...extra,
   };
 }
 const pre = (source: string, target: string): GraphEdge => ({ source, target, strength: 0.6, relationship_type: "prerequisite" });
@@ -64,24 +66,37 @@ describe("forecast", () => {
   it("flags a drop of a tier or ten points", () => {
     expect(atRisk({ p: 0.5, ago: 20 }, 14)).toBe(true);
     expect(atRisk({ p: 0.1, ago: 20 }, 14)).toBe(false);
-    expect(isFading({ p: 0.95, ago: 1 })).toBe(false);
   });
 });
 
 describe("stageOf", () => {
   const m = buildModel(NODES, EDGES, NOW);
-  it("puts review signals first and computes the rest", () => {
+  it("reads the Study page's status and derives the rest by its rules", () => {
     const a = m.concepts.get("a")!;
-    expect(stageOf(a, "knot")).toBe("thorn");
-    expect(stageOf(a)).toBe("leaf");
-    expect(stageOf(a, null, true)).toBe("wilt");
-    expect(stageOf(m.concepts.get("b")!)).toBe("wilt");
-    expect(stageOf(m.concepts.get("e")!)).toBe("sprout");
-    expect(stageOf(m.concepts.get("d")!)).toBe("seed");
+    expect(a.st).toBe("mastered");
+    expect(stageOf(a)).toBe("mastered");
+    expect(stageOf(a, true)).toBe("fading");
+    expect(stageOf(m.concepts.get("b")!)).toBe("fading"); // learning, last seen 20 days ago
+    expect(stageOf(m.concepts.get("e")!)).toBe("ready");
+    expect(stageOf(m.concepts.get("d")!)).toBe("new");
+    expect(isFading({ st: "new", ago: 30 })).toBe(false);
   });
-  it("keeps the plain stages off the map", () => {
-    expect(ON_MAP).not.toContain("leaf");
-    expect(ON_MAP).not.toContain("seed");
+  it("puts struggling first and reads this week's gain", () => {
+    const g = buildModel([
+      node("s", "k", 0.3, { last_studied_at: daysAgo(30) }),
+      node("w", "k", 0.6, { last_studied_at: daysAgo(1), week_delta: 0.12 }),
+      node("q", "k", 0.6, { last_studied_at: daysAgo(1), week_delta: 0.02 }),
+    ], [], NOW);
+    expect(stageOf(g.concepts.get("s")!)).toBe("review");
+    expect(stageOf(g.concepts.get("w")!)).toBe("growing");
+    expect(stageOf(g.concepts.get("q")!)).toBe("progress");
+  });
+  it("uses the Study page's labels and colours for the four statuses", () => {
+    for (const st of ["mastered", "progress", "review", "new"] as const) {
+      expect(STAGES[st].name).toBe(ST_LABEL[st]);
+      expect(STAGES[st].bg).toBe(TC[st]);
+    }
+    expect(ON_MAP).toEqual(["review", "fading", "growing", "ready"]);
   });
 });
 

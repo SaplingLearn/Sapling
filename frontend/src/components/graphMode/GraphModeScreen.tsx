@@ -27,7 +27,7 @@ export const GRAPH_MODE_FLAG = "graph_mode";
 /** Zoom a concept is brought to when found or picked from a lens. */
 const FOCUS_SCALE = 1;
 
-function GraphModeMap({ data, width, height }: { data: GraphModeData; width: number; height: number }) {
+export function GraphModeMap({ data, width, height }: { data: GraphModeData; width: number; height: number }) {
   const router = useRouter();
   const gm = useGraphMode(data);
   // Graph Mode opens on the whole map; the home screen's graph keeps its own zoom.

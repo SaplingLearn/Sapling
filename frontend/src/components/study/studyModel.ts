@@ -157,7 +157,10 @@ export const roadmapGroups = (topics: Concept[]): string[] => {
 };
 const PREREQ_TYPES = new Set(["prerequisite", "builds_on"]);
 
-const TIER: Record<string, Status> = {
+/** The server's mastery tier → the Study page's status. Graph Mode's icons
+ *  read it too (lib/graphMode/status.ts), so a concept is the same status on
+ *  both screens. */
+export const TIER: Record<string, Status> = {
   mastered: "mastered",
   learning: "progress",
   struggling: "review",
@@ -441,19 +444,29 @@ export const squaresOrder = (topics: Concept[]) =>
   [...topics].sort((p, q) => W[q.st] - W[p.st] || q.m - p.m);
 export const barOrder = squaresOrder;
 
+/** A studied concept unseen this many days is due a review: Quick Reviews
+ *  here, Graph Mode's Fading icon, and the backend topic checklist's
+ *  REVIEW_AFTER_DAYS (services/topic_checklist_service.py) all use 7. */
+export const REVIEW_AFTER_DAYS = 7;
+
+/** Whole local days since `lastStudied` (ISO); 0 when it is missing or unreadable. */
+export function daysSinceStudied(lastStudied: string | null | undefined, today: Date): number {
+  const last = lastStudied ? Date.parse(lastStudied) : NaN;
+  return Number.isFinite(last)
+    ? Math.max(0, Math.floor((startOfDay(today).getTime() - startOfDay(new Date(last)).getTime()) / 86400000))
+    : 0;
+}
+
 /** Quick Reviews: studied concepts that are stale (7+ days), struggling, or
  *  under 70%, most urgent first, at most 5. */
 export function quickReviews(topics: Concept[], today: Date) {
   return topics
     .filter(t => t.st !== "new")
     .map(t => {
-      const last = t.lastStudied ? Date.parse(t.lastStudied) : NaN;
-      const ago = Number.isFinite(last)
-        ? Math.max(0, Math.floor((startOfDay(today).getTime() - startOfDay(new Date(last)).getTime()) / 86400000))
-        : 0;
+      const ago = daysSinceStudied(t.lastStudied, today);
       return { t, ago, score: ago * 3 + (100 - t.m) };
     })
-    .filter(x => x.ago >= 7 || x.t.st === "review" || x.t.m < 70)
+    .filter(x => x.ago >= REVIEW_AFTER_DAYS || x.t.st === "review" || x.t.m < 70)
     .sort((a, b) => b.score - a.score)
     .slice(0, 5);
 }

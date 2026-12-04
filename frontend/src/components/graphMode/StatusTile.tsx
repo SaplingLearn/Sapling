@@ -16,15 +16,14 @@ export function TileGlyph({ stage, size = 20 }: { stage: Stage; size?: number })
         height={size}
         rx={size * 0.3}
         fill={t.bg}
-        stroke={t.pale ? "var(--ink-300)" : "var(--ink-0)"}
+        stroke="var(--ink-0)"
         strokeWidth={1.25}
       />
       <path
         d={t.d}
         transform={`translate(${at} ${at}) scale(${glyph / 24})`}
-        fill={t.fill ?? "none"}
-        fillOpacity={t.fill ? 0.6 : undefined}
-        stroke={t.fg}
+        fill="none"
+        stroke="var(--ink-0)"
         strokeWidth={2.4}
         strokeLinecap="round"
         strokeLinejoin="round"

@@ -65,7 +65,7 @@ export function centreOn(p: Pt, w: number, h: number, s: number): View {
   return { s, x: w / 2 - p.x * s, y: h / 2 - p.y * s };
 }
 
-/** A tile's centre offset from its concept along the down-right diagonal, in screen px, so it rests on the rim. */
+/** A tile's centre offset from its concept along the up-right diagonal, in screen px, so it rests on the rim. */
 export function tileOffset(screenRadius: number): number {
   return (screenRadius + 11.5) * 0.7071;
 }

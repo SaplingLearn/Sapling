@@ -9,7 +9,7 @@ import React from "react";
 import { cn } from "@/lib/cn";
 import { Icon } from "@/components/Icon";
 import { pct } from "@/lib/graphMode/model";
-import { ON_MAP, STAGES } from "@/lib/graphMode/status";
+import { KEY_ORDER, STAGES, isOnMap } from "@/lib/graphMode/status";
 import { bridgeSentence } from "@/lib/graphMode/bridges";
 import { examDateLabel } from "@/lib/graphMode/exams";
 import type { Action } from "@/lib/graphMode/messages";
@@ -44,7 +44,7 @@ function GoArrow() {
 export function LensPanel({ gm }: { gm: GraphModeState }) {
   const next = gm.exams[0];
   const rows: { key: Lens; name: string; sub: string }[] = [
-    { key: "ready", name: "Ready now", sub: gm.ready.length ? `${[...gm.model.concepts.values()].filter((c) => c.ready).length} you can start today` : "Nothing is waiting on you" },
+    { key: "ready", name: "Ready now", sub: gm.ready.length ? `${[...gm.model.concepts.values()].filter((c) => c.ready).length} with nothing in the way` : "Nothing is waiting on you" },
     { key: "exam", name: "By exam day", sub: next ? `${gm.courseName(next.courseId)} ${next.title} · ${examDateLabel(next.due)}` : "No exams on your calendar" },
     { key: "bridges", name: "Bridges", sub: gm.bridges.length ? `${gm.bridges.length} idea${gm.bridges.length > 1 ? "s" : ""} you know from another course` : "None found yet" },
   ];
@@ -78,7 +78,7 @@ function ReadyRows({ gm, onFocus }: { gm: GraphModeState; onFocus: (id: string) 
     <>
       {gm.ready.map((c) => (
         <button key={c.id} type="button" className={cn(ROW, "group")} onClick={() => onFocus(c.id)}>
-          <StatusTile stage={gm.stages.get(c.id) ?? "sprout"} />
+          <StatusTile stage={gm.stages.get(c.id) ?? "ready"} />
           <span className="flex min-w-0 flex-col leading-tight">
             <span className="truncate text-md font-medium text-text">{c.name}</span>
             <span className="truncate text-xs text-text-muted">{gm.courseName(c.courseId)}{c.down ? ` · opens ${c.down} more` : ""}</span>
@@ -188,10 +188,10 @@ export function KeyPanel({ gm }: { gm: GraphModeState }) {
   for (const s of gm.stages.values()) counts.set(s, (counts.get(s) ?? 0) + 1);
   const active = gm.tool.kind === "key" ? gm.tool.stage : null;
   return (
-    <section aria-label="Key" className={cn(PANEL, "bottom-5 right-5 w-64 p-2")}>
+    <section aria-label="Key" className={cn(PANEL, "bottom-5 right-5 w-72 p-2")}>
       <h2 className="px-1.5 pb-1 text-xs font-semibold uppercase tracking-wide text-text-muted">Key</h2>
       <div className="grid grid-cols-2 gap-0.5">
-        {ON_MAP.map((s) => (
+        {KEY_ORDER.map((s) => (
           <button
             key={s}
             type="button"
@@ -201,12 +201,12 @@ export function KeyPanel({ gm }: { gm: GraphModeState }) {
             className={cn("flex items-center gap-2 rounded-md px-1.5 py-1 text-left text-sm text-text hover:bg-bg-subtle", active === s && "bg-sap-50 ring-1 ring-sap-200")}
           >
             <StatusTile stage={s} />
-            <span className="truncate">{STAGES[s].name}</span>
+            <span className={cn("truncate", !isOnMap(s) && "text-text-dim")}>{STAGES[s].name}</span>
             <span className="ml-auto text-xs text-text-muted">{counts.get(s) ?? 0}</span>
           </button>
         ))}
       </div>
-      <p className="px-1.5 pt-1.5 text-2xs text-text-muted">Only concepts that need a look get an icon.</p>
+      <p className="px-1.5 pt-1.5 text-2xs text-text-muted">The top four show on the map. The same statuses as Study.</p>
     </section>
   );
 }
@@ -242,7 +242,7 @@ export function ClovPanel({ gm, onAction }: { gm: GraphModeState; onAction: (a: 
 export function HoverCard({ gm, at }: { gm: GraphModeState; at: { x: number; y: number } | null }) {
   const c = gm.hoverId ? gm.model.concepts.get(gm.hoverId) : null;
   if (!c || !at) return null;
-  const stage = gm.stages.get(c.id) ?? "seed";
+  const stage = gm.stages.get(c.id) ?? "new";
   return (
     <div role="tooltip" className={cn(PANEL, "pointer-events-none z-10 w-60 p-2.5")} style={{ left: at.x + 16, top: at.y + 16 }}>
       <div className="flex items-baseline gap-2">
@@ -251,12 +251,12 @@ export function HoverCard({ gm, at }: { gm: GraphModeState; at: { x: number; y: 
       </div>
       <div className="text-xs text-text-muted">{gm.courseName(c.courseId)}</div>
       <div className="mt-1.5 flex gap-3 text-xs">
-        <span className="text-c-brown">Needs {c.pre.length}</span>
-        <span className="text-info">Leads to {c.post.length}</span>
+        <span className="text-warn">Needed First {c.pre.length}</span>
+        <span className="text-info">Unlocks {c.post.length}</span>
       </div>
       <div className="mt-2 flex items-start gap-2 border-t border-border pt-2 text-sm text-text-dim">
         <StatusTile stage={stage} className="mt-px shrink-0" />
-        <span><b className="text-text">{STAGES[stage].name}.</b> {STAGES[stage].why(true)}</span>
+        <span><b className="text-text">{STAGES[stage].name} · {pct(c.p)}%.</b> {STAGES[stage].why(true)}</span>
       </div>
     </div>
   );

@@ -58,6 +58,8 @@ export type GraphNode = {
   course_id: string;
   description?: string;
   last_studied_at?: string;
+  /** Mastery change over the last 7 days (0..1 units); absent on older payloads. */
+  week_delta?: number;
 };
 
 export type GraphEdge = {
@@ -113,6 +115,7 @@ export function apiToGraphNode(n: ApiNode, courses: EnrolledCourse[]): GraphNode
     course_id: n.course_id || course?.course_id || "",
     description: n.description || undefined,
     last_studied_at: n.last_studied_at || undefined,
+    ...(typeof n.week_delta === "number" ? { week_delta: n.week_delta } : {}),
   };
 }
 

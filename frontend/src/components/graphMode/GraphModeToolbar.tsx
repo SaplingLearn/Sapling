@@ -120,7 +120,7 @@ export function GraphModeToolbar({ gm, scale, onZoom, onFit, onFind }: Props) {
   return (
     <div role="toolbar" aria-label="Map tools" className={cn(PANEL, "bottom-5 left-1/2 flex -translate-x-1/2 items-center gap-1 p-1.5")}>
       <ToolCard gm={gm} />
-      <Link href="/dashboard" className={cn(TOOL, "w-auto gap-1 px-2 text-sm font-medium")} aria-label="Leave Graph Mode">
+      <Link href="/dashboard" className={cn(TOOL, "flex w-auto gap-1 px-2 text-sm font-medium")} aria-label="Leave Graph Mode">
         <Icon name="close" size={14} />
         <span>Exit</span>
       </Link>

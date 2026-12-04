@@ -91,7 +91,6 @@
   --color-state-progress: var(--state-progress);
   --color-state-struggle: var(--state-struggle);
   --color-state-neutral: var(--state-neutral);
-  --color-state-rest: var(--state-rest);
   --color-fallback-muted: var(--fallback-muted);
   --color-alert-warn: var(--alert-warn);
   --color-alert-err: var(--alert-err);

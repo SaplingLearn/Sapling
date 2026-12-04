@@ -20,13 +20,13 @@ export type Chip = { label: string; action: Action };
 export type ClovMessage = { label: string; text: string; chips: Chip[]; focus?: string[] };
 
 const lab = (c: Concept) => `${c.name} (${pct(c.p)}%)`;
-const short = (name: string) => (name.length > 18 ? name.split(" ")[0] : name);
+const short = (name: string) => (name.length > 24 ? `${name.slice(0, 22).trimEnd()}…` : name);
 
 export function welcome(m: GraphModel): ClovMessage {
-  const ready = [...m.concepts.values()].filter((c) => c.ready && c.p < 0.1).length;
+  const ready = [...m.concepts.values()].filter((c) => c.ready).length;
   return {
     label: "your map",
-    text: `This is everything you're learning, in one map. ${ready ? `${ready} concept${ready > 1 ? "s are" : " is"} ready to start. ` : ""}Point at a concept to see what it needs and what it leads to, or pick a lens.`,
+    text: `This is everything you're learning, in one map. ${ready ? `${ready} concept${ready > 1 ? "s have" : " has"} everything ${ready > 1 ? "they need" : "it needs"}. ` : ""}Point at a concept to see what it needs and what it unlocks, or pick a lens.`,
     chips: [],
   };
 }
@@ -36,8 +36,8 @@ export function conceptMessage(m: GraphModel, c: Concept, stage: Stage, hasTrace
   const weak = needs.filter((x) => x.p < MASTERED);
   const parts = [`${c.name} is at ${pct(c.p)}%. ${STAGES[stage].why(true)}`];
   if (c.desc) parts.push(`${c.desc} concept${c.desc > 1 ? "s build" : " builds"} on it.`);
-  const chips: Chip[] = [{ label: `${c.p >= 0.1 ? "Review" : "Start"} ${short(c.name)}`, action: { kind: "learn", id: c.id } }];
-  if (c.p < 0.1 && weak.length) chips.push({ label: "Route here", action: { kind: "route", id: c.id } });
+  const chips: Chip[] = [{ label: `${c.st === "new" ? "Start" : "Review"} ${short(c.name)}`, action: { kind: "learn", id: c.id } }];
+  if (c.st === "new" && weak.length) chips.push({ label: "Route here", action: { kind: "route", id: c.id } });
   else if (hasTrace) chips.push({ label: "What's under this?", action: { kind: "trace", id: c.id } });
   if (c.down && c.p < MASTERED) chips.push({ label: "What if I master this?", action: { kind: "whatif", id: c.id } });
   return { label: c.name, text: parts.join(" "), chips };
@@ -92,8 +92,9 @@ export function keyMessage(stage: Stage, list: Concept[]): ClovMessage {
   if (!list.length) return { label: `every ${t.name.toLowerCase()} icon`, text: `Nothing is ${t.name.toLowerCase()} right now.`, chips: [{ label: "Show every icon", action: { kind: "clear" } }] };
   const shown = list.slice(0, 4).map((c) => c.name);
   const chips: Chip[] = [{ label: "Show every icon", action: { kind: "clear" } }];
-  if (stage === "wilt" || stage === "sprout" || stage === "thorn" || stage === "tangle" || stage === "grow") {
-    chips.unshift({ label: `${stage === "wilt" ? "Review" : "Start"} ${short(list[0].name)}`, action: { kind: "learn", id: list[0].id } });
+  if (stage !== "mastered") {
+    const verb = stage === "ready" || stage === "new" ? "Start" : "Review";
+    chips.unshift({ label: `${verb} ${short(list[0].name)}`, action: { kind: "learn", id: list[0].id } });
   }
   return {
     label: `every ${t.name.toLowerCase()} icon`,

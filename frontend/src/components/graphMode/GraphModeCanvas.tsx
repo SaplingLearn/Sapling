@@ -80,7 +80,7 @@ function Links({ gm, view }: { gm: GraphModeState; view: View }) {
         const needs = hov && e.target === hov.id && hov.pre.includes(e.source);
         const leads = hov && e.source === hov.id && hov.post.includes(e.target);
         const dim = focus && !(focus.has(e.source) && focus.has(e.target));
-        const stroke = needs ? "var(--c-brown)" : leads ? "var(--info)" : "var(--ink-300)";
+        const stroke = needs ? "var(--warn)" : leads ? "var(--info)" : "var(--ink-300)";
         return (
           <line
             key={`${e.source}>${e.target}>${e.relationship_type ?? ""}`}
@@ -149,7 +149,7 @@ function markFor(gm: GraphModeState, n: GraphNode, view: View): Mark {
   const picked = !!gm.wi?.picked.some((c) => c.id === n.id);
   const ring = n.id === gm.selectedId || n.id === gm.hoverId || picked;
   let near: string | null = null;
-  if (hov?.pre.includes(n.id)) near = "var(--c-brown)";
+  if (hov?.pre.includes(n.id)) near = "var(--warn)";
   else if (hov?.post.includes(n.id)) near = "var(--info)";
   const inFocus = gm.focus?.has(n.id) ?? false;
   return {
@@ -227,7 +227,8 @@ function Overlay({ gm, view }: { gm: GraphModeState; view: View }) {
         const s = toScreen(p);
         const off = tileOffset((placed.radius.get(id) ?? 10) * view.s);
         return (
-          <g key={id} transform={`translate(${s.x + off - 10} ${s.y + off - 10})`}>
+          // Up and to the right, on the rim: the caption sits below the dot.
+          <g key={id} transform={`translate(${s.x + off - 10} ${s.y - off - 10})`}>
             <TileGlyph stage={stage} />
           </g>
         );

@@ -8,7 +8,7 @@
 import React from "react";
 import { buildModel, type Concept, type GraphModel } from "@/lib/graphMode/model";
 import { atRisk } from "@/lib/graphMode/forecast";
-import { stageOf, type ConceptSignal, type Stage } from "@/lib/graphMode/status";
+import { stageOf, type Stage } from "@/lib/graphMode/status";
 import { routeTo, traceChain, whatIf, type Route } from "@/lib/graphMode/paths";
 import { findBridges, type Bridge } from "@/lib/graphMode/bridges";
 import { examSlips, examsFrom, type Exam, type ExamRow } from "@/lib/graphMode/exams";
@@ -51,7 +51,7 @@ function useLensData(model: GraphModel, data: GraphModeData, lens: Lens | null, 
   return { exams, exam, slips, bridges, ready, examRisk, lensFocus };
 }
 
-export function useGraphMode(data: GraphModeData, signals: Record<string, ConceptSignal> = {}) {
+export function useGraphMode(data: GraphModeData) {
   const model = React.useMemo(() => buildModel(data.nodes, data.edges), [data]);
   const placed: Placed = React.useMemo(() => placeGraph(data.nodes, data.edges), [data]);
   const courseName = React.useCallback(
@@ -71,9 +71,9 @@ export function useGraphMode(data: GraphModeData, signals: Record<string, Concep
   const lensData = useLensData(model, data, lens, examId);
   const stages = React.useMemo(() => {
     const out = new Map<string, Stage>();
-    for (const c of model.concepts.values()) out.set(c.id, stageOf(c, signals[c.id], lensData.examRisk.has(c.id)));
+    for (const c of model.concepts.values()) out.set(c.id, stageOf(c, lensData.examRisk.has(c.id)));
     return out;
-  }, [model, signals, lensData.examRisk]);
+  }, [model, lensData.examRisk]);
   const wi = React.useMemo(() => (pretend ? whatIf(model, pretend) : null), [model, pretend]);
 
   const clearTools = React.useCallback(() => {
@@ -139,7 +139,7 @@ export function useGraphMode(data: GraphModeData, signals: Record<string, Concep
       togglePretend(c.id);
       return;
     }
-    say(conceptMessage(model, c, stages.get(c.id) ?? "seed", !!traceChain(model, c.id)));
+    say(conceptMessage(model, c, stages.get(c.id) ?? "new", !!traceChain(model, c.id)));
   }, [model, stages, pretend, togglePretend, say]);
 
   const pickKey = React.useCallback((stage: Stage) => {
@@ -155,6 +155,8 @@ export function useGraphMode(data: GraphModeData, signals: Record<string, Concep
 
   const setLens = React.useCallback((next: Lens | null) => {
     setLensState((cur) => (cur === next ? null : next));
+    // A lens answers for the whole map: drop a key filter that would hide it.
+    setTool((t) => (t.kind === "key" ? NONE : t));
   }, []);
 
   const focus: ReadonlySet<string> | null = React.useMemo(() => {
