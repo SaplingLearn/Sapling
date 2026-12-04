@@ -11,10 +11,18 @@
  *                 fills in      quizzes
  *
  * Each stop's mark sits on a fifth of the rule, finals at its end: the run
- * from week 6 to week 15 is the longest, as it is. The rule fills from Week
- * 1 to the picked stop (a scale, --dur-slow, the page's ease-out; interrupted,
- * it turns from where it is), and each mark it passes fills as the line
- * reaches it. The stops' names and weeks do not move.
+ * from week 6 to week 15 is the longest, and a break mark on it says the
+ * weeks between are left out. The first time the rule is half in view its
+ * faint track draws once, Week 1 to finals (a scale, three --dur-slow steps;
+ * drawn at once under reduced motion). The rule then fills from Week 1 to
+ * the picked stop (a scale, --dur-slow, the page's ease-out; interrupted, it
+ * turns from where it is), and each mark it passes fills as the line
+ * reaches it (the fill and the halo fade and scale; the ring never
+ * animates). The stops' names and weeks do not move.
+ *
+ * Under the frame a quiet "Next: <stop> →" moves on to the next stop, the
+ * focus staying on it; at finals it is gone and the focus goes to the
+ * finals tab.
  *
  * Keyboard: the tablist is one Tab stop; the arrow keys, Home and End move
  * between stops and show each as they go (the frames are cheap, and the
@@ -22,11 +30,11 @@
  * a key held or pressed again is never kept waiting. Tab then reaches the
  * panel.
  */
-import { useRef, type KeyboardEvent } from 'react';
-import { SENTENCE } from '../../../../../kit';
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { SENTENCE, useStage } from '../../../../../kit';
 import { STOPS } from '@/lib/landing/slots/start-a/stops';
 import { cn } from '@/lib/cn';
-import { STOP_NAME, STOP_WEEK, markClass, markDelay, stopAt } from './parts';
+import { STOP_NAME, STOP_WEEK, markDelay, stopAt } from './parts';
 import { StopFrame } from './StopFrame';
 
 export interface RuleProps {
@@ -47,9 +55,47 @@ const KEYS: Record<string, (i: number, n: number) => number> = {
   End: (_, n) => n - 1,
 };
 
+/** A stop's mark: the ring always there; the fill (passed or shown) and the
+ *  shown stop's halo fade and scale in, as the line reaches the mark. */
+function Mark({ filled, current, end, delay }: { filled: boolean; current: boolean; end: boolean; delay: number }) {
+  const move = '[transition:opacity_var(--dur)_var(--ease-out),transform_var(--dur)_var(--ease-out)] motion-reduce:transition-none';
+  return (
+    <span aria-hidden className={cn('absolute top-0 h-4 w-4', end ? '-right-2' : '-left-2')}>
+      <span
+        className={cn('absolute -inset-1 rounded-full bg-moss-200', move, current ? 'scale-100 opacity-100' : 'scale-50 opacity-0')}
+        style={{ transitionDelay: `${delay}ms` }}
+      />
+      <span className="absolute inset-0 rounded-full border-2 border-moss-300 bg-bg group-hover:border-moss-700" />
+      <span
+        className={cn('absolute inset-0 rounded-full bg-moss-900', move, filled ? 'scale-100 opacity-100' : 'scale-50 opacity-0')}
+        style={{ transitionDelay: `${delay}ms` }}
+      />
+    </span>
+  );
+}
+
+/** The rule's faint track: drawn once, the first time it is half in view. */
+function useDrawn(ref: React.RefObject<HTMLElement | null>): boolean {
+  const { stage } = useStage(ref);
+  const [drawn, setDrawn] = useState(false);
+  const now = stage === 'visible' || stage === 'static';
+  useEffect(() => {
+    if (now) setDrawn(true);
+  }, [now]);
+  return drawn || now;
+}
+
 export function Rule({ active, from, keyed, onPick, baseId, className }: RuleProps) {
   const tabs = useRef<(HTMLButtonElement | null)[]>([]);
+  const list = useRef<HTMLDivElement>(null);
+  const drawn = useDrawn(list);
   const last = STOPS.length - 1;
+  const onNext = () => {
+    const next = active + 1;
+    onPick(next);
+    // The button is gone at finals: the focus goes to its tab.
+    if (next === last) tabs.current[next]?.focus();
+  };
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     const move = KEYS[e.key];
     if (!move) return;
@@ -61,17 +107,29 @@ export function Rule({ active, from, keyed, onPick, baseId, className }: RulePro
   const stop = STOPS[active];
   return (
     <div className={className}>
-      <div role="tablist" aria-label="The term, week 1 to finals" onKeyDown={onKeyDown} className="relative grid grid-cols-5">
+      <div ref={list} role="tablist" aria-label="The term, week 1 to finals" onKeyDown={onKeyDown} className="relative grid grid-cols-5">
         {/* The rule, through the marks' centres (the week's line, the gap and
             half a mark, all in rem, so it holds when the reader's text size
             is raised), and its fill. */}
-        <span aria-hidden className="pointer-events-none absolute inset-x-0 top-[calc(2.5rem_-_1px)] h-0.5 bg-moss-200">
+        <span
+          aria-hidden
+          className={cn(
+            'pointer-events-none absolute inset-x-0 top-[calc(2.5rem_-_1px)] h-0.5 origin-left bg-moss-200',
+            '[transition:transform_calc(var(--dur-slow)_*_3)_var(--ease-out)] motion-reduce:scale-x-100 motion-reduce:transition-none',
+            drawn ? 'scale-x-100' : 'scale-x-0',
+          )}
+        >
           <span
             data-term-fill
             className="block h-full origin-left bg-brand-forest [transition:transform_var(--dur-slow)_var(--ease-out)] motion-reduce:transition-none"
             style={{ transform: `scaleX(${stopAt(active)})` }}
           />
         </span>
+        {/* The break: weeks 7 to 14 are left out of the run to finals. */}
+        <span
+          aria-hidden
+          className="pointer-events-none absolute left-[80%] top-[calc(2.5rem_-_8px)] h-4 w-2.5 -translate-x-1/2 bg-bg before:absolute before:inset-y-0 before:left-0 before:w-0.5 before:-skew-x-[20deg] before:bg-moss-300 before:content-[''] after:absolute after:inset-y-0 after:right-0 after:w-0.5 after:-skew-x-[20deg] after:bg-moss-300 after:content-['']"
+        />
         {STOPS.map((s, i) => {
           const on = i === active;
           const end = i === last;
@@ -99,15 +157,7 @@ export function Rule({ active, from, keyed, onPick, baseId, className }: RulePro
             >
               <span className={STOP_WEEK}>{s.week}</span>
               <span aria-hidden className="relative block h-4 w-full">
-                <span
-                  className={cn(
-                    'absolute top-0 h-4 w-4 rounded-full border-2',
-                    end ? '-right-2' : '-left-2',
-                    '[transition:background-color_var(--dur-fast)_var(--ease-out),border-color_var(--dur-fast)_var(--ease-out),box-shadow_var(--dur)_var(--ease-out)] motion-reduce:transition-none',
-                    markClass(i, active),
-                  )}
-                  style={{ transitionDelay: `${markDelay(i, from, active)}ms` }}
-                />
+                <Mark filled={i <= active} current={on} end={end} delay={markDelay(i, from, active)} />
               </span>
               <span
                 className={cn(
@@ -127,7 +177,7 @@ export function Rule({ active, from, keyed, onPick, baseId, className }: RulePro
         role="tabpanel"
         id={`${baseId}-panel`}
         aria-labelledby={`${baseId}-tab-${stop.key}`}
-        tabIndex={0}
+        tabIndex={active === last ? 0 : undefined}
         className="mt-[clamp(28px,_4vh,_44px)] flex flex-col gap-5 rounded-xl outline-none focus-visible:outline-2 focus-visible:outline-offset-8 focus-visible:outline-brand-forest focus-visible:[outline-style:solid]"
       >
         {/* Keyed on the stop: the new line fades in where the old one was.
@@ -140,6 +190,15 @@ export function Rule({ active, from, keyed, onPick, baseId, className }: RulePro
           <p className={cn(STOP_WEEK, 'm-0 shrink-0')}>{stop.day}</p>
         </div>
         <StopFrame active={stop.key} cut={keyed} />
+        {active < last && (
+          <button
+            type="button"
+            onClick={onNext}
+            className="-mt-1 self-end rounded-sm border-0 bg-transparent px-1 py-2 text-base font-medium text-moss-700 outline-none hover:text-moss-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-forest focus-visible:[outline-style:solid]"
+          >
+            Next: {STOPS[active + 1].name} <span aria-hidden>→</span>
+          </button>
+        )}
       </div>
     </div>
   );

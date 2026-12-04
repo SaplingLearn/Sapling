@@ -8,12 +8,13 @@
  * still, with no control.
  */
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('next/dynamic', async () => (await import('@/test-utils/mockNextDynamic')).mockNextDynamicModule());
 
 import { FAQS } from '@/lib/landing/content';
 import { replayLength } from '@/lib/landing/replay';
+import { __resetReducedMotionStoreForTests } from '@/lib/usePrefersReducedMotion';
 import { CLAIMS, EXCHANGE, EXCHANGE_OPENING, GUARDRAILS_STATEMENT, REPLAY_NOTE } from '@/lib/landing/slots/trust-a/guardrails';
 import { Exchange } from './ProofFrame';
 
@@ -48,7 +49,22 @@ describe('the guardrails copy', () => {
   });
 });
 
+/** Motion allowed: the setup file's stub says reduced. */
+function allowMotion() {
+  const real = window.matchMedia;
+  beforeEach(() => {
+    window.matchMedia = ((query: string) => ({ ...real(query), matches: false })) as typeof window.matchMedia;
+    __resetReducedMotionStoreForTests();
+  });
+  afterEach(() => {
+    window.matchMedia = real;
+    __resetReducedMotionStoreForTests();
+  });
+}
+
 describe('the replay', () => {
+  allowMotion();
+
   it('starts with the request said, and says what it is', () => {
     render(<Exchange stage="near" />);
     expect(screen.getByTestId('guardrails-replayed').textContent).toBe(REPLAY_NOTE);

@@ -33,11 +33,3 @@ export function markDelay(k: number, from: number, to: number): number {
   const share = Math.min(0.95, Math.abs(stopAt(k) - stopAt(from)) / span);
   return Math.round(FILL_MS * (1 - Math.pow(1 - share, 0.25)));
 }
-
-/** A stop's mark: passed or the one shown (filled), or still ahead. */
-export const markClass = (k: number, active: number) =>
-  k < active
-    ? 'border-moss-900 bg-moss-900'
-    : k === active
-      ? 'border-moss-900 bg-moss-900 ring-4 ring-moss-200'
-      : 'border-moss-300 bg-bg group-hover:border-moss-700';
