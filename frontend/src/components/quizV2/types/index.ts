@@ -63,6 +63,18 @@ import {
   sketchAnswered,
   sortAnswered,
 } from "./TypeD";
+import {
+  BuildQuestion,
+  CalcQuestion,
+  ManipQuestion,
+  PredictQuestion,
+  StepsQuestion,
+  buildAnswered,
+  calcAnswered,
+  manipAnswered,
+  predictAnswered,
+  stepsAnswered,
+} from "./TypeE";
 
 export * from "./contract";
 export * from "./shared";
@@ -89,7 +101,16 @@ const ENTRIES: QuizV2TypeRenderer[] = [
   { type: "sort", Component: SortQuestion, answered: sortAnswered },
   { type: "highlight", Component: HighlightQuestion, answered: highlightAnswered },
   { type: "position", Component: PositionQuestion, answered: positionAnswered },
+  { type: "calc", Component: CalcQuestion, answered: calcAnswered },
+  { type: "steps", Component: StepsQuestion, answered: stepsAnswered },
+  { type: "manip", Component: ManipQuestion, answered: manipAnswered },
+  { type: "predict", Component: PredictQuestion, answered: predictAnswered },
+  { type: "build", Component: BuildQuestion, answered: buildAnswered },
 ];
+
+/** Spec §4: all twenty-six. Pinned, so a type lost in a refactor fails a
+ *  test rather than quietly falling back to a text box for every student. */
+export const TYPE_COUNT = 26;
 
 export const RENDERERS: Record<string, QuizV2TypeRenderer> = Object.fromEntries(
   ENTRIES.map((entry) => [entry.type, entry]),
