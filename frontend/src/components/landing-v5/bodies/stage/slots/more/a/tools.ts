@@ -31,7 +31,7 @@ export interface Tool {
 
 export const TOOLS: readonly Tool[] = [
   { key: 'guide', name: 'Study guides', line: 'For an exam, an assignment or the whole course.' },
-  { key: 'cards', name: 'Flashcards', line: 'Written from your course files, weak concepts first.' },
+  { key: 'cards', name: 'Flashcards', line: 'Written from your course files, your weak spots prioritized.' },
   { key: 'calendar', name: 'Calendar', line: 'Exam and due dates, read off your syllabi.' },
   { key: 'grades', name: 'Grades', line: 'Try a score on what’s left and see the grade.' },
   { key: 'library', name: 'Library', line: 'Every file you upload, summarized.' },
@@ -40,13 +40,12 @@ export const TOOLS: readonly Tool[] = [
 /** The index's next tool from `at` by `by` (wrapping), for the arrow keys. */
 export const stepTool = (at: number, by: number) => (at + by + TOOLS.length) % TOOLS.length;
 
-/** A tool's key from a keyboard key on the list, or null for any other key. */
+/** A tool from a keyboard key on the (horizontal) tab row, or null for any
+ *  other key: the up and down arrows stay the page's. */
 export function toolForKey(key: string, at: number): number | null {
   switch (key) {
-    case 'ArrowDown':
     case 'ArrowRight':
       return stepTool(at, 1);
-    case 'ArrowUp':
     case 'ArrowLeft':
       return stepTool(at, -1);
     case 'Home':
