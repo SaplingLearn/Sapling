@@ -52,7 +52,7 @@ export const TOUR_ASSIGNMENTS: Assignment[] = [
   date('exam2', 'sample-ma242', 'Exam 2', TOUR_EXAM_2_ISO, 'exam'),
   date('ps7-cs', 'sample-cs112', 'Problem set 7: hashing', '2026-10-21'),
   date('quiz4', 'sample-stat101', 'Quiz 4', '2026-10-23', 'quiz'),
-  date('ps7', 'sample-ma242', 'Problem set 7', '2026-10-28'),
+  date('ps8', 'sample-ma242', 'Problem set 8', '2026-10-28'),
   date('lab5', 'sample-cs112', 'Lab 5: hash maps', '2026-10-30'),
   date('mid', 'sample-stat101', 'Midterm', '2026-11-05', 'exam'),
   date('mid-cs', 'sample-cs112', 'Midterm', '2026-11-09', 'exam'),
