@@ -83,9 +83,14 @@ const SHARED = /* glsl */ `
     float g = hasHub * uGroup;
     float a = turn.x * g;
     vec2 d = mat2(cos(a), sin(a), -sin(a), cos(a)) * (px - hubPx) * mix(1.0, turn.y * uSeatMap.x / uFit.x, g);
+    // A point with a seat of its own (not the hub) kept clear of the hub
+    // as the course draws in round it.
+    float clear = max(hubSeat.z, uHubReach) + ${HUB_CLEAR.toFixed(1)};
+    float own = step(0.0, seat.z) * step(0.5, distance(seat.xy, hubSeat.xy));
+    d *= mix(1.0, max(1.0, clear / max(length(d), 1.0)), ease(min(1.0, g * 4.0)) * own);
     px = mix(hubPx, seated(hubSeat), g) + d;
     float f = step(0.0, seat.z) * slidAt(seat, hubSeat, seed);
-    vec2 off = hasHub * step(0.0, seat.z) * bow(d, seated(seat) - seated(hubSeat), max(hubSeat.z, uHubReach) + ${HUB_CLEAR.toFixed(1)}, f);
+    vec2 off = hasHub * step(0.0, seat.z) * bow(d, seated(seat) - seated(hubSeat), clear, f);
     px = mix(px, seated(seat), f) + off;
     clip.xy = vec2(px.x / uView.x * 2.0 - 1.0, 1.0 - px.y / uView.y * 2.0) * clip.w;
     return clip;

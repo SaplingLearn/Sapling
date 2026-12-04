@@ -119,6 +119,7 @@ export interface SceneHandOff {
 }
 
 export const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
+const ease = (t: number) => t * t * (3 - 2 * t);
 
 /** `p` (a seat, px) where `map` puts it. */
 export const mapPoint = (p: Point, map: Fit): Point => ({ x: p.x * map.scale + map.x, y: p.y * map.scale + map.y });
@@ -127,8 +128,11 @@ export const mapPoint = (p: Point, map: Fit): Point => ({ x: p.x * map.scale + m
  *  course by `group`: round its hub (`hub`, the act's) by the course's
  *  `turn`, to the real graph's scale (`seatScale`: the real picture's
  *  scale now), and with the hub onto its seat (`hubSeat`, where the real
- *  picture has it now). The shaders do the same (shaders.ts `handed`). */
-export function carried(p: Point, fit: Fit, hub: Point | null, hubSeat: Point | null, group: number, turn = NO_TURN, seatScale = 1): Point {
+ *  picture has it now); a point that will slide onto a seat of its own
+ *  kept `clear` px from its hub as the course draws in round it (from
+ *  the carry's first quarter; 0: none).
+ *  The shaders do the same (shaders.ts `handed`). */
+export function carried(p: Point, fit: Fit, hub: Point | null, hubSeat: Point | null, group: number, turn = NO_TURN, seatScale = 1, clear = 0): Point {
   const x = p.x * fit.scale + fit.x;
   const y = p.y * fit.scale + fit.y;
   if (!hub || !hubSeat) return { x, y };
@@ -136,10 +140,11 @@ export function carried(p: Point, fit: Fit, hub: Point | null, hubSeat: Point | 
   const a = turn.angle * group;
   const k = lerp(1, (turn.scale * seatScale) / fit.scale, group);
   const dx = (x - hx) * k, dy = (y - hy) * k;
-  return { x: lerp(hx, hubSeat.x, group) + dx * Math.cos(a) - dy * Math.sin(a), y: lerp(hy, hubSeat.y, group) + dx * Math.sin(a) + dy * Math.cos(a) };
+  const out = clear > 0 ? lerp(1, Math.max(1, clear / Math.max(Math.hypot(dx, dy), 1)), ease(Math.min(1, group * 4))) : 1;
+  const rx = (dx * Math.cos(a) - dy * Math.sin(a)) * out, ry = (dx * Math.sin(a) + dy * Math.cos(a)) * out;
+  return { x: lerp(hx, hubSeat.x, group) + rx, y: lerp(hy, hubSeat.y, group) + ry };
 }
 
-const ease = (t: number) => t * t * (3 - 2 * t);
 
 /** How much of the slide onto the seats each point waits, by its seed
  *  (0..1): the points land one after another, not all at once, so two

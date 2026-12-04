@@ -66,7 +66,10 @@ export function pageSide({ labels, palette, namesAt, toScreen, now }: PageSideOp
       const hubAt = hub ? placed.get(HUB_AT[course])?.p ?? null : null;
       const hubSeat = hub?.id ? seats?.nodes.get(hub.id) : undefined;
       const seat = hubSeat ? mapPoint(hubSeat, hand.seatMap) : null;
-      v.carried = carried(v.p, hand.fit, hubAt, seat, hand.group, turns[course], hand.seatMap.scale);
+      // A point with a seat of its own kept clear of its hub (the shaders').
+      const own = !STARS[i].hub && STARS[i].id && seats?.nodes.has(STARS[i].id as string);
+      const clear = own && hubSeat ? Math.max(hubSeat.r, reach) + HUB_CLEAR : 0;
+      v.carried = carried(v.p, hand.fit, hubAt, seat, hand.group, turns[course], hand.seatMap.scale, clear);
     }
     for (const [i, v] of placed) {
       const star = STARS[i], hub = HUBS[star.course];

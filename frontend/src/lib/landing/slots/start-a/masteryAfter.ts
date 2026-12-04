@@ -2,13 +2,13 @@
  * How the app moves a concept's mastery, ported so the sample term's history
  * (./history) is computed rather than typed in.
  *
- * A submitted quiz: backend/services/quiz/config.py:102-110 `mastery_after`,
+ * A submitted quiz: backend/services/quiz/config.py:106 `mastery_after`,
  *
  *     after = clamp01(before + correct * 0.03 - wrong * 0.02)
  *
- * (MASTERY_DELTA_PER_CORRECT / _PER_WRONG at :98-99), called by the submit
+ * (MASTERY_DELTA_PER_CORRECT / _PER_WRONG at :102-103), called by the submit
  * route at backend/services/quiz/submission.py:352. A quiz has 1 to 10
- * questions and the app offers 3, 5 or 10 (config.py:48-66).
+ * questions and the app offers 3, 5 or 10 (config.py:48, :61, :65).
  *
  * A tutor turn: backend/agents/tools/graph.py:345 `update_mastery_tool`
  * moves an existing concept by a delta the tutor picks, held inside

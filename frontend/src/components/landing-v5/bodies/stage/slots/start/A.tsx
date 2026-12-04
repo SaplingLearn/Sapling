@@ -11,15 +11,17 @@
  *   Week 1   Syllabi in         the calendar's Semester view, eight weeks of
  *                               dates from three syllabi, Exam 2's week
  *                               already marked the busiest
- *   Week 3   The map fills in   the knowledge graph after three weeks
+ *   Week 3   The map fills in   the knowledge graph, week 1 to week 3
  *   Week 5   Weekly quizzes     the Study hub: readiness for Exam 2, the
  *                               quizzes that moved it
  *   Week 6   Exam 2’s guide     the guides home, the stage's guide first
  *   Week 15  Finals             the flashcard decks, the final in 3 days
  *
- * The stops before the stage's week show only mastery earned by a submitted
- * quiz (lib/landing/slots/start-a/history, which ends exactly where the
- * stage's map starts); the guide follows the visitor's own quiz. None of
+ * The stops before the stage's week show only mastery the app's own rules
+ * would give: every quiz moves a concept by backend mastery_after, a few
+ * tutor turns inside the tutor's band (lib/landing/slots/start-a/history,
+ * computed, ending exactly where the stage's map starts); the guide follows
+ * the visitor's own quiz. None of
  * these crops appears elsewhere on the page: the 'more' slot shows the
  * calendar's month, a flipped card and the guide's reader; the loop the
  * whole graph, the tutor and the quiz.

@@ -152,7 +152,7 @@ export const SPEC_GROUPS: readonly SpecGroup[] = [
         // user_settings.share_class_context, on unless set false, :109-120).
         term: 'Classmates',
         figure: 'Course material only',
-        note: 'Your notes and finished work stay private. Class intel off shares nothing new.',
+        note: 'Your notes and finished work stay private. Class\u00a0intel off shares nothing new.',
       },
       {
         // backend/services/encryption.py:189-238 ENCRYPTED_COLUMNS: tutor
