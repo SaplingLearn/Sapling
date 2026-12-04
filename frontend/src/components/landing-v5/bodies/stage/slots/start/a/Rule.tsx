@@ -30,11 +30,12 @@
  * a key held or pressed again is never kept waiting. Tab then reaches the
  * panel.
  */
-import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { useRef, useState, type KeyboardEvent, type RefObject } from 'react';
 import { SENTENCE, useStage } from '../../../../../kit';
 import { STOPS } from '@/lib/landing/slots/start-a/stops';
 import { cn } from '@/lib/cn';
 import { STOP_NAME, STOP_WEEK, markDelay, stopAt } from './parts';
+import { Mark } from './Mark';
 import { StopFrame } from './StopFrame';
 
 export interface RuleProps {
@@ -55,33 +56,13 @@ const KEYS: Record<string, (i: number, n: number) => number> = {
   End: (_, n) => n - 1,
 };
 
-/** A stop's mark: the ring always there; the fill (passed or shown) and the
- *  shown stop's halo fade and scale in, as the line reaches the mark. */
-function Mark({ filled, current, end, delay }: { filled: boolean; current: boolean; end: boolean; delay: number }) {
-  const move = '[transition:opacity_var(--dur)_var(--ease-out),transform_var(--dur)_var(--ease-out)] motion-reduce:transition-none';
-  return (
-    <span aria-hidden className={cn('absolute top-0 h-4 w-4', end ? '-right-2' : '-left-2')}>
-      <span
-        className={cn('absolute -inset-1 rounded-full bg-moss-200', move, current ? 'scale-100 opacity-100' : 'scale-50 opacity-0')}
-        style={{ transitionDelay: `${delay}ms` }}
-      />
-      <span className="absolute inset-0 rounded-full border-2 border-moss-300 bg-bg group-hover:border-moss-700" />
-      <span
-        className={cn('absolute inset-0 rounded-full bg-moss-900', move, filled ? 'scale-100 opacity-100' : 'scale-50 opacity-0')}
-        style={{ transitionDelay: `${delay}ms` }}
-      />
-    </span>
-  );
-}
-
 /** The rule's faint track: drawn once, the first time it is half in view. */
-function useDrawn(ref: React.RefObject<HTMLElement | null>): boolean {
+function useDrawn(ref: RefObject<HTMLElement | null>): boolean {
   const { stage } = useStage(ref);
   const [drawn, setDrawn] = useState(false);
   const now = stage === 'visible' || stage === 'static';
-  useEffect(() => {
-    if (now) setDrawn(true);
-  }, [now]);
+  // Latched: once drawn, it stays drawn when the rule scrolls away.
+  if (now && !drawn) setDrawn(true);
   return drawn || now;
 }
 
@@ -157,7 +138,7 @@ export function Rule({ active, from, keyed, onPick, baseId, className }: RulePro
             >
               <span className={STOP_WEEK}>{s.week}</span>
               <span aria-hidden className="relative block h-4 w-full">
-                <Mark filled={i <= active} current={on} end={end} delay={markDelay(i, from, active)} />
+                <Mark filled={i <= active} current={on} delay={markDelay(i, from, active)} className={cn('top-0', end ? '-right-2' : '-left-2')} />
               </span>
               <span
                 className={cn(

@@ -13,9 +13,9 @@
  *   - drag, on a mouse only: the rail follows the hand, then settles on the
  *     tile nearest where the throw would end, and a drag past a short way
  *     always goes on in its direction (railMath `settleIndex`);
- *   - progress: a thumb on a hairline says how much there is and where the
- *     rail stands, written to the node (no re-render per scroll frame; the
- *     rail's widths are read on resize, not per frame);
+ *   - progress: a short thumb on a hairline says where the rail stands,
+ *     written to the node (no re-render per scroll frame; the rail's
+ *     widths are read on resize, not per frame);
  *     `ends` says whether either paddle has anywhere to go.
  *
  * Under reduced motion every programmatic scroll is instant and a throw
@@ -59,20 +59,19 @@ export function useRail() {
   const behavior: ScrollBehavior = reduced ? 'auto' : 'smooth';
 
   /** The rail's widths, read on mount and resize only. */
-  const size = useRef({ max: 0, shown: 1 });
+  const size = useRef({ max: 0 });
   /** The pending settle's fallback timer, cleared on unmount. */
   const settleTimer = useRef(0);
 
   const sync = useCallback(() => {
     const rail = railRef.current;
     if (!rail) return;
-    const { max, shown } = size.current;
-    const at = max > 0 ? rail.scrollLeft / max : 0;
+    const { max } = size.current;
+    const at = max > 0 ? Math.min(1, rail.scrollLeft / max) : 0;
+    // A short thumb of fixed width travels the track (a long one read as a
+    // progress bar): at the start, flush left; at the end, flush right.
     const thumb = thumbRef.current;
-    if (thumb) {
-      thumb.style.width = `${shown * 100}%`;
-      thumb.style.transform = `translateX(${at * (1 / shown - 1) * 100}%)`;
-    }
+    if (thumb) thumb.style.left = `calc(${at} * (100% - 4rem))`;
     const start = rail.scrollLeft <= 2;
     const end = rail.scrollLeft >= max - 2;
     setEnds((e) => (e.start === start && e.end === end ? e : { start, end }));
@@ -83,10 +82,7 @@ export function useRail() {
     if (!rail) return;
     let frame = 0;
     const measure = () => {
-      size.current = {
-        max: rail.scrollWidth - rail.clientWidth,
-        shown: rail.scrollWidth > 0 ? rail.clientWidth / rail.scrollWidth : 1,
-      };
+      size.current = { max: rail.scrollWidth - rail.clientWidth };
     };
     const onScroll = () => {
       cancelAnimationFrame(frame);

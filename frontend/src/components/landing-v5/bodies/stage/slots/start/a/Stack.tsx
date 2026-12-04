@@ -23,7 +23,8 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import { SENTENCE } from '../../../../../kit';
 import { STOPS } from '@/lib/landing/slots/start-a/stops';
 import { cn } from '@/lib/cn';
-import { STOP_NAME, STOP_WEEK, markClass } from './parts';
+import { Mark } from './Mark';
+import { STOP_NAME, STOP_WEEK } from './parts';
 import { StopFrameCompact } from './StopFrame';
 
 export interface StackProps {
@@ -62,13 +63,14 @@ export function Stack({ active, onPick, baseId, className }: StackProps) {
           <li key={s.key} className="relative pl-9">
             {/* The rule's piece from this stop's mark down to the next one. */}
             {i < last && (
-              <span
-                aria-hidden
-                className={cn(
-                  'absolute -bottom-5 left-[calc(0.5rem_-_1px)] top-5 w-0.5 [transition:background-color_var(--dur)_var(--ease-out)] motion-reduce:transition-none',
-                  i < active && !closed ? 'bg-brand-forest' : 'bg-moss-200',
-                )}
-              />
+              <span aria-hidden className="absolute -bottom-5 left-[calc(0.5rem_-_1px)] top-5 w-0.5 bg-moss-200">
+                <span
+                  className={cn(
+                    'block h-full origin-top bg-brand-forest [transition:transform_var(--dur)_var(--ease-out)] motion-reduce:transition-none',
+                    i < active && !closed ? 'scale-y-100' : 'scale-y-0',
+                  )}
+                />
+              </span>
             )}
             <h3 className="m-0">
               <button
@@ -90,13 +92,7 @@ export function Stack({ active, onPick, baseId, className }: StackProps) {
                   'focus-visible:after:outline-2 focus-visible:after:outline-brand-forest focus-visible:after:[outline-style:solid]',
                 )}
               >
-                <span
-                  aria-hidden
-                  className={cn(
-                    'absolute -left-9 top-3 h-4 w-4 rounded-full border-2 [transition:background-color_var(--dur-fast)_var(--ease-out),border-color_var(--dur-fast)_var(--ease-out)] motion-reduce:transition-none',
-                    markClass(i, closed ? -1 : active),
-                  )}
-                />
+                <Mark filled={!closed && i <= active} current={open} className="-left-9 top-3" />
                 <span className={cn(STOP_WEEK, 'w-[4.5rem] shrink-0')}>{s.week}</span>
                 <span className={cn(STOP_NAME, open ? 'text-moss-900' : 'text-moss-700 group-hover:text-moss-900')}>{s.name}</span>
               </button>

@@ -28,11 +28,11 @@ const SIZE: Record<TileSpec['size'], string> = {
   narrow: cn(PHONE, 'sm:w-[336px]'),
 };
 
-/** How the ground holds its piece (see TileSpec `layout`). */
+/** How the plate holds its piece (see TileSpec `layout`). */
 const GROUND: Record<TileSpec['layout'], string | false> = {
   bleed: false,
+  crop: false,
   centre: 'flex items-center justify-center',
-  'centre-sm': 'sm:flex sm:items-center sm:justify-center',
 };
 
 const CAPTION =
@@ -41,11 +41,12 @@ const CAPTION =
 export function Tile({ tile, mount, children }: { tile: TileSpec; mount: boolean; children: ReactNode }) {
   const captionId = useId();
   return (
-    <li data-tile={tile.key} className={cn('shrink-0 snap-start list-none', SIZE[tile.size])}>
+    <li data-tile={tile.key} className={cn('shrink-0 snap-start list-none self-start', SIZE[tile.size])}>
       <figure aria-labelledby={captionId} className="m-0">
         <div
           className={cn(
-            'relative h-[420px] overflow-hidden rounded-xl bg-moss-75 sm:h-[468px]',
+            'relative overflow-hidden rounded-xl',
+            tile.ground,
             GROUND[tile.layout],
           )}
         >

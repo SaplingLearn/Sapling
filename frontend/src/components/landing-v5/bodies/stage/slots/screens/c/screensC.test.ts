@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { buildTodayPlan } from '@/components/dashboard/TodayColumn';
 import { goalStats } from '@/components/study/dailyGoalModel';
@@ -9,7 +11,7 @@ import { EXAM_2_CONCEPTS } from '@/lib/landing/slots/screens-c/study';
 import { todayProps } from '@/lib/landing/slots/screens-c/today';
 import { THREAD_START_MASTERY } from '@/lib/landing/thread';
 import { CARRY, nearestIndex, railKey, settleIndex, stepIndex } from './railMath';
-import { TILES } from './tiles';
+import { LIBRARY_GRID, TILES } from './tiles';
 
 describe('the rail’s arithmetic', () => {
   const starts = [0, 716, 1108, 1824, 1824];
@@ -60,10 +62,28 @@ describe('the tiles', () => {
     sizes.forEach((s, i) => expect(i === 0 || s !== sizes[i - 1]).toBe(true));
   });
 
-  it('say only what the dashboard’s plan does: no deadline promised inside three days', () => {
+  it('say only what the dashboard’s plan does: no deadline it does not show', () => {
+    // Exam 2 is ~85 hours out on Saturday morning, past the plan's 72-hour
+    // window (TodayColumn DUE_SOON_DAYS), so the caption names no deadline.
     const today = TILES.find((t) => t.key === 'today');
-    expect(today?.line).toMatch(/three days out/);
-    expect(today?.line).not.toMatch(/weakest|nearest deadline/);
+    expect(today?.line).toMatch(/ticked off/);
+    expect(today?.line).not.toMatch(/deadline|weakest|three days/);
+  });
+
+  it('vary the plates’ heights, and crop at least two pieces off their edges', () => {
+    const heights = TILES.map((t) => /sm:h-\[(\d+)px\]/.exec(t.ground)?.[1]);
+    expect(new Set(heights).size).toBe(TILES.length);
+    expect(TILES.filter((t) => t.layout !== 'centre').length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('draw the Library’s cards no narrower than the app does', () => {
+    // components/library/LibraryBody's grid: minmax(<app>px, 1fr), gap-6.
+    const body = readFileSync(resolve(__dirname, '../../../../../../library/LibraryBody.tsx'), 'utf8');
+    const app = Number(/minmax\((\d+)px/.exec(body)?.[1]);
+    const ours = Number(/repeat\(3,_(\d+)px\)/.exec(LIBRARY_GRID)?.[1]);
+    expect(app).toBeGreaterThan(0);
+    expect(ours).toBeGreaterThanOrEqual(app);
+    expect(LIBRARY_GRID).toContain('gap-6');
   });
 
   it('lead each caption with one short sentence, in sentence case', () => {

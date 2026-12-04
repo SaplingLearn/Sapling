@@ -74,6 +74,25 @@ describe('the semester timeline', () => {
     expect(said).toContain('readiness for it at 42 percent');
   });
 
+  it('moves on with “Next”, the focus staying on it, and hands the focus to finals at the end', async () => {
+    render(<Variant onBeta={() => {}} />);
+    const tabs = within(wide()).getAllByRole('tab');
+    const next = () => within(screen.getByRole('tabpanel')).queryByRole('button', { name: /^Next: / });
+    expect(next()!.textContent).toBe(`Next: ${STOPS[1].name} →`);
+    for (let i = 1; i < STOPS.length; i++) {
+      const button = next()!;
+      button.focus();
+      await act(async () => {
+        fireEvent.click(button);
+      });
+      expect(tabs[i].getAttribute('aria-selected')).toBe('true');
+      if (i < STOPS.length - 1) expect(document.activeElement).toBe(next());
+    }
+    expect(next()).toBeNull();
+    expect(document.activeElement).toBe(tabs[STOPS.length - 1]);
+    expect(screen.getByRole('tabpanel').tabIndex).toBe(0);
+  });
+
   it('narrow: the stops are disclosures, one open at a time, the open one closing on a second press', () => {
     render(<Variant onBeta={() => {}} />);
     const buttons = within(narrow()).getAllByRole('button');

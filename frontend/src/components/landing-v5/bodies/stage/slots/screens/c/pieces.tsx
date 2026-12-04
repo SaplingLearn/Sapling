@@ -19,6 +19,7 @@ import { LIBRARY_VIEWS } from '@/lib/landing/slots/screens-c/library';
 import { examRoadmap } from '@/lib/landing/slots/screens-c/roadmap';
 import { todayProps } from '@/lib/landing/slots/screens-c/today';
 import { useThreadMastery } from '@/lib/landing/thread';
+import { LIBRARY_GRID } from './tiles';
 
 const still = () => {};
 const never = async () => false;
@@ -59,10 +60,10 @@ export function TodayPiece() {
   );
 }
 
-/** Library: the course's files as the panel view's cards. */
+/** Library: the course's files as the panel view's cards, at its width. */
 export function LibraryPiece() {
   return (
-    <div className="grid grid-cols-[repeat(3,_236px)] gap-4">
+    <div className={LIBRARY_GRID}>
       {LIBRARY_VIEWS.map(({ doc, view }) => (
         <DocCard
           key={doc.id}

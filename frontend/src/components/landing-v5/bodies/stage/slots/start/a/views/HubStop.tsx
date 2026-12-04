@@ -34,8 +34,9 @@ export function HubStop({ compact }: { compact: boolean }) {
     <div
       className={cn(
         'flex h-full flex-col font-sans text-md leading-[1.45] text-text',
-        '[&_[aria-label="Add exam or deadline"]]:hidden',
-        compact ? 'gap-2 p-4 sm:p-6' : 'gap-4 px-[clamp(24px,_3vw,_48px)] pt-7',
+        // The exams' "+" (add an exam): a picture adds nothing.
+        '[&_button[aria-label^="Add"]]:hidden',
+        compact ? 'gap-2 p-4 sm:p-6' : 'gap-4 px-[clamp(24px,_3vw,_48px)] pt-6',
       )}
     >
       <ExamTabs
@@ -55,9 +56,8 @@ export function HubStop({ compact }: { compact: boolean }) {
       />
       <div className={cn('grid items-start', compact ? 'gap-6 pt-2' : 'grid-cols-[minmax(0,_1fr)_minmax(0,_1.1fr)] gap-x-14 pt-4')}>
         {/* Its own box: the band stretches to its parent and centres itself
-            there, so in the hub it sits level with the block beside it; here
-            it starts level with Recent Activity's label. */}
-        <div className={cn('flex flex-col gap-5', !compact && 'pt-6')}>
+            there; here it starts level with Recent Activity, Up Next under it. */}
+        <div className="flex flex-col gap-4">
           <ReadinessBand
             label={HUB.band.label}
             note={HUB.band.note}

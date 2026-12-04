@@ -7,8 +7,9 @@
  * the right edge of the window, the next tile always peeking. The scroller
  * is a named region and the section's one tab stop in the row (the arrows,
  * Home and End walk it; see useRail). It has no scrollbar: the foot says
- * where the row stands (a hairline with a thumb) and carries two paddles at
- * the measure's right edge.
+ * where the row stands (a hairline with a short thumb that travels it) and
+ * carries two paddles at the measure's right edge. Both keep clear of the
+ * page's fixed header when focus scrolls them in (scroll-margin).
  *
  * Snapping is mandatory on a touch screen (a swipe lands on a tile) and off
  * on a fine pointer: a trackpad's swipe or a wheel ends where the hand let
@@ -43,7 +44,7 @@ const INSET =
   'pl-[max(calc((100%_-_1240px)/2_+_max(4.2vw,_22px)),_max(4.2vw,_22px))] pr-[max(calc((100%_-_1240px)/2_+_max(4.2vw,_22px)),_max(4.2vw,_22px))] scroll-pl-[max(calc((100%_-_1240px)/2_+_max(4.2vw,_22px)),_max(4.2vw,_22px))]';
 
 const ROW = cn(
-  'relative overflow-x-auto overscroll-x-contain py-3',
+  'relative scroll-mt-24 overflow-x-auto overscroll-x-contain py-3',
   INSET,
   'outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand-forest focus-visible:[outline-style:solid]',
   'snap-x snap-mandatory [@media(pointer:fine)]:snap-none',
@@ -75,7 +76,7 @@ function Paddle({ dir, off, onGo, controls }: { dir: 1 | -1; off: boolean; onGo:
 }
 
 /** The region's name. */
-const LABEL = 'More of the app';
+const LABEL = 'App screens: roadmap, today, library, daily goal';
 
 export function Rail({ id }: { id: string }) {
   const { railRef, thumbRef, ends, go, handlers } = useRail();
@@ -106,9 +107,9 @@ export function Rail({ id }: { id: string }) {
           })}
         </ul>
       </div>
-      <div className={cn(WRAP, 'mt-6 flex items-center gap-6 sm:mt-8')}>
+      <div className={cn(WRAP, 'mt-6 flex scroll-mt-24 items-center gap-6 sm:mt-8')}>
         <span aria-hidden className="relative h-0.5 flex-1 overflow-hidden rounded-full bg-moss-100">
-          <span ref={thumbRef} className="absolute inset-y-0 left-0 w-1/3 rounded-full bg-moss-700" />
+          <span ref={thumbRef} className="absolute inset-y-0 left-0 w-16 rounded-full bg-moss-700" />
         </span>
         <div className="flex gap-2">
           <Paddle dir={-1} off={ends.start} onGo={() => go(-1)} controls={rowId} />
