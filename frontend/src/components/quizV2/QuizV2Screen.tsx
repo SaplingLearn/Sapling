@@ -19,7 +19,10 @@ import { useRouter, useSearchParams } from "next/navigation";
 
 import { useUser } from "@/context/UserContext";
 import {
+  abandonQuizV2Session,
   answerQuizV2Item,
+  completeQuizV2Session,
+  fetchQuizV2RetrySet,
   fetchQuizV2Config,
   fetchQuizV2Session,
   fetchQuizV2Setup,
@@ -27,18 +30,27 @@ import {
   newClientRequestId,
   reportQuizV2Item,
   selfAssessQuizV2Item,
+  sendQuizV2Stopwatch,
   skipQuizV2Item,
   startQuizV2Session,
 } from "@/lib/quizV2/api";
 import { fetchQuizV2Hint } from "@/lib/quizV2/api";
 import { frameEvent, initialState, reduce } from "@/lib/quizV2/machine";
 import type { QuizV2Event, QuizV2State } from "@/lib/quizV2/machine";
-import type { QuizV2Config, QuizV2Item, QuizV2Wager } from "@/lib/quizV2/types";
+import type {
+  QuizV2Config,
+  QuizV2Item,
+  QuizV2Summary as QuizV2SummaryPayload,
+  QuizV2Wager,
+} from "@/lib/quizV2/types";
 
 import { QuizV2Builder } from "./builder/QuizV2Builder";
 import { QuizV2Loading } from "./QuizV2Loading";
 import { QuizV2Preview } from "./QuizV2Preview";
+import { QuizV2RetryIntro } from "./QuizV2RetryIntro";
 import { readEntry } from "@/lib/quizV2/entry";
+import { useQuizV2Stopwatch } from "@/lib/quizV2/useStopwatch";
+import type { StopwatchControls } from "@/lib/quizV2/useStopwatch";
 import { QuizV2Root, screenOf } from "./QuizV2Root";
 import { QuizV2Session } from "./QuizV2Session";
 import { QuizV2Setup } from "./QuizV2Setup";
@@ -77,6 +89,7 @@ function SessionPane({
   onCheck,
   onHint,
   onLeave,
+  watch,
   typeName,
 }: {
   userId: string | null;
@@ -86,6 +99,7 @@ function SessionPane({
   onCheck: () => void;
   onHint: () => void;
   onLeave: () => void;
+  watch: StopwatchControls;
   typeName?: string;
 }) {
   return (
@@ -112,6 +126,7 @@ function SessionPane({
       }}
       onNext={() => dispatch({ type: "item/next" })}
       onLeave={onLeave}
+      watch={watch}
       typeName={typeName}
     />
   );
@@ -195,6 +210,133 @@ function PickPane({
       backLabel={backLabel}
       onBack={onBack}
       onBrowse={() => setBrowsing(true)}
+    />
+  );
+}
+
+/**
+ * What the shell needs to know: the session's status, and whether this
+ * failure is one a student can do anything about.
+ *
+ * A retry is offered only when the SERVER said the failure was retryable —
+ * it refunded the rate-limit slot and knows; a button that re-ran a
+ * generation which cannot succeed would spend a student's time proving it.
+ */
+function shellProps(
+  state: QuizV2State,
+  onRetry: () => void,
+  onSetup: () => void,
+) {
+  return {
+    status: state.phase,
+    errorCode: state.error?.code ?? null,
+    onRetry: state.error?.retryable ? onRetry : undefined,
+    onSetup,
+  };
+}
+
+/**
+ * Run something once per session, the first time the machine reaches a
+ * phase.
+ *
+ * Two effects here need exactly this — finalise at the summary, ask for the
+ * retry set at the intro — and both are requests that must not repeat. The
+ * server is idempotent about each, but a screen that re-posts on every
+ * render would be asking it to prove that on every render.
+ */
+function useOncePerSession(
+  state: QuizV2State,
+  want: QuizV2State["phase"],
+  ready: boolean,
+  run: (sessionId: string) => void,
+): void {
+  const sessionId = state.sessionId;
+  const done = React.useRef<string | null>(null);
+  React.useEffect(() => {
+    if (!ready || state.phase !== want || !sessionId || done.current === sessionId) return;
+    done.current = sessionId;
+    run(sessionId);
+    // `run` is re-created each render by design — it closes over the
+    // latest state — and the ref, not the dependency list, is what keeps
+    // this to one call.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sessionId, ready, state.phase, want]);
+}
+
+/**
+ * The confirm screen, given what the screen already holds.
+ *
+ * It reads three things off `config` — the type names, the length's name —
+ * and a component that took them as six props would just be the same
+ * lookups one level up.
+ */
+function PreviewPane({
+  state,
+  config,
+  choice,
+  setChoice,
+  onStart,
+  backLabel,
+  onBack,
+}: {
+  state: QuizV2State;
+  config: QuizV2Config | null;
+  choice: SetupChoice;
+  setChoice: React.Dispatch<React.SetStateAction<SetupChoice>>;
+  onStart: () => void;
+  backLabel?: string;
+  onBack?: () => void;
+}) {
+  if (!state.session) return null;
+  return (
+    <QuizV2Preview
+      session={state.session}
+      items={state.items}
+      concepts={state.concepts}
+      types={config?.types}
+      lengthName={config?.lengths.find((l) => l.key === choice.length)?.name}
+      stopwatchOn={choice.stopwatchOn}
+      onStopwatchChange={(on) => setChoice((c) => ({ ...c, stopwatchOn: on }))}
+      onStart={onStart}
+      backLabel={backLabel}
+      onBack={onBack}
+    />
+  );
+}
+
+/**
+ * §9.3's intro, with the round it offers.
+ *
+ * Its own component for the same reason `SessionPane` is: the mapping from
+ * the server's item IDS back to the loaded items is the one piece of logic
+ * here, and it belongs next to the screen that needs it rather than inside
+ * an already-long render.
+ */
+function RetryPane({
+  state,
+  dispatch,
+  onReviewQueue,
+}: {
+  state: QuizV2State;
+  dispatch: React.Dispatch<QuizV2Event>;
+  onReviewQueue: () => void;
+}) {
+  const offered = state.retry;
+  return (
+    <QuizV2RetryIntro
+      count={offered?.items.length ?? 0}
+      savedToReview={offered?.savedToReview ?? 0}
+      starting={offered === null}
+      onStart={() => {
+        // The spares are already in the session, so the round is a
+        // re-order of what is loaded rather than another generation.
+        const items = (offered?.items ?? [])
+          .map((id) => state.items.find((i) => i.id === id))
+          .filter((i): i is QuizV2Item => i !== undefined);
+        dispatch({ type: "retry/start", items });
+      }}
+      onSkip={() => dispatch({ type: "retry/skipped" })}
+      onReviewQueue={onReviewQueue}
     />
   );
 }
@@ -303,6 +445,56 @@ export function QuizV2Screen() {
     void start();
   }, [entry.start, entry.sessionId, config, start]);
 
+  /**
+   * §9.3: ask what the retry round would be, once the main one is over.
+   *
+   * Asked rather than assumed, because the SERVER decides it: which five of
+   * the misses are worth re-asking, whether an isomorph exists for each,
+   * and how many concepts go to the review queue instead. A client that
+   * guessed would promise a round the backend will not serve.
+   */
+  useOncePerSession(state, "retry-intro", Boolean(userId), (id) => {
+    void (async () => {
+      try {
+        const set = await fetchQuizV2RetrySet(userId!, id);
+        dispatch({
+          type: "retry/offered",
+          items: set.items,
+          savedToReview: set.saved_to_quick_review,
+        });
+      } catch {
+        // Nothing to offer is a real answer, and the intro says so. A
+        // student is not held on a screen because one request failed.
+        dispatch({ type: "retry/offered", items: [], savedToReview: 0 });
+      }
+    })();
+  });
+
+  /**
+   * §7: finalise the session once the student reaches the end.
+   *
+   * The evidence and the XP were already written one answer at a time — a
+   * quiz abandoned at question eleven still taught the learning system
+   * eleven things. What `complete` adds is the things that only exist for a
+   * FINISHED session: the streak, the completion achievements, and the
+   * session's own final score.
+   *
+   * Claimed once. The server is idempotent about it (§7's claim-once), but
+   * a screen that re-posts on every render would be asking it to prove that
+   * on every render.
+   */
+  const [score, setScore] = React.useState<QuizV2SummaryPayload["score"] | null>(null);
+  useOncePerSession(state, "summary", Boolean(userId), (id) => {
+    void (async () => {
+      try {
+        setScore((await completeQuizV2Session(userId!, id)).score);
+      } catch {
+        // The summary is already drawn from answers the student watched
+        // being graded. A failed finalise costs a streak, not the screen.
+      }
+    })();
+  });
+
   // §9.6: the hub's resume card links with `?session=`. Walking back into
   // a session is a read, never a POST — the clock is already running and
   // starting it again would reset `started_at` on a quiz the student is
@@ -365,6 +557,26 @@ export function QuizV2Screen() {
     dispatch({ type: "hint/received", hint: received });
   }, [userId, item, state.hints.length]);
 
+  // §9.5: the clock. Owned here rather than in the session screen because
+  // the heartbeat needs the session id, and because a clock that unmounted
+  // with the question would restart on every one.
+  const watch = useQuizV2Stopwatch({
+    on: state.session?.stopwatch_on !== false,
+    running: state.phase === "answering" || state.phase === "feedback",
+    itemId: item?.id ?? null,
+    bankedMs: state.session?.elapsed_ms ?? 0,
+    onTick: (elapsedMs, itemMs) =>
+      dispatch({ type: "stopwatch/tick", elapsedMs, itemMs }),
+    onBeat: (beat) => {
+      if (!userId || !state.sessionId) return;
+      void sendQuizV2Stopwatch(userId, state.sessionId, {
+        elapsed_ms: beat.elapsedMs,
+        per_item: beat.perItem,
+        paused: beat.paused,
+      }).catch(() => undefined);
+    },
+  });
+
   // The MACHINE's phase, which the session load sets from the server's
   // status. Not a local flag: a student who reloads mid-generation must
   // land where the session actually is.
@@ -373,7 +585,22 @@ export function QuizV2Screen() {
   // was four chances for them to disagree about where it goes.
   const backLabel = back?.label;
   const onBack = back ? () => router.push(back.href) : undefined;
-  const leaveTo = () => router.push(back?.href ?? "/study");
+  /**
+   * §9.6: Leave keeps the session.
+   *
+   * The POST is what makes the dialog's promise true — an `abandoned`
+   * session is resumable for seven days and is what the Study hub's card
+   * finds. Navigation does not wait for it: a student who pressed Leave has
+   * left, and holding the screen on a request they cannot see would be the
+   * app arguing with them. A failed POST costs the resume card, not the
+   * work: the answers were committed one at a time as they were given.
+   */
+  const leaveTo = () => {
+    if (userId && state.sessionId) {
+      void abandonQuizV2Session(userId, state.sessionId).catch(() => undefined);
+    }
+    router.push(back?.href ?? "/study");
+  };
   const reconfigure = () => router.refresh();
   // Browsing is the default only when nothing was asked for. `browsing`
   // starts null so a link's concepts, which arrive one render later, still
@@ -385,12 +612,7 @@ export function QuizV2Screen() {
   }
 
   return (
-    <QuizV2Root
-      status={state.phase}
-      errorCode={state.error?.code ?? null}
-      onRetry={state.error?.retryable ? start : undefined}
-      onSetup={reconfigure}
-    >
+    <QuizV2Root {...shellProps(state, start, reconfigure)}>
       {screen === "setup" && config && (
         <PickPane
           config={config}
@@ -408,18 +630,19 @@ export function QuizV2Screen() {
       )}
 
       {screen === "preview" && state.session && (
-        <QuizV2Preview
-          session={state.session}
-          items={state.items}
-          concepts={state.concepts}
-          types={config?.types}
-          lengthName={config?.lengths.find((l) => l.key === choice.length)?.name}
-          stopwatchOn={choice.stopwatchOn}
-          onStopwatchChange={(on) => setChoice((c) => ({ ...c, stopwatchOn: on }))}
+        <PreviewPane
+          state={state}
+          config={config}
+          choice={choice}
+          setChoice={setChoice}
           onStart={begin}
           backLabel={backLabel}
           onBack={onBack}
         />
+      )}
+
+      {screen === "retry-intro" && (
+        <RetryPane state={state} dispatch={dispatch} onReviewQueue={() => router.push("/study")} />
       )}
 
       {screen === "loading" && (
@@ -440,6 +663,7 @@ export function QuizV2Screen() {
           onCheck={check}
           onHint={hint}
           onLeave={() => setLeaving(true)}
+          watch={watch}
           typeName={typeNameOf(config, item.type)}
         />
       )}
@@ -449,6 +673,7 @@ export function QuizV2Screen() {
           session={state.session}
           items={state.items}
           mastery={state.mastery}
+          score={score}
           onHub={() => router.push("/study")}
         />
       )}

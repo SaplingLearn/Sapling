@@ -237,9 +237,18 @@ it("shows the summary when the session is done", () => {
 });
 
 it("treats every answering phase as the session", () => {
-  for (const phase of ["answering", "feedback", "retry-intro"]) {
+  for (const phase of ["answering", "feedback"]) {
     expect(screenOf({ error: null, phase, sessionId: "qs_1" }, false)).toBe("session");
   }
+});
+
+it("stops between the rounds rather than running them together", () => {
+  // §9.3: the main round's end is not the quiz's end. The intro says what
+  // the retry round IS — isomorphs, not the questions they just missed —
+  // before the first one is on screen.
+  expect(screenOf({ error: null, phase: "retry-intro", sessionId: "qs_1" }, false)).toBe(
+    "retry-intro",
+  );
 });
 
 it("holds a built quiz on the preview rather than starting it", () => {

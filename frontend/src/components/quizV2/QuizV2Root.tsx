@@ -25,6 +25,7 @@ export type QuizV2Screen =
   | "setup"
   | "loading"
   | "preview"
+  | "retry-intro"
   | "session"
   | "summary"
   | "error";
@@ -73,6 +74,8 @@ export function screenOf(
   // not the session's: nothing has been asked yet, so nothing is measured
   // yet, and a student who backs out here has spent no attempt.
   if (state.phase === "preview") return "preview";
+  // §9.3's intro: the main round is over but the quiz is not.
+  if (state.phase === "retry-intro") return "retry-intro";
   if (state.phase !== "loading") return "session";
   // `loading` with no session is the state before anything was asked for:
   // Setup, not a spinner. With one, or while the request is in flight, it

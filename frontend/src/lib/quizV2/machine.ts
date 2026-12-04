@@ -71,6 +71,10 @@ export interface QuizV2State {
    *  question. The server sends both on every graded answer (§8.2); the
    *  client only remembers them. */
   mastery: QuizV2MasteryChange[];
+  /** §9.3's round, once the main one is over: how many isomorphs the
+   *  server found and how many concepts went to the review queue. Null
+   *  until it has been asked for. */
+  retry: { items: string[]; savedToReview: number } | null;
   /** §6.1's four steps, for the loading screen. */
   step: string | null;
   stepDetail: string | null;
@@ -90,6 +94,7 @@ export const initialState: QuizV2State = {
   items: [],
   concepts: [],
   mastery: [],
+  retry: null,
   index: 0,
   round: "main",
   attempt: 1,
@@ -120,7 +125,9 @@ export type QuizV2Event =
   | { type: "item/next" }
   | { type: "item/skipped" }
   | { type: "attempt/again" }
+  | { type: "retry/offered"; items: string[]; savedToReview: number }
   | { type: "retry/start"; items: QuizV2Item[] }
+  | { type: "retry/skipped" }
   | { type: "session/complete" }
   | { type: "stopwatch/tick"; elapsedMs: number; itemMs?: number };
 
@@ -143,6 +150,30 @@ function phaseFor(status: string): QuizV2Phase {
   if (status === "completed") return "summary";
   if (status === "ready") return "preview";
   return "answering";
+}
+
+/**
+ * Did the main round miss anything?
+ *
+ * Read off the ANSWERS rather than a counter, because a counter is a second
+ * place for the truth to live: an item answered twice, or one whose retry
+ * was graded, would have to remember to leave it alone.
+ */
+function missedAny(state: QuizV2State): boolean {
+  return state.items.some((item) =>
+    (item.responses ?? []).some((r) => r.round === "main" && r.outcome === "wrong"),
+  );
+}
+
+/**
+ * Where the last question leads.
+ *
+ * §9.3: the main round's end is not the quiz's end when something was
+ * missed — the retry intro comes first. Only the MAIN round earns one; a
+ * retry of a retry is not a round.
+ */
+function endOfRound(state: QuizV2State): QuizV2Phase {
+  return state.round === "main" && missedAny(state) ? "retry-intro" : "summary";
 }
 
 /** A session view's concept list, or none. Here rather than inline in the
@@ -287,10 +318,19 @@ export function reduce(state: QuizV2State, event: QuizV2Event): QuizV2State {
     case "item/skipped": {
       const next = state.index + 1;
       if (next >= state.items.length) {
-        return { ...state, phase: "summary", ...freshItem() };
+        return { ...state, phase: endOfRound(state), ...freshItem() };
       }
       return { ...state, phase: "answering", index: next, ...freshItem() };
     }
+
+    case "retry/offered":
+      return {
+        ...state,
+        retry: { items: event.items, savedToReview: event.savedToReview },
+      };
+
+    case "retry/skipped":
+      return { ...state, phase: "summary" };
 
     case "retry/start":
       return {

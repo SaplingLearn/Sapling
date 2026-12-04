@@ -34,6 +34,7 @@ import {
   progress as progressOf,
 } from "@/lib/quizV2/machine";
 import type { QuizV2Event, QuizV2State } from "@/lib/quizV2/machine";
+import type { StopwatchControls } from "@/lib/quizV2/useStopwatch";
 import { pace } from "@/lib/quizV2/stopwatch";
 import type { QuizV2Wager } from "@/lib/quizV2/types";
 
@@ -53,6 +54,9 @@ export interface QuizV2SessionProps {
   onReport: () => void;
   onNext: () => void;
   onLeave?: () => void;
+  /** §9.5's clock, owned by the screen: it outlives any one question, and
+   *  its heartbeat needs the session. */
+  watch?: StopwatchControls;
   /** The catalog's display name for this type ("Multiple choice"). */
   typeName?: string;
 }
@@ -81,13 +85,18 @@ export function QuizV2Session({
   onReport,
   onNext,
   onLeave,
+  watch,
   typeName,
 }: QuizV2SessionProps) {
   const item = currentItem(state);
   const [showHow, setShowHow] = React.useState(false);
   const [selfAssessed, setSelfAssessed] = React.useState(false);
-  const [paused, setPaused] = React.useState(false);
-  const [hiddenClock, setHiddenClock] = React.useState(false);
+  // The clock belongs to the screen (it outlives any one question). With
+  // no controls — a test rendering this alone — the display falls back to
+  // the machine's last tick and the buttons do nothing, which is honest:
+  // there is nothing running for them to stop.
+  const local = { paused: false, hidden: false, elapsedMs: state.elapsedMs };
+  const clock = watch ?? local;
   const questionRef = React.useRef<HTMLDivElement>(null);
 
   const answered = item ? isAnswered(item.type, state.draft, item.payload) : false;
@@ -157,12 +166,12 @@ export function QuizV2Session({
       <header className="flex items-center gap-3">
         <QuizProgress done={done} total={total} />
         <QuizStopwatch
-          elapsedMs={state.elapsedMs}
-          paused={paused}
-          hidden={hiddenClock}
-          pace={pace(state.elapsedMs, item.recommended_ms)}
-          onToggleHidden={() => setHiddenClock((v) => !v)}
-          onTogglePaused={() => setPaused((v) => !v)}
+          elapsedMs={clock.elapsedMs}
+          paused={clock.paused}
+          hidden={clock.hidden}
+          pace={pace(clock.elapsedMs, item.recommended_ms)}
+          onToggleHidden={() => watch?.toggleHidden()}
+          onTogglePaused={() => watch?.togglePaused()}
         />
         <QuizXpChip
           total={state.result?.xp?.total ?? 0}

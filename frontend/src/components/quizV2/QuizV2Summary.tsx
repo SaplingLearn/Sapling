@@ -45,6 +45,11 @@ export interface QuizV2SummaryProps {
    *  answer — when nothing became evidence there is no next step to offer,
    *  and the mastery section says why instead. */
   handoffs?: HandoffCta[];
+  /** `POST /complete`'s own count, when the finalise came back. Shown
+   *  beside the credit percentage because they are different claims: 9/12
+   *  right is not the same number as 78% of the marks, and a student
+   *  comparing them should see both rather than wonder which is wrong. */
+  score?: { correct: number; answered: number; total: number } | null;
   xpEnabled?: boolean;
   onGraph?: () => void;
   onStudyGuide?: () => void;
@@ -67,6 +72,7 @@ export function QuizV2Summary({
   mastery = [],
   learned = [],
   handoffs = [],
+  score = null,
   xpEnabled = false,
   onGraph,
   onStudyGuide,
@@ -84,6 +90,11 @@ export function QuizV2Summary({
           <span className="text-4xl text-text" data-testid="quiz-v2-summary-score">
             {percent(t.score)}
           </span>
+          {score && (
+            <span className="text-md text-text-muted" data-testid="quiz-v2-summary-correct">
+              {score.correct} of {score.total} right
+            </span>
+          )}
           <span className="text-md text-text-muted" data-testid="quiz-v2-summary-marks">
             {/* One decimal, because partial credit is real: "34 of 50" when
                 the truth is 33.5 is a number a student can disprove. */}

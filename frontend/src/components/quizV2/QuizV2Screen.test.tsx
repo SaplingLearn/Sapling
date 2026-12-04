@@ -20,7 +20,7 @@
  * The screens themselves are stubbed to their testids: this is about which
  * one renders and what was called, not about what they look like.
  */
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import React from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
@@ -39,6 +39,8 @@ const api = vi.hoisted(() => ({
   fetchSession: vi.fn(),
   startSession: vi.fn(),
   generate: vi.fn(),
+  abandon: vi.fn(),
+  complete: vi.fn(),
 }));
 
 vi.mock("@/lib/quizV2/api", () => ({
@@ -46,6 +48,8 @@ vi.mock("@/lib/quizV2/api", () => ({
   fetchQuizV2Setup: (...a: unknown[]) => api.fetchSetup(...a),
   fetchQuizV2Session: (...a: unknown[]) => api.fetchSession(...a),
   startQuizV2Session: (...a: unknown[]) => api.startSession(...a),
+  abandonQuizV2Session: (...a: unknown[]) => api.abandon(...a),
+  completeQuizV2Session: (...a: unknown[]) => api.complete(...a),
   generateQuizV2Session: (...a: unknown[]) => api.generate(...a),
   answerQuizV2Item: vi.fn(),
   fetchQuizV2Hint: vi.fn(),
@@ -70,10 +74,21 @@ vi.mock("./QuizV2Preview", () => ({
   QuizV2Preview: () => <div data-testid="quiz-v2-session-preview" />,
 }));
 vi.mock("./QuizV2Session", () => ({
-  QuizV2Session: () => <div data-testid="quiz-v2-session" />,
+  // The stub keeps Leave, because the screen owns what Leave DOES and the
+  // session only owns the button.
+  QuizV2Session: ({ onLeave }: { onLeave?: () => void }) => (
+    <div data-testid="quiz-v2-session">
+      <button type="button" data-testid="quiz-v2-leave" onClick={onLeave}>
+        Leave
+      </button>
+    </div>
+  ),
 }));
 vi.mock("./QuizV2Summary", () => ({
   QuizV2Summary: () => <div data-testid="quiz-v2-summary" />,
+}));
+vi.mock("./QuizV2States", async (orig) => ({
+  ...(await orig<Record<string, unknown>>()),
 }));
 
 import { QuizV2Screen } from "./QuizV2Screen";
@@ -130,6 +145,12 @@ beforeEach(() => {
     concepts: [],
   });
   api.startSession.mockResolvedValue(SESSION);
+  api.abandon.mockResolvedValue({ ...SESSION, status: "abandoned" });
+  api.complete.mockResolvedValue({
+    session: { ...SESSION, status: "completed" },
+    score: { correct: 1, answered: 1, total: 1 },
+    items: [ITEM],
+  });
   api.generate.mockImplementation(() => readyStream());
 });
 
@@ -258,4 +279,72 @@ it("shows an error screen when Setup cannot even be drawn", async () => {
   api.fetchConfig.mockRejectedValue(new Error("down"));
   view("concept=n1");
   expect(await screen.findByTestId("quiz-v2-error")).toBeInTheDocument();
+});
+
+// ── leaving keeps the session, finishing finalises it ───────────────────────
+
+it("abandons the session when the student leaves, then goes", async () => {
+  // §9.6's dialog promises the progress is saved. `POST /abandon` is what
+  // makes that true: an abandoned session is resumable for seven days and
+  // is what the Study hub's card finds.
+  api.fetchSession.mockResolvedValue({
+    session: { ...SESSION, status: "in_progress" },
+    items: [ITEM],
+    resume_position: 0,
+    concepts: [],
+  });
+  view("session=qs_1&from=hub");
+  expect(await screen.findByTestId("quiz-v2-session")).toBeInTheDocument();
+  fireEvent.click(screen.getByTestId("quiz-v2-leave"));
+  fireEvent.click(await screen.findByTestId("quiz-v2-leave-confirm"));
+  await waitFor(() => expect(api.abandon).toHaveBeenCalledWith("u1", "qs_1"));
+  expect(push).toHaveBeenCalledWith("/study");
+});
+
+it("leaves even when the abandon call fails", async () => {
+  // The answers were committed one at a time as they were given. A failed
+  // POST costs the resume card, not the work — and holding a student on a
+  // screen over a request they cannot see would be the app arguing.
+  api.abandon.mockRejectedValue(new Error("offline"));
+  api.fetchSession.mockResolvedValue({
+    session: { ...SESSION, status: "in_progress" },
+    items: [ITEM],
+    resume_position: 0,
+    concepts: [],
+  });
+  view("session=qs_1&from=hub");
+  expect(await screen.findByTestId("quiz-v2-session")).toBeInTheDocument();
+  fireEvent.click(screen.getByTestId("quiz-v2-leave"));
+  fireEvent.click(await screen.findByTestId("quiz-v2-leave-confirm"));
+  await waitFor(() => expect(push).toHaveBeenCalledWith("/study"));
+});
+
+it("finalises a finished session exactly once", async () => {
+  // The streak and the completion achievements only exist for a FINISHED
+  // session; the evidence was already written answer by answer.
+  api.fetchSession.mockResolvedValue({
+    session: { ...SESSION, status: "completed" },
+    items: [ITEM],
+    resume_position: null,
+    concepts: [],
+  });
+  const { rerender } = view("session=qs_1&from=hub");
+  expect(await screen.findByTestId("quiz-v2-summary")).toBeInTheDocument();
+  rerender(<QuizV2Screen />);
+  rerender(<QuizV2Screen />);
+  await waitFor(() => expect(api.complete).toHaveBeenCalledTimes(1));
+  expect(api.complete).toHaveBeenCalledWith("u1", "qs_1");
+});
+
+it("still shows the summary when the finalise fails", async () => {
+  // It is drawn from answers the student watched being graded.
+  api.complete.mockRejectedValue(new Error("down"));
+  api.fetchSession.mockResolvedValue({
+    session: { ...SESSION, status: "completed" },
+    items: [ITEM],
+    resume_position: null,
+    concepts: [],
+  });
+  view("session=qs_1&from=hub");
+  expect(await screen.findByTestId("quiz-v2-summary")).toBeInTheDocument();
 });
