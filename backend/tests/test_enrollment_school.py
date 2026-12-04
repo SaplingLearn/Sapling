@@ -3,11 +3,16 @@
 Audit finding M6. Enrollment is what the class-aggregate policies and the
 school scope of the shared chunk pool key on, and a signed-in student could
 enroll in any offering, so "this student's school" was whatever the student
-said. The rule: an account's first enrollment fixes its school; every later
-one must be in a course at that same school. A course with no school
-(`courses.school_id` NULL) is a school of its own, exactly as
-`app_auth.chunk_in_reader_school` treats it: such a course can be joined by
-an account whose other courses also have no school, and by nobody else.
+said. The rule: among an account's enrollments in courses that HAVE a school,
+there is at most one school. The first such enrollment fixes it; every later
+one must be in a course at that same school.
+
+A course with no school recorded (`courses.school_id` NULL) is outside the
+rule: anyone may join it, and it does not fix an account's school. That opens
+nothing, because `app_auth.chunk_in_reader_school` matches NULL only to NULL:
+an enrollment in a schoolless course reads the schoolless pool and no
+school's. Holding such a course to the rule would refuse real students on a
+catalog where only some courses have their school filled in.
 
 The database refuses the write for a student's own token
 (`trg_enrollments_account_school`, integration lane). These tests pin the
@@ -58,31 +63,52 @@ def test_an_account_with_no_enrollment_can_join_any_school(db):
 
 
 def test_a_later_course_must_be_at_the_school_of_the_first(db):
-    _catalog(db, cs=A, ma=A, bio=B, loose=None)
+    _catalog(db, cs=A, ma=A, bio=B)
     _enroll(db, "cs")
     academics.require_courses_in_account_school("user_123", ["ma"])
-    for other in ("bio", "loose"):
-        with pytest.raises(CourseAtAnotherSchool) as refused:
-            academics.require_courses_in_account_school("user_123", [other])
-        assert refused.value.course_id == other
+    with pytest.raises(CourseAtAnotherSchool) as refused:
+        academics.require_courses_in_account_school("user_123", ["bio"])
+    assert refused.value.course_id == "bio"
 
 
-def test_a_course_with_no_school_is_a_school_of_its_own(db):
-    """NULL matches NULL and nothing else: joinable by an account whose
-    courses have no school either, never by one that has a school."""
-    _catalog(db, loose=None, loose2=None, cs=A)
+def test_a_course_with_no_school_can_be_joined_from_any_school(db):
+    """School A, then a schoolless course: allowed, whatever the account holds."""
+    _catalog(db, cs=A, bio=B, loose=None)
+    _enroll(db, "cs")
+    academics.require_courses_in_account_school("user_123", ["loose"])  # no raise
     _enroll(db, "loose")
-    academics.require_courses_in_account_school("user_123", ["loose2"])
-    with pytest.raises(CourseAtAnotherSchool):
-        academics.require_courses_in_account_school("user_123", ["cs"])
+    academics.require_courses_in_account_school("user_123", ["loose"])  # held: no raise
+
+
+def test_a_course_with_no_school_does_not_fix_the_accounts_school(db):
+    """A schoolless course, then school A: allowed. Then school B: refused,
+    because A is the account's school now."""
+    _catalog(db, loose=None, loose2=None, cs=A, ma=A, bio=B)
+    _enroll(db, "loose")
+    for course in ("loose2", "cs", "bio"):       # nothing fixed yet: any school
+        academics.require_courses_in_account_school("user_123", [course])
+    _enroll(db, "cs")
+    academics.require_courses_in_account_school("user_123", ["ma", "loose2"])
+    with pytest.raises(CourseAtAnotherSchool) as refused:
+        academics.require_courses_in_account_school("user_123", ["bio"])
+    assert refused.value.course_id == "bio"
+
+
+def test_schoolless_picks_in_one_submit_are_skipped_not_counted(db):
+    _catalog(db, loose=None, cs=A, ma=A, bio=B)
+    academics.require_courses_in_account_school("user_123", ["loose", "cs", "ma"])
+    academics.require_courses_in_account_school("user_123", ["cs", "loose", "ma"])
+    with pytest.raises(CourseAtAnotherSchool) as refused:
+        academics.require_courses_in_account_school("user_123", ["loose", "cs", "bio"])
+    assert refused.value.course_id == "bio"
 
 
 def test_an_account_that_already_spans_two_schools_keeps_both_and_gains_no_third(db):
     """Rows from before the rule: the account stays usable in every school it
     already holds, which widens nothing it could not already read."""
-    _catalog(db, cs=A, ma=A, bio=B, chem=B, hist="school-c")
+    _catalog(db, cs=A, ma=A, bio=B, chem=B, hist="school-c", loose=None)
     _enroll(db, "cs", "bio")
-    academics.require_courses_in_account_school("user_123", ["ma", "chem"])
+    academics.require_courses_in_account_school("user_123", ["ma", "chem", "loose"])
     with pytest.raises(CourseAtAnotherSchool):
         academics.require_courses_in_account_school("user_123", ["hist"])
 
@@ -145,6 +171,23 @@ def test_add_course_answers_409_for_a_course_at_another_school(db):
     assert db.writes() == []
 
 
+def test_add_course_goes_through_for_a_course_with_no_school(db):
+    """The mixed catalog: some courses have a school, this one has none."""
+    _catalog(db, cs=A, loose=None)
+    _enroll(db, "cs")
+    r, add = _add_course(db, "loose")
+    assert r.status_code == 200
+    add.assert_called_once()
+
+
+def test_add_course_goes_through_for_a_school_course_after_a_schoolless_one(db):
+    _catalog(db, cs=A, loose=None)
+    _enroll(db, "loose")
+    r, add = _add_course(db, "cs")
+    assert r.status_code == 200
+    add.assert_called_once()
+
+
 def test_add_course_goes_through_for_a_course_at_the_accounts_school(db):
     _catalog(db, cs=A, ma=A)
     _enroll(db, "cs")
@@ -190,6 +233,13 @@ def test_onboarding_answers_422_before_any_write_when_the_picks_span_schools(onb
     assert "different schools" in detail["message"]
     assert onboarding.writes() == []
     assert onboarding.of("users", id="user_123")[0]["onboarding_completed"] is False
+
+
+def test_onboarding_takes_a_schoolless_pick_beside_one_schools_courses(onboarding):
+    _catalog(onboarding, loose=None, cs=A, ma=A)
+    r = _onboard(["loose", "cs", "ma"])
+    assert r.status_code == 200 and r.json()["courses_linked"] == 3
+    assert len(onboarding.of("enrollments", user_id="user_123")) == 3
 
 
 def test_onboarding_enrolls_picks_that_share_a_school(onboarding):

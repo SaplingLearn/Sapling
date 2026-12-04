@@ -10,12 +10,19 @@
 --
 --    The rule: an account belongs to one school, the school of the courses it
 --    is enrolled in (enrollments -> course_offerings.course_id ->
---    courses.school_id). Its first enrollment fixes it; a later one must be in
---    a course at that school.
---      * courses.school_id NULL is a school of its own: NULL matches NULL and
---        nothing else, as chunk_in_reader_school already reads it. "Any
---        school" would re-open the hole through one schoolless course; "no
---        school" would stop every enrollment where the catalog has none set.
+--    courses.school_id). Among an account's enrollments in courses that HAVE
+--    a school there is at most one school: the first such enrollment fixes
+--    it, a later one must be in a course at that school.
+--      * A course with no school recorded (courses.school_id NULL) is outside
+--        the rule: anyone may join it, and it does not fix an account's
+--        school. That opens no school's data. chunk_in_reader_school matches
+--        the reader's course to the document's with IS NOT DISTINCT FROM, so
+--        NULL matches only NULL: an enrollment in a schoolless course reads
+--        the schoolless pool and nothing of a school's, and the class
+--        aggregates are per offering. Holding such a course to the rule
+--        would refuse real students wherever only some courses have their
+--        school filled in (the admin seeder's fallback school makes exactly
+--        that mix).
 --      * Rows older than the rule are not touched. An account that already
 --        spans schools may add courses at each school it holds, at no other;
 --        the block below reports how many there are.
@@ -86,22 +93,31 @@ BEGIN
         v_self := OLD.id;
     END IF;
 
-    -- One enrollment decision per account at a time: two first enrollments
-    -- racing each other would each see an account with none.
-    PERFORM pg_advisory_xact_lock(hashtextextended('enrollments_account_school:' || NEW.user_id, 0));
-
-    -- No other enrollment: this one fixes the account's school.
-    IF NOT EXISTS (SELECT 1 FROM public.enrollments e
-                    WHERE e.user_id = NEW.user_id AND e.id IS DISTINCT FROM v_self) THEN
-        RETURN NEW;
-    END IF;
-
     SELECT c.school_id INTO v_school
       FROM public.course_offerings o
       JOIN public.courses c ON c.id = o.course_id
      WHERE o.id = NEW.offering_id;
-    IF NOT FOUND THEN
-        RETURN NEW;  -- no such offering: the foreign key answers it
+    -- No such offering: the foreign key answers it. A course with no school
+    -- recorded is outside the rule: anyone may join it (it reads no school's
+    -- pool: chunk_in_reader_school matches NULL only to NULL).
+    IF NOT FOUND OR v_school IS NULL THEN
+        RETURN NEW;
+    END IF;
+
+    -- One enrollment decision per account at a time: two first enrollments
+    -- racing each other would each see an account with no school yet.
+    PERFORM pg_advisory_xact_lock(hashtextextended('enrollments_account_school:' || NEW.user_id, 0));
+
+    -- The account's school is the school of its other enrollments whose
+    -- course has one. None yet: this enrollment fixes it.
+    IF NOT EXISTS (SELECT 1
+                     FROM public.enrollments e
+                     JOIN public.course_offerings o ON o.id = e.offering_id
+                     JOIN public.courses c ON c.id = o.course_id
+                    WHERE e.user_id = NEW.user_id
+                      AND e.id IS DISTINCT FROM v_self
+                      AND c.school_id IS NOT NULL) THEN
+        RETURN NEW;
     END IF;
 
     IF EXISTS (SELECT 1
@@ -110,7 +126,7 @@ BEGIN
                  JOIN public.courses c ON c.id = o.course_id
                 WHERE e.user_id = NEW.user_id
                   AND e.id IS DISTINCT FROM v_self
-                  AND c.school_id IS NOT DISTINCT FROM v_school) THEN
+                  AND c.school_id = v_school) THEN
         RETURN NEW;
     END IF;
 
@@ -136,24 +152,24 @@ BEGIN
     END IF;
 
     -- Existing rows are left as they are; say what the rule will meet.
+    -- count(DISTINCT) skips a NULL: a course with no school is not a second
+    -- school.
     SELECT count(*) INTO spanning FROM (
         SELECT e.user_id
           FROM public.enrollments e
           JOIN public.course_offerings o ON o.id = e.offering_id
           JOIN public.courses c ON c.id = o.course_id
          GROUP BY e.user_id
-        HAVING count(DISTINCT c.school_id) + max((c.school_id IS NULL)::int) > 1
+        HAVING count(DISTINCT c.school_id) > 1
     ) s;
     IF spanning > 0 THEN
         RAISE WARNING 'schema hardening: % account(s) are already enrolled at more than one school. Their rows are kept; each can still add courses at the schools it holds, and at no other.',
             spanning;
     END IF;
 
-    SELECT count(*) INTO loose FROM public.courses c
-     WHERE c.school_id IS NULL
-       AND EXISTS (SELECT 1 FROM public.courses s WHERE s.school_id IS NOT NULL);
+    SELECT count(*) INTO loose FROM public.courses c WHERE c.school_id IS NULL;
     IF loose > 0 THEN
-        RAISE WARNING 'schema hardening: % course(s) have no school in a catalog that has schools. A student enrolled at a school cannot add one of them (and the reverse) until courses.school_id is set.',
+        RAISE NOTICE 'schema hardening: % course(s) have no school recorded. Anyone may enroll in them and they fix no account''s school, until courses.school_id is set.',
             loose;
     END IF;
 END $$;
@@ -259,10 +275,9 @@ END $$;
 -- Preflight: read-only, each should be 0. A non-zero count never fails this
 -- file (it WARNs and skips that rule), it says what to look at first.
 --
--- 1. Accounts already enrolled at more than one school, and courses with no
---    school in a catalog that has schools:
---   SELECT count(*) FROM (SELECT e.user_id FROM enrollments e JOIN course_offerings o ON o.id = e.offering_id JOIN courses c ON c.id = o.course_id GROUP BY e.user_id HAVING count(DISTINCT c.school_id) + max((c.school_id IS NULL)::int) > 1) spanning;
---   SELECT count(*) FROM courses c WHERE c.school_id IS NULL AND EXISTS (SELECT 1 FROM courses s WHERE s.school_id IS NOT NULL);
+-- 1. Accounts already enrolled at two or more schools (a course with no
+--    school recorded is not a school):
+--   SELECT count(*) FROM (SELECT e.user_id FROM enrollments e JOIN course_offerings o ON o.id = e.offering_id JOIN courses c ON c.id = o.course_id GROUP BY e.user_id HAVING count(DISTINCT c.school_id) > 1) spanning;
 --
 -- 2. Class-aggregate counters:
 --   SELECT count(*) FROM offering_concept_stats WHERE NOT (student_count >= 0 AND pct_mastered BETWEEN 0 AND 1 AND pct_struggling BETWEEN 0 AND 1 AND pct_unexplored BETWEEN 0 AND 1);

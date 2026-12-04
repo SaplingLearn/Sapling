@@ -137,18 +137,19 @@ def _restore_dead_schema(conn) -> None:
 
 
 def _world(conn) -> None:
-    """Two schools and a course with none; five students; nobody enrolled."""
+    """Three schools and two courses with none; five students; nobody enrolled."""
     for statement in (
-        "INSERT INTO schools (id, name, slug) VALUES ('sfu-a', 'sfu A', 'sfu-a'), ('sfu-b', 'sfu B', 'sfu-b')",
+        "INSERT INTO schools (id, name, slug) VALUES ('sfu-a', 'sfu A', 'sfu-a'),"
+        " ('sfu-b', 'sfu B', 'sfu-b'), ('sfu-c', 'sfu C', 'sfu-c')",
         "INSERT INTO terms (id, term, year, label, start_date, end_date, sort_key)"
         " VALUES ('sfu-term', 'Winter', 2095, 'sfu Winter 2095', '2095-01-05', '2095-03-20', 2095001)",
         "INSERT INTO courses (id, school_id, course_code, course_name) VALUES"
         " ('sfu-ca1', 'sfu-a', 'SFUA1', 'a1'), ('sfu-ca2', 'sfu-a', 'SFUA2', 'a2'),"
-        " ('sfu-cb1', 'sfu-b', 'SFUB1', 'b1'),"
+        " ('sfu-cb1', 'sfu-b', 'SFUB1', 'b1'), ('sfu-cc1', 'sfu-c', 'SFUC1', 'c1'),"
         " ('sfu-cn1', NULL, 'SFUN1', 'n1'), ('sfu-cn2', NULL, 'SFUN2', 'n2')",
         "INSERT INTO course_offerings (id, course_id, term_id, section) VALUES"
         " ('sfu-oa1', 'sfu-ca1', 'sfu-term', 'sfu'), ('sfu-oa2', 'sfu-ca2', 'sfu-term', 'sfu'),"
-        " ('sfu-ob1', 'sfu-cb1', 'sfu-term', 'sfu'),"
+        " ('sfu-ob1', 'sfu-cb1', 'sfu-term', 'sfu'), ('sfu-oc1', 'sfu-cc1', 'sfu-term', 'sfu'),"
         " ('sfu-on1', 'sfu-cn1', 'sfu-term', 'sfu'), ('sfu-on2', 'sfu-cn2', 'sfu-term', 'sfu')",
         "INSERT INTO users (id, email) VALUES ('sfu-u1', 'sfu-u1@example.com'),"
         " ('sfu-u2', 'sfu-u2@example.com'), ('sfu-u3', 'sfu-u3@example.com'),"
@@ -252,13 +253,12 @@ def test_a_students_token_cannot_enroll_at_a_second_school(db_conn):
         # The first enrollment fixes the school; the same school is fine.
         assert _sqlstate(db_conn, _enroll("sfu-e1", "sfu-u1", "sfu-oa1")) is None
         assert _sqlstate(db_conn, _enroll("sfu-e2", "sfu-u1", "sfu-oa2")) is None
-        # Another school, and a course with no school: refused.
+        # School A, then school B: refused.
         assert _sqlstate(db_conn, _enroll("sfu-e3", "sfu-u1", "sfu-ob1")) == DENIED
-        assert _sqlstate(db_conn, _enroll("sfu-e4", "sfu-u1", "sfu-on1")) == DENIED
         # Moving a held enrollment onto another school's offering: refused.
         assert _sqlstate(
             db_conn, "UPDATE enrollments SET offering_id = 'sfu-ob1' WHERE id = 'sfu-e2'") == DENIED
-        # Everything that is not a move still works.
+        # Everything that is not a move across schools still works.
         assert _sqlstate(db_conn, "UPDATE enrollments SET color = '#fff' WHERE id = 'sfu-e2'") is None
         assert _sqlstate(
             db_conn, "UPDATE enrollments SET offering_id = 'sfu-oa2' WHERE id = 'sfu-e2'") is None
@@ -281,19 +281,63 @@ def test_one_statement_cannot_enroll_a_new_account_at_two_schools(db_conn):
             db_conn,
             "INSERT INTO enrollments (id, user_id, offering_id) VALUES"
             " ('sfu-e1', 'sfu-u2', 'sfu-oa1'), ('sfu-e2', 'sfu-u2', 'sfu-ob1')") == DENIED
-        # An account's only enrollment may move: it is the first one again.
+        # An account's only enrollment at a school may move: it is the first again.
         assert _sqlstate(db_conn, _enroll("sfu-e1", "sfu-u2", "sfu-ob1")) is None
         assert _sqlstate(
             db_conn, "UPDATE enrollments SET offering_id = 'sfu-oa1' WHERE id = 'sfu-e1'") is None
 
 
-def test_a_course_with_no_school_is_a_school_of_its_own(db_conn):
+def test_a_course_with_no_school_is_joinable_from_any_school(db_conn):
+    """School A, then a schoolless course: allowed. The mixed catalog (some
+    courses with a school, some without) must not refuse a real student."""
+    with db_conn.transaction(force_rollback=True):
+        _world(db_conn)
+        _as(db_conn, "sfu-u1")
+        assert _sqlstate(db_conn, _enroll("sfu-e1", "sfu-u1", "sfu-oa1")) is None
+        assert _sqlstate(db_conn, _enroll("sfu-e2", "sfu-u1", "sfu-on1")) is None
+        assert _sqlstate(db_conn, _enroll("sfu-e3", "sfu-u1", "sfu-on2")) is None
+        # A held enrollment may move onto a schoolless offering, and back to
+        # the account's school; never to another school.
+        assert _sqlstate(db_conn, _enroll("sfu-e4", "sfu-u1", "sfu-oa2")) is None
+        _as_owner(db_conn)
+        db_conn.execute("DELETE FROM enrollments WHERE id = 'sfu-e3'")
+        _as(db_conn, "sfu-u1")
+        assert _sqlstate(
+            db_conn, "UPDATE enrollments SET offering_id = 'sfu-on2' WHERE id = 'sfu-e4'") is None
+        assert _sqlstate(
+            db_conn, "UPDATE enrollments SET offering_id = 'sfu-ob1' WHERE id = 'sfu-e4'") == DENIED
+        assert _sqlstate(
+            db_conn, "UPDATE enrollments SET offering_id = 'sfu-oa2' WHERE id = 'sfu-e4'") is None
+
+
+def test_a_course_with_no_school_does_not_fix_the_accounts_school(db_conn):
+    """Schoolless, then school A: allowed. Schoolless + A, then B: refused."""
     with db_conn.transaction(force_rollback=True):
         _world(db_conn)
         _as(db_conn, "sfu-u3")
         assert _sqlstate(db_conn, _enroll("sfu-e1", "sfu-u3", "sfu-on1")) is None
-        assert _sqlstate(db_conn, _enroll("sfu-e2", "sfu-u3", "sfu-on2")) is None   # NULL matches NULL
-        assert _sqlstate(db_conn, _enroll("sfu-e3", "sfu-u3", "sfu-oa1")) == DENIED
+        assert _sqlstate(db_conn, _enroll("sfu-e2", "sfu-u3", "sfu-on2")) is None
+        assert _sqlstate(db_conn, _enroll("sfu-e3", "sfu-u3", "sfu-oa1")) is None   # fixes A
+        assert _sqlstate(db_conn, _enroll("sfu-e4", "sfu-u3", "sfu-ob1")) == DENIED
+        assert _sqlstate(db_conn, _enroll("sfu-e5", "sfu-u3", "sfu-oa2")) is None
+        # The schoolless enrollment cannot be moved onto another school either.
+        assert _sqlstate(
+            db_conn, "UPDATE enrollments SET offering_id = 'sfu-ob1' WHERE id = 'sfu-e1'") == DENIED
+
+
+def test_one_statement_may_mix_a_schoolless_course_with_one_school(db_conn):
+    with db_conn.transaction(force_rollback=True):
+        _world(db_conn)
+        _as(db_conn, "sfu-u2")
+        assert _sqlstate(
+            db_conn,
+            "INSERT INTO enrollments (id, user_id, offering_id) VALUES"
+            " ('sfu-e1', 'sfu-u2', 'sfu-on1'), ('sfu-e2', 'sfu-u2', 'sfu-oa1'),"
+            " ('sfu-e3', 'sfu-u2', 'sfu-on2')") is None
+        assert _sqlstate(
+            db_conn,
+            "INSERT INTO enrollments (id, user_id, offering_id) VALUES"
+            " ('sfu-e4', 'sfu-u2', 'sfu-oa2'), ('sfu-e5', 'sfu-u2', 'sfu-ob1')") == DENIED
 
 
 def test_an_account_that_already_spans_schools_keeps_both_and_gains_no_third(db_conn):
@@ -305,7 +349,8 @@ def test_an_account_that_already_spans_schools_keeps_both_and_gains_no_third(db_
         _as(db_conn, "sfu-u4")
         assert _sqlstate(db_conn, _enroll("sfu-e3", "sfu-u4", "sfu-oa2")) is None
         assert _sqlstate(db_conn, "UPDATE enrollments SET nickname = 'x' WHERE id = 'sfu-e2'") is None
-        assert _sqlstate(db_conn, _enroll("sfu-e4", "sfu-u4", "sfu-on1")) == DENIED
+        assert _sqlstate(db_conn, _enroll("sfu-e4", "sfu-u4", "sfu-on1")) is None   # no school: anyone
+        assert _sqlstate(db_conn, _enroll("sfu-e5", "sfu-u4", "sfu-oc1")) == DENIED  # a third school
 
 
 def test_the_service_role_is_not_held_to_the_school_rule(db_conn):
@@ -407,6 +452,9 @@ def test_rows_that_break_a_rule_are_reported_and_stay_writable(db_conn):
         _world(db_conn)
         db_conn.execute(_enroll("sfu-e1", "sfu-u4", "sfu-oa1"))
         db_conn.execute(_enroll("sfu-e2", "sfu-u4", "sfu-ob1"))
+        # One school and a schoolless course is NOT an account that spans schools.
+        db_conn.execute(_enroll("sfu-e3", "sfu-u5", "sfu-oa1"))
+        db_conn.execute(_enroll("sfu-e4", "sfu-u5", "sfu-on1"))
         db_conn.execute("INSERT INTO offering_summary (offering_id, student_count) VALUES ('sfu-oa1', -1)")
         db_conn.execute(
             "INSERT INTO rooms (id, name, invite_code, created_by, owner_id, created_at)"
@@ -414,8 +462,16 @@ def test_rows_that_break_a_rule_are_reported_and_stay_writable(db_conn):
 
         warnings = _apply(db_conn, SCHOOL)
 
-        assert _about(warnings, "already enrolled at more than one school")
-        assert _about(warnings, "have no school in a catalog that has schools")
+        # The footer's preflight query, and the number the file reports.
+        spanning = {r["user_id"] for r in db_conn.execute(
+            "SELECT e.user_id FROM enrollments e JOIN course_offerings o ON o.id = e.offering_id"
+            " JOIN courses c ON c.id = o.course_id GROUP BY e.user_id"
+            " HAVING count(DISTINCT c.school_id) > 1").fetchall()}
+        assert "sfu-u4" in spanning and "sfu-u5" not in spanning
+        assert _about(
+            warnings, f"{len(spanning)} account(s) are already enrolled at more than one school")
+        # Courses with no school are not a problem to warn about any more.
+        assert not _about(warnings, "have no school")
         assert _about(warnings, "offering_summary_student_count_check", "NOT added", "1 existing row")
         assert _about(warnings, "rooms.created_at left nullable", "1 existing row")
         # The rule a row broke is not there; that row can still be written.

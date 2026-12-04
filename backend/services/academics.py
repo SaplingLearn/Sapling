@@ -631,12 +631,19 @@ def require_courses_in_account_school(
     what the class aggregates, the school directory and the shared chunk pool
     key on, so without this "my school" was whatever a student enrolled into.
 
-    * An account with no enrollment may pick any school; its first course
-      fixes it, also for the rest of ``course_ids`` (one onboarding submit).
-    * ``school_id`` NULL is a school of its own (NULL matches NULL only), as
-      the chunk pool reads it. Treating it as "any school" would re-open the
-      hole through one schoolless course; treating it as "no school" would
-      stop every enrollment where the catalog has none set.
+    The rule: among the account's enrollments in courses that HAVE a school,
+    there is at most one school.
+
+    * An account with no such enrollment may pick any school; its first
+      course with a school fixes it, also for the rest of ``course_ids`` (one
+      onboarding submit).
+    * A course with no school recorded (``school_id`` NULL) is outside the
+      rule: anyone may join it and it fixes nothing. That opens no school's
+      data: ``chunk_in_reader_school`` matches NULL only to NULL, and
+      :func:`school_peer_user_ids` ignores it, so such an enrollment reads
+      the schoolless pool alone. Holding it to the rule would refuse real
+      students on a catalog where only some courses have their school set
+      (the admin seeder's fallback school produces exactly that mix).
     * An account that already spans schools (rows older than the rule) may
       still add courses at each school it holds, and at no other.
     * An id the catalog does not have is skipped: the caller's own "course
@@ -662,13 +669,14 @@ def require_courses_in_account_school(
             filters={"id": f"in.({','.join(pg_quote_value(c) for c in unread)})"},
         ) or []
         school_of.update({r["id"]: r.get("school_id") for r in rows if r.get("id")})
-    schools = {school_of[c] for c in held if c in school_of}
+    schools = {school_of[c] for c in held if school_of.get(c) is not None}
     for course_id in wanted:
-        if course_id not in school_of:
-            continue
+        school = school_of.get(course_id)
+        if school is None:
+            continue  # not in the catalog, or a course with no school
         if not schools:
-            schools = {school_of[course_id]}
-        elif school_of[course_id] not in schools:
+            schools = {school}
+        elif school not in schools:
             raise CourseAtAnotherSchool(course_id)
 
 

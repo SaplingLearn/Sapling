@@ -7,7 +7,8 @@ cannot take a guard out silently:
 
 * one transaction, a lock_timeout first, nothing destructive;
 * the school rule binds a student's token only, covers a moved enrollment as
-  well as a new one, and serialises per account;
+  well as a new one, leaves a course with no school out, and serialises per
+  account;
 * the trigger function is SECURITY DEFINER with an empty search_path;
 * a CHECK old rows break is dropped again, a column holding a NULL stays
   nullable, each with a WARNING: the deploy never fails on existing data;
@@ -73,23 +74,40 @@ def test_it_runs_in_one_transaction_with_a_lock_timeout_first_and_destroys_nothi
     assert scan_destructive([_path()]) == []
 
 
-def test_the_school_rule_binds_a_students_token_only():
+def _trigger_body() -> str:
     sql = _sql()
-    body = sql[sql.index("CREATE OR REPLACE FUNCTION app_auth.check_enrollment_account_school()"):
+    return sql[sql.index("CREATE OR REPLACE FUNCTION app_auth.check_enrollment_account_school()"):
                sql.index("REVOKE ALL ON FUNCTION app_auth.check_enrollment_account_school() FROM PUBLIC")]
+
+
+def test_the_school_rule_binds_a_students_token_only():
+    body = _trigger_body()
     assert "LANGUAGE plpgsql SECURITY DEFINER SET search_path = ''" in body
     # The exemption is the first thing it decides, before any read or lock.
     exempt = body.index("IF app_auth.uid() IS NULL THEN RETURN NEW;")
     lock = body.index("pg_advisory_xact_lock(")
-    first = body.index("IF NOT EXISTS (SELECT 1 FROM public.enrollments e")
     refuse = body.index("RAISE EXCEPTION")
-    assert exempt < lock < first < refuse
+    assert exempt < lock < refuse
     assert "USING ERRCODE = '42501'" in body
-    # NULL is a school of its own, as app_auth.chunk_in_reader_school reads it.
-    assert "c.school_id IS NOT DISTINCT FROM v_school" in body
     # Every relation is schema-qualified: the search_path is empty.
     for relation in ("enrollments", "course_offerings", "courses"):
         assert not re.search(rf"(FROM|JOIN) {relation}\b", body), relation
+
+
+def test_a_course_with_no_school_is_outside_the_rule():
+    """Joinable by anyone, and it never fixes an account's school: the new
+    row is let through before anything else is read, and the account's other
+    enrollments count only where their course has a school."""
+    body = _trigger_body()
+    let_through = body.index("IF NOT FOUND OR v_school IS NULL THEN RETURN NEW;")
+    lock = body.index("pg_advisory_xact_lock(")
+    assert let_through < lock
+    # The account's school is read off its courses that have one...
+    assert body.count("c.school_id IS NOT NULL") == 1
+    # ...and the new course must match one of those. `=`, not IS NOT DISTINCT
+    # FROM: a NULL on either side is never "the same school".
+    assert "c.school_id = v_school" in body
+    assert "IS NOT DISTINCT FROM v_school" not in body
 
 
 def test_the_trigger_covers_a_new_enrollment_and_a_moved_one():
@@ -105,9 +123,12 @@ def test_the_trigger_covers_a_new_enrollment_and_a_moved_one():
 def test_existing_rows_are_reported_and_never_changed():
     sql = _sql()
     assert "account(s) are already enrolled at more than one school" in sql
-    assert "course(s) have no school in a catalog that has schools" in sql
-    # A NULL school counts as one more school than count(DISTINCT) sees.
-    assert "count(DISTINCT c.school_id) + max((c.school_id IS NULL)::int) > 1" in sql
+    # Two schools that are both recorded: count(DISTINCT) skips a NULL, which
+    # is the rule (a course with no school is not a second school).
+    assert "HAVING count(DISTINCT c.school_id) > 1" in sql
+    assert "(c.school_id IS NULL)::int" not in sql
+    # Courses with no school are said, not warned about: nothing is refused.
+    assert "RAISE NOTICE 'schema hardening: % course(s) have no school" in sql
 
 
 def test_the_checks_are_validated_or_taken_back_off():
@@ -147,4 +168,5 @@ def test_every_rule_has_a_one_line_preflight_query():
         assert re.search(rf"FROM {table} WHERE [^;]*\b{column} IS NULL", text), (table, column)
     for table, _ in CHECKS:
         assert f"FROM {table} WHERE NOT (" in text, table
-    assert len(queries) == 2 + len(CHECKS) + len({t for t, _ in NOT_NULL})
+    assert "HAVING count(DISTINCT c.school_id) > 1) spanning;" in text
+    assert len(queries) == 1 + len(CHECKS) + len({t for t, _ in NOT_NULL})
