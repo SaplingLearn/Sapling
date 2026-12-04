@@ -40,7 +40,7 @@ MUTABLE_FIELDS = ("instructor_name", "meeting_times", "location", "component")
 #: Every column a planned row carries. Updates are whole rows of these columns
 #: (the writer is an upsert on ``id``, which checks NOT NULL on the candidate
 #: row before it sees the conflict), and one key set per batch is what
-#: PostgREST's bulk insert requires. Columns outside this list (syllabus_url,
+#: PostgREST's bulk insert requires. Columns outside this list (the
 #: timestamps) are never sent, so never changed.
 ROW_COLUMNS = (
     "id",

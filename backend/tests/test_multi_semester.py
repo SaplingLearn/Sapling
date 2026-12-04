@@ -517,7 +517,21 @@ def test_the_school_backfill_stamps_only_an_all_null_catalog():
 def test_the_offerings_migration_is_additive():
     sql = _sql("20261203094241_course_offerings_sync_columns.sql")
     assert not re.search(r"\b(DROP|DELETE|UPDATE|TRUNCATE|RENAME|SET NOT NULL)\b", sql, re.I)
-    for column in ("meeting_times", "location", "syllabus_url",
+    for column in ("meeting_times", "location",
                    "component", "source", "source_ref", "synced_at"):
         assert re.search(rf"ADD COLUMN IF NOT EXISTS {column}\b", sql), column
-    assert sql.count("IF NOT EXISTS") == 7 + 3  # every column and every index
+    # syllabus_url is dead schema (dropped by 20261203211239): not restored here.
+    assert not re.search(r"ADD COLUMN IF NOT EXISTS syllabus_url\b", sql)
+    assert sql.count("IF NOT EXISTS") == 6 + 3  # every column and every index
+
+
+def test_the_roster_index_is_defined_the_same_in_both_migrations_that_create_it():
+    """`idx_enrollments_offering` is created IF NOT EXISTS by this branch's
+    offerings migration and by the schema-hardening indexes migration. If the
+    two definitions differed, the index a database ends up with would depend on
+    which file ran first (staging applies them in merge order, a fresh database
+    in filename order)."""
+    wanted = r"idx_enrollments_offering\s+ON (public\.)?enrollments \(offering_id, user_id\)"
+    for name in ("20261203094241_course_offerings_sync_columns.sql",
+                 "20261203101032_schema_hardening_indexes.sql"):
+        assert re.search(wanted, _sql(name)), name

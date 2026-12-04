@@ -149,7 +149,7 @@ def test_the_sync_columns_exist_and_start_empty(db_conn):
             "WHERE table_schema = 'public' AND table_name = 'course_offerings'"
         ).fetchall()
     }
-    for name in ("meeting_times", "location", "syllabus_url",
+    for name in ("meeting_times", "location",
                  "component", "source", "source_ref", "synced_at"):
         assert columns.get(name) == "YES", name
     assert db_conn.execute(
