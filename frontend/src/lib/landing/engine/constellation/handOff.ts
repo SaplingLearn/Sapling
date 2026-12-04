@@ -157,11 +157,12 @@ export const HUB_CLEAR = 26;
 
 /** The sideways step that keeps a point sliding from `a` to `b` (each from
  *  its course's hub, as the hub stands at that end of the slide) at least
- *  `clear` px from the hub, `f` of the way: a bow out from the hub that
- *  peaks where the straight slide comes closest (a point whose straight
- *  slide passes near the hub's middle goes round it below and right, the
- *  side its name hangs on); none where the straight slide keeps clear. The shaders
- *  do the same (shaders.ts `bow`). */
+ *  `clear` px from the hub, `f` of the way: out from the hub, by what each
+ *  moment of the straight slide lacks (a point whose straight slide passes
+ *  near the hub's middle goes round it below and right, the side its name
+ *  hangs on), coming in and going over the slide's first and last tenth;
+ *  none where the straight slide keeps clear. The shaders do the same
+ *  (shaders.ts `bow`). */
 export function bowAt(a: Point, b: Point, clear: number, f: number): Point {
   const dx = b.x - a.x, dy = b.y - a.y;
   const len = Math.hypot(dx, dy);
@@ -170,12 +171,11 @@ export function bowAt(a: Point, b: Point, clear: number, f: number): Point {
   const cx = a.x + dx * t, cy = a.y + dy * t;
   const d = Math.hypot(cx, cy);
   if (d >= clear) return { x: 0, y: 0 };
-  // Out from the hub; unless the slide passes near its middle, then below
-  // and right, whichever side it passes.
   let nx = -dy / len, ny = dx / len;
   if (nx + ny < 0) [nx, ny] = [-nx, -ny];
   if (d >= clear / 2) [nx, ny] = [cx / d, cy / d];
-  const k = ((clear - (cx * nx + cy * ny)) / (4 * t * (1 - t))) * 4 * f * (1 - f);
+  const lacks = Math.max(0, clear - ((a.x + dx * f) * nx + (a.y + dy * f) * ny));
+  const k = lacks * ease(Math.min(1, f / 0.1)) * ease(Math.min(1, (1 - f) / 0.1));
   return { x: nx * k, y: ny * k };
 }
 

@@ -441,7 +441,9 @@ export function DocumentUploadModal({ open, userId, courses, onClose, onComplete
 /**
  * The modal's footer: how many files are queued and uploading, Cancel, and
  * Start upload (Done once every file has finished). Exported for the
- * landing page, as the drop area and file row are.
+ * landing page, as the drop area and file row are. Where it is narrow (a
+ * phone) the buttons wrap to a line of their own, right-aligned, rather
+ * than breaking the count or a button's label.
  */
 export function UploadModalFooter({ count, uploading, allFinished, canStart, onCancel, onStart, onDone }: {
   count: number;
@@ -453,12 +455,12 @@ export function UploadModalFooter({ count, uploading, allFinished, canStart, onC
   onDone: () => void;
 }) {
   return (
-    <div className="flex justify-between items-center gap-3 py-3 px-5 max-sm:px-4 border-t border-t-border">
-      <div className="min-w-0 text-sm leading-[1.35] text-text-muted">
+    <div className="flex flex-wrap justify-between items-center gap-x-3 gap-y-2 py-3 px-5 max-sm:px-4 border-t border-t-border">
+      <div className="whitespace-nowrap text-sm text-text-muted">
         {count} file{count === 1 ? "" : "s"} queued
         {uploading > 0 && ` · ${uploading} uploading`}
       </div>
-      <div className="flex shrink-0 gap-2 [&>.btn]:whitespace-nowrap">
+      <div className="ml-auto flex gap-2 [&>.btn]:whitespace-nowrap">
         <button data-testid="upload-modal-cancel" className="btn btn--ghost btn--sm" onClick={onCancel}>Cancel</button>
         {allFinished ? (
           <button data-testid="upload-modal-done" className="btn btn--sm btn--primary" onClick={onDone}>Done</button>

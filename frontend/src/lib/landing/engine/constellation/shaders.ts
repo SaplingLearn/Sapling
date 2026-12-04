@@ -69,7 +69,8 @@ const SHARED = /* glsl */ `
     vec2 n = vec2(-ab.y, ab.x) / len;
     if (n.x + n.y < 0.0) n = -n;
     if (d >= clear * 0.5) n = c / d;
-    return n * ((clear - dot(c, n)) / (4.0 * t * (1.0 - t)) * 4.0 * f * (1.0 - f));
+    float lacks = max(0.0, clear - dot(a + ab * f, n));
+    return n * lacks * ease(min(1.0, f / 0.1)) * ease(min(1.0, (1.0 - f) / 0.1));
   }
   // How far this point has slid onto its seat (handOff.ts slidOf); a hub
   // (its seat its hub's) first, the others after it, by their seeds.

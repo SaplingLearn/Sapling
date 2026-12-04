@@ -3,12 +3,12 @@
 /**
  * Step 2, read: the same row of the upload modal's list (components/
  * DocumentUploadModal), after Start upload. Its one change: the row goes
- * from "processing…" through the lines it really shows (the modal's first,
- * then the backend stream's, lib/landing/slots/start-b/upload), to "done",
+ * from "processing…" through four of the lines it really shows (the
+ * backend stream's, lib/landing/slots/start-b/upload), to "done",
  * with the category the classifier picked, the summary and the first four
  * concepts. The footer counts the upload, then offers Done, as the modal's
- * does. The row's finished room is held by an unseen copy, so the frame
- * never grows.
+ * does. The row's and the footer's largest rooms are held by unseen
+ * copies, so the frame never grows.
  */
 import { cn } from '@/lib/cn';
 import { EVENTS, rowAt } from './timeline';
@@ -40,7 +40,14 @@ export function ReadPiece(props: PieceProps) {
           <FileRow key={row.progress ?? row.status} state={row} />
         </div>
       </div>
-      <Footer files={1} status={row.status} />
+      {/* The footer's tallest state (uploading: on a narrow frame its
+          buttons wrap to a line of their own) holds its room. */}
+      <div className={STACK}>
+        <div className={GHOST}>
+          <Footer files={1} status="uploading" />
+        </div>
+        <Footer files={1} status={row.status} />
+      </div>
     </div>
   );
 }
