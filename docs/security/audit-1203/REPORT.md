@@ -2,6 +2,15 @@
 
 Six phases ran against main at `df727b1d1`: three of code review (PostgREST filters, auth and session, the isolation map), then three on a disposable security range in a Daytona sandbox (confirming the suspects, uploads and parsers, Clov prompt injection). The result is 29 findings: 0 critical, 1 high, 6 medium, 22 low. The one high is an availability bug in the OCR extract routes, and it is already on production. No classic IDOR was found: no route let one student read or change another student's private rows. The data findings are places where the product's own sharing and erasure promises are not kept. Nothing was fixed. Every finding has evidence (a range capture or a failing test) and, where a test can show it, a strict-xfail test that goes red the moment the finding is fixed. Phase 6 ran without a model (no capped key was provided), so what Claude does with injected text is untested.
 
+## Since the audit (2026-12-04)
+
+The schema hardening (#989) and multi-semester (#988) PRs merged to main after the audit ran. Checked against main at `6deb18a9b`:
+
+- **AUD-P4-02 is fixed** for `folder_id`: `20261203101453_schema_hardening_security.sql` grants the student role UPDATE on `documents.folder_id`. `page_count` is still not granted, on purpose (it is written at insert only). Its integration test is now a plain regression test.
+- **AUD-P3-01, the enrollment part, is fixed**: an account's enrollments stay in one school (`20261203212452_schema_hardening_enrollment_school.sql`, `services/academics.py::require_courses_in_account_school`), so the outsider's add-course request for a course at the victim's school is answered 409. Its integration test is now a plain regression test. Parts (a) and (b) are still open: NULL still matches NULL in `app_auth.chunk_in_reader_school`, and a chunk with no source row still passes.
+- That leaves 4 `INT` strict xfails, not 6. Package 6 below is down to AUD-P3-01 (a) and (b) and AUD-P5-05.
+- Nothing else in the report was re-checked against the new main. The range was not re-run.
+
 ## Read this first
 
 - **AUD-P5-08 is the top finding and it is already on production.** `backend/routes/extract.py` on `origin/production` (`e0dfe116f`) is byte-identical to the audited file (`git diff origin/production HEAD` is empty for it): both `async def` handlers call pypdf and OCR directly on the event loop, and `extract_text_from_pdf_native` has the same body there. A 15 KB PDF from any approved account stalled every request for 6.7 s on the range (CPython 3.13.11), and held the event loop 9.05 s when the same handler was re-run on the image's interpreter (3.13.18). Nothing was sent at production; this is from the code.
@@ -301,7 +310,7 @@ Packages 1, 4, 5, 7 and 8 touch disjoint files and can each go to their own agen
 | 3 | AUD-P3-03, -02, -04, -05, AUD-P4-03 | 5 + 1 INT | no | AUD-P3-03 yes; the rest not checked | open |
 | 4 | AUD-P2-01, AUD-P2-02 | 8 | no | developer-side; not checked | open |
 | 5 | AUD-P3-07, AUD-P3-06, AUD-P4-01 | 3 + 1 INT | no | AUD-P3-07 yes | open |
-| 6 | AUD-P4-02, AUD-P3-01, AUD-P5-05 | 4 INT | yes | only under `enforce` or a second school | open |
+| 6 | AUD-P4-02, AUD-P3-01, AUD-P5-05 | 4 INT | yes | only under `enforce` or a second school | partly done by #989 (AUD-P4-02 and the enrollment part of AUD-P3-01); 2 INT left |
 | 7 | AUD-P5-01 to -04, AUD-P5-06 | 21 | no | depends on a bucket setting | open |
 | 8 | AUD-P6-01 to -06 | 55 | no | AUD-P6-01 yes | open |
 | 9 | AUD-P1-01 | 4 | no | no attacker input reaches it | open |
