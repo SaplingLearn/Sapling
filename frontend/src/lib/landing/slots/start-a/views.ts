@@ -14,12 +14,12 @@ import {
   toItems,
   weekLoads,
 } from '@/components/calendar/v2/calendarModel';
-import { assessmentsForCourse, dueThisWeek, examTabs, recentActivity, upcomingOf } from '@/components/study/hubModel';
-import { conceptsForCourse, readiness, readinessBand, type Concept } from '@/components/study/studyModel';
+import { assessmentsForCourse, dueThisWeek, examTabs, prerequisitesOf, recentActivity, upcomingOf } from '@/components/study/hubModel';
+import { conceptsForCourse, examQueue, examScope, readiness, readinessBand, type Concept } from '@/components/study/studyModel';
 import { tierFor } from '@/lib/graph/nodeStyle';
 import { STAGE_GUIDE } from '@/lib/landing/bodies/stage/guide';
 import { attemptsBy, courseEdges, courseNodesOn, FINALS_MASTERY } from './history';
-import { COURSES, MA242, STOP_DAY, SYLLABUS_DATES } from './term';
+import { COURSES, MA242, STOP_DAY, SYLLABUS_DATES, day } from './term';
 
 // ── syllabus in: the calendar ────────────────────────────────────────────────
 
@@ -43,12 +43,12 @@ export function semesterView() {
 }
 
 /** On a phone: the Agenda (the calendar's default view) for MA 242's
- *  syllabus, the course the page follows: its next two weeks, then its
- *  exams (a phone's frame holds five rows, not the term's dozen). */
+ *  syllabus, the course the page follows, through September: its problem
+ *  sets and Exam 1, in the order they come (a phone's frame holds five rows,
+ *  and a later span would put October's 20 under September's 29). */
 export function agendaView() {
   const today = STOP_DAY.syllabus;
-  const twoWeeks = new Date(today.getFullYear(), today.getMonth(), today.getDate() + 14);
-  const shown = ITEMS.filter((i) => i.courseId === MA242 && (i.day < twoWeeks || i.kind === 'Exam'));
+  const shown = ITEMS.filter((i) => i.courseId === MA242 && i.day.getMonth() === 8);
   return { ...agendaOf(shown, today), today };
 }
 
@@ -83,9 +83,25 @@ export function hubView() {
     soon: dueThisWeek(upcoming, today),
     band,
     ready: readiness(band.concepts),
+    ...upNext(topics, exam),
     recent: recentActivity({ attempts: attemptsBy(today), cards: [], guides: [], topics, course: MA242_COURSE, today }),
   };
 }
+
+/** The hub's Up Next block beside the band: the head of Exam 2's study
+ *  queue (as useHubView picks it, nothing clicked) and what it rests on. */
+function upNext(topics: Concept[], exam: { id: string; title: string } | null) {
+  const scope = examScope(topics, EXAM_2_OUTLINE, exam);
+  const { queue, fallback } = examQueue(topics, scope);
+  const byId = new Map(topics.map((t) => [t.id, t]));
+  const focus = queue[0] ?? null;
+  return { focus, prereqs: prerequisitesOf(focus, byId), masteredExam: fallback && scope ? scope.title : null };
+}
+
+// ── the map fills in: the graph at the end of each of the first weeks ───────
+
+/** The map as the first three Fridays left it, the last the stop's day. */
+export const MAP_WEEKS = [day(2026, 9, 11), day(2026, 9, 18), STOP_DAY.map] as const;
 
 // ── finals: the concepts at the end of term ──────────────────────────────────
 
