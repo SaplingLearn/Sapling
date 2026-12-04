@@ -29,7 +29,10 @@ accepted: account state, not study data; a consent record belongs to the
 account in the environment where it was given, so it is kept here and the
 account bundle never copies it to another environment), gradescope_credentials,
 user_cosmetics, social (rooms, friendships, …), feedback, issue_reports,
-events, llm_usage, admin_audit_log, and class-wide aggregates
+events, llm_usage, admin_audit_log, the admin-set overrides that name the
+account without a `user_id` column (feature_flag_targets, llm_budgets:
+account configuration like user_roles; only the purge removes them, its
+`PURGE_SCOPED_DELETES`), and class-wide aggregates
 (offering_concept_stats). `KEPT_PER_USER` names every kept table that has a
 `user_id` column, with its reason; the 30-day purge of a self-deleted account
 (services/account_purge.py) runs this wipe first and then removes most of them.

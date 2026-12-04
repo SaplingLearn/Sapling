@@ -845,8 +845,15 @@ def _normalize_concept(name: str) -> str:
     return " ".join((name or "").split()).casefold()
 
 
+@runs_as_service  # mastery is server-decided: a student's token cannot write it (audit L6)
 def _apply_mastery_delta(user_id: str, row: dict, delta: float) -> tuple[float, float] | None:
     """Apply ``delta`` to one node's mastery ATOMICALLY; return (before, after).
+
+    Service role (schema audit 2026-12, L6): mastery feeds the class
+    aggregates classmates read, so the database refuses a student's token
+    both the function and the four columns it writes. Ownership is the
+    function's own ``user_id = p_user_id`` predicate, with ``user_id`` the id
+    the caller checked against the session.
 
     The ``apply_mastery_delta`` SQL function (migration
     20261106055333_state_machines_audit.sql) locks the row, clamps the
@@ -969,8 +976,13 @@ def add_node(
     return {"node": node, "already_existed": already_existed}
 
 
+@runs_as_service  # the mastery journal is server-written (audit L6); node_id is the caller's own node
 def _insert_mastery_event(event_row: dict) -> None:
     """Append one node_mastery_events row without ever taking the caller down.
+
+    Service role, like the mastery move it records (audit L6): a student's
+    token cannot insert journal rows. ``node_id`` was resolved from the
+    caller's own nodes (``_existing_nodes_by_name`` filters on ``user_id``).
 
     The scalar mastery on graph_nodes is already written by the time this
     runs; this table is the JOURNAL, and nothing replays it. Losing a journal
@@ -1037,6 +1049,28 @@ def _existing_nodes_by_name(user_id: str, course_id: str | None) -> dict[str, di
     return by_name
 
 
+@runs_as_service  # mastery is server-decided (audit L6); pinned to the caller's own, just-created row
+def _set_initial_mastery(user_id: str, node_id: str, score: float) -> None:
+    """Give a node that was JUST created a non-zero starting mastery.
+
+    A student's token cannot write the mastery columns, so the create in
+    ``_upsert_new_nodes`` leaves them at their defaults (0.0 / 'unexplored')
+    and this sets the rest as the service role. Every caller passes 0.0
+    today; the path exists for a ``GraphUpdate`` that carries a real value.
+
+    Conditional on the row still being untouched (score 0, never studied):
+    if the create merged into a concept that already existed, the mastery
+    the student earned there is not replaced by a starting value.
+    """
+    table("graph_nodes").update(
+        {"mastery_score": score, "mastery_tier": get_mastery_tier(score)},
+        filters={
+            "id": f"eq.{node_id}", "user_id": f"eq.{user_id}",
+            "mastery_score": "eq.0", "times_studied": "eq.0",
+        },
+    )
+
+
 def _upsert_new_nodes(
     user_id: str,
     new_nodes: list[NewNode],
@@ -1066,13 +1100,16 @@ def _upsert_new_nodes(
         # pre-existing (user_id, course_id, concept_name) the row is merged rather
         # than duplicated. Read the canonical id back from the representation so
         # later edge/update writes target the surviving row.
+        #
+        # No mastery columns (audit L6). The student's token cannot write
+        # them, and their defaults (0.0 / 'unexplored' / 0 / NULL) are a new
+        # concept's starting state. It also means a merge into an existing
+        # row no longer resets the mastery that row had earned.
         returned = table("graph_nodes").upsert(
             {
                 "id": new_id,
                 "user_id": user_id,
                 "concept_name": name,
-                "mastery_score": init_m,
-                "mastery_tier": get_mastery_tier(init_m),
                 "course_id": node_course_id,
             },
             on_conflict="user_id,course_id,concept_name",
@@ -1080,6 +1117,10 @@ def _upsert_new_nodes(
         canonical_id = new_id
         if returned and isinstance(returned, list) and isinstance(returned[0], dict):
             canonical_id = returned[0].get("id", new_id)
+        if init_m > 0 and canonical_id == new_id:
+            # Only on the row this call created; _set_initial_mastery also
+            # refuses a row that has any mastery of its own.
+            _set_initial_mastery(user_id, new_id, init_m)
         # Track in-batch inserts so subsequent updated_nodes / new_edges in the
         # same call resolve against just-created nodes.
         inserted_in_batch[norm] = {

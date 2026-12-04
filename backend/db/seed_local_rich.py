@@ -1097,7 +1097,9 @@ _MESSAGES = [
 
 
 def seed_sessions(writer=h) -> None:
-    for sess_id, user_id, off_id, mode, topic, name, summary in _SESSIONS:
+    # The label in each tuple is not stored: sessions.name is a dead column
+    # on its way out (account_bundle.RETIRED_COLUMNS); the title is `topic`.
+    for sess_id, user_id, off_id, mode, topic, _label, summary in _SESSIONS:
         writer.insert_if_absent(
             "sessions",
             sess_id,
@@ -1106,7 +1108,6 @@ def seed_sessions(writer=h) -> None:
                 "offering_id": off_id,
                 "mode": mode,
                 "topic": topic,
-                "name": name,
                 # 🔒 summary_json
                 "summary_json": encrypt_json(summary,
                                              bind=bind("sessions", "summary_json", sess_id)),

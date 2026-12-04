@@ -26,6 +26,14 @@ passwords.py --apply`` does the same for every row at once. The column and
 the ``password`` branch of ``gradescope_credentials_payload_chk`` stay until
 no row holds a password in any environment; a later migration drops both
 (docs/security/data-inventory.md).
+
+Service role only (schema audit 2026-12, L5). ``gradescope_credentials`` is a
+service-only table: a student's database token holds no privilege on it, so
+every read and write here is ``@runs_as_service``. What the token's own-row
+policy used to guarantee is checked here instead (``_own_row``): inside a
+request the row is the signed-in student's, whatever id the caller passed.
+Outside one (the ``gradescope.sync`` worker, the retire script) the id comes
+from a row the student's own request staged.
 """
 from __future__ import annotations
 
@@ -38,9 +46,10 @@ from gradescopeapi.classes.connection import GSConnection
 from pydantic import BaseModel, SecretStr
 
 from db.connection import table
+from db.scope import current_db_subject, runs_as_service
 from services.gradescope import client as gradescope_service
 from services.encryption import bind, decrypt, encrypt
-from services.gradescope.errors import GradescopeCredsError
+from services.gradescope.errors import CredentialsOwnerMismatch, GradescopeCredsError
 
 logger = logging.getLogger(__name__)
 
@@ -76,6 +85,25 @@ def _now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
+def _own_row(user_id: str) -> dict[str, str]:
+    """The filter that selects ``user_id``'s credentials row, after checking
+    whose row a request may touch.
+
+    These calls run as the service role, so no row-level policy stands behind
+    them. In a request the student is the one the session token names
+    (``db.scope.current_db_subject``, stamped from the token before any
+    handler runs): an id that names anyone else is refused, whether it came
+    from a query string or a body. With no request (the worker, a script)
+    there is no session and the id is taken as given."""
+    subject = current_db_subject()
+    if subject is not None and subject != user_id:
+        logger.error("gradescope: a request by %s reached the credentials of %s; refused",
+                     subject, user_id)
+        raise CredentialsOwnerMismatch("not the signed-in student's Gradescope credentials")
+    return {"user_id": f"eq.{user_id}"}
+
+
+@runs_as_service  # gradescope_credentials is service-only (audit L5)
 def _write_connection_state(user_id: str, fields: dict[str, Any], *, only_version: str | None = None) -> None:
     """Persist connection/sync-outcome columns on the credentials row. Never
     raises: the state is bookkeeping, and a failed write must not turn a
@@ -85,10 +113,10 @@ def _write_connection_state(user_id: str, fields: dict[str, Any], *, only_versio
     outcome (``updated_at`` as read with the creds): marking credentials stale
     must not land on a newer set the user saved while this request was running.
     """
-    filters = {"user_id": f"eq.{user_id}"}
-    if only_version:
-        filters["updated_at"] = f"eq.{only_version}"
     try:
+        filters = _own_row(user_id)
+        if only_version:
+            filters["updated_at"] = f"eq.{only_version}"
         table("gradescope_credentials").update(fields, filters=filters)
     except Exception:
         logger.warning("Failed to record Gradescope connection state for user_id=%s", user_id, exc_info=True)
@@ -99,11 +127,12 @@ def _via_of(payload: dict) -> ConnectedVia:
     return via if via in _VIA_VALUES else "cookies"
 
 
+@runs_as_service  # gradescope_credentials is service-only (audit L5)
 def _load_creds(user_id: str) -> StoredCreds | None:
     """Fetch and decrypt stored Gradescope credentials for user_id. Returns None if none saved."""
     rows = table("gradescope_credentials").select(
         "auth_mode,email_encrypted,password_encrypted,cookies_encrypted,updated_at,needs_reauth",
-        filters={"user_id": f"eq.{user_id}"},
+        filters=_own_row(user_id),
         limit=1,
     )
     if not rows:
@@ -156,12 +185,13 @@ def _cookie_blob(gradescope_session: str | None, signed_token: str | None, via: 
     )
 
 
+@runs_as_service  # gradescope_credentials is service-only (audit L5)
 def _convert_password_row(user_id: str, cookies: dict[str, str], *, only_version: str | None) -> bool:
     """Turn a legacy password-mode row into the session ``cookies`` came from
     and erase the stored password and email. Guarded on the row still being
     that password version, so it never overwrites credentials saved since.
     Returns whether a row was converted."""
-    filters = {"user_id": f"eq.{user_id}", "auth_mode": "eq.password"}
+    filters = {**_own_row(user_id), "auth_mode": "eq.password"}
     if only_version:
         filters["updated_at"] = f"eq.{only_version}"
     rows = table("gradescope_credentials").update(
@@ -251,6 +281,7 @@ def retire_stored_password(user_id: str) -> RetireOutcome:
     return "changed"
 
 
+@runs_as_service  # gradescope_credentials is service-only (audit L5)
 def connection_status(user_id: str) -> dict:
     """GET /status's answer: the connection state and the last sync outcome
     (see the route's docstring for the fields). ``connected_via`` says how the
@@ -258,7 +289,7 @@ def connection_status(user_id: str) -> dict:
     client can word the reconnect for it."""
     rows = table("gradescope_credentials").select(
         "auth_mode,cookies_encrypted,last_synced_at,updated_at,needs_reauth,last_attempt_at,last_sync_error",
-        filters={"user_id": f"eq.{user_id}"},
+        filters=_own_row(user_id),
         limit=1,
     )
     if not rows:
@@ -302,8 +333,10 @@ def _status_via(user_id: str, auth_mode: str, cookies_encrypted: str | None) -> 
         return "cookies"
 
 
+@runs_as_service  # gradescope_credentials is service-only (audit L5)
 def _save_creds(payload: dict[str, Any]) -> None:
     """Upsert a verified credentials row (the caller tested the login)."""
+    _own_row(payload["user_id"])
     payload["updated_at"] = _now_iso()
     # Fresh, verified credentials: whatever marked the old ones stale is moot.
     payload["needs_reauth"] = False
@@ -330,3 +363,10 @@ def save_cookie_creds(
         ),
     }
     _save_creds(payload)
+
+
+@runs_as_service  # gradescope_credentials is service-only (audit L5)
+def delete_creds(user_id: str) -> None:
+    """Remove ``user_id``'s stored Gradescope credentials (DELETE /credentials).
+    Course links are not touched."""
+    table("gradescope_credentials").delete(filters=_own_row(user_id))

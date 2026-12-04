@@ -227,6 +227,18 @@ def _reset_ocr_fallback_warning():
 
 
 @pytest.fixture(autouse=True)
+def _pin_ocr_languages(monkeypatch):
+    """The OCR routes allowlist `lang` against the language packs the HOST's
+    Tesseract has installed, and the default is `eng`. A machine whose
+    Tesseract lacks the English pack (it happens: some distro packages ship
+    only `osd` plus one other) then answers 400 before the code under test
+    runs. Pin the list so the suite does not depend on the host; a test of the
+    list itself sets its own (tests/test_parser_bombs.py `installed`)."""
+    from services.extraction_backends import tesseract_backend
+    monkeypatch.setattr(tesseract_backend, "_installed_langs", frozenset({"eng"}))
+
+
+@pytest.fixture(autouse=True)
 def _reset_events_service():
     """#118/#116: reset the observability queue, drop-counter, and one-time
     pricing-warning state around every test, so a queued row, a tripped

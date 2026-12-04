@@ -6,6 +6,7 @@ the room cascades added. The REAL admin wipe, chunk withdrawal and
 `rooms.leave_room` run against it; only the storage calls and the Google
 revoke are recorders.
 """
+import re
 from datetime import datetime, timedelta, timezone
 from urllib.parse import quote
 
@@ -17,9 +18,11 @@ from services import account_wipe as aw
 from services import chunk_visibility as cv
 from services import events_service, storage_service
 from services import social_cache_service
-from services.encryption import encrypt
+from services.encryption import bind, encrypt, encrypt_if_present
 from services.social import rooms as social_rooms
-from tests.test_account_wipe import CASCADES, KEPT, WIPED, FakeDB, _seed_user, schema_user_id_columns
+from tests.test_account_wipe import (
+    _MIGRATIONS, _STATEMENT, CASCADES, KEPT, WIPED, FakeDB, _seed_user, schema_user_id_columns,
+)
 
 U, OTHER = "user_purge", "user_stays"
 NOW = datetime(2026, 11, 14, 12, 0, tzinfo=timezone.utc)
@@ -98,6 +101,30 @@ def _seed_account(db, uid, *, deleted_at=None):
     db.add("friend_requests", id=f"{uid}-fr", from_user_id=uid, to_user_id="someone")
     db.add("room_bans", room_id="elsewhere", user_id=uid, banned_by="mod")
     db.add("newsletter_emails", id=f"{uid}-nl", email=f"{uid}@bu.edu", joined_user_id=uid)
+    _seed_audit(db, uid, f"{uid}@bu.edu")
+    # Admin-set overrides that name the account through a polymorphic column.
+    db.add("feature_flag_targets", flag_key="study_guides", target_type="user", target_id=uid, variant="on")
+    db.add("llm_budgets", scope="user", subject=uid, daily_token_limit=5_000_000)
+
+
+def _seed_audit(db, uid, email):
+    """What services/admin/allowlist.py logs about one address, plus an
+    account-tools row that names the account by id."""
+    def entry(n, action, target_type, target_id, payload):
+        db.add("admin_audit_log", id=f"{uid}-au{n}", actor_id="admin", action=action,
+               target_type=target_type, target_id=target_id, payload=payload,
+               created_at=f"2026-10-0{n}T00:00:00+00:00")
+
+    entry(1, "allowlist.approve", "allowlist", email, {"email": email})
+    entry(2, "allowlist.approve_bulk", "allowlist", None,
+          {"count": 2, "emails": [email, "someone.else@bu.edu"]})
+    entry(3, "allowlist.revoke", "allowlist", email, {"email": email, "user_ids": [uid]})
+    entry(4, "account.wipe", "user", uid, {"outcome": "ok", "wiped": {"notes": 1}})
+
+
+def _audit(db, uid):
+    return sorted((r for r in db.rows["admin_audit_log"] if str(r.get("id", "")).startswith(f"{uid}-au")),
+                  key=lambda r: r["id"])
 
 
 def _seed_room(db):
@@ -402,6 +429,127 @@ def test_a_classmates_shared_chunk_survives(db, storage, revoked, events):
     assert db.of("documents", id="theirs")
 
 
+# ── the admin audit log: the entry stays, the address goes ─────────────────
+
+
+def test_the_students_address_leaves_the_admin_audit_log_and_the_entries_stay(
+    db, storage, revoked, events,
+):
+    """services/admin/allowlist.py logs the address an admin approved or
+    revoked in `target_id` and `payload`: columns no `user_id` scan sees."""
+    _seed_account(db, U, deleted_at=LONG_AGO)
+    _seed_account(db, OTHER)
+    before = [dict(r) for r in _audit(db, U)]
+    others = [dict(r) for r in _audit(db, OTHER)]
+
+    counts = ap.purge_account(U, now=NOW)
+
+    approve, bulk, revoke, wipe = _audit(db, U)
+    assert (approve["target_id"], approve["payload"]) == (ap.PURGED_ADDRESS, {"email": ap.PURGED_ADDRESS})
+    # A bulk approval keeps its size and everyone else's address.
+    assert bulk["payload"] == {"count": 2, "emails": [ap.PURGED_ADDRESS, "someone.else@bu.edu"]}
+    assert (revoke["target_id"], revoke["payload"]) == (
+        ap.PURGED_ADDRESS, {"email": ap.PURGED_ADDRESS, "user_ids": [U]})
+    # Who did what, and when, is the audit record: untouched. So is a row that
+    # names the account by id only (the stub keeps the id).
+    for was, now in zip(before, _audit(db, U), strict=True):
+        assert {k: now[k] for k in ("id", "actor_id", "action", "target_type", "created_at")} == \
+               {k: was[k] for k in ("id", "actor_id", "action", "target_type", "created_at")}
+    assert wipe == before[3]
+    assert _audit(db, OTHER) == others
+    assert counts["admin_audit_log"] == 3
+
+
+def test_the_address_is_matched_whatever_its_case_and_wherever_it_is_stored(
+    db, storage, revoked, events,
+):
+    """The audit entries hold the normalised (lowercased) address; the account
+    and the waitlist hold it as Google and the student typed it."""
+    _seed_account(db, U, deleted_at=LONG_AGO)
+    db.of("users", id=U)[0]["email"] = encrypt_if_present("Ada.L@BU.edu", bind=bind("users", "email", U))
+    db.of("newsletter_emails", joined_user_id=U)[0]["email"] = " Old.Address@bu.edu "
+    _seed_audit(db, "case", "ada.l@bu.edu")
+    db.add("admin_audit_log", id="case-au9", actor_id="admin", action="allowlist.approve",
+           target_type="allowlist", target_id="old.address@bu.edu", payload={"email": "old.address@bu.edu"})
+
+    ap.purge_account(U, now=NOW)
+
+    held = repr(db.rows["admin_audit_log"]).lower()
+    assert "ada.l@bu.edu" not in held and "old.address@bu.edu" not in held
+    assert "someone.else@bu.edu" in held
+
+
+def test_a_revoke_that_names_the_account_gives_up_an_address_nothing_else_remembers(
+    db, storage, revoked, events,
+):
+    """A revoke lists the accounts its address was linked to. That is enough to
+    know the address is the student's, even when the account's own email can
+    no longer be read and the waitlist row is already gone."""
+    _seed_account(db, U, deleted_at=LONG_AGO)
+    db.of("users", id=U)[0]["email"] = None
+    db.rows["newsletter_emails"] = []
+
+    ap.purge_account(U, now=NOW)
+
+    assert f"{U}@bu.edu" not in repr(db.rows["admin_audit_log"])
+    assert [r["target_id"] for r in _audit(db, U)[:3]] == [ap.PURGED_ADDRESS, None, ap.PURGED_ADDRESS]
+
+
+def test_no_table_holds_the_students_address_after_the_purge(db, storage, revoked, events):
+    """The class of leak: a personal value in a column that is not `user_id`.
+    Whatever the purge keeps, it keeps without the address."""
+    _seed_account(db, U, deleted_at=LONG_AGO)
+    _seed_account(db, OTHER)
+    _seed_room(db)
+    db.of("users", id=U)[0]["email"] = encrypt_if_present(f"{U}@bu.edu", bind=bind("users", "email", U))
+
+    ap.purge_account(U, now=NOW)
+
+    holding = sorted(name for name, rows in db.rows.items() if f"{U}@bu.edu" in repr(rows).lower())
+    assert holding == []
+    assert f"{OTHER}@bu.edu" in repr(db.rows["admin_audit_log"])
+
+
+# ── admin-set overrides that name the account ──────────────────────────────
+
+
+def test_flag_overrides_and_the_token_budget_for_the_account_are_removed(
+    db, storage, revoked, events, monkeypatch,
+):
+    """A reopened stub (services/auth/signin.py) is a fresh account: it must
+    not come back with the old one's flag variants or model budget."""
+    _seed_account(db, U, deleted_at=LONG_AGO)
+    _seed_account(db, OTHER)
+    # Same id text under another discriminator: not this account's.
+    db.add("feature_flag_targets", flag_key="study_guides", target_type="role", target_id=U, variant="on")
+    db.add("llm_budgets", scope="role", subject=U, daily_token_limit=1)
+    db.add("llm_budgets", scope="default", subject="", daily_token_limit=2_000_000)
+    cleared: list[str] = []
+    monkeypatch.setattr(ap.feature_flags, "clear_feature_flags_cache", lambda: cleared.append("flags"))
+    monkeypatch.setattr(ap.llm_budget, "clear_llm_budget_cache", lambda uid=None: cleared.append(f"budget:{uid}"))
+
+    counts = ap.purge_account(U, now=NOW)
+
+    assert db.of("feature_flag_targets", target_type="user", target_id=U) == []
+    assert db.of("llm_budgets", scope="user", subject=U) == []
+    assert (counts["feature_flag_targets"], counts["llm_budgets"]) == (1, 1)
+    assert db.of("feature_flag_targets", target_type="user", target_id=OTHER)
+    assert db.of("feature_flag_targets", target_type="role", target_id=U)
+    assert db.of("llm_budgets", scope="user", subject=OTHER)
+    assert db.of("llm_budgets", scope="role", subject=U) and db.of("llm_budgets", scope="default")
+    # Both stores are cached per process; the next read must not serve the old rows.
+    assert cleared == ["flags", f"budget:{U}"]
+
+
+def test_the_admin_wipe_keeps_the_overrides(db):
+    """Like roles, they are admin-set account configuration, not study data."""
+    _seed_account(db, U)
+
+    aw.wipe_account_data(U)
+
+    assert db.of("feature_flag_targets", target_id=U) and db.of("llm_budgets", subject=U)
+
+
 # ── re-runs and failures ────────────────────────────────────────────────────
 
 
@@ -470,6 +618,45 @@ def test_every_user_id_table_is_covered_by_the_purge():
     assert not sorted(user_tables - covered)
     stale = sorted(set(ap.KEPT_AFTER_PURGE) - user_tables)
     assert not stale, f"KEPT_AFTER_PURGE names tables with no user_id column: {stale}"
+
+
+def schema_user_discriminators() -> set[tuple[str, str]]:
+    """(table, column) of every CHECK list in the migrations that admits the
+    value 'user': a discriminator beside a polymorphic id column, which names
+    a student without a `user_id` column or a foreign key."""
+    found: dict[str, set[str]] = {}
+    in_list = re.compile(r"\b(\w+)\s+IN\s*\(([^()]*)\)", re.I)
+    for path in sorted(_MIGRATIONS.glob("*.sql")):
+        sql = re.sub(r"--[^\n]*", "", path.read_text(encoding="utf-8"))
+        for m in _STATEMENT.finditer(sql):
+            if m.group("drop") is not None:
+                for name in m.group("drop").split(","):
+                    found.pop(name.strip().strip('"').removeprefix("public.").lower(), None)
+                continue
+            name = (m.group("create") or m.group("altered")).lower()
+            body = m.group("body") if m.group("create") else m.group("alter")
+            columns = {c.lower() for c, values in in_list.findall(body)
+                       if "'user'" in re.sub(r"\s+", "", values).split(",")}
+            if m.group("create"):
+                found[name] = columns
+            elif columns:
+                found.setdefault(name, set()).update(columns)
+    return {(t, c) for t, columns in found.items() for c in columns}
+
+
+def test_every_polymorphic_reference_to_a_user_is_removed_by_the_purge():
+    """`feature_flag_targets (target_type, target_id)` and `llm_budgets
+    (scope, subject)` name an account with no `user_id` column, so the scans
+    above cannot see them. Any table that grows such a pair must be handled."""
+    in_schema = schema_user_discriminators()
+    assert ("feature_flag_targets", "target_type") in in_schema  # the scan works
+    handled = {(name, kind) for name, kind, _id in ap.PURGE_SCOPED_DELETES}
+    assert in_schema == handled, (
+        "a CHECK list admitting 'user' marks a polymorphic reference to an account; "
+        "services/account_purge.py::PURGE_SCOPED_DELETES must delete its rows "
+        f"(schema: {sorted(in_schema)}, purge: {sorted(handled)})"
+    )
+    assert {name for name, _k, _i in ap.PURGE_SCOPED_DELETES} <= ap.purged_tables()
 
 
 def test_cascades_the_fake_models_are_the_wipes():

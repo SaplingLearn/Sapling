@@ -78,6 +78,19 @@ ALLOWLIST: dict[tuple[str, str, str], str] = {
     ("routes/profile.py", "get_roles", "service_route"):
         "roles of any live user; needs a session (anonymous is a 401)",
     ("services/quiz/limits.py", "_daily_spend_exceeded", "runs_as_service"): "llm_usage is service-only (bucket E)",
+    # Schema audit 2026-12, L6: a quiz attempt's completion, score, answers, mastery
+    # snapshot and discard are server-decided; a student's token cannot UPDATE
+    # quiz_attempts (20261203211919). Each write pins user_id in its filter.
+    ("services/quiz/submission.py", "submit_quiz", "service_scope"):
+        "L6: the submit claim, the score + answers, the mastery snapshot (attempt loaded as the student first)",
+    ("services/quiz/submission.py", "_release_submit_claim", "service_scope"):
+        "L6: hands back this request's own submit claim (filter: id + user_id + its stamp)",
+    ("services/quiz/attempts.py", "abandon_attempt", "service_scope"):
+        "L6: the discard claim on an attempt the route loaded as the student",
+    ("services/quiz/attempts.py", "_sweep_abandoned", "service_scope"):
+        "L6: stamps the caller's own stale attempts abandoned (ids read as the student)",
+    ("services/quiz/grounding.py", "_course_chunk_coverage", "runs_as_service"):
+        "L2: a COUNT filtered on course_chunks.uploader_id, which the token cannot read; never text",
     # ── Services ──
     ("services/academics.py", "resolve_offering", "service_scope"): "on-demand course_offerings insert (catalog)",
     ("services/academics.py", "school_peer_user_ids", "runs_as_service"): "reads other students' enrollments",
@@ -121,6 +134,12 @@ ALLOWLIST: dict[tuple[str, str, str], str] = {
         "#116 document_uploads: drop a delivered outcome",
     ("services/document_jobs.py", "finish_inline", "runs_as_service"):
         "#116 document_uploads: record an inline run's outcome",
+    ("services/documents/library.py", "_restore_without_request_id", "runs_as_service"):
+        "Trash restore that collides on documents_user_request_key clears documents.request_id "
+        "(not granted to authenticated); caller checked ownership",
+    ("services/documents/persistence.py", "_persist_document", "service_scope"):
+        "the upload's documents insert carries the server's share decision (shareability, its "
+        "confidence, share_block_reason) and the index_* queue columns; routes passed require_self",
     ("services/documents_read.py", "saved_document", "runs_as_service"):
         "#116 reads back the uploader's own row the worker saved (select * incl. index columns)",
     ("services/email_service.py", "is_suppressed", "runs_as_service"): "email_suppressions/email_alert_suppressions",
@@ -139,6 +158,30 @@ ALLOWLIST: dict[tuple[str, str, str], str] = {
     ("services/graph_service.py", "ensure_user_exists", "runs_as_service"): "inserts a users row",
     ("services/graph_service.py", "aensure_user_exists", "runs_as_service"):
         "inserts a users row (#117 async twin)",
+    # Schema audit 2026-12, L6: mastery is server-decided. A student's token cannot
+    # write graph_nodes.mastery_* / times_studied / last_studied_at, call
+    # apply_mastery_delta or insert into node_mastery_events (20261203211919).
+    ("services/graph_service.py", "_apply_mastery_delta", "runs_as_service"):
+        "L6: the atomic mastery move; called with the caller's own user id and a node read as that user",
+    ("services/graph_service.py", "_insert_mastery_event", "runs_as_service"):
+        "L6: node_mastery_events is server-written; node_id is one apply_graph_update just moved",
+    ("services/graph_service.py", "_set_initial_mastery", "runs_as_service"):
+        "L6: a starting mastery on the node the caller just created (filter: id + user_id + untouched)",
+    # Schema audit 2026-12, L5: gradescope_credentials is service-only (20261203211919).
+    # Every function refuses an id that is not the request's own session subject
+    # (credentials._own_row), which replaces the token's own-row policy.
+    ("services/gradescope/credentials.py", "_write_connection_state", "runs_as_service"):
+        "L5: sync bookkeeping on the caller's own credentials row",
+    ("services/gradescope/credentials.py", "_load_creds", "runs_as_service"):
+        "L5: the caller's own sealed Gradescope session",
+    ("services/gradescope/credentials.py", "_convert_password_row", "runs_as_service"):
+        "L5: replaces the caller's own legacy password row with its session",
+    ("services/gradescope/credentials.py", "connection_status", "runs_as_service"):
+        "L5: the caller's own connection state (no secret leaves the function)",
+    ("services/gradescope/credentials.py", "_save_creds", "runs_as_service"):
+        "L5: upsert of the caller's own credentials row",
+    ("services/gradescope/credentials.py", "delete_creds", "runs_as_service"):
+        "L5: the caller disconnects their own Gradescope account",
     ("services/gradescope/jobs.py", "stage_sync", "runs_as_service"):
         "#116 gradescope_syncs is service-only (bucket E): staged sync",
     ("services/gradescope/jobs.py", "enqueue_sync", "runs_as_service"):

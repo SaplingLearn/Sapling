@@ -14,6 +14,7 @@ from datetime import datetime, timedelta, timezone
 from starlette.requests import Request
 
 from db.connection import table
+from db.scope import service_scope
 from models import AnswerQuestionBody
 from services.auth_guard import get_session_user_id, guard_off_loop, require_self
 from services.quiz.config import QUIZ_ATTEMPT_ABANDON_TTL_HOURS
@@ -228,48 +229,56 @@ def _sweep_abandoned(user_id: str, *, active_attempt_ids: set[str] | None = None
         if not stale:
             return
         filters["id"] = f"in.({','.join(sorted(stale))})"
-        table("quiz_attempts").update(
-            {"abandoned_at": datetime.now(timezone.utc).isoformat()},
-            filters=filters,
-            # The sweep is a side effect of a READ; without this PostgREST's
-            # global Prefer: return=representation drags every swept row
-            # back in full — including the encrypted questions_json /
-            # answers_json blobs — on each history page load.
-            prefer_return_minimal=True,
-        )
+        # Service role (audit L6): a student's token cannot UPDATE
+        # quiz_attempts. `filters` already pins `user_id`.
+        with service_scope():
+            table("quiz_attempts").update(
+                {"abandoned_at": datetime.now(timezone.utc).isoformat()},
+                filters=filters,
+                # The sweep is a side effect of a READ; without this PostgREST's
+                # global Prefer: return=representation drags every swept row
+                # back in full — including the encrypted questions_json /
+                # answers_json blobs — on each history page load.
+                prefer_return_minimal=True,
+            )
     except Exception:
         logger.exception("quiz: abandon sweep failed user=%s", user_id)
 
 
-def _insert_attempt(attempt_row: dict) -> None:
-    """Write the attempt, surviving a schema that predates `exam_days_away`.
+#: The columns a new attempt row may carry. The INSERT is the student's own
+#: write (its policy also checks that the concept node is theirs), and their
+#: token holds INSERT on exactly these: everything an attempt earns later
+#: (completion, score, answers, the mastery snapshot, a discard) is written by
+#: the service role (audit L6). PostgREST refuses a whole row for one key
+#: outside the grant, so a new column goes here AND into the grant in a
+#: migration (pattern: 20261203*_schema_hardening_permission_narrowings.sql).
+ATTEMPT_INSERT_COLUMNS = frozenset({
+    "id", "user_id", "concept_node_id", "difficulty", "questions_json",
+    "exam_days_away", "created_at",
+})
 
-    The omit-when-None rule alone does NOT make a pre-migration environment
-    safe, and the failure is nastier than it looks: it strikes exactly the
-    students the feature is FOR (the ones with a dated upcoming exam), so it
-    presents as a random partial outage rather than an obvious missing
-    migration. And it strikes late — the agent has already run and been
-    billed — so an unhandled 400 here loses the generated quiz, writes no
-    attempt row, emits no `quiz.generation_failed`, and never refunds the
-    rate-limit slot.
-    #
-    Ordering is still the rule (migration before code, as with
-    20260814051517). This is the seatbelt for the window where PostgREST has
-    not yet reloaded its schema cache, not a licence to deploy first.
+
+def _insert_attempt(attempt_row: dict) -> None:
+    """Write the attempt row. A refused insert raises: `generate_quiz` refunds
+    the slot, records `quiz.generation_failed` and answers a retryable 502
+    (#760).
+
+    A key outside `ATTEMPT_INSERT_COLUMNS` is refused here, before the
+    database is asked: under the service role it would be written, and under
+    a student's token it would fail only in production.
+
+    There is no retry without `exam_days_away`. The column has been in every
+    environment since 20260822090747; the retry that covered the deploy
+    window ran on ANY failure and would have hidden a schema that really lost
+    the column, with quizzes still working and the measurement gone.
     """
-    try:
-        table("quiz_attempts").insert(attempt_row)
-        return
-    except Exception:
-        if "exam_days_away" not in attempt_row:
-            raise
-    retry = {k: v for k, v in attempt_row.items() if k != "exam_days_away"}
-    logger.warning(
-        "quiz: attempt insert failed with exam_days_away present; retrying "
-        "without it (is 20260822090747 applied?) quiz_id=%s",
-        attempt_row.get("id"),
-    )
-    table("quiz_attempts").insert(retry)
+    extra = sorted(set(attempt_row) - ATTEMPT_INSERT_COLUMNS)
+    if extra:
+        raise ValueError(
+            f"quiz attempt insert names server-decided column(s) {extra}; "
+            "see ATTEMPT_INSERT_COLUMNS"
+        )
+    table("quiz_attempts").insert(attempt_row)
 
 
 async def answer_question(attempt_id: str, body: AnswerQuestionBody, request: Request):
@@ -442,14 +451,20 @@ async def abandon_attempt(attempt_id: str, request: Request):
         # status only asks whether it is set — and a consumer that wants "when
         # did this go quiet" wants `created_at` plus the last response, which
         # is what `_attempt_status` already computes.
-        claimed = await table("quiz_attempts").aupdate(
-            {"abandoned_at": now},
-            filters={
-                "id": f"eq.{attempt_id}",
-                "completed_at": "is.null",
-                "abandoned_at": "is.null",
-            },
-        )
+        #
+        # Service role (audit L6): a student's token cannot UPDATE
+        # quiz_attempts, so the owner the route just checked goes in the
+        # filter in place of the row-level policy.
+        with service_scope():
+            claimed = await table("quiz_attempts").aupdate(
+                {"abandoned_at": now},
+                filters={
+                    "id": f"eq.{attempt_id}",
+                    "user_id": f"eq.{attempt['user_id']}",
+                    "completed_at": "is.null",
+                    "abandoned_at": "is.null",
+                },
+            )
         if claimed:
             # `now` is the value this request WROTE, so preferring the echoed
             # column and falling back to it is the same timestamp either way.

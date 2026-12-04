@@ -570,6 +570,54 @@ class TestSyllabusApply:
         enr_updates = [d for (n, op, d) in rec if n == "enrollments" and op == "update"]
         assert any(u.get("syllabus_doc_id") == "doc1" for u in enr_updates)
 
+    def _apply(self, assignments):
+        rows = _base_rows()
+        rows["documents"] = [{"id": "doc1", "user_id": "u1"}]
+        rows["gradebook_categories"] = []
+        rows["assignments"] = []
+        body = {
+            "user_id": "u1", "course_id": "cs161", "doc_id": "doc1",
+            "categories": [{"name": "Exams", "weight": 100, "sort_order": 0}],
+            "assignments": assignments,
+        }
+        rs, t1, t2, rec = _patched(rows)
+        with rs, t1, t2:
+            r = client.post("/api/gradebook/syllabus/apply", json=body)
+        return r, rec
+
+    def test_an_extracted_type_outside_the_check_is_stored_as_other(self, caplog):
+        """The rows are the extraction's, echoed by the review step (which has
+        no type editor): an out-of-list type is coerced and logged, not a 422
+        the student cannot fix and not a CHECK violation after the categories
+        were already replaced."""
+        with caplog.at_level("WARNING"):
+            r, rec = self._apply([
+                {"title": "Essay 1", "due_date": "2026-03-10", "assignment_type": "essay", "notes": None},
+                {"title": "Midterm", "due_date": "2026-03-12", "assignment_type": "exam", "notes": None},
+                {"title": "Untyped", "due_date": None, "assignment_type": None, "notes": None},
+            ])
+        assert r.status_code == 200
+        (inserted,) = [d for (n, op, d) in rec if n == "assignments" and op == "insert"]
+        assert [(a["title"], a["assignment_type"]) for a in inserted] == [
+            ("Essay 1", "other"), ("Midterm", "exam"), ("Untyped", None)]
+        assert any("essay" in m and "syllabus apply" in m for m in caplog.messages)
+
+    @pytest.mark.parametrize("due_date", ["someday", "2026-13-01", 20260310])
+    def test_a_due_date_that_is_not_an_iso_day_is_a_422_before_anything_is_written(self, due_date):
+        r, rec = self._apply([
+            {"title": "Midterm", "due_date": due_date, "assignment_type": "exam", "notes": None}])
+        assert r.status_code == 422
+        assert not [op for (_n, op, _d) in rec if op in ("insert", "update", "delete")]
+
+    def test_a_blank_due_date_is_stored_as_no_date_and_a_datetime_as_its_day(self):
+        r, rec = self._apply([
+            {"title": "Undated", "due_date": "", "assignment_type": "other", "notes": None},
+            {"title": "Timed", "due_date": "2026-04-02T10:00:00", "assignment_type": "quiz", "notes": None},
+        ])
+        assert r.status_code == 200
+        (inserted,) = [d for (n, op, d) in rec if n == "assignments" and op == "insert"]
+        assert [(a["title"], a["due_date"]) for a in inserted] == [("Undated", None), ("Timed", "2026-04-02")]
+
     def test_rejects_when_weights_dont_sum_to_100(self):
         rows = _base_rows()
         rows["documents"] = [{"id": "doc1", "user_id": "u1"}]
