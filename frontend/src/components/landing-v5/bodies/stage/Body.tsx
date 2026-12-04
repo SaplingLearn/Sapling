@@ -122,6 +122,9 @@ import { useStageQuiz } from './useStageQuiz';
 /** The ending, calling back to the week the stage told. */
 export const ENDING = 'Start with your next exam.';
 
+/** Where the stage's skip link lands: the sections after the loop. */
+export const AFTER_LOOP = 'after-loop';
+
 /** The answers run the page's whole measure (the kit's accordion stops at
  *  880 px): one right edge from the stage's frame to the ending. The piece
  *  is the section's second column. */
@@ -138,7 +141,7 @@ export function Body({ onBeta, ctaLabel }: BodyProps) {
     <>
       <Constellation skipTo="loop" runway="short" handoff="frame" port={act} />
       {pinned ? (
-        <PinnedLoop next="also" quiz={quiz} act={act} />
+        <PinnedLoop next={AFTER_LOOP} quiz={quiz} act={act} />
       ) : (
         <>
           <StackedLoop quiz={quiz} className={HIDE_IF_PINS} />
@@ -148,10 +151,13 @@ export function Body({ onBeta, ctaLabel }: BodyProps) {
           <div aria-hidden className={cn(SHOW_IF_PINS, TRACK_HEIGHT, PIN_PULL_UP)} />
         </>
       )}
-      {/* The compared sections after the loop (slots/registry). */}
-      {SLOT_ORDER.map((slot) => (
-        <Slot key={slot} slot={slot} onBeta={onBeta} />
-      ))}
+      {/* The compared sections after the loop (slots/registry), under one
+          stable id: the stage's skip link lands here whichever is picked. */}
+      <div id={AFTER_LOOP}>
+        {SLOT_ORDER.map((slot) => (
+          <Slot key={slot} slot={slot} onBeta={onBeta} />
+        ))}
+      </div>
       <Answers className={ANSWERS_FULL} />
       {/* The close on the stage's own ground: the loop's colour band
           again, as a bookend under the quiet tail. */}

@@ -51,14 +51,17 @@ afterEach(() => {
 });
 
 describe('the stage body, stacked', () => {
-  it('runs act, loop, index, answers, ending; the act hands off on its short runway', () => {
+  it('runs act, loop, the compared sections, answers, ending; the act hands off on its short runway', () => {
+    window.history.replaceState(null, '', '/?more=now&screens=off&start=off&trust=off');
     render(<Body onBeta={() => {}} />);
     expect([...document.querySelectorAll('section')].map((s) => s.id)).toEqual(['constellation', 'loop', 'also', 'answers', 'cta']);
+    expect([...document.getElementById('after-loop')!.querySelectorAll('[data-slot]')].map((s) => s.getAttribute('data-slot'))).toEqual(['more', 'screens', 'start', 'trust']);
     const act = document.getElementById('constellation')!;
     expect(act.dataset.handoff).toBe('true');
     expect(act.dataset.runway).toBe('short');
     expect(screen.getByTestId('landing-guide-strip')).toBeTruthy();
     expect(document.getElementById('cta-title')!.textContent).toBe('Start with your next exam.');
+    window.history.replaceState(null, '', '/');
   });
 
   it('tells the loop as four numbered chapters in the rail’s type, each with its line and its day’s stake', () => {
