@@ -15,6 +15,7 @@ import pytest
 from db import seed_sec_personas as seed
 from sec_range import canary
 from sec_range import personas as p
+from sec_range import __main__ as sec_main
 from sec_range.__main__ import run_canaries
 from services import chunk_visibility, encryption
 from services.encryption import bind, decrypt_if_present, decrypt_json
@@ -307,6 +308,63 @@ def test_run_reports_a_200_that_carries_the_victims_note():
     assert "GET /api/notes/user/{user_id}" in found["summary"]
     assert found["evidence"]["status"] == 200
     assert report["verdicts"]["leak"] >= 1
+
+
+_CLEAN_CONTROL = {"surfaced": ["note-body"], "unsurfaced": [], "owner_not_walked": []}
+
+
+def test_a_failed_control_or_a_retrieval_half_that_did_not_run_is_incomplete():
+    incomplete = sec_main._incomplete
+    failed = {"surfaced": [], "unsurfaced": ["note-body", "chunk-shared"], "owner_not_walked": []}
+    # --no-retrieval: nobody reads a chunk back, by the caller's choice.
+    assert incomplete(failed, {"skipped": "--no-retrieval"}, retrieval=False) == [
+        "not surfaced to their owner: note-body"]
+    assert incomplete(_CLEAN_CONTROL, {"skipped": "--no-retrieval"}, retrieval=False) == []
+    # Asked for, and it did not run or could not read what it got.
+    assert incomplete(_CLEAN_CONTROL, {"skipped": "KeyError: 'ENCRYPTION_KEY'"}, retrieval=True) == [
+        "retrieval did not run: KeyError: 'ENCRYPTION_KEY'"]
+    notes = {"service": {"calls": 1, "rows": 2, "errors": ["victim CS101: 2 of 2 chunk(s) did not decrypt"]},
+             "user": {"calls": 1, "rows": 2, "errors": []}}
+    (why,) = incomplete(_CLEAN_CONTROL, notes, retrieval=True)
+    assert why.startswith("retrieval scope service: 1 problem(s)") and "did not decrypt" in why
+
+
+@pytest.mark.parametrize("count, incomplete, code", [
+    (0, [], 0),
+    (0, ["retrieval did not run: ImportError: no app"], 2),  # no leak proves nothing here
+    (1, ["retrieval did not run: ImportError: no app"], 1),  # a leak is still a finding
+])
+def test_the_walk_exits_clean_only_when_every_check_ran(monkeypatch, capsys, count, incomplete, code):
+    report = {"control": _CLEAN_CONTROL, "incomplete": incomplete, "requests": {}, "answered": {},
+              "retrieval": {}, "verdicts": {}, "count": count, "findings": [], "hits": [], "gaps": []}
+    monkeypatch.setattr(sec_main, "run_canaries", lambda client, *, retrieval: report)
+    assert sec_main.main(["--canaries", "--base-url", "http://range"]) == code
+    out = capsys.readouterr().out
+    assert ("INCOMPLETE" in out) == bool(incomplete)
+
+
+def test_a_route_that_sends_no_headers_in_time_is_tallied_not_fatal():
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise httpx.ReadTimeout("no headers", request=request)
+
+    client = httpx.Client(base_url="http://range", transport=httpx.MockTransport(handler))
+    call = canary.Call(p.OUTSIDER, "own", "post", "/api/quiz/generate", "/api/quiz/generate")
+    assert sec_main._fetch(client, call, None) == (sec_main._NO_ANSWER, b"")
+
+
+def test_a_chunk_that_does_not_decrypt_is_reported_not_read_as_empty(monkeypatch):
+    from sec_range import retrieval
+
+    sealed = encryption.encrypt_if_present("x", bind=bind("course_chunks", "chunk_text", {"id": "c-other"}))
+    # The row's own id differs from the one the value was bound to, or the key
+    # is wrong: either way the text does not open.
+    monkeypatch.setattr(retrieval, "_rows", lambda scope, reader, code: [{"id": "c-1", "chunk_text": sealed}])
+    monkeypatch.setattr(encryption, "decrypt_if_present", lambda value, **kw: None)
+    hits, notes = retrieval.run()
+    assert hits == []
+    for note in notes.values():
+        assert note["rows"] and note["errors"]
+        assert all("did not decrypt" in e for e in note["errors"])
 
 
 # ── The seed ────────────────────────────────────────────────────────────────

@@ -90,7 +90,8 @@ inner = io.BytesIO()
 with zipfile.ZipFile(inner, "w", zipfile.ZIP_DEFLATED) as z:
     z.writestr("a.bin", b"\0" * (150 * 1024 * 1024))
 docx("nested_zip.docx", doc_xml(ok_p), extra={"word/embeddings/inner.zip": inner.getvalue()})
-write("zip_named.pdf", open(os.path.join(OUT, "ok.docx"), "rb").read())
+with open(os.path.join(OUT, "ok.docx"), "rb") as _docx:
+    write("zip_named.pdf", _docx.read())
 write("empty.pdf", b"")
 
 

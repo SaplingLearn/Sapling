@@ -72,13 +72,23 @@ def run() -> tuple[list[canary.Hit], dict]:
                     continue
                 note["calls"] += 1
                 note["rows"] += len(rows)
+                unreadable = 0
                 for row in rows:
-                    text = decrypt_if_present(
-                        row.get("chunk_text"), bind=bind("course_chunks", "chunk_text", row)) or ""
+                    sealed = row.get("chunk_text")
+                    text = decrypt_if_present(sealed, bind=bind("course_chunks", "chunk_text", row))
+                    if sealed and text is None:
+                        # Wrong ENCRYPTION_KEY or a binding mismatch: this row
+                        # was not checked, so "no canary in it" is unknown.
+                        unreadable += 1
+                        continue
+                    text = text or ""
                     for key, match in canary.find(text).items():
                         hits.append(canary.Hit(
                             reader, canary.RAG, "rag",
                             f"scope={scope_name} course={code} chunk={str(row.get('id'))[:12]}",
                             None, key, match,
                         ).judged())
+                if unreadable:
+                    note["errors"].append(
+                        f"{reader or 'no reader'} {code}: {unreadable} of {len(rows)} chunk(s) did not decrypt"[:300])
     return hits, notes

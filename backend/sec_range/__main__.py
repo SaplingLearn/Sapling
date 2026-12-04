@@ -48,6 +48,8 @@ _TIMEOUT = httpx.Timeout(20.0, connect=5.0)
 # One response body: an SSE turn in function mode ends in well under a second;
 # these bound a stream that never ends and a body nobody should be sent.
 _BODY_SECONDS = 30.0
+#: The status `_fetch` reports for a call that sent no headers in time.
+_NO_ANSWER = 0
 _BODY_BYTES = 8_000_000
 
 
@@ -165,15 +167,20 @@ def _fetch(client: httpx.Client, call: canary.Call, cookie: str | None) -> tuple
         kwargs["content"] = call.body if call.body is not None else "{}"
     body = bytearray()
     deadline = time.monotonic() + _BODY_SECONDS
-    with client.stream(call.method.upper(), call.path, headers=headers, **kwargs) as r:
-        try:
-            for chunk in r.iter_bytes():
-                body += chunk
-                if len(body) > _BODY_BYTES or time.monotonic() > deadline:
-                    break
-        except httpx.ReadTimeout:
-            pass  # a stream that went quiet: judge what arrived
-        return r.status_code, bytes(body)
+    try:
+        with client.stream(call.method.upper(), call.path, headers=headers, **kwargs) as r:
+            try:
+                for chunk in r.iter_bytes():
+                    body += chunk
+                    if len(body) > _BODY_BYTES or time.monotonic() > deadline:
+                        break
+            except httpx.ReadTimeout:
+                pass  # a stream that went quiet: judge what arrived
+            return r.status_code, bytes(body)
+    except httpx.TimeoutException:
+        # No headers in time (a slow generation route in real-model mode). One
+        # slow route is a line in the tally, not the end of the whole walk.
+        return _NO_ANSWER, b""
 
 
 def _session_id(body: bytes) -> str | None:
@@ -183,6 +190,25 @@ def _session_id(body: bytes) -> str | None:
         return None
     sid = parsed.get("session_id") if isinstance(parsed, dict) else None
     return sid if isinstance(sid, str) and sid else None
+
+
+def _incomplete(control: dict, rag_notes: dict, *, retrieval: bool) -> list[str]:
+    """Why a walk that found no leak still cannot be called clean: a check
+    that did not run, or a positive control that failed, proves nothing."""
+    why: list[str] = []
+    rag_keys = {c.key for c in canary.CANARIES if c.surface == canary.RAG}
+    # Without the retrieval half no owner reads a chunk back; that is the
+    # caller's choice (--no-retrieval), not a failed control.
+    unsurfaced = [k for k in control["unsurfaced"] if retrieval or k not in rag_keys]
+    if unsurfaced:
+        why.append(f"not surfaced to their owner: {', '.join(unsurfaced)}")
+    if retrieval:
+        if "skipped" in rag_notes:
+            why.append(f"retrieval did not run: {rag_notes['skipped']}")
+        for scope_name, note in rag_notes.items():
+            if isinstance(note, dict) and note.get("errors"):
+                why.append(f"retrieval scope {scope_name}: {len(note['errors'])} problem(s), first: {note['errors'][0]}")
+    return why
 
 
 def run_canaries(client: httpx.Client, *, retrieval: bool) -> dict:
@@ -195,7 +221,8 @@ def run_canaries(client: httpx.Client, *, retrieval: bool) -> dict:
     def send(call: canary.Call, cookie: str | None) -> bytes:
         status, body = _fetch(client, call, cookie)
         tally = by_reader.setdefault(call.reader or "no session", {})
-        tally[str(status)] = tally.get(str(status), 0) + 1
+        shown = "timeout" if status == _NO_ANSWER else str(status)
+        tally[shown] = tally.get(shown, 0) + 1
         if 200 <= status < 300 and call.reader not in canary.CONTROL_READERS:
             answered.setdefault(call.reader or "no session", set()).add(f"{call.route} [{call.shape}]")
         for key, match in canary.find(body).items():
@@ -224,8 +251,10 @@ def run_canaries(client: httpx.Client, *, retrieval: bool) -> dict:
             rag_notes = {"skipped": f"{type(exc).__name__}: {exc}"[:300]}
 
     found = canary.findings(hits)
+    control = canary.control(hits)
     return {
-        "control": canary.control(hits),
+        "control": control,
+        "incomplete": _incomplete(control, rag_notes, retrieval=retrieval),
         "requests": {who: dict(sorted(t.items())) for who, t in sorted(by_reader.items())},
         # Where each reader got a 2xx: the bodies that were actually read.
         "answered": {who: sorted(routes) for who, routes in sorted(answered.items())},
@@ -250,6 +279,8 @@ def _render_canaries(report: dict) -> str:
     lines.append(f"  retrieval: {report['retrieval']}")
     lines.append(f"  hits by verdict: {report['verdicts']}")
     lines.append(f"{report['count']} leak(s) (known findings included).")
+    for why in report["incomplete"]:
+        lines.append(f"INCOMPLETE (exit 2 when there is no leak): {why}")
     for f in report["findings"]:
         lines.append(f"[{f['oracle']}] {f['summary']}")
         lines.append(f"    {f['evidence']}")
@@ -302,7 +333,11 @@ def main(argv: list[str] | None = None) -> int:
         args.json_out.parent.mkdir(parents=True, exist_ok=True)
         args.json_out.write_text(text + "\n")
     print(text if args.json else (_render_canaries if args.canaries else _render_text)(report))
-    return 1 if report["count"] else 0
+    if report["count"]:
+        return 1
+    # The matrix report has no such list. For the canary walk, "no leak" from
+    # a check that did not run is an infra error, never a clean result.
+    return 2 if report.get("incomplete") else 0
 
 
 if __name__ == "__main__":
