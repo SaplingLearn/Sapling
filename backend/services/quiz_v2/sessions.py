@@ -240,18 +240,19 @@ async def _draw_diagrams(specs, sources, concepts, *, types, draw):
     asked for has no way to say why, and "we couldn't draw this" is a better
     answer than a diagram nobody checked.
     """
-    if draw is None:
-        return specs, {}, [], []
-
     from services.quiz_v2 import drawing
+
+    material_by_node = {c.node_id: getattr(c, "material", None) for c in concepts}
+
+    if draw is None:
+        return _no_diagrams(specs, material_by_node, types)
 
     try:
         resolved = await draw(specs, sources)
     except Exception:  # noqa: BLE001 - a quiz without diagrams is a quiz
         logger.warning("quiz_v2: the drawing stage failed", exc_info=True)
-        return specs, {}, [], []
+        return _no_diagrams(specs, material_by_node, types)
 
-    material_by_node = {c.node_id: getattr(c, "material", None) for c in concepts}
     out, templates, finished, notes = [], {}, [], []
     for spec in specs:
         found = resolved.get(spec.position)
@@ -282,6 +283,39 @@ async def _draw_diagrams(specs, sources, concepts, *, types, draw):
         if replacement is not None:
             out.append(replacement)
     return out, templates, finished, notes
+
+
+def _no_diagrams(specs, material_by_node: dict, types):
+    """Every `label` slot substituted, because no diagram can be drawn.
+
+    A `label` payload REQUIRES a diagram, and the writer is never shown one
+    — §4.16 makes the geometry the server's, so the writer owns the chips
+    and nothing else. Which means a `label` spec that reaches the writer
+    with no template produces a payload missing three required fields, and
+    `validate_item` drops it.
+
+    Silently. The student asked for twelve questions, got eleven, and
+    nothing anywhere said why. Both ways the drawing stage can be absent —
+    not wired, or raised — used to hand the writer the slot anyway, so the
+    one case where a diagram is certainly unavailable was the case that
+    skipped §4.16 step 4's substitution. Now it takes the same exit as a
+    diagram that failed its blind solve: another type the student chose,
+    with a line the preview can show.
+    """
+    from services.quiz_v2 import drawing
+
+    out, notes = [], []
+    for spec in specs:
+        if spec.type_key != drawing.TYPE_KEY:
+            out.append(spec)
+            continue
+        replacement, note = drawing.substituted_spec(
+            spec, selected=types, material=material_by_node.get(spec.concept_node_id),
+        )
+        notes.append(note)
+        if replacement is not None:
+            out.append(replacement)
+    return out, {}, [], notes
 
 
 def _retry_specs(specs: list, outcome) -> list:
