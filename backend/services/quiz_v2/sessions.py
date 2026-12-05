@@ -450,8 +450,8 @@ def _recommended_ms(type_key: str) -> int:
     return found.recommended_ms if found else 0
 
 
-def _store_items(session_id: str, served: list, sources: dict,
-                 *, spares: list | None = None,
+def _store_items(session_id: str, served: list[checking.Checked], sources: dict,
+                 *, spares: list[checking.Checked] | None = None,
                  blueprints: dict[int, str] | None = None) -> None:
     """Write what survived, in served order, then §9.3's spares.
 
@@ -462,7 +462,8 @@ def _store_items(session_id: str, served: list, sources: dict,
     once, as the retry round's own first question.
     """
     rows = []
-    for position, result in enumerate([*served, *(spares or [])]):
+    all_items: list[checking.Checked] = [*served, *(spares or [])]
+    for position, result in enumerate(all_items):
         is_spare = position >= len(served)
         candidate = result.candidate
         source = sources.get(candidate.concept_node_id or "")
