@@ -83,12 +83,19 @@ Each row is one frame in the reference. **Status** is as of the current branch.
 | `5-1-hint-1/2/3` | the hint stack, one card per hint taken | built — stacked cards, numbered; pips on the Hint key |
 | `5-1-skip-locked` | Skip dark, with "Use all 3 hints to unlock Skip." | built — padlock + toast on press |
 | `5-1-skip-anytime` | Skip live (the `skip_anytime` setting) | built — the shackle swings open |
-| `5-1-stuck` | "I'm stuck" → the solution path | **open** |
-| `5-1-solution` | the revealed solution | **open** |
+| `5-1-stuck` | "What got you stuck? Pick one and you'll see the full worked solution." | **superseded — will not be built** (see below) |
+| `5-1-solution` | the worked solution, with a note per step | **superseded — will not be built** (see below) |
 | `5-5-correct` / `-partial` / `-incorrect` | the three feedback banners, each with its own ground, verdict badge, XP line, misconception line and coloured Continue | built — `Feedback.tsx` |
-| `5-5-explain` | the self-explanation prompt after feedback | **open** |
+| `5-5-explain` | the self-explanation prompt after feedback | **open** — A139's prompt exists in the learning loop behind `self_explanation_prompts`; the quiz has no equivalent yet |
 | `6-1-drawer` | the 420px study-guide drawer | built — `panels.tsx::StudyGuideDrawer`, on `G`, over `GET /items/{id}/source` |
 | `6-2-banner` | the prerequisite banner above a warm-up question | built |
+
+**`5-1-stuck` and `5-1-solution` are superseded, and building them would be a bug.**
+Spec §19.4 Q4 limits the quiz's hint ladder to H1–H3 — in `services/quiz_v2/hints.py`'s own
+words, "exactly the rungs that do not show a solution". `Quiz Shell.dc.html` is the earlier
+shell design; `Quiz Simulation.dc.html`, which supersedes it and which the owner said to
+follow, has no stuck path either — three hints unlock Skip, and §9.3 brings the question back
+as an isomorph. The spec, the code and the simulation agree; only the older file does not.
 
 ### The 26 types — `Quiz Components 7.1-7.3 … 7.16-7.18.dc.html`
 
@@ -145,8 +152,9 @@ Ordered by what a student meets first.
    diagram labels, sequence rows, "Lock in", the toolbars and the slider thumbs.
 2. **The per-type states the component files show and React has no equivalent for** —
    `revealed` and `disabled` on each of the twenty-six.
-3. **The rest of feedback** — the reveal, the self-explanation prompt and the stuck/solution
-   path. (`Why this question` and Check's error state are built.)
+3. **The self-explanation prompt** (`5-5-explain`) — A139's junctures exist in the learning
+   loop behind `self_explanation_prompts`; the quiz has no equivalent. (`Why this question` and
+   Check's error state are built; the stuck/solution path is superseded, above.)
 4. **The summary's remaining pieces** — the streak burst and Exam Twin's own band. (Confetti is
    built, over 80% only.)
 5. **Quick Reviews** (`16-review-card`, `16-review-done`).
