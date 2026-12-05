@@ -19,6 +19,8 @@
 import React from "react";
 
 import { cn } from "@/lib/cn";
+
+import { quizStyles as q } from "../kit";
 import type { QuizV2ConceptTile, QuizV2Length, QuizV2Preset } from "@/lib/quizV2/types";
 
 import { Glyph } from "./TypePicker";
@@ -169,8 +171,11 @@ export function SettingsRail(props: SettingsRailProps) {
           type="button"
           onClick={props.onOpenTypes}
           className={cn(
-            "flex items-center gap-3 rounded-sm border p-3 text-left",
-            examPreset ? "border-info bg-info-soft" : "border-border bg-bg-panel hover:bg-bg-subtle",
+            "flex items-center gap-3 rounded-xl border-[1.5px] p-3.5 text-left",
+            q.raisedSm,
+            examPreset
+              ? "border-info bg-info-soft [--raise:var(--raise-info)]"
+              : "border-border bg-bg-panel [--raise:var(--raise-neutral)]",
           )}
           data-testid="quiz-v2-open-types"
         >
@@ -243,7 +248,11 @@ export function SettingsRail(props: SettingsRailProps) {
         type="button"
         onClick={props.onStart}
         disabled={Boolean(props.blocked) || props.starting}
-        className="inline-flex h-14 items-center justify-center rounded-md bg-accent text-lg font-semibold text-bg disabled:opacity-50"
+        className={cn(
+          "inline-flex h-15 items-center justify-center rounded-xl bg-accent text-lg font-bold text-accent-fg",
+          "[--raise:var(--raise-accent)] disabled:opacity-60",
+          q.raised,
+        )}
         data-testid="quiz-v2-start"
       >
         {props.starting ? "Starting…" : "Start Quiz"}

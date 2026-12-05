@@ -23,6 +23,10 @@
 
 import React from "react";
 
+import { cn } from "@/lib/cn";
+
+import { quizStyles as q } from "./kit";
+
 export const RETRY_COPY = {
   eyebrow: "One more pass",
   lead: "A second go at what you missed — in a new form, so it measures what you know rather than what you just read.",
@@ -98,7 +102,11 @@ export function QuizV2RetryIntro({
             type="button"
             onClick={onStart}
             disabled={starting}
-            className="rounded-md bg-accent px-6 py-3 text-base font-semibold text-bg disabled:opacity-60"
+            className={cn(
+              "h-14 rounded-xl bg-accent px-7 text-lg font-bold text-accent-fg",
+              "[--raise:var(--raise-accent)] disabled:opacity-60",
+              q.raised,
+            )}
             data-testid="quiz-v2-retry-start"
           >
             {starting ? "Starting…" : RETRY_COPY.start}
@@ -107,7 +115,11 @@ export function QuizV2RetryIntro({
         <button
           type="button"
           onClick={onSkip}
-          className="rounded-md border border-border px-5 py-3 text-base font-medium text-text hover:bg-bg-subtle"
+          className={cn(
+            "h-14 rounded-xl border-[1.5px] border-border bg-bg-panel px-6 text-base font-semibold text-text",
+            "[--raise:var(--raise-neutral)]",
+            q.raised,
+          )}
           data-testid="quiz-v2-retry-skip"
         >
           {count > 0 ? RETRY_COPY.skip : "See the summary"}

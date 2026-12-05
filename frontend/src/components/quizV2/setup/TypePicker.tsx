@@ -27,6 +27,8 @@ import { createPortal } from "react-dom";
 
 import { useOverlayBehaviour } from "@/components/Dialog";
 import { cn } from "@/lib/cn";
+
+import { quizStyles as q } from "../kit";
 import type { QuizV2Config, QuizV2Preset, QuizV2TypeInfo } from "@/lib/quizV2/types";
 
 import { HowToAnswer } from "../previews/HowToAnswer";
@@ -346,7 +348,11 @@ export function TypePicker({ config, value, preset, onApply, onClose }: TypePick
           <button
             type="button"
             onClick={onClose}
-            className="inline-flex h-11 items-center rounded-sm border border-border bg-bg-panel px-5 text-base font-semibold text-text hover:bg-bg-subtle"
+            className={cn(
+              "inline-flex h-12 items-center rounded-md border-[1.5px] border-border bg-bg-panel px-5 text-base font-semibold text-text",
+              "[--raise:var(--raise-neutral)]",
+              q.raised,
+            )}
             data-testid="quiz-v2-type-picker-cancel"
           >
             Cancel
@@ -355,7 +361,11 @@ export function TypePicker({ config, value, preset, onApply, onClose }: TypePick
             type="button"
             disabled={draft.length === 0}
             onClick={() => onApply({ types: draft, preset: draftPreset })}
-            className="inline-flex h-11 items-center rounded-sm bg-accent px-7 text-base font-semibold text-bg disabled:opacity-50"
+            className={cn(
+              "inline-flex h-12 items-center rounded-md bg-accent px-7 text-base font-bold text-accent-fg",
+              "[--raise:var(--raise-accent)] disabled:opacity-60",
+              q.raised,
+            )}
             data-testid="quiz-v2-type-picker-apply"
           >
             Use these types

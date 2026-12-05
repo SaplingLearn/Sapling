@@ -26,6 +26,8 @@
 import React from "react";
 
 import { cn } from "@/lib/cn";
+
+import { quizStyles as q } from "../kit";
 import type { QuizV2ConceptTile } from "@/lib/quizV2/types";
 
 import { flagOf, tierOf } from "../setup/ConceptCard";
@@ -167,7 +169,11 @@ export function QuizV2Builder({
           <button
             type="button"
             onClick={onFiles}
-            className="inline-flex h-10 items-center gap-2 rounded-sm border border-accent bg-sap-100 px-4 text-md font-semibold text-accent"
+            className={cn(
+              "inline-flex h-11 items-center gap-2 rounded-md border-[1.5px] border-accent bg-accent-soft px-4.5 text-base font-semibold text-accent",
+              "[--raise:var(--sap-300)]",
+              q.raised,
+            )}
             data-testid="quiz-v2-builder-files"
           >
             Practice from your files
@@ -182,7 +188,11 @@ export function QuizV2Builder({
           onChange={(e) => setQuery(e.target.value)}
           placeholder="Search concepts or describe what you need…"
           aria-label="Search concepts"
-          className="h-11 min-w-0 flex-1 rounded-sm border border-border bg-bg-panel px-4 text-base text-text placeholder:text-text-muted"
+          className={cn(
+            "h-12 min-w-0 flex-1 rounded-md border-[1.5px] border-border bg-bg-panel px-4.5 text-base text-text",
+            "[--raise:var(--raise-neutral)] placeholder:text-text-muted focus-visible:border-accent focus-visible:outline-none",
+            q.raised,
+          )}
           data-testid="quiz-v2-builder-search"
         />
         {exams.length > 0 && (
@@ -191,7 +201,11 @@ export function QuizV2Builder({
             <select
               value={exam ?? ""}
               onChange={(e) => setExam(e.target.value || null)}
-              className="h-11 rounded-sm border border-border bg-bg-panel px-3 text-md font-medium text-text"
+              className={cn(
+              "h-12 rounded-md border-[1.5px] border-border bg-bg-panel px-3.5 text-base font-semibold text-text",
+              "[--raise:var(--raise-neutral)]",
+              q.raised,
+            )}
               data-testid="quiz-v2-builder-focus"
             >
               <option value="">All material</option>
@@ -207,7 +221,11 @@ export function QuizV2Builder({
           <button
             type="button"
             onClick={onMap}
-            className="h-11 rounded-sm border border-border bg-bg-panel px-4 text-md font-medium text-text hover:bg-bg-subtle"
+            className={cn(
+              "h-12 rounded-md border-[1.5px] border-border bg-bg-panel px-4.5 text-base font-semibold text-text",
+              "[--raise:var(--raise-neutral)]",
+              q.raised,
+            )}
             data-testid="quiz-v2-builder-map"
           >
             Map
@@ -258,7 +276,11 @@ export function QuizV2Builder({
               <button
                 type="button"
                 onClick={() => quizUnit(idsOf(shelf))}
-                className="h-9 rounded-sm border border-border bg-bg-panel px-3.5 text-md font-semibold text-accent hover:bg-bg-subtle"
+                className={cn(
+                  "h-10 rounded-md border-[1.5px] border-border bg-bg-panel px-4 text-base font-semibold text-accent",
+                  "[--raise:var(--raise-neutral)]",
+                  q.raisedSm,
+                )}
                 data-testid={`quiz-v2-builder-quiz-unit-${shelf.name}`}
               >
                 Quiz unit

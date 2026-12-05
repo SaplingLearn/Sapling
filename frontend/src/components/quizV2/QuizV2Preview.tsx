@@ -28,6 +28,8 @@
 import React from "react";
 
 import { Switch } from "@/components/ui/Switch";
+import { cn } from "@/lib/cn";
+import { quizStyles as q } from "./kit";
 import type {
   QuizV2Item,
   QuizV2Session,
@@ -239,7 +241,11 @@ export function QuizV2Preview({
           type="button"
           onClick={onStart}
           disabled={starting}
-          className="rounded-md bg-accent px-8 py-3 text-base font-semibold text-white disabled:opacity-60"
+          className={cn(
+            "h-15 rounded-xl bg-accent px-10 text-lg font-bold text-accent-fg",
+            "[--raise:var(--raise-accent)] disabled:opacity-60",
+            q.raised,
+          )}
           data-testid="quiz-v2-preview-start"
         >
           {starting ? "Starting…" : "Start session"}
