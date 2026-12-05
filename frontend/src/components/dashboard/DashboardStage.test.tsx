@@ -38,6 +38,11 @@ vi.mock("@/lib/api", () => ({
 vi.mock("@/lib/quiz/api", () => ({ listAttempts: vi.fn(async () => ({ attempts: [] })) }));
 vi.mock("../Icon", () => ({ Icon: () => null }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
+let flags: Record<string, string> = {};
+vi.mock("@/context/FlagsContext", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/context/FlagsContext")>()),
+  useFlag: (k: string) => flags[k] ?? "off",
+}));
 vi.mock("../ToastProvider", () => ({ useToast: () => ({ success: vi.fn(), error: vi.fn() }) }));
 
 import type { GraphNode } from "@/lib/data";
@@ -73,7 +78,10 @@ function renderStage(nodes: GraphNode[] = []) {
   );
 }
 
-beforeEach(() => window.localStorage.clear());
+beforeEach(() => {
+  window.localStorage.clear();
+  flags = {};
+});
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
@@ -195,6 +203,17 @@ describe("DashboardStage", () => {
     const zoom = within(bar).getByTestId("graph-zoom-controls");
     expect(toggle.compareDocumentPosition(zoom) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(screen.queryByTestId("dashboard-stage-fullscreen")).toBeNull();
+  });
+  it("with graph_mode on, the bar's Graph Mode link sits on one line: icon then label", () => {
+    flags = { graph_mode: "on" };
+    renderStage();
+    const link = within(screen.getByTestId("dashboard-stage-bar")).getByTestId("dashboard-graph-mode");
+    expect(link.getAttribute("href")).toBe("/dashboard/graph");
+    expect(link).toHaveTwStyle({ display: "inline-flex", alignItems: "center", width: "auto" });
+  });
+  it("shows no Graph Mode link with the flag off", () => {
+    renderStage();
+    expect(screen.queryByTestId("dashboard-graph-mode")).toBeNull();
   });
   it("a node peeks its card on hover (the graph's own tooltip off), and a click opens that same card", () => {
     vi.useFakeTimers();

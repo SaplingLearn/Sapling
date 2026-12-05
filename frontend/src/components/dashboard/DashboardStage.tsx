@@ -371,7 +371,7 @@ function GraphModeLink() {
       data-testid="dashboard-graph-mode"
       aria-label="Open Graph Mode"
       title="Graph Mode"
-      className={cn(BAR_BUTTON, "w-auto gap-1 px-1.5 text-xs font-medium no-underline")}
+      className={cn(BAR_BUTTON, "inline-flex items-center w-auto gap-1 px-1.5 text-xs font-medium no-underline")}
     >
       <svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
         <path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7" />
