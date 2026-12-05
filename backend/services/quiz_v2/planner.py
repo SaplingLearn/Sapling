@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field
+from typing import Container
 
 from services.quiz_v2.catalog import (
     BY_KEY,
@@ -98,6 +99,12 @@ class PlannedItem:
     #: Set when the type the student picked could not be built here, so the
     #: preview can say what happened (§16.4).
     substituted_from: str | None = None
+    #: §6.8: the blueprint row this slot is a twin of, and a summary of the
+    #: original for the writer. The id rides onto the item so the question
+    #: can cite "Twin of Midterm 1, Q4"; the summary never reaches the
+    #: student, only the writer.
+    blueprint_id: str | None = None
+    twin_of: str | None = None
     substitution_reason: str = ""
 
 
@@ -218,6 +225,79 @@ class _Budget:
             self.dialogue_left -= 1
         if BY_KEY[type_key].long_form:
             self.long_left -= 1
+
+
+@dataclass(frozen=True)
+class Blueprint:
+    """One question read off the student's own file (spec §6.8).
+
+    `stem_summary` is a summary of THEIR exam question, decrypted for this
+    one call. It reaches the writer and nothing else: it is the thing the
+    twin must not reproduce.
+    """
+
+    id: str
+    position: int
+    type_key: str
+    concept_node_id: str
+    concept_name: str = ""
+    skill: str = ""
+    stem_summary: str = ""
+    include: bool = True
+
+    @property
+    def brief(self) -> str:
+        """What the writer is told about the original."""
+        return " · ".join(p for p in (self.skill, self.stem_summary) if p)
+
+
+def plan_twins(
+    blueprints: list[Blueprint],
+    *,
+    limit: int = 0,
+    known_types: Container[str] | None = None,
+) -> Plan:
+    """Spec §6.8: one slot per included blueprint, in the paper's order.
+
+    This is NOT `plan_session` with a different source. The ordinary
+    planner chooses what to ask about and in what form; here the student's
+    own paper has already chosen both, and the only judgement left is
+    whether we can write the type it used.
+
+    Order is the paper's, not a mix: a student practising for a retake is
+    working through a shape they recognise, and shuffling it would cost
+    them the one thing twins are for.
+
+    A blueprint whose type this build cannot write is DROPPED rather than
+    substituted. §16.4's substitution is a kindness when the quiz chose the
+    type; here the type is a fact about their exam, and answering a
+    different kind of question is not practice for it.
+    """
+    kept = [b for b in blueprints if b.include]
+    if limit > 0:
+        kept = kept[:limit]
+    items, notes = [], []
+    for b in sorted(kept, key=lambda b: b.position):
+        if known_types is not None and b.type_key not in known_types:
+            notes.append(
+                f"Question {b.position + 1} is a type this quiz cannot write yet, "
+                "so it was left out."
+            )
+            continue
+        items.append(PlannedItem(
+            position=len(items),
+            concept_node_id=b.concept_node_id,
+            concept_name=b.concept_name or b.skill or "this topic",
+            type_key=b.type_key,
+            # The paper's own difficulty is not recorded per question, and
+            # guessing one would be inventing a fact about their exam.
+            # Medium is the catalog's own middle, and the twin's job is the
+            # SKILL rather than a difficulty we made up.
+            difficulty="medium",
+            blueprint_id=b.id,
+            twin_of=b.brief,
+        ))
+    return Plan(items=items, notes=notes)
 
 
 def plan_session(
@@ -467,6 +547,8 @@ def _substituted_from(note: str) -> str | None:
 
 
 __all__ = [
+    "Blueprint",
+    "plan_twins",
     "EASY_BELOW",
     "HARD_FROM",
     "MAX_WARMUPS",

@@ -167,6 +167,7 @@ def slot_brief(
     avoid: list[str] | None = None,
     group_stem: str | None = None,
     diagram: str | None = None,
+    twin_of: str | None = None,
 ) -> str:
     """One slot's brief, as the user message carries it.
 
@@ -174,6 +175,12 @@ def slot_brief(
     do-not-repeat block: the stems this student has already been served on
     this concept (the E6 repetition guard), so the writer is told what NOT to
     write rather than being allowed to write it and then dropped for it.
+
+    ``twin_of`` is §6.8: a summary of a question off the student's own
+    exam or homework. The slot must test the same skill with new numbers,
+    a new context and a new organism — not the same question reworded.
+    Handing back the original would be handing a student the answers to a
+    paper they may not have had returned yet.
     """
     lines = [
         f"SLOT {slot}",
@@ -193,6 +200,16 @@ def slot_brief(
         lines.append(
             "  shared scenario (shown above this question; the question must be "
             f"answerable on its own): {group_stem}"
+        )
+    if twin_of:
+        # Spec §6.8. Said as a prohibition as well as an instruction: the
+        # most likely failure is a reworded copy, which teaches recall of
+        # one paper rather than the skill it tested.
+        lines.append(
+            "  TWIN of a question from the student's own file. Test the SAME "
+            "skill at the same difficulty, with different numbers, a "
+            "different context and different names. Do NOT reuse its "
+            f"wording, its values or its scenario: {twin_of}"
         )
     if passages:
         lines.append("  passages (quote nothing verbatim into the prompt):")

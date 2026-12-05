@@ -139,6 +139,7 @@ def _brief(spec, sources: dict, groups: dict | None = None,
         passages=grounding.passages_for(source) if source else [],
         group_stem=(groups or {}).get(spec.position),
         diagram=_diagram_brief(spec, templates),
+        twin_of=getattr(spec, "twin_of", None),
     )
 
 

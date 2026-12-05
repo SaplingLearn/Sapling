@@ -100,6 +100,7 @@ async def generate(
     gate=None,
     draw=None,
     recent_hashes: frozenset[str] = frozenset(),
+    blueprints: list | None = None,
 ) -> AsyncIterator[dict]:
     """Spec §6.1: one session, as a stream of what has happened so far.
 
@@ -117,9 +118,22 @@ async def generate(
     # The plan is decided BEFORE the row is written, so `plan_json` is
     # complete at creation and the store never has to patch it, and so a
     # plan that cannot be made costs nothing.
-    planned = planner.plan_session(
-        concepts, length=length, preset=preset, selected_types=types,
-        prereq_warmups=prereq_warmups, preferences=preferences,
+    # §6.8: a set of files has already decided what is asked and in what
+    # form, so the ordinary planner's two judgements — which concepts, which
+    # types — are not ours to make. `plan_twins` only decides whether each
+    # one can be written.
+    planned = (
+        planner.plan_twins(
+            blueprints,
+            limit=catalog.LENGTH_BY_KEY.get(
+                length, catalog.LENGTH_BY_KEY["standard"]).items,
+            known_types=catalog.BY_KEY,
+        )
+        if blueprints
+        else planner.plan_session(
+            concepts, length=length, preset=preset, selected_types=types,
+            prereq_warmups=prereq_warmups, preferences=preferences,
+        )
     )
     if not planned.items:
         raise errors.not_enough_items(0)
@@ -137,6 +151,7 @@ async def generate(
                 "difficulty": item.difficulty,
                 "is_prereq_warmup": item.is_prereq_warmup,
                 "substituted_from": item.substituted_from,
+                "blueprint_id": item.blueprint_id,
             }
             for item in planned.items
         ],
@@ -394,7 +409,14 @@ async def _run(
     # round has nothing to serve and every miss falls to the review queue.
     spares = checking.spares_from(outcome.served, wanted)
 
-    _store_items(session_id, served, sources, spares=spares)
+    _store_items(
+        session_id, served, sources, spares=spares,
+        blueprints={
+            item.position: item.blueprint_id
+            for item in planned.items
+            if item.blueprint_id
+        },
+    )
     store.update_session(
         session_id, user_id=user_id, status=store.READY,
         generation_json={
@@ -429,7 +451,8 @@ def _recommended_ms(type_key: str) -> int:
 
 
 def _store_items(session_id: str, served: list, sources: dict,
-                 *, spares: list | None = None) -> None:
+                 *, spares: list | None = None,
+                 blueprints: dict[int, str] | None = None) -> None:
     """Write what survived, in served order, then §9.3's spares.
 
     The spares take positions after the main round's. `position` is unique
@@ -455,6 +478,9 @@ def _store_items(session_id: str, served: list, sources: dict,
                 question_hash=candidate.hash_of(),
                 recommended_ms=_recommended_ms(candidate.type_key),
                 is_spare=is_spare,
+                # §6.8: the question off the student's own paper this one
+                # is a twin of, keyed by the slot it was written for.
+                blueprint_id=(blueprints or {}).get(candidate.slot),
                 generation_meta={
                     "usefulness": result.usefulness,
                     "gate": candidate.gate_status,

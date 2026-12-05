@@ -165,9 +165,22 @@ async def generate(*, user_id: str, body: dict) -> AsyncIterator[dict]:
     if claim.retry_after is not None:
         raise errors.rate_limited(claim.retry_after)
 
+    # §6.8: a session built from the student's own exam or homework. The
+    # paper chose the concepts and the types, so they are read first and
+    # the ordinary concept planning is skipped.
+    blueprints = await _twin_blueprints(user_id, body.get("source_set_id"))
+    if blueprints is not None and not blueprints:
+        # The set exists but nothing in it survived — every question was
+        # unticked, or none could be read. Saying "not enough items" is
+        # the truth and is already the code the screen knows.
+        yield session_service.event(
+            "error", code="QUIZ_V2_NOT_ENOUGH_ITEMS", retryable=False)
+        return
+
     concepts, course_id = await asyncio.to_thread(
-        _concept_needs, user_id, course_id, body.get("concepts") or [])
-    if not concepts:
+        _concept_needs, user_id, course_id,
+        body.get("concepts") or _concept_ids_of(blueprints))
+    if not concepts and blueprints is None:
         yield session_service.event(
             "error", code="QUIZ_V2_NOT_ENOUGH_ITEMS", retryable=False)
         return
@@ -190,6 +203,7 @@ async def generate(*, user_id: str, body: dict) -> AsyncIterator[dict]:
         draw=_draw(user_id, course_id),
         recent_hashes=await asyncio.to_thread(
             _recent_hashes, user_id, concepts),
+        blueprints=blueprints,
     ):
         failed = failed or frame.get("event") == "error"
         yield frame
@@ -673,6 +687,52 @@ async def source_passages(item_id: str, *, user_id: str) -> dict:
         _named_concepts, user_id, [str(node_id)] if node_id else [])
     concept = named[0]["name"] if named else None
     return await asyncio.to_thread(passages.drawer_for, found, concept=concept)
+
+
+def _concept_ids_of(blueprints: list | None) -> list[str]:
+    """The concepts a twin session is about, from the paper itself.
+
+    §6.8 does not ask the student to pick concepts — their exam already
+    did — so the grounding and the gates still need to be told which ones
+    they are working with.
+    """
+    if not blueprints:
+        return []
+    return list(dict.fromkeys(b.concept_node_id for b in blueprints if b.concept_node_id))
+
+
+async def _twin_blueprints(user_id: str, set_id) -> list | None:
+    """§6.8's blueprint rows, or None when this is an ordinary session.
+
+    None and `[]` mean different things and the caller acts on both: None
+    is "no set was named", `[]` is "a set was named and it has nothing to
+    write from". Collapsing them would turn an empty set into a normal
+    quiz about nothing in particular.
+    """
+    if not set_id:
+        return None
+    from services.quiz_v2 import sources
+
+    found = await asyncio.to_thread(sources.read_set, str(set_id), user_id=user_id)
+    names = await asyncio.to_thread(
+        _named_concepts, user_id,
+        [str(q.get("concept_node_id")) for q in found["questions"]
+         if q.get("concept_node_id")],
+    )
+    by_id = {str(c["concept_id"]): str(c["name"]) for c in names}
+    return [
+        planner.Blueprint(
+            id=str(q["id"]),
+            position=int(q.get("position") or 0),
+            type_key=str(q.get("type") or ""),
+            concept_node_id=str(q.get("concept_node_id") or ""),
+            concept_name=by_id.get(str(q.get("concept_node_id") or ""), ""),
+            skill=str(q.get("skill") or ""),
+            stem_summary=str(q.get("stem_summary") or ""),
+            include=bool(q.get("include", True)),
+        )
+        for q in found["questions"]
+    ]
 
 
 # ── answering (§7) ──────────────────────────────────────────────────────────
