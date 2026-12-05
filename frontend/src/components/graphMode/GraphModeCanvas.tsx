@@ -126,24 +126,6 @@ function WhatIfFlow({ gm, view }: { gm: GraphModeState; view: View }) {
   );
 }
 
-function BridgeArc({ gm, view }: { gm: GraphModeState; view: View }) {
-  const b = gm.bridgeHover;
-  const a = b && gm.placed.pos.get(b.strong.id);
-  const z = b && gm.placed.pos.get(b.weak.id);
-  if (!a || !z) return null;
-  const mx = (a.x + z.x) / 2;
-  const my = (a.y + z.y) / 2;
-  const len = Math.hypot(z.x - a.x, z.y - a.y) || 1;
-  const c = { x: mx + ((z.y - a.y) / len) * len * 0.25, y: my - ((z.x - a.x) / len) * len * 0.25 };
-  const d = `M${a.x},${a.y} Q${c.x},${c.y} ${z.x},${z.y}`;
-  return (
-    <g fill="none" strokeLinecap="round">
-      <path d={d} stroke="var(--bg-panel)" strokeWidth={8 / view.s} />
-      <path d={d} stroke="var(--info)" strokeWidth={3 / view.s} strokeDasharray={`${8 / view.s} ${6 / view.s}`} />
-    </g>
-  );
-}
-
 type Mark = { root: boolean; dim: boolean; picked: boolean; ring: boolean; near: string | null; named: boolean };
 
 /** How one node is drawn this frame, from the hover, focus and what-if state. */
@@ -290,7 +272,6 @@ export function GraphModeCanvas({ gm, nodes, view, setView, width, height, showT
     >
       <g transform={`translate(${view.x} ${view.y}) scale(${view.s})`}>
         <Links gm={gm} view={view} />
-        <BridgeArc gm={gm} view={view} />
         <WhatIfFlow gm={gm} view={view} />
         <RouteRoad gm={gm} view={view} />
         <Nodes gm={gm} nodes={nodes} view={view} mastery={mastery} />

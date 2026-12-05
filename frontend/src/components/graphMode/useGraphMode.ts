@@ -10,7 +10,6 @@ import { buildModel, type Concept, type GraphModel } from "@/lib/graphMode/model
 import { atRisk } from "@/lib/graphMode/forecast";
 import { stageOf, type Stage } from "@/lib/graphMode/status";
 import { routeTo, traceChain, whatIf, type Route } from "@/lib/graphMode/paths";
-import { findBridges, type Bridge } from "@/lib/graphMode/bridges";
 import { examSlips, examsFrom, serverExams, type Exam, type ExamRow } from "@/lib/graphMode/exams";
 import {
   conceptMessage, keyMessage, routeMessage, traceMessage, welcome, whatIfMessage,
@@ -19,7 +18,13 @@ import {
 import { placeGraph, type Placed } from "./layout";
 import type { GraphModeData } from "./useGraphModeData";
 
-export type Lens = "ready" | "exam" | "bridges";
+// Bridges was a third lens: the same idea in two courses. It matched on
+// concept NAME, which finds nothing in practice — concepts are generated
+// per course from that course's own material, so two courses almost never
+// produce the same string (measured: 0 matches across the rich seed). A
+// real version is a semantic question over `course_chunks` embeddings,
+// which is its own feature.
+export type Lens = "ready" | "exam";
 type Tool = { kind: "none" } | { kind: "trace"; chain: Concept[] } | { kind: "route"; route: Route } | { kind: "key"; stage: Stage };
 
 const NONE: Tool = { kind: "none" };
@@ -41,7 +46,6 @@ function useLensData(model: GraphModel, data: GraphModeData, lens: Lens | null, 
     () => (data.server ? serverExams(data.server.exams) : examsFrom(data.assignments, data.courses)),
     [data],
   );
-  const bridges = React.useMemo(() => findBridges(model), [model]);
   const ready = React.useMemo(() => readyRows(model), [model]);
   const exam: Exam | null = exams.find((e) => e.id === examId) ?? exams[0] ?? null;
   const slips: ExamRow[] = React.useMemo(() => (exam ? examSlips(model, exam) : []), [model, exam]);
@@ -60,10 +64,9 @@ function useLensData(model: GraphModel, data: GraphModeData, lens: Lens | null, 
     if (!lit) return null;
     if (lens === "ready") return new Set([...model.concepts.values()].filter((c) => c.ready).map((c) => c.id));
     if (lens === "exam") return examRisk;
-    if (lens === "bridges") return new Set(bridges.flatMap((b) => [b.strong.id, b.weak.id]));
     return null;
-  }, [lit, lens, model, examRisk, bridges]);
-  return { exams, exam, slips, bridges, ready, examRisk, lensFocus };
+  }, [lit, lens, model, examRisk]);
+  return { exams, exam, slips, ready, examRisk, lensFocus };
 }
 
 export function useGraphMode(data: GraphModeData) {
@@ -81,7 +84,6 @@ export function useGraphMode(data: GraphModeData) {
   const [pretend, setPretend] = React.useState<ReadonlySet<string> | null>(null);
   const [selectedId, setSelectedId] = React.useState<string | null>(null);
   const [hoverId, setHoverId] = React.useState<string | null>(null);
-  const [bridgeHover, setBridgeHover] = React.useState<Bridge | null>(null);
   const [message, setMessage] = React.useState<ClovMessage>(() => welcome(model));
 
   const lensData = useLensData(model, data, lens, examId, lensLit);
@@ -200,14 +202,13 @@ export function useGraphMode(data: GraphModeData) {
     if (tool.kind === "route") return new Set(tool.route.stops.map((c) => c.id));
     if (tool.kind === "key") return new Set([...stages].filter(([, s]) => s === tool.stage).map(([id]) => id));
     if (wi && wi.picked.length) return new Set([...wi.picked, ...wi.opens].map((c) => c.id));
-    if (bridgeHover) return new Set([bridgeHover.strong.id, bridgeHover.weak.id]);
     return lensData.lensFocus;
-  }, [tool, stages, wi, bridgeHover, lensData.lensFocus]);
+  }, [tool, stages, wi, lensData.lensFocus]);
 
   return {
     model, placed, courseName, stages, focus, message, say,
     lens, setLens, examId, setExamId, ...lensData,
     tool, wi, whatIfOn: pretend !== null, startWhatIf, act,
-    selectedId, selectConcept, hoverId, setHoverId, bridgeHover, setBridgeHover, pickKey,
+    selectedId, selectConcept, hoverId, setHoverId, pickKey,
   };
 }

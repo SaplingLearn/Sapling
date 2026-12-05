@@ -16,14 +16,12 @@ Modules:
     forecast   the power-law slip estimate
     paths      trace / route / what-if
     exams      upcoming exams and what they cover
-    bridges    the same idea in two courses
     signals    mix-up / stuck / resting
     map        the one assembled payload (the only module that does I/O)
     limits     rate-limit keys and input caps
     errors     the failure type the route maps to HTTP
 """
 
-from .bridges import Bridge, bridge_sentence, find_bridges, normalise_name
 from .errors import (
     ConceptNotFound,
     ExamNotFound,
@@ -65,7 +63,6 @@ __all__ = [
     "ON_MAP",
     "STAGE_NAME",
     "Activity",
-    "Bridge",
     "Concept",
     "ConceptNotFound",
     "Course",
@@ -80,18 +77,15 @@ __all__ = [
     "TooMany",
     "WhatIf",
     "at_risk",
-    "bridge_sentence",
     "build_model",
     "exam_slips",
     "exams_from",
-    "find_bridges",
     "get_map",
     "get_week",
     "is_fading",
     "is_on_map",
     "join_names",
     "minutes_label",
-    "normalise_name",
     "pct",
     "project",
     "route_to",

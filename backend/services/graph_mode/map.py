@@ -22,10 +22,8 @@ from services.academics import offering_course_id, user_enrollment_ids
 from services.encryption import bind, decrypt_json_column
 from services.graph_service import aget_courses, aget_graph
 from services.quiz.identity import wire_question_hash
-from services.tool_signals import Expect, report_empty_result_async
 from services.topic_checklist_service import REVIEW_AFTER_DAYS, get_checklist
 
-from . import bridges as bridges_mod
 from . import signals as signals_mod
 from .exams import exams_from
 from .model import GraphModel, build_model
@@ -262,17 +260,6 @@ async def get_map(user_id: str, semester: str | None = None) -> dict:
 
     activity = await _activity(list(model.concepts), datetime.now(timezone.utc))
 
-    found_bridges = bridges_mod.find_bridges(model)
-    # The async twin: the sync one probes Supabase inline and would stall the
-    # event loop for every other request on this worker.
-    await report_empty_result_async(
-        "graph_mode.bridges",
-        user_id=user_id,
-        count=len(found_bridges),
-        expect=Expect.HAS_GRAPH,
-        feature="graph_mode",
-    )
-
     computed = _concept_payload(model, activity, exam_risk=set())
     for n in nodes:
         extra = computed.get(n["id"])
@@ -294,15 +281,6 @@ async def get_map(user_id: str, semester: str | None = None) -> dict:
                 "coverage": e.coverage,
             }
             for e in exams
-        ],
-        "bridges": [
-            {
-                "strong_id": b.strong.id,
-                "weak_id": b.weak.id,
-                "gap": round(b.gap, 4),
-                "why": b.why,
-            }
-            for b in found_bridges
         ],
         "constants": {
             "mastered": 0.75,

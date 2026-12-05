@@ -24,11 +24,13 @@ function dueIn(d: number) {
   x.setDate(x.getDate() + d);
   return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, "0")}-${String(x.getDate()).padStart(2, "0")}`;
 }
+const COURSE = { course_id: "c1", course_name: "Intro CS", course_code: "CS 111", color: "#60842c" };
+
 vi.mock("@/lib/api", () => ({
   getSessions: vi.fn(async () => ({ sessions: [] })),
   addGraphNode: vi.fn(),
   deleteGraphNode: vi.fn(),
-  getCourses: vi.fn(async () => ({ courses: [{ course_id: "c1", course_name: "Intro CS", course_code: "CS 111", color: "#60842c" }] })),
+  getCourses: vi.fn(async () => ({ courses: [COURSE] })),
   getGraph: vi.fn(async () => ({
     nodes: [
       { id: "root", concept_name: "Intro CS", subject: "Intro CS", course_id: "c1", is_subject_root: true, mastery_tier: "subject_root", mastery_score: 0 },
@@ -52,8 +54,33 @@ vi.mock("@/lib/api", () => ({
   })),
 }));
 
+// Graph Mode reads ONE endpoint now (`lib/graphMode/api.ts`), which answers
+// the graph, the courses and every computed field the map draws. The server
+// decides each concept's stage, so the fixture carries them.
+vi.mock("@/lib/graphMode/api", () => ({
+  getGraphMap: vi.fn(async () => ({
+    nodes: [
+      { id: "root", concept_name: "Intro CS", subject: "Intro CS", course_id: "c1", is_subject_root: true, mastery_tier: "subject_root", mastery_score: 0 },
+      { id: "a", concept_name: "Variables", subject: "Intro CS", course_id: "c1", mastery_tier: "mastered", mastery_score: 0.9, last_studied_at: day(1),
+        stage: "mastered", stage_reason: "75% or more.", needs: [], unlocks: ["b"], ready: false, signals: [] },
+      { id: "b", concept_name: "Loops", subject: "Intro CS", course_id: "c1", mastery_tier: "learning", mastery_score: 0.5, last_studied_at: day(25),
+        stage: "fading", stage_reason: "Not studied in 7+ days, so recall is slipping. A quick review resets the clock.", needs: ["a"], unlocks: ["c"], ready: false, signals: [] },
+      { id: "c", concept_name: "Recursion", subject: "Intro CS", course_id: "c1", mastery_tier: "unexplored", mastery_score: 0,
+        stage: "new", stage_reason: "Not started, and it builds on concepts that aren't mastered yet.", needs: ["b"], unlocks: [], ready: false, signals: [] },
+    ],
+    edges: [
+      { source: "a", target: "b", strength: 0.6, relationship_type: "prerequisite" },
+      { source: "b", target: "c", strength: 0.6, relationship_type: "prerequisite" },
+    ],
+    courses: [COURSE],
+    exams: [{ id: "ex1", title: "Final", course_id: "c1", due: dueIn(30).slice(0, 10), days: 30, concept_ids: ["a", "b", "c"], coverage: "course" }],
+    constants: { mastered: 0.75, review_after_days: 7, growing_week: 0.08, stage_names: {}, key_order: [] },
+    stats: {},
+  })),
+}));
+
 import { GraphModeScreen } from "./GraphModeScreen";
-import { getGraph } from "@/lib/api";
+import { getGraphMap } from "@/lib/graphMode/api";
 import { MASTERY_PALETTE } from "@/lib/graph/nodeStyle";
 import { GRAPH_COLOR_STORAGE_KEY } from "@/lib/graph/colorMode";
 import { clearLastGraph, rememberGraph } from "@/lib/graph/lastGraph";
@@ -182,10 +209,10 @@ describe("GraphModeScreen", () => {
     fireEvent.click(screen.getByRole("button", { name: "Compress Lenses" }));
     const lenses = screen.getByRole("group", { name: "Lenses, compressed" });
     // The lenses still work from the compressed bar.
-    fireEvent.click(within(lenses).getByRole("button", { name: "Bridges" }));
-    expect(screen.getByRole("region", { name: "Bridges" })).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Compress Bridges" }));
-    expect(screen.getByRole("group", { name: "Bridges, compressed" }).textContent).toMatch(/same idea, two courses/);
+    fireEvent.click(within(lenses).getByRole("button", { name: "By exam day" }));
+    expect(screen.getByRole("region", { name: "By exam day" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Compress By exam day" }));
+    expect(screen.getByRole("group", { name: "By exam day, compressed" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Open Lenses" }));
     expect(screen.getByRole("region", { name: "Lenses" })).toBeTruthy();
   });
@@ -242,7 +269,7 @@ describe("GraphModeScreen", () => {
     try {
       render(<GraphModeScreen />);
       await screen.findByRole("button", { name: "Loops, 50%" });
-      expect(getGraph).toHaveBeenCalledWith("user_1", "Fall 2025");
+      expect(getGraphMap).toHaveBeenCalledWith("user_1", "Fall 2025");
     } finally {
       window.history.replaceState(null, "", "/");
     }
@@ -274,7 +301,7 @@ describe("GraphModeScreen", () => {
   });
   it("draws the dashboard's last graph while its own load is in flight, without statuses", async () => {
     // A load that never settles, so the preview is what is on screen.
-    vi.mocked(getGraph).mockImplementationOnce(() => new Promise(() => {}));
+    vi.mocked(getGraphMap).mockImplementationOnce(() => new Promise(() => {}));
     rememberGraph({
       semester: "",
       nodes: [
@@ -296,7 +323,7 @@ describe("GraphModeScreen", () => {
   });
 
   it("draws nothing but the loading line when no dashboard graph was read", async () => {
-    vi.mocked(getGraph).mockImplementationOnce(() => new Promise(() => {}));
+    vi.mocked(getGraphMap).mockImplementationOnce(() => new Promise(() => {}));
     render(<GraphModeScreen />);
     expect(await screen.findByText("Drawing your map…")).toBeTruthy();
     expect(screen.queryByTestId("graph-mode-canvas")).toBeNull();

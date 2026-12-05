@@ -63,14 +63,6 @@ export type ServerExam = {
   coverage: Coverage;
 };
 
-export type ServerBridge = {
-  strong_id: string;
-  weak_id: string;
-  gap: number;
-  /** Why they are the same idea; null until stored bridges carry one. */
-  why: string | null;
-};
-
 /** The thresholds the server decides by, sent so no client hard-codes them. */
 export type MapConstants = {
   mastered: number;
@@ -85,7 +77,6 @@ export type GraphMap = {
   edges: GraphEdge[];
   courses: unknown[];
   exams: ServerExam[];
-  bridges: ServerBridge[];
   constants: MapConstants;
   stats: Record<string, number>;
 };
