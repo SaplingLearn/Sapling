@@ -54,12 +54,13 @@ import {
   QuizProgress,
   QuizSourceChip,
   QuizStopwatch,
-  QuizWagerBar,
+
   QuizXpChip,
   WAGERS,
 } from "./SessionChrome";
 import { QuizToast, ShortcutsPanel, type ToastTone } from "./panels";
-import { Raised, quizStyles as s } from "./kit";
+import { CheckButton, HintButton, SessionFooter, SkipButton, WagerTrack } from "./SessionFooter";
+import { quizStyles as s } from "./kit";
 import { HowToAnswer } from "./previews/HowToAnswer";
 import { isAnswered, rendererFor } from "./types";
 
@@ -222,6 +223,75 @@ export function QuizV2Session({
       onToggleShortcuts={() => setShowKeys((open) => !open)}
       shortcuts={<ShortcutsPanel onClose={() => setShowKeys(false)} />}
       meta={metaOf(state, item, concept, watch)}
+      footer={
+        <SessionFooter
+          left={
+            state.phase === "answering" && (
+              <HintButton
+                taken={state.hints.length}
+                disabled={!canHint}
+                data-testid="quiz-v2-hint"
+                onUse={() => {
+                  if (!canHint) {
+                    say("info", `You have used all ${state.hints.length} hints on this question.`);
+                    return;
+                  }
+                  // Handoff ("Hints used: wager set to Unsure."): a student
+                  // who needed a hint cannot still claim Certain, and the
+                  // alternative would poison the calibration signal A127 is
+                  // built on.
+                  dispatch({ type: "answer/wager", wager: "unsure" });
+                  onHint();
+                }}
+              />
+            )
+          }
+          wager={
+            wagerNeeded || state.wager ? (
+              <WagerTrack
+                value={state.wager}
+                hinted={state.hints.length > 0}
+                disabled={state.phase !== "answering"}
+                onChange={(w) => dispatch({ type: "answer/wager", wager: w })}
+              />
+            ) : null
+          }
+          right={
+            state.phase === "answering" ? (
+              <>
+                <SkipButton
+                  open={canSkip}
+                  onSkip={() => {
+                    if (!canSkip) {
+                      say("warn", "Use all 3 hints to unlock Skip.");
+                      return;
+                    }
+                    onSkip();
+                    say("info", "Skipped. It comes back at the end.");
+                  }}
+                />
+                <CheckButton
+                  ready={canCheck}
+                  checking={state.phase !== "answering"}
+                  onCheck={() => {
+                    if (canCheck) {
+                      onCheck();
+                      return;
+                    }
+                    // In the order the student will do them: answer, then
+                    // say how sure. Naming the wager while the question is
+                    // still blank sends them to the wrong control.
+                    say(
+                      "info",
+                      !answered ? "Answer the question first." : "Set how sure you are first.",
+                    );
+                  }}
+                />
+              </>
+            ) : null
+          }
+        />
+      }
       overlays={
         toast && (
           <QuizToast
@@ -266,23 +336,6 @@ export function QuizV2Session({
             </li>
           ))}
         </ul>
-      )}
-
-      {state.phase === "answering" && (
-        <ActionBar
-          wagerNeeded={wagerNeeded}
-          wager={state.wager}
-          answered={answered}
-          canCheck={canCheck}
-          canHint={canHint}
-          canSkip={canSkip}
-          hintsTaken={state.hints.length}
-          dispatch={dispatch}
-          onCheck={onCheck}
-          onHint={onHint}
-          onSkip={onSkip}
-          onRefused={say}
-        />
       )}
 
       {showing && (
@@ -489,115 +542,6 @@ const QuestionBlock = React.forwardRef<HTMLDivElement, {
 
   );
 });
-
-/**
- * The wager, Check, Hint and Skip (`Quiz Simulation.dc.html`).
- *
- * Four raised keys on one line, Check loud and the rest quiet. Its one
- * rule is easy to lose in a longer function: **a dark button says why, out
- * loud, when it is pressed.** The first build rendered the reason as grey
- * text beside Check, which a student who had just clicked a dead button
- * was not looking at. Now the reason is a toast where their eyes are, and
- * it names the thing to fix in the order they will fix it.
- */
-function ActionBar({
-  wagerNeeded,
-  wager,
-  answered,
-  canCheck,
-  canHint,
-  canSkip,
-  hintsTaken,
-  dispatch,
-  onCheck,
-  onHint,
-  onSkip,
-  onRefused,
-}: {
-  wagerNeeded: boolean;
-  wager: QuizV2Wager | null;
-  answered: boolean;
-  canCheck: boolean;
-  canHint: boolean;
-  canSkip: boolean;
-  hintsTaken: number;
-  dispatch: (event: QuizV2Event) => void;
-  onCheck: () => void;
-  onHint: () => void;
-  onSkip: () => void;
-  onRefused: (tone: ToastTone, text: string) => void;
-}) {
-  return (
-    <>
-      {wagerNeeded && (
-        <QuizWagerBar value={wager} onChange={(w) => dispatch({ type: "answer/wager", wager: w })} />
-      )}
-      <div className="flex items-center gap-3">
-        <Raised
-          size="lg"
-          tone="accent"
-          fill="solid"
-          // NOT `disabled`: a disabled button swallows the click, and the
-          // click is the only moment the student is asking what is wrong.
-          aria-disabled={!canCheck}
-          className={cn(!canCheck && "opacity-60")}
-          onClick={() => {
-            if (canCheck) {
-              onCheck();
-              return;
-            }
-            // In the order the student will do them: answer, then say how
-            // sure. Naming the wager while the question is still blank
-            // sends them to the wrong control.
-            onRefused(
-              "info",
-              !answered ? "Answer the question first." : "Set how sure you are first.",
-            );
-          }}
-          data-testid="quiz-v2-check"
-        >
-          Check
-        </Raised>
-        <Raised
-          size="lg"
-          className="ml-auto"
-          aria-disabled={!canHint}
-          onClick={() => {
-            if (!canHint) {
-              onRefused("info", `You have used all ${hintsTaken} hints on this question.`);
-              return;
-            }
-            // Handoff ("Hints used: wager set to Unsure."): a student who
-            // needed a hint cannot still claim Certain, and the alternative
-            // would poison the calibration signal A127 is built on.
-            dispatch({ type: "answer/wager", wager: "unsure" });
-            onHint();
-          }}
-          data-testid="quiz-v2-hint"
-        >
-          <Icon name="art-bulb" size={16} />
-          Hint ({hintsTaken}/3)
-        </Raised>
-        <Raised
-          size="lg"
-          aria-disabled={!canSkip}
-          onClick={() => {
-            if (!canSkip) {
-              onRefused("warn", "Use all 3 hints to unlock Skip.");
-              return;
-            }
-            onSkip();
-            onRefused("info", "Skipped. It comes back at the end.");
-          }}
-          className={cn(!canSkip && "opacity-60")}
-          data-testid="quiz-v2-skip"
-        >
-          Skip
-        </Raised>
-      </div>
-    </>
-  );
-}
 
 /** The grader's part marks, in the shape a renderer marks its own parts with. */
 function partMap(result: { feedback: { parts: { label: string; correct: boolean | null }[] } }) {

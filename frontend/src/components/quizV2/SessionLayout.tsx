@@ -45,6 +45,9 @@ export interface SessionLayoutProps {
   /** Bumped per question: the band and the body replay their slide. */
   slideKey?: string | number;
   children: React.ReactNode;
+  /** The fixed action band. It never moves, which is what lets a student
+   *  answer without looking for the button. */
+  footer?: React.ReactNode;
   /** Drawers, dialogs and the toast — positioned against this column. */
   overlays?: React.ReactNode;
 }
@@ -76,6 +79,7 @@ export function SessionLayout({
   meta,
   slideKey,
   children,
+  footer,
   overlays,
 }: SessionLayoutProps) {
   return (
@@ -155,6 +159,7 @@ export function SessionLayout({
           {children}
         </div>
       </div>
+      {footer}
       {overlays}
     </div>
   );

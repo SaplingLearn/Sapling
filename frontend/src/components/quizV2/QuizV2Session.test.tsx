@@ -194,7 +194,10 @@ it("opens the how-to from the button too", () => {
 
 it("counts the hints taken", () => {
   renderSession({ hints: [{ rung: 1, text: "Think about respiration." }] as never });
-  expect(screen.getByTestId("quiz-v2-hint")).toHaveTextContent("1/3");
+  // The count is pips, not "1/3": three dots say "there are three of
+  // these and you have spent one" at a glance from across the footer.
+  expect(screen.getByTestId("quiz-v2-hint")).toHaveTextContent("Hint");
+  expect(screen.getByLabelText("1 of 3 hints used")).toBeInTheDocument();
   expect(screen.getByTestId("quiz-v2-hints")).toHaveTextContent("respiration");
 });
 
