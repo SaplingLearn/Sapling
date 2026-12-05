@@ -29,6 +29,7 @@ import {
   fetchQuizV2Config,
   fetchQuizV2ItemSource,
   fetchQuizV2Session,
+  fetchQuizV2Reviews,
   fetchQuizV2Setup,
   generateQuizV2Session,
   newClientRequestId,
@@ -53,6 +54,8 @@ import type {
 import { QuizV2Builder } from "./builder/QuizV2Builder";
 import { QuizV2Loading } from "./QuizV2Loading";
 import { QuizV2Preview } from "./QuizV2Preview";
+import { QuizV2Reviews } from "./QuizV2Reviews";
+import type { QuizV2ReviewPlan } from "./QuizV2Reviews";
 import { QuizV2RetryIntro } from "./QuizV2RetryIntro";
 import { readEntry } from "@/lib/quizV2/entry";
 import { codeOf, refusalFor } from "@/lib/quizV2/refusals";
@@ -182,6 +185,95 @@ function SessionPane({
 }
 
 /**
+ * What to build, for the three ways a quiz is started.
+ *
+ * Pulled out of the screen because it is three decisions, not one, and
+ * they are the decisions a reader most often comes here to check:
+ *
+ * - **Practice from your files** (§6.8): the paper has already chosen the
+ *   concepts and the types, so a twin session sends the SET and nothing
+ *   else about shape.
+ * - **A quick review** (§16): an ORDINARY session on the due concepts.
+ *   No review mode, no second grader, no separate rules (owner decision,
+ *   2026-12-05) — the only differences are which concepts, that it is
+ *   short, and that the row records where the student came from.
+ * - **Everything else**: what the picker says.
+ */
+function quizRequest(
+  choice: SetupChoice,
+  entry: string,
+  sourceSetId?: string,
+  reviewConcepts?: string[],
+) {
+  const review = Boolean(reviewConcepts?.length);
+  return {
+    entry: sourceSetId ? "files" : review ? "quick_review" : entry,
+    source_set_id: sourceSetId,
+    length: review ? "quick" : choice.length,
+    preset: choice.preset,
+    types: choice.types,
+    concepts: review ? reviewConcepts! : choice.concepts,
+    stopwatch_on: choice.stopwatchOn,
+    prereq_warmups: choice.prereqWarmups,
+  };
+}
+
+/**
+ * §16's quick reviews, with its own read.
+ *
+ * Self-contained rather than fed by the screen, for the same reason
+ * `SetupPane` is: the screen is already at the complexity the ratchet
+ * allows, and a due-concept query belongs to the one pane that asks it.
+ * Nobody who opens the Builder pays for this read.
+ */
+function ReviewsPane({
+  userId,
+  courseId,
+  starting,
+  onStart,
+  onBack,
+}: {
+  userId: string | null;
+  courseId: string | null;
+  starting: boolean;
+  onStart: (conceptIds: string[]) => void;
+  onBack: () => void;
+}) {
+  const [plan, setPlan] = React.useState<QuizV2ReviewPlan | null>(null);
+  const [loading, setLoading] = React.useState(true);
+
+  React.useEffect(() => {
+    if (!userId) return;
+    let live = true;
+    setLoading(true);
+    void fetchQuizV2Reviews(userId, { courseId })
+      .then((found) => {
+        if (live) setPlan(found);
+      })
+      // A failed read leaves "nothing due", which is what an empty one
+      // says too — a quick review is help, not a promise, and an error
+      // screen here would be worse than the truth being briefly unknown.
+      .catch(() => undefined)
+      .finally(() => {
+        if (live) setLoading(false);
+      });
+    return () => {
+      live = false;
+    };
+  }, [userId, courseId]);
+
+  return (
+    <QuizV2Reviews
+      plan={plan}
+      loading={loading}
+      starting={starting}
+      onStart={onStart}
+      onBack={onBack}
+    />
+  );
+}
+
+/**
  * Browse, or configure (§9.1).
  *
  * `chosen` is null until the student says, so a link's concepts — which
@@ -216,6 +308,8 @@ function typeNameOf(config: QuizV2Config | null, key: string): string | undefine
  */
 function SetupPane({
   files,
+  reviews,
+  onStartReview,
   config,
   userId,
   courseId,
@@ -227,12 +321,16 @@ function SetupPane({
   onStart,
   onStartFromFiles,
   onFiles,
+  onReviews,
   starting,
   backLabel,
   onBack,
   onMap,
 }: {
   files: boolean;
+  /** §16: show the quick-reviews pane instead of the picker. */
+  reviews: boolean;
+  onStartReview: (conceptIds: string[]) => void;
   config: QuizV2Config | null;
   userId: string | null;
   courseId?: string | null;
@@ -244,11 +342,26 @@ function SetupPane({
   onStart: () => void;
   onStartFromFiles: (setId: string) => void;
   onFiles: () => void;
+  onReviews: () => void;
   starting: boolean;
   backLabel?: string;
   onBack?: () => void;
   onMap: () => void;
 }) {
+  // §16: a student who came to clear what is due has already chosen, so
+  // none of the picker's questions apply to them — the same reason
+  // Practice from your files stands in front of it.
+  if (reviews) {
+    return (
+      <ReviewsPane
+        userId={userId}
+        courseId={courseId ?? null}
+        starting={starting}
+        onStart={onStartReview}
+        onBack={onBack ?? (() => undefined)}
+      />
+    );
+  }
   if (files) {
     return (
       <PracticePane
@@ -279,6 +392,7 @@ function SetupPane({
       onBack={onBack}
       onMap={onMap}
       onFiles={onFiles}
+      onReviews={onReviews}
     />
   );
 }
@@ -303,6 +417,7 @@ function PickPane({
   onBack,
   onMap,
   onFiles,
+  onReviews,
 }: {
   config: QuizV2Config;
   concepts: Parameters<typeof QuizV2Setup>[0]["concepts"];
@@ -317,6 +432,7 @@ function PickPane({
   onMap: () => void;
   /** §6.8: leave the picker for Practice from your files. */
   onFiles?: () => void;
+  onReviews?: () => void;
 }) {
   if (browsing) {
     return (
@@ -329,6 +445,7 @@ function PickPane({
         onBack={onBack}
         onMap={onMap}
         onFiles={onFiles}
+        onReviews={onReviews}
       />
     );
   }
@@ -421,13 +538,20 @@ function PreviewPane({
   onBack?: () => void;
 }) {
   if (!state.session) return null;
+  // The SESSION's length, not the picker's. They match for a quiz built
+  // from Setup and differ for one built anywhere else — a quick review is
+  // `quick` however the picker was left — and a preview describing a quiz
+  // other than the one that was built is the one thing it must not do.
+  const lengthName = config?.lengths.find(
+    (l) => l.key === (state.session!.length || choice.length),
+  )?.name;
   return (
     <QuizV2Preview
       session={state.session}
       items={state.items}
       concepts={state.concepts}
       types={config?.types}
-      lengthName={config?.lengths.find((l) => l.key === choice.length)?.name}
+      lengthName={lengthName}
       stopwatchOn={choice.stopwatchOn}
       onStopwatchChange={(on) => setChoice((c) => ({ ...c, stopwatchOn: on }))}
       onStart={onStart}
@@ -556,22 +680,16 @@ export function QuizV2Screen() {
     setRefusal(found);
   }, []);
 
-  const start = React.useCallback(async (sourceSetId?: string) => {
+  const start = React.useCallback(async (
+    sourceSetId?: string,
+    reviewConcepts?: string[],
+  ) => {
     if (!userId || starting) return;
     setStarting(true);
     try {
       for await (const frame of generateQuizV2Session(userId, {
         course_id: courseId,
-        // §6.8: the paper has already chosen the concepts and the types,
-        // so a twin session sends the set and nothing else about shape.
-        entry: sourceSetId ? "files" : entry.entry,
-        source_set_id: sourceSetId,
-        length: choice.length,
-        preset: choice.preset,
-        types: choice.types,
-        concepts: choice.concepts,
-        stopwatch_on: choice.stopwatchOn,
-        prereq_warmups: choice.prereqWarmups,
+        ...quizRequest(choice, entry.entry, sourceSetId, reviewConcepts),
       })) {
         const event = frameEvent(frame);
         if (event) dispatch(event);
@@ -839,6 +957,8 @@ export function QuizV2Screen() {
       {screen === "setup" && (
         <SetupPane
           files={files}
+          reviews={entry.reviews}
+          onStartReview={(conceptIds) => void start(undefined, conceptIds)}
           config={config}
           userId={userId}
           courseId={courseId}
@@ -850,6 +970,7 @@ export function QuizV2Screen() {
           onStart={() => void start()}
           onStartFromFiles={(setId) => void start(setId)}
           onFiles={() => setFiles(true)}
+          onReviews={() => router.push("/quiz?from=hub&reviews=1")}
           starting={starting}
           backLabel={backLabel}
           onBack={onBack}

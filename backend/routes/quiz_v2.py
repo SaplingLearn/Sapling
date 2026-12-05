@@ -86,6 +86,20 @@ async def get_setup(
     )
 
 
+@router.get("/reviews")
+async def get_reviews(
+    user_id: str = Depends(self_user),
+    course_id: str | None = None,
+) -> dict:
+    """§16's quick reviews: what is due to be tested again, and what is next.
+
+    Read-only. A quick review is not a stored list — it is the concepts
+    FSRS says are due, and the session it starts is an ordinary one entered
+    as `quick_review`, so there is no review mode and no second grader.
+    """
+    return await wire.reviews(user_id=user_id, course_id=course_id)
+
+
 @router.post("/sessions")
 async def create_session(request: Request,
                          user_id: str = Depends(self_user)) -> EventSourceResponse:

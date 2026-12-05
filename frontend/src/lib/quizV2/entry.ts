@@ -117,6 +117,8 @@ export interface QuizV2Entry {
   entry: string;
   /** Skip Setup: the student already chose, somewhere else. */
   start: boolean;
+  /** §16: open the quick-reviews pane rather than the picker. */
+  reviews: boolean;
   /** Where Back and Leave go. */
   back: BackTarget | null;
 }
@@ -148,6 +150,7 @@ export function readEntry(params: URLSearchParams | null): QuizV2Entry {
     from,
     entry: entryFor(from, get("return")),
     start: get("start") === "1",
+    reviews: get("reviews") === "1",
     back: backTarget(from, get("return")),
   };
 }

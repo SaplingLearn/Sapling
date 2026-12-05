@@ -121,6 +121,8 @@ export interface QuizV2BuilderProps {
   onMap?: () => void;
   /** §6.8's "Practice from your files", when it is reachable. */
   onFiles?: () => void;
+  /** §16's quick reviews — what is due to be tested again. */
+  onReviews?: () => void;
 }
 
 export function QuizV2Builder({
@@ -133,6 +135,7 @@ export function QuizV2Builder({
   onBack,
   onMap,
   onFiles,
+  onReviews,
 }: QuizV2BuilderProps) {
   const [query, setQuery] = React.useState("");
   const [exam, setExam] = React.useState<string | null>(null);
@@ -171,6 +174,23 @@ export function QuizV2Builder({
           </span>
         )}
         <span className="flex-1" />
+        {/* §16, beside Practice from your files: both are ways INTO a quiz
+            that skip the picker, and a student clearing a backlog should
+            not have to build one concept at a time. */}
+        {onReviews && (
+          <button
+            type="button"
+            onClick={onReviews}
+            className={cn(
+              "inline-flex h-11 items-center gap-2 rounded-md border-[1.5px] border-border bg-bg-panel px-4.5 text-base font-semibold text-text",
+              "[--raise:var(--raise-neutral)]",
+              q.raised,
+            )}
+            data-testid="quiz-v2-builder-reviews"
+          >
+            Quick reviews
+          </button>
+        )}
         {onFiles && (
           <button
             type="button"

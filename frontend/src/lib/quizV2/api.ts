@@ -20,6 +20,7 @@
 
 import { API_URL, fetchJSON } from "@/lib/api";
 import { findBlockEnd } from "@/lib/sse";
+import type { QuizV2ReviewPlan } from "@/components/quizV2/QuizV2Reviews";
 import type {
   QuizV2AnswerRequest,
   QuizV2AnswerResult,
@@ -176,6 +177,16 @@ export function parseFrame(raw: string): QuizV2GenerationFrame | null {
     return null;
   }
 }
+
+/** §16: what is due to be tested again (`GET /reviews`). */
+export const fetchQuizV2Reviews = (
+  userId: string,
+  opts: { courseId?: string | null } = {},
+): Promise<QuizV2ReviewPlan> =>
+  fetchJSON<QuizV2ReviewPlan>(
+    withUser("/reviews", userId) +
+      (opts.courseId ? `&course_id=${encodeURIComponent(opts.courseId)}` : ""),
+  );
 
 export const fetchQuizV2Session = (
   userId: string,

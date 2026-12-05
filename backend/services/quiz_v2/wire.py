@@ -1030,6 +1030,25 @@ def _setup_tiles(user_id: str, course_id, chosen: list) -> list[dict]:
     return tiles
 
 
+async def reviews(*, user_id: str, course_id) -> dict:
+    """§16's quick reviews: what is due to be tested again.
+
+    Reads the same concept needs the picker does — `stale` on a
+    `ConceptNeed` IS `rollups.is_due` — so "due" is decided in one place
+    and the review card and the Builder's tiles can never disagree.
+    """
+    return await asyncio.to_thread(_reviews_plan, user_id, course_id)
+
+
+def _reviews_plan(user_id: str, course_id) -> dict:
+    from learning.learner_state import read_states
+    from services.quiz_v2 import reviews as review_rules
+
+    concepts, found = _concept_needs(user_id, course_id, [], fallback=False)
+    states = read_states(user_id, [c.node_id for c in concepts]) if concepts else {}
+    return {**review_rules.plan(concepts, states), "course_id": found}
+
+
 async def setup(*, user_id: str, course_id, concepts: list, entry) -> dict:
     """Spec §7 `GET /setup`: the tiles, read from the learner model.
 
