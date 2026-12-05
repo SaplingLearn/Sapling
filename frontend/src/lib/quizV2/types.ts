@@ -230,6 +230,19 @@ export interface QuizV2SessionConcept {
   mastery: number;
 }
 
+/** `GET /items/{id}/source` (§9.2): what the study-guide drawer renders.
+ *
+ *  A `catalog` or `general` question has no paragraphs — it was not written
+ *  from a passage, and the drawer says so rather than inventing one. */
+export interface QuizV2ItemSource {
+  concept: string;
+  kind: QuizV2SourceKind;
+  title: string;
+  /** "Lecture 7, slide 14" — the same words as the chip above the question. */
+  source: string;
+  paragraphs: string[];
+}
+
 /** `GET /resume` (§9.6). Everything the hub's card says, in one request. */
 export interface QuizV2Resumable {
   session: QuizV2Session | null;

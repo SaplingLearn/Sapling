@@ -340,3 +340,62 @@ it("passes the attempt counter through on a retry", () => {
   });
   expect(screen.getByTestId("quiz-v2-attempt")).toHaveTextContent("Attempt 1 of 2");
 });
+
+// ── the study guide (§9.2) ──────────────────────────────────────────────────
+
+it("opens the material on G, and asks for it once", () => {
+  // Most students never press G, and the passages are several paragraphs
+  // each — so the fetch is on the press, not on the question.
+  const onOpenSource = vi.fn();
+  const { rerender } = render(<QuizV2Session {...props()} onOpenSource={onOpenSource} />);
+  expect(onOpenSource).not.toHaveBeenCalled();
+  fireEvent.keyDown(window, { key: "g" });
+  expect(screen.getByTestId("quiz-v2-guide")).toBeInTheDocument();
+  expect(onOpenSource).toHaveBeenCalledTimes(1);
+  // Still once, with the passage now in hand.
+  rerender(
+    <QuizV2Session
+      {...props()}
+      onOpenSource={onOpenSource}
+      source={{
+        concept: "Mitosis",
+        kind: "material",
+        title: "Lecture 7",
+        source: "Lecture 7, slide 14",
+        paragraphs: ["The stages run in a fixed order."],
+      }}
+    />,
+  );
+  expect(onOpenSource).toHaveBeenCalledTimes(1);
+  expect(screen.getByTestId("quiz-v2-guide")).toHaveTextContent("fixed order");
+});
+
+it("does not open the guide while the student is typing", () => {
+  // `G` is a letter. In a written answer it has to stay a letter.
+  render(<QuizV2Session {...props()} />);
+  const box = document.createElement("textarea");
+  document.body.appendChild(box);
+  fireEvent.keyDown(box, { key: "g" });
+  expect(screen.queryByTestId("quiz-v2-guide")).toBeNull();
+  box.remove();
+});
+
+it("says there is nothing behind a question with no material", () => {
+  // A `general` question was not written from a passage. An empty drawer
+  // would read as one that failed to load.
+  render(
+    <QuizV2Session
+      {...props()}
+      source={{
+        concept: "Mitosis",
+        kind: "general",
+        title: "Mitosis",
+        source: "",
+        paragraphs: [],
+      }}
+    />,
+  );
+  fireEvent.click(screen.getByTestId("quiz-v2-guide-open"));
+  expect(screen.getByTestId("quiz-v2-guide-empty")).toBeInTheDocument();
+});
+

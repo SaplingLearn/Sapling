@@ -41,6 +41,7 @@ import type { StopwatchControls } from "@/lib/quizV2/useStopwatch";
 import { pace } from "@/lib/quizV2/stopwatch";
 import type {
   QuizV2Item,
+  QuizV2ItemSource,
   QuizV2SessionConcept,
   QuizV2Wager,
 } from "@/lib/quizV2/types";
@@ -58,9 +59,9 @@ import {
   QuizXpChip,
   WAGERS,
 } from "./SessionChrome";
-import { QuizToast, ShortcutsPanel, type ToastTone } from "./panels";
+import { QuizToast, ShortcutsPanel, StudyGuideDrawer, type ToastTone } from "./panels";
 import { CheckButton, HintButton, SessionFooter, SkipButton, WagerTrack } from "./SessionFooter";
-import { quizStyles as s } from "./kit";
+import { Raised, quizStyles as s } from "./kit";
 import { HowToAnswer } from "./previews/HowToAnswer";
 import { isAnswered, rendererFor } from "./types";
 
@@ -80,6 +81,12 @@ export interface QuizV2SessionProps {
   watch?: StopwatchControls;
   /** The catalog's display name for this type ("Multiple choice"). */
   typeName?: string;
+  /** §9.2's drawer: the material this question was written from. The screen
+   *  owns the fetch, because it owns the user id and the cache. */
+  source?: QuizV2ItemSource | null;
+  sourceLoading?: boolean;
+  /** Called the first time the student asks for the drawer on this item. */
+  onOpenSource?: () => void;
 }
 
 /** True while the student is typing, so a letter shortcut must stand down. */
@@ -108,10 +115,14 @@ export function QuizV2Session({
   onLeave,
   watch,
   typeName,
+  source,
+  sourceLoading = false,
+  onOpenSource,
 }: QuizV2SessionProps) {
   const item = currentItem(state);
   const [showHow, setShowHow] = React.useState(false);
   const [showKeys, setShowKeys] = React.useState(false);
+  const [showGuide, setShowGuide] = React.useState(false);
   const [selfAssessed, setSelfAssessed] = React.useState(false);
   // §9.2's three refusals, said where the student is looking. They are
   // state rather than a render of `canCheck`, because the message is about
@@ -148,8 +159,16 @@ export function QuizV2Session({
     setShowHow(false);
     setSelfAssessed(false);
     setToast(null);
+    setShowGuide(false);
     questionRef.current?.focus();
   }, [item?.id]);
+
+  // Asked for only when the student opens the drawer, and only once per
+  // item: most students never press G, and the passages are several
+  // paragraphs each.
+  React.useEffect(() => {
+    if (showGuide && !source && !sourceLoading) onOpenSource?.();
+  }, [showGuide, source, sourceLoading, onOpenSource]);
 
   // The listener lives in the effect rather than a `useCallback`: the
   // React Compiler owns memoization here, and a hand-written one it cannot
@@ -175,6 +194,11 @@ export function QuizV2Session({
       if (event.key === "?") {
         event.preventDefault();
         setShowHow((open) => !open);
+        return;
+      }
+      if (event.key === "g" || event.key === "G") {
+        event.preventDefault();
+        setShowGuide(true);
         return;
       }
       if (event.key === "h" || event.key === "H") {
@@ -224,83 +248,32 @@ export function QuizV2Session({
       shortcuts={<ShortcutsPanel onClose={() => setShowKeys(false)} />}
       meta={metaOf(state, item, concept, watch)}
       footer={
-        <SessionFooter
-          left={
-            state.phase === "answering" && (
-              <HintButton
-                taken={state.hints.length}
-                disabled={!canHint}
-                data-testid="quiz-v2-hint"
-                onUse={() => {
-                  if (!canHint) {
-                    say("info", `You have used all ${state.hints.length} hints on this question.`);
-                    return;
-                  }
-                  // Handoff ("Hints used: wager set to Unsure."): a student
-                  // who needed a hint cannot still claim Certain, and the
-                  // alternative would poison the calibration signal A127 is
-                  // built on.
-                  dispatch({ type: "answer/wager", wager: "unsure" });
-                  onHint();
-                }}
-              />
-            )
-          }
-          wager={
-            wagerNeeded || state.wager ? (
-              <WagerTrack
-                value={state.wager}
-                hinted={state.hints.length > 0}
-                disabled={state.phase !== "answering"}
-                onChange={(w) => dispatch({ type: "answer/wager", wager: w })}
-              />
-            ) : null
-          }
-          right={
-            state.phase === "answering" ? (
-              <>
-                <SkipButton
-                  open={canSkip}
-                  onSkip={() => {
-                    if (!canSkip) {
-                      say("warn", "Use all 3 hints to unlock Skip.");
-                      return;
-                    }
-                    onSkip();
-                    say("info", "Skipped. It comes back at the end.");
-                  }}
-                />
-                <CheckButton
-                  ready={canCheck}
-                  checking={state.phase !== "answering"}
-                  onCheck={() => {
-                    if (canCheck) {
-                      onCheck();
-                      return;
-                    }
-                    // In the order the student will do them: answer, then
-                    // say how sure. Naming the wager while the question is
-                    // still blank sends them to the wrong control.
-                    say(
-                      "info",
-                      !answered ? "Answer the question first." : "Set how sure you are first.",
-                    );
-                  }}
-                />
-              </>
-            ) : null
-          }
+        <Controls
+          state={state}
+          dispatch={dispatch}
+          answered={answered}
+          canCheck={canCheck}
+          canHint={canHint}
+          canSkip={canSkip}
+          wagerNeeded={wagerNeeded}
+          onCheck={onCheck}
+          onHint={onHint}
+          onSkip={onSkip}
+          onOpenGuide={() => setShowGuide(true)}
+          say={say}
         />
       }
       overlays={
-        toast && (
-          <QuizToast
-            key={toastKey}
-            tone={toast.tone}
-            text={toast.text}
-            onClose={() => setToast(null)}
-          />
-        )
+        <Overlays
+          showGuide={showGuide}
+          onCloseGuide={() => setShowGuide(false)}
+          concept={source?.concept || concept?.name || "this question"}
+          source={source ?? null}
+          sourceLoading={sourceLoading}
+          toast={toast}
+          toastKey={toastKey}
+          onCloseToast={() => setToast(null)}
+        />
       }
     >
       <QuestionBlock
@@ -370,6 +343,176 @@ export function QuizV2Session({
         />
       )}
     </SessionLayout>
+  );
+}
+
+/**
+ * The drawer and the toast, which float over the question rather than in
+ * it (`Quiz Simulation.dc.html`).
+ *
+ * Together because they share the rule: neither may move the question. A
+ * student mid-answer who looks something up, or is told why a button was
+ * dark, has to find their work exactly where they left it.
+ */
+function Overlays({
+  showGuide,
+  onCloseGuide,
+  concept,
+  source,
+  sourceLoading,
+  toast,
+  toastKey,
+  onCloseToast,
+}: {
+  showGuide: boolean;
+  onCloseGuide: () => void;
+  concept: string;
+  source: QuizV2ItemSource | null;
+  sourceLoading: boolean;
+  toast: { tone: ToastTone; text: string } | null;
+  toastKey: number;
+  onCloseToast: () => void;
+}) {
+  return (
+    <>
+      {showGuide && (
+        <StudyGuideDrawer
+          concept={concept}
+          loading={sourceLoading}
+          section={
+            source && source.paragraphs.length > 0
+              ? {
+                  title: source.title,
+                  paragraphs: source.paragraphs,
+                  source: source.source || null,
+                }
+              : null
+          }
+          onClose={onCloseGuide}
+        />
+      )}
+      {toast && (
+        <QuizToast
+          key={toastKey}
+          tone={toast.tone}
+          text={toast.text}
+          onClose={onCloseToast}
+        />
+      )}
+    </>
+  );
+}
+
+/**
+ * The footer's three groups, assembled (`Quiz Simulation.dc.html`).
+ *
+ * Split out of the session because the session's job is wiring and this is
+ * the one branchy piece of it — and because its rule is easy to lose in a
+ * longer function: **a dark control says why, out loud, when it is
+ * pressed.** A disabled button swallows the click, and the click is the
+ * only moment the student is asking what is wrong.
+ */
+function Controls({
+  state,
+  dispatch,
+  answered,
+  canCheck,
+  canHint,
+  canSkip,
+  wagerNeeded,
+  onCheck,
+  onHint,
+  onSkip,
+  onOpenGuide,
+  say,
+}: {
+  state: QuizV2State;
+  dispatch: (event: QuizV2Event) => void;
+  answered: boolean;
+  canCheck: boolean;
+  canHint: boolean;
+  canSkip: boolean;
+  wagerNeeded: boolean;
+  onCheck: () => void;
+  onHint: () => void;
+  onSkip: () => void;
+  onOpenGuide: () => void;
+  say: (tone: ToastTone, text: string) => void;
+}) {
+  return (
+    <SessionFooter
+          left={
+            <>
+              <Raised size="lg" onClick={onOpenGuide} data-testid="quiz-v2-guide-open">
+                <Icon name="art-doc" size={16} />
+                Study guide
+              </Raised>
+              {state.phase === "answering" && (
+              <HintButton
+                taken={state.hints.length}
+                disabled={!canHint}
+                data-testid="quiz-v2-hint"
+                onUse={() => {
+                  if (!canHint) {
+                    say("info", `You have used all ${state.hints.length} hints on this question.`);
+                    return;
+                  }
+                  // Handoff ("Hints used: wager set to Unsure."): a student
+                  // who needed a hint cannot still claim Certain, and the
+                  // alternative would poison the calibration signal A127 is
+                  // built on.
+                  dispatch({ type: "answer/wager", wager: "unsure" });
+                  onHint();
+                }}
+                />
+              )}
+            </>
+          }
+          wager={
+            wagerNeeded || state.wager ? (
+              <WagerTrack
+                value={state.wager}
+                hinted={state.hints.length > 0}
+                disabled={state.phase !== "answering"}
+                onChange={(w) => dispatch({ type: "answer/wager", wager: w })}
+              />
+            ) : null
+          }
+          right={
+            state.phase === "answering" ? (
+              <>
+                <SkipButton
+                  open={canSkip}
+                  onSkip={() => {
+                    if (!canSkip) {
+                      say("warn", "Use all 3 hints to unlock Skip.");
+                      return;
+                    }
+                    onSkip();
+                    say("info", "Skipped. It comes back at the end.");
+                  }}
+                />
+                <CheckButton
+                  ready={canCheck}
+                  checking={state.phase !== "answering"}
+                  onCheck={() => {
+                    if (canCheck) {
+                      onCheck();
+                      return;
+                    }
+                    // In the order the student will do them: answer, then
+                    // say how sure. Naming the wager while the question is
+                    // still blank sends them to the wrong control.
+                    say(
+                      "info",
+                      !answered ? "Answer the question first." : "Set how sure you are first.",
+                    );
+                  }}
+                />
+              </>
+            ) : null
+          }
+        />
   );
 }
 

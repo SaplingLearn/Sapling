@@ -26,6 +26,7 @@ import type {
   QuizV2GenerateRequest,
   QuizV2GenerationFrame,
   QuizV2Hint,
+  QuizV2ItemSource,
   QuizV2Resumable,
   QuizV2RetrySet,
   QuizV2Session,
@@ -247,6 +248,21 @@ export const reportQuizV2Item = (
     method: "POST",
     body: JSON.stringify(body),
   });
+
+/**
+ * The material this question was written from (§9.2's study-guide drawer).
+ *
+ * Fetched per item rather than carried on it: the passages are several
+ * paragraphs each, every session would pay for all of them, and most
+ * students never press G. It is also not a key — the server reads the
+ * item's source chunks and never its answer — so arriving late costs the
+ * student nothing.
+ */
+export const fetchQuizV2ItemSource = (
+  userId: string,
+  itemId: string,
+): Promise<QuizV2ItemSource> =>
+  fetchJSON<QuizV2ItemSource>(withUser(`/items/${itemId}/source`, userId));
 
 export const sendQuizV2DialogueTurn = (
   userId: string,

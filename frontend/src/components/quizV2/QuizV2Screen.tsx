@@ -24,6 +24,7 @@ import {
   completeQuizV2Session,
   fetchQuizV2RetrySet,
   fetchQuizV2Config,
+  fetchQuizV2ItemSource,
   fetchQuizV2Session,
   fetchQuizV2Setup,
   generateQuizV2Session,
@@ -40,6 +41,7 @@ import type { QuizV2Event, QuizV2State } from "@/lib/quizV2/machine";
 import type {
   QuizV2Config,
   QuizV2Item,
+  QuizV2ItemSource,
   QuizV2Summary as QuizV2SummaryPayload,
   QuizV2Wager,
 } from "@/lib/quizV2/types";
@@ -102,6 +104,16 @@ function SessionPane({
   watch: StopwatchControls;
   typeName?: string;
 }) {
+  // §9.2's drawer, fetched the first time the student asks for it and
+  // dropped when the question changes: most students never press G, and a
+  // passage from the LAST question in the drawer would be worse than none.
+  const [source, setSource] = React.useState<QuizV2ItemSource | null>(null);
+  const [sourceLoading, setSourceLoading] = React.useState(false);
+  React.useEffect(() => {
+    setSource(null);
+    setSourceLoading(false);
+  }, [item.id]);
+
   return (
     <QuizV2Session
       state={state}
@@ -128,6 +140,23 @@ function SessionPane({
       onLeave={onLeave}
       watch={watch}
       typeName={typeName}
+      source={source}
+      sourceLoading={sourceLoading}
+      onOpenSource={() => {
+        if (!userId) return;
+        setSourceLoading(true);
+        const asked = item.id;
+        void fetchQuizV2ItemSource(userId, item.id)
+          .then((found) => {
+            // The question may have moved on while the passage was in
+            // flight; showing the previous item's material would be worse
+            // than showing none.
+            if (asked === item.id) setSource(found);
+          })
+          // An empty drawer, never a failed question: the drawer is help.
+          .catch(() => undefined)
+          .finally(() => setSourceLoading(false));
+      }}
     />
   );
 }
