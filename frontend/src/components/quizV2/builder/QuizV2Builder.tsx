@@ -64,7 +64,25 @@ function ConceptChip({
       data-testid={`quiz-v2-builder-concept-${tile.concept_id}`}
     >
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <span className="text-base font-semibold leading-snug text-pretty">{tile.name}</span>
+        <span className="flex items-start gap-1.5 text-base font-semibold leading-snug text-pretty">
+          {/* INLINE, not positioned over the card. Absolutely placed it
+              landed on the first letter of every name — the flag is a
+              fact about the concept, so it reads beside the concept. */}
+          {flag && (
+            <span
+              title={flag.label}
+              aria-label={flag.label}
+              role="img"
+              className={cn(
+                "mt-0.5 grid size-4 shrink-0 place-items-center rounded-full text-2xs font-semibold text-bg",
+                flag.label === "Weak point" ? "bg-err" : "bg-state-progress",
+              )}
+            >
+              {flag.glyph}
+            </span>
+          )}
+          {tile.name}
+        </span>
         {tile.unit && <span className="text-sm text-text-muted">{tile.unit}</span>}
         <span className={cn("text-sm font-medium", TIER_TEXT[tier])}>{statusLine(tile)}</span>
         {(tile.exams?.length ?? 0) > 0 && (
@@ -82,18 +100,6 @@ function ConceptChip({
       >
         {on ? "✓" : ""}
       </span>
-      {flag && (
-        <span
-          aria-hidden="true"
-          title={flag.label}
-          className={cn(
-            "absolute left-2.5 top-2.5 grid size-4 place-items-center rounded-full text-2xs font-semibold text-bg",
-            flag.label === "Weak point" ? "bg-err" : "bg-state-progress",
-          )}
-        >
-          {flag.glyph}
-        </span>
-      )}
     </button>
   );
 }

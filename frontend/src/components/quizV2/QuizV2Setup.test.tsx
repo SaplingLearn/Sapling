@@ -103,10 +103,14 @@ it("puts the estimate where the stopwatch is decided", () => {
   // each length: a student reading "about 12 min" with the stopwatch off
   // has been told something that does not apply to them.
   setup();
-  expect(screen.getByTestId("quiz-v2-stopwatch-toggle")).toHaveTextContent("About 12 min");
+  // The row, not the switch: the switch is the control a journey clicks,
+  // and the note is what the student reads beside it.
+  expect(screen.getByTestId("quiz-v2-stopwatch-toggle-row")).toHaveTextContent("About 12 min");
   cleanup();
   setup({ stopwatchOn: false });
-  expect(screen.getByTestId("quiz-v2-stopwatch-toggle")).toHaveTextContent("won't be tracked");
+  expect(screen.getByTestId("quiz-v2-stopwatch-toggle-row")).toHaveTextContent(
+    "won't be tracked",
+  );
 });
 
 it("picks a length", () => {

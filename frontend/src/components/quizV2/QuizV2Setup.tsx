@@ -189,7 +189,15 @@ export function QuizV2Setup({
           </h1>
 
           {chosen.length > 0 ? (
-            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3" aria-label="Concepts">
+            // `auto-fill` on a real minimum, not `sm:`/`xl:` column counts.
+            // The breakpoints measure the VIEWPORT, and this column is
+            // whatever is left beside a 392px rail — so on a wide screen
+            // they asked for three columns in 380px and every concept
+            // name wrapped to three lines or truncated to nothing.
+            <div
+              className="grid gap-3 grid-cols-[repeat(auto-fill,minmax(224px,1fr))]"
+              aria-label="Concepts"
+            >
               {chosen.map((tile) => (
                 <ConceptCard
                   key={tile.concept_id}
@@ -214,7 +222,7 @@ export function QuizV2Setup({
               <h2 className="font-serif text-xl text-text">
                 {chosen.length > 0 ? "Add to this quiz" : "What are you revising?"}
               </h2>
-              <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+              <div className="grid gap-3 grid-cols-[repeat(auto-fill,minmax(224px,1fr))]">
                 {suggestionsFor(concepts, value.concepts).map((tile) => (
                   <SuggestionCard
                     key={tile.concept_id}

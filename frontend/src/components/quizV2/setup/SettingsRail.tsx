@@ -18,6 +18,7 @@
 
 import React from "react";
 
+import { Switch as UiSwitch } from "@/components/ui/Switch";
 import { cn } from "@/lib/cn";
 
 import { quizStyles as q } from "../kit";
@@ -60,7 +61,16 @@ export function shares(concepts: QuizV2ConceptTile[], total: number): Share[] {
   }));
 }
 
-function Switch({
+/**
+ * One setting, with its own explanation beside the switch.
+ *
+ * The switch itself is the app's (`ui/Switch`): the hand-rolled one here
+ * drew its OFF track in `border-strong`, which is an 18%-opacity ink on a
+ * panel — on screen it read as no switch at all, just a pale dot. The
+ * label and the note stay ours, because what a setting DOES is the half
+ * a shared component cannot supply.
+ */
+function Setting({
   checked,
   onChange,
   label,
@@ -73,33 +83,24 @@ function Switch({
   note?: string;
   testid: string;
 }) {
+  const noteId = `${testid}-note`;
   return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={checked}
-      onClick={() => onChange(!checked)}
-      className="flex items-center justify-between gap-3 text-left"
-      data-testid={testid}
-    >
-      <span className="flex flex-col gap-px">
+    <div className="flex items-start justify-between gap-3 text-left" data-testid={`${testid}-row`}>
+      <span className="flex min-w-0 flex-col gap-px">
         <span className="text-md font-medium text-text">{label}</span>
-        {note && <span className="text-sm leading-snug text-text-dim">{note}</span>}
-      </span>
-      <span
-        className={cn(
-          "relative h-5 w-9 shrink-0 rounded-full transition-colors",
-          checked ? "bg-accent" : "bg-border-strong",
+        {note && (
+          // Described BY the note, not just beside it: what the setting
+          // does is the half that tells a student whether to turn it on,
+          // and a switch announced as bare "Stopwatch" has not said it.
+          <span id={noteId} className="text-sm leading-snug text-text-dim">
+            {note}
+          </span>
         )}
-      >
-        <span
-          className={cn(
-            "absolute top-0.5 size-4 rounded-full bg-bg-panel shadow-sm transition-[left]",
-            checked ? "left-4.5" : "left-0.5",
-          )}
-        />
       </span>
-    </button>
+      <span aria-describedby={note ? noteId : undefined}>
+        <UiSwitch checked={checked} onChange={onChange} label={label} testid={testid} />
+      </span>
+    </div>
   );
 }
 
@@ -199,7 +200,7 @@ export function SettingsRail(props: SettingsRailProps) {
         </button>
       </div>
 
-      <Switch
+      <Setting
         checked={props.stopwatchOn}
         onChange={props.onStopwatch}
         label="Stopwatch"
@@ -210,7 +211,7 @@ export function SettingsRail(props: SettingsRailProps) {
         }
         testid="quiz-v2-stopwatch-toggle"
       />
-      <Switch
+      <Setting
         checked={props.prereqWarmups}
         onChange={props.onPrereqWarmups}
         label="Warm up with prerequisites"
