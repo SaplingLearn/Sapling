@@ -217,11 +217,13 @@ describe("the mark's constants", () => {
 });
 
 describe("masteryFillFor", () => {
-  it("maps each server tier to its palette colour and hubs to hub brown", () => {
+  it("maps each server tier to its palette colour; a course keeps its own colour", () => {
     expect(masteryFillFor({ mastery_tier: "mastered" })).toBe(MASTERY_PALETTE.mastered);
     expect(masteryFillFor({ mastery_tier: "learning" })).toBe(MASTERY_PALETTE.learning);
     expect(masteryFillFor({ mastery_tier: "struggling" })).toBe(MASTERY_PALETTE.struggling);
     expect(masteryFillFor({ mastery_tier: "unexplored" })).toBe(MASTERY_PALETTE.unexplored);
+    expect(masteryFillFor({ is_subject_root: true, mastery_tier: "mastered", color: "#60842c" })).toBe("#60842c");
+    // Hub brown only for a course with no colour of its own.
     expect(masteryFillFor({ is_subject_root: true, mastery_tier: "mastered" })).toBe(MASTERY_PALETTE.hub);
   });
 

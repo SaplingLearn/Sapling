@@ -1003,10 +1003,9 @@ function KnowledgeGraph2DImpl({
   // A hand-drawn link in course colours is its course's own colour, unshaded:
   // one flat bar per link, in the family its two nodes are shades of.
   const linkCourseColor = (n: GraphNode) => n.color || "var(--c-sage)";
-  // In legible mastery mode the course dot keeps its course colour, so it
-  // matches the disc behind it and the legend.
-  const fillFor = (n: GraphNode) =>
-    mastery && !(legible && n.is_subject_root) ? masteryFillFor(n) : courseColor(n);
+  // In mastery mode a course node keeps its course colour on every graph
+  // (masteryFillFor), so it matches the disc behind it and the legend.
+  const fillFor = (n: GraphNode) => (mastery ? masteryFillFor(n) : courseColor(n));
 
   // ── Pause simulation when offscreen ─────────────────────────────────────
   React.useEffect(() => {

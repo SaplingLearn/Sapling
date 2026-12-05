@@ -212,11 +212,13 @@ export const TIER_LABEL: Record<MasteryTier, string> = {
   unexplored: "Unexplored",
 };
 
-/** Fill for one node under the `mastery` colour mode: hub brown for a course
- *  hub, else its server tier's colour. An unknown tier reads as unexplored
- *  rather than inventing a state. */
-export function masteryFillFor(n: { is_subject_root?: boolean; mastery_tier?: string | null }): string {
-  if (n.is_subject_root) return MASTERY_PALETTE.hub;
+/** Fill for one node under the `mastery` colour mode: a course node keeps
+ *  its own course colour (hub brown only when it has none), so the courses
+ *  stay recognisable while the concepts show their tier; a concept takes its
+ *  server tier's colour. An unknown tier reads as unexplored rather than
+ *  inventing a state. */
+export function masteryFillFor(n: { is_subject_root?: boolean; mastery_tier?: string | null; color?: string }): string {
+  if (n.is_subject_root) return n.color || MASTERY_PALETTE.hub;
   const t = n.mastery_tier;
   // Own-property check, not `in`: "toString" & co. are on the prototype.
   return t && Object.prototype.hasOwnProperty.call(TIER_LABEL, t)
