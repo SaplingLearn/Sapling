@@ -5,6 +5,14 @@ The visual reference is the "Sapling Quiz Design Handoff" artifact (`project/Qui
 and friends), exported into `docs/design/quiz-v2-reference/` before Phase 3 so the frontend can be
 matched 1:1.
 
+**Every UI step below is specified by that folder, not by the spec prose.** Before building any
+screen, open its frames there and work from them; where the reference and the spec disagree about
+a layout, a word on a button or a motion, the reference wins. `docs/design/quiz-v2-design-inventory.md`
+lists every frame in every file, what it is, and whether it is built — read it before starting a
+UI step and update it when one lands. The first pass at Phase 3 was built from the spec alone:
+every behaviour worked, five panels were missing entirely, and nothing looked like the design,
+because a spec-driven checklist has no row for a surface the spec never mentions.
+
 ## Ground rules
 
 - Branch `feat/quiz-v2` off the learning-system branch (PR #866, `feat/learning-loop-reland`), or off
@@ -178,6 +186,34 @@ matched 1:1.
 19. **e2e** — full session through all 26 types (function mode), retry, resume, ungraded, files, flag
     off, `mastery_xp` on/off; visual specs against the reference frames at 1440×900.
 20. **cleanup** — `docs/frontend-testids.md`, a11y pass (labels, focus, keyboard for every drag type).
+
+### Phase 3b — the design handoff, frame by frame
+
+Driven by `docs/design/quiz-v2-design-inventory.md`, which holds the full frame list and the
+current status of each. In the order a student meets them:
+
+21. **design foundations** — the raised surface, the 36px pill, the verdict badge and the twenty
+    `qs-*` keyframes as one kit (`quizV2.module.css`, `kit.tsx`, the `--raise-*` tokens), so the
+    same control cannot look different on three screens.
+22. **session chrome** — the 76px header (leave, the 16px progress pill, the stopwatch cluster,
+    the XP star and its float, the shortcuts button), the 52px meta row (concept, source,
+    "Skipped earlier", "Retry round", time on this question, the wager chip), the 1000px body and
+    the slide between questions.
+23. **the panels** — the study-guide drawer (`G`), the keyboard-shortcut card, the toasts, the
+    how-to-answer popover, why-this-question, the leave dialog.
+24. **raised pass over all 26 renderers** — options, drag cards, diagram labels, sequence rows,
+    Lock in, toolbars, slider thumbs; text inputs stay flat. Plus the per-type `revealed` and
+    `disabled` states the component files show and React has no equivalent for yet.
+25. **feedback to the design** — the three banners, Try again with its attempt counter, the
+    reveal, the self-explanation prompt, Check's checking and error states, the stuck path.
+26. **the summary** — banded layout, answers grid, mastery bars, time chart, "What you learned",
+    confetti.
+27. **Quick Reviews** — `16-review-card`, `16-review-done`.
+28. **Practice from your files** (§6.8) — the `pe-*` frames: upload, reading, blueprint,
+    settings, library.
+29. **the launcher's Map view** and its course / focus menus.
+30. **the app hooks** — Study Hub v3's up-next and roadmap ⋯ menu, Study Guide v2's two quiz
+    links, the Knowledge Tree concept panel, Settings v2's "Hints before skip" / "Skip anytime".
 
 **Phase 3 checkpoint:** stop and report. Then the §21.4 gate (the owner runs staging and live parts).
 
