@@ -11,6 +11,7 @@ import { cardMastery } from "../graph/concept/conceptModel";
 import { useConceptHistory } from "../graph/concept/useConceptActions";
 import { factsReader } from "@/lib/graphMode/facts";
 import { dashboardHref, graphModeHref, rememberDashboardOrigin } from "@/lib/graphMode/href";
+import { rememberGraph } from "@/lib/graph/lastGraph";
 import { useActiveSemester } from "@/lib/useActiveSemester";
 import { cn } from "@/lib/cn";
 import Link from "next/link";
@@ -356,7 +357,7 @@ export function DashboardStage({
             <path d="M15 4v16" />
           </svg>
         </button>
-        <GraphModeLink node={concepts.selected?.id ?? null} q={concepts.query} />
+        <GraphModeLink node={concepts.selected?.id ?? null} q={concepts.query} nodes={nodes} edges={edges} />
         <span aria-hidden="true" className="w-px h-4 mx-0.5 bg-border" />
         <div ref={setZoomSlot} />
       </div>
@@ -372,8 +373,18 @@ export function DashboardStage({
  * (docs/design/graph-mode-handoff.md §2). The colour mode needs no param:
  * both graphs read it from `GRAPH_COLOR_STORAGE_KEY`.
  */
-function GraphModeLink({ node, q }: { node: string | null; q: string }) {
+function GraphModeLink({ node, q, nodes, edges }: {
+  node: string | null;
+  q: string;
+  nodes: GraphNode[];
+  edges: GraphEdge[];
+}) {
   const [semester] = useActiveSemester();
+  // Graph Mode draws this graph while its own load is in flight, so crossing
+  // over never shows an empty map. Kept beside the link that crosses over.
+  React.useEffect(() => {
+    rememberGraph({ nodes, edges, semester });
+  }, [nodes, edges, semester]);
   const href = graphModeHref({ node, semester, q });
   if (useFlag("graph_mode") !== "on") return null;
   return (

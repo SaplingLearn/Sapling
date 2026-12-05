@@ -56,6 +56,7 @@ import { GraphModeScreen } from "./GraphModeScreen";
 import { getGraph } from "@/lib/api";
 import { MASTERY_PALETTE } from "@/lib/graph/nodeStyle";
 import { GRAPH_COLOR_STORAGE_KEY } from "@/lib/graph/colorMode";
+import { clearLastGraph, rememberGraph } from "@/lib/graph/lastGraph";
 import { readDashboardOrigin, rememberDashboardOrigin } from "@/lib/graphMode/href";
 
 const clov = () => screen.getByTestId("graph-mode-clov-text");
@@ -71,6 +72,7 @@ describe("GraphModeScreen", () => {
     push.mockClear();
     replace.mockClear();
     back.mockClear();
+    clearLastGraph();
     window.sessionStorage.clear();
     window.localStorage.clear();
   });
@@ -269,5 +271,34 @@ describe("GraphModeScreen", () => {
     expect(screen.getByTestId("graph-mode-canvas").getAttribute("data-color-mode")).toBe("course");
     expect(fillOf("b")).not.toBe(MASTERY_PALETTE.learning);
     expect(circle("b")?.getAttribute("fill-opacity")).not.toBe("1");
+  });
+  it("draws the dashboard's last graph while its own load is in flight, without statuses", async () => {
+    // A load that never settles, so the preview is what is on screen.
+    vi.mocked(getGraph).mockImplementationOnce(() => new Promise(() => {}));
+    rememberGraph({
+      semester: "",
+      nodes: [
+        { id: "root", name: "Intro CS", subject: "Intro CS", course_id: "c1", is_subject_root: true, mastery_tier: "unexplored", mastery_score: 0, color: "#60842c" },
+        { id: "b", name: "Loops", subject: "Intro CS", course_id: "c1", mastery_tier: "learning", mastery_score: 0.5, color: "#60842c" },
+      ],
+      edges: [],
+    });
+    render(<GraphModeScreen />);
+    // The map is drawn from what the dashboard already held …
+    await screen.findByRole("button", { name: "Loops, 50%" });
+    expect(screen.getByTestId("graph-mode-pending")).toBeTruthy();
+    // … but nothing that needs the real load: no status tiles, no lenses, no key.
+    expect(screen.queryByTestId("graph-mode-status-tile")).toBeNull();
+    expect(screen.queryByRole("region", { name: "Lenses" })).toBeNull();
+    expect(screen.queryByRole("region", { name: "Key" })).toBeNull();
+    // Exit is still there: a student is never trapped on a loading map.
+    expect(screen.getByTestId("graph-mode-exit")).toBeTruthy();
+  });
+
+  it("draws nothing but the loading line when no dashboard graph was read", async () => {
+    vi.mocked(getGraph).mockImplementationOnce(() => new Promise(() => {}));
+    render(<GraphModeScreen />);
+    expect(await screen.findByText("Drawing your map…")).toBeTruthy();
+    expect(screen.queryByTestId("graph-mode-canvas")).toBeNull();
   });
 });

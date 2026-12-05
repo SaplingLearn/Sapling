@@ -24,6 +24,9 @@ type Props = {
   setView: React.Dispatch<React.SetStateAction<View>>;
   width: number;
   height: number;
+  /** Off while the real map is still loading: the preview draws the shape of
+   *  the graph, never a status it cannot yet stand behind. */
+  showTiles?: boolean;
 };
 
 /** Labels fade in from this zoom; focused and hovered concepts are always named. */
@@ -266,7 +269,7 @@ function Overlay({ gm, view }: { gm: GraphModeState; view: View }) {
   );
 }
 
-export function GraphModeCanvas({ gm, nodes, view, setView, width, height }: Props) {
+export function GraphModeCanvas({ gm, nodes, view, setView, width, height, showTiles = true }: Props) {
   const ref = React.useRef<SVGSVGElement | null>(null);
   useWheelZoom(ref, setView);
   const pan = usePan(setView, () => gm.selectConcept(null));
@@ -292,7 +295,7 @@ export function GraphModeCanvas({ gm, nodes, view, setView, width, height }: Pro
         <RouteRoad gm={gm} view={view} />
         <Nodes gm={gm} nodes={nodes} view={view} mastery={mastery} />
       </g>
-      <Overlay gm={gm} view={view} />
+      {showTiles && <Overlay gm={gm} view={view} />}
     </svg>
   );
 }

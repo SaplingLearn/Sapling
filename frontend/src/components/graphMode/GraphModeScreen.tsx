@@ -88,12 +88,16 @@ function GraphModeCard({ gm, data, reload }: { gm: GraphModeState; data: GraphMo
   );
 }
 
-export function GraphModeMap({ data, width, height, reload = () => {} }: {
+export function GraphModeMap({ data, width, height, reload = () => {}, pending = false }: {
   data: GraphModeData;
   width: number;
   height: number;
   /** Re-read the map after a card adds or deletes a concept. */
   reload?: () => void;
+  /** Drawing the dashboard's last graph while this screen's own load runs.
+   *  The shape of the map is real; the lenses, the tiles and the card wait
+   *  for data this preview does not carry. */
+  pending?: boolean;
 }) {
   const router = useRouter();
   const gm = useGraphMode(data);
@@ -129,12 +133,25 @@ export function GraphModeMap({ data, width, height, reload = () => {} }: {
 
   return (
     <>
-      <GraphModeCanvas gm={gm} nodes={data.nodes} view={view} setView={setView} width={width} height={height} />
-      <LensPanel gm={gm} />
-      <LensDetail gm={gm} onFocus={focusOn} />
-      <KeyPanel gm={gm} />
-      <ClovPanel gm={gm} onAction={onAction} canLearn={canLearn} />
-      <GraphModeCard gm={gm} data={data} reload={reload} />
+      <GraphModeCanvas gm={gm} nodes={data.nodes} view={view} setView={setView} width={width} height={height} showTiles={!pending} />
+      {!pending && (
+        <>
+          <LensPanel gm={gm} />
+          <LensDetail gm={gm} onFocus={focusOn} />
+          <KeyPanel gm={gm} />
+          <ClovPanel gm={gm} onAction={onAction} canLearn={canLearn} />
+          <GraphModeCard gm={gm} data={data} reload={reload} />
+        </>
+      )}
+      {pending && (
+        <p
+          data-testid="graph-mode-pending"
+          aria-live="polite"
+          className="pointer-events-none absolute top-5 left-1/2 -translate-x-1/2 rounded-md bg-bg-panel px-3 py-1.5 text-sm text-text-muted shadow-md"
+        >
+          Drawing your map…
+        </p>
+      )}
       <GraphModeToolbar
         gm={gm}
         scale={view.s}
@@ -170,18 +187,25 @@ function GraphModeBody() {
   const [semester, semesterReady] = useHandedOverSemester();
   const load = useGraphModeData(userId, semester, semesterReady);
   const [ref, size] = useGraphSize({ w: 1200, h: 800 });
+  // The dashboard's last graph, drawn while this screen's own load runs. The
+  // same element stays mounted when the real data lands, so the map does not
+  // flash or lose the view the student has panned to.
+  const preview = load.status === "loading" ? load.preview : null;
+  const data = load.status === "ready" ? load.data : preview;
   return (
     <div ref={ref} className="relative h-full min-h-120 w-full overflow-hidden bg-bg" data-testid={SCOPE}>
       <h1 className="sr-only">Graph Mode</h1>
-      {load.status === "loading" && <p className="grid h-full place-items-center text-md text-text-muted">Drawing your map…</p>}
+      {load.status === "loading" && !preview && (
+        <p className="grid h-full place-items-center text-md text-text-muted">Drawing your map…</p>
+      )}
       {load.status === "error" && (
         <div className="grid h-full place-items-center">
           <EmptyState title="Your map didn't load" action={<Button onClick={load.retry}>Try again</Button>} />
         </div>
       )}
-      {load.status === "ready" && size && (
-        load.data.nodes.some((n) => !n.is_subject_root)
-          ? <GraphModeMap data={load.data} width={size.w} height={size.h} reload={load.refresh} />
+      {data && size && (
+        data.nodes.some((n) => !n.is_subject_root)
+          ? <GraphModeMap data={data} width={size.w} height={size.h} reload={load.refresh} pending={!!preview} />
           : <div className="grid h-full place-items-center"><EmptyState title="Nothing on your map yet" body="Upload a lecture or add a course and its concepts appear here." /></div>
       )}
     </div>
