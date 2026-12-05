@@ -144,19 +144,15 @@ it("uses a text box when it does not", () => {
 });
 
 it("needs every cell", () => {
-  expect(compareAnswered({ cells: { "0.0": "one", "0.1": "two" } }, COMPARE)).toBe(false);
-  expect(
-    compareAnswered(
-      { cells: { "0.0": "a", "0.1": "b", "1.0": "c", "1.1": "d" } },
-      COMPARE,
-    ),
-  ).toBe(true);
+  // `cells` is the server's grid — `list[list[int | str | None]]`, the
+  // same shape as the key. It used to be a flat record keyed "0.0", which
+  // parsed as nothing, so `compare` could not be answered at all.
+  expect(compareAnswered({ cells: [["one", "two"]] }, COMPARE)).toBe(false);
+  expect(compareAnswered({ cells: [["a", "b"], ["c", "d"]] }, COMPARE)).toBe(true);
 });
 
 it("does not count a whitespace cell", () => {
-  expect(
-    compareAnswered({ cells: { "0.0": "a", "0.1": " ", "1.0": "c", "1.1": "d" } }, COMPARE),
-  ).toBe(false);
+  expect(compareAnswered({ cells: [["a", " "], ["c", "d"]] }, COMPARE)).toBe(false);
 });
 
 // ── flaw (§4.14) ────────────────────────────────────────────────────────────

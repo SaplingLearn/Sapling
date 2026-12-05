@@ -174,11 +174,18 @@ export function CompareQuestion({ payload, draft, onDraft, locked, result }: Typ
   const columns = asArray(payload.columns).map((c) => String(c ?? ""));
   const rows = asArray(payload.rows).map((r) => String(r ?? ""));
   const cellOptions = asArray(payload.cell_options).map((o) => String(o ?? ""));
-  const cells = asRecord(draft?.cells);
+  // The server's shape, not a flat "r.c" record: `compare`'s answer is
+  // `cells: list[list[int | str | None]]`, the same grid as the key, and a
+  // record keyed "0.0" failed to parse on every Check — the type could not
+  // be answered at all.
+  const cells = asGrid(draft?.cells, rows.length, columns.length);
   const parts = result?.parts ?? null;
 
-  const set = (row: number, col: number, value: string | number) =>
-    onDraft({ cells: { ...cells, [`${row}.${col}`]: value } });
+  const set = (row: number, col: number, value: string | number) => {
+    const next = cells.map((line) => [...line]);
+    next[row][col] = value;
+    onDraft({ cells: next });
+  };
 
   return (
     <table className="w-full border-collapse text-md" data-testid="quiz-v2-compare">
@@ -203,7 +210,7 @@ export function CompareQuestion({ payload, draft, onDraft, locked, result }: Typ
               {row}
             </th>
             {columns.map((_column, c) => {
-              const value = cells[`${r}.${c}`];
+              const value = cells[r]?.[c] ?? null;
               const marked = parts?.[`${r}.${c}`];
               const label = `${row}, ${columns[c]}`;
               return (
@@ -259,14 +266,34 @@ export function CompareQuestion({ payload, draft, onDraft, locked, result }: Typ
   );
 }
 
+/**
+ * A draft's `cells` as the grid the server expects, padded to the payload's
+ * size.
+ *
+ * `compare` answers travel as `cells: list[list[int | str | None]]` — the
+ * same shape as the key. The draft used to be a flat record keyed "0.0",
+ * which parsed as nothing at all, so every Check on a `compare` item was
+ * refused and the type could not be answered.
+ */
+function asGrid(value: unknown, rows: number, columns: number): (string | number | null)[][] {
+  const grid = asArray(value);
+  return Array.from({ length: rows }, (_row, r) => {
+    const line = asArray(grid[r]);
+    return Array.from({ length: columns }, (_col, c) => {
+      const cell = line[c];
+      return typeof cell === "number" || typeof cell === "string" ? cell : null;
+    });
+  });
+}
+
 export function compareAnswered(draft: Draft, payload: Record<string, unknown>): boolean {
   const columns = asArray(payload.columns).length;
   const rows = asArray(payload.rows).length;
   if (columns === 0 || rows === 0) return false;
-  const cells = asRecord(draft?.cells);
+  const cells = asGrid(draft?.cells, rows, columns);
   for (let r = 0; r < rows; r += 1) {
     for (let c = 0; c < columns; c += 1) {
-      const value = cells[`${r}.${c}`];
+      const value = cells[r]?.[c] ?? null;
       if (!isIndex(value) && !hasText(value)) return false;
     }
   }
