@@ -19,7 +19,8 @@
  *    home with the plan's reason and results with the learning block, spec
  *    §13 A143–A147), quiz v2 behind its per-user flag (the Builder empty and
  *    with a selection, Setup, the 26-type picker, generating, the session
- *    preview, a question and the leave dialog — docs/design/quiz-v2.md §10.3),
+ *    preview, a question, its three panels, a refused control and the
+ *    leave dialog — docs/design/quiz-v2.md §10.3),
  *    the admin check-item queue and key audit;
  *  - the learning loop (on for every student): New session (ChatHome), the
  *    check-in question, an answered one kept in the conversation, the plan, a
@@ -430,6 +431,31 @@ test("quiz v2: the Builder, Setup, the type picker, the preview and a verdict", 
   await page.getByTestId("quiz-v2-preview-start").click();
   await expect(page.getByTestId("quiz-v2-session")).toBeVisible();
   await expectAccessible(page, "quiz v2: a question");
+
+  // The three panels that open OVER a question. Each one is a surface a
+  // student can land in with the keyboard and has to be able to leave the
+  // same way, and each was added after the session's own scan existed.
+  await page.getByTestId("quiz-v2-shortcuts-toggle").click();
+  await expect(page.getByTestId("quiz-v2-shortcuts")).toBeVisible();
+  await expectAccessible(page, "quiz v2: the shortcut card");
+  await page.getByTestId("quiz-v2-shortcuts-toggle").click();
+
+  await page.getByTestId("quiz-v2-how-to").click();
+  await expect(page.getByTestId("quiz-v2-how-to-popover")).toBeVisible();
+  await expectAccessible(page, "quiz v2: how to answer");
+  await page.getByTestId("quiz-v2-how-to-close").click();
+
+  await page.getByTestId("quiz-v2-guide-open").click();
+  await expect(page.getByTestId("quiz-v2-guide")).toBeVisible();
+  await expectAccessible(page, "quiz v2: the study guide drawer");
+  await page.keyboard.press("Escape");
+
+  // A dark control still takes the click and answers. The toast is a live
+  // region over the header, so it is scanned where it actually appears.
+  await page.getByTestId("quiz-v2-skip").click();
+  await expect(page.getByTestId("quiz-v2-toast")).toBeVisible();
+  await expectAccessible(page, "quiz v2: a refused control");
+  await page.getByTestId("quiz-v2-toast-close").click();
 
   // The leave dialog is the one modal a student meets mid-session.
   await page.getByTestId("quiz-v2-leave").click();
