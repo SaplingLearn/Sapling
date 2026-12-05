@@ -164,7 +164,13 @@ def _key_of(solved, candidate) -> str:
         return quiz_gates.KEY_AGREED
     if solved is None:
         return quiz_gates.KEY_UNVERIFIED
-    if solved == quiz_gates.KEY_UNSOLVED:
+    if solved == quiz_gates.KEY_UNSOLVED or not str(solved).strip():
+        # An EMPTY answer is "I could not solve this", not "I solved it and
+        # got something else". Falling through to the comparison below made
+        # every unsolved item DISPUTED, which drops it — so a solver that
+        # declined, was truncated, or simply had nothing to say silently
+        # deleted good questions. A124 holds a disputed key because two
+        # answers conflict; one answer and a blank do not conflict.
         return quiz_gates.KEY_UNSOLVED
     expected = _expected_answer(candidate)
     if expected is None:

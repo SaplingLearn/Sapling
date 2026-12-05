@@ -698,6 +698,8 @@ E2E_VERIFY_ASKS = "[e2e-function-model] What the question asks."
 _ITEM_HEAD_RE = re.compile(r"^ITEM (\S+)$", re.M)
 _CRITERION_RE = re.compile(r"^CRITERION (\S+):", re.M)
 _E2E_CONCEPT_RE = re.compile(r"\[e2e-function-model\]\[([^\]\n]+)\]")
+#: The concept list a verify prompt opens with ("- Meiosis").
+_CONCEPT_LINE_RE = re.compile(r"^- (.+)$", re.M)
 
 
 # Spec §13 A141: the multi-concept alignment check rides this slot with its own
@@ -712,6 +714,7 @@ def _verify_handler(messages, info) -> ModelResponse:
     text, tool = _last_user_prompt_text(messages), info.output_tools[0]
     combining = "components" in (tool.parameters_json_schema or {}).get("properties", {})
     heads = list(_ITEM_HEAD_RE.finditer(text))
+    listed = [name.strip() for name in _CONCEPT_LINE_RE.findall(text) if name.strip()]
     criteria, concepts, components = [], [], []
     for n, head in enumerate(heads):
         block = text[head.end() : heads[n + 1].start() if n + 1 < len(heads) else len(text)]
@@ -721,9 +724,30 @@ def _verify_handler(messages, info) -> ModelResponse:
             for cid in _CRITERION_RE.findall(block)
         ]
         marked = _E2E_CONCEPT_RE.search(block)
-        concepts.append(
-            {"item": item, "asks": E2E_VERIFY_ASKS, "concept": marked.group(1) if marked else "none"}
-        )
+        # A119's answer: which listed concept this item tests.
+        #
+        # A loop check item carries `[e2e-function-model][Concept]`, and
+        # the marker names it. Without one the handler answers "none" and
+        # the check rejects the item — it never GUESSES a concept, which
+        # `test_e2e_alignment_handler_answers_none_for_an_unmarked_item`
+        # pins.
+        #
+        # A quiz v2 item is the documented exception (see the quiz gates
+        # section below): its marker carries no concept, and it "tests the
+        # quizzed concept, the FIRST name the check lists ... so a plain
+        # quiz under the gates is served". Without this it answered
+        # "none", every question came back MISALIGNED, and a generated
+        # session could never reach three items — every quiz v2 run in
+        # function mode ended QUIZ_V2_NOT_ENOUGH_ITEMS.
+        quizzed = E2E_QUIZ_V2_MARKER in block and not marked
+        concepts.append({
+            "item": item,
+            "asks": E2E_VERIFY_ASKS,
+            "concept": (
+                marked.group(1) if marked
+                else (listed[0] if quizzed and listed else "none")
+            ),
+        })
         components += [
             {"item": item, "component": kid, "why": E2E_VERIFY_WHY, "required": bool(marked)}
             for kid in _COMPONENT_RE.findall(block)
@@ -826,7 +850,6 @@ register_function_handler("check_items_solve", _solve_handler)
 # (services/quiz_learning.py lists it first), so a plain quiz under the gates
 # is served — as practice, its key unsolved and ungrounded — never dropped.
 
-_CONCEPT_LINE_RE = re.compile(r"^- (.+)$", re.M)
 
 
 def _quiz_v2_diagram_solve_handler(messages, info) -> ModelResponse:

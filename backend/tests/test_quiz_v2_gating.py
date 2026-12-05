@@ -165,6 +165,38 @@ def test_an_unsolved_ungrounded_item_is_only_practice():
     assert out[0].gate_status == gating.PRACTICE
 
 
+# ── a blank answer is not a disagreement ───────────────────────────────────
+
+
+@pytest.mark.parametrize("blank", ["", "   ", chr(10)])
+def test_an_empty_solve_is_unsolved_not_disputed(blank):
+    """A solver that said NOTHING has not contradicted the key.
+
+    `_key_of` compared the solve to the expected answer whenever it was
+    not the literal KEY_UNSOLVED sentinel, so an empty string fell through
+    to `solved != expected` and came back DISPUTED — which drops the item.
+    A solver that declined, was truncated, or simply had nothing to say
+    was silently deleting good questions.
+
+    A124 holds a disputed key because two answers CONFLICT. One answer and
+    a blank do not conflict.
+    """
+    assert gating._key_of(blank, candidate()) == quiz_gates.KEY_UNSOLVED
+
+
+def test_a_blank_solve_still_serves_an_ungrounded_item():
+    """The whole point: unsolved + ungrounded is practice, not dropped."""
+    out = run([candidate()], solved="")
+    assert out[0].gate_status == gating.PRACTICE
+
+
+def test_a_real_disagreement_is_still_disputed():
+    """The fix must not turn a genuine conflict into a shrug."""
+    mc = candidate()
+    assert gating._expected_answer(mc) == "A"
+    assert gating._key_of("B", mc) == quiz_gates.KEY_DISPUTED
+
+
 # ── the decision is the loop's ─────────────────────────────────────────────
 
 
