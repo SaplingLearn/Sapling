@@ -11,9 +11,12 @@ parts form is why this type carries per-part keys.
 
 from __future__ import annotations
 
+from typing import Annotated
+
 from pydantic import Field, model_validator
 
 from services.quiz_v2.types.base import (
+    JsonIntKeys,
     MAX_OPTIONS,
     MIN_OPTIONS,
     BaseAnswer,
@@ -80,7 +83,7 @@ class Key(BaseKey):
 
 class Answer(BaseAnswer):
     selected: int | None = None
-    parts: dict[int, int] = Field(default_factory=dict)
+    parts: Annotated[dict[int, int], JsonIntKeys] = Field(default_factory=dict)
 
 
 def validate_item(payload: Payload, key: Key) -> None:

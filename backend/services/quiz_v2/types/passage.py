@@ -15,9 +15,12 @@ column scrolls, the page does not.
 
 from __future__ import annotations
 
+from typing import Annotated
+
 from pydantic import Field
 
 from services.quiz_v2.types.base import (
+    JsonIntKeys,
     MAX_OPTIONS,
     MIN_OPTIONS,
     BaseAnswer,
@@ -73,7 +76,7 @@ class Key(BaseKey):
 
 class Answer(BaseAnswer):
     #: part index -> option index (choice) or sentence index (evidence).
-    parts: dict[int, int] = Field(default_factory=dict)
+    parts: Annotated[dict[int, int], JsonIntKeys] = Field(default_factory=dict)
 
 
 def validate_item(payload: Payload, key: Key) -> None:

@@ -10,6 +10,8 @@ Credit is per item, so the feedback can name exactly which ones moved.
 
 from __future__ import annotations
 
+from typing import Annotated
+
 from pydantic import Field
 
 from services.quiz_v2.types.base import (
@@ -17,6 +19,7 @@ from services.quiz_v2.types.base import (
     BaseKey,
     BasePayload,
     ItemInvalid,
+    JsonIntKeys,
     check_distinct,
     check_index,
 )
@@ -42,7 +45,7 @@ class Key(BaseKey):
 
 class Answer(BaseAnswer):
     #: item index -> bucket index, for the items placed so far.
-    bucket_of: dict[int, int] = Field(default_factory=dict)
+    bucket_of: Annotated[dict[int, int], JsonIntKeys] = Field(default_factory=dict)
 
 
 def validate_item(payload: Payload, key: Key) -> None:

@@ -14,6 +14,8 @@ two different answers are both right and the key only names one.
 
 from __future__ import annotations
 
+from typing import Annotated
+
 from pydantic import Field
 
 from services.quiz_v2.types.base import (
@@ -21,6 +23,7 @@ from services.quiz_v2.types.base import (
     BaseKey,
     BasePayload,
     ItemInvalid,
+    JsonIntKeys,
     check_distinct,
     check_index,
 )
@@ -45,7 +48,7 @@ class Key(BaseKey):
 
 class Answer(BaseAnswer):
     #: left index -> right index. Partial by nature: a student can match some.
-    pairs: dict[int, int] = Field(default_factory=dict)
+    pairs: Annotated[dict[int, int], JsonIntKeys] = Field(default_factory=dict)
 
 
 def validate_item(payload: Payload, key: Key) -> None:

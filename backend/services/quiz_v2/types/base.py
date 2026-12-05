@@ -189,6 +189,43 @@ def clip_text(value: Any) -> Any:
 ClippedText = Annotated[str, BeforeValidator(clip_text), Field(max_length=MAX_TEXT_CHARS)]
 
 
+def json_int_keys(value: Any) -> Any:
+    """A JSON object's keys, as the integers the model declares.
+
+    JSON object keys are ALWAYS strings — the format has no other kind —
+    and these models are `strict=True`, which refuses to read `"0"` as `0`.
+    So `dict[int, ...]` on an answer could not be satisfied by any client
+    at all: `case`, `connect`, `data`, `passage` and `sort` raised
+    `ItemInvalid` on every answer ever sent, which escaped as a 500 and
+    put "Internal server error." on the screen. Five of the twenty-six
+    types could not be answered.
+
+    Strictness is still right for the VALUES — a client sending `"2"`
+    where an option index belongs is a client bug, and coercing it hides
+    the bug until it grades something wrongly. The keys are not a bug;
+    they are what JSON is.
+
+    A key that is not a number is left exactly as it is, so strict
+    validation still reports it rather than this quietly dropping it.
+    """
+    if not isinstance(value, dict):
+        return value
+    out = {}
+    for key, item in value.items():
+        if isinstance(key, str):
+            try:
+                key = int(key)
+            except ValueError:
+                return value
+        out[key] = item
+    return out
+
+
+#: `dict[int, X]` as it arrives over the wire. Use for any answer field
+#: keyed by a position — a part, a slot, a left-hand item.
+JsonIntKeys = BeforeValidator(json_int_keys)
+
+
 def check_index(value: int, size: int, what: str) -> None:
     """An index into a list the student was shown, or ItemInvalid.
 

@@ -13,9 +13,12 @@ case is not five independent pieces of evidence.
 
 from __future__ import annotations
 
+from typing import Annotated
+
 from pydantic import Field
 
 from services.quiz_v2.types.base import (
+    JsonIntKeys,
     MAX_OPTIONS,
     MIN_OPTIONS,
     BaseAnswer,
@@ -62,7 +65,8 @@ class Key(BaseKey):
 
 class Answer(BaseAnswer):
     #: part index -> an option index (choice) or the text (written).
-    parts: dict[int, int | ClippedText] = Field(default_factory=dict)
+    parts: Annotated[dict[int, int | ClippedText], JsonIntKeys] = Field(
+        default_factory=dict)
 
 
 def validate_item(payload: Payload, key: Key) -> None:
