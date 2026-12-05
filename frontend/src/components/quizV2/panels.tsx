@@ -1,10 +1,11 @@
 "use client";
 
 /**
- * The three surfaces that sit OVER a quiz v2 question
- * (`Quiz Simulation.dc.html`): the shortcut card, the study-guide drawer
- * and the toast. (The leave dialog is `QuizV2States`' — it belongs with
- * the session's other whole-screen states.)
+ * The four surfaces that sit OVER a quiz v2 question
+ * (`Quiz Simulation.dc.html`): the shortcut card, the study-guide drawer,
+ * the toast and "Why this question?". (The leave dialog is
+ * `QuizV2States`' — it belongs with the session's other whole-screen
+ * states.)
  *
  * They are together because they share one rule that is easy to break
  * separately: **none of them may move the question.** A student mid-answer
@@ -229,6 +230,92 @@ export function QuizToast({ tone = "info", title, text, onClose }: QuizToastProp
       >
         <Icon name="x" size={10} />
       </button>
+    </div>
+  );
+}
+
+/**
+ * "Why this question?" (§16.5), on the feedback card.
+ *
+ * A student who has just been marked wrong is entitled to ask why the
+ * quiz asked THIS. Without an answer, a question about last month's
+ * material reads as the quiz being broken or arbitrary — and a student
+ * who believes the selection is arbitrary stops treating the result as
+ * information about themselves.
+ *
+ * The reasons are the SERVER's, decided when the item was planned and
+ * stored on it, not recomputed now: a student who has improved since
+ * should see why it was chosen, not why it would be chosen today.
+ *
+ * It opens on the feedback card and never before it. Shown beside an
+ * unanswered question, "it's on your next exam" is a hint about what
+ * matters and "you've missed this before" is a hint about the answer.
+ */
+export function WhyThisQuestion({
+  concept,
+  reasons,
+  excerpt,
+  onClose,
+}: {
+  concept?: string | null;
+  /** The item's own `generation_meta.why`, in the server's order. */
+  reasons: string[];
+  /** The passage it was built from, when there is one. */
+  excerpt?: string | null;
+  onClose: () => void;
+}) {
+  return (
+    <div
+      role="dialog"
+      aria-label="Why this question?"
+      data-testid="quiz-v2-why-this"
+      onKeyDown={(event) => {
+        if (event.key === "Escape") onClose();
+      }}
+      className={cn(
+        "absolute right-0 bottom-full z-20 mb-3 flex w-88 flex-col gap-2.5 rounded-xl border border-border bg-bg-panel p-4 shadow-lg",
+        s.up,
+      )}
+    >
+      <div className="flex items-center gap-2">
+        <span className="flex-1 text-2xs font-medium tracking-[0.14em] text-text-muted uppercase">
+          Why this question?
+        </span>
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="Close"
+          className="grid size-7 place-items-center rounded-sm text-text-dim hover:bg-bg-subtle"
+          data-testid="quiz-v2-why-this-close"
+        >
+          <Icon name="x" size={11} />
+        </button>
+      </div>
+      {concept && <span className="text-lg font-semibold">{concept}</span>}
+      {reasons.length > 0 ? (
+        <ul className="flex flex-col gap-1.5" data-testid="quiz-v2-why-this-reasons">
+          {reasons.map((reason) => (
+            <li key={reason} className="flex items-start gap-2 text-md leading-normal text-text">
+              <span aria-hidden="true" className="mt-1.5 size-1.5 shrink-0 rounded-full bg-accent" />
+              {reason}
+            </li>
+          ))}
+        </ul>
+      ) : (
+        // Honest rather than invented: this concept was simply next in the
+        // session's plan, and saying so beats a reason that is not true.
+        <p className="text-md text-text-muted" data-testid="quiz-v2-why-this-plain">
+          It was next in this session&apos;s plan for {concept || "this concept"}.
+        </p>
+      )}
+      {excerpt && (
+        <blockquote
+          className="rounded-md bg-bg-subtle px-3 py-2 font-serif text-md leading-relaxed text-text"
+          data-testid="quiz-v2-why-this-excerpt"
+        >
+          {excerpt}
+        </blockquote>
+      )}
     </div>
   );
 }

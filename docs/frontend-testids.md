@@ -582,7 +582,8 @@ stateful component) inside `QuizV2Root.tsx`, switching between
 | `quiz-v2-mastery` / `quiz-v2-mastery-{nodeId}` / `quiz-v2-unmoved` | §8.2's meters, and why one did not move |
 | `quiz-v2-try-again` / `quiz-v2-next` | §9.2's one retry, and moving on |
 | `quiz-v2-self-assess` / `quiz-v2-got-it` / `quiz-v2-missed-it` | §5.4's ungraded card |
-| `quiz-v2-report` / `quiz-v2-why` / `quiz-v2-check-why` | report a problem, and "Why this question?" (§16.5) |
+| `quiz-v2-report` | report a problem (§7) |
+| `quiz-v2-why-open` / `quiz-v2-why-this` (+ `-close`, `-reasons`, `-plain`, `-excerpt`) | §16.5's "Why this question?", on the feedback card only. Not `quiz-v2-why`, which is the **why** question TYPE |
 | `quiz-v2-ungraded` | the ungraded verdict |
 
 **The 26 types** each own a root testid equal to their catalog key, prefixed:

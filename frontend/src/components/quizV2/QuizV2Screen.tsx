@@ -93,6 +93,7 @@ function SessionPane({
   onLeave,
   watch,
   typeName,
+  checking = false,
 }: {
   userId: string | null;
   item: QuizV2Item;
@@ -103,6 +104,7 @@ function SessionPane({
   onLeave: () => void;
   watch: StopwatchControls;
   typeName?: string;
+  checking?: boolean;
 }) {
   // §9.2's drawer, fetched the first time the student asks for it and
   // dropped when the question changes: most students never press G, and a
@@ -140,6 +142,7 @@ function SessionPane({
       onLeave={onLeave}
       watch={watch}
       typeName={typeName}
+      checking={checking}
       source={source}
       sourceLoading={sourceLoading}
       onOpenSource={() => {
@@ -561,18 +564,30 @@ export function QuizV2Screen() {
 
   const item = state.items[state.index] ?? null;
 
+  // The answer is in flight (`4-5-checking`). Held here because the
+  // request is here: the session only draws it.
+  const [checking, setChecking] = React.useState(false);
+
   const check = React.useCallback(async () => {
     if (!userId || !item || !state.sessionId) return;
-    const result = await answerQuizV2Item(userId, item.id, {
-      round: state.round,
-      attempt: state.attempt,
-      answer: state.draft ?? {},
-      wager: state.wager as QuizV2Wager | null,
-      hints_used: state.hints.length,
-      time_ms: state.perItemMs[item.id] ?? 0,
-      client_request_id: newClientRequestId(),
-    });
-    dispatch({ type: "answer/graded", result });
+    setChecking(true);
+    try {
+      const result = await answerQuizV2Item(userId, item.id, {
+        round: state.round,
+        attempt: state.attempt,
+        answer: state.draft ?? {},
+        wager: state.wager as QuizV2Wager | null,
+        hints_used: state.hints.length,
+        time_ms: state.perItemMs[item.id] ?? 0,
+        client_request_id: newClientRequestId(),
+      });
+      dispatch({ type: "answer/graded", result });
+    } finally {
+      // Cleared whether the grade arrived or threw: a Check stuck on
+      // "Checking…" after a failed request is a quiz a student cannot
+      // leave by any means except reloading.
+      setChecking(false);
+    }
     // `state`, not a handful of its fields: this sends hints_used and
     // time_ms too, and a stale closure would report the wrong ones on
     // every answer after the first hint.
@@ -694,6 +709,7 @@ export function QuizV2Screen() {
           onLeave={() => setLeaving(true)}
           watch={watch}
           typeName={typeNameOf(config, item.type)}
+          checking={checking}
         />
       )}
 

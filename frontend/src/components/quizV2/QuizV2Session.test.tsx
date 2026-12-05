@@ -399,3 +399,52 @@ it("says there is nothing behind a question with no material", () => {
   expect(screen.getByTestId("quiz-v2-guide-empty")).toBeInTheDocument();
 });
 
+// ── why this question (§16.5) ───────────────────────────────────────────────
+
+it("answers 'why this one?' from the reasons the server stored", () => {
+  // A student who has just been marked wrong is entitled to ask why the
+  // quiz asked THIS. Without an answer, a question about last month's
+  // material reads as arbitrary — and arbitrary results stop being
+  // information about the student.
+  renderSession({
+    phase: "feedback",
+    result: result(),
+    draft: { selected: 0 },
+    items: [
+      {
+        ...ITEM,
+        generation_meta: { why: ["You've missed this before", "It's on your next exam"] },
+      },
+    ],
+  });
+  fireEvent.click(screen.getByTestId("quiz-v2-why-open"));
+  const why = screen.getByTestId("quiz-v2-why-this-reasons");
+  expect(why).toHaveTextContent("You've missed this before");
+  expect(why).toHaveTextContent("It's on your next exam");
+});
+
+it("says plainly when there is no stored reason", () => {
+  // An invented reason is worse than none: it is a claim about the
+  // student's own learner model that nobody made.
+  renderSession({ phase: "feedback", result: result(), draft: { selected: 0 } });
+  fireEvent.click(screen.getByTestId("quiz-v2-why-open"));
+  expect(screen.getByTestId("quiz-v2-why-this-plain")).toHaveTextContent("next in this session");
+});
+
+it("keeps the reasons off the screen until the answer is marked", () => {
+  // Beside an unanswered question, "it's on your next exam" is a hint
+  // about what matters and "you've missed this before" is a hint about
+  // the answer.
+  renderSession();
+  expect(screen.queryByTestId("quiz-v2-why-open")).toBeNull();
+});
+
+it("holds Check's width while the answer is in flight", () => {
+  // The footer must not reflow at the exact moment the student is waiting
+  // to find out whether they were right.
+  renderSession({ draft: { selected: 1 }, wager: "fairly" }, { checking: true });
+  const check = screen.getByTestId("quiz-v2-check");
+  expect(check).toHaveTextContent("Checking…");
+  expect(check).toHaveAttribute("aria-busy", "true");
+});
+

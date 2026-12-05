@@ -59,7 +59,13 @@ import {
   QuizXpChip,
   WAGERS,
 } from "./SessionChrome";
-import { QuizToast, ShortcutsPanel, StudyGuideDrawer, type ToastTone } from "./panels";
+import {
+  QuizToast,
+  ShortcutsPanel,
+  StudyGuideDrawer,
+  WhyThisQuestion,
+  type ToastTone,
+} from "./panels";
 import { CheckButton, HintButton, SessionFooter, SkipButton, WagerTrack } from "./SessionFooter";
 import { Raised, quizStyles as s } from "./kit";
 import { HowToAnswer } from "./previews/HowToAnswer";
@@ -81,6 +87,11 @@ export interface QuizV2SessionProps {
   watch?: StopwatchControls;
   /** The catalog's display name for this type ("Multiple choice"). */
   typeName?: string;
+  /** The answer is in flight. The screen owns it: it owns the request.
+   *  Check keeps its width and swaps its label for a spinner, because the
+   *  footer must not reflow at the exact moment the student is waiting to
+   *  find out whether they were right. */
+  checking?: boolean;
   /** §9.2's drawer: the material this question was written from. The screen
    *  owns the fetch, because it owns the user id and the cache. */
   source?: QuizV2ItemSource | null;
@@ -88,6 +99,162 @@ export interface QuizV2SessionProps {
   /** Called the first time the student asks for the drawer on this item. */
   onOpenSource?: () => void;
 }
+
+/**
+ * The session's keyboard (§9.2).
+ *
+ * **Here, not in the types.** A type that handled Enter itself would fight
+ * the one in the text box; a type that handled H would eat the letter in a
+ * written answer. So the shortcuts live at this level and stand down
+ * whenever the student is typing — Enter excepted, because it is the one
+ * a student expects to work from inside the answer box.
+ */
+function useQuizShortcuts({
+  canCheck,
+  canHint,
+  wagerNeeded,
+  onCheck,
+  onHint,
+  onHow,
+  onGuide,
+  onWager,
+}: {
+  canCheck: boolean;
+  canHint: boolean;
+  wagerNeeded: boolean;
+  onCheck: () => void;
+  onHint: () => void;
+  onHow: () => void;
+  onGuide: () => void;
+  onWager: (wager: QuizV2Wager) => void;
+}) {
+  // The listener lives in the effect rather than a `useCallback`: the
+  // React Compiler owns memoization here, and a hand-written one it cannot
+  // preserve is a lint error AND a second source of truth about when this
+  // should be rebuilt.
+  React.useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.metaKey || event.ctrlKey || event.altKey) return;
+      const typing = isTyping(event.target);
+
+      // Enter checks even while typing — it is the one shortcut a student
+      // expects to work from inside the answer box. Shift+Enter stays a
+      // newline, because a written answer needs paragraphs.
+      if (event.key === "Enter" && !event.shiftKey) {
+        if (canCheck) {
+          event.preventDefault();
+          onCheck();
+        }
+        return;
+      }
+      if (typing) return;
+
+      if (event.key === "?") {
+        event.preventDefault();
+        onHow();
+        return;
+      }
+      if (event.key === "g" || event.key === "G") {
+        event.preventDefault();
+        onGuide();
+        return;
+      }
+      if (event.key === "h" || event.key === "H") {
+        if (canHint) {
+          event.preventDefault();
+          onHint();
+        }
+        return;
+      }
+      const digit = Number(event.key);
+      if (wagerNeeded && digit >= 1 && digit <= WAGERS.length) {
+        event.preventDefault();
+        onWager(WAGERS[digit - 1].value);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [canCheck, canHint, wagerNeeded, onCheck, onHint, onHow, onGuide, onWager]);
+}
+
+/**
+ * §5.3's ladder, stacked.
+ *
+ * Every hint the student has taken stays on screen. Collapsing the
+ * earlier ones would make the third hint read as the only help there was,
+ * and the ladder is the point: each rung says less than the one after it.
+ */
+function HintStack({ hints }: { hints: { text: string }[] }) {
+  if (hints.length === 0) return null;
+  return (
+    <ul className="flex flex-col gap-2.5" data-testid="quiz-v2-hints">
+      {hints.map((hint, i) => (
+        <li
+          key={i}
+          className={cn(
+            "flex items-start gap-3 rounded-lg border-[1.5px] border-warn/30 bg-warn-soft px-4.5 py-3 text-base",
+            s.up,
+          )}
+        >
+          <span className="grid size-6 shrink-0 place-items-center rounded-full bg-warn text-xs font-bold text-bg">
+            {i + 1}
+          </span>
+          <span className="min-w-0 flex-1 leading-relaxed text-text">{hint.text}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/**
+ * The marked answer, with the decisions that depend on the state it is in.
+ *
+ * Split out so the session's body stays a list of slots: which of Try
+ * again, self-assess and Report are on offer is three questions about the
+ * result, and they belong next to each other rather than inline among the
+ * layout.
+ */
+function Verdict({
+  state,
+  selfAssessed,
+  onTryAgain,
+  onSelfAssess,
+  onReport,
+  onNext,
+  last,
+}: {
+  state: QuizV2State;
+  selfAssessed: boolean;
+  onTryAgain: () => void;
+  onSelfAssess: (gotIt: boolean) => void;
+  onReport: () => void;
+  onNext: () => void;
+  /** The last question: the CTA says what it does rather than "Continue". */
+  last: boolean;
+}) {
+  return (
+    <Feedback
+          result={state.result!}
+          onTryAgain={onTryAgain}
+          onSelfAssess={needsSelfAssess(state) ? onSelfAssess : undefined}
+          selfAssessed={selfAssessed}
+          onReport={onReport}
+          onNext={onNext}
+          // The handoff's CTA is "Continue"; the last question says what it
+          // actually does, because "Continue" at the end of a quiz reads as
+          // "there is more" and there is not.
+          nextLabel={last ? "Finish" : "Continue"}
+          attemptLabel={
+            state.result?.can_try_again
+              ? `Attempt ${state.attempt} of ${MAX_ATTEMPTS}`
+              : undefined
+          }
+        />
+  );
+}
+
+/** Which panel is over the question. Only one is ever useful at a time. */
+type Panel = "guide" | "why" | "keys" | null;
 
 /** True while the student is typing, so a letter shortcut must stand down. */
 export function isTyping(target: EventTarget | null): boolean {
@@ -115,14 +282,23 @@ export function QuizV2Session({
   onLeave,
   watch,
   typeName,
+  checking = false,
   source,
   sourceLoading = false,
   onOpenSource,
 }: QuizV2SessionProps) {
   const item = currentItem(state);
   const [showHow, setShowHow] = React.useState(false);
-  const [showKeys, setShowKeys] = React.useState(false);
-  const [showGuide, setShowGuide] = React.useState(false);
+  // One record rather than four booleans: these are the panels OVER the
+  // question, only one of them is ever useful at a time, and each extra
+  // `useState` was another branch in a function the ratchet already
+  // watches.
+  const [panel, setPanel] = React.useState<Panel>(null);
+  const showGuide = panel === "guide";
+  const showWhy = panel === "why";
+  const showKeys = panel === "keys";
+  const toggle = (which: Exclude<Panel, null>) =>
+    setPanel((open) => (open === which ? null : which));
   const [selfAssessed, setSelfAssessed] = React.useState(false);
   // §9.2's three refusals, said where the student is looking. They are
   // state rather than a render of `canCheck`, because the message is about
@@ -159,7 +335,7 @@ export function QuizV2Session({
     setShowHow(false);
     setSelfAssessed(false);
     setToast(null);
-    setShowGuide(false);
+    setPanel(null);
     questionRef.current?.focus();
   }, [item?.id]);
 
@@ -170,53 +346,16 @@ export function QuizV2Session({
     if (showGuide && !source && !sourceLoading) onOpenSource?.();
   }, [showGuide, source, sourceLoading, onOpenSource]);
 
-  // The listener lives in the effect rather than a `useCallback`: the
-  // React Compiler owns memoization here, and a hand-written one it cannot
-  // preserve is a lint error AND a second source of truth about when this
-  // should be rebuilt.
-  React.useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.metaKey || event.ctrlKey || event.altKey) return;
-      const typing = isTyping(event.target);
-
-      // Enter checks even while typing — it is the one shortcut a student
-      // expects to work from inside the answer box. Shift+Enter stays a
-      // newline, because a written answer needs paragraphs.
-      if (event.key === "Enter" && !event.shiftKey) {
-        if (canCheck) {
-          event.preventDefault();
-          onCheck();
-        }
-        return;
-      }
-      if (typing) return;
-
-      if (event.key === "?") {
-        event.preventDefault();
-        setShowHow((open) => !open);
-        return;
-      }
-      if (event.key === "g" || event.key === "G") {
-        event.preventDefault();
-        setShowGuide(true);
-        return;
-      }
-      if (event.key === "h" || event.key === "H") {
-        if (canHint) {
-          event.preventDefault();
-          onHint();
-        }
-        return;
-      }
-      const digit = Number(event.key);
-      if (wagerNeeded && digit >= 1 && digit <= WAGERS.length) {
-        event.preventDefault();
-        dispatch({ type: "answer/wager", wager: WAGERS[digit - 1].value as QuizV2Wager });
-      }
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [canCheck, canHint, wagerNeeded, dispatch, onCheck, onHint]);
+  useQuizShortcuts({
+    canCheck,
+    canHint,
+    wagerNeeded,
+    onCheck,
+    onHint,
+    onHow: () => setShowHow((open) => !open),
+    onGuide: () => setPanel("guide"),
+    onWager: (wager) => dispatch({ type: "answer/wager", wager }),
+  });
 
   if (!item) return null;
   const concept = state.concepts.find((c) => c.concept_id === item.concept_node_id);
@@ -244,8 +383,8 @@ export function QuizV2Session({
         />
       }
       shortcutsOpen={showKeys}
-      onToggleShortcuts={() => setShowKeys((open) => !open)}
-      shortcuts={<ShortcutsPanel onClose={() => setShowKeys(false)} />}
+      onToggleShortcuts={() => toggle("keys")}
+      shortcuts={<ShortcutsPanel onClose={() => setPanel(null)} />}
       meta={metaOf(state, item, concept, watch)}
       footer={
         <Controls
@@ -259,14 +398,20 @@ export function QuizV2Session({
           onCheck={onCheck}
           onHint={onHint}
           onSkip={onSkip}
-          onOpenGuide={() => setShowGuide(true)}
+          onOpenGuide={() => setPanel("guide")}
           say={say}
+          checking={checking}
+          concept={concept?.name}
+          whyReasons={whyOf(item)}
+          excerpt={source?.paragraphs[0] ?? null}
+          showWhy={showWhy}
+          onToggleWhy={() => toggle("why")}
         />
       }
       overlays={
         <Overlays
           showGuide={showGuide}
-          onCloseGuide={() => setShowGuide(false)}
+          onCloseGuide={() => setPanel(null)}
           concept={source?.concept || concept?.name || "this question"}
           source={source ?? null}
           sourceLoading={sourceLoading}
@@ -289,57 +434,25 @@ export function QuizV2Session({
         showing={Boolean(showing)}
       />
 
-      {state.hints.length > 0 && (
-        // §5.3's ladder, stacked: every hint the student has taken stays
-        // on screen. Collapsing the earlier ones would make the third hint
-        // read as the only help there was.
-        <ul className="flex flex-col gap-2.5" data-testid="quiz-v2-hints">
-          {state.hints.map((hint, i) => (
-            <li
-              key={i}
-              className={cn(
-                "flex items-start gap-3 rounded-lg border-[1.5px] border-warn/30 bg-warn-soft px-4.5 py-3 text-base",
-                s.up,
-              )}
-            >
-              <span className="grid size-6 shrink-0 place-items-center rounded-full bg-warn text-bg text-xs font-bold">
-                {i + 1}
-              </span>
-              <span className="min-w-0 flex-1 leading-relaxed text-text">{hint.text}</span>
-            </li>
-          ))}
-        </ul>
-      )}
+      <HintStack hints={state.hints} />
 
       {showing && (
-        <Feedback
-          result={state.result!}
+        <Verdict
+          state={state}
+          selfAssessed={selfAssessed}
           onTryAgain={() => {
             // Focus goes back to the question: Try again removes itself,
             // and a keyboard user must not be stranded on a dead button.
             onTryAgain();
             questionRef.current?.focus();
           }}
-          onSelfAssess={
-            needsSelfAssess(state)
-              ? (gotIt) => {
-                  setSelfAssessed(true);
-                  onSelfAssess(gotIt);
-                }
-              : undefined
-          }
-          selfAssessed={selfAssessed}
+          onSelfAssess={(gotIt) => {
+            setSelfAssessed(true);
+            onSelfAssess(gotIt);
+          }}
           onReport={onReport}
           onNext={onNext}
-          // The handoff's CTA is "Continue"; the last question says what it
-          // actually does, because "Continue" at the end of a quiz reads as
-          // "there is more" and there is not.
-          nextLabel={done + 1 >= total ? "Finish" : "Continue"}
-          attemptLabel={
-            state.result?.can_try_again
-              ? `Attempt ${state.attempt} of ${MAX_ATTEMPTS}`
-              : undefined
-          }
+          last={done + 1 >= total}
         />
       )}
     </SessionLayout>
@@ -425,6 +538,12 @@ function Controls({
   onSkip,
   onOpenGuide,
   say,
+  checking,
+  concept,
+  whyReasons,
+  excerpt,
+  showWhy,
+  onToggleWhy,
 }: {
   state: QuizV2State;
   dispatch: (event: QuizV2Event) => void;
@@ -438,6 +557,14 @@ function Controls({
   onSkip: () => void;
   onOpenGuide: () => void;
   say: (tone: ToastTone, text: string) => void;
+  /** The answer is in flight (`4-5-checking`). */
+  checking: boolean;
+  /** §16.5, on the feedback card only. */
+  concept?: string | null;
+  whyReasons: string[];
+  excerpt?: string | null;
+  showWhy: boolean;
+  onToggleWhy: () => void;
 }) {
   return (
     <SessionFooter
@@ -479,7 +606,21 @@ function Controls({
             ) : null
           }
           right={
-            state.phase === "answering" ? (
+            state.phase !== "answering" ? (
+              <div className="relative">
+                <Raised size="lg" onClick={onToggleWhy} aria-expanded={showWhy} data-testid="quiz-v2-why-open">
+                  Why this question?
+                </Raised>
+                {showWhy && (
+                  <WhyThisQuestion
+                    concept={concept}
+                    reasons={whyReasons}
+                    excerpt={excerpt}
+                    onClose={onToggleWhy}
+                  />
+                )}
+              </div>
+            ) : (
               <>
                 <SkipButton
                   open={canSkip}
@@ -494,7 +635,7 @@ function Controls({
                 />
                 <CheckButton
                   ready={canCheck}
-                  checking={state.phase !== "answering"}
+                  checking={checking}
                   onCheck={() => {
                     if (canCheck) {
                       onCheck();
@@ -510,10 +651,23 @@ function Controls({
                   }}
                 />
               </>
-            ) : null
+            )
           }
         />
   );
+}
+
+/**
+ * §16.5's reasons, off the item the server planned.
+ *
+ * Read defensively rather than typed into `QuizV2Item`: `generation_meta`
+ * is a plaintext bag of enums and numbers (§3.2) whose shape the server
+ * owns, and a popover is not worth a type error on a field a future
+ * version might word differently.
+ */
+function whyOf(item: QuizV2Item): string[] {
+  const why = (item.generation_meta as { why?: unknown } | undefined)?.why;
+  return Array.isArray(why) ? why.filter((r): r is string => typeof r === "string") : [];
 }
 
 /**
