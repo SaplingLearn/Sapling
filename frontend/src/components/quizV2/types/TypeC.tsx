@@ -20,6 +20,8 @@ import React from "react";
 
 import { cn } from "@/lib/cn";
 
+import { quizStyles as q } from "../kit";
+
 import type { Draft, TypeProps } from "./contract";
 import { asArray, asRecord, hasText, isIndex } from "./contract";
 import { ChoiceGroup, Stem, TextAnswer, wordCount } from "./shared";
@@ -397,7 +399,11 @@ export function DialogueQuestion({ payload, draft, onDraft, locked }: TypeProps)
               type="button"
               onClick={send}
               disabled={spent || !reply.trim()}
-              className="rounded-sm border border-border px-2 py-1 text-md text-text hover:bg-bg-subtle disabled:opacity-50"
+              className={cn(
+                "h-11 rounded-md border-[1.5px] border-border bg-bg-panel px-5 text-base font-semibold text-text",
+                "[--raise:var(--raise-neutral)] disabled:opacity-50",
+                q.raised,
+              )}
               data-testid="quiz-v2-dialogue-send"
             >
               Send

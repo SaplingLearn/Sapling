@@ -25,6 +25,8 @@ import React from "react";
 
 import { cn } from "@/lib/cn";
 
+import { DragHandle, Ordinal, quizStyles as q } from "../kit";
+
 import type { Draft, TypeProps } from "./contract";
 import { asArray, asRecord, isIndex } from "./contract";
 import { AI_DRAWN_LABEL, GeneratedDiagram, parseDiagram } from "./GeneratedDiagram";
@@ -179,12 +181,16 @@ export function LabelQuestion({ payload, draft, onDraft, locked, result }: TypeP
               disabled={locked || used}
               aria-pressed={held === index}
               className={cn(
-                "rounded-xs border px-2 py-1 text-md",
+                "rounded-md border-[1.5px] px-3 py-1.5 text-base font-medium",
+                q.raisedSm,
                 held === index
-                  ? "border-accent bg-accent/15 text-text"
+                  ? cn("border-accent bg-accent-soft text-accent [--raise:var(--sap-300)]", q.lifted)
                   : used
-                    ? "border-border text-text-dim line-through"
-                    : "border-border bg-bg-panel text-text hover:bg-bg-subtle",
+                    // A spent label stays on the board, struck through
+                    // rather than removed: a student has to be able to
+                    // see what they have already placed.
+                    ? "border-border text-text-dim line-through [--raise:var(--raise-neutral)] opacity-60"
+                    : "border-border bg-bg-panel text-text [--raise:var(--raise-neutral)]",
               )}
               data-testid={`quiz-v2-chip-${index}`}
             >
@@ -242,21 +248,29 @@ export function SequenceQuestion({ payload, draft, onDraft, locked, result }: Ty
             {...drag.source(position)}
             {...drag.target(position)}
             className={cn(
-              "flex items-center gap-2 rounded-sm border bg-bg-panel p-2",
-              drag.over === position && "border-accent",
-              marked === true ? "border-accent" : marked === false ? "border-err" : "border-border",
+              "flex min-h-14 items-center gap-3 rounded-xl border-[1.5px] bg-bg-panel px-3.5 py-2.5",
+              q.raisedSm,
+              // The row being dragged over lifts, so the gap a student is
+              // about to drop into is visible before they let go.
+              drag.over === position && cn("border-accent [--raise:var(--sap-300)]", q.lifted),
+              marked === true
+                ? "border-state-mastery [--raise:var(--raise-ok)]"
+                : marked === false
+                  ? "border-state-struggle [--raise:var(--raise-err)]"
+                  : "border-border [--raise:var(--raise-neutral)]",
             )}
             data-testid={`quiz-v2-sequence-${position}`}
           >
-            <span className="w-4 text-xs text-text-muted">{position + 1}</span>
-            <span className="flex-1 text-md text-text">{items[itemIndex]}</span>
+            <DragHandle />
+            <Ordinal n={position + 1} />
+            <span className="flex-1 text-base text-text">{items[itemIndex]}</span>
             <span className="flex gap-1">
               <button
                 type="button"
                 onClick={() => move(position, position - 1)}
                 disabled={locked || position === 0}
                 aria-label={`Move “${items[itemIndex]}” up`}
-                className="rounded-xs border border-border px-1.5 text-md text-text disabled:opacity-40"
+                className="grid size-7 place-items-center rounded-sm border border-border bg-bg text-md text-text hover:bg-bg-subtle disabled:opacity-40"
                 data-testid={`quiz-v2-sequence-up-${position}`}
               >
                 ↑
@@ -266,7 +280,7 @@ export function SequenceQuestion({ payload, draft, onDraft, locked, result }: Ty
                 onClick={() => move(position, position + 1)}
                 disabled={locked || position === current.length - 1}
                 aria-label={`Move “${items[itemIndex]}” down`}
-                className="rounded-xs border border-border px-1.5 text-md text-text disabled:opacity-40"
+                className="grid size-7 place-items-center rounded-sm border border-border bg-bg text-md text-text hover:bg-bg-subtle disabled:opacity-40"
                 data-testid={`quiz-v2-sequence-down-${position}`}
               >
                 ↓
@@ -451,10 +465,11 @@ export function SortQuestion({ payload, draft, onDraft, locked, result }: TypePr
               disabled={locked}
               aria-pressed={held === index}
               className={cn(
-                "rounded-xs border px-2 py-1 text-md",
+                "rounded-md border-[1.5px] px-3 py-1.5 text-base font-medium",
+                q.raisedSm,
                 held === index
-                  ? "border-accent bg-accent/15 text-text"
-                  : "border-border bg-bg-panel text-text hover:bg-bg-subtle",
+                  ? cn("border-accent bg-accent-soft text-accent [--raise:var(--sap-300)]", q.lifted)
+                  : "border-border bg-bg-panel text-text [--raise:var(--raise-neutral)]",
               )}
               data-testid={`quiz-v2-sort-item-${index}`}
             >
@@ -472,8 +487,11 @@ export function SortQuestion({ payload, draft, onDraft, locked, result }: TypePr
               onClick={() => drop(b)}
               disabled={locked || (held === null && drag.dragging === null)}
               className={cn(
-                "rounded-sm border border-dashed p-2 text-left text-md text-text disabled:opacity-60",
-                drag.over === b ? "border-accent bg-accent/10" : "border-border",
+                // Dashed, and recessed rather than raised: a bucket is a
+                // place to put something, not a key to press, and the
+                // dashes are what say "this is an opening".
+                "min-h-14 rounded-xl border-[1.5px] border-dashed bg-bg-subtle p-3 text-left text-base font-semibold text-text transition-colors disabled:opacity-60",
+                drag.over === b ? "border-accent bg-accent-soft" : "border-border-strong",
               )}
               data-testid={`quiz-v2-bucket-${b}`}
             >

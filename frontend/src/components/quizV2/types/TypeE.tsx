@@ -22,6 +22,8 @@ import React from "react";
 
 import { cn } from "@/lib/cn";
 
+import { quizStyles as q } from "../kit";
+
 import type { Draft, TypeProps } from "./contract";
 import { asArray, asRecord, hasText, isIndex } from "./contract";
 import { ChoiceGroup } from "./shared";
@@ -55,7 +57,7 @@ export function CalcQuestion({ payload, draft, onDraft, locked }: TypeProps) {
           onChange={(e) => !locked && patch({ value: e.target.value })}
           disabled={locked}
           aria-label="Your answer"
-          className="w-36 rounded-sm border border-border bg-bg-panel p-2 text-base text-text outline-none focus-visible:border-accent"
+          className={cn("h-14 w-44 rounded-xl border-[1.5px] border-border bg-bg-panel px-4 text-[22px] font-bold text-text outline-none [--raise:var(--raise-neutral)] focus-visible:border-accent", q.raised)}
           data-testid="quiz-v2-calc-value"
         />
         {units.length > 0 && (
@@ -64,7 +66,7 @@ export function CalcQuestion({ payload, draft, onDraft, locked }: TypeProps) {
             onChange={(e) => !locked && patch({ unit: e.target.value })}
             disabled={locked}
             aria-label="Unit"
-            className="rounded-sm border border-border bg-bg-panel p-2 text-base text-text outline-none focus-visible:border-accent"
+            className={cn("h-14 rounded-xl border-[1.5px] border-border bg-bg-panel px-3.5 text-lg font-semibold text-text outline-none [--raise:var(--raise-neutral)] focus-visible:border-accent", q.raised)}
             data-testid="quiz-v2-calc-unit"
           >
             <option value="">Unit…</option>
@@ -90,7 +92,7 @@ export function CalcQuestion({ payload, draft, onDraft, locked }: TypeProps) {
                   patch({ work: e.target.value.split("\n").slice(0, MAX_WORK_LINES) })
                 }
                 rows={3}
-                className="w-full rounded-sm border border-border bg-bg-panel p-2 font-code text-md text-text outline-none focus-visible:border-accent"
+                className={cn("w-full rounded-xl border-[1.5px] border-border bg-bg-panel px-4 py-3 font-code text-base text-text outline-none [--raise:var(--raise-neutral)] focus-visible:border-accent", q.raised)}
                 data-testid="quiz-v2-calc-work"
               />
             </>
@@ -282,7 +284,7 @@ export function BuildQuestion({ payload, draft, onDraft, locked }: TypeProps) {
 
   return (
     <div className="flex flex-col gap-3" data-testid="quiz-v2-build">
-      <div className="flex min-h-12 flex-wrap items-start gap-1.5 rounded-sm border border-dashed border-border p-2">
+      <div className="flex min-h-16 flex-wrap items-start gap-2 rounded-xl border-[1.5px] border-dashed border-border-strong bg-bg-subtle p-3">
         {sequence.length === 0 ? (
           <span className="text-md text-text-muted">Choose the pieces in order.</span>
         ) : (
@@ -293,7 +295,11 @@ export function BuildQuestion({ payload, draft, onDraft, locked }: TypeProps) {
               onClick={() => removeAt(position)}
               disabled={locked}
               aria-label={`${position + 1}: ${blocks[blockIndex]}. Select to remove.`}
-              className="rounded-xs border border-accent bg-accent/10 px-2 py-1 text-md text-text"
+              className={cn(
+                "rounded-md border-[1.5px] border-accent bg-accent-soft px-3 py-1.5 text-base font-medium text-accent",
+                "[--raise:var(--sap-300)]",
+                q.raisedSm,
+              )}
               data-testid={`quiz-v2-build-placed-${position}`}
             >
               <span className="mr-1 text-xs text-text-muted">{position + 1}</span>
@@ -310,7 +316,11 @@ export function BuildQuestion({ payload, draft, onDraft, locked }: TypeProps) {
               type="button"
               onClick={() => add(index)}
               disabled={locked}
-              className="rounded-xs border border-border bg-bg-panel px-2 py-1 text-md text-text hover:bg-bg-subtle"
+              className={cn(
+                "rounded-md border-[1.5px] border-border bg-bg-panel px-3 py-1.5 text-base font-medium text-text",
+                "[--raise:var(--raise-neutral)]",
+                q.raisedSm,
+              )}
               data-testid={`quiz-v2-block-${index}`}
             >
               {block}

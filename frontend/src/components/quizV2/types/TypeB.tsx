@@ -121,7 +121,7 @@ export function PassageQuestion({ payload, draft, onDraft, locked, result }: Typ
     // while the student scrolls their answers, because a student who has to
     // scroll the page to re-read a sentence loses their place in both.
     <div className="grid gap-4 md:grid-cols-2" data-testid="quiz-v2-passage">
-      <div className="max-h-80 overflow-y-auto rounded-sm border border-border bg-bg-subtle p-3">
+      <div className="max-h-100 overflow-y-auto rounded-xl border-[1.5px] border-border bg-bg-subtle px-4.5 py-4">
         <p className="mb-2 text-xs uppercase tracking-wide text-text-muted">
           {String(payload.source_label ?? "Source")}
         </p>
