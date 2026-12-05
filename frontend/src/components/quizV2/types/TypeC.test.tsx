@@ -198,12 +198,12 @@ it("shows the opening and the persona", () => {
 it("finishes after a single turn", () => {
   // §4.15. A conversation that corrected the misunderstanding in one
   // sentence is a complete answer; demanding more would reward padding.
-  expect(dialogueAnswered({ transcript: [{ role: "student", text: "Not in a vacuum." }] })).toBe(true);
+  expect(dialogueAnswered({ transcript: [{ speaker: "student", text: "Not in a vacuum." }] })).toBe(true);
   expect(dialogueAnswered(null)).toBe(false);
 });
 
 it("does not count the persona's turns as the student's", () => {
-  const draft = { transcript: [{ role: "persona", text: "I think…" }] };
+  const draft = { transcript: [{ speaker: "persona", text: "I think…" }] };
   expect(studentTurns(draft)).toBe(0);
   expect(dialogueAnswered(draft)).toBe(false);
 });
@@ -217,7 +217,7 @@ it("appends a reply to the transcript", () => {
   fireEvent.click(screen.getByTestId("quiz-v2-dialogue-send"));
   expect(onDraft).toHaveBeenCalledWith(
     expect.objectContaining({
-      transcript: [{ role: "student", text: "Only with air resistance." }],
+      transcript: [{ speaker: "student", text: "Only with air resistance." }],
     }),
   );
 });
@@ -238,7 +238,7 @@ it("says which turn the student is on", () => {
 
 it("stops at six turns and says why", () => {
   const transcript = Array.from({ length: DIALOGUE_MAX_TURNS }, (_, i) => ({
-    role: "student",
+    speaker: "student",
     text: `turn ${i}`,
   }));
   render(<DialogueQuestion payload={DIALOGUE} draft={{ transcript }} onDraft={vi.fn()} />);
@@ -248,8 +248,8 @@ it("stops at six turns and says why", () => {
 
 it("names who said what for a screen reader", () => {
   const transcript = [
-    { role: "persona", text: "Heavier falls faster." },
-    { role: "student", text: "Not in a vacuum." },
+    { speaker: "persona", text: "Heavier falls faster." },
+    { speaker: "student", text: "Not in a vacuum." },
   ];
   render(<DialogueQuestion payload={DIALOGUE} draft={{ transcript }} onDraft={vi.fn()} />);
   expect(screen.getByTestId("quiz-v2-turn-0")).toHaveTextContent("Sam:");
@@ -260,7 +260,7 @@ it("hides the composer once the answer is in", () => {
   render(
     <DialogueQuestion
       payload={DIALOGUE}
-      draft={{ transcript: [{ role: "student", text: "x" }] }}
+      draft={{ transcript: [{ speaker: "student", text: "x" }] }}
       onDraft={vi.fn()}
       locked
     />,

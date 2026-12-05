@@ -41,7 +41,7 @@ it("counts option A as an answer", () => {
   // `0` is falsy. A truthiness test here tells a student who picked the
   // first option that they have not answered — and it passes every test
   // written with option B.
-  expect(mcAnswered({ selected: 0 }, MC)).toBe(true);
+  expect(mcAnswered({ selected: [0] }, MC)).toBe(true);
 });
 
 it("does not count an untouched question as answered", () => {
@@ -50,8 +50,8 @@ it("does not count an untouched question as answered", () => {
 });
 
 it("does not count a negative or fractional index", () => {
-  expect(mcAnswered({ selected: -1 }, MC)).toBe(false);
-  expect(mcAnswered({ selected: 1.5 }, MC)).toBe(false);
+  expect(mcAnswered({ selected: [-1] }, MC)).toBe(false);
+  expect(mcAnswered({ selected: [1.5] }, MC)).toBe(false);
 });
 
 it("counts one tick on a multi-select", () => {
@@ -63,9 +63,9 @@ it("counts one tick on a multi-select", () => {
 
 it("replaces the choice on a single-select", () => {
   const onDraft = vi.fn();
-  render(<McQuestion payload={MC} draft={{ selected: 0 }} onDraft={onDraft} />);
+  render(<McQuestion payload={MC} draft={{ selected: [0] }} onDraft={onDraft} />);
   fireEvent.click(screen.getByTestId("quiz-v2-option-2"));
-  expect(onDraft).toHaveBeenCalledWith({ selected: 2 });
+  expect(onDraft).toHaveBeenCalledWith({ selected: [2] });
 });
 
 it("toggles on a multi-select and keeps them in order", () => {
@@ -86,7 +86,7 @@ it("picks by number key", () => {
   const onDraft = vi.fn();
   render(<McQuestion payload={MC} draft={null} onDraft={onDraft} />);
   fireEvent.keyDown(screen.getByTestId("quiz-v2-mc"), { key: "2" });
-  expect(onDraft).toHaveBeenCalledWith({ selected: 1 });
+  expect(onDraft).toHaveBeenCalledWith({ selected: [1] });
 });
 
 it("ignores a number past the last option", () => {
@@ -100,7 +100,7 @@ it("moves the selection with the arrow keys on a single-select", () => {
   const onDraft = vi.fn();
   render(<McQuestion payload={MC} draft={null} onDraft={onDraft} />);
   fireEvent.keyDown(screen.getByTestId("quiz-v2-mc"), { key: "ArrowDown" });
-  expect(onDraft).toHaveBeenCalledWith({ selected: 1 });
+  expect(onDraft).toHaveBeenCalledWith({ selected: [1] });
 });
 
 it("moves focus but not the ticks when arrowing a multi-select", () => {
@@ -132,7 +132,7 @@ it("keeps exactly one tab stop", () => {
 
 it("shows nothing about the right answer before the answer is marked", () => {
   const { container } = render(
-    <McQuestion payload={MC} draft={{ selected: 0 }} onDraft={vi.fn()} />,
+    <McQuestion payload={MC} draft={{ selected: [0] }} onDraft={vi.fn()} />,
   );
   expect(container.querySelectorAll('[data-state="correct"]')).toHaveLength(0);
 });
@@ -141,7 +141,7 @@ it("marks the right option only once locked", () => {
   render(
     <McQuestion
       payload={MC}
-      draft={{ selected: 0 }}
+      draft={{ selected: [0] }}
       onDraft={vi.fn()}
       locked
       result={{ outcome: "wrong", key: { correct: 2 } }}
@@ -162,7 +162,7 @@ it("marks the right option only once locked", () => {
 
 it("takes no more answers once locked", () => {
   const onDraft = vi.fn();
-  render(<McQuestion payload={MC} draft={{ selected: 0 }} onDraft={onDraft} locked />);
+  render(<McQuestion payload={MC} draft={{ selected: [0] }} onDraft={onDraft} locked />);
   fireEvent.click(screen.getByTestId("quiz-v2-option-1"));
   expect(onDraft).not.toHaveBeenCalled();
 });

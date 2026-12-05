@@ -348,6 +348,7 @@ export function flawAnswered(draft: Draft): boolean {
 // ── dialogue (§4.15) ───────────────────────────────────────────────────────
 
 export interface Turn {
+  /** `speaker` on the wire — the server's field name (§4.15). */
   role: "student" | "persona";
   text: string;
 }
@@ -357,7 +358,10 @@ export function turnsOf(draft: Draft): Turn[] {
     .map((t) => {
       const row = asRecord(t);
       return {
-        role: row.role === "student" ? ("student" as const) : ("persona" as const),
+        // `speaker` is the server's field name; `role` was this
+        // component's own and matched nothing, so a posted transcript was
+        // refused and no turn ever counted as the student's.
+        role: row.speaker === "student" ? ("student" as const) : ("persona" as const),
         text: String(row.text ?? ""),
       };
     })
@@ -380,7 +384,10 @@ export function DialogueQuestion({ payload, draft, onDraft, locked }: TypeProps)
     if (locked || spent || !reply.trim()) return;
     onDraft({
       ...asRecord(draft),
-      transcript: [...turns, { role: "student", text: reply.trim() }],
+      transcript: [
+        ...turns.map((t) => ({ speaker: t.role, text: t.text })),
+        { speaker: "student", text: reply.trim() },
+      ],
       pending: true,
     });
     setReply("");

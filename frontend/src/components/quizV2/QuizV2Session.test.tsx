@@ -105,45 +105,45 @@ it("names the wager only once the question is answered", () => {
   // The commonest confusion: the student HAS answered, and Check is still
   // dark. Some decide the quiz is broken. Naming the wager while the
   // question is still blank would send them to the wrong control.
-  renderSession({ draft: { selected: 1 } });
+  renderSession({ draft: { selected: [1] } });
   fireEvent.click(screen.getByTestId("quiz-v2-check"));
   expect(screen.getByTestId("quiz-v2-toast")).toHaveTextContent("how sure");
 });
 
 it("lights Check once both are in", () => {
-  renderSession({ draft: { selected: 1 }, wager: "fairly" });
+  renderSession({ draft: { selected: [1] }, wager: "fairly" });
   expect(screen.getByTestId("quiz-v2-check")).toHaveAttribute("aria-disabled", "false");
 });
 
 it("passes the draft back through the type", () => {
   const props = renderSession({ wager: "fairly" });
   fireEvent.click(screen.getByTestId("quiz-v2-option-1"));
-  expect(props.dispatch).toHaveBeenCalledWith({ type: "answer/draft", value: { selected: 1 } });
+  expect(props.dispatch).toHaveBeenCalledWith({ type: "answer/draft", value: { selected: [1] } });
 });
 
 // ── the keyboard ────────────────────────────────────────────────────────────
 
 it("checks on Enter", () => {
-  const props = renderSession({ draft: { selected: 1 }, wager: "fairly" });
+  const props = renderSession({ draft: { selected: [1] }, wager: "fairly" });
   fireEvent.keyDown(window, { key: "Enter" });
   expect(props.onCheck).toHaveBeenCalled();
 });
 
 it("does not check on Enter when Check is dark", () => {
-  const props = renderSession({ draft: { selected: 1 } });
+  const props = renderSession({ draft: { selected: [1] } });
   fireEvent.keyDown(window, { key: "Enter" });
   expect(props.onCheck).not.toHaveBeenCalled();
 });
 
 it("leaves Shift+Enter alone", () => {
   // A written answer needs paragraphs.
-  const props = renderSession({ draft: { selected: 1 }, wager: "fairly" });
+  const props = renderSession({ draft: { selected: [1] }, wager: "fairly" });
   fireEvent.keyDown(window, { key: "Enter", shiftKey: true });
   expect(props.onCheck).not.toHaveBeenCalled();
 });
 
 it("takes a hint on H", () => {
-  const props = renderSession({ draft: { selected: 1 }, wager: "fairly" });
+  const props = renderSession({ draft: { selected: [1] }, wager: "fairly" });
   fireEvent.keyDown(window, { key: "h" });
   expect(props.onHint).toHaveBeenCalled();
 });
@@ -154,7 +154,7 @@ it("does not eat the letter H while the student is typing", () => {
   expect(isTyping(document.createElement("input"))).toBe(true);
   expect(isTyping(document.createElement("div"))).toBe(false);
 
-  const props = renderSession({ draft: { selected: 1 }, wager: "fairly" });
+  const props = renderSession({ draft: { selected: [1] }, wager: "fairly" });
   const box = document.createElement("textarea");
   document.body.appendChild(box);
   fireEvent.keyDown(box, { key: "h" });
@@ -162,14 +162,14 @@ it("does not eat the letter H while the student is typing", () => {
 });
 
 it("sets the wager with 1–3", () => {
-  const props = renderSession({ draft: { selected: 1 } });
+  const props = renderSession({ draft: { selected: [1] } });
   fireEvent.keyDown(window, { key: "2" });
   expect(props.dispatch).toHaveBeenCalledWith({ type: "answer/wager", wager: "fairly" });
 });
 
 it("ignores shortcuts held with a modifier", () => {
   // Ctrl+H is the browser's.
-  const props = renderSession({ draft: { selected: 1 }, wager: "fairly" });
+  const props = renderSession({ draft: { selected: [1] }, wager: "fairly" });
   fireEvent.keyDown(window, { key: "h", ctrlKey: true });
   expect(props.onHint).not.toHaveBeenCalled();
 });
@@ -315,7 +315,7 @@ it("sets the wager to Unsure when a hint is taken", () => {
   // Handoff: "Hints used: wager set to Unsure." A student who needed a hint
   // cannot still claim Certain, and letting them would poison the
   // calibration signal A127 is built on.
-  const props = renderSession({ draft: { selected: 1 }, wager: "certain" });
+  const props = renderSession({ draft: { selected: [1] }, wager: "certain" });
   fireEvent.click(screen.getByTestId("quiz-v2-hint"));
   expect(props.dispatch).toHaveBeenCalledWith({ type: "answer/wager", wager: "unsure" });
   expect(props.onHint).toHaveBeenCalled();
@@ -442,7 +442,7 @@ it("keeps the reasons off the screen until the answer is marked", () => {
 it("holds Check's width while the answer is in flight", () => {
   // The footer must not reflow at the exact moment the student is waiting
   // to find out whether they were right.
-  renderSession({ draft: { selected: 1 }, wager: "fairly" }, { checking: true });
+  renderSession({ draft: { selected: [1] }, wager: "fairly" }, { checking: true });
   const check = screen.getByTestId("quiz-v2-check");
   expect(check).toHaveTextContent("Checking…");
   expect(check).toHaveAttribute("aria-busy", "true");
@@ -454,7 +454,7 @@ it("says an answer did not send, and leaves Check pressable", () => {
   // Check again is the whole remedy, and the request's own
   // client_request_id means a second attempt cannot double-count.
   renderSession(
-    { draft: { selected: 1 }, wager: "fairly" },
+    { draft: { selected: [1] }, wager: "fairly" },
     {
       refusal: {
         tone: "warn",

@@ -40,16 +40,16 @@ function keyIndices(result: TypeProps["result"]): number[] | null {
 export function McQuestion({ payload, draft, onDraft, locked, result }: TypeProps) {
   const options = optionsOf(payload);
   const multi = payload.multi === true;
-  const selected = draft?.selected;
-  const picked = multi
-    ? (asArray(selected).filter(isIndex) as number[])
-    : isIndex(selected)
-      ? [selected as number]
-      : [];
+  // `selected` is a LIST on the wire whether or not the question takes
+  // several answers — `mc`'s answer is `selected: list[int]`, and a single
+  // choice is a list of one. Sending a bare index was rejected by the
+  // server, so the commonest type in the catalog could not be answered at
+  // all unless it happened to be multi-select.
+  const picked = asArray(draft?.selected).filter(isIndex) as number[];
 
   const choose = (index: number) => {
     if (!multi) {
-      onDraft({ selected: index });
+      onDraft({ selected: [index] });
       return;
     }
     const next = picked.includes(index)
@@ -73,14 +73,12 @@ export function McQuestion({ payload, draft, onDraft, locked, result }: TypeProp
   );
 }
 
-export function mcAnswered(draft: Draft, payload: Record<string, unknown>): boolean {
-  const selected = draft?.selected;
-  if (payload.multi === true) {
-    return asArray(selected).some(isIndex);
-  }
-  // `0` is option A. A truthiness test here is the bug that tells a student
-  // who picked the first option that they have not answered.
-  return isIndex(selected);
+export function mcAnswered(draft: Draft, _payload: Record<string, unknown>): boolean {
+  // One list, single or multi: the wire has only one shape. `some(isIndex)`
+  // and not a truthiness test, because `0` is option A — and "you have not
+  // answered" to a student who picked the first option is the bug that
+  // rule exists for.
+  return asArray(draft?.selected).some(isIndex);
 }
 
 // ── tf (§4.2) ──────────────────────────────────────────────────────────────
