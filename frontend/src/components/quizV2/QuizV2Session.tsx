@@ -40,6 +40,7 @@ import type { QuizV2Event, QuizV2State } from "@/lib/quizV2/machine";
 import type { StopwatchControls } from "@/lib/quizV2/useStopwatch";
 import { pace } from "@/lib/quizV2/stopwatch";
 import type {
+  QuizV2AnswerResult,
   QuizV2Item,
   QuizV2ItemSource,
   QuizV2SessionConcept,
@@ -68,6 +69,7 @@ import {
 } from "./panels";
 import { CheckButton, HintButton, SessionFooter, SkipButton, WagerTrack } from "./SessionFooter";
 import { Raised, quizStyles as s } from "./kit";
+import type { Refusal } from "@/lib/quizV2/refusals";
 import { HowToAnswer } from "./previews/HowToAnswer";
 import { isAnswered, rendererFor } from "./types";
 
@@ -92,10 +94,12 @@ export interface QuizV2SessionProps {
    *  footer must not reflow at the exact moment the student is waiting to
    *  find out whether they were right. */
   checking?: boolean;
-  /** The answer did not reach the server (`4-5-error`). Shown beside
-   *  Check, not instead of it: the answer is still in the box and
+  /** What the server refused, in its own words (§7). Shown as a toast
+   *  where the student is looking, and — when it is the network — beside
+   *  Check as well, because there the answer is still in the box and
    *  pressing Check again is the whole remedy. */
-  checkFailed?: boolean;
+  refusal?: Refusal | null;
+  onRefusal?: (next: Refusal | null) => void;
   /** §9.2's drawer: the material this question was written from. The screen
    *  owns the fetch, because it owns the user id and the cache. */
   source?: QuizV2ItemSource | null;
@@ -257,6 +261,91 @@ function Verdict({
   );
 }
 
+/**
+ * §9.4's XP star, from the last graded answer.
+ *
+ * `enabled: false` renders nothing at all — the `mastery_xp` flag is off,
+ * and a chip reading "0 XP" would tell a student they earned nothing
+ * rather than that the feature is not on for them.
+ */
+function SessionXp({ xp }: { xp?: QuizV2AnswerResult["xp"] }) {
+  return <QuizXpChip total={xp?.total ?? 0} delta={xp?.delta} enabled={xp?.enabled === true} />;
+}
+
+/**
+ * §9.5's clock, wired to whatever is actually running it.
+ *
+ * With no controls — a test rendering the session alone — the display
+ * falls back to the machine's last tick and the buttons do nothing,
+ * which is honest: there is nothing running for them to stop.
+ */
+function SessionClock({
+  clock,
+  watch,
+  recommendedMs,
+}: {
+  clock: { elapsedMs: number; paused: boolean; hidden: boolean };
+  watch?: StopwatchControls;
+  recommendedMs: number;
+}) {
+  return (
+    <QuizStopwatch
+      elapsedMs={clock.elapsedMs}
+      paused={clock.paused}
+      hidden={clock.hidden}
+      pace={pace(clock.elapsedMs, recommendedMs)}
+      onToggleHidden={() => watch?.toggleHidden()}
+      onTogglePaused={() => watch?.togglePaused()}
+    />
+  );
+}
+
+/**
+ * The one line of explanation the session floats over the header.
+ *
+ * Two sources, one toast. The session itself says why a dark control
+ * refused ("Answer the question first"), and the SERVER says why it
+ * refused ("Try the hints first — skip opens once you've used all
+ * three"). They are the same kind of thing to a student, so they are the
+ * same thing on screen.
+ *
+ * Keyed, so pressing the same dark button twice replays the entrance
+ * rather than leaving a message that looks stuck. Dismissing clears the
+ * server's copy as well, or the effect below would put it straight back.
+ */
+function useQuizToast(
+  itemId: string | undefined,
+  refusal: Refusal | null | undefined,
+  onRefusal?: (next: Refusal | null) => void,
+) {
+  const [toast, setToast] = React.useState<{ tone: ToastTone; text: string } | null>(null);
+  const [toastKey, setToastKey] = React.useState(0);
+
+  // A new question starts with nothing to explain. Here rather than in
+  // the session's own reset: when a toast clears is the toast's rule.
+  React.useEffect(() => {
+    setToast(null);
+  }, [itemId]);
+
+  React.useEffect(() => {
+    if (!refusal) return;
+    setToast({ tone: refusal.tone, text: refusal.text });
+    setToastKey((n) => n + 1);
+  }, [refusal]);
+
+  // Plain functions: the React Compiler owns memoization here, and a
+  // hand-written `useCallback` it cannot preserve is a lint error.
+  const say = (tone: ToastTone, text: string) => {
+    setToast({ tone, text });
+    setToastKey((n) => n + 1);
+  };
+  const clear = () => {
+    setToast(null);
+    onRefusal?.(null);
+  };
+  return { toast, toastKey, say, clear };
+}
+
 /** Which panel is over the question. Only one is ever useful at a time. */
 type Panel = "guide" | "why" | "keys" | null;
 
@@ -287,7 +376,8 @@ export function QuizV2Session({
   watch,
   typeName,
   checking = false,
-  checkFailed = false,
+  refusal = null,
+  onRefusal,
   source,
   sourceLoading = false,
   onOpenSource,
@@ -305,19 +395,7 @@ export function QuizV2Session({
   const toggle = (which: Exclude<Panel, null>) =>
     setPanel((open) => (open === which ? null : which));
   const [selfAssessed, setSelfAssessed] = React.useState(false);
-  // §9.2's three refusals, said where the student is looking. They are
-  // state rather than a render of `canCheck`, because the message is about
-  // what the student just TRIED to do, not about the current state.
-  const [toast, setToast] = React.useState<{ tone: ToastTone; text: string } | null>(null);
-  /** Say why a control refused. Keyed so the same message replays its
-   *  entrance when a student presses the dark button twice. */
-  const [toastKey, setToastKey] = React.useState(0);
-  // A plain function: the React Compiler owns memoization here, and a
-  // hand-written `useCallback` it cannot preserve is a lint error.
-  const say = (tone: ToastTone, text: string) => {
-    setToast({ tone, text });
-    setToastKey((n) => n + 1);
-  };
+  const { toast, toastKey, say, clear } = useQuizToast(item?.id, refusal, onRefusal);
   // The clock belongs to the screen (it outlives any one question). With
   // no controls — a test rendering this alone — the display falls back to
   // the machine's last tick and the buttons do nothing, which is honest:
@@ -339,7 +417,6 @@ export function QuizV2Session({
   React.useEffect(() => {
     setShowHow(false);
     setSelfAssessed(false);
-    setToast(null);
     setPanel(null);
     questionRef.current?.focus();
   }, [item?.id]);
@@ -370,23 +447,8 @@ export function QuizV2Session({
       onLeave={onLeave}
       slideKey={item.id}
       progress={<QuizProgress done={done} total={total} />}
-      stopwatch={
-        <QuizStopwatch
-          elapsedMs={clock.elapsedMs}
-          paused={clock.paused}
-          hidden={clock.hidden}
-          pace={pace(clock.elapsedMs, item.recommended_ms)}
-          onToggleHidden={() => watch?.toggleHidden()}
-          onTogglePaused={() => watch?.togglePaused()}
-        />
-      }
-      xp={
-        <QuizXpChip
-          total={state.result?.xp?.total ?? 0}
-          delta={state.result?.xp?.delta}
-          enabled={state.result?.xp?.enabled === true}
-        />
-      }
+      stopwatch={<SessionClock clock={clock} watch={watch} recommendedMs={item.recommended_ms} />}
+      xp={<SessionXp xp={state.result?.xp} />}
       shortcutsOpen={showKeys}
       onToggleShortcuts={() => toggle("keys")}
       shortcuts={<ShortcutsPanel onClose={() => setPanel(null)} />}
@@ -406,7 +468,7 @@ export function QuizV2Session({
           onOpenGuide={() => setPanel("guide")}
           say={say}
           checking={checking}
-          checkFailed={checkFailed}
+          checkFailed={Boolean(refusal?.network)}
           concept={concept?.name}
           whyReasons={whyOf(item)}
           excerpt={source?.paragraphs[0] ?? null}
@@ -423,7 +485,7 @@ export function QuizV2Session({
           sourceLoading={sourceLoading}
           toast={toast}
           toastKey={toastKey}
-          onCloseToast={() => setToast(null)}
+          onCloseToast={clear}
         />
       }
     >

@@ -51,6 +51,8 @@ import { QuizV2Loading } from "./QuizV2Loading";
 import { QuizV2Preview } from "./QuizV2Preview";
 import { QuizV2RetryIntro } from "./QuizV2RetryIntro";
 import { readEntry } from "@/lib/quizV2/entry";
+import { codeOf, refusalFor } from "@/lib/quizV2/refusals";
+import type { Refusal } from "@/lib/quizV2/refusals";
 import { useQuizV2Stopwatch } from "@/lib/quizV2/useStopwatch";
 import type { StopwatchControls } from "@/lib/quizV2/useStopwatch";
 import { QuizV2Root, screenOf } from "./QuizV2Root";
@@ -95,7 +97,9 @@ function SessionPane({
   watch,
   typeName,
   checking = false,
-  checkFailed = false,
+  refusal = null,
+  onRefusal,
+  onRefused,
 }: {
   userId: string | null;
   item: QuizV2Item;
@@ -107,7 +111,11 @@ function SessionPane({
   watch: StopwatchControls;
   typeName?: string;
   checking?: boolean;
-  checkFailed?: boolean;
+  /** What the server refused, in its own words. */
+  refusal?: Refusal | null;
+  onRefusal: (next: Refusal | null) => void;
+  /** A thrown request this pane owns (Skip, self-assess, report). */
+  onRefused: (err: unknown) => void;
 }) {
   // §9.2's drawer, fetched the first time the student asks for it and
   // dropped when the question changes: most students never press G, and a
@@ -130,7 +138,7 @@ function SessionPane({
           void skipQuizV2Item(userId, item.id, {
             hints_taken: state.hints.length,
             last_position: state.index,
-          });
+          }).catch(onRefused);
         }
         dispatch({ type: "item/skipped" });
       }}
@@ -146,7 +154,8 @@ function SessionPane({
       watch={watch}
       typeName={typeName}
       checking={checking}
-      checkFailed={checkFailed}
+      refusal={refusal}
+      onRefusal={onRefusal}
       source={source}
       sourceLoading={sourceLoading}
       onOpenSource={() => {
@@ -514,6 +523,21 @@ export function QuizV2Screen() {
     };
   }, [userId, courseId, entry.concepts]);
 
+  // What the server said no to, in its own words (§7). Not a boolean:
+  // six of the thirteen codes are REFUSALS rather than failures, and
+  // "that didn't send" is wrong for every one of them — the network was
+  // fine, and retrying cannot work.
+  const [refusal, setRefusal] = React.useState<Refusal | null>(null);
+  /** Say it, or leave the question if it is no longer answerable. */
+  const refuse = React.useCallback((err: unknown) => {
+    const found = refusalFor(err);
+    if (found.fatal) {
+      dispatch({ type: "generation/error", code: codeOf(err) ?? "", retryable: false });
+      return;
+    }
+    setRefusal(found);
+  }, []);
+
   const start = React.useCallback(async (sourceSetId?: string) => {
     if (!userId || starting) return;
     setStarting(true);
@@ -658,17 +682,11 @@ export function QuizV2Screen() {
   // The answer is in flight (`4-5-checking`). Held here because the
   // request is here: the session only draws it.
   const [checking, setChecking] = React.useState(false);
-  // The answer did not reach the server (`4-5-error`). Held so the
-  // student can press Check again: an answer they typed and watched
-  // vanish is the one failure that makes a quiz untrustworthy, and
-  // retrying is the whole remedy — the request carries its own
-  // `client_request_id`, so a second attempt cannot double-count.
-  const [checkFailed, setCheckFailed] = React.useState(false);
 
   const check = React.useCallback(async () => {
     if (!userId || !item || !state.sessionId) return;
     setChecking(true);
-    setCheckFailed(false);
+    setRefusal(null);
     try {
       const result = await answerQuizV2Item(userId, item.id, {
         round: state.round,
@@ -680,11 +698,13 @@ export function QuizV2Screen() {
         client_request_id: newClientRequestId(),
       });
       dispatch({ type: "answer/graded", result });
-    } catch {
-      // Said on the screen rather than thrown: the student's answer is
-      // still in the box, and the next thing they do is press Check
-      // again.
-      setCheckFailed(true);
+    } catch (err) {
+      // Said on the screen rather than thrown. Which words depends on
+      // what the server refused: "say how sure you are" is a step they
+      // missed, "that didn't send" is a network that failed, and telling
+      // them the second when it was the first sends them to retry
+      // something that will fail the same way.
+      refuse(err);
     } finally {
       // Cleared whether the grade arrived or threw: a Check stuck on
       // "Checking…" after a failed request is a quiz a student cannot
@@ -694,15 +714,21 @@ export function QuizV2Screen() {
     // `state`, not a handful of its fields: this sends hints_used and
     // time_ms too, and a stale closure would report the wrong ones on
     // every answer after the first hint.
-  }, [userId, item, state]);
+  }, [userId, item, state, refuse]);
 
   const hint = React.useCallback(async () => {
     if (!userId || !item) return;
-    // The next rung: §19.3 numbers them from one, and the ladder
-    // refuses a rung the student has not earned.
-    const received = await fetchQuizV2Hint(userId, item.id, state.hints.length + 1);
-    dispatch({ type: "hint/received", hint: received });
-  }, [userId, item, state.hints.length]);
+    try {
+      // The next rung: §19.3 numbers them from one, and the ladder
+      // refuses a rung the student has not earned.
+      const received = await fetchQuizV2Hint(userId, item.id, state.hints.length + 1);
+      dispatch({ type: "hint/received", hint: received });
+    } catch (err) {
+      // This had no catch at all, so a refused rung was an unhandled
+      // rejection and the student saw nothing happen.
+      refuse(err);
+    }
+  }, [userId, item, state.hints.length, refuse]);
 
   // §9.5: the clock. Owned here rather than in the session screen because
   // the heartbeat needs the session id, and because a clock that unmounted
@@ -818,7 +844,9 @@ export function QuizV2Screen() {
           watch={watch}
           typeName={typeNameOf(config, item.type)}
           checking={checking}
-          checkFailed={checkFailed}
+          refusal={refusal}
+          onRefusal={setRefusal}
+          onRefused={refuse}
         />
       )}
 

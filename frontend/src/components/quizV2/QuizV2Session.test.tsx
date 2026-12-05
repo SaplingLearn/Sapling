@@ -453,7 +453,17 @@ it("says an answer did not send, and leaves Check pressable", () => {
   // makes a quiz untrustworthy. The answer is still in the box; pressing
   // Check again is the whole remedy, and the request's own
   // client_request_id means a second attempt cannot double-count.
-  renderSession({ draft: { selected: 1 }, wager: "fairly" }, { checkFailed: true });
+  renderSession(
+    { draft: { selected: 1 }, wager: "fairly" },
+    {
+      refusal: {
+        tone: "warn",
+        text: "That didn't send. Try Check again.",
+        fatal: false,
+        network: true,
+      },
+    },
+  );
   expect(screen.getByTestId("quiz-v2-check-failed")).toHaveTextContent("Try Check again");
   expect(screen.getByTestId("quiz-v2-check")).toHaveAttribute("aria-disabled", "false");
 });
