@@ -23,6 +23,9 @@
 
 import React from "react";
 
+import { Icon } from "@/components/Icon";
+import { cn } from "@/lib/cn";
+
 import {
   MAX_ATTEMPTS,
   canCheck as canCheckNow,
@@ -36,10 +39,27 @@ import {
 import type { QuizV2Event, QuizV2State } from "@/lib/quizV2/machine";
 import type { StopwatchControls } from "@/lib/quizV2/useStopwatch";
 import { pace } from "@/lib/quizV2/stopwatch";
-import type { QuizV2Wager } from "@/lib/quizV2/types";
+import type {
+  QuizV2Item,
+  QuizV2SessionConcept,
+  QuizV2Wager,
+} from "@/lib/quizV2/types";
+
+import { format } from "@/lib/quizV2/stopwatch";
 
 import { Feedback, revealsKey } from "./Feedback";
-import { QuizProgress, QuizStopwatch, QuizWagerBar, QuizXpChip, WAGERS } from "./SessionChrome";
+import { SessionLayout, type SessionMeta } from "./SessionLayout";
+import { CONCEPT_DOT, tierOf } from "./setup/ConceptCard";
+import {
+  QuizProgress,
+  QuizSourceChip,
+  QuizStopwatch,
+  QuizWagerBar,
+  QuizXpChip,
+  WAGERS,
+} from "./SessionChrome";
+import { QuizToast, ShortcutsPanel, type ToastTone } from "./panels";
+import { Raised, quizStyles as s } from "./kit";
 import { HowToAnswer } from "./previews/HowToAnswer";
 import { isAnswered, rendererFor } from "./types";
 
@@ -90,7 +110,21 @@ export function QuizV2Session({
 }: QuizV2SessionProps) {
   const item = currentItem(state);
   const [showHow, setShowHow] = React.useState(false);
+  const [showKeys, setShowKeys] = React.useState(false);
   const [selfAssessed, setSelfAssessed] = React.useState(false);
+  // §9.2's three refusals, said where the student is looking. They are
+  // state rather than a render of `canCheck`, because the message is about
+  // what the student just TRIED to do, not about the current state.
+  const [toast, setToast] = React.useState<{ tone: ToastTone; text: string } | null>(null);
+  /** Say why a control refused. Keyed so the same message replays its
+   *  entrance when a student presses the dark button twice. */
+  const [toastKey, setToastKey] = React.useState(0);
+  // A plain function: the React Compiler owns memoization here, and a
+  // hand-written `useCallback` it cannot preserve is a lint error.
+  const say = (tone: ToastTone, text: string) => {
+    setToast({ tone, text });
+    setToastKey((n) => n + 1);
+  };
   // The clock belongs to the screen (it outlives any one question). With
   // no controls — a test rendering this alone — the display falls back to
   // the machine's last tick and the buttons do nothing, which is honest:
@@ -112,6 +146,7 @@ export function QuizV2Session({
   React.useEffect(() => {
     setShowHow(false);
     setSelfAssessed(false);
+    setToast(null);
     questionRef.current?.focus();
   }, [item?.id]);
 
@@ -159,12 +194,14 @@ export function QuizV2Session({
   }, [canCheck, canHint, wagerNeeded, dispatch, onCheck, onHint]);
 
   if (!item) return null;
-  const { Component } = rendererFor(item.type);
+  const concept = state.concepts.find((c) => c.concept_id === item.concept_node_id);
 
   return (
-    <div className="flex flex-col gap-4" data-testid="quiz-v2-session">
-      <header className="flex items-center gap-3">
-        <QuizProgress done={done} total={total} />
+    <SessionLayout
+      onLeave={onLeave}
+      slideKey={item.id}
+      progress={<QuizProgress done={done} total={total} />}
+      stopwatch={
         <QuizStopwatch
           elapsedMs={clock.elapsedMs}
           paused={clock.paused}
@@ -173,79 +210,59 @@ export function QuizV2Session({
           onToggleHidden={() => watch?.toggleHidden()}
           onTogglePaused={() => watch?.togglePaused()}
         />
+      }
+      xp={
         <QuizXpChip
           total={state.result?.xp?.total ?? 0}
+          delta={state.result?.xp?.delta}
           enabled={state.result?.xp?.enabled === true}
         />
-        {onLeave && (
-          <button
-            type="button"
-            onClick={onLeave}
-            aria-label="Leave this quiz"
-            className="rounded-xs px-1.5 text-md text-text-muted hover:bg-bg-subtle"
-            data-testid="quiz-v2-leave"
-          >
-            ×
-          </button>
-        )}
-      </header>
-
-      <div
+      }
+      shortcutsOpen={showKeys}
+      onToggleShortcuts={() => setShowKeys((open) => !open)}
+      shortcuts={<ShortcutsPanel onClose={() => setShowKeys(false)} />}
+      meta={metaOf(state, item, concept, watch)}
+      overlays={
+        toast && (
+          <QuizToast
+            key={toastKey}
+            tone={toast.tone}
+            text={toast.text}
+            onClose={() => setToast(null)}
+          />
+        )
+      }
+    >
+      <QuestionBlock
         ref={questionRef}
-        tabIndex={-1}
-        // The heading a screen reader lands on after Next. Without it the
-        // student is told only that something changed.
-        aria-label={`Question ${done + 1} of ${total}`}
-        className="flex flex-col gap-3 outline-none"
-        data-testid="quiz-v2-question"
-      >
-        {item.is_prereq_warmup && (
-          <p className="text-xs uppercase tracking-wide text-text-muted" data-testid="quiz-v2-warmup">
-            Warm-up
-          </p>
-        )}
-        <div className="flex items-start gap-2">
-          <h1 className="flex-1 text-lg leading-7 text-text" data-testid="quiz-v2-prompt">
-            {String(item.payload.prompt ?? "")}
-          </h1>
-          <button
-            type="button"
-            onClick={() => setShowHow((open) => !open)}
-            aria-expanded={showHow}
-            aria-label="How to answer this type"
-            className="rounded-xs border border-border px-2 py-0.5 text-md text-text-muted hover:bg-bg-subtle"
-            data-testid="quiz-v2-how-to"
-          >
-            ?
-          </button>
-        </div>
-
-        {showHow && (
-          <HowToAnswer type={item.type} typeName={typeName} className="rounded-md border border-border p-3" />
-        )}
-
-        <Component
-          payload={item.payload}
-          draft={state.draft}
-          onDraft={(value) => dispatch({ type: "answer/draft", value })}
-          locked={state.phase !== "answering"}
-          result={
-            showing && revealsKey(state.result!)
-              ? {
-                  outcome: state.result!.outcome,
-                  parts: partMap(state.result!),
-                  key: state.result!.key,
-                }
-              : null
-          }
-        />
-      </div>
+        item={item}
+        state={state}
+        dispatch={dispatch}
+        done={done}
+        total={total}
+        typeName={typeName}
+        showHow={showHow}
+        onToggleHow={() => setShowHow((open) => !open)}
+        showing={Boolean(showing)}
+      />
 
       {state.hints.length > 0 && (
-        <ul className="flex flex-col gap-1.5" data-testid="quiz-v2-hints">
+        // §5.3's ladder, stacked: every hint the student has taken stays
+        // on screen. Collapsing the earlier ones would make the third hint
+        // read as the only help there was.
+        <ul className="flex flex-col gap-2.5" data-testid="quiz-v2-hints">
           {state.hints.map((hint, i) => (
-            <li key={i} className="rounded-sm border border-border bg-bg-subtle p-2 text-md text-text">
-              {hint.text}
+            <li
+              key={i}
+              className={cn(
+                "flex items-start gap-3 rounded-lg border-[1.5px] border-warn/30 bg-warn-soft px-4.5 py-3 text-base",
+                s.up,
+              )}
+            >
+              <span className="grid size-6 shrink-0 place-items-center rounded-full bg-warn text-bg text-xs font-bold">
+                {i + 1}
+              </span>
+              <span className="min-w-0 flex-1 leading-relaxed text-text">{hint.text}</span>
             </li>
           ))}
         </ul>
@@ -264,6 +281,7 @@ export function QuizV2Session({
           onCheck={onCheck}
           onHint={onHint}
           onSkip={onSkip}
+          onRefused={say}
         />
       )}
 
@@ -298,16 +316,189 @@ export function QuizV2Session({
           }
         />
       )}
-    </div>
+    </SessionLayout>
   );
 }
 
 /**
- * The wager, Check, Hint and Skip.
+ * The meta row's six answers (`Quiz Simulation.dc.html`).
  *
- * Split out of the session because it is the busiest branch there — and
- * because its one rule is easy to lose in a longer function: Check says WHY
- * it is dark, in the order a student will fix it.
+ * A function rather than an inline object because it is six independent
+ * reads of four different sources, and reading it beside the layout is how
+ * you check that the concept chip and the time come from the same question
+ * the body is showing.
+ */
+function metaOf(
+  state: QuizV2State,
+  item: QuizV2Item,
+  concept: QuizV2SessionConcept | undefined,
+  watch: StopwatchControls | undefined,
+): SessionMeta {
+  return {
+    concept: concept?.name,
+    conceptColor: concept ? CONCEPT_DOT[tierOf(concept.mastery)] : null,
+    source: item.source_json ? (
+      <QuizSourceChip
+        kind={item.source_json.kind}
+        docTitle={item.source_json.doc_title}
+        locator={item.source_json.locator}
+      />
+    ) : null,
+    returning: item.is_returning === true,
+    retry: state.round === "retry",
+    // Hidden with the stopwatch: a student who turned the clock off should
+    // not be shown one chip of it anyway.
+    itemTime: watch && !watch.hidden ? format(watch.itemMs) : null,
+    wager: state.wager ? (WAGERS.find((w) => w.value === state.wager)?.label ?? null) : null,
+  };
+}
+
+/**
+ * The prerequisite banner, the question, the how-to popover and the type's
+ * own renderer — the part of the screen the student is actually reading.
+ *
+ * Split out of the session because the session's job is wiring, and this
+ * is the one piece of it that is layout. It takes the question's focus ref
+ * so a new question still lands a keyboard user on the question (A135).
+ */
+const QuestionBlock = React.forwardRef<HTMLDivElement, {
+  item: QuizV2Item;
+  state: QuizV2State;
+  dispatch: (event: QuizV2Event) => void;
+  done: number;
+  total: number;
+  typeName?: string;
+  showHow: boolean;
+  onToggleHow: () => void;
+  showing: boolean;
+}>(function QuestionBlock(
+  { item, state, dispatch, done, total, typeName, showHow, onToggleHow, showing },
+  ref,
+) {
+  const { Component } = rendererFor(item.type);
+  return (
+      <div
+        ref={ref}
+        tabIndex={-1}
+        // The heading a screen reader lands on after Next. Without it the
+        // student is told only that something changed.
+        aria-label={`Question ${done + 1} of ${total}`}
+        className="flex flex-col gap-3 outline-none"
+        data-testid="quiz-v2-question"
+      >
+        {item.is_prereq_warmup && (
+          // §6.6: this concept rests on one the student has not got yet,
+          // so the quiz asks the earlier thing first — and says so, or a
+          // question about last month's material looks like a mistake.
+          <div
+            role="status"
+            className={cn(
+              "flex items-center gap-3 rounded-lg bg-info-soft px-4.5 py-3 text-base",
+              s.up,
+            )}
+            data-testid="quiz-v2-warmup"
+          >
+            <Icon name="art-bulb" size={18} />
+            <span className="font-semibold">
+              A warm-up first — this one builds on something earlier.
+            </span>
+          </div>
+        )}
+        <div className="relative flex items-start gap-3">
+          <h2
+            className="m-0 min-w-0 flex-1 text-[28px] leading-[1.3] font-bold tracking-[-0.01em] text-balance"
+            data-testid="quiz-v2-prompt"
+          >
+            {String(item.payload.prompt ?? "")}
+          </h2>
+          <button
+            type="button"
+            onClick={onToggleHow}
+            aria-expanded={showHow}
+            aria-label="How to answer this question"
+            title="How to answer"
+            className={cn(
+              "mt-0.5 grid size-8 shrink-0 place-items-center rounded-full border-[1.5px] transition-colors",
+              showHow
+                ? "border-accent bg-sap-100 text-accent"
+                : "border-border bg-bg-panel text-text-dim hover:border-accent hover:text-accent",
+            )}
+            data-testid="quiz-v2-how-to"
+          >
+            <svg
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 2.5-3 4.5M12 18h.01" />
+            </svg>
+          </button>
+          {showHow && (
+            // A popover over the question rather than a block pushed in
+            // under it: a student who asks what the controls do is
+            // looking AT the controls, and moving them down the page as
+            // they ask is the opposite of an answer.
+            <div
+              role="dialog"
+              aria-label="How to answer"
+              className={cn(
+                "absolute top-11 right-0 z-20 flex w-80.5 flex-col gap-2 rounded-xl border border-border bg-bg-panel p-3 shadow-lg",
+                s.up,
+              )}
+              data-testid="quiz-v2-how-to-popover"
+            >
+              <div className="flex items-center gap-2">
+                <span className="flex-1 text-base font-bold">{typeName ?? "How to answer"}</span>
+                <button
+                  type="button"
+                  onClick={onToggleHow}
+                  aria-label="Close"
+                  className="grid size-7 place-items-center rounded-sm text-text-dim hover:bg-bg-subtle"
+                  data-testid="quiz-v2-how-to-close"
+                >
+                  <Icon name="x" size={11} />
+                </button>
+              </div>
+              <HowToAnswer type={item.type} typeName={typeName} />
+            </div>
+          )}
+        </div>
+
+        <Component
+          payload={item.payload}
+          draft={state.draft}
+          onDraft={(value) => dispatch({ type: "answer/draft", value })}
+          locked={state.phase !== "answering"}
+          result={
+            showing && revealsKey(state.result!)
+              ? {
+                  outcome: state.result!.outcome,
+                  parts: partMap(state.result!),
+                  key: state.result!.key,
+                }
+              : null
+          }
+        />
+      </div>
+
+  );
+});
+
+/**
+ * The wager, Check, Hint and Skip (`Quiz Simulation.dc.html`).
+ *
+ * Four raised keys on one line, Check loud and the rest quiet. Its one
+ * rule is easy to lose in a longer function: **a dark button says why, out
+ * loud, when it is pressed.** The first build rendered the reason as grey
+ * text beside Check, which a student who had just clicked a dead button
+ * was not looking at. Now the reason is a toast where their eyes are, and
+ * it names the thing to fix in the order they will fix it.
  */
 function ActionBar({
   wagerNeeded,
@@ -321,6 +512,7 @@ function ActionBar({
   onCheck,
   onHint,
   onSkip,
+  onRefused,
 }: {
   wagerNeeded: boolean;
   wager: QuizV2Wager | null;
@@ -333,55 +525,75 @@ function ActionBar({
   onCheck: () => void;
   onHint: () => void;
   onSkip: () => void;
+  onRefused: (tone: ToastTone, text: string) => void;
 }) {
   return (
     <>
       {wagerNeeded && (
         <QuizWagerBar value={wager} onChange={(w) => dispatch({ type: "answer/wager", wager: w })} />
       )}
-      <div className="flex items-center gap-2">
-        <button
-          type="button"
-          onClick={onCheck}
-          disabled={!canCheck}
-          className="rounded-sm bg-accent px-4 py-2 text-md text-bg disabled:opacity-50"
+      <div className="flex items-center gap-3">
+        <Raised
+          size="lg"
+          tone="accent"
+          fill="solid"
+          // NOT `disabled`: a disabled button swallows the click, and the
+          // click is the only moment the student is asking what is wrong.
+          aria-disabled={!canCheck}
+          className={cn(!canCheck && "opacity-60")}
+          onClick={() => {
+            if (canCheck) {
+              onCheck();
+              return;
+            }
+            // In the order the student will do them: answer, then say how
+            // sure. Naming the wager while the question is still blank
+            // sends them to the wrong control.
+            onRefused(
+              "info",
+              !answered ? "Answer the question first." : "Set how sure you are first.",
+            );
+          }}
           data-testid="quiz-v2-check"
         >
           Check
-        </button>
-        {!canCheck && (
-          <span className="text-xs text-text-muted" data-testid="quiz-v2-check-why">
-            {/* In the order the student will do them: answer, then say how
-                sure. Naming the wager while the question is still blank
-                sends them to the wrong control. */}
-            {!answered ? "Answer the question first." : "Say how sure you are first."}
-          </span>
-        )}
-        <button
-          type="button"
+        </Raised>
+        <Raised
+          size="lg"
+          className="ml-auto"
+          aria-disabled={!canHint}
           onClick={() => {
+            if (!canHint) {
+              onRefused("info", `You have used all ${hintsTaken} hints on this question.`);
+              return;
+            }
             // Handoff ("Hints used: wager set to Unsure."): a student who
             // needed a hint cannot still claim Certain, and the alternative
             // would poison the calibration signal A127 is built on.
             dispatch({ type: "answer/wager", wager: "unsure" });
             onHint();
           }}
-          disabled={!canHint}
-          className="ml-auto rounded-sm border border-border px-3 py-1.5 text-md text-text disabled:opacity-50"
           data-testid="quiz-v2-hint"
         >
+          <Icon name="art-bulb" size={16} />
           Hint ({hintsTaken}/3)
-        </button>
-        {canSkip && (
-          <button
-            type="button"
-            onClick={onSkip}
-            className="rounded-sm border border-border px-3 py-1.5 text-md text-text-muted"
-            data-testid="quiz-v2-skip"
-          >
-            Skip
-          </button>
-        )}
+        </Raised>
+        <Raised
+          size="lg"
+          aria-disabled={!canSkip}
+          onClick={() => {
+            if (!canSkip) {
+              onRefused("warn", "Use all 3 hints to unlock Skip.");
+              return;
+            }
+            onSkip();
+            onRefused("info", "Skipped. It comes back at the end.");
+          }}
+          className={cn(!canSkip && "opacity-60")}
+          data-testid="quiz-v2-skip"
+        >
+          Skip
+        </Raised>
       </div>
     </>
   );

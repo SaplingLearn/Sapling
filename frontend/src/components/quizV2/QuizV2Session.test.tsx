@@ -91,23 +91,28 @@ it("renders the question through its own type", () => {
   expect(screen.getByTestId("quiz-v2-mc")).toBeInTheDocument();
 });
 
-it("keeps Check dark until the question is answered", () => {
+it("keeps Check dark until the question is answered, and says so when pressed", () => {
+  // `aria-disabled`, not `disabled`: a disabled button swallows the click,
+  // and the click is the only moment the student is asking what is wrong.
   renderSession();
-  expect(screen.getByTestId("quiz-v2-check")).toBeDisabled();
-  expect(screen.getByTestId("quiz-v2-check-why")).toHaveTextContent("Answer the question first");
+  const check = screen.getByTestId("quiz-v2-check");
+  expect(check).toHaveAttribute("aria-disabled", "true");
+  fireEvent.click(check);
+  expect(screen.getByTestId("quiz-v2-toast")).toHaveTextContent("Answer the question first");
 });
 
-it("keeps Check dark until the wager is in, and says so", () => {
+it("names the wager only once the question is answered", () => {
   // The commonest confusion: the student HAS answered, and Check is still
-  // dark. Some decide the quiz is broken.
+  // dark. Some decide the quiz is broken. Naming the wager while the
+  // question is still blank would send them to the wrong control.
   renderSession({ draft: { selected: 1 } });
-  expect(screen.getByTestId("quiz-v2-check")).toBeDisabled();
-  expect(screen.getByTestId("quiz-v2-check-why")).toHaveTextContent("how sure");
+  fireEvent.click(screen.getByTestId("quiz-v2-check"));
+  expect(screen.getByTestId("quiz-v2-toast")).toHaveTextContent("how sure");
 });
 
 it("lights Check once both are in", () => {
   renderSession({ draft: { selected: 1 }, wager: "fairly" });
-  expect(screen.getByTestId("quiz-v2-check")).not.toBeDisabled();
+  expect(screen.getByTestId("quiz-v2-check")).toHaveAttribute("aria-disabled", "false");
 });
 
 it("passes the draft back through the type", () => {
@@ -193,15 +198,29 @@ it("counts the hints taken", () => {
   expect(screen.getByTestId("quiz-v2-hints")).toHaveTextContent("respiration");
 });
 
-it("offers Skip only after three hints", () => {
+it("holds Skip until three hints, and says what unlocks it", () => {
+  // Skip stays ON SCREEN while locked rather than appearing out of
+  // nowhere at the third hint: a control that materialises is one the
+  // student never knew they had.
   const { unmount } = render(
     <QuizV2Session {...props({ hints: [{ rung: 1, text: "a" }] as never })} />,
   );
-  expect(screen.queryByTestId("quiz-v2-skip")).toBeNull();
+  const skip = screen.getByTestId("quiz-v2-skip");
+  expect(skip).toHaveAttribute("aria-disabled", "true");
+  fireEvent.click(skip);
+  expect(screen.getByTestId("quiz-v2-toast")).toHaveTextContent("Use all 3 hints to unlock Skip.");
   unmount();
 
   renderSession({ hints: [{ rung: 1 }, { rung: 2 }, { rung: 3 }] as never });
-  expect(screen.getByTestId("quiz-v2-skip")).toBeInTheDocument();
+  expect(screen.getByTestId("quiz-v2-skip")).toHaveAttribute("aria-disabled", "false");
+});
+
+it("says a skipped question is coming back", () => {
+  // §9.2 re-serves it at the end. A student who thinks they threw the
+  // question away will not skip the next one they are stuck on.
+  renderSession({ hints: [{ rung: 1 }, { rung: 2 }, { rung: 3 }] as never });
+  fireEvent.click(screen.getByTestId("quiz-v2-skip"));
+  expect(screen.getByTestId("quiz-v2-toast")).toHaveTextContent("It comes back at the end.");
 });
 
 // ── feedback ────────────────────────────────────────────────────────────────
@@ -264,7 +283,7 @@ it("names which question the student is on", () => {
 
 it("marks a warm-up as one", () => {
   renderSession({ items: [{ ...ITEM, is_prereq_warmup: true }] });
-  expect(screen.getByTestId("quiz-v2-warmup")).toHaveTextContent("Warm-up");
+  expect(screen.getByTestId("quiz-v2-warmup")).toHaveTextContent("builds on something earlier");
 });
 
 // ── the chrome ──────────────────────────────────────────────────────────────
