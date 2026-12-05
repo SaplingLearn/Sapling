@@ -34,6 +34,7 @@ from services.quiz_v2 import (
     misconceptions,
     store,
     telemetry,
+    types,
 )
 from services.quiz_v2.grading.result import Grade, UNGRADED
 from services.quiz_v2.hints import HintNotAvailable
@@ -140,7 +141,18 @@ def answer(
         raise errors.wager_required()
 
     key = store.item_key(item_id)
-    graded = grading.grade(found["type"], found["payload"], key, body.get("answer") or {})
+    try:
+        graded = grading.grade(found["type"], found["payload"], key,
+                               body.get("answer") or {})
+    except types.ItemInvalid as exc:
+        # §7: an answer the server cannot read is ANSWER_SHAPE_INVALID, a
+        # 400 with a sentence a student can act on. `grading.grade` has
+        # always said so in a comment and nothing acted on it, so the
+        # exception escaped the route as an unhandled 500 and the student
+        # got a toast reading "Internal server error." — about their own
+        # answer, with no way to tell what to do next.
+        raise errors.answer_shape_invalid(
+            {"type": found["type"], "reason": str(exc)}) from exc
     grader = GRADER_DETERMINISTIC
     if not graded.is_final:
         if grade_with_ai is None:
@@ -163,7 +175,8 @@ def answer(
         time_ms=int(body.get("time_ms") or 0),
         grader=grader,
         grader_confidence=None,
-        feedback=_feedback_json(graded, body.get("client_request_id")),
+        feedback=_feedback_json(graded, body.get("client_request_id"),
+                                found.get("payload")),
     )
     if written is None:
         # Lost the race with another tap of Check. The winner's row is the
@@ -197,7 +210,8 @@ def answer(
             "attempt": attempt,
             "outcome": graded.outcome,
             "credit": graded.credit,
-            "feedback": _feedback_json(graded, body.get("client_request_id")),
+            "feedback": _feedback_json(graded, body.get("client_request_id"),
+                                       found.get("payload")),
         }, key=key),
         "mastery": mastery,
         "xp": xp,
@@ -270,11 +284,39 @@ def _unchecked(graded: Grade, reason: str) -> Grade:
     return unchecked(reason)
 
 
-def _feedback_json(graded: Grade, client_request_id) -> dict:
+def _explanation(graded: Grade, payload: dict) -> str:
+    """What the card teaches with, after the verdict (spec §6.4, §19.4).
+
+    Two different things, and the card had only one of them. `graded.feedback`
+    is the GRADER's remark about this answer — "That isn't the one.", "Right
+    answer, wrong reason.", the first wrong step of a `steps` item. The
+    item's own `explanation` is the 1-3 sentences the writer produced for
+    every item, which is where the learning is.
+
+    Only the grader's remark was sent, so a student who answered correctly
+    read "Nice work!" and nothing else — every deterministic grader returns
+    an empty remark when the answer is right, so the teaching was dropped
+    exactly when the explanation was free to read. A wrong answer got the
+    remark and still no explanation, which is worse: that is the moment the
+    sentence exists for.
+
+    Both, in that order: what happened to this answer, then why the answer
+    is what it is.
+    """
+    remark = (graded.feedback or "").strip()
+    written = str(payload.get("explanation") or "").strip()
+    if not written:
+        return remark
+    if not remark or remark in written:
+        return written
+    return f"{remark} {written}"
+
+
+def _feedback_json(graded: Grade, client_request_id, payload: dict | None = None) -> dict:
     """What the student reads, stored encrypted with their answer."""
     return {
         "verdict": graded.outcome,
-        "explanation": graded.feedback,
+        "explanation": _explanation(graded, payload or {}),
         "parts": [
             {"label": p.label, "correct": p.correct, "credit": p.credit,
              "expected": p.expected, "note": p.note}

@@ -429,3 +429,54 @@ def test_one_answer_reads_the_key_once(fake):
     again for the payload would open the same ciphertext twice."""
     answer(fake)
     assert fake.key_reads == 1
+
+
+# ── the explanation reaches the student (§6.4, §19.4) ───────────────────────
+
+
+def test_a_right_answer_still_gets_the_explanation():
+    """Every item carries a 1-3 sentence explanation (§6.4 step 5), and the
+    card never showed it.
+
+    `graded.feedback` is the GRADER's remark about this answer, and every
+    deterministic grader returns an empty one when the answer is right. So
+    a student who got it right read "Nice work!" and nothing else — the
+    teaching was dropped exactly where it was free to read.
+    """
+    from services.quiz_v2.grading.result import graded
+    from services.quiz_v2.items import _explanation
+
+    payload = {"explanation": "Drug X stalls cells in metaphase, before anaphase begins."}
+    assert _explanation(graded(1.0), payload) == payload["explanation"]
+
+
+def test_a_wrong_answer_gets_the_remark_AND_the_explanation():
+    """The moment the sentence exists for. The remark says what happened to
+    this answer; the explanation says why the answer is what it is, and a
+    student who got it wrong needs both."""
+    from services.quiz_v2.grading.result import graded
+    from services.quiz_v2.items import _explanation
+
+    out = _explanation(
+        graded(0.0, feedback="That isn't the one."),
+        {"explanation": "Drug X stalls cells in metaphase."},
+    )
+    assert out == "That isn't the one. Drug X stalls cells in metaphase."
+
+
+def test_an_item_with_no_explanation_still_says_what_happened():
+    from services.quiz_v2.grading.result import graded
+    from services.quiz_v2.items import _explanation
+
+    assert _explanation(graded(0.0, feedback="That isn't the one."), {}) == "That isn't the one."
+    assert _explanation(graded(1.0), {}) == ""
+
+
+def test_the_remark_is_not_repeated_when_the_explanation_already_says_it():
+    """A `steps` grader names the first wrong step, and a writer whose
+    explanation opens with the same sentence would have it printed twice."""
+    from services.quiz_v2.grading.result import graded
+    from services.quiz_v2.items import _explanation
+
+    written = "Step 2: 9.8 m/s^2. The acceleration is gravity's, not the mass's."
+    assert _explanation(graded(0.0, feedback="Step 2: 9.8 m/s^2."), {"explanation": written}) == written
