@@ -233,7 +233,7 @@ it("shows the feedback card once graded", () => {
 
 it("hands the key to the renderer once the answer is final", () => {
   renderSession({ phase: "feedback", result: result(), draft: { selected: 0 } });
-  expect(screen.getByTestId("quiz-v2-option-1")).toHaveClass("answer-option--correct");
+  expect(screen.getByTestId("quiz-v2-option-1")).toHaveAccessibleName(/correct answer$/);
 });
 
 it("withholds the key from the renderer while Try again is on offer", () => {

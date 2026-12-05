@@ -149,7 +149,11 @@ it("marks the right option only once locked", () => {
   );
   // The student's wrong pick and the right answer are both marked — §9.2
   // shows the key WITH the feedback, which is where a student learns.
-  expect(screen.getByTestId("quiz-v2-option-2")).toHaveClass("answer-option--correct");
+  // Asserted through the accessible name rather than a class: the mark is
+  // a shape AND a spoken suffix, and the suffix is the half that has to be
+  // right for a student who cannot separate the green from the red.
+  expect(screen.getByTestId("quiz-v2-option-2")).toHaveAccessibleName(/correct answer$/);
+  expect(screen.getByTestId("quiz-v2-option-0")).toHaveAccessibleName(/your answer, incorrect$/);
   // `aria-disabled`, not `disabled`: a disabled button is not focusable, and
   // a student reviewing their marked answer with the keyboard still needs to
   // reach the row they chose.

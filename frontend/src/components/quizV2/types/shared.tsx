@@ -12,10 +12,10 @@
 
 import React from "react";
 
-import type { AnswerState } from "@/components/ui/AnswerOption";
-import { AnswerOption } from "@/components/ui/AnswerOption";
 import { cn } from "@/lib/cn";
 
+import { quizStyles as s } from "../kit";
+import { OptionRow, type OptionState } from "./OptionRow";
 import { letterFor } from "./contract";
 
 // ── choosing ───────────────────────────────────────────────────────────────
@@ -32,7 +32,7 @@ export function optionState(
   picked: number[],
   locked: boolean,
   key: number[] | null,
-): AnswerState {
+): OptionState {
   const chosen = picked.includes(index);
   if (!locked || key === null) return chosen ? "selected" : "default";
   if (key.includes(index)) return "correct";
@@ -112,7 +112,7 @@ export function ChoiceGroup({
       data-testid={testid}
     >
       {options.map((text, index) => (
-        <AnswerOption
+        <OptionRow
           key={index}
           letter={letterFor(index)}
           text={text}
@@ -189,7 +189,17 @@ export function TextAnswer({
         aria-label={label}
         aria-describedby={note ? noteId : undefined}
         placeholder={placeholder}
-        className="w-full rounded-sm border border-border bg-bg-panel p-2 text-base text-text outline-none focus-visible:border-accent"
+        // Raised like everything else a student acts on (the simulation's
+        // `isExplain` / `isPredict` boxes): the first build made text the
+        // one flat surface in a design of keys, and it read as disabled.
+        // `resize-none` because the height is the design's hint about how
+        // much to write; a dragged-out box is the student guessing.
+        className={cn(
+          "w-full resize-none rounded-xl border-[1.5px] bg-bg-panel px-4.5 py-4 text-lg leading-normal text-text outline-none",
+          "[--raise:var(--raise-neutral)] placeholder:text-text-muted focus-visible:border-accent",
+          over || short ? "border-border-strong" : "border-border",
+          s.raised,
+        )}
         data-testid={`${testid}-input`}
       />
       {note && (
@@ -209,12 +219,19 @@ export function TextAnswer({
 
 // ── a stem above a question ────────────────────────────────────────────────
 
-/** The scenario, case or source a question hangs off (§4.0, §4.7, §4.10). */
+/**
+ * The scenario, case or source a question hangs off (§4.0, §4.7, §4.10).
+ *
+ * Recessed rather than raised — the one surface in the session that is
+ * deliberately NOT a key, because it is the only thing on the screen the
+ * student cannot act on. Making it look pressable would have them clicking
+ * a paragraph.
+ */
 export function Stem({ text, testid }: { text: string; testid?: string }) {
   if (!text) return null;
   return (
     <div
-      className="rounded-sm border border-border bg-bg-subtle p-3 text-md leading-6 text-text"
+      className="rounded-xl border-[1.5px] border-border bg-bg-subtle px-4.5 py-3.5 text-base leading-relaxed text-text"
       data-testid={testid ?? "quiz-v2-stem"}
     >
       {text}
