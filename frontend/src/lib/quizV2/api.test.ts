@@ -42,7 +42,20 @@ function sseResponse(chunks: string[], status = 200): Response {
   return new Response(stream, { status, headers: { "Content-Type": "text/event-stream" } });
 }
 
-const frame = (f: QuizV2GenerationFrame) => `data: ${JSON.stringify(f)}\n\n`;
+/**
+ * One frame on the wire, ending in CRLF — because that is what the server
+ * sends.
+ *
+ * This helper used to write "\n\n", and that single choice hid a bug that
+ * broke generation completely: `sse_starlette` ends every frame with
+ * "\r\n\r\n", the client looked for "\n\n", and so not one frame was ever
+ * found. Every test here passed, and no student could start a quiz. The
+ * default is the real bytes now, and `lfFrame` covers the other spelling.
+ */
+const frame = (f: QuizV2GenerationFrame) => `data: ${JSON.stringify(f)}\r\n\r\n`;
+
+/** The same frame with LF line breaks, which the format also allows. */
+const lfFrame = (f: QuizV2GenerationFrame) => `data: ${JSON.stringify(f)}\n\n`;
 
 async function collect(gen: AsyncGenerator<QuizV2GenerationFrame>) {
   const out: QuizV2GenerationFrame[] = [];
@@ -70,6 +83,56 @@ describe("the generation stream", () => {
     );
     const out = await collect(generateQuizV2Session("u1", {}));
     expect(out.map((f) => f.event)).toEqual(["status", "status", "ready"]);
+  });
+
+  it("reads the CRLF frames the server actually writes", async () => {
+    // The whole bug in one test. `sse_starlette` ends a frame with
+    // "\r\n\r\n"; the client looked for "\n\n" and found nothing, so it
+    // buffered a perfect stream to the end, saw no terminal frame, and
+    // told the student "We couldn't build that quiz". Every generation
+    // failed — in the browser, never in a test, because the test helper
+    // wrote LF.
+    const body =
+      `data: ${JSON.stringify({ event: "status", step: "read", detail: "2 passages" })}\r\n\r\n` +
+      `data: ${JSON.stringify({ event: "ready", session_id: "qs_1", items: 5, short: false })}\r\n\r\n`;
+    (globalThis.fetch as ReturnType<typeof vi.fn>).mockResolvedValue(sseResponse([body]));
+    const out = await collect(generateQuizV2Session("u1", {}));
+    expect(out.map((f) => f.event)).toEqual(["status", "ready"]);
+    expect(out[1]).toEqual({ event: "ready", session_id: "qs_1", items: 5, short: false });
+  });
+
+  it("reads LF frames too, which the format also allows", async () => {
+    (globalThis.fetch as ReturnType<typeof vi.fn>).mockResolvedValue(
+      sseResponse([lfFrame({ event: "ready", session_id: "qs_2", items: 5, short: false })]),
+    );
+    const out = await collect(generateQuizV2Session("u1", {}));
+    expect(out).toEqual([{ event: "ready", session_id: "qs_2", items: 5, short: false }]);
+  });
+
+  it("reads a stream that mixes the two", async () => {
+    // Not hypothetical: a proxy can rewrite line breaks on one frame and
+    // not the next, and the student loses only the frames it touched.
+    (globalThis.fetch as ReturnType<typeof vi.fn>).mockResolvedValue(
+      sseResponse([
+        lfFrame({ event: "status", step: "read", detail: "1 passage" }) +
+          frame({ event: "status", step: "write", detail: "5 questions" }) +
+          lfFrame({ event: "ready", session_id: "qs_3", items: 5, short: false }),
+      ]),
+    );
+    const out = await collect(generateQuizV2Session("u1", {}));
+    expect(out.map((f) => f.event)).toEqual(["status", "status", "ready"]);
+  });
+
+  it("survives a CRLF frame cut between the \\r and the \\n", async () => {
+    // The nastiest split there is: the separator itself straddles two
+    // chunks, so neither half contains a blank line.
+    const whole = frame({ event: "ready", session_id: "qs_4", items: 5, short: false });
+    const cut = whole.length - 3; // inside "\r\n\r\n"
+    (globalThis.fetch as ReturnType<typeof vi.fn>).mockResolvedValue(
+      sseResponse([whole.slice(0, cut), whole.slice(cut)]),
+    );
+    const out = await collect(generateQuizV2Session("u1", {}));
+    expect(out).toEqual([{ event: "ready", session_id: "qs_4", items: 5, short: false }]);
   });
 
   it("survives a frame split across two chunks", async () => {

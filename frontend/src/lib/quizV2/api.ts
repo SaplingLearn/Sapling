@@ -19,6 +19,7 @@
  */
 
 import { API_URL, fetchJSON } from "@/lib/api";
+import { findBlockEnd } from "@/lib/sse";
 import type {
   QuizV2AnswerRequest,
   QuizV2AnswerResult,
@@ -120,20 +121,27 @@ export async function* generateQuizV2Session(
       if (done) break;
       buffer += decoder.decode(value, { stream: true });
 
-      // SSE frames are separated by a blank line. Split on that, never on
-      // "\n": a chunk can arrive mid-frame, and parsing half a JSON object
-      // would throw away a step the student is waiting to see.
-      let split = buffer.indexOf("\n\n");
+      // SSE frames are separated by a BLANK LINE. Split on that, never on
+      // a single "\n": a chunk can arrive mid-frame, and parsing half a
+      // JSON object would throw away a step the student is waiting to see.
+      //
+      // A blank line is "\r\n\r\n" as often as "\n\n" — the wire format
+      // allows either, and `sse_starlette`, which serves this stream,
+      // writes CRLF. `findBlockEnd` is the app's one answer to where a
+      // frame ends (`lib/sse.ts`, which the upload and tutor streams read
+      // through); asking for "\n\n" here was a second answer that
+      // disagreed with it, and in a CRLF stream it matched nothing at all.
+      let split = findBlockEnd(buffer);
       while (split !== -1) {
         const raw = buffer.slice(0, split);
-        buffer = buffer.slice(split + 2);
+        buffer = buffer.slice(split + (buffer.startsWith("\r\n\r\n", split) ? 4 : 2));
         const frame = parseFrame(raw);
         if (frame) {
           sawTerminal =
             sawTerminal || frame.event === "ready" || frame.event === "error";
           yield frame;
         }
-        split = buffer.indexOf("\n\n");
+        split = findBlockEnd(buffer);
       }
     }
   } finally {
@@ -156,7 +164,10 @@ export async function* generateQuizV2Session(
  *  rather than thrown: one bad line must not end a generation that is
  *  otherwise working. */
 export function parseFrame(raw: string): QuizV2GenerationFrame | null {
-  const line = raw.split("\n").find((l) => l.startsWith("data:"));
+  // Lines break with CRLF, LF or a bare CR, by the same rule as the frame
+  // separator above; splitting on "\n" alone leaves a CR on the end of the
+  // JSON (harmless, `trim` eats it) but makes a CR-only stream one line.
+  const line = raw.split(/\r\n|\n|\r/).find((l) => l.startsWith("data:"));
   if (!line) return null;
   try {
     const parsed = JSON.parse(line.slice(5).trim()) as QuizV2GenerationFrame;
