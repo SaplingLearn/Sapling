@@ -74,7 +74,7 @@ export interface QuizV2State {
   /** §9.3's round, once the main one is over: how many isomorphs the
    *  server found and how many concepts went to the review queue. Null
    *  until it has been asked for. */
-  retry: { items: string[]; savedToReview: number } | null;
+  retry: { items: QuizV2Item[]; savedToReview: number } | null;
   /** §6.1's four steps, for the loading screen. */
   step: string | null;
   stepDetail: string | null;
@@ -125,7 +125,7 @@ export type QuizV2Event =
   | { type: "item/next" }
   | { type: "item/skipped" }
   | { type: "attempt/again" }
-  | { type: "retry/offered"; items: string[]; savedToReview: number }
+  | { type: "retry/offered"; items: QuizV2Item[]; savedToReview: number }
   | { type: "retry/start"; items: QuizV2Item[] }
   | { type: "retry/skipped" }
   | { type: "session/complete" }

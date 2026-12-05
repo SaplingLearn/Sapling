@@ -359,14 +359,10 @@ function RetryPane({
       count={offered?.items.length ?? 0}
       savedToReview={offered?.savedToReview ?? 0}
       starting={offered === null}
-      onStart={() => {
-        // The spares are already in the session, so the round is a
-        // re-order of what is loaded rather than another generation.
-        const items = (offered?.items ?? [])
-          .map((id) => state.items.find((i) => i.id === id))
-          .filter((i): i is QuizV2Item => i !== undefined);
-        dispatch({ type: "retry/start", items });
-      }}
+      // The spares came back with the offer, written with the main batch
+      // (§9.3), so starting the round is not another generation and not
+      // another request.
+      onStart={() => dispatch({ type: "retry/start", items: offered?.items ?? [] })}
       onSkip={() => dispatch({ type: "retry/skipped" })}
       onReviewQueue={onReviewQueue}
     />

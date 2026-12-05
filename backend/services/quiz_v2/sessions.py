@@ -387,7 +387,14 @@ async def _run(
     if not checking.enough_to_serve(served):
         raise errors.not_enough_items(len(served))
 
-    _store_items(session_id, served, sources)
+    # §9.3's spares: the surplus that survived checking, kept instead of
+    # thrown away. They are already the right thing — same run, same
+    # sources, already checked and deduped — and they are free, because
+    # the model has already been paid for them. Without them the retry
+    # round has nothing to serve and every miss falls to the review queue.
+    spares = checking.spares_from(outcome.served, wanted)
+
+    _store_items(session_id, served, sources, spares=spares)
     store.update_session(
         session_id, user_id=user_id, status=store.READY,
         generation_json={
@@ -421,10 +428,19 @@ def _recommended_ms(type_key: str) -> int:
     return found.recommended_ms if found else 0
 
 
-def _store_items(session_id: str, served: list, sources: dict) -> None:
-    """Write what survived, in served order."""
+def _store_items(session_id: str, served: list, sources: dict,
+                 *, spares: list | None = None) -> None:
+    """Write what survived, in served order, then §9.3's spares.
+
+    The spares take positions after the main round's. `position` is unique
+    per session and the main render orders by it, so numbering them on
+    past the end keeps both reads trivially correct — and a spare's
+    position is never shown to anyone, because a spare only ever appears
+    once, as the retry round's own first question.
+    """
     rows = []
-    for position, result in enumerate(served):
+    for position, result in enumerate([*served, *(spares or [])]):
+        is_spare = position >= len(served)
         candidate = result.candidate
         source = sources.get(candidate.concept_node_id or "")
         rows.append(store.item_row(
@@ -438,6 +454,7 @@ def _store_items(session_id: str, served: list, sources: dict) -> None:
                 source=source.citation() if source else {"kind": "general"},
                 question_hash=candidate.hash_of(),
                 recommended_ms=_recommended_ms(candidate.type_key),
+                is_spare=is_spare,
                 generation_meta={
                     "usefulness": result.usefulness,
                     "gate": candidate.gate_status,

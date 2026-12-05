@@ -325,6 +325,34 @@ def keep_best(results: list[Checked], wanted: int) -> list[Checked]:
     return sorted(ranked[:max(0, wanted)], key=lambda r: r.candidate.slot)
 
 
+#: Spec §9.3 serves at most five retry items, so five spares is the most a
+#: session can ever use. Keeping more would be rows nobody reads.
+MAX_SPARES = 5
+
+
+def spares_from(results: list[Checked], wanted: int,
+                *, limit: int = MAX_SPARES) -> list[Checked]:
+    """The surplus `keep_best` would otherwise throw away (spec §9.3).
+
+    The retry round serves ISOMORPHS of the missed items, written with the
+    main batch. These already are that: same generation run, same sources,
+    already checked, already deduped against the repetition guard — and
+    free, because the model has already been paid for them.
+
+    Ranked exactly as `keep_best` ranks, so the spares are the next-best
+    items rather than whatever happened to be at the end of the list, and
+    ordered by slot among themselves so two identical runs store the same
+    spares.
+    """
+    ranked = sorted(
+        results,
+        key=lambda r: (-(r.usefulness if r.usefulness is not None else 0.0),
+                       r.candidate.slot),
+    )
+    return sorted(ranked[max(0, wanted):][:max(0, limit)],
+                  key=lambda r: r.candidate.slot)
+
+
 def enough_to_serve(served: list[Checked]) -> bool:
     """Spec §11: fewer than three is `not_enough_items`, not a short quiz."""
     return len(served) >= MIN_SERVABLE_ITEMS
@@ -332,6 +360,7 @@ def enough_to_serve(served: list[Checked]) -> bool:
 
 __all__ = [
     "ARITHMETIC",
+    "MAX_SPARES",
     "GATE_DROPPED",
     "MAX_TOPUP_ROUNDS",
     "MIN_SERVABLE_ITEMS",
@@ -346,4 +375,5 @@ __all__ = [
     "check_batch",
     "enough_to_serve",
     "keep_best",
+    "spares_from",
 ]

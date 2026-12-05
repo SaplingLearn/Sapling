@@ -376,7 +376,11 @@ export interface QuizV2Hint {
 
 /** `POST /sessions/{id}/retry` (§9.3). */
 export interface QuizV2RetrySet {
-  items: string[];
+  /** The spare ITEMS themselves, not ids: §9.3's spares are written with
+   *  the main batch but are not in the main round's list, so there is
+   *  nothing for a client to look an id up in — and a second fetch here
+   *  is exactly the wait writing them in advance was meant to avoid. */
+  items: QuizV2Item[];
   /** Concepts, not items: what the student will actually meet in the review
    *  queue. */
   saved_to_quick_review: number;

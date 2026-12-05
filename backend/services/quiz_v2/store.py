@@ -72,8 +72,8 @@ RETRY_ROUND = "retry"
 ITEM_PUBLIC_COLS = (
     "id,session_id,position,type,variant,concept_node_id,secondary_concept_ids,"
     "difficulty,payload_json,source_json,question_hash,recommended_ms,"
-    "is_prereq_warmup,group_id,group_position,is_returning,generation_meta,"
-    "blueprint_id,created_at"
+    "is_prereq_warmup,group_id,group_position,is_returning,is_spare,"
+    "generation_meta,blueprint_id,created_at"
 )
 SESSION_COLS = (
     "id,user_id,course_id,entry,status,plan_json,length,preset,types,"
@@ -122,6 +122,9 @@ class ItemRow:
     group_id: str | None = None
     group_position: int | None = None
     is_returning: bool = False
+    #: Spec §9.3: written with the main batch to stand in for a missed item
+    #: in the retry round. Never served in the main round.
+    is_spare: bool = False
     generation_meta: dict = field(default_factory=dict)
     blueprint_id: str | None = None
 
@@ -271,6 +274,7 @@ def item_row(
         "group_id": item.group_id,
         "group_position": item.group_position,
         "is_returning": bool(item.is_returning),
+        "is_spare": bool(item.is_spare),
         "generation_meta": item.generation_meta,
         "blueprint_id": item.blueprint_id,
     }
@@ -283,11 +287,17 @@ def item_row(
 
 
 @runs_as_service
-def session_items(session_id: str) -> list[dict]:
-    """Every item of a session, in served order, WITHOUT keys or hints."""
+def session_items(session_id: str, *, spares: bool = False) -> list[dict]:
+    """A session's items, in served order, WITHOUT keys or hints.
+
+    The MAIN round by default. §9.3's spares live in the same table and
+    are excluded here rather than filtered by every caller: a spare on the
+    question list would be a question the student was never meant to see
+    in the main round, and "remember to filter" is not a safeguard.
+    """
     rows = table(ITEMS).select(
         ITEM_PUBLIC_COLS,
-        filters={"session_id": f"eq.{session_id}"},
+        filters={"session_id": f"eq.{session_id}", "is_spare": f"is.{str(spares).lower()}"},
         order="position",
     ) or []
     for row in rows:

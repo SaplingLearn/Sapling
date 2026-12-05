@@ -1008,8 +1008,18 @@ async def retry(session_id: str, *, user_id: str) -> dict:
     # seen its key, so the second answer measures how well they read the
     # feedback — and a revealed item is never evidence, which would make the
     # round worth nothing.
-    spares = _spares_for(rendered, plan.retry)
-    served = [spares[m.item_id].item_id for m in plan.retry if m.item_id in spares]
+    pool = await asyncio.to_thread(store.session_items, session_id, spares=True)
+    spares = _spares_for(rendered, pool, plan.retry)
+    # The SPARE's row, not its id. A spare is not in the main round's item
+    # list, so a client that was handed ids would have nothing to look them
+    # up in — and a second fetch at the retry intro is the wait §9.3 wrote
+    # the spares in advance to avoid.
+    by_spare_id = {str(row["id"]): row for row in pool}
+    served = [
+        by_spare_id[spares[m.item_id].item_id]
+        for m in plan.retry
+        if m.item_id in spares and spares[m.item_id].item_id in by_spare_id
+    ]
     # A miss with no isomorph goes to the review queue instead of being
     # re-served: better than serving a question that cannot be evidence.
     unmatched = [m for m in plan.retry if m.item_id not in spares]
@@ -1029,19 +1039,21 @@ async def retry(session_id: str, *, user_id: str) -> dict:
     }
 
 
-def _spares_for(rendered: dict, missed: list) -> dict:
+def _spares_for(rendered: dict, pool_rows: list[dict], missed: list) -> dict:
     """One isomorph per miss, from the spares written with the main batch.
 
-    The spares are the session's own unanswered items — §9.3 has them
-    generated alongside the questions, because a student at the retry intro
-    should not wait for a model, and a spare written beside its sibling can
-    be written to be genuinely different from it.
+    §9.3 has the spares generated alongside the questions and stored with
+    `is_spare` set, because a student at the retry intro should not wait
+    for a model, and a spare written beside its sibling can be written to
+    be genuinely different from it.
+
+    They are read from the store rather than taken from the rendered list,
+    which holds the MAIN round only: the main round's own items are either
+    answered (and revealed, so never evidence again) or skipped (and owed
+    to the student as themselves, not as a stand-in for something else).
     """
     from services.quiz_v2 import isomorphs
 
-    answered = {
-        str(i["id"]) for i in rendered["items"] if i.get("responses")
-    }
     pool = [
         isomorphs.Spare(
             item_id=str(i["id"]),
@@ -1051,8 +1063,7 @@ def _spares_for(rendered: dict, missed: list) -> dict:
             question_hash=str(i.get("question_hash") or ""),
             group_id=i.get("group_id"),
         )
-        for i in rendered["items"]
-        if str(i["id"]) not in answered
+        for i in pool_rows
     ]
     if not pool:
         return {}
