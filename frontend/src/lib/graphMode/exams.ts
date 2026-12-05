@@ -12,6 +12,7 @@
 import type { Assignment, EnrolledCourse } from "@/lib/api";
 import { project } from "./forecast";
 import type { Concept, GraphModel } from "./model";
+import type { Coverage, ServerExam } from "./types";
 
 const DAY_MS = 86_400_000;
 
@@ -23,7 +24,29 @@ export type Exam = {
   due: Date;
   /** Whole days from today; 0 = today. */
   days: number;
+  /** The concepts this exam covers, when the server said so. Absent on the
+   *  client-derived preview, which cannot know a course's checklist. */
+  conceptIds?: string[];
+  /** Whether `conceptIds` came from the course's topic checklist or is the
+   *  whole course. `"course"` is the honest fallback, and the UI says so. */
+  coverage?: Coverage;
 };
+
+/** The server's exams in the shape this module already speaks.
+ *
+ * `examsFrom` below stays for the preview, which has no calendar and no
+ * checklist; once the TS port is deleted this adapter is the only path. */
+export function serverExams(rows: ServerExam[]): Exam[] {
+  return rows.map((e) => ({
+    id: e.id,
+    title: e.title,
+    courseId: e.course_id,
+    due: parseDue(e.due) ?? new Date(NaN),
+    days: e.days,
+    conceptIds: e.concept_ids,
+    coverage: e.coverage,
+  }));
+}
 
 function startOfDay(d: Date): number {
   return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();

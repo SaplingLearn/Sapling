@@ -11,7 +11,7 @@ import { atRisk } from "@/lib/graphMode/forecast";
 import { stageOf, type Stage } from "@/lib/graphMode/status";
 import { routeTo, traceChain, whatIf, type Route } from "@/lib/graphMode/paths";
 import { findBridges, type Bridge } from "@/lib/graphMode/bridges";
-import { examSlips, examsFrom, type Exam, type ExamRow } from "@/lib/graphMode/exams";
+import { examSlips, examsFrom, serverExams, type Exam, type ExamRow } from "@/lib/graphMode/exams";
 import {
   conceptMessage, keyMessage, routeMessage, traceMessage, welcome, whatIfMessage,
   type Action, type ClovMessage,
@@ -34,7 +34,13 @@ function readyRows(m: GraphModel): Concept[] {
  *  panels are up, as in the design) without fading the map; picking a lens
  *  lights what it found. */
 function useLensData(model: GraphModel, data: GraphModeData, lens: Lens | null, examId: string | null, lit: boolean) {
-  const exams = React.useMemo(() => examsFrom(data.assignments, data.courses), [data]);
+  // The server's exams where we have them: it reads them with the backend's
+  // own strict rule and knows each course's topic checklist, which the client
+  // cannot. `examsFrom` is the preview's fallback only.
+  const exams = React.useMemo(
+    () => (data.server ? serverExams(data.server.exams) : examsFrom(data.assignments, data.courses)),
+    [data],
+  );
   const bridges = React.useMemo(() => findBridges(model), [model]);
   const ready = React.useMemo(() => readyRows(model), [model]);
   const exam: Exam | null = exams.find((e) => e.id === examId) ?? exams[0] ?? null;
@@ -42,7 +48,12 @@ function useLensData(model: GraphModel, data: GraphModeData, lens: Lens | null, 
   const examRisk = React.useMemo(() => {
     const out = new Set<string>();
     if (!lit || lens !== "exam" || !exam) return out;
-    for (const c of model.concepts.values()) if (c.courseId === exam.courseId && atRisk(c, exam.days)) out.add(c.id);
+    // Where the server named the concepts (a topic checklist links them to
+    // this exam), light only those. Without one it said so with
+    // `coverage: "course"`, and the whole course is the honest answer.
+    const covered = exam.conceptIds ? new Set(exam.conceptIds) : null;
+    const onExam = (c: Concept) => (covered ? covered.has(c.id) : c.courseId === exam.courseId);
+    for (const c of model.concepts.values()) if (onExam(c) && atRisk(c, exam.days)) out.add(c.id);
     return out;
   }, [model, lit, lens, exam]);
   const lensFocus = React.useMemo<Set<string> | null>(() => {
@@ -74,11 +85,27 @@ export function useGraphMode(data: GraphModeData) {
   const [message, setMessage] = React.useState<ClovMessage>(() => welcome(model));
 
   const lensData = useLensData(model, data, lens, examId, lensLit);
+  // The server decides a concept's stage (`services/graph_mode/status.py`).
+  // `stageOf` is used only where the server has not spoken: the preview, and
+  // a concept the exam lens is overriding — that override is the lens's, and
+  // the server cannot know which exam the student has picked.
+  const serverStage = React.useMemo(() => {
+    const out = new Map<string, Stage>();
+    for (const n of data.nodes) {
+      const stage = (n as { stage?: Stage }).stage;
+      if (stage) out.set(n.id, stage);
+    }
+    return out;
+  }, [data.nodes]);
   const stages = React.useMemo(() => {
     const out = new Map<string, Stage>();
-    for (const c of model.concepts.values()) out.set(c.id, stageOf(c, lensData.examRisk.has(c.id)));
+    for (const c of model.concepts.values()) {
+      const risk = lensData.examRisk.has(c.id);
+      const fromServer = risk ? undefined : serverStage.get(c.id);
+      out.set(c.id, fromServer ?? stageOf(c, risk));
+    }
     return out;
-  }, [model, lensData.examRisk]);
+  }, [model, serverStage, lensData.examRisk]);
   const wi = React.useMemo(() => (pretend ? whatIf(model, pretend) : null), [model, pretend]);
 
   const clearTools = React.useCallback(() => {

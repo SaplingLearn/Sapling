@@ -1,18 +1,48 @@
 "use client";
 
 /**
- * Everything Graph Mode reads, in one load: the graph and the student's
- * courses (as the dashboard reads them), plus every calendar item for the
- * By exam day lens (`/all`, not `/upcoming`: that one stops at the next 20
- * items, which can hide a final behind a term of homework; `examsFrom` drops
- * past dates). Both stay callable when Calendar is hidden (NAV_FEATURE_API
- * exempts them). A calendar failure only empties that lens.
+ * Everything Graph Mode reads, in ONE call: `GET /api/graph-mode/{id}/map`
+ * (`backend/services/graph_mode/map.py`). The server returns the graph, the
+ * student's courses, and every field the map draws that used to be derived
+ * here — each concept's stage, what it needs and unlocks, whether it is
+ * ready, the signals it wears — plus the term's exams with what they cover,
+ * the bridges, and the thresholds behind all of it.
+ *
+ * This replaces three calls (graph + courses + every calendar item). Exams now
+ * come from the server, which reads them with the backend's own strict rule
+ * rather than the client re-deriving it from the calendar.
+ *
+ * The TypeScript port under `lib/graphMode/` is still here: it draws the
+ * instant preview while this call is in flight (handoff §5), and is deleted
+ * once the parity fixtures confirm the Python answers identically.
  */
 import React from "react";
-import { getAllAssignments, getCourses, getGraph, type Assignment, type EnrolledCourse } from "@/lib/api";
+import type { Assignment, EnrolledCourse } from "@/lib/api";
+import { getGraphMap } from "@/lib/graphMode/api";
 import { apiToGraphNode, type GraphEdge, type GraphNode } from "@/lib/data";
 import { lastGraph } from "@/lib/graph/lastGraph";
+import type { ConceptExtras, GraphMap } from "@/lib/graphMode/types";
 import type { GraphEdge as ApiEdge, GraphNode as ApiNode } from "@/lib/types";
+
+/** The computed fields the server adds, carried across the dashboard's node
+ *  adapter (which builds a fresh object and would otherwise drop them). */
+const EXTRAS: (keyof ConceptExtras)[] = [
+  "stage",
+  "stage_reason",
+  "needs",
+  "unlocks",
+  "ready",
+  "signals",
+];
+
+function withExtras(node: ApiNode, courses: EnrolledCourse[]): GraphNode {
+  const drawn = apiToGraphNode(node, courses) as GraphNode & Partial<ConceptExtras>;
+  for (const key of EXTRAS) {
+    const value = (node as unknown as Partial<ConceptExtras>)[key];
+    if (value !== undefined) (drawn as Record<string, unknown>)[key] = value;
+  }
+  return drawn;
+}
 
 /** The dashboard's edge adapter, kept here so Graph Mode leaves that screen untouched. */
 function apiToGraphEdge(e: ApiEdge): GraphEdge {
@@ -23,7 +53,12 @@ export type GraphModeData = {
   nodes: GraphNode[];
   edges: GraphEdge[];
   courses: EnrolledCourse[];
+  /** Kept for the preview path only, which has no calendar. The server's
+   *  exams arrive on `server` instead. */
   assignments: Assignment[];
+  /** The map payload as the server sent it; null while previewing the
+   *  dashboard's last graph, which carries none of these fields. */
+  server: GraphMap | null;
 };
 
 /** `preview` is the dashboard's last graph, drawn while the real load runs
@@ -55,24 +90,21 @@ export function useGraphModeData(
       const seen = lastGraph(semester);
       setLoad({
         status: "loading",
-        preview: seen ? { ...seen, courses: [], assignments: [] } : null,
+        preview: seen ? { ...seen, courses: [], assignments: [], server: null } : null,
       });
     }
-    Promise.all([
-      getGraph(userId, semester || undefined),
-      getCourses(userId),
-      getAllAssignments(userId).catch(() => ({ assignments: [] as Assignment[] })),
-    ])
-      .then(([graph, courseRes, assignRes]) => {
+    getGraphMap(userId, semester || undefined)
+      .then((map) => {
         if (!live) return;
-        const courses = courseRes.courses || [];
+        const courses = (map.courses || []) as EnrolledCourse[];
         setLoad({
           status: "ready",
           data: {
             courses,
-            nodes: ((graph.nodes || []) as ApiNode[]).map((n) => apiToGraphNode(n, courses)),
-            edges: ((graph.edges || []) as ApiEdge[]).map(apiToGraphEdge),
-            assignments: (assignRes.assignments || []).filter((a) => !!a.due_date),
+            nodes: ((map.nodes || []) as unknown as ApiNode[]).map((n) => withExtras(n, courses)),
+            edges: ((map.edges || []) as unknown as ApiEdge[]).map(apiToGraphEdge),
+            assignments: [],
+            server: map,
           },
         });
       })
