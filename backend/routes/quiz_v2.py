@@ -115,17 +115,24 @@ async def create_session(request: Request,
 
 
 def _sse(frames: AsyncIterator[dict]) -> AsyncIterator[str]:
-    """One `data:` line per frame, in the shape the client's EventSource
-    reads. `event` rides inside the JSON rather than as an SSE event name so
-    the client has one handler and one parse.
+    """Each frame as the JSON `EventSourceResponse` puts on its data line.
+
+    The payload ONLY. `EventSourceResponse` writes the `data: ` prefix and
+    the blank line that ends a frame; yielding a pre-formatted frame here
+    put the prefix on twice (`data: data: {…}`) and turned the trailing
+    newlines into two empty `data:` lines, so the client parsed nothing and
+    the loading screen never moved.
+
+    `event` rides inside the JSON rather than as an SSE event name, so the
+    client has one handler and one parse.
 
     A plain `def` returning the generator, not an `async def`: an async
-    function here would hand StreamingResponse a coroutine rather than the
+    function here would hand the response a coroutine rather than the
     stream it iterates over.
     """
     async def lines() -> AsyncIterator[str]:
         async for frame in frames:
-            yield f"data: {json.dumps(frame, separators=(',', ':'))}\n\n"
+            yield json.dumps(frame, separators=(",", ":"))
 
     return lines()
 
