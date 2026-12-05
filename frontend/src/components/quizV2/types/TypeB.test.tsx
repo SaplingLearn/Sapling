@@ -15,6 +15,8 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import React from "react";
 import { afterEach, expect, it, vi } from "vitest";
 
+import { twStyle } from "@/test-utils/twStyle";
+
 import { Chart, describeChart, parseChart } from "./Chart";
 import {
   CaseQuestion,
@@ -71,6 +73,39 @@ it("describes the chart with its actual values", () => {
 it("labels the drawing with that description", () => {
   render(<Chart chart={parseChart(CHART)!} />);
   expect(screen.getByRole("img").getAttribute("aria-label")).toContain("20°C: 5");
+});
+
+it("draws each bar at its value, against a box with a height", () => {
+  // The bug this pins: the bars were sized with a percentage height, and
+  // a percentage resolves against the PARENT'S height. The row was
+  // `items-end`, which sizes a column to its content instead of
+  // stretching it, so there was no height to be a percentage of. Every
+  // bar came out 0px. A data question rendered as a caption, two axis
+  // labels and 144px of nothing — and the data IS the question.
+  render(<Chart chart={parseChart(CHART)!} />);
+  const row = screen.getByTestId("quiz-v2-chart-bar");
+  const bars = [...row.querySelectorAll<HTMLElement>("[style*=height]")];
+  expect(bars).toHaveLength(3);
+
+  // 2, 5 and 9 against a max of 9.
+  expect(bars.map((b) => b.style.height)).toEqual([
+    `${(2 / 9) * 100}%`,
+    `${(5 / 9) * 100}%`,
+    "100%",
+  ]);
+
+  // Each bar is laid out against a track that HAS a height: the track
+  // grows to fill the row, and the bar is positioned inside it.
+  for (const bar of bars) {
+    expect(twStyle(bar).position).toBe("absolute");
+    expect(twStyle(bar.parentElement!).flexGrow).toBe("1");
+  }
+  // And nothing between the row and the track shrinks to its content:
+  // one `items-end` anywhere on that path and the chain of definite
+  // heights breaks, which is how the bars collapsed in the first place.
+  for (const box of [row, ...row.querySelectorAll('[data-testid="quiz-v2-chart-group"]')]) {
+    expect(twStyle(box).alignItems).not.toBe("flex-end");
+  }
 });
 
 it("does not describe a table twice", () => {

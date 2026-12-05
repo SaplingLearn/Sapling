@@ -17,6 +17,8 @@
 
 import React from "react";
 
+import { SERIES_COLORS } from "@/lib/chartSeries";
+
 import { asArray, asRecord } from "./contract";
 
 export interface Series {
@@ -84,22 +86,110 @@ function maxValue(chart: ChartSpec): number {
   return Math.max(1, ...all);
 }
 
+/**
+ * A grouped bar chart (`Quiz Simulation.dc.html`, the `data` frame).
+ *
+ * Grouped, not single-series: a `data` question routinely compares two
+ * treatments across the same stages, and drawing only `series[0]` drops
+ * the comparison the question is about.
+ */
 function BarChart({ chart }: { chart: ChartSpec }) {
   const max = maxValue(chart);
-  const values = chart.series[0]?.values ?? [];
   return (
-    <div className="flex h-36 items-end gap-2" data-testid="quiz-v2-chart-bar">
-      {values.map((value, i) => (
-        <div key={i} className="flex flex-1 flex-col items-center gap-1">
+    <>
+      {/*
+       * The plot area, with a baseline under it. A bar chart with no axis
+       * is a row of coloured blocks: the baseline is what says the bars
+       * are measured from zero, and it is the first thing a student's eye
+       * uses to compare two of them.
+       */}
+      <div
+        className="flex h-44 justify-around gap-4 border-b border-text-dim px-4"
+        data-testid="quiz-v2-chart-bar"
+      >
+        {chart.categories.map((_, i) => (
+          <div key={i} className="flex gap-1.5" data-testid="quiz-v2-chart-group">
+            {chart.series.map((series, si) => (
+              <Bar
+                key={si}
+                value={series.values[i] ?? 0}
+                max={max}
+                colour={SERIES_COLORS[si % SERIES_COLORS.length]}
+              />
+            ))}
+          </div>
+        ))}
+      </div>
+      {/*
+       * The category labels, BELOW the baseline rather than inside the
+       * plot. Inside, they ate the height the bars were measured against
+       * and sat under bars they did not line up with.
+       */}
+      <div aria-hidden="true" className="flex justify-around gap-4 px-4">
+        {chart.categories.map((category, i) => (
+          <span key={i} className="text-center text-sm font-medium text-text-dim">
+            {category}
+          </span>
+        ))}
+      </div>
+    </>
+  );
+}
+
+/**
+ * One bar, with its value written above it.
+ *
+ * The number is printed because §4.5 asks a student to READ the data, and
+ * reading a value off an unlabelled bar is a guess at a pixel height — a
+ * second, accidental question on top of the one being asked.
+ */
+function Bar({ value, max, colour }: { value: number; max: number; colour: string }) {
+  return (
+    <span className="flex w-8 flex-col items-center justify-end gap-1">
+      <span className="text-sm font-bold text-text-dim" data-testid="quiz-v2-chart-value">
+        {value}
+      </span>
+      {/*
+       * The track the bar is measured against, and the reason it is here:
+       * a percentage height resolves against the PARENT'S height, and the
+       * parent has to have one. The bars used to sit straight in a row
+       * under `items-end`, which sizes a column to its content rather than
+       * stretching it — so the percentage had nothing to resolve against,
+       * every bar came out 0px, and the question was a caption, two labels
+       * and 144px of nothing. The data WAS the question.
+       */}
+      <span className="relative w-full flex-1">
+        <span
+          className="absolute inset-x-0 bottom-0 rounded-t-xs"
+          // Runtime: the bar's height is the datum, and its colour is its
+          // series' — both are data, neither can be a class.
+          style={{ height: `${(value / max) * 100}%`, background: colour }}
+          data-testid="quiz-v2-chart-fill"
+        />
+      </span>
+    </span>
+  );
+}
+
+/** Which colour is which series (§4.5). Only drawn when there is more than
+ *  one, because a legend for a single series names a colour that carries
+ *  no information. */
+function Legend({ chart }: { chart: ChartSpec }) {
+  if (chart.series.length < 2) return null;
+  return (
+    <ul className="flex flex-wrap items-center gap-4" data-testid="quiz-v2-chart-legend">
+      {chart.series.map((series, i) => (
+        <li key={i} className="flex items-center gap-1.5 text-md text-text-dim">
           <span
-            className="w-full rounded-t-xs bg-accent"
-            // Runtime: the bar's height is the datum.
-            style={{ height: `${(value / max) * 100}%` }}
+            aria-hidden="true"
+            className="size-2.5 rounded-xs"
+            // Runtime: the swatch IS the series' colour.
+            style={{ background: SERIES_COLORS[i % SERIES_COLORS.length] }}
           />
-          <span className="text-2xs text-text-muted">{chart.categories[i] ?? i + 1}</span>
-        </div>
+          {series.name}
+        </li>
       ))}
-    </div>
+    </ul>
   );
 }
 
@@ -171,8 +261,17 @@ function TableChart({ chart }: { chart: ChartSpec }) {
 export function Chart({ chart }: { chart: ChartSpec }) {
   const description = describeChart(chart);
   return (
-    <figure className="flex flex-col gap-2" data-testid="quiz-v2-chart">
-      {chart.title && <figcaption className="text-md font-medium text-text">{chart.title}</figcaption>}
+    <figure
+      // A framed panel, as the simulation draws it: the chart is the
+      // question's SUBJECT, and a drawing loose on the page reads as
+      // decoration beside the stem rather than the thing being asked about.
+      className="flex flex-col gap-2 rounded-lg border border-border bg-bg-panel p-4"
+      data-testid="quiz-v2-chart"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        {chart.title && <figcaption className="text-base font-medium text-text">{chart.title}</figcaption>}
+        {chart.kind !== "table" && <Legend chart={chart} />}
+      </div>
       {chart.kind === "table" ? (
         // A table is already readable: it needs no parallel description,
         // and giving it one would have a screen reader say everything twice.
