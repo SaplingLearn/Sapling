@@ -129,11 +129,16 @@ export function ConceptCard({
       className="relative flex flex-col gap-3 rounded-md border border-border bg-bg-panel p-3.5"
       data-testid={`quiz-v2-setup-concept-${tile.concept_id}`}
     >
-      <div className="flex h-11 items-center gap-3 pr-6">
+      <div className="flex min-h-11 items-center gap-3 pr-6">
         <Ring mastery={tile.mastery} tier={tier} />
         <span className="min-w-0 flex-1 text-base font-semibold leading-tight">{tile.name}</span>
       </div>
-      <span className="flex h-5 items-center gap-2.5 overflow-hidden whitespace-nowrap">
+      {/* `min-h`, not a fixed `h-5` with `overflow-hidden`: the flag's
+          glyph is taller than the 12px text beside it, so a hard 20px row
+          clipped the top and bottom off "Ready to learn". The row still
+          reserves its height so cards line up when a concept has no
+          flag. */}
+      <span className="flex min-h-5 flex-wrap items-center gap-x-2.5 gap-y-1">
         <span
           className={cn(
             "inline-flex h-5 items-center rounded-full px-2 text-xs font-semibold",

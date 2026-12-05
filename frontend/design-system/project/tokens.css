@@ -92,6 +92,9 @@
   --tool-quiz: #7a4a78;
   --tool-quiz-soft: #ebddee;
   --series-compare: #8a7bc4;
+  --surface-sheen: rgb(255 255 255 / 0.35);
+  --surface-shade: rgb(0 0 0 / 0.14);
+  --surface-well: rgb(0 0 0 / 0.06);
   --moss-900: #191f13;
   --moss-700: #3b4233;
   --moss-500: #697062;

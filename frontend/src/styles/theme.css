@@ -90,6 +90,9 @@
   --color-accent-ink: var(--accent-ink);
   --color-warn-ink: var(--warn-ink);
   --color-err-ink: var(--err-ink);
+  --color-surface-sheen: var(--surface-sheen);
+  --color-surface-shade: var(--surface-shade);
+  --color-surface-well: var(--surface-well);
   --color-xp-gold: var(--xp-gold);
   --color-raise-neutral: var(--raise-neutral);
   --color-raise-accent: var(--raise-accent);

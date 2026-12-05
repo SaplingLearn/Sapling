@@ -265,6 +265,17 @@
   --tool-quiz-soft: #ebddee;
   --series-compare: #8a7bc4;
 
+  /* The three lighting washes a RAISED surface is lit by (quiz v2 §10.2,
+     `Quiz Simulation.dc.html`). Not colours of their own: white and black
+     at low alpha over whatever colour the surface happens to be, which is
+     what lets one progress bar read as lit whether it is accent green or
+     mastery green. --sheen is the highlight along the top of a fill,
+     --shade the darker lip at its foot, --well the recess a track sits
+     in. */
+  --surface-sheen: rgb(255 255 255 / 0.35);
+  --surface-shade: rgb(0 0 0 / 0.14);
+  --surface-well:  rgb(0 0 0 / 0.06);
+
   /* Type scale (#289).
      DERIVED, not invented: every step is a size the app already uses, counted
      across screens/ and components/ — 13px is the true body size (107 uses),

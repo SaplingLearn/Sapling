@@ -11,41 +11,64 @@
  * Scoped as a module rather than added to globals: these are quiz v2's
  * surfaces, and a utility must still beat them (frontend/CLAUDE.md).
  *
- * Every animation here sits under the app-wide `prefers-reduced-motion`
- * reset in globals.css, so none of it needs its own media query.
+ * Every value here is a token (docs/frontend-design-tokens.md). The raise's
+ * own offsets are declared once, below, rather than repeated down the
+ * file: how deep a key sits is a measurement of this design, so changing
+ * it should be one edit. The three lighting washes are `--surface-*` in
+ * tokens.css, because a lit surface is not only this quiz's idea.
+ *
+ * Every animation sits under the app-wide `prefers-reduced-motion` reset in
+ * globals.css, so none of it needs its own media query.
  */
+
+:root,
+.raised,
+.raisedSm,
+.progressTrack {
+  /* How far a key stands off the page, and how far it has left to fall
+     when pressed. `--sp-2` (4px) is the simulation's own offset. */
+  --quiz-lift: var(--sp-2);
+  --quiz-lift-sm: var(--sp-3);
+  --quiz-press: var(--sp-1);
+}
 
 /* ── the raised surface ──────────────────────────────────────────────── */
 
 .raised {
-  box-shadow: 0 4px 0 var(--raise, var(--raise-neutral));
-  transition: transform 80ms ease, box-shadow 80ms ease, background 200ms ease,
-    border-color 200ms ease;
+  box-shadow: 0 var(--quiz-lift) 0 var(--raise, var(--raise-neutral));
+  transition:
+    transform var(--dur-instant) var(--ease),
+    box-shadow var(--dur-instant) var(--ease),
+    background var(--dur) var(--ease),
+    border-color var(--dur) var(--ease);
 }
 .raised:active:not(:disabled) {
-  transform: translateY(3px);
-  box-shadow: 0 1px 0 var(--raise, var(--raise-neutral));
+  transform: translateY(var(--sp-2));
+  box-shadow: 0 var(--quiz-press) 0 var(--raise, var(--raise-neutral));
 }
 .raised:disabled {
-  box-shadow: 0 4px 0 var(--raise, var(--raise-neutral));
+  box-shadow: 0 var(--quiz-lift) 0 var(--raise, var(--raise-neutral));
 }
 
 /* A shallower lift, for rows and tiles rather than buttons. */
 .raisedSm {
-  box-shadow: 0 3px 0 var(--raise, var(--raise-neutral));
-  transition: transform 80ms ease, box-shadow 80ms ease, background 200ms ease,
-    border-color 200ms ease;
+  box-shadow: 0 var(--quiz-lift-sm) 0 var(--raise, var(--raise-neutral));
+  transition:
+    transform var(--dur-instant) var(--ease),
+    box-shadow var(--dur-instant) var(--ease),
+    background var(--dur) var(--ease),
+    border-color var(--dur) var(--ease);
 }
 .raisedSm:active:not(:disabled) {
-  transform: translateY(3px);
+  transform: translateY(var(--sp-2));
   box-shadow: none;
 }
 
 /* The chosen state lifts OFF the page rather than pressing into it, so
  * "selected" and "being pressed" never look like the same thing. */
 .lifted {
-  transform: translateY(-2px);
-  box-shadow: 0 6px 0 var(--raise, var(--raise-neutral));
+  transform: translateY(calc(-1 * var(--sp-1)));
+  box-shadow: 0 var(--sp-3) 0 var(--raise, var(--raise-neutral));
 }
 
 /* ── motion (the simulation's `qs-*` keyframes) ──────────────────────── */
@@ -100,53 +123,56 @@
   to { transform: translateY(980px) rotate(720deg); }
 }
 
-.up { animation: qsUp 0.5s ease both; }
-.pop { animation: qsPop 0.3s ease both; }
+.up { animation: qsUp var(--dur-slow) var(--ease-out) both; }
+.pop { animation: qsPop var(--dur) var(--ease) both; }
 /* A wrong answer shakes the question, once. */
-.shake { animation: qsShake 0.5s ease both; }
+.shake { animation: qsShake var(--dur-slow) var(--ease) both; }
 /* The XP delta, rising off the counter and fading. */
-.float { animation: qsFloat 1.1s ease-out both; }
+.float { animation: qsFloat var(--dur-slower) var(--ease-out) both; }
 /* A verdict badge lands with a slight overshoot. */
-.sq { animation: qsSq 0.35s both; }
-.fade { animation: qsFade 0.3s both; }
-.dialog { animation: qsDialog 0.28s cubic-bezier(0.2, 1.2, 0.4, 1) both; }
-.drawer { animation: qsDrawer 0.32s cubic-bezier(0.2, 1, 0.4, 1) both; }
-.note { animation: qsNote 0.2s ease both; }
-.spin { animation: qsSpin 0.8s linear infinite; }
-/* One piece of confetti, falling and tumbling once. */
-.fall { animation: qsFall cubic-bezier(0.3, 0.6, 0.6, 1) both; }
+.sq { animation: qsSq var(--dur) var(--ease-emphasized) both; }
+.fade { animation: qsFade var(--dur) var(--ease) both; }
+.dialog { animation: qsDialog var(--dur) var(--ease-emphasized) both; }
+.drawer { animation: qsDrawer var(--dur-slow) var(--ease-out) both; }
+.note { animation: qsNote var(--dur-fast) var(--ease) both; }
+.spin { animation: qsSpin var(--dur-slower) linear infinite; }
+/* One piece of confetti, falling and tumbling once. The duration is set
+ * per piece at runtime, so this only names the curve. */
+.fall { animation: qsFall var(--ease-in-out) both; }
 
 /* ── the progress bar ────────────────────────────────────────────────── */
 
-/* 16px tall, pill, with an inner highlight along the top of the fill and a
- * darker lip at its foot — the same solid-shadow language as the buttons,
- * which is what stops it reading as a loading bar. */
+/* A pill with an inner highlight along the top of the fill and a darker
+ * lip at its foot — the same solid-shadow language as the buttons, which
+ * is what stops it reading as a loading bar. */
 .progressTrack {
-  height: 16px;
+  height: var(--sp-8);
   border-radius: var(--r-full);
   background: var(--bg-soft);
   overflow: hidden;
-  box-shadow: inset 0 2px 0 rgb(0 0 0 / 0.06);
+  box-shadow: inset 0 var(--sp-1) 0 var(--surface-well);
 }
 .progressFill {
   position: relative;
   height: 100%;
-  min-width: 16px;
+  min-width: var(--sp-8);
   border-radius: var(--r-full);
-  box-shadow: inset 0 -4px 0 rgb(0 0 0 / 0.14);
-  transition: width 0.6s cubic-bezier(0.3, 1.3, 0.5, 1), background 0.3s;
+  box-shadow: inset 0 calc(-1 * var(--sp-2)) 0 var(--surface-shade);
+  transition:
+    width var(--dur-slower) var(--ease-emphasized),
+    background var(--dur) var(--ease);
 }
 .progressFill::after {
   content: "";
   position: absolute;
-  left: 8px;
-  right: 8px;
-  top: 3px;
-  height: 4px;
+  left: var(--sp-4);
+  right: var(--sp-4);
+  top: var(--sp-2);
+  height: var(--sp-2);
   border-radius: var(--r-full);
-  background: rgb(255 255 255 / 0.35);
+  background: var(--surface-sheen);
 }
 
 /* ── the question, sliding between items ─────────────────────────────── */
 
-.slideIn { animation: qsUp 0.32s cubic-bezier(0.2, 1, 0.4, 1) both; }
+.slideIn { animation: qsUp var(--dur) var(--ease-out) both; }
