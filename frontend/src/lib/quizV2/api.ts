@@ -27,6 +27,8 @@ import type {
   QuizV2GenerationFrame,
   QuizV2Hint,
   QuizV2ItemSource,
+  QuizV2SourceSet,
+  QuizV2SourceSetKind,
   QuizV2Resumable,
   QuizV2RetrySet,
   QuizV2Session,
@@ -263,6 +265,46 @@ export const fetchQuizV2ItemSource = (
   itemId: string,
 ): Promise<QuizV2ItemSource> =>
   fetchJSON<QuizV2ItemSource>(withUser(`/items/${itemId}/source`, userId));
+
+/**
+ * §6.8: open a set over the student's own files and read them.
+ *
+ * The read is part of THIS request rather than a job to poll: the whole
+ * flow is "pick files, see what was on them", and a set that answered
+ * `reading` and then filled in silently would need a poll this screen
+ * does not have. It is slow on purpose, and the screen says so.
+ */
+export const createQuizV2SourceSet = (
+  userId: string,
+  body: { kind: QuizV2SourceSetKind; document_ids: string[]; course_id?: string | null },
+): Promise<QuizV2SourceSet> =>
+  fetchJSON<QuizV2SourceSet>(withUser("/source-sets", userId), {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
+
+export const fetchQuizV2SourceSet = (
+  userId: string,
+  setId: string,
+): Promise<QuizV2SourceSet> =>
+  fetchJSON<QuizV2SourceSet>(withUser(`/source-sets/${setId}`, userId));
+
+/**
+ * Which questions the student wants practised (§6.8's Blueprint screen).
+ *
+ * Sent rather than held in the browser: they untick here and generate on
+ * the next screen, and a reload between the two must not quietly put back
+ * the questions they just removed.
+ */
+export const updateQuizV2SourceSet = (
+  userId: string,
+  setId: string,
+  excluded: string[],
+): Promise<QuizV2SourceSet> =>
+  fetchJSON<QuizV2SourceSet>(withUser(`/source-sets/${setId}`, userId), {
+    method: "PATCH",
+    body: JSON.stringify({ excluded }),
+  });
 
 export const sendQuizV2DialogueTurn = (
   userId: string,

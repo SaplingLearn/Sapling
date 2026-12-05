@@ -337,6 +337,19 @@ async def get_source_set(set_id: str,
     return await wire.get_source_set(set_id, user_id=user_id)
 
 
+@router.patch("/source-sets/{set_id}")
+async def update_source_set(set_id: str, request: Request,
+                            user_id: str = Depends(self_user)) -> dict:
+    """Which blueprint questions the student wants practised (spec §6.8).
+
+    Stored, not held in the browser: they untick here and generate on the
+    next screen, and a reload between the two must not put back the
+    questions they just removed.
+    """
+    body = await _body(request)
+    return await wire.update_source_set(set_id, user_id=user_id, body=body)
+
+
 async def _body(request: Request) -> dict:
     """The JSON body, or {} when there is none or it will not parse.
 

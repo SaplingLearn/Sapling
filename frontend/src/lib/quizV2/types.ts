@@ -230,6 +230,37 @@ export interface QuizV2SessionConcept {
   mastery: number;
 }
 
+/** §6.8: what kind of document a set was built from. */
+export type QuizV2SourceSetKind = "exam" | "homework" | "study_guide";
+
+/** §6.8: one question the blueprint agent read off the student's file.
+ *
+ *  `stem_summary` is a summary of THEIR exam question — it is what the
+ *  student recognises the row by, and it is the one thing the twin must
+ *  not reproduce. */
+export interface QuizV2Blueprint {
+  id: string;
+  set_id: string;
+  position: number;
+  type: QuizV2TypeKey;
+  concept_node_id?: string | null;
+  points?: number | null;
+  skill?: string | null;
+  stem_summary?: string | null;
+  include: boolean;
+}
+
+/** `POST /source-sets` and `GET|PATCH /source-sets/{id}` (§6.8). */
+export interface QuizV2SourceSet {
+  id: string;
+  kind: QuizV2SourceSetKind;
+  /** `reading` while the agent works, then `ready` or `failed`. */
+  status: "reading" | "ready" | "failed";
+  course_id?: string | null;
+  document_ids?: string[];
+  questions: QuizV2Blueprint[];
+}
+
 /** `GET /items/{id}/source` (§9.2): what the study-guide drawer renders.
  *
  *  A `catalog` or `general` question has no paragraphs — it was not written

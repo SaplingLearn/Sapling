@@ -1323,6 +1323,21 @@ async def get_source_set(set_id: str, *, user_id: str) -> dict:
     return await asyncio.to_thread(read_set, set_id, user_id=user_id)
 
 
+async def update_source_set(set_id: str, *, user_id: str, body: dict) -> dict:
+    """The Blueprint screen's ticks (spec §6.8).
+
+    Stored rather than held in the browser: the student unticks on one
+    screen and generates on the next, and a reload between the two must
+    not quietly put back the questions they just removed.
+    """
+    from services.quiz_v2.sources import read_set, set_included
+
+    excluded = [str(b) for b in (body.get("excluded") or [])]
+    await asyncio.to_thread(
+        set_included, set_id, user_id=user_id, excluded=excluded)
+    return await asyncio.to_thread(read_set, set_id, user_id=user_id)
+
+
 __all__ = [
     "SESSIONS_PER_DAY",
     "answer",
@@ -1331,6 +1346,7 @@ __all__ = [
     "dialogue",
     "generate",
     "get_source_set",
+    "update_source_set",
     "history",
     "history_detail",
     "resume",
