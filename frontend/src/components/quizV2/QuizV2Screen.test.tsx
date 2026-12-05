@@ -348,3 +348,37 @@ it("still shows the summary when the finalise fails", async () => {
   view("session=qs_1&from=hub");
   expect(await screen.findByTestId("quiz-v2-summary")).toBeInTheDocument();
 });
+
+// ── the config, before it has answered ──────────────────────────────────────
+
+it("waits for the config rather than saying the quiz is missing", async () => {
+  // The bug this pins: `config === null` means BOTH "still loading" and
+  // "the fetch failed", and the screen read both as failure. So the first
+  // thing every student saw on /quiz was "We couldn't find that quiz. It
+  // may have been removed." — about a quiz they had not asked for, with no
+  // way out but the button that reloads the page.
+  let release: (cfg: unknown) => void = () => {};
+  api.fetchConfig.mockReturnValue(
+    new Promise((resolve) => {
+      release = resolve;
+    }),
+  );
+  view();
+
+  expect(screen.queryByTestId("quiz-v2-error")).toBeNull();
+  expect(screen.getByTestId("quiz-v2-setup-loading")).toBeInTheDocument();
+
+  release(CONFIG);
+  expect(await screen.findByTestId("quiz-v2-builder")).toBeInTheDocument();
+});
+
+it("says the BUILDER could not load when the config fetch fails", async () => {
+  // A failure here is worth a screen — just not that one. "We couldn't
+  // find that quiz" is a sentence about a quiz; this is the picker.
+  api.fetchConfig.mockRejectedValue(new Error("offline"));
+  view();
+
+  const alert = await screen.findByTestId("quiz-v2-error");
+  expect(alert).toHaveAttribute("data-code", "QUIZ_V2_SETUP_UNAVAILABLE");
+  expect(screen.getByTestId("quiz-v2-error-retry")).toBeInTheDocument();
+});

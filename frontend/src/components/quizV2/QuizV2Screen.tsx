@@ -472,6 +472,10 @@ export function QuizV2Screen() {
   const { userId } = useUser();
   const [state, dispatch] = React.useReducer(reduce, initialState);
   const [config, setConfig] = React.useState<QuizV2Config | null>(null);
+  // Whether the config fetch ANSWERED and failed, as opposed to not having
+  // answered yet. Both look like `config === null`, and only one of them
+  // is something to tell the student about.
+  const [configFailed, setConfigFailed] = React.useState(false);
   const [concepts, setConcepts] = React.useState<Parameters<typeof QuizV2Setup>[0]["concepts"]>([]);
   const [choice, setChoice] = React.useState<SetupChoice>(EMPTY_CHOICE);
   const [leaving, setLeaving] = React.useState(false);
@@ -496,6 +500,7 @@ export function QuizV2Screen() {
   React.useEffect(() => {
     if (!userId) return;
     let live = true;
+    setConfigFailed(false);
     void (async () => {
       try {
         const [cfg, setup] = await Promise.all([
@@ -515,7 +520,16 @@ export function QuizV2Screen() {
       } catch {
         // Setup with no config is a screen a student cannot use. The error
         // state below says so rather than rendering an empty picker.
-        if (live) setConfig(null);
+        //
+        // `configFailed` and not `config === null`, because null is also
+        // what "the request is still in flight" looks like: treating the
+        // two as one showed every student who opened /quiz an error that
+        // said the quiz had been removed, before the first fetch had even
+        // answered.
+        if (live) {
+          setConfig(null);
+          setConfigFailed(true);
+        }
       }
     })();
     return () => {
@@ -781,7 +795,20 @@ export function QuizV2Screen() {
   const showBuilder = browseByDefault(browsing, entry.concepts, choice.concepts);
 
   if (!config && screen === "setup") {
-    return <QuizV2Root errorCode="QUIZ_V2_SESSION_NOT_FOUND" onSetup={reconfigure} />;
+    // Not an error until the request has answered. `/config` and `/setup`
+    // take a moment on a cold load, and for that moment this branch told
+    // every student that the quiz they had not asked for yet could not be
+    // found — a dead end on the first screen of the feature, cleared only
+    // by pressing the button that reloads the page.
+    return configFailed ? (
+      <QuizV2Root errorCode="QUIZ_V2_SETUP_UNAVAILABLE" onRetry={reconfigure} onSetup={reconfigure} />
+    ) : (
+      <QuizV2Root>
+        <p role="status" className="text-md text-text-muted" data-testid="quiz-v2-setup-loading">
+          Getting your concepts…
+        </p>
+      </QuizV2Root>
+    );
   }
 
   return (

@@ -35,6 +35,14 @@ export const ERRORS: Record<string, { title: string; body: string; action: "retr
     body: "Something went wrong on our side. Nothing was used up — try again.",
     action: "retry",
   },
+  // Not one of §7's codes — the client's own, for the case where the quiz
+  // builder itself could not load. Saying "we couldn't find that quiz"
+  // here would be a sentence about a quiz the student has not asked for.
+  QUIZ_V2_SETUP_UNAVAILABLE: {
+    title: "We couldn't load the quiz builder",
+    body: "Your concepts didn't come through. Nothing was lost — try again.",
+    action: "retry",
+  },
   QUIZ_V2_NOT_ENOUGH_ITEMS: {
     title: "Not enough questions for that mix",
     body: "There wasn't enough material to build good questions from. Try more concepts, or more question types.",
