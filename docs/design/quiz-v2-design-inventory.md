@@ -78,7 +78,7 @@ Each row is one frame in the reference. **Status** is as of the current branch.
 | `4-2-returning` | the "Skipped earlier" chip on a re-served item | built — `SessionLayout.tsx::MetaRow` |
 | `2-7-shortcuts` | the keyboard-shortcut card, anchored under its header button | built — `panels.tsx::ShortcutsPanel` |
 | `4-5-checking` | Check in its pending state | built — `SessionFooter.tsx::CheckButton` |
-| `4-5-error` | the answer failed to send | **open** |
+| `4-5-error` | the answer failed to send | built — beside Check, which stays pressable |
 | `5-2-wager` | the three wager keys, with their stakes printed on | built — `SessionChrome.tsx::QuizWagerBar` |
 | `5-1-hint-1/2/3` | the hint stack, one card per hint taken | built — stacked cards, numbered; pips on the Hint key |
 | `5-1-skip-locked` | Skip dark, with "Use all 3 hints to unlock Skip." | built — padlock + toast on press |
@@ -106,12 +106,12 @@ the component files show that React has no equivalent for (`revealed`, `disabled
 
 | File | Frames | Status |
 | --- | --- | --- |
-| `Quiz Launcher 7.dc.html` | 19: `7-default`, `7-from-concept`, `7-big`, `7-tray`, `7-search-name`, `7-search-build`, `7-build-added`, `7-map-detail`, `7-detail`, `7-new-course`, `7-course-menu`, `7-exam-only`, `7-focus-menu`, and the Practice-from-your-files set `pe-upload`, `pe-uploaded`, `pe-reading`, `pe-blueprint`, `pe-settings`, `pe-library` | partial — `builder/` covers units, search, tray, detail. **Open: Map view, the course and focus menus, and the whole `pe-*` set (§6.8, "Practice from your files")** |
+| `Quiz Launcher 7.dc.html` | 19: `7-default`, `7-from-concept`, `7-big`, `7-tray`, `7-search-name`, `7-search-build`, `7-build-added`, `7-map-detail`, `7-detail`, `7-new-course`, `7-course-menu`, `7-exam-only`, `7-focus-menu`, and the Practice-from-your-files set `pe-upload`, `pe-uploaded`, `pe-reading`, `pe-blueprint`, `pe-settings`, `pe-library` | partial — `builder/` covers units, search, tray, detail; `practice/` covers `pe-upload`, `pe-uploaded`, `pe-reading`, `pe-blueprint` over real twin generation. **Open: Map view, the course and focus menus, `pe-settings` and `pe-library`** |
 | `Quiz Setup.dc.html` | 6: `s-concept`, `s-added`, `s-basket`, `s-launcher`, `s-types`, `s-noexam` | built — `setup/`; `s-noexam` **open** |
 | `Quiz Session.dc.html` | session start (Practice / Exam Twin), leave dialog, the four-step generating status, session summary (both modes) | built — preview, loading, leave dialog, summary. **Open: Exam Twin's own summary band** |
 | `Quiz Start Compare.dc.html` | the two start treatments, side by side — the decision record for which one shipped | reference only |
 | `Quick Reviews.dc.html` | 2: `16-review-card`, `16-review-done` | **open** |
-| `Quiz Retry Round.dc.html` | 5: `rr-intro`, `rr-calc`, `rr-calc-right`, `rr-mc-wrong`, `rr-done` | partial — `QuizV2RetryIntro.tsx` is `rr-intro` only |
+| `Quiz Retry Round.dc.html` | 5: `rr-intro`, `rr-calc`, `rr-calc-right`, `rr-mc-wrong`, `rr-done` | built — `rr-intro` is its own screen; the rest are the session's own frames, now that §9.3's spares exist and the round is non-empty |
 
 ### The app around the quiz
 
@@ -145,12 +145,14 @@ Ordered by what a student meets first.
    diagram labels, sequence rows, "Lock in", the toolbars and the slider thumbs.
 2. **The per-type states the component files show and React has no equivalent for** —
    `revealed` and `disabled` on each of the twenty-six.
-3. **The rest of feedback** — the reveal, the self-explanation prompt, the stuck/solution path,
-   `Why this question`, and Check's error state.
-4. **The summary's remaining pieces** — confetti, the streak burst, Exam Twin's own band.
+3. **The rest of feedback** — the reveal, the self-explanation prompt and the stuck/solution
+   path. (`Why this question` and Check's error state are built.)
+4. **The summary's remaining pieces** — the streak burst and Exam Twin's own band. (Confetti is
+   built, over 80% only.)
 5. **Quick Reviews** (`16-review-card`, `16-review-done`).
-6. **Practice from your files** (§6.8, the `pe-*` frames) — upload, reading, blueprint, settings,
-   library.
+6. **Practice from your files' last two screens** — `pe-settings` ("Set up practice") and
+   `pe-library` ("Your practice", past sets with their scores). The upload → reading → blueprint
+   path and twin generation are built.
 7. **The launcher's Map view** and its two menus.
 8. **The app hooks** — Study Hub v3's up-next and ⋯ menu, Study Guide v2, the Tree panel,
    Settings v2's two switches.
