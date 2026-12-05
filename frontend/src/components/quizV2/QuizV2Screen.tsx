@@ -54,6 +54,7 @@ import { readEntry } from "@/lib/quizV2/entry";
 import { useQuizV2Stopwatch } from "@/lib/quizV2/useStopwatch";
 import type { StopwatchControls } from "@/lib/quizV2/useStopwatch";
 import { QuizV2Root, screenOf } from "./QuizV2Root";
+import { PracticePane } from "./practice/PracticePane";
 import { QuizV2Session } from "./QuizV2Session";
 import { QuizV2Setup } from "./QuizV2Setup";
 import type { SetupChoice } from "./QuizV2Setup";
@@ -190,6 +191,86 @@ function typeNameOf(config: QuizV2Config | null, key: string): string | undefine
 }
 
 /**
+ * Choosing what to practise: the picker, or §6.8's own flow.
+ *
+ * One component rather than two branches in the screen, because the
+ * screen is already at the complexity the ratchet allows — and because
+ * "which of the two ways in is this" is one question, asked once.
+ *
+ * Practice from your files sits IN FRONT of the picker rather than
+ * inside it: a student's own paper chooses the concepts and the types,
+ * so none of the picker's questions apply to it.
+ */
+function SetupPane({
+  files,
+  config,
+  userId,
+  courseId,
+  concepts,
+  choice,
+  setChoice,
+  browsing,
+  setBrowsing,
+  onStart,
+  onStartFromFiles,
+  onFiles,
+  starting,
+  backLabel,
+  onBack,
+  onMap,
+}: {
+  files: boolean;
+  config: QuizV2Config | null;
+  userId: string | null;
+  courseId?: string | null;
+  concepts: Parameters<typeof QuizV2Setup>[0]["concepts"];
+  choice: SetupChoice;
+  setChoice: React.Dispatch<React.SetStateAction<SetupChoice>>;
+  browsing: boolean;
+  setBrowsing: (next: boolean) => void;
+  onStart: () => void;
+  onStartFromFiles: (setId: string) => void;
+  onFiles: () => void;
+  starting: boolean;
+  backLabel?: string;
+  onBack?: () => void;
+  onMap: () => void;
+}) {
+  if (files) {
+    return (
+      <PracticePane
+        userId={userId}
+        courseId={courseId}
+        // The catalog's display name, or the raw key: a blueprint row
+        // with a type this build does not know is still a question off
+        // the student's paper, and naming it something beats naming it
+        // nothing.
+        typeName={(key) => typeNameOf(config, key) ?? key}
+        starting={starting}
+        onStart={onStartFromFiles}
+      />
+    );
+  }
+  if (!config) return null;
+  return (
+    <PickPane
+      config={config}
+      concepts={concepts}
+      choice={choice}
+      setChoice={setChoice}
+      browsing={browsing}
+      setBrowsing={setBrowsing}
+      onStart={onStart}
+      starting={starting}
+      backLabel={backLabel}
+      onBack={onBack}
+      onMap={onMap}
+      onFiles={onFiles}
+    />
+  );
+}
+
+/**
  * Choosing what the quiz is about, then how it works (§9.1).
  *
  * The Builder and Setup are one step of the flow with two screens, and they
@@ -208,6 +289,7 @@ function PickPane({
   backLabel,
   onBack,
   onMap,
+  onFiles,
 }: {
   config: QuizV2Config;
   concepts: Parameters<typeof QuizV2Setup>[0]["concepts"];
@@ -220,6 +302,8 @@ function PickPane({
   backLabel?: string;
   onBack?: () => void;
   onMap: () => void;
+  /** §6.8: leave the picker for Practice from your files. */
+  onFiles?: () => void;
 }) {
   if (browsing) {
     return (
@@ -231,6 +315,7 @@ function PickPane({
         backLabel={backLabel}
         onBack={onBack}
         onMap={onMap}
+        onFiles={onFiles}
       />
     );
   }
@@ -381,6 +466,10 @@ export function QuizV2Screen() {
   const [concepts, setConcepts] = React.useState<Parameters<typeof QuizV2Setup>[0]["concepts"]>([]);
   const [choice, setChoice] = React.useState<SetupChoice>(EMPTY_CHOICE);
   const [leaving, setLeaving] = React.useState(false);
+  // §6.8: Practice from your files, in front of the picker. Local to the
+  // screen because nothing about it is session state — no session exists
+  // until the student has chosen a paper and we have read it.
+  const [files, setFiles] = React.useState(false);
   // Browse or configure (§9.1). A student who arrived naming a concept has
   // already browsed somewhere else, so they go straight to Setup; one who
   // opened /quiz with nothing in hand gets the Builder.
@@ -425,13 +514,16 @@ export function QuizV2Screen() {
     };
   }, [userId, courseId, entry.concepts]);
 
-  const start = React.useCallback(async () => {
+  const start = React.useCallback(async (sourceSetId?: string) => {
     if (!userId || starting) return;
     setStarting(true);
     try {
       for await (const frame of generateQuizV2Session(userId, {
         course_id: courseId,
-        entry: entry.entry,
+        // §6.8: the paper has already chosen the concepts and the types,
+        // so a twin session sends the set and nothing else about shape.
+        entry: sourceSetId ? "files" : entry.entry,
+        source_set_id: sourceSetId,
         length: choice.length,
         preset: choice.preset,
         types: choice.types,
@@ -668,15 +760,20 @@ export function QuizV2Screen() {
 
   return (
     <QuizV2Root {...shellProps(state, start, reconfigure)}>
-      {screen === "setup" && config && (
-        <PickPane
+      {screen === "setup" && (
+        <SetupPane
+          files={files}
           config={config}
+          userId={userId}
+          courseId={courseId}
           concepts={concepts}
           choice={choice}
           setChoice={setChoice}
           browsing={showBuilder}
           setBrowsing={setBrowsing}
-          onStart={start}
+          onStart={() => void start()}
+          onStartFromFiles={(setId) => void start(setId)}
+          onFiles={() => setFiles(true)}
           starting={starting}
           backLabel={backLabel}
           onBack={onBack}

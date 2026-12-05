@@ -375,6 +375,10 @@ export interface QuizV2GenerateRequest {
   concepts?: string[];
   stopwatch_on?: boolean;
   prereq_warmups?: boolean;
+  /** §6.8: build twins of this set's blueprint questions. Present means
+   *  the student's own paper chose the concepts and the types, so
+   *  `concepts`, `preset` and `types` are not consulted. */
+  source_set_id?: string;
 }
 
 /** What `POST /items/{id}/answer` is given (§7's shared envelope). */
