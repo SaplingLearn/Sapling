@@ -24,6 +24,8 @@ ready" is advice, and advice that is wrong costs a student a grade.
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
+
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
@@ -91,11 +93,45 @@ def is_due(state, *, n_scheduled: int = 0, exam_within_days: int | None = None) 
     """
     if state is None:
         return False
-    retrievability = getattr(state, "retrievability", None)
+    target = fsrs.retention_target(n_scheduled, exam_within_days)
+    retrievability = _retrievability(state)
     if retrievability is None:
         return False
-    target = fsrs.retention_target(n_scheduled, exam_within_days)
     return float(retrievability) < target
+
+
+def _retrievability(state) -> float | None:
+    """R now, from whatever the caller handed us.
+
+    `LearnerState` has no `retrievability` field — it carries the two
+    numbers R is computed FROM (`fsrs_s`, `fsrs_last_review_at`) and decays
+    `p_known` at read, not R. So reading the attribute alone always found
+    `None`, `is_due` always returned False, and every caller inherited it:
+    no concept was ever stale for the planner (§16.3's stale bonus, §16.5's
+    "It's been a while"), the quick-reviews pane always said nothing was
+    due, and `Readiness.exam_ready` lost the "and none due" half that is
+    the whole reason it does not stay green after a cram.
+
+    The attribute is still honoured first, because a caller may hand in a
+    projection that has already computed it — and because that is what the
+    rollup tests pass.
+
+    No stability or no last review means never reviewed, which is NOT due:
+    a concept that has never been learned has nothing to have forgotten.
+    `item_retrievability` says 1.0 for that case, and 1.0 is below no
+    target.
+    """
+    found = getattr(state, "retrievability", None)
+    if found is not None:
+        return float(found)
+    stability = getattr(state, "fsrs_s", None)
+    last_review = getattr(state, "fsrs_last_review_at", None)
+    if stability is None or last_review is None:
+        return None
+    return fsrs.item_retrievability(
+        {"fsrs_s": stability, "fsrs_last_review_at": last_review},
+        datetime.now(UTC),
+    )
 
 
 def readiness_for(
