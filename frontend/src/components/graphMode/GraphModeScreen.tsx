@@ -24,6 +24,7 @@ import { ConceptCard } from "../dashboard/ConceptCard";
 import { PEEK_DELAY_MS } from "../dashboard/useStageConcepts";
 import { useConceptHistory } from "../graph/concept/useConceptActions";
 import { conceptFacts } from "@/lib/graphMode/facts";
+import { graphModeHref } from "@/lib/graphMode/href";
 import { GraphModeToolbar } from "./GraphModeToolbar";
 import { centreOn, fitView, zoomAt, type View } from "./layout";
 
@@ -34,9 +35,10 @@ const FOCUS_SCALE = 1;
 const SCOPE = "graph-mode";
 
 /** Where a quiz from a Graph Mode card comes back to: this screen, with
- *  that concept's card open again. */
+ *  that concept's card open again. The dashboard's link spells the same URL
+ *  through the same helper (`lib/graphMode/href.ts`). */
 export function graphModeConceptHref(conceptId?: string): string {
-  return conceptId ? `/dashboard/graph?node=${encodeURIComponent(conceptId)}` : "/dashboard/graph";
+  return graphModeHref({ node: conceptId });
 }
 
 /** The hovered id once the pointer has rested on it (as the home graph
