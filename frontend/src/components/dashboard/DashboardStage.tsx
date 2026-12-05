@@ -10,6 +10,9 @@ import { ConceptCard } from "./ConceptCard";
 import { cardMastery } from "../graph/concept/conceptModel";
 import { useConceptHistory } from "../graph/concept/useConceptActions";
 import { factsReader } from "@/lib/graphMode/facts";
+import { graphModeHref, rememberDashboardOrigin } from "@/lib/graphMode/href";
+import { rememberGraph } from "@/lib/graph/lastGraph";
+import { useActiveSemester } from "@/lib/useActiveSemester";
 import { cn } from "@/lib/cn";
 import Link from "next/link";
 import { useFlag } from "@/context/FlagsContext";
@@ -354,7 +357,7 @@ export function DashboardStage({
             <path d="M15 4v16" />
           </svg>
         </button>
-        <GraphModeLink />
+        <GraphModeLink node={concepts.selected?.id ?? null} q={concepts.query} nodes={nodes} edges={edges} />
         <span aria-hidden="true" className="w-px h-4 mx-0.5 bg-border" />
         <div ref={setZoomSlot} />
       </div>
@@ -362,12 +365,37 @@ export function DashboardStage({
   );
 }
 
-/** Switches to Graph Mode (flag `graph_mode`); this graph keeps its own view. */
-function GraphModeLink() {
+/**
+ * Switches to Graph Mode (flag `graph_mode`); this graph keeps its own view.
+ *
+ * The link carries what the student is looking at — the open card, the term
+ * and the search — so the map opens on it rather than on nothing
+ * (docs/design/graph-mode-handoff.md §2). The colour mode needs no param:
+ * both graphs read it from `GRAPH_COLOR_STORAGE_KEY`.
+ */
+function GraphModeLink({ node, q, nodes, edges }: {
+  node: string | null;
+  q: string;
+  nodes: GraphNode[];
+  edges: GraphEdge[];
+}) {
+  const [semester] = useActiveSemester();
+  // Graph Mode draws this graph while its own load is in flight, so crossing
+  // over never shows an empty map. Kept beside the link that crosses over.
+  React.useEffect(() => {
+    rememberGraph({ nodes, edges, semester });
+  }, [nodes, edges, semester]);
+  const href = graphModeHref({ node, semester, q });
   if (useFlag("graph_mode") !== "on") return null;
   return (
     <Link
-      href="/dashboard/graph"
+      href={href}
+      // Exit can then go back to this entry instead of pushing a new one.
+      // It must be the URL we are actually on, which is what `router.back()`
+      // would return to — NOT `dashboardHref(node)`: the open card lives in
+      // component state, not in the dashboard's URL, so the entry behind us
+      // usually carries no `?node=` at all.
+      onClick={() => rememberDashboardOrigin(window.location.pathname + window.location.search)}
       data-testid="dashboard-graph-mode"
       aria-label="Open Graph Mode"
       title="Graph Mode"

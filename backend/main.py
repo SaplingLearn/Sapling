@@ -34,7 +34,7 @@ from services import log_privacy  # noqa: E402
 
 log_privacy.install()
 
-from routes import graph, learn, quiz, calendar, social, extract, auth, documents, flashcards, study_guide, feedback, careers, onboarding, gradebook, gradescope, notes, academics, gamification
+from routes import graph, graph_mode, learn, quiz, calendar, social, extract, auth, documents, flashcards, study_guide, feedback, careers, onboarding, gradebook, gradescope, notes, academics, gamification
 from routes.profile import router as profile_router
 from routes.auth_handoff import router as auth_handoff_router
 from routes.admin_flags import router as admin_flags_router
@@ -536,6 +536,9 @@ async def unhandled_exception_handler(request: Request, exc: Exception):
 _SVC = [Depends(service_route)]
 _ADMIN_SVC = [Depends(admin_service_route)]
 app.include_router(graph.router,       prefix="/api/graph")
+# Gated by `require_flag("graph_mode")` on the router itself, not here: off,
+# every path under it 404s (services/graph_mode/, docs/design/graph-mode.md).
+app.include_router(graph_mode.router,  prefix="/api/graph-mode")
 app.include_router(topic_checklist_router, prefix="/api/topic-checklist")
 app.include_router(learn.router,       prefix="/api/learn")
 app.include_router(quiz.router,        prefix="/api/quiz", dependencies=nav_feature_gate("/api/quiz"))

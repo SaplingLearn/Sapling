@@ -10,7 +10,6 @@ import { cn } from "@/lib/cn";
 import { Icon } from "@/components/Icon";
 import { pct } from "@/lib/graphMode/model";
 import { KEY_ORDER, STAGES, isOnMap } from "@/lib/graphMode/status";
-import { bridgeSentence } from "@/lib/graphMode/bridges";
 import { examDateLabel } from "@/lib/graphMode/exams";
 import type { Action } from "@/lib/graphMode/messages";
 import { routeTo, traceChain } from "@/lib/graphMode/paths";
@@ -23,7 +22,6 @@ const ROW = "flex w-full items-center gap-2.5 rounded-md px-2 py-1.5 text-left h
 const LENS_ICON: Record<Lens, string> = {
   ready: "M4 20h16M12 20v-7M12 13c0-3-2-5-5.5-5 0 3 2 5 5.5 5zM12 11c0-3 2-5 5.5-5 0 3-2 5-5.5 5z",
   exam: "M4 6h16v14H4zM4 10h16M8 3v4M16 3v4",
-  bridges: "M3 17c3-6 15-6 18 0M6 17v-3M18 17v-3M12 17v-5",
 };
 
 function PathIcon({ d, className }: { d: string; className?: string }) {
@@ -68,7 +66,6 @@ export function LensPanel({ gm }: { gm: GraphModeState }) {
   const rows: { key: Lens; name: string; sub: string }[] = [
     { key: "ready", name: "Ready now", sub: gm.ready.length ? `${[...gm.model.concepts.values()].filter((c) => c.ready).length} with nothing in the way` : "Nothing is waiting on you" },
     { key: "exam", name: "By exam day", sub: next ? `${gm.courseName(next.courseId)} ${next.title} · ${examDateLabel(next.due)}` : "No exams on your calendar" },
-    { key: "bridges", name: "Bridges", sub: gm.bridges.length ? `${gm.bridges.length} idea${gm.bridges.length > 1 ? "s" : ""} you know from another course` : "None found yet" },
   ];
   if (mini) {
     return (
@@ -184,37 +181,7 @@ function ExamRows({ gm, onFocus }: { gm: GraphModeState; onFocus: (id: string) =
   );
 }
 
-function BridgeRows({ gm, onFocus }: { gm: GraphModeState; onFocus: (id: string) => void }) {
-  if (!gm.bridges.length) return <p className="px-2 text-sm text-text-muted">No concept shows up in two of your courses yet.</p>;
-  return (
-    <>
-      <p className="px-1 pb-1.5 text-sm text-text-dim">Point at one to see it on the map.</p>
-      {gm.bridges.slice(0, 4).map((b) => (
-        <button
-          key={`${b.strong.id}>${b.weak.id}`}
-          type="button"
-          className={cn(ROW, "group")}
-          onPointerEnter={() => gm.setBridgeHover(b)}
-          onPointerLeave={() => gm.setBridgeHover(null)}
-          onFocus={() => gm.setBridgeHover(b)}
-          onBlur={() => gm.setBridgeHover(null)}
-          onClick={() => {
-            onFocus(b.weak.id);
-            gm.say({ label: `the bridge to ${b.weak.name}`, focus: [b.strong.id, b.weak.id], text: bridgeSentence(b, gm.courseName), chips: [{ label: `Learn it from ${gm.courseName(b.strong.courseId)}`, action: { kind: "learn", id: b.weak.id } }] });
-          }}
-        >
-          <span className="flex min-w-0 flex-col leading-tight">
-            <span className="truncate text-md font-medium text-text">to {b.weak.name} <span className="font-normal text-text-muted">{pct(b.weak.p)}%</span></span>
-            <span className="truncate text-xs text-text-muted">from {gm.courseName(b.strong.courseId)} · {pct(b.strong.p)}%</span>
-          </span>
-          <GoArrow />
-        </button>
-      ))}
-    </>
-  );
-}
-
-const LENS_TITLE: Record<Lens, string> = { ready: "Ready now", exam: "By exam day", bridges: "Bridges" };
+const LENS_TITLE: Record<Lens, string> = { ready: "Ready now", exam: "By exam day" };
 
 /** The line beside the open lens's title: when the exam is, or what a bridge is. */
 function lensMeta(gm: GraphModeState): string {
@@ -250,7 +217,6 @@ export function LensDetail({ gm, onFocus }: { gm: GraphModeState; onFocus: (id: 
       </div>
       {gm.lens === "ready" && <ReadyRows gm={gm} onFocus={onFocus} />}
       {gm.lens === "exam" && <ExamRows gm={gm} onFocus={onFocus} />}
-      {gm.lens === "bridges" && <BridgeRows gm={gm} onFocus={onFocus} />}
     </section>
   );
 }

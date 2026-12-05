@@ -49,7 +49,10 @@ import type { GraphNode } from "@/lib/data";
 import { DashboardStage, PANELS_EXIT_MS, PANELS_STORAGE_KEY, STAGE_BLEED } from "./DashboardStage";
 import { PEEK_DELAY_MS } from "./useStageConcepts";
 import { GRAPH_COLOR_STORAGE_KEY } from "../graph/KnowledgeGraph";
+import { ACTIVE_SEMESTER_STORAGE_KEY } from "@/lib/useActiveSemester";
+import { readDashboardOrigin } from "@/lib/graphMode/href";
 
+const graphModeLink = () => screen.getByTestId("dashboard-graph-mode");
 const graphColorMode = () => screen.getByTestId("graph-stub").getAttribute("data-color-mode");
 const graphBleed = () => JSON.parse(screen.getByTestId("graph-stub").getAttribute("data-bleed") ?? "null");
 
@@ -214,6 +217,47 @@ describe("DashboardStage", () => {
   it("shows no Graph Mode link with the flag off", () => {
     renderStage();
     expect(screen.queryByTestId("dashboard-graph-mode")).toBeNull();
+  });
+  it("the Graph Mode link carries the open card, the term and the search", () => {
+    flags = { graph_mode: "on" };
+    window.localStorage.setItem(ACTIVE_SEMESTER_STORAGE_KEY, "Fall 2025");
+    const recursion: GraphNode = {
+      id: "a", name: "Recursion", subject: "CS101", color: "#4f6bed", mastery_tier: "learning", mastery_score: 0.4, course_id: "c1",
+    };
+    renderStage([recursion]);
+    // Nothing open and nothing typed: only the term rides along.
+    expect(graphModeLink().getAttribute("href")).toBe("/dashboard/graph?semester=Fall+2025");
+
+    fireEvent.click(screen.getByTestId("graph-node"));
+    expect(graphModeLink().getAttribute("href")).toBe("/dashboard/graph?node=a&semester=Fall+2025");
+
+    fireEvent.change(screen.getByTestId("stage-search-input"), { target: { value: "rec" } });
+    expect(graphModeLink().getAttribute("href")).toBe("/dashboard/graph?node=a&semester=Fall+2025&q=rec");
+  });
+  it("clicking the Graph Mode link remembers the URL we are leaving, not the one Exit will point at", () => {
+    flags = { graph_mode: "on" };
+    const recursion: GraphNode = {
+      id: "a", name: "Recursion", subject: "CS101", color: "#4f6bed", mastery_tier: "learning", mastery_score: 0.4, course_id: "c1",
+    };
+    window.history.replaceState(null, "", "/dashboard");
+    renderStage([recursion]);
+    fireEvent.click(screen.getByTestId("graph-node"));
+    fireEvent.click(graphModeLink());
+    // The open card is component state, not URL: `router.back()` would land on
+    // a bare /dashboard. Storing "/dashboard?node=a" here would make Exit
+    // compare equal and go back to a dashboard with no concept open.
+    expect(readDashboardOrigin()).toBe("/dashboard");
+  });
+
+  it("remembers the query the dashboard really carries, so a deep-linked card can be gone back to", () => {
+    flags = { graph_mode: "on" };
+    const recursion: GraphNode = {
+      id: "a", name: "Recursion", subject: "CS101", color: "#4f6bed", mastery_tier: "learning", mastery_score: 0.4, course_id: "c1",
+    };
+    window.history.replaceState(null, "", "/dashboard?node=a");
+    renderStage([recursion]);
+    fireEvent.click(graphModeLink());
+    expect(readDashboardOrigin()).toBe("/dashboard?node=a");
   });
   it("a node peeks its card on hover (the graph's own tooltip off), and a click opens that same card", () => {
     vi.useFakeTimers();

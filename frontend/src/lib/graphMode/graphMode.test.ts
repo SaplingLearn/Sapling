@@ -7,7 +7,6 @@ import { tierFor } from "@/lib/graph/nodeStyle";
 import { ON_MAP, STAGES, isFading, stageOf } from "./status";
 import { ST_LABEL, TC } from "@/components/study/studyModel";
 import { routeTo, stopMinutes, traceChain, whatIf } from "./paths";
-import { findBridges, normaliseName } from "./bridges";
 import { examSlips, examsFrom } from "./exams";
 
 const NOW = Date.parse("2026-12-03T12:00:00Z");
@@ -117,21 +116,6 @@ describe("paths", () => {
     const w = whatIf(m, new Set(["b"]));
     expect(w.opens.map((c) => c.id)).toEqual(["d"]);
     expect(w.courses[0].to).toBeGreaterThan(w.courses[0].from);
-  });
-});
-
-describe("bridges", () => {
-  it("matches names across courses, strong side first", () => {
-    expect(normaliseName("Hash Sets!")).toBe(normaliseName("hash set"));
-    const m = buildModel([
-      node("r1", "cs1", 0.9, { name: "Recursion" }),
-      node("r2", "cs2", 0.3, { name: "recursion" }),
-      node("r3", "cs2", 0.85, { name: "Stacks" }),
-      node("r4", "cs2", 0.1, { name: "Stack" }),
-    ], [], NOW);
-    const b = findBridges(m);
-    expect(b).toHaveLength(1);
-    expect([b[0].strong.id, b[0].weak.id]).toEqual(["r1", "r2"]);
   });
 });
 
