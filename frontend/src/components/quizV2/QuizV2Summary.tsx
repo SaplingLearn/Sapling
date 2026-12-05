@@ -26,6 +26,14 @@ import type { QuizV2Item, QuizV2MasteryChange, QuizV2Session } from "@/lib/quizV
 import type { HandoffCta } from "@/lib/learningHandoffs";
 
 import { percent, xpLabel } from "./Feedback";
+import { quizStyles as s } from "./kit";
+import {
+  AnswerSquares,
+  MasteryRow,
+  SummaryStats,
+  TimeChart,
+  type AnswerMark,
+} from "./summaryParts";
 import { WAGER_LABEL, answersLine, clock, mainAnswer, tally } from "./summary";
 
 export interface LearnedLine {
@@ -57,13 +65,12 @@ export interface QuizV2SummaryProps {
   onRetry?: () => void;
 }
 
-function Stat({ value, label, testid }: { value: string; label: string; testid: string }) {
-  return (
-    <div className="flex flex-col gap-0.5" data-testid={testid}>
-      <span className="text-2xl text-text">{value}</span>
-      <span className="text-xs text-text-muted">{label}</span>
-    </div>
-  );
+/** One question's mark, as the squares draw it. */
+function markOf(item: QuizV2Item): AnswerMark {
+  const main = mainAnswer(item);
+  if (!main) return "unanswered";
+  const credit = main.credit ?? 0;
+  return credit >= 0.999 ? "correct" : credit > 0 ? "partial" : "wrong";
 }
 
 export function QuizV2Summary({
@@ -81,148 +88,123 @@ export function QuizV2Summary({
 }: QuizV2SummaryProps) {
   const t = tally(items);
   const budgetMs = session.budget_ms ?? 0;
+  const marks = items.map(markOf);
+  const perItem = items.map((item) => mainAnswer(item)?.time_ms ?? 0);
 
   return (
-    <div className="flex flex-col gap-8" data-testid="quiz-v2-summary">
-      <header className="flex flex-col gap-2">
-        <p className="text-md text-text-muted">Session complete</p>
-        <div className="flex items-baseline gap-4">
-          <span className="text-4xl text-text" data-testid="quiz-v2-summary-score">
-            {percent(t.score)}
+    <div className="flex flex-col gap-9" data-testid="quiz-v2-summary">
+      <header className={cn("flex flex-wrap items-end justify-between gap-6", s.up)}>
+        <div className="flex flex-col gap-1.5">
+          <span className="text-2xs font-medium tracking-[0.14em] text-text-muted uppercase">
+            {/* The concepts it asked about — the only name a session has
+                that a student would recognise (§3.2 keeps text off the
+                row itself). */}
+            {mastery.map((m) => m.name).join(" · ") || "This session"}
           </span>
-          {score && (
-            <span className="text-md text-text-muted" data-testid="quiz-v2-summary-correct">
-              {score.correct} of {score.total} right
-            </span>
-          )}
-          <span className="text-md text-text-muted" data-testid="quiz-v2-summary-marks">
-            {/* One decimal, because partial credit is real: "34 of 50" when
-                the truth is 33.5 is a number a student can disprove. */}
-            {Math.round(t.marks.earned * 10) / 10} of {t.marks.available} marks
-          </span>
-          {/* §9.4: absent when the flag is off, not shown as zero. */}
-          {xpEnabled && (
-            <span className="ml-auto text-md text-text-muted" data-testid="quiz-v2-summary-xp">
-              {xpLabel(session.xp_delta ?? 0)}
-            </span>
-          )}
+          {/* It reports; it does not congratulate. A summary that says
+              "Great job!" after 34 of 50 is talking past the student. */}
+          <h1 className="m-0 font-serif text-[40px] leading-tight font-medium tracking-[-0.02em]">
+            Session complete
+          </h1>
         </div>
+        {/* §9.4: absent when the flag is off, not shown as zero. */}
+        {xpEnabled && (
+          <span
+            className="inline-flex items-center gap-2.5 font-serif text-[40px] leading-none font-semibold tracking-[-0.02em] whitespace-nowrap tabular-nums"
+            data-testid="quiz-v2-summary-xp"
+          >
+            <svg width="28" height="28" viewBox="0 0 24 24" aria-hidden="true" className="text-xp-gold">
+              <path d="M12 2l3 7h7l-5.5 4.5L18 21l-6-4-6 4 1.5-7.5L2 9h7z" fill="currentColor" />
+            </svg>
+            {xpLabel(session.xp_delta ?? 0)}
+          </span>
+        )}
       </header>
 
-      <section className="flex flex-col gap-2">
-        <h2 className="text-md text-text">Marks by question</h2>
-        <ol className="flex items-end gap-1" data-testid="quiz-v2-marks-by-question">
-          {items.map((item, i) => {
-            const main = mainAnswer(item);
-            const credit = main?.credit ?? 0;
-            return (
-              <li
-                key={item.id}
-                className="flex flex-1 flex-col items-center gap-1"
-                data-testid={`quiz-v2-mark-${i}`}
-              >
-                <span className="flex h-12 w-full items-end rounded-xs bg-bg-subtle">
-                  <span
-                    className={cn(
-                      "w-full rounded-xs",
-                      !main
-                        ? "bg-border"
-                        : credit >= 0.999
-                          ? "bg-accent"
-                          : credit > 0
-                            ? "bg-warn"
-                            : "bg-err",
-                    )}
-                    // Runtime: the mark this question earned. A skipped one
-                    // keeps a visible sliver so the column is not mistaken
-                    // for a question that was never asked.
-                    style={{ height: `${Math.max(6, credit * 100)}%` }}
+      <section
+        aria-label="Results"
+        className="flex flex-wrap items-center gap-10 border-y border-border py-5"
+      >
+        <div className="shrink-0 border-r border-border pr-10">
+          <AnswerSquares marks={marks} caption={answersLine(t)} />
+        </div>
+        <SummaryStats
+          stats={[
+            {
+              icon: "art-check",
+              value: score ? `${score.correct} of ${score.total}` : percent(t.score),
+              // Two different claims, and a student comparing them should
+              // see both rather than wonder which is wrong.
+              label: `right · ${Math.round(t.marks.earned * 10) / 10} of ${t.marks.available} marks`,
+              testid: "quiz-v2-summary-score",
+            },
+            {
+              icon: "clock",
+              value: clock(t.timeMs),
+              label: budgetMs ? `of ${clock(budgetMs)} suggested` : "spent",
+              tone: "info",
+              testid: "quiz-v2-summary-time",
+            },
+            {
+              icon: "art-bulb",
+              value: String(t.hintsUsed),
+              label: t.confidence
+                ? `hints · mostly ${WAGER_LABEL[t.confidence].toLowerCase()}`
+                : "hints used",
+              tone: "warn",
+              testid: "quiz-v2-summary-hints",
+            },
+          ]}
+        />
+      </section>
+
+      <div className="grid gap-16 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
+        <section className="flex flex-col">
+          {mastery.length > 0 && (
+            <>
+              <span className="mb-1 text-2xs font-medium tracking-[0.14em] text-text-muted uppercase">
+                Mastery
+              </span>
+              <div data-testid="quiz-v2-summary-mastery">
+                {mastery.map((m) => (
+                  <MasteryRow
+                    key={m.concept_id}
+                    name={m.name}
+                    before={m.before}
+                    after={m.after}
+                    leveled={m.after >= 0.9 && m.before < 0.9}
+                    testid={`quiz-v2-summary-mastery-${m.concept_id}`}
                   />
-                </span>
-                <span className="text-2xs text-text-muted">{i + 1}</span>
-              </li>
-            );
-          })}
-        </ol>
-      </section>
+                ))}
+              </div>
+            </>
+          )}
+          {perItem.some((ms) => ms > 0) && (
+            <TimeChart perItem={perItem} total={clock(t.timeMs)} />
+          )}
+        </section>
 
-      <section className="flex flex-wrap gap-8">
-        <Stat
-          value={clock(t.timeMs)}
-          label={budgetMs ? `of ${clock(budgetMs)} used` : "spent"}
-          testid="quiz-v2-summary-time"
-        />
-        <Stat
-          value={t.answered ? percent(t.correct / t.answered) : "—"}
-          label="Answered correctly"
-          testid="quiz-v2-summary-accuracy"
-        />
-        <Stat value={String(t.hintsUsed)} label="Hints used" testid="quiz-v2-summary-hints" />
-        <Stat
-          value={t.confidence ? WAGER_LABEL[t.confidence] : "—"}
-          label="Average confidence"
-          testid="quiz-v2-summary-confidence"
-        />
-      </section>
-
-      <section className="flex flex-col gap-2">
-        <h2 className="text-md text-text">Your answers</h2>
-        <p className="text-md text-text-muted" data-testid="quiz-v2-answers-line">
-          {answersLine(t)}
-        </p>
-      </section>
-
-      {mastery.length > 0 && (
-        <section className="flex flex-col gap-2">
-          <h2 className="text-md text-text">Mastery</h2>
-          <ul className="flex flex-col gap-2" data-testid="quiz-v2-summary-mastery">
-            {mastery.map((m) => {
-              const rose = m.after > m.before;
-              return (
+        {learned.length > 0 && (
+          <section className="flex flex-col gap-4.5">
+            <span className="text-2xs font-medium tracking-[0.14em] text-text-muted uppercase">
+              What you learned
+            </span>
+            <ul className="flex flex-col gap-4.5" data-testid="quiz-v2-learned">
+              {learned.map((line, i) => (
                 <li
-                  key={m.concept_id}
-                  className="flex items-center gap-3"
-                  data-testid={`quiz-v2-summary-mastery-${m.concept_id}`}
+                  key={i}
+                  className={cn("text-lg leading-relaxed text-balance text-text", s.up)}
+                  // Runtime: each line arrives after the one before it,
+                  // so they read as sentences rather than a wall.
+                  style={{ animationDelay: `${600 + i * 200}ms` }}
                 >
-                  <span className="w-40 shrink-0 text-md text-text">{m.name}</span>
-                  <span className="h-1.5 flex-1 overflow-hidden rounded-xs bg-bg-subtle">
-                    <span
-                      className="block h-full rounded-xs bg-accent"
-                      // Runtime: the meter. 100% fills it completely —
-                      // §9.5 calls that out, because a bar that never quite
-                      // reaches the end tells a mastered student they are
-                      // not.
-                      style={{ width: `${Math.round(m.after * 100)}%` }}
-                    />
-                  </span>
-                  <span className="w-20 text-right text-md tabular-nums text-text-muted">
-                    {percent(m.after)}
-                    {m.after !== m.before && (
-                      <span className="ml-1 text-xs text-text-dim">
-                        {rose ? "+" : "−"}
-                        {Math.abs(Math.round((m.after - m.before) * 100))}
-                      </span>
-                    )}
-                  </span>
+                  <strong className="font-semibold">{line.name}.</strong> {line.text}
                 </li>
-              );
-            })}
-          </ul>
-        </section>
-      )}
-
-      {learned.length > 0 && (
-        <section className="flex flex-col gap-2">
-          <h2 className="text-md text-text">What you learned</h2>
-          <ul className="flex flex-col gap-1.5" data-testid="quiz-v2-learned">
-            {learned.map((line, i) => (
-              <li key={i} className="text-md leading-6 text-text">
-                <span className="font-medium">{line.name}.</span> {line.text}
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
+              ))}
+            </ul>
+          </section>
+        )}
+      </div>
 
       {handoffs.length > 0 && (
         <section className="flex flex-col gap-2">

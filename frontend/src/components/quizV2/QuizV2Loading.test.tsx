@@ -132,32 +132,38 @@ const ITEMS = [
 
 it("leads with the score and the marks", () => {
   render(<QuizV2Summary session={SESSION} items={ITEMS} />);
-  expect(screen.getByTestId("quiz-v2-summary-score")).toHaveTextContent("50%");
-  expect(screen.getByTestId("quiz-v2-summary-marks")).toHaveTextContent("1.5 of 3 marks");
+  const score = screen.getByTestId("quiz-v2-summary-score");
+  expect(score).toHaveTextContent("50%");
+  expect(score).toHaveTextContent("1.5 of 3 marks");
 });
 
 it("shows partial marks honestly rather than rounding them away", () => {
   // "2 of 3" when the truth is 1.5 is a number a student can disprove by
   // adding up their own feedback cards.
   render(<QuizV2Summary session={SESSION} items={ITEMS} />);
-  expect(screen.getByTestId("quiz-v2-summary-marks")).not.toHaveTextContent("2 of 3");
+  expect(screen.getByTestId("quiz-v2-summary-score")).not.toHaveTextContent("2 of 3");
 });
 
-it("draws a bar per question", () => {
+it("draws a square per question, and says what each one means", () => {
+  // Reading twelve squares is faster than reading twelve rows, and the
+  // shape of the run is the thing a student wants — but a colour alone
+  // says nothing to a screen reader, so each one is labelled.
   render(<QuizV2Summary session={SESSION} items={ITEMS} />);
-  expect(screen.getByTestId("quiz-v2-marks-by-question").children).toHaveLength(3);
+  expect(screen.getByTestId("quiz-v2-squares").children).toHaveLength(3);
+  expect(screen.getByTestId("quiz-v2-square-1")).toHaveAccessibleName(/Question 1: \w/);
 });
 
 it("reports the time against the budget", () => {
   render(<QuizV2Summary session={SESSION} items={ITEMS} />);
   expect(screen.getByTestId("quiz-v2-summary-time")).toHaveTextContent("1:30");
-  expect(screen.getByTestId("quiz-v2-summary-time")).toHaveTextContent("of 45:00 used");
+  expect(screen.getByTestId("quiz-v2-summary-time")).toHaveTextContent("of 45:00 suggested");
 });
 
-it("reports hints and confidence", () => {
+it("reports hints and confidence together", () => {
   render(<QuizV2Summary session={SESSION} items={ITEMS} />);
-  expect(screen.getByTestId("quiz-v2-summary-hints")).toHaveTextContent("3");
-  expect(screen.getByTestId("quiz-v2-summary-confidence")).toHaveTextContent("Fairly sure");
+  const hints = screen.getByTestId("quiz-v2-summary-hints");
+  expect(hints).toHaveTextContent("3");
+  expect(hints).toHaveTextContent("fairly sure");
 });
 
 it("hides XP when the flag is off", () => {

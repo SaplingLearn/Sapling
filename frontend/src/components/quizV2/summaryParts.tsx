@@ -1,0 +1,306 @@
+"use client";
+
+/**
+ * The summary's four drawn pieces (`Quiz Simulation.dc.html`'s `isSummary`).
+ *
+ * Split out of `QuizV2Summary` because each is a small drawing with one
+ * rule of its own, and the summary's own job is the order they go in.
+ *
+ * What they have in common is that none of them is decoration. A student
+ * reaching this screen has one question — *did that work?* — and each of
+ * these answers a different half of it: which questions went how, where
+ * each concept moved, and where the time went.
+ */
+
+import React from "react";
+
+import { Icon } from "@/components/Icon";
+import { cn } from "@/lib/cn";
+
+import { quizStyles as s } from "./kit";
+
+export type AnswerMark = "correct" | "partial" | "wrong" | "unanswered";
+
+const SQUARE: Record<AnswerMark, string> = {
+  correct: "bg-state-mastery text-bg",
+  partial: "bg-warn text-bg",
+  wrong: "bg-state-struggle text-bg",
+  // An unanswered question is not a wrong one, and colouring it red would
+  // tell a student they got something wrong that they never attempted.
+  unanswered: "bg-bg-soft text-text-muted",
+};
+
+const SQUARE_WORD: Record<AnswerMark, string> = {
+  correct: "right",
+  partial: "partly right",
+  wrong: "wrong",
+  unanswered: "not answered",
+};
+
+/**
+ * Every question as one square, in the order they were asked.
+ *
+ * Reading twelve squares is faster than reading twelve rows, and the
+ * SHAPE of the run is the thing a student actually wants — three wrong in
+ * a row near the end is a different story from three scattered.
+ *
+ * The retry round sits after a divider rather than mixed in: those are
+ * second attempts at questions already counted, and blending them would
+ * let the quiz mark its own homework.
+ */
+export function AnswerSquares({
+  marks,
+  retryMarks = [],
+  caption,
+}: {
+  marks: AnswerMark[];
+  retryMarks?: AnswerMark[];
+  caption?: string;
+}) {
+  return (
+    <div className="flex flex-col gap-2.5">
+      <span className="text-2xs font-medium tracking-[0.14em] text-text-muted uppercase">
+        Your answers
+      </span>
+      <div className="flex max-w-114 flex-wrap items-center gap-1.5" data-testid="quiz-v2-squares">
+        {marks.map((mark, i) => (
+          <Square key={i} mark={mark} n={i + 1} index={i} />
+        ))}
+        {retryMarks.length > 0 && (
+          <span aria-hidden="true" className="mx-1.5 w-px self-stretch bg-border-strong" />
+        )}
+        {retryMarks.map((mark, i) => (
+          <Square key={`r${i}`} mark={mark} n={i + 1} index={marks.length + i} retry />
+        ))}
+      </div>
+      {caption && (
+        <span className="text-md text-text" data-testid="quiz-v2-squares-caption">
+          {caption}
+        </span>
+      )}
+    </div>
+  );
+}
+
+function Square({
+  mark,
+  n,
+  index,
+  retry = false,
+}: {
+  mark: AnswerMark;
+  n: number;
+  index: number;
+  retry?: boolean;
+}) {
+  return (
+    <span
+      role="img"
+      aria-label={`${retry ? "Retry " : "Question "}${n}: ${SQUARE_WORD[mark]}`}
+      data-testid={`quiz-v2-square-${retry ? "retry-" : ""}${n}`}
+      className={cn("grid size-7.5 place-items-center rounded-md", SQUARE[mark], s.sq)}
+      // Runtime: they land one after another, left to right, so the run
+      // reads as the session replaying rather than appearing at once.
+      style={{ animationDelay: `${Math.min(index * 40, 900)}ms` }}
+    >
+      {mark === "correct" && <Icon name="art-check" size={14} />}
+      {mark === "wrong" && <Icon name="x" size={14} />}
+      {mark === "partial" && (
+        <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true">
+          <circle cx="12" cy="12" r="10" fill="none" stroke="currentColor" strokeWidth="2.5" />
+          <path d="M12 2a10 10 0 0 0 0 20z" fill="currentColor" />
+        </svg>
+      )}
+    </span>
+  );
+}
+
+export interface SummaryStat {
+  icon: string;
+  value: string;
+  label: string;
+  tone?: "accent" | "info" | "warn";
+  testid: string;
+}
+
+const STAT_TONE = {
+  accent: "bg-sap-100 text-accent",
+  info: "bg-info-soft text-info",
+  warn: "bg-warn-soft text-warn",
+};
+
+/** The three headline numbers, each behind its own glyph. */
+export function SummaryStats({ stats }: { stats: SummaryStat[] }) {
+  return (
+    <div className="grid min-w-0 flex-1 grid-cols-[repeat(auto-fit,minmax(170px,1fr))] gap-6">
+      {stats.map((stat, i) => (
+        <div
+          key={stat.testid}
+          className={cn("flex min-w-0 items-center gap-3.5", s.up)}
+          data-testid={stat.testid}
+          // Runtime: they arrive in order, after the squares have landed.
+          style={{ animationDelay: `${300 + i * 90}ms` }}
+        >
+          <span
+            className={cn(
+              "grid size-12 shrink-0 place-items-center rounded-full",
+              STAT_TONE[stat.tone ?? "accent"],
+            )}
+          >
+            <Icon name={stat.icon} size={22} />
+          </span>
+          <span className="flex min-w-0 flex-col">
+            <span className="text-2xl font-semibold tabular-nums">{stat.value}</span>
+            <span className="text-sm text-text-muted">{stat.label}</span>
+          </span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/**
+ * One concept's meter, before and after.
+ *
+ * The bar is drawn in two pieces — where the student WAS in solid accent,
+ * what this session ADDED in a lighter green — so the gain is visible as
+ * its own thing. A single bar sliding from 55% to 60% shows a number
+ * changing; two segments show what the session was worth.
+ *
+ * 100% fills it completely (§9.5): a bar that never quite reaches the end
+ * tells a mastered student they are not.
+ */
+export function MasteryRow({
+  name,
+  before,
+  after,
+  leveled = false,
+  testid,
+}: {
+  name: string;
+  before: number;
+  after: number;
+  leveled?: boolean;
+  testid?: string;
+}) {
+  const base = Math.max(0, Math.min(before, after));
+  const gain = Math.max(0, after - before);
+  const delta = Math.round((after - before) * 100);
+  return (
+    <div
+      className="grid grid-cols-[minmax(0,1fr)_96px] items-center gap-x-6 border-b border-border py-4"
+      data-testid={testid}
+    >
+      <div className="flex min-w-0 flex-col gap-2.5">
+        <div className="flex items-baseline gap-2.5">
+          <span className="truncate text-lg font-semibold">{name}</span>
+          <span className="text-base whitespace-nowrap text-text-muted">
+            was {Math.round(before * 100)}%
+          </span>
+          <span className="flex-1" />
+          {leveled && (
+            <span
+              className={cn(
+                "inline-flex items-center rounded-full border border-accent-border bg-accent-soft px-2.5 py-0.5 text-xs tracking-wide text-sap-800 uppercase",
+                s.sq,
+              )}
+              data-testid="quiz-v2-leveled"
+            >
+              Leveled up
+            </span>
+          )}
+        </div>
+        <div
+          role="img"
+          aria-label={`${name}: ${Math.round(before * 100)}% to ${Math.round(after * 100)}%`}
+          className="relative h-3.5 overflow-hidden rounded-full bg-bg-soft"
+        >
+          {/* Runtime: the two segments are the data. */}
+          <span
+            className="absolute inset-y-0 left-0 bg-accent"
+            style={{ width: `${base * 100}%` }}
+          />
+          <span
+            className="absolute inset-y-0 bg-sap-300 transition-[width] duration-1000"
+            style={{ left: `${base * 100}%`, width: `${gain * 100}%` }}
+          />
+        </div>
+      </div>
+      <div className="flex flex-col items-end gap-0.5">
+        <span className="font-serif text-[32px] leading-none font-semibold tabular-nums">
+          {Math.round(after * 100)}%
+        </span>
+        {delta !== 0 && (
+          <span
+            // Never red: mastery going down is decay or a wrong answer,
+            // both ordinary, and alarm styling teaches avoidance.
+            className={cn("text-md font-bold", delta > 0 ? "text-accent" : "text-text-muted")}
+          >
+            {delta > 0 ? `+${delta}` : delta}
+          </span>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Where the time went, one bar per question.
+ *
+ * Not a judgement — a long bar on a hard question is the student thinking,
+ * which is the point. It is here because the one thing a summary can tell
+ * them that they cannot feel is WHICH question ate the session.
+ */
+export function TimeChart({
+  perItem,
+  total,
+}: {
+  /** Milliseconds per question, in the order asked. */
+  perItem: number[];
+  /** The formatted session total. */
+  total: string;
+}) {
+  const peak = Math.max(1, ...perItem);
+  return (
+    <div className="mt-5 flex flex-col gap-2.5" data-testid="quiz-v2-time-chart">
+      <div className="flex items-baseline gap-2.5">
+        <span className="text-2xs font-medium tracking-[0.14em] text-text-muted uppercase">
+          Time per question
+        </span>
+        <span className="flex-1" />
+        <span className="text-base tabular-nums text-text">
+          <strong className="font-bold">{total}</strong>
+        </span>
+      </div>
+      <div className="flex h-19 items-end gap-1.5 border-b border-border-strong">
+        {perItem.map((ms, i) => (
+          <span
+            key={i}
+            role="img"
+            aria-label={`Question ${i + 1}: ${Math.round(ms / 1000)} seconds`}
+            title={`Question ${i + 1}: ${Math.round(ms / 1000)}s`}
+            className="flex h-full min-w-0 flex-1 items-end"
+          >
+            <span
+              className={cn(
+                "block w-full rounded-t-xs transition-[height] duration-700",
+                // The longest question is the one worth noticing.
+                ms >= peak ? "bg-accent" : "bg-sap-300",
+              )}
+              // Runtime: the bar IS the measurement. A floor of 4% so a
+              // fast question is a short bar rather than no bar.
+              style={{ height: `${Math.max(4, (ms / peak) * 100)}%` }}
+            />
+          </span>
+        ))}
+      </div>
+      <div aria-hidden="true" className="-mt-1 flex gap-1.5">
+        {perItem.map((_, i) => (
+          <span key={i} className="min-w-0 flex-1 text-center text-xs text-text-muted">
+            {i + 1}
+          </span>
+        ))}
+      </div>
+    </div>
+  );
+}
