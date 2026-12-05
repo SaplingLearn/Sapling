@@ -181,6 +181,10 @@ studied concept can read **Fading** or **Growing**, the same as Study.
 
 ## Phase 2 (needs backend or more design)
 
+The build plan for all of this, and for the dashboard ↔ Graph Mode hand-off, is
+[`graph-mode-handoff.md`](graph-mode-handoff.md).
+
+
 1. **Stored bridges.** Add a `concept_bridges` table, or have the
    concept-edges agent emit cross-course `related` links with a one-line "why".
    `bridges.ts` already has a `why` field, and `bridgeSentence` prints it when
