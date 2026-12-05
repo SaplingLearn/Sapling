@@ -117,8 +117,27 @@ the component files show that React has no equivalent for (`revealed`, `disabled
 | `Quiz Setup.dc.html` | 6: `s-concept`, `s-added`, `s-basket`, `s-launcher`, `s-types`, `s-noexam` | built — `setup/`; `s-noexam` **open** |
 | `Quiz Session.dc.html` | session start (Practice / Exam Twin), leave dialog, the four-step generating status, session summary (both modes) | built — preview, loading, leave dialog, summary. **Open: Exam Twin's own summary band** |
 | `Quiz Start Compare.dc.html` | the two start treatments, side by side — the decision record for which one shipped | reference only |
-| `Quick Reviews.dc.html` | 2: `16-review-card`, `16-review-done` | **open** |
+| `Quick Reviews.dc.html` | 2: `16-review-card`, `16-review-done` | **open** — and see the owner decision below, which overrides the frames' own rules |
 | `Quiz Retry Round.dc.html` | 5: `rr-intro`, `rr-calc`, `rr-calc-right`, `rr-mc-wrong`, `rr-done` | built — `rr-intro` is its own screen; the rest are the session's own frames, now that §9.3's spares exist and the round is non-empty |
+
+**Quick reviews behave exactly like any other question** (owner decision, 2026-12-05). The
+frames say *"No wager, no XP lost"*; that is overridden. A quick review asks for a wager like
+any question, and XP moves both ways.
+
+This is the simpler build as well as the owner's preference. §9.4 makes XP a VIEW of mastery —
+`round(1000 × Σ shown_mastery)` over the whole graph — not a per-answer ledger. A quick-review
+answer is graded evidence like any other, so it moves mastery, and XP moves with it. "No XP
+lost" would mean suppressing the mastery write (which breaks the rule that graded answers are
+evidence) or special-casing the XP sync to hide a real change; either way the number on screen
+would stop matching the graph.
+
+Two consequences for the screens:
+
+- the session needs no quick-review mode — the wager track, the XP star and the feedback card
+  are the ones already built;
+- `16-review-done`'s "Quick review complete · +40 XP" shows the REAL signed change, neutral
+  grey when negative, the same rule §9.2 sets for the session header. A summary and a header
+  that disagree about one number is worse than a number a student did not want to see.
 
 ### The app around the quiz
 
