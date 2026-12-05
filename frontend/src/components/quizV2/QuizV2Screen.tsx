@@ -18,6 +18,9 @@ import React from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 
 import { useUser } from "@/context/UserContext";
+import { useFlag } from "@/context/FlagsContext";
+import { quizSummaryCtas } from "@/lib/learningHandoffs";
+import { useStudyNavShown } from "../useRetentionNav";
 import {
   abandonQuizV2Session,
   answerQuizV2Item,
@@ -43,6 +46,7 @@ import type {
   QuizV2Item,
   QuizV2ItemSource,
   QuizV2Summary as QuizV2SummaryPayload,
+  QuizV2SummaryHandoff,
   QuizV2Wager,
 } from "@/lib/quizV2/types";
 
@@ -645,10 +649,16 @@ export function QuizV2Screen() {
    * on every render.
    */
   const [score, setScore] = React.useState<QuizV2SummaryPayload["score"] | null>(null);
+  // §19.3.6's "What next". The server decides which exits this result
+  // earned — the concept that fell furthest, whether anything is due —
+  // because every one of those is a learner-model question.
+  const [handoffs, setHandoffs] = React.useState<QuizV2SummaryHandoff[]>([]);
   useOncePerSession(state, "summary", Boolean(userId), (id) => {
     void (async () => {
       try {
-        setScore((await completeQuizV2Session(userId!, id)).score);
+        const finished = await completeQuizV2Session(userId!, id);
+        setScore(finished.score);
+        setHandoffs(finished.handoffs ?? []);
       } catch {
         // The summary is already drawn from answers the student watched
         // being graded. A failed finalise costs a streak, not the screen.
@@ -789,6 +799,19 @@ export function QuizV2Screen() {
     router.push(back?.href ?? "/study");
   };
   const reconfigure = () => router.refresh();
+  // §19.3.6: a link to a page a `hide_*` flag hides would only land on the
+  // dashboard (NavFeatureGate), so an exit to a hidden surface is dropped
+  // rather than offered. The map is the dashboard's graph (#950), which is
+  // always there.
+  const studyVisible = useStudyNavShown();
+  const tutorVisible = useFlag("hide_tutor") !== "on";
+  const quizVisible = useFlag("hide_quiz") !== "on";
+  const summaryCtas = quizSummaryCtas({
+    handoffs,
+    // The map is the dashboard's graph (the Tree page and `hide_tree` are
+    // gone, #950), so it is always reachable.
+    visibility: { study: studyVisible, tutor: tutorVisible, quiz: quizVisible, tree: true },
+  });
   // Browsing is the default only when nothing was asked for. `browsing`
   // starts null so a link's concepts, which arrive one render later, still
   // decide it.
@@ -883,6 +906,7 @@ export function QuizV2Screen() {
           items={state.items}
           mastery={state.mastery}
           score={score}
+          handoffs={summaryCtas}
           onHub={() => router.push("/study")}
         />
       )}

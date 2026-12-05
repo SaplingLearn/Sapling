@@ -140,6 +140,13 @@ async def generate(
     wanted = len(planned.items)
     plan: dict = {
         "concepts": [c.node_id for c in concepts],
+        # Where each concept stood when the quiz was BUILT. The summary's
+        # meters and §19.3.6's exits both need a "before", and reading the
+        # learner state again at the end would read it after the session's
+        # own evidence had already moved it — so every concept would look
+        # unchanged and the summary would offer no next step.
+        "mastery": {c.node_id: round(float(getattr(c, "mastery", 0.0)), 4)
+                    for c in concepts},
         "length": length,
         "preset": preset,
         "types": list(types),

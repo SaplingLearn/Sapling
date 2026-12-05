@@ -1153,12 +1153,83 @@ async def complete(session_id: str, *, user_id: str) -> dict:
     answered = [i for i in rendered["items"] if i.get("responses")]
     correct = sum(
         1 for i in answered if i["responses"][-1].get("outcome") == "correct")
+    concepts = await asyncio.to_thread(
+        _named_concepts, user_id, _session_concept_ids(rendered["items"]))
     return {
         "session": session,
         "score": {"correct": correct, "answered": len(answered),
                   "total": len(rendered["items"])},
         "items": rendered["items"],
+        "concepts": concepts,
+        "handoffs": _summary_handoffs(session, rendered["items"], concepts),
     }
+
+
+def _summary_handoffs(session: dict, items: list[dict],
+                      concepts: list[dict]) -> list[dict]:
+    """§19.3.6: the exits this result earns, as the summary's "What next".
+
+    Both halves of this have existed since Phase 2 — `handoffs.for_summary`
+    decides them, `learningHandoffs.quizSummaryCtas` gives them labels —
+    and nothing called either, so the summary ended at "Back to study hub"
+    whatever had just happened. A student who has only now found out which
+    concept they are weakest on is the one person in the product with a
+    clear next step, and they were the one person not offered it.
+
+    Never raises: the exits are the LAST section of a screen whose job was
+    done by the time it drew. A graph read that throws costs a suggestion,
+    not the student's summary.
+    """
+    try:
+        from services.quiz_v2 import handoffs
+
+        before = ((session.get("plan") or {}).get("mastery") or {})
+        missed, wrong_concept = {}, {}
+        for item in items:
+            node_id = str(item.get("concept_node_id") or "")
+            responses = item.get("responses") or []
+            if not node_id or not responses:
+                continue
+            last = responses[-1]
+            if last.get("outcome") in ("correct", "self"):
+                continue
+            missed.setdefault(node_id, str(item.get("id") or "")) 
+            feedback = last.get("feedback") or {}
+            if feedback.get("misconception"):
+                wrong_concept.setdefault(node_id, str(feedback["misconception"]))
+
+        results = [
+            handoffs.ConceptResult(
+                node_id=str(row.get("node_id") or ""),
+                name=str(row.get("name") or ""),
+                before=float(before.get(str(row.get("node_id")), 0.0)),
+                after=float(row.get("mastery") or 0.0),
+                misconception=wrong_concept.get(str(row.get("node_id"))),
+                missed_item_id=missed.get(str(row.get("node_id"))),
+            )
+            for row in concepts
+            if row.get("node_id")
+        ]
+        # `moved` is §8.2's question — did ANY of this become evidence — and
+        # a meter that did not move is how the summary can tell. Offering a
+        # next step off a number the quiz never measured would be acting on
+        # something we do not have.
+        moved = any(abs(r.delta) > 0 for r in results)
+        return [
+            {
+                "key": exit_.key,
+                "concept_id": exit_.concept_id,
+                "concept_name": exit_.concept_name,
+                "course_id": exit_.course_id,
+                "isomorph_of": exit_.isomorph_of,
+                "confront": exit_.confront,
+            }
+            for exit_ in handoffs.for_summary(
+                results, course_id=session.get("course_id"), moved=moved)
+        ]
+    except Exception:  # noqa: BLE001 - a summary without exits, never a 500
+        logger.warning("quiz_v2: summary handoffs unavailable", exc_info=True)
+        return []
 
 
 async def history(*, user_id: str, course_id, limit: int) -> dict:

@@ -422,8 +422,23 @@ export interface QuizV2RetrySet {
 }
 
 /** `POST /sessions/{id}/complete` (§7). */
+/** §19.3.6: one exit the result earned. Ids and a concept NAME, never
+ *  copy — the label is `learningHandoffs`', so "Continue in Tutor" is
+ *  spelled one way across the app. */
+export interface QuizV2SummaryHandoff {
+  key: string;
+  concept_id?: string | null;
+  concept_name?: string | null;
+  course_id?: string | null;
+  isomorph_of?: string | null;
+  confront?: string | null;
+}
+
 export interface QuizV2Summary {
   session: QuizV2Session;
   score: { correct: number; answered: number; total: number };
   items: QuizV2Item[];
+  /** §19.3.6's "What next". Empty is a real answer: when nothing became
+   *  evidence there is no next step to offer. */
+  handoffs?: QuizV2SummaryHandoff[];
 }
