@@ -24,8 +24,9 @@ import json
 from collections.abc import AsyncIterator
 
 from fastapi import APIRouter, Depends, Query, Request
-from fastapi.responses import StreamingResponse
+from sse_starlette.sse import EventSourceResponse
 
+from services.agent_events import SSE_CACHE_CONTROL
 from services.auth_guard import require_self
 from services.quiz_v2 import items as item_service
 from services.quiz_v2 import sessions as session_service
@@ -87,7 +88,7 @@ async def get_setup(
 
 @router.post("/sessions")
 async def create_session(request: Request,
-                         user_id: str = Depends(self_user)) -> StreamingResponse:
+                         user_id: str = Depends(self_user)) -> EventSourceResponse:
     """Build a quiz, streaming the four steps as they finish (spec §6.1).
 
     SSE rather than a long POST because generation takes about ten seconds
@@ -96,10 +97,20 @@ async def create_session(request: Request,
     which would leave the spinner running forever.
     """
     body = await _body(request)
-    return StreamingResponse(
+    return EventSourceResponse(
+        # `EventSourceResponse`, not a hand-rolled `StreamingResponse`: it
+        # is what every other stream in this app uses (the upload, the
+        # tutor, the study guide), and the difference is not cosmetic.
+        #
+        # `no-transform` is the half that was missing, and the symptom was
+        # ugly: a browser sends `Accept-Encoding: gzip`, an intermediary
+        # compresses the stream, and compression BUFFERS it — so every
+        # status frame arrived at once, after generation had finished. The
+        # loading screen sat at "Getting started, 0%" for the entire wait
+        # and then jumped to the preview. curl saw it stream perfectly,
+        # because curl asks for no compression.
         _sse(wire.generate(user_id=user_id, body=body)),
-        media_type="text/event-stream",
-        headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"},
+        headers={"Cache-Control": SSE_CACHE_CONTROL, "X-Accel-Buffering": "no"},
     )
 
 
