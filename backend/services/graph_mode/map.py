@@ -19,7 +19,9 @@ from starlette.concurrency import run_in_threadpool
 
 from db.connection import table
 from services.academics import offering_course_id, user_enrollment_ids
+from services.encryption import bind, decrypt_json_column
 from services.graph_service import aget_courses, aget_graph
+from services.quiz.identity import wire_question_hash
 from services.tool_signals import Expect, report_empty_result_async
 from services.topic_checklist_service import REVIEW_AFTER_DAYS, get_checklist
 
@@ -31,9 +33,10 @@ from .status import GROWING_WEEK, KEY_ORDER, STAGE_NAME, stage_of, stage_reason
 
 logger = logging.getLogger(__name__)
 
-#: How far back the activity window looks. One week, as every other
-#: "this week" number on the Study page does.
-WINDOW_DAYS = signals_mod.WINDOW_DAYS
+#: The week the digest reports — the same seven days as `week_delta` and
+#: every other "this week" number on the Study page. The signals read their
+#: own, longer windows (`signals.WINDOW_DAYS`, `RESTING_WINDOW_DAYS`).
+WEEK_DAYS = 7
 
 
 async def _enrollment_rows(user_id: str) -> list[dict]:
@@ -72,51 +75,105 @@ async def _course_by_enrollment(rows: list[dict]) -> dict[str, str]:
 
 
 async def _activity(
-    node_ids: list[str], since: datetime
+    node_ids: list[str], now: datetime
 ) -> dict[str, signals_mod.Activity]:
-    """Each concept's recent history, from the two tables that record it.
+    """Each concept's recent history, per the handoff's signal rules (§4.2).
 
-    ``node_mastery_events`` gives the answer count and net movement;
-    ``quiz_attempts`` gives the run of failed attempts behind Mix-up.
+    Two bounded reads: the student's completed attempts over the 30-day
+    window with their answers, and the mastery events over the 14 days
+    Resting looks at.
+
+    Mix-up needs each answer's QUESTION identity, which lives in the
+    attempt's encrypted ``questions_json``. One unreadable blob costs that
+    attempt's answers and nothing else — the same way the quiz repetition
+    guard treats it.
     """
     if not node_ids:
         return {}
-    cutoff = since.isoformat()
-    events, attempts = await asyncio.gather(
+    since = (now - timedelta(days=signals_mod.WINDOW_DAYS)).isoformat()
+    resting_since = (
+        now - timedelta(days=signals_mod.RESTING_WINDOW_DAYS)
+    ).isoformat()
+    attempts, events = await asyncio.gather(
+        table("quiz_attempts").aselect(
+            "id,concept_node_id,questions_json,completed_at",
+            filters={
+                "concept_node_id": f"in.({','.join(node_ids)})",
+                "completed_at": f"gte.{since}",
+            },
+            order="completed_at.asc",
+        ),
         table("node_mastery_events").aselect(
             "node_id,delta,created_at",
             filters={
                 "node_id": f"in.({','.join(node_ids)})",
-                "created_at": f"gte.{cutoff}",
+                "created_at": f"gte.{resting_since}",
             },
-        ),
-        table("quiz_attempts").aselect(
-            "concept_node_id,score,total,completed_at",
-            filters={
-                "concept_node_id": f"in.({','.join(node_ids)})",
-                "completed_at": f"gte.{cutoff}",
-            },
-            order="completed_at.asc",
         ),
     )
+    attempts = attempts or []
     out: dict[str, signals_mod.Activity] = {}
+
     for ev in events or []:
         act = out.setdefault(ev["node_id"], signals_mod.Activity())
-        act.answers += 1
-        act.net += ev.get("delta") or 0.0
-    # A "failed run" is the CURRENT streak of failed attempts, so a concept the
-    # student has since got right is not still accused of a wall.
-    for at in attempts or []:
-        node_id = at.get("concept_node_id")
-        if not node_id:
-            continue
-        act = out.setdefault(node_id, signals_mod.Activity())
-        act.attempts += 1
-        total = at.get("total") or 0
-        score = at.get("score") or 0
-        failed = total > 0 and (score / total) <= signals_mod.MIX_UP_SCORE
-        act.failed_runs = act.failed_runs + 1 if failed else 0
+        act.events_14d += 1
+        act.net_14d += ev.get("delta") or 0.0
+
+    if attempts:
+        by_attempt = {a["id"]: a for a in attempts}
+        rows = await table("quiz_responses").aselect(
+            "attempt_id,question_index,selected_index,is_correct,answered_at",
+            filters={"attempt_id": f"in.({','.join(by_attempt)})"},
+            order="answered_at.asc",
+        ) or []
+        hashes = {a["id"]: _question_hashes(a) for a in attempts}
+        for row in rows:
+            attempt = by_attempt.get(row.get("attempt_id"))
+            if attempt is None or not attempt.get("concept_node_id"):
+                continue
+            act = out.setdefault(
+                attempt["concept_node_id"], signals_mod.Activity()
+            )
+            index = row.get("question_index")
+            per_attempt = hashes.get(attempt["id"]) or []
+            qhash = (
+                per_attempt[index]
+                if isinstance(index, int) and 0 <= index < len(per_attempt)
+                else ""
+            )
+            act.responses.append(
+                signals_mod.Response(
+                    attempt_id=attempt["id"],
+                    question_hash=qhash or "",
+                    selected_index=row.get("selected_index") or 0,
+                    is_correct=bool(row.get("is_correct")),
+                )
+            )
     return out
+
+
+def _question_hashes(attempt: dict) -> list[str]:
+    """Each question's stable identity, by position in the attempt.
+
+    ``quiz_responses`` keys on ``question_index``, so the hashes are returned
+    positionally. An attempt that does not decrypt yields none, and its
+    answers simply carry no identity — Mix-up skips them rather than the whole
+    concept losing its history.
+    """
+    try:
+        questions = decrypt_json_column(
+            attempt.get("questions_json"),
+            bind=bind("quiz_attempts", "questions_json", attempt),
+        )
+    except Exception:  # noqa: BLE001 - one bad blob must not cost the rest
+        logger.warning(
+            "graph_mode: attempt %s did not decrypt; no question identity",
+            attempt.get("id"),
+        )
+        return []
+    if not isinstance(questions, list):
+        return []
+    return [wire_question_hash(q) or "" for q in questions]
 
 
 async def _exam_coverage(
@@ -203,8 +260,7 @@ async def get_map(user_id: str, semester: str | None = None) -> dict:
     coverage = await _exam_coverage(user_id, course_ids, semester)
     exams = exams_from(assignments, courses, model, coverage)
 
-    since = datetime.now(timezone.utc) - timedelta(days=WINDOW_DAYS)
-    activity = await _activity(list(model.concepts), since)
+    activity = await _activity(list(model.concepts), datetime.now(timezone.utc))
 
     found_bridges = bridges_mod.find_bridges(model)
     # The async twin: the sync one probes Supabase inline and would stall the
@@ -273,10 +329,11 @@ async def get_week(user_id: str, semester: str | None = None) -> dict:
     """
     graph = await aget_graph(user_id, semester)
     model = build_model(graph.get("nodes") or [], graph.get("edges") or [])
-    since = datetime.now(timezone.utc) - timedelta(days=WINDOW_DAYS)
+    now = datetime.now(timezone.utc)
+    since = now - timedelta(days=WEEK_DAYS)
     node_ids = list(model.concepts)
     if not node_ids:
-        return {"concepts": [], "days": [], "window_days": WINDOW_DAYS}
+        return {"concepts": [], "days": [], "window_days": WEEK_DAYS}
 
     rows = await table("node_mastery_events").aselect(
         "node_id,delta,created_at",
@@ -305,7 +362,9 @@ async def get_week(user_id: str, semester: str | None = None) -> dict:
         else:
             bucket["loss"] += delta
 
-    activity = await _activity(node_ids, since)
+    # `_activity` windows itself from `now`; `since` here is the week the
+    # digest reports, which is shorter.
+    activity = await _activity(node_ids, now)
     concepts = []
     for concept_id, entry in sorted(per_concept.items()):
         concept = model.concepts[concept_id]
@@ -322,4 +381,4 @@ async def get_week(user_id: str, semester: str | None = None) -> dict:
         {"day": d["day"], "gain": round(d["gain"], 4), "loss": round(d["loss"], 4)}
         for d in sorted(per_day.values(), key=lambda x: x["day"])
     ]
-    return {"concepts": concepts, "days": days, "window_days": WINDOW_DAYS}
+    return {"concepts": concepts, "days": days, "window_days": WEEK_DAYS}

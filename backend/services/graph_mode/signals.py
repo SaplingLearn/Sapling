@@ -3,21 +3,20 @@ not (handoff §4.2, design board ``docs/design/graph-mode/Signals.dc.html``).
 
 Three signals ride on top of the seven stages:
 
-    mix_up   The same concept failed twice running — a wall, not a gap.
-    stuck    Effort without traction: plenty of answers, mastery not moving,
-             and still weak. The fix is underneath it, not more of the same.
-    resting  Proficient, heavily practised this week, and no longer moving.
-             Nothing is wrong; it can be left alone.
+    mix_up   The same wrong option, on the same question, in two or more
+             attempts — one idea being confused, not a gap in effort.
+    stuck    Plenty of answers across several attempts and never a run of
+             three right. The fix is underneath it, not more of the same.
+    resting  Heavily practised and no longer moving. Nothing is wrong; it can
+             be left alone.
 
-**Where these differ from the design board.** The board specifies Misconception
-off a ``misconceptions`` table (``wrong_key``, ``count``, ``resolved_at``) and
-Wheelspin off ``learner_state`` (``opps``, ``max_streak_unassisted``,
-``unassisted_next``). Neither table exists in this codebase — the only
+The rules are the handoff's, which differ from the design board's: the board
+specifies Misconception off a ``misconceptions`` table and Wheelspin off
+``learner_state``, and neither exists in this codebase (the only
 ``misconceptions`` column is ``course_concept_stats.common_misconceptions``,
-which is class-wide text, not per-student. So both are derived here from what
-IS recorded per student: ``node_mastery_events`` (every mastery change, with
-its delta) and ``quiz_attempts`` (score, total, concept). The intent is the
-board's; the evidence is what the schema actually holds.
+which is class-wide text, not per-student). The handoff's rules read
+``quiz_responses``, ``quiz_attempts`` and ``node_mastery_events``, all of
+which do.
 
 Thresholds are starting points and live here as named constants so they can be
 agreed in one place (handoff §7.4).
@@ -29,40 +28,56 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from .forecast import MASTERY_LEARNING_MIN, MASTERY_MASTERED_MIN
 from .model import Concept
 
-#: The window every signal looks back over, in days. Matches the week the
-#: Study page and ``week_delta`` already use.
-WINDOW_DAYS = 7
+#: The bounded window the responses are read over, in days.
+WINDOW_DAYS = 30
+#: Resting looks at a shorter, fixed window — the handoff's 14 days.
+RESTING_WINDOW_DAYS = 14
 
-#: Mastery movement smaller than this counts as "not moving" (0..1 units).
-FLAT_DELTA = 0.02
+#: Stuck: this many responses on the concept, over at least this many
+#: attempts, with never a run of ``STUCK_RUN`` correct.
+STUCK_RESPONSES = 8
+STUCK_ATTEMPTS = 2
+STUCK_RUN = 3
 
-#: Answers in the window before "lots of effort" is a fair thing to say.
-STUCK_ANSWERS = 10
-#: Resting asks for more than stuck: it is telling a student to STOP, so it
-#: should be slower to fire. The design board's number.
-RESTING_ANSWERS = 20
+#: Resting: this many mastery events in the 14-day window, moving less than
+#: this much in total (0..1 units).
+RESTING_EVENTS = 10
+RESTING_DELTA = 0.05
 
-#: Consecutive failed attempts on one concept before it reads as a wall.
-MIX_UP_FAILURES = 2
-#: An attempt scoring at or below this fraction counts as failed.
-MIX_UP_SCORE = 0.5
+#: Mix-up: the same wrong option on the same question, in this many attempts.
+MIX_UP_ATTEMPTS = 2
+
+
+@dataclass
+class Response:
+    """One answer, as ``quiz_responses`` records it."""
+
+    #: The attempt it belongs to — Mix-up counts ATTEMPTS, not answers, so a
+    #: student clicking the same wrong option twice in one sitting is not a
+    #: pattern.
+    attempt_id: str
+    #: The stable identity of the question (``quiz/identity.question_hash``).
+    #: Empty when the attempt's questions could not be read.
+    question_hash: str
+    selected_index: int
+    is_correct: bool
 
 
 @dataclass
 class Activity:
     """One concept's recent history, summarised by ``map.py``."""
 
-    #: Mastery events in the window — how many answers touched this concept.
-    answers: int = 0
-    #: Summed mastery delta over the window (0..1 units; may be negative).
-    net: float = 0.0
-    #: Completed quiz attempts in the window.
-    attempts: int = 0
-    #: Most recent run of consecutive failed attempts.
-    failed_runs: int = 0
+    #: Responses in the window, oldest first.
+    responses: list[Response] = field(default_factory=list)
+    #: Mastery events in the 14-day window, and their summed delta.
+    events_14d: int = 0
+    net_14d: float = 0.0
+
+    @property
+    def attempts(self) -> int:
+        return len({r.attempt_id for r in self.responses})
 
 
 @dataclass
@@ -73,50 +88,62 @@ class Signal:
     says: str
 
 
-@dataclass
-class SignalSet:
-    signals: list[Signal] = field(default_factory=list)
+def _longest_correct_run(responses: list[Response]) -> int:
+    best = run = 0
+    for r in responses:
+        run = run + 1 if r.is_correct else 0
+        best = max(best, run)
+    return best
 
 
 def _mix_up(concept: Concept, act: Activity) -> Signal | None:
-    if act.failed_runs < MIX_UP_FAILURES:
+    """The same wrong option, on the same question, in 2+ attempts."""
+    seen: dict[tuple[str, int], set[str]] = {}
+    for r in act.responses:
+        if r.is_correct or not r.question_hash:
+            continue
+        seen.setdefault((r.question_hash, r.selected_index), set()).add(r.attempt_id)
+    worst = max((len(a) for a in seen.values()), default=0)
+    if worst < MIX_UP_ATTEMPTS:
         return None
     return Signal(
         key="mix_up",
         name="Mix-up",
         says=(
-            f"You've hit the same wall {act.failed_runs} times on {concept.name}. "
-            "That reads like one idea being mixed up, not a gap in effort."
+            f"You've picked the same wrong answer on {concept.name} in {worst} "
+            "separate attempts. That reads like one idea being mixed up, not a "
+            "gap in effort."
         ),
     )
 
 
 def _stuck(concept: Concept, act: Activity) -> Signal | None:
-    if concept.p >= MASTERY_LEARNING_MIN:
+    """Effort without traction: lots of answers, never three right in a row."""
+    if len(act.responses) < STUCK_RESPONSES or act.attempts < STUCK_ATTEMPTS:
         return None
-    if act.answers < STUCK_ANSWERS or act.net >= FLAT_DELTA:
+    if _longest_correct_run(act.responses) >= STUCK_RUN:
         return None
     return Signal(
         key="stuck",
         name="Stuck",
         says=(
-            f"You've answered {concept.name} {act.answers} times this week and it "
-            "has barely moved. That isn't a lack of effort: the gap is underneath it."
+            f"You've answered {concept.name} {len(act.responses)} times across "
+            f"{act.attempts} attempts and never got {STUCK_RUN} right in a row. "
+            "That isn't a lack of effort: the gap is underneath it."
         ),
     )
 
 
 def _resting(concept: Concept, act: Activity) -> Signal | None:
-    if concept.p < MASTERY_MASTERED_MIN:
-        return None
-    if act.answers < RESTING_ANSWERS or abs(act.net) >= FLAT_DELTA:
+    """Heavily practised and no longer moving: it can be left alone."""
+    if act.events_14d < RESTING_EVENTS or abs(act.net_14d) >= RESTING_DELTA:
         return None
     return Signal(
         key="resting",
         name="Resting",
         says=(
-            f"You've given {concept.name} {act.answers} answers this week and it "
-            "moved almost nothing. It is solid and it will hold."
+            f"{concept.name} has had {act.events_14d} answers in the last "
+            f"{RESTING_WINDOW_DAYS} days and moved almost nothing. It will hold."
         ),
     )
 
@@ -129,7 +156,5 @@ def signals_for(concept: Concept, act: Activity | None) -> list[Signal]:
     """
     if act is None:
         return []
-    found = [
-        rule(concept, act) for rule in (_mix_up, _stuck, _resting)
-    ]
+    found = [rule(concept, act) for rule in (_mix_up, _stuck, _resting)]
     return [s for s in found if s is not None]
