@@ -146,9 +146,28 @@ export function GraphModeMap({ data, width, height, reload = () => {} }: {
   );
 }
 
+/**
+ * The term this map is drawn for. `?semester=` is the dashboard handing its
+ * selected term over, and it is ready at once; without it, fall back to this
+ * device's stored term and wait for that read, as the dashboard does.
+ *
+ * Both render `["", false]` on the first pass, server and client alike, so
+ * nothing here can cause a hydration mismatch.
+ */
+function useHandedOverSemester(): [string, boolean] {
+  const [stored, , storedReady] = useActiveSemester();
+  const [fromUrl, setFromUrl] = React.useState<string | null | undefined>(undefined);
+  React.useEffect(() => {
+    setFromUrl(new URLSearchParams(window.location.search).get("semester"));
+  }, []);
+  if (fromUrl === undefined) return ["", false];
+  if (fromUrl !== null) return [fromUrl, true];
+  return [stored, storedReady];
+}
+
 function GraphModeBody() {
   const { userId } = useUser();
-  const [semester, , semesterReady] = useActiveSemester();
+  const [semester, semesterReady] = useHandedOverSemester();
   const load = useGraphModeData(userId, semester, semesterReady);
   const [ref, size] = useGraphSize({ w: 1200, h: 800 });
   return (

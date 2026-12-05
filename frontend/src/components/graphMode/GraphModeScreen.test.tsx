@@ -53,6 +53,7 @@ vi.mock("@/lib/api", () => ({
 }));
 
 import { GraphModeScreen } from "./GraphModeScreen";
+import { getGraph } from "@/lib/api";
 import { readDashboardOrigin, rememberDashboardOrigin } from "@/lib/graphMode/href";
 
 const clov = () => screen.getByTestId("graph-mode-clov-text");
@@ -215,5 +216,27 @@ describe("GraphModeScreen", () => {
     rememberDashboardOrigin("/dashboard?node=a");
     expect(fireEvent.click(exit)).toBe(true);
     expect(back).toHaveBeenCalledTimes(1);
+  });
+  it("the search box opens pre-filled with the dashboard's query", async () => {
+    window.history.replaceState(null, "", "/dashboard/graph?q=Recur");
+    try {
+      render(<GraphModeScreen />);
+      await screen.findByRole("button", { name: "Loops, 50%" });
+      await waitFor(() => expect(screen.getByTestId("graph-mode-search")).toHaveValue("Recur"));
+      expect(within(screen.getByRole("listbox", { name: "Matching concepts" })).getByText("Recursion")).toBeTruthy();
+    } finally {
+      window.history.replaceState(null, "", "/");
+    }
+  });
+
+  it("reads the map for the term the dashboard handed over, not this device's stored one", async () => {
+    window.history.replaceState(null, "", "/dashboard/graph?semester=Fall+2025");
+    try {
+      render(<GraphModeScreen />);
+      await screen.findByRole("button", { name: "Loops, 50%" });
+      expect(getGraph).toHaveBeenCalledWith("user_1", "Fall 2025");
+    } finally {
+      window.history.replaceState(null, "", "/");
+    }
   });
 });

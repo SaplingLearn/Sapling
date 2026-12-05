@@ -69,9 +69,23 @@ function ExitLink({ gm }: { gm: GraphModeState }) {
   );
 }
 
+/** `?q=` from the dashboard's search box, read once so typing is never
+ *  overwritten by a re-render. */
+function useHandedOverQuery(): string {
+  const [q, setQ] = React.useState("");
+  React.useEffect(() => {
+    setQ(new URLSearchParams(window.location.search).get("q") ?? "");
+  }, []);
+  return q;
+}
+
 function Search({ gm, onFind }: { gm: GraphModeState; onFind: (id: string) => void }) {
   const ref = React.useRef<HTMLInputElement | null>(null);
   const [q, setQ] = React.useState("");
+  const handedOver = useHandedOverQuery();
+  React.useEffect(() => {
+    if (handedOver) setQ(handedOver);
+  }, [handedOver]);
   useSlashKey(ref);
   const hits: Concept[] = React.useMemo(() => {
     const k = q.trim().toLowerCase();
