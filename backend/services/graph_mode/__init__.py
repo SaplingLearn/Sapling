@@ -33,7 +33,7 @@ from .errors import (
 )
 from .exams import Exam, ExamRow, exam_slips, exams_from
 from .forecast import at_risk, project, tier_for
-from .map import get_map
+from .map import get_map, get_week
 from .model import (
     MASTERED,
     Concept,
@@ -86,6 +86,7 @@ __all__ = [
     "exams_from",
     "find_bridges",
     "get_map",
+    "get_week",
     "is_fading",
     "is_on_map",
     "join_names",

@@ -140,8 +140,11 @@ def _link_foundations(concepts: dict[str, Concept], edges: list[dict]) -> None:
     for edge in edges:
         if (edge.get("relationship_type") or "") not in FOUNDATION:
             continue
-        a = concepts.get(edge.get("source"))
-        b = concepts.get(edge.get("target"))
+        source, target = edge.get("source"), edge.get("target")
+        if not isinstance(source, str) or not isinstance(target, str):
+            continue
+        a = concepts.get(source)
+        b = concepts.get(target)
         if a is None or b is None or a is b or a.id in b.pre:
             continue
         b.pre.append(a.id)

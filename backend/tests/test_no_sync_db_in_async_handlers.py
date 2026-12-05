@@ -56,8 +56,8 @@ DOMAIN_PACKAGES = tuple(
     BACKEND / "services" / name
     for name in (
         "admin", "auth", "documents", "flashcards", "gradebook",
-        "gradescope", "profile", "quiz", "social", "study", "study_guides",
-        "tutor",
+        "graph_mode", "gradescope", "profile", "quiz", "social", "study",
+        "study_guides", "tutor",
     )
 )
 

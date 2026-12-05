@@ -70,6 +70,18 @@ async def get_map(user_id: str, request: Request, semester: str | None = None):
     return cached_json(payload, etag)
 
 
+@router.get("/{user_id}/week")
+async def get_week(user_id: str, request: Request, semester: str | None = None):
+    """The seven-day digest behind the week replay: per concept its change,
+    answer count and signal, plus per-day gain and loss.
+
+    Derived from node_mastery_events alone — no new writes, and no table this
+    feature owns.
+    """
+    require_self(user_id, request)
+    return await graph_mode.get_week(user_id, semester)
+
+
 class RouteBody(BaseModel):
     target_id: str = Field(min_length=1)
 
@@ -89,7 +101,9 @@ async def route(
     return {
         "stops": [
             {"id": stop.id, "minutes": mins}
-            for stop, mins in zip(found.stops, found.minutes)
+            # strict: the two are built together in `route_to`, so a length
+            # mismatch is a bug worth raising, not a silent truncation.
+            for stop, mins in zip(found.stops, found.minutes, strict=True)
         ],
         "total_minutes": found.total,
         "from_id": found.from_.id if found.from_ else None,

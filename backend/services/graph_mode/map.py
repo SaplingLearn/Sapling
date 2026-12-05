@@ -19,17 +19,17 @@ from starlette.concurrency import run_in_threadpool
 
 from db.connection import table
 from services.academics import offering_course_id, user_enrollment_ids
-from services.graph_service import aget_graph
-from services.tool_signals import report_empty_result
+from services.graph_service import aget_courses, aget_graph
+from services.tool_signals import Expect, report_empty_result_async
 from services.topic_checklist_service import REVIEW_AFTER_DAYS, get_checklist
-
-logger = logging.getLogger(__name__)
 
 from . import bridges as bridges_mod
 from . import signals as signals_mod
 from .exams import exams_from
 from .model import GraphModel, build_model
 from .status import GROWING_WEEK, KEY_ORDER, STAGE_NAME, stage_of, stage_reason
+
+logger = logging.getLogger(__name__)
 
 #: How far back the activity window looks. One week, as every other
 #: "this week" number on the Study page does.
@@ -195,7 +195,10 @@ async def get_map(user_id: str, semester: str | None = None) -> dict:
     for a in assignments:
         a["course_id"] = course_by_enrollment.get(a.get("enrollment_id") or "")
 
-    courses = graph.get("courses") or []
+    # `aget_graph` answers {nodes, edges, stats} and nothing else — the course
+    # list is its own read. Without it every exam would fail to match a course
+    # and the lens would be silently empty.
+    courses = await aget_courses(user_id)
     course_ids = {c.id for c in model.courses.values()}
     coverage = await _exam_coverage(user_id, course_ids, semester)
     exams = exams_from(assignments, courses, model, coverage)
@@ -204,12 +207,14 @@ async def get_map(user_id: str, semester: str | None = None) -> dict:
     activity = await _activity(list(model.concepts), since)
 
     found_bridges = bridges_mod.find_bridges(model)
-    report_empty_result(
-        found_bridges,
+    # The async twin: the sync one probes Supabase inline and would stall the
+    # event loop for every other request on this worker.
+    await report_empty_result_async(
+        "graph_mode.bridges",
         user_id=user_id,
+        count=len(found_bridges),
+        expect=Expect.HAS_GRAPH,
         feature="graph_mode",
-        what="bridges",
-        plausible=len(model.courses) > 1,
     )
 
     computed = _concept_payload(model, activity, exam_risk=set())
@@ -252,3 +257,69 @@ async def get_map(user_id: str, semester: str | None = None) -> dict:
         },
         "stats": graph.get("stats") or {},
     }
+
+
+async def get_week(user_id: str, semester: str | None = None) -> dict:
+    """The seven-day digest behind Graph Mode's week replay.
+
+    Per concept: how much it moved over the window, how many answers touched
+    it, and the signal it is wearing. Plus per-day gain and loss, so the
+    replay can run the week forward.
+
+    Derived entirely from ``node_mastery_events`` — no new writes, and no
+    table this feature owns. The design board asks for this as
+    ``/api/graph/{uid}/week``; it lives under ``/api/graph-mode`` instead so
+    it is covered by the same flag as everything else it is drawn with.
+    """
+    graph = await aget_graph(user_id, semester)
+    model = build_model(graph.get("nodes") or [], graph.get("edges") or [])
+    since = datetime.now(timezone.utc) - timedelta(days=WINDOW_DAYS)
+    node_ids = list(model.concepts)
+    if not node_ids:
+        return {"concepts": [], "days": [], "window_days": WINDOW_DAYS}
+
+    rows = await table("node_mastery_events").aselect(
+        "node_id,delta,created_at",
+        filters={
+            "node_id": f"in.({','.join(node_ids)})",
+            "created_at": f"gte.{since.isoformat()}",
+        },
+        order="created_at.asc",
+    ) or []
+
+    per_concept: dict[str, dict] = {}
+    per_day: dict[str, dict] = {}
+    for row in rows:
+        delta = row.get("delta") or 0.0
+        entry = per_concept.setdefault(
+            row["node_id"], {"change": 0.0, "answers": 0}
+        )
+        entry["change"] += delta
+        entry["answers"] += 1
+        day = (row.get("created_at") or "")[:10]
+        if not day:
+            continue
+        bucket = per_day.setdefault(day, {"day": day, "gain": 0.0, "loss": 0.0})
+        if delta >= 0:
+            bucket["gain"] += delta
+        else:
+            bucket["loss"] += delta
+
+    activity = await _activity(node_ids, since)
+    concepts = []
+    for concept_id, entry in sorted(per_concept.items()):
+        concept = model.concepts[concept_id]
+        found = signals_mod.signals_for(concept, activity.get(concept_id))
+        concepts.append(
+            {
+                "concept_id": concept_id,
+                "change": round(entry["change"], 4),
+                "answers": entry["answers"],
+                "signal": found[0].key if found else None,
+            }
+        )
+    days = [
+        {"day": d["day"], "gain": round(d["gain"], 4), "loss": round(d["loss"], 4)}
+        for d in sorted(per_day.values(), key=lambda x: x["day"])
+    ]
+    return {"concepts": concepts, "days": days, "window_days": WINDOW_DAYS}
