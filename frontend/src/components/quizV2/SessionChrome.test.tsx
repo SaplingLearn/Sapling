@@ -58,22 +58,31 @@ describe("the stopwatch (§9.5)", () => {
     expect(screen.getByText("1:05")).toBeInTheDocument();
   });
 
-  it("hides the digits without changing the width", () => {
-    // Hiding is a display choice; the quiz is still timed, and the layout
-    // must not jump when the student toggles it.
+  it("offers a way back when hidden, rather than dashes", () => {
+    // Dashes read as a clock that broke. The cluster keeps its width
+    // either way, so the header does not jump when the student toggles it.
     const { rerender } = render(<QuizStopwatch {...props} />);
-    const before = screen.getByLabelText("Hide the timer").className;
+    const before = screen.getByTestId("quiz-v2-stopwatch").className;
     rerender(<QuizStopwatch {...props} hidden />);
-    const after = screen.getByLabelText("Show the timer").className;
-    expect(after).toBe(before);
-    expect(screen.getByText("--:--")).toBeInTheDocument();
+    expect(screen.getByTestId("quiz-v2-stopwatch").className).toBe(before);
+    expect(screen.queryByText("1:05")).toBeNull();
+    expect(screen.getByTestId("quiz-v2-stopwatch-show")).toHaveTextContent("Show stopwatch");
   });
 
   it("offers pause and resume as the opposite of the current state", () => {
     const { rerender } = render(<QuizStopwatch {...props} />);
-    expect(screen.getByRole("button", { name: "Pause the timer" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Pause stopwatch" })).toBeInTheDocument();
     rerender(<QuizStopwatch {...props} paused />);
-    expect(screen.getByRole("button", { name: "Resume the timer" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Resume stopwatch" })).toBeInTheDocument();
+  });
+
+  it("says the pace in a word, at a width that never changes", () => {
+    // The pace is the whole reason the time is on screen; the word is
+    // fixed-width so the buttons beside it do not shuffle as it changes.
+    const { rerender } = render(<QuizStopwatch {...props} pace="ahead" />);
+    expect(screen.getByText("ahead")).toBeInTheDocument();
+    rerender(<QuizStopwatch {...props} pace="on-track" />);
+    expect(screen.getByText("on pace").className).toContain("w-12");
   });
 
   it("calls back when toggled", () => {
@@ -82,8 +91,8 @@ describe("the stopwatch (§9.5)", () => {
     render(
       <QuizStopwatch {...props} onToggleHidden={onToggleHidden} onTogglePaused={onTogglePaused} />,
     );
-    fireEvent.click(screen.getByLabelText("Hide the timer"));
-    fireEvent.click(screen.getByLabelText("Pause the timer"));
+    fireEvent.click(screen.getByLabelText("Hide stopwatch"));
+    fireEvent.click(screen.getByLabelText("Pause stopwatch"));
     expect(onToggleHidden).toHaveBeenCalledOnce();
     expect(onTogglePaused).toHaveBeenCalledOnce();
   });
@@ -92,7 +101,7 @@ describe("the stopwatch (§9.5)", () => {
     // Being over the suggested time is not an error, and alarm styling on a
     // student who is thinking carefully is the wrong message.
     render(<QuizStopwatch {...props} pace="over" />);
-    expect(screen.getByText("1:05").className).not.toContain("err");
+    expect(screen.getByText("over").className).not.toContain("err");
   });
 });
 
@@ -214,7 +223,9 @@ describe("anchors a journey can hold on to (docs/frontend-testids.md)", () => {
     );
     expect(screen.getByTestId("quiz-v2-stopwatch")).toBeInTheDocument();
     expect(screen.getByTestId("quiz-v2-stopwatch-time")).toHaveTextContent("0:09");
-    expect(screen.getByTestId("quiz-v2-stopwatch-pause")).toHaveTextContent("Pause");
+    expect(screen.getByTestId("quiz-v2-stopwatch-pause")).toHaveAccessibleName(
+      "Pause stopwatch",
+    );
   });
 
   it("names each wager, by the value the server stores", () => {
