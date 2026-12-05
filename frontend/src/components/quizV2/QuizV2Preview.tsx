@@ -1,0 +1,256 @@
+"use client";
+
+/**
+ * The session preview (Phase 3 step 13; spec §9.1, §10.3).
+ *
+ * The confirm screen between a built quiz and the first question
+ * (`Quiz Session.dc.html`, 13.1). It exists because "Start quiz" is the
+ * last cheap moment in the flow: once the first question is on screen the
+ * student is being measured, and a quiz that turns out to be the wrong
+ * length or about the wrong concepts has already cost them the attempt.
+ *
+ * **Everything here is counted, not estimated.** The quiz already exists by
+ * the time this renders, so the type mix is the served items' own types and
+ * the time is the session's `budget_ms` — the sum of what was actually
+ * built. Setup's "about 22 min" is a forecast made before planning; this
+ * number is the thing itself, and the two are allowed to differ.
+ *
+ * **The stopwatch is decided HERE, not at Setup.** `POST /start` takes
+ * `stopwatch_on`, which is the seam that lets the hub's "Start quiz" path
+ * skip Setup entirely and still answer the one question a timed quiz has to
+ * ask first (§9.1: the switch is shown on the Up next path).
+ *
+ * The handoff draws an icon beside each type count. Ours do not have icons —
+ * there are twenty-six types and the simulation only ever drew five — so
+ * the count carries the weight instead, which is the part a student reads.
+ */
+
+import React from "react";
+
+import { Switch } from "@/components/ui/Switch";
+import { cn } from "@/lib/cn";
+import { quizStyles as q } from "./kit";
+import type {
+  QuizV2Item,
+  QuizV2Session,
+  QuizV2SessionConcept,
+  QuizV2TypeInfo,
+} from "@/lib/quizV2/types";
+
+export interface TypeCount {
+  key: string;
+  name: string;
+  n: number;
+}
+
+/**
+ * The served items by type, commonest first.
+ *
+ * Ties keep the order the quiz asks them in, so a mix that is 2/2/2 reads
+ * the same way twice rather than shuffling between renders.
+ */
+export function typeMix(
+  items: readonly QuizV2Item[],
+  types: readonly QuizV2TypeInfo[] = [],
+): TypeCount[] {
+  const names = new Map(types.map((t) => [t.key as string, t.name]));
+  const out: TypeCount[] = [];
+  for (const item of items) {
+    const found = out.find((t) => t.key === item.type);
+    if (found) found.n += 1;
+    else out.push({ key: item.type, name: names.get(item.type) ?? item.type, n: 1 });
+  }
+  return out.sort((a, b) => b.n - a.n);
+}
+
+/**
+ * The recommended minutes, from the session's own budget.
+ *
+ * Floored at one: a four-question quiz whose budget is forty seconds is not
+ * a "0 min" quiz, and that is what a plain round would print.
+ */
+export function recommendedMinutes(budgetMs: number): number {
+  return Math.max(1, Math.round(budgetMs / 60000));
+}
+
+/**
+ * What to call this quiz.
+ *
+ * The concepts name it, because that is what the student chose and what the
+ * questions are about. Two are listed; past that the count says the rest,
+ * since a header that wraps to three lines has stopped being a header.
+ */
+export function previewTitle(concepts: readonly QuizV2SessionConcept[]): string {
+  const named = concepts.map((c) => c.name).filter((n) => n.trim());
+  if (named.length === 0) return "Your quiz";
+  if (named.length <= 2) return named.join(" · ");
+  return `${named[0]} · ${named[1]} +${named.length - 2} more`;
+}
+
+function Eyebrow({ children }: { children: React.ReactNode }) {
+  return (
+    <span className="text-2xs font-medium uppercase tracking-[0.14em] text-text-muted">
+      {children}
+    </span>
+  );
+}
+
+export interface QuizV2PreviewProps {
+  session: QuizV2Session;
+  items: QuizV2Item[];
+  concepts?: QuizV2SessionConcept[];
+  /** `GET /config`'s type list, for the names. Absent → the raw keys. */
+  types?: QuizV2TypeInfo[];
+  /** "Standard" / "Quick" / "Deep", from `GET /config`'s lengths. */
+  lengthName?: string;
+  /** The course this belongs to, when the caller knows it. Left out rather
+   *  than guessed: a wrong course code above a quiz title is worse than
+   *  none. */
+  courseLabel?: string;
+  stopwatchOn: boolean;
+  onStopwatchChange: (on: boolean) => void;
+  onStart: () => void;
+  starting?: boolean;
+  backLabel?: string;
+  onBack?: () => void;
+}
+
+export function QuizV2Preview({
+  session,
+  items,
+  concepts = [],
+  types = [],
+  lengthName,
+  courseLabel,
+  stopwatchOn,
+  onStopwatchChange,
+  onStart,
+  starting = false,
+  backLabel,
+  onBack,
+}: QuizV2PreviewProps) {
+  const mix = typeMix(items, types);
+  const minutes = recommendedMinutes(session.budget_ms ?? 0);
+  const title = previewTitle(concepts);
+  const notes = session.plan?.notes ?? [];
+
+  return (
+    <div className="flex flex-col gap-7" data-testid="quiz-v2-session-preview">
+      {onBack && (
+        <header className="flex items-center">
+          <button
+            type="button"
+            onClick={onBack}
+            aria-label={backLabel ? `Back to ${backLabel}` : "Back"}
+            className="rounded-xs px-1.5 text-md text-text-muted hover:bg-bg-subtle"
+            data-testid="quiz-v2-preview-back"
+          >
+            ×
+          </button>
+        </header>
+      )}
+
+      <div className="flex flex-col gap-1.5">
+        {courseLabel && <span className="text-md text-text-muted">{courseLabel}</span>}
+        <h1 className="font-serif text-4xl text-text" data-testid="quiz-v2-preview-title">
+          {title}
+        </h1>
+        <p className="mt-1 text-base font-medium text-text-dim" data-testid="quiz-v2-preview-meta">
+          {lengthName ? `${lengthName} · ` : ""}
+          {items.length} question{items.length === 1 ? "" : "s"}
+          {" · "}
+          {/* The switch below is the only thing that changes this line, so
+              it always says what the student is actually about to get. */}
+          {stopwatchOn ? `about ${minutes} min recommended` : "Untimed"}
+        </p>
+      </div>
+
+      {mix.length > 0 && (
+        <section className="flex flex-col gap-2.5">
+          <Eyebrow>Question types</Eyebrow>
+          <ul className="flex flex-wrap gap-x-7 gap-y-3" data-testid="quiz-v2-preview-types">
+            {mix.map((t) => (
+              <li
+                key={t.key}
+                className="flex min-w-24 flex-col gap-1"
+                data-testid={`quiz-v2-preview-type-${t.key}`}
+              >
+                <span className="font-serif text-2xl leading-none text-text">{t.n}</span>
+                <span className="text-sm text-text-dim">{t.name}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      {notes.length > 0 && (
+        <section
+          className="flex flex-col gap-1 rounded-sm border border-border bg-bg-subtle p-3"
+          data-testid="quiz-v2-preview-notes"
+        >
+          {/* §16.4: a type the student chose that the material could not
+              support was swapped for another one they chose. Saying so here
+              is the difference between a quiz that ignored them and a quiz
+              that could not do what they asked. */}
+          {notes.map((note) => (
+            <span key={note} className="text-md text-text-dim">
+              {note}
+            </span>
+          ))}
+        </section>
+      )}
+
+      {concepts.length > 0 && (
+        <section className="flex flex-col gap-1">
+          <Eyebrow>Focus concepts</Eyebrow>
+          <ul data-testid="quiz-v2-preview-concepts">
+            {concepts.map((c) => (
+              <li
+                key={c.concept_id}
+                className="flex items-center gap-3 border-b border-border py-2.5"
+                data-testid={`quiz-v2-preview-concept-${c.concept_id}`}
+              >
+                <span className="text-base font-medium text-text">{c.name}</span>
+                <span className="ml-auto text-md tabular-nums text-text-muted">
+                  {Math.round(c.mastery * 100)}% mastery
+                </span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      <div className="flex flex-wrap items-center justify-between gap-4 pt-1">
+        <div className="flex items-center gap-3">
+          <Switch
+            checked={stopwatchOn}
+            onChange={onStopwatchChange}
+            label="Stopwatch"
+            testid="quiz-v2-preview-stopwatch"
+          />
+          <span className="flex flex-col">
+            <span className="text-base font-medium text-text">Stopwatch</span>
+            <span className="text-md text-text-dim" data-testid="quiz-v2-preview-stopwatch-note">
+              {stopwatchOn
+                ? `Time your questions. About ${minutes} min recommended, but you can go over.`
+                : "Off. Your time won't be tracked."}
+            </span>
+          </span>
+        </div>
+        <button
+          type="button"
+          onClick={onStart}
+          disabled={starting}
+          className={cn(
+            "h-15 rounded-xl bg-accent px-10 text-lg font-bold text-accent-fg",
+            "[--raise:var(--raise-accent)] disabled:opacity-60",
+            q.raised,
+          )}
+          data-testid="quiz-v2-preview-start"
+        >
+          {starting ? "Starting…" : "Start session"}
+        </button>
+      </div>
+    </div>
+  );
+}

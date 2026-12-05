@@ -14,7 +14,7 @@ from agents.quiz import QuizQuestion
 from services.quiz.config import CONCRETE_DIFFICULTIES
 from services.encryption import bind, decrypt_json_column
 from services.quiz.grading import WRITTEN_TYPES, numeric_value
-from services.quiz.algebra import equivalent_algebra
+from services.quiz_v2 import equivalent_algebra
 from services.fingerprint import fingerprint
 from services.quiz.identity import question_hash
 from services.quiz.interaction import keyless_interaction

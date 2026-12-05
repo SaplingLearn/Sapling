@@ -47,6 +47,32 @@ WEIGHT_LOW_CONFIDENCE = 0.5
 # tracing) the apex's effective slip exceeds the item channel's: a partial
 # observation, at the loop's one partial weight.
 WEIGHT_MULTI_CONCEPT = 0.5
+# † spec §13 A167 (quiz v2 §8.2): one PART of a multi-part item — a case's
+# sub-question, a worked problem's step, a design's role. Each part is its own
+# observation on its own channel, but answering five parts of one case is not
+# five independent measurements of the concept: the parts share a stem, a
+# setup and whatever the student decided first. The weight is 1/part_of so an
+# n-part item is worth about one full observation, floored at
+# WEIGHT_PART_MIN so a six-part case's parts do not vanish into noise.
+WEIGHT_PART_MIN = 0.25
+# † spec §13 A157 (quiz v2 §8.2): a structured answer whose credit is at or
+# above NEAR_CREDIT_MIN but short of full marks — an order with one adjacent
+# swap, a sort with one item in the wrong bucket. "Almost the right order" is
+# not the same kind of not-knowing as "the wrong order": it is counted as a
+# CORRECT observation at half weight rather than as an incorrect one, because
+# treating it as a miss would lower belief for a student who has the idea.
+WEIGHT_NEAR = 0.5
+# † The credit a structured answer needs before `near` applies. The quiz's
+# graders read it from here so the flag and the threshold cannot drift apart.
+NEAR_CREDIT_MIN = 0.8
+# † spec §13 A167: an item with fewer than this many parts has no parts, so
+# `part_of` would multiply by 1 — a flag that says nothing is a flag that
+# will be set by mistake.
+EVIDENCE_MIN_PARTS = 2
+# † spec §13 A158: the longest quiz v2 type key the journal's `surface_type`
+# accepts. A bound, not a meaning: the column is text and the real list lives
+# in services/quiz_v2/catalog.py, which grows with the product.
+SURFACE_TYPE_MAX_CHARS = 40
 S_IDK = 0.02
 
 # Per-channel guess/slip (KT-IDEM). `idk` is NOT a row: it is the idk=True

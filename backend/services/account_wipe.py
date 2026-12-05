@@ -20,6 +20,9 @@ Deleted (directly, or through the FK cascades noted):
 * sessions → messages (feedback.session_id is SET NULL; feedback is kept)
 * study_guides
 * quiz_attempts → quiz_responses
+* quiz_v2_sessions → quiz_v2_items → quiz_v2_item_responses, and
+  quiz_v2_sessions → quiz_v2_item_events
+* quiz_v2_source_sets → quiz_v2_blueprints
 * quiz_context
 * graph_nodes → graph_edges, node_mastery_events, note_concepts
 * xp_events, user_achievements
@@ -101,6 +104,12 @@ _USER_TABLES: tuple[tuple[str, str], ...] = (
     ("study_guides", "id"),
     ("quiz_attempts", "id"),
     ("quiz_context", "id"),
+    # Quiz v2 (docs/design/quiz-v2.md §3). A session cascades its items, their
+    # responses and their events; a source set cascades its blueprints. Both
+    # parents are listed, and both go before graph_nodes, which
+    # quiz_v2_items.concept_node_id references.
+    ("quiz_v2_sessions", "id"),
+    ("quiz_v2_source_sets", "id"),
     # The learning loop's per-student rows, before the graph nodes two of them
     # reference (learner_state and misconceptions also cascade from
     # graph_nodes; misconceptions cascades misconception_attempts). Keys are
@@ -121,6 +130,11 @@ _USER_TABLES: tuple[tuple[str, str], ...] = (
     ("ai_tutor_daily_calls", "day"),
     ("graph_nodes", "id"),
     ("xp_events", "id"),
+    # Quiz v2 §3.6b: the mastery-XP ledger. Wiped with the rest of the study
+    # data — it is DERIVED from the learner state the wipe is about to remove,
+    # so leaving it would state an XP total for a student with no mastery. The
+    # users.mastery_xp cache is reset with the other counters below.
+    ("mastery_xp_events", "id"),
     ("user_achievements", "achievement_id"),
     # #116 staged uploads (the queued pipeline's transient rows). Wiped, never
     # copied: a staged upload is in-flight work, not account data — a finished
@@ -159,6 +173,11 @@ WIPED_BY_CASCADE: dict[str, str] = {
     "note_concepts": "notes",
     "messages": "sessions",
     "quiz_responses": "quiz_attempts",
+    # Quiz v2 (§3.2-§3.5): everything below a session or a source set.
+    "quiz_v2_items": "quiz_v2_sessions",
+    "quiz_v2_item_responses": "quiz_v2_items",
+    "quiz_v2_item_events": "quiz_v2_sessions",
+    "quiz_v2_blueprints": "quiz_v2_source_sets",
     "misconception_attempts": "misconceptions",
     # Append-only (service_role: SELECT + INSERT); "a delete happens only by
     # cascade, when its journal row goes with the student's node or account".
@@ -223,6 +242,10 @@ def wiped_tables() -> frozenset[str]:
 #: the rest of the day.
 _COUNTER_RESET = {
     "total_xp": 0,
+    # Quiz v2 §3.6b: the cache of the latest mastery_xp_events.total_after.
+    # The ledger is wiped above, so a non-zero cache here would state XP for a
+    # student with no mastery and no rows to explain it.
+    "mastery_xp": 0,
     "level": 1,
     "streak_count": 0,
     "longest_streak": 0,

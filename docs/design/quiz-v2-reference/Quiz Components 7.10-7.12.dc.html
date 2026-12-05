@@ -1,0 +1,404 @@
+<!DOCTYPE html>
+<html>
+<head><script src="./_runtime/open-from-disk.js" data-key="92179d18-c34c-42d6-9915-7666690ecbac"></script>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<meta name="design_doc_mode" content="canvas">
+<script src="sapling-graph.js"></script>
+<script src="quiz-kit.js"></script>
+<script src="quiz-data-5.js"></script>
+<style>
+@font-face{font-family:'Aleo';src:url(assets/fonts/Aleo-variable.woff2) format('woff2');font-weight:100 900;font-style:normal;font-display:swap}
+@font-face{font-family:'SUSE';src:url(assets/fonts/SUSE-variable.woff2) format('woff2');font-weight:100 900;font-display:swap}
+@keyframes qs-spin{to{transform:rotate(360deg)}}
+*,*::before,*::after{box-sizing:border-box}
+body{margin:0;background:#e6e1d6}
+button{font-family:inherit;color:inherit;background:none;border:0;cursor:pointer;padding:0}
+a{color:#445D22}a:hover{color:#384E19}
+</style>
+</helmet>
+<div style="display:flex;flex-direction:column;gap:140px;padding:{{ rootPad }};background:{{ rootBg }};color:#1a1814;font-family:'SUSE',system-ui,sans-serif;width:max-content">
+<sc-if value="{{ off }}" hint-placeholder-val="{{ true }}"><div style="max-width:760px;display:flex;flex-direction:column;gap:14px"><span style="font-family:'SUSE',system-ui,sans-serif;font-size:14px;letter-spacing:0.14em;text-transform:uppercase;color:#6f6857">Section 7 · components 7.10 to 7.12</span><h1 style="margin:0;font-family:'Aleo',georgia,serif;font-weight:500;font-size:44px;letter-spacing:-0.015em;line-height:1.1">Frames are switched off</h1><p style="margin:0;font-size:18px;line-height:1.55;color:#3f3b31">This page holds about 30 frames at 1440×900: every state of each component, for both examples. Turn on <strong>show</strong> in the Tweaks panel to render them.</p></div></sc-if>
+<sc-for list="{{ groups }}" as="grp" hint-placeholder-count="4">
+<section style="display:flex;flex-direction:column;gap:48px">
+  <sc-if value="{{ showHead }}" hint-placeholder-val="{{ true }}">
+  <div style="display:flex;flex-direction:column;gap:10px">
+    <span style="font-family:'SUSE',system-ui,sans-serif;font-size:20px;letter-spacing:0.14em;text-transform:uppercase;color:#6f6857">{{ grp.kicker }}</span>
+    <h2 style="margin:0;font-family:'Aleo',georgia,serif;font-weight:500;font-size:64px;letter-spacing:-0.015em;line-height:1.1">{{ grp.title }}</h2>
+  </div>
+  </sc-if>
+  <div style="display:grid;grid-template-columns:{{ grp.cols }};gap:96px 80px">
+  <sc-for list="{{ grp.frames }}" as="f" hint-placeholder-count="4">
+    <div id="{{ f.id }}" style="display:flex;flex-direction:column;gap:18px">
+      <sc-if value="{{ showHead }}" hint-placeholder-val="{{ true }}"><span style="font-family:'SUSE',system-ui,sans-serif;font-size:24px;color:#3f3b31">{{ f.label }}</span></sc-if>
+      <div data-screen-label="{{ f.label }}" style="width:1440px;height:900px;position:relative;overflow:hidden;display:flex;flex-direction:column;background:#faf8f3;font-size:14px;line-height:1.5;-webkit-font-smoothing:antialiased;border-radius:4px;box-shadow:0 20px 48px rgba(25,37,11,0.10),0 4px 8px rgba(25,37,11,0.04)">
+
+        <header style="height:76px;flex-shrink:0;display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:28px;padding:0 40px">
+          <div style="display:flex;align-items:center;gap:14px;min-width:0">
+            <button aria-label="Leave session" style="width:40px;height:40px;display:grid;place-items:center;border-radius:12px;flex-shrink:0" style-hover="background:#ebe6dc"><img src="assets/icons/dim/cross.svg" alt="" width="14" height="14" style="display:block"></button>
+          </div>
+          <div style="display:flex;align-items:center;gap:14px;min-width:0"><div role="progressbar" aria-valuenow="4" aria-valuemax="12" style="flex:1;height:16px;border-radius:999px;background:#e6e1d6;overflow:hidden;box-shadow:inset 0 2px 0 rgba(42,39,31,0.06)"><div style="position:relative;width:{{ f.qPct }};height:100%;border-radius:999px;background:#688443;box-shadow:inset 0 -4px 0 rgba(0,0,0,0.14)"><span style="position:absolute;left:8px;right:8px;top:3px;height:4px;border-radius:999px;background:rgba(255,255,255,0.35)"></span></div></div><span style="font-family:'SUSE',system-ui,sans-serif;font-size:13px;font-weight:600;color:#3f3b31;white-space:nowrap">{{ f.qLabel }}</span></div>
+          <div style="display:flex;align-items:center;justify-content:flex-end;gap:18px">
+            <sc-if value="{{ f.hasTimer }}" hint-placeholder-val="{{ false }}"><span style="display:inline-flex;align-items:center;gap:7px;height:30px;padding:0 12px;border:1px solid {{ f.timerBorder }};border-radius:999px;background:{{ f.timerBg }};font-family:'SUSE',system-ui,sans-serif;font-size:13px;font-weight:600;white-space:nowrap"><img src="assets/icons/dim/clock.svg" alt="" width="13" height="13" style="display:block">{{ f.timer }}</span></sc-if>
+            <span style="display:inline-flex;align-items:center;gap:6px;white-space:nowrap"><svg width="15" height="15" viewBox="0 0 24 24" fill="#c89b5e" aria-hidden="true"><path d="M12 2l3 7h7l-5.5 4.5L18 21l-6-4-6 4 1.5-7.5L2 9h7z"></path></svg><span style="font-family:'SUSE',system-ui,sans-serif;font-size:13px;font-weight:600;letter-spacing:-0.02em">{{ f.xp }}</span></span>
+            <span style="display:inline-flex;align-items:center;gap:6px;font-size:13px;color:#3f3b31;white-space:nowrap"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2s5 4 5 9a5 5 0 0 1-10 0c0-3 2-4 2-7 2 2 3 3 3 5 1-2 0-5 0-7z"></path></svg>6 days</span>
+            <button aria-label="Keyboard shortcuts" style="width:30px;height:30px;display:grid;place-items:center;border:1px solid {{ f.helpBorder }};border-radius:6px;background:#fdfcf9;color:#6f6857;font-size:14px;font-weight:600" style-hover="color:#597536">?</button>
+          </div>
+        </header>
+
+        <div style="flex:1;min-height:0;display:flex">
+          <div style="flex:1;min-width:0;display:flex;flex-direction:column;position:relative">
+            <div style="height:56px;flex-shrink:0;display:flex;align-items:center;justify-content:center">
+              <div style="width:1000px;display:flex;align-items:center;gap:10px">
+                <span style="display:inline-flex;align-items:center;gap:8px;height:36px;padding:0 14px 0 9px;border:1.5px solid rgba(42,39,31,0.12);border-radius:999px;background:#fdfcf9;font-size:15px;font-weight:700;white-space:nowrap"><svg width="20" height="20" viewBox="0 0 30 30" aria-label="Struggling"><path d="{{ f.dot.d }}" fill="{{ f.dot.fill }}" opacity="{{ f.dot.opacity }}"></path></svg>{{ f.concept }}</span>
+                <button style="display:inline-flex;align-items:center;gap:7px;height:36px;padding:0 14px;border:1.5px solid rgba(42,39,31,0.12);border-radius:999px;background:#fdfcf9;font-size:14px;font-weight:600;color:#3f3b31;white-space:nowrap" style-hover="background:#f4f1ea"><img src="assets/icons/dim/file.svg" alt="" width="14" height="14" style="display:block">{{ f.source }}</button>
+                <sc-if value="{{ f.returning }}" hint-placeholder-val="{{ false }}">
+                  <span style="display:inline-flex;align-items:center;padding:3px 9px;border-radius:999px;font-size:11px;font-family:'SUSE',system-ui,sans-serif;letter-spacing:0.02em;text-transform:uppercase;white-space:nowrap;background:#dfe9ef;color:#3e6f8a;border:1px solid transparent">Returning concept</span>
+                </sc-if>
+              </div>
+            </div>
+
+            <div style="flex:1;min-height:0;overflow:hidden;display:flex;justify-content:center">
+              <div style="width:1000px;max-height:100%;display:flex;flex-direction:column;gap:16px;padding:8px 0 24px;transform:{{ f.shift }}">
+                <sc-if value="{{ f.banner }}" hint-placeholder-val="{{ false }}">
+                  <div role="status" style="display:flex;align-items:center;gap:12px;padding:12px 18px;border-radius:10px;background:#dfe9ef;font-size:14px">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#3e6f8a" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 21h18M5 21V10M19 21V10M9 21v-6h6v6M2 10l10-7 10 7"></path></svg>
+                    <span style="font-weight:600">Let's check the foundation first</span>
+                    <span style="display:inline-flex;align-items:center;gap:7px;height:26px;padding:0 12px 0 8px;border-radius:999px;background:#fdfcf9;font-size:12px;font-weight:600;white-space:nowrap"><svg width="14" height="14" viewBox="0 0 30 30" aria-hidden="true"><path d="{{ f.dot.d }}" fill="{{ f.dot.fill }}" opacity="{{ f.dot.opacity }}"></path></svg>{{ f.concept }}</span>
+                  </div>
+                </sc-if>
+
+                <div style="min-height:0;overflow-x:hidden;overflow-y:auto;scrollbar-width:thin;scrollbar-color:rgba(42,39,31,0.18) transparent;flex:0 1 auto;background:{{ f.cardBg }};border:{{ f.cardBorder }};border-radius:{{ f.cardRadius }};box-shadow:{{ f.cardShadow }};padding:{{ f.cardPad }};display:flex;flex-direction:column;gap:22px">
+                  <sc-if value="{{ f.error }}" hint-placeholder-val="{{ false }}">
+                    <div role="alert" style="display:flex;align-items:center;gap:12px;margin:-12px -12px 0;padding:10px 12px 10px 14px;border-radius:10px;background:#f5d8d3;font-size:14px">
+                      <img src="assets/icons/err/error.svg" alt="" width="16" height="16" style="display:block;flex-shrink:0">
+                      <span style="flex:1;font-weight:600">Couldn't check this answer.</span>
+                      <button style="display:inline-flex;align-items:center;height:32px;padding:0 12px;border-radius:6px;font-size:13px;font-weight:500;border:1px solid rgba(42,39,31,0.18);background:#fdfcf9;box-shadow:0 3px 0 #e3ddd0" style-hover="background:#f4f1ea">Try again</button>
+                    </div>
+                  </sc-if>
+                  <sc-if value="{{ f.isExam }}" hint-placeholder-val="{{ false }}"><div style="display:flex;justify-content:flex-end;margin-bottom:-12px"><span style="font-family:'SUSE',system-ui,sans-serif;font-size:13px;color:#3f3b31;white-space:nowrap">{{ f.examTag }}</span></div></sc-if>
+                  <h2 style="margin:0;font-family:{{ f.promptFont }};font-size:28px;line-height:1.3;font-weight:{{ f.promptWeight }};letter-spacing:-0.01em;text-wrap:pretty;max-width:880px">{{ f.prompt }}</h2>
+
+                  <sc-if value="{{ f.hasHints }}" hint-placeholder-val="{{ false }}">
+                    <div style="display:flex;flex-direction:column;gap:8px;margin-top:-4px">
+                      <sc-for list="{{ f.hintCards }}" as="h" hint-placeholder-count="1">
+                        <div style="display:flex;flex-direction:column;gap:4px;padding:10px 16px 12px 15px;border-radius:10px;background:#f4f1ea;border-left:3px solid #3e6f8a">
+                          <div style="display:flex;align-items:baseline;justify-content:space-between;gap:12px">
+                            <span style="font-family:'SUSE',system-ui,sans-serif;font-size:10px;letter-spacing:0.14em;text-transform:uppercase;white-space:nowrap;color:#3f3b31">Hint {{ h.n }} · {{ h.kind }}</span>
+                            <span style="font-family:'SUSE',system-ui,sans-serif;font-size:11px;white-space:nowrap;color:#6f6857">{{ h.cost }}</span>
+                          </div>
+                          <div style="display:flex;align-items:center;justify-content:space-between;gap:16px">
+                            <span style="font-size:14px;line-height:1.5;text-wrap:pretty">{{ h.text }}</span>
+                            <sc-if value="{{ h.guide }}" hint-placeholder-val="{{ false }}">
+                              <button style="display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 12px;border-radius:6px;font-size:13px;font-weight:500;white-space:nowrap;flex-shrink:0;border:1px solid rgba(42,39,31,0.18);background:#fdfcf9;box-shadow:0 3px 0 #e3ddd0" style-hover="background:#faf8f3"><img src="assets/icons/info/file.svg" alt="" width="13" height="13" style="display:block">See in your study guide</button>
+                            </sc-if>
+                          </div>
+                        </div>
+                      </sc-for>
+                    </div>
+                  </sc-if>
+                  <sc-if value="{{ f.hintsCollapsed }}" hint-placeholder-val="{{ false }}">
+                    <div style="display:flex;align-items:center;gap:10px;margin-top:-4px;padding:8px 16px 8px 15px;border-radius:10px;background:#f4f1ea;border-left:3px solid #3e6f8a;font-size:13px;color:#3f3b31"><span style="font-family:'SUSE',system-ui,sans-serif;font-size:10px;letter-spacing:0.14em;text-transform:uppercase">3 hints used</span><span style="flex:1"></span><span style="font-family:'SUSE',system-ui,sans-serif;font-size:11px;color:#6f6857">−12 XP</span></div>
+                  </sc-if>
+
+                  <sc-if value="{{ f.stuckAsk }}" hint-placeholder-val="{{ false }}">
+                    <div style="display:flex;flex-direction:column;gap:14px;padding:20px;border-radius:10px;border:1px solid rgba(42,39,31,0.18);background:#faf8f3">
+                      <div style="display:flex;flex-direction:column;gap:2px"><span style="font-family:'Aleo',georgia,serif;font-size:20px;font-weight:600;letter-spacing:-0.01em">What got you stuck?</span><span style="font-size:13px;color:#6f6857;white-space:nowrap">Pick one and you'll see the full worked solution.</span></div>
+                      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+                        <button style="display:flex;align-items:center;height:48px;padding:0 16px;border-radius:10px;border:1px solid rgba(42,39,31,0.18);background:#fdfcf9;box-shadow:0 4px 0 #e3ddd0;font-size:14px;font-weight:500;text-align:left" style-hover="border-color:#597536;background:#f2f6ee">The setup</button>
+                        <button style="display:flex;align-items:center;height:48px;padding:0 16px;border-radius:10px;border:1px solid rgba(42,39,31,0.18);background:#fdfcf9;box-shadow:0 4px 0 #e3ddd0;font-size:14px;font-weight:500;text-align:left" style-hover="border-color:#597536;background:#f2f6ee">Forgot a rule or formula</button>
+                        <button style="display:flex;align-items:center;height:48px;padding:0 16px;border-radius:10px;border:1px solid rgba(42,39,31,0.18);background:#fdfcf9;box-shadow:0 4px 0 #e3ddd0;font-size:14px;font-weight:500;text-align:left" style-hover="border-color:#597536;background:#f2f6ee">Don't get the concept</button>
+                        <button style="display:flex;align-items:center;height:48px;padding:0 16px;border-radius:10px;border:1px solid rgba(42,39,31,0.18);background:#fdfcf9;box-shadow:0 4px 0 #e3ddd0;font-size:14px;font-weight:500;text-align:left" style-hover="border-color:#597536;background:#f2f6ee">Misread the question</button>
+                      </div>
+                    </div>
+                  </sc-if>
+
+                  <sc-if value="{{ f.showSeq }}" hint-placeholder-val="{{ true }}">
+                    <div style="display:flex;flex-direction:column;gap:20px">
+                      <sc-if value="{{ f.showPool }}" hint-placeholder-val="{{ true }}">
+                        <div style="display:flex;flex-direction:column;gap:8px">
+                          <span style="font-family:'SUSE',system-ui,sans-serif;font-size:10px;letter-spacing:0.14em;text-transform:uppercase;color:#6f6857">Stages</span>
+                          <div style="display:flex;align-items:center;gap:10px;min-height:44px">
+                            <sc-for list="{{ f.pool }}" as="p" hint-placeholder-count="4">
+                              <div style="display:flex;align-items:center;gap:10px;width:196px;height:44px;padding:0 14px 0 12px;border-radius:12px;border:1.5px solid rgba(42,39,31,0.18);background:#fdfcf9;box-shadow:0 4px 0 #e3ddd0;font-size:14px;font-weight:500;cursor:grab"><svg width="8" height="14" viewBox="0 0 8 14" fill="#b9b1a0" aria-hidden="true"><circle cx="1.5" cy="2" r="1.5"></circle><circle cx="6.5" cy="2" r="1.5"></circle><circle cx="1.5" cy="7" r="1.5"></circle><circle cx="6.5" cy="7" r="1.5"></circle><circle cx="1.5" cy="12" r="1.5"></circle><circle cx="6.5" cy="12" r="1.5"></circle></svg>{{ p }}</div>
+                            </sc-for>
+                            <sc-if value="{{ f.poolEmpty }}" hint-placeholder-val="{{ false }}"><span style="font-size:13px;color:#6f6857;white-space:nowrap">All four stages are placed.</span></sc-if>
+                          </div>
+                        </div>
+                      </sc-if>
+                      <sc-if value="{{ f.stuckSolution }}" hint-placeholder-val="{{ false }}">
+                        <div style="display:flex;align-items:baseline;gap:10px"><span style="font-family:'SUSE',system-ui,sans-serif;font-size:10px;letter-spacing:0.14em;text-transform:uppercase;color:#6f6857">Worked solution</span><span style="font-size:13px;color:#6f6857">You said: Don't get the concept</span></div>
+                      </sc-if>
+                      <div style="position:relative;display:flex;flex-direction:column;gap:8px">
+                        <sc-for list="{{ f.slots }}" as="s" hint-placeholder-count="4">
+                          <div style="display:flex;align-items:center;gap:12px">
+                            <span style="display:inline-grid;place-items:center;width:28px;height:28px;flex-shrink:0;border:1px solid rgba(42,39,31,0.18);border-bottom-width:2px;border-radius:6px;background:#faf8f3;color:#3f3b31;font-family:'SUSE',system-ui,sans-serif;font-size:13px;font-weight:500">{{ s.n }}</span>
+                            <div style="flex:1;min-width:0;height:44px;border-radius:10px;display:flex;align-items:center;gap:10px;padding:0 12px;border:{{ s.border }};background:{{ s.bg }};box-shadow:{{ s.shadow }}">
+                              <sc-if value="{{ s.filled }}" hint-placeholder-val="{{ false }}">
+                                <svg width="8" height="14" viewBox="0 0 8 14" fill="#b9b1a0" aria-hidden="true"><circle cx="1.5" cy="2" r="1.5"></circle><circle cx="6.5" cy="2" r="1.5"></circle><circle cx="1.5" cy="7" r="1.5"></circle><circle cx="6.5" cy="7" r="1.5"></circle><circle cx="1.5" cy="12" r="1.5"></circle><circle cx="6.5" cy="12" r="1.5"></circle></svg>
+                                <span style="font-size:14px;font-weight:{{ s.fw }};white-space:nowrap">{{ s.name }}</span>
+                              </sc-if>
+                              <sc-if value="{{ s.hint }}" hint-placeholder-val="{{ false }}"><span style="font-size:13px;color:#6f6857;white-space:nowrap">Drag the first stage here</span></sc-if>
+                              <sc-if value="{{ s.hasNote }}" hint-placeholder-val="{{ false }}"><span style="font-size:13px;color:#3f3b31;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ s.note }}</span></sc-if>
+                              <span style="flex:1"></span>
+                              <sc-if value="{{ s.hasGhost }}" hint-placeholder-val="{{ false }}"><span style="display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 12px;border-radius:999px;border:1.5px dashed #3a7d4e;font-size:13px;font-weight:500;white-space:nowrap"><span style="font-family:'SUSE',system-ui,sans-serif;font-size:10px;letter-spacing:0.14em;text-transform:uppercase;color:#3f3b31">Correct</span>{{ s.ghost }}</span></sc-if>
+                              <sc-if value="{{ s.isCheck }}" hint-placeholder-val="{{ false }}"><span role="img" aria-label="Correct" style="display:inline-grid;place-items:center;width:22px;height:22px;flex-shrink:0;border-radius:999px;background:#3a7d4e"><img src="assets/icons/white/check.svg" alt="" width="11" height="11" style="display:block"></span></sc-if>
+                              <sc-if value="{{ s.isCross }}" hint-placeholder-val="{{ false }}"><span role="img" aria-label="Incorrect" style="display:inline-grid;place-items:center;width:22px;height:22px;flex-shrink:0;border-radius:999px;background:#b25855"><img src="assets/icons/white/cross.svg" alt="" width="10" height="10" style="display:block"></span></sc-if>
+                            </div>
+                          </div>
+                        </sc-for>
+                        <sc-if value="{{ f.drag }}" hint-placeholder-val="{{ false }}">
+                          <div style="position:absolute;left:78px;top:96px;display:flex;align-items:center;gap:10px;width:196px;height:44px;padding:0 14px 0 12px;border-radius:12px;border:1.5px solid #597536;background:#fdfcf9;box-shadow:0 20px 48px rgba(25,37,11,0.10),0 4px 8px rgba(25,37,11,0.04);font-size:14px;font-weight:500;transform:rotate(-1.5deg);cursor:grabbing"><svg width="8" height="14" viewBox="0 0 8 14" fill="#b9b1a0" aria-hidden="true"><circle cx="1.5" cy="2" r="1.5"></circle><circle cx="6.5" cy="2" r="1.5"></circle><circle cx="1.5" cy="7" r="1.5"></circle><circle cx="6.5" cy="7" r="1.5"></circle><circle cx="1.5" cy="12" r="1.5"></circle><circle cx="6.5" cy="12" r="1.5"></circle></svg>Anaphase</div>
+                        </sc-if>
+                        <sc-if value="{{ f.annotate }}" hint-placeholder-val="{{ false }}">
+                          <div aria-hidden="true" style="position:absolute;left:34px;right:-6px;top:{{ f.annotTop }};height:108px;border:2px solid #b25855;border-radius:16px;pointer-events:none"></div>
+                          <span style="position:absolute;right:10px;top:{{ f.annotLabelTop }};display:inline-flex;align-items:center;gap:6px;height:24px;padding:0 10px;border-radius:999px;background:#fdfcf9;border:1px solid #b25855;font-size:12px;font-weight:600;white-space:nowrap"><svg width="11" height="11" viewBox="0 0 24 24" fill="#b25855" aria-hidden="true"><path d="M12 2l2.5 7L22 11.5l-7.5 2.5L12 22l-2.5-8L2 11.5 9.5 9z"></path></svg>{{ f.annotLabel }}</span>
+                        </sc-if>
+                      </div>
+                      <sc-if value="{{ f.stuckSolution }}" hint-placeholder-val="{{ false }}">
+                        <div style="display:flex;align-items:center;justify-content:space-between;gap:16px;padding-top:4px">
+                          <span style="display:inline-flex;align-items:center;gap:8px;font-size:13px;color:#3f3b31"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#3e6f8a" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"></path></svg>A new version of this question will come back later in your session.</span>
+                          <button style="display:inline-flex;align-items:center;height:46px;padding:0 22px;border-radius:12px;font-size:14px;font-weight:600;white-space:nowrap;background:#445D22;color:#fff;box-shadow:0 4px 0 #2f4016" style-hover="filter:brightness(1.05)" style-active="transform:translateY(3px);box-shadow:0 1px 0 #2f4016">Continue</button>
+                        </div>
+                      </sc-if>
+                    </div>
+                  </sc-if>
+<sc-for list="{{ f.blocks }}" as="b" hint-placeholder-count="0"><sc-if value="{{ b.isBanner }}" hint-placeholder-val="{{ false }}"><div style="display:flex;align-items:center;gap:10px;padding:10px 14px;border-radius:10px;background:{{ b.bg }};font-size:14px;white-space:nowrap"><sc-if value="{{ b.hasMark }}" hint-placeholder-val="{{ false }}"><span style="display:{{ b.markD }};place-items:center;width:22px;height:22px;flex-shrink:0;border-radius:999px;background:{{ b.markBg }}"><span aria-hidden="true" style="display:block;width:11px;height:11px;flex-shrink:0;background-image:url('{{ b.markIcon }}');background-size:contain;background-repeat:no-repeat;background-position:center"></span></span></sc-if><span style="font-weight:600">{{ b.title }}</span><span>{{ b.text }}</span><span style="flex:1"></span><span style="font-family:'SUSE',system-ui,sans-serif;font-size:13px;color:#3f3b31">{{ b.right }}</span></div></sc-if>
+<sc-if value="{{ b.isNote }}" hint-placeholder-val="{{ false }}"><span style="font-size:14px;color:#3f3b31;margin-top:-10px;max-width:760px;text-wrap:pretty">{{ b.text }}</span></sc-if>
+<sc-if value="{{ b.isLines }}" hint-placeholder-val="{{ false }}"><div style="display:flex;flex-direction:column;flex-shrink:0;border:{{ b.border }};border-radius:10px;overflow:hidden;background:{{ b.bg }};padding:{{ b.pad }};max-width:{{ b.maxW }};align-self:{{ b.align }}"><sc-for list="{{ b.rows }}" as="r" hint-placeholder-count="0"><div style="display:flex;align-items:center;gap:{{ b.gap }};min-height:{{ b.rowH }};padding:{{ b.rowPad }};background:{{ r.bg }};border-bottom:{{ r.rule }};font-family:{{ b.font }};font-size:{{ b.size }};line-height:1.5;white-space:pre;justify-content:{{ b.justify }}"><span style="display:{{ r.tagD }};width:56px;flex-shrink:0;font-family:'SUSE',system-ui,sans-serif;font-size:12px;color:#6f6857">{{ r.tag }}</span><span style="background:{{ r.hl }};border-radius:4px;padding:{{ r.hlPad }}">{{ r.pre }}</span><span style="display:{{ r.blankD }};align-items:center;justify-content:center;min-width:{{ r.blankW }};height:{{ r.blankH }};padding:0 8px;border:{{ r.blankBorder }};border-radius:6px;background:{{ r.blankBg }};box-shadow:{{ r.blankShadow }};font-weight:600">{{ r.blank }}</span><span>{{ r.post }}</span><span style="display:inline-flex;align-items:center;gap:10px;margin-left:{{ r.trailM }};padding-left:14px"><span style="display:{{ r.ghostD }};align-items:center;gap:6px;min-height:24px;padding:2px 10px;border-radius:999px;border:1.5px dashed #3a7d4e;font-family:'SUSE',system-ui,sans-serif;font-size:12px;font-weight:500;color:#1a1814;white-space:nowrap;flex-shrink:0"><span style="font-family:'SUSE',system-ui,sans-serif;font-size:9px;letter-spacing:0.14em;text-transform:uppercase;color:#3f3b31">Correct</span>{{ r.ghost }}</span><span style="display:{{ r.aiD }};align-items:center;gap:5px;min-height:22px;padding:1px 9px;border-radius:999px;background:#fdfcf9;border:1px solid #b25855;font-family:'SUSE',system-ui,sans-serif;font-size:11px;font-weight:600;color:#1a1814;white-space:nowrap;flex-shrink:0"><span style="color:#b25855">✦</span>{{ r.ai }}</span><sc-if value="{{ r.hasMark }}" hint-placeholder-val="{{ false }}"><span style="display:{{ r.markD }};place-items:center;width:22px;height:22px;flex-shrink:0;border-radius:999px;background:{{ r.markBg }}"><span aria-hidden="true" style="display:block;width:11px;height:11px;flex-shrink:0;background-image:url('{{ r.markIcon }}');background-size:contain;background-repeat:no-repeat;background-position:center"></span></span></sc-if></span></div></sc-for></div></sc-if>
+<sc-if value="{{ b.isToolbar }}" hint-placeholder-val="{{ false }}"><div style="display:flex;align-items:center;gap:8px"><span style="display:inline-flex;background:#ebe6dc;border-radius:999px;padding:3px;gap:2px"><span style="padding:6px 14px;font-size:13px;font-weight:600;border-radius:999px;background:#445D22;color:#fff;box-shadow:0 2px 0 #2f4016">Pen</span><span style="padding:6px 14px;font-size:13px;font-weight:500;color:#3f3b31">Eraser</span></span><span style="display:inline-flex;align-items:center;padding:5px 10px;border-radius:8px;font-size:12px;font-weight:500;border:1.5px solid rgba(42,39,31,0.18);background:#fdfcf9;box-shadow:0 3px 0 #e3ddd0;opacity:{{ b.op }}">Undo</span><span style="display:inline-flex;align-items:center;padding:5px 10px;border-radius:8px;font-size:12px;font-weight:500;border:1.5px solid rgba(42,39,31,0.18);background:#fdfcf9;box-shadow:0 3px 0 #e3ddd0;opacity:{{ b.op }}">Clear</span><span style="flex:1"></span><span style="font-size:13px;color:#6f6857;white-space:nowrap">{{ b.text }}</span></div></sc-if>
+<sc-if value="{{ b.isTray }}" hint-placeholder-val="{{ false }}"><div style="display:flex;flex-direction:column;gap:8px"><span style="font-family:'SUSE',system-ui,sans-serif;font-size:10px;letter-spacing:0.14em;text-transform:uppercase;color:#6f6857">{{ b.label }}</span><div style="display:flex;flex-wrap:wrap;gap:10px;min-height:44px;align-items:center"><sc-for list="{{ b.cards }}" as="it" hint-placeholder-count="0"><div style="display:flex;align-items:center;gap:10px;min-height:44px;padding:8px 12px;border-radius:10px;border:{{ it.border }};background:{{ it.bg }};box-shadow:{{ it.shadow }};font-family:{{ it.font }};font-size:14px;font-weight:500;line-height:1.35;opacity:{{ it.op }};max-width:100%;transform:{{ it.tf }}"><span aria-hidden="true" style="display:{{ it.grip }};flex-shrink:0;width:9px;height:14px;background-image:radial-gradient(#b9b1a0 1.4px,transparent 1.5px);background-size:4.5px 5px"></span><span style="flex:1;min-width:0;display:flex;flex-direction:column;gap:5px;align-items:flex-start"><span>{{ it.text }}</span><span style="display:{{ it.ghostD }};align-items:center;gap:6px;min-height:24px;padding:2px 10px;border-radius:999px;border:1.5px dashed #3a7d4e;font-family:'SUSE',system-ui,sans-serif;font-size:12px;font-weight:500;color:#1a1814;white-space:nowrap;flex-shrink:0"><span style="font-family:'SUSE',system-ui,sans-serif;font-size:9px;letter-spacing:0.14em;text-transform:uppercase;color:#3f3b31">Correct</span>{{ it.ghost }}</span><span style="display:{{ it.aiD }};align-items:center;gap:5px;min-height:22px;padding:1px 9px;border-radius:999px;background:#fdfcf9;border:1px solid #b25855;font-family:'SUSE',system-ui,sans-serif;font-size:11px;font-weight:600;color:#1a1814;white-space:nowrap;flex-shrink:0"><span style="color:#b25855">✦</span>{{ it.ai }}</span></span><sc-if value="{{ it.hasMark }}" hint-placeholder-val="{{ false }}"><span style="display:{{ it.markD }};place-items:center;width:22px;height:22px;flex-shrink:0;border-radius:999px;background:{{ it.markBg }}"><span aria-hidden="true" style="display:block;width:11px;height:11px;flex-shrink:0;background-image:url('{{ it.markIcon }}');background-size:contain;background-repeat:no-repeat;background-position:center"></span></span></sc-if></div></sc-for><span style="display:{{ b.emptyD }};font-size:13px;color:#6f6857;white-space:nowrap">{{ b.empty }}</span></div></div></sc-if>
+<sc-if value="{{ b.isOptions }}" hint-placeholder-val="{{ false }}"><div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px"><sc-for list="{{ b.list }}" as="o" hint-placeholder-count="0"><div style="display:flex;align-items:center;gap:12px;min-height:60px;padding:10px 16px;border-radius:10px;border:{{ o.border }};background:{{ o.bg }};box-shadow:{{ o.shadow }};font-family:{{ o.font }};font-size:15px;font-weight:500;opacity:{{ o.op }}"><span style="width:18px;height:18px;flex-shrink:0;border-radius:50%;border:{{ o.radio }};background:#fdfcf9"></span><span style="flex:1;min-width:0;display:flex;flex-direction:column;gap:5px;align-items:flex-start"><span>{{ o.text }}</span><span style="display:{{ o.aiD }};align-items:center;gap:5px;min-height:22px;padding:1px 9px;border-radius:999px;background:#fdfcf9;border:1px solid #b25855;font-family:'SUSE',system-ui,sans-serif;font-size:11px;font-weight:600;color:#1a1814;white-space:nowrap;flex-shrink:0"><span style="color:#b25855">✦</span>{{ o.ai }}</span></span><sc-if value="{{ o.hasMark }}" hint-placeholder-val="{{ false }}"><span style="display:{{ o.markD }};place-items:center;width:22px;height:22px;flex-shrink:0;border-radius:999px;background:{{ o.markBg }}"><span aria-hidden="true" style="display:block;width:11px;height:11px;flex-shrink:0;background-image:url('{{ o.markIcon }}');background-size:contain;background-repeat:no-repeat;background-position:center"></span></span></sc-if></div></sc-for></div></sc-if>
+<sc-if value="{{ b.isLock }}" hint-placeholder-val="{{ false }}"><div style="display:flex;align-items:center;gap:14px"><span style="display:inline-flex;align-items:center;gap:7px;height:46px;padding:0 18px;border-radius:12px;font-size:14px;font-weight:600;white-space:nowrap;border:{{ b.border }};background:{{ b.bg }};color:{{ b.fg }};opacity:{{ b.op }};box-shadow:{{ b.shadow }}"><span aria-hidden="true" style="display:block;width:14px;height:14px;flex-shrink:0;background-image:url('{{ b.icon }}');background-size:contain;background-repeat:no-repeat;background-position:center"></span>{{ b.label }}</span><span style="font-size:13px;color:#6f6857">{{ b.text }}</span></div></sc-if>
+<sc-if value="{{ b.isBuckets }}" hint-placeholder-val="{{ false }}"><div style="display:grid;grid-template-columns:{{ b.cols }};gap:14px;align-items:start"><sc-for list="{{ b.list }}" as="bk" hint-placeholder-count="0"><div style="min-height:{{ bk.minH }};padding:12px;border:{{ bk.border }};border-radius:10px;background:{{ bk.bg }};display:flex;flex-direction:{{ bk.dir }};flex-wrap:wrap;align-items:{{ bk.align }};gap:8px"><span style="display:{{ bk.nameD }};width:100%;font-size:15px;font-weight:600;white-space:nowrap">{{ bk.name }}</span><sc-for list="{{ bk.items }}" as="it" hint-placeholder-count="0"><div style="display:flex;align-items:center;gap:10px;min-height:44px;padding:8px 12px;border-radius:10px;border:{{ it.border }};background:{{ it.bg }};box-shadow:{{ it.shadow }};font-family:{{ it.font }};font-size:14px;font-weight:500;line-height:1.35;opacity:{{ it.op }};max-width:100%;transform:{{ it.tf }}"><span aria-hidden="true" style="display:{{ it.grip }};flex-shrink:0;width:9px;height:14px;background-image:radial-gradient(#b9b1a0 1.4px,transparent 1.5px);background-size:4.5px 5px"></span><span style="flex:1;min-width:0;display:flex;flex-direction:column;gap:5px;align-items:flex-start"><span>{{ it.text }}</span><span style="display:{{ it.ghostD }};align-items:center;gap:6px;min-height:24px;padding:2px 10px;border-radius:999px;border:1.5px dashed #3a7d4e;font-family:'SUSE',system-ui,sans-serif;font-size:12px;font-weight:500;color:#1a1814;white-space:nowrap;flex-shrink:0"><span style="font-family:'SUSE',system-ui,sans-serif;font-size:9px;letter-spacing:0.14em;text-transform:uppercase;color:#3f3b31">Correct</span>{{ it.ghost }}</span><span style="display:{{ it.aiD }};align-items:center;gap:5px;min-height:22px;padding:1px 9px;border-radius:999px;background:#fdfcf9;border:1px solid #b25855;font-family:'SUSE',system-ui,sans-serif;font-size:11px;font-weight:600;color:#1a1814;white-space:nowrap;flex-shrink:0"><span style="color:#b25855">✦</span>{{ it.ai }}</span></span><sc-if value="{{ it.hasMark }}" hint-placeholder-val="{{ false }}"><span style="display:{{ it.markD }};place-items:center;width:22px;height:22px;flex-shrink:0;border-radius:999px;background:{{ it.markBg }}"><span aria-hidden="true" style="display:block;width:11px;height:11px;flex-shrink:0;background-image:url('{{ it.markIcon }}');background-size:contain;background-repeat:no-repeat;background-position:center"></span></span></sc-if></div></sc-for><span style="display:{{ bk.hintD }};width:100%;font-size:13px;color:#6f6857;white-space:nowrap">{{ bk.hint }}</span></div></sc-for></div></sc-if>
+<sc-if value="{{ b.isStage }}" hint-placeholder-val="{{ false }}"><div style="position:relative;align-self:center;flex-shrink:0;width:{{ b.w }};height:{{ b.h }};border-radius:10px;background:{{ b.bg }};border:{{ b.border }};overflow:hidden"><svg width="{{ b.wn }}" height="{{ b.hn }}" style="display:block;position:absolute;left:0;top:0"><defs><marker id="mk-a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#597536"></path></marker><marker id="mk-g" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#3a7d4e"></path></marker><marker id="mk-r" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#b25855"></path></marker><marker id="mk-i" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#3e6f8a"></path></marker></defs><sc-for list="{{ b.paths }}" as="p" hint-placeholder-count="0"><path d="{{ p.d }}" fill="{{ p.fill }}" stroke="{{ p.stroke }}" stroke-width="{{ p.sw }}" stroke-dasharray="{{ p.dash }}" stroke-linecap="round" stroke-linejoin="round" marker-end="{{ p.marker }}" opacity="{{ p.op }}"></path></sc-for></svg><sc-for list="{{ b.tags }}" as="t" hint-placeholder-count="0"><span style="position:absolute;left:{{ t.x }};top:{{ t.y }};transform:{{ t.tf }};display:inline-flex;align-items:center;justify-content:center;gap:6px;width:{{ t.w }};height:{{ t.h }};padding:{{ t.pad }};border-radius:{{ t.r }};border:{{ t.border }};background:{{ t.bg }};box-shadow:{{ t.shadow }};color:{{ t.color }};font-family:{{ t.font }};font-size:{{ t.size }};font-weight:{{ t.fw }};line-height:1.25;white-space:{{ t.ws }};text-align:center">{{ t.text }}<sc-if value="{{ t.hasMark }}" hint-placeholder-val="{{ false }}"><span style="display:{{ t.markD }};place-items:center;width:16px;height:16px;flex-shrink:0;border-radius:999px;background:{{ t.markBg }}"><span aria-hidden="true" style="display:block;width:8px;height:8px;flex-shrink:0;background-image:url('{{ t.markIcon }}');background-size:contain;background-repeat:no-repeat;background-position:center"></span></span></sc-if></span></sc-for></div></sc-if>
+<sc-if value="{{ b.isTable }}" hint-placeholder-val="{{ false }}"><div style="flex-shrink:0;border:1px solid rgba(42,39,31,0.18);border-radius:10px;overflow:hidden;align-self:{{ b.align }};width:{{ b.w }}"><div style="display:grid;grid-template-columns:{{ b.cols }};background:#f4f1ea;border-bottom:1px solid rgba(42,39,31,0.18)"><sc-for list="{{ b.head }}" as="hd" hint-placeholder-count="0"><span style="padding:9px 16px;font-family:'Aleo',georgia,serif;font-size:17px;font-weight:600;white-space:nowrap">{{ hd }}</span></sc-for></div><sc-for list="{{ b.rows }}" as="r" hint-placeholder-count="0"><div style="display:grid;grid-template-columns:{{ b.cols }};align-items:center;border-bottom:{{ r.rule }}"><span style="padding:8px 16px;font-size:14px;font-weight:600;color:#3f3b31">{{ r.label }}</span><sc-for list="{{ r.cells }}" as="cl" hint-placeholder-count="0"><span style="padding:6px 16px;display:flex;flex-direction:column;gap:5px;align-items:flex-start"><span style="align-self:stretch;display:flex;align-items:center;gap:8px;min-height:38px;padding:0 10px 0 12px;border:{{ cl.border }};border-radius:6px;background:{{ cl.bg }};box-shadow:{{ cl.shadow }};font-size:14px;color:{{ cl.color }};white-space:nowrap"><span style="flex:1">{{ cl.text }}</span><span aria-hidden="true" style="font-size:10px;color:#6f6857">{{ cl.caret }}</span><sc-if value="{{ cl.hasMark }}" hint-placeholder-val="{{ false }}"><span style="display:{{ cl.markD }};place-items:center;width:22px;height:22px;flex-shrink:0;border-radius:999px;background:{{ cl.markBg }}"><span aria-hidden="true" style="display:block;width:11px;height:11px;flex-shrink:0;background-image:url('{{ cl.markIcon }}');background-size:contain;background-repeat:no-repeat;background-position:center"></span></span></sc-if></span><span style="display:{{ cl.ghostD }};align-items:center;gap:6px;min-height:24px;padding:2px 10px;border-radius:999px;border:1.5px dashed #3a7d4e;font-family:'SUSE',system-ui,sans-serif;font-size:12px;font-weight:500;color:#1a1814;white-space:nowrap;flex-shrink:0"><span style="font-family:'SUSE',system-ui,sans-serif;font-size:9px;letter-spacing:0.14em;text-transform:uppercase;color:#3f3b31">Correct</span>{{ cl.ghost }}</span><span style="display:{{ cl.aiD }};align-items:center;gap:5px;min-height:22px;padding:1px 9px;border-radius:999px;background:#fdfcf9;border:1px solid #b25855;font-family:'SUSE',system-ui,sans-serif;font-size:11px;font-weight:600;color:#1a1814;white-space:nowrap;flex-shrink:0"><span style="color:#b25855">✦</span>{{ cl.ai }}</span></span></sc-for></div></sc-for></div></sc-if>
+<sc-if value="{{ b.isSliders }}" hint-placeholder-val="{{ false }}"><div style="display:grid;grid-template-columns:{{ b.cols }};gap:32px"><sc-for list="{{ b.list }}" as="sl" hint-placeholder-count="0"><div style="display:flex;flex-direction:column;gap:10px"><div style="display:flex;justify-content:space-between;font-size:13px;white-space:nowrap"><span style="font-weight:600">{{ sl.label }}</span><span style="font-family:'SUSE',system-ui,sans-serif">{{ sl.value }}</span></div><div style="position:relative;height:6px;border-radius:999px;background:#ebe6dc"><div style="width:{{ sl.pct }};height:100%;border-radius:999px;background:{{ sl.color }}"></div><span style="position:absolute;left:{{ sl.pct }};top:-6px;width:18px;height:18px;margin-left:-9px;border-radius:50%;background:#fff;border:2px solid {{ sl.color }};box-shadow:0 3px 0 #e3ddd0"></span></div><div style="display:flex;justify-content:space-between;font-family:'SUSE',system-ui,sans-serif;font-size:11px;color:#6f6857"><span>{{ sl.min }}</span><span>{{ sl.max }}</span></div></div></sc-for></div></sc-if>
+<sc-if value="{{ b.isChat }}" hint-placeholder-val="{{ false }}"><div style="display:flex;flex-direction:column;gap:12px;padding:16px;border-radius:10px;background:#f4f1ea"><sc-for list="{{ b.list }}" as="m" hint-placeholder-count="0"><div style="display:flex;gap:10px;align-items:flex-start;max-width:640px;align-self:{{ m.align }};flex-direction:{{ m.dir }}"><span style="display:{{ m.avD }};place-items:center;flex-shrink:0;width:36px;height:36px;border-radius:50%;background:#fdfcf9;border:1px solid rgba(42,39,31,0.18)"><span aria-hidden="true" style="display:block;width:17px;height:17px;flex-shrink:0;background-image:url('{{ m.icon }}');background-size:contain;background-repeat:no-repeat;background-position:center"></span></span><div style="display:flex;flex-direction:column;gap:4px;align-items:{{ m.items }}"><span style="display:{{ m.roleD }};font-family:'SUSE',system-ui,sans-serif;font-size:10px;letter-spacing:0.14em;text-transform:uppercase;color:#6f6857">{{ m.role }}</span><div style="padding:10px 14px;border-radius:{{ m.r }};background:{{ m.bg }};border:{{ m.border }};font-size:14px;line-height:1.5;text-wrap:pretty">{{ m.text }}</div><span style="display:{{ m.aiD }};align-items:center;gap:5px;min-height:22px;padding:1px 9px;border-radius:999px;background:#fdfcf9;border:1px solid #b25855;font-family:'SUSE',system-ui,sans-serif;font-size:11px;font-weight:600;color:#1a1814;white-space:nowrap;flex-shrink:0"><span style="color:#b25855">✦</span>{{ m.ai }}</span></div></div></sc-for></div></sc-if>
+<sc-if value="{{ b.isFields }}" hint-placeholder-val="{{ false }}"><div style="display:flex;flex-direction:column;gap:12px"><sc-for list="{{ b.list }}" as="fd" hint-placeholder-count="0"><div style="display:flex;flex-direction:column;gap:6px"><span style="display:{{ fd.labelD }};font-size:14px;font-weight:600">{{ fd.label }}</span><div style="display:flex;align-items:flex-end;gap:8px"><div style="flex:{{ fd.flex }};width:{{ fd.w }};min-width:0;min-height:{{ fd.h }};display:flex;align-items:{{ fd.valign }};gap:10px;padding:{{ fd.pad }};border:{{ fd.border }};border-radius:{{ fd.r }};background:{{ fd.bg }};box-shadow:{{ fd.shadow }};font-family:{{ fd.font }};font-size:{{ fd.size }};line-height:1.55;color:{{ fd.color }}"><span style="display:{{ fd.dotD }};flex-shrink:0;align-self:flex-start;margin-top:8px;width:10px;height:10px;border-radius:50%;background:#b25855"></span><span style="display:{{ fd.spinD }};flex-shrink:0;align-self:flex-start;margin-top:6px;width:14px;height:14px;border-radius:50%;border:2px solid #ebe6dc;border-top-color:#597536;animation:qs-spin 0.9s linear infinite"></span><span style="flex:1;min-width:0;text-wrap:pretty">{{ fd.text }}</span><span style="display:{{ fd.statusD }};align-items:center;gap:8px;align-self:{{ fd.statusAlign }};font-family:'SUSE',system-ui,sans-serif;font-size:13px;font-weight:600;color:#1a1814;white-space:nowrap">{{ fd.status }}<sc-if value="{{ fd.hasMark }}" hint-placeholder-val="{{ false }}"><span style="display:{{ fd.markD }};place-items:center;width:22px;height:22px;flex-shrink:0;border-radius:999px;background:{{ fd.markBg }}"><span aria-hidden="true" style="display:block;width:11px;height:11px;flex-shrink:0;background-image:url('{{ fd.markIcon }}');background-size:contain;background-repeat:no-repeat;background-position:center"></span></span></sc-if></span></div><span style="display:{{ fd.unitD }};align-items:center;justify-content:space-between;gap:8px;width:120px;height:{{ fd.h }};padding:0 12px;border-radius:6px;border:{{ fd.unitBorder }};background:{{ fd.unitBg }};font-size:14px;color:{{ fd.unitColor }};white-space:nowrap">{{ fd.unit }}<span aria-hidden="true" style="font-size:10px;color:#6f6857">▾</span></span><span style="display:{{ fd.btnD }};place-items:center;flex-shrink:0;width:44px;height:44px;border-radius:6px;border:{{ fd.btnBorder }};background:{{ fd.btnBg }}"><span aria-hidden="true" style="display:block;width:16px;height:16px;flex-shrink:0;background-image:url('{{ fd.btnIcon }}');background-size:contain;background-repeat:no-repeat;background-position:center"></span></span><span style="display:{{ fd.sendD }};place-items:center;flex-shrink:0;width:44px;height:44px;border-radius:6px;background:#445D22;opacity:{{ fd.sendOp }}"><img src="assets/icons/white/send.svg" alt="" width="15" height="15" style="display:block"></span></div><span style="display:{{ fd.hintD }};font-size:12px;color:#6f6857">{{ fd.hint }}</span><span style="display:flex;gap:8px;flex-wrap:wrap"><span style="display:{{ fd.ghostD }};align-items:center;gap:6px;min-height:24px;padding:2px 10px;border-radius:999px;border:1.5px dashed #3a7d4e;font-family:'SUSE',system-ui,sans-serif;font-size:12px;font-weight:500;color:#1a1814;white-space:nowrap;flex-shrink:0"><span style="font-family:'SUSE',system-ui,sans-serif;font-size:9px;letter-spacing:0.14em;text-transform:uppercase;color:#3f3b31">Correct</span>{{ fd.ghost }}</span><span style="display:{{ fd.aiD }};align-items:center;gap:5px;min-height:22px;padding:1px 9px;border-radius:999px;background:#fdfcf9;border:1px solid #b25855;font-family:'SUSE',system-ui,sans-serif;font-size:11px;font-weight:600;color:#1a1814;white-space:nowrap;flex-shrink:0"><span style="color:#b25855">✦</span>{{ fd.ai }}</span></span></div></sc-for></div></sc-if>
+<sc-if value="{{ b.isRubric }}" hint-placeholder-val="{{ false }}"><div style="flex-shrink:0;border:1px solid rgba(42,39,31,0.18);border-radius:10px;overflow:hidden"><div style="padding:8px 14px;background:#f4f1ea;font-family:'SUSE',system-ui,sans-serif;font-size:10px;letter-spacing:0.14em;text-transform:uppercase;color:#6f6857">{{ b.title }}</div><sc-for list="{{ b.rows }}" as="r" hint-placeholder-count="0"><div style="display:flex;align-items:center;gap:12px;padding:10px 14px;border-top:1px solid rgba(42,39,31,0.10);font-size:14px"><sc-if value="{{ r.hasMark }}" hint-placeholder-val="{{ false }}"><span style="display:{{ r.markD }};place-items:center;width:22px;height:22px;flex-shrink:0;border-radius:999px;background:{{ r.markBg }}"><span aria-hidden="true" style="display:block;width:11px;height:11px;flex-shrink:0;background-image:url('{{ r.markIcon }}');background-size:contain;background-repeat:no-repeat;background-position:center"></span></span></sc-if><span style="text-wrap:pretty">{{ r.text }}</span></div></sc-for></div></sc-if>
+</sc-for>
+                </div>
+
+                <sc-if value="{{ f.hasFeedback }}" hint-placeholder-val="{{ false }}">
+                  <div role="status" style="flex-shrink:0;display:flex;align-items:flex-start;gap:16px;padding:20px 24px;border-radius:16px;background:{{ f.fb.bg }}">
+                    <span style="flex-shrink:0;display:grid;place-items:center;align-self:flex-start;margin-top:2px">
+                      <sc-if value="{{ f.fb.isCheck }}" hint-placeholder-val="{{ false }}"><span style="display:inline-grid;place-items:center;width:32px;height:32px;border-radius:999px;background:#3a7d4e"><img src="assets/icons/white/check.svg" alt="" width="16" height="16" style="display:block"></span></sc-if>
+                      <sc-if value="{{ f.fb.isHalf }}" hint-placeholder-val="{{ false }}"><svg width="32" height="32" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="none" stroke="#b4562c" stroke-width="2"></circle><path d="M12 2a10 10 0 0 0 0 20z" fill="#b4562c"></path></svg></sc-if>
+                      <sc-if value="{{ f.fb.isCross }}" hint-placeholder-val="{{ false }}"><span style="display:inline-grid;place-items:center;width:32px;height:32px;border-radius:999px;background:#b25855"><img src="assets/icons/white/cross.svg" alt="" width="14" height="14" style="display:block"></span></sc-if>
+                    </span>
+                    <div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:4px">
+                      <div style="display:flex;align-items:baseline;gap:12px">
+                        <span style="font-family:'Aleo',georgia,serif;font-size:24px;font-weight:600;color:{{ f.fb.fg }}">{{ f.fb.label }}</span>
+                        <span style="font-family:'SUSE',system-ui,sans-serif;font-size:14px;font-weight:600;color:{{ f.fb.fg }};letter-spacing:-0.02em">{{ f.fb.xpLine }}</span>
+                        <span style="flex:1"></span>
+                        <sc-if value="{{ f.fb.hasAttempt }}" hint-placeholder-val="{{ false }}"><span style="font-size:13px;font-weight:600;color:{{ f.fb.fg }};white-space:nowrap">{{ f.fb.attempt }}</span></sc-if>
+                      </div>
+                      <span style="font-size:16px;line-height:1.5;color:#3f3b31;text-wrap:pretty">{{ f.fb.text }}</span>
+                      <sc-if value="{{ f.fb.hasMis }}" hint-placeholder-val="{{ false }}"><span style="font-size:14px;font-weight:600;color:{{ f.fb.fg }}">{{ f.fb.mis }}</span></sc-if>
+                    </div>
+                  </div>
+                  <sc-if value="{{ f.explain }}" hint-placeholder-val="{{ false }}">
+                      <div style="display:flex;flex-direction:column;gap:16px;padding:20px 24px;border-radius:16px;border:1px solid rgba(42,39,31,0.10);background:#fdfcf9;margin-top:12px">
+                        <p style="margin:0;max-width:720px;font-size:14px;line-height:1.6;text-wrap:pretty">Mitosis only works if every chromosome is attached to spindle fibers from both poles before anything is pulled apart. Metaphase is where that happens: the chromosomes sit on the cell's equator with a fiber on each side. Once they are all attached, anaphase begins and the sister chromatids separate. If separation came first, the two new cells could end up with the wrong number of chromosomes.</p>
+                        <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:12px;padding:14px;border-radius:10px;background:#fdfcf9;border:1px solid rgba(42,39,31,0.10)">
+                          <div style="display:flex;flex-direction:column;align-items:center;gap:6px"><svg width="120" height="72" viewBox="0 0 120 72" aria-hidden="true"><circle cx="60" cy="36" r="30" fill="#f4f1ea" stroke="#6f6857" stroke-width="2"></circle><g stroke="#597536" stroke-width="4" stroke-linecap="round"><line x1="46" y1="26" x2="54" y2="32"></line><line x1="66" y1="22" x2="72" y2="30"></line><line x1="50" y1="46" x2="58" y2="42"></line><line x1="68" y1="44" x2="76" y2="48"></line></g></svg><span style="font-size:13px;font-weight:600;white-space:nowrap">1. Prophase</span><span style="font-size:12px;color:#6f6857;text-align:center;white-space:nowrap">Chromosomes condense</span></div>
+                          <div style="display:flex;flex-direction:column;align-items:center;gap:6px"><svg width="120" height="72" viewBox="0 0 120 72" aria-hidden="true"><circle cx="60" cy="36" r="30" fill="#e1ecd7" stroke="#6f6857" stroke-width="2"></circle><line x1="60" y1="8" x2="60" y2="64" stroke="#6f6857" stroke-width="1.5" stroke-dasharray="3 4"></line><g stroke="#597536" stroke-width="4" stroke-linecap="round"><line x1="55" y1="20" x2="65" y2="20"></line><line x1="55" y1="31" x2="65" y2="31"></line><line x1="55" y1="42" x2="65" y2="42"></line><line x1="55" y1="53" x2="65" y2="53"></line></g></svg><span style="font-size:13px;font-weight:600;white-space:nowrap">2. Metaphase</span><span style="font-size:12px;color:#6f6857;text-align:center;white-space:nowrap">Line up at the equator</span></div>
+                          <div style="display:flex;flex-direction:column;align-items:center;gap:6px"><svg width="120" height="72" viewBox="0 0 120 72" aria-hidden="true"><ellipse cx="60" cy="36" rx="38" ry="28" fill="#e1ecd7" stroke="#6f6857" stroke-width="2"></ellipse><g stroke="#597536" stroke-width="4" stroke-linecap="round"><line x1="38" y1="22" x2="38" y2="28"></line><line x1="36" y1="34" x2="36" y2="40"></line><line x1="38" y1="46" x2="38" y2="52"></line><line x1="82" y1="22" x2="82" y2="28"></line><line x1="84" y1="34" x2="84" y2="40"></line><line x1="82" y1="46" x2="82" y2="52"></line></g></svg><span style="font-size:13px;font-weight:600;white-space:nowrap">3. Anaphase</span><span style="font-size:12px;color:#6f6857;text-align:center;white-space:nowrap">Pulled to opposite poles</span></div>
+                          <div style="display:flex;flex-direction:column;align-items:center;gap:6px"><svg width="120" height="72" viewBox="0 0 120 72" aria-hidden="true"><circle cx="40" cy="36" r="24" fill="#f4f1ea" stroke="#6f6857" stroke-width="2"></circle><circle cx="80" cy="36" r="24" fill="#f4f1ea" stroke="#6f6857" stroke-width="2"></circle><circle cx="38" cy="36" r="11" fill="none" stroke="#597536" stroke-width="2"></circle><circle cx="82" cy="36" r="11" fill="none" stroke="#597536" stroke-width="2"></circle></svg><span style="font-size:13px;font-weight:600;white-space:nowrap">4. Telophase</span><span style="font-size:12px;color:#6f6857;text-align:center;white-space:nowrap">New nuclei form</span></div>
+                        </div>
+                        <div style="display:flex;flex-direction:column;gap:10px">
+                          <div style="display:flex;gap:8px">
+                            <input type="text" aria-label="Ask about this question" placeholder="Ask about this question" value="Why can't anaphase start early?" style="flex:1;height:40px;min-width:0;padding:8px 12px;border:1px solid rgba(42,39,31,0.10);border-radius:6px;background:#fdfcf9;font-size:13px;font-family:inherit;color:inherit">
+                            <button aria-label="Send" style="flex:none;width:40px;height:40px;display:inline-flex;align-items:center;justify-content:center;border-radius:6px;background:#445D22"><img src="assets/icons/white/send.svg" alt="" width="15" height="15" style="display:block"></button>
+                          </div>
+                          <p style="margin:0;max-width:720px;font-size:14px;line-height:1.6;color:#3f3b31;text-wrap:pretty">The cell waits until every chromosome is attached to fibers from both poles. Starting early would risk pulling both copies of a chromosome to the same side.</p>
+                        </div>
+                      </div>
+                    </sc-if>
+                </sc-if>
+              </div>
+            </div>
+
+            <sc-if value="{{ f.showBar }}" hint-placeholder-val="{{ true }}">
+            <footer style="height:100px;flex-shrink:0;display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:24px;padding:0 40px;border-top:1px solid rgba(42,39,31,0.10);background:#faf8f3;position:relative">
+              <div style="display:flex;align-items:center;gap:18px;opacity:{{ f.leftOpacity }}">
+                <button style="position:relative;display:inline-flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;height:56px;padding:0 20px;border-radius:14px;border:2px solid rgba(42,39,31,0.14);background:#fdfcf9;box-shadow:0 4px 0 #e3ddd0" style-active="transform:translateY(3px);box-shadow:0 1px 0 #e3ddd0" style-hover="border-color:rgba(42,39,31,0.18);background:#f4f1ea">
+                  <span style="display:inline-flex;align-items:center;gap:7px;font-size:13px;font-weight:500;line-height:1;white-space:nowrap"><img src="assets/icons/info/bulb.svg" alt="" width="14" height="14" style="display:block">Hint</span>
+                  <span role="img" aria-label="{{ f.hintsUsedLabel }}" style="display:inline-flex;gap:4px"><sc-for list="{{ f.hintPips }}" as="pip" hint-placeholder-count="3"><span style="width:6px;height:6px;border-radius:50%;background:{{ pip.bg }};border:1px solid {{ pip.border }}"></span></sc-for></span>
+                </button>
+                <button style="display:inline-flex;align-items:center;gap:6px;font-size:13px;white-space:nowrap;color:#6f6857;border-bottom:1px solid transparent" style-hover="color:#1a1814"><img src="assets/icons/muted/file.svg" alt="" width="13" height="13" style="display:block">Study guide</button>
+                <sc-if value="{{ f.hasHintFloat }}" hint-placeholder-val="{{ false }}"><span style="position:absolute;left:44px;top:-14px;display:inline-flex;align-items:center;height:24px;padding:0 10px;border-radius:999px;background:#fdfcf9;border:1px solid #c89b5e;font-family:'SUSE',system-ui,sans-serif;font-size:12px;font-weight:600;white-space:nowrap;box-shadow:0 4px 12px rgba(25,37,11,0.06)">{{ f.hintFloat }}</span></sc-if>
+              </div>
+              <div style="display:flex;flex-direction:column;align-items:center;gap:5px">
+                <div role="radiogroup" aria-label="Confidence wager" style="display:inline-flex;background:#ebe6dc;border-radius:999px;padding:3px;gap:2px">
+                  <sc-for list="{{ f.wager }}" as="w" hint-placeholder-count="3">
+                    <button role="radio" style="transition:background-color 200ms ease,color 200ms ease,box-shadow 200ms ease,border-color 200ms ease,transform 160ms ease;padding:10px 18px;font-size:14px;font-weight:{{ w.fw }};border-radius:999px;background:{{ w.bg }};color:{{ w.fg }};opacity:{{ w.opacity }};white-space:nowrap">{{ w.label }}</button>
+                  </sc-for>
+                </div>
+                <span style="height:16px;font-size:12px;line-height:16px;color:#6f6857;white-space:nowrap;font-variant-numeric:tabular-nums">{{ f.wagerCaption }}</span>
+              </div>
+              <div style="display:flex;align-items:center;justify-content:flex-end;gap:10px">
+                <div style="position:relative">
+                  <button aria-disabled="{{ f.skipDisabled }}" style="display:inline-flex;align-items:center;gap:7px;height:56px;padding:0 24px;border-radius:14px;font-size:15px;font-weight:700;white-space:nowrap;box-shadow:0 4px 0 #e3ddd0;border:2px solid {{ f.skipBorder }};background:{{ f.skipBg }};opacity:{{ f.skipOpacity }}">
+                    <sc-if value="{{ f.skipLockIcon }}" hint-placeholder-val="{{ true }}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"></rect><path d="M8 11V8a4 4 0 0 1 8 0v3"></path></svg></sc-if>
+                    <sc-if value="{{ f.skipOpenIcon }}" hint-placeholder-val="{{ false }}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#445D22" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"></rect><path d="M8 11V7a4 4 0 0 1 7.5-2"></path></svg></sc-if>
+                    Skip
+                  </button>
+                  <sc-if value="{{ f.skipTooltip }}" hint-placeholder-val="{{ false }}"><span role="tooltip" style="position:absolute;right:0;bottom:calc(100% + 8px);padding:6px 10px;border-radius:6px;background:#1a1814;color:#faf8f3;font-size:12px;white-space:nowrap;box-shadow:0 4px 12px rgba(25,37,11,0.06)">Use all 3 hints to unlock skip</span></sc-if>
+                </div>
+                <button aria-disabled="{{ f.checkDisabled }}" style="display:inline-flex;align-items:center;gap:8px;height:56px;padding:0 40px;border-radius:14px;font-size:17px;font-weight:700;white-space:nowrap;background:#445D22;color:#fff;box-shadow:0 4px 0 #2f4016;opacity:{{ f.checkOpacity }}">
+                  <sc-if value="{{ f.checking }}" hint-placeholder-val="{{ false }}"><span aria-hidden="true" style="width:14px;height:14px;border-radius:50%;border:2px solid rgba(255,255,255,0.35);border-top-color:#fff;animation:qs-spin 0.9s linear infinite"></span></sc-if>
+                  {{ f.checkLabel }}
+                </button>
+              </div>
+              <sc-if value="{{ f.hasXpFloat }}" hint-placeholder-val="{{ false }}"><span style="position:absolute;right:150px;top:-640px;display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 12px;border-radius:999px;background:#fdfcf9;border:1px solid #c89b5e;font-family:'SUSE',system-ui,sans-serif;font-size:13px;font-weight:600;white-space:nowrap;box-shadow:0 4px 12px rgba(25,37,11,0.06)"><svg width="12" height="12" viewBox="0 0 24 24" fill="#c89b5e" aria-hidden="true"><path d="M12 2l3 7h7l-5.5 4.5L18 21l-6-4-6 4 1.5-7.5L2 9h7z"></path></svg>{{ f.xpFloat }}</span></sc-if>
+            </footer>
+            </sc-if>
+            <sc-if value="{{ f.hasFeedback }}" hint-placeholder-val="{{ false }}">
+              <footer style="height:100px;flex-shrink:0;display:flex;align-items:center;justify-content:center;padding:0 40px;border-top:1px solid rgba(42,39,31,0.10);background:#faf8f3">
+                <div style="width:1000px;display:flex;align-items:center;gap:12px">
+                  <sc-if value="{{ f.fb.isRetry }}" hint-placeholder-val="{{ false }}"><button style="display:inline-flex;align-items:center;gap:8px;height:56px;padding:0 22px;border-radius:14px;border:2px solid rgba(42,39,31,0.14);background:#fdfcf9;font-size:15px;font-weight:700;white-space:nowrap;box-shadow:0 4px 0 #e3ddd0" style-active="transform:translateY(3px);box-shadow:0 1px 0 #e3ddd0" style-hover="background:#f4f1ea"><img src="assets/icons/info/bulb.svg" alt="" width="16" height="16" style="display:block">Hint</button></sc-if>
+                  <sc-if value="{{ f.fb.notRetry }}" hint-placeholder-val="{{ true }}"><button style="display:inline-flex;align-items:center;gap:8px;height:56px;padding:0 20px;border-radius:14px;border:2px solid rgba(42,39,31,0.14);background:#fdfcf9;font-size:15px;font-weight:700;white-space:nowrap;box-shadow:0 4px 0 #e3ddd0" style-active="transform:translateY(3px);box-shadow:0 1px 0 #e3ddd0" style-hover="background:#f4f1ea"><img src="assets/icons/dim/file.svg" alt="" width="16" height="16" style="display:block">Lecture 7, slide 14</button></sc-if>
+                  <button style="display:inline-flex;align-items:center;gap:8px;height:56px;padding:0 20px;border-radius:14px;border:2px solid rgba(42,39,31,0.14);background:#fdfcf9;font-size:15px;font-weight:700;white-space:nowrap;box-shadow:0 4px 0 #e3ddd0" style-active="transform:translateY(3px);box-shadow:0 1px 0 #e3ddd0" style-hover="background:#f4f1ea"><img src="assets/icons/warn/file.svg" alt="" width="16" height="16" style="display:block">Review in study guide</button>
+                  <span style="flex:1"></span>
+                  <sc-if value="{{ f.fb.notRetry }}" hint-placeholder-val="{{ true }}"><button style="display:inline-flex;align-items:center;height:56px;padding:0 24px;border-radius:14px;font-size:15px;font-weight:700;white-space:nowrap;border:2px solid rgba(42,39,31,0.14);background:#fdfcf9;box-shadow:0 4px 0 #e3ddd0" style-active="transform:translateY(3px);box-shadow:0 1px 0 #e3ddd0" style-hover="background:#f4f1ea">Why?</button></sc-if>
+                  <button style="display:inline-flex;align-items:center;height:56px;padding:0 44px;border-radius:14px;font-size:17px;font-weight:700;white-space:nowrap;background:{{ f.fb.btn }};color:#fff;box-shadow:0 4px 0 {{ f.fb.btnShadow }}" style-hover="filter:brightness(1.05)" style-active="transform:translateY(3px);box-shadow:none">{{ f.fb.cta }}</button>
+                </div>
+              </footer>
+            </sc-if>
+          </div>
+
+          <sc-if value="{{ f.drawer }}" hint-placeholder-val="{{ false }}">
+            <aside aria-label="Study guide" style="width:420px;flex-shrink:0;display:flex;flex-direction:column;background:#fdfcf9;border-left:1px solid rgba(42,39,31,0.18);box-shadow:-12px 0 32px rgba(25,37,11,0.06)">
+              <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding:20px 20px 16px 24px;border-bottom:1px solid rgba(42,39,31,0.10)">
+                <div style="display:flex;flex-direction:column;gap:4px"><span style="font-family:'SUSE',system-ui,sans-serif;font-size:10px;letter-spacing:0.14em;text-transform:uppercase;color:#6f6857">Study guide</span><span style="font-family:'Aleo',georgia,serif;font-size:24px;font-weight:500;letter-spacing:-0.015em;line-height:1.15">Mitosis</span></div>
+                <button aria-label="Close study guide" style="width:32px;height:32px;display:grid;place-items:center;border-radius:6px;flex-shrink:0" style-hover="background:#ebe6dc"><img src="assets/icons/dim/cross.svg" alt="" width="14" height="14" style="display:block"></button>
+              </div>
+              <div style="flex:1;min-height:0;overflow-y:auto;padding:22px 24px;display:flex;flex-direction:column;gap:16px;font-family:'Aleo',georgia,serif;font-size:16px;line-height:1.65">
+                <div style="display:flex;align-items:baseline;gap:12px"><span style="font-family:'SUSE',system-ui,sans-serif;font-size:12px;color:#6f6857">02</span><h3 style="margin:0;font-size:22px;font-weight:600;line-height:1.2">The stages of mitosis</h3></div>
+                <p style="margin:0">Mitosis divides one nucleus into two identical nuclei. It runs in four stages, always in the same order.</p>
+                <p style="margin:0"><strong style="font-weight:600">Prophase.</strong> Chromosomes condense and become visible. The spindle starts to form.</p>
+                <p style="margin:0"><strong style="font-weight:600">Metaphase.</strong> <span style="padding:2px 3px;border-radius:4px;background:#e1ecd7">Chromosomes line up at the cell's equator before they can be pulled to opposite poles.</span></p>
+                <p style="margin:0"><strong style="font-weight:600">Anaphase.</strong> Sister chromatids separate and move to opposite poles.</p>
+                <p style="margin:0"><strong style="font-weight:600">Telophase.</strong> New nuclei form around each set of chromosomes. <span style="display:inline-block;padding:2px 6px;vertical-align:middle;border-radius:6px;background:#ebe6dc;color:#3f3b31;font-family:'SUSE',system-ui,sans-serif;font-size:11px;line-height:1.4;white-space:nowrap">Lecture 7, slide 14</span></p>
+              </div>
+              <div style="padding:14px 24px 18px;border-top:1px solid rgba(42,39,31,0.10);font-size:13px;color:#3f3b31">Good move, checking your notes.</div>
+            </aside>
+          </sc-if>
+        </div>
+
+        <sc-if value="{{ f.shortcuts }}" hint-placeholder-val="{{ false }}">
+          <div role="dialog" aria-label="Keyboard shortcuts" style="position:absolute;top:56px;right:24px;width:280px;padding:14px 16px 12px;background:#fdfcf9;border:1px solid rgba(42,39,31,0.10);border-radius:10px;box-shadow:0 20px 48px rgba(25,37,11,0.10),0 4px 8px rgba(25,37,11,0.04);z-index:10">
+            <span style="font-family:'SUSE',system-ui,sans-serif;font-size:10px;letter-spacing:0.14em;text-transform:uppercase;color:#6f6857">Keyboard shortcuts</span>
+            <div style="display:flex;flex-direction:column;margin-top:6px">
+              <sc-for list="{{ keys }}" as="k" hint-placeholder-count="5">
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding:7px 0;border-bottom:1px solid rgba(42,39,31,0.10);font-size:13px"><span>{{ k.what }}</span><span style="display:inline-grid;place-items:center;min-width:28px;height:24px;padding:0 7px;border:1px solid rgba(42,39,31,0.18);border-bottom-width:2px;border-radius:6px;background:#faf8f3;font-family:'SUSE',system-ui,sans-serif;font-size:11px;color:#3f3b31;white-space:nowrap">{{ k.key }}</span></div>
+              </sc-for>
+            </div>
+            <p style="margin:8px 0 0;font-size:12px;color:#6f6857">Drag and drop: Tab to an item, Space to pick up, arrows to move, Space to drop.</p>
+          </div>
+        </sc-if>
+      </div>
+    </div>
+  </sc-for>
+  </div>
+</section>
+</sc-for>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props="{&quot;show&quot;:{&quot;editor&quot;:&quot;boolean&quot;,&quot;default&quot;:true,&quot;tsType&quot;:&quot;boolean&quot;,&quot;section&quot;:&quot;Frames&quot;}}">
+class Component extends DCLogic {
+  componentDidMount() {
+    const ok = () => window.SaplingGraph && window.QuizKit && window.QuizData5;
+    if (!ok()) this._t = setInterval(() => { if (ok()) { clearInterval(this._t); this.forceUpdate(); } }, 60);
+  }
+  componentWillUnmount() { clearInterval(this._t); }
+  renderVals() {
+    const G = window.SaplingGraph;
+    const dot = G ? G.conceptMark("mitosis", 0.36, "struggling", "#3e8030") : { d: "", fill: "#3e8030", opacity: 0.55 };
+    const SH = "0 1px 2px rgba(25,37,11,0.04),0 1px 1px rgba(25,37,11,0.03)";
+    const KIND = {
+      empty: { border: "1.5px dashed rgba(42,39,31,0.18)", bg: "transparent", shadow: "none" },
+      target: { border: "1.5px dashed #597536", bg: "#f2f6ee", shadow: "none" },
+      filled: { border: "1px solid rgba(42,39,31,0.18)", bg: "#fdfcf9", shadow: SH },
+      right: { border: "1px solid #3a7d4e", bg: "#ebf1ea", shadow: "inset 0 0 0 1px #3a7d4e" },
+      wrong: { border: "1px solid #b25855", bg: "#f8f1ee", shadow: "inset 0 0 0 1px #b25855" },
+    };
+    const slot = (n, name, kind, x) => Object.assign({ n, name: name || "", filled: !!name, fw: kind === "right" ? 600 : 500, hint: false, note: "", hasNote: false, ghost: "", hasGhost: false, isCheck: kind === "right", isCross: kind === "wrong" }, KIND[kind], x || {});
+    const g = (name) => ({ ghost: name, hasGhost: true });
+    const note = (text) => ({ note: text, hasNote: true });
+    const SEQ = {
+      empty: { pool: ["Anaphase", "Prophase", "Telophase", "Metaphase"], slots: [slot(1, "", "empty", { hint: true }), slot(2, "", "empty"), slot(3, "", "empty"), slot(4, "", "empty")] },
+      progress: { pool: ["Anaphase", "Telophase"], slots: [slot(1, "Prophase", "filled"), slot(2, "Metaphase", "filled"), slot(3, "", "empty"), slot(4, "", "empty")] },
+      dragging: { pool: ["Telophase"], drag: true, slots: [slot(1, "Prophase", "filled"), slot(2, "Metaphase", "filled"), slot(3, "", "target"), slot(4, "", "empty")] },
+      full: { pool: [], slots: [slot(1, "Prophase", "filled"), slot(2, "Metaphase", "filled"), slot(3, "Anaphase", "filled"), slot(4, "Telophase", "filled")] },
+      correct: { pool: [], slots: [slot(1, "Prophase", "right"), slot(2, "Metaphase", "right"), slot(3, "Anaphase", "right"), slot(4, "Telophase", "right")] },
+      partial: { pool: [], annotate: 2, annotLabel: "Telophase comes last", slots: [slot(1, "Prophase", "right"), slot(2, "Metaphase", "right"), slot(3, "Telophase", "wrong", g("Anaphase")), slot(4, "Anaphase", "wrong", g("Telophase"))] },
+      incorrect: { pool: [], annotate: 1, annotLabel: "These two are swapped", slots: [slot(1, "Prophase", "right"), slot(2, "Anaphase", "wrong", g("Metaphase")), slot(3, "Metaphase", "wrong", g("Anaphase")), slot(4, "Telophase", "right")] },
+      solution: { pool: null, slots: [slot(1, "Prophase", "right", note("Chromosomes condense and become visible.")), slot(2, "Metaphase", "right", note("Chromosomes line up at the cell's equator.")), slot(3, "Anaphase", "right", note("Sister chromatids are pulled to opposite poles.")), slot(4, "Telophase", "right", note("New nuclei form around each set."))] },
+    };
+    const HINTS = [
+      { n: 1, kind: "Nudge", cost: "−2 XP", text: "Which has to happen first: chromosomes lining up, or chromosomes being pulled apart?", guide: false },
+      { n: 2, kind: "Key idea", cost: "−4 XP", text: "Key idea: chromosomes must line up at the cell's equator before they can be pulled to opposite poles.", guide: true },
+      { n: 3, kind: "First step", cost: "−6 XP", text: "First step: Prophase comes first. This is when chromosomes condense and become visible.", guide: false },
+    ];
+    const EXAM = "Ordering the stages of mitosis was worth 4 marks on your Fall 2025 midterm.";
+    const FB = {
+      correct: { bg: "#e1ecd7", label: "Correct", isCheck: true, xpLine: "+37 XP", text: "Chromosomes condense in prophase, line up in metaphase, separate in anaphase, and new nuclei form in telophase.", mis: "" },
+      partial: { bg: "#f7e6d8", label: "Partially correct", isHalf: true, xpLine: "+6 XP", text: "You have alignment before separation, which is the hard part. Telophase comes last: new nuclei form only after the chromosomes have been pulled apart.", mis: "Misconception: new nuclei before separation." },
+      incorrect: { bg: "#f5d8d3", label: "Not quite", isCross: true, xpLine: "−5 XP", text: "Chromosomes have to line up in metaphase before they separate in anaphase.", mis: "Misconception: separation before alignment." },
+    };
+    Object.keys(FB).forEach(k => { const f = FB[k]; f.isCheck = !!f.isCheck; f.isHalf = !!f.isHalf; f.isCross = !!f.isCross; f.hasMis = false; f.exam = EXAM; });
+    Object.keys(FB).forEach(k => { const f = FB[k], tone = f.isCheck ? ["#2f4016", "#445D22", "#2f4016", "Nice work!"] : f.isHalf ? ["#8a3f1e", "#b4562c", "#8a3f1e", "Almost there"] : ["#8a3f3c", "#b25855", "#8a3f3c", "Not quite"]; Object.assign(f, { fg: tone[0], btn: tone[1], btnShadow: tone[2], label: tone[3], xpLine: (f.xpLine || "").split("= ").pop(), cta: f.cta || "Continue", isRetry: !!f.isRetry, notRetry: !f.isRetry, hasAttempt: !!f.attempt, attempt: f.attempt || "" }); });
+    const WAGERS = [["unsure", "Unsure", "No bonus, no loss"], ["fairly", "Fairly sure", "+10 / −5"], ["certain", "Certain", "+25 / −15"]];
+    const F = (id, label, o) => {
+      o = o || {};
+      const s = SEQ[o.seq || "empty"], hints = o.hints || 0, done = !!o.feedback || !!o.stuck;
+      const sel = hints > 0 || o.stuck ? "unsure" : o.wager || null;
+      const stakes = sel ? WAGERS.find(w => w[0] === sel)[2] : "";
+      const skip = o.skip || (hints >= 3 ? "unlocked" : "locked");
+      const canCheck = !done && !!sel && (s.pool && s.pool.length === 0) && !o.checking;
+      return {
+        id, label, xp: o.xp || "1,240 XP", returning: !!o.returning, banner: !!o.banner, error: !!o.error,
+        helpBorder: o.shortcuts ? "#597536" : "rgba(42,39,31,0.10)", shortcuts: !!o.shortcuts, drawer: !!o.drawer,
+        cardBorder: o.feedback === "correct" ? "1px solid #3a7d4e" : "1px solid rgba(42,39,31,0.10)",
+        hasHints: hints > 0 && !o.stuck, hintCards: HINTS.slice(0, hints), hintsCollapsed: !!o.stuck,
+        hintPips: [0, 1, 2].map(i => ({ bg: i < hints ? "#3e6f8a" : "transparent", border: i < hints ? "#3e6f8a" : "rgba(42,39,31,0.28)" })),
+        hintsUsedLabel: hints + " of 3 hints used", hintFloat: o.hintFloat || "", hasHintFloat: !!o.hintFloat,
+        stuckAsk: o.stuck === "ask", stuckSolution: o.stuck === "solution", showSeq: o.stuck !== "ask",
+        showPool: !!s.pool, pool: s.pool || [], poolEmpty: !!s.pool && s.pool.length === 0, slots: s.slots, drag: !!s.drag,
+        annotate: !!s.annotate, annotTop: (s.annotate ? s.annotate * 52 - 5 : 0) + "px", annotLabelTop: (s.annotate ? s.annotate * 52 - 17 : 0) + "px", annotLabel: s.annotLabel || "",
+        wager: WAGERS.map(w => { const on = sel === w[0]; return { label: w[1], bg: on ? "#445D22" : "transparent", fg: on ? "#fff" : "#3f3b31", fw: on ? 600 : 500, opacity: (hints > 0 || done) && !on ? 0.4 : 1 }; }),
+        wagerCaption: hints > 0 || o.stuck ? "Hints used: wager set to Unsure." : stakes,
+        leftOpacity: done ? 0.55 : 1,
+        skipLockIcon: skip === "locked" || skip === "tooltip", skipOpenIcon: skip === "unlocked" && !done, skipTooltip: skip === "tooltip",
+        skipDisabled: skip === "locked" || skip === "tooltip" || done, skipOpacity: skip === "locked" || skip === "tooltip" || done ? 0.55 : 1,
+        skipBorder: skip === "unlocked" && !done ? "#597536" : "rgba(42,39,31,0.10)", skipBg: skip === "unlocked" && !done ? "#f2f6ee" : "#fdfcf9",
+        checking: !!o.checking, checkLabel: o.checking ? "Checking…" : "Check", checkDisabled: !canCheck, checkOpacity: canCheck ? 1 : o.checking ? 0.85 : 0.55,
+        hasFeedback: !!o.feedback, showBar: !o.feedback, fb: o.feedback ? FB[o.feedback] : FB.correct, explain: !!o.explain,
+        explainBorder: o.explain ? "#597536" : "rgba(42,39,31,0.10)", explainBg: o.explain ? "#f2f6ee" : "#fdfcf9",
+        shift: o.explain ? "translateY(-392px)" : "none", xpFloat: o.xpFloat || "", hasXpFloat: !!o.xpFloat,
+      };
+    };
+    const K = window.QuizKit, D = window.QuizData5;
+    const groups = K && D && G ? K.build(((this.props.show ?? true) ? D(K).slice(0, 3) : []), F, FB, G) : [];
+    const keys = [
+      { what: "Check", key: "Enter" }, { what: "Hint", key: "H" }, { what: "Wager options", key: "1 / 2 / 3" }, { what: "Study guide", key: "G" }, { what: "Close drawer or panel", key: "Esc" },
+    ];
+    const only = this.props.only;
+    if (only) {
+      const hit = [].concat.apply([], groups.map(g => g.frames)).filter(f => f.id === only);
+      return { groups: [{ kicker: "", title: "", cols: "1440px", frames: hit }], dot, keys, showHead: false, rootPad: "0", rootBg: "transparent", gridCols: "1440px" };
+    }
+    return { off: !(this.props.show ?? true), groups, dot, keys, showHead: true, rootPad: "120px", rootBg: "#e6e1d6", gridCols: "repeat(4,1440px)" };
+  }
+}
+</script>
+</body>
+</html>

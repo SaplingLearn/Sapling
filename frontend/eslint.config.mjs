@@ -139,8 +139,18 @@ const eslintConfig = [
   },
   {
     // The primitives themselves, and tests, are where those shapes belong.
+    // Quiz v2's type picker is listed for the same reason as Dialog: it
+    // takes its behaviour from `useOverlayBehaviour` (focus trap, Escape,
+    // scroll lock) and only draws its own chrome, which the handoff's menu
+    // needs — a title, a scrolling body and a footer bar that counts.
     name: "design-system/exempt",
-    files: ["src/components/ui/**", "src/components/Dialog.tsx", "**/*.test.tsx", "**/__fixtures__/**"],
+    files: [
+      "src/components/ui/**",
+      "src/components/Dialog.tsx",
+      "src/components/quizV2/setup/TypePicker.tsx",
+      "**/*.test.tsx",
+      "**/__fixtures__/**",
+    ],
     rules: { "no-restricted-syntax": "off" },
   },
   {

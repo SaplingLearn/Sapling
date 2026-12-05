@@ -4,7 +4,7 @@
   --brand-forest-hover: #384e19;
   --brand-forest-bright: #597536;
   --brand-forest-bright-hover: #4b6627;
-  --sidenav-bg: #688443;
+  --sidenav-bg: #5f7a3b;
   --sidenav-fg: #ffffff;
   --sidenav-wash: rgba(18, 17, 13, 0.16);
   --sidenav-wash-strong: rgba(18, 17, 13, 0.26);
@@ -40,16 +40,22 @@
   --border-strong: rgba(42, 39, 31, 0.18);
   --text: var(--ink-800);
   --text-dim: var(--ink-600);
-  --text-muted: #6f6857;
-  --accent: var(--brand-forest-bright);
+  --text-muted: #696252;
+  --accent: #4e6a2d;
   --accent-fg: #ffffff;
   --accent-soft: var(--sap-50);
   --accent-border: var(--sap-200);
-  --warn: #b4562c;
+  --warn: #a34c26;
   --warn-soft: #f7e6d8;
   --err: #a83a3a;
   --err-soft: #f5d8d3;
-  --info: #3e6f8a;
+  --raise-neutral: #e3ddd0;
+  --raise-accent: #2f4016;
+  --raise-ok: #2b5c3a;
+  --raise-info: #2f5870;
+  --raise-warn: #7d3a1c;
+  --raise-err: #7f2b2b;
+  --info: #3a6984;
   --info-soft: #dfe9ef;
   --positive: #3a7d4e;
   --state-mastery: var(--positive);
@@ -59,6 +65,10 @@
   --fallback-muted: #9a9a9a;
   --alert-warn: #e87734;
   --alert-err: #e94b5c;
+  --accent-ink: #2f4016;
+  --warn-ink: #8a3f1e;
+  --err-ink: #8a3f3c;
+  --xp-gold: #c89b5e;
   --c-crimson: #c03535;
   --c-rust: #c06020;
   --c-amber: #a88020;
@@ -82,6 +92,9 @@
   --tool-quiz: #7a4a78;
   --tool-quiz-soft: #ebddee;
   --series-compare: #8a7bc4;
+  --surface-sheen: rgb(255 255 255 / 0.35);
+  --surface-shade: rgb(0 0 0 / 0.14);
+  --surface-well: rgb(0 0 0 / 0.06);
   --moss-900: #191f13;
   --moss-700: #3b4233;
   --moss-500: #697062;
@@ -133,6 +146,7 @@
 .fs-3xl { font-family: var(--font-display); font-size: 26px; line-height: 1.15; font-weight: 500; }
 .fs-4xl { font-family: var(--font-display); font-size: 30px; line-height: 1.15; font-weight: 500; }
 .fs-5xl { font-family: var(--font-display); font-size: 32px; line-height: 1.15; font-weight: 500; }
+.fs-6xl { font-family: var(--font-display); font-size: 42px; line-height: 1.15; font-weight: 500; }
 @font-face { font-family: "SUSE"; src: url("fonts/SUSE-variable.woff2") format("woff2"); font-weight: 100 900; font-style: normal; font-display: swap; }
 @font-face { font-family: "Aleo"; src: url("fonts/Aleo-variable.woff2") format("woff2"); font-weight: 100 900; font-style: normal; font-display: swap; }
 @font-face { font-family: "Aleo"; src: url("fonts/Aleo-variable-italic.woff2") format("woff2"); font-weight: 100 900; font-style: italic; font-display: swap; }
