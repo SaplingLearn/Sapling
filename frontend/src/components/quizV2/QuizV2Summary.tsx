@@ -26,7 +26,7 @@ import type { QuizV2Item, QuizV2MasteryChange, QuizV2Session } from "@/lib/quizV
 import type { HandoffCta } from "@/lib/learningHandoffs";
 
 import { percent, xpLabel } from "./Feedback";
-import { quizStyles as s } from "./kit";
+import { Raised, quizStyles as s } from "./kit";
 import {
   AnswerSquares,
   MasteryRow,
@@ -207,14 +207,20 @@ export function QuizV2Summary({
       </div>
 
       {handoffs.length > 0 && (
-        <section className="flex flex-col gap-2">
-          <h2 className="text-md text-text">What next</h2>
-          <div className="flex flex-wrap gap-2" data-testid="quiz-v2-summary-handoffs">
+        <section className="flex flex-col gap-3">
+          <span className="text-2xs font-medium tracking-[0.14em] text-text-muted uppercase">
+            What next
+          </span>
+          <div className="flex flex-wrap gap-3" data-testid="quiz-v2-summary-handoffs">
             {handoffs.map((cta) => (
               <a
                 key={cta.key}
                 href={cta.href}
-                className="rounded-sm border border-border px-3 py-1.5 text-md text-text hover:bg-bg-subtle"
+                className={cn(
+                  "inline-flex h-12 items-center gap-2 rounded-md border-[1.5px] border-border bg-bg-panel px-5 text-base font-semibold text-text",
+                  "[--raise:var(--raise-neutral)]",
+                  s.raised,
+                )}
                 data-testid={cta.testId}
               >
                 {cta.label}
@@ -224,26 +230,34 @@ export function QuizV2Summary({
         </section>
       )}
 
-      <footer className="flex flex-wrap items-center gap-3">
+      {/* The two ways out, weighted. "Run it again" is loud because a
+          student who finished a session and is still here usually wants
+          another; the hub is the quiet, always-available exit. */}
+      <footer className="flex flex-wrap items-center justify-center gap-4 border-t border-border pt-7">
+        {onHub && (
+          <Raised size="lg" className="w-80" onClick={onHub} data-testid="quiz-v2-summary-hub">
+            Back to study hub
+          </Raised>
+        )}
+        {onGraph && (
+          <Raised size="lg" onClick={onGraph} data-testid="quiz-v2-summary-graph">
+            View in knowledge graph
+          </Raised>
+        )}
+        {/* The one loud key, and only when there is something to retry:
+            a loud button that leads nowhere in particular is how a
+            summary ends up being clicked past. */}
         {onRetry && (
-          <button
-            type="button"
+          <Raised
+            size="lg"
+            tone="accent"
+            fill="solid"
+            className="w-80 text-lg"
             onClick={onRetry}
-            className="rounded-sm bg-accent px-4 py-2 text-md text-bg"
             data-testid="quiz-v2-summary-retry"
           >
             Retry what you missed
-          </button>
-        )}
-        {onGraph && (
-          <button
-            type="button"
-            onClick={onGraph}
-            className="text-md text-text-muted underline"
-            data-testid="quiz-v2-summary-graph"
-          >
-            View in knowledge graph
-          </button>
+          </Raised>
         )}
         {onStudyGuide && (
           <button
@@ -253,16 +267,6 @@ export function QuizV2Summary({
             data-testid="quiz-v2-summary-guide"
           >
             Open updated study guide
-          </button>
-        )}
-        {onHub && (
-          <button
-            type="button"
-            onClick={onHub}
-            className="text-md text-text-muted underline"
-            data-testid="quiz-v2-summary-hub"
-          >
-            Back to study hub
           </button>
         )}
       </footer>

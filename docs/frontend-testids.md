@@ -473,7 +473,8 @@ Owning files: `frontend/src/components/quizV2/**` — `QuizV2Screen.tsx` (the on
 stateful component) inside `QuizV2Root.tsx`, switching between
 `builder/QuizV2Builder.tsx`, `QuizV2Setup.tsx` (+ `setup/`),
 `QuizV2Loading.tsx`, `QuizV2Preview.tsx`, `QuizV2Session.tsx` (+ `types/`,
-`SessionChrome.tsx`, `Feedback.tsx`) and `QuizV2Summary.tsx`, with
+`SessionLayout.tsx`, `SessionChrome.tsx`, `SessionFooter.tsx`, `panels.tsx`,
+`kit.tsx`, `Feedback.tsx`) and `QuizV2Summary.tsx` (+ `summaryParts.tsx`), with
 `QuizV2States.tsx` for the error, leave, resume and offline states and
 `QuizV2ResumeRail.tsx` on the Study hub's rail.
 
@@ -559,14 +560,22 @@ stateful component) inside `QuizV2Root.tsx`, switching between
 | testid | element |
 | --- | --- |
 | `quiz-v2-progress` | the progress bar, `role="progressbar"` over the whole session |
-| `quiz-v2-stopwatch` / `-time` / `-pause` | §9.5's clock: the digits toggle HIDDEN, the button toggles PAUSED |
-| `quiz-v2-xp` | the XP chip; absent entirely when `mastery_xp` is off |
+| `quiz-v2-stopwatch` / `-time` / `-pause` / `-hide` / `-show` | §9.5's clock. Hidden collapses to `-show`, so `-time` is absent rather than reading dashes |
+| `quiz-v2-xp` / `quiz-v2-xp-delta` | the XP star and the figure that floats off it; both absent when `mastery_xp` is off |
+| `quiz-v2-meta` / `quiz-v2-concept` / `quiz-v2-source` | the 52px meta row and its first two chips |
+| `quiz-v2-returning` / `quiz-v2-retry-chip` | "Skipped earlier" (§9.2) and "Retry round" (§9.3) |
+| `quiz-v2-item-time` / `quiz-v2-wager-chip` | time on THIS question, and what they wagered |
+| `quiz-v2-shortcuts-toggle` / `quiz-v2-shortcuts` | the header's key card |
 | `quiz-v2-question` / `quiz-v2-prompt` | the question area and its stem |
 | `quiz-v2-warmup` | a prerequisite warm-up's label |
 | `quiz-v2-wager` / `quiz-v2-wager-{unsure\|fairly\|certain}` | §9.2's wager `radiogroup`, keys 1–3 |
-| `quiz-v2-check` / `quiz-v2-hint` / `quiz-v2-skip` / `quiz-v2-leave` | the action bar |
+| `quiz-v2-footer` | the fixed 100px action band |
+| `quiz-v2-check` / `quiz-v2-hint` / `quiz-v2-skip` / `quiz-v2-leave` | the actions. All three use `aria-disabled`, never `disabled`: a dark one still takes the click and answers with a toast |
+| `quiz-v2-wager-caption` | the stake under the wager track, or why hints pinned it |
+| `quiz-v2-toast` / `quiz-v2-toast-close` | why a control refused |
+| `quiz-v2-guide-open` / `quiz-v2-guide` (+ `-close`, `-loading`, `-empty`, `-mark`) | §9.2's study-guide drawer, on `G` |
 | `quiz-v2-hints` | the hints served so far |
-| `quiz-v2-how-to` | the "?" that opens the type preview |
+| `quiz-v2-how-to` / `quiz-v2-how-to-popover` / `-close` | the "?" over the question, and the popover it opens |
 | `quiz-v2-feedback` / `quiz-v2-verdict` / `quiz-v2-explanation` | the feedback card |
 | `quiz-v2-parts` / `quiz-v2-mark-{i}` | per-part marks (§5.1) |
 | `quiz-v2-misconception` | the named mix-up, when there is one |
@@ -596,8 +605,10 @@ every drag), `quiz-v2-cell-{r}-{c}`, `quiz-v2-bucket-{key}`,
 
 | testid | element |
 | --- | --- |
-| `quiz-v2-summary-score` / `-marks` / `-xp` | the headline numbers |
-| `quiz-v2-answers-line` / `quiz-v2-marks-by-question` | the answers grid and the time chart |
+| `quiz-v2-summary-score` / `-time` / `-hints` / `-xp` | the headline numbers |
+| `quiz-v2-squares` / `quiz-v2-square-{n}` / `quiz-v2-square-retry-{n}` / `quiz-v2-squares-caption` | every question as one labelled square; the retry round past a divider |
+| `quiz-v2-time-chart` | where the time went, one labelled bar per question |
+| `quiz-v2-leveled` | a concept that crossed into mastery this session |
 | `quiz-v2-summary-mastery` / `quiz-v2-summary-mastery-{nodeId}` | §9.5's meters |
 | `quiz-v2-learned` | "What you learned" |
 | `quiz-v2-summary-handoffs` | §19.3.6's next steps, built by `learningHandoffs` |

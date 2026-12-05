@@ -51,7 +51,10 @@ wireframe of the design rather than the design:
    tokens.
 2. **Chosen lifts, pressed sinks.** A selected option moves UP (`translateY(-2px)`, deeper
    shadow) so "picked" and "being clicked" never look alike (`.lifted`).
-3. **Flat text inputs.** Text fields and textareas stay flat — only things you press are raised.
+3. **Raised text inputs too.** `HANDOFF.md` says text inputs stay flat, but the simulation
+   raises them (`isExplain`, `isPredict`, the calc boxes) and the simulation wins — flat text in
+   a design made of keys reads as disabled. The one deliberately recessed surface is the stem:
+   it is the only thing on the screen the student cannot act on.
 4. **36px pills.** Chips are 36px tall, fully round, 1.5px border, `white-space: nowrap`.
 5. **Twenty `qs-*` keyframes** (`up`, `pop`, `shake`, `float`, `sq`, `fade`, `dialog`, `drawer`,
    `note`, `spin`, `burst`, `fall`, `drop`, …). Each has a job; they are not decoration. In the
@@ -74,18 +77,18 @@ Each row is one frame in the reference. **Status** is as of the current branch.
 | `4-progress` | the pill part-filled, with "4 of 12" beside it | built — `SessionChrome.tsx::QuizProgress` |
 | `4-2-returning` | the "Skipped earlier" chip on a re-served item | built — `SessionLayout.tsx::MetaRow` |
 | `2-7-shortcuts` | the keyboard-shortcut card, anchored under its header button | built — `panels.tsx::ShortcutsPanel` |
-| `4-5-checking` | Check in its pending state | **open** |
+| `4-5-checking` | Check in its pending state | built — `SessionFooter.tsx::CheckButton` |
 | `4-5-error` | the answer failed to send | **open** |
 | `5-2-wager` | the three wager keys, with their stakes printed on | built — `SessionChrome.tsx::QuizWagerBar` |
-| `5-1-hint-1/2/3` | the hint stack, one card per hint taken | partial — cards render, not to the design |
-| `5-1-skip-locked` | Skip dark, with "Use all 3 hints to unlock Skip." | partial — toast exists, not wired |
-| `5-1-skip-anytime` | Skip live (the `skip_anytime` setting) | partial |
+| `5-1-hint-1/2/3` | the hint stack, one card per hint taken | built — stacked cards, numbered; pips on the Hint key |
+| `5-1-skip-locked` | Skip dark, with "Use all 3 hints to unlock Skip." | built — padlock + toast on press |
+| `5-1-skip-anytime` | Skip live (the `skip_anytime` setting) | built — the shackle swings open |
 | `5-1-stuck` | "I'm stuck" → the solution path | **open** |
 | `5-1-solution` | the revealed solution | **open** |
-| `5-5-correct` / `-partial` / `-incorrect` | the three feedback banners, each with its own ground, verdict badge, XP line, misconception line and coloured Continue | partial — `Feedback.tsx`, not to the design |
+| `5-5-correct` / `-partial` / `-incorrect` | the three feedback banners, each with its own ground, verdict badge, XP line, misconception line and coloured Continue | built — `Feedback.tsx` |
 | `5-5-explain` | the self-explanation prompt after feedback | **open** |
-| `6-1-drawer` | the 420px study-guide drawer | built — `panels.tsx::StudyGuideDrawer` (needs its data) |
-| `6-2-banner` | the prerequisite banner above a warm-up question | partial — text only |
+| `6-1-drawer` | the 420px study-guide drawer | built — `panels.tsx::StudyGuideDrawer`, on `G`, over `GET /items/{id}/source` |
+| `6-2-banner` | the prerequisite banner above a warm-up question | built |
 
 ### The 26 types — `Quiz Components 7.1-7.3 … 7.16-7.18.dc.html`
 
@@ -93,10 +96,11 @@ Six files, ~30–37 frames each: every type in **both** its examples (A and B) a
 (empty, chosen, checked-correct, checked-wrong, partial, revealed, disabled). `quiz-kit.js` holds
 the shared styling the frames build from.
 
-The renderers all exist and are tested. What is open is that they are flat: options, drag cards,
-diagram labels, sequence items, "Lock in", the toolbar and the slider thumbs all take the raised
-3D style, and text inputs stay flat. **Open: a raised pass over all 26 renderers**, plus the
-per-type states above that have no React equivalent yet (`revealed`, `disabled`).
+The renderers all exist and are tested. The shared surfaces are now the design's —
+`types/OptionRow.tsx` is the 60px raised answer row and `types/shared.tsx`'s `TextAnswer` and
+`Stem` follow it. **Open: the per-type surfaces that are still flat** — drag cards, diagram
+labels, sequence rows, "Lock in", the toolbars and the slider thumbs — and the per-type states
+the component files show that React has no equivalent for (`revealed`, `disabled`).
 
 ### Choosing and starting
 
@@ -104,7 +108,7 @@ per-type states above that have no React equivalent yet (`revealed`, `disabled`)
 | --- | --- | --- |
 | `Quiz Launcher 7.dc.html` | 19: `7-default`, `7-from-concept`, `7-big`, `7-tray`, `7-search-name`, `7-search-build`, `7-build-added`, `7-map-detail`, `7-detail`, `7-new-course`, `7-course-menu`, `7-exam-only`, `7-focus-menu`, and the Practice-from-your-files set `pe-upload`, `pe-uploaded`, `pe-reading`, `pe-blueprint`, `pe-settings`, `pe-library` | partial — `builder/` covers units, search, tray, detail. **Open: Map view, the course and focus menus, and the whole `pe-*` set (§6.8, "Practice from your files")** |
 | `Quiz Setup.dc.html` | 6: `s-concept`, `s-added`, `s-basket`, `s-launcher`, `s-types`, `s-noexam` | built — `setup/`; `s-noexam` **open** |
-| `Quiz Session.dc.html` | session start (Practice / Exam Twin), leave dialog, the four-step generating status, session summary (both modes) | partial — preview and loading exist; **the summary is not to the design** |
+| `Quiz Session.dc.html` | session start (Practice / Exam Twin), leave dialog, the four-step generating status, session summary (both modes) | built — preview, loading, leave dialog, summary. **Open: Exam Twin's own summary band** |
 | `Quiz Start Compare.dc.html` | the two start treatments, side by side — the decision record for which one shipped | reference only |
 | `Quick Reviews.dc.html` | 2: `16-review-card`, `16-review-done` | **open** |
 | `Quiz Retry Round.dc.html` | 5: `rr-intro`, `rr-calc`, `rr-calc-right`, `rr-mc-wrong`, `rr-done` | partial — `QuizV2RetryIntro.tsx` is `rr-intro` only |
@@ -136,15 +140,14 @@ popover anchored to the prompt's 32px `?`, the time-up notice, and the leave dia
 
 Ordered by what a student meets first.
 
-1. **Raised pass over the 26 renderers** — options, drag cards, labels, sequence rows, Lock in,
-   toolbars, sliders. Text inputs stay flat.
-2. **Feedback to the design** — the three banners (ground, badge, XP line, misconception line,
-   coloured Continue), `Try again` with its attempt counter, the reveal, the self-explanation
-   prompt.
-3. **The summary** — banded layout, answers grid, mastery bars, the time chart, "What you
-   learned", confetti.
-4. **The remaining panels** — why-this-question, the stuck/solution path, the checking and error
-   states of Check.
+1. **Raised pass over the remaining renderers** — the answer row, the written-answer box and the
+   stem are done (`types/OptionRow.tsx`, `types/shared.tsx`); still flat are the drag cards,
+   diagram labels, sequence rows, "Lock in", the toolbars and the slider thumbs.
+2. **The per-type states the component files show and React has no equivalent for** —
+   `revealed` and `disabled` on each of the twenty-six.
+3. **The rest of feedback** — the reveal, the self-explanation prompt, the stuck/solution path,
+   `Why this question`, and Check's error state.
+4. **The summary's remaining pieces** — confetti, the streak burst, Exam Twin's own band.
 5. **Quick Reviews** (`16-review-card`, `16-review-done`).
 6. **Practice from your files** (§6.8, the `pe-*` frames) — upload, reading, blueprint, settings,
    library.
