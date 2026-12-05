@@ -7,10 +7,12 @@
  */
 import React from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { cn } from "@/lib/cn";
 import { Icon } from "@/components/Icon";
 import { minutesLabel } from "@/lib/graphMode/model";
 import type { Concept } from "@/lib/graphMode/model";
+import { dashboardHref, forgetDashboardOrigin, readDashboardOrigin } from "@/lib/graphMode/href";
 import { PANEL } from "./GraphModePanels";
 import type { GraphModeState } from "./useGraphMode";
 
@@ -29,6 +31,42 @@ function useSlashKey(ref: React.RefObject<HTMLInputElement | null>) {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [ref]);
+}
+
+/**
+ * Leaves for the dashboard with this concept's card open. `router.back()`
+ * reuses the entry we came from rather than stacking another — but only when
+ * the dashboard really is behind us AND it is the page this link points at.
+ * A deep link (a quiz returning to `/dashboard/graph?node=`) has no dashboard
+ * behind it, and a student who has since picked a different concept needs the
+ * new URL, not the old one.
+ */
+function ExitLink({ gm }: { gm: GraphModeState }) {
+  const router = useRouter();
+  const href = dashboardHref(gm.selectedId);
+  const leave = (e: React.MouseEvent<HTMLAnchorElement>) => {
+    // Let the browser handle new-tab / download / modified clicks.
+    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+    const origin = readDashboardOrigin();
+    // Spent either way: it describes the entry behind *this* visit, and a
+    // later deep link into Graph Mode must not go back on its strength.
+    forgetDashboardOrigin();
+    if (origin !== href) return;
+    e.preventDefault();
+    router.back();
+  };
+  return (
+    <Link
+      href={href}
+      onClick={leave}
+      data-testid="graph-mode-exit"
+      className={cn(TOOL, "flex w-auto gap-1 px-2 text-sm font-medium")}
+      aria-label="Leave Graph Mode"
+    >
+      <Icon name="close" size={14} />
+      <span>Exit</span>
+    </Link>
+  );
 }
 
 function Search({ gm, onFind }: { gm: GraphModeState; onFind: (id: string) => void }) {
@@ -121,10 +159,7 @@ export function GraphModeToolbar({ gm, scale, onZoom, onFit, onFind }: Props) {
   return (
     <div role="toolbar" aria-label="Map tools" className={cn(PANEL, "bottom-5 left-1/2 flex -translate-x-1/2 items-center gap-1 p-1.5")}>
       <ToolCard gm={gm} />
-      <Link href="/dashboard" className={cn(TOOL, "flex w-auto gap-1 px-2 text-sm font-medium")} aria-label="Leave Graph Mode">
-        <Icon name="close" size={14} />
-        <span>Exit</span>
-      </Link>
+      <ExitLink gm={gm} />
       <span aria-hidden="true" className="mx-1 h-5 w-px bg-border" />
       <Search gm={gm} onFind={onFind} />
       <button

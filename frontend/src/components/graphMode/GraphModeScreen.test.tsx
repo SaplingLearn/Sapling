@@ -4,7 +4,8 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 
 const push = vi.fn();
 const replace = vi.fn();
-vi.mock("next/navigation", () => ({ useRouter: () => ({ push, replace }) }));
+const back = vi.fn();
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push, replace, back }) }));
 vi.mock("@/context/UserContext", () => ({ useUser: () => ({ userId: "user_1", userReady: true }) }));
 let flags: Record<string, string> = { graph_mode: "on" };
 vi.mock("@/context/FlagsContext", () => ({
@@ -52,6 +53,7 @@ vi.mock("@/lib/api", () => ({
 }));
 
 import { GraphModeScreen } from "./GraphModeScreen";
+import { readDashboardOrigin, rememberDashboardOrigin } from "@/lib/graphMode/href";
 
 const clov = () => screen.getByTestId("graph-mode-clov-text");
 const card = () => screen.getByTestId("stage-concept-card");
@@ -62,6 +64,8 @@ describe("GraphModeScreen", () => {
     flags = { graph_mode: "on" };
     push.mockClear();
     replace.mockClear();
+    back.mockClear();
+    window.sessionStorage.clear();
   });
 
   it("sends a student without the flag back to the dashboard", () => {
@@ -182,5 +186,34 @@ describe("GraphModeScreen", () => {
     await screen.findByRole("button", { name: "Loops, 50%" });
     const lenses = screen.getByRole("region", { name: "Lenses" });
     expect(within(lenses).getByRole("button", { name: /By exam day/ }).textContent).toMatch(/Intro CS Final|CS 111 Final/);
+  });
+  // ── Coming back to the dashboard (docs/design/graph-mode-handoff.md §2) ──
+
+  it("Exit returns to the dashboard with the selected concept's card open", async () => {
+    render(<GraphModeScreen />);
+    expect((await screen.findByTestId("graph-mode-exit")).getAttribute("href")).toBe("/dashboard");
+    fireEvent.click(screen.getByRole("button", { name: "Loops, 50%" }));
+    expect(screen.getByTestId("graph-mode-exit").getAttribute("href")).toBe("/dashboard?node=b");
+  });
+
+  it("Exit goes back when the dashboard is the entry behind it, and pushes when it is not", async () => {
+    render(<GraphModeScreen />);
+    fireEvent.click(await screen.findByRole("button", { name: "Loops, 50%" }));
+    // Deep-linked (a quiz coming back): nothing remembered, so let the link navigate.
+    const exit = screen.getByTestId("graph-mode-exit");
+    expect(fireEvent.click(exit)).toBe(true);
+    expect(back).not.toHaveBeenCalled();
+
+    // Arrived from the dashboard on this same concept: reuse that entry.
+    rememberDashboardOrigin("/dashboard?node=b");
+    expect(fireEvent.click(exit)).toBe(false);
+    expect(back).toHaveBeenCalledTimes(1);
+    expect(readDashboardOrigin()).toBeNull();
+
+    // Arrived from the dashboard, but the student has since picked another
+    // concept: going back would open the wrong card, so push the new URL.
+    rememberDashboardOrigin("/dashboard?node=a");
+    expect(fireEvent.click(exit)).toBe(true);
+    expect(back).toHaveBeenCalledTimes(1);
   });
 });
