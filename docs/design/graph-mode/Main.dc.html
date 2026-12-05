@@ -40,6 +40,10 @@ button:focus-visible,input:focus-visible{outline:2px solid #597536;outline-offse
 a{color:#445D22}a:hover{color:#384E19}
 .pane{background:var(--fog);border:0;border-radius:24px;box-shadow:0 0 44px 30px var(--fog);text-shadow:0 0 10px var(--halo),0 0 4px var(--halo),0 0 2px var(--halo)}
 .pane .sheen,.pane .edge{display:none}
+/* Lenses (top left) and what the lens found (top right) sit on real panels */
+.pane.card{background:var(--glass2);border:1px solid var(--line);border-radius:18px;box-shadow:0 12px 32px rgba(42,39,31,.10),0 1px 2px rgba(42,39,31,.06);text-shadow:none;-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px)}
+.pane.card.mini{border-radius:14px}
+.gm.dusk .pane.card{box-shadow:0 12px 32px rgba(0,0,0,.35),0 1px 2px rgba(0,0,0,.3)}
 .sheen{position:absolute;inset:0;border-radius:inherit;pointer-events:none;background:linear-gradient(115deg,rgba(255,255,255,0) 35%,rgba(255,255,255,.34) 48%,rgba(255,255,255,0) 60%);background-size:260% 100%;mix-blend-mode:soft-light}
 .edge{position:absolute;left:14px;right:14px;top:-1px;height:1px;pointer-events:none;background:linear-gradient(90deg,transparent,rgba(255,255,255,.95),transparent)}
 .rail-b{position:relative;width:40px;height:40px;border:0;border-radius:12px;background:rgba(255,255,255,.34);display:grid;place-items:center;cursor:pointer}
@@ -267,7 +271,7 @@ a{color:#445D22}a:hover{color:#384E19}
 
 <!-- Top-left: lenses. Each one asks the whole map a question no single course page can answer -->
 <sc-if value="{{pWeek.full}}" hint-placeholder-val="{{ true }}">
-<section aria-label="Lenses" class="ui {{onCls}} pane tilt lean-l" onPointerEnter="{{hv.week.in}}" onPointerLeave="{{hv.week.out}}" style="--h: {{hv.week.h}}; --d: 1; position: absolute; left: 20px; top: 20px; width: 244px; padding: 11px 8px 8px; transition-delay: .05s">
+<section aria-label="Lenses" class="ui {{onCls}} pane card tilt lean-l" onPointerEnter="{{hv.week.in}}" onPointerLeave="{{hv.week.out}}" style="--h: {{hv.week.h}}; --d: 1; position: absolute; left: 20px; top: 20px; width: 244px; padding: 11px 8px 8px; transition-delay: .05s">
 <div aria-hidden="true" class="sheen" style="background-position: {{sheenX}}% 0"></div><div aria-hidden="true" class="edge"></div>
 <div style="display: flex; align-items: center; gap: 6px; padding: 0 2px 0 6px"><h2 class="ph">Lenses</h2><span style="margin-left: auto"></span><button type="button" class="cmp" aria-label="Compress Lenses" title="Compress" onClick="{{pWeek.tg}}"><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" style="fill: none; stroke: currentColor; stroke-width: 2.3; stroke-linecap: round; stroke-linejoin: round"><path d="M4 14h6v6M20 10h-6V4M14 10l7-7M3 21l7-7"></path></svg></button></div>
 <div style="display: flex; flex-direction: column; gap: 2px; margin-top: 5px">
@@ -281,7 +285,7 @@ a{color:#445D22}a:hover{color:#384E19}
 </section>
 </sc-if>
 <sc-if value="{{pWeek.mini}}" hint-placeholder-val="{{ false }}">
-<div role="group" aria-label="Lenses, compressed" class="ui {{onCls}} pane tilt mini lean-l" onPointerEnter="{{hv.week.in}}" onPointerLeave="{{hv.week.out}}" style="--h: {{hv.week.h}}; --d: 1; left: 20px; top: 20px; gap: 4px; padding-left: 12px">
+<div role="group" aria-label="Lenses, compressed" class="ui {{onCls}} pane card tilt mini lean-l" onPointerEnter="{{hv.week.in}}" onPointerLeave="{{hv.week.out}}" style="--h: {{hv.week.h}}; --d: 1; left: 20px; top: 20px; gap: 4px; padding-left: 12px">
 <div aria-hidden="true" class="sheen" style="background-position: {{sheenX}}% 0"></div><div aria-hidden="true" class="edge"></div>
 <h2 class="ph" style="margin-right: 4px">Lens</h2>
 <sc-for list="{{lensRows}}" as="l" hint-placeholder-count="3">
@@ -329,7 +333,7 @@ a{color:#445D22}a:hover{color:#384E19}
 
 <!-- Top-right: what the chosen lens found. Pointing at a row has Clov circle it on the map -->
 <sc-if value="{{pNext.full}}" hint-placeholder-val="{{ true }}">
-<section aria-label="{{det.title}}" class="ui {{onCls}} pane tilt lean-r" onPointerEnter="{{hv.next.in}}" onPointerLeave="{{hv.next.out}}" style="--h: {{hv.next.h}}; --d: 1.2; position: absolute; right: 20px; top: 20px; width: 304px; padding: 11px 8px 8px; transition-delay: .1s">
+<section aria-label="{{det.title}}" class="ui {{onCls}} pane card tilt lean-r" onPointerEnter="{{hv.next.in}}" onPointerLeave="{{hv.next.out}}" style="--h: {{hv.next.h}}; --d: 1.2; position: absolute; right: 20px; top: 20px; width: 304px; padding: 11px 8px 8px; transition-delay: .1s">
 <div aria-hidden="true" class="sheen" style="background-position: {{sheenX}}% 0"></div><div aria-hidden="true" class="edge"></div>
 <div style="display: flex; align-items: center; gap: 6px; padding: 0 2px 0 6px"><h2 class="ph">{{det.title}}</h2><span style="margin-left: auto; font-size: 11px; color: var(--mut); white-space: nowrap">{{det.meta}}</span><button type="button" class="cmp" aria-label="Compress {{det.title}}" title="Compress" onClick="{{pNext.tg}}"><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" style="fill: none; stroke: currentColor; stroke-width: 2.3; stroke-linecap: round; stroke-linejoin: round"><path d="M4 14h6v6M20 10h-6V4M14 10l7-7M3 21l7-7"></path></svg></button></div>
 
@@ -372,7 +376,7 @@ a{color:#445D22}a:hover{color:#384E19}
 </section>
 </sc-if>
 <sc-if value="{{pNext.mini}}" hint-placeholder-val="{{ false }}">
-<div role="group" aria-label="{{det.title}}, compressed" class="ui {{onCls}} pane tilt mini lean-r" onPointerEnter="{{hv.next.in}}" onPointerLeave="{{hv.next.out}}" style="--h: {{hv.next.h}}; --d: 1.2; right: 20px; top: 20px">
+<div role="group" aria-label="{{det.title}}, compressed" class="ui {{onCls}} pane card tilt mini lean-r" onPointerEnter="{{hv.next.in}}" onPointerLeave="{{hv.next.out}}" style="--h: {{hv.next.h}}; --d: 1.2; right: 20px; top: 20px">
 <div aria-hidden="true" class="sheen" style="background-position: {{sheenX}}% 0"></div><div aria-hidden="true" class="edge"></div>
 <h2 class="ph">{{det.title}}</h2><span style="font-size: 12px; color: var(--mut); white-space: nowrap">{{det.meta}}</span>
 <button type="button" class="cmp" aria-label="Open {{det.title}}" title="Open" onClick="{{pNext.tg}}"><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" style="fill: none; stroke: currentColor; stroke-width: 2.3; stroke-linecap: round; stroke-linejoin: round"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"></path></svg></button>
@@ -1053,7 +1057,8 @@ class Component extends DCLogic {
       var b = self.bel(n), r = sizeAt(n, b), tr = tier(b), vl = veiled(n), risk = GL === 'exam' && onExam(n, exm) && n.p - b >= .03;
       var fx = W && P[n.id] ? 'grow' : W && wiOpen[n.id] ? 'ready' : !graph || n.hub || vl || rt || stS || W || !(talk[n.id] || hovN === n) ? '' : trace ? (tset[n.id] ? n.sig : '') : selSet ? '' : L ? n.sig : GL === 'ready' ? (n.ready ? 'ready' : '') : GL === 'exam' || GL === 'guess' ? '' : n.sig;
       var revealed = GL === 'guess' && G.shown && n.ci === G.ci && !n.hub;
-      var fill = vl ? '#b9b1a0' : mastery || revealed ? (n.hub ? MP.hub : MP[tr]) : (n.hub ? COURSES[n.ci].color : n.fill);
+      // a course node keeps its own colour in mastery mode; only concepts take their tier's
+      var fill = vl ? '#b9b1a0' : n.hub ? COURSES[n.ci].color : mastery || revealed ? MP[tr] : n.fill;
       var op = n.hub ? 1 : vl ? .5 : mastery || revealed ? 1 : TOP[tr], rd = 2 * r + 10, rd2 = 2 * r + 26, gd = 2 * sizeAt(n, n.p) + 6;
       var near = hovN === n || focusN === n || budN === n;
       var badge = '', bc = 'var(--mut)', bbg = 'transparent';
@@ -1075,7 +1080,7 @@ class Component extends DCLogic {
         fxGrow: fx === 'grow', fxFade: fx === 'fade', fxKnot: fx === 'knot', fxSpin: fx === 'spin', fxPlateau: fx === 'plateau', fxReady: fx === 'ready',
         hn: -Math.max(r + 6, 9 / V.s), hd: 2 * Math.max(r + 6, 9 / V.s), hub: !!n.hub, concept: !n.hub, name: n.hub ? COURSES[n.ci].code : vl ? 'Hidden until you guess' : n.name + ', ' + pct(b) + '%',
         label: n.hub ? COURSES[n.ci].code : (n.name.length > 18 ? n.name.slice(0, 17) + '…' : n.name),
-        ly: r + (n.hub ? 5 : 3) / V.s, fs: fsz.toFixed(2), lc: mastery ? MP.hub : COURSES[n.ci].color,
+        ly: r + (n.hub ? 5 : 3) / V.s, fs: fsz.toFixed(2), lc: mastery && !n.hub ? MP.hub : COURSES[n.ci].color,
         fw: near || (n.hub && graph) ? 700 : 500, lo: vl ? 0 : near || (n.hub && graph) ? 1 : inNb(n) ? .95 : (graph ? (far ? 0 : b >= .45 || n.sig ? .85 : .5) : .72) * (1 - lean),
         rs: r * V.s, sbg: tile.sbg, sfg: tile.sfg, sfill: tile.sfill, sd: tile.sd || 'M0 0', sbd: tile.sbd,
         down: function (e) { self.startDrag(e, n); }, enter: function () { self.setState({ hoverId: n.id }); }, leave: function () { if (self.state.hoverId === n.id) self.setState({ hoverId: null }); }
@@ -1192,7 +1197,9 @@ class Component extends DCLogic {
     };
     // the pointer: a circle on the graph (through the tilt) and a line back to the message or Up next row
     // one ring per concept, sized to the dot (through the tilt), never one big circle round a group
-    var rings = pt.nodes.slice(0, 14).map(function (n) {
+    // a bridge draws its own arc: no rings and no line back to the panel on top of it
+    var bridgeOnly = graph && (S.gl === 'bridge' || (this.cur && this.cur.bridge != null));
+    var rings = (bridgeOnly ? [] : pt.nodes.slice(0, 14)).map(function (n) {
       var C0 = self.project(self.toScreen(n)), Ce0 = self.project(self.toScreen({ x: n.x + self.dispR(n), y: n.y })), r0 = Math.max(8, Math.hypot(Ce0.x - C0.x, Ce0.y - C0.y) + 5);
       return { C: C0, r: r0 };
     }).filter(function (g) { return g.C.x > -40 && g.C.x < 1480 && g.C.y > -40 && g.C.y < 940; });
@@ -1265,7 +1272,7 @@ class Component extends DCLogic {
     var mx = function (x) { return Math.max(0, Math.min(216, (x - MB.x0) * mk)); }, my = function (y) { return Math.max(0, Math.min(148, (y - MB.y0) * mk)); };
     var vx = mx(tl.x), vy = my(tl.y), mm = {
       dots: this.nodes.map(function (n, i) { var d = n.hub ? 7 : 3 + (n.hub ? 0 : beliefAt(n, self.dayF)) * 2; return { x: mx(n.x).toFixed(1), y: my(n.y).toFixed(1), d: d.toFixed(1), m: (-d / 2).toFixed(1), c: nodes[i].fill, o: n.hub ? 1 : (mastery ? 1 : nodes[i].op) * (visOf(n) > .5 ? 1 : .35) }; }),
-      hubs: COURSES.map(function (c, i) { var h = self.nodes[i]; return { x: mx(h.x).toFixed(1), y: my(h.y).toFixed(1), t: c.short, c: mastery ? MP.hub : c.color }; }),
+      hubs: COURSES.map(function (c, i) { var h = self.nodes[i]; return { x: mx(h.x).toFixed(1), y: my(h.y).toFixed(1), t: c.short, c: c.color }; }),
       vx: vx.toFixed(1), vy: vy.toFixed(1), vw: Math.max(6, mx(brw.x) - vx).toFixed(1), vh: Math.max(6, my(brw.y) - vy).toFixed(1),
       click: function (e) { var r = e.currentTarget.getBoundingClientRect(); self.fly(MB.x0 + (e.clientX - r.left) / r.width * MB.w, MB.y0 + (e.clientY - r.top) / r.height * MB.h); self.setState({ z: Math.random() }); }
     };
@@ -1327,7 +1334,7 @@ class Component extends DCLogic {
     }
     var det = { ready: S.gl === 'ready', exam: S.gl === 'exam', bridge: S.gl === 'bridge',
       title: { ready: 'Ready now', exam: 'By exam day', bridge: 'Bridges' }[S.gl] || '',
-      meta: S.gl === 'ready' ? 'top 3 of ' + readyAll.length : S.gl === 'exam' ? 'in ' + exm.day + ' days' : S.gl === 'bridge' ? 'same idea, two courses' : '' };
+      meta: S.gl === 'ready' ? '' : S.gl === 'exam' ? 'in ' + exm.day + ' days' : S.gl === 'bridge' ? 'same idea, two courses' : '' };
 
     var sq = (S.q || '').trim().toLowerCase(), shits = sq ? ks.filter(function (n) { return n.name.toLowerCase().indexOf(sq) >= 0 || COURSES[n.ci].short.toLowerCase().indexOf(sq) >= 0 || COURSES[n.ci].code.toLowerCase().indexOf(sq) >= 0; }).sort(function (a, b) { return (a.name.toLowerCase().indexOf(sq) === 0 ? 0 : 1) - (b.name.toLowerCase().indexOf(sq) === 0 ? 0 : 1); }).slice(0, 6) : [];
     var sOpen = graph && S.search, si = Math.min(S.si, Math.max(0, shits.length - 1));

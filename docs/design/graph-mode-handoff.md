@@ -2,6 +2,8 @@
 
 **For:** whoever builds Graph Mode Phase 2. Read
 [`graph-mode.md`](graph-mode.md) first; it describes what is built today.
+The design files (the live prototype, Signals and Clov boards) are in
+[`graph-mode/`](graph-mode/README.md).
 
 **Goal:**
 
@@ -310,9 +312,14 @@ usage logging and Learn's session history all apply unchanged.
    (`agents/tools/graph_read.py`) that returns the same model across courses.
    Today's `read_graph_neighborhood` drops cross-course edges, which bridges
    need. Route its empty result through `report_empty_result`.
-4. Keep `topic` as it is (the concept or route target name). Sessions then
+4. **Read-only in Graph Mode** (the rule on the Clov design board,
+   `graph-mode/Voice.dc.html`). When `graph_context` is set, run the tutor
+   without its write tools (`apply_graph_update_tool`, `update_mastery_tool`
+   in `agents/tools/graph.py`). Only answers the student submits change
+   mastery. Test that those tools are absent from such a run.
+5. Keep `topic` as it is (the concept or route target name). Sessions then
    list and resume in Learn as normal.
-5. **Function mode:** the existing `chat_tutor` handler already serves
+6. **Function mode:** the existing `chat_tutor` handler already serves
    streamed runs. Add an E2E constant for a Graph Mode opener if a spec
    asserts on it.
 

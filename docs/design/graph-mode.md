@@ -4,9 +4,10 @@ Graph Mode is the knowledge graph as a full-screen map you can ask questions
 of. It covers every course at once, and each tool uses the prerequisite links
 between concepts, which no single course page can do.
 
-- **Design source:** the Design canvas "Graph Mode" (its Play view). A frozen
-  copy of the prototype is in [`graph-mode/prototype.dc.html`](graph-mode/prototype.dc.html).
-  It is a Design-canvas template, kept for reference rather than to run.
+- **Design source:** the Design canvas "Sapling Graph Mode" (its Play view).
+  A copy of all its boards is in [`graph-mode/`](graph-mode/README.md): the
+  live prototype (`Main.dc.html`), Signals and Clov. They are Design-canvas
+  templates, kept for reference rather than to run.
 - **Route:** `/dashboard/graph` (`frontend/src/app/(shell)/dashboard/graph/page.tsx`).
 - **Flag:** `graph_mode` (`off` | `on`, client-visible, default off), declared in
   `backend/services/feature_flags.py`. The kill switch is
