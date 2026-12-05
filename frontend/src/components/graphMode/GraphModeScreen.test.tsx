@@ -4,7 +4,8 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 
 const push = vi.fn();
 const replace = vi.fn();
-vi.mock("next/navigation", () => ({ useRouter: () => ({ push, replace }) }));
+const back = vi.fn();
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push, replace, back }) }));
 vi.mock("@/context/UserContext", () => ({ useUser: () => ({ userId: "user_1", userReady: true }) }));
 let flags: Record<string, string> = { graph_mode: "on" };
 vi.mock("@/context/FlagsContext", () => ({
@@ -52,9 +53,17 @@ vi.mock("@/lib/api", () => ({
 }));
 
 import { GraphModeScreen } from "./GraphModeScreen";
+import { getGraph } from "@/lib/api";
+import { MASTERY_PALETTE } from "@/lib/graph/nodeStyle";
+import { GRAPH_COLOR_STORAGE_KEY } from "@/lib/graph/colorMode";
+import { clearLastGraph, rememberGraph } from "@/lib/graph/lastGraph";
+import { readDashboardOrigin, rememberDashboardOrigin } from "@/lib/graphMode/href";
 
 const clov = () => screen.getByTestId("graph-mode-clov-text");
 const card = () => screen.getByTestId("stage-concept-card");
+const circle = (id: string) =>
+  document.querySelector(`[data-node-id="${id}"] [data-testid="graph-node-circle"]`);
+const fillOf = (id: string) => circle(id)?.getAttribute("fill");
 
 describe("GraphModeScreen", () => {
   afterEach(cleanup);
@@ -62,6 +71,10 @@ describe("GraphModeScreen", () => {
     flags = { graph_mode: "on" };
     push.mockClear();
     replace.mockClear();
+    back.mockClear();
+    clearLastGraph();
+    window.sessionStorage.clear();
+    window.localStorage.clear();
   });
 
   it("sends a student without the flag back to the dashboard", () => {
@@ -182,5 +195,110 @@ describe("GraphModeScreen", () => {
     await screen.findByRole("button", { name: "Loops, 50%" });
     const lenses = screen.getByRole("region", { name: "Lenses" });
     expect(within(lenses).getByRole("button", { name: /By exam day/ }).textContent).toMatch(/Intro CS Final|CS 111 Final/);
+  });
+  // ── Coming back to the dashboard (docs/design/graph-mode-handoff.md §2) ──
+
+  it("Exit returns to the dashboard with the selected concept's card open", async () => {
+    render(<GraphModeScreen />);
+    expect((await screen.findByTestId("graph-mode-exit")).getAttribute("href")).toBe("/dashboard");
+    fireEvent.click(screen.getByRole("button", { name: "Loops, 50%" }));
+    expect(screen.getByTestId("graph-mode-exit").getAttribute("href")).toBe("/dashboard?node=b");
+  });
+
+  it("Exit goes back when the dashboard is the entry behind it, and pushes when it is not", async () => {
+    render(<GraphModeScreen />);
+    fireEvent.click(await screen.findByRole("button", { name: "Loops, 50%" }));
+    // Deep-linked (a quiz coming back): nothing remembered, so let the link navigate.
+    const exit = screen.getByTestId("graph-mode-exit");
+    expect(fireEvent.click(exit)).toBe(true);
+    expect(back).not.toHaveBeenCalled();
+
+    // Arrived from the dashboard on this same concept: reuse that entry.
+    rememberDashboardOrigin("/dashboard?node=b");
+    expect(fireEvent.click(exit)).toBe(false);
+    expect(back).toHaveBeenCalledTimes(1);
+    expect(readDashboardOrigin()).toBeNull();
+
+    // Arrived from the dashboard, but the student has since picked another
+    // concept: going back would open the wrong card, so push the new URL.
+    rememberDashboardOrigin("/dashboard?node=a");
+    expect(fireEvent.click(exit)).toBe(true);
+    expect(back).toHaveBeenCalledTimes(1);
+  });
+  it("the search box opens pre-filled with the dashboard's query", async () => {
+    window.history.replaceState(null, "", "/dashboard/graph?q=Recur");
+    try {
+      render(<GraphModeScreen />);
+      await screen.findByRole("button", { name: "Loops, 50%" });
+      await waitFor(() => expect(screen.getByTestId("graph-mode-search")).toHaveValue("Recur"));
+      expect(within(screen.getByRole("listbox", { name: "Matching concepts" })).getByText("Recursion")).toBeTruthy();
+    } finally {
+      window.history.replaceState(null, "", "/");
+    }
+  });
+
+  it("reads the map for the term the dashboard handed over, not this device's stored one", async () => {
+    window.history.replaceState(null, "", "/dashboard/graph?semester=Fall+2025");
+    try {
+      render(<GraphModeScreen />);
+      await screen.findByRole("button", { name: "Loops, 50%" });
+      expect(getGraph).toHaveBeenCalledWith("user_1", "Fall 2025");
+    } finally {
+      window.history.replaceState(null, "", "/");
+    }
+  });
+  it("honours the colour mode the dashboard stored, course roots keeping their own colour", async () => {
+    window.localStorage.setItem(GRAPH_COLOR_STORAGE_KEY, "mastery");
+    try {
+      render(<GraphModeScreen />);
+      await screen.findByRole("button", { name: "Loops, 50%" });
+      await waitFor(() => expect(screen.getByTestId("graph-mode-canvas").getAttribute("data-color-mode")).toBe("mastery"));
+      // A concept takes its tier's colour, fully opaque (the hue carries the tier).
+      expect(fillOf("b")).toBe(MASTERY_PALETTE.learning);
+      expect(circle("b")?.getAttribute("fill-opacity")).toBe("1");
+      expect(fillOf("a")).toBe(MASTERY_PALETTE.mastered);
+      expect(fillOf("c")).toBe(MASTERY_PALETTE.unexplored);
+      // The course root keeps its course colour, as on the dashboard.
+      expect(fillOf("root")).toBe("#60842c");
+    } finally {
+      window.localStorage.clear();
+    }
+  });
+
+  it("draws course colours when nothing is stored, the tier carried as opacity", async () => {
+    render(<GraphModeScreen />);
+    await screen.findByRole("button", { name: "Loops, 50%" });
+    expect(screen.getByTestId("graph-mode-canvas").getAttribute("data-color-mode")).toBe("course");
+    expect(fillOf("b")).not.toBe(MASTERY_PALETTE.learning);
+    expect(circle("b")?.getAttribute("fill-opacity")).not.toBe("1");
+  });
+  it("draws the dashboard's last graph while its own load is in flight, without statuses", async () => {
+    // A load that never settles, so the preview is what is on screen.
+    vi.mocked(getGraph).mockImplementationOnce(() => new Promise(() => {}));
+    rememberGraph({
+      semester: "",
+      nodes: [
+        { id: "root", name: "Intro CS", subject: "Intro CS", course_id: "c1", is_subject_root: true, mastery_tier: "unexplored", mastery_score: 0, color: "#60842c" },
+        { id: "b", name: "Loops", subject: "Intro CS", course_id: "c1", mastery_tier: "learning", mastery_score: 0.5, color: "#60842c" },
+      ],
+      edges: [],
+    });
+    render(<GraphModeScreen />);
+    // The map is drawn from what the dashboard already held …
+    await screen.findByRole("button", { name: "Loops, 50%" });
+    expect(screen.getByTestId("graph-mode-pending")).toBeTruthy();
+    // … but nothing that needs the real load: no status tiles, no lenses, no key.
+    expect(screen.queryByTestId("graph-mode-status-tile")).toBeNull();
+    expect(screen.queryByRole("region", { name: "Lenses" })).toBeNull();
+    expect(screen.queryByRole("region", { name: "Key" })).toBeNull();
+    // Exit is still there: a student is never trapped on a loading map.
+    expect(screen.getByTestId("graph-mode-exit")).toBeTruthy();
+  });
+
+  it("draws nothing but the loading line when no dashboard graph was read", async () => {
+    vi.mocked(getGraph).mockImplementationOnce(() => new Promise(() => {}));
+    render(<GraphModeScreen />);
+    expect(await screen.findByText("Drawing your map…")).toBeTruthy();
+    expect(screen.queryByTestId("graph-mode-canvas")).toBeNull();
   });
 });

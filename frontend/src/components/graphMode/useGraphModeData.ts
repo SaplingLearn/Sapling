@@ -11,6 +11,7 @@
 import React from "react";
 import { getAllAssignments, getCourses, getGraph, type Assignment, type EnrolledCourse } from "@/lib/api";
 import { apiToGraphNode, type GraphEdge, type GraphNode } from "@/lib/data";
+import { lastGraph } from "@/lib/graph/lastGraph";
 import type { GraphEdge as ApiEdge, GraphNode as ApiNode } from "@/lib/types";
 
 /** The dashboard's edge adapter, kept here so Graph Mode leaves that screen untouched. */
@@ -25,7 +26,13 @@ export type GraphModeData = {
   assignments: Assignment[];
 };
 
-type Load = { status: "loading" } | { status: "error" } | { status: "ready"; data: GraphModeData };
+/** `preview` is the dashboard's last graph, drawn while the real load runs
+ *  (see `lib/graph/lastGraph.ts`). It has no calendar, so the lenses and the
+ *  status tiles wait for `ready`. */
+type Load =
+  | { status: "loading"; preview: GraphModeData | null }
+  | { status: "error" }
+  | { status: "ready"; data: GraphModeData };
 
 /** `ready` = the stored semester has been read; until then nothing loads, so
  *  the map is fetched once, for the right term (as the dashboard waits). */
@@ -34,7 +41,7 @@ export function useGraphModeData(
   semester: string,
   ready: boolean,
 ): Load & { retry: () => void; refresh: () => void } {
-  const [load, setLoad] = React.useState<Load>({ status: "loading" });
+  const [load, setLoad] = React.useState<Load>({ status: "loading", preview: null });
   const [attempt, setAttempt] = React.useState(0);
   // A refresh (a concept added or deleted from a card) keeps the map on
   // screen while it re-reads; a retry shows the loading state again.
@@ -44,7 +51,13 @@ export function useGraphModeData(
     let live = true;
     const quiet = silent.current;
     silent.current = false;
-    if (!quiet) setLoad({ status: "loading" });
+    if (!quiet) {
+      const seen = lastGraph(semester);
+      setLoad({
+        status: "loading",
+        preview: seen ? { ...seen, courses: [], assignments: [] } : null,
+      });
+    }
     Promise.all([
       getGraph(userId, semester || undefined),
       getCourses(userId),
