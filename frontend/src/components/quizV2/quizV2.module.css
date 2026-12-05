@@ -1,0 +1,146 @@
+/*
+ * Quiz v2's motion and its two raised surfaces (`Quiz Simulation.dc.html`).
+ *
+ * The simulation's look is carried by one idea the flat build missed
+ * entirely: almost every interactive surface is RAISED — a solid offset
+ * shadow underneath, no blur — and pressing it moves the surface down onto
+ * its own shadow. That is what makes an option feel like a key rather than
+ * a div, and it is why the first build read as a wireframe of the design
+ * rather than the design.
+ *
+ * Scoped as a module rather than added to globals: these are quiz v2's
+ * surfaces, and a utility must still beat them (frontend/CLAUDE.md).
+ *
+ * Every animation here sits under the app-wide `prefers-reduced-motion`
+ * reset in globals.css, so none of it needs its own media query.
+ */
+
+/* ── the raised surface ──────────────────────────────────────────────── */
+
+.raised {
+  box-shadow: 0 4px 0 var(--raise, var(--raise-neutral));
+  transition: transform 80ms ease, box-shadow 80ms ease, background 200ms ease,
+    border-color 200ms ease;
+}
+.raised:active:not(:disabled) {
+  transform: translateY(3px);
+  box-shadow: 0 1px 0 var(--raise, var(--raise-neutral));
+}
+.raised:disabled {
+  box-shadow: 0 4px 0 var(--raise, var(--raise-neutral));
+}
+
+/* A shallower lift, for rows and tiles rather than buttons. */
+.raisedSm {
+  box-shadow: 0 3px 0 var(--raise, var(--raise-neutral));
+  transition: transform 80ms ease, box-shadow 80ms ease, background 200ms ease,
+    border-color 200ms ease;
+}
+.raisedSm:active:not(:disabled) {
+  transform: translateY(3px);
+  box-shadow: none;
+}
+
+/* The chosen state lifts OFF the page rather than pressing into it, so
+ * "selected" and "being pressed" never look like the same thing. */
+.lifted {
+  transform: translateY(-2px);
+  box-shadow: 0 6px 0 var(--raise, var(--raise-neutral));
+}
+
+/* ── motion (the simulation's `qs-*` keyframes) ──────────────────────── */
+
+@keyframes qsUp {
+  from { transform: translateY(28px); opacity: 0; }
+  to { transform: none; opacity: 1; }
+}
+@keyframes qsPop {
+  0% { transform: scale(0.97); }
+  50% { transform: scale(1.015); }
+  100% { transform: none; }
+}
+@keyframes qsShake {
+  0%, 100% { transform: none; }
+  20% { transform: translateX(-10px); }
+  40% { transform: translateX(9px); }
+  60% { transform: translateX(-6px); }
+  80% { transform: translateX(4px); }
+}
+@keyframes qsFloat {
+  0% { transform: translateY(0); opacity: 0; }
+  15% { opacity: 1; }
+  100% { transform: translateY(-48px); opacity: 0; }
+}
+@keyframes qsSq {
+  0% { transform: scale(0); opacity: 0; }
+  70% { transform: scale(1.18); opacity: 1; }
+  100% { transform: scale(1); opacity: 1; }
+}
+@keyframes qsFade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes qsDialog {
+  from { transform: translateY(14px) scale(0.96); opacity: 0; }
+  to { transform: none; opacity: 1; }
+}
+@keyframes qsDrawer {
+  from { transform: translateX(100%); }
+  to { transform: none; }
+}
+@keyframes qsNote {
+  from { opacity: 0; transform: translate(-50%, -8px); }
+  to { opacity: 1; transform: translate(-50%, 0); }
+}
+@keyframes qsSpin {
+  to { transform: rotate(360deg); }
+}
+
+.up { animation: qsUp 0.5s ease both; }
+.pop { animation: qsPop 0.3s ease both; }
+/* A wrong answer shakes the question, once. */
+.shake { animation: qsShake 0.5s ease both; }
+/* The XP delta, rising off the counter and fading. */
+.float { animation: qsFloat 1.1s ease-out both; }
+/* A verdict badge lands with a slight overshoot. */
+.sq { animation: qsSq 0.35s both; }
+.fade { animation: qsFade 0.3s both; }
+.dialog { animation: qsDialog 0.28s cubic-bezier(0.2, 1.2, 0.4, 1) both; }
+.drawer { animation: qsDrawer 0.32s cubic-bezier(0.2, 1, 0.4, 1) both; }
+.note { animation: qsNote 0.2s ease both; }
+.spin { animation: qsSpin 0.8s linear infinite; }
+
+/* ── the progress bar ────────────────────────────────────────────────── */
+
+/* 16px tall, pill, with an inner highlight along the top of the fill and a
+ * darker lip at its foot — the same solid-shadow language as the buttons,
+ * which is what stops it reading as a loading bar. */
+.progressTrack {
+  height: 16px;
+  border-radius: var(--r-full);
+  background: var(--bg-soft);
+  overflow: hidden;
+  box-shadow: inset 0 2px 0 rgb(0 0 0 / 0.06);
+}
+.progressFill {
+  position: relative;
+  height: 100%;
+  min-width: 16px;
+  border-radius: var(--r-full);
+  box-shadow: inset 0 -4px 0 rgb(0 0 0 / 0.14);
+  transition: width 0.6s cubic-bezier(0.3, 1.3, 0.5, 1), background 0.3s;
+}
+.progressFill::after {
+  content: "";
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  top: 3px;
+  height: 4px;
+  border-radius: var(--r-full);
+  background: rgb(255 255 255 / 0.35);
+}
+
+/* ── the question, sliding between items ─────────────────────────────── */
+
+.slideIn { animation: qsUp 0.32s cubic-bezier(0.2, 1, 0.4, 1) both; }

@@ -38,6 +38,15 @@ export const TIER_LABEL: Record<Tier, string> = {
   new: "New",
 };
 
+/** The tier's colour as a VALUE rather than a class, for the places that
+ *  paint one dot at a runtime colour (the session's concept chip). */
+export const CONCEPT_DOT: Record<Tier, string> = {
+  mastered: "var(--state-mastery)",
+  learning: "var(--state-progress)",
+  struggling: "var(--state-struggle)",
+  new: "var(--state-neutral)",
+};
+
 const TIER_PILL: Record<Tier, string> = {
   mastered: "bg-sap-100 text-sap-800",
   learning: "bg-warn-soft text-warn",
