@@ -208,6 +208,20 @@ def grade_sketch(payload, key, answer) -> Grade:
     Graded here and never sent to a model: a drawing is a list of numbers, and
     arithmetic is both faster and more reliable than asking.
     """
+    # §13 A135: the shape stated instead of drawn. Drawing needs a pointer,
+    # so for a keyboard student this is the whole answer — and it is the
+    # same claim the curve makes, since §4.18's key names a shape and the
+    # drawing is only evidence of which one. All of the marks or none,
+    # because a named shape says nothing about individual points.
+    if answer.shape and not answer.strokes:
+        right = answer.shape == key.shape
+        return from_parts(
+            [PartMark(point.label or f"x={point.x:.2f}", right, 1.0 if right else 0.0,
+                      expected=key.shape, channel=MC_REASONED)
+             for point in key.points],
+            misconception=None if right else key.misconception,
+        )
+
     parts = []
     for point in key.points:
         y = _y_at(answer.strokes, point.x)

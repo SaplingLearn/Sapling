@@ -107,15 +107,17 @@ it("asks each step separately and names it", () => {
 it("needs every step", () => {
   // §4.23 marks each separately and a later step can still earn its mark
   // after an earlier one goes wrong, so a blank is a mark thrown away.
-  expect(stepsAnswered({ steps: { "0": "12" } }, STEPS)).toBe(false);
-  expect(stepsAnswered({ steps: { "0": "12", "1": "3" } }, STEPS)).toBe(true);
+  // `steps` travels as the server's ordered list, not a record keyed "0":
+  // the record parsed as nothing, so the type could not be answered.
+  expect(stepsAnswered({ steps: ["12"] }, STEPS)).toBe(false);
+  expect(stepsAnswered({ steps: ["12", "3"] }, STEPS)).toBe(true);
 });
 
 it("keeps the other steps when one is typed into", () => {
   const onDraft = vi.fn();
-  render(<StepsQuestion payload={STEPS} draft={{ steps: { "0": "12" } }} onDraft={onDraft} />);
+  render(<StepsQuestion payload={STEPS} draft={{ steps: ["12"] }} onDraft={onDraft} />);
   fireEvent.change(screen.getByTestId("quiz-v2-step-1"), { target: { value: "3" } });
-  expect(onDraft).toHaveBeenCalledWith({ steps: { "0": "12", "1": "3" } });
+  expect(onDraft).toHaveBeenCalledWith({ steps: ["12", "3"] });
 });
 
 // ── manip (§4.24) ───────────────────────────────────────────────────────────

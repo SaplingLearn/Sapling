@@ -141,7 +141,10 @@ function stepsOf(payload: Record<string, unknown>): Step[] {
 
 export function StepsQuestion({ payload, draft, onDraft, locked, result }: TypeProps) {
   const steps = stepsOf(payload);
-  const values = asRecord(draft?.steps);
+  // The server's shape: `steps: list[str]`, one entry per step, in order.
+  // The draft used to be a record keyed "0", "1", which parsed as nothing
+  // at all — every Check on a `steps` item was refused.
+  const values = asLines(draft?.steps, steps.length);
   const parts = result?.parts ?? null;
 
   return (
@@ -155,9 +158,12 @@ export function StepsQuestion({ payload, draft, onDraft, locked, result }: TypeP
             <input
               type="text"
               inputMode="decimal"
-              value={typeof values[String(index)] === "string" ? (values[String(index)] as string) : ""}
+              value={values[index] ?? ""}
               onChange={(e) =>
-                !locked && onDraft({ steps: { ...values, [String(index)]: e.target.value } })
+                !locked &&
+                onDraft({
+                  steps: values.map((v, i) => (i === index ? e.target.value : v)),
+                })
               }
               disabled={locked}
               placeholder={step.placeholder}
@@ -175,14 +181,21 @@ export function StepsQuestion({ payload, draft, onDraft, locked, result }: TypeP
   );
 }
 
+/** A draft's `steps` as the ordered list the server reads, padded to the
+ *  payload's length so an untouched step is "" rather than missing. */
+function asLines(value: unknown, length: number): string[] {
+  const list = asArray(value);
+  return Array.from({ length }, (_x, i) => (typeof list[i] === "string" ? (list[i] as string) : ""));
+}
+
 export function stepsAnswered(draft: Draft, payload: Record<string, unknown>): boolean {
   const steps = stepsOf(payload);
   if (steps.length === 0) return false;
-  const values = asRecord(draft?.steps);
+  const values = asLines(draft?.steps, steps.length);
   // Every step: §4.23 marks each one separately and a later step can still
   // earn its mark after an earlier one goes wrong, so a blank is a mark
   // thrown away rather than a mark that was never available.
-  return steps.every((_s, index) => hasText(values[String(index)]));
+  return steps.every((_s, index) => hasText(values[index]));
 }
 
 // ── manip (§4.24) ──────────────────────────────────────────────────────────

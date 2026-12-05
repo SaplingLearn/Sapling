@@ -57,6 +57,18 @@ class Key(BaseKey):
 class Answer(BaseAnswer):
     #: The drawn polyline, normalised to 0..1 in both axes.
     strokes: list[list[float]] = Field(default_factory=list, max_length=600)
+    #: The shape, STATED instead of drawn (spec §13 A135).
+    #:
+    #: Drawing needs a pointer, so a keyboard or screen-reader student
+    #: cannot produce `strokes` at all. The renderer has always offered
+    #: "Or say what shape it has" beside the canvas and this model had no
+    #: field for it, so `extra="forbid"` refused the answer — the one way
+    #: those students could answer a `sketch` item was the one way that
+    #: could not be sent.
+    #:
+    #: It is the same claim the drawing makes: §4.18's key names a shape,
+    #: and the drawn curve is only evidence of which one.
+    shape: str | None = Field(default=None, pattern=r"^(step|curve|line)$")
 
 
 def validate_item(payload: Payload, key: Key) -> None:
@@ -73,5 +85,9 @@ def validate_item(payload: Payload, key: Key) -> None:
 
 
 def answered(answer: Answer) -> bool:
-    """Two points make a line. One is a tap, not a drawing."""
-    return len(answer.strokes) >= 2
+    """Two points make a line. One is a tap, not a drawing.
+
+    A STATED shape counts too (§13 A135): a student who cannot use a
+    pointer has answered as completely as one who drew it.
+    """
+    return len(answer.strokes) >= 2 or bool(answer.shape)
