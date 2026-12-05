@@ -120,6 +120,17 @@
   --warn-soft: #f7e6d8;
   --err:  #a83a3a;
   --err-soft: #f5d8d3;
+  /* Quiz v2's raised surfaces (docs/design/quiz-v2.md §10.2,
+     `Quiz Simulation.dc.html`): the solid, unblurred shadow a control sits
+     on, and presses down onto. One shade darker than the surface above it,
+     never a tint of it — a lighter shadow reads as a glow and loses the
+     physical "key" the whole design is built from. */
+  --raise-neutral: #e3ddd0;
+  --raise-accent:  #2f4016;
+  --raise-ok:      #2b5c3a;
+  --raise-info:    #2f5870;
+  --raise-warn:    #7d3a1c;
+  --raise-err:     #7f2b2b;
   --info: #3a6984;  /* A135: AA on --info-soft, so .chip--info is AA */
   --info-soft: #dfe9ef;
 
@@ -142,6 +153,12 @@
      from --warn (#b4562c) / --err (#a83a3a), whose values differ. */
   --alert-warn: #e87734;
   --alert-err:  #e94b5c;
+
+  /* The XP star (quiz v2 §9.4, `Quiz Simulation.dc.html`). A soft antique
+     gold rather than --c-amber: the star sits on the quiz header beside
+     body text, and the amber used for a grade-B pill reads as a warning
+     there. XP is a reward, not a grade. */
+  --xp-gold: #c89b5e;
 
   --font-inter: var(--font-sans);
 
