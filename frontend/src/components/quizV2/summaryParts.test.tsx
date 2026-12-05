@@ -15,7 +15,7 @@ import { afterEach, expect, it } from "vitest";
 
 import { twStyle } from "@/test-utils/twStyle";
 
-import { AnswerSquares, MasteryRow, SummaryStats, TimeChart } from "./summaryParts";
+import { AnswerSquares, Confetti, MasteryRow, SummaryStats, TimeChart } from "./summaryParts";
 
 afterEach(() => cleanup());
 
@@ -133,3 +133,33 @@ it("states the session total beside the bars", () => {
   render(<TimeChart perItem={[1_000]} total="3:21" />);
   expect(screen.getByTestId("quiz-v2-time-chart")).toHaveTextContent("3:21");
 });
+
+// ── the confetti ────────────────────────────────────────────────────────────
+
+it("never stands between the student and the buttons", () => {
+  // It falls over a screen whose whole job is two decisions. A
+  // celebration that intercepts a click is a bug wearing a party hat.
+  const { container } = render(<Confetti pieces={5} />);
+  const layer = container.firstElementChild!;
+  expect(layer).toHaveAttribute("aria-hidden", "true");
+  expect(layer.className).toContain("pointer-events-none");
+});
+
+it("scatters the same way every render", () => {
+  // The React Compiler forbids `Math.random()` during render, and a
+  // deterministic scatter looks the same to anyone who is not counting.
+  const first = render(<Confetti pieces={8} />).container.innerHTML;
+  cleanup();
+  const second = render(<Confetti pieces={8} />).container.innerHTML;
+  expect(first).toBe(second);
+});
+
+it("spreads across the width rather than stacking in a column", () => {
+  const { container } = render(<Confetti pieces={12} />);
+  const lefts = Array.from(container.querySelectorAll<HTMLElement>("span")).map((el) =>
+    parseFloat(el.style.left),
+  );
+  expect(new Set(lefts).size).toBe(lefts.length);
+  expect(Math.max(...lefts) - Math.min(...lefts)).toBeGreaterThan(50);
+});
+

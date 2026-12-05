@@ -29,6 +29,7 @@ import { percent, xpLabel } from "./Feedback";
 import { Raised, quizStyles as s } from "./kit";
 import {
   AnswerSquares,
+  Confetti,
   MasteryRow,
   SummaryStats,
   TimeChart,
@@ -91,8 +92,15 @@ export function QuizV2Summary({
   const marks = items.map(markOf);
   const perItem = items.map((item) => mainAnswer(item)?.time_ms ?? 0);
 
+  // The score that earns a celebration. Below it the summary reports
+  // plainly: confetti over 40% would be the app telling a student that
+  // was fine, which is both untrue and the thing that stops them
+  // believing the praise when it comes.
+  const celebrate = t.score >= 0.8;
+
   return (
-    <div className="flex flex-col gap-9" data-testid="quiz-v2-summary">
+    <div className="relative flex flex-col gap-9" data-testid="quiz-v2-summary">
+      {celebrate && <Confetti />}
       <header className={cn("flex flex-wrap items-end justify-between gap-6", s.up)}>
         <div className="flex flex-col gap-1.5">
           <span className="text-2xs font-medium tracking-[0.14em] text-text-muted uppercase">

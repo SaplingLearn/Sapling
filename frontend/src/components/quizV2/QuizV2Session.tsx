@@ -92,6 +92,10 @@ export interface QuizV2SessionProps {
    *  footer must not reflow at the exact moment the student is waiting to
    *  find out whether they were right. */
   checking?: boolean;
+  /** The answer did not reach the server (`4-5-error`). Shown beside
+   *  Check, not instead of it: the answer is still in the box and
+   *  pressing Check again is the whole remedy. */
+  checkFailed?: boolean;
   /** §9.2's drawer: the material this question was written from. The screen
    *  owns the fetch, because it owns the user id and the cache. */
   source?: QuizV2ItemSource | null;
@@ -283,6 +287,7 @@ export function QuizV2Session({
   watch,
   typeName,
   checking = false,
+  checkFailed = false,
   source,
   sourceLoading = false,
   onOpenSource,
@@ -401,6 +406,7 @@ export function QuizV2Session({
           onOpenGuide={() => setPanel("guide")}
           say={say}
           checking={checking}
+          checkFailed={checkFailed}
           concept={concept?.name}
           whyReasons={whyOf(item)}
           excerpt={source?.paragraphs[0] ?? null}
@@ -539,6 +545,7 @@ function Controls({
   onOpenGuide,
   say,
   checking,
+  checkFailed,
   concept,
   whyReasons,
   excerpt,
@@ -559,6 +566,8 @@ function Controls({
   say: (tone: ToastTone, text: string) => void;
   /** The answer is in flight (`4-5-checking`). */
   checking: boolean;
+  /** The last Check did not reach the server (`4-5-error`). */
+  checkFailed: boolean;
   /** §16.5, on the feedback card only. */
   concept?: string | null;
   whyReasons: string[];
@@ -633,6 +642,19 @@ function Controls({
                     say("info", "Skipped. It comes back at the end.");
                   }}
                 />
+                {checkFailed && (
+                  // Beside Check, not instead of it. The answer is still
+                  // in the box; the student's next move is to press it
+                  // again, and the request's own client_request_id means
+                  // a second attempt cannot double-count.
+                  <span
+                    role="alert"
+                    className="text-md font-semibold text-err"
+                    data-testid="quiz-v2-check-failed"
+                  >
+                    That didn&apos;t send. Try Check again.
+                  </span>
+                )}
                 <CheckButton
                   ready={canCheck}
                   checking={checking}

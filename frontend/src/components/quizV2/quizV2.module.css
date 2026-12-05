@@ -95,6 +95,10 @@
 @keyframes qsSpin {
   to { transform: rotate(360deg); }
 }
+@keyframes qsFall {
+  from { transform: translateY(-60px) rotate(0); }
+  to { transform: translateY(980px) rotate(720deg); }
+}
 
 .up { animation: qsUp 0.5s ease both; }
 .pop { animation: qsPop 0.3s ease both; }
@@ -109,6 +113,8 @@
 .drawer { animation: qsDrawer 0.32s cubic-bezier(0.2, 1, 0.4, 1) both; }
 .note { animation: qsNote 0.2s ease both; }
 .spin { animation: qsSpin 0.8s linear infinite; }
+/* One piece of confetti, falling and tumbling once. */
+.fall { animation: qsFall cubic-bezier(0.3, 0.6, 0.6, 1) both; }
 
 /* ── the progress bar ────────────────────────────────────────────────── */
 

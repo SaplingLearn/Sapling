@@ -94,6 +94,7 @@ function SessionPane({
   watch,
   typeName,
   checking = false,
+  checkFailed = false,
 }: {
   userId: string | null;
   item: QuizV2Item;
@@ -105,6 +106,7 @@ function SessionPane({
   watch: StopwatchControls;
   typeName?: string;
   checking?: boolean;
+  checkFailed?: boolean;
 }) {
   // §9.2's drawer, fetched the first time the student asks for it and
   // dropped when the question changes: most students never press G, and a
@@ -143,6 +145,7 @@ function SessionPane({
       watch={watch}
       typeName={typeName}
       checking={checking}
+      checkFailed={checkFailed}
       source={source}
       sourceLoading={sourceLoading}
       onOpenSource={() => {
@@ -563,10 +566,17 @@ export function QuizV2Screen() {
   // The answer is in flight (`4-5-checking`). Held here because the
   // request is here: the session only draws it.
   const [checking, setChecking] = React.useState(false);
+  // The answer did not reach the server (`4-5-error`). Held so the
+  // student can press Check again: an answer they typed and watched
+  // vanish is the one failure that makes a quiz untrustworthy, and
+  // retrying is the whole remedy — the request carries its own
+  // `client_request_id`, so a second attempt cannot double-count.
+  const [checkFailed, setCheckFailed] = React.useState(false);
 
   const check = React.useCallback(async () => {
     if (!userId || !item || !state.sessionId) return;
     setChecking(true);
+    setCheckFailed(false);
     try {
       const result = await answerQuizV2Item(userId, item.id, {
         round: state.round,
@@ -578,6 +588,11 @@ export function QuizV2Screen() {
         client_request_id: newClientRequestId(),
       });
       dispatch({ type: "answer/graded", result });
+    } catch {
+      // Said on the screen rather than thrown: the student's answer is
+      // still in the box, and the next thing they do is press Check
+      // again.
+      setCheckFailed(true);
     } finally {
       // Cleared whether the grade arrived or threw: a Check stuck on
       // "Checking…" after a failed request is a quiz a student cannot
@@ -706,6 +721,7 @@ export function QuizV2Screen() {
           watch={watch}
           typeName={typeNameOf(config, item.type)}
           checking={checking}
+          checkFailed={checkFailed}
         />
       )}
 

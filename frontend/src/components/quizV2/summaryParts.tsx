@@ -304,3 +304,57 @@ export function TimeChart({
     </div>
   );
 }
+
+/** The six colours a piece of confetti can be — the greens of the brand,
+ *  the XP gold, and one each of the info and struggle tones, so the fall
+ *  reads as the session's own palette rather than party supplies. */
+const CONFETTI_COLORS = [
+  "var(--sap-500)",
+  "var(--sap-300)",
+  "var(--xp-gold)",
+  "var(--info)",
+  "var(--state-struggle)",
+  "var(--sap-100)",
+];
+
+/**
+ * The confetti over a finished session.
+ *
+ * It falls once and is gone — this is the end of a session, not a win
+ * screen, and a summary that celebrates permanently is one a student
+ * stops reading. It is `aria-hidden` and `pointer-events-none`: it says
+ * nothing a screen reader needs and must never be between the student
+ * and the two buttons underneath it.
+ *
+ * The positions are pseudo-random from the index rather than
+ * `Math.random()`: the React Compiler's purity rule forbids randomness
+ * during render, and a deterministic scatter looks the same to anyone who
+ * is not counting.
+ */
+export function Confetti({ pieces = 70 }: { pieces?: number }) {
+  return (
+    <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden">
+      {Array.from({ length: pieces }, (_, i) => {
+        // A golden-ratio walk: even coverage across the width, no two
+        // neighbours in a column, and the same every time.
+        const left = ((i * 61.803) % 100).toFixed(1);
+        const spin = ((i * 37) % 17) / 17;
+        return (
+          <span
+            key={i}
+            className={cn("absolute top-0 rounded-[2px]", s.fall)}
+            // Runtime: each piece's own place, size, colour and pace.
+            style={{
+              left: `${left}%`,
+              width: `${6 + ((i * 7) % 6)}px`,
+              height: `${10 + ((i * 5) % 8)}px`,
+              background: CONFETTI_COLORS[i % CONFETTI_COLORS.length],
+              animationDuration: `${(2.2 + spin * 1.6).toFixed(2)}s`,
+              animationDelay: `${(spin * 0.9).toFixed(2)}s`,
+            }}
+          />
+        );
+      })}
+    </div>
+  );
+}

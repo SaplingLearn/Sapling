@@ -448,3 +448,13 @@ it("holds Check's width while the answer is in flight", () => {
   expect(check).toHaveAttribute("aria-busy", "true");
 });
 
+it("says an answer did not send, and leaves Check pressable", () => {
+  // An answer a student typed and watched vanish is the one failure that
+  // makes a quiz untrustworthy. The answer is still in the box; pressing
+  // Check again is the whole remedy, and the request's own
+  // client_request_id means a second attempt cannot double-count.
+  renderSession({ draft: { selected: 1 }, wager: "fairly" }, { checkFailed: true });
+  expect(screen.getByTestId("quiz-v2-check-failed")).toHaveTextContent("Try Check again");
+  expect(screen.getByTestId("quiz-v2-check")).toHaveAttribute("aria-disabled", "false");
+});
+
