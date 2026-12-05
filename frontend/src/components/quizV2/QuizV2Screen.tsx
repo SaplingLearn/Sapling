@@ -36,7 +36,7 @@ import {
   startQuizV2Session,
 } from "@/lib/quizV2/api";
 import { fetchQuizV2Hint } from "@/lib/quizV2/api";
-import { frameEvent, initialState, reduce } from "@/lib/quizV2/machine";
+import { frameEvent, initialState, progress as progressOf, reduce } from "@/lib/quizV2/machine";
 import type { QuizV2Event, QuizV2State } from "@/lib/quizV2/machine";
 import type {
   QuizV2Config,
@@ -709,6 +709,9 @@ export function QuizV2Screen() {
 
       {leaving && (
         <QuizV2LeaveDialog
+          // What already counts, so leaving is a decision rather than a
+          // fear: the answers are evidence whether or not they finish.
+          answered={progressOf(state).done}
           onLeave={leaveTo}
           onStay={() => setLeaving(false)}
         />

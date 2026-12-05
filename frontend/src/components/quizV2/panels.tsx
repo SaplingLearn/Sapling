@@ -1,9 +1,10 @@
 "use client";
 
 /**
- * The four surfaces that sit OVER a quiz v2 question
- * (`Quiz Simulation.dc.html`): the shortcut card, the study-guide drawer,
- * the leave confirmation and the toast.
+ * The three surfaces that sit OVER a quiz v2 question
+ * (`Quiz Simulation.dc.html`): the shortcut card, the study-guide drawer
+ * and the toast. (The leave dialog is `QuizV2States`' — it belongs with
+ * the session's other whole-screen states.)
  *
  * They are together because they share one rule that is easy to break
  * separately: **none of them may move the question.** A student mid-answer
@@ -12,7 +13,7 @@
  * these floats above the page rather than taking space in it, and every
  * one closes back to what opened it.
  *
- * The modal two are `Sheet` and `Dialog` rather than hand-built overlays
+ * The drawer is a `Sheet` rather than a hand-built overlay
  * (frontend/CLAUDE.md), so the portal, scroll lock, focus trap, Escape and
  * focus restore are the app's one implementation of each. The shortcut
  * card and the toast are deliberately NOT modal: a student opens the
@@ -22,12 +23,11 @@
 
 import React from "react";
 
-import Dialog from "@/components/Dialog";
 import { Icon } from "@/components/Icon";
 import { Sheet } from "@/components/ui/Sheet";
 import { cn } from "@/lib/cn";
 
-import { Raised, quizStyles as s } from "./kit";
+import { quizStyles as s } from "./kit";
 
 /**
  * What the keys do (the simulation's `keys`, verbatim).
@@ -230,56 +230,5 @@ export function QuizToast({ tone = "info", title, text, onClose }: QuizToastProp
         <Icon name="x" size={10} />
       </button>
     </div>
-  );
-}
-
-/**
- * Leaving mid-session (§9.6).
- *
- * The session is PAUSED, not lost, and the dialog says so — a student who
- * believes leaving throws the quiz away will sit through questions they do
- * not want to answer. The quiet button is the destructive one and the loud
- * one keeps them here, because the × that opened this is usually a
- * mis-click.
- */
-export function LeaveDialog({
-  answered,
-  onLeave,
-  onStay,
-}: {
-  answered: number;
-  onLeave: () => void;
-  onStay: () => void;
-}) {
-  return (
-    <Dialog open onClose={onStay} labelledBy="quiz-v2-leave-title" showCloseButton={false}>
-      <div data-testid="quiz-v2-leave-dialog">
-        <h3
-          id="quiz-v2-leave-title"
-          className="mb-2 font-serif text-[26px] font-medium tracking-[-0.015em]"
-        >
-          Leave session?
-        </h3>
-        <p className="mb-5.5 text-base leading-relaxed text-text">
-          {answered > 0
-            ? `Your ${answered} answered ${answered === 1 ? "question counts" : "questions count"} either way, and you can pick this session back up from where you stopped.`
-            : "Nothing is lost — you can pick this session back up from where you stopped."}
-        </p>
-        <div className="flex justify-end gap-3">
-          <Raised size="lg" onClick={onLeave} data-testid="quiz-v2-leave-confirm">
-            Leave
-          </Raised>
-          <Raised
-            size="lg"
-            tone="accent"
-            fill="solid"
-            onClick={onStay}
-            data-testid="quiz-v2-leave-stay"
-          >
-            Keep going
-          </Raised>
-        </div>
-      </div>
-    </Dialog>
   );
 }

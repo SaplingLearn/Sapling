@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * The four surfaces that sit over a question (Phase 3b step 23).
+ * The three surfaces that sit over a question (Phase 3b step 23).
  *
  * The rule they share is the one worth testing: **none of them may move
  * the question.** A student mid-answer who opens the study guide, is told
@@ -12,13 +12,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import React from "react";
 import { afterEach, expect, it, vi } from "vitest";
 
-import {
-  LeaveDialog,
-  QUIZ_SHORTCUTS,
-  QuizToast,
-  ShortcutsPanel,
-  StudyGuideDrawer,
-} from "./panels";
+import { QUIZ_SHORTCUTS, QuizToast, ShortcutsPanel, StudyGuideDrawer } from "./panels";
 
 afterEach(() => cleanup());
 
@@ -97,37 +91,4 @@ it("can be dismissed", () => {
   render(<QuizToast text="Skipped. It comes back at the end." onClose={onClose} />);
   fireEvent.click(screen.getByTestId("quiz-v2-toast-close"));
   expect(onClose).toHaveBeenCalled();
-});
-
-// ── the leave dialog ────────────────────────────────────────────────────────
-
-it("says the answers already count", () => {
-  // A student who believes leaving throws the quiz away will sit through
-  // questions they do not want to answer.
-  render(<LeaveDialog answered={4} onLeave={vi.fn()} onStay={vi.fn()} />);
-  const dialog = screen.getByTestId("quiz-v2-leave-dialog");
-  expect(dialog).toHaveTextContent("4 answered questions count either way");
-  expect(dialog).toHaveTextContent("pick this session back up");
-});
-
-it("counts one answer singular", () => {
-  render(<LeaveDialog answered={1} onLeave={vi.fn()} onStay={vi.fn()} />);
-  expect(screen.getByTestId("quiz-v2-leave-dialog")).toHaveTextContent(
-    "1 answered question counts",
-  );
-});
-
-it("says nothing is lost when nothing is answered yet", () => {
-  render(<LeaveDialog answered={0} onLeave={vi.fn()} onStay={vi.fn()} />);
-  expect(screen.getByTestId("quiz-v2-leave-dialog")).toHaveTextContent("Nothing is lost");
-});
-
-it("offers both ways out", () => {
-  const onLeave = vi.fn();
-  const onStay = vi.fn();
-  render(<LeaveDialog answered={2} onLeave={onLeave} onStay={onStay} />);
-  fireEvent.click(screen.getByTestId("quiz-v2-leave-confirm"));
-  expect(onLeave).toHaveBeenCalled();
-  fireEvent.click(screen.getByTestId("quiz-v2-leave-stay"));
-  expect(onStay).toHaveBeenCalled();
 });

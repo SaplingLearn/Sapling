@@ -11,7 +11,7 @@
  *   `NOT_ENOUGH_ITEMS` is explicitly not retryable with the same plan, so
  *   offering it would spend their time on a failure we can predict.
  */
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import React from "react";
 import { afterEach, expect, it, vi } from "vitest";
 
@@ -97,18 +97,34 @@ it("retries and reconfigures", () => {
 
 // ── leaving (§9.6) ──────────────────────────────────────────────────────────
 
-it("leads with the fact that progress is saved", () => {
+it("leads with what already counts", () => {
   // The fear that stops a student leaving is losing the eight questions
-  // they have already done.
-  render(<QuizV2LeaveDialog onLeave={vi.fn()} onStay={vi.fn()} />);
-  expect(screen.getByTestId("quiz-v2-leave-dialog")).toHaveTextContent("Your progress is saved");
+  // they have already done. Name them.
+  render(<QuizV2LeaveDialog answered={8} onLeave={vi.fn()} onStay={vi.fn()} />);
+  const dialog = screen.getByTestId("quiz-v2-leave-dialog");
+  expect(dialog).toHaveTextContent("Your 8 answered questions count either way");
+  expect(dialog).toHaveTextContent("pick this session back up");
 });
 
-it("focuses the safe choice", () => {
+it("counts one answer singular", () => {
+  render(<QuizV2LeaveDialog answered={1} onLeave={vi.fn()} onStay={vi.fn()} />);
+  expect(screen.getByTestId("quiz-v2-leave-dialog")).toHaveTextContent(
+    "1 answered question counts",
+  );
+});
+
+it("says nothing is lost when nothing is answered yet", () => {
+  render(<QuizV2LeaveDialog onLeave={vi.fn()} onStay={vi.fn()} />);
+  expect(screen.getByTestId("quiz-v2-leave-dialog")).toHaveTextContent("Nothing is lost");
+});
+
+it("focuses the safe choice", async () => {
   // A dialog that opens with the destructive button focused turns a stray
   // Enter into a lost session.
   render(<QuizV2LeaveDialog onLeave={vi.fn()} onStay={vi.fn()} />);
-  expect(document.activeElement).toBe(screen.getByTestId("quiz-v2-leave-stay"));
+  await waitFor(() =>
+    expect(document.activeElement).toBe(screen.getByTestId("quiz-v2-leave-stay")),
+  );
 });
 
 it("is a modal dialog with a name", () => {
@@ -122,7 +138,7 @@ it("closes on Escape without leaving", () => {
   const onLeave = vi.fn();
   const onStay = vi.fn();
   render(<QuizV2LeaveDialog onLeave={onLeave} onStay={onStay} />);
-  fireEvent.keyDown(window, { key: "Escape" });
+  fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
   expect(onStay).toHaveBeenCalled();
   expect(onLeave).not.toHaveBeenCalled();
 });

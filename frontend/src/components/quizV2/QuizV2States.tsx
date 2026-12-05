@@ -20,7 +20,10 @@
 
 import React from "react";
 
+import Dialog from "@/components/Dialog";
 import { cn } from "@/lib/cn";
+
+import { Raised } from "./kit";
 
 /** §11's generation failures, as a student reads them. */
 export const ERRORS: Record<string, { title: string; body: string; action: "retry" | "setup" | "wait" }> = {
@@ -123,66 +126,68 @@ export function QuizV2Error({
   );
 }
 
-/** §9.6: the leave dialog, in the handoff's words. */
+/**
+ * §9.6: leaving mid-session, in the handoff's words.
+ *
+ * The session is PAUSED, not lost, and the dialog leads with that — the
+ * fear that stops a student leaving is losing the eight questions they
+ * have already done, and a student who believes that will sit through
+ * questions they do not want to answer.
+ *
+ * Focus opens on the SAFE choice: the × that got them here is usually a
+ * mis-click, and a dialog that opens with the destructive button focused
+ * turns a stray Enter into a lost session. The loud button keeps them
+ * here and the quiet one leaves, for the same reason.
+ */
 export function QuizV2LeaveDialog({
+  answered = 0,
   onLeave,
   onStay,
 }: {
+  /** How many questions already count. 0 says "nothing is lost" instead. */
+  answered?: number;
   onLeave: () => void;
   onStay: () => void;
 }) {
   const stayRef = React.useRef<HTMLButtonElement>(null);
 
-  React.useEffect(() => {
-    // Focus the SAFE choice. A dialog that opens with the destructive
-    // button focused turns a stray Enter into a lost session.
-    stayRef.current?.focus();
-  }, []);
-
-  React.useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onStay();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onStay]);
-
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="quiz-v2-leave-title"
-      className="flex max-w-md flex-col gap-3 rounded-lg border border-border bg-bg-panel p-6 shadow-lg"
-      data-testid="quiz-v2-leave-dialog"
+    <Dialog
+      open
+      onClose={onStay}
+      labelledBy="quiz-v2-leave-title"
+      showCloseButton={false}
+      initialFocusRef={stayRef}
     >
-      <h2 id="quiz-v2-leave-title" className="text-lg text-text">
-        Leave session?
-      </h2>
-      {/* The fear that stops a student leaving is losing the eight
-          questions they have already done. Lead with the answer to it. */}
-      <p className="text-md text-text-muted">
-        Your progress is saved. You can pick up where you left off.
-      </p>
-      <div className="flex gap-2">
-        <button
-          type="button"
-          onClick={onLeave}
-          className="rounded-sm border border-border px-3 py-1.5 text-md text-text"
-          data-testid="quiz-v2-leave-confirm"
+      <div data-testid="quiz-v2-leave-dialog">
+        <h2
+          id="quiz-v2-leave-title"
+          className="mb-2 font-serif text-[26px] font-medium tracking-[-0.015em]"
         >
-          Leave
-        </button>
-        <button
-          ref={stayRef}
-          type="button"
-          onClick={onStay}
-          className="rounded-sm bg-accent px-3 py-1.5 text-md text-bg"
-          data-testid="quiz-v2-leave-stay"
-        >
-          Keep going
-        </button>
+          Leave session?
+        </h2>
+        <p className="mb-5.5 text-base leading-relaxed text-text">
+          {answered > 0
+            ? `Your ${answered} answered ${answered === 1 ? "question counts" : "questions count"} either way, and you can pick this session back up from where you stopped.`
+            : "Nothing is lost — you can pick this session back up from where you stopped."}
+        </p>
+        <div className="flex justify-end gap-3">
+          <Raised size="lg" onClick={onLeave} data-testid="quiz-v2-leave-confirm">
+            Leave
+          </Raised>
+          <Raised
+            ref={stayRef}
+            size="lg"
+            tone="accent"
+            fill="solid"
+            onClick={onStay}
+            data-testid="quiz-v2-leave-stay"
+          >
+            Keep going
+          </Raised>
+        </div>
       </div>
-    </div>
+    </Dialog>
   );
 }
 

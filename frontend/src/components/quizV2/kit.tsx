@@ -73,18 +73,25 @@ const SIZE = {
   lg: "h-14 px-7 text-lg",
 };
 
-/** The simulation's button: raised, and pressed down onto its own shadow. */
-export function Raised({
-  tone = "neutral",
-  fill = "plain",
-  chosen = false,
-  size = "md",
-  className,
-  children,
-  ...rest
-}: RaisedProps) {
+/** The simulation's button: raised, and pressed down onto its own shadow.
+ *
+ *  Forwards its ref: a dialog has to be able to open focus on a specific
+ *  key, and the safe one is usually not the first in the DOM. */
+export const Raised = React.forwardRef<HTMLButtonElement, RaisedProps>(function Raised(
+  {
+    tone = "neutral",
+    fill = "plain",
+    chosen = false,
+    size = "md",
+    className,
+    children,
+    ...rest
+  },
+  ref,
+) {
   return (
     <button
+      ref={ref}
       type="button"
       className={cn(
         "inline-flex items-center justify-center gap-2 rounded-md border font-semibold whitespace-nowrap",
@@ -101,7 +108,7 @@ export function Raised({
       {children}
     </button>
   );
-}
+});
 
 export interface PillProps {
   tone?: Tone;
