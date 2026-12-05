@@ -154,6 +154,14 @@
   --alert-warn: #e87734;
   --alert-err:  #e94b5c;
 
+  /* The deep heading colours on the three soft grounds (quiz v2's feedback
+     banner, `Quiz Simulation.dc.html`'s `FB` table). Darker than --warn /
+     --err / --accent, which are tuned to be AA as BODY text on those
+     grounds; a 24px serif verdict carries the weight the headline needs. */
+  --accent-ink: #2f4016;
+  --warn-ink:   #8a3f1e;
+  --err-ink:    #8a3f3c;
+
   /* The XP star (quiz v2 §9.4, `Quiz Simulation.dc.html`). A soft antique
      gold rather than --c-amber: the star sits on the quiz header beside
      body text, and the amber used for a grade-B pill reads as a warning

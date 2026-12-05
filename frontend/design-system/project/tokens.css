@@ -65,6 +65,9 @@
   --fallback-muted: #9a9a9a;
   --alert-warn: #e87734;
   --alert-err: #e94b5c;
+  --accent-ink: #2f4016;
+  --warn-ink: #8a3f1e;
+  --err-ink: #8a3f3c;
   --xp-gold: #c89b5e;
   --c-crimson: #c03535;
   --c-rust: #c06020;

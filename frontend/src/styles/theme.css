@@ -87,6 +87,9 @@
   --color-warn-soft: var(--warn-soft);
   --color-err: var(--err);
   --color-err-soft: var(--err-soft);
+  --color-accent-ink: var(--accent-ink);
+  --color-warn-ink: var(--warn-ink);
+  --color-err-ink: var(--err-ink);
   --color-xp-gold: var(--xp-gold);
   --color-raise-neutral: var(--raise-neutral);
   --color-raise-accent: var(--raise-accent);

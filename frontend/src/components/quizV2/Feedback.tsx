@@ -33,6 +33,8 @@
 import React from "react";
 
 import { cn } from "@/lib/cn";
+
+import { Raised, VerdictBadge, quizStyles as s } from "./kit";
 import type {
   QuizV2AnswerResult,
   QuizV2MasteryChange,
@@ -73,11 +75,29 @@ export function verdictLabel(outcome: QuizV2Outcome): string {
  * forbids red on the XP number, which stays neutral grey below.
  */
 const TONE: Record<QuizV2Outcome, string> = {
-  correct: "bg-sap-100 text-sap-800",
-  partial: "bg-warn-soft text-warn",
-  wrong: "bg-err-soft text-err",
-  ungraded: "bg-bg-subtle text-text",
+  correct: "bg-sap-100 text-accent-ink",
+  partial: "bg-warn-soft text-warn-ink",
+  wrong: "bg-err-soft text-err-ink",
+  ungraded: "bg-info-soft text-info",
   skipped: "bg-bg-subtle text-text-muted",
+};
+
+/** The verdict badge that lands on the banner, or none for the two
+ *  outcomes that are not a judgement on the answer. */
+const BADGE: Partial<Record<QuizV2Outcome, "correct" | "wrong" | "partial">> = {
+  correct: "correct",
+  partial: "partial",
+  wrong: "wrong",
+};
+
+/** The CTA's fill: the colour the student has just read is the colour of
+ *  the way forward (the handoff's "coloured Continue"). */
+const CTA_TONE: Record<QuizV2Outcome, "accent" | "warn" | "err"> = {
+  correct: "accent",
+  partial: "warn",
+  wrong: "err",
+  ungraded: "accent",
+  skipped: "accent",
 };
 
 export function toneFor(outcome: QuizV2Outcome): string {
@@ -192,26 +212,42 @@ export function Feedback({
 
   return (
     <section
-      className="flex flex-col gap-3 rounded-md border border-border bg-bg-panel p-4"
+      className={cn("flex items-start gap-4 rounded-2xl px-6 py-5", toneFor(outcome), s.up)}
       // The result is new content arriving after an action, so it is
       // announced. `polite` rather than `assertive`: a student reading the
       // question should not be cut off mid-sentence.
       aria-live="polite"
+      role="status"
       data-testid="quiz-v2-feedback"
       data-outcome={outcome}
     >
-      <div className={cn("-m-4 mb-0 flex items-baseline gap-2 rounded-t-md p-4", toneFor(outcome))}>
-        <h2 className="text-lg font-medium" data-testid="quiz-v2-verdict">
-          {verdictLabel(outcome)}
-        </h2>
-        {/* "Attempt 1 of 2" (handoff). A student offered a retry should know
-            it is the only one before they spend it. */}
-        {attemptLabel && (
-          <span className="text-xs" data-testid="quiz-v2-attempt">
-            {attemptLabel}
-          </span>
-        )}
-      </div>
+      {/* The badge lands with a slight overshoot, a beat after the banner
+          arrives — the verdict is the thing to read first. */}
+      {BADGE[outcome] && <VerdictBadge verdict={BADGE[outcome]!} size={34} className="mt-0.5" />}
+      <div className="flex min-w-0 flex-1 flex-col gap-1">
+        <div className="flex flex-wrap items-baseline gap-3">
+          <h2 className="font-serif text-2xl font-semibold" data-testid="quiz-v2-verdict">
+            {verdictLabel(outcome)}
+          </h2>
+          {/* §9.4: hidden entirely when the flag is off — absent, not zero.
+              Beside the verdict, in the verdict's own colour: what it cost
+              or earned is part of the same sentence. */}
+          {xp.enabled && (
+            <span
+              className="text-base font-bold tracking-[-0.02em]"
+              data-testid="quiz-v2-xp"
+            >
+              {xpLabel(xp.delta)}
+            </span>
+          )}
+          {/* "Attempt 1 of 2" (handoff). A student offered a retry should
+              know it is the only one before they spend it. */}
+          {attemptLabel && (
+            <span className="text-sm opacity-80" data-testid="quiz-v2-attempt">
+              {attemptLabel}
+            </span>
+          )}
+        </div>
 
       {ungraded && (
         <p className="text-md text-text" data-testid="quiz-v2-ungraded">
@@ -232,25 +268,15 @@ export function Feedback({
           honest "I missed it" never feels like a punishment. */}
       {ungraded && onSelfAssess && !selfAssessed && (
         <div className="flex flex-col gap-1.5" data-testid="quiz-v2-self-assess">
-          <div className="flex gap-2">
-            <button
-              type="button"
-              onClick={() => onSelfAssess(true)}
-              className="rounded-sm border border-border px-3 py-1.5 text-md text-text hover:bg-bg-subtle"
-              data-testid="quiz-v2-got-it"
-            >
+          <div className="flex gap-3">
+            <Raised size="sm" onClick={() => onSelfAssess(true)} data-testid="quiz-v2-got-it">
               I got it
-            </button>
-            <button
-              type="button"
-              onClick={() => onSelfAssess(false)}
-              className="rounded-sm border border-border px-3 py-1.5 text-md text-text hover:bg-bg-subtle"
-              data-testid="quiz-v2-missed-it"
-            >
+            </Raised>
+            <Raised size="sm" onClick={() => onSelfAssess(false)} data-testid="quiz-v2-missed-it">
               I missed it
-            </button>
+            </Raised>
           </div>
-          <p className="text-xs text-text-muted">
+          <p className="text-xs opacity-70">
             This is for your score only — it doesn&apos;t change what you&apos;ve mastered.
           </p>
         </div>
@@ -270,18 +296,6 @@ export function Feedback({
         </p>
       )}
 
-      {/* §9.4: hidden entirely when the flag is off — absent, not zero. */}
-      {xp.enabled && (
-        <p
-          // Never red. XP tracks mastery, mastery decays, and a student who
-          // sees red for ordinary forgetting learns to avoid the quiz.
-          className="text-md text-text-muted"
-          data-testid="quiz-v2-xp"
-        >
-          {xpLabel(xp.delta)}
-        </p>
-      )}
-
       {/* §5.5: the misconception, in the handoff's own shape ("Easy to mix
           up: they line up before they split."). It is the line that teaches
           — the verdict says what happened, this says why it is tempting. */}
@@ -291,37 +305,37 @@ export function Feedback({
         </p>
       )}
 
-      <div className="flex flex-wrap items-center gap-2 pt-1">
-        {tryAgain && (
-          <button
-            type="button"
-            onClick={onTryAgain}
-            className="rounded-sm border border-accent px-3 py-1.5 text-md text-text hover:bg-accent/10"
-            data-testid="quiz-v2-try-again"
-          >
-            Try again
-          </button>
-        )}
-        {onNext && (
-          <button
-            type="button"
-            onClick={onNext}
-            className="rounded-sm bg-accent px-3 py-1.5 text-md text-bg hover:opacity-90"
-            data-testid="quiz-v2-next"
-          >
-            {nextLabel}
-          </button>
-        )}
-        {onReport && (
-          <button
-            type="button"
-            onClick={onReport}
-            className="ml-auto text-xs text-text-muted underline"
-            data-testid="quiz-v2-report"
-          >
-            Report a problem
-          </button>
-        )}
+        <div className="flex flex-wrap items-center gap-3 pt-2">
+          {tryAgain && (
+            <Raised onClick={onTryAgain} data-testid="quiz-v2-try-again">
+              Try again
+            </Raised>
+          )}
+          {onNext && (
+            // The CTA takes the banner's own tone, so the colour the
+            // student has just read is the colour of the way forward —
+            // the handoff's "coloured Continue".
+            <Raised
+              tone={CTA_TONE[outcome]}
+              fill="solid"
+              onClick={onNext}
+              className={s.sq}
+              data-testid="quiz-v2-next"
+            >
+              {nextLabel}
+            </Raised>
+          )}
+          {onReport && (
+            <button
+              type="button"
+              onClick={onReport}
+              className="ml-auto text-xs underline opacity-70"
+              data-testid="quiz-v2-report"
+            >
+              Report a problem
+            </button>
+          )}
+        </div>
       </div>
     </section>
   );
