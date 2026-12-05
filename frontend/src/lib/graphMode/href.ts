@@ -57,6 +57,14 @@ export function dashboardHref(node?: string | null): string {
  */
 export const GRAPH_MODE_FROM_KEY = "sapling.graphMode.from";
 
+/**
+ * `href` must be the dashboard URL the student is leaving — the entry
+ * `router.back()` would return to — not the URL Exit will point at. The two
+ * differ whenever a card is open: the dashboard holds the open card in
+ * component state, so its URL carries no `?node=`. Storing the Exit target
+ * here would make the two compare equal and send `back()` to a dashboard
+ * without the concept on it.
+ */
 export function rememberDashboardOrigin(href: string): void {
   try {
     window.sessionStorage.setItem(GRAPH_MODE_FROM_KEY, href);

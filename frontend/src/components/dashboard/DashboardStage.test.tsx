@@ -234,13 +234,28 @@ describe("DashboardStage", () => {
     fireEvent.change(screen.getByTestId("stage-search-input"), { target: { value: "rec" } });
     expect(graphModeLink().getAttribute("href")).toBe("/dashboard/graph?node=a&semester=Fall+2025&q=rec");
   });
-  it("clicking the Graph Mode link remembers the dashboard URL, so Exit can go back to it", () => {
+  it("clicking the Graph Mode link remembers the URL we are leaving, not the one Exit will point at", () => {
     flags = { graph_mode: "on" };
     const recursion: GraphNode = {
       id: "a", name: "Recursion", subject: "CS101", color: "#4f6bed", mastery_tier: "learning", mastery_score: 0.4, course_id: "c1",
     };
+    window.history.replaceState(null, "", "/dashboard");
     renderStage([recursion]);
     fireEvent.click(screen.getByTestId("graph-node"));
+    fireEvent.click(graphModeLink());
+    // The open card is component state, not URL: `router.back()` would land on
+    // a bare /dashboard. Storing "/dashboard?node=a" here would make Exit
+    // compare equal and go back to a dashboard with no concept open.
+    expect(readDashboardOrigin()).toBe("/dashboard");
+  });
+
+  it("remembers the query the dashboard really carries, so a deep-linked card can be gone back to", () => {
+    flags = { graph_mode: "on" };
+    const recursion: GraphNode = {
+      id: "a", name: "Recursion", subject: "CS101", color: "#4f6bed", mastery_tier: "learning", mastery_score: 0.4, course_id: "c1",
+    };
+    window.history.replaceState(null, "", "/dashboard?node=a");
+    renderStage([recursion]);
     fireEvent.click(graphModeLink());
     expect(readDashboardOrigin()).toBe("/dashboard?node=a");
   });

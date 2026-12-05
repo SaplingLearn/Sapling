@@ -10,7 +10,7 @@ import { ConceptCard } from "./ConceptCard";
 import { cardMastery } from "../graph/concept/conceptModel";
 import { useConceptHistory } from "../graph/concept/useConceptActions";
 import { factsReader } from "@/lib/graphMode/facts";
-import { dashboardHref, graphModeHref, rememberDashboardOrigin } from "@/lib/graphMode/href";
+import { graphModeHref, rememberDashboardOrigin } from "@/lib/graphMode/href";
 import { rememberGraph } from "@/lib/graph/lastGraph";
 import { useActiveSemester } from "@/lib/useActiveSemester";
 import { cn } from "@/lib/cn";
@@ -391,7 +391,11 @@ function GraphModeLink({ node, q, nodes, edges }: {
     <Link
       href={href}
       // Exit can then go back to this entry instead of pushing a new one.
-      onClick={() => rememberDashboardOrigin(dashboardHref(node))}
+      // It must be the URL we are actually on, which is what `router.back()`
+      // would return to — NOT `dashboardHref(node)`: the open card lives in
+      // component state, not in the dashboard's URL, so the entry behind us
+      // usually carries no `?node=` at all.
+      onClick={() => rememberDashboardOrigin(window.location.pathname + window.location.search)}
       data-testid="dashboard-graph-mode"
       aria-label="Open Graph Mode"
       title="Graph Mode"
