@@ -8,7 +8,8 @@
  * on the rim of their concept, never over it.
  */
 import React from "react";
-import { TIER_OPACITY, tierFor, truncateLabel } from "@/lib/graph/nodeStyle";
+import { TIER_OPACITY, masteryFillFor, tierFor, truncateLabel } from "@/lib/graph/nodeStyle";
+import { useGraphColorMode } from "@/lib/graph/colorMode";
 import { isOnMap } from "@/lib/graphMode/status";
 import type { Concept } from "@/lib/graphMode/model";
 import type { GraphNode } from "@/lib/data";
@@ -159,11 +160,16 @@ function markFor(gm: GraphModeState, n: GraphNode, view: View): Mark {
   };
 }
 
-function NodeMark({ gm, n, p, r, view }: { gm: GraphModeState; n: GraphNode; p: Pt; r: number; view: View }) {
+function NodeMark({ gm, n, p, r, view, mastery }: { gm: GraphModeState; n: GraphNode; p: Pt; r: number; view: View; mastery: boolean }) {
   const m = markFor(gm, n, view);
   const fs = (m.root ? 14 : 12) / view.s;
   const edge = (m.ring || m.near ? 2.5 : 1.25) / Math.max(view.s, 0.6);
-  const fillOpacity = m.root ? 1 : m.picked ? 0.9 : TIER_OPACITY[tierFor(n.mastery_score)];
+  // The dashboard's two colour modes, read from the same stored key: `course`
+  // carries the tier in the opacity, `mastery` carries it in the hue and so
+  // draws every mark opaque. A course root keeps its own colour either way
+  // (masteryFillFor), so the courses stay recognisable.
+  const fill = m.picked ? "var(--positive)" : mastery ? masteryFillFor(n) : n.color;
+  const fillOpacity = m.root || mastery ? 1 : m.picked ? 0.9 : TIER_OPACITY[tierFor(n.mastery_score)];
   return (
     <g
       data-gm-node=""
@@ -180,7 +186,7 @@ function NodeMark({ gm, n, p, r, view }: { gm: GraphModeState; n: GraphNode; p: 
       <circle
         data-testid="graph-node-circle"
         cx={p.x} cy={p.y} r={r}
-        fill={m.picked ? "var(--positive)" : n.color}
+        fill={fill}
         fillOpacity={fillOpacity}
         stroke={m.near ?? (m.ring ? "var(--text)" : "var(--ink-0)")}
         strokeWidth={edge}
@@ -204,12 +210,12 @@ function NodeMark({ gm, n, p, r, view }: { gm: GraphModeState; n: GraphNode; p: 
   );
 }
 
-function Nodes({ gm, nodes, view }: { gm: GraphModeState; nodes: GraphNode[]; view: View }) {
+function Nodes({ gm, nodes, view, mastery }: { gm: GraphModeState; nodes: GraphNode[]; view: View; mastery: boolean }) {
   return (
     <g>
       {nodes.map((n) => {
         const p = gm.placed.pos.get(n.id);
-        return p ? <NodeMark key={n.id} gm={gm} n={n} p={p} r={gm.placed.radius.get(n.id) ?? 10} view={view} /> : null;
+        return p ? <NodeMark key={n.id} gm={gm} n={n} p={p} r={gm.placed.radius.get(n.id) ?? 10} view={view} mastery={mastery} /> : null;
       })}
     </g>
   );
@@ -231,7 +237,13 @@ function Overlay({ gm, view }: { gm: GraphModeState; view: View }) {
         const off = tileOffset((placed.radius.get(id) ?? 10) * view.s);
         return (
           // Up and to the right, on the rim: the caption sits below the dot.
-          <g key={id} transform={`translate(${s.x + off - 10} ${s.y - off - 10})`}>
+          <g
+            key={id}
+            data-testid="graph-mode-status-tile"
+            data-node-id={id}
+            data-stage={stage}
+            transform={`translate(${s.x + off - 10} ${s.y - off - 10})`}
+          >
             <TileGlyph stage={stage} />
           </g>
         );
@@ -258,6 +270,10 @@ export function GraphModeCanvas({ gm, nodes, view, setView, width, height }: Pro
   const ref = React.useRef<SVGSVGElement | null>(null);
   useWheelZoom(ref, setView);
   const pan = usePan(setView, () => gm.selectConcept(null));
+  // Shared with the dashboard through GRAPH_COLOR_STORAGE_KEY, so switching
+  // screens keeps the colours the student chose.
+  const [colorMode] = useGraphColorMode();
+  const mastery = colorMode === "mastery";
   return (
     <svg
       ref={ref}
@@ -266,6 +282,7 @@ export function GraphModeCanvas({ gm, nodes, view, setView, width, height }: Pro
       data-testid="graph-mode-canvas"
       aria-label="Knowledge map"
       className="block cursor-grab touch-none select-none active:cursor-grabbing"
+      data-color-mode={colorMode}
       {...pan}
     >
       <g transform={`translate(${view.x} ${view.y}) scale(${view.s})`}>
@@ -273,7 +290,7 @@ export function GraphModeCanvas({ gm, nodes, view, setView, width, height }: Pro
         <BridgeArc gm={gm} view={view} />
         <WhatIfFlow gm={gm} view={view} />
         <RouteRoad gm={gm} view={view} />
-        <Nodes gm={gm} nodes={nodes} view={view} />
+        <Nodes gm={gm} nodes={nodes} view={view} mastery={mastery} />
       </g>
       <Overlay gm={gm} view={view} />
     </svg>

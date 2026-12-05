@@ -54,10 +54,15 @@ vi.mock("@/lib/api", () => ({
 
 import { GraphModeScreen } from "./GraphModeScreen";
 import { getGraph } from "@/lib/api";
+import { MASTERY_PALETTE } from "@/lib/graph/nodeStyle";
+import { GRAPH_COLOR_STORAGE_KEY } from "@/lib/graph/colorMode";
 import { readDashboardOrigin, rememberDashboardOrigin } from "@/lib/graphMode/href";
 
 const clov = () => screen.getByTestId("graph-mode-clov-text");
 const card = () => screen.getByTestId("stage-concept-card");
+const circle = (id: string) =>
+  document.querySelector(`[data-node-id="${id}"] [data-testid="graph-node-circle"]`);
+const fillOf = (id: string) => circle(id)?.getAttribute("fill");
 
 describe("GraphModeScreen", () => {
   afterEach(cleanup);
@@ -67,6 +72,7 @@ describe("GraphModeScreen", () => {
     replace.mockClear();
     back.mockClear();
     window.sessionStorage.clear();
+    window.localStorage.clear();
   });
 
   it("sends a student without the flag back to the dashboard", () => {
@@ -238,5 +244,30 @@ describe("GraphModeScreen", () => {
     } finally {
       window.history.replaceState(null, "", "/");
     }
+  });
+  it("honours the colour mode the dashboard stored, course roots keeping their own colour", async () => {
+    window.localStorage.setItem(GRAPH_COLOR_STORAGE_KEY, "mastery");
+    try {
+      render(<GraphModeScreen />);
+      await screen.findByRole("button", { name: "Loops, 50%" });
+      await waitFor(() => expect(screen.getByTestId("graph-mode-canvas").getAttribute("data-color-mode")).toBe("mastery"));
+      // A concept takes its tier's colour, fully opaque (the hue carries the tier).
+      expect(fillOf("b")).toBe(MASTERY_PALETTE.learning);
+      expect(circle("b")?.getAttribute("fill-opacity")).toBe("1");
+      expect(fillOf("a")).toBe(MASTERY_PALETTE.mastered);
+      expect(fillOf("c")).toBe(MASTERY_PALETTE.unexplored);
+      // The course root keeps its course colour, as on the dashboard.
+      expect(fillOf("root")).toBe("#60842c");
+    } finally {
+      window.localStorage.clear();
+    }
+  });
+
+  it("draws course colours when nothing is stored, the tier carried as opacity", async () => {
+    render(<GraphModeScreen />);
+    await screen.findByRole("button", { name: "Loops, 50%" });
+    expect(screen.getByTestId("graph-mode-canvas").getAttribute("data-color-mode")).toBe("course");
+    expect(fillOf("b")).not.toBe(MASTERY_PALETTE.learning);
+    expect(circle("b")?.getAttribute("fill-opacity")).not.toBe("1");
   });
 });
