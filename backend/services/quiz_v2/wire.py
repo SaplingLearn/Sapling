@@ -30,6 +30,7 @@ from services.quiz_v2 import (
     grounding,
     items as item_service,
     misconceptions as misconception_rules,
+    passages,
     planner,
     retry as retry_rules,
     sessions as session_service,
@@ -652,6 +653,26 @@ async def report(item_id: str, *, user_id: str, reason: str,
         void_evidence=_void_evidence(user_id, course_id),
         record_report=_record_report(user_id, course_id),
     )
+
+
+async def source_passages(item_id: str, *, user_id: str) -> dict:
+    """The material a question was written from (spec §9.2's drawer).
+
+    Scoped twice: `get_item` proves the session is the caller's, and the
+    chunk ids come off that item rather than from the request — so nobody
+    can ask for a passage by id and be shown one that was never theirs.
+
+    Never the key. The item's `key_json` is not even read here, and the
+    chunks are the ones already named on the public `source_json`.
+    """
+    found = await asyncio.to_thread(store.get_item, item_id, user_id=user_id)
+    if found is None:
+        raise errors.item_not_found()
+    node_id = found.get("concept_node_id")
+    named = await asyncio.to_thread(
+        _named_concepts, user_id, [str(node_id)] if node_id else [])
+    concept = named[0]["name"] if named else None
+    return await asyncio.to_thread(passages.drawer_for, found, concept=concept)
 
 
 # ── answering (§7) ──────────────────────────────────────────────────────────

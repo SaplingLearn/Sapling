@@ -302,6 +302,18 @@ async def report_item(item_id: str, request: Request,
     )
 
 
+@router.get("/items/{item_id}/source")
+async def item_source(item_id: str,
+                      user_id: str = Depends(self_user)) -> dict:
+    """The material this question was written from (spec §9.2's drawer).
+
+    The same text the student could open in their own library, not a key:
+    the item's answer is never read here, and the passages are the chunks
+    already named on the item's public source chip.
+    """
+    return await wire.source_passages(item_id, user_id=user_id)
+
+
 # ── Practice from your files (spec §6.8) ────────────────────────────────────
 
 
