@@ -227,6 +227,17 @@ def _signals(spec, source, item):
 
     The relevance is the grounding's, not the model's opinion of its own
     work: a writer asked to score its item scores it highly.
+
+    The three CONCEPT signals come off the slot. They were missing here,
+    so every item was scored with `mastery=0.5, stale=False,
+    has_misconception=False` whatever the student's learner state said —
+    and §16.3's `need` is 15% of the score. The visible effects were
+    both wrong in the same direction: a question on a concept the student
+    has never touched (shown 0%) was scored as if they were halfway
+    through it and dropped below the 0.45 floor, and §16.5's "Why this
+    question?" could never say "This one is still shaky", "It's been a
+    while" or "You've missed this before", because all three read these
+    fields.
     """
     from services.quiz_v2.usefulness import Signals
 
@@ -234,6 +245,9 @@ def _signals(spec, source, item):
         relevance=source.relevance if source else 0.0,
         grounding=source.kind if source else grounding.GENERAL,
         bloom=item.bloom,
+        mastery=getattr(spec, "mastery", 0.5),
+        stale=getattr(spec, "stale", False),
+        targets_misconception=getattr(spec, "has_misconception", False),
     )
 
 

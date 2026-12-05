@@ -105,6 +105,15 @@ class PlannedItem:
     #: student, only the writer.
     blueprint_id: str | None = None
     twin_of: str | None = None
+    #: What is known about the CONCEPT this slot asks about, carried from
+    #: its `ConceptNeed`. §16.3's `need` term is 15% of the usefulness
+    #: score — `1 − mastery`, plus a stale bonus, plus a misconception
+    #: match — and §16.5's "Why this question?" is written from the same
+    #: three. Without them here the score is computed on defaults and the
+    #: popover can only ever talk about grounding.
+    mastery: float = 0.5
+    stale: bool = False
+    has_misconception: bool = False
     substitution_reason: str = ""
 
 
@@ -342,6 +351,10 @@ def plan_session(
                 type_key=type_key,
                 difficulty=difficulty_for(mastery, position=len(items)),
                 is_prereq_warmup=True,
+                # The PREREQUISITE's mastery, not the concept it unblocks:
+                # the question is about the prerequisite, and §16.3's
+                # `need` has to measure the thing being asked.
+                mastery=mastery,
             ))
 
     counts = split_items(concepts, max(0, total - len(items)))
@@ -362,6 +375,9 @@ def plan_session(
             sections=concept.sections,
             substituted_from=_substituted_from(note),
             substitution_reason=note,
+            mastery=concept.mastery,
+            stale=concept.stale,
+            has_misconception=concept.has_misconception,
         ))
     _note_unusable_types(selected, concepts, items, notes)
     return Plan(items=items, notes=notes, groups=_group_runs(items, by_id, total))

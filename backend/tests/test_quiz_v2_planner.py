@@ -359,3 +359,45 @@ def test_the_planner_is_pure():
         if isinstance(node, ast.ImportFrom) and node.module
     }
     assert not any(m.startswith(("db.", "agents", "learning")) for m in modules)
+
+
+# ── the concept's signals reach the usefulness score (§16.3, §16.5) ────────
+
+
+def test_a_slot_carries_what_is_known_about_its_concept():
+    """§16.3's `need` is 15% of the usefulness score — `1 - mastery`, a
+    stale bonus and a misconception match — and §16.5's "Why this
+    question?" is written from the same three.
+
+    They were known to the planner and dropped on the floor between it and
+    the writer, so every item was scored as though the student were at 50%
+    on a fresh, un-missed concept. Two visible effects, both in the same
+    direction: a question on something never touched (shown 0%) scored as
+    half-learnt and fell under the 0.45 floor, and the popover could never
+    say "This one is still shaky", "It's been a while" or "You've missed
+    this before".
+    """
+    need = ConceptNeed(
+        node_id="n1", name="Meiosis", mastery=0.12, stale=True, has_misconception=True,
+    )
+    plan = plan_session([need], length="quick", selected_types=["mc"])
+    assert plan.items, "a concept with a need should be planned"
+    slot = plan.items[0]
+    assert slot.mastery == 0.12
+    assert slot.stale is True
+    assert slot.has_misconception is True
+
+
+def test_a_warm_up_carries_the_prerequisite_s_own_mastery():
+    """The question is about the PREREQUISITE, so `need` has to measure
+    the thing being asked rather than the concept it unblocks."""
+    need = ConceptNeed(
+        node_id="n1", name="Meiosis", mastery=0.9,
+        prerequisite=("n0", "Mitosis", 0.15),
+    )
+    plan = plan_session(
+        [need], length="standard", selected_types=["mc"], prereq_warmups=True,
+    )
+    warmups = [i for i in plan.items if i.is_prereq_warmup]
+    assert warmups, "a weak prerequisite should get a warm-up"
+    assert warmups[0].mastery == 0.15
