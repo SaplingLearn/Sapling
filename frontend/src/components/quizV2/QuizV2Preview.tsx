@@ -27,9 +27,11 @@
 
 import React from "react";
 
+import { Icon } from "@/components/Icon";
 import { Switch } from "@/components/ui/Switch";
 import { cn } from "@/lib/cn";
 import { quizStyles as q } from "./kit";
+import { typeIconPath } from "./typeIcons";
 import type {
   QuizV2Item,
   QuizV2Session,
@@ -115,6 +117,44 @@ export interface QuizV2PreviewProps {
   onBack?: () => void;
 }
 
+
+/**
+ * A question type's glyph, in the soft square the reference draws it in.
+ *
+ * The paths are the handoff's own (`typeIcons`). They were never brought
+ * across, so every tile grid in the product rendered as bare numbers.
+ */
+function TypeGlyph({ type }: { type: string }) {
+  return (
+    <span
+      aria-hidden="true"
+      className="flex size-8 shrink-0 items-center justify-center rounded-sm bg-accent-soft text-accent"
+    >
+      <svg
+        width="18"
+        height="18"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.6"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      >
+        <path d={typeIconPath(type)} />
+      </svg>
+    </span>
+  );
+}
+
+/** §8's bands as the graph and the hub already colour them, so one concept
+ *  is the same colour everywhere a student meets it. */
+function masteryColour(mastery: number): string {
+  if (mastery >= 0.8) return "var(--state-mastery)";
+  if (mastery >= 0.4) return "var(--state-progress)";
+  if (mastery > 0) return "var(--state-struggle)";
+  return "var(--state-neutral)";
+}
+
 export function QuizV2Preview({
   session,
   items,
@@ -155,28 +195,51 @@ export function QuizV2Preview({
         <h1 className="font-serif text-4xl text-text" data-testid="quiz-v2-preview-title">
           {title}
         </h1>
-        <p className="mt-1 text-base font-medium text-text-dim" data-testid="quiz-v2-preview-meta">
-          {lengthName ? `${lengthName} · ` : ""}
-          {items.length} question{items.length === 1 ? "" : "s"}
-          {" · "}
-          {/* The switch below is the only thing that changes this line, so
-              it always says what the student is actually about to get. */}
-          {stopwatchOn ? `about ${minutes} min recommended` : "Untimed"}
+        {/* Three facts, each with its own glyph, as the reference has them —
+            not one run-on sentence of middots. The switch below is the only
+            thing that changes the last one, so the line always says what the
+            student is actually about to get. */}
+        <p
+          className="mt-1 flex flex-wrap items-center gap-x-5 gap-y-1 text-base font-medium text-text-dim"
+          data-testid="quiz-v2-preview-meta"
+        >
+          {lengthName && (
+            <span className="flex items-center gap-1.5">
+              <Icon name="library" size={16} />
+              {lengthName}
+            </span>
+          )}
+          <span className="flex items-center gap-1.5">
+            <Icon name="notebook" size={16} />
+            {items.length} question{items.length === 1 ? "" : "s"}
+          </span>
+          <span className="flex items-center gap-1.5">
+            <Icon name="bolt" size={16} />
+            {stopwatchOn ? `${minutes} min recommended` : "Untimed"}
+          </span>
         </p>
       </div>
 
       {mix.length > 0 && (
         <section className="flex flex-col gap-2.5">
           <Eyebrow>Question types</Eyebrow>
-          <ul className="flex flex-wrap gap-x-7 gap-y-3" data-testid="quiz-v2-preview-types">
+          {/* A labelled TILE per type, as the reference draws it: the glyph
+              in a soft square, the count beside it, the name under both.
+              Without the glyph this was a row of bare numbers, which reads
+              as a statistic rather than as "here is what you are about to
+              be asked". */}
+          <ul className="flex flex-wrap gap-x-5 gap-y-4" data-testid="quiz-v2-preview-types">
             {mix.map((t) => (
               <li
                 key={t.key}
-                className="flex min-w-24 flex-col gap-1"
+                className="flex w-20 flex-col gap-1.5"
                 data-testid={`quiz-v2-preview-type-${t.key}`}
               >
-                <span className="font-serif text-2xl leading-none text-text">{t.n}</span>
-                <span className="text-sm text-text-dim">{t.name}</span>
+                <span className="flex items-center gap-2">
+                  <TypeGlyph type={t.key} />
+                  <span className="font-serif text-2xl leading-none text-text">{t.n}</span>
+                </span>
+                <span className="text-sm leading-tight text-text-dim">{t.name}</span>
               </li>
             ))}
           </ul>
@@ -210,6 +273,14 @@ export function QuizV2Preview({
                 className="flex items-center gap-3 border-b border-border py-2.5"
                 data-testid={`quiz-v2-preview-concept-${c.concept_id}`}
               >
+                {/* The mastery band as a dot, as the reference has it: the
+                    colour is the same one the graph and the hub use, so a
+                    student reads "where am I on this" without the number. */}
+                <span
+                  aria-hidden="true"
+                  className="size-2.5 shrink-0 rounded-full"
+                  style={{ background: masteryColour(c.mastery) }}
+                />
                 <span className="text-base font-medium text-text">{c.name}</span>
                 <span className="ml-auto text-md tabular-nums text-text-muted">
                   {Math.round(c.mastery * 100)}% mastery

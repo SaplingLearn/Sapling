@@ -111,7 +111,9 @@ it("shows the question count the session will actually ask", () => {
 
 it("says 'question' when there is one of them", () => {
   view({ items: [item("i1", "mc")] });
-  expect(screen.getByTestId("quiz-v2-preview-meta")).toHaveTextContent("1 question ·");
+  // Three separate facts with their own glyphs, as the reference draws
+  // them — not one run-on sentence joined by middots.
+  expect(screen.getByTestId("quiz-v2-preview-meta")).toHaveTextContent("1 question");
 });
 
 it("draws a count per type", () => {
