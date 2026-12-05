@@ -71,18 +71,35 @@ it("shows the mastery move", () => {
 it("says why mastery did not move", () => {
   // An unexplained flat bar after a correct answer reads as the app being
   // broken or the student being cheated.
+  //
+  // `unmoved_reason` is a CODE on the wire (§8.2's exclusions, the list in
+  // `services/quiz_v2/evidence.py`), not a sentence — this fixture used to
+  // hand it prose, which is why nothing caught the card printing
+  // `not_verified` under a green tick. The words come from
+  // `lib/quizV2/unmoved`.
   render(
     <Feedback
       result={result({
-        mastery: {
-          moved: false,
-          unmoved_reason: "You reported this question, so it doesn't count towards mastery.",
-          concepts: [],
-        },
+        mastery: { moved: false, unmoved_reason: "reported", concepts: [] },
       })}
     />,
   );
-  expect(screen.getByTestId("quiz-v2-unmoved")).toHaveTextContent("doesn't count towards mastery");
+  expect(screen.getByTestId("quiz-v2-unmoved")).toHaveTextContent(
+    "doesn't count towards your mastery",
+  );
+});
+
+it("prints no code when it has no words for one", () => {
+  // A server newer than this build sends a reason this one has never
+  // heard of. No message beats a leaked identifier on the screen.
+  render(
+    <Feedback
+      result={result({
+        mastery: { moved: false, unmoved_reason: "some_new_rule", concepts: [] },
+      })}
+    />,
+  );
+  expect(screen.queryByTestId("quiz-v2-unmoved")).toBeNull();
 });
 
 it("says nothing about unmoved mastery when it did move", () => {

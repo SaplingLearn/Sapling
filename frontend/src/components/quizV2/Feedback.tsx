@@ -33,6 +33,7 @@
 import React from "react";
 
 import { cn } from "@/lib/cn";
+import { unmovedCopy } from "@/lib/quizV2/unmoved";
 
 import { Raised, VerdictBadge, quizStyles as s } from "./kit";
 import type {
@@ -290,9 +291,9 @@ export function Feedback({
           ))}
         </ul>
       )}
-      {!mastery.moved && mastery.unmoved_reason && (
+      {!mastery.moved && unmovedCopy(mastery.unmoved_reason) && (
         <p className="text-md text-text-muted" data-testid="quiz-v2-unmoved">
-          {mastery.unmoved_reason}
+          {unmovedCopy(mastery.unmoved_reason)}
         </p>
       )}
 
