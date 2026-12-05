@@ -10,6 +10,8 @@ import { ConceptCard } from "./ConceptCard";
 import { cardMastery } from "../graph/concept/conceptModel";
 import { useConceptHistory } from "../graph/concept/useConceptActions";
 import { factsReader } from "@/lib/graphMode/facts";
+import { dashboardHref, graphModeHref, rememberDashboardOrigin } from "@/lib/graphMode/href";
+import { useActiveSemester } from "@/lib/useActiveSemester";
 import { cn } from "@/lib/cn";
 import Link from "next/link";
 import { useFlag } from "@/context/FlagsContext";
@@ -354,7 +356,7 @@ export function DashboardStage({
             <path d="M15 4v16" />
           </svg>
         </button>
-        <GraphModeLink />
+        <GraphModeLink node={concepts.selected?.id ?? null} q={concepts.query} />
         <span aria-hidden="true" className="w-px h-4 mx-0.5 bg-border" />
         <div ref={setZoomSlot} />
       </div>
@@ -362,12 +364,23 @@ export function DashboardStage({
   );
 }
 
-/** Switches to Graph Mode (flag `graph_mode`); this graph keeps its own view. */
-function GraphModeLink() {
+/**
+ * Switches to Graph Mode (flag `graph_mode`); this graph keeps its own view.
+ *
+ * The link carries what the student is looking at — the open card, the term
+ * and the search — so the map opens on it rather than on nothing
+ * (docs/design/graph-mode-handoff.md §2). The colour mode needs no param:
+ * both graphs read it from `GRAPH_COLOR_STORAGE_KEY`.
+ */
+function GraphModeLink({ node, q }: { node: string | null; q: string }) {
+  const [semester] = useActiveSemester();
+  const href = graphModeHref({ node, semester, q });
   if (useFlag("graph_mode") !== "on") return null;
   return (
     <Link
-      href="/dashboard/graph"
+      href={href}
+      // Exit can then go back to this entry instead of pushing a new one.
+      onClick={() => rememberDashboardOrigin(dashboardHref(node))}
       data-testid="dashboard-graph-mode"
       aria-label="Open Graph Mode"
       title="Graph Mode"
