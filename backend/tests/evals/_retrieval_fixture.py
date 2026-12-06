@@ -15,7 +15,6 @@ Semantics deliberately mirror the Supabase-backed pure functions:
   - concept_mastery    — mastery ASC (weakest first), like the
     `graph_nodes` read's `order=mastery_score.asc`.
   - progress           — same 0.7/0.4 thresholds as `read_user_progress`.
-  - session_history    — newest-first, last `n`.
 """
 
 from __future__ import annotations
@@ -27,7 +26,6 @@ from typing import Any
 from agents.tools.chat_context import (
     CourseMaterial,
     CourseProgress,
-    SessionMessage,
     _score_material,
     _tokenize,
 )
@@ -195,25 +193,3 @@ class FixtureRetrieval:
             avg_mastery=round(sum(scores) / len(scores), 4),
         )
 
-    async def session_history(
-        self, session_id: str, last_n: int
-    ) -> list[SessionMessage]:
-        if not session_id:
-            return []
-        n = max(0, int(last_n))
-        msgs = self.fixture.get("messages", [])[-n:] if n else []
-        out = []
-        for m in reversed(msgs):  # newest first, like the Supabase read
-            role = {"user": "user", "assistant": "model", "model": "model"}.get(
-                (m.get("role") or "").lower()
-            )
-            if role is None or not m.get("content"):
-                continue
-            out.append(
-                SessionMessage(
-                    role=role,
-                    content=m["content"],
-                    created_at=m.get("created_at") or "",
-                )
-            )
-        return out

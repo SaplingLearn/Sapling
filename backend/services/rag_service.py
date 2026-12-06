@@ -18,8 +18,8 @@ from google import genai
 from google.genai import types as genai_types
 
 from agents._providers import model_mode
-from db.connection import rpc, table
-from db.scope import runs_as_service
+from db.connection import pg_quote_value, rpc, table
+from db.scope import runs_as_service, service_scope
 from services.chunk_visibility import PRIVATE, SHARED, record_contributors
 from services.encryption import bind, decrypt_if_present, encrypt_if_present
 from services.events_service import log_event
@@ -377,6 +377,8 @@ def retrieve_chunks(
     k: int = 5,
     min_similarity: float = 0.55,
     user_id: str | None = None,
+    *,
+    feature: str | None = None,
 ) -> list[dict]:
     """Return up to k chunks similar to query, optionally filtered by course_id.
 
@@ -392,7 +394,7 @@ def retrieve_chunks(
     grounding-is-best-effort caller already expects.
     """
     return retrieve_chunks_detailed(
-        query, course_id, k, min_similarity, user_id
+        query, course_id, k, min_similarity, user_id, feature=feature
     ).chunks
 
 
@@ -402,8 +404,17 @@ def retrieve_chunks_detailed(
     k: int = 5,
     min_similarity: float = 0.55,
     user_id: str | None = None,
+    *,
+    feature: str | None = None,
 ) -> Retrieval:
-    """`retrieve_chunks`, plus whether the empty result is a fault or a fact."""
+    """`retrieve_chunks`, plus whether the empty result is a fault or a fact.
+
+    ``feature`` names the product surface this retrieval serves ("tutor",
+    "quiz"). It rides on `rag.retrieval_failed` (#636): the event carried
+    only `course_id` and `error_type`, so a spike in it could not be
+    attributed to a surface — and the tutor and the quiz retrieve on
+    completely different cadences.
+    """
     try:
         embedding = _embed_query(query)
         params: dict = {
@@ -450,7 +461,13 @@ def retrieve_chunks_detailed(
         log_event(
             "rag.retrieval_failed",
             category="error",
-            payload={"course_id": course_id, "error_type": type(e).__name__},
+            payload={
+                "course_id": course_id,
+                "error_type": type(e).__name__,
+                # #636: which surface was retrieving. None when a caller has
+                # not been threaded through — absent, never guessed.
+                "feature": feature,
+            },
         )
         return Retrieval(chunks=[], failed=True)
 
@@ -742,7 +759,284 @@ def _reconcile_if_consent_changed(uploader_id: str, chunk_ids: list[str]) -> Non
         )
 
 
-def format_rag_context(chunks: list[dict]) -> str:
+#: Ids per `in.(…)` filter on the source/document reads below. Same bound and
+#: the same reason as `chunk_visibility._ID_BATCH`: PostgREST takes the filter
+#: in the query string, and these are quoted 64-char sha256 ids.
+_SOURCE_ID_BATCH = 50
+
+#: Longest file name a citation may put in the prompt or on the wire. A file
+#: name is student-chosen text; 120 characters is more than any real one and
+#: bounds what a pathological one can spend.
+MAX_SOURCE_NAME = 120
+
+#: Human label per `course_chunks.category` (the classifier's
+#: `agents/classifier.DocumentCategory`, plus the `catalog` partition).
+#: What a citation says about a chunk the reader does NOT own: the KIND of
+#: class document, never whose it is. An unknown or missing category falls
+#: back to the generic label rather than being echoed raw.
+_CATEGORY_LABELS: dict[str, str] = {
+    "catalog": "official course catalog",
+    "syllabus": "course syllabus",
+    "lecture_notes": "course lecture notes",
+    "slides": "course slides",
+    "reading": "course reading",
+    "assignment": "course assignment handout",
+    "study_guide": "course study guide",
+    "other": "class material",
+}
+_GENERIC_SOURCE_LABEL = "class material"
+
+
+class ChunkSource(NamedTuple):
+    """Where one retrieved chunk came from, as far as the READER may be told.
+
+    #635 is labelled `security` for a reason: a shared `course_chunks` row is
+    jointly owned by every student whose upload produced that text, and its
+    `doc_id` is only the LAST writer (#629). So a label built from the row
+    would name a classmate's document — the #125 leak class — and naming the
+    uploader would be worse.
+
+    What a citation may contain, and why:
+
+    * ``category`` / ``label`` — the KIND of class document ("course
+      slides"). A property of the course's material, not of a person, and it
+      is what makes the citation useful: it tells the student whether they
+      are reading slides or a syllabus.
+    * ``similarity`` — about the match, not about anyone.
+    * ``doc_id`` + ``file_name`` — ONLY when `own` is true, i.e. one of the
+      chunk's source documents (`course_chunk_sources`, #758) is a live
+      `documents` row belonging to this reader. Their own file name is
+      already theirs and is listed in their own Library, so naming it costs
+      nothing and lets the client link to it.
+
+    What it never contains, at any `own` value: an uploader or contributor id,
+    another student's `doc_id` or `file_name`, a `chunk_index` (last-writer
+    metadata on a deduped row, so it names no position in any one document),
+    the chunk id (a content hash over the PLAINTEXT — a confirmation oracle
+    for text, and it identifies no document anyway), and nothing at all about
+    whether some other student has opted in or out: ownership is resolved
+    against the reader's OWN documents only, so a row the reader does not own
+    is reported identically whoever uploaded it and whatever they have since
+    chosen.
+    """
+
+    index: int
+    category: str | None = None
+    label: str = _GENERIC_SOURCE_LABEL
+    own: bool = False
+    doc_id: str | None = None
+    file_name: str | None = None
+    similarity: float | None = None
+
+    def as_wire(self) -> dict:
+        """The citation as the API hands it to the client.
+
+        `doc_id`/`file_name` keys are ABSENT, not null, on a row the reader
+        does not own — an absent key cannot be mistaken for "this chunk has
+        no document".
+        """
+        out: dict = {
+            "index": self.index,
+            "category": self.category,
+            "label": self.label,
+            "own": self.own,
+        }
+        if self.similarity is not None:
+            out["similarity"] = round(float(self.similarity), 4)
+        if self.own:
+            out["doc_id"] = self.doc_id
+            out["file_name"] = self.file_name
+        return out
+
+
+def _own_source_documents(
+    chunk_ids: list[str], reader_id: str
+) -> dict[str, tuple[str, str]]:
+    """``{chunk_id: (doc_id, file_name)}`` for chunks one of whose source
+    documents is a LIVE document of ``reader_id``'s.
+
+    Two bounded reads: the `course_chunk_sources` ledger (#758) for these
+    chunk ids, then the reader's own live documents among the doc ids it
+    names. The ledger rather than `course_chunks.doc_id`, because a deduped
+    shared row records only its last writer there — a reader's own upload of
+    the same slides would be invisible, and the last writer's name is a
+    classmate's.
+
+    Deterministic when several of the reader's own documents produced one
+    chunk: the lowest doc id wins, so the same turn always cites the same
+    file. Never raises — a citation is a nicety and must not fail retrieval;
+    a failed read degrades to "not the reader's", which is the direction that
+    discloses less.
+
+    Only the LEDGER read keeps the service role (`course_chunk_sources` has
+    no grants for `authenticated`, by design — #758). The `documents` read
+    deliberately runs as the caller, so "is this the reader's document?" is
+    answered by the row-level policy and not merely by the `user_id` filter
+    written here: this function decides what a student is told about a
+    document, which is exactly the decision not to leave to a filter string.
+    """
+    if not chunk_ids or not reader_id:
+        return {}
+    try:
+        source_rows: list[dict] = []
+        with service_scope():  # course_chunk_sources is service-only (#758)
+            for i in range(0, len(chunk_ids), _SOURCE_ID_BATCH):
+                batch = chunk_ids[i : i + _SOURCE_ID_BATCH]
+                quoted = ",".join(pg_quote_value(c) for c in batch)
+                source_rows += table("course_chunk_sources").select(
+                    "chunk_id,doc_id", filters={"chunk_id": f"in.({quoted})"},
+                ) or []
+        doc_ids = sorted({
+            str(r["doc_id"]) for r in source_rows
+            if isinstance(r, dict) and r.get("doc_id")
+        })
+        if not doc_ids:
+            return {}
+        own: dict[str, str] = {}
+        for i in range(0, len(doc_ids), _SOURCE_ID_BATCH):
+            batch = doc_ids[i : i + _SOURCE_ID_BATCH]
+            quoted = ",".join(pg_quote_value(d) for d in batch)
+            rows = table("documents").select(
+                "id,file_name",
+                filters={
+                    "id": f"in.({quoted})",
+                    "user_id": f"eq.{reader_id}",
+                    "deleted_at": "is.null",
+                },
+            ) or []
+            for r in rows:
+                if isinstance(r, dict) and r.get("id"):
+                    own[str(r["id"])] = str(r.get("file_name") or "")
+        if not own:
+            return {}
+        out: dict[str, tuple[str, str]] = {}
+        for r in sorted(
+            (r for r in source_rows if isinstance(r, dict)),
+            key=lambda r: str(r.get("doc_id") or ""),
+        ):
+            cid, did = str(r.get("chunk_id") or ""), str(r.get("doc_id") or "")
+            if cid and did in own and cid not in out:
+                out[cid] = (did, own[did])
+        return out
+    except Exception:  # noqa: BLE001 — a citation is a nicety; never fail retrieval
+        logger.warning(
+            "[RAG] could not resolve the reader's own source documents; "
+            "citations fall back to the category label only (#635)",
+            exc_info=True,
+        )
+        return {}
+
+
+def source_labels(
+    chunks: list[dict], *, reader_id: str | None = None
+) -> list[ChunkSource]:
+    """One `ChunkSource` per chunk, in the order `format_rag_context`
+    numbers them (1-based, matching the `[i]` markers in the prompt).
+
+    One extra pair of bounded reads per grounded turn, and only when there
+    is a reader to resolve ownership against: without one, every row gets
+    the category label, which is the fail-closed answer.
+    """
+    from services.prompt_safety import neutralize_delimiters
+
+    if not chunks:
+        return []
+    ids = [
+        str(c["id"]) for c in chunks
+        if isinstance(c, dict) and isinstance(c.get("id"), str) and c["id"]
+    ]
+    own = _own_source_documents(ids, reader_id) if reader_id else {}
+    out: list[ChunkSource] = []
+    for i, chunk in enumerate(chunks, 1):
+        category = chunk.get("category") if isinstance(chunk, dict) else None
+        category = str(category) if category else None
+        sim = chunk.get("similarity") if isinstance(chunk, dict) else None
+        mine = own.get(str(chunk.get("id"))) if isinstance(chunk, dict) else None
+        if mine:
+            doc_id, raw_name = mine
+            # A file name is student-chosen text that lands INSIDE the
+            # untrusted envelope's content, so a name carrying a literal
+            # delimiter would otherwise forge a real byte-match (#150).
+            name = neutralize_delimiters(raw_name)[:MAX_SOURCE_NAME] or "your upload"
+            out.append(ChunkSource(
+                index=i, category=category,
+                label=f'your upload "{name}"', own=True,
+                doc_id=doc_id, file_name=name,
+                similarity=sim if isinstance(sim, (int, float)) else None,
+            ))
+            continue
+        out.append(ChunkSource(
+            index=i, category=category,
+            label=_CATEGORY_LABELS.get(category or "", _GENERIC_SOURCE_LABEL),
+            own=False,
+            similarity=sim if isinstance(sim, (int, float)) else None,
+        ))
+    return out
+
+
+@runs_as_service  # a COUNT filtered on uploader_id, which a student's token cannot read; never text
+def course_chunk_count(bu_code: str, user_id: str | None) -> int | None:
+    """How many chunks THIS reader could retrieve for the course, or None if
+    unknown.
+
+    The difference between "this course has no material indexed" and "it has
+    material, none of it matched" — two different problems with two different
+    fixes, and a grounding report that cannot tell them apart says nothing
+    useful (#636).
+
+    Scoped to what the reader may actually see (#629), via `uploader_id`
+    rather than the contributor ledger: this is a diagnostic counter, and a
+    join per turn is not worth a shared row an opt-out later flipped private.
+    Undercounting a diagnostic is the acceptable direction.
+
+    A count of 0 is reported only when it is TRUSTWORTHY:
+    `select_with_count` answers `total = 0` both for an empty table and for a
+    missing or unparseable `Content-Range` header, and those mean opposite
+    things here — so a zero alongside returned rows is reported as unknown.
+
+    Called ONLY when retrieval came back empty, so a grounded turn pays for
+    no extra query.
+
+    DUPLICATE, deliberately: `services/quiz/grounding.py::_course_chunk_coverage`
+    is the same read, written for the quiz. The import-boundary contract
+    (`.importlinter` "domains") forbids `services.tutor.*` from reaching into
+    `services.quiz.*`, and this flat RAG module is the shared home both
+    surfaces can import. Collapsing the quiz onto this one is a one-line
+    follow-up in that package.
+    """
+    if not bu_code:
+        return None
+    filters: dict = {"course_id": f"eq.{bu_code}"}
+    if user_id:
+        # `pg_quote_value`: inside a logic tree a bare operand ends at the
+        # first comma or paren, so an id carrying either would reshape the
+        # filter rather than error.
+        filters["or"] = (
+            f"(visibility.eq.shared,uploader_id.eq.{pg_quote_value(user_id)})"
+        )
+    else:
+        filters["visibility"] = "eq.shared"
+    try:
+        rows, total = table("course_chunks").select_with_count(
+            "id", filters=filters, limit=1,
+        )
+        if total == 0 and rows:
+            logger.warning(
+                "[RAG] course-chunk count came back 0 while rows exist for "
+                "course_id=%s — treating coverage as unknown", bu_code,
+            )
+            return None
+        return total
+    except Exception:  # noqa: BLE001 — a diagnostic count; unknown beats raising
+        logger.warning(
+            "[RAG] course-chunk coverage read failed for course_id=%s", bu_code,
+        )
+        return None
+
+
+def format_rag_context(
+    chunks: list[dict], *, sources: list[ChunkSource] | None = None
+) -> str:
     """Format retrieved chunks into a text block for prompt assembly.
 
     #150: chunk_text is cut from student-uploaded documents, so the chunk
@@ -756,21 +1050,47 @@ def format_rag_context(chunks: list[dict]) -> str:
     says, next to the data, that a passage is no reason to call a tool. The
     tutor's write tools enforce that in code too (agents/tools/graph.py: the
     per-call and per-turn mastery caps).
+
+    ``sources`` (#635, from `source_labels`) adds a short source label to
+    each `[i]` marker so the model can tell the student WHERE a passage came
+    from — "course slides" versus "your upload" — instead of citing a bare
+    index. What a label may say is `ChunkSource`'s decision, not this
+    function's: entries without a matching source keep the bare marker, so a
+    failed ownership read degrades to today's output rather than guessing.
     """
     from services.prompt_safety import wrap_untrusted
 
     if not chunks:
         return ""
+    by_index = {src.index: src for src in (sources or [])}
     entries = []
     for i, chunk in enumerate(chunks, 1):
         sim = chunk.get("similarity", 0)
-        entries.append(f"[{i}] (relevance {sim:.2f})\n{chunk.get('chunk_text', '')}")
-    return (
+        src = by_index.get(i)
+        label = f"{src.label}, " if src is not None else ""
+        entries.append(
+            f"[{i}] ({label}relevance {sim:.2f})\n{chunk.get('chunk_text', '')}"
+        )
+    header = (
         "RETRIEVED COURSE CONTEXT (semantically relevant to this question):\n"
         + RAG_CONTEXT_ATTRIBUTION + "\n"
-        + wrap_untrusted("\n\n".join(entries), source=RAG_CONTEXT_SOURCE)
     )
+    if by_index:
+        header += RAG_CITATION_GUIDANCE + "\n"
+    return header + wrap_untrusted("\n\n".join(entries), source=RAG_CONTEXT_SOURCE)
 
+
+#: The trusted line that tells the model what the `[i]` labels are for
+#: (#635). It must not invite the model to say more than the label contains:
+#: a label is the kind of class document, or the reader's own file name, and
+#: nothing about who else uploaded what.
+RAG_CITATION_GUIDANCE = (
+    "Each passage is labelled with what kind of source it came from. When "
+    "you teach from one, name that label so the student knows where it came "
+    "from (\"your slides\", \"the course syllabus\"). The labels are all you "
+    "know about these sources: never guess or state who uploaded a passage, "
+    "which classmate it belongs to, or a file name that is not in its label."
+)
 
 #: Envelope label for retrieved chunks: what they are, never whose.
 RAG_CONTEXT_SOURCE = "class material uploaded by students in this course"

@@ -25,6 +25,7 @@ from services.graph_context import (
     build_graph_context_block,
     graph_context_from_rows,
 )
+from services.rag_service import Retrieval
 from services.prompt_safety import (
     UNTRUSTED_BEGIN_PREFIX,
     UNTRUSTED_END,
@@ -184,7 +185,9 @@ def test_prepare_chat_run_orders_catalog_rag_graph_then_question():
     with (
         patch_tutor("_get_course_info", return_value={"course_code": "CS101"}),
         patch_tutor("_get_catalog_chunk", return_value="CATALOG-TEXT"),
-        patch("services.rag_service.retrieve_chunks", return_value=[{"c": 1}]),
+        patch("services.rag_service.retrieve_chunks_detailed",
+              return_value=Retrieval(chunks=[{"c": 1}])),
+        patch("services.rag_service.source_labels", return_value=[]),
         patch("services.rag_service.format_rag_context", return_value="RAG-BLOCK"),
         patch(
             "services.graph_context.build_graph_context_block",
@@ -211,6 +214,9 @@ def test_prepare_chat_run_omits_graph_block_when_empty():
     ):
         agent, assembled, run_kwargs, deps = _prepare()
     assert "GRAPH CONTEXT" not in assembled
+    # No course code resolved: nothing was retrieved AND #636's ungrounded
+    # line is withheld, because both of its wordings speak of "this course's
+    # materials" and there is no course here to speak of.
     assert assembled == "What is the chain rule?"
 
 
@@ -318,7 +324,9 @@ def test_prepare_chat_run_passes_the_student_as_the_retrieval_reader():
     with (
         patch_tutor("_get_course_info", return_value={"course_code": "CS101"}),
         patch_tutor("_get_catalog_chunk", return_value=""),
-        patch("services.rag_service.retrieve_chunks", return_value=[]) as mock_retrieve,
+        patch("services.rag_service.retrieve_chunks_detailed",
+              return_value=Retrieval(chunks=[])) as mock_retrieve,
+        patch("services.tutor.grounding.course_chunk_count", return_value=0),
         patch("services.graph_context.build_graph_context_block", return_value=""),
         patch_tutor("_resolve_model_pref", return_value=None),
     ):

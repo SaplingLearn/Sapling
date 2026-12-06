@@ -302,6 +302,22 @@ REGISTRY: dict[str, FlagDef] = {f.key: f for f in (
             "student's own term: chunks sourced only from another term of the "
             "same course rank after same-term, own and catalog chunks. Nothing "
             "is hidden.", False),
+    # #639: `services/tutor/context_policy.py` judges whether a tutor turn
+    # needs course context at all. On: a turn that is unmistakably an
+    # acknowledgement ("thanks!", "got it") skips the catalog block, the RAG
+    # embedding call and the graph block — the 0.55 similarity floor was
+    # dropping every chunk on those turns anyway, but the embed round trip
+    # and the prompt tokens were paid. The judgement is an allowlist of
+    # acknowledgement words, so an unfamiliar word injects as before.
+    # Per user (resolved for the student), so role rules and rollouts apply;
+    # a flag-store outage fails closed to "off" = inject, so it can never
+    # cost a student their course material. Server-only. #640 replaces the
+    # heuristic with the decision seam. Kill switch:
+    # SAPLING_FLAG_TUTOR_CONDITIONAL_CONTEXT=off.
+    FlagDef("tutor_conditional_context", ("off", "on"),
+            "Skip the tutor's course catalog, RAG retrieval and graph context "
+            "on a turn that is only an acknowledgement. Nothing is skipped on "
+            "a turn that asks anything.", False),
 )}
 
 STEPS = ("env_override", "fail_closed", "user", "role", "rollout", "default")

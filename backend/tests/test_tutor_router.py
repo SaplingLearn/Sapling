@@ -24,7 +24,9 @@ from pydantic_ai.models.function import FunctionModel
 
 from agents.decision import decision_agent
 from main import app
-from services import decisions, events_service, feature_flags, tutor_router
+from services import decisions
+from services import events_service, feature_flags, tutor_router
+from services.rag_service import Retrieval
 from tests.agent_run_fakes import run_result
 from tests.db_fakes import with_async_twins
 from tests.split_patches import patch_tutor
@@ -782,7 +784,12 @@ def test_chat_via_agent_returns_the_label_out_of_band(monkeypatch):
             user_message="m", message_history=[], use_shared_context=True,
             request_id="r1", model_pref=None,
         ))
-    assert set(response) == {"reply", "graph_update", "mastery_changes"}
+    assert set(response) == {
+        "reply", "graph_update", "mastery_changes",
+        # #635/#636, both wire-safe: see rag_service.ChunkSource and
+        # TurnGrounding.wire for what either may contain.
+        "sources", "grounding",
+    }
     assert ran_on == ("default", "claude-sonnet-5-5")
 
 
@@ -852,7 +859,9 @@ def test_enabled_router_leaves_the_turn_byte_identical(monkeypatch, sink):
         monkeypatch.setattr(decisions, "router_backends",
                             lambda user_id: (backend or decisions.OFF, decisions.OFF))
         agent = MagicMock()
-        retrieve = MagicMock(return_value=[])
+        # #636: the tutor retrieves through `retrieve_chunks_detailed` now —
+        # `[]` alone could not say whether retrieval ran.
+        retrieve = MagicMock(return_value=Retrieval(chunks=[]))
         agent.run = AsyncMock(return_value=run_result("same reply"))
         spy = _RouterSpy()
 
@@ -862,7 +871,8 @@ def test_enabled_router_leaves_the_turn_byte_identical(monkeypatch, sink):
             patch_tutor("offering_course_id", return_value="c1"),
             patch_tutor("_get_course_info", return_value={"course_code": "CS101"}),
             patch_tutor("_get_catalog_chunk", return_value=""),
-            patch("services.rag_service.retrieve_chunks", retrieve),
+            patch("services.rag_service.retrieve_chunks_detailed", retrieve),
+            patch("services.tutor.grounding.course_chunk_count", return_value=0),
             patch("services.graph_context.build_graph_context_block", return_value=""),
             patch_tutor("observe_tutor_turn", side_effect=spy),
         ):

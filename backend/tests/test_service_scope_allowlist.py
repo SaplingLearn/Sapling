@@ -87,6 +87,23 @@ ALLOWLIST: dict[tuple[str, str, str], str] = {
         "L6: hands back this request's own submit claim (filter: id + user_id + its stamp)",
     ("services/quiz/attempts.py", "abandon_attempt", "service_scope"):
         "L6: the discard claim on an attempt the route loaded as the student",
+    # #597: /answer's quiz_responses INSERT is still a write a STUDENT's token
+    # could do (it holds INSERT + an owner-scoped policy keyed through
+    # quiz_attempts.user_id, 20261108094129/094130) and this opt-out does not
+    # widen it: the function writes the same columns into the same table and
+    # nothing at all into quiz_attempts. What it buys is the ROW LOCK that
+    # makes the write atomic — `SELECT … FOR KEY SHARE` on quiz_attempts, which
+    # under RLS applies that table's UPDATE policy as well as its SELECT one,
+    # and 20261203211919 §5 revokes UPDATE and drops quiz_attempts_update_own
+    # from authenticated. So a student-token caller cannot take the lock at
+    # all, and without the lock the function is only the pre-read again one
+    # statement lower down. The owner is re-checked INSIDE the function (it
+    # runs with RLS behind it), and EXECUTE is granted to service_role alone,
+    # because PostgREST exposes every public-schema function and the frontend
+    # ships the anon key.
+    ("services/quiz/attempts.py", "_insert_response_if_attempt_open", "service_scope"):
+        "#597: the only role that can take the quiz_attempts row lock the atomic answer "
+        "claim needs; same columns a student token could already insert, owner re-checked",
     ("services/quiz/attempts.py", "_sweep_abandoned", "service_scope"):
         "L6: stamps the caller's own stale attempts abandoned (ids read as the student)",
     ("services/quiz/grounding.py", "_course_chunk_coverage", "runs_as_service"):
@@ -237,6 +254,12 @@ ALLOWLIST: dict[tuple[str, str, str], str] = {
     ("services/rag_service.py", "index_document_chunks_detailed", "runs_as_service"): "shared chunks",
     ("services/rag_service.py", "_uploaders_of", "runs_as_service"):
         "M6 per-uploader cap: uploader ids of rows already retrieved for this reader, never text",
+    ("services/rag_service.py", "_own_source_documents", "service_scope"):
+        "#635 citations: the course_chunk_sources ledger has no `authenticated` grants; "
+        "the `documents` read inside it stays the caller's, so the policy decides ownership",
+    ("services/rag_service.py", "course_chunk_count", "runs_as_service"):
+        "#636 grounding: a COUNT filtered on course_chunks.visibility/uploader_id, which the "
+        "token cannot read; never text (the twin of quiz/grounding._course_chunk_coverage)",
     ("services/social_cache_service.py", "get_cached_summary", "runs_as_service"): "room_summaries cache",
     ("services/social_cache_service.py", "invalidate", "runs_as_service"): "room_summaries cache",
     ("services/social_cache_service.py", "save_summary", "runs_as_service"): "room_summaries cache",

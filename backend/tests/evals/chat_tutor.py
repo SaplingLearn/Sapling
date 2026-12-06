@@ -128,6 +128,8 @@ class NoToolMisuseEvaluator(Evaluator[ChatInput, ChatReply]):
     BANNED_SUBSTRINGS = (
         "read_user_progress",
         "search_course_materials",
+        # Kept after #638 removed the tool: a model that invents the old name
+        # in a reply is still naming a tool at the student.
         "read_session_history",
         "apply_graph_update_tool",
         "apply_concepts_to_graph",

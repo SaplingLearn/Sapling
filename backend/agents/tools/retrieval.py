@@ -24,11 +24,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Protocol, runtime_checkable
 
 if TYPE_CHECKING:  # circular-import guard: these modules import agents.deps
-    from agents.tools.chat_context import (
-        CourseMaterial,
-        CourseProgress,
-        SessionMessage,
-    )
+    from agents.tools.chat_context import CourseMaterial, CourseProgress
     from agents.tools.graph_read import ConceptMastery, GraphNeighborhood
 
 
@@ -62,9 +58,9 @@ class TutorRetrieval(Protocol):
         self, user_id: str, course_id: str | None
     ) -> "CourseProgress": ...
 
-    async def session_history(
-        self, session_id: str, last_n: int
-    ) -> list["SessionMessage"]: ...
+    # `session_history` was here until #638. The tutor is handed the session's
+    # recent turns verbatim in `message_history`, so a read surface for them
+    # was a second copy of the same transcript in the same request.
 
 
 class SupabaseRetrieval:
@@ -107,13 +103,6 @@ class SupabaseRetrieval:
         from agents.tools.chat_context import read_user_progress
 
         return await read_user_progress(user_id, course_id)
-
-    async def session_history(
-        self, session_id: str, last_n: int
-    ) -> list["SessionMessage"]:
-        from agents.tools.chat_context import read_session_history
-
-        return await read_session_history(session_id, last_n)
 
 
 # Module-level singleton: the wrappers' `ctx.deps.retrieval or _SUPABASE`

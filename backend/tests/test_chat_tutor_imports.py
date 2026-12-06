@@ -35,11 +35,15 @@ def test_unknown_mode_falls_back_to_socratic():
 
 
 def test_all_tools_registered():
-    """Chat tutor: three context tools + two graph writers + the two #149
-    graph readers (neighborhood expansion + weakest-first concept list)."""
+    """Chat tutor: two context tools + two graph writers + the two #149
+    graph readers (neighborhood expansion + weakest-first concept list).
+
+    `read_session_history_tool` was the third context tool until #638: it
+    re-read the session the agent is already handed verbatim in
+    `message_history`.
+    """
     expected = {
         "search_course_materials",
-        "read_session_history_tool",
         "read_user_progress_tool",
         "apply_graph_update_tool",
         "update_mastery_tool",

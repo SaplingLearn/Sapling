@@ -35,6 +35,7 @@ from services.tutor.run import (
     _observe_persisted_turn,
     _prepare_chat_run,
     _ran_on,
+    grounding_of,
 )
 from services.tutor.turns import _chat_turn_json, _start_session_agent
 from services.tutor_sessions import stash_pending
@@ -79,7 +80,7 @@ async def chat_stream(body: ChatBody, request: Request):
         _load_message_history(body.session_id, exclude_id=user_row_id),
     )
 
-    agent, assembled, run_kwargs, deps = await run_in_threadpool(
+    prepared = await run_in_threadpool(
         _prepare_chat_run,
         user_id=body.user_id,
         session_id=body.session_id,
@@ -91,6 +92,8 @@ async def chat_stream(body: ChatBody, request: Request):
         request_id=request_id,
         model_pref=body.model_pref,
     )
+    agent, assembled, run_kwargs, deps = prepared
+    grounding = grounding_of(prepared)
     # No extra model override here: _prepare_chat_run already applied the
     # seam-aware fast/smart preference (_resolve_model_pref), and the agent's
     # own model is _LoopSafeGoogleModel in real mode / FunctionModel under
@@ -121,7 +124,14 @@ async def chat_stream(body: ChatBody, request: Request):
             category="usage",
             user_id=body.user_id,
             request_id=request_id,
-            payload={"mode": body.mode, "session_id": body.session_id},
+            # #636: the streamed twin of the JSON turn's grounding fields —
+            # the same event, the same keys, so a rollup does not have to
+            # know which path served a turn.
+            payload={
+                "mode": body.mode,
+                "session_id": body.session_id,
+                **grounding.event_payload(),
+            },
             content=body.message,
         )
         # #640: the streamed twin of `_chat_turn_json`'s router call, labelled
@@ -130,7 +140,13 @@ async def chat_stream(body: ChatBody, request: Request):
         _observe_persisted_turn(
             body, history=message_history, ran_on=ran_on, request_id=request_id,
         )
-        return {}
+        # Extra `done` data (#635/#636): `stream_agent_turn` merges whatever
+        # on_complete returns into the done event, which is how the streamed
+        # turn carries the same `sources`/`grounding` the JSON turn does.
+        return {
+            "sources": grounding.wire_sources(),
+            "grounding": grounding.wire(),
+        }
 
     async def _fallback() -> dict:
         # Rung 1 only (agent failed before any token, no writes landed —
@@ -209,7 +225,7 @@ async def start_session_stream(body: StartSessionBody, request: Request):
         "Begin the session with a warm greeting and your first question or explanation."
     )
 
-    agent, assembled, run_kwargs, deps = await run_in_threadpool(
+    prepared = await run_in_threadpool(
         _prepare_chat_run,
         user_id=body.user_id,
         session_id=session_id,
@@ -221,6 +237,8 @@ async def start_session_stream(body: StartSessionBody, request: Request):
         request_id=request_id,
         model_pref=body.model_pref,
     )
+    agent, assembled, run_kwargs, deps = prepared
+    grounding = grounding_of(prepared)
     # No extra model override here: _prepare_chat_run already applied the
     # seam-aware fast/smart preference (_resolve_model_pref), and the agent's
     # own model is _LoopSafeGoogleModel in real mode / FunctionModel under
@@ -242,7 +260,14 @@ async def start_session_stream(body: StartSessionBody, request: Request):
             "assistant_reply": reply,
             "graph_update": graph_update,
         })
-        return {"session_id": session_id, "graph_state": get_graph(body.user_id)}
+        return {
+            "session_id": session_id,
+            "graph_state": get_graph(body.user_id),
+            # #635/#636, merged into the `done` event by stream_agent_turn —
+            # the same keys the JSON opener returns.
+            "sources": grounding.wire_sources(),
+            "grounding": grounding.wire(),
+        }
 
     async def _fallback() -> dict:
         # Rung 1 only (agent failed before any token, no writes landed).

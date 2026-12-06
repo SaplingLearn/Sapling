@@ -106,11 +106,10 @@ def test_event_taxonomy_is_pinned():
         "quiz.mastery_write_failed",  # #760
         "quiz.tool_empty",            # F5: a personalization input came back empty
         "quiz.rag_uncovered",         # E8: generation ran without course grounding
-        # #546: the deprecated include_answer_key flag's two straggler
-        # populations, made countable. Emit coverage lives in
-        # test_quiz_answers_c.py::TestAnswerKeyFlagTelemetry (the C3 file).
-        "quiz.answer_key_served",
-        "quiz.answer_key_flag_omitted",
+        # `quiz.answer_key_served` / `quiz.answer_key_flag_omitted` were here
+        # until #546 deleted `include_answer_key` and the telemetry that gated
+        # the deletion. test_quiz_answers_c.py::TestAnswerKeyFlagTelemetry
+        # pins that nothing emits them any more.
         "chat.message_sent",
         "note.created",
         # ADR 0028: flashcard generation/review had no event; added so both
@@ -1238,7 +1237,18 @@ def test_chat_json_emits_message_sent_with_fingerprint(sink):
     ev = events[0]
     assert ev["category"] == "usage"
     assert ev["user_id"] == "user_andres"
-    assert ev["payload"] == {"mode": "socratic", "session_id": "s1"}
+    # #636 added the grounding fields to this event; `mode`/`session_id` are
+    # unchanged. The JSON turn ran the real `_prepare_chat_run`, so it carries
+    # a verdict; the streamed one is patched to a bare 4-tuple, which
+    # contributes NO grounding fields rather than a guessed verdict.
+    assert {k: ev["payload"][k] for k in ("mode", "session_id")} == {
+        "mode": "socratic", "session_id": "s1",
+    }
+    assert set(ev["payload"]) <= {
+        "mode", "session_id", "grounding", "grounding_reason",
+        "grounding_chunks", "grounding_has_catalog",
+        "grounding_course_chunks", "course_code",
+    }
     assert ev["request_id"] == r.headers["X-Request-ID"]
     # Content is fingerprinted; the raw message never lands anywhere.
     assert ev["content_fp"] is not None
@@ -1282,7 +1292,18 @@ def test_chat_stream_emits_message_sent_with_explicit_request_id(sink):
     assert len(events) == 1
     ev = events[0]
     assert ev["category"] == "usage"
-    assert ev["payload"] == {"mode": "socratic", "session_id": "s1"}
+    # #636 added the grounding fields to this event; `mode`/`session_id` are
+    # unchanged. The JSON turn ran the real `_prepare_chat_run`, so it carries
+    # a verdict; the streamed one is patched to a bare 4-tuple, which
+    # contributes NO grounding fields rather than a guessed verdict.
+    assert {k: ev["payload"][k] for k in ("mode", "session_id")} == {
+        "mode": "socratic", "session_id": "s1",
+    }
+    assert set(ev["payload"]) <= {
+        "mode", "session_id", "grounding", "grounding_reason",
+        "grounding_chunks", "grounding_has_catalog",
+        "grounding_course_chunks", "course_code",
+    }
     # The on_complete hook runs outside the request contextvar scope; the
     # route must thread its request_id through explicitly.
     assert ev["request_id"] == r.headers["X-Request-ID"]
