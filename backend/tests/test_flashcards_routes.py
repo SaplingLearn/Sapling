@@ -312,6 +312,20 @@ class TestGenerateThreadsSemester:
         gd.assert_called_once_with(USER_ID, "Intro CS", semester=None, course_id="c1")
 
 
+class TestOnTopicOnly:
+    def test_a_deck_on_one_topic_reads_no_weak_concepts(self):
+        from services.flashcards import generate_topic_cards
+
+        with patch_flashcards("_get_course_documents", return_value=[]), \
+             patch_flashcards("_get_weak_concepts", return_value=["Other"]) as weak, \
+             patch_flashcards("generate_flashcards", return_value=[{"front": "q", "back": "a"}]) as gen, \
+             patch_flashcards("table", side_effect=_tables([])), \
+             patch_flashcards("check_achievements"):
+            generate_topic_cards(USER_ID, topic="Bitwise Operators", count=1, on_topic_only=True)
+        weak.assert_not_called()
+        assert gen.call_args.kwargs["weak_concepts"] == [] and gen.call_args.kwargs["on_topic_only"] is True
+
+
 # ── Encryption at rest (#518) ────────────────────────────────────────────────
 
 def _table_recording_flashcard_inserts(captured_inserts):

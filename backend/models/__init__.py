@@ -23,6 +23,11 @@ ID_MAX = 256
 CHAT_MESSAGE_MAX = 8000
 #: A tutor session's topic as sent on start (a concept or course name).
 TOPIC_MAX = 500
+#: A tutor session's name when the student renames it (the route's own 400).
+SESSION_NAME_MAX = 120
+#: Library files one tutor message carries (the composer's "+",
+#: services/tutor_attachments.py).
+ATTACHED_DOCUMENTS_MAX = 5
 #: One study-room message.
 ROOM_MESSAGE_MAX = 4000
 #: A profile bio.
@@ -89,10 +94,21 @@ class StartSessionBody(BaseModel):
     # Checked against the student's own note; never trusted on its own.
     from_note_id: Optional[Id] = None
 
+    # Tutor hierarchy (owner's call 3): a "Just ask" chat starts on the student's
+    # own message, answered as the session's first turn (no canned greeting).
+    # Only with origin "just_ask"; screened like a chat message.
+    message: Optional[str] = Field(default=None, max_length=CHAT_MESSAGE_MAX)
+    # The Library files that first message carries (ChatBody.document_ids).
+    document_ids: list[Id] = Field(default_factory=list, max_length=ATTACHED_DOCUMENTS_MAX)
+
     @model_validator(mode="after")
     def _quiz_ask_names_its_question(self) -> "StartSessionBody":
         if self.origin == "quiz_ask" and (not self.quiz_attempt_id or self.quiz_question_index is None):
             raise ValueError("a quiz_ask session names its quiz_attempt_id and quiz_question_index")
+        if self.message is not None and self.origin != "just_ask":
+            raise ValueError("only a just_ask chat starts on the student's message")
+        if self.document_ids and self.message is None:
+            raise ValueError("files are attached to a just_ask chat's first message")
         return self
 
 
@@ -118,6 +134,10 @@ class ChatBody(BaseModel):
     # student wrote included, is screened as typed.
     quiz_attempt_id: Optional[Id] = None
     quiz_question_index: Optional[int] = Field(default=None, ge=0)
+    # Files the student attached to this message from their Library (the
+    # composer's "+"): ids only. The server reads each as the student's own
+    # live document or refuses the turn (services/tutor_attachments.py).
+    document_ids: list[Id] = Field(default_factory=list, max_length=ATTACHED_DOCUMENTS_MAX)
 
     @model_validator(mode="after")
     def _quotes_a_whole_question(self) -> "ChatBody":
@@ -222,8 +242,8 @@ class LoopReportBody(BaseModel):
 
 class RenameSessionBody(BaseModel):
     user_id: Id
-    # The route answers 1-120 characters (the frontend's maxLength) with its
-    # own 400; this only bounds what is parsed at all.
+    # The route answers 1-SESSION_NAME_MAX characters (the frontend's
+    # maxLength) with its own 400; this only bounds what is parsed at all.
     topic: str = Field(max_length=TOPIC_MAX)
 
 
@@ -326,6 +346,28 @@ class LoopCheckNextBody(BaseModel):
     user_id: str
 
 
+class LoopChatCheckBody(BaseModel):
+    """Tutor hierarchy /api/learn/loop/chat/check ("Check me on <concept>" in a
+    just-ask chat): poses ONE check item on the course concept `node_id`; no
+    model call. Unknown fields are a 422."""
+    model_config = ConfigDict(extra="forbid")
+
+    session_id: str
+    user_id: str
+    node_id: str = Field(..., min_length=1, max_length=ID_MAX)
+
+
+class LoopChatCheckSkipBody(BaseModel):
+    """Tutor hierarchy /api/learn/loop/chat/check/skip: the student skips the
+    chat's open quick check (`question_hash`); nothing is graded. Unknown fields
+    are a 422."""
+    model_config = ConfigDict(extra="forbid")
+
+    session_id: str
+    user_id: str
+    question_hash: str = Field(..., min_length=1, max_length=ID_MAX)
+
+
 # PKG-08 (probe + plan; spec §9). No course_id: the course is the session's
 # (services/loop/state.py::_session_scope), never the client's.
 
@@ -424,6 +466,12 @@ class GenerateQuizBody(BaseModel):
     # on the evidence path. Stored on the attempt; submit trusts the row, not
     # a later client flip. See learning/quiz_session_mode.py.
     session_mode: Literal["practice", "exam_twin"] = "practice"
+    # The student asked for practice on THIS concept by name (a practice set
+    # the Tutor made in a chat, docs/design/tutor-artifacts-in-chat.md): quiz
+    # it as asked, never W7.6's weak prerequisite instead. Default false keeps
+    # every other caller (the plan's and the loop's own practice, /quiz) on
+    # the prerequisite rule.
+    explicit_concept: bool = False
     # G5 (#537): "practise the ones you missed" — the attempt whose missed
     # questions should be RE-SERVED verbatim instead of regenerated. The
     # server derives which items those were from that attempt's own

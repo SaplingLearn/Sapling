@@ -4,19 +4,19 @@
 // from the check-in ("Big-O looks solid, recursion is the gap, and linked
 // lists are new."), says the plan is open on the right, and the plan itself
 // is the artifact card under it (the pane shows its concepts). Then the
-// action row: Start this plan · Set goal.
+// action row: Start this plan · Change the plan (Set goal with no goal yet).
 import React, { useLayoutEffect, useRef } from "react";
 import type { LoopDiagnosis, LoopPlanConcept, LoopPlanStarting } from "@/lib/api";
 import { LEARNING_COPY } from "@/lib/learningCopy";
 import { levelFor, type SkillLevel } from "@/lib/levels";
 import { ChatIndent } from "../../chat/ChatPanel";
-import { modalOpen } from "../modalOpen";
+import { mayTakeFocus } from "../modalOpen";
 import { TutorTurn } from "../TutorTurn";
 
 export const PLAN_V2_COPY = {
   placed: "Thanks, that's enough to place you.",
   today: "Here's what I'd do today. It's open on the right, and you can change it.",
-  changeGoal: "Change goal",
+  changeGoal: "Change the plan",
   setGoal: "Set goal",
   building: "Building your plan…",
   failed: "Today's plan didn't load.",
@@ -44,12 +44,12 @@ export function startingRows(
   const p = new Map(starting.map((s) => [s.node_id, s.p_known]));
   const at = new Map((plan ?? []).map((c, i) => [c.node_id, i]));
   const label = new Map((plan ?? []).map((c) => [c.node_id, c.concept_name]));
-  const rows = diagnosis.skills.map((s, i) => {
+  // a skill with no name (not in the plan, not on the graph) is left out
+  const rows = diagnosis.skills.flatMap((s, i) => {
+    const name = label.get(s.node_id) || names.get(s.node_id);
+    if (!name) return [];
     const belief = s.observations > 0 ? p.get(s.node_id) ?? null : null;
-    return {
-      row: { id: s.node_id, name: label.get(s.node_id) || names.get(s.node_id) || "A concept", level: levelFor(belief), p: belief },
-      order: at.get(s.node_id) ?? (at.size + i),
-    };
+    return [{ row: { id: s.node_id, name, level: levelFor(belief), p: belief }, order: at.get(s.node_id) ?? (at.size + i) }];
   });
   return rows.sort((a, b) => a.order - b.order).map((r) => r.row);
 }
@@ -96,10 +96,12 @@ export function PlanV2({
   /** The plan's artifact card (the pane opens it). */
   artifact?: React.ReactNode;
 }) {
-  // spec §13 A135: the plan replaces the check-in, so its first line takes focus.
+  // spec §13 A135: the plan replaces the check-in, so its first line takes
+  // focus, unless the student already moved it beside the conversation.
   const leadRef = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
-    if (!modalOpen()) leadRef.current?.focus();
+    const lead = leadRef.current;
+    if (lead && mayTakeFocus(lead)) lead.focus();
   }, []);
   // Nothing about the start is said until the plan (and its `starting`) has
   // landed: a row read before it would call a measured concept new.

@@ -9,7 +9,7 @@ import { planGoalReason, planKindLabel } from "./planLabels";
 
 describe("planKindLabel: one label per kind, the plan board's words", () => {
   it("names each kind the planner sends", () => {
-    expect(["review", "new", "started", "sibling"].map((k) => planKindLabel(k))).toEqual(["Quick review", "New", "Practice", "Practice"]);
+    expect(["review", "new", "started", "sibling"].map((k) => planKindLabel(k))).toEqual(["Practice again", "New", "Keep going", "Practice again"]);
   });
 
   it("knows nothing else, prototype names included", () => {
@@ -21,7 +21,7 @@ describe("planKindLabel: one label per kind, the plan board's words", () => {
 
   it("the transcript's plan says the same words as the plan card", () => {
     const plan = [{ node_id: "a", concept_name: "Stacks", kind: "review" }, { node_id: "b", concept_name: "Queues", kind: "sibling" }];
-    expect(planTurnText(plan)).toBe("Here's today's plan. Quick reviews come first, then what's new, then practice.\n\n1. Stacks — Quick review\n2. Queues — Practice");
+    expect(planTurnText(plan)).toBe("Here's today's plan. What to practise again comes first, then what's new.\n\n1. Stacks — Practice again\n2. Queues — Practice again");
   });
 });
 

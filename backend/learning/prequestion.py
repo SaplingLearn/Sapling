@@ -54,7 +54,7 @@ POSED, ANSWERED, RESOLVED, SKIPPED, SUPERSEDED = "posed", "answered", "resolved"
 STATUSES = (POSED, ANSWERED, RESOLVED, SKIPPED, SUPERSEDED)
 
 #: What the card shows above the question (and the saved pose row leads with).
-POSE_LEAD = "Take a guess first — this one isn't scored."
+POSE_LEAD = "Take a guess first."
 #: The rendered guess rows (the user message the answer route saves).
 NO_IDEA_TEXT = "No idea."
 GUESS_PREFIX = "My guess: "

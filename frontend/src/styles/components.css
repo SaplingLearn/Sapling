@@ -118,7 +118,7 @@
 /* Arriving in Quiz / Flashcards from the Study hub: slower and softer than the
    pane switch above, so the hand-off reads as a transition, not a cut. */
 @keyframes tool-enter { from { opacity: 0; transform: translateY(14px) scale(0.99); } to { opacity: 1; transform: none; } }
-.tool-enter { animation: tool-enter var(--dur-slow) var(--ease-out) both; }
+.tool-enter { --tool-enter-dur: 0.45s; animation: tool-enter var(--tool-enter-dur) var(--ease-out) both; }
 @media (prefers-reduced-motion: reduce) { .tool-enter { animation: none; } }
 
 /* Approval gate (#290) — the "you're in" beat.
@@ -372,15 +372,6 @@
 @media (pointer: coarse) {
   .shell-action { width: 44px; height: 44px; }
 }
-/* The sidebar layout's one Report button: pinned to the content column's
-   bottom-right corner (ShellFrame), the same spot on every page. Above page
-   content; dialogs (z 200+) still cover it. */
-.shell-corner-actions {
-  position: absolute;
-  bottom: 20px;
-  right: 24px;
-  z-index: var(--z-sticky);
-}
 /* The rail is the one olive-filled surface in the shell. Rather than thread
    light-on-dark colours through every row, it re-declares the semantic tokens
    its children already read (text, border, the --bg-soft active fill, the
@@ -552,17 +543,33 @@
   border-bottom-color: var(--quiz-accent, var(--accent));
 }
 
-/* A disabled primary reads as unavailable rather than vanishing: the quiz's
-   Submit stays in place, at reduced contrast, until an answer is selected
-   (§5 B2 — "never hidden"). Scoped to `--primary` only; the bordered and
-   ghost variants already fade legibly on their own, and repainting every
-   disabled button in the app is not this PR's change to make. Both forms are
-   covered: the DOM attribute, and `aria-disabled` for the controls that must
-   stay focusable and announced while inert. There is no opacity token. */
-.btn--primary:disabled,
-.btn--primary[aria-disabled="true"] {
-  opacity: 0.55;
+/* A disabled button reads as unavailable rather than vanishing: the quiz's
+   Submit stays in place until an answer is selected (§5 B2, "never hidden").
+   Every variant goes to muted inks, never an opacity (owner, 2026-12-06: the
+   old 0.55 fade put a primary's label at 2.6:1): --ink-400 lettering on a
+   --bg-subtle fill is 3.34:1, ghost and link keep no fill (3.67:1 on the
+   panel), and hover does nothing. Both forms are covered: the DOM attribute,
+   and `aria-disabled` for the controls that must stay focusable and announced
+   while inert. */
+.btn:disabled,
+.btn[aria-disabled="true"],
+.btn:disabled:hover,
+.btn[aria-disabled="true"]:hover {
+  background: var(--bg-subtle);
+  border-color: var(--border);
+  color: var(--ink-400);
+  filter: none;
   cursor: not-allowed;
+}
+.btn.btn--ghost:disabled,
+.btn.btn--ghost[aria-disabled="true"] {
+  background: transparent;
+  border-color: transparent;
+}
+.btn.btn--link:disabled,
+.btn.btn--link[aria-disabled="true"] {
+  background: none;
+  border-color: transparent;
 }
 
 /* ── SegmentedControl ────────────────────────────────────────────────
@@ -591,11 +598,11 @@
   color: var(--text);
   border-bottom-color: var(--quiz-accent, var(--accent));
 }
-.seg__opt[aria-disabled="true"] {
-  opacity: 0.4;
+.seg__opt[aria-disabled="true"],
+.seg__opt[aria-disabled="true"]:hover {
+  color: var(--ink-400);
   cursor: not-allowed;
 }
-.seg__opt[aria-disabled="true"]:hover { color: var(--text-muted); }
 
 /* ── AnswerOption ────────────────────────────────────────────────────
    Each choice is its own tile with a key-cap letter, because A–D (and 1–4)
@@ -954,7 +961,10 @@
   cursor: pointer;
 }
 .switch[aria-checked="true"] { background: var(--brand-forest); }
-.switch:disabled { opacity: 0.5; cursor: not-allowed; }
+/* Disabled: no opacity; an on switch's fill goes to --ink-400 (3:1 on every
+   surface), an off one keeps its track. */
+.switch:disabled { cursor: not-allowed; }
+.switch[aria-checked="true"]:disabled { background: var(--ink-400); }
 .switch:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .switch__knob {
   position: absolute;
@@ -1050,7 +1060,6 @@
 .flag-panel__add { display: flex; flex-direction: column; gap: var(--sp-5); padding: var(--sp-7); border-radius: var(--r-md); background: var(--bg-subtle); }
 .flag-panel__add-row { display: flex; align-items: center; gap: var(--sp-5); }
 .flag-panel__add-btn { margin-left: auto; }
-.flag-panel__add-btn:disabled { opacity: 0.5; cursor: not-allowed; }
 .flag-panel__results { list-style: none; margin: 0; padding: var(--sp-2); border: 1px solid var(--border); border-radius: var(--r-sm); background: var(--bg-panel); }
 .flag-panel__results button { display: flex; flex-direction: column; align-items: flex-start; width: 100%; --result-pad-y: 7px; /* off-scale */ padding: var(--result-pad-y) var(--sp-5); border-radius: var(--r-xs); text-align: left; font-size: var(--fs-md); }
 .flag-panel__results button:hover, .flag-panel__results button:focus-visible { background: var(--bg-soft); }
@@ -1654,8 +1663,8 @@ input[type="reset"]:disabled {
 }
 
 /* Same recipe as `.landing-surface-gradepill`: band and mark in the state
-   colour, lettering in `--text`. `--state-progress` (#c89b5e) is 2.2:1 as a
-   glyph on this paper and never has to be one. */
+   colour, lettering in `--text`: a state colour is a mark (3:1), never a
+   glyph (4.5:1). */
 .landing-page .landing-graph-tierchip {
   display: inline-flex;
   align-items: center;
@@ -1757,11 +1766,9 @@ input[type="reset"]:disabled {
   .landing-page .landing-graph-legenditems { flex-direction: column; align-items: stretch; gap: 7px; }
   .landing-page .landing-graph-legendname { flex: 1; }
 }
-/* A hairline round every legend swatch. `--state-progress` and
-   `--state-neutral` are both under the 3:1 non-text bar on this paper; the
-   tier NAME beside each one is what actually carries the meaning (colour is
-   never the sole channel here), and the ring keeps the swatch's shape legible
-   regardless of how washed its fill is. */
+/* A hairline round every legend swatch: the tier NAME beside each one is
+   what carries the meaning (colour is never the sole channel here), and the
+   ring keeps the swatch's shape legible whatever its fill. */
 .landing-page .landing-graph-legenditem .landing-surface-dot {
   width: 9px;
   height: 9px;
@@ -2450,9 +2457,8 @@ input[type="reset"]:disabled {
   --ld-stage-deep: #0f1508;
 
   /* Mastery tiers — mirrored by XTIER in lib/landing/course.ts.
-     --ld-tier-unexplored is byte-identical to --state-neutral today but is
-     kept literal for the same reason --fallback-muted is: distinct concept,
-     so a future neutral-state change can't silently move a landing tier. */
+     --ld-tier-unexplored is the landing's own grey (it was --state-neutral's
+     value until that moved to --ink-400), kept literal: a distinct concept. */
   --ld-tier-mastered:   #68951F;
   --ld-tier-learning:   #7B9E51;
   --ld-tier-struggling: #E27A63;

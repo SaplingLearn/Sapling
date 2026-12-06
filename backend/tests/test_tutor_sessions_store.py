@@ -128,6 +128,9 @@ class _FakeDB:
                          key=lambda r: r["stashed_at"], reverse=True)
         doomed = {r["session_id"] for r in pending[p["p_max_entries"] - 1:]}
         rows[:] = [r for r in rows if r["session_id"] not in doomed]
+        # tutor_pending_sessions_pending_shape_check (20261206010106): no
+        # greeting only for a learning-loop session
+        assert p["p_assistant_reply"] is not None or p.get("p_loop_state") is not None
         rows.append({
             "session_id": p["p_session_id"], "user_id": p["p_user_id"], "state": "pending",
             "mode": p["p_mode"], "topic": p["p_topic"], "course_id": p["p_course_id"],
@@ -158,12 +161,13 @@ class _FakeDB:
                 "loop_state": r.get("loop_state") or {},
                 "started_at": now.isoformat(), "ended_at": None,
             })
-        self.rows["messages"].append({
-            "id": f"m-{len(self.rows['messages'])}", "session_id": r["session_id"],
-            "role": "assistant", "content": r["assistant_reply"],
-            "graph_update_json": r["graph_update"],
-            "created_at": p["p_created_at"] or now.isoformat(),
-        })
+        if r["assistant_reply"] is not None:  # 20261206010106: a just-ask chat has no greeting
+            self.rows["messages"].append({
+                "id": f"m-{len(self.rows['messages'])}", "session_id": r["session_id"],
+                "role": "assistant", "content": r["assistant_reply"],
+                "graph_update_json": r["graph_update"],
+                "created_at": p["p_created_at"] or now.isoformat(),
+            })
         self.rows["tutor_pending_sessions"].remove(r)
         return [{"outcome": "materialized", "session_mode": r["mode"],
                  "session_topic": r["topic"], "session_offering_id": r["offering_id"]}]
@@ -411,3 +415,44 @@ def test_claim_pending_refuses_another_students_session(monkeypatch):
         ts.claim_pending("s-other", "u1")
     assert exc.value.status_code == 404
     assert "s-other" in ts.PENDING_SESSIONS and ts.discarded_reason("s-other") is None
+
+
+# ── Tutor hierarchy: a just-ask chat starts with no greeting ────────────────
+
+
+@pytest.fixture
+def store_db(monkeypatch):
+    """The table-held store alone (`stateless_tutor_sessions` on), over _FakeDB."""
+    monkeypatch.setenv("SAPLING_FLAG_STATELESS_TUTOR_SESSIONS", "on")
+    fake = _FakeDB()
+    _replica_hop()
+    with (
+        patch("services.tutor_sessions.table", side_effect=fake.table),
+        patch("services.tutor_sessions.rpc", side_effect=fake.rpc),
+        patch("services.events_service.log_event"),
+    ):
+        yield fake
+    _replica_hop()
+
+
+def test_a_chat_with_no_greeting_materialises_its_row_and_no_message(store_db):
+    """20261206010106: a learning-loop session may be stashed with no greeting
+    (a just-ask chat starts on the student's own message); its first turn
+    writes the sessions row with its loop document and no assistant row."""
+    from services.just_ask import just_ask_state
+
+    db = store_db
+    ts.stash_pending("s-chat", {
+        "user_id": USER, "mode": "socratic", "topic": "Ask anything", "course_id": "c1",
+        "offering_id": "off-1", "use_shared_context": True, "assistant_reply": None,
+        "graph_update": {}, "loop": True, "loop_state": just_ask_state(),
+    })
+    stored = db.store("s-chat")
+    assert stored["assistant_reply"] is None and stored["loop_state"] == just_ask_state()
+    assert ts.get_pending("s-chat")["assistant_reply"] is None
+    _replica_hop()
+    assert ts.materialize_stored("s-chat", USER) is True
+    (row,) = [s for s in db.rows["sessions"] if s["id"] == "s-chat"]
+    assert row["loop_state"] == just_ask_state()
+    assert [m for m in db.rows["messages"] if m["session_id"] == "s-chat"] == []
+    assert db.store("s-chat") is None

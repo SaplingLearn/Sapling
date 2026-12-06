@@ -18,6 +18,8 @@ from __future__ import annotations
 from db.connection import table
 from services.encryption import bind, decrypt_json_column
 from services.integrity_guard import Guard
+from services.tutor_artifacts import kinds
+from services.tutor_artifacts.errors import TutorArtifactError
 
 #: Finished attempts read per request, and lines served.
 ATTEMPTS_READ = 12
@@ -92,3 +94,14 @@ def mistake_log(user_id: str, course_id: str, guard: Guard) -> list[dict]:
     lines = lines[:MISTAKES_MAX]
     keep = guard.screen_each([f"{m['question']}\n{m['right']}\n{m['why'] or ''}" for m in lines])
     return [m for m, ok in zip(lines, keep, strict=True) if ok]
+
+
+def visible_mistake_log(user_id: str, course_id: str) -> list[dict]:
+    """The log as the Tutor's pane reads it: it is the student's quiz misses,
+    so it follows Quiz's flag (`kinds.KINDS["mistakes"].hidden_by`) and 404s
+    while Quiz is hidden, before anything is read."""
+    if kinds.hidden("mistakes", user_id):
+        raise TutorArtifactError(404, "Not found")
+    from services.tutor_artifacts.generation import open_guard  # generation reads this module
+
+    return mistake_log(user_id, course_id, open_guard(user_id, []))

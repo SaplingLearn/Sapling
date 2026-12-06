@@ -4,13 +4,15 @@
 // from /api/learn/artifacts the lesson artifacts made for the course and the
 // mistake log (§13 A154).
 // Nothing here writes; a failed read leaves its kind out (the pane never
-// invents an artifact), and `failed` names which reads failed. While
-// `hide_study` hides Study the backend 404s Flashcards and study guides, so
-// those two are not read at all (and are not a failure).
+// invents an artifact), and `failed` names which reads failed. Each kind
+// follows its own section's flag (lib/artifactKinds.ts `hiddenBy`): while
+// `hide_study` hides Study the backend 404s Flashcards and study guides,
+// `hide_notetaker` the notes and `hide_quiz` the mistake log, so a hidden
+// kind is not read at all (and is not a failure), and never shown.
 import { useCallback, useEffect, useState } from "react";
 import type { Card } from "@/components/flashcards/home/flashcardsModel";
-import { useFlag } from "@/context/FlagsContext";
-import { useStudyNavShown } from "../../../useRetentionNav";
+import type { ArtifactKind } from "@/lib/artifactKinds";
+import { useHiddenArtifactKinds } from "@/lib/useHiddenArtifactKinds";
 import { getFlashcards, listNotes } from "@/lib/api";
 import { listAttempts } from "@/lib/quiz/api";
 import type { AttemptSummary } from "@/lib/quiz/types";
@@ -48,11 +50,10 @@ export function guidesOf(guides: readonly GuideCard[], courseId: string | null):
 
 /** One practice artifact: a quiz run on `concepts` (a session's plan) with
  *  the attempts on them, or, with no concepts, the course's attempts alone
- *  (newest first; none: no artifact). `canRun` false (`hide_quiz`, whose
- *  generate the backend 404s): the attempts alone. */
-export function practiceOf(attempts: readonly AttemptSummary[], courseId: string | null, concepts?: ReadonlySet<string>, canRun = true): Extract<Artifact, { kind: "practice" }>[] {
+ *  (newest first; none: no artifact). */
+export function practiceOf(attempts: readonly AttemptSummary[], courseId: string | null, concepts?: ReadonlySet<string>): Extract<Artifact, { kind: "practice" }>[] {
   const mine = attempts.filter((t) => (!courseId || t.course_id === courseId) && (!concepts || concepts.has(t.concept_node_id)));
-  const conceptIds = canRun ? [...(concepts ?? [])] : [];
+  const conceptIds = [...(concepts ?? [])];
   if (conceptIds.length === 0 && mine.length === 0) return [];
   return [{ kind: "practice", id: "practice", title: "Practice", conceptIds, attempts: mine.slice(0, 8) }];
 }
@@ -77,6 +78,31 @@ function template(v: unknown): { title: string; code: string; tags: Record<strin
   return text(t.code) ? { title: text(t.title), code: text(t.code), tags: tags(t.tags) } : null;
 }
 
+/** Which end a track's index 0 is at, as the writer may say it (`index_from`,
+ *  `index_direction`, `index_order`); null when it does not say. */
+export function indexFromOf(v: unknown): "left" | "right" | null {
+  const word = text(v).trim().toLowerCase().replace(/[\s-]+/g, "_");
+  if (["right", "rtl", "right_to_left", "lsb_right", "from_right"].includes(word)) return "right";
+  if (["left", "ltr", "left_to_right", "from_left"].includes(word)) return "left";
+  return null;
+}
+
+type RawTrack = { label?: unknown; steps?: unknown; index_from?: unknown; index_direction?: unknown; index_order?: unknown };
+
+/** A diagram's tracks, with where each one numbers from when the writer says. */
+function tracksOf(v: unknown): Extract<Artifact, { kind: "diagram" }>["tracks"] {
+  return list<RawTrack>(v).map((t) => ({
+    label: text(t.label), steps: list(t.steps),
+    indexFrom: indexFromOf(t.index_from ?? t.index_direction ?? t.index_order),
+  }));
+}
+
+/** The comparison's own title (`table_title`, or `table.title`), if any. */
+function tableTitleOf(c: Record<string, unknown>): string | null {
+  const t = text(c.table_title).trim() || text((c.table as { title?: unknown } | null | undefined)?.title).trim();
+  return t || null;
+}
+
 /** A stored lesson artifact as the pane draws it; null for a body it cannot read. */
 export function lessonOf(row: TutorArtifactRow): Artifact | null {
   const c = row.content ?? {};
@@ -84,10 +110,48 @@ export function lessonOf(row: TutorArtifactRow): Artifact | null {
   switch (row.kind) {
     case "example": return { kind: "example", ...head, problem: text(c.problem), steps: list(c.steps), result: text(c.result) || null };
     case "trace": return { kind: "trace", ...head, code: text(c.code), steps: list(c.steps), tags: tags(c.tags) };
-    case "diagram": return { kind: "diagram", ...head, columns: list(c.columns), rows: list(c.rows), tracks: list(c.tracks) };
-    case "sheet": return { kind: "sheet", ...head, takeaways: list(c.takeaways), columns: list(c.columns), rows: list(c.rows), traps: list(c.traps), template: template(c.template) };
+    case "diagram": return { kind: "diagram", ...head, columns: list(c.columns), rows: list(c.rows), tracks: tracksOf(c.tracks), tableTitle: tableTitleOf(c) };
+    case "sheet": return { kind: "sheet", ...head, takeaways: list(c.takeaways), columns: list(c.columns), rows: list(c.rows), traps: list(c.traps), template: template(c.template),
+      trapsSource: text(c.traps_source) || null };
     default: return null;
   }
+}
+
+type Deck = Extract<Artifact, { kind: "flashcards" }>;
+
+/** The pane's id of a stored row: `cards:<topic>` for a deck (the deck IS the
+ *  student's cards on that topic), `made:<id>` for everything else. */
+export function artifactIdOf(row: Pick<TutorArtifactRow, "id" | "kind" | "content">): string {
+  return row.kind === "flashcards" ? `cards:${text(row.content?.topic).trim() || "Cards"}` : `made:${row.id}`;
+}
+
+/** The decks with the chat-made `flashcards` references on them
+ *  (docs/design/tutor-artifacts-in-chat.md): the reference's deck takes its
+ *  title and session (the newest reference wins a topic asked for twice); a
+ *  deck whose cards are not read yet (the list is refreshed after the make)
+ *  is there with none. */
+export function withDeckRefs(decks: readonly Deck[], rows: readonly TutorArtifactRow[]): Deck[] {
+  const refs = rows.filter((r) => r.kind === "flashcards")
+    .sort((a, b) => (a.created_at ?? "").localeCompare(b.created_at ?? ""));
+  const byId = new Map(decks.map((d) => [d.id, d]));
+  for (const r of refs) {
+    const id = artifactIdOf(r);
+    const topic = id.slice("cards:".length);
+    const deck = byId.get(id) ?? { kind: "flashcards", id, title: "", topic, cards: [] };
+    byId.set(id, { ...deck, title: r.title || `${topic} flashcards`, sessionId: r.session_id ?? null });
+  }
+  return [...byId.values()];
+}
+
+/** A chat-made `practice` reference as the pane's practice set: a quiz on the
+ *  concept it names (the pane's run writes the questions when it is opened),
+ *  with the course's attempts on it. */
+export function practiceRefOf(row: TutorArtifactRow, attempts: readonly AttemptSummary[]): Extract<Artifact, { kind: "practice" }> {
+  const ids = list<unknown>(row.content?.concept_ids).filter((x): x is string => typeof x === "string" && x !== "");
+  const on = new Set(ids);
+  const mine = attempts.filter((t) => t.course_id === row.course_id && on.has(t.concept_node_id));
+  return { kind: "practice", id: artifactIdOf(row), title: row.title || `Practice: ${text(row.content?.concept_name)}`,
+    conceptIds: ids, attempts: mine.slice(0, 8), sessionId: row.session_id ?? null };
 }
 
 /** The mistake log: one artifact when there is at least one wrong answer. */
@@ -98,8 +162,8 @@ export function mistakesOf(rows: readonly MistakeRow[]): Extract<Artifact, { kin
 }
 
 type Held = {
-  /** Quiz is shown (`hide_quiz` off): practice can run. */
-  quiz: boolean;
+  /** The kinds whose section is hidden (`hide_quiz`, `hide_study`, …): never read, never shown. */
+  hidden: ReadonlySet<ArtifactKind>;
   base: string; cards: RawCard[]; notes: Note[]; guides: GuideCard[]; attempts: AttemptSummary[];
   made: TutorArtifactRow[]; mistakes: MistakeRow[]; failed: string[];
 };
@@ -108,40 +172,48 @@ type Held = {
 export function useCourseArtifacts(userId: string | null | undefined, courseId: string | null) {
   const [state, setState] = useState<Held | null>(null);
   const [nonce, setNonce] = useState(0);
-  const study = useStudyNavShown();
-  const quiz = useFlag("hide_quiz") !== "on";
-  const base = `${userId ?? ""}|${courseId ?? ""}|${study ? "study" : ""}`;
+  const hidden = useHiddenArtifactKinds();
+  const base = `${userId ?? ""}|${courseId ?? ""}|${[...hidden].join(",")}`;
   useEffect(() => {
     if (!userId) return;
     let live = true;
+    const shown = (k: ArtifactKind) => !hidden.has(k);
     const failed: string[] = [];
     const read = <T,>(what: string, p: Promise<T>, empty: T) => p.catch(() => { failed.push(what); return empty; });
     const forCourse = <T,>(what: string, get: (cid: string) => Promise<T[]>) =>
       courseId ? read(what, get(courseId), [] as T[]) : Promise.resolve([] as T[]);
     Promise.all([
-      study ? read("flashcards", getFlashcards(userId).then((r) => (r.flashcards ?? []) as RawCard[]), [] as RawCard[]) : [],
-      forCourse("notes", (cid) => listNotes(userId, cid).then((r) => r.notes ?? [])),
-      study ? read("study guides", listGuides(userId).then((r) => r.guides ?? []), [] as GuideCard[]) : [],
-      read("practice", listAttempts(userId, { limit: ATTEMPTS_READ }).then((r) => r.attempts ?? []), [] as AttemptSummary[]),
+      shown("flashcards") ? read("flashcards", getFlashcards(userId).then((r) => (r.flashcards ?? []) as RawCard[]), [] as RawCard[]) : [],
+      shown("notes") ? forCourse("notes", (cid) => listNotes(userId, cid).then((r) => r.notes ?? [])) : [],
+      shown("guide") ? read("study guides", listGuides(userId).then((r) => r.guides ?? []), [] as GuideCard[]) : [],
+      shown("practice") ? read("practice", listAttempts(userId, { limit: ATTEMPTS_READ }).then((r) => r.attempts ?? []), [] as AttemptSummary[]) : [],
       forCourse("artifacts", (cid) => listArtifacts(userId, cid).then((r) => r.artifacts ?? [])),
-      forCourse("mistakes", (cid) => listMistakes(userId, cid).then((r) => r.mistakes ?? [])),
+      shown("mistakes") ? forCourse("mistakes", (cid) => listMistakes(userId, cid).then((r) => r.mistakes ?? [])) : [],
     ]).then(([cards, notes, guides, attempts, made, mistakes]) => {
-      if (live) setState({ quiz, base, cards, notes, guides, attempts, made, mistakes, failed });
+      if (live) setState({ hidden, base, cards, notes, guides, attempts, made, mistakes, failed });
     });
     return () => { live = false; };
-  }, [userId, courseId, base, nonce, study, quiz]);
+  }, [userId, courseId, base, nonce, hidden]);
   const refresh = useCallback(() => setNonce((n) => n + 1), []);
   // a refresh keeps what is on screen until the new read lands
   const now = state && state.base === base ? state : null;
   return { data: now, loading: !now, refresh };
 }
 
-/** Everything the course holds, as artifacts (a failed read is simply absent). */
+/** Everything the course holds, as artifacts (a failed read is simply absent).
+ *  `made` rows are the stored lessons and the chat-made references (a deck,
+ *  a practice set). A kind in `hidden` is left out, whatever was read. */
 export function courseArtifactsOf(data: Partial<Omit<Held, "base" | "failed">> | null, courseId: string | null, concepts?: ReadonlySet<string>): Artifact[] {
   if (!data) return [];
-  return [
-    ...decksOf(data.cards ?? [], courseId), ...practiceOf(data.attempts ?? [], courseId, concepts, data.quiz !== false),
-    ...mistakesOf(data.mistakes ?? []), ...(data.made ?? []).map(lessonOf).filter((a): a is Artifact => a !== null),
+  const hidden = data.hidden ?? new Set<ArtifactKind>();
+  const made = (data.made ?? []).filter((r) => !hidden.has(r.kind as ArtifactKind));
+  const attempts = data.attempts ?? [];
+  const decks = decksOf(data.cards ?? [], courseId);
+  const all: Artifact[] = [
+    ...withDeckRefs(decks, made), ...practiceOf(attempts, courseId, concepts),
+    ...made.filter((r) => r.kind === "practice").map((r) => practiceRefOf(r, attempts)),
+    ...mistakesOf(data.mistakes ?? []), ...made.map(lessonOf).filter((a): a is Artifact => a !== null),
     ...notesOf(data.notes ?? []), ...guidesOf(data.guides ?? [], courseId),
   ];
+  return all.filter((a) => !hidden.has(a.kind));
 }

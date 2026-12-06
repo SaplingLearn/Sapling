@@ -173,6 +173,8 @@ NO_MODEL_ROUTES = [
     "/status",
     "/hint",
     "/check/next",
+    # Tutor hierarchy: a chat's quick check — no model, the loop-action budget inline
+    "/chat/check",
     "/probe/next",
     "/probe/answer",
     "/plan",
@@ -198,6 +200,8 @@ RATE_LIMITED_NO_MODEL = [
     "/report",
     # spec §13 A139: a self-explanation reply writes a row, state and an event
     "/self-explain",
+    # Tutor hierarchy: skipping a chat's quick check writes state
+    "/chat/check/skip",
 ]
 #: PKG-12: no review route carries the dependency — /review/answer checks the rate
 #: limit inline for a check answer only (tests/test_learning_review.py).
@@ -2113,8 +2117,9 @@ def test_check_answer_stream_grades_before_streaming(gate_on, seams):
         )
     evs = _sse_events(r.text)
     assert order == ["grade", "stream"]
-    assert [e["type"] for e in evs] == ["phase", "status", "token", "learner_state", "done"]
+    assert [e["type"] for e in evs] == ["phase", "tool", "status", "token", "learner_state", "done"]
     assert evs[0]["data"] == {"phase": "feedback"}
+    assert evs[1]["data"]["label"] == "Checked your answer"  # the activity trail
     done = evs[-1]["data"]
     assert done["verdict"] == "correct" and done["graded"] is True and done["unavailable"] is False
 

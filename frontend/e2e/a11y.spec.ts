@@ -18,12 +18,13 @@
  *    answer, the ask panel, a written answer, results; the learning system's
  *    home with the plan's reason and results with the learning block, spec
  *    §13 A143–A147), the admin check-item queue and key audit;
- *  - the learning loop (on for every student): New session (ChatHome), the
+ *  - the learning loop (on for every student): the Tutor home (ChatHome), a
+ *    plan session (its plan sidebar), the
  *    check-in question, an answered one kept in the conversation, the plan, a
  *    teaching turn with the session's artifacts pane, a check card with its
  *    hint ladder (its worked steps), the verdict, a multiple-choice check card,
  *    the wrap-up and the course page; an exam (New session's Prepare, the
- *    course page's Coming up); Just ask; the budget pause with the degraded-mode
+ *    course page's Plan); a chat and its quick check; the budget pause with the degraded-mode
  *    notes; the review queue in its Study modal (a flashcard, its answer, the
  *    rated result, a multiple-choice check) and the retention check in its
  *    modal (its entry, opened with nothing eligible); a segment's ungraded
@@ -36,12 +37,11 @@
  * SEED_LOOP_FORMATS), so the two multiple-choice cards are rendered from a
  * routed `/check/next` and `/review/next` answer carrying an `mc_reason` pose,
  * fulfilled in the browser (the server poses nothing): the scan checks their
- * markup, and nothing is submitted from them. The degraded-mode notes come from
- * the server's own `/start-session` answer with A128's flag added and a routed
- * `/probe/next` saying questions are being prepared (function mode never fails
- * a retrieval or drafts on a schedule).
+ * markup, and nothing is submitted from them. The preparing note comes from a
+ * routed `/probe/next` saying questions are being prepared (function mode never
+ * drafts on a schedule).
  */
-import type { Browser, Page, Route } from "@playwright/test";
+import type { Browser, Page } from "@playwright/test";
 
 import { expectAccessible } from "./support/a11y";
 import { queryRaw, seedTeachPromptItems } from "./support/db";
@@ -51,7 +51,7 @@ import { showsAnotherItem } from "./support/probe";
 import { expectAskReply, STREAM_TIMEOUT } from "./support/quiz";
 import { mintStorageState } from "./support/session";
 import { USER_CAPPED, USER_LOOP } from "./support/stack";
-import { liveCheck, liveCheckCard, liveProbe, sendInComposer, startTyped } from "./support/tutor";
+import { liveCheck, liveCheckCard, liveProbe, passQuickGuess, sendInComposer, startTopicSession, startTyped } from "./support/tutor";
 
 const USER_ADMIN = "rich-user-admin"; // seeded with the admin role
 const USER_SECOND = "rich-user-second";
@@ -109,13 +109,6 @@ async function signIn(browser: Browser, userId: string, name: string) {
     window.localStorage.setItem("sapling_disclaimer_ack", "true");
   });
   return { context, page: await context.newPage() };
-}
-
-/** Replace a JSON response with the server's own answer plus `extra`. */
-async function withFields(route: Route, extra: Record<string, unknown>) {
-  const response = await route.fetch();
-  const json = await response.json();
-  await route.fulfill({ response, json: { ...json, ...extra } });
 }
 
 test("dashboard", async ({ page }) => {
@@ -224,18 +217,22 @@ async function scanStudyHub(page: Page) {
   await page.keyboard.press("Escape");
   await expect(presets).toHaveCount(0);
 
-  // The exam tabs: the selected tab is the row's one Tab stop, and Home and
-  // End (as the arrows do) select the tab they land on and take focus there.
+  // The exam tabs: the selected tab is the row's one Tab stop (by default the
+  // first, "All concepts"), and End and Home (as the arrows do) select the tab
+  // they land on and take focus there.
   const exams = page.getByRole("tablist", { name: "Exams" });
   const tabs = exams.getByRole("tab");
-  await exams.getByRole("tab", { selected: true }).focus();
+  const selected = exams.getByRole("tab", { selected: true });
+  await expect(selected).toHaveText(/^All concepts/);
+  await selected.focus();
+  await page.keyboard.press("End");
+  await expect(tabs.last()).toBeFocused();
+  await expect(tabs.last()).toHaveAttribute("aria-selected", "true");
+  await expect(tabs.last()).toHaveAttribute("tabindex", "0");
   await page.keyboard.press("Home");
   await expect(tabs.first()).toBeFocused();
   await expect(tabs.first()).toHaveAttribute("aria-selected", "true");
   await expect(tabs.first()).toHaveAttribute("tabindex", "0");
-  await page.keyboard.press("End");
-  await expect(tabs.last()).toBeFocused();
-  await expect(tabs.last()).toHaveAttribute("aria-selected", "true");
 }
 
 /**
@@ -311,8 +308,8 @@ test("settings and a profile", async ({ page }) => {
   // Each tab's content, once loaded (the form waits on the settings read).
   const loaded: Record<string, () => ReturnType<Page["getByText"]>> = {
     profile: () => page.getByRole("button", { name: /Sign out/ }),
-    cosmetics: () => page.getByText("Cosmetics", { exact: true }),
-    preferences: () => page.getByRole("button", { name: /^Layout\b/ }), // the layout select, named by its label
+    cosmetics: () => page.getByRole("heading", { level: 2, name: "Cosmetics" }), // the tab is named Cosmetics too
+    preferences: () => page.getByTestId("settings-layout"), // the Layout row's pills
     notifications: () => page.getByTestId("settings-toggle-notification_email"),
     data: () => page.getByTestId("settings-analytics-toggle"),
   };
@@ -475,27 +472,34 @@ async function walkCheckInAndPlan(page: Page, cap: number, { approve = true }: {
     }
   }
   await expect(phase).toHaveAttribute("data-phase", "plan");
-  await expect(page.locator("[data-testid^='tutor-plan-pill-']").first()).toBeVisible();
+  await expect(page.getByTestId("artifact-card-plan")).toBeVisible(); // the plan's card in the chat
   await expectAccessible(page, "learn loop: plan");
   if (!approve) return;
   await page.getByTestId("loop-plan-approve").click();
   await expect(phase).toHaveAttribute("data-phase", "teach");
 }
 
-test("learning loop: New session, check-in, plan, teaching with the artifacts pane, the hint ladder, the verdict, a multiple-choice check, the wrap-up and the course page", async ({ browser }) => {
+test("learning loop: a plan session's check-in, plan, teaching with the artifacts pane, the hint ladder, the verdict, a multiple-choice check, the wrap-up and the course page", async ({ browser }) => {
   test.setTimeout(LOOP_TIMEOUT_MS);
   const P = await learningParams(["PROBE_SESSION_CAP"]);
   const { context, page } = await signIn(browser, USER_LOOP, "Lou Loop");
   try {
     await page.goto("/learn");
-    // New session: the message box, with the course's own starts under it
+    // the Tutor home: the message box, with the course's own starts under it,
+    // and the Tutor sidebar (Courses, Plans, Chats)
     await expect(page.getByTestId("chat-home")).toBeVisible();
     await expect(page.getByRole("heading", { level: 1 })).toBeVisible(); // its focus: learn-keyboard.spec.ts
     await expect(page.getByTestId("chat-home-box")).toBeVisible();
-    await expectAccessible(page, "learn loop: New session");
-    // the whole-course session
-    await startTyped(page);
+    await expect(page.getByTestId("tutor-side-plans")).toBeVisible();
+    await expectAccessible(page, "learn loop: the Tutor home");
+    // a plan (New plan, as offered) and its session 1, in the plan's own sidebar
+    await page.getByTestId("tutor-side-new-plan").click();
+    await expect(page.getByTestId("new-plan")).toBeVisible();
+    await page.getByTestId("new-plan-create-start").click();
+    await expect(page.getByTestId("tutor-topbar")).toHaveAttribute("data-kind", "plan", { timeout: 30_000 });
+    await expect(page.getByTestId("plan-sidebar")).toHaveAttribute("data-folded", "false");
     await walkCheckInAndPlan(page, Number(P.PROBE_SESSION_CAP), { approve: false });
+    await expectAccessible(page, "learn loop: a plan session with its plan sidebar");
     await expect(page.getByTestId("loop-plan-v2")).toBeVisible();
     await expect(page.getByTestId("loop-plan-intro")).toBeFocused();
     await expect(page.getByTestId("loop-set-goal")).toHaveCount(1); // Change goal, in the plan
@@ -503,6 +507,7 @@ test("learning loop: New session, check-in, plan, teaching with the artifacts pa
     // Start this plan sends the first teach message itself
     await page.getByTestId("loop-plan-approve").click();
     await expect(phase).toHaveAttribute("data-phase", "teach");
+    await passQuickGuess(page); // a plan session's segment may open on an ungraded guess
     await expect(page.getByTestId("loop-check-me")).toBeEnabled({ timeout: 30_000 });
     await expect(page.getByTestId("tutor-stop")).toHaveCount(0);
     // the session panel: the Artifacts button opens the pane, today's plan in it
@@ -526,7 +531,8 @@ test("learning loop: New session, check-in, plan, teaching with the artifacts pa
     const card = liveCheckCard(page);
     await expect(card.getByTestId("loop-hint-ladder")).toContainText(LOOP_HINT_BODY, { timeout: 30_000 });
     await expect(card.getByTestId("loop-hint-reply")).toHaveAttribute("data-rung", /^[4-6]$/);
-    await expect(card.getByTestId("question-credit")).toBeVisible(); // what this answer can still earn
+    // a plan session's check is a tutor turn (still graded: a state hook only)
+    await expect(card).toHaveAttribute("data-graded", "true");
     // the worked steps end the design's ladder: "No more hints"
     await expect(page.getByTestId("loop-hint-button")).toHaveText("No more hints");
     await expectAccessible(page, "learn loop: a check with the hint ladder");
@@ -535,10 +541,10 @@ test("learning loop: New session, check-in, plan, teaching with the artifacts pa
     await expect(phase).toHaveAttribute("data-phase", "feedback");
     await expect(page.getByTestId("loop-messages")).toContainText(LOOP_FEEDBACK_BODY, { timeout: 30_000 });
     await expect(page.getByTestId("tutor-stop")).toHaveCount(0);
-    // the answered card stays in the conversation, the verdict at its foot
+    // the answered check stays in the conversation; the verdict is quiet lines in the feedback turn
     const verdict = page.getByTestId("loop-verdict").last();
     await expect(verdict).toBeVisible();
-    await expect(verdict).toContainText(/Correct|Not quite/);
+    await expect(verdict).toContainText(/Right|Partly right|Not quite/);
     await expectAccessible(page, "learn loop: the verdict");
 
     // A multiple-choice card, from a routed pose (the seeded items are free
@@ -564,12 +570,13 @@ test("learning loop: New session, check-in, plan, teaching with the artifacts pa
     await expect(page.getByTestId("loop-close-headline")).toBeFocused();
     // the rating (when asked), then the way on
     await expect(page.getByTestId("loop-close-rating").or(page.getByTestId("loop-close-done"))).toBeVisible();
-    await expect(page.getByTestId("artifact-summary")).toBeVisible(); // the summary, open in the pane
+    // the summary: its card on the wrap-up opens it in the pane (an artifact
+    // opens only when asked for, owner 2026-12-01)
+    await page.getByTestId("artifact-card-summary").click();
+    await expect(page.getByTestId("artifact-summary")).toBeVisible();
     await expectAccessible(page, "learn loop: wrap-up");
-    // a course page, from the tutor sidebar (shown first if the open pane hid it)
-    const courseRow = page.locator('[data-testid^="tutor-course-"]').first();
-    if (!(await courseRow.isVisible())) await page.getByTestId("tutor-sidebar-show").first().click();
-    await courseRow.click();
+    // the course page, from the bar's breadcrumb ("CS101 › <plan>"; the plan sidebar's back goes to the Tutor's home)
+    await page.getByTestId("tutor-crumb-course").click();
     await expect(page.getByTestId("chat-course")).toBeVisible();
     await expectAccessible(page, "learn loop: course page");
   } finally {
@@ -577,13 +584,12 @@ test("learning loop: New session, check-in, plan, teaching with the artifacts pa
   }
 });
 
-// An exam in the Tutor: New session's "Prepare for <exam>" and the course
-// page's Coming up (the milestone page and the sidebar's countdown are not in
-// the final design). The seed links no topic
+// An exam in the Tutor: New session's "Prepare for <exam>", and the course
+// page's Plan section (nothing on it is "due": the exam is planned for there). The seed links no topic
 // to an exam (its checklist content is encrypted at rest), so the exam and
 // its links are the server's own answers with one routed in: the scans check
 // the markup, and nothing is written.
-test("learning loop: an exam in the Tutor (Prepare, Coming up)", async ({ browser }) => {
+test("learning loop: an exam in the Tutor (Prepare, the course page's Plan)", async ({ browser }) => {
   test.setTimeout(LOOP_TIMEOUT_MS);
   const nodes = (await queryRaw(
     `SELECT id, course_id FROM graph_nodes WHERE user_id = $1 AND course_id IS NOT NULL ORDER BY id`,
@@ -597,13 +603,16 @@ test("learning loop: an exam in the Tutor (Prepare, Coming up)", async ({ browse
   try {
     await page.route(`**/api/calendar/all/**`, (route) => route.fulfill({ json: { assignments: [exam] } }));
     await page.route(`**/api/calendar/upcoming/**`, (route) => route.fulfill({ json: { assignments: [exam] } }));
+    const courseNodes = nodes.filter((n) => n.course_id === courseId);
+    // the exam's concepts are the checklist's `assessment_concepts` (backend/services/assessment_links.py)
     await page.route(`**/api/topic-checklist/**/courses/**`, (route) => route.fulfill({ json: {
       course_id: courseId, semester: "", generated_at: null, needs_refresh: false, assessments: [], warnings: [], review_after_days: 7,
-      topics: nodes.filter((n) => n.course_id === courseId).map((n, i) => ({
+      topics: courseNodes.map((n, i) => ({
         id: `a11y-topic-${i}`, name: n.id, description: "", importance: 0.5, parent_id: null, prerequisite_ids: [], prerequisite_gaps: [],
         status: "not_started", checked: false, mastery_score: null, last_studied_at: null, review_reasons: [], priority: "normal",
-        assessments: [], assessment_ids: [exam.id], sources: [], node_id: n.id,
+        assessments: [], sources: [], node_id: n.id,
       })),
+      assessment_concepts: { [exam.id]: courseNodes.map((n) => n.id) },
     } }));
     await page.goto("/learn");
     // New session offers the exam first
@@ -611,35 +620,42 @@ test("learning loop: an exam in the Tutor (Prepare, Coming up)", async ({ browse
     await expect(prepare).toHaveText(/^Prepare for Midterm 2/);
     await expect(page.getByTestId("chat-suggestions").getByRole("button").first()).toHaveAttribute("data-testid", "chat-suggest-prepare");
     await expectAccessible(page, "milestones: New session's Prepare for the exam");
-    // the course page's Coming up lists it
+    // the course page plans for it: its Plan section (no plan yet), and its
+    // right column (Recent concepts only once one is studied, then Course files)
     await page.getByTestId(`tutor-course-${courseId}`).click();
     await expect(page.getByTestId("chat-course")).toBeVisible();
-    await expect(page.getByTestId(`chat-course-due-${exam.id}`)).toContainText("Midterm 2");
-    await expectAccessible(page, "milestones: the course page's Coming up");
+    await expect(page.getByTestId("plan-empty")).toBeVisible();
+    await expect(page.getByTestId("chat-course-files")).toBeVisible();
+    await expectAccessible(page, "the course page's Plan, Chats, Artifacts and Concepts");
   } finally {
     await context.close();
   }
 });
 
-// Just ask a question: an ungraded chat from New session. It starts teaching
-// at once on the server's own just_ask session (no check-in, no Check me), and
-// the tutor answers the student's first message.
-test("learning loop: Just ask a question, an ungraded chat", async ({ browser }) => {
+// A chat (board 11): what is typed on the Tutor home starts it, the student's
+// words first (no check-in, no greeting); "Check me on <concept>" (the course
+// concept the chat names) opens a quick check in it, answered in the answer
+// box with a Hint, a Skip and Submit (tutor-chat.spec.ts walks it to its grade).
+test("learning loop: a chat and its quick check", async ({ browser }) => {
   test.setTimeout(LOOP_TIMEOUT_MS);
   const { context, page } = await signIn(browser, USER_LOOP, "Lou Loop");
   try {
     await page.goto("/learn");
-    await page.getByTestId("chat-suggest-ask").click();
+    await startTyped(page, "What is Two's Complement for?");
+    await expect(page.getByTestId("tutor-session-kind")).toHaveAttribute("data-kind", "chat", { timeout: 30_000 });
     const phase = page.getByTestId("loop-phase");
     await expect(phase).toHaveAttribute("data-phase", "teach");
-    await expect(page.getByTestId("tutor-messages")).toContainText("Nothing here is graded.");
-    await expect(page.getByTestId("loop-check-me")).toHaveCount(0);
     await expect(page.getByTestId("loop-probe-item")).toHaveCount(0);
-    await sendInComposer(page, "What is a bit?");
     await expect(page.getByTestId("tutor-stop")).toHaveCount(0, { timeout: 30_000 });
-    await expect(page.getByTestId("tutor-messages")).toContainText("What is a bit?");
-    await expect(page.getByTestId("loop-check-me")).toHaveCount(0); // still nothing to grade
-    await expectAccessible(page, "just ask: an ungraded chat");
+    await expect(page.getByTestId("tutor-messages")).toContainText("What is Two's Complement for?");
+    await expect(page.getByTestId("tutor-messages")).not.toContainText("Nothing here is graded.");
+    await expectAccessible(page, "a chat");
+    await expect(page.getByTestId("loop-check-me")).toHaveText(/Check me on Two's Complement/i);
+    await page.getByTestId("loop-check-me").click();
+    await expect(liveCheckCard(page)).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByTestId("loop-answer-box")).toBeVisible();
+    await expect(page.getByTestId("loop-check-skip")).toBeVisible();
+    await expectAccessible(page, "a chat with a quick check open");
   } finally {
     await context.close();
   }
@@ -884,8 +900,7 @@ test("learning loop: a segment's ungraded guess and a self-explanation prompt (A
   const P = await learningParams(["PROBE_SESSION_CAP"]);
   const { context, page } = await signIn(browser, USER_LOOP, "Lou Loop");
   try {
-    await page.goto("/learn");
-    await startTyped(page);
+    await startTopicSession(page); // a plan-less session (the home's box starts a chat)
     await walkCheckInAndPlan(page, Number(P.PROBE_SESSION_CAP), { approve: false });
     // a fresh multiple-choice pool for the segment's guess, added after the check-in
     await seedTeachPromptItems();
@@ -908,9 +923,8 @@ test("learning loop: a segment's ungraded guess and a self-explanation prompt (A
   }
 });
 
-/** spec §13 A128's notes, from the server's own answers with the flags set. */
+/** spec §13 A128's preparing note, from a routed check-in. */
 async function stubDegradedNotes(page: Page) {
-  await page.route("**/api/learn/loop/start-session", (route) => withFields(route, { materials_unavailable: true }));
   await page.route("**/api/learn/loop/probe/next", (route) =>
     route.fulfill({ json: { done: true, phase: "plan", no_check_items: true, preparing: true } }),
   );
@@ -924,22 +938,18 @@ async function stubDegradedNotes(page: Page) {
   );
 }
 
-// The notices region shows one notice at a time, most important first
-// (components/ui/StatusSlot): the pause, then the preparing note, then the
-// materials note. Each is scanned as the one on screen.
+// What the session says about itself is said by the tutor in the conversation,
+// each note a turn where it happened (owner, 2026-12-05: no notice box over the
+// log): the pause, the preparing note. Each is scanned in the log.
 test("learning loop: the budget pause and the degraded-mode notes", async ({ browser }) => {
   const capped = await signIn(browser, USER_CAPPED, "Casey Cap");
   try {
     const { page } = capped;
     await stubDegradedNotes(page);
-    await page.goto("/learn");
-    await startTyped(page);
-    await expect(page.getByTestId("loop-budget-paused")).toBeVisible();
-    await expect(page.getByTestId("loop-notices")).toHaveAttribute("data-notice", "paused");
-    await expect(page.getByTestId("loop-materials-unavailable")).toHaveCount(0);
-    await expect(page.getByTestId("loop-preparing-items")).toHaveCount(0);
+    await startTopicSession(page); // a plan-less session: its check-in is what is stubbed
+    await expect(page.getByTestId("tutor-messages").getByTestId("loop-budget-paused")).toBeVisible();
     await expect(page.getByTestId("loop-phase")).toHaveAttribute("data-phase", "plan");
-    await expectAccessible(page, "learn loop: paused (one notice at a time)");
+    await expectAccessible(page, "learn loop: paused, said in the conversation");
   } finally {
     await capped.context.close();
   }
@@ -947,11 +957,9 @@ test("learning loop: the budget pause and the degraded-mode notes", async ({ bro
   try {
     const { page } = loop;
     await stubDegradedNotes(page);
-    await page.goto("/learn");
-    await startTyped(page);
-    await expect(page.getByTestId("loop-preparing-items")).toBeVisible();
-    await expect(page.getByTestId("loop-notices")).toHaveAttribute("data-notice", "preparing");
-    await expect(page.getByTestId("loop-materials-unavailable")).toHaveCount(0);
+    await startTopicSession(page); // a plan-less session: its check-in is what is stubbed
+    const log = page.getByTestId("tutor-messages");
+    await expect(log.getByTestId("loop-preparing-items")).toBeVisible();
     await expectAccessible(page, "learn loop: preparing questions");
   } finally {
     await loop.context.close();

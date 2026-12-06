@@ -9,9 +9,11 @@ import React, { useEffect, useId, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { Icon } from "@/components/Icon";
 import { useMotionPresets } from "@/lib/motion";
-import { Block, Counter, highlightLines } from "./Block";
+import { Block, conceptLabel, Counter, highlightLines } from "./Block";
 import { KIND } from "./model";
 import { LESSON_COPY } from "./lessonCopy";
+import { isTex, texSymbols } from "./tex";
+import { TexMath } from "./TexMath";
 import s from "./example.module.css";
 
 type Of<K extends Artifact["kind"]> = Extract<Artifact, { kind: K }>;
@@ -75,11 +77,11 @@ export function isMath(text: string): boolean {
 
 const unwrap = (p: string) => p.replace(/^\((.*)\)$/, "$1");
 
-/** Inline prose: `code` in the mono, `x^2` raised. */
+/** Inline prose: `code` in the mono, `x^2` raised, a stray TeX command as its symbol. */
 export function Inline({ text }: { text: string }) {
   return (
     <>
-      {text.split(/`([^`]+)`/).map((part, i) =>
+      {texSymbols(text).split(/`([^`]+)`/).map((part, i) =>
         i % 2 === 1 ? <code key={i} className={s.inlineCode}>{part}</code> : (
           <React.Fragment key={i}>
             {part.split(/\^(\([^)]*\)|\w+)/).map((bit, j) => (j % 2 === 1 ? <sup key={j}>{unwrap(bit)}</sup> : bit))}
@@ -134,19 +136,31 @@ function Track({ shown, total }: { shown: number; total: number }) {
   );
 }
 
+/** How a step's working is set: LaTeX typeset, plain math in the serif, code in the mono. */
+export function workingKind(math: string): "tex" | "math" | "code" {
+  if (isTex(math)) return "tex";
+  return isMath(math) ? "math" : "code";
+}
+
+function Working({ math }: { math: string }) {
+  const kind = workingKind(math);
+  return (
+    <div className={s.math} data-kind={kind} data-testid="artifact-example-math">
+      {kind === "tex" ? <TexMath tex={math} />
+        : kind === "math" ? <><span aria-hidden="true"><Typeset text={math} /></span><span className="sr-only">{math}</span></>
+        : math}
+    </div>
+  );
+}
+
 function Step({ step, i }: { step: ExampleStep; i: number }) {
-  const math = isMath(step.math);
   return (
     <>
       <span className={s.num} aria-hidden="true">{i + 1}</span>
       <div className={s.stepBody}>
         <h4 className={s.stepTitle}><span className="sr-only">Step {i + 1}: </span>{step.title}</h4>
         <div className={s.work}>
-          {step.math && (
-            <div className={s.math} data-kind={math ? "math" : "code"}>
-              {math ? <><span aria-hidden="true"><Typeset text={step.math} /></span><span className="sr-only">{step.math}</span></> : step.math}
-            </div>
-          )}
+          {step.math && <Working math={step.math} />}
           {step.why && <p className={s.why}><span className={s.whyLabel}>{EXAMPLE_COPY.why}</span><Inline text={step.why} /></p>}
         </div>
       </div>
@@ -171,7 +185,7 @@ export function ExampleView({ a }: { a: Of<"example"> }) {
   }, [done]);
   const reveal = (to: number) => { revealed.current = true; setShown(to); };
   return (
-    <Block tone={KIND.example.tone} icon={KIND.example.icon} label="Worked example" title={a.topic} testId="artifact-example"
+    <Block tone={KIND.example.tone} icon={KIND.example.icon} label="Worked example" name={`Worked example: ${a.title}`} concept={conceptLabel(a.topic, a.title)} testId="artifact-example"
       actions={<Counter>{n} of {total} steps</Counter>}>
       <div className={s.root}>
         <Problem text={a.problem} id={`${id}-problem`} />

@@ -43,6 +43,8 @@ logger = logging.getLogger(__name__)
 
 SURFACE = "tutor_artifacts"
 TOPIC_MAX = 300
+#: What the writer reads of the student's message that asked for the artifact.
+REQUEST_MAX = 1500
 #: Course passages the writer reads, and the quiz mistakes a cheat sheet's traps draw on.
 PASSAGES = 6
 SHEET_MISTAKES = 6
@@ -52,6 +54,9 @@ FAILED_DETAIL = "Couldn't make that just now. Try again."
 #: a step-through are the ladder's worked example (H4: no unassisted credit);
 #: a diagram and a cheat sheet restate the course without solving anything,
 #: the ladder's concept pointer (H2: assisted).
+#: H2 is `learning.ladder.Rung.H2`, written as its value because the ladder
+#: is PKG-06 and stays unimported outside the loop (test_learning_zpd_policy);
+#: tests/test_tutor_artifacts.py pins the two together.
 OPEN_CHECK_RUNG = {"example": RUNG_NO_CREDIT_MIN, "trace": RUNG_NO_CREDIT_MIN, "diagram": 2, "sheet": 2}
 
 
@@ -97,8 +102,10 @@ def _passages(user_id: str, course_id: str, topic: str) -> list[str]:
     return [str(r.get("chunk_text") or "").strip() for r in found.chunks if r.get("chunk_text")]
 
 
-def _prompt(kind: str, topic: str, passages: list[str], mistakes: list[dict]) -> str:
+def _prompt(kind: str, topic: str, passages: list[str], mistakes: list[dict], request: str = "") -> str:
     material = [f"The student asked for: {topic}"]
+    if request:
+        material.append(f"THEIR MESSAGE, WORD FOR WORD:\n{request}")
     if passages:
         material.append("COURSE PASSAGES:\n" + "\n\n---\n\n".join(passages))
     if mistakes:
@@ -127,13 +134,17 @@ def _served_text(title: str, body: dict) -> str:
 
 
 def make_artifact(user_id: str, *, course_id: str, kind: str, topic: str,
-                  session_id: str | None = None) -> dict:
+                  session_id: str | None = None, request: str = "") -> dict:
+    """`topic` is what the artifact is stored under (the course concept's name,
+    in a chat); `request`, when given, is the student's message that asked for
+    it, which the writer reads for what exactly they want ("convert -37")."""
     topic = (topic or "").strip()[:TOPIC_MAX]
+    request = (request or "").strip()[:REQUEST_MAX]
     if kind not in KINDS:
         raise TutorArtifactError(422, "Unknown artifact")
     if not topic:
         raise TutorArtifactError(422, "Say what the artifact is about")
-    guard = open_guard(user_id, [topic])
+    guard = open_guard(user_id, [topic, request] if request else [topic])
     if not enrolled_offering_for_course(user_id, course_id):
         raise TutorArtifactError(404, COURSE_NOT_ENROLLED_DETAIL)
     store.assert_room(user_id, course_id)
@@ -142,7 +153,7 @@ def make_artifact(user_id: str, *, course_id: str, kind: str, topic: str,
     passages = _passages(user_id, course_id, topic)
     mistakes = mistake_log(user_id, course_id, guard)[:SHEET_MISTAKES] if kind == "sheet" else []
     try:
-        result = run_agent_sync(tutor_artifact_agent.run(_prompt(kind, topic, passages, mistakes),
+        result = run_agent_sync(tutor_artifact_agent.run(_prompt(kind, topic, passages, mistakes, request),
                                                          deps=ArtifactDeps(kind=kind, topic=topic)))
     except Exception as exc:
         reraise_budget_refusal(exc)
@@ -151,6 +162,8 @@ def make_artifact(user_id: str, *, course_id: str, kind: str, topic: str,
     record_agent_usage(result, feature="tutor_artifact", task="tutor_artifact", user_id=user_id,
                        session_id=session_id, course_id=course_id)
     title, body = parse_artifact(kind, result.output, fallback_title=topic)
+    if kind == "sheet" and not mistakes:
+        body["traps_source"] = "general"  # "from your own answers" only when there were answers
     if not guard.screen(_served_text(title, body)):
         raise TutorArtifactError(409, integrity_guard.WITHHELD_DETAIL)
     helped = _charge_open_checks(user_id, course_id, kind)

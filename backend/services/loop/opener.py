@@ -11,7 +11,6 @@ from starlette.requests import Request
 from learning.goals import encode_goal
 from learning.turn_shape import (
     LOOP_GUIDE_ASK_OPENER,
-    LOOP_JUST_ASK_OPENER,
     LOOP_PLAN_OPENER,
     LOOP_PROBE_OPENER,
     LOOP_QUIZ_ASK_OPENER,
@@ -29,7 +28,7 @@ from services.quiz_ask import QUIZ_ASK_ORIGIN, open_quiz_ask
 from services.loop.constants import _LOOP_OPENER_TEMPLATE
 from services.loop.flags import OPEN_QUESTION_KEY
 from services.loop.state import _arm_for, _budget_data, _loop_phase, _now_s, _request_id
-from services.loop.context import _materials_grounded, _materials_notice, _note_retrieval_failure
+from services.loop.context import _materials_grounded, _note_retrieval_failure
 from services.loop.planning import (
     _plan_states,
     _probe_course_has_items,
@@ -166,14 +165,15 @@ class _LoopOpener(_LoopTurn):
     def _template_only(self) -> bool:
         # Spec §13 A121: the probe-phase opener is a template at every budget
         # level — the check-in is a pretest, so nothing may be taught before it.
-        # A just-ask session's too: the student asks first (no model run).
+        # A just-ask session's too: the student asks first (no model run, and
+        # no greeting: its text is empty and nothing is saved for it).
         return self._probing() or self.just_ask
 
     def _deterministic_text(self, *, hard: bool) -> str | None:
         if self._probing():
             return _probe_opener(self.course_id)
         if self.just_ask:
-            return LOOP_JUST_ASK_OPENER
+            return ""  # Tutor hierarchy: a chat starts on the student's message
         if not hard:
             return None
         # the opener is never paused: at the hard level it is a template (A27). A
@@ -201,11 +201,10 @@ class _LoopOpener(_LoopTurn):
             # message answers nothing the student saw. A study guide's Ask (K01)
             # is the same: its first message is the student's own question.
             self.state[OPEN_QUESTION_KEY] = True
-        notice: dict = {}
-        # A128: no session row yet — the lazy document carries the note's key
-        # and the concept's mark into the row the first turn materialises
-        if self.retrieval_failed and _note_retrieval_failure(self.state, self.concept_node):
-            notice["materials_notice"] = True
+        # A128: no session row yet — the lazy document carries the concept's
+        # mark into the row the first turn materialises
+        if self.retrieval_failed:
+            _note_retrieval_failure(self.state, self.concept_node)
         payload = {
             "user_id": self.user_id,
             "mode": self.mode,
@@ -213,7 +212,9 @@ class _LoopOpener(_LoopTurn):
             "course_id": self.course_id,  # abstract — graph + shared-context key
             "offering_id": self.offering_id,  # term-scoped — the session-row key
             "use_shared_context": self.start.use_shared_context,
-            "assistant_reply": reply,
+            # Tutor hierarchy: a just-ask chat saves no greeting — its first
+            # row is the student's own message (materialisation writes none)
+            "assistant_reply": None if self.just_ask else reply,
             "graph_update": merged or {},
             "loop": True,
         }
@@ -227,6 +228,5 @@ class _LoopOpener(_LoopTurn):
             "tier": self.tier,
             "phase": self.phase,
             "budget": _budget_data(self.planned) if self.planned.level == "hard" else None,
-            **_materials_notice(notice),
             **_materials_grounded({"materials_grounded": self.materials_grounded}),
         }

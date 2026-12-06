@@ -29,7 +29,7 @@ export function SettingSwitch({
       data-testid={testId}
       disabled={disabled}
       onClick={() => onChange(!on)}
-      className={cn("shrink-0 w-9 h-5 p-0 border-0 rounded-[var(--r-full)] relative [transition:all_var(--dur)_var(--ease)]", on ? "bg-accent" : "bg-bg-soft", disabled ? "cursor-not-allowed" : "cursor-pointer", disabled ? "opacity-50" : "opacity-100")}
+      className={cn("shrink-0 w-9 h-5 p-0 border-0 rounded-[var(--r-full)] relative [transition:all_var(--dur)_var(--ease)]", on ? "bg-accent" : "bg-bg-soft", disabled ? "cursor-not-allowed" : "cursor-pointer", disabled && on && "bg-ink-400")}
     >
       <span
         aria-hidden

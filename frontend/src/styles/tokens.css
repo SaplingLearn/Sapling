@@ -128,14 +128,19 @@
      notetaker. Values are byte-identical to those inline copies. */
   /* Canonical "positive status" green — one value for mastery + grade-A (Phase 2 green collapse). */
   --positive:       #3a7d4e;
+  /* Progress and neutral are marks (rings, squares, bars, dots), so each
+     clears 3:1 (WCAG 1.4.11) on --bg, --bg-panel, --bg-subtle, --bg-soft and
+     a picked tile's --sap-100 (owner, 2026-12-06). Progress is --c-amber-deep
+     (3.33:1 on --bg-soft, 3.39:1 on --sap-100; --c-amber is 2.92/2.98);
+     neutral is --ink-400 (3.03:1 on --bg-soft at its lowest). Neither is a
+     text colour: a status word takes studyModel's SC inks. */
   --state-mastery:  var(--positive);
-  --state-progress: #c89b5e;
+  --state-progress: var(--c-amber-deep);
   --state-struggle: #b25855;
-  --state-neutral:  #9a9a9a;
+  --state-neutral:  var(--ink-400);
 
-  /* Course "unknown" placeholder gray. Coincidentally equal to --state-neutral
-     today, but a distinct concept (a UI fallback, not a mastery status), so a
-     future neutral-state change won't silently move the notetaker fallback. */
+  /* Course "unknown" placeholder gray: a UI fallback, not a mastery status,
+     so it does not follow --state-neutral. */
   --fallback-muted: #9a9a9a;
 
   /* Dashboard alert one-offs (streak shield / notification dot). Kept distinct
@@ -149,6 +154,7 @@
   --c-crimson: #c03535;   /* red          */
   --c-rust:    #c06020;   /* orange       */
   --c-amber:   #a88020;   /* amber        */
+  --c-amber-deep: #9c771e; /* amber, one step darker: --state-progress */
   --c-brown:   #7a4220;   /* brown        */
   --c-sage:    #3e8030;   /* green        */
   --c-teal:    #207878;   /* teal         */

@@ -17,6 +17,7 @@ Deleted (directly, or through the FK cascades noted):
 * flashcards
 * flashcard_sets (saved selections; they own no cards)
 * document_folders (library folders; their documents survive, unfiled)
+* plans → plan_sessions (the Tutor's plans; sessions.plan_id is SET NULL)
 * sessions → messages (feedback.session_id is SET NULL; feedback is kept)
 * study_guides
 * quiz_attempts → quiz_responses
@@ -91,12 +92,12 @@ _USER_TABLES: tuple[tuple[str, str], ...] = (
     # (plaintext normalized names): account data, wiped here AND copied by
     # the bundle.
     ("course_concept_exclusions", "id"),
-    # What a student saved from a session (the Tutor's Saved tab): account
-    # data, wiped here AND copied by the bundle; before the sessions it
-    # references (which would cascade it anyway).
-    ("tutor_saved_items", "id"),
     # The Tutor's lesson artifacts (§13 A154): study data, wiped and bundled.
     ("tutor_artifacts", "id"),
+    # The Tutor's plans (plan_sessions cascade): study data, wiped and
+    # bundled. Before the sessions their plan sessions name (that FK is SET
+    # NULL, so either order works; this one leaves nothing to null).
+    ("plans", "id"),
     ("sessions", "id"),
     ("study_guides", "id"),
     ("quiz_attempts", "id"),
@@ -158,6 +159,7 @@ WIPED_BY_CASCADE: dict[str, str] = {
     "node_mastery_events": "graph_nodes",
     "note_concepts": "notes",
     "messages": "sessions",
+    "plan_sessions": "plans",
     "quiz_responses": "quiz_attempts",
     "misconception_attempts": "misconceptions",
     # Append-only (service_role: SELECT + INSERT); "a delete happens only by

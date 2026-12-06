@@ -112,6 +112,20 @@ describe("ConfidenceControl", () => {
     expect(checked()).toEqual(["sure"]);
   });
 
+  it("Space or Enter on the chosen level keeps it chosen (only a click takes it back)", async () => {
+    // The quiz's keyboard pass: the arrows choose, then Enter or Space confirms.
+    const onChange = vi.fn();
+    render(<Card onChange={onChange} />);
+    option("guessing").focus();
+    await userEvent.keyboard("{ArrowRight}{ArrowLeft}");
+    expect(checked()).toEqual(["guessing"]);
+    await userEvent.keyboard("{Enter}");
+    expect(checked()).toEqual(["guessing"]);
+    await userEvent.keyboard(" ");
+    expect(checked()).toEqual(["guessing"]);
+    expect(onChange).not.toHaveBeenCalledWith(null);
+  });
+
   it("clicking the chosen level again takes it back (a skip stays possible)", async () => {
     const onChange = vi.fn();
     render(<Card onChange={onChange} />);

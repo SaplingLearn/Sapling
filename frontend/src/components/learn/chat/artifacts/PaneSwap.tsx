@@ -1,7 +1,7 @@
 "use client";
-// Moving through the artifacts pane: opening an artifact (or Make something)
-// slides its view in from the right, and going back slides the list in from
-// the left, so the pane reads as going one level in and back out. The first
+// Moving through the artifacts pane: opening an artifact slides its view in
+// from the right, and going back slides the list in from the left, so the
+// pane reads as going one level in and back out. The first
 // view never animates; reduced motion is a short fade (MotionProvider's
 // reducedMotion="user" drops the slide). No exit: the old view never lingers
 // beside the new one.

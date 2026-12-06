@@ -15,7 +15,7 @@ export const PROBE_PHASE_OPENERS: readonly string[] = [
 ];
 
 /** The plan's own intro, in the plan board's words. */
-export const PLAN_INTRO_COPY = "Here's today's plan. Quick reviews come first, then what's new, then practice.";
+export const PLAN_INTRO_COPY = "Here's today's plan. What to practise again comes first, then what's new.";
 /** An empty plan: the session went straight to teaching. */
 export const EMPTY_PLAN_COPY = "Nothing to plan right now — ask the tutor anything.";
 

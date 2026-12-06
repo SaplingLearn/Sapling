@@ -61,6 +61,8 @@ AgentTask = Literal[
     "flashcard",
     # The Tutor's lesson artifacts: worked example, step-through, diagram, cheat sheet (§13 A154).
     "tutor_artifact",
+    # Whether a chat message asks the Tutor to make one, and which (docs/design/tutor-artifacts-in-chat.md).
+    "artifact_request",
     "quiz_context",
     "concept_scan", "concept_describe", "concept_edges", "concept_prune",
     "ocr_vision",
@@ -118,6 +120,8 @@ _DEFAULTS: dict[AgentTask, str] = {
     "flashcard": "claude-haiku-5-5",
     # One JSON artifact per call from retrieved course passages (§13 A154).
     "tutor_artifact": "claude-haiku-5-5",
+    # One short typed choice per chat message that looks like a request to make something.
+    "artifact_request": "claude-haiku-5-5",
     "quiz_context": "claude-haiku-5-5",
     "concept_scan": "claude-haiku-5-5",
     "concept_describe": "claude-haiku-5-5",
@@ -235,6 +239,7 @@ _GEMINI_FALLBACKS: dict[AgentTask, str | None] = {
     "social_summary": "gemini-2.5-flash-lite",
     "flashcard": "gemini-2.5-flash",
     "tutor_artifact": "gemini-2.5-flash",
+    "artifact_request": "gemini-2.5-flash-lite",
     "quiz_context": "gemini-2.5-flash-lite",
     "concept_scan": "gemini-2.5-flash-lite",
     "concept_describe": "gemini-2.5-flash-lite",
@@ -285,6 +290,8 @@ _SLOT_TIMEOUT_S: dict[AgentTask, float] = {
     "chat_tutor": 180.0,
     # Latency-sensitive, short output.
     "decision": 60.0,
+    # Read before a chat turn's reply: a short choice, never a long wait.
+    "artifact_request": 60.0,
 }
 # The health probe (no task) only needs a round-trip.
 _PROBE_TIMEOUT_S = 30.0
@@ -382,6 +389,8 @@ _ANTHROPIC_EFFORT: dict[AgentTask, Literal["low", "medium", "high"]] = {
     "flashcard": "low",
     # A step-through's line numbers and frames have to agree with its code.
     "tutor_artifact": "medium",
+    # A closed choice off one message, the decision slot's shape.
+    "artifact_request": "low",
     "quiz_context": "low",
     "concept_scan": "low",
     "concept_describe": "low",
@@ -533,10 +542,24 @@ _ANTHROPIC_CACHED_PREFIX_TASKS: frozenset[AgentTask] = frozenset({
 })
 
 
+#: Slots whose adaptive thinking comes back as readable text (`display:
+#: "summarized"`), shown in the Tutor's activity trail as "Thought for Ns"
+#: (docs/design/tutor-activity-trail.md). Claude 5.x Haiku already thinks at
+#: these efforts with its reasoning omitted; display changes what is returned,
+#: not what is thought or billed. Measured 2026-12-06 over 10 loop-tutor eval
+#: cases per slot (A/B, the slot's effort): same cost per turn, first text
+#: +0.75 s (lite) / +0.44 s (standard), readable text on every turn that
+#: thought. `loop_tutor_deep` (Sonnet at `low`) thought on none of them, so it
+#: is left as it is.
+_ANTHROPIC_THINKING_SHOWN: frozenset[AgentTask] = frozenset({"loop_tutor_lite", "loop_tutor"})
+
+
 def _anthropic_settings_for(task: AgentTask | None) -> AnthropicModelSettings:
     settings = AnthropicModelSettings(max_tokens=_ANTHROPIC_MAX_TOKENS)
     if task is not None and task in _ANTHROPIC_EFFORT:
         settings["anthropic_effort"] = _ANTHROPIC_EFFORT[task]
+    if task in _ANTHROPIC_THINKING_SHOWN:
+        settings["anthropic_thinking"] = {"type": "adaptive", "display": "summarized"}
     if task in _ANTHROPIC_CACHED_TASKS:
         settings["anthropic_cache"] = True
     if task in _ANTHROPIC_CACHED_PREFIX_TASKS:
@@ -1374,7 +1397,7 @@ def _function_model_for(task: AgentTask) -> "Model":
     registered after the agent was imported still takes effect."""
     import json
 
-    from pydantic_ai.models.function import DeltaToolCall, FunctionModel
+    from pydantic_ai.models.function import DeltaThinkingPart, DeltaToolCall, FunctionModel
 
     def _resolve_handler() -> FunctionModelHandler:
         handler = _FUNCTION_HANDLERS.get(task)
@@ -1399,7 +1422,8 @@ def _function_model_for(task: AgentTask) -> "Model":
         # Streamed runs (`agent.run_stream_events`, the SSE tutor routes) reuse
         # the SAME registered handler rather than a parallel stream registry:
         # the handler's ModelResponse is replayed as a stream — each text part
-        # as one delta, each tool call as a DeltaToolCall — so a task's handler
+        # as one delta, each thinking part as a DeltaThinkingPart, each tool
+        # call as a DeltaToolCall — so a task's handler
         # constants stay byte-identical between the JSON and streamed lanes
         # (spec assertions compare against the same E2E_* constants either way).
         #
@@ -1428,6 +1452,12 @@ def _function_model_for(task: AgentTask) -> "Model":
                         await asyncio.sleep(delay_s)
                     emitted_text = True
                     yield chunk
+            elif kind == "thinking":
+                # The activity trail's reasoning (services/tutor_activity.py):
+                # one delta, then (paced) a pause, so it takes visible time.
+                yield {index: DeltaThinkingPart(content=getattr(part, "content", None))}
+                if delay_s > 0:
+                    await asyncio.sleep(delay_s)
             elif kind == "tool-call":
                 args = part.args
                 json_args = args if isinstance(args, str) else json.dumps(args or {})

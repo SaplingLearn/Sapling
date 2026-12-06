@@ -37,6 +37,8 @@ describe("what the wrap-up says", () => {
     expect(wrapHeadline([c("rec", 0.24, 0.4), c("bigo", 0.82, 0.86)], names)).toEqual({ text: "Recursion moved up to Developing", leadId: "rec" });
     expect(wrapHeadline([c("bigo", 0.82, 0.86)], names).text).toBe(WRAPUP_COPY.steady);
     expect(wrapHeadline([], names).text).toBe(WRAPUP_COPY.nothingMeasured);
+    // a concept nothing names is never led with as "A concept": the next named one leads
+    expect(wrapHeadline([c("gone", 0.1, 0.9), c("rec", 0.24, 0.4)], names)).toEqual({ text: "Recursion moved up to Developing", leadId: "rec" });
     expect(wrapLead([c("rec", 0.24, 0.4)], names)).toBe("Nice work. Recursion moved up to Developing. The full summary is below.");
     expect(wrapLead([c("bigo", 0.82, 0.86)], names)).toBe(`${WRAPUP_COPY.steady}. ${WRAPUP_COPY.summaryBelow}`);
   });

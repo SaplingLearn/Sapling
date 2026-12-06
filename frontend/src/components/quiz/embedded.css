@@ -24,6 +24,9 @@
 /* ── The question screen ─────────────────────────────────────────────── */
 
 .quiz-embedded .quiz-question {
+  /* The status strip sits above the column, not beside it (on /quiz the
+     column is the screen's only child). */
+  flex-direction: column;
   min-height: 0;
   /* The pane's own scale: a smaller headline, less air round it, a lighter
      reserve for a one-line stem. */
@@ -67,19 +70,18 @@
 }
 .quiz-embedded .quiz-session-top__count { order: 2; color: var(--text-dim); }
 
-/* The meta row: the concept is already the strip's title, and the
-   exam-distance pips have no legend in a column this narrow. */
+/* The meta row: the concept is already the strip's title. */
 .quiz-embedded .quiz-question__header {
   flex-wrap: wrap;
   gap: var(--sp-3) var(--sp-4);
   margin-top: var(--sp-8);
 }
-.quiz-embedded .quiz-question__concept-pill,
-.quiz-embedded .quiz-question__exam-distance { display: none; }
+.quiz-embedded .quiz-question__concept-group { display: none; }
 @container quiz-embed (max-width: 639px) {
   .quiz-embedded .quiz-question__header-gap { display: none; }
 }
 
+.quiz-embedded .quiz-question__col { width: 100%; }
 .quiz-embedded .quiz-question__grow { min-height: var(--pad-lg); }
 
 /* The action bar: the pager on its own row, then the actions. */
@@ -136,6 +138,23 @@
   .quiz-embedded .quiz-connect__columns,
   .quiz-embedded .quiz-calculate__fields,
   .quiz-embedded .quiz-compare__sides { grid-template-columns: 1fr; }
+}
+
+/* The run's chrome is the brand's forest, not the course colour (W7.D1):
+   the answer selection, the pager's dots, the generating bar and the format
+   chip. On /quiz they keep the course accent, as they always have. */
+.quiz-embedded .quiz-question .answer-option { --answer-tone: var(--brand-forest, var(--accent)); }
+.quiz-embedded .quiz-question .progress-dots__dot--current,
+.quiz-embedded .quiz-question .progress-dots__dot--step.progress-dots__dot--current,
+.quiz-embedded .quiz-question .progress-dots__dot--step:hover:not(:disabled) { border-color: var(--brand-forest, var(--accent)); }
+.quiz-embedded .quiz-question .progress-dots__dot--done { background: var(--brand-forest, var(--accent)); }
+.quiz-embedded .quiz-question .progress-dots__dot--step.progress-dots__dot--current[data-outcome] {
+  box-shadow: 0 0 0 var(--sp-1) var(--bg), 0 0 0 var(--sp-2) var(--brand-forest, var(--accent));
+}
+.quiz-embedded .quiz-generating__fill { background: var(--brand-forest, var(--accent)); }
+.quiz-embedded .quiz-question__format {
+  background: color-mix(in srgb, var(--accent) 10%, var(--bg-panel));
+  color: color-mix(in srgb, var(--accent) 75%, var(--text));
 }
 
 /* ── The results screen ──────────────────────────────────────────────── */

@@ -184,7 +184,7 @@ describe("ChatPanel crisis-support turn (docs/safety/crisis-support.md)", () => 
     expect(input.disabled).toBe(false);
     fireEvent.change(input, { target: { value: "ok, back to hash tables" } });
     fireEvent.click(screen.getByTestId("tutor-send"));
-    expect(onSend).toHaveBeenCalledWith("ok, back to hash tables");
+    expect(onSend).toHaveBeenCalledWith("ok, back to hash tables", []);
   });
 });
 

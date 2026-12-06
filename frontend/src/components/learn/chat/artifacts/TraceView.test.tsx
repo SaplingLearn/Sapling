@@ -116,3 +116,32 @@ describe("TraceView", () => {
     expect(screen.getByText("Step 1 of 4")).toBeTruthy();
   });
 });
+
+describe("the code box", () => {
+  it("never wraps a line: the code keeps its indentation, scrolls sideways, and its numbers stay pinned", () => {
+    render(<TraceView a={FACT} />);
+    const box = document.querySelector("[data-trace-scroll]") as HTMLElement;
+    expect(box.className).toContain("overflow-x-auto");
+    const rows = [...box.querySelectorAll('[data-testid="trace-line-number"]')].map((n) => n.parentElement as HTMLElement);
+    expect(rows).toHaveLength(5);
+    for (const row of rows) {
+      expect(row.className).not.toContain("flex-wrap");
+      expect(row.className).toContain("whitespace-pre");
+    }
+    const number = rows[1].querySelector('[data-testid="trace-line-number"]') as HTMLElement;
+    expect(number.className).toContain("sticky");
+    expect(number.className).toContain("left-0");
+    // the second line's indentation is in the text, as written
+    expect(rows[1].textContent).toMatch(/^2 {2}if \(n == 0\)/);
+    // the tag sits after the code on its line
+    const tag = within(rows[1]).getByTestId("code-tag-1");
+    expect(rows[1].lastElementChild).toBe(tag);
+  });
+
+  it("heads the step-through with its kind and the concept, the title left to the pane's head", () => {
+    render(<TraceView a={{ ...FACT, topic: "converting -6 to 8-bit two's complement, step by step" }} />);
+    const group = screen.getByRole("group", { name: `Step-through: ${FACT.title}` });
+    expect(group.textContent).not.toContain(FACT.title);
+    expect(within(group).getByTestId("artifact-concept").getAttribute("title")).toBe("converting -6 to 8-bit two's complement, step by step");
+  });
+});

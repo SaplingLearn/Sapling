@@ -110,9 +110,9 @@ def _quoting(body: ChatBody) -> dict:
 @same_doc(tutor_service.start_session)
 async def start_session(body: StartSessionBody, request: Request):
     # docs/safety/crisis-support.md: first, before every limit and budget; no session is opened...
-    # (the loop's goal text is typed too: it blocks like a typed topic)
+    # (the loop's goal text and a chat's first message are typed too: they block like a typed topic)
     if crisis := await crisis_support.screen_async(
-        request, body.user_id, "tutor_start", body.goal.text if body.goal else None,
+        request, body.user_id, "tutor_start", body.goal.text if body.goal else None, body.message,
     ):
         return crisis_support.start_json(crisis)
     screened = await crisis_support.screen_tutor_start_async(
@@ -167,9 +167,9 @@ async def chat_stream(body: ChatBody, request: Request):
 @same_doc(tutor_service.start_session_stream)
 async def start_session_stream(body: StartSessionBody, request: Request):
     # docs/safety/crisis-support.md: first, before every limit and budget; no session is opened...
-    # (the loop's goal text is typed too: it blocks like a typed topic)
+    # (the loop's goal text and a chat's first message are typed too: they block like a typed topic)
     if crisis := await crisis_support.screen_async(
-        request, body.user_id, "tutor_start", body.goal.text if body.goal else None,
+        request, body.user_id, "tutor_start", body.goal.text if body.goal else None, body.message,
     ):
         return crisis_support.sse_response(crisis, request, session_id=None)
     screened = await crisis_support.screen_tutor_start_async(

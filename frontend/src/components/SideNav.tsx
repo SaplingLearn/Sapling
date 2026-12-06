@@ -1,10 +1,12 @@
 "use client";
 
 import React from "react";
+import { createPortal } from "react-dom";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Avatar } from "./Avatar";
 import { Icon } from "./Icon";
+import { ReportIssueFlow } from "./ReportIssueFlow";
 import { SaplingWordmark } from "./SaplingWordmark";
 import { useUser } from "@/context/UserContext";
 import { useRetentionDue } from "@/context/RetentionDueContext";
@@ -213,6 +215,7 @@ export function SideNav() {
   const sections = useVisibleNavSections();
   const { due: retentionDue } = useRetentionDue();
   const settingsActive = isActive(pathname, "/settings");
+  const [reportOpen, setReportOpen] = React.useState(false);
 
   const width = collapsed ? SIDE_NAV_COLLAPSED : SIDE_NAV_EXPANDED;
 
@@ -303,7 +306,7 @@ export function SideNav() {
 
       </div>
 
-      {/* The account footer — Collapse, Admin and the profile block — sits
+      {/* The account footer — Collapse, Admin, Report and the profile block — sits
           under one full-width rule, the same line as the logo's, so the pair
           frames the rail top and bottom and the account cluster reads as split
           off from the main nav. Pinned: it never scrolls with the list above. */}
@@ -322,15 +325,7 @@ export function SideNav() {
         aria-expanded={rail.expanded}
         title={collapsed ? "Expand sidebar" : undefined}
         onClick={() => setCollapsed(!collapsed)}
-        className="flex items-center gap-2.5 shrink-0 min-h-9.5 text-md" style={{ ...rowGeometry(collapsed), borderRadius: "var(--r-xs)", color: "var(--text-dim)", textAlign: "left", transition: `background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease), ${GEOMETRY_TRANSITION}` }}
-        onMouseEnter={(e) => {
-          e.currentTarget.style.background = NAV_HOVER_BG;
-          e.currentTarget.style.color = "var(--text)";
-        }}
-        onMouseLeave={(e) => {
-          e.currentTarget.style.background = "transparent";
-          e.currentTarget.style.color = "var(--text-dim)";
-        }}
+        {...footerButton(collapsed)}
       >
         <PanelToggleIcon collapsed={collapsed} />
         <span aria-hidden className="flex-1" style={{ ...fade(collapsed) }}>Collapse</span>
@@ -343,6 +338,22 @@ export function SideNav() {
           collapsed={collapsed}
         />
       )}
+
+      {/* Report an issue: a footer button like Collapse, right above the
+          profile block. Its dialog renders outside the rail (below), so the
+          rail's own Escape and hover handlers never see it. */}
+      <button
+        type="button"
+        data-testid="nav-report-issue"
+        aria-label={REPORT_LABEL}
+        aria-haspopup="dialog"
+        title={collapsed ? REPORT_LABEL : undefined}
+        onClick={() => setReportOpen(true)}
+        {...footerButton(collapsed)}
+      >
+        <Icon name="bug" size={ICON_SIZE} />
+        <span aria-hidden className="flex-1" style={{ ...fade(collapsed) }}>{REPORT_LABEL}</span>
+      </button>
 
       {/* The profile block carries no rule of its own — the footer's rule
           already opened this cluster, and a second hairline here would box the
@@ -393,7 +404,31 @@ export function SideNav() {
 
   // The rail keeps a fixed 64px slot in the row, so opening it never moves
   // the page. Above the page's own sticky chrome, below popovers.
-  return <div data-sidenav-slot="" className="relative shrink-0 h-full z-40 w-16">{nav}</div>;
+  return (
+    <div data-sidenav-slot="" className="relative shrink-0 h-full z-40 w-16">
+      {nav}
+      {reportOpen && createPortal(<ReportIssueFlow open onClose={() => setReportOpen(false)} />, document.body)}
+    </div>
+  );
+}
+
+const REPORT_LABEL = "Report an issue";
+
+/* A footer button (Collapse, Report): built like a nav row — same insets,
+   padding and height as NavLink — icon + label wide, the bare icon narrow. */
+function footerButton(collapsed: boolean): React.ButtonHTMLAttributes<HTMLButtonElement> {
+  return {
+    className: "flex items-center gap-2.5 shrink-0 min-h-9.5 text-md rounded-xs text-text-dim text-left",
+    style: { ...rowGeometry(collapsed), transition: `background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease), ${GEOMETRY_TRANSITION}` },
+    onMouseEnter: (e) => {
+      e.currentTarget.style.background = NAV_HOVER_BG;
+      e.currentTarget.style.color = "var(--text)";
+    },
+    onMouseLeave: (e) => {
+      e.currentTarget.style.background = "transparent";
+      e.currentTarget.style.color = "var(--text-dim)";
+    },
+  };
 }
 
 function NavLink({ entry, active, collapsed, retentionDue = false }: {

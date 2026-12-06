@@ -82,9 +82,6 @@ FLASHCARD_SET_NAME = "MATRIX-FLASHCARD-SET-4be1 only A saved this"
 #: A Library folder of A's (the rich seed has none), in COURSE_SHARED.
 FOLDER_ID = "rich-matrix-folder-a"
 FOLDER_NAME = "MATRIX-FOLDER-0d5e only A filed this"
-#: A tutor reply A saved from their session (the Tutor's Saved tab).
-SAVED_ITEM_ID = "rich-matrix-saved-item-a"
-SAVED_ITEM_TEXT = "MATRIX-SAVED-ITEM-7c3a only A saved this reply"
 #: A lesson artifact the Tutor made for A (the Tutor's artifacts pane, §13 A154).
 ARTIFACT_ID = "rich-matrix-artifact-a"
 ARTIFACT_TOPIC = "MATRIX-ARTIFACT-5e2d only A asked for this sheet"
@@ -124,7 +121,6 @@ A_PRIVATE_MARKERS: tuple[str, ...] = (
     PRIVATE_CHUNK_TEXT,
     FLASHCARD_SET_NAME,                                  # flashcard_sets.name
     FOLDER_NAME,                                         # document_folders.name
-    SAVED_ITEM_TEXT,                                     # tutor_saved_items.content
     ARTIFACT_TOPIC,                                      # tutor_artifacts.topic
 )
 
@@ -202,6 +198,7 @@ _A_ONLY_COURSE = (
 ID_SOURCES: dict[str, IdSource] = {
     "note_id": _owned(_NOTE),
     "session_id": _owned(_SESSION),
+    "plan_id": _owned("SELECT id FROM plans WHERE user_id = %(a)s ORDER BY id LIMIT 1"),
     "attempt_id": _owned(_ATTEMPT),
     "quiz_id": _owned(_ATTEMPT),            # /api/quiz/submit: the attempt id
     "source_attempt_id": _owned(_ATTEMPT),  # /api/quiz/generate retry-misses source
@@ -220,6 +217,7 @@ ID_SOURCES: dict[str, IdSource] = {
     "guide_id": _owned("SELECT id::text FROM study_guides WHERE user_id = %(a)s ORDER BY id LIMIT 1"),
     "scope_id": _owned(_ASSIGNMENT),        # the exam or assignment a study guide is for
     "material_ids": _owned(_DOCUMENT, many=True),  # the documents a study guide is made from
+    "document_ids": _owned(_DOCUMENT, many=True),  # the files a tutor message attaches (the composer's "+")
     "category_id": _owned(
         "SELECT c.id::text FROM gradebook_categories c JOIN enrollments e "
         "ON e.id = c.enrollment_id WHERE e.user_id = %(a)s ORDER BY c.id LIMIT 1"
@@ -272,6 +270,11 @@ EXCLUDED_PARAMS: dict[str, str] = {
     "course_ids": "onboarding catalog selection, not a user-owned row",
     "block_id": "id of an item inside a study guide's content (the guide is probed)",
     "option_id": "one of a check question's answer letters (a to d), not a row",
+    "excluded_ids": "New plan's dropped prerequisites: never read as rows, only removed as edge "
+                    "sources from the caller's own course graph (services/plans/service.py::"
+                    "_kept_edges), so another student's node id excludes nothing; the same route's "
+                    "concept_ids and course_id are probed (probing both with A's nodes would be a "
+                    "422 'picked or excluded, never both', not an ownership answer)",
     "from_note_id": "a tutor start's claim that its topic is the caller's note title: read only on a "
                     "crisis match, through get_note scoped to the caller's user_id; a foreign or "
                     "unknown id is never an error, the topic just blocks as typed "
@@ -392,9 +395,6 @@ RESOURCE_EXPECT: dict[tuple[str, str], tuple[tuple[int, ...], str]] = {
         ((409,), "the review surface's stale-day 409 (services/loop/reports.py::_served_review_"
                  "item): A's session id is not B's derived review id, refused before the item "
                  "id is read"),
-    ("POST", "/api/learn/artifacts"):
-        ((200,), "B's own artifact: a session that is not B's is dropped to NULL "
-                 "(services/tutor_artifacts/generation.py), as /api/feedback drops it"),
 }
 
 #: Swap cases whose correct answer is not 403.
@@ -437,6 +437,8 @@ class Ref:
 SELF = Ref("<self>")
 
 BODY_OVERRIDES: dict[tuple[str, str], dict[str, Any]] = {
+    ("POST", "/api/learn/plans"): {"target": {"kind": "course"}},
+    ("POST", "/api/learn/plans/preview"): {"target": {"kind": "course"}},
     ("PATCH", "/api/documents/doc/{document_id}"): {"category": "other", "user_id": SELF},
     ("POST", "/api/documents/doc/{document_id}/scan-concepts"): {"user_id": SELF},
     ("POST", "/api/documents/doc/{document_id}/restore"): {"user_id": SELF},
@@ -455,15 +457,18 @@ BODY_OVERRIDES: dict[tuple[str, str], dict[str, Any]] = {
     ("POST", "/api/learn/chat"): {"message": "matrix probe", "quiz_question_index": 0},
     ("POST", "/api/learn/loop/chat"): {"message": "matrix probe", "quiz_question_index": 0},
     ("POST", "/api/learn/loop/chat/stream"): {"message": "matrix probe", "quiz_question_index": 0},
-    # learning loop: the quiz-ask session that names A's attempt
+    # learning loop: the quiz-ask session that names A's attempt. Attached files
+    # ride only a just_ask chat's first message, so this body carries none; A's
+    # files are probed on the chat turns above, and a chat start naming them is
+    # tests/test_tutor_attachments.py's (404, no chat opened)
     ("POST", "/api/learn/start-session"):
-        {"topic": "matrix", "origin": "quiz_ask", "quiz_question_index": 0},
+        {"topic": "matrix", "origin": "quiz_ask", "quiz_question_index": 0, "document_ids": []},
     ("POST", "/api/learn/start-session/stream"):
-        {"topic": "matrix", "origin": "quiz_ask", "quiz_question_index": 0},
+        {"topic": "matrix", "origin": "quiz_ask", "quiz_question_index": 0, "document_ids": []},
     ("POST", "/api/learn/loop/start-session"):
-        {"topic": "matrix", "origin": "quiz_ask", "quiz_question_index": 0},
+        {"topic": "matrix", "origin": "quiz_ask", "quiz_question_index": 0, "document_ids": []},
     ("POST", "/api/learn/loop/start-session/stream"):
-        {"topic": "matrix", "origin": "quiz_ask", "quiz_question_index": 0},
+        {"topic": "matrix", "origin": "quiz_ask", "quiz_question_index": 0, "document_ids": []},
     ("POST", "/api/learn/loop/report"): {"surface": "review", "reason": "unclear"},
     ("POST", "/api/learn/loop/review/answer"): {"kind": "flashcard", "rating": 3},
     ("POST", "/api/learn/chat/stream"): {"message": "matrix probe", "quiz_question_index": 0},

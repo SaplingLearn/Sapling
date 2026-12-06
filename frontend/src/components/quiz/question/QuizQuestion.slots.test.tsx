@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 /**
  * W7.5: Hint / Skip / Study guide slot enabled vs disabled states on the
- * question action bar.
+ * action bar of the Tutor's embedded run (`embedded`) — and their absence on
+ * the /quiz page, which keeps main's Leave | pager | Submit footer.
  */
 
 import React from "react";
@@ -113,7 +114,7 @@ function makeActions(): QuizActions {
   };
 }
 
-function renderScreen(session: QuizSession, actions = makeActions()) {
+function renderScreen(session: QuizSession, actions = makeActions(), embedded = true) {
   return {
     actions,
     ...render(
@@ -124,12 +125,44 @@ function renderScreen(session: QuizSession, actions = makeActions()) {
         concept={CONCEPT}
         userId="user-1"
         courseId="course-cs101"
+        embedded={embedded}
       />,
     ),
   };
 }
 
-describe("W7.5 action-bar slots", () => {
+describe("/quiz keeps main's footer", () => {
+  afterEach(cleanup);
+
+  it("has Leave | pager | Submit, and no Hint, Study guide, Skip or session strip", () => {
+    renderScreen(makeSession(), makeActions(), false);
+    expect(screen.getByTestId("quiz-leave")).toHaveTextContent("Leave");
+    expect(screen.getByTestId("quiz-progress")).toBeInTheDocument();
+    expect(screen.getByTestId("quiz-submit-answer")).toHaveTextContent("Submit");
+    for (const id of ["quiz-hint-slot", "quiz-guide-slot", "quiz-skip-slot", "quiz-session-top", "quiz-action-bar"]) {
+      expect(screen.queryByTestId(id)).not.toBeInTheDocument();
+    }
+  });
+
+  it("ignores the embedded run's H and G keys", () => {
+    renderScreen(makeSession(), makeActions(), false);
+    fireEvent.keyDown(screen.getByTestId("quiz-panel"), { key: "h" });
+    fireEvent.keyDown(screen.getByTestId("quiz-panel"), { key: "g" });
+    expect(screen.queryByTestId("quiz-hint-panel")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("guide-drawer-stub")).not.toBeInTheDocument();
+  });
+
+  it("shows Exam Twin's countdown as a chip in the header", () => {
+    renderScreen(
+      makeSession({ config: { count: 3, difficulty: "medium", feedback: "as-you-go", sessionMode: "exam_twin" } }),
+      makeActions(),
+      false,
+    );
+    expect(screen.getByTestId("quiz-question-meta")).toContainElement(screen.getByTestId("quiz-exam-timer"));
+  });
+});
+
+describe("W7.5 action-bar slots (the Tutor's embedded run)", () => {
   beforeEach(() => {
     toastApi.show.mockReset();
   });

@@ -49,6 +49,8 @@ on:
       # close through services/loop/closing.py); MODEL_SAFETY_PROMPT from
       # crisis_support_copy rides the loop tutor's system prompt.
       - 'backend/services/loop/**'
+      # the loop's start and close reach the plan layer (Tutor plans)
+      - 'backend/services/plans/**'
       - 'backend/services/crisis_support_copy.py'
       # Everything else the harness imports, top-level or lazily (pinned by
       # backend/tests/test_eval_served_cassettes.py: a module the evals import
@@ -95,6 +97,7 @@ on:
       - 'backend/services/timestamps.py'
       - 'backend/services/token_overlap.py'
       - 'backend/services/tool_signals.py'
+      - 'backend/services/tutor_activity.py'
       - 'backend/services/tutor_sessions.py'
       - 'backend/services/xp_service.py'
       # The harness's own inputs: the pinned pydantic-ai / pydantic-evals

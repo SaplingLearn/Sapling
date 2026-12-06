@@ -196,6 +196,8 @@ def test_lists_open_loop_sessions_newest_first_in_one_read(gate_on):
         "topic": "topic s2",
         "started_at": "2026-09-21T10:00:00Z",
         "phase": "probe",
+        "kind": "session",  # Tutor hierarchy: a plan-less loop session
+        "plan_id": None,
     }
     (call,) = db.reads("sessions")  # ONE read of the sessions table
     assert call["filters"] == {
@@ -258,6 +260,8 @@ def test_phase_is_the_status_routes_phase_for_the_document(gate_on, state, phase
             "topic": "topic s1",
             "started_at": "2026-09-20T10:00:00Z",
             "phase": phase,
+            "kind": "session",
+            "plan_id": None,
         }
     ]
 
@@ -330,6 +334,8 @@ def test_a_listed_resume_is_answered_from_the_list_with_no_second_read(gate_on):
         "topic": "topic s1",
         "started_at": "2026-09-20T10:00:00Z",
         "phase": "probe",
+        "kind": "session",
+        "plan_id": None,
         "course_id": COURSE,
     }
     assert len(db.reads("sessions")) == 1

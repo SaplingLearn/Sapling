@@ -1,0 +1,10 @@
+/* A lesson's code: highlight.js's github theme, with the four colours that
+   theme gives under 4.5:1 on this paper (--bg-subtle, and the lit line's
+   wash) swapped for tokens that clear it. Measured (WCAG AA, 13px):
+   keyword #d73a49 4.06 -> --err 5.59 (lit line 4.70); built-in #e36209 3.09
+   -> --c-brown 7.08; comment #6a737d 4.27 -> --text-muted 5.37 (lit 4.51);
+   name #22863a 4.10 -> --sap-600 5.74. The theme's other colours clear 4.5. */
+.code :global(:is(.hljs-doctag, .hljs-keyword, .hljs-template-tag, .hljs-template-variable, .hljs-type, .hljs-variable.language_)) { color: var(--err); }
+.code :global(:is(.hljs-built_in, .hljs-symbol)) { color: var(--c-brown); }
+.code :global(:is(.hljs-code, .hljs-comment, .hljs-formula)) { color: var(--text-muted); }
+.code :global(:is(.hljs-name, .hljs-quote, .hljs-selector-pseudo, .hljs-selector-tag)) { color: var(--sap-600); }

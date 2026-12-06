@@ -8,7 +8,8 @@ import copy
 import logging
 import uuid
 from datetime import datetime, timezone
-from services.just_ask import UNGRADED_DETAIL, is_just_ask
+from services.just_ask import UNGRADED_DETAIL, grades_in_chat, is_just_ask
+from services.tutor_activity import answer_row
 from services.loop.flags import _GRADING_CLAIM, _GRADING_CLAIM_AT
 from services.loop.errors import HTTPException
 from starlette.requests import Request
@@ -195,7 +196,8 @@ async def _grade_submission(
     course_id = scope[1]
     # #117: every sync PostgREST read and write below hops off the event loop
     state = await asyncio.to_thread(_load_loop_state, body.session_id)
-    if is_just_ask(state):  # it grades nothing (services/just_ask.py)
+    if is_just_ask(state) and not grades_in_chat(state, body.question_hash):
+        # a chat grades only its quick checks (services/just_ask.py)
         raise HTTPException(status_code=409, detail=UNGRADED_DETAIL)
     _require_open(state)
     qh = body.question_hash
@@ -370,6 +372,8 @@ def _submission_turn(
     )
     turn.ask_rating = sub.ask_rating
     turn.feedback_dwell_ms = sub.feedback_dwell_ms  # W2.5
+    if sub.verdict not in (None, _VERDICT_IDK) and not sub.refused:
+        turn.activity.add(answer_row())  # the activity trail's "Checked your answer"
     return turn
 
 

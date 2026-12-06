@@ -1,9 +1,8 @@
 "use client";
-// The question screen's chrome (moved out of QuizQuestion.tsx): the session
-// top bar and its Exam Twin countdown, the meta row, the prerequisite banner,
-// the pager, the action bar and the generating status.
-import { tierWord } from "@/lib/levels";
-import type { MasteryTier } from "@/lib/graph/nodeStyle";
+// The question screen's chrome (moved out of QuizQuestion.tsx): the header
+// row, the prerequisite banner, the pager, the footer (Leave | pager |
+// Submit) and the generating status — plus what only the Tutor's embedded run
+// draws: its status strip (with the Exam Twin countdown) and its action bar.
 import { LEARNING_COPY } from "@/lib/learningCopy";
 import { HandoffLink } from "@/components/ui/HandoffLink";
 import React, { useEffect, useState } from "react";
@@ -15,7 +14,7 @@ import { useFlag } from "@/context/FlagsContext";
 import { learnHrefForNode } from "@/lib/data";
 import type { QuizActions } from "@/lib/quiz/useQuizSession";
 import { buildQuizHref } from "@/lib/quiz/source";
-import { examDistanceFilled, examDistancePips, isReturningConcept } from "@/lib/quiz/metaChips";
+import { isReturningConcept } from "@/lib/quiz/metaChips";
 import { skillChipLabel } from "@/lib/quiz/skillChip";
 import { formatExamClock } from "@/lib/quiz/examTimer";
 import type { Phase, QuestionType, QuizPrereqBanner, QuizSession } from "@/lib/quiz/types";
@@ -23,20 +22,12 @@ import { isUnanswered } from "@/lib/quiz/machine";
 import {
   canGoTo,
   canNavigate,
+  conceptLabel,
   generatingDetail,
   hintSlotState,
   skipSlotState,
   type Primary,
 } from "./questionView";
-
-/** Mastery tier labels already on `QuizConceptSummary` — the meta chip source
- *  until a skill field exists on the summary. */
-const TIER_CHIP: Record<string, string> = {
-  mastered: "Mastered",
-  learning: "Learning",
-  struggling: "Struggling",
-  unexplored: "Unexplored",
-};
 
 export interface QuizConceptSummary {
   id: string;
@@ -45,9 +36,7 @@ export interface QuizConceptSummary {
   color: string;
   tier: string;
   mastery: number;
-  /** From a skill graph (the loop on): the tier chip says the ladder's word. */
-  ladder?: boolean;
-  /** Graph study history — feeds Returning + exam-distance (w7-meta-chips.md). */
+  /** Graph study history — feeds Returning (w7-meta-chips.md). */
   timesStudied?: number;
   lastStudiedAt?: string | null;
 }
@@ -106,17 +95,17 @@ export function useExamCountdown(budget: number | null, attemptId: string | null
  *  (#760: Leave is refused mid-score, since the attempt is live, so this is
  *  the way off "Scoring…" — back onto the final verdict, from where See
  *  results and Leave both work again); Leave everywhere else. */
-function exitButtonFor(phase: Phase): { testid: string; label: string; leaves: boolean } {
+export function exitButtonFor(phase: Phase): { testid: string; label: string; leaves: boolean } {
   if (phase === "generating") return { testid: "quiz-cancel-generate", label: "Cancel", leaves: false };
   if (phase === "submitting") return { testid: "quiz-cancel-submit", label: "Cancel", leaves: false };
   return { testid: "quiz-leave", label: "Leave", leaves: true };
 }
 
 /**
- * 64px focus-session top bar (W7.1): leave / cancel on the left, course +
- * topic, centred "Question N of M" with a forest progress fill, disclaimer
- * on the right. XP and streak stay on results — never in this bar (W7.D1).
- * Exam Twin shows a soft countdown (W7.8) — never auto-submits.
+ * The embedded run's status strip (W7.1): leave / cancel on the left, course +
+ * topic, centred "Question N of M" with a progress fill, disclaimer on the
+ * right. Exam Twin shows a soft countdown (W7.8) — never auto-submits. The
+ * /quiz page has the app's TopBar instead, and its countdown in the header.
  */
 export function SessionTop({
   phase,
@@ -188,6 +177,48 @@ export function SessionTop({
   );
 }
 
+/** Exam Twin's soft countdown as a chip in the header row (W7.8): display
+ *  only, it never auto-submits. */
+function ExamTimerChip({ remainingSec }: { remainingSec: number }) {
+  const urgent = remainingSec <= 60;
+  return (
+    <Chip
+      variant={urgent ? "err" : "neutral"}
+      data-testid="quiz-exam-timer"
+      data-urgent={urgent ? "true" : "false"}
+      title="Exam Twin soft timer — finish when you can; it does not auto-submit"
+      aria-label={`Time remaining ${formatExamClock(remainingSec)}`}
+    >
+      {formatExamClock(remainingSec)}
+    </Chip>
+  );
+}
+
+/** The learner-facing chips after the concept: the question's skill, and
+ *  Returning when the student has studied the concept before. The concept's
+ *  level is the dot's colour, as on main (owner, 2026-12-06). */
+function LearningChips({ concept, format, difficulty, interactionKind }: {
+  concept: QuizConceptSummary;
+  format: QuestionType;
+  difficulty: string;
+  interactionKind?: string | null;
+}) {
+  const skill = skillChipLabel({
+    type: format,
+    difficulty: difficulty.toLowerCase(),
+    interactionKind,
+  });
+  const returning = isReturningConcept(concept.timesStudied, concept.lastStudiedAt);
+  return (
+    <>
+      {skill && <Chip data-testid="quiz-skill-chip">{skill}</Chip>}
+      {returning && <Chip data-testid="quiz-returning-chip">Returning</Chip>}
+    </>
+  );
+}
+
+/** The row over the question: the concept (its mark, name and course), the
+ *  learning chips, then the format and the difficulty on the right. */
 export function QuestionHeader({
   concept,
   format,
@@ -195,6 +226,7 @@ export function QuestionHeader({
   showFormat,
   difficulty,
   interactionKind,
+  examRemainingSec = null,
 }: {
   concept: QuizConceptSummary;
   format: QuestionType;
@@ -203,25 +235,16 @@ export function QuestionHeader({
   showFormat: boolean;
   difficulty: string;
   interactionKind?: string | null;
+  /** Exam Twin's countdown; null when there is none (or another surface shows it). */
+  examRemainingSec?: number | null;
 }) {
   const formatTag = FORMAT_TAG[formatTagKey] ?? FORMAT_TAG[format] ?? FORMAT_TAG.multiple_choice;
   // A blank accent would reach `shadeFor` as an unparseable colour and pass
   // straight through; the CSS variable degrades to the app accent instead.
   const accent = concept.color || "var(--quiz-accent, var(--accent))";
-  const tierLabel = concept.ladder && concept.tier in TIER_CHIP
-    ? tierWord(concept.tier as MasteryTier, true)
-    : TIER_CHIP[concept.tier];
-  const skill = skillChipLabel({
-    type: format,
-    difficulty: difficulty.toLowerCase(),
-    interactionKind,
-  });
-  const returning = isReturningConcept(concept.timesStudied, concept.lastStudiedAt);
-  const dist = examDistancePips(concept.tier, concept.mastery);
-  const filled = examDistanceFilled(dist);
   return (
     <div className="quiz-question__header" data-testid="quiz-question-meta">
-      <span className="quiz-question__concept-pill">
+      <span className="quiz-question__concept-group">
         <ConceptNode
           size={HEADER_DOT}
           mastery={concept.mastery}
@@ -230,40 +253,12 @@ export function QuestionHeader({
           nodeId={concept.id || concept.name}
         />
         <span className="quiz-question__concept">
-          {concept.name}
+          {conceptLabel(concept)}
         </span>
       </span>
-      {skill && (
-        <Chip data-testid="quiz-skill-chip">{skill}</Chip>
-      )}
-      {tierLabel && (
-        <Chip data-testid="quiz-tier-chip">{tierLabel}</Chip>
-      )}
-      {returning && (
-        <Chip data-testid="quiz-returning-chip">Returning</Chip>
-      )}
-      <span
-        className="quiz-question__exam-distance"
-        data-testid="quiz-exam-distance"
-        data-pips={dist}
-        // role="img": an aria-label on a bare span is prohibited (axe
-        // aria-prohibited-attr); the pips are its picture, not content.
-        role="img"
-        title={`Exam distance ${dist} of 5`}
-        aria-label={`Exam distance ${dist} of 5`}
-      >
-        {Array.from({ length: 5 }, (_, i) => (
-          <span
-            key={i}
-            className={
-              i < filled
-                ? "quiz-question__exam-distance-pip quiz-question__exam-distance-pip--filled"
-                : "quiz-question__exam-distance-pip"
-            }
-          />
-        ))}
-      </span>
+      <LearningChips concept={concept} format={format} difficulty={difficulty} interactionKind={interactionKind} />
       <span className="quiz-question__header-gap" />
+      {examRemainingSec != null && <ExamTimerChip remainingSec={examRemainingSec} />}
       {showFormat && (
         <span className="quiz-question__format" data-testid="quiz-format-tag" data-format={formatTagKey}>
           <formatTag.Icon size={13} strokeWidth={2} aria-hidden="true" />
@@ -318,12 +313,12 @@ export function PrereqBanner({ banner }: { banner: QuizPrereqBanner }) {
       {(learnHref || quizHref) && (
         <div className="quiz-prereq-banner__actions">
           {learnHref && (
-            <HandoffLink variant="primary" href={learnHref} testId="quiz-prereq-learn">
+            <HandoffLink variant="primary" size="sm" href={learnHref} testId="quiz-prereq-learn">
               {LEARNING_COPY.learnConcept(banner.prereq_name)}
             </HandoffLink>
           )}
           {quizHref && (
-            <HandoffLink href={quizHref} testId="quiz-prereq-quiz">
+            <HandoffLink size="sm" href={quizHref} testId="quiz-prereq-quiz">
               Quiz {banner.prereq_name}
             </HandoffLink>
           )}
@@ -402,9 +397,44 @@ export function QuestionPager({
   );
 }
 
+/** The /quiz footer: Leave (Cancel while generating or scoring) | the
+ *  pager | the one primary button whose label and testid swap in place. */
+export function PageFooter({
+  phase,
+  actions,
+  pager,
+  primary,
+}: {
+  phase: Phase;
+  actions: QuizActions;
+  pager: React.ReactNode;
+  primary?: Primary;
+}) {
+  const exit = exitButtonFor(phase);
+  return (
+    <div className="quiz-question__footer">
+      <Button data-testid={exit.testid} onClick={() => (exit.leaves ? actions.requestLeave() : actions.cancel())}>
+        {exit.label}
+      </Button>
+      {pager}
+      {primary && (
+        <Button
+          variant="primary"
+          data-testid={primary.testid}
+          aria-disabled={!primary.enabled}
+          disabled={!primary.enabled}
+          onClick={primary.activate}
+        >
+          {primary.label}
+        </Button>
+      )}
+    </div>
+  );
+}
+
 /**
- * Action bar (W7.1 + W7.5): Hint (client scaffolding) · Study guide ·
- * pager · Skip (GO_TO ahead, no mastery) · Check. No wager.
+ * The embedded run's action bar (W7.1 + W7.5): Hint (client scaffolding) ·
+ * Study guide · pager · Skip (GO_TO ahead, no mastery) · Check. No wager.
  */
 export function QuestionFooter({
   pager,

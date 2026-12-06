@@ -7,8 +7,10 @@ import { readResumeParam } from "./resumeParam";
  *  `note`: Send to tutor's note, whose title is `topic`. `concept` (#866 K05):
  *  the node id of the concept a "learn this" link is about (`topic` is its name),
  *  or Send to tutor's linked concepts, comma-joined. `milestone` (with
- *  `course`): the calendar's Prepare opens that exam's milestone page. */
-export type DeepLink = { resume: string | null; topic: string; course: string; mode: string; suggest: string; note: string; concept: string; milestone: string };
+ *  `course`): the calendar's Prepare opens that exam's milestone page.
+ *  `view=course` (with `course`): the course's page, the way back from a page
+ *  the course page opened (lib/returnTarget.ts `tutorCourseHref`). */
+export type DeepLink = { resume: string | null; topic: string; course: string; mode: string; suggest: string; note: string; concept: string; milestone: string; view: string };
 export const readDeepLink = (p: { get(name: string): string | null }): DeepLink => ({
   resume: readResumeParam(p),
   topic: (p.get("topic") ?? "").trim(),
@@ -18,16 +20,29 @@ export const readDeepLink = (p: { get(name: string): string | null }): DeepLink 
   note: (p.get("note") ?? "").trim(),
   concept: (p.get("concept") ?? "").trim(),
   milestone: (p.get("milestone") ?? "").trim(),
+  view: (p.get("view") ?? "").trim(),
 });
-export const hasDeepLink = (d: DeepLink) => !!(d.resume || d.topic || d.course || d.mode || d.suggest || d.note || d.concept || d.milestone);
+export const hasDeepLink = (d: DeepLink) => !!(d.resume || d.topic || d.course || d.mode || d.suggest || d.note || d.concept || d.milestone || d.view);
 
 /** `?course=…&milestone=…`: once the student's courses are in and the course is
- *  theirs, open that course's milestone, once. */
+ *  theirs, start a plan for that milestone (New plan, the exam picked), once. */
 export function useMilestoneLink(d: DeepLink, courses: readonly { course_id: string }[] | null, show: (courseId: string, milestone: string) => void) {
   const done = useRef(false);
   useEffect(() => {
     if (done.current || !d.milestone || !d.course || !courses?.some((c) => c.course_id === d.course)) return;
     done.current = true;
     show(d.course, d.milestone);
+  }, [d, courses, show]);
+}
+
+/** `?course=…&view=course`: once the student's courses are in and the course
+ *  is theirs, open its course page, once (the way back from a page the course
+ *  page opened). */
+export function useCourseLink(d: DeepLink, courses: readonly { course_id: string }[] | null, show: (courseId: string) => void) {
+  const done = useRef(false);
+  useEffect(() => {
+    if (done.current || d.view !== "course" || !d.course || !courses?.some((c) => c.course_id === d.course)) return;
+    done.current = true;
+    show(d.course);
   }, [d, courses, show]);
 }

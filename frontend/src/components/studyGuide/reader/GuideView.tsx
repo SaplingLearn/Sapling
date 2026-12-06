@@ -41,6 +41,9 @@ export interface GuideViewProps {
   onFeedback: (feedback: Feedback) => void;
   /** Inside the Tutor's artifacts pane (GuideReader's `embedded`). */
   embedded?: boolean;
+  /** Beside a chat: "Ask tutor" sends the question there (the student stays
+   *  in their session) instead of starting a new session and opening it. */
+  onAsk?: (message: string) => void;
 }
 
 interface ArticleProps extends Pick<GuideViewProps, "guide" | "onToggleRead" | "onSave" | "onFeedback"> {
@@ -78,7 +81,7 @@ function Article({ guide, phases, days, generating, onToggleRead, onSave, onFeed
 }
 
 /** A loaded guide: the article, the rail, and the generation that fills them. */
-export function GuideView({ userId, guide, mode, today, update, onToggleRead, onSave, onFeedback, embedded = false }: GuideViewProps) {
+export function GuideView({ userId, guide, mode, today, update, onToggleRead, onSave, onFeedback, embedded = false, onAsk }: GuideViewProps) {
   const generation = useGeneration(userId, guide.id, guide.status, update);
   const block = useBlockRegenerate(userId, guide.id, update);
   const tutor = useTutorHandoff(userId, guide.course_id);
@@ -91,8 +94,8 @@ export function GuideView({ userId, guide, mode, today, update, onToggleRead, on
     userId, guide, mode, generating, update,
     rewriting: block.rewriting,
     regenerateBlock: block.regenerate,
-    askTutor: tutor.ask,
-    tutorBusy: tutor.busy,
+    askTutor: onAsk ? async (_topic, message) => onAsk(message) : tutor.ask,
+    tutorBusy: onAsk ? false : tutor.busy,
     embedded,
   };
   // A generation that ended with nothing written leaves no guide to draw:

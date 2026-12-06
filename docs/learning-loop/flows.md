@@ -361,7 +361,11 @@ follows", Pan & Carpenter 2023; one per segment, never per step).
    help-ledger rung, no band-control input. But it is a **release** (A76): the
    segment's next graded item on the concept counts as a re-check (half
    weight), as do the item's class-mates (same format and difficulty) for
-   `RECHECK_RELEASE_WINDOW_HOURS`, across sessions.
+   `RECHECK_RELEASE_WINDOW_HOURS`, across sessions. The E2E `learn_loop`
+   oracle reads that release off the session's record
+   (`loop_state.prequestion[node]`: answered or resolved, at `answered_at`),
+   for that item alone — a guess may pose a check item (the bank has no
+   other), so "No idea" followed by "The answer: …" is no leak.
 6. A teach turn or "Check me" while the card is open supersedes it (nothing
    revealed). Events: `learn.prequestion` (posed, skipped, answered,
    superseded, resolved).

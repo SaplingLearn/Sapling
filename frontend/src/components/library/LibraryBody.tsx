@@ -55,7 +55,7 @@ function LoadError({
 }) {
   if (hasDocuments) {
     return (
-      <div data-testid="library-load-error" role="alert" className="flex items-center gap-2 mb-3 text-base text-[#6F6857]">
+      <div data-testid="library-load-error" role="alert" className="flex items-center gap-2 mb-3 text-base text-text-muted">
         Couldn&apos;t refresh your library — showing what was last loaded.
         <button
           data-testid="library-load-retry"

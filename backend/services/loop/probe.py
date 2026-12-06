@@ -17,7 +17,7 @@ from learning.params import BKT_L0, PROBE_ITEMS_PER_SKILL_MAX, PROBE_MAX_SKILLS,
 from models import ProbeNextBody
 from services.tutor import _consume_pending
 
-from services.loop.flags import _GRADING_CLAIM
+from services.loop.flags import _GRADING_CLAIM, practice_exam, skips_probe
 from services.loop.state import (
     _gate,
     _load_loop_state,
@@ -59,6 +59,8 @@ STOP_ITEM_BANK_EXHAUSTED = "item_bank_exhausted"
 STOP_SESSION_LIMIT = "session_limit"
 STOP_OBSERVED_BOUNDARIES = "observed_boundaries"
 STOP_COVERAGE_LIMIT = "coverage_limit"
+#: Tutor plans: a plan session without a check-in plans from the stored beliefs
+STOP_CHECK_IN_SKIPPED = "check_in_skipped"
 
 #: The help ledger's source for an item the probe posed (A93).
 _LEDGER_SOURCE = "probe"
@@ -88,9 +90,13 @@ def _fixed_skills(state: dict) -> list | None:
     return (state.get("probe") or {}).get("skills") if isinstance(state.get("probe"), dict) else None
 
 
-def _finish_without_items(body: ProbeNextBody, state: dict, course_id, version, request_id) -> dict:
+def _finish_without_items(
+    body: ProbeNextBody, state: dict, course_id, version, request_id, *, skipped: bool = False
+) -> dict:
     """A course with no check items: the probe ends at once (`no_check_items`,
-    A23/A26), recording the goal scope it would have covered."""
+    A23/A26), recording the goal scope it would have covered. Tutor plans: so
+    does a plan session without a check-in (`skipped`): the plan that follows
+    reads the stored beliefs."""
     empty_scope = []
     if state.get("goal"):
         goal_states = _plan_states(body.user_id, course_id)
@@ -102,13 +108,15 @@ def _finish_without_items(body: ProbeNextBody, state: dict, course_id, version, 
         _check_goal_version(doc, version)
         pr = _probe_doc(doc)
         pr["scope"] = empty_scope
-        pr["stop_reason"] = STOP_ITEM_BANK_EXHAUSTED
+        pr["stop_reason"] = STOP_CHECK_IN_SKIPPED if skipped else STOP_ITEM_BANK_EXHAUSTED
         pr["skills"] = []
         pr["current"] = None
         doc["phase"] = PLAN_PHASE
 
     saved = _update_loop_state(body.session_id, finish_empty)
     _emit_probe_done(saved, body.user_id, request_id)
+    if skipped:
+        return {"done": True, "phase": PLAN_PHASE, **_learning_scope_payload(saved, body.session_id)}
     return {
         "done": True,
         "phase": PLAN_PHASE,
@@ -123,10 +131,16 @@ def _finish_without_items(body: ProbeNextBody, state: dict, course_id, version, 
 def _probe_skills(state: dict, fixed: list | None, states: dict, edges, scope) -> list[str]:
     """The probe's skills: on the first call the goal targets, the outer fringe
     of the course graph and the goal scope, capped at PROBE_MAX_SKILLS; after
-    it the fixed set, still inside the graph and the scope."""
+    it the fixed set, still inside the graph and the scope. Tutor plans: a
+    practice exam's skills are its goal's targets (the plan session's
+    concepts: the plan's sample, `services/plans/split.py::exam_sample`) in
+    plan order, as many as the session cap can ask once each (its scope is
+    None: the whole plan)."""
+    targets = list((state.get("goal") or {}).get("target_node_ids") or [])
+    if fixed is None and practice_exam(state):
+        return [n for n in targets if n in states][:PROBE_SESSION_CAP]
     if fixed is None:
         fringe = planner.outer_fringe(states, edges)
-        targets = list((state.get("goal") or {}).get("target_node_ids") or [])
         candidates = targets + fringe + ([n for n in states if n in scope] if scope is not None else [])
         return list(dict.fromkeys(n for n in candidates if scope is None or n in scope))[:PROBE_MAX_SKILLS]
     return [s for s in fixed if isinstance(s, str) and s in states and (scope is None or s in scope)]
@@ -136,7 +150,7 @@ def _probe_bank(body: ProbeNextBody, state: dict, course_id, fixed, version) -> 
     """Read everything a selection needs, in the route's read order."""
     states = _plan_states(body.user_id, course_id)
     edges = _plan_prereq_edges(body.user_id, list(states))
-    scope = _goal_scope_for(state, states, edges)
+    scope = None if practice_exam(state) else _goal_scope_for(state, states, edges)
     skills = _probe_skills(state, fixed, states, edges, scope)
     items = _probe_items(body.user_id, course_id, skills)
     # A113: an item the student reported is never posed again, like a revealed one
@@ -393,6 +407,8 @@ def probe_next(body: ProbeNextBody, request: Request) -> dict:
     request_id = _request_id(request)
     version = goal_version(state)
     fixed = _fixed_skills(state)
+    if fixed is None and skips_probe(state):  # Tutor plans: no check-in
+        return _finish_without_items(body, state, course_id, version, request_id, skipped=True)
     if fixed is None and not _probe_course_has_items(course_id):
         return _finish_without_items(body, state, course_id, version, request_id)
     bank = _probe_bank(body, state, course_id, fixed, version)

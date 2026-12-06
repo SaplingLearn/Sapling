@@ -8,7 +8,6 @@ import React from "react";
 import Link from "next/link";
 import type { Components } from "react-markdown";
 import { Icon } from "@/components/Icon";
-import { useFlag } from "@/context/FlagsContext";
 import { plural } from "@/lib/plural";
 import { GuideReader } from "@/components/studyGuide/reader/GuideReader";
 import { Markdown } from "@/components/studyGuide/reader/Markdown";
@@ -18,11 +17,12 @@ import s from "./StudyViews.module.css";
 
 type Of<K extends Artifact["kind"]> = Extract<Artifact, { kind: K }>;
 
-/** A study guide in the Study reader, embedded, loaded by its id. */
-export function GuideView({ a, href }: { a: Of<"guide">; href: string | null }) {
+/** A study guide in the Study reader, embedded, loaded by its id. `onAsk`
+ *  (a session's pane): the guide's "Ask tutor" asks in this chat. */
+export function GuideView({ a, href, onAsk }: { a: Of<"guide">; href: string | null; onAsk?: (text: string) => void }) {
   return (
     <div data-testid="artifact-guide">
-      <GuideReader guideId={a.guideId} embedded={{ href }} />
+      <GuideReader guideId={a.guideId} embedded={{ href, onAsk }} />
     </div>
   );
 }
@@ -66,9 +66,9 @@ const LEAD_COMPONENTS: Components = { p: ({ children }) => <p>{children}</p> };
 const hue = (kind: Artifact["kind"]) => ({ "--hue": HUE[kind] }) as React.CSSProperties;
 
 /** A note as the study guide reads: its title, the summary as its takeaway,
- *  then the body's Markdown as prose, with one link out to the Notetaker. */
-export function NotesView({ a }: { a: Of<"notes"> }) {
-  const notetaker = useFlag("hide_notetaker") !== "on";
+ *  then the body's Markdown as prose, with one link out to the Notetaker
+ *  (`href`; null while the Notetaker is hidden). */
+export function NotesView({ a, href }: { a: Of<"notes">; href: string | null }) {
   const updated = shortDate(a.updatedAt);
   const titleId = `artifact-notes-title-${a.id}`;
   return (
@@ -76,8 +76,8 @@ export function NotesView({ a }: { a: Of<"notes"> }) {
       <header className={s.head}>
         <div className={s.headBar}>
           <span className={s.eyebrow}>{updated ? `${NOTES_COPY.kind} · ${NOTES_COPY.updated(updated)}` : NOTES_COPY.kind}</span>
-          {notetaker && (
-            <Link href={`/notetaker?note=${encodeURIComponent(a.noteId)}`} className="btn btn--sm" data-testid="artifact-notes-open">
+          {href && (
+            <Link href={href} className="btn btn--sm" data-testid="artifact-notes-open">
               {NOTES_COPY.open}
             </Link>
           )}

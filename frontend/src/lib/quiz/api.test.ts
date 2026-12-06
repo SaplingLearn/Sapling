@@ -92,6 +92,16 @@ describe("generateQuiz", () => {
     });
   });
 
+  it("asks for the named concept only when the set was asked for by name", async () => {
+    await generateQuiz({ userId: "u1", conceptNodeId: "c1", numQuestions: 5, difficulty: "medium", explicitConcept: true });
+    expect(JSON.parse(lastCall()[1].body as string)).toMatchObject({ explicit_concept: true });
+  });
+
+  it("omits explicit_concept for every other generate", async () => {
+    await generateQuiz({ userId: "u1", conceptNodeId: "c1", numQuestions: 5, difficulty: "medium", explicitConcept: false });
+    expect(JSON.parse(lastCall()[1].body as string)).not.toHaveProperty("explicit_concept");
+  });
+
   it("omits source_attempt_id entirely when there is nothing to practise from", async () => {
     await generateQuiz({
       userId: "u1",

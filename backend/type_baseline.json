@@ -143,7 +143,6 @@
   "services/loop/next_check.py::reportOptionalSubscript": 3,
   "services/loop/opener.py::reportOptionalMemberAccess": 1,
   "services/loop/plan.py::reportOptionalMemberAccess": 6,
-  "services/loop/plan.py::reportOptionalOperand": 1,
   "services/loop/plan.py::reportOptionalSubscript": 11,
   "services/loop/planning.py::reportArgumentType": 3,
   "services/loop/planning.py::reportCallIssue": 1,

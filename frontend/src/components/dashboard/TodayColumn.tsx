@@ -19,6 +19,7 @@
 import React from "react";
 import { Icon } from "../Icon";
 import { buildQuizHref } from "@/lib/quiz/source";
+import { useIsNavHidden } from "@/lib/useNavHidden";
 import { planReasonShort } from "@/lib/quiz/proposals";
 import { firstNextIn } from "@/lib/learnerNext";
 import type { Assignment, Session } from "@/lib/api";
@@ -124,8 +125,10 @@ export function buildTodayPlan(input: {
   nowMs: number;
   courseLabel: (courseId: string | null | undefined) => string | null;
   relTime: (iso: string | null | undefined) => string;
+  /** Quiz is shown (`hide_quiz` off): only then is there a quiz item. */
+  quizShown?: boolean;
 }): PlanItem[] {
-  const { sessions, nodes, learnerNext = null, assignments, hasCourses, nowMs, courseLabel, relTime } = input;
+  const { sessions, nodes, learnerNext = null, assignments, hasCourses, nowMs, courseLabel, relTime, quizShown = true } = input;
   const todayKey = localDayKey(new Date(nowMs));
   const join = (...parts: (string | null | undefined)[]) => parts.filter(Boolean).join(" · ");
   const items: PlanItem[] = [];
@@ -168,7 +171,7 @@ export function buildTodayPlan(input: {
   }
 
   // 2. The quiz: the learner's next concept (pickQuizConcept).
-  const pick = pickQuizConcept(nodes.filter((n) => !n.is_subject_root), todayKey, learnerNext);
+  const pick = quizShown ? pickQuizConcept(nodes.filter((n) => !n.is_subject_root), todayKey, learnerNext) : null;
   if (pick) {
     const weak = pick.node;
     items.push({
@@ -296,6 +299,11 @@ export function DashboardActions({ navigate }: { navigate: (href: string) => voi
   );
 }
 
+/** Whether Quiz is shown to this student (hide_quiz off): the plan's quiz item and the dashboard's suggest card need it. */
+export function useQuizShown(): boolean {
+  return !useIsNavHidden()("/quiz");
+}
+
 export function TodayColumn(props: {
   sessions: Session[];
   nodes: GraphNode[];
@@ -327,9 +335,10 @@ export function TodayColumn(props: {
   const { sessions, nodes, learnerNext, assignments, hasCourses, stats, bestStreak, xpDays, today, weekDays, nowMs, courseLabel, relTime, navigate, openCourses, courseRows } = props;
   const stage = props.variant === "stage";
 
+  const quizShown = useQuizShown();
   const plan = React.useMemo(
-    () => buildTodayPlan({ sessions, nodes, learnerNext, assignments, hasCourses, nowMs, courseLabel, relTime }),
-    [sessions, nodes, learnerNext, assignments, hasCourses, nowMs, courseLabel, relTime],
+    () => buildTodayPlan({ sessions, nodes, learnerNext, assignments, hasCourses, nowMs, courseLabel, relTime, quizShown }),
+    [sessions, nodes, learnerNext, assignments, hasCourses, nowMs, courseLabel, relTime, quizShown],
   );
   const checkable = plan.filter((i) => i.checkable);
   const doneCount = checkable.filter((i) => i.done).length;
@@ -515,9 +524,8 @@ export function TodayColumn(props: {
   const planCard = (
     <>
       {/* Today's plan */}
-      {/* Last card in the column: 28px at the bottom keeps its last item above
-          the floating report button, which is pinned over the column's
-          bottom-right corner. On the stage it sits mid-column. */}
+      {/* Last card in the column: 28px at the bottom. On the stage it sits
+          mid-column. */}
       <div className={cn("card pt-4 px-4.5", stage ? "pb-4.5 shadow-md" : "pb-7")} data-testid="dashboard-plan">
         <div className="flex justify-between text-sm text-text-muted">
           <span data-testid="dashboard-plan-progress">{doneCount} of {checkable.length} done today</span>

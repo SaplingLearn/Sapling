@@ -15,7 +15,6 @@ vi.mock("@/lib/useIsMobile", () => ({ useIsMobile: () => mobile }));
 vi.mock("@/lib/useLayoutPref", () => ({ useLayoutPref: () => ["sidebar", () => {}] }));
 vi.mock("./TopNav", () => ({ TopNav: () => <nav data-testid="top-nav" /> }));
 vi.mock("./SideNav", () => ({ SideNav: () => <nav data-testid="side-nav" /> }));
-vi.mock("./ShellActions", () => ({ ShellCornerActions: () => null }));
 vi.mock("./FeedbackFlow", () => ({ FeedbackFlow: () => null }));
 vi.mock("./SessionFeedbackGlobal", () => ({ SessionFeedbackGlobal: () => null }));
 vi.mock("./AchievementUnlockWatcher", () => ({ AchievementUnlockWatcher: () => null }));

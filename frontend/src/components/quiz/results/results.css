@@ -25,8 +25,10 @@
   --quiz-results-gap-exits: var(--sp-9);
   --quiz-results-exits-gap: var(--sp-5);
 
-  /* The step between one block's arrival and the next (see "Arriving"). */
-  --quiz-results-stagger: var(--dur-instant);
+  /* Each block's arrival, and the step between one and the next (see
+     "Arriving"). */
+  --quiz-results-in-dur: 380ms;
+  --quiz-results-stagger: 60ms;
 
   /* The missed item: a 2px accent bar, its text inset past it. */
   --quiz-results-bar: 2px;
@@ -244,7 +246,7 @@
    its growth), then the mastery line, the score, and the way on. Mounted
    fresh on each result, so it plays once; a re-render never replays it. */
 .quiz-results > * {
-  animation: quiz-results-in var(--dur-slow) var(--ease-out) both;
+  animation: quiz-results-in var(--quiz-results-in-dur) var(--ease) both;
 }
 
 .quiz-results > :nth-child(2) { animation-delay: var(--quiz-results-stagger); }

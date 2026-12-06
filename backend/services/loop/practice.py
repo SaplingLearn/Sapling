@@ -25,6 +25,7 @@ from learning.params import (
     LOOP_CHECKS_PER_CONCEPT,
 )
 from services import varied_practice
+from services.just_ask import is_just_ask
 
 from services.loop.constants import _MC_REASON
 from services.loop.state import _step_state, _steps
@@ -47,7 +48,13 @@ def _count_feedback_and_move(state: dict, entry: dict) -> None:
     cap — unless the band controller's verdict on this grade (spec §13 A122)
     already moved it: stop practice, wheel-spin, prerequisite repair. The
     feedback turn's own compare-and-set mutate (and, read-only on a copy,
-    spec §13 A138's prequestion trial) runs it."""
+    spec §13 A138's prequestion trial) runs it. A just-ask chat's quick check
+    (services/loop/chat_check.py) moves and counts nothing of a plan — the chat
+    has none: only band control's per-concept difficulty and ceiling are kept
+    (its cursor part never runs there: the chat has no current concept)."""
+    if is_just_ask(state):
+        _apply_band_control(state, entry)
+        return
     state["concept_checks"] = int(state.get("concept_checks") or 0) + 1
     state["teach_turns"] = 0
     moved = _apply_band_control(state, entry)

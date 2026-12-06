@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import { describe, expect, it, afterEach } from "vitest";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
-import { DiagramView, cheapest, tableOf } from "./DiagramView";
+import { DiagramView, cellsChanged, cheapest, numberedFromRight, tableOf } from "./DiagramView";
+import { LESSON_COPY } from "./lessonCopy";
 import type { Artifact } from "./model";
 
 type Diagram = Extract<Artifact, { kind: "diagram" }>;
@@ -72,12 +73,64 @@ describe("DiagramView", () => {
     expect(list.textContent).toContain("Linked list: 2 (changed), 4, 7.");
   });
 
-  it("counts the cells each track has changed so far", () => {
+  it("counts the cells each track has changed so far, by the track's own name, and crowns none", () => {
     render(<DiagramView a={seeded} />);
-    fireEvent.click(screen.getByTestId("artifact-diagram-goto-3"));
     const root = screen.getByTestId("artifact-diagram");
-    expect(root.textContent).toContain("4cells changed in the array");
-    expect(root.textContent).toContain("2cells changed in the linked list");
+    expect(root.textContent).toContain("0cells changed in Array");
+    fireEvent.click(screen.getByTestId("artifact-diagram-goto-3"));
+    expect(root.textContent).toContain("4cells changed in Array");
+    expect(root.textContent).toContain("2cells changed in Linked list");
+    expect(root.querySelector(".bg-sap-50")).toBeNull(); // no "win" readout
+    cleanup();
+    render(<DiagramView a={{ ...seeded, tracks: [seeded.tracks[0], { label: "AND", steps: [{ cells: [{ label: "1", on: true }], caption: "c" }] }] }} />);
+    expect(screen.getByTestId("artifact-diagram").textContent).toContain("1cell changed in AND");
+    expect(cellsChanged(1)).toBe("1 cell changed");
+    expect(cellsChanged(3)).toBe("3 cells changed");
+  });
+
+  it("numbers a track of bits from the right, so bit 3 is the box labelled 3", () => {
+    const bits = (lit: number) => Array.from({ length: 8 }, (_, i) => ({ label: i === 0 ? "1" : "0", on: i === lit }));
+    render(<DiagramView a={{ ...seeded, rows: [], columns: [], tracks: [{ label: "Sum bits b7..b0", steps: [{ cells: bits(4), caption: "Bit 3: 1 + carry 1 = 10." }] }] }} />);
+    const indexes = screen.getAllByTestId("artifact-diagram-index").map((i) => i.textContent);
+    expect(indexes).toEqual(["7", "6", "5", "4", "3", "2", "1", "0"]);
+    // the lit box (the fifth from the left) is labelled 3
+    expect(indexes[4]).toBe("3");
+  });
+
+  it("tells a track of bits by its name and its cells, or by what the writer says", () => {
+    const cells = [{ label: "1", on: false }, { label: "0", on: false }];
+    expect(numberedFromRight({ label: "Two's complement", steps: [] }, cells)).toBe(true);
+    expect(numberedFromRight({ label: "8-bit binary", steps: [] }, cells)).toBe(true);
+    expect(numberedFromRight({ label: "Array", steps: [] }, cells)).toBe(false);
+    // a binary search over an array of numbers is not a track of bits
+    expect(numberedFromRight({ label: "Binary search", steps: [] }, [{ label: "12", on: false }])).toBe(false);
+    expect(numberedFromRight({ label: "Array", steps: [], indexFrom: "right" }, cells)).toBe(true);
+    // "left" is the backend's default when the writer says nothing: it does not overrule bits
+    expect(numberedFromRight({ label: "Bits", steps: [], indexFrom: "left" }, cells)).toBe(true);
+    expect(numberedFromRight({ label: "Array", steps: [], indexFrom: "left" }, cells)).toBe(false);
+  });
+
+  it("names each place as the writer does when a cell carries its own index", () => {
+    const cells = ["1", "0", "1"].map((label, i) => ({ label, on: false, index: `2^${2 - i}` }));
+    render(<DiagramView a={{ ...seeded, rows: [], columns: [], tracks: [{ label: "Place values", steps: [{ cells, caption: "5" }] }] }} />);
+    expect(screen.getAllByTestId("artifact-diagram-index").map((i) => i.textContent)).toEqual(["2^2", "2^1", "2^0"]);
+  });
+
+  it("titles the table with the diagram's own title, else a neutral one", () => {
+    render(<DiagramView a={seeded} />);
+    expect(screen.getByRole("region", { name: LESSON_COPY.compare })).toBeTruthy();
+    expect(screen.getByTestId("artifact-diagram").textContent).not.toContain("What each one costs");
+    cleanup();
+    render(<DiagramView a={{ ...seeded, tableTitle: "Three ways to store -5" }} />);
+    expect(screen.getByRole("region", { name: "Three ways to store -5" })).toBeTruthy();
+  });
+
+  it("heads the diagram with its kind and the concept, not the student's words as a title", () => {
+    render(<DiagramView a={{ ...seeded, topic: "how do linked lists insert at the front, step by step" }} />);
+    const group = screen.getByRole("group", { name: `Diagram: ${seeded.title}` });
+    const tag = within(group).getByTestId("artifact-concept");
+    expect(tag.getAttribute("title")).toBe("how do linked lists insert at the front, step by step");
+    expect(tag.className).toContain("text-text-muted");
   });
 
   it("draws the costs once per row, the emphasised row marked and the cheaper cost ticked", () => {

@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 /**
- * W7.2: core question types (MC / short / numeric / algebra) under the focus
- * SessionTop shell, plus Sort (7.1) / Label (7.4) kit stubs on short_answer+interaction.
- * Later interactive types (label / dialogue…) stay phased.
+ * W7.2: core question types (MC / short / numeric / algebra) on the /quiz
+ * screen (the header row and the Leave | pager | Submit footer), plus the kits
+ * on short_answer+interaction.
  */
 
 import React from "react";
@@ -143,18 +143,15 @@ function renderScreen(session: QuizSession, actions = makeActions()) {
   };
 }
 
-/** SessionTop + format tag + action bar — the focus-shell chrome every type shares. */
+/** The header's format tag and the footer every type shares. */
 function expectFocusChrome(format: QuestionType) {
-  expect(screen.getByTestId("quiz-session-top")).toBeInTheDocument();
-  expect(screen.getByTestId("quiz-session-progress")).toHaveTextContent("Question 1 of 3");
-  expect(screen.getByRole("progressbar", { name: "Question 1 of 3" })).toBeInTheDocument();
+  expect(screen.queryByTestId("quiz-session-top")).toBeNull();
+  expect(screen.getByTestId("quiz-progress")).toHaveAttribute("aria-label", "Question 1 of 3");
   expect(screen.getByTestId("quiz-leave")).toBeInTheDocument();
-  expect(screen.getByTestId("quiz-action-bar")).toBeInTheDocument();
+  expect(screen.getByTestId("quiz-submit-answer")).toHaveTextContent("Submit");
   const tag = screen.getByTestId("quiz-format-tag");
   expect(tag).toHaveAttribute("data-format", format);
   expect(tag).toHaveTextContent(FORMAT_LABEL[format]);
-  // W7.D1: XP stays off SessionTop for every type.
-  expect(screen.getByTestId("quiz-session-top").textContent ?? "").not.toMatch(/XP|streak/i);
 }
 
 beforeEach(() => {
@@ -162,8 +159,8 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-describe("W7.2 core types under SessionTop", () => {
-  it("multiple choice: radiogroup, keyboard hint, and options under SessionTop", () => {
+describe("W7.2 core types on the question screen", () => {
+  it("multiple choice: radiogroup, keyboard hint, and options on the question screen", () => {
     const { actions } = renderScreen(makeSession());
     expectFocusChrome("multiple_choice");
 
@@ -188,7 +185,7 @@ describe("W7.2 core types under SessionTop", () => {
     ["numeric", "What is 3/4 as a decimal?", "Enter only the number, without units", ["minus", "fraction", "percent", "exponent", "space"]],
     ["symbolic", "Expand (x + 1)^2.", "single-letter variables", ["squared", "power", "brackets", "plus", "minus", "times", "divide"]],
   ] as const)(
-    "%s: written field, format hint, and keys under SessionTop",
+    "%s: written field, format hint, and keys on the question screen",
     (type, stem, hint, keyIds) => {
       const { actions } = renderScreen(
         makeSession({
@@ -222,7 +219,7 @@ describe("W7.2 core types under SessionTop", () => {
       }
       if (type === "symbolic") {
         expect(screen.getByTestId("quiz-key-more")).toBeInTheDocument();
-        // Algebra stem raises exponents under SessionTop.
+        // Algebra stem raises exponents.
         expect(document.getElementById("quiz-question-stem")!.querySelector("sup")).toHaveTextContent("2");
       }
 
@@ -231,7 +228,7 @@ describe("W7.2 core types under SessionTop", () => {
     },
   );
 
-  it("numeric: live read-back stays on the field under SessionTop", () => {
+  it("numeric: live read-back stays on the field on the question screen", () => {
     renderScreen(
       makeSession({
         items: [
@@ -271,7 +268,7 @@ describe("W7.2 core types under SessionTop", () => {
     expect(screen.getByTestId("quiz-written-answer")).toHaveAttribute("aria-invalid", "true");
   });
 
-  it("CSS keeps answer surfaces from collapsing under SessionTop + footer pin", () => {
+  it("CSS keeps answer surfaces from collapsing under the pinned footer", () => {
     const css = fs.readFileSync(path.resolve(__dirname, "question.css"), "utf8");
     for (const sel of [".quiz-question__options", ".quiz-question__written"]) {
       const rule = css.match(new RegExp(`${sel.replace(".", "\\.")}\\s*\\{([^}]*)\\}`));
@@ -280,7 +277,7 @@ describe("W7.2 core types under SessionTop", () => {
     }
   });
 
-  it("Sort (7.1): tray/buckets under SessionTop; Check waits for a full placement", () => {
+  it("Sort (7.1): tray/buckets on the question screen; Submit waits for a full placement", () => {
     const interaction = {
       kind: "sort" as const,
       buckets: ["Prokaryote", "Eukaryote"],
@@ -308,7 +305,7 @@ describe("W7.2 core types under SessionTop", () => {
       }),
     );
 
-    expect(screen.getByTestId("quiz-session-top")).toBeInTheDocument();
+    expect(screen.getByTestId("quiz-question-meta")).toBeInTheDocument();
     const tag = screen.getByTestId("quiz-format-tag");
     expect(tag).toHaveAttribute("data-format", "sort");
     expect(tag).toHaveTextContent("Sort");
@@ -321,7 +318,7 @@ describe("W7.2 core types under SessionTop", () => {
     expect(actions.write).toHaveBeenCalledWith("Prokaryote=e-coli;Eukaryote=");
   });
 
-  it("Sequence (7.2): slots/tray under SessionTop; Check waits for a full order", () => {
+  it("Sequence (7.2): slots/tray on the question screen; Submit waits for a full order", () => {
     const interaction = {
       kind: "sequence" as const,
       steps: [
@@ -348,7 +345,7 @@ describe("W7.2 core types under SessionTop", () => {
       }),
     );
 
-    expect(screen.getByTestId("quiz-session-top")).toBeInTheDocument();
+    expect(screen.getByTestId("quiz-question-meta")).toBeInTheDocument();
     const tag = screen.getByTestId("quiz-format-tag");
     expect(tag).toHaveAttribute("data-format", "sequence");
     expect(tag).toHaveTextContent("Sequence");
@@ -361,7 +358,7 @@ describe("W7.2 core types under SessionTop", () => {
     expect(actions.write).toHaveBeenCalledWith("prophase;");
   });
 
-  it("Label (7.4): spots/tray under SessionTop; Check waits for a full placement", () => {
+  it("Label (7.4): spots/tray on the question screen; Submit waits for a full placement", () => {
     const interaction = {
       kind: "label" as const,
       spots: [
@@ -392,7 +389,7 @@ describe("W7.2 core types under SessionTop", () => {
       }),
     );
 
-    expect(screen.getByTestId("quiz-session-top")).toBeInTheDocument();
+    expect(screen.getByTestId("quiz-question-meta")).toBeInTheDocument();
     const tag = screen.getByTestId("quiz-format-tag");
     expect(tag).toHaveAttribute("data-format", "label");
     expect(tag).toHaveTextContent("Label");
@@ -405,7 +402,7 @@ describe("W7.2 core types under SessionTop", () => {
     expect(actions.write).toHaveBeenCalledWith("1=aorta;2=");
   });
 
-  it("Build (W7.2d): slots/tray under SessionTop; Check waits for full slots", () => {
+  it("Build (W7.2d): slots/tray on the question screen; Submit waits for full slots", () => {
     const interaction = {
       kind: "build" as const,
       slots: [
@@ -437,7 +434,7 @@ describe("W7.2 core types under SessionTop", () => {
       }),
     );
 
-    expect(screen.getByTestId("quiz-session-top")).toBeInTheDocument();
+    expect(screen.getByTestId("quiz-question-meta")).toBeInTheDocument();
     const tag = screen.getByTestId("quiz-format-tag");
     expect(tag).toHaveAttribute("data-format", "build");
     expect(tag).toHaveTextContent("Build");
@@ -450,7 +447,7 @@ describe("W7.2 core types under SessionTop", () => {
     expect(actions.write).toHaveBeenCalledWith("head=phosphate;base=");
   });
 
-  it("Compare (W7.2): two sides + relation chips; Check waits for a choice", () => {
+  it("Compare (W7.2): two sides + relation chips; Submit waits for a choice", () => {
     const interaction = {
       kind: "compare" as const,
       left: { id: "mitosis", label: "Mitosis" },
@@ -479,7 +476,7 @@ describe("W7.2 core types under SessionTop", () => {
       }),
     );
 
-    expect(screen.getByTestId("quiz-session-top")).toBeInTheDocument();
+    expect(screen.getByTestId("quiz-question-meta")).toBeInTheDocument();
     const tag = screen.getByTestId("quiz-format-tag");
     expect(tag).toHaveAttribute("data-format", "compare");
     expect(tag).toHaveTextContent("Compare");
@@ -491,7 +488,7 @@ describe("W7.2 core types under SessionTop", () => {
     expect(actions.write).toHaveBeenCalledWith("both");
   });
 
-  it("Dialogue (W7.2 / 7.17): partner thread; Check waits for minReplies", () => {
+  it("Dialogue (W7.2 / 7.17): partner thread; Submit waits for minReplies", () => {
     const interaction = {
       kind: "dialogue" as const,
       role: "Confused Classmate",
@@ -519,7 +516,7 @@ describe("W7.2 core types under SessionTop", () => {
       }),
     );
 
-    expect(screen.getByTestId("quiz-session-top")).toBeInTheDocument();
+    expect(screen.getByTestId("quiz-question-meta")).toBeInTheDocument();
     const tag = screen.getByTestId("quiz-format-tag");
     expect(tag).toHaveAttribute("data-format", "dialogue");
     expect(tag).toHaveTextContent("Dialogue");
@@ -534,7 +531,7 @@ describe("W7.2 core types under SessionTop", () => {
     expect(actions.write).toHaveBeenCalledWith("Same acceleration without air resistance.");
   });
 
-  it("Explain (W7.2 / 7.16): tall prose; Check waits for non-empty text", () => {
+  it("Explain (W7.2 / 7.16): tall prose; Submit waits for non-empty text", () => {
     const interaction = {
       kind: "explain" as const,
       placeholder: "Type your explanation",
@@ -559,7 +556,7 @@ describe("W7.2 core types under SessionTop", () => {
       }),
     );
 
-    expect(screen.getByTestId("quiz-session-top")).toBeInTheDocument();
+    expect(screen.getByTestId("quiz-question-meta")).toBeInTheDocument();
     const tag = screen.getByTestId("quiz-format-tag");
     expect(tag).toHaveAttribute("data-format", "explain");
     expect(tag).toHaveTextContent("Explain");
@@ -573,7 +570,7 @@ describe("W7.2 core types under SessionTop", () => {
     expect(actions.write).toHaveBeenCalledWith("They fall together around Earth.");
   });
 
-  it("Highlight (W7.2 / 7.10): toggle passages; Check waits for a selection", () => {
+  it("Highlight (W7.2 / 7.10): toggle passages; Submit waits for a selection", () => {
     const interaction = {
       kind: "highlight" as const,
       passages: [
@@ -607,7 +604,7 @@ describe("W7.2 core types under SessionTop", () => {
     expect(actions.write).toHaveBeenCalledWith("l5");
   });
 
-  it("Calculate (W7.2 / 7.13): value + unit; Check waits for both", () => {
+  it("Calculate (W7.2 / 7.13): value + unit; Submit waits for both", () => {
     const interaction = { kind: "calculate" as const, unitLabel: "Units" };
     const { actions } = renderScreen(
       makeSession({
@@ -635,7 +632,7 @@ describe("W7.2 core types under SessionTop", () => {
     expect(actions.write).toHaveBeenCalledWith("12|");
   });
 
-  it("Position (W7.2 / 7.12): place markers; Check waits for all", () => {
+  it("Position (W7.2 / 7.12): place markers; Submit waits for all", () => {
     const interaction = {
       kind: "position" as const,
       markers: [
@@ -673,7 +670,7 @@ describe("W7.2 core types under SessionTop", () => {
     expect(actions.write).toHaveBeenCalledWith("lemon=2;water=");
   });
 
-  it("Rank (W7.2 / 7.15): order + why; Check waits for both", () => {
+  it("Rank (W7.2 / 7.15): order + why; Submit waits for both", () => {
     const interaction = {
       kind: "rank" as const,
       items: [
@@ -707,7 +704,7 @@ describe("W7.2 core types under SessionTop", () => {
     expect(actions.write).toHaveBeenCalledWith("mi;");
   });
 
-  it("Connect (W7.2 / 7.3): pair left to right; Check waits for all pairs", () => {
+  it("Connect (W7.2 / 7.3): pair left to right; Submit waits for all pairs", () => {
     const interaction = {
       kind: "connect" as const,
       left: [

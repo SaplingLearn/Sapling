@@ -9,16 +9,25 @@ import { meterTier } from "../../tutor/TutorPages";
 import { TIER_TONE } from "../ConceptTile";
 import { tierFill } from "@/components/studyGuide/shared/tiers";
 import { Icon } from "@/components/Icon";
-import { KIND, type Artifact, type ArtifactKind } from "./model";
+import { KIND, isListTrack, type Artifact, type ArtifactKind } from "./model";
+import { isTex, texToText } from "./tex";
 
 type Of<K extends Artifact["kind"]> = Extract<Artifact, { kind: K }>;
 
 const ROW = "flex items-center gap-1.5 [&>b]:flex-1 [&>b]:truncate";
-const HEAD = "font-serif text-md leading-[1.15] text-text";
+const HEAD = "line-clamp-2 pr-4 font-serif text-xs leading-[1.2] text-text @[9rem]:text-md @[9rem]:leading-[1.15]";
 /** A miniature's tinted callout, in its kind's colour (`--th`, set on Thumb). */
-const KEY = "rounded-xs border border-[color-mix(in_srgb,var(--th)_35%,var(--border))] bg-[color-mix(in_srgb,var(--th)_12%,var(--bg-panel))] px-1.5 py-1 line-clamp-2 text-text";
-const CODE = "overflow-hidden rounded-xs border border-border bg-bg-panel px-1.5 py-1 font-code text-[8px] leading-[1.4] whitespace-pre text-text";
-const BOX = "grid size-4 place-items-center border border-border-strong bg-bg-panel font-code text-[8px] font-semibold text-text";
+const KEY = "rounded-xs border border-[color-mix(in_srgb,var(--th)_35%,var(--border))] bg-[color-mix(in_srgb,var(--th)_12%,var(--bg-panel))] px-1.5 py-1 text-text";
+
+/** The tinted callout: its two lines clamped inside the padding, so no third peeks under them. */
+function Key({ children }: { children: React.ReactNode }) {
+  return <span className={KEY}><span className="line-clamp-2">{children}</span></span>;
+}
+/** One line of a worked example's working: a mono strip, cut at its end. */
+const CODE = "truncate rounded-xs border border-border bg-bg-panel px-1.5 py-px font-code text-(length:--thumb-fs-sm) leading-[1.4] whitespace-pre text-text";
+
+/** The miniature's body: a column of whole items, as many as fit. */
+const FIT = "flex min-h-0 flex-1 flex-col flex-wrap content-start gap-x-6 gap-y-1.25 overflow-hidden [&>*]:w-full [&>*]:flex-none";
 
 function Dot({ state }: { state: "done" | "current" | "todo" }) {
   return <i className={`progress-dots__dot progress-dots__dot--${state}`} />;
@@ -29,7 +38,7 @@ function Meter({ score, ladder }: { score: number | null; ladder: boolean }) {
   const pct = Math.round(Math.max(0, Math.min(1, score ?? 0)) * 100);
   const tone = TIER_TONE[meterTier(score, ladder)] ?? "var(--state-neutral)";
   return (
-    <u className="h-1 w-11 flex-none rounded-[2px] no-underline"
+    <u className="h-1 w-11 flex-none rounded-[--spacing(0.5)] no-underline"
       style={{ background: `linear-gradient(90deg, ${tone} ${pct}%, var(--bg-soft) ${pct}%)` }} />
   );
 }
@@ -37,27 +46,45 @@ function Meter({ score, ladder }: { score: number | null; ladder: boolean }) {
 /** An option row: a lettered (or ✓/✕) box, then the text. */
 function Opt({ mark, on, children }: { mark: string; on?: "yes" | "no"; children: React.ReactNode }) {
   return (
-    <span className={cn("flex items-center gap-1.5 rounded-xs border border-border-strong bg-bg-panel px-[5px] py-0.5",
+    <span className={cn("flex items-center gap-1.5 rounded-xs border border-border-strong bg-bg-panel px-1.25 py-0.5",
       on === "yes" && "border-positive", on === "no" && "border-err")}>
-      <s className={cn("grid size-3 flex-none place-items-center rounded-[3px] border border-border-strong font-sans text-[7px] font-semibold no-underline",
+      <s className={cn("grid size-3 flex-none place-items-center rounded-[--spacing(0.75)] border border-border-strong font-sans text-(length:--thumb-fs-xs) font-semibold no-underline",
         on === "yes" && "border-positive bg-positive text-white", on === "no" && "border-err bg-err text-white")}>{mark}</s>
       <span className="truncate">{children}</span>
     </span>
   );
 }
 
+/** A cell's size and the gap a next pointer takes, in the drawing's own units. */
+const CELL = 16;
+const LINK = 10;
+
+/** A track's cells as the viewer draws them (an array's shared walls, a list's
+ *  nodes and arrows), at their own size when they fit and scaled down to the
+ *  width when they don't, so eight bits stay eight. */
 function Cells({ labels, on, nodes = false }: { labels: string[]; on: number; nodes?: boolean }) {
+  const step = CELL + (nodes ? LINK : -1);
+  const w = Math.max(1, labels.length * step - (nodes ? LINK : -1));
   return (
-    <span className="flex items-center">
-      {labels.slice(0, 6).map((l, i) => (
-        <React.Fragment key={i}>
-          {nodes && i > 0 && <span className="w-2.5 text-center text-text-muted">→</span>}
-          <s className={cn(BOX, "no-underline", nodes ? "rounded-[3px]" : "-mr-px", i === on && "relative border-(--th) bg-[color-mix(in_srgb,var(--th)_16%,var(--bg-panel))]")}>{l}</s>
-        </React.Fragment>
-      ))}
-    </span>
+    <svg viewBox={`0 0 ${w} ${CELL}`} width="100%" height={CELL} preserveAspectRatio="xMinYMid meet" className="block flex-none overflow-visible" data-cells={labels.length}>
+      {labels.map((l, i) => {
+        const x = i * step;
+        const lit = i === on;
+        return (
+          <g key={i}>
+            {nodes && i > 0 && <path d={`M${x - LINK + 2} ${CELL / 2}h${LINK - 4}`} stroke="var(--text-muted)" strokeWidth="1" />}
+            <rect x={x + 0.5} y={0.5} width={CELL - 1} height={CELL - 1} rx={nodes ? 3 : 0}
+              fill={lit ? "color-mix(in srgb, var(--th) 16%, var(--bg-panel))" : "var(--bg-panel)"} stroke={lit ? "var(--th)" : "var(--border-strong)"} />
+            <text x={x + CELL / 2} y={CELL / 2 + 3} textAnchor="middle" fontSize={l.length > 2 ? 5.5 : 8} fontWeight="600" fontFamily="var(--font-code)" fill="var(--text)">{l.slice(0, 4)}</text>
+          </g>
+        );
+      })}
+    </svg>
   );
 }
+
+/** A line of a worked example's math, plain: LaTeX as its symbols. */
+const plainMath = (math: string) => (isTex(math) ? texToText(math) : math);
 
 function PlanThumb({ a }: { a: Of<"plan"> | Of<"summary"> }) {
   return (
@@ -78,22 +105,22 @@ function body(a: Artifact): React.ReactNode {
   switch (a.kind) {
     case "plan":
     case "summary": return <PlanThumb a={a} />;
-    case "notes": return <><span className={HEAD}>{a.title}</span><span className={KEY}>{a.summary || a.body}</span></>;
+    case "notes": return <><span className={HEAD}>{a.title}</span><Key>{a.summary || a.body}</Key></>;
     case "example": return (
       <>
         <span className="flex items-center gap-1">
           {a.steps.slice(0, 6).map((_, i) => <Dot key={i} state={i === 0 ? "current" : "todo"} />)}
           <span>{a.steps.length} steps</span>
         </span>
-        <span className={CODE}>{a.steps.slice(0, 4).map((s) => s.math).join("\n")}</span>
+        {a.steps.slice(0, 4).filter((s) => s.math).map((s, i) => <span key={i} className={CODE}>{plainMath(s.math)}</span>)}
       </>
     );
     case "trace": {
       const deepest = a.steps.reduce<Of<"trace">["steps"][number] | null>((d, s) => (!d || s.frames.length > d.frames.length ? s : d), null);
       return (deepest?.frames ?? []).slice(-3).reverse().map((f, i) => (
-        <span key={i} className={cn("flex items-center justify-between rounded-xs border border-border-strong bg-bg-panel px-1.5 py-[3px]", f.state === "running" && "border-(--th)")}>
-          <code className="font-code text-[8px] text-text">{f.call}</code>
-          <em className="text-text-muted not-italic">{f.state === "returned" ? `returns ${f.value ?? ""}`.trim() : f.state}</em>
+        <span key={i} className={cn("flex items-center justify-between rounded-xs border border-border-strong bg-bg-panel px-1.5 py-0.75", f.state === "running" && "border-(--th)")}>
+          <code className="min-w-0 truncate font-code text-(length:--thumb-fs-sm) text-text">{f.call}</code>
+          <em className="flex-none pl-1 text-text-muted not-italic">{f.state === "returned" ? `returns ${f.value ?? ""}`.trim() : f.state}</em>
         </span>
       ));
     }
@@ -101,15 +128,17 @@ function body(a: Artifact): React.ReactNode {
       <>
         {a.tracks.slice(0, 2).map((t, k) => {
           const s = t.steps[t.steps.length - 1];
-          return <Cells key={t.label} labels={(s?.cells ?? []).map((c) => c.label)} on={(s?.cells ?? []).findIndex((c) => c.on)} nodes={k > 0} />;
+          return <Cells key={`${k}:${t.label}`} labels={(s?.cells ?? []).map((c) => c.label)} on={(s?.cells ?? []).findIndex((c) => c.on)} nodes={isListTrack(t.label)} />;
         })}
-        <span>{a.tracks.map((t) => t.label).join(" vs. ")}</span>
+        <span className="line-clamp-2">{a.tracks.map((t) => t.label).join(" vs. ")}</span>
       </>
     );
     case "flashcards": return (
-      <span className="flex w-[74%] flex-col items-center gap-1.5 self-center rounded-sm border border-(--th) border-t-[3px] bg-bg-panel px-2 py-3 text-center text-2xs shadow-[5px_5px_0_-1px_var(--bg-panel),5px_5px_0_0_var(--th)]">
-        <em className="text-text-muted not-italic">Question</em>
-        <b className="line-clamp-2 font-semibold text-text">{a.cards[0]?.front}</b>
+      <span className="flex justify-center">
+        <span className="flex w-[74%] flex-col items-center gap-1 rounded-sm border border-(--th) border-t-[length:--spacing(0.75)] bg-bg-panel px-2 py-1.5 text-center text-2xs shadow-[--spacing(1.25)_--spacing(1.25)_0_--spacing(-0.25)_var(--bg-panel),--spacing(1.25)_--spacing(1.25)_0_0_var(--th)]">
+          <em className="text-text-muted not-italic">Question</em>
+          <b className="line-clamp-2 font-semibold text-text">{a.cards[0]?.front}</b>
+        </span>
       </span>
     );
     case "practice": return a.attempts.length === 0 ? (
@@ -121,10 +150,10 @@ function body(a: Artifact): React.ReactNode {
     ) : (
       <>
         <b className="truncate font-semibold text-text">{a.attempts[0]?.concept_name}</b>
-        {a.attempts.slice(0, 3).map((t, i) => {
-          const ok = t.score != null && !!t.total && t.score / t.total >= 0.7;
-          return <Opt key={t.quiz_id} mark={t.score == null ? "ABC"[i] : ok ? "✓" : "✕"} on={t.score == null ? undefined : ok ? "yes" : "no"}>{t.score != null && t.total ? `${t.score} of ${t.total} right` : t.concept_name}</Opt>;
-        })}
+        {/* each try's score as itself: the quiz has no pass mark to tick or cross it by */}
+        {a.attempts.slice(0, 3).map((t, i) => (
+          <Opt key={t.quiz_id} mark={"ABC"[i]}>{t.score != null && t.total ? `${t.score} of ${t.total} right` : t.concept_name}</Opt>
+        ))}
       </>
     );
     case "mistakes": {
@@ -134,7 +163,7 @@ function body(a: Artifact): React.ReactNode {
     case "sheet": return (
       <>
         <span className={HEAD}>{a.title}</span>
-        {a.takeaways[0] && <span className={KEY}>{a.takeaways[0]}</span>}
+        {a.takeaways[0] && <Key>{a.takeaways[0]}</Key>}
         {a.rows.slice(0, 2).map((r) => <span key={r.label} className={ROW}><b className="font-semibold text-text">{r.label}</b><em className="text-text-muted not-italic">{r.cells.join(" · ")}</em></span>)}
       </>
     );
@@ -142,17 +171,21 @@ function body(a: Artifact): React.ReactNode {
       <>
         <span className={HEAD}>{a.title}</span>
         <span className="flex gap-0.5">
-          {a.card.bars.map((b, i) => <i key={i} className="h-[5px] rounded-[2px]" style={{ flex: Math.max(b.weight, 1), background: tierFill(b.tier) }} />)}
+          {a.card.bars.map((b, i) => <i key={i} className="h-1.25 rounded-[--spacing(0.5)]" style={{ flex: Math.max(b.weight, 1), background: tierFill(b.tier) }} />)}
         </span>
         {a.card.bars.slice(0, 3).map((b, i) => <span key={i} className={ROW}><b className="font-semibold text-text">{String(i + 1).padStart(2, "0")}</b><em className="truncate text-text-muted not-italic">{b.title}</em></span>)}
       </>
     );
+    // A map's mark, not its data: the artifact carries no nodes, so the
+    // miniature draws a graph in the kind's colour, never in mastery colours
+    // (which would read as the student's levels).
     case "map": return (
-      <svg viewBox="0 0 160 80" width="100%" height="100%" fill="none">
+      <svg viewBox="0 0 160 80" width="100%" height="100%" fill="none" data-thumb-map="">
         <path d="M24 22 60 52 104 50 138 22M60 52 52 74M92 22 60 52" stroke="var(--border-strong)" strokeWidth="1.5" />
-        <circle cx="24" cy="22" r="7" fill="var(--state-mastery)" /><circle cx="60" cy="52" r="7" fill="var(--state-struggle)" />
-        <circle cx="104" cy="50" r="5" fill="var(--state-struggle)" /><circle cx="138" cy="22" r="7" fill="var(--state-mastery)" />
-        <circle cx="92" cy="22" r="6" fill="var(--state-progress)" /><circle cx="52" cy="74" r="4" fill="var(--state-struggle)" />
+        <g fill="var(--th)">
+          <circle cx="24" cy="22" r="7" /><circle cx="60" cy="52" r="7" /><circle cx="104" cy="50" r="5" />
+          <circle cx="138" cy="22" r="7" /><circle cx="92" cy="22" r="6" /><circle cx="52" cy="74" r="4" />
+        </g>
       </svg>
     );
     case "material": return <><span className={HEAD}>{a.category ?? "Course file"}</span><span className="line-clamp-3">{a.title}</span></>;
@@ -183,14 +216,16 @@ export function Thumb({ a, className }: { a: Artifact; className?: string }) {
   return (
     <span aria-hidden="true" data-kind={a.kind} style={{ "--th": HUE[a.kind] } as React.CSSProperties}
       className={cn(
-        "relative flex h-28 flex-col justify-center gap-[5px] overflow-hidden rounded-md border px-3 py-2.5 text-left font-sans text-[9px] leading-[1.35] text-text-dim",
+        "@container relative flex h-28 min-w-0 flex-col overflow-hidden rounded-md border px-3 py-2.5 text-left font-sans text-(length:--thumb-fs) leading-[1.35] text-text-dim",
         "border-[color-mix(in_srgb,var(--th)_30%,var(--border))] bg-[color-mix(in_srgb,var(--th)_8%,var(--bg-subtle))]",
-        "before:absolute before:inset-x-0 before:top-0 before:h-[3px] before:bg-(--th) before:content-['']",
-        "[--progress-dot-todo:5px] [--progress-dot:6px] [&_b]:font-semibold [&_b]:text-text",
+        "before:absolute before:inset-x-0 before:top-0 before:h-0.75 before:bg-(--th) before:content-['']",
+        "[--progress-dot-todo:5px] [--progress-dot:6px] [--thumb-fs:9px] [--thumb-fs-sm:8px] [--thumb-fs-xs:7px] [&_b]:font-semibold [&_b]:text-text",
         className,
       )}>
       <span className="absolute top-2 right-2 text-(--th) opacity-80"><Icon name={KIND[a.kind].icon} size={12} /></span>
-      {body(a)}
+      {/* Top-aligned. The miniature shows whole lines only: an item that does
+          not fit below the last wraps to a second column, out of sight. */}
+      <span data-thumb-body="" className={FIT}>{body(a)}</span>
     </span>
   );
 }

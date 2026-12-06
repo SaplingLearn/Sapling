@@ -5,18 +5,16 @@
 // hub's exam tabs (components/study/hubModel.ts, studyModel.ts):
 //   - the dates are the calendar's assignments (getAllAssignments), typed by
 //     `classifyAssessment`; undated ones have nowhere to go;
-//   - an exam's concepts are the course's topic checklist's links (a topic
-//     lists the exams it is on and the graph node it describes:
-//     `conceptIdsForExam`);
+//   - an exam's concepts are the course's topic checklist's links
+//     (`assessment_concepts`, read through `conceptIdsForExam`);
 //   - ready means Proficient on the skill ladder (or the map's mastered tier
 //     where the graph carries no skill), each concept's level as the rest of
 //     the Tutor reads it.
 import { useEffect, useState } from "react";
-import { getAllAssignments, type Assignment, type LoopGoal } from "@/lib/api";
+import { getAllAssignments, type Assignment } from "@/lib/api";
 import type { GraphNode } from "@/lib/data";
-import { LOOP_GOAL_MAX_TARGETS } from "@/lib/inputLimits";
 import { carriesSkill, LEVEL_TIER, type SkillLevel } from "@/lib/levels";
-import { getTopicChecklist } from "@/lib/topicChecklistApi";
+import { getTopicChecklist, type AssessmentConcepts } from "@/lib/topicChecklistApi";
 import { useUser } from "@/context/UserContext";
 import { assessmentsForCourse } from "../../study/hubModel";
 import { conceptIdsForExam } from "../../study/studyModel";
@@ -81,17 +79,17 @@ export function useMilestones(enabled: boolean) {
  *  has no outline. */
 export function useMilestoneConcepts(courseId: string | null, milestones: readonly Milestone[] | null, enabled: boolean) {
   const { userId } = useUser();
-  const [outline, setOutline] = useState<{ courseId: string; topics: Parameters<typeof conceptIdsForExam>[0] } | null>(null);
+  const [outline, setOutline] = useState<{ courseId: string; links: AssessmentConcepts } | null>(null);
   useEffect(() => {
     if (!enabled || !userId || !courseId) return;
     let live = true;
     getTopicChecklist(userId, courseId)
-      .then((r) => { if (live) setOutline({ courseId, topics: r.topics ?? [] }); })
-      .catch(() => { if (live) setOutline({ courseId, topics: [] }); });
+      .then((r) => { if (live) setOutline({ courseId, links: r.assessment_concepts ?? {} }); })
+      .catch(() => { if (live) setOutline({ courseId, links: {} }); });
     return () => { live = false; };
   }, [enabled, userId, courseId]);
   if (!outline || outline.courseId !== courseId || !milestones) return null;
-  return new Map(milestones.filter((m) => m.courseId === courseId).map((m) => [m.id, [...conceptIdsForExam(outline.topics, m.id)]]));
+  return new Map(milestones.filter((m) => m.courseId === courseId).map((m) => [m.id, [...conceptIdsForExam(outline.links, m.id)]]));
 }
 
 export type ConceptState = { id: string; name: string; score: number | null; level: SkillLevel; ready: boolean };
@@ -117,13 +115,4 @@ export function readinessOf(concepts: readonly ConceptState[]) {
   const counts: Record<SkillLevel, number> = { not_started: 0, novice: 0, develop: 0, profic: 0 };
   for (const c of concepts) counts[c.level] += 1;
   return { ready: counts.profic, total: concepts.length, counts };
-}
-
-/** The session a milestone's "Prepare" starts: a goal on its concepts that are
- *  not ready yet, weakest first, within the goal's cap. Null when none is. */
-export function prepareGoal(m: Pick<Milestone, "title">, concepts: readonly ConceptState[]): { topic: string; goal: LoopGoal } | null {
-  const open = concepts.filter((c) => !c.ready).sort((a, b) => (a.score ?? -1) - (b.score ?? -1));
-  if (open.length === 0) return null;
-  const topic = `Prepare for ${m.title}`;
-  return { topic, goal: { text: topic, target_node_ids: open.slice(0, LOOP_GOAL_MAX_TARGETS).map((c) => c.id) } };
 }

@@ -67,6 +67,9 @@ export const generateQuiz = (p: {
   sourceAttemptId?: string | null;
   /** #760: lets the session cancel or time out a generation it gave up on. */
   signal?: AbortSignal;
+  /** A set the student asked for by name: quiz that concept as asked, with
+   *  no weak-prerequisite redirect. Sent only when true. */
+  explicitConcept?: boolean;
 }): Promise<GenerateResult> =>
   fetchJSON<GenerateResult>("/api/quiz/generate", {
     method: "POST",
@@ -85,6 +88,7 @@ export const generateQuiz = (p: {
       ...(p.sessionMode && p.sessionMode !== "practice"
         ? { session_mode: p.sessionMode }
         : {}),
+      ...(p.explicitConcept ? { explicit_concept: true } : {}),
     }),
   });
 

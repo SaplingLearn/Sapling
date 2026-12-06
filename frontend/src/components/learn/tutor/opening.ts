@@ -1,25 +1,21 @@
 "use client";
-// Starting a session from a page (New session, a course's page; owner,
-// 2026-12-03). The page gives way to the session at once, and the session is a
-// conversation from its first frame: what the student typed is its first
-// message, and the tutor's typing row stands where its opener lands. The
-// message fades in with its page and does not also rise (`still`): the plan's
-// pills and the notices open above the conversation a moment later and ease it
-// down, and a rise first read as a hop up and back (owner, 2026-12-03). A
-// start with nothing typed (a suggestion, a concept, Just ask) shows the
-// typing row alone. Until now the screen cut to a line of text, then swapped
-// to the conversation when the session arrived.
+// Starting a chat from a page (New chat, a course's page; owner, 2026-12-03).
+// The page gives way to the chat at once, and the chat is a conversation from
+// its first frame: what the student typed is its first message, and the turn
+// that answers it streams below it from the start (lib/chatStart.ts: the
+// thinking row, then its activity and text, as any turn's). The message fades
+// in with its page and does not also rise (`still`): the notices open above
+// the conversation a moment later and ease it down, and a rise first read as a
+// hop up and back (owner, 2026-12-03).
 import { useCallback, useState } from "react";
 import type { ChatMsg } from "@/components/chat/ChatPanel";
 import type { TutorSessionRow } from "./sessions";
 
-export const OPENING_COPY = { starting: "Starting your session…", ask: "Just ask" };
-
 type Opening = {
   /** One per start: its own messages. */
   key: number;
-  /** What the student typed, as their first message; null when nothing was. */
-  said: ChatMsg | null;
+  /** What the student typed, the chat's first message. */
+  said: ChatMsg;
   /** Names the session in the header until its own row is listed. */
   row: TutorSessionRow;
   /** The session on screen when the start began: it is wrapped up first. */
@@ -32,16 +28,12 @@ type Opening = {
 
 let starts = 0;
 
-/** The typing row's message: the tutor is opening the session. */
-const typing = (key: number): ChatMsg => ({ id: `opening-${key}-tutor`, role: "assistant", content: "", loading: true, loadingLabel: OPENING_COPY.starting });
-
-/** The conversation a start shows: `pending`, only the start's own rows (the
- *  session it leaves is not shown under them); once its session is on screen,
- *  the typed line stays above that session's log. */
-export function openingLog(log: ChatMsg[], o: { key: number; said: ChatMsg | null } | null, pending: boolean): ChatMsg[] {
+/** The conversation a start shows: `pending`, only the typed line (the
+ *  session it leaves is not shown under it); once its chat is on screen, the
+ *  typed line stays above that chat's log. */
+export function openingLog(log: ChatMsg[], o: { said: ChatMsg } | null, pending: boolean): ChatMsg[] {
   if (!o) return log;
-  if (pending) return o.said ? [o.said, typing(o.key)] : [typing(o.key)];
-  return o.said ? [o.said, ...log] : log;
+  return pending ? [o.said] : [o.said, ...log];
 }
 
 export function useOpening(sessionId: string | null) {
@@ -52,15 +44,15 @@ export function useOpening(sessionId: string | null) {
   const mine = !!o && (pending || (o.sid !== null && o.sid === sessionId));
   const shown = mine ? o : null;
 
-  /** Run a start named `topic` (`typed`: the student wrote it; `ask`: Just ask). */
-  const start = <T,>(opts: { topic?: string; typed?: boolean; ask?: boolean }, run: () => Promise<T>): Promise<T> => {
+  /** Run a chat's start on `said`, what the student typed: its first message
+   *  and its name (`files`: the Library files that message carries). */
+  const start = <T,>(said: string, run: () => Promise<T>, files?: ChatMsg["attachments"]): Promise<T> => {
     if (pending) return run(); // a start is under way: `run` starts nothing
     const key = ++starts;
-    const said = opts.typed ? opts.topic?.trim() : "";
     setO({
       key, from: sessionId, sid: null, pending: true,
-      said: said ? { id: `opening-${key}-said`, role: "user", content: said, still: true } : null,
-      row: { id: "", topic: opts.ask ? OPENING_COPY.ask : opts.topic ?? "", courseId: null, startedAt: "", open: true },
+      said: { id: `opening-${key}-said`, role: "user", content: said, still: true, ...(files?.length ? { attachments: files } : {}) },
+      row: { id: "", topic: said, courseId: null, startedAt: "", open: true },
     });
     // opened, refused, failed or overtaken: the start is over either way
     return run().finally(() => setO((cur) => (cur?.key === key && cur.pending ? { ...cur, pending: false } : cur)));

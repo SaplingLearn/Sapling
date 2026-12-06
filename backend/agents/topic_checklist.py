@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import hashlib
+import logging
 from typing import Annotated, cast
 import unicodedata
 
@@ -19,6 +20,8 @@ from pydantic_ai.usage import RequestUsage, UsageLimits
 from agents._bounded import clip_prose
 from agents._providers import fallback_model_name_for, model_for, model_name_for
 from agents.topic_checklist_model import wrap_topic_checklist_model
+
+logger = logging.getLogger(__name__)
 
 # Native completion/request bounds, independent of the reported-usage
 # backstop. A concise outline may include 60 topics, but a maximal schema-sized
@@ -52,6 +55,7 @@ MAX_TOPICS = 60
 MAX_PREREQUISITES = 10
 MAX_SOURCE_IDS = 30
 MAX_ASSESSMENT_IDS = 20
+MAX_CONCEPT_IDS = 20
 
 
 def _clip(value, limit: int):
@@ -95,6 +99,11 @@ class ChecklistTopic(BaseModel):
     prerequisites: list[str] = Field(default_factory=list)
     source_ids: list[str]
     assessment_ids: list[str] = Field(default_factory=list)
+    # The student's graph concepts (node ids, from the input's `concepts`)
+    # this topic covers: the outline's link to the graph, by id, never by name
+    # (services/assessment_links.py reads it). Unknown ids are dropped by the
+    # output validator, not retried. Empty on an outline stored before it.
+    concept_ids: list[str] = Field(default_factory=list)
     importance: float = Field(ge=0, le=1)
 
     # The clips run BEFORE item validation, as decoding-time maxItems did: a
@@ -123,6 +132,11 @@ class ChecklistTopic(BaseModel):
     @classmethod
     def _clip_assessment_ids(cls, assessment_ids):
         return _clip(assessment_ids, MAX_ASSESSMENT_IDS)
+
+    @field_validator("concept_ids", mode="before")
+    @classmethod
+    def _clip_concept_ids(cls, concept_ids):
+        return _clip(concept_ids, MAX_CONCEPT_IDS)
 
 
 class TopicOutline(BaseModel):
@@ -203,7 +217,10 @@ SYSTEM_PROMPT = (
     "topics; parents form an acyclic hierarchy. Use standalone academic concept names, not dates, "
     "week numbers, administrative items or assessment titles. Reuse tracked concept names "
     "and existing_topic_names exactly when describing the same concept; those names are "
-    "identity hints, not additional evidence. Each topic must cite actual "
+    "identity hints, not additional evidence. The input's concepts are the student's tracked "
+    "concepts with their ids: set each topic's concept_ids to the ids of the concepts it "
+    "covers (a concept may sit under several topics; a unit may leave it empty, as it covers "
+    "the concepts of the topics under it). Use only ids from concepts. Each topic must cite actual "
     "source_ids supporting it. Link assessment_ids ONLY when the evidence explicitly "
     "connects that assessment to the topic; a generic 'Midterm' does not establish coverage. "
     "Include prerequisite topics only when supported by evidence. Importance is curricular "
@@ -269,13 +286,26 @@ topic_checklist_agent = Agent[dict, TopicOutline](
 )
 
 
+def drop_unknown_concepts(outline: TopicOutline, known: set[str]) -> TopicOutline:
+    """`outline` with every concept id outside `known` removed (logged). An
+    unknown id is a wrong link, not a wrong outline: dropping it costs one
+    link, where a retry would cost a whole paid generation."""
+    dropped = 0
+    for topic in outline.topics:
+        dropped += len(set(topic.concept_ids) - known)
+        topic.concept_ids = [c for c in dict.fromkeys(topic.concept_ids) if c in known]
+    if dropped:
+        logger.warning("topic_checklist: dropped %d concept id(s) not in the input's concepts", dropped)
+    return outline
+
+
 @topic_checklist_agent.output_validator
 def validate_references(ctx: RunContext[dict], outline: TopicOutline) -> TopicOutline:
     sources = {s["id"] for s in ctx.deps["sources"]}
     assessments = {a["id"] for a in ctx.deps["assessments"]}
     if any(not set(t.source_ids) <= sources or not set(t.assessment_ids) <= assessments for t in outline.topics):
         raise ModelRetry("Use only source_ids and assessment_ids supplied in the input JSON.")
-    return outline
+    return drop_unknown_concepts(outline, {c["id"] for c in ctx.deps.get("concepts", [])})
 
 
 def checklist_model_names(model: Model | None = None, *, with_fallback: bool = True) -> tuple[str, ...]:

@@ -76,6 +76,8 @@
   overflow-wrap: anywhere;
 }
 .math[data-kind="math"] { font-family: var(--font-serif); font-size: var(--fs-xl); line-height: 1.35; }
+/* LaTeX, typeset by KaTeX at its own size; a line too wide for the pane scrolls. */
+.math[data-kind="tex"] { font-size: var(--fs-lg); line-height: 1.5; overflow-x: auto; overflow-wrap: normal; }
 .math[data-kind="code"] { font-family: var(--font-code); font-size: var(--fs-base); line-height: 1.5; }
 .math i { font-style: italic; padding-right: 0.04em; }
 .math sup, .why sup, .resultText sup { font-size: 0.68em; line-height: 0; }

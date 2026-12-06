@@ -63,21 +63,23 @@ export const upcomingOf = (list: Assessment[], today: Date): Assessment[] =>
 export const dueThisWeek = (upcoming: Assessment[], today: Date): number =>
   upcoming.filter(e => daysTo(e.iso, today) <= 7).length;
 
+/** The "All concepts" tab's id: the whole course, the hub's default view. */
+export const ALL_TAB = "__all__";
+
 /**
  * The exam tabs and the one that is selected.
  *
  * Every exam and quiz configured for the course gets a tab, past or not (a
- * date in Exams and Deadlines is enough); homework stays in the bell only. The
- * default tab is the next exam ahead, else the most recent one.
+ * date in Exams and Deadlines is enough); homework stays in the bell only.
+ * Before them sits "All concepts" (`ALL_TAB`), the whole course: it is the
+ * default (owner, 2026-12-05), so `exam` is null until an exam is picked.
  */
 export function examTabs(
   list: Assessment[],
-  today: Date,
   selectedId: string | null,
 ): { exams: Assessment[]; exam: Assessment | null } {
   const exams = list.filter(e => e.type !== "Homework");
-  const next = exams.find(e => daysTo(e.iso, today) >= 0) || exams[exams.length - 1] || null;
-  return { exams, exam: exams.find(e => e.id === selectedId) || next };
+  return { exams, exam: exams.find(e => e.id === selectedId) || null };
 }
 
 // ── which concept the panels are about ───────────────────────────────────────
@@ -133,8 +135,9 @@ export const cardsFor = (counts: Map<string, number>, name: string): number =>
 /** The mastery arc's colour on the dark Up Next block. */
 export const FOCUS_ARC: Record<Status, string> = {
   mastered: "var(--sap-300)",
-  // The state colours, lifted toward the block's white so they read on the olive.
-  progress: "color-mix(in srgb, var(--state-progress) 70%, var(--sidenav-fg))",
+  // The state colours, lifted toward the block's white so they read on the
+  // olive. Progress is a deep amber, so a third of it: 3.14:1 on the block.
+  progress: "color-mix(in srgb, var(--state-progress) 35%, var(--sidenav-fg))",
   review: "color-mix(in srgb, var(--alert-err) 70%, var(--sidenav-fg))",
   new: "color-mix(in srgb, var(--sidenav-fg) 40%, transparent)",
 };

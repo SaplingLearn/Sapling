@@ -141,7 +141,7 @@ function FrostOval({ className }: { className: string }) {
  * at the top-right; the concept count and the tier key sit at the
  * bottom-left. The key is also the switch for mastery colours: one press
  * colours the nodes (and the key's dots) by tier, shared with every graph.
- * A small bar left of the shell's Report button holds concept search, the
+ * A small bar in the bottom-right corner holds concept search, the
  * show/hide button for the three cards and the graph's zoom controls.
  *
  * Every concept has a card beside its node (ConceptCard): hovering peeks
@@ -303,7 +303,7 @@ export function DashboardStage({
       </section>
 
       {/* Top-right: the actions, then the cards. The column ends above the
-          bottom bar and the Report button, and scrolls inside itself on a
+          bottom bar, and scrolls inside itself on a
           short screen. Leaving, the cards stay in the page (inert) while they
           fade and slide right; returning, they slide back in. */}
       <div className="absolute top-7.5 right-6 bottom-16 w-90 flex flex-col gap-4">
@@ -326,13 +326,12 @@ export function DashboardStage({
         )}
       </div>
 
-      {/* Bottom-right: one bar, left of the shell's Report button (30px,
-          20px up and 24px in: this ends 8px before it, centred on it):
+      {/* Bottom-right: one bar, its right edge on the cards column's:
           search (it grows leftward), the cards' button, then the graph's
           zoom controls. */}
       <div
         data-testid="dashboard-stage-bar"
-        className="absolute right-15.5 bottom-4.5 flex items-center gap-0.5 bg-bg-panel border border-border rounded-md shadow-md p-0.75"
+        className="absolute right-6 bottom-4.5 flex items-center gap-0.5 bg-bg-panel border border-border rounded-md shadow-md p-0.75"
       >
         <StageSearch nodes={nodes} query={concepts.query} onQuery={concepts.setQuery} onOpen={concepts.setSelected} />
         <span aria-hidden="true" className="w-px h-4 mx-0.5 bg-border" />

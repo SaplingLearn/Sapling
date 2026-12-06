@@ -166,7 +166,9 @@ def plan_approve(body: PlanApproveBody, request: Request) -> dict:
         if view is not None:
             if plan_doc.get("scope_signature") != view.signature:
                 raise HTTPException(status_code=409, detail="Goal prerequisites changed; review the current plan")
-            allowed = view.scope & view.ready - set(attempted_nodes(doc))
+            # Tutor plans: a plan session's "Practice again" reviews are approvable too
+            allowed = (view.scope or frozenset()) | view.practice_again
+            allowed = allowed & view.ready - set(attempted_nodes(doc))
             if not set(chosen) <= allowed:
                 raise HTTPException(status_code=409, detail="Goal prerequisites changed; review the current plan")
             if _goal_practice_unavailable(body.user_id, course_id, doc, chosen):

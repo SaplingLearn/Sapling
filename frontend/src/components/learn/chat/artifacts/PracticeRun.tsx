@@ -37,8 +37,18 @@ export const PRACTICE_COPY = {
   lede: "A real quiz, saved to Quiz like any other, and your skill moves with it.",
   ledeNoPlan: "Every quiz on this course, newest first. Practice starts from a session's plan.",
   planLabel: (n: number) => `Today's plan · ${plural(n, "concept")}`,
-  setup: (count: number, difficulty: string, concepts: number) =>
-    concepts > 1 ? `${plural(count, "question")} on each, one after another · ${difficulty}` : `${plural(count, "question")} · ${difficulty}`,
+  /** A set the student asked for in a chat: the pane's head names it, so the label says what it is. */
+  setLabel: (n: number) => `Practice set · ${plural(n, "concept")}`,
+  // How many questions come is known only once they are written (a concept's
+  // bank can be short), so the count is never promised before then.
+  setup: (difficulty: string, concepts: number) =>
+    concepts > 1 ? `A few questions on each, one after another · ${difficulty}` : `A few questions · ${difficulty}`,
+  writing: "Writing your quiz",
+  writingDetail: (concept: string, difficulty: string) =>
+    `A few questions${concept ? ` on ${concept}` : ""}${difficulty ? ` · ${difficulty.toLowerCase()}` : ""}`,
+  writingSlow: "Still writing. Longer quizzes take a little more time.",
+  cancel: "Cancel",
+  short: (n: number) => `Only ${plural(n, "question")} ${n === 1 ? "was" : "were"} ready for this concept.`,
   start: "Start practice",
   earlier: "Earlier attempts",
   score: (right: number, asked: number) => `${right} of ${asked} right`,
@@ -54,7 +64,6 @@ export const PRACTICE_COPY = {
   same: "Same as last time",
   justNow: "Just now",
   chart: "Each quiz, oldest to newest",
-  pass: "70% line",
 };
 
 /** The phases the question screen owns (QuizScreen's QUESTION_PHASES). */
@@ -81,13 +90,12 @@ function useQuizGraph(userId: string): Graph {
 
 // ── Scores ──────────────────────────────────────────────────────────────
 
-type Band = "high" | "mid" | "low";
+// A score is drawn as itself, in one colour: the quiz has no pass mark, so
+// nothing here grades a score as good or bad (owner, 2026-12-06).
+
 /** The share right, or null for an attempt with no score yet. */
 const ratioOf = (t: AttemptSummary): number | null => (t.score != null && t.total ? t.score / t.total : null);
-const bandOf = (r: number): Band => (r >= 0.7 ? "high" : r >= 0.4 ? "mid" : "low");
-/** The quiz's pass mark is 70%; under it, two steps. */
-const BAND_FILL: Record<Band, string> = { high: "var(--positive)", mid: "var(--c-amber)", low: "var(--err)" };
-const BAND_LABEL: Record<Band, string> = { high: "70% or more", mid: "40 to 69%", low: "Under 40%" };
+const SCORE_FILL = "var(--accent)";
 const fraction = (t: AttemptSummary) => `${t.score}/${t.total}`;
 const pctOf = (r: number) => Math.round(r * 100);
 const mean = (xs: number[]) => xs.reduce((s, x) => s + x, 0) / xs.length;
@@ -136,8 +144,8 @@ export function summaryLine(attempts: AttemptSummary[]): string {
 const RING_R = 17;
 const RING_C = 2 * Math.PI * RING_R;
 
-/** A score as a ring: the arc is the share right, in its band's colour. The
- *  row says the score in words, so the ring is decoration to a screen reader. */
+/** A score as a ring: the arc is the share right. The row says the score in
+ *  words, so the ring is decoration to a screen reader. */
 function ScoreRing({ t }: { t: AttemptSummary }) {
   const r = ratioOf(t);
   return (
@@ -145,7 +153,7 @@ function ScoreRing({ t }: { t: AttemptSummary }) {
       <svg viewBox="0 0 44 44" className="absolute inset-0 size-full -rotate-90">
         <circle cx="22" cy="22" r={RING_R} fill="none" stroke="var(--border)" strokeWidth="4" strokeDasharray={r === null ? "3 4" : undefined} />
         {r !== null && r > 0 && (
-          <circle cx="22" cy="22" r={RING_R} fill="none" stroke={BAND_FILL[bandOf(r)]} strokeWidth="4" strokeLinecap="round"
+          <circle cx="22" cy="22" r={RING_R} fill="none" stroke={SCORE_FILL} strokeWidth="4" strokeLinecap="round"
             strokeDasharray={`${Math.max(r * RING_C - 4, 0.5)} ${RING_C}`} />
         )}
       </svg>
@@ -157,15 +165,18 @@ function ScoreRing({ t }: { t: AttemptSummary }) {
 const ARROW = { up: "↑ ", down: "↓ ", same: "= " } as const;
 const TREND_INK = { up: "text-brand-forest", down: "text-err", same: "text-text-dim" } as const;
 
-function AttemptRow({ attempts, k, quizShown }: { attempts: AttemptSummary[]; k: number; quizShown: boolean }) {
+/** `finish`: an unfinished attempt's link into Quiz (null while Quiz is hidden). */
+type Finish = ((quizId: string) => string) | null;
+
+function AttemptRow({ attempts, k, finish }: { attempts: AttemptSummary[]; k: number; finish: Finish }) {
   const t = attempts[k];
   const trend = trendOf(attempts, k);
   const r = ratioOf(t);
   const when = t.quiz_id.startsWith("just:") ? PRACTICE_COPY.justNow : dayOf(t.created_at);
-  const resumable = r === null && quizShown && t.status === "in_progress";
+  const resumable = r === null && finish !== null && t.status === "in_progress";
   return (
     <li className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3.5 gap-y-1 border-b border-border py-3.5 last:border-b-0 @md:grid-cols-[auto_minmax(0,1fr)_auto]"
-      data-testid="artifact-practice-attempt" data-band={r === null ? "none" : bandOf(r)}>
+      data-testid="artifact-practice-attempt">
       <ScoreRing t={t} />
       <div className="flex min-w-0 flex-col gap-0.5">
         <strong className="truncate text-base font-semibold text-text">{t.concept_name}</strong>
@@ -180,7 +191,7 @@ function AttemptRow({ attempts, k, quizShown }: { attempts: AttemptSummary[]; k:
           {trend && <span className={cn("font-medium", TREND_INK[trend.dir])}><span aria-hidden="true">{ARROW[trend.dir]}</span>{trend.text}</span>}
           {resumable && (
             <a className="font-medium text-brand-forest underline underline-offset-2 hover:text-brand-forest-hover" data-testid="artifact-practice-finish"
-              href={buildQuizHref({ attempt: t.quiz_id }, { kind: "link", returnTo: "/learn" })}>{PRACTICE_COPY.finish}</a>
+              href={finish?.(t.quiz_id)}>{PRACTICE_COPY.finish}</a>
           )}
         </div>
       )}
@@ -188,41 +199,29 @@ function AttemptRow({ attempts, k, quizShown }: { attempts: AttemptSummary[]; k:
   );
 }
 
-/** Each finished quiz as a bar, oldest to newest, against the 70% line. Each
- *  bar names its quiz; the list beside it is the same data as text. */
+/** Each finished quiz as a bar, its height the share right, oldest to newest.
+ *  Each bar names its quiz; the list beside it is the same data as text. */
 function ScoreBars({ scored }: { scored: AttemptSummary[] }) {
   const oldestFirst = scored.slice().reverse();
-  const bands = new Set(oldestFirst.map((t) => bandOf(ratioOf(t) as number)));
   return (
     <figure className="m-0 flex flex-col gap-3 rounded-lg bg-bg-subtle p-4" data-testid="artifact-practice-chart">
       <figcaption className="text-sm font-medium text-text-dim">{PRACTICE_COPY.chart}</figcaption>
-      <div className="relative flex h-20 items-end gap-0.5 border-b border-border-strong">
-        <span className="pointer-events-none absolute inset-x-0 bottom-[70%] border-t border-dashed border-text-muted" aria-hidden="true" />
+      <div className="flex h-20 items-end gap-0.5 border-b border-border-strong">
         {oldestFirst.map((t) => {
           const r = ratioOf(t) as number;
           const label = `${t.concept_name}, ${dayOf(t.created_at)}: ${scoreText(t)}`;
           return (
             <span key={t.quiz_id} role="img" title={label} aria-label={label} className="max-w-10 flex-1 rounded-t-xs"
-              style={{ height: `${Math.max(pctOf(r), 4)}%`, background: BAND_FILL[bandOf(r)] }} />
+              style={{ height: `${Math.max(pctOf(r), 4)}%`, background: SCORE_FILL }} />
           );
         })}
-      </div>
-      <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1 text-xs text-text-dim">
-        {(["high", "mid", "low"] as const).filter((b) => bands.has(b)).map((b) => (
-          <span key={b} className="inline-flex items-center gap-1.5">
-            <span className="size-2.5 rounded-xs" style={{ background: BAND_FILL[b] }} aria-hidden="true" />{BAND_LABEL[b]}
-          </span>
-        ))}
-        <span className="inline-flex items-center gap-1.5">
-          <span className="w-3.5 border-t border-dashed border-text-muted" aria-hidden="true" />{PRACTICE_COPY.pass}
-        </span>
       </div>
     </figure>
   );
 }
 
 /** The attempts already made on these concepts, newest first. */
-function EarlierAttempts({ attempts, quizShown }: { attempts: AttemptSummary[]; quizShown: boolean }) {
+function EarlierAttempts({ attempts, finish }: { attempts: AttemptSummary[]; finish: Finish }) {
   const line = summaryLine(attempts);
   const scored = attempts.filter((t) => ratioOf(t) !== null);
   return (
@@ -234,7 +233,7 @@ function EarlierAttempts({ attempts, quizShown }: { attempts: AttemptSummary[]; 
       <div className="flex flex-col gap-4 @2xl:grid @2xl:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] @2xl:items-start @2xl:gap-8">
         {scored.length >= 3 && <ScoreBars scored={scored} />}
         <ol className="m-0 flex list-none flex-col p-0">
-          {attempts.map((t, k) => <AttemptRow key={t.quiz_id} attempts={attempts} k={k} quizShown={quizShown} />)}
+          {attempts.map((t, k) => <AttemptRow key={t.quiz_id} attempts={attempts} k={k} finish={finish} />)}
         </ol>
       </div>
     </section>
@@ -243,7 +242,9 @@ function EarlierAttempts({ attempts, quizShown }: { attempts: AttemptSummary[]; 
 
 // ── The run ─────────────────────────────────────────────────────────────
 
-function StartPanel({ conceptIds, graph, quiz, attempts }: { conceptIds: string[]; graph: Graph; quiz: QuizSessionHandle; attempts: AttemptSummary[] }) {
+function StartPanel({ conceptIds, graph, quiz, attempts, byRequest }: {
+  conceptIds: string[]; graph: Graph; quiz: QuizSessionHandle; attempts: AttemptSummary[]; byRequest: boolean;
+}) {
   const { session, actions } = quiz;
   const first = graph.nodes.find((n) => n.id === conceptIds[0]) ?? null;
   const start = () => actions.start({
@@ -257,7 +258,8 @@ function StartPanel({ conceptIds, graph, quiz, attempts }: { conceptIds: string[
     <section className="flex flex-col gap-4 rounded-lg border border-border bg-bg-panel p-5 @md:p-6"
       aria-labelledby="artifact-practice-setup-h" data-testid="artifact-practice-setup">
       <h3 id="artifact-practice-setup-h" className="label-micro m-0 inline-flex items-center gap-2">
-        <span className="size-2 rounded-full bg-c-amber" aria-hidden="true" />{PRACTICE_COPY.planLabel(conceptIds.length)}
+        <span className="size-2 rounded-full bg-c-amber" aria-hidden="true" />
+        {byRequest ? PRACTICE_COPY.setLabel(conceptIds.length) : PRACTICE_COPY.planLabel(conceptIds.length)}
       </h3>
       {concepts.some((c) => c.name) && (
         <ul className="m-0 flex list-none flex-wrap gap-2 p-0">
@@ -271,9 +273,30 @@ function StartPanel({ conceptIds, graph, quiz, attempts }: { conceptIds: string[
       )}
       <div className="flex flex-wrap items-center gap-x-4 gap-y-3 border-t border-border pt-4">
         <button type="button" className="btn btn--primary" onClick={start} data-testid="artifact-practice-start">{PRACTICE_COPY.start}</button>
-        <span className="text-md text-text-muted">{PRACTICE_COPY.setup(session.config.count, session.config.difficulty, conceptIds.length)}</span>
+        <span className="text-md text-text-muted">{PRACTICE_COPY.setup(session.config.difficulty, conceptIds.length)}</span>
       </div>
     </section>
+  );
+}
+
+/** While the questions are written: what is coming, without a count the
+ *  concept's bank may not have (the quiz says "Question 1 of 4" once they are
+ *  here), and a way off. */
+function Writing({ concept, difficulty, onCancel }: { concept: string; difficulty: string; onCancel: () => void }) {
+  return (
+    <div className="quiz-question" data-testid="quiz-generating">
+      <div className="quiz-question__col">
+        <div className="quiz-generating" role="status">
+          <p className="quiz-generating__title h-serif">{PRACTICE_COPY.writing}</p>
+          <p className="quiz-generating__detail" data-testid="artifact-practice-writing">{PRACTICE_COPY.writingDetail(concept, difficulty)}</p>
+          <div className="quiz-generating__bar" aria-hidden="true"><span className="quiz-generating__fill" /></div>
+          <p className="quiz-generating__slow">{PRACTICE_COPY.writingSlow}</p>
+        </div>
+        <div>
+          <button type="button" className="btn btn--sm" onClick={onCancel} data-testid="quiz-cancel-generate">{PRACTICE_COPY.cancel}</button>
+        </div>
+      </div>
+    </div>
   );
 }
 
@@ -291,14 +314,14 @@ function finishedOf(session: QuizSession, conceptName: string): AttemptSummary |
 }
 
 /** The run: the start panel, then the quiz's own question and results screens. */
-function PracticeRun({ conceptIds, attempts, onPhase, onFinished }: {
-  conceptIds: string[]; attempts: AttemptSummary[]; onPhase: (p: Phase) => void; onFinished: (t: AttemptSummary) => void;
+function PracticeRun({ conceptIds, attempts, byRequest, onPhase, onFinished }: {
+  conceptIds: string[]; attempts: AttemptSummary[]; byRequest: boolean; onPhase: (p: Phase) => void; onFinished: (t: AttemptSummary) => void;
 }) {
   const { userId } = useUser();
   // One entry for the run's life: the queue is the plan's concepts.
   const key = conceptIds.join(",");
   const entry = useMemo<EntryRequest>(() => ({ scope: "due", queue: key.split(","), source: { kind: "link", returnTo: "/learn" } }), [key]);
-  const quiz = useQuizSession(userId ?? "", entry, { embedded: true });
+  const quiz = useQuizSession(userId ?? "", entry, { embedded: true, explicitConcept: byRequest });
   const graph = useQuizGraph(userId ?? "");
   const reduced = usePrefersReducedMotion();
   const { session, pending, config, actions } = quiz;
@@ -308,11 +331,17 @@ function PracticeRun({ conceptIds, attempts, onPhase, onFinished }: {
   const finished = session.phase === "results" ? finishedOf(session, concept.name) : null;
   useEffect(() => { if (finished) onFinished(finished); }, [finished?.quiz_id]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // A short quiz is said in the pane, not in a toast over its head (and not
+  // at all for a set the student asked for: its count is the run's own).
+  const quiet = useMemo(() => ({ ...session, deliveredShort: false }), [session]);
+  const short = !byRequest && session.deliveredShort && session.items.length > 0 && QUESTION_PHASES.has(session.phase);
+
   const body = () => {
     if (!userId) return null;
     if (session.phase === "error" && session.error) return <QuizErrorPanel error={session.error} actions={actions} />;
+    if (session.phase === "generating") return <Writing concept={concept.name} difficulty={session.config.difficulty} onCancel={() => actions.cancel()} />;
     if (QUESTION_PHASES.has(session.phase)) {
-      return <QuizQuestion session={session} actions={actions} config={config} concept={concept} userId={userId}
+      return <QuizQuestion session={quiet} actions={actions} config={config} concept={concept} userId={userId}
         courseId={node?.course_id ?? null} pending={pending} embedded />;
     }
     if (session.phase === "results") {
@@ -320,11 +349,12 @@ function PracticeRun({ conceptIds, attempts, onPhase, onFinished }: {
         neighbourhood={{ siblings: conceptSiblings(node, graph.nodes, graph.courses, graph.edges) }}
         nextConcept={nextConceptInQueue(session, graph.nodes)} />;
     }
-    return <StartPanel conceptIds={conceptIds} graph={graph} quiz={quiz} attempts={attempts} />;
+    return <StartPanel conceptIds={conceptIds} graph={graph} quiz={quiz} attempts={attempts} byRequest={byRequest} />;
   };
   return (
     <div className="quiz-root quiz-embedded" data-testid="artifact-practice-run" data-phase={session.phase}
       style={concept.color ? ({ "--quiz-accent": concept.color } as React.CSSProperties) : undefined}>
+      {short && <p role="status" className="m-0 mb-3 text-sm text-text-muted" data-testid="artifact-practice-short">{PRACTICE_COPY.short(session.items.length)}</p>}
       {body()}
     </div>
   );
@@ -333,8 +363,14 @@ function PracticeRun({ conceptIds, attempts, onPhase, onFinished }: {
 /** A run on the plan's concepts where Quiz is shown and there is a plan;
  *  the earlier attempts; and the one link out to Quiz. While a run is under
  *  way it has the pane to itself. */
-export function PracticeView({ a, quizHref }: { a: Of<"practice">; quizHref: string | null }) {
+/** A set the student asked for in a chat (a `practice` reference row), not the plan's. */
+export const byRequestOf = (a: Of<"practice">): boolean => a.id.startsWith("made:");
+
+/** `back`: where Quiz comes back to (this session, the course page, the Tutor home). */
+export function PracticeView({ a, quizHref, back = null }: { a: Of<"practice">; quizHref: string | null; back?: string | null }) {
+  const finish: Finish = quizHref === null ? null : (quizId) => buildQuizHref({ attempt: quizId }, { kind: "link", returnTo: back ?? "/learn" });
   const canRun = quizHref !== null && a.conceptIds.length > 0;
+  const byRequest = byRequestOf(a);
   const [phase, setPhase] = useState<Phase>("home");
   const [done, setDone] = useState<AttemptSummary[]>([]);
   const onFinished = useCallback((t: AttemptSummary) => setDone((d) => (d.some((x) => x.quiz_id === t.quiz_id) ? d : [t, ...d])), []);
@@ -345,14 +381,15 @@ export function PracticeView({ a, quizHref }: { a: Of<"practice">; quizHref: str
       {resting && (
         <header className="flex flex-col items-start gap-4 @sm:flex-row @sm:justify-between">
           <div className="flex min-w-0 flex-col gap-2">
-            <h2 className="h-serif m-0 text-2xl text-text @md:text-3xl">{canRun ? PRACTICE_COPY.title : PRACTICE_COPY.titleNoPlan}</h2>
+            {/* a set asked for in a chat is headed by the pane ("Practice: Two's Complement") */}
+            {!(canRun && byRequest) && <h2 className="h-serif m-0 text-2xl text-text @md:text-3xl">{canRun ? PRACTICE_COPY.title : PRACTICE_COPY.titleNoPlan}</h2>}
             <p className="body-serif m-0 text-base text-text-dim italic">{canRun ? PRACTICE_COPY.lede : PRACTICE_COPY.ledeNoPlan}</p>
           </div>
           {quizHref && <a className="btn btn--sm flex-none" href={quizHref} data-testid="artifact-practice-open">{PRACTICE_COPY.open}</a>}
         </header>
       )}
-      {canRun && <PracticeRun conceptIds={a.conceptIds} attempts={attempts} onPhase={setPhase} onFinished={onFinished} />}
-      {resting && attempts.length > 0 && <EarlierAttempts attempts={attempts} quizShown={quizHref !== null} />}
+      {canRun && <PracticeRun conceptIds={a.conceptIds} attempts={attempts} byRequest={byRequest} onPhase={setPhase} onFinished={onFinished} />}
+      {resting && attempts.length > 0 && <EarlierAttempts attempts={attempts} finish={finish} />}
     </div>
   );
 }

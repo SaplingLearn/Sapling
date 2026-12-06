@@ -10,9 +10,10 @@ import { AnimatePresence, motion } from "framer-motion";
 import { cn } from "@/lib/cn";
 import { useMotionPresets } from "@/lib/motion";
 import { Icon } from "@/components/Icon";
-import { Block, Counter, highlightLines } from "./Block";
+import { Block, conceptLabel, Counter, highlightLines } from "./Block";
 import { KIND } from "./model";
 import { LESSON_COPY } from "./lessonCopy";
+import codeCss from "./code.module.css";
 
 type Of<K extends Artifact["kind"]> = Extract<Artifact, { kind: K }>;
 type Frame = Of<"trace">["steps"][number]["frames"][number];
@@ -43,25 +44,27 @@ function frameLabel(f: Frame, under?: { call: string }): string {
 /** The kind's teal mixed into the panel (a wash) and toward ink (text, AA on the wash). */
 const TEAL_WASH = "bg-[color-mix(in_srgb,var(--c-teal)_10%,var(--bg-panel))]";
 const TEAL_INK = "text-[color-mix(in_srgb,var(--c-teal)_80%,var(--ink-900))]";
-const TEAL_BAR = "shadow-[inset_3px_0_0_var(--c-teal)]";
+const TEAL_BAR = "shadow-[inset_--spacing(0.75)_0_0_var(--c-teal)]";
 const FOCUS = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-c-teal";
 
-/** One line of code: its number, the code, and its tag. */
+/** One line of code: its number (pinned while the code scrolls sideways), the
+ *  code as written (never wrapped, so its indentation holds), and its tag after it. */
 function CodeLine({ html, n, on, tag }: { html: string; n: number; on: boolean; tag?: string }) {
   return (
     <div data-lit={on ? "true" : undefined} aria-current={on ? "step" : undefined}
-      className={cn("flex min-h-[1.6em] flex-wrap items-center gap-x-3 pr-3.5 whitespace-pre transition-colors duration-150 motion-reduce:transition-none",
-        on && cn(TEAL_WASH, TEAL_BAR))}>
-      <span aria-hidden="true" className={cn("mono flex w-9 flex-none items-center justify-end gap-1 text-sm select-none",
-        on ? cn(TEAL_INK, "font-bold") : "text-text-muted")}>
+      className={cn("flex min-h-[1.6em] items-center gap-x-3 pr-3.5 whitespace-pre transition-colors duration-150 motion-reduce:transition-none",
+        on && TEAL_WASH)}>
+      <span aria-hidden="true" data-testid="trace-line-number"
+        className={cn("mono sticky left-0 z-(--z-raised) flex w-10 flex-none items-center justify-end gap-1 self-stretch pr-1 text-sm select-none",
+          on ? cn(TEAL_INK, TEAL_WASH, TEAL_BAR, "font-bold") : "bg-bg-subtle text-text-muted")}>
         {on && <Icon name="art-play" size={9} />}
         {n + 1}
       </span>
       {/* highlight.js escapes the code; the only markup is its own spans */}
-      <span className="flex-[1_0_auto]" dangerouslySetInnerHTML={{ __html: html || " " }} />
+      <span className="flex-none" dangerouslySetInnerHTML={{ __html: html || " " }} />
       {tag && (
         <span data-testid={`code-tag-${n}`}
-          className="my-0.5 ml-auto inline-flex h-5 flex-none items-center rounded-full bg-sap-100 px-2 font-sans text-sm font-bold text-brand-forest">
+          className="my-0.5 ml-auto inline-flex h-5 flex-none items-center rounded-full bg-sap-100 px-2 font-sans text-sm font-bold whitespace-nowrap text-brand-forest">
           {tag}
         </span>
       )}
@@ -77,8 +80,8 @@ function TraceCode({ code, lit, tags }: { code: string; lit: number | null; tags
       <h3 className="label-micro m-0">{TRACE_COPY.code}</h3>
       {/* scrolls sideways on a narrow pane, so it is focusable and named */}
       <div tabIndex={0} role="region" aria-label={TRACE_COPY.codeScroll} data-trace-scroll=""
-        className={cn("overflow-x-auto rounded-md border border-border bg-bg-subtle py-2.5 font-code text-md leading-[1.6]", FOCUS)}>
-        <div className="flex min-w-full flex-col">
+        className={cn(codeCss.code, "overflow-x-auto rounded-md border border-border bg-bg-subtle py-2.5 font-code text-md leading-[1.6]", FOCUS)}>
+        <div className="flex w-max min-w-full flex-col">
           {lines.map((html, i) => <CodeLine key={i} html={html} n={i} on={lit === i} tag={tags?.[String(i)]} />)}
         </div>
       </div>
@@ -117,7 +120,7 @@ function TraceStack({ frames, deepest, returned }: { frames: Frame[]; deepest: n
         <span className="mono text-sm text-text-muted">{TRACE_COPY.depth(frames.length, deepest)}</span>
       </div>
       <div style={{ "--deep": Math.max(deepest, 1) } as React.CSSProperties}
-        className="flex min-h-[calc(var(--deep)*2.875rem+1.75rem)] flex-col justify-end overflow-hidden rounded-md border border-border bg-bg-subtle px-2.5 pt-2.5">
+        className="flex min-h-[calc(var(--deep)*var(--spacing)*11.5+var(--spacing)*7)] flex-col justify-end overflow-hidden rounded-md border border-border bg-bg-subtle px-2.5 pt-2.5">
         {frames.length === 0 && <p className="m-0 my-auto px-2 py-3 text-center text-md text-text-muted">{LESSON_COPY.empty}</p>}
         <ol aria-label={TRACE_COPY.stackList} className="m-0 flex list-none flex-col gap-1.5 p-0">
           <AnimatePresence initial={false}>
@@ -144,7 +147,7 @@ function TraceStack({ frames, deepest, returned }: { frames: Frame[]; deepest: n
 /** One segment per step: where you are, and a way to jump to any step. */
 function StepRail({ at, total, go }: { at: number; total: number; go: (k: number) => void }) {
   return (
-    <nav aria-label={TRACE_COPY.progress} className="flex min-w-28 flex-[1_1_10rem] items-center gap-1">
+    <nav aria-label={TRACE_COPY.progress} className="flex min-w-28 flex-[1_1_--spacing(40)] items-center gap-1">
       {Array.from({ length: total }, (_, i) => i + 1).map((k) => (
         <button key={k} type="button" aria-label={TRACE_COPY.goTo(k)} aria-current={k === at ? "step" : undefined} onClick={() => go(k)}
           className={cn("group flex h-6 min-w-1 flex-1 items-center rounded-xs", FOCUS)}>
@@ -179,18 +182,15 @@ function keyMove(e: React.KeyboardEvent): ((at: number, last: number) => number)
   return move;
 }
 
-/** A button that cannot act now (aria-disabled keeps it focusable). */
-const OFF = "aria-disabled:cursor-not-allowed aria-disabled:opacity-55";
-
 /** Back, Step and Start over; Step leads until the end, then Start over does. */
 function Controls({ at, last, set }: { at: number; last: number; set: React.Dispatch<React.SetStateAction<number>> }) {
   const done = at >= last;
   return (
     <div className="flex flex-wrap gap-2">
-      <button type="button" className={cn("btn", OFF)} data-testid="artifact-trace-back" aria-disabled={at === 0} onClick={() => set((x) => Math.max(0, x - 1))}>
+      <button type="button" className="btn" data-testid="artifact-trace-back" aria-disabled={at === 0} onClick={() => set((x) => Math.max(0, x - 1))}>
         <span aria-hidden="true" className="contents"><Icon name="chev-left" size={14} /></span>{LESSON_COPY.back}
       </button>
-      <button type="button" className={cn("btn", OFF, !done && "btn--primary")} data-testid="artifact-trace-step" aria-disabled={done} onClick={() => set((x) => Math.min(last, x + 1))}>
+      <button type="button" className={cn("btn", !done && "btn--primary")} data-testid="artifact-trace-step" aria-disabled={done} onClick={() => set((x) => Math.min(last, x + 1))}>
         {LESSON_COPY.step}<span aria-hidden="true" className="contents"><Icon name="chev" size={14} /></span>
       </button>
       <button type="button" className={cn("btn", done && "btn--primary")} onClick={() => set(0)} data-testid="artifact-trace-restart">{LESSON_COPY.restart}</button>
@@ -201,7 +201,7 @@ function Controls({ at, last, set }: { at: number; last: number; set: React.Disp
 /** What this step does, in reading type. A live region, so a screen reader hears each step. */
 function Caption({ at, last, step }: { at: number; last: number; step: Of<"trace">["steps"][number] | null }) {
   return (
-    <div className={cn("flex flex-col gap-1.5 rounded-md border-l-[3px] px-4 py-3",
+    <div className={cn("flex flex-col gap-1.5 rounded-md border-l-[length:--spacing(0.75)] px-4 py-3",
       step ? "border-c-teal bg-[color-mix(in_srgb,var(--c-teal)_6%,var(--bg-panel))]" : "border-border-strong bg-bg-subtle")}>
       <span className={cn("label-micro", step && TEAL_INK)}>
         {step ? TRACE_COPY.where(at, step.line) : TRACE_COPY.ready}{at >= last && step ? ` · ${TRACE_COPY.done}` : ""}
@@ -230,7 +230,7 @@ export function TraceView({ a }: { a: Of<"trace"> }) {
   };
 
   return (
-    <Block tone={KIND.trace.tone} icon={KIND.trace.icon} label="Step-through" title={a.topic} testId="artifact-trace"
+    <Block tone={KIND.trace.tone} icon={KIND.trace.icon} label="Step-through" name={`Step-through: ${a.title}`} concept={conceptLabel(a.topic, a.title)} testId="artifact-trace"
       actions={<Counter>{at === 0 ? LESSON_COPY.notStarted : `Step ${at} of ${last}`}</Counter>}>
       {/* the keys bubble here from any control inside */}
       <div className="@container" onKeyDown={onKeyDown}>

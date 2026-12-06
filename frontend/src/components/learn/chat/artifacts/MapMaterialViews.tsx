@@ -12,6 +12,7 @@ import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Icon } from "@/components/Icon";
 import { LEARNING_COPY } from "@/lib/learningCopy";
+import { TUTOR_NAME } from "@/lib/tutorName";
 import { MASTERY_PALETTE } from "@/lib/graph/nodeStyle";
 import { graphUsesSkill, tierWord } from "@/lib/levels";
 import { TIER_ORDER, tierOf, type MasteryTier } from "@/lib/mastery";
@@ -76,7 +77,7 @@ function MapKey({ facts }: { facts: MapFacts | null }) {
         <li className={s.keyItem}><span aria-hidden="true" className={`${s.dot} ${s.halo}`} />On now</li>
       )}
       {facts && facts.practiced > 0 && (
-        <li className={s.keyItem}><span aria-hidden="true" className={`${s.dot} ${s.ring}`} />Answered today</li>
+        <li className={s.keyItem}><span aria-hidden="true" className={`${s.dot} ${s.ring}`} />Answered this session</li>
       )}
     </ul>
   );
@@ -89,7 +90,7 @@ function MapCaption({ facts }: { facts: MapFacts | null }) {
     <p className={s.caption} data-testid="artifact-map-caption">
       {plural(facts.nodes.length, "concept")} in this course
       {facts.nowName ? <>; you’re on <strong>{facts.nowName}</strong> now</> : null}
-      {facts.practiced > 0 ? <>, and you’ve answered on {plural(facts.practiced, "concept")} today</> : null}. {how}
+      {facts.practiced > 0 ? <>, and you’ve answered on {plural(facts.practiced, "concept")} this session</> : null}. {how}
     </p>
   );
 }
@@ -243,7 +244,7 @@ export function MaterialView({ a, onStart, libraryHref }: {
                   <Link href={libraryHref} className="btn" data-testid="artifact-material-library">Open in Library</Link>
                 )}
               </div>
-              {onStart && <p className={s.goNote}>Starts a new chat with Clov about this file.</p>}
+              {onStart && <p className={s.goNote}>Starts a new chat with {TUTOR_NAME} about this file.</p>}
             </div>
           )}
         </div>

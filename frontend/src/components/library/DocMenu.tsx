@@ -107,13 +107,13 @@ function DocumentFacts({ doc }: { doc: Doc }) {
       <MenuDivider />
       {doc.summary && (
         <>
-          <span className="pt-1.5 px-2.5 pb-1 font-sans text-md text-[#6F6857]">Summary</span>
+          <span className="pt-1.5 px-2.5 pb-1 font-sans text-md text-text-muted">Summary</span>
           <p className="m-0 pt-0 px-2.5 pb-1.5 text-md leading-[1.5] text-ink-600 text-pretty">{doc.summary}</p>
         </>
       )}
       {concepts.length > 0 && (
         <>
-          <span className="pt-1.5 px-2.5 pb-1 font-sans text-md text-[#6F6857]">Key Concepts ({concepts.length})</span>
+          <span className="pt-1.5 px-2.5 pb-1 font-sans text-md text-text-muted">Key Concepts ({concepts.length})</span>
           <div className="flex flex-wrap gap-1 pt-0 px-2.5 pb-2">
             {concepts.map((c, i) => (
               <span

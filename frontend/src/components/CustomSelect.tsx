@@ -248,7 +248,7 @@ export function CustomSelect<T extends string = string>({
           else openList();
         }}
         onKeyDown={onButtonKey}
-        className={cn("inline-flex items-center justify-between gap-2 w-full rounded-sm border border-border bg-bg-input text-left [transition:border-color_var(--dur-fast)_var(--ease)]", selected ? "text-text" : "text-text-muted", disabled ? "cursor-not-allowed" : "cursor-pointer", disabled ? "opacity-60" : "opacity-100")} style={{ padding, fontSize, ...triggerStyle }}
+        className={cn("inline-flex items-center justify-between gap-2 w-full rounded-sm border border-border bg-bg-input text-left [transition:border-color_var(--dur-fast)_var(--ease)]", selected ? "text-text" : "text-text-muted", disabled ? "cursor-not-allowed bg-bg-subtle text-ink-400" : "cursor-pointer")} style={{ padding, fontSize, ...triggerStyle }}
       >
         <span id={valueId} className="overflow-hidden text-ellipsis whitespace-nowrap">
           {selected ? selected.label : placeholder}

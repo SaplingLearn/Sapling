@@ -1,22 +1,16 @@
 "use client";
 
 /**
- * Quiz home's right column: "Choose a topic" — List (course pills + search +
- * `TopicList`) or Map (`LauncherMap` / KnowledgeGraph2D). One List | Map
- * control; both browse modes feed the same `onPick` → lead card (W7.D3 / W7.10).
+ * Quiz home's right column: "Choose a topic" — the course pills and the
+ * search over every concept on the tree (`TopicList`).
  */
 
 import React from "react";
 import { Pill } from "@/components/Pill";
-import { SegmentedControl } from "@/components/ui";
-import type { GraphEdge, GraphNode } from "@/lib/data";
 import { SearchField } from "@/components/ui/SearchField";
 import { colorFor } from "@/lib/quiz/proposals";
 import type { QuizHome as QuizHomeData } from "@/lib/quiz/useQuizHome";
-import { LauncherMap } from "./LauncherMap";
 import { TopicList, type TopicListProps } from "./TopicList";
-
-export type BrowseMode = "list" | "map";
 
 interface CoursePillsProps {
   byCourse: QuizHomeData["byCourse"];
@@ -85,14 +79,6 @@ export interface TopicsColumnProps extends CoursePillsProps, TopicSearchProps {
   onIntent: TopicListProps["onIntent"];
   returnedId: string | null;
   planOf?: TopicListProps["planOf"];
-  /** List (default) or Map browse mode over the same concept set (W7.10). */
-  browseMode: BrowseMode;
-  onBrowseMode: (mode: BrowseMode) => void;
-  /** Adapted tree for the Map pane (`lib/data` shape). */
-  mapNodes: GraphNode[];
-  mapEdges: GraphEdge[];
-  /** Lead concept highlighted on the Map. */
-  highlightId?: string | null;
 }
 
 export function TopicsColumn({
@@ -107,59 +93,34 @@ export function TopicsColumn({
   onIntent,
   returnedId,
   planOf,
-  browseMode,
-  onBrowseMode,
-  mapNodes,
-  mapEdges,
-  highlightId,
 }: TopicsColumnProps) {
   return (
     <section className="quiz-home__topics-col" aria-label="Choose a topic">
-      {/* Course pills (2+ courses), List | Map, and — in List mode — search. */}
+      {/* One row of controls over the list: the course pills on the left (only
+          when there is more than one course to choose between), the search on
+          the right, centred on one line. */}
       <div className="quiz-home__toolbar">
         {byCourse.length > 1 && (
           <CoursePills byCourse={byCourse} courseFilter={courseFilter} onCourse={onCourse} />
         )}
-        <SegmentedControl<BrowseMode>
-          ariaLabel="Browse concepts as a list or map"
-          testid="quiz-browse"
-          options={[
-            { value: "list", label: "List" },
-            { value: "map", label: "Map" },
-          ]}
-          value={browseMode}
-          onChange={onBrowseMode}
-        />
-        {browseMode === "list" && (
-          <TopicSearch topicQuery={topicQuery} onQuery={onQuery} />
+        <TopicSearch topicQuery={topicQuery} onQuery={onQuery} />
+      </div>
+      {/* Capped to the proposal's height and scrolled inside (`home.css`). */}
+      <div className="quiz-home__topics-scroll">
+        {topicGroups.length > 0 ? (
+          <TopicList
+            groups={topicGroups}
+            onPick={onPick}
+            onIntent={onIntent}
+            returnedId={returnedId}
+            planOf={planOf}
+          />
+        ) : (
+          <p className="quiz-home__topics-empty" data-testid="quiz-topic-search-empty">
+            {emptyTopics}
+          </p>
         )}
       </div>
-      {browseMode === "list" ? (
-        /* Capped to the proposal's height and scrolled inside (`home.css`). */
-        <div className="quiz-home__topics-scroll">
-          {topicGroups.length > 0 ? (
-            <TopicList
-              groups={topicGroups}
-              onPick={onPick}
-              onIntent={onIntent}
-              returnedId={returnedId}
-              planOf={planOf}
-            />
-          ) : (
-            <p className="quiz-home__topics-empty" data-testid="quiz-topic-search-empty">
-              {emptyTopics}
-            </p>
-          )}
-        </div>
-      ) : (
-        <LauncherMap
-          nodes={mapNodes}
-          edges={mapEdges}
-          courseFilter={courseFilter}
-          highlightId={highlightId}
-          onPick={onPick}
-        />
-      )}
     </section>
   );
 }

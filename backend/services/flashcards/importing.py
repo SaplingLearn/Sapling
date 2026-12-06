@@ -710,12 +710,32 @@ def gemini_cloze(paragraph: str) -> list[Card]:
     return _run_flashcard_agent(prompt)
 
 
+def _topic_words(text: str) -> set[str]:
+    """The content words of a name, lowercased, plurals folded ("Bitwise
+    Operators" → {"bitwise", "operator"})."""
+    words = re.sub(r"[^a-z0-9]+", " ", (text or "").lower()).split()
+    return {w[:-1] if len(w) > 3 and w.endswith("s") and not w.endswith("ss") else w
+            for w in words if len(w) > 2 and w not in _NOTE_STOPWORDS}
+
+
+_NOTE_STOPWORDS = frozenset("the and for with from into what how why are its".split())
+
+
+def _notes_on(topic: str, notes: list) -> list:
+    """A document's concept notes that are about `topic` (a word of the
+    note's name is one of the topic's): an on-topic deck is not padded from
+    the course's other concepts."""
+    want = _topic_words(topic)
+    return [n for n in notes if isinstance(n, dict) and want & _topic_words(str(n.get("name") or ""))]
+
+
 def generate_flashcards(
     topic: str,
     count: int = 5,
     context: str = "",
     documents: list[dict] | None = None,
     weak_concepts: list[str] | None = None,
+    on_topic_only: bool = False,
 ) -> list[Card]:
     """Generate flashcards grounded in the student's course material, via the
     flashcard agent. Moved off gemini_service in #146.
@@ -726,6 +746,8 @@ def generate_flashcards(
         context:        Optional free-text context (e.g. session summary).
         documents:      Document dicts (file_name, category, summary, concept_notes).
         weak_concepts:  Concept names the student has low mastery on, weighted higher.
+        on_topic_only:  Every card is on the topic itself (a deck the student
+                        asked the Tutor for on one concept): the task says so.
     """
     # ── Build document context block ──────────────────────────────────────────
     # M10: the topic, the documents' names, summaries and concept notes, the
@@ -735,9 +757,14 @@ def generate_flashcards(
     if documents:
         for doc in documents:
             parts = [f"[{doc.get('category', 'document').upper()}] {doc.get('file_name', '')}"]
-            if doc.get("summary"):
-                parts.append(f"Summary: {doc['summary']}")
             notes = doc.get("concept_notes")
+            if notes and isinstance(notes, list) and on_topic_only:
+                # an on-topic deck reads the topic's own notes; a document's
+                # summary spans the course, so it is read only when the
+                # document has no note on the topic
+                notes = _notes_on(topic, notes)
+            if doc.get("summary") and not (on_topic_only and notes):
+                parts.append(f"Summary: {doc['summary']}")
             if notes and isinstance(notes, list):
                 concept_lines = []
                 for n in notes:
@@ -752,13 +779,13 @@ def generate_flashcards(
                     parts.append("Key concepts:\n" + "\n".join(concept_lines))
             doc_blocks.append("\n".join(parts))
 
-    material = [f'Course/Topic: "{topic}"']
+    material = [f'Topic: "{topic}"' if on_topic_only else f'Course/Topic: "{topic}"']
     if doc_blocks:
         material.append(
             "COURSE MATERIAL (use this as the primary source for flashcard content):\n"
             + "\n\n---\n\n".join(doc_blocks)
         )
-    if weak_concepts:
+    if weak_concepts and not on_topic_only:
         material.append(
             "The student has LOW MASTERY on these concepts — prioritize them: "
             + ", ".join(weak_concepts)
@@ -767,14 +794,27 @@ def generate_flashcards(
         material.append(f"Additional context:\n{context}")
 
     wrapped = _untrusted_material("\n\n".join(material), "the student's course material and topic")
+    focus = (
+        "- Every card is about the Topic named in the material itself, and only that: the\n"
+        "  material covers other concepts too, and a card on any of them (even a closely related one,\n"
+        "  even one the material dwells on) is wrong. Leave out whatever is not about the topic.\n"
+        "  Where the material says little about the topic, write the rest of the cards from standard\n"
+        "  knowledge of the topic at this course's level, never from the other concepts.\n"
+        "- A card asks about the subject, never about the material itself (no \"In the notes...\").\n"
+        if on_topic_only
+        else "- Prioritize concepts the student has low mastery on if the material lists them.\n"
+    )
     prompt = f"""TASK: You are an expert tutor creating study flashcards for a student.
 Generate exactly {int(count)} flashcards from the material below.
 
 Rules:
-- Base card content on the course material provided below, not generic knowledge.
+{focus}- Base card content on the course material provided below, not generic knowledge.
 - Each card must have a clear FRONT (question or term) and a BACK (answer or definition).
-- Vary difficulty: include recall, conceptual, and application questions.
-- Prioritize concepts the student has low mastery on if the material lists them.
+- Vary difficulty: mix recall, conceptual and application cards, but never label a card with its
+  type: no "Recall:", "Conceptual:" or "Application:" on a front.
+- The back answers exactly what the front asks. A front that asks for a computation ("compute
+  1100 AND 1010") gets the result on its back first, then one line of working; a front that asks
+  for a definition gets the definition.
 - Be specific — avoid vague or trivially obvious cards.
 - Do NOT repeat questions already listed in any existing Q&A pairs in the material.
 

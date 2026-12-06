@@ -25,11 +25,16 @@
   padding: 0;
 }
 
+/* Tailwind's base drops list markers; a reply's lists keep theirs (a
+   flashcard back "1000. Working: …" is a list starting at 1000, and without
+   its marker the answer itself vanished). */
 .ul {
+  list-style: disc;
   margin: var(--sp-2) 0 var(--sp-5) var(--sp-9);
 }
 
 .ol {
+  list-style: decimal;
   margin: var(--sp-2) 0 var(--sp-5) var(--sp-10);
 }
 

@@ -151,7 +151,7 @@
   transition: background-color var(--dur-fast) var(--ease);
 }
 .readToggle:hover:not(:disabled) { background: var(--bg-subtle); }
-.readToggle:disabled { opacity: 0.5; cursor: not-allowed; }
+.readToggle:disabled { border-color: var(--border); background: var(--bg-subtle); color: var(--ink-400); cursor: not-allowed; }
 /* An empty ring until the section is read: the tick is there, unpainted. */
 .readMark {
   flex: none; width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center;

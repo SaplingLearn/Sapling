@@ -40,7 +40,6 @@ from services.quiz.config import (
     QUIZ_GENERATE_RATE_LIMIT,
     QUIZ_GENERATE_RATE_WINDOW_SEC,
     QUIZ_GENERATION_TIMEOUT_SEC,
-    QUIZ_TOPUP_DROP_RATIO,
     QUIZ_TOPUP_MAX_RETRIES,
     REQUESTED_DIFFICULTIES,
 )
@@ -911,13 +910,15 @@ async def _quiz_via_agent(
         within_s=_time_left(began),
     )
 
-    # #543 E2: one bounded top-up when DRIFT cost us a big share of the
-    # quiz. Gated on questions actually dropped (never on a clean short
-    # response), and it runs for total drift too — that's the case a
-    # retry most obviously helps, and the old `wire_questions and` guard
-    # made it the only case that never retried. Bounded because a retry
-    # loop against a drifting model burns tokens without converging.
-    if collector.dropped and collector.dropped >= num_questions * QUIZ_TOPUP_DROP_RATIO:
+    # #543 E2: one bounded top-up when a DROP (drift, a duplicate, or an
+    # A145 item gate) left the quiz short of what the student was told it
+    # would hold ("5 questions"). Gated on questions actually dropped (never
+    # on a clean short response), and it runs for total drift too — that's
+    # the case a retry most obviously helps. A single drop counts: one gate
+    # drop out of five used to be served as "Only 4 questions were ready".
+    # Bounded because a retry loop against a drifting model burns tokens
+    # without converging.
+    if collector.dropped and len(collector.wire_questions) < num_questions:
         await _top_up(
             collector, run, gate,
             user_message=user_message, plan=plan, num_questions=num_questions,
@@ -1524,8 +1525,9 @@ async def generate_quiz(body: GenerateQuizBody, request: Request):
     # Learning-loop spec §13 A143/A144/A145 + W7.6: the learner model plans
     # the quiz (a weak prerequisite first), plans each question, and every
     # generated question passes the item gates before it is served.
-    if reserved is None:
-        # Practise-missed keeps the source concept (those items belong there).
+    if reserved is None and not body.explicit_concept:
+        # Practise-missed keeps the source concept (those items belong there),
+        # and so does practice the student asked for on this concept by name.
         node, concept_node_id, course_id, concept_name, prereq_banner = await _prereq_pose(
             body, node, course_id, concept_name
         )

@@ -426,6 +426,10 @@ class Retrieval(NamedTuple):
     #: empty result and for the #439 seam skip, which is a deliberate mode
     #: rather than a fault.
     failed: bool = False
+    #: True for the #439 seam skip (no embedding outside real model mode): the
+    #: query never reached the index, so the empty result says nothing about
+    #: the course (the activity trail shows no "Read your course files" row).
+    skipped: bool = False
 
 
 #: At most this many chunks from any ONE classmate's uploads per retrieval
@@ -570,7 +574,7 @@ def retrieve_chunks_detailed(
         # NOT `failed`: the seam being off is a configured mode, and marking
         # it as a fault would make every function-mode E2E run report broken
         # retrieval.
-        return Retrieval(chunks=[])
+        return Retrieval(chunks=[], skipped=True)
     except EmbeddingUnavailable:
         # Spec §13 A128: the breaker is open — an outage, so `failed`, but no
         # call went out and the breaker already logged and counted the open
@@ -637,6 +641,82 @@ def chunks_for_ids(chunk_ids: list[str], *, user_id: str) -> list[dict]:
         if r.get("visibility") == SHARED or r.get("uploader_id") == user_id or r["id"] in contributed
     }
     return [visible[c] for c in ids if c in visible]
+
+
+#: A document's chunks ranked for an attached-file turn, at most this many
+#: across the documents (each one's embedding is read back to rank it here).
+_DOCUMENT_SCAN_MAX = 400
+#: Chunk ids per PostgREST `in.(...)` read (64-char hex ids keep the URL short).
+_ID_READ_BATCH = 100
+
+
+def _document_chunk_ids(document_ids: list[str]) -> dict[str, str]:
+    """{chunk id: document id} for the chunks the documents produced (the #758
+    `course_chunk_sources` ledger), at most `_DOCUMENT_SCAN_MAX`."""
+    in_docs = f"in.({','.join(pg_quote_value(d) for d in document_ids)})"
+    rows = table("course_chunk_sources").select(
+        "chunk_id,doc_id", filters={"doc_id": in_docs}, limit=_DOCUMENT_SCAN_MAX,
+    ) or []
+    return {r["chunk_id"]: r["doc_id"] for r in rows if r.get("chunk_id") and r.get("doc_id")}
+
+
+def _chunk_embeddings(chunk_ids: list[str]) -> dict[str, list[float]]:
+    out: dict[str, list[float]] = {}
+    for i in range(0, len(chunk_ids), _ID_READ_BATCH):
+        batch = chunk_ids[i : i + _ID_READ_BATCH]
+        in_ids = f"in.({','.join(pg_quote_value(c) for c in batch)})"
+        for row in table(_CHUNKS_TABLE).select("id,embedding", filters={"id": in_ids}) or []:
+            if row.get("id") and row.get("embedding") is not None:
+                out[row["id"]] = parse_vector(row["embedding"])
+    return out
+
+
+def retrieve_document_chunks(
+    query: str, document_ids: list[str], *, user_id: str, k_per_document: int = 3,
+) -> Retrieval:
+    """The passages of the named documents most relevant to `query`: up to
+    `k_per_document` of each, best first, each row carrying its `doc_id`
+    (the files a student attached to a tutor message, services/tutor_attachments.py).
+
+    The caller has already checked the documents are the reader's own; the
+    rows still pass `chunks_for_ids`' visibility rule for `user_id` (and its
+    decrypt boundary), so a stale ledger row can never serve a classmate's
+    private text. No similarity floor: the student chose these files, so their
+    best passages come back even for a loose question ("summarise this").
+    A document with no indexed chunks simply has none here; the caller falls
+    back to its text. `skipped` / `failed` as `retrieve_chunks_detailed`'s.
+    """
+    ids = [d for d in dict.fromkeys(document_ids) if d]
+    if not ids:
+        return Retrieval(chunks=[])
+    try:
+        sources = _document_chunk_ids(ids)
+        if not sources:
+            return Retrieval(chunks=[])
+        wanted = _embed_query(query)
+        vectors = _chunk_embeddings(list(sources))
+        ranked = sorted(vectors, key=lambda cid: _cosine_similarity(wanted, vectors[cid]), reverse=True)
+        picked: list[str] = []
+        taken: dict[str, int] = {}
+        for cid in ranked:
+            doc = sources[cid]
+            if taken.get(doc, 0) < k_per_document:
+                taken[doc] = taken.get(doc, 0) + 1
+                picked.append(cid)
+        rows = chunks_for_ids(picked, user_id=user_id)
+        scores = {cid: _cosine_similarity(wanted, vectors[cid]) for cid in picked}
+        return Retrieval(chunks=[
+            {**r, "doc_id": sources[r["id"]], "similarity": scores[r["id"]]} for r in rows
+        ])
+    except _EmbeddingDisabled as e:
+        logger.info("[RAG] retrieve_document_chunks skipped: %s", e)
+        return Retrieval(chunks=[], skipped=True)
+    except EmbeddingUnavailable:
+        logger.debug("[RAG] retrieve_document_chunks refused: the embeddings breaker is open")
+        return Retrieval(chunks=[], failed=True)
+    except Exception as e:  # noqa: BLE001 — best-effort: the caller falls back to the documents' text
+        logger.warning("[RAG] retrieve_document_chunks failed: %s", e, exc_info=True)
+        return Retrieval(chunks=[], failed=True)
 
 
 class ChunkIndexResult(NamedTuple):

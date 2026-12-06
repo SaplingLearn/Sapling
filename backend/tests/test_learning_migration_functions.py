@@ -271,6 +271,10 @@ REGISTRY: dict[tuple[str, int], dict[str, Change]] = {
         "20261111030007_tutor_pending_loop_state.sql": Change(
             requires=("COALESCE(r.loop_state, '{}'::jsonb)",)
         ),
+        # Tutor hierarchy: a just-ask chat starts with no greeting row
+        "20261206010106_tutor_pending_no_greeting.sql": Change(
+            requires=("IF r.assistant_reply IS NOT NULL THEN",)
+        ),
     },
     ("discard_tutor_session", 5): {
         # a tombstone keeps no content

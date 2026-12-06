@@ -1,11 +1,17 @@
 /**
- * Length caps on free-text inputs. Each mirrors the server's bound on the
- * same field (backend/models/__init__.py and backend/routes/notes.py), which
- * answers a longer value with a 422 — the input stops the student first.
+ * Length caps on free-text inputs (and the one cap on a message's attached
+ * files). Each mirrors the server's bound on the same field
+ * (backend/models/__init__.py and backend/routes/notes.py), which answers a
+ * longer value with a 422 or 400 — the input stops the student first.
+ * backend/tests/test_input_limits_frontend_twin.py pins the Tutor's ones.
  */
 
 /** A tutor message or a note-chat message (`CHAT_MESSAGE_MAX`). */
 export const CHAT_MESSAGE_MAX = 8000;
+/** A tutor session's (a chat's) name when the student renames it (`SESSION_NAME_MAX`). */
+export const SESSION_NAME_MAX = 120;
+/** The Library files one tutor message carries (`ATTACHED_DOCUMENTS_MAX`). */
+export const ATTACHED_FILES_MAX = 5;
 /** One study-room message (`ROOM_MESSAGE_MAX`). */
 export const ROOM_MESSAGE_MAX = 4000;
 /** A note's title and body (`NOTE_TITLE_MAX` / `NOTE_BODY_MAX`). */

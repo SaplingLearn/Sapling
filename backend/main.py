@@ -34,7 +34,7 @@ from services import log_privacy  # noqa: E402
 
 log_privacy.install()
 
-from routes import graph, learn, learn_loop, quiz, calendar, social, extract, auth, documents, flashcards, study_guide, feedback, careers, onboarding, gradebook, gradescope, notes, academics, gamification
+from routes import graph, learn, learn_loop, learn_plans, quiz, calendar, social, extract, auth, documents, flashcards, study_guide, feedback, careers, onboarding, gradebook, gradescope, notes, academics, gamification
 from routes.profile import router as profile_router
 from routes.tutor_artifacts import router as tutor_artifacts_router
 from routes.auth_handoff import router as auth_handoff_router
@@ -591,7 +591,12 @@ app.include_router(
     prefix="/api/learn/loop",
     dependencies=nav_feature_path_gate("/api/learn/loop") + _SVC,
 )
-app.include_router(quiz.router,        prefix="/api/quiz", dependencies=nav_feature_gate("/api/quiz"))
+# Tutor plans (docs/design/tutor-plans-backend.md; always on, like the loop).
+# Service role under db_user_scope (#115), as the loop router: plans and
+# plan_sessions are service-only like the loop's tables, and every handler
+# checks ownership in code (require_self; a plan is read by its owner's id).
+app.include_router(learn_plans.router, prefix="/api/learn/plans", dependencies=_SVC)
+app.include_router(quiz.router,       prefix="/api/quiz", dependencies=nav_feature_gate("/api/quiz"))
 app.include_router(calendar.router,    prefix="/api/calendar", dependencies=nav_feature_gate("/api/calendar"))
 # Social stays service role until step 2e: room_messages has no policies or
 # grants yet, and invite-code join / owner transfer / room teardown /

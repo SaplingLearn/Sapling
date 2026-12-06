@@ -7,6 +7,9 @@ export const LESSON_COPY = {
   notStarted: "Not started",
   empty: "The stack is empty. Press Step to make the first call.",
   returned: "Returned so far",
-  costs: "What each one costs",
-  traps: "From your own answers",
+  /** A diagram's table when it has no title of its own. */
+  compare: "Side by side",
+  /** The note on a cheat sheet's traps: from the student's own wrong answers, or the usual ones. */
+  trapsMine: "From your own answers",
+  trapsCommon: "Common traps",
 };

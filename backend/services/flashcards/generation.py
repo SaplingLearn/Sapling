@@ -127,6 +127,7 @@ def generate(
     session_id: str | None = None,
     semester: str | None = None,
     course_id: str | None = None,
+    on_topic_only: bool = False,
 ) -> dict:
     """Generate AI flashcards grounded in the student's actual course material
     (their library documents for the course, term-scoped when a ``semester`` is
@@ -135,6 +136,11 @@ def generate(
     Raises ``NotFound`` for a ``course_id`` the student is not enrolled in,
     ``UpstreamError`` when the model call fails and ``StorageError`` when the
     cards cannot be saved.
+
+    ``on_topic_only`` (a deck the student asked the Tutor for on one concept,
+    services/tutor_artifacts/references.py): every card is on ``topic``; the
+    concepts they are weak on are not mixed in (they would be filed under
+    ``topic`` all the same).
 
     Spec §13 A125: the topic is the text this request sends the model, so one quoting a posed check is
     ``IntegrityRefused`` before anything else, and a card stating one's key is
@@ -147,7 +153,7 @@ def generate(
     offering_id = _card_offering(user_id, course_id, semester)
     context = _session_context(user_id, session_id)
     documents = _get_course_documents(user_id, topic, semester=semester, course_id=course_id)
-    weak_concepts = _get_weak_concepts(user_id, topic, course_id=course_id)
+    weak_concepts = [] if on_topic_only else _get_weak_concepts(user_id, topic, course_id=course_id)
 
     try:
         cards = generate_flashcards(
@@ -156,6 +162,7 @@ def generate(
             context=context,
             documents=documents,
             weak_concepts=weak_concepts,
+            **({"on_topic_only": True} if on_topic_only else {}),
         )
     except Exception as e:
         raise generation_failed(e) from e

@@ -184,11 +184,14 @@ def run_counts(args: argparse.Namespace) -> tuple[list[Finding], int]:
 # db/migrations/20260812214402_quiz_responses.sql.
 _CIPHERTEXT_MANIFEST: tuple[tuple[str, str, str], ...] = (
     ("topic_checklists", "enrollment_id", "content"),
+    ("plans", "id", "note"),
     ("users", "id", "email"),
     ("user_profiles", "user_id", "name"),
     ("user_profiles", "user_id", "first_name"),
     ("user_profiles", "user_id", "last_name"),
     ("messages", "id", "content"),
+    # a reply's activity trail (services/tutor_activity.py); NULL when the turn did nothing
+    ("messages", "id", "activity_json"),
     ("room_messages", "id", "text"),
     ("sessions", "id", "summary_json"),
     ("documents", "id", "summary"),
@@ -253,9 +256,7 @@ _CIPHERTEXT_MANIFEST: tuple[tuple[str, str, str], ...] = (
     # #117 a pending tutor session's greeting (the messages.content format);
     # NULL on a tombstone.
     ("tutor_pending_sessions", "session_id", "assistant_reply"),
-    # The Tutor's saved items and lesson artifacts (spec §13 A154).
-    ("tutor_saved_items", "id", "title"),
-    ("tutor_saved_items", "id", "content"),
+    # The Tutor's lesson artifacts (spec §13 A154).
     ("tutor_artifacts", "id", "title"),
     ("tutor_artifacts", "id", "topic"),
     ("tutor_artifacts", "id", "content"),

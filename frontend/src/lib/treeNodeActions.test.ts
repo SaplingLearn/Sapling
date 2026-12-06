@@ -107,6 +107,11 @@ describe("treeNodeActions", () => {
       .toEqual(["teach", "cards", "guide"]);
   });
 
+  it("hides Learn while the Tutor is hidden (hide_tutor)", () => {
+    expect(treeNodeActions(concept, { quizShown: true, studyShown: true, tutorShown: false }).map(a => a.key))
+      .toEqual(["quiz", "cards", "guide"]);
+  });
+
   it("hides Cards and Guide when Study is hidden", () => {
     expect(treeNodeActions(concept, { quizShown: true, studyShown: false }).map(a => a.key))
       .toEqual(["teach", "quiz"]);

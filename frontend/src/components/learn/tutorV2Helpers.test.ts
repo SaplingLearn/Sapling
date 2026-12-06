@@ -41,7 +41,7 @@ describe("withPlanHistory (U2)", () => {
     const out = withPlanHistory([msg("m0", "assistant", PROBE_PHASE_OPENERS[0]), msg("m1", "user", "hi")], plan);
     expect(out.map((m) => m.id)).toEqual(["m0", "m1"]);
     expect(out[0].content).toBe(planTurnText(plan));
-    expect(out[0].content).toContain("1. Big\\-O \\(worst case\\) — Quick review"); // markdown-escaped
+    expect(out[0].content).toContain("1. Big\\-O \\(worst case\\) — Practice again"); // markdown-escaped
     expect(out[0].content).toContain("2. Heaps — Your selected goal");
   });
   it("an empty plan says so; an unknown one drops the opener", () => {

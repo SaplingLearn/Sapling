@@ -1,6 +1,6 @@
 "use client";
-// What a calendar item covers: the concepts its course's topic outline links
-// to it (the study hub's own rule, studyModel.conceptIdsForExam), each with
+// What a calendar item covers: the concepts its course's topic checklist links
+// to it (`assessment_concepts`, the study hub's own read), each with
 // the student's mastery from the knowledge graph. Read when an item's card
 // opens; the two reads are kept for a minute, so opening one card after
 // another does not read them again.
@@ -10,7 +10,7 @@ import { getTopicChecklist } from "@/lib/topicChecklistApi";
 import type { GraphNode } from "@/lib/types";
 import { TIER_LABEL, TIER_ORDER, tierOf, type MasteryTier } from "@/lib/mastery";
 import { graphUsesSkill, tierWord } from "@/lib/levels";
-import { conceptIdsForExam, type ExamTopic } from "../../study/studyModel";
+import { conceptIdsForExam } from "../../study/studyModel";
 import type { CalItem } from "./calendarModel";
 
 /** `word` is the tier's word: the skill ladder's on a graph that carries the
@@ -49,7 +49,7 @@ export function useCoverage(userId: string, item: CalItem): CoveredConcept[] | n
       cached(`graph:${userId}`, () => getGraph(userId)),
     ]).then(([outline, graph]) => {
       if (!live) return;
-      const ids = conceptIdsForExam((outline.topics ?? []) as ExamTopic[], item.id);
+      const ids = conceptIdsForExam(outline.assessment_concepts, item.id);
       const all = (graph.nodes ?? []) as GraphNode[];
       const skill = graphUsesSkill(all);
       const nodes = new Map(all.map((n) => [n.id, n]));

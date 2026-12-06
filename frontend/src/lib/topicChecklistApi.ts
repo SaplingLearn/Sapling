@@ -23,12 +23,12 @@ export interface ChecklistTopic {
   priority: "high" | "normal";
   /** The linked assessments coming up (today to 30 days out): for display and urgency. */
   assessments: ChecklistAssessment[];
-  /** Every exam and quiz the outline links this topic to, whatever its date,
-   *  as assignment ids. Absent on a payload from before the field existed. */
-  assessment_ids?: string[];
   sources: { id: string; label: string }[];
   node_id: string | null;
 }
+
+/** Assignment id -> the graph node ids it covers, in course order. */
+export type AssessmentConcepts = Record<string, string[]>;
 
 export interface TopicChecklist {
   course_id: string;
@@ -37,6 +37,10 @@ export interface TopicChecklist {
   needs_refresh: boolean;
   topics: ChecklistTopic[];
   assessments: ChecklistAssessment[];
+  /** Every exam and assignment's concepts (backend/services/assessment_links.py):
+   *  what the Study hub, the calendar and the Tutor read an item's scope from.
+   *  Absent on a payload from before the field existed. */
+  assessment_concepts?: AssessmentConcepts;
   warnings: string[];
   review_after_days: number;
 }

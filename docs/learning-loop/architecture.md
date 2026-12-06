@@ -385,7 +385,7 @@ Two non-agent helpers matter as much as the agents:
 | `frontend/src/components/learn/LearningScope.tsx` | Goal editor and diagnosis summary. |
 | `frontend/src/components/learn/ConfidenceControl.tsx` | The 3-point stated confidence (A127). |
 | `frontend/src/components/learn/ReportQuestion.tsx` | "Report this question" (A113). |
-| `frontend/src/components/learn/PrequestionCard.tsx` | The segment prequestion card: "Take a guess first — this one isn't scored", a choice or a text box, "No idea" (A138). |
+| `frontend/src/components/learn/PrequestionCard.tsx` | The segment prequestion card: "Not graded · Quick guess" over the lead "Take a guess first.", a choice or a text box, "No idea" (A138). |
 | `frontend/src/components/learn/SelfExplainCard.tsx` | The reply box for a "why does this follow?" prompt, with a skip (A139). |
 | `frontend/src/components/learn/OptionList.tsx` | The multiple-choice options as one accessible radio group, shared by the cards (A135, A138). |
 | `frontend/src/components/learn/BudgetPausedBanner.tsx` | The budget-pause banner (A20, A26). |

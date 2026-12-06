@@ -135,8 +135,8 @@ JSON = "json"
 _ENCRYPTED_TABLES = (
     "user_profiles", "assignments", "topic_checklists", "documents", "notes", "flashcards",
     "sessions", "messages", "study_guides", "quiz_attempts", "quiz_responses", "quiz_context",
-    "misconceptions", "learning_prequestions", "learning_self_explanations", "tutor_saved_items",
-    "tutor_artifacts",
+    "misconceptions", "learning_prequestions", "learning_self_explanations",
+    "tutor_artifacts", "plans",
 )
 
 ENCRYPTED: dict[str, dict[str, str]] = {
@@ -370,11 +370,16 @@ SPECS: tuple[_Spec, ...] = (
     # No 🔒 column (concept_key is a plaintext normalized name, like
     # graph_nodes.concept_name); `course_id` is remapped (_COURSE_TABLES).
     _Spec("course_concept_exclusions"),
+    # The Tutor's plans: before the sessions, whose `plan_id` names them; 🔒
+    # note re-sealed per row; `course_id` remapped. The concept ids (graph
+    # node ids) and readiness keys travel unchanged, because row ids are
+    # preserved.
+    _Spec("plans"),
     _Spec("sessions"),
     _Spec("messages", key="session_id", parent="sessions"),
-    # The Tutor's Saved tab: after the sessions it references (row ids are
-    # preserved); 🔒 title/content re-sealed per row; `course_id` remapped.
-    _Spec("tutor_saved_items"),
+    # A plan's sessions: after the tutor sessions their `session_id` names
+    # (row ids are preserved, so a started plan session keeps its session).
+    _Spec("plan_sessions", key="plan_id", parent="plans", order="plan_id,idx"),
     # The Tutor's lesson artifacts (§13 A154): after the sessions their
     # session_id names (row ids are preserved); 🔒 title/topic/content
     # re-sealed per row; `course_id` remapped.
@@ -405,8 +410,8 @@ _OFFERING_TABLES = ("documents", "enrollments", "notes", "flashcards", "sessions
 _COURSE_TABLES = (
     "graph_nodes", "flashcard_sets", "document_folders", "learning_evidence_voids", "misconception_attempts",
     "posttest_poses", "posttest_skips", "learning_prequestions",
-    "learning_self_explanations", "document_folders", "tutor_saved_items",
-    "course_concept_exclusions", "tutor_artifacts",
+    "learning_self_explanations", "document_folders",
+    "course_concept_exclusions", "tutor_artifacts", "plans",
 )
 
 # Foreign keys between bundled tables that are not covered by a parent spec
@@ -416,6 +421,12 @@ _BUNDLE_FKS = (
     ("learner_state", "node_id", "graph_nodes", "id"),
     ("misconceptions", "node_id", "graph_nodes", "id"),
     ("learning_evidence_voids", "event_id", "node_mastery_events", "id"),
+)
+
+# The same check for NULLABLE foreign keys: a null names no parent.
+_BUNDLE_NULLABLE_FKS = (
+    ("sessions", "plan_id", "plans", "id"),
+    ("plan_sessions", "session_id", "sessions", "id"),
 )
 
 # Columns the database generates and refuses on insert (GENERATED ALWAYS AS
@@ -1017,9 +1028,13 @@ def _prepare_tables(
 
 def _check_bundle_fks(prepared: dict[str, list[dict]]) -> None:
     """Every in-bundle FK names a parent row the bundle carries."""
-    for child, column, parent, parent_column in _BUNDLE_FKS:
+    checks = [(*fk, False) for fk in _BUNDLE_FKS] + [(*fk, True) for fk in _BUNDLE_NULLABLE_FKS]
+    for child, column, parent, parent_column, nullable in checks:
         have = {r.get(parent_column) for r in prepared[parent]}
-        dangling = sorted({str(r.get(column)) for r in prepared[child]} - {str(h) for h in have})
+        named = {r.get(column) for r in prepared[child]}
+        if nullable:
+            named.discard(None)
+        dangling = sorted({str(v) for v in named} - {str(h) for h in have})
         if dangling:
             raise BundleError(
                 f"{child}.{column} names {parent} rows the bundle does not carry: {dangling[:_DANGLING_SHOWN]}"

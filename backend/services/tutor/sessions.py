@@ -16,17 +16,19 @@ from starlette.requests import Request
 
 from db.connection import like_literal, pg_quote_value, rpc, table
 from db.scope import runs_as_service
-from models import EndSessionBody, RenameSessionBody
+from models import SESSION_NAME_MAX, EndSessionBody, RenameSessionBody
 from services import events_service
 from services.academics import offering_course_id
 from services.auth_guard import get_session_user_id, guard_off_loop, require_self
 from services.graph_service import _normalize_concept
 from services.encryption import bind, decrypt_if_present, decrypt_json_column, encrypt_json
-from services.session_modes import NOT_REVIEW, REVIEW_MODE
+from services.session_modes import NOT_REVIEW, REVIEW_MODE, session_kind, session_plan_id
 from services.streak_service import touch_streak_safe
 from services.tutor.errors import HTTPException
+from services.tutor.messages import message_activity
 from services.tutor.summary_line import summary_line
 from services.tutor_artifacts import akinds_by_session
+from services.tutor_attachments import message_attachments
 from services.tutor_sessions import (
     SESSION_NOT_FOUND as _SESSION_NOT_FOUND,
     aget_pending,
@@ -275,13 +277,23 @@ def end_session(body: EndSessionBody, request: Request):
 SESSION_LIST_MAX, _SESSION_COUNT_CONCURRENCY = 100, 8
 
 
+def _kind_of(row: dict) -> dict:
+    """`kind` (plan | chat | session) and `plan_id` of one listed row, from the
+    loop document's keys the list selects and the row's own `plan_id`."""
+    keys = {"phase": row.get("loop_phase"), "origin": row.get("origin"),
+            "plan_id": row.get("loop_plan_id"), "v": row.get("loop_v")}  # any saved document has `v`
+    return {"kind": session_kind(keys, row.get("plan_id")), "plan_id": session_plan_id(keys, row.get("plan_id"))}
+
+
 async def list_sessions(user_id: str, request: Request, limit: int = 10):
     await guard_off_loop(require_self, user_id, request)
     limit = SESSION_LIST_MAX if limit <= 0 else min(limit, SESSION_LIST_MAX)
     sessions = await table("sessions").aselect(
         # close_json is read only for IS NULL (a ciphertext is never compared);
         # the loop phase alone says the row is a learning-loop session.
-        "id,user_id,topic,mode,offering_id,started_at,ended_at,close_json,loop_phase:loop_state->>phase",
+        "id,user_id,topic,mode,offering_id,started_at,ended_at,close_json,loop_phase:loop_state->>phase,"
+        # Tutor hierarchy: the keys a session's kind is read from (plan | chat | session)
+        "origin:loop_state->>origin,loop_plan_id:loop_state->>plan_id,loop_v:loop_state->>v,plan_id",
         filters={"user_id": f"eq.{user_id}", **NOT_REVIEW},  # review queue rows are not tutor sessions
         order="started_at.desc",
         limit=limit,
@@ -322,6 +334,7 @@ async def list_sessions(user_id: str, request: Request, limit: int = 10):
             "loop_open": bool(s.get("loop_phase")) and s.get("ended_at") is None and s.get("close_json") is None,
             # one plaintext-safe line for the course page's session rows (code-built)
             "summary_line": summary_line(s, made.get(s["id"], [])),
+            **_kind_of(s),
         })
     return {"sessions": result}
 
@@ -329,8 +342,8 @@ async def list_sessions(user_id: str, request: Request, limit: int = 10):
 def rename_session(session_id: str, body: RenameSessionBody, request: Request):
     require_self(body.user_id, request)
     topic = body.topic.strip()
-    if not topic or len(topic) > 120:
-        raise HTTPException(status_code=400, detail="Topic must be 1-120 characters")
+    if not topic or len(topic) > SESSION_NAME_MAX:
+        raise HTTPException(status_code=400, detail=f"Topic must be 1-{SESSION_NAME_MAX} characters")
 
     require_session_owner(session_id, body.user_id)
     # A pending session: rename the copy a later materialisation will write
@@ -432,7 +445,7 @@ async def resume_session(session_id: str, request: Request):
                     "content": p["assistant_reply"],
                     "created_at": now,
                 },
-            ],
+            ] if p.get("assistant_reply") else [],  # a just-ask chat has no greeting
         }
 
     session_rows = await table("sessions").aselect(
@@ -453,16 +466,22 @@ async def resume_session(session_id: str, request: Request):
     session["course_id"] = await run_in_threadpool(offering_course_id, session.get("offering_id"))
 
     msgs = await table("messages").aselect(
-        "id,role,content,created_at",
+        "id,role,content,created_at,activity_json,document_ids",
         filters={"session_id": f"eq.{session_id}"},
         order="created_at.asc",
     )
+    attached = await run_in_threadpool(message_attachments, user_id, msgs)
     return {
         "session": session,
         "messages": [
-            {**m, "content": decrypt_if_present(
-                m["content"], bind=bind("messages", "content", session_id),
-            )} for m in msgs
+            {
+                **{k: v for k, v in m.items() if k not in ("activity_json", "document_ids")},
+                "content": decrypt_if_present(m["content"], bind=bind("messages", "content", session_id)),
+                # the tutor's activity trail of a reply (present only when it kept one)
+                **message_activity(m),
+                # the Library files a student's message carried (present only then)
+                **({"attachments": attached[m["id"]]} if m["id"] in attached else {}),
+            } for m in msgs
         ],
     }
 

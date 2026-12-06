@@ -85,18 +85,18 @@ export type TreeNodeAction = {
 };
 
 /**
- * Actions offered for a selected tree node.
- *
- * Always: Learn + Quiz (when quiz is shown).
- * When Study is shown: Cards + Guide — the W8.2 spine.
+ * Actions offered for a selected tree node, each only while its destination
+ * is shown: Learn (the Tutor, `hide_tutor`), Quiz (`hide_quiz`), and Cards +
+ * Guide (Study, `hide_study`) — the W8.2 spine.
  */
 export function treeNodeActions(
   node: TreeNodeRef,
-  opts: { quizShown: boolean; studyShown: boolean },
+  opts: { quizShown: boolean; studyShown: boolean; tutorShown?: boolean },
 ): TreeNodeAction[] {
-  const out: TreeNodeAction[] = [
-    { key: "teach", label: LEARNING_COPY.learn, href: treeTeachHref(node), primary: true },
-  ];
+  const out: TreeNodeAction[] = [];
+  if (opts.tutorShown !== false) {
+    out.push({ key: "teach", label: LEARNING_COPY.learn, href: treeTeachHref(node), primary: true });
+  }
   if (opts.quizShown) {
     out.push({ key: "quiz", label: "Quiz", href: treeQuizHref(node) });
   }

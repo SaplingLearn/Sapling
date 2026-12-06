@@ -6,15 +6,9 @@
  * else, so no rule carries a bare measurement that a retune would have to
  * hunt for. Values come from `<!-- ═══ QUESTION ═══ -->` in the prototype.
  *
- * `--quiz-accent` arrives from `QuizScreen` as the active course colour
- * (W7.D1 identity only: concept pill / blob tint). Session chrome — top
- * progress fill, generating bar, pager dots, answer selection tone, Check —
- * paints with `--brand-forest` / `--accent`, never the course tint.
- *
- * W7.1 shell (Quiz Shell.dc.html + w7-design-decisions.md): session top omits
- * XP/streak/? (XP only on results; Exam Twin soft timer when mode=exam_twin);
- * open question body (no stem card); meta row = concept pill + Bloom skill +
- * tier + Returning + exam-distance; action bar Hint ladder / Study guide / Skip.
+ * The course accent arrives as `--quiz-accent`, bound on the screen root by
+ * `QuizScreen`; everything reads it through `var(--quiz-accent, var(--accent))`
+ * so an unset accent degrades to the app's own.
  */
 
 .quiz-question {
@@ -24,13 +18,14 @@
   --quiz-q-stem-my: 44px;      /* the air above and below it */
   --quiz-q-stem-mh: 72px;      /* reserved, so a one-line stem doesn't jump */
   --quiz-q-feedback-mh: 20px;  /* reserved for the verdict line */
-  --quiz-q-feedback-mt: var(--sp-12);
-  --quiz-q-confidence-mt: var(--sp-7); /* the stated-confidence row under the answer */
-  --quiz-q-aside-mt: var(--sp-6);
+  --quiz-q-feedback-mt: 24px;
+  --quiz-q-aside-mt: 12px;
   --quiz-q-numeric-w: 300px;   /* the narrowest a number's field gets (room for its reading) */
   --quiz-q-key-h: 30px;
   --quiz-q-key-min-w: 40px;
-  --quiz-q-key-gap: var(--sp-3);
+  --quiz-q-key-gap: 6px;
+  --quiz-q-in-dur: 260ms;      /* a question's entrance */
+  --quiz-q-confidence-mt: 14px; /* the stated-confidence row under the answer */
   --quiz-session-h: 64px;      /* W7.1 focus-session top */
   --quiz-meta-h: 52px;
   --quiz-action-slot-w: 88px;  /* reserved Hint / Skip width */
@@ -44,7 +39,6 @@
   --quiz-session-mid-max: 360px;
   --quiz-icon-btn: 32px;       /* Leave, the pager's arrows */
   --quiz-bar-h: 6px;           /* progress and generating bars */
-  --quiz-pip: 6px;             /* an exam-distance pip */
   --quiz-chip-h: 28px;         /* the concept pill, a slot's number badge */
   --quiz-mark: 22px;           /* the filled ✓ / ✕ at a written field's end */
   --quiz-q-key-lg: 44px;       /* a symbol key beside a number's field (its height) */
@@ -66,7 +60,6 @@
   --quiz-kit-essay-h: 150px;   /* Explain's answer */
 
   display: flex;
-  flex-direction: column;
   align-items: stretch;
   /* The footer sits at the bottom of the viewport, not under the stem: the
      column below grows into whatever height is going. */
@@ -75,6 +68,607 @@
      `tabIndex={-1}`, never in the tab order), so it must not paint a ring. */
   outline: none;
 }
+
+/* The ONE rule here that names a class from the shared `quiz.css`: the
+   column wrapper stretches to full height so the footer reaches the bottom of
+   the screen. Scoped with `:has()` to a wrapper holding this screen, so the
+   error card (which shares the `question` layout) is untouched; where `:has()`
+   is unsupported the footer simply follows the content. */
+.quiz-col--question:has(.quiz-question) {
+  align-self: stretch;
+}
+
+.quiz-question__col {
+  flex: 1;
+  min-width: 0;
+  max-width: var(--quiz-col-question);
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+}
+
+/* ── Header ─────────────────────────────────────────────────────────── */
+
+.quiz-question__header {
+  display: flex;
+  align-items: center;
+  gap: var(--pad-sm);
+}
+
+.quiz-question__concept {
+  font-size: var(--fs-md);
+  color: var(--text-dim);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The concept's mark and name. A box only so the Tutor's embedded run can
+   drop it (its strip already names the concept); on /quiz it lays out as if
+   the two sat straight in the header. */
+.quiz-question__concept-group { display: contents; }
+
+.quiz-question__header-gap {
+  flex: 1;
+}
+
+/* The question pager: ‹ 1 2 3 4 5 ›. */
+.quiz-question__progress {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-3);
+}
+
+.quiz-question__step {
+  display: inline-grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: var(--r-full);
+  background: transparent;
+  color: var(--text-dim);
+  cursor: pointer;
+}
+
+.quiz-question__step:hover:not(:disabled) { background: var(--bg-soft); color: var(--text); }
+.quiz-question__step:disabled { color: var(--ink-400); cursor: default; }
+.quiz-question__step:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: var(--r-full); }
+
+/* What kind of answer this question wants. In a mixed quiz it changes from
+   one question to the next, so it sits where the eye lands first. */
+.quiz-question__format {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-3);
+  /* 3px: between --sp-1 and --sp-2; the chip's measured vertical inset. */
+  --quiz-format-pad-y: 3px;
+  padding: var(--quiz-format-pad-y) var(--sp-5) var(--quiz-format-pad-y) var(--sp-4);
+  border-radius: var(--r-full);
+  background: color-mix(in srgb, var(--quiz-accent, var(--accent)) 10%, var(--bg-panel));
+  color: color-mix(in srgb, var(--quiz-accent, var(--accent)) 75%, var(--text));
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+/* ── Stem ───────────────────────────────────────────────────────────── */
+
+/* The stem and its source note, as one block: the block reserves the height
+   (so a one-line stem doesn't jump) and the note stays under its question. */
+.quiz-question__prompt {
+  display: flex;
+  flex-direction: column;
+  gap: var(--pad-sm);
+  margin: var(--quiz-q-stem-my) 0;
+  min-height: var(--quiz-q-stem-mh);
+}
+
+.quiz-question__stem {
+  font-size: var(--quiz-q-stem-fs);
+  line-height: 1.5;
+  color: var(--text);
+  margin: 0;
+  max-width: var(--quiz-q-stem-mw);
+  text-wrap: pretty;
+}
+
+.quiz-question__stem sup {
+  font-size: 0.62em;
+  line-height: 0;
+}
+
+/* Where the question came from — a quiet note under the stem, not a label. */
+.quiz-question__context {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  margin: 0;
+  font-size: var(--fs-sm);
+  color: var(--text-muted);
+}
+
+/* ── Options ────────────────────────────────────────────────────────── */
+
+/* A stack of tiles; each brings its own border. */
+.quiz-question__options {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-6);
+  /* Never squeezed by the strip and action bar of the Tutor's embedded run. */
+  flex-shrink: 0;
+}
+
+/* ── Feedback ───────────────────────────────────────────────────────── */
+
+/* Height is reserved whether or not there is a verdict, so revealing one
+   moves nothing above it. It takes focus when the verdict lands (so a screen
+   reader hears it), which is why it must not paint a ring of its own. */
+.quiz-question__feedback {
+  min-height: var(--quiz-q-feedback-mh);
+  margin-top: var(--quiz-q-feedback-mt);
+  font-size: var(--fs-md);
+  color: var(--text-dim);
+  outline: none;
+}
+
+/* The verdict, once there is one. The outcome itself is shown ON the answer
+   (the chosen tile, the written field); this holds the plain `.card` with
+   the correction and the reason. */
+.quiz-question__feedback[data-outcome] {
+  animation: quiz-verdict-in var(--dur) var(--ease);
+}
+
+@keyframes quiz-verdict-in {
+  from { opacity: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .quiz-question__feedback[data-outcome] { animation: none; }
+}
+
+.quiz-question__verdict-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+  padding: var(--pad-md) var(--pad-lg);
+}
+
+.quiz-question__verdict-line {
+  margin: 0;
+  font-size: var(--fs-lg);
+  color: var(--text);
+}
+
+.quiz-question__verdict-expr {
+  font-family: var(--font-serif);
+  font-style: italic;
+  font-weight: 600;
+}
+
+.quiz-question__verdict-expr sup {
+  font-size: 0.7em;
+  line-height: 0;
+}
+
+.quiz-question__explanation {
+  margin: 0;
+  font-size: var(--fs-base);
+  line-height: 1.6;
+  color: var(--text-dim);
+  max-width: var(--quiz-q-stem-mw);
+}
+
+/* ── Aside: flag, then Ask ──────────────────────────────────────────── */
+
+/* The flag comes FIRST so that "Ask about this" appearing with the verdict
+   doesn't push it sideways — the flag is always rendered (R-11), Ask only
+   once there is something to ask about. */
+.quiz-question__aside {
+  display: flex;
+  align-items: center;
+  gap: var(--pad-md);
+  margin-top: var(--quiz-q-aside-mt);
+}
+
+/* The aside follows the verdict card rather than butting into it. */
+.quiz-question__feedback[data-outcome] + .quiz-question__aside {
+  margin-top: var(--pad-md);
+}
+
+/* The prototype's flag link is 12px, one step below the body text around it.
+   `.btn.btn--link` (0,2,0) sets 13px, so this has to be equally specific to
+   land — a bare `.quiz-question__flag` is a dead rule. */
+.btn.quiz-question__flag {
+  font-size: var(--fs-sm);
+}
+
+/* ── Footer ─────────────────────────────────────────────────────────── */
+
+/* The one flexible row: it eats the leftover height so Leave/Submit sit at
+   the bottom of the screen rather than under the last option. */
+.quiz-question__grow {
+  flex: 1;
+  min-height: var(--pad-xl);
+}
+
+/* Leave | pager | Submit. Three columns with equal outer tracks, so the
+   pager sits in the true centre whatever the two buttons' labels are
+   (Submit → Next → See results → Scoring…). */
+.quiz-question__footer {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: var(--pad-md);
+}
+
+.quiz-question__footer > :first-child { justify-self: start; }
+.quiz-question__footer > .quiz-question__progress { grid-column: 2; }
+.quiz-question__footer > :last-child:not(.quiz-question__progress) { justify-self: end; }
+
+/* ── Keyboard hint ──────────────────────────────────────────────────── */
+
+/* The canonical visually-hidden recipe. The 1px here is not a design
+   measurement — it is what keeps the node in the accessibility tree while
+   painting nothing. */
+.quiz-question__hint {
+  position: absolute;
+  --quiz-sr-px: 1px; /* not a design measurement: keeps the node in the a11y tree */
+  width: var(--quiz-sr-px);
+  height: var(--quiz-sr-px);
+  margin: calc(-1 * var(--quiz-sr-px));
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* ── Generating ─────────────────────────────────────────────────────── */
+
+/* A status panel where the question will be: what is being written, and a
+   bar that fills at the pace a generation usually takes. */
+.quiz-generating {
+  /* The bar's pace (a typical generation), its curve, the sheen's loop, and
+     when "still writing" appears: timings of this status, not motion tokens. */
+  --quiz-gen-pace: 16s;
+  --quiz-gen-curve: cubic-bezier(0.08, 0.7, 0.2, 1);
+  --quiz-gen-sheen: 1.6s;
+  --quiz-gen-slow-after: 12s;
+  display: flex;
+  flex-direction: column;
+  gap: var(--pad-sm);
+  margin: var(--quiz-q-stem-my) 0 0;
+  max-width: var(--quiz-q-stem-mw);
+  animation: quiz-fade-in var(--dur) var(--ease) both;
+}
+
+.quiz-generating__title {
+  margin: 0;
+  font-size: var(--quiz-q-stem-fs);
+  line-height: 1.3;
+  color: var(--text);
+}
+
+.quiz-generating__detail {
+  margin: 0;
+  font-size: var(--fs-base);
+  color: var(--text-dim);
+}
+
+.quiz-generating__bar {
+  position: relative;
+  height: 6px;
+  margin-top: var(--pad-md);
+  border-radius: var(--r-full);
+  background: var(--bg-soft);
+  overflow: hidden;
+}
+
+/* Paced, not measured: /generate answers in one piece. Quick at first, then
+   slowing so it never reaches the end before the quiz does; a soft sheen
+   keeps it visibly alive while it waits near the top. */
+.quiz-generating__fill {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--quiz-accent, var(--accent));
+  transform-origin: left center;
+  transform: scaleX(0.04);
+  animation: quiz-generating-fill var(--quiz-gen-pace) var(--quiz-gen-curve) forwards;
+}
+
+.quiz-generating__fill::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--text-on-fill) 45%, transparent), transparent);
+  transform: translateX(-100%);
+  animation: quiz-generating-sheen var(--quiz-gen-sheen) ease-in-out infinite;
+}
+
+@keyframes quiz-generating-fill {
+  to { transform: scaleX(0.94); }
+}
+
+@keyframes quiz-generating-sheen {
+  to { transform: translateX(100%); }
+}
+
+/* Only when it is taking longer than usual. */
+.quiz-generating__slow {
+  margin: 0;
+  font-size: var(--fs-sm);
+  color: var(--text-muted);
+  opacity: 0;
+  animation: quiz-fade-in var(--dur-slow) var(--ease) var(--quiz-gen-slow-after) forwards;
+}
+
+@keyframes quiz-fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+/* ── Arriving, and scoring ────────────────────────────────────────────── */
+
+/* Each question (keyed on its id) rises in: from the generating panel, from
+   Next, and from the pager alike. */
+.quiz-question__body {
+  display: flex;
+  flex-direction: column;
+  animation: quiz-question-in var(--quiz-q-in-dur) var(--ease) both;
+}
+
+@keyframes quiz-question-in {
+  from { opacity: 0; transform: translateY(6px); }
+}
+
+/* Scoring: the finished question steps back while the score is worked out,
+   so the move to the results screen reads as one transition. */
+.quiz-question__body,
+.quiz-question__header {
+  transition: opacity var(--dur) var(--ease);
+}
+
+.quiz-question[data-phase="submitting"] .quiz-question__body,
+.quiz-question[data-phase="submitting"] .quiz-question__header {
+  opacity: 0.4;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .quiz-generating,
+  .quiz-question__body { animation: none; }
+  .quiz-generating__fill { animation: none; transform: scaleX(0.6); }
+  .quiz-generating__fill::after { animation: none; }
+  .quiz-generating__slow { animation: none; opacity: 1; }
+}
+
+/* ── Leave dialog ───────────────────────────────────────────────────── */
+
+.quiz-leave-dialog__body {
+  margin: 0 0 var(--pad-lg);
+  font-size: var(--fs-md);
+  color: var(--text-dim);
+}
+
+.quiz-leave-dialog__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--pad-sm);
+}
+
+/* ── Ask panel ──────────────────────────────────────────────────────── */
+
+/* The panel is portalled to <body>, so it is NOT inside `.quiz-question` and
+   inherits none of its tokens. Its own geometry is declared here, on its own
+   root, for the same reason. (`--quiz-accent` is likewise out of scope from
+   here and falls through to `--accent`, which is the honest degradation: the
+   sheet floats over the app, not inside the course-tinted screen.) */
+.quiz-ask {
+  --quiz-ask-label-gap: 6px;   /* between "You chose C ·" and the answer text */
+  --quiz-ask-input-pad-y: 8px; /* the composer's field, matching `.btn` height */
+
+  display: flex;
+  flex-direction: column;
+  gap: var(--pad-md);
+  min-height: 100%;
+}
+
+/* The panel's own visually-hidden line. Deliberately NOT
+   `.quiz-question__hint`: that one is the question screen's keyboard hint, and
+   restyling it must not silently restyle the sheet. Same canonical recipe —
+   the 1px/-1px here are what keep a node in the accessibility tree while
+   painting nothing, not design measurements. */
+.quiz-ask__sr {
+  position: absolute;
+  --quiz-sr-px: 1px; /* not a design measurement: keeps the node in the a11y tree */
+  width: var(--quiz-sr-px);
+  height: var(--quiz-sr-px);
+  margin: calc(-1 * var(--quiz-sr-px));
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* The seeded context, restated as static cards so the student can see exactly
+   what the tutor was told — nothing here is a message they can edit. */
+.quiz-ask__seed {
+  display: flex;
+  flex-direction: column;
+  gap: var(--pad-sm);
+  padding-bottom: var(--pad-md);
+  border-bottom: 1px solid var(--border);
+}
+
+.quiz-ask__seed-stem {
+  font-size: var(--fs-lg);
+  margin: 0;
+  color: var(--text);
+  text-wrap: pretty;
+}
+
+.quiz-ask__seed-card {
+  padding: var(--pad-sm) var(--pad-md);
+  border-radius: var(--r-md);
+  background: var(--bg-subtle);
+  border-left: var(--answer-bar-w) solid var(--border-strong);
+  font-size: var(--fs-md);
+  color: var(--text-dim);
+}
+
+.quiz-ask__seed-card--chosen {
+  border-left-color: var(--state-struggle);
+}
+
+.quiz-ask__seed-card--correct {
+  border-left-color: var(--quiz-accent, var(--accent));
+}
+
+.quiz-ask__seed-label {
+  color: var(--text-muted);
+  margin-right: var(--quiz-ask-label-gap);
+}
+
+.quiz-ask__seed-explanation {
+  margin: 0;
+  font-size: var(--fs-md);
+  color: var(--text-muted);
+}
+
+.quiz-ask__thread {
+  display: flex;
+  flex-direction: column;
+  gap: var(--pad-md);
+  flex: 1;
+  min-height: 0;
+}
+
+.quiz-ask__turn--user {
+  align-self: flex-end;
+  max-width: 90%;
+  padding: var(--pad-sm) var(--pad-md);
+  border-radius: var(--r-md);
+  background: var(--bg-soft);
+  font-size: var(--fs-md);
+  color: var(--text);
+}
+
+.quiz-ask__turn--assistant {
+  font-size: var(--fs-md);
+  color: var(--text);
+}
+
+.quiz-ask__pending {
+  font-size: var(--fs-md);
+  color: var(--text-muted);
+}
+
+/* ADR 0020: a reply the student was already reading survives the failure that
+   cut it off, marked as unfinished rather than silently passed off as whole. */
+.quiz-ask__interrupted {
+  margin: var(--pad-sm) 0 0;
+  font-size: var(--fs-sm);
+  color: var(--text-muted);
+}
+
+.quiz-ask__error {
+  display: flex;
+  align-items: center;
+  gap: var(--pad-sm);
+  flex-wrap: wrap;
+  padding: var(--pad-sm) var(--pad-md);
+  border-radius: var(--r-md);
+  border: 1px solid var(--border);
+  border-left: var(--answer-bar-w) solid var(--state-struggle);
+  background: var(--bg-panel);
+  font-size: var(--fs-md);
+  color: var(--text-dim);
+}
+
+.quiz-ask__composer {
+  display: flex;
+  align-items: center;
+  gap: var(--pad-sm);
+  padding-top: var(--pad-md);
+  border-top: 1px solid var(--border);
+}
+
+.quiz-ask__input {
+  flex: 1;
+  min-width: 0;
+  padding: var(--quiz-ask-input-pad-y) var(--pad-md);
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  background: var(--bg-panel);
+  color: var(--text);
+  font-family: var(--font-sans);
+  font-size: var(--fs-md);
+}
+
+.quiz-ask__input:focus {
+  border-color: var(--border-strong);
+}
+
+/* ── The learning system's additions ─────────────────────────────── */
+
+/* W7.6: when generate posed a weak prerequisite instead, a plain panel under
+   the header says so and offers the way to it (`.card`-like, as the verdict). */
+.quiz-prereq-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--pad-sm) var(--pad-md);
+  margin: var(--pad-sm) 0 0;
+  padding: var(--pad-sm) var(--pad-md);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--bg-soft);
+}
+
+.quiz-prereq-banner__copy {
+  margin: 0;
+  font-size: var(--fs-sm);
+  color: var(--text);
+  line-height: 1.4;
+  min-width: 0;
+  flex: 1 1 var(--quiz-prereq-copy-basis);
+}
+
+.quiz-prereq-banner__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--pad-sm);
+  flex-shrink: 0;
+}
+
+/* Learning-loop spec §13 A132: the optional stated confidence (the shared
+   `learn/ConfidenceControl`, the app's `.seg`), under the answer and above
+   the verdict, named the way the quiz names things: a muted line beside it. */
+.quiz-question__confidence {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-3) var(--pad-md);
+  margin-top: var(--quiz-q-confidence-mt);
+  flex-shrink: 0;
+  min-width: 0;
+}
+
+.quiz-question__confidence-label {
+  margin: 0;
+  font-size: var(--fs-sm);
+  color: var(--text-muted);
+}
+
+/* ── The Tutor's embedded run (PracticeRun) ─────────────────────────
+   Only the run inside the Tutor's artifacts pane draws these: its status
+   strip, the Hint / Study guide / Skip actions and the hint panel. The /quiz
+   page keeps the header and the Leave | pager | Submit footer above;
+   `quiz/embedded.css` lays these out in the pane. */
 
 /* ── Session top (W7.1) ─────────────────────────────────────────────── */
 
@@ -211,252 +805,6 @@
   .quiz-session-top__topic { max-width: 40vw; }
 }
 
-/* The ONE rule here that names a class from the shared `quiz.css`: the
-   column wrapper stretches to full height so the footer reaches the bottom of
-   the screen. Scoped with `:has()` to a wrapper holding this screen, so the
-   error card (which shares the `question` layout) is untouched; where `:has()`
-   is unsupported the footer simply follows the content. */
-.quiz-col--question:has(.quiz-question) {
-  align-self: stretch;
-}
-
-.quiz-question__col {
-  flex: 1;
-  min-width: 0;
-  width: 100%;
-  max-width: var(--quiz-col-question);
-  margin: 0 auto;
-  display: flex;
-  flex-direction: column;
-  /* Page padding used to live on `.quiz-body--question`; the focus session
-     zeroes that so SessionTop can bleed, so the column restores the inset. */
-  padding: var(--quiz-pad-question);
-  box-sizing: border-box;
-}
-
-/* ── Header / meta row (W7.1) ───────────────────────────────────────── */
-
-.quiz-question__header {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-5);
-  min-height: var(--quiz-meta-h);
-}
-
-.quiz-question__concept-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--sp-3);
-  height: var(--quiz-chip-h);
-  padding: 0 var(--sp-6) 0 var(--sp-4);
-  border: 1px solid var(--border);
-  border-radius: var(--r-full);
-  background: var(--bg-panel);
-  min-width: 0;
-  max-width: 100%;
-}
-
-.quiz-question__concept {
-  font-size: var(--fs-sm);
-  font-weight: 600;
-  color: var(--text);
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.quiz-question__header-gap {
-  flex: 1;
-}
-
-/* W7 meta: exam-distance pips (docs/learning-loop/w7-meta-chips.md). */
-.quiz-question__exam-distance {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--sp-2);
-  flex-shrink: 0;
-}
-
-.quiz-question__exam-distance-pip {
-  width: var(--quiz-pip);
-  height: var(--quiz-pip);
-  border-radius: var(--r-full);
-  background: var(--border);
-}
-
-.quiz-question__exam-distance-pip--filled {
-  /* W7.D1: distance chrome uses brand forest, not course tint. */
-  background: color-mix(in srgb, var(--brand-forest, var(--accent)) 75%, var(--text-dim));
-}
-
-/* W7.6: weak-prerequisite banner under the meta row. */
-.quiz-prereq-banner {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--pad-sm) var(--pad-md);
-  margin: var(--pad-sm) 0 0;
-  padding: var(--pad-sm) var(--pad-md);
-  border: 1px solid var(--border);
-  border-radius: var(--r-md);
-  background: var(--bg-soft);
-}
-
-.quiz-prereq-banner__copy {
-  margin: 0;
-  font-size: var(--fs-sm);
-  color: var(--text);
-  line-height: 1.4;
-  min-width: 0;
-  flex: 1 1 var(--quiz-prereq-copy-basis);
-}
-
-.quiz-prereq-banner__actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--pad-sm);
-  flex-shrink: 0;
-}
-
-/* The question pager: ‹ 1 2 3 4 5 ›. */
-.quiz-question__progress {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--sp-3);
-}
-
-.quiz-question__step {
-  display: inline-grid;
-  place-items: center;
-  width: var(--quiz-icon-btn);
-  height: var(--quiz-icon-btn);
-  border: 0;
-  border-radius: var(--r-full);
-  background: transparent;
-  color: var(--text-dim);
-  cursor: pointer;
-}
-
-.quiz-question__step:hover:not(:disabled) { background: var(--bg-soft); color: var(--text); }
-.quiz-question__step:disabled { opacity: 0.35; cursor: default; }
-.quiz-question__step:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: var(--r-full); }
-
-/* What kind of answer this question wants. In a mixed quiz it changes from
-   one question to the next, so it sits where the eye lands first. */
-.quiz-question__format {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--sp-3);
-  /* 3px: between --sp-1 and --sp-2; the chip's measured vertical inset. */
-  --quiz-format-pad-y: 3px;
-  padding: var(--quiz-format-pad-y) var(--sp-5) var(--quiz-format-pad-y) var(--sp-4);
-  border-radius: var(--r-full);
-  /* Format chip is not course identity — keep it on the brand accent. */
-  background: color-mix(in srgb, var(--accent) 10%, var(--bg-panel));
-  color: color-mix(in srgb, var(--accent) 75%, var(--text));
-  font-size: var(--fs-sm);
-  font-weight: 600;
-  white-space: nowrap;
-}
-
-/* ── Stem ───────────────────────────────────────────────────────────── */
-
-/* The stem and its source note, as one block: the block reserves the height
-   (so a one-line stem doesn't jump) and the note stays under its question. */
-.quiz-question__prompt {
-  display: flex;
-  flex-direction: column;
-  gap: var(--pad-sm);
-  margin: var(--quiz-q-stem-my) 0;
-  min-height: var(--quiz-q-stem-mh);
-}
-
-.quiz-question__stem {
-  font-size: var(--quiz-q-stem-fs);
-  line-height: 1.5;
-  color: var(--text);
-  margin: 0;
-  max-width: var(--quiz-q-stem-mw);
-  text-wrap: pretty;
-}
-
-.quiz-question__stem sup {
-  font-size: 0.62em;
-  line-height: 0;
-}
-
-/* Where the question came from — a quiet note under the stem, not a label. */
-.quiz-question__context {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-3);
-  margin: 0;
-  font-size: var(--fs-sm);
-  color: var(--text-muted);
-}
-
-/* ── Options ────────────────────────────────────────────────────────── */
-
-/* A stack of tiles; each brings its own border. flex-shrink:0 so SessionTop
-   + the pinned action bar cannot collapse the choices (W7.2; same contract
-   as confidence in W7.4). */
-.quiz-question__options {
-  display: flex;
-  flex-direction: column;
-  gap: var(--sp-6);
-  flex-shrink: 0;
-  min-width: 0;
-  width: 100%;
-}
-
-/* Learning-loop spec §13 A132 / W7.4: the optional stated-confidence row
-   (shared `learn/ConfidenceControl`, same as CheckCard — Guessing / Fairly
-   sure / Sure → guessing / fairly_sure / sure). Lives under the answer and
-   above the verdict, not in SessionTop or as a kit XP wager. flex-shrink:0
-   so the W7.1 grow/footer pin cannot collapse the row out of view. */
-.quiz-question__confidence {
-  margin-top: var(--quiz-q-confidence-mt);
-  flex-shrink: 0;
-  min-width: 0;
-}
-
-/* ── Feedback ───────────────────────────────────────────────────────── */
-
-/* Height is reserved whether or not there is a verdict, so revealing one
-   moves nothing above it. It takes focus when the verdict lands (so a screen
-   reader hears it), which is why it must not paint a ring of its own. */
-.quiz-question__feedback {
-  min-height: var(--quiz-q-feedback-mh);
-  margin-top: var(--quiz-q-feedback-mt);
-  font-size: var(--fs-md);
-  color: var(--text-dim);
-  outline: none;
-}
-
-/* The verdict, once there is one. The outcome itself is shown ON the answer
-   (the chosen tile, the written field); this holds the plain `.card` with
-   the correction and the reason. */
-.quiz-question__feedback[data-outcome] {
-  animation: quiz-verdict-in var(--dur) var(--ease);
-}
-
-@keyframes quiz-verdict-in {
-  from { opacity: 0; }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .quiz-question__feedback[data-outcome] { animation: none; }
-}
-
-.quiz-question__verdict-card {
-  display: flex;
-  flex-direction: column;
-  gap: var(--sp-3);
-  padding: var(--pad-md) var(--pad-lg);
-}
-
 /* W7.5 Hint panel: Bastani-lite H0–H2 ladder (scaffold only; no loop /hint). */
 /* The panel rises in when the student opens it (`quiz-question-in`, the
    question body's own entrance). */
@@ -521,74 +869,6 @@
   line-height: 1.45;
 }
 
-.quiz-question__verdict-line {
-  margin: 0;
-  font-size: var(--fs-lg);
-  color: var(--text);
-}
-
-.quiz-question__verdict-expr {
-  font-family: var(--font-serif);
-  font-style: italic;
-  font-weight: 600;
-}
-
-.quiz-question__verdict-expr sup {
-  font-size: 0.7em;
-  line-height: 0;
-}
-
-.quiz-question__explanation {
-  margin: 0;
-  font-size: var(--fs-base);
-  line-height: 1.6;
-  color: var(--text-dim);
-  max-width: var(--quiz-q-stem-mw);
-}
-
-/* ── Aside: flag, then Ask ──────────────────────────────────────────── */
-
-/* The flag comes FIRST so that "Ask about this" appearing with the verdict
-   doesn't push it sideways — the flag is always rendered (R-11), Ask only
-   once there is something to ask about. */
-.quiz-question__aside {
-  display: flex;
-  align-items: center;
-  gap: var(--pad-md);
-  margin-top: var(--quiz-q-aside-mt);
-}
-
-/* The aside follows the verdict card rather than butting into it. */
-.quiz-question__feedback[data-outcome] + .quiz-question__aside {
-  margin-top: var(--pad-md);
-}
-
-/* The prototype's flag link is 12px, one step below the body text around it.
-   `.btn.btn--link` (0,2,0) sets 13px, so this has to be equally specific to
-   land — a bare `.quiz-question__flag` is a dead rule. */
-.btn.quiz-question__flag {
-  font-size: var(--fs-sm);
-}
-
-/* ── Footer / action bar (W7.1) ─────────────────────────────────────── */
-
-/* The one flexible row: it eats the leftover height so the action bar sits
-   at the bottom of the screen rather than under the last option. */
-.quiz-question__grow {
-  flex: 1;
-  min-height: var(--pad-xl);
-}
-
-/* Hint slot | pager | Skip slot + Check. Equal outer tracks keep the pager
-   centred while the primary label swaps (Check → Next → See results →
-   Scoring…). Leave moved to SessionTop. */
-.quiz-question__footer {
-  display: grid;
-  grid-template-columns: 1fr auto 1fr;
-  align-items: center;
-  gap: var(--pad-md);
-}
-
 .quiz-question__actions-start,
 .quiz-question__actions-end {
   display: flex;
@@ -623,9 +903,11 @@
   background: var(--bg-soft);
 }
 
+/* Disabled: muted inks, never an opacity (owner, 2026-12-06). */
 .quiz-question__action-btn:disabled,
 .quiz-question__action-btn[aria-disabled="true"] {
-  opacity: 0.55;
+  background: var(--bg-subtle);
+  color: var(--ink-400);
   cursor: not-allowed;
 }
 
@@ -717,351 +999,6 @@
   gap: var(--pad-sm);
   padding-top: var(--pad-md);
   border-top: 1px solid var(--border);
-}
-
-/* W7.D1 forest chrome: pager dots + answer selection tone inherit
-   `--quiz-accent` from the shared primitives. Retarget them here so the
-   course colour stays on the concept pill only. */
-.quiz-question .answer-option {
-  --answer-tone: var(--brand-forest, var(--accent));
-}
-
-.quiz-question .progress-dots__dot--current {
-  border-color: var(--brand-forest, var(--accent));
-}
-
-.quiz-question .progress-dots__dot--done {
-  background: var(--brand-forest, var(--accent));
-}
-
-.quiz-question .progress-dots__dot--step.progress-dots__dot--current {
-  border-color: var(--brand-forest, var(--accent));
-}
-
-.quiz-question .progress-dots__dot--step.progress-dots__dot--current[data-outcome] {
-  box-shadow: 0 0 0 var(--sp-1) var(--bg), 0 0 0 var(--sp-2) var(--brand-forest, var(--accent));
-}
-
-.quiz-question .progress-dots__dot--step:hover:not(:disabled) {
-  border-color: var(--brand-forest, var(--accent));
-}
-
-/* ── Keyboard hint ──────────────────────────────────────────────────── */
-
-/* The canonical visually-hidden recipe. The 1px here is not a design
-   measurement — it is what keeps the node in the accessibility tree while
-   painting nothing. */
-.quiz-question__hint {
-  --quiz-sr-px: 1px; /* not a design measurement: keeps the node in the a11y tree */
-  position: absolute;
-  width: var(--quiz-sr-px);
-  height: var(--quiz-sr-px);
-  margin: calc(-1 * var(--quiz-sr-px));
-  padding: 0;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-  border: 0;
-}
-
-/* ── Generating ─────────────────────────────────────────────────────── */
-
-/* A status panel where the question will be: what is being written, and a
-   bar that fills at the pace a generation usually takes. */
-.quiz-generating {
-  display: flex;
-  flex-direction: column;
-  gap: var(--pad-sm);
-  margin: var(--quiz-q-stem-my) 0 0;
-  max-width: var(--quiz-q-stem-mw);
-  animation: quiz-fade-in var(--dur) var(--ease) both;
-
-  /* Generation pacing, not UI motion: how long /generate usually takes, the
-     curve that slows the bar near the top, the sheen's sweep, and when the
-     "taking longer" note shows. */
-  --quiz-gen-pace: 16s;
-  --quiz-gen-curve: cubic-bezier(0.08, 0.7, 0.2, 1);
-  --quiz-gen-sheen: 1.6s;
-  --quiz-gen-slow-after: 12s;
-}
-
-.quiz-generating__title {
-  margin: 0;
-  font-size: var(--quiz-q-stem-fs);
-  line-height: 1.3;
-  color: var(--text);
-}
-
-.quiz-generating__detail {
-  margin: 0;
-  font-size: var(--fs-base);
-  color: var(--text-dim);
-}
-
-.quiz-generating__bar {
-  position: relative;
-  height: var(--quiz-bar-h);
-  margin-top: var(--pad-md);
-  border-radius: var(--r-full);
-  background: var(--bg-soft);
-  overflow: hidden;
-}
-
-/* Paced, not measured: /generate answers in one piece. Quick at first, then
-   slowing so it never reaches the end before the quiz does; a soft sheen
-   keeps it visibly alive while it waits near the top. */
-.quiz-generating__fill {
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  /* W7.D1: generating bar is session chrome → forest. */
-  background: var(--brand-forest, var(--accent));
-  transform-origin: left center;
-  transform: scaleX(0.04);
-  animation: quiz-generating-fill var(--quiz-gen-pace) var(--quiz-gen-curve) forwards;
-}
-
-.quiz-generating__fill::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--text-on-fill) 45%, transparent), transparent);
-  transform: translateX(-100%);
-  animation: quiz-generating-sheen var(--quiz-gen-sheen) var(--ease-in-out) infinite;
-}
-
-@keyframes quiz-generating-fill {
-  to { transform: scaleX(0.94); }
-}
-
-@keyframes quiz-generating-sheen {
-  to { transform: translateX(100%); }
-}
-
-/* Only when it is taking longer than usual. */
-.quiz-generating__slow {
-  margin: 0;
-  font-size: var(--fs-sm);
-  color: var(--text-muted);
-  opacity: 0;
-  animation: quiz-fade-in var(--dur-slow) var(--ease) var(--quiz-gen-slow-after) forwards;
-}
-
-@keyframes quiz-fade-in {
-  from { opacity: 0; }
-  to { opacity: 1; }
-}
-
-/* ── Arriving, and scoring ────────────────────────────────────────────── */
-
-/* Each question (keyed on its id) rises in: from the generating panel, from
-   Next, and from the pager alike. */
-.quiz-question__body {
-  display: flex;
-  flex-direction: column;
-  animation: quiz-question-in var(--dur) var(--ease-out) both;
-}
-
-@keyframes quiz-question-in {
-  from { opacity: 0; transform: translateY(var(--sp-3)); }
-}
-
-/* Scoring: the finished question steps back while the score is worked out,
-   so the move to the results screen reads as one transition. */
-.quiz-question__body,
-.quiz-question__header {
-  transition: opacity var(--dur) var(--ease);
-}
-
-.quiz-question[data-phase="submitting"] .quiz-question__body,
-.quiz-question[data-phase="submitting"] .quiz-question__header {
-  opacity: 0.4;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .quiz-generating,
-  .quiz-question__body { animation: none; }
-  .quiz-generating__fill { animation: none; transform: scaleX(0.6); }
-  .quiz-generating__fill::after { animation: none; }
-  .quiz-generating__slow { animation: none; opacity: 1; }
-}
-
-/* ── Leave dialog ───────────────────────────────────────────────────── */
-
-.quiz-leave-dialog__body {
-  margin: 0 0 var(--pad-lg);
-  font-size: var(--fs-md);
-  color: var(--text-dim);
-}
-
-.quiz-leave-dialog__actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: var(--pad-sm);
-}
-
-/* ── Ask panel ──────────────────────────────────────────────────────── */
-
-/* The panel is portalled to <body>, so it is NOT inside `.quiz-question` and
-   inherits none of its tokens. Its own geometry is declared here, on its own
-   root, for the same reason. (`--quiz-accent` is likewise out of scope from
-   here and falls through to `--accent`, which is the honest degradation: the
-   sheet floats over the app, not inside the course-tinted screen.) */
-.quiz-ask {
-  --quiz-ask-label-gap: var(--sp-3);   /* between "You chose C ·" and the answer text */
-  --quiz-ask-input-pad-y: var(--sp-4); /* the composer's field, matching `.btn` height */
-
-  display: flex;
-  flex-direction: column;
-  gap: var(--pad-md);
-  min-height: 100%;
-}
-
-/* The panel's own visually-hidden line. Deliberately NOT
-   `.quiz-question__hint`: that one is the question screen's keyboard hint, and
-   restyling it must not silently restyle the sheet. Same canonical recipe —
-   the 1px/-1px here are what keep a node in the accessibility tree while
-   painting nothing, not design measurements. */
-.quiz-ask__sr {
-  --quiz-sr-px: 1px; /* not a design measurement: keeps the node in the a11y tree */
-  position: absolute;
-  width: var(--quiz-sr-px);
-  height: var(--quiz-sr-px);
-  margin: calc(-1 * var(--quiz-sr-px));
-  padding: 0;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-  border: 0;
-}
-
-/* The seeded context, restated as static cards so the student can see exactly
-   what the tutor was told — nothing here is a message they can edit. */
-.quiz-ask__seed {
-  display: flex;
-  flex-direction: column;
-  gap: var(--pad-sm);
-  padding-bottom: var(--pad-md);
-  border-bottom: 1px solid var(--border);
-}
-
-.quiz-ask__seed-stem {
-  font-size: var(--fs-lg);
-  margin: 0;
-  color: var(--text);
-  text-wrap: pretty;
-}
-
-.quiz-ask__seed-card {
-  padding: var(--pad-sm) var(--pad-md);
-  border-radius: var(--r-md);
-  background: var(--bg-subtle);
-  border-left: var(--answer-bar-w) solid var(--border-strong);
-  font-size: var(--fs-md);
-  color: var(--text-dim);
-}
-
-.quiz-ask__seed-card--chosen {
-  border-left-color: var(--state-struggle);
-}
-
-.quiz-ask__seed-card--correct {
-  /* Correctness, not course identity — stay on brand forest. */
-  border-left-color: var(--brand-forest, var(--accent));
-}
-
-.quiz-ask__seed-label {
-  color: var(--text-muted);
-  margin-right: var(--quiz-ask-label-gap);
-}
-
-.quiz-ask__seed-explanation {
-  margin: 0;
-  font-size: var(--fs-md);
-  color: var(--text-muted);
-}
-
-.quiz-ask__thread {
-  display: flex;
-  flex-direction: column;
-  gap: var(--pad-md);
-  flex: 1;
-  min-height: 0;
-}
-
-/* The student's turn rises in as it joins the thread, then "Thinking…", and
-   a failure notice arrives the same way. Not the assistant's turn: it mounts
-   again when its stream finishes, and must not replay an entrance then. */
-.quiz-ask__turn--user,
-.quiz-ask__pending,
-.quiz-ask__error {
-  animation: quiz-question-in var(--dur) var(--ease-out) both;
-}
-
-.quiz-ask__turn--user {
-  align-self: flex-end;
-  max-width: 90%;
-  padding: var(--pad-sm) var(--pad-md);
-  border-radius: var(--r-md);
-  background: var(--bg-soft);
-  font-size: var(--fs-md);
-  color: var(--text);
-}
-
-.quiz-ask__turn--assistant {
-  font-size: var(--fs-md);
-  color: var(--text);
-}
-
-.quiz-ask__pending {
-  font-size: var(--fs-md);
-  color: var(--text-muted);
-}
-
-/* ADR 0020: a reply the student was already reading survives the failure that
-   cut it off, marked as unfinished rather than silently passed off as whole. */
-.quiz-ask__interrupted {
-  margin: var(--pad-sm) 0 0;
-  font-size: var(--fs-sm);
-  color: var(--text-muted);
-}
-
-.quiz-ask__error {
-  display: flex;
-  align-items: center;
-  gap: var(--pad-sm);
-  flex-wrap: wrap;
-  padding: var(--pad-sm) var(--pad-md);
-  border-radius: var(--r-md);
-  border: 1px solid var(--border);
-  border-left: var(--answer-bar-w) solid var(--state-struggle);
-  background: var(--bg-panel);
-  font-size: var(--fs-md);
-  color: var(--text-dim);
-}
-
-.quiz-ask__composer {
-  display: flex;
-  align-items: center;
-  gap: var(--pad-sm);
-  padding-top: var(--pad-md);
-  border-top: 1px solid var(--border);
-}
-
-.quiz-ask__input {
-  flex: 1;
-  min-width: 0;
-  padding: var(--quiz-ask-input-pad-y) var(--pad-md);
-  border: 1px solid var(--border);
-  border-radius: var(--r-sm);
-  background: var(--bg-panel);
-  color: var(--text);
-  font-family: var(--font-sans);
-  font-size: var(--fs-md);
-}
-
-.quiz-ask__input:focus {
-  border-color: var(--border-strong);
 }
 
 /* ── Written answers (`WrittenAnswer`) ─────────────────────────────── */
@@ -1217,14 +1154,7 @@
 }
 
 /* The same filled mark as the answer tiles' ✓ / ✕. */
-/* The ✓ / ✕ lands with a small pop as the verdict is shown. */
-@keyframes quiz-mark-in {
-  from { opacity: 0; scale: var(--quiz-mark-from); }
-}
-
 .quiz-written__mark {
-  --quiz-mark-from: 0.6;
-  animation: quiz-mark-in var(--dur) var(--ease-emphasized) both;
   display: inline-grid;
   place-items: center;
   width: var(--quiz-mark);
@@ -1291,7 +1221,7 @@
 }
 
 .quiz-written__key:disabled {
-  opacity: 0.45;
+  color: var(--ink-400);
   cursor: default;
 }
 
@@ -1925,7 +1855,8 @@
 }
 
 .quiz-dialogue__send:disabled {
-  opacity: 0.5;
+  background: var(--bg-subtle);
+  color: var(--ink-400);
   cursor: default;
 }
 
@@ -2503,9 +2434,9 @@
 @media (max-width: 640px) {
   .quiz-question {
     --quiz-q-key-min-w: 36px;
-    --quiz-q-key-gap: var(--sp-2);
+    --quiz-q-key-gap: 4px;
     --quiz-q-stem-fs: 20px;
-    --quiz-q-stem-my: var(--sp-12);
+    --quiz-q-stem-my: 24px;
   }
   .quiz-question__header { flex-wrap: wrap; row-gap: var(--pad-sm); }
   /* The pager takes its own row above the two buttons. */

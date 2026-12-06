@@ -95,6 +95,8 @@ const paths: Record<string, string | IconSpec> = {
   more: { d: "M5 12h.01M12 12h.01M19 12h.01", strokeWidth: 3, linecap: "round" },
   chev: "M9 18l6-6-6-6",
   send: "M22 2L11 13M22 2l-7 20-4-9-9-4z",
+  /** The composer's send (owner, 2026-12-05): an arrow up, out of the box. */
+  "arrow-up": { d: "M12 19V5M6 11l6-6 6 6", strokeWidth: 2.2 },
   max: "M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7",
   bolt: {
     d: "m12.165 7.835 1.3 -1.3a3.536 3.536 0 0 0 -5 -5l-1.3 1.3c-0.437 0.437 -0.97 0.767 -1.558 0.963L3.5 4.5v0.25l6.75 6.75h0.25l0.703 -2.107c0.195 -0.587 0.525 -1.12 0.962 -1.558Zm0 0L12.27 8a9.724 9.724 0 0 0 5.365 4.38M6.5 10.5a1.414 1.414 0 1 1 -2 -2m8.964 -6.964L14.6 0.4M12 20.5c0 -0.66 0.113 -1.322 0.415 -1.91a10.533 10.533 0 0 1 5.264 -4.88M12 20.5c5.5 0 8.5 2 8.5 2v1h-17v-1s3 -2 8.5 -2Zm5.678 -6.79a1.5 1.5 0 1 0 -0.044 -1.33m0.044 1.33a1.493 1.493 0 0 1 -0.044 -1.33",
@@ -112,6 +114,8 @@ const paths: Record<string, string | IconSpec> = {
   pencil: "M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z",
   palette: "M12 22a10 10 0 1 1 10-10c0 2-1 3-3 3h-2a2 2 0 0 0-1 4 2 2 0 0 1-1 3 7 7 0 0 1-3 0",
   heart: "M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.6l-1-1a5.5 5.5 0 1 0-7.8 7.8l1 1L12 21l7.8-7.8 1-1a5.5 5.5 0 0 0 0-7.6z",
+  /** A beetle: report a problem. Head, body with its centre seam, three legs a side, two feelers. */
+  bug: "M9 8.5V8a3 3 0 0 1 6 0v.5M7 8.5h10V14a5 5 0 0 1-10 0zM12 11.5v7M10 5.8L8.5 3.5M14 5.8l1.5-2.3M7 11L3.5 9.5M17 11l3.5-1.5M7 14H3M17 14h4M7.5 17L4 19M16.5 17l3.5 2",
   planner: "M9 4h6a1 1 0 0 1 1 1v1H8V5a1 1 0 0 1 1-1zM16 6h2a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h2M9 11l1 1 2-2M9 16l1 1 2-2M14.5 11h2.5M14.5 16h2.5",
   // Artifacts pane (Chat.dc.html / Artifacts.dc.html)
   "art-plan": { d: "M9 6h11M9 12h11M9 18h11M4 6h.5M4 12h.5M4 18h.5", strokeWidth: 2.2 },

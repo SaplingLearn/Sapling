@@ -1,83 +1,175 @@
 // @vitest-environment jsdom
-/** The plan (today's route) and the session summary (the route read back). */
+/** Today's plan (Tutor plans board 2) and the session summary (the route read back). */
 import React from "react";
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { cleanup, render, screen, within } from "@testing-library/react";
+import { afterEach, describe, expect, it } from "vitest";
 import { tierWord } from "@/lib/levels";
 import { meterTier } from "../../tutor/TutorPages";
-import { PLAN_COPY, PlanView, SUMMARY_COPY, SummaryView } from "./SessionViews";
+import { PLAN_COPY, PlanView, SUMMARY_COPY, SummaryView, type PlanContext } from "./SessionViews";
 import type { ConceptRow } from "./model";
+import { MIDTERM_CONTEXT, TODAY_ROWS, todayPlan } from "./__fixtures__/todayPlan";
 
 afterEach(cleanup);
 
-const ROWS: ConceptRow[] = [
-  { id: "a", name: "Big-O", score: 0.86, state: "done" },
-  { id: "b", name: "Recursion", score: 0.42, state: "now" },
-  { id: "c", name: "Linked lists", score: null, state: "next" },
-];
-const plan = (rows = ROWS, extra: { onConcept?: (id: string) => void; onMap?: () => void } = {}) =>
-  render(<PlanView a={{ kind: "plan", id: "plan", title: "Today's plan", goal: null, rows, ladder: true }} {...extra} />);
+const plan = (over: Parameters<typeof todayPlan>[0] = {}, extra: { plan?: PlanContext } = {}) =>
+  render(<PlanView a={todayPlan(over)} {...extra} />);
+const stop = (id: string) => screen.getByTestId(`artifact-plan-${id}`);
+const steps = () => screen.getAllByTestId(/^plan-step-/).map((s) => [s.dataset.testid?.replace("plan-step-", ""), s.dataset.state]);
 
-describe("PlanView", () => {
-  it("lists the concepts in order and says where the student is", () => {
+describe("PlanView: today's plan", () => {
+  it("is the route through today's concepts, in order, then Wrap up", () => {
     plan();
     const route = screen.getByRole("list", { name: PLAN_COPY.route });
-    expect(within(route).getAllByRole("listitem").map((li) => li.textContent?.replace(/^\d*/, "").trim().split(/Checked|Now|Next/)[0])).toEqual(["Big-O", "Recursion", "Linked lists"]);
-    expect(screen.getByRole("heading", { level: 3 }).textContent).toBe("Recursion");
-    expect(screen.getByText(PLAN_COPY.onNow)).toBeTruthy();
-    expect(screen.getByText("Concept 2 of 3 · 1 checked")).toBeTruthy();
-    expect(screen.getByTestId("artifact-plan").textContent).toContain("1/3 checked");
+    expect(within(route).getAllByRole("heading", { level: 4 }).map((h) => h.textContent))
+      .toEqual(["Big-O notation", "Recursion", "The call stack", "Linked lists", PLAN_COPY.wrap]);
+    expect(screen.getByTestId("plan-stop-wrap").textContent).toContain(PLAN_COPY.wrapLine);
   });
 
-  it("marks done, now and next apart, the one being taught as the current step", () => {
+  it("makes the concept being taught the current stop: the large card, here, the current step", () => {
     plan();
-    expect(screen.getByTestId("artifact-plan-b").getAttribute("aria-current")).toBe("step");
-    expect(screen.getByTestId("artifact-plan-a").getAttribute("aria-current")).toBeNull();
-    expect(screen.getByTestId("artifact-plan-a").textContent).toContain("Checked");
-    expect(screen.getByTestId("artifact-plan-c").textContent).toContain("Next");
+    expect(stop("rec").getAttribute("aria-current")).toBe("step");
+    expect(stop("rec").dataset.state).toBe("now");
+    expect(within(stop("rec")).getByText(PLAN_COPY.here)).toBeTruthy();
+    expect(within(stop("rec")).getByRole("heading", { level: 4 }).className).toContain("h-serif");
+    for (const id of ["bigo", "stack", "ll"]) {
+      expect(stop(id).getAttribute("aria-current")).toBeNull();
+      expect(within(stop(id)).queryByText(PLAN_COPY.here)).toBeNull();
+      expect(within(stop(id)).getByRole("heading", { level: 4 }).className).not.toContain("h-serif");
+    }
   });
 
-  it("does not call a concept the plan passed without a check done", () => {
-    plan([{ ...ROWS[0], state: "skipped" }, { ...ROWS[1], state: "skipped" }, { ...ROWS[2], state: "skipped" }]);
-    expect(screen.getByTestId("artifact-plan").textContent).toContain("0/3 checked");
-    expect(screen.getByTestId("artifact-plan-a").textContent).toContain("Not checked");
-    expect(screen.getByRole("heading", { level: 3 }).textContent).toBe(PLAN_COPY.through);
-    expect(screen.getByText(PLAN_COPY.unchecked)).toBeTruthy();
-    expect(screen.queryByText(PLAN_COPY.allDone)).toBeNull();
+  it("moves the large card to the next concept in place: the same stops, re-laid", () => {
+    const { rerender } = plan();
+    const before = stop("stack");
+    const moved = TODAY_ROWS.map((r) => ({ ...r, state: r.id === "rec" ? "done" as const : r.id === "stack" ? "now" as const : r.state }));
+    rerender(<PlanView a={todayPlan({ rows: moved })} />);
+    expect(stop("stack")).toBe(before);
+    expect(within(stop("stack")).getByText(PLAN_COPY.here)).toBeTruthy();
+    expect(within(stop("rec")).queryByText(PLAN_COPY.here)).toBeNull();
+    expect(stop("rec").dataset.state).toBe("done");
+    expect(screen.getByTestId("plan-step-learn").textContent).toContain("2 of 4 done");
   });
 
-  it("shows each concept's level, with no percent before a measurement", () => {
+  it("checks the stops already done, with the level they reached, and says when one went unchecked", () => {
+    plan({ rows: [TODAY_ROWS[0], { ...TODAY_ROWS[1], state: "skipped" }, { ...TODAY_ROWS[2], state: "now" }, TODAY_ROWS[3]] });
+    expect(stop("bigo").dataset.state).toBe("done");
+    expect(stop("bigo").textContent).toContain(`${PLAN_COPY.checked} Proficient · 86%`);
+    expect(stop("rec").dataset.state).toBe("skipped");
+    expect(stop("rec").textContent).toContain(PLAN_COPY.unchecked);
+    expect(stop("rec").textContent).not.toContain(PLAN_COPY.checked);
+  });
+
+  it("tags each concept by its kind in the board's words, and gives a reason line", () => {
+    plan({ rows: [...TODAY_ROWS, { id: "q", name: "Queues", score: 0.9, state: "next", kind: "sibling" }, { id: "x", name: "Heaps", score: null, state: "next", kind: "mystery" }] });
+    expect(stop("bigo").textContent).toContain("Practice again");
+    expect(stop("rec").textContent).toContain("Keep going");
+    expect(stop("stack").textContent).toContain("New");
+    expect(stop("q").textContent).toContain("Practice again");
+    expect(stop("x").textContent).not.toMatch(/Practice again|Keep going|New/);
+    expect(stop("rec").textContent).toContain("You’ve made a start on this.");
+    expect(stop("stack").textContent).toContain("New today.");
+  });
+
+  it("says why a goal session plans a concept, over its kind's line", () => {
+    plan({ rows: [{ ...TODAY_ROWS[1], reason: "prerequisite" }, { ...TODAY_ROWS[2], reason: "goal" }] });
+    expect(stop("rec").textContent).toContain("Prerequisite for your goal");
+    expect(stop("stack").textContent).toContain("Your selected goal");
+    expect(stop("stack").textContent).not.toContain("New today.");
+  });
+
+  it("shows each concept's ring and level in the tier's ink, with no percent before a measurement", () => {
     plan();
-    expect(screen.getByTestId("artifact-plan-a").textContent).toContain("Proficient · 86%");
-    expect(screen.getByTestId("artifact-plan-b").textContent).toContain("Developing · 42%");
-    expect(screen.getByTestId("artifact-plan-c").textContent).toContain("Not started");
-    expect(screen.getByTestId("artifact-plan-c").textContent).not.toMatch(/\d+%/);
+    const level = within(stop("rec")).getByText("Developing · 52%");
+    expect(level.className).toContain("text-warn");
+    expect(within(stop("ll")).getByText("Getting started · 24%").className).toContain("text-err");
+    expect(within(stop("stack")).getByText("Not started").className).toContain("text-text-muted");
+    expect(stop("stack").textContent).not.toMatch(/\d+%/);
   });
 
-  it("goes to a concept and to the map when it can, as named buttons", () => {
-    const onConcept = vi.fn();
-    const onMap = vi.fn();
-    plan(ROWS, { onConcept, onMap });
-    fireEvent.click(screen.getByRole("button", { name: /^3\. Linked lists: Next/ }));
-    expect(onConcept).toHaveBeenCalledWith("c");
-    fireEvent.click(screen.getByRole("button", { name: PLAN_COPY.map }));
-    expect(onMap).toHaveBeenCalled();
-    expect(screen.getByText(PLAN_COPY.left)).toBeTruthy();
+  it("walks the session's four steps off its real stage", () => {
+    plan();
+    expect(steps()).toEqual([["checkin", "done"], ["plan", "done"], ["learn", "now"], ["wrap", "todo"]]);
+    expect(screen.getByTestId("plan-step-learn").textContent).toContain("1 of 4 done");
+    // one current step in the plan: the route's stop
+    expect(screen.getByTestId("artifact-plan").querySelectorAll('[aria-current="step"]')).toHaveLength(1);
+    expect(screen.getByTestId("plan-step-wrap").textContent).toContain("at the end");
+    cleanup();
+    plan({ stage: "closed", rows: TODAY_ROWS.map((r) => ({ ...r, state: "done" as const })) });
+    expect(steps().map(([, s]) => s)).toEqual(["done", "done", "done", "done"]);
+    expect(screen.getByTestId("plan-stop-wrap").dataset.state).toBe("done");
   });
 
-  it("is read-only without handlers: no buttons", () => {
+  it("before the plan starts: Plan is the step, and the first concept is up first, not current", () => {
+    plan({ stage: "plan", rows: TODAY_ROWS.map((r) => ({ ...r, state: "next" as const })) });
+    expect(steps()).toEqual([["checkin", "done"], ["plan", "now"], ["learn", "todo"], ["wrap", "todo"]]);
+    expect(within(stop("bigo")).getByText(PLAN_COPY.upFirst)).toBeTruthy();
+    expect(stop("bigo").getAttribute("aria-current")).toBeNull();
+  });
+
+  it("once every concept is through, Wrap up is the step and the stop", () => {
+    plan({ stage: "wrap", rows: TODAY_ROWS.map((r) => ({ ...r, state: "done" as const })) });
+    expect(screen.getByTestId("plan-step-wrap").dataset.state).toBe("now");
+    expect(screen.getByTestId("plan-stop-wrap").dataset.state).toBe("now");
+    expect(screen.getByTestId("plan-stop-wrap").textContent).toContain(PLAN_COPY.wrapNow);
+    expect(screen.queryByText(PLAN_COPY.here)).toBeNull();
+  });
+
+  it("reads the stage off the rows when the artifact carries none", () => {
+    plan({ stage: undefined });
+    expect(screen.getByTestId("artifact-plan").dataset.stage).toBe("learn");
+  });
+
+  it("heads the plan with its title and what today holds", () => {
+    plan();
+    expect(screen.getByRole("heading", { level: 3 }).textContent).toBe(PLAN_COPY.title);
+    expect(screen.getByTestId("plan-sub").textContent).toBe("4 concepts · picked from your check-in");
+    cleanup();
+    plan({ checkIn: false });
+    expect(screen.getByTestId("plan-sub").textContent).toBe("4 concepts");
+    expect(screen.getByTestId("plan-step-checkin").textContent).toContain("skipped");
+  });
+
+  it("with no plan: no plan chip and no goal strip; a goal session's goal is the chip", () => {
+    plan();
+    expect(screen.queryByTestId("plan-chip")).toBeNull();
+    expect(screen.queryByTestId("plan-goal")).toBeNull();
+    cleanup();
+    plan({ goal: "Recursion and Linked lists" });
+    expect(screen.getByTestId("plan-chip").textContent).toBe("Recursion and Linked lists");
+    expect(screen.queryByTestId("plan-goal")).toBeNull();
+  });
+
+  it("in a plan: no chip (the session's top bar names the plan), no length on the line, and the goal strip closes it", () => {
+    plan({ goal: "Recursion and Linked lists" }, { plan: MIDTERM_CONTEXT });
+    expect(screen.queryByTestId("plan-chip")).toBeNull();
+    expect(screen.getByTestId("plan-sub").textContent).toBe("4 concepts · picked from your check-in");
+    const goal = screen.getByRole("region", { name: "Midterm 1" });
+    expect(goal.dataset.testid).toBe("plan-goal");
+    expect(goal.textContent).toContain("2 of 6 ready · 3 more today");
+    const states = within(goal).getAllByRole("listitem").map((li) => [li.textContent, li.dataset.state]);
+    expect(states).toEqual([
+      ["Big-O notation, ready", "ready"], ["Arrays, ready", "ready"], ["Recursion, in today’s plan", "today"],
+      ["The call stack, in today’s plan", "today"], ["Linked lists, in today’s plan", "today"], ["Trees, not yet", "todo"],
+    ]);
+  });
+
+  it("the goal strip leaves out a concept the course no longer has, never a stand-in name", () => {
+    const plan2 = { ...MIDTERM_CONTEXT, plan: { ...MIDTERM_CONTEXT.plan, concept_ids: [...MIDTERM_CONTEXT.plan.concept_ids, "c-gone"] } };
+    plan({}, { plan: plan2 });
+    const goal = screen.getByTestId("plan-goal");
+    expect(screen.queryByTestId("plan-goal-c-gone")).toBeNull();
+    expect(goal.textContent).not.toMatch(/\bConcept\b/);
+    expect(goal.textContent).toContain("2 of 6 ready");
+  });
+
+  it("has no buttons: the plan phase's own Change the plan edits it", () => {
     plan();
     expect(screen.queryAllByRole("button")).toHaveLength(0);
   });
 
-  it("names the first concept before the plan starts, and says when it is all done", () => {
-    plan(ROWS.map((r) => ({ ...r, state: "next" as const })));
-    expect(screen.getByText(PLAN_COPY.upFirst)).toBeTruthy();
-    expect(screen.getByRole("heading", { level: 3 }).textContent).toBe("Big-O");
-    cleanup();
-    plan(ROWS.map((r) => ({ ...r, state: "done" as const })));
-    expect(screen.getByRole("heading", { level: 3 }).textContent).toBe(PLAN_COPY.allDone);
-    expect(screen.getByText(PLAN_COPY.done)).toBeTruthy();
+  it("never says anything is due", () => {
+    plan({}, { plan: MIDTERM_CONTEXT });
+    expect(screen.getByTestId("artifact-plan").textContent).not.toMatch(/\bdue\b|overdue|review/i);
   });
 });
 
@@ -118,9 +210,10 @@ describe("SummaryView", () => {
     expect(screen.getByTestId("artifact-summary-next").textContent).toBe("If stuck, base case first.");
   });
 
-  it("falls back to the fixed next-time line, and leaves out readouts it has not got", () => {
+  it("leaves out a next-time line and readouts it has not got, never a fixed line in their place", () => {
     summary();
-    expect(screen.getByTestId("artifact-summary-next").textContent).toBe(SUMMARY_COPY.pickUp);
+    expect(screen.queryByTestId("artifact-summary-next")).toBeNull();
+    expect(screen.queryByText(SUMMARY_COPY.nextTime)).toBeNull();
     expect(screen.queryByRole("term")).toBeNull();
     expect(screen.queryByTestId("artifact-summary-recap")).toBeNull();
   });

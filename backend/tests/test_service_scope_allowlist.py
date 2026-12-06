@@ -56,6 +56,9 @@ ALLOWLIST: dict[tuple[str, str, str], str] = {
     ("main.py", "/api/learn/loop learn_loop.router", "service_route"):
         "learning loop (spec §13 A148): its tables are service-only (bucket E); every handler "
         "checks ownership in code, pinned by the cross-user matrix",
+    ("main.py", "/api/learn/plans learn_plans.router", "service_route"):
+        "Tutor plans: plans/plan_sessions are service-only like the loop's tables; every handler "
+        "checks ownership in code (require_self; a plan is read by its owner's id)",
     ("main.py", "/api/admin/check-items admin_check_items_router", "admin_service_route"):
         "learning-loop check-item review queue (A113): check_items/reports are service-only",
     # ── Endpoints ──

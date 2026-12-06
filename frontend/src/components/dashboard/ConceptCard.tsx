@@ -179,8 +179,8 @@ const ACTION_ICON: Record<TreeNodeAction["key"], string> = {
 /** The card's study actions (`lib/treeNodeActions`, W8.2): Learn, Quiz,
  *  Cards and Guide. Teach
  *  and Quiz go through the card's own handlers, so a quiz comes back to this
- *  card; Cards and Guide follow their links. Hidden destinations (hide_quiz,
- *  hide_study) are left out. */
+ *  card; Cards and Guide follow their links. Hidden destinations (hide_tutor,
+ *  hide_quiz, hide_study) are left out. */
 function CardActions({ node, actions }: {
   node: GraphNode;
   actions: ReturnType<typeof useConceptActions>;
@@ -188,7 +188,8 @@ function CardActions({ node, actions }: {
   const router = useRouter();
   const quizShown = useFlag("hide_quiz") !== "on";
   const studyShown = useFlag("hide_study") !== "on";
-  const list = treeNodeActions(node, { quizShown, studyShown });
+  const tutorShown = useFlag("hide_tutor") !== "on";
+  const list = treeNodeActions(node, { quizShown, studyShown, tutorShown });
   const run = (a: TreeNodeAction) => {
     if (a.key === "teach") actions.onLearn(node);
     else if (a.key === "quiz") actions.onQuiz(node);

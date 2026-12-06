@@ -12,7 +12,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("@/context/UserContext", () => ({ useUser: () => ({ userId: "u1", userReady: true }) }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 vi.mock("@/components/quiz/question/QuizQuestion", () => ({
-  QuizQuestion: ({ session }: { session: { phase: string } }) => <div data-testid="real-question" data-phase={session.phase} />,
+  QuizQuestion: ({ session }: { session: { phase: string; deliveredShort: boolean } }) =>
+    <div data-testid="real-question" data-phase={session.phase} data-short={String(session.deliveredShort)} />,
 }));
 vi.mock("@/components/quiz/results/QuizResults", () => ({ QuizResults: () => <div data-testid="real-results" /> }));
 
@@ -26,7 +27,7 @@ vi.mock("@/lib/api", async (orig) => ({ ...(await orig<typeof import("@/lib/api"
 
 import type { AttemptSummary } from "@/lib/quiz/types";
 import { resetQuizConfigCache } from "@/lib/quiz/useQuizConfig";
-import { PRACTICE_COPY, PracticeView, dayOf, summaryLine, trendOf } from "./PracticeRun";
+import { PRACTICE_COPY, PracticeView, byRequestOf, dayOf, summaryLine, trendOf } from "./PracticeRun";
 import type { Artifact } from "./model";
 
 const QUIZ = "/quiz?course=cs&from=link";
@@ -90,7 +91,6 @@ describe("the course's practice (no plan)", () => {
     expect(within(earlier).getByRole("heading", { name: PRACTICE_COPY.earlier })).toBeTruthy();
     const rows = within(earlier).getAllByTestId("artifact-practice-attempt");
     expect(rows).toHaveLength(5);
-    expect(rows.map((r) => r.dataset.band)).toEqual(["none", "high", "mid", "mid", "mid"]);
     expect(rows[1].textContent).toContain(PRACTICE_COPY.score(4, 5));
     expect(rows[1].textContent).toContain(PRACTICE_COPY.up("2/5"));
     expect(rows[0].textContent).toContain(PRACTICE_COPY.unfinished);
@@ -100,6 +100,17 @@ describe("the course's practice (no plan)", () => {
     expect(bars.map((b) => b.getAttribute("aria-label")?.split(",")[0])).toEqual(["Trees", "Recursion", "Trees", "Recursion"]);
     expect(bars[3].getAttribute("aria-label")).toContain(PRACTICE_COPY.score(4, 5));
     expect(screen.getByTestId("artifact-practice-open").getAttribute("href")).toBe(QUIZ);
+  });
+
+  it("shows each score and what was missed, and nothing that implies a pass mark (the quiz has none)", () => {
+    const { container } = render(<PracticeView a={practice([])} quizHref={QUIZ} />);
+    expect(container.textContent).not.toMatch(/70%|40 to 69|Under 40|line|pass/i);
+    const chart = screen.getByTestId("artifact-practice-chart");
+    const fills = within(chart).getAllByRole("img").map((b) => (b as HTMLElement).style.background);
+    expect(new Set(fills)).toEqual(new Set(["var(--accent)"]));  // one colour: no score is graded
+    expect(chart.querySelector(".border-dashed")).toBeNull();
+    const rows = screen.getAllByTestId("artifact-practice-attempt");
+    expect(rows[2].textContent).toContain(PRACTICE_COPY.score(2, 5));
   });
 
   it("draws no chart for fewer than three finished quizzes, and offers no way into Quiz while it is hidden", () => {
@@ -120,9 +131,72 @@ describe("a session's practice (a plan)", () => {
     expect(setup.textContent).toContain(PRACTICE_COPY.last(2, 5));
     expect(screen.getByTestId("artifact-practice-earlier")).toBeTruthy();
     fireEvent.click(within(setup).getByRole("button", { name: PRACTICE_COPY.start }));
-    expect(await screen.findByTestId("real-question")).toBeTruthy();
+    // while the questions are written: no count promised, a way off
+    expect((await screen.findByTestId("artifact-practice-writing")).textContent).toBe(PRACTICE_COPY.writingDetail("Recursion", "medium"));
+    expect(screen.getByTestId("quiz-cancel-generate")).toBeTruthy();
     // the run has the pane to itself: no history, no header link
     expect(screen.queryByTestId("artifact-practice-earlier")).toBeNull();
     expect(screen.queryByTestId("artifact-practice-open")).toBeNull();
+  });
+
+  it("promises no count before the questions are written", async () => {
+    render(<PracticeView a={practice(["n1"])} quizHref={QUIZ} />);
+    const setup = screen.getByTestId("artifact-practice-setup");
+    await waitFor(() => expect(setup.textContent).toContain(PRACTICE_COPY.setup("medium", 1)));
+    expect(setup.textContent).not.toMatch(/\d questions/);
+    expect(PRACTICE_COPY.writingDetail("Two's Complement", "MEDIUM")).toBe("A few questions on Two's Complement · medium");
+  });
+
+  it("says a short quiz in the pane, not in a toast over its head", async () => {
+    quizApi.generateQuiz.mockResolvedValue(shortQuiz);
+    render(<PracticeView a={practice(["n1"])} quizHref={QUIZ} />);
+    fireEvent.click(await screen.findByTestId("artifact-practice-start"));
+    const question = await screen.findByTestId("real-question");
+    expect(question.dataset.short).toBe("false"); // the quiz's own toast stays quiet
+    expect(screen.getByTestId("artifact-practice-short").textContent).toBe(PRACTICE_COPY.short(2));
+  });
+});
+
+const shortQuiz = {
+  quiz_id: "a1", requested_difficulty: "medium", resolved_difficulty: "medium", requested_count: 5, delivered_count: 2,
+  questions: [1, 2].map((id) => ({ id, question: `Q${id}?`, options: [{ label: "A", text: "a" }, { label: "B", text: "b" }], difficulty: "medium" })),
+};
+
+describe("a practice set asked for in a chat", () => {
+  const asked = (): Of => ({ ...practice(["n1"]), id: "made:r1", title: "Practice: Recursion", sessionId: "s1" });
+
+  it("is told apart from the plan's by its stored row", () => {
+    expect(byRequestOf(asked())).toBe(true);
+    expect(byRequestOf(practice(["n1"]))).toBe(false);
+  });
+
+  it("is not called today's plan: the pane's head names it, the setup says what it is", async () => {
+    render(<PracticeView a={asked()} quizHref={QUIZ} />);
+    expect(screen.queryByRole("heading", { name: PRACTICE_COPY.title })).toBeNull();
+    expect(document.body.textContent).not.toContain("Today's plan");
+    const setup = screen.getByTestId("artifact-practice-setup");
+    expect(within(setup).getByRole("heading", { name: PRACTICE_COPY.setLabel(1) })).toBeTruthy();
+    await waitFor(() => expect(setup.textContent).toContain("Recursion"));
+  });
+
+  it("says nothing about a short set: its count is the run's own", async () => {
+    quizApi.generateQuiz.mockResolvedValue(shortQuiz);
+    render(<PracticeView a={asked()} quizHref={QUIZ} />);
+    fireEvent.click(await screen.findByTestId("artifact-practice-start"));
+    expect((await screen.findByTestId("real-question")).dataset.short).toBe("false");
+    expect(screen.queryByTestId("artifact-practice-short")).toBeNull();
+  });
+
+  it("quizzes the concept as asked; the plan's set may redirect to a weak prerequisite", async () => {
+    render(<PracticeView a={asked()} quizHref={QUIZ} />);
+    fireEvent.click(await screen.findByTestId("artifact-practice-start"));
+    await waitFor(() => expect(quizApi.generateQuiz).toHaveBeenCalledTimes(1));
+    expect(quizApi.generateQuiz.mock.calls[0][0]).toMatchObject({ conceptNodeId: "n1", explicitConcept: true });
+    cleanup();
+    quizApi.generateQuiz.mockClear();
+    render(<PracticeView a={practice(["n1"])} quizHref={QUIZ} />);
+    fireEvent.click(await screen.findByTestId("artifact-practice-start"));
+    await waitFor(() => expect(quizApi.generateQuiz).toHaveBeenCalledTimes(1));
+    expect(quizApi.generateQuiz.mock.calls[0][0]).not.toHaveProperty("explicitConcept");
   });
 });

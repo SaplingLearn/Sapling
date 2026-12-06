@@ -37,7 +37,7 @@ import { LOOP_STREAM_CAPTURE_SCRIPT, loopStreamCompleted, markLoopStream, readLo
 import { mintStorageState } from "./support/session";
 import { USER_CAPPED, USER_LOOP } from "./support/stack";
 import {
-  answeredChecks, idkThroughCheckIn, liveCheck, liveCheckCard, liveProbe, sendInComposer, startGoalSession, startTyped, typeInComposer,
+  answeredChecks, idkThroughCheckIn, liveCheck, liveCheckCard, liveProbe, sendInComposer, startTopicSession, startTyped, typeInComposer,
 } from "./support/tutor";
 import { saveTutorRow } from "./support/tutorRows";
 
@@ -138,12 +138,50 @@ async function signIn(browser: Browser, userId: string, name: string) {
   return { context, page };
 }
 
-/** With no open session, /learn is the Tutor's New session (ChatHome); what
- * is typed in its box starts a whole-course session and its check-in. */
+/** A whole-course plan-less loop session (a bare `?topic=` link): its
+ *  check-in, plan, teaching and wrap-up, with no plan around it (the home's
+ *  box starts a chat, tutor-chat.spec.ts). */
 async function openLearn(page: Page) {
-  await page.goto("/learn");
-  await expect(page.getByTestId("chat-home")).toBeVisible();
-  await startTyped(page);
+  await startTopicSession(page);
+}
+
+/** A goal session on `conceptIds` (in that order) with its check-in first.
+ *  A concept's Learn now opens New plan, and a plan session's goal is its
+ *  session's concepts with their "Needed first" prerequisites split into
+ *  earlier sessions (docs/design/tutor-plans-hierarchy.md), so a goal the loop
+ *  must plan a prerequisite FOR is no longer one click away. These journeys
+ *  are about the loop's goal planning, so the plan-less `?topic=` start is
+ *  given the goal the old Learn link sent (`start-session`'s `goal`, which the
+ *  server still takes; the start body is the only thing routed). */
+async function startGoalSession(page: Page, topic: string, conceptIds: string[]) {
+  await page.route("**/api/learn/loop/start-session", async (route) => {
+    const body = route.request().postDataJSON() as Record<string, unknown>;
+    await route.continue({ postData: JSON.stringify({ ...body, goal: { target_node_ids: conceptIds } }) });
+  }, { times: 1 });
+  await startTopicSession(page, "rich-course-cs101", topic);
+}
+
+/** The concepts of the plan the screen last read (GET /plan), in order: a
+ *  plan-less session's plan is its card and pane (it has no plan sidebar). */
+function trackPlan(page: Page): () => string[] | null {
+  let latest: string[] | null = null;
+  page.on("response", async (r) => {
+    if (new URL(r.url()).pathname !== "/api/learn/loop/plan" || r.request().method() !== "GET" || !r.ok()) return;
+    try {
+      latest = (((await r.json()) as { concepts?: { node_id: string }[] }).concepts ?? []).map((c) => c.node_id);
+    } catch {
+      // a navigation can discard the body
+    }
+  });
+  return () => latest;
+}
+
+/** Reopen session `sid` in a fresh page load. A reload of /learn lands on the
+ *  Tutor home (owner, 2026-12-01; the session's id is not kept in the URL), so
+ *  a journey that reloads mid-session opens it again by its link (`?resume=`),
+ *  as picking it in the sidebar does. */
+async function reopen(page: Page, sid: string, options?: Parameters<Page["goto"]>[1]) {
+  await page.goto(`/learn?${new URLSearchParams({ resume: sid })}`, options);
 }
 
 /** A structured turn renders as separate paragraphs: assert each one. */
@@ -183,7 +221,8 @@ async function walkProbeAndPlan(page: Page, P: Params, approve = true): Promise<
   }
 
   await expect(phase).toHaveAttribute("data-phase", "plan");
-  await expect(page.locator("[data-testid^='tutor-plan-pill-']").first()).toBeVisible();
+  // a plan-less session's plan is its card in the chat (no plan sidebar)
+  await expect(page.getByTestId("artifact-card-plan")).toBeVisible();
   if (approve) await firstTeachTurn(page);
   return answered;
 }
@@ -328,13 +367,16 @@ test("loop user completes probe → plan → check (explicit submission) after t
   await expect(phase).toHaveAttribute("data-phase", "feedback");
   // #866 K07: a correct answer after the worked example earns nothing (weight 0,
   // asserted on the journal below) — the verdict never says it counted
-  // The answered card stays in the log as the record, the verdict at its foot.
+  // The check's turn stays in the log as the record; the verdict is quiet lines
+  // in the tutor's feedback turn (owner, 2026-12-06: a normal chat message).
   const answeredCard = answeredChecks(page).last();
   await expect(answeredCard.getByTestId("loop-check-prompt")).toHaveAttribute("data-question-hash", checkHash!);
-  const verdictCard = answeredCard.getByTestId("loop-verdict");
+  const feedbackTurn = page.getByTestId("tutor-turn").filter({ has: page.getByTestId("loop-verdict") }).last();
+  await expect(feedbackTurn).toContainText(LOOP_FEEDBACK_BODY);
+  const verdictCard = feedbackTurn.getByTestId("loop-verdict");
   await expect(verdictCard).toHaveAttribute("data-credit", "none");
-  await expect(verdictCard).toContainText("Correct");
-  await expect(answeredCard.getByTestId("loop-verdict-credit")).toContainText("No skill change this time");
+  await expect(verdictCard.getByTestId("loop-verdict-title")).toHaveText("Right");
+  await expect(feedbackTurn.getByTestId("loop-verdict-credit")).toContainText("No skill change this time");
   await expect(page.getByTestId("loop-messages")).toContainText(LOOP_FEEDBACK_BODY);
   await expect(page.getByTestId("loop-messages")).toContainText(LOOP_FEEDBACK_QUESTION);
   await expect(page.getByTestId("tutor-stop")).toHaveCount(0);
@@ -401,7 +443,9 @@ test("loop user completes probe → plan → check (explicit submission) after t
   // ── Close ─────────────────────────────────────────────────────────────────
   await page.getByTestId("loop-close-button").click();
   await expect(phase).toHaveAttribute("data-phase", "close", { timeout: 30_000 }); // the close runs the summary model
-  // the close's own summary is the summary artifact's recap, open in the pane
+  // the close's own summary is the summary artifact's recap: its card on the
+  // wrap-up opens it in the pane (an artifact opens only when asked for, owner 2026-12-01)
+  await page.getByTestId("artifact-card-summary").click();
   await expect(page.getByTestId("artifact-summary-recap")).toContainText(CLOSE_SUMMARY);
   await expect(page.getByTestId("loop-close-if-then")).toContainText(CLOSE_IF_THEN);
   await expect(page.getByTestId("loop-wrapup-v2")).toBeVisible();
@@ -570,7 +614,7 @@ test("a reload mid-session resumes the same loop session and calls no probe rout
 
   // A NEWER open legacy tutor session in the same offering (loop_state is the column
   // default '{}'): GET /sessions must keep it out before its limit, so the reload still
-  // resumes the loop session, and the picker never lists the legacy row.
+  // resumes the loop session.
   const [{ offering_id: offeringId }] = (await queryRaw(`SELECT offering_id FROM sessions WHERE id = $1`, [
     sessionId,
   ])) as { offering_id: string }[];
@@ -585,10 +629,10 @@ test("a reload mid-session resumes the same loop session and calls no probe rout
   // saves one; restored by the resume, it is drawn inert (below).
   await saveTutorRow(sessionId!, CLASS_MATERIAL_ROW);
 
-  // spec §11.3: a reload of /learn mid-session never starts a probe.
+  // spec §11.3: reopening the session mid-session (a fresh page load) never starts a probe.
   const afterReload: string[] = [];
   page.on("request", (r) => afterReload.push(new URL(r.url()).pathname));
-  await page.reload();
+  await reopen(page, sessionId!);
   await expect(phase).toHaveAttribute("data-session-id", sessionId!);
   await expect(phase).toHaveAttribute("data-phase", "teach");
   await expectTurn(page, LOOP_TUTOR_REPLY); // restored via the resume route
@@ -598,10 +642,12 @@ test("a reload mid-session resumes the same loop session and calls no probe rout
   await expect(transcript).toContainText("https://lab4-portal.example/login");
   await expect(transcript).toContainText("::geogebra{id=abc123}");
   await expect(transcript.locator('a[href*="example"], img[src*="example"], iframe')).toHaveCount(0);
-  const listed = page.getByTestId(`loop-session-${sessionId}`);
-  await expect(listed).toBeVisible(); // the picker lists it …
-  await expect(listed).toHaveAttribute("aria-current", "true"); // … as the current one
-  await expect(page.getByTestId("loop-session-e2e-legacy-open")).toHaveCount(0);
+  // the resumed session is the plan-less loop session (its bar names no Plan
+  // or Chat), not the newer legacy row
+  await expect(page.getByTestId("tutor-topbar")).toHaveAttribute("data-kind", "session");
+  await expect(page.getByTestId("tutor-session-kind")).toHaveCount(0);
+  // the Tutor sidebar lists it under Chats, as the current one
+  await expect(page.getByTestId(`tutor-side-chat-${sessionId}`)).toHaveAttribute("aria-current", "true");
   expect(afterReload.some((p) => p.endsWith("/api/learn/loop/sessions"))).toBe(true);
   expect(
     afterReload.filter((p) => p.includes("/api/learn/loop/probe/") || p.includes("/api/learn/loop/start-session")),
@@ -620,7 +666,7 @@ test("a reload mid-session resumes the same loop session and calls no probe rout
 
 for (const width of [1440, 390]) {
   for (const resumedPhase of ["probe", "plan"] as const) {
-    test(`rapid New session waits for the resumed ${resumedPhase} at ${width}px`, async ({ browser }) => {
+    test(`rapid New chat waits for the resumed ${resumedPhase} at ${width}px`, async ({ browser }) => {
       test.setTimeout(LOOP_JOURNEY_TIMEOUT_MS);
       const P = await learningParams(["PROBE_SESSION_CAP"]);
       const { context, page } = await signIn(browser, USER_LOOP, "Lou Loop");
@@ -633,7 +679,9 @@ for (const width of [1440, 390]) {
         const phase = page.getByTestId("loop-phase");
         const oldSession = await phase.getAttribute("data-session-id");
         expect(oldSession).toBeTruthy();
-        await expect(page.getByTestId("loop-new-session")).toBeEnabled();
+        // New chat: the Tutor sidebar's beside a desktop, the phone's + New
+        const newTestId = width < 768 ? "loop-new-session" : "tutor-side-new-chat";
+        await expect(page.getByTestId(newTestId)).toBeEnabled();
 
         const pendingPath = `/api/learn/loop/${resumedPhase === "probe" ? "probe/next" : "plan"}`;
         let entered = () => {};
@@ -657,17 +705,17 @@ for (const width of [1440, 390]) {
         const failures: { path: string; status: number }[] = [];
         page.on("request", (request) => {
           const path = new URL(request.url()).pathname;
-          if (request.method() === "POST" && ["/api/learn/loop/close", "/api/learn/loop/start-session"].includes(path)) mutations.push(path);
+          if (request.method() === "POST" && ["/api/learn/loop/close", "/api/learn/loop/start-session", "/api/learn/loop/start-session/stream"].includes(path)) mutations.push(path);
         });
         page.on("response", (response) => {
           const path = new URL(response.url()).pathname;
           if (path.startsWith("/api/learn/loop/") && response.status() >= 400) failures.push({ path, status: response.status() });
         });
-        await page.reload({ waitUntil: "domcontentloaded" });
+        await reopen(page, oldSession!, { waitUntil: "domcontentloaded" });
         await requested;
         await expect(phase).toHaveAttribute("data-session-id", oldSession!);
         await expect(phase).toHaveAttribute("data-phase", resumedPhase);
-        const button = page.getByTestId("loop-new-session");
+        const button = page.getByTestId(newTestId);
         await expect(button).toBeDisabled();
         await button.scrollIntoViewIfNeeded();
         const box = await button.boundingBox();
@@ -682,51 +730,38 @@ for (const width of [1440, 390]) {
         expect((await delivered).status()).toBe(200);
         await expect(button).toBeEnabled();
 
-        const closed = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/learn/loop/close");
-        const started = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/learn/loop/start-session");
-        // New session opens the Tutor's New session (no write); its whole-course
-        // suggestion wraps up the open session and starts the new one.
+        const started = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/learn/loop/start-session/stream");
+        // New chat opens the Tutor home (no write); what is typed there starts a
+        // chat on one stream that answers it, and wraps nothing up
+        // (docs/design/tutor-plans-hierarchy.md).
         await button.click();
         await expect(page.getByTestId("chat-home")).toBeVisible();
         expect(mutations).toEqual([]);
-        await startTyped(page);
-        const closeResponse = await closed;
-        expect(closeResponse.status()).toBe(200);
-        expect(closeResponse.request().postDataJSON()).toMatchObject({ session_id: oldSession, user_id: USER_LOOP });
-        const closePayload = await closeResponse.json();
-        expect(closePayload.close_phase).toBe(resumedPhase);
-        const startResponse = await started;
-        expect(startResponse.status()).toBe(200);
-        const { session_id: freshSession } = await startResponse.json();
-        expect(typeof freshSession).toBe("string");
-        expect(freshSession).not.toBe(oldSession);
-        await expect(phase).toHaveAttribute("data-session-id", freshSession);
-        await expect(liveProbe(page)).toBeVisible();
-        await expect(button).toBeEnabled();
-        await expect(page.getByTestId("loop-goal-summary")).toHaveCount(0); // the whole-course default says nothing
-        expect(mutations).toEqual(["/api/learn/loop/close", "/api/learn/loop/start-session"]);
+        await startTyped(page, "What is a bit?");
+        expect((await started).status()).toBe(200);
+        // the chat is on screen from the stream's `session` event
+        await expect(phase).toHaveAttribute("data-session-id", new RegExp(`^(?!${oldSession}$).+`));
+        const freshSession = await phase.getAttribute("data-session-id");
+        await expect(page.getByTestId("tutor-session-kind")).toHaveAttribute("data-kind", "chat");
+        await expect(liveProbe(page)).toHaveCount(0);
+        await expect(page.getByTestId("tutor-stop")).toHaveCount(0, { timeout: 30_000 });
+        expect(mutations).toEqual(["/api/learn/loop/start-session/stream"]);
         expect(failures).toEqual([]);
         const sessions = await queryRaw(
           "SELECT id, ended_at, close_json, close_phase, loop_state FROM sessions WHERE user_id = $1 AND id = ANY($2)",
           [USER_LOOP, [oldSession, freshSession]],
         ) as { id: string; ended_at: string | null; close_json: string | null; close_phase: string | null; loop_state: { phase: string } }[];
         expect(sessions).toHaveLength(2);
-        // Loop closure owns this encrypted record and terminal phase. ended_at
-        // belongs to the separate legacy end-session route, not /loop/close.
-        const previous = sessions.find((session) => session.id === oldSession);
-        expect(previous).toMatchObject({ close_phase: resumedPhase, loop_state: { phase: "close" } });
-        expect(typeof previous?.close_json).toBe("string");
-        const ciphertext = previous!.close_json!;
-        expect(ciphertext.trim().length).toBeGreaterThan(0);
-        const plaintext = await decryptText({ value: ciphertext, table: "sessions", column: "close_json", row: previous!.id });
-        expect(plaintext).not.toBe(ciphertext); // Legacy plaintext fallback cannot pass as encryption.
-        expect(JSON.parse(plaintext)).toEqual(closePayload.close);
-        expect(sessions.find((session) => session.id === freshSession)).toMatchObject({ ended_at: null, close_json: null, close_phase: null, loop_state: { phase: "probe" } });
+        // the resumed session was left as it was: open, in its phase
+        expect(sessions.find((session) => session.id === oldSession)).toMatchObject({
+          ended_at: null, close_json: null, close_phase: null, loop_state: { phase: resumedPhase },
+        });
+        expect(sessions.find((session) => session.id === freshSession)).toMatchObject({ ended_at: null, close_json: null, close_phase: null, loop_state: { phase: "teach", origin: "just_ask" } });
         const stillOpen = await queryRaw(
           "SELECT id FROM sessions WHERE user_id = $1 AND ended_at IS NULL AND close_json IS NULL AND loop_state <> '{}'::jsonb AND mode <> 'review'",
           [USER_LOOP],
         );
-        expect(stillOpen.map((session) => session.id)).toEqual([freshSession]);
+        expect(stillOpen.map((session) => session.id).sort()).toEqual([oldSession, freshSession].sort());
       } finally {
         release();
         await context.close();
@@ -1061,7 +1096,9 @@ test("spec §13 A139: the worked example asks why its steps follow; the reply is
     await expect(prompt).toBeVisible();
     await expect(prompt).toHaveAttribute("data-juncture", "worked_example");
     await expect(page.getByTestId("loop-self-explain-prompt")).toHaveText(WORKED_EXAMPLE_PROMPT);
-    await expect(liveCheckCard(page).getByTestId("loop-self-explain")).toHaveCount(1); // inside the check's card
+    // ungraded, so right after the check's turn, never inside it
+    await expect(liveCheckCard(page).getByTestId("loop-self-explain")).toHaveCount(0);
+    await expect(page.locator('[data-testid="loop-check-card"]:not([data-answered="true"]) ~ * [data-testid="loop-self-explain"]')).toHaveCount(1);
 
     const sessionId = await page.getByTestId("loop-phase").getAttribute("data-session-id");
     expect(sessionId).toBeTruthy();
@@ -1120,8 +1157,8 @@ test("budget cap: tutor chat pauses on /learn; review still serves and grades on
   await expect(banner).toContainText("Review keeps working, but checks on concepts you're just starting are paused too");
   await expect(banner).toContainText("Tutor chat paused until"); // the daily copy (A39: not session-capped)
   expect(await banner.getAttribute("data-reset-at")).toBeTruthy();
-  // Course-scoped Study handoff when the paused session has a course (learningHandoffs).
-  await expect(page.getByTestId("loop-budget-study-link")).toHaveAttribute("href", /^\/study(\?course=.+)?$/);
+  // Nothing is "due" (tutor-plans-ui.md rule 2): the banner links nowhere.
+  await expect(page.getByTestId("loop-budget-study-link")).toHaveCount(0);
   expect(await page.getByText("[e2e-function-model]").count()).toBe(0); // no model turn ran
 
   // ── /study: review keeps working at the hard level ───────────────────────
@@ -1311,8 +1348,9 @@ test("switching sessions cancels a pending tutor stream and retains the chosen s
     [USER_LOOP, offeringId],
   );
   await page.reload();
-  await expect(page.getByTestId("loop-session-e2e-loop-other-session")).toBeVisible();
-  await page.getByTestId(`loop-session-${original}`).click();
+  // both are plan-less sessions: the Tutor sidebar lists them under Chats
+  await expect(page.getByTestId("tutor-side-chat-e2e-loop-other-session")).toBeVisible();
+  await page.getByTestId(`tutor-side-chat-${original}`).click();
   await expect(phase).toHaveAttribute("data-session-id", original!);
   let release = () => {};
   let entered = () => {};
@@ -1334,7 +1372,7 @@ test("switching sessions cancels a pending tutor stream and retains the chosen s
   await sendInComposer(page, "Explain this concept");
   await requested;
   const aborted = page.waitForEvent("requestfailed", (request) => request.url().includes("/api/learn/loop/chat/stream"));
-  await page.getByTestId("loop-session-e2e-loop-other-session").click();
+  await page.getByTestId("tutor-side-chat-e2e-loop-other-session").click();
   expect((await aborted).failure()?.errorText).toContain("ERR_ABORTED");
   await expect(phase).toHaveAttribute("data-session-id", "e2e-loop-other-session");
   release();
@@ -1349,6 +1387,7 @@ test("a phone learner confirms a goal, sees prerequisite planning and retains it
   const P = await learningParams(["PROBE_SESSION_CAP"]);
   const { context, page } = await signIn(browser, USER_LOOP, "Lou Loop");
   await page.setViewportSize({ width: 320, height: 740 });
+  const planned = trackPlan(page);
   await openLearn(page);
   const phase = page.getByTestId("loop-phase");
   // The goal is set at the plan ("Set goal" beside "Start this plan").
@@ -1376,18 +1415,18 @@ test("a phone learner confirms a goal, sees prerequisite planning and retains it
   // The plan turn says where the check-in left the student; today's plan
   // plans the goal's prerequisite.
   await expect(page.getByTestId("loop-plan-intro")).toBeVisible();
-  const prerequisite = page.locator('[data-testid^="tutor-plan-pill-"]').filter({ hasText: "Binary Numbers" });
-  await expect(prerequisite).toBeVisible();
-  await expect(page.locator('[data-testid^="tutor-plan-pill-"]').filter({ hasText: "Two's Complement" })).toHaveCount(0);
+  const plannedNow = async () => planned() ?? [];
+  await expect.poll(plannedNow).toContain("rich-node-loop-binary");
+  expect(await plannedNow()).not.toContain("rich-node-loop-twos");
   expect(await phase.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
 
   const sessionId = await phase.getAttribute("data-session-id");
   const [stored] = await queryRaw("SELECT loop_state FROM sessions WHERE id = $1", [sessionId]);
   expect(JSON.stringify(stored.loop_state)).not.toContain(objective); // goal prose is encrypted, IDs remain usable
-  await page.reload();
+  await reopen(page, sessionId!);
   await expect(phase).toHaveAttribute("data-session-id", sessionId!);
   await expect(phase).toHaveAttribute("data-phase", "plan");
-  await expect(prerequisite).toBeVisible();
+  await expect.poll(plannedNow).toContain("rich-node-loop-binary");
   const approval = page.waitForRequest((request) => request.url().includes("/api/learn/loop/plan/approve"));
   await page.getByTestId("loop-plan-approve").click();
   expect((await approval).postDataJSON().goal_version).toBe(scoped.goal_version);
@@ -1552,19 +1591,15 @@ test("phone explicit goal warns before teaching when only protected practice rem
         remaining_target_node_ids: [bitwise], attempted_node_ids: [] },
     });
     await expect(phase).toHaveAttribute("data-phase", "teach");
-    const warning = page.getByTestId("loop-practice-unavailable");
-    await expect(warning).toBeVisible();
-    // one notice: the blocked practice and the goal's progress (PracticeGoalNotice)
-    for (const text of ["No new practice questions for", "Binary Numbers",
-      "does not assess or complete your goal", "Starting another session will not replenish"]) {
-      await expect(warning).toContainText(text);
-    }
-    const progress = page.getByTestId("loop-goal-progress");
-    await expect(progress).toContainText("Your goal needs prerequisite practice first");
-    await expect(progress).toContainText("Practice first:");
-    await expect(progress).toContainText("Binary Numbers");
-    await expect(progress).toContainText("1 concept left in your goal");
-    await expect(progress).toContainText("Bitwise Operators"); // in the closed details, still in the DOM
+    // said by the tutor in the conversation, a short turn each (owner, 2026-12-05:
+    // no notice box over the log): the blocked practice, then the goal's standing
+    const log = page.getByTestId("tutor-messages");
+    const warning = log.getByTestId("loop-practice-unavailable");
+    await expect(warning).toHaveText("No new practice questions for Binary Numbers right now.");
+    const progress = log.getByTestId("loop-goal-progress");
+    await expect(progress).toHaveText("Your goal needs practice on Binary Numbers first.");
+    await expect(page.getByTestId("loop-practice-sources")).toHaveCount(0); // Course material is the artifacts pane's
+    if (process.env.CHAT_SHOTS) await page.screenshot({ path: `${process.env.CHAT_SHOTS}/notice-as-tutor-turn.png`, fullPage: true });
     await expect(page.getByTestId("loop-plan-approve")).toHaveCount(0);
     await expect(liveCheck(page)).toHaveCount(0);
     expect(approvals).toBe(0);
@@ -1597,11 +1632,8 @@ test("phone explicit goal warns before teaching when only protected practice rem
     expect(geometry.viewport).toBe(390);
     expect(geometry.content).toBeLessThanOrEqual(geometry.viewport);
 
-    await expect(page.getByTestId("loop-practice-sources")).toHaveAttribute("href", "/library");
-    await page.getByTestId("loop-practice-sources").click();
-    await expect(page).toHaveURL(/\/library$/);
-    // The v2 Library names a file without its extension (#717).
-    await expect(page.getByTestId("library-doc-rich-doc-loop-cs-notes")).toContainText("binary-and-bits-notes");
+    // the refresh says nothing again: the note was said once, and stays where it was
+    await expect(log.getByTestId("loop-practice-unavailable")).toHaveCount(1);
     expect(checks).toBe(1);
     expect(approvals).toBe(0);
     expect(modelPosts).toEqual([]);
@@ -1620,7 +1652,8 @@ test("independent prerequisite recovery unlocks a fresh goal plan requiring appr
   try {
     await page.setViewportSize({ width: 390, height: 844 });
     // A goal session on Bitwise Operators, started from its Learn link.
-    await startGoalSession(page, "rich-course-cs101", "Bitwise Operators", ["rich-node-loop-bitwise"]);
+    const planned = trackPlan(page);
+    await startGoalSession(page, "Bitwise Operators", ["rich-node-loop-bitwise"]);
     const phase = page.getByTestId("loop-phase");
     await expect(phase).toHaveAttribute("data-phase", "probe");
     await expect(liveProbe(page)).toBeVisible(); // the first /probe/next materialises the session row
@@ -1644,9 +1677,7 @@ test("independent prerequisite recovery unlocks a fresh goal plan requiring appr
     }
     expect(missedFoundation).toBe(true);
     await expect(phase).toHaveAttribute("data-phase", "plan");
-    await expect(page.getByTestId("tutor-plan-pill-rich-node-loop-binary")).toBeVisible();
-    await expect(page.getByTestId("tutor-plan-pill-rich-node-loop-bitwise")).toHaveCount(0);
-    await expect(page.getByTestId("tutor-plan-pill-rich-node-loop-twos")).toHaveCount(0);
+    await expect.poll(planned).toEqual(["rich-node-loop-binary"]);
     // Add fresh authored questions, never evidence. Only actual grader/writer
     // responses below may establish the independent recovery needed to unlock.
     await seedGoalContinuationItems("practice");
@@ -1679,13 +1710,11 @@ test("independent prerequisite recovery unlocks a fresh goal plan requiring appr
     await skipSelfExplain(page);
     await page.getByTestId("loop-check-me").click();
     expect(await (await continued).json()).toMatchObject({ phase: "plan", plan_done: false, goal_progress: { status: "continue_available" } });
-    await expect(page.getByTestId("tutor-plan-pill-rich-node-loop-bitwise")).toBeVisible();
-    await expect(page.getByTestId("tutor-plan-pill-rich-node-loop-binary")).toHaveCount(0);
-    await expect(page.getByTestId("tutor-plan-pill-rich-node-loop-twos")).toHaveCount(0);
+    await expect.poll(planned).toEqual(["rich-node-loop-bitwise"]);
     expect(approvals).toBe(1); // a fresh frontier never silently approves itself
-    await page.reload();
+    await reopen(page, sessionId!);
     await expect(phase).toHaveAttribute("data-session-id", sessionId!);
-    await expect(page.getByTestId("tutor-plan-pill-rich-node-loop-bitwise")).toBeVisible();
+    await expect.poll(planned).toEqual(["rich-node-loop-bitwise"]);
     const approved = page.waitForRequest((request) => new URL(request.url()).pathname === "/api/learn/loop/plan/approve");
     const taught = page.waitForRequest((request) => new URL(request.url()).pathname === "/api/learn/loop/chat/stream");
     await firstTeachTurn(page);
@@ -1721,12 +1750,13 @@ test("a new goal session respects an earlier helped prerequisite miss even when 
   const placeValue = String(placeValueRows[0].id);
   const { context, page } = await signIn(browser, USER_LOOP, "Lou Loop");
   const phase = page.getByTestId("loop-phase");
+  const planned = trackPlan(page);
 
-  /** A goal session on `ids`, in that order, from its Learn link (the goal
-   *  editor is offered only at the plan): the explicit order the learner chose. */
+  /** A goal session on `ids`, in that order (startGoalSession): the explicit
+   *  order the learner chose. */
   async function setTargets(ids: string[]) {
     const started = page.waitForResponse((r) => new URL(r.url()).pathname === "/api/learn/loop/start-session");
-    await startGoalSession(page, "rich-course-cs101", "Goal session", ids);
+    await startGoalSession(page, "Goal session", ids);
     expect((await started).status()).toBe(200);
     await expect(phase).toHaveAttribute("data-phase", "probe");
     await expect(liveProbe(page)).toBeVisible(); // the first /probe/next materialises the session row
@@ -1759,8 +1789,8 @@ test("a new goal session respects an earlier helped prerequisite miss even when 
     await page.setViewportSize({ width: 390, height: 844 });
     await setTargets([binary]);
     await completeCheckIn(true);
-    await expect(page.getByTestId(`tutor-plan-pill-${binary}`)).toBeVisible();
-    await expect(page.getByTestId(`tutor-plan-pill-${bitwise}`)).toHaveCount(0);
+    await expect.poll(async () => planned() ?? []).toContain(binary);
+    expect(planned()).not.toContain(bitwise);
     // Add questions only, using the existing sanctioned asset fixture at the
     // real plan. No new learner state, releases or history are installed.
     await seedGoalContinuationItems("practice");
@@ -1874,12 +1904,12 @@ test("a new goal session respects an earlier helped prerequisite miss even when 
     expect(Number(stillHigh.p_known)).toBeGreaterThan(Number(P.BKT_PROFICIENT));
     expect(plan.concepts.map((c: { node_id: string }) => c.node_id)).not.toContain(bitwise);
     expect(plan.goal_progress.unresolved_prerequisite_ids).toContain(binary);
-    await expect(page.getByTestId(`tutor-plan-pill-${binary}`)).toBeVisible();
-    await expect(page.getByTestId(`tutor-plan-pill-${bitwise}`)).toHaveCount(0);
-    await page.reload();
+    await expect.poll(async () => planned() ?? []).toContain(binary);
+    expect(planned()).not.toContain(bitwise);
+    await reopen(page, secondSession!);
     await expect(phase).toHaveAttribute("data-session-id", secondSession!);
-    await expect(page.getByTestId(`tutor-plan-pill-${binary}`)).toBeVisible();
-    await expect(page.getByTestId(`tutor-plan-pill-${bitwise}`)).toHaveCount(0);
+    await expect.poll(async () => planned() ?? []).toContain(binary);
+    expect(planned()).not.toContain(bitwise);
     // Neither closing nor opening another session erased the immutable miss.
     const rows = await queryRaw("SELECT planning_observation FROM node_mastery_events WHERE node_id = $1 AND question_hash = $2 AND event_type = 'evidence'", [binary, hash]);
     expect(rows).toHaveLength(1);
@@ -2019,8 +2049,8 @@ test("W1.3 close beat: the segment's last check is a generative item over a serv
     expect(close.question_hash).toBe(F2);
     expect(close.format).toBe("free");
     expect(close.question_hash).not.toBe(M);
-    // a written check: answered in the composer, no options on the card
-    await expect(page.getByTestId("tutor-input")).toHaveAttribute("placeholder", "Type your answer…");
+    // a written check: answered in the composer, no options on its turn
+    await expect(page.getByTestId("tutor-input")).toHaveAttribute("placeholder", "Answer the check…");
     await expect(page.getByTestId("loop-attempt-options")).toHaveCount(0);
     ({ state } = await beatState(seeded.session_id));
     expect(state.concept).toBe(seeded.node_id); // posing the close beat closes nothing
@@ -2166,8 +2196,8 @@ test("W3.1 plan dependencies: GET /plan carries the goal plan's prerequisite edg
   const { context, page } = await signIn(browser, USER_LOOP, "Lou Loop");
   try {
     await page.setViewportSize({ width: 1440, height: 900 });
-    // A goal session on Bitwise Operators, from its Learn link.
-    await startGoalSession(page, "rich-course-cs101", "Bitwise Operators", [bitwise]);
+    // A goal session on Bitwise Operators (startGoalSession).
+    await startGoalSession(page, "Bitwise Operators", [bitwise]);
     const phase = page.getByTestId("loop-phase");
     await expect(phase).toHaveAttribute("data-phase", "probe");
 
@@ -2183,9 +2213,8 @@ test("W3.1 plan dependencies: GET /plan carries the goal plan's prerequisite edg
     expect(plan.prereq_edges).toEqual([{ prerequisite: binary, dependent: bitwise }]);
     expect(plan.concepts.map((c) => c.node_id)).toContain(binary);
 
-    // The plan (the header's pills and the plan its card opens in the artifacts
-    // pane) lists the prerequisite, before its dependent when both are planned.
-    await expect(page.getByTestId(`tutor-plan-pill-${binary}`)).toBeVisible();
+    // The plan (the plan its card opens in the artifacts pane) lists the
+    // prerequisite, before its dependent when both are planned.
     const pane = page.getByTestId("artifact-pane");
     await page.getByTestId("artifact-card-plan").click();
     await expect(pane.getByTestId("artifact-plan")).toBeVisible();

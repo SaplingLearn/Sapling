@@ -1,9 +1,9 @@
 "use client";
 // Chat.dc.html keeps every graded check IN the conversation once it is
-// answered: the card stays under the turn that posed it, as the record (the
-// pick locked and marked, the hints taken, the verdict row at its foot).
-// LoopLearn notes the check when the answer is sent (`posed`) and files it when
-// the verdict lands (`settle`); the log draws each under its pose.
+// answered: the check's turn stays where it was posed, as the record (the pick
+// locked and marked, the hints taken), and its verdict is quiet lines under
+// the tutor's feedback (`verdictHosts`). LoopLearn notes the check when the
+// answer is sent (`posed`) and files it when the verdict lands (`settle`).
 import { useCallback, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import type { LoopCheckItem, LoopLearnerState, LoopProbeItem } from "@/lib/api";
 import type { ChatMsg } from "../../chat/ChatPanel";
@@ -19,6 +19,8 @@ export type AnsweredCheck<V extends VerdictState = VerdictState> = {
   key: string;
   /** The message that posed it (its row in the log); null when not in the log. */
   anchor: string | null;
+  /** The student's answer, as its message in the log (the feedback follows it). */
+  answerId: string | null;
   item: LoopCheckItem;
   draft: Draft;
   ladder: HintLadderView;
@@ -31,7 +33,7 @@ export type AnsweredCheck<V extends VerdictState = VerdictState> = {
   after: Record<string, LoopLearnerState>;
 };
 
-type Posed = Pick<AnsweredCheck, "anchor" | "item" | "draft" | "ladder" | "concept" | "idk">;
+type Posed = Pick<AnsweredCheck, "anchor" | "answerId" | "item" | "draft" | "ladder" | "concept" | "idk">;
 
 /** The last tutor row that carries `text` (a check's pose), else null. */
 export function poseRow(messages: readonly ChatMsg[], text: string | undefined): string | null {
@@ -40,6 +42,30 @@ export function poseRow(messages: readonly ChatMsg[], text: string | undefined):
     if (messages[i].role === "assistant" && messages[i].content === text) return messages[i].id;
   }
   return null;
+}
+
+/** Where each answered check's verdict goes: the first tutor turn after the
+ *  student's answer (the feedback), by that turn's id. A check whose answer
+ *  has no tutor turn after it in the log has none (its verdict stands alone). */
+export function verdictHosts<C extends Pick<AnsweredCheck, "key" | "answerId">>(messages: readonly ChatMsg[], checks: readonly C[]): Map<string, C[]> {
+  const hosts = new Map<string, C[]>();
+  for (const c of checks) {
+    const at = c.answerId ? messages.findIndex((m) => m.id === c.answerId) : -1;
+    const host = at < 0 ? undefined : messages.slice(at + 1).find((m) => m.role === "assistant" && !m.visuallyHidden && !m.crisisSupport);
+    if (host) hosts.set(host.id, [...(hosts.get(host.id) ?? []), c]);
+  }
+  return hosts;
+}
+
+/** The rows an answered check's turn already shows (its pose and its hints):
+ *  kept in the log, visually hidden, so nothing renders twice. */
+export function shownInChecks(checks: readonly Pick<AnsweredCheck, "anchor" | "ladder">[]): { ids: Set<string>; texts: Set<string> } {
+  const ids = new Set<string>(), texts = new Set<string>();
+  for (const c of checks) {
+    if (c.anchor) ids.add(c.anchor);
+    for (const s of c.ladder.steps) texts.add(s.reply);
+  }
+  return { ids, texts };
 }
 
 /** "B. A value and a pointer · Fairly sure": an answer as the student's bubble. */

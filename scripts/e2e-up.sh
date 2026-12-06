@@ -306,6 +306,11 @@ export STUDY_GUIDE_GENERATE_RATE_LIMIT="${STUDY_GUIDE_GENERATE_RATE_LIMIT:-1000}
 export STUDY_GUIDE_BLOCK_RATE_LIMIT="${STUDY_GUIDE_BLOCK_RATE_LIMIT:-1000}"
 export STUDY_GUIDE_CREATE_RATE_LIMIT="${STUDY_GUIDE_CREATE_RATE_LIMIT:-1000}"
 echo "  ℹ STUDY_GUIDE_{GENERATE,BLOCK,CREATE}_RATE_LIMIT=$STUDY_GUIDE_GENERATE_RATE_LIMIT/$STUDY_GUIDE_BLOCK_RATE_LIMIT/$STUDY_GUIDE_CREATE_RATE_LIMIT for this stack (production defaults are 20/40/60)"
+# The Tutor plans' budget (backend/services/plans/service.py: 120 previews,
+# creates and edits an hour, together) is counted the same way: New plan
+# previews on every change. Same reasoning, same value.
+export PLAN_RATE_LIMIT="${PLAN_RATE_LIMIT:-1000}"
+echo "  ℹ PLAN_RATE_LIMIT=$PLAN_RATE_LIMIT for this stack (production default is 120)"
 # The abuse limits (backend/services/abuse_limits.py: tutor turns, note AI,
 # uploads, room messages, feedback, the public forms) are counted the same way,
 # and every journey runs as one seeded student from one address. One knob

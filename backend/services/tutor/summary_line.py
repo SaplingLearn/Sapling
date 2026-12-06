@@ -12,22 +12,14 @@ from __future__ import annotations
 
 import logging
 
-from learning.bkt import band
+from learning.bkt import LEVEL_WORDS, band
 from services.encryption import bind, decrypt_json_column
+from services.tutor_artifacts import STORED_ARTIFACT_KINDS, artifact_noun
 
 logger = logging.getLogger("sapling.tutor.summary_line")
 
-#: The ladder's words for a band (frontend `lib/levels.ts::LEVEL_WORDS`).
-LEVEL_WORDS = {"novice": "Getting started", "develop": "Developing", "profic": "Proficient"}
 _BAND_ORDER = ("novice", "develop", "profic")
 
-#: An artifact kind as it reads in a list (`models/tutor_artifact.py::KINDS`).
-KIND_PHRASES = {
-    "example": "a worked example",
-    "trace": "a step-through",
-    "diagram": "a diagram",
-    "sheet": "a cheat sheet",
-}
 _COUNT_WORDS = ("Zero", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten")
 
 
@@ -52,12 +44,13 @@ def _reached(row: dict) -> str | None:
 
 
 def _artifacts(kinds: list[str]) -> str | None:
-    known = [k for k in kinds if k in KIND_PHRASES]
+    # every kind a chat makes, each named as the artifact registry names it
+    known = [k for k in kinds if k in STORED_ARTIFACT_KINDS]
     if not known:
         return None
     n = len(known)
     count = _COUNT_WORDS[n] if n < len(_COUNT_WORDS) else str(n)
-    phrases = [KIND_PHRASES[k] for k in dict.fromkeys(known)]
+    phrases = [artifact_noun(k) or k for k in dict.fromkeys(known)]
     listed = phrases[0] if len(phrases) == 1 else ", ".join(phrases[:-1]) + " and " + phrases[-1]
     return f"{count} artifact{'s' if n != 1 else ''}: {listed}"
 

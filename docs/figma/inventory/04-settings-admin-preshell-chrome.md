@@ -72,7 +72,7 @@ no-access · loading (range bar 7d/30d/90d + dates, "—", "Loading…") · popu
 | shell/route-loading | content skeleton | transition | app/(shell)/loading.tsx | shell-loading |
 | shell/skip-link | "Skip to content" | Tab | ShellFrame.tsx:41 | – |
 | global/error-segment / -root | "Something interrupted us" + 4 headlines, Try again, Report this | render error | app/error.tsx; global-error.tsx; ErrorBoundary.tsx:41 | error-fallback |
-| fab/report | bottom-right "🔔 Report" | always | FloatingActions.tsx | – |
+| fab/report | the rail footer's bug "Report an issue" (above the profile; the top bar's bug in the top-nav layout) | always | SideNav.tsx; ShellActions.tsx | nav-report-issue |
 | modal/report-issue / -toasts | type pills, textarea, ≤5 screenshots, Submit | Report | ReportIssueFlow.tsx:67-124 | – |
 | modal/feedback-global | "What's clicking?" 1–5, chips, textarea | 45s, held mid-learning (lib/feedbackPacing.ts) / `?testFeedback=global` | FeedbackFlow.tsx:104 | – |
 | modal/session-feedback-step-0..3 | "How was that session?" 4 steps | leave /learn after a wrap-up / `?testFeedback=session` on /learn | SessionFeedbackFlow.tsx:99-243 | – |

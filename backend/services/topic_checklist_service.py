@@ -23,6 +23,7 @@ from agents.topic_checklist import (
 )
 from db.connection import page_all, table
 from learning.bkt import in_mastered_tier, is_weak, stored_score
+from services import assessment_links
 from services.academics import (
     current_term,
     term_for_offering,
@@ -44,6 +45,11 @@ REVIEW_AFTER_DAYS = 7
 ASSESSMENT_WINDOW_DAYS = 30
 MAX_DOCUMENTS = 30
 MAX_ASSESSMENTS = 50
+#: The graph concepts the outline agent is given (id + name) to link topics
+#: to, oldest first. Far above a real course's; it only bounds the prompt.
+MAX_CONCEPTS = 200
+#: Every exam and assignment of the enrollment, for `assessment_concepts`.
+MAX_ITEMS = 200
 MAX_SOURCE_CHARS = 60000
 EDGE_READ_BATCH = 100
 GENERATION_WAIT_SECONDS = 5.0
@@ -119,6 +125,14 @@ def resolve_scope(user_id: str, course_id: str, semester: str | None) -> dict:
     }
 
 
+def _tracked_nodes(user_id: str, course_id: str) -> list[dict]:
+    """The student's tracked concepts for this course, in id order."""
+    return list(page_all(table("graph_nodes"), "id,concept_name,mastery_score,times_studied,last_studied_at,created_at", filters={
+        "user_id": f"eq.{user_id}", "course_id": f"eq.{course_id}",
+        "mastery_tier": "neq.subject_root",
+    }, order="id"))
+
+
 def _tracked_graph(user_id: str, course_id: str) -> tuple[list[dict], list[tuple[str, str]]]:
     """The student's tracked concepts for this course and the prerequisite
     relationships BETWEEN them, as (edge id, sentence) pairs in id order.
@@ -127,10 +141,7 @@ def _tracked_graph(user_id: str, course_id: str) -> tuple[list[dict], list[tuple
     (batched to keep each ``in.(...)`` filter short) rather than paging every
     edge the student owns across all courses.
     """
-    nodes = list(page_all(table("graph_nodes"), "id,concept_name,mastery_score,times_studied,last_studied_at", filters={
-        "user_id": f"eq.{user_id}", "course_id": f"eq.{course_id}",
-        "mastery_tier": "neq.subject_root",
-    }, order="id"))
+    nodes = _tracked_nodes(user_id, course_id)
     node_names = {n["id"]: n["concept_name"] for n in nodes}
     ids = sorted(node_names)
     edges: list[dict] = []
@@ -172,6 +183,13 @@ def _assessments(scope: dict, columns: str) -> tuple[list[dict], bool]:
     kept = kept[:MAX_ASSESSMENTS]
     kept.sort(key=lambda r: (r["due_date"], r["id"]))
     return kept, left_out
+
+
+def _prompt_concepts(nodes: list[dict]) -> list[dict]:
+    """The outline agent's view of the graph: id and name, oldest first,
+    at most MAX_CONCEPTS."""
+    ordered = sorted(nodes, key=lambda n: (str(n.get("created_at") or ""), n["id"]))
+    return [{"id": n["id"], "name": (n["concept_name"] or "")[:120]} for n in ordered[:MAX_CONCEPTS]]
 
 
 def build_snapshot(user_id: str, scope: dict, today: date | None = None, *, evidence: bool = True) -> dict:
@@ -261,6 +279,9 @@ def build_snapshot(user_id: str, scope: dict, today: date | None = None, *, evid
         "course": {"code": course["course_code"], "name": course["course_name"]},
         "sources": sources,
         "assessments": [{k: r[k] for k in ("id", "title", "due_date", "assignment_type")} for r in assessments],
+        # What a topic's concept_ids may name. In the hash, so a graph that
+        # gains, loses or renames a concept makes the outline stale.
+        "concepts": _prompt_concepts(nodes),
     }
     if not evidence:
         return {"payload": payload, "nodes": nodes}
@@ -297,11 +318,26 @@ def _parse_timestamp(value: str | None) -> datetime | None:
     return stamp.replace(tzinfo=timezone.utc) if stamp.tzinfo is None else stamp
 
 
-def _linked_ids(topic_assessment_ids: list[str], enrolled: list[dict]) -> list[str]:
-    """The ids of the enrollment's assessments a topic is linked to, in due-date
-    order. An id the outline kept for an assessment since deleted is dropped."""
-    wanted = set(topic_assessment_ids)
-    return [a["id"] for a in enrolled if a["id"] in wanted]
+def _enrollment_items(enrollment_id: str) -> list[dict]:
+    """The enrollment's exams and assignments, every date, soonest first."""
+    return table("assignments").select("id,title", filters={
+        "enrollment_id": f"eq.{enrollment_id}",
+    }, order="due_date.asc,id", limit=MAX_ITEMS) or []
+
+
+def assessment_concepts(user_id: str, course_id: str, enrollment_id: str) -> dict[str, list[str]]:
+    """assignment id -> the concepts it covers, as the checklist serves them
+    (`present`), for a reader without a checklist in hand (New plan). An
+    outline that cannot be read links through the items' titles only
+    (logged), never fails the caller."""
+    outline = None
+    try:
+        cache = _cache({"enrollment_id": enrollment_id})
+        outline = TopicOutline.model_validate(_outline_json(cache)) if cache else None
+    except Exception as exc:  # noqa: BLE001 — an unreadable outline links nothing, never a failed page
+        logger.warning("topic_checklist: the outline of %s is unreadable (%s)", course_id, type(exc).__name__)
+    return assessment_links.assessment_concepts(
+        outline, _tracked_nodes(user_id, course_id), _enrollment_items(enrollment_id))
 
 
 def present(scope: dict, snapshot: dict, cache: dict | None, now: datetime) -> dict:
@@ -316,11 +352,10 @@ def present(scope: dict, snapshot: dict, cache: dict | None, now: datetime) -> d
     nodes = {normalized_name(n["concept_name"]): n for n in snapshot["nodes"]}
     # The upcoming window is a presentation concern only (never in the hash).
     # It governs `assessments` (what is shown as coming up, and urgency);
-    # `assessment_ids` is every exam/quiz the outline links, whatever its date,
-    # so an exam already sat still says which topics it was on.
+    # `assessment_concepts` covers every item, whatever its date, so an exam
+    # already sat still says which concepts it was on.
     window_end = (now.date() + timedelta(days=ASSESSMENT_WINDOW_DAYS)).isoformat()
-    enrolled = snapshot["payload"]["assessments"]
-    assessments = {a["id"]: a for a in enrolled
+    assessments = {a["id"]: a for a in snapshot["payload"]["assessments"]
                    if now.date().isoformat() <= a["due_date"][:10] <= window_end}
     source_labels = {s["id"]: s["label"] for s in snapshot["payload"]["sources"]}
     topics = []
@@ -348,7 +383,7 @@ def present(scope: dict, snapshot: dict, cache: dict | None, now: datetime) -> d
             and is_weak(stored_score(nodes[normalized_name(p)]["mastery_score"]))
         )]
         topics.append({
-            **topic.model_dump(exclude={"source_ids", "assessment_ids", "parent", "prerequisites"}),
+            **topic.model_dump(exclude={"source_ids", "assessment_ids", "concept_ids", "parent", "prerequisites"}),
             "id": key, "parent_id": topic_key(topic.parent) if topic.parent else None,
             "prerequisite_ids": [topic_key(p) for p in topic.prerequisites],
             "prerequisite_gaps": prereq_gaps, "status": status, "checked": key in reviewed,
@@ -356,7 +391,6 @@ def present(scope: dict, snapshot: dict, cache: dict | None, now: datetime) -> d
             "review_reasons": (["Weak mastery"] if weak else []) + (["Review overdue"] if stale else []),
             "priority": "high" if urgent and status != "mastered" or weak or prereq_gaps else "normal",
             "assessments": linked,
-            "assessment_ids": _linked_ids(topic.assessment_ids, enrolled),
             "sources": [{"id": s, "label": source_labels[s]} for s in topic.source_ids if s in source_labels],
             "node_id": node["id"] if node else None,
         })
@@ -365,6 +399,10 @@ def present(scope: dict, snapshot: dict, cache: dict | None, now: datetime) -> d
         "course_id": scope["course"]["id"], "semester": scope["semester"],
         "generated_at": cache["generated_at"] if cache else None,
         "topics": topics, "assessments": list(assessments.values()),
+        # Every exam and assignment's concepts (services/assessment_links.py):
+        # what the Study hub, the calendar and the Tutor read an item's scope from.
+        "assessment_concepts": assessment_links.assessment_concepts(
+            outline, snapshot["nodes"], _enrollment_items(scope["enrollment_id"])),
         "review_after_days": REVIEW_AFTER_DAYS,
     }
     if "hash" not in snapshot:

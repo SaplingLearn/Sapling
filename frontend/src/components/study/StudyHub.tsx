@@ -16,7 +16,7 @@
  *   learner-next ....... getStudyNext (W8.3)
  *   roadmap categories . getTopicChecklist, and refreshTopicChecklist when the
  *                        course has no current outline (routes/topic_checklist.py)
- *   exam coverage ...... the same checklist (a topic's assessment_ids + node_id)
+ *   exam coverage ...... the same checklist (`assessment_concepts`)
  *
  * Its three tool buttons leave for pages of their own (@/lib/toolHrefs):
  * Study Guide -> /study/guide, Flashcards -> /flashcards, Quiz -> /quiz.
@@ -26,7 +26,7 @@ import { useFlagMap } from "@/context/FlagsContext";
 import { useUser } from "@/context/UserContext";
 import type { EnrolledCourse } from "@/lib/api";
 import type { StudyNext } from "@/lib/studyApi";
-import type { ChecklistTopic } from "@/lib/topicChecklistApi";
+import type { AssessmentConcepts, ChecklistTopic } from "@/lib/topicChecklistApi";
 import { StudyHubSkeleton } from "../Skeleton";
 import { DailyGoalCard } from "./DailyGoalCard";
 import { DatesEditorModal } from "./DatesEditorModal";
@@ -84,7 +84,7 @@ export function StudyHub({ courses, coursesReady = true, semester, semesterReady
     setCourseId(id);
     set(COURSE_PICKED);
   };
-  const { outline, ready: outlineReady, reload: reloadOutline } = useCourseOutline(userId, course?.course_id || "", semester, semesterReady);
+  const { outline, links, ready: outlineReady, reload: reloadOutline } = useCourseOutline(userId, course?.course_id || "", semester, semesterReady);
   const learnerNext = useStudyNext(userId, course?.course_id || "");
 
   // The hub paints nothing real until it knows the student's courses AND has
@@ -97,7 +97,7 @@ export function StudyHub({ courses, coursesReady = true, semester, semesterReady
   return (
     <HubPage courses={courses} course={course} onPickCourse={pickCourse} userId={userId} today={today} isMobile={isMobile} quizShown={quizShown}
       tutorShown={tutorShown}
-      graph={graph} cards={cards} records={records} outline={outline} outlineReady={outlineReady} reloadOutline={reloadOutline}
+      graph={graph} cards={cards} records={records} outline={outline} links={links} outlineReady={outlineReady} reloadOutline={reloadOutline}
       learnerNext={learnerNext} st={st} set={set} closeTileMenu={closeTileMenu} railReviews={railReviews} />
   );
 }
@@ -132,6 +132,8 @@ function HubPage(props: {
   cards: FlashcardRow[];
   records: StudyRecords;
   outline: ChecklistTopic[];
+  /** Each exam's concepts, from the same read. */
+  links: AssessmentConcepts;
   /** That outline is the SELECTED course's, not a previous course's. */
   outlineReady: boolean;
   /** Re-reads a course's outline after its exams changed. */
@@ -147,7 +149,7 @@ function HubPage(props: {
   const cid = course.course_id;
   const view = useHubView({
     course, graph: props.graph, cards: props.cards, records,
-    outline: props.outline, outlineReady: props.outlineReady, st, today,
+    outline: props.outline, links: props.links, outlineReady: props.outlineReady, st, today,
     learnerNext: props.learnerNext,
   });
   const nav = useToolNav(cid);
@@ -189,7 +191,7 @@ function HubPage(props: {
 
         <ExamTabs courseId={cid} courseLabel={view.label} exams={view.exams} exam={view.exam} upcoming={view.upcoming} soon={view.soon} today={today}
           bellOpen={st.menu === "bell"} onBell={open => set({ menu: open ? "bell" : null })}
-          onSelectExam={selectExam} onPickDeadline={pickDeadline} onAdd={() => openDates(true)} onManage={() => openDates(false)} />
+          onSelectExam={selectExam} conceptCount={view.topics.length} onPickDeadline={pickDeadline} onAdd={() => openDates(true)} onManage={() => openDates(false)} />
 
         {/* Re-keyed on the course only: a course change turns the page (the
             entrance), a change of exam is tweened in place by useFlip. Positioned

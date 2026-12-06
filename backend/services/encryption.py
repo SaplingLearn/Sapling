@@ -217,6 +217,9 @@ ENCRYPTED_COLUMNS: tuple[ColumnSpec, ...] = tuple([
     # session, the owner key that survives the copy.
     ColumnSpec("messages", "content", key=("session_id",),
                note="owner fallback: SQL copies the pending greeting into messages"),
+    # The tutor's activity trail of one reply (services/tutor_activity.py):
+    # written only by `save_message`, which mints the row id first.
+    ColumnSpec("messages", "activity_json", JSON),
     ColumnSpec("tutor_pending_sessions", "assistant_reply", key=("session_id",),
                pk=("session_id",), aad_table="messages", aad_column="content",
                note="sealed for messages.content: materialisation copies it as is"),
@@ -243,12 +246,12 @@ ENCRYPTED_COLUMNS: tuple[ColumnSpec, ...] = tuple([
                note="one row per (attempt, question): the natural key"),
     # Study.
     *_cols("flashcards", {"front": TEXT, "back": TEXT}),
-    # The Tutor's former Saved tab: no route writes it any more, but the
-    # account bundle still re-seals its rows.
-    *_cols("tutor_saved_items", {"title": TEXT, "content": TEXT}),
     # The Tutor's lesson artifacts (services/tutor_artifacts/store.py mints the id first).
     *_cols("tutor_artifacts", {"title": TEXT, "topic": TEXT, "content": JSON}),
     *_cols("study_guides", {"content": JSON, "previous_content": JSON, "answers": JSON}),
+    # The Tutor's plans: the student's note for the tutor
+    # (services/plans/store.py mints the id first).
+    ColumnSpec("plans", "note"),
     ColumnSpec("room_summaries", "summary", key=("room_id",), pk=("room_id",)),
     # Learning loop. check_items ids are minted in Python (item_id: a hash of
     # course, concept key and question hash); a re-tag that moves an item to a

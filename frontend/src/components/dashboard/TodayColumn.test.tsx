@@ -113,6 +113,12 @@ describe("buildTodayPlan", () => {
     expect(quiz?.href).toContain("concept=n3");
   });
 
+  it("has no quiz item while Quiz is hidden (hide_quiz)", () => {
+    const nodes = [node("n3", "Determinants", "struggling", 0.2)];
+    expect(buildTodayPlan({ ...base, nodes }).some((i) => i.key.startsWith("quiz-"))).toBe(true);
+    expect(buildTodayPlan({ ...base, nodes, quizShown: false }).some((i) => i.key.startsWith("quiz-"))).toBe(false);
+  });
+
   it("falls back to a learning concept and marks it done once studied today", () => {
     const plan = buildTodayPlan({ ...base, nodes: [node("n1", "Matrices", "learning", 0.4, TODAY)] });
     expect(plan.find((i) => i.key === "quiz-n1")).toMatchObject({ meta: "MATH210 · reviewed today", done: true });

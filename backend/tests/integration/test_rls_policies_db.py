@@ -36,7 +36,6 @@ BUCKETS: dict[str, frozenset[str]] = {
         "friend_requests", "friendships",
         "flashcard_sets",  # 20261112060028_flashcard_sets.sql
         "document_folders",  # 20261125062932_library_folders.sql
-        "tutor_saved_items",  # 20261126055016_tutor_saved_items.sql
         "tutor_artifacts",  # 20261130225430_tutor_artifacts.sql
         "course_concept_exclusions",  # 20261126060659_course_concept_exclusions.sql
     }),
@@ -75,6 +74,7 @@ BUCKETS: dict[str, frozenset[str]] = {
         "learning_evidence_voids", "misconception_attempts", "check_item_audits",
         "posttest_skips", "learning_prequestions", "learning_self_explanations",
         "auth_handoff_consumptions",  # sec2 M2: single-use OAuth handoffs
+        "plans", "plan_sessions",  # 20261205204901_tutor_plans.sql (the loop's idiom)
     }),
 }
 
@@ -122,8 +122,6 @@ _SEED = [
     f"INSERT INTO document_folders (id, user_id, course_id, name) "
     f"VALUES ('rlsp-folder-a', '{A}', 'rlsp-course', 'folder')",
     "INSERT INTO messages (id, session_id, role, content) VALUES ('rlsp-msg-a', 'rlsp-sess-a', 'user', 'hi')",
-    f"INSERT INTO tutor_saved_items (id, user_id, session_id, course_id, title, content) "
-    f"VALUES ('rlsp-saved-a', '{A}', 'rlsp-sess-a', 'rlsp-course', 't', 'c')",
     f"INSERT INTO tutor_artifacts (id, user_id, course_id, session_id, kind, title, topic, content) "
     f"VALUES ('rlsp-art-a', '{A}', 'rlsp-course', 'rlsp-sess-a', 'sheet', 't', 'p', 'c')",
     f"INSERT INTO course_concept_exclusions (id, user_id, course_id, concept_key) "
@@ -239,7 +237,6 @@ A_ROWS = {
     "sessions": "id = 'rlsp-sess-a'",
     "flashcard_sets": "id = 'rlsp-fset-a'",
     "document_folders": "id = 'rlsp-folder-a'",
-    "tutor_saved_items": "id = 'rlsp-saved-a'",
     "tutor_artifacts": "id = 'rlsp-art-a'",
     "course_concept_exclusions": "id = 'rlsp-cx-a'",
     "graph_nodes": "id = 'rlsp-node-a'",

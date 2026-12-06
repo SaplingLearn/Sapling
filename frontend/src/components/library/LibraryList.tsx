@@ -64,7 +64,7 @@ function Cell({ header = false, children }: { header?: boolean; children: React.
 
 export function ListHeader({ columns, showCourse, allChecked, onToggleAll }: ListHeaderProps) {
   return (
-    <div role="row" className="grid gap-3 min-w-0 items-center pt-3 px-3.5 pb-2 text-md font-semibold text-[#6F6857]" style={{ gridTemplateColumns: columns }}>
+    <div role="row" className="grid gap-3 min-w-0 items-center pt-3 px-3.5 pb-2 text-md font-semibold text-text-muted" style={{ gridTemplateColumns: columns }}>
       <Cell header>
         <CheckBox checked={allChecked} onClick={onToggleAll} label="Select all" />
       </Cell>
@@ -127,7 +127,7 @@ export function FolderRow(props: FolderRowProps) {
             <RenameInput value={draft} onChange={onDraft} onCommit={onCommit} onCancel={onCancel} />
           )}
           <div className={cn("text-lg font-semibold whitespace-nowrap overflow-hidden text-ellipsis", editing ? "hidden" : "block")}>{folder.name}</div>
-          <div className="text-base text-[#6F6857]">
+          <div className="text-base text-text-muted">
             {count} {count === 1 ? "document" : "documents"}
           </div>
         </div>
@@ -135,7 +135,7 @@ export function FolderRow(props: FolderRowProps) {
       {showCourse && <span role="gridcell" />}
       <span role="gridcell" className="text-base text-ink-600">Folder</span>
       <span role="gridcell" className="text-base text-ink-400 text-right">—</span>
-      <span role="gridcell" className="flex justify-end text-[#6F6857]">
+      <span role="gridcell" className="flex justify-end text-text-muted">
         <ChevronRight size={12} />
       </span>
       <span role="gridcell" />
@@ -219,7 +219,7 @@ export function DocRow(props: DocRowProps) {
 
       {showCourse && (
         <span role="gridcell" className="flex items-center min-w-0 text-base">
-          <span className={cn("inline-flex items-center gap-2 min-w-0 max-w-full h-5 leading-[20px]", view.courseColor ? "text-ink-800" : "text-[#6F6857]")}>
+          <span className={cn("inline-flex items-center gap-2 min-w-0 max-w-full h-5 leading-[20px]", view.courseColor ? "text-ink-800" : "text-text-muted")}>
             <span className={cn("w-2 h-2 rounded-[50%] box-border shrink-0", view.courseColor ? "border-0" : "border-[1.5px] border-dashed border-ink-400")} style={{ background: view.courseColor || "transparent" }} />
             <span className="whitespace-nowrap overflow-hidden text-ellipsis">
               {view.courseLabel}
@@ -230,7 +230,7 @@ export function DocRow(props: DocRowProps) {
 
       <span role="gridcell" className="text-base text-ink-600">{view.typeLabel}</span>
       <span role="gridcell" className={cn("text-base text-right tabular-nums", view.pages ? "text-ink-600" : "text-ink-400")}>{view.pages || "—"}</span>
-      <span role="gridcell" className="text-base text-[#6F6857] text-right">{view.added}</span>
+      <span role="gridcell" className="text-base text-text-muted text-right">{view.added}</span>
 
       {isTrash ? (
         <span role="gridcell" className="[justify-self:end]">

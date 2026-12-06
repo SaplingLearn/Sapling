@@ -28,9 +28,10 @@ const RANK: Record<SkillLevel, number> = { not_started: 0, novice: 1, develop: 2
 export function wrapHeadline(concepts: readonly LoopCloseConcept[], names: Map<string, string>): { text: string; leadId: string | null } {
   if (concepts.length === 0) return { text: WRAPUP_COPY.nothingMeasured, leadId: null };
   const gain = (c: LoopCloseConcept) => RANK[levelFor(c.p_after)] - RANK[levelFor(c.p_before)];
-  const up = concepts.filter((c) => gain(c) > 0).sort((a, b) => gain(b) - gain(a) || (b.p_after - b.p_before) - (a.p_after - a.p_before))[0];
+  // a concept the graph has no name for is never the lead under a stand-in
+  const up = concepts.filter((c) => gain(c) > 0 && names.get(c.node_id)).sort((a, b) => gain(b) - gain(a) || (b.p_after - b.p_before) - (a.p_after - a.p_before))[0];
   if (!up) return { text: WRAPUP_COPY.steady, leadId: null };
-  return { text: `${names.get(up.node_id) ?? "A concept"} moved up to ${LEVEL_WORDS[levelFor(up.p_after)]}`, leadId: up.node_id };
+  return { text: `${names.get(up.node_id)} moved up to ${LEVEL_WORDS[levelFor(up.p_after)]}`, leadId: up.node_id };
 }
 
 /** "Nice work. Recursion moved up to Developing. The full summary is below."

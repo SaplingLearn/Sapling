@@ -11,18 +11,26 @@
 // practise): the pane mounts that feature, which loads and saves its own data.
 // What else they carry is only what a tile shows before one is opened.
 import type { Card } from "@/components/flashcards/home/flashcardsModel";
+import { ARTIFACT_KINDS, ARTIFACT_ORDER, type ArtifactKind } from "@/lib/artifactKinds";
+import { plural } from "@/lib/plural";
+import { TUTOR_NAME } from "@/lib/tutorName";
 import type { AttemptSummary } from "@/lib/quiz/types";
 import type { GuideCard } from "@/lib/studyGuide/types";
 
-export type ArtifactKind =
-  | "plan" | "summary" | "map" | "material"
-  | "flashcards" | "notes" | "guide" | "practice" | "mistakes"
-  | "example" | "trace" | "diagram" | "sheet";
+// Every kind, its label, icon, places and hiding flag: the one registry
+// (lib/artifactKinds.ts, the backend's twin).
+export type { ArtifactKind };
 
 /** One concept on the plan or the summary: its score now, and (summary) where it started. */
 export type ConceptRow = { id: string; name: string; score: number | null; start?: number | null;
   /** done: passed with a graded answer this session; skipped: passed without one. */
-  state: "done" | "now" | "next" | "skipped" };
+  state: "done" | "now" | "next" | "skipped";
+  /** The plan's: the planner's kind (`LoopPlanConcept.kind`) and, in a goal
+   *  session, why it is planned (`reason`: the goal or a prerequisite of it). */
+  kind?: string | null; reason?: string | null };
+/** Where the session is, as today's plan shows its steps: the plan is
+ *  proposed, being taught, taught through (wrap-up next), or wrapped up. */
+export type PlanStage = "plan" | "learn" | "wrap" | "closed";
 export type Mistake = { id: string; concept: string; when: string; question: string; yours: string; right: string; why: string | null; source?: "quiz" | "tutor" | "session" | null };
 /** The session summary's readouts (backend `/loop/close` `stats`). */
 export type SummaryStats = { graded: number; firstTime: number; hints: number };
@@ -31,52 +39,72 @@ export type LineTags = Record<string, string>;
 export type ExampleStep = { title: string; math: string; why: string };
 /** One moment of a step-through: the line that runs, the stack after it, what it says. */
 export type TraceStep = { line: number; frames: { call: string; state: "running" | "waiting" | "returned"; value?: string }[]; caption: string };
-export type DiagramStep = { cells: { label: string; on: boolean }[]; caption: string };
+/** A cell: the value it holds, the name of its place when the writer gives
+ *  one (`index`, "2^3", "bit 7"; shown under it), and whether this step changed it. */
+export type DiagramStep = { cells: { label: string; on: boolean; index?: string | null }[]; caption: string };
+/** A track of a diagram. `indexFrom`: which end its index 0 is at ("right" for
+ *  bits, numbered from the least significant). The backend stores "left" when
+ *  the writer says nothing, so only "right" is taken as the writer's word. */
+export type DiagramTrack = { label: string; steps: DiagramStep[]; indexFrom?: "left" | "right" | null };
 export type ComparisonRow = { label: string; cells: string[]; emphasis?: boolean };
 
 export type Artifact =
-  | { kind: "plan"; id: "plan"; title: string; goal: string | null; rows: ConceptRow[]; ladder: boolean }
+  /** Today's plan. `stage` absent: read off the rows; `checkIn`: the check-in placed the student. */
+  | { kind: "plan"; id: "plan"; title: string; goal: string | null; rows: ConceptRow[]; ladder: boolean; stage?: PlanStage; checkIn?: boolean }
   | { kind: "summary"; id: "summary"; title: string; rows: ConceptRow[]; ladder: boolean; stats?: SummaryStats | null; nextTime?: string | null; recap?: string | null }
   | { kind: "map"; id: "map"; title: string }
   | { kind: "material"; id: string; title: string; category: string | null; pages?: number | null;
       /** What the file covers (the upload's summary and concept notes), when read. */
       summary?: string | null; concepts?: { name: string; description?: string | null }[] | null }
-  /** One Flashcards deck (a topic's cards), reviewed in the real Review. */
-  | { kind: "flashcards"; id: string; title: string; topic: string; cards: Card[] }
+  /** One Flashcards deck (a topic's cards), reviewed in the real Review.
+   *  `sessionId`: the session whose chat made it (a `flashcards` reference row). */
+  | { kind: "flashcards"; id: string; title: string; topic: string; cards: Card[]; sessionId?: string | null }
   | { kind: "notes"; id: string; title: string; noteId: string; summary: string | null; body: string; updatedAt: string }
   /** A study guide, opened by `guideId` in the real reader; `card` is the
    *  Study list's row, for the tile. */
   | { kind: "guide"; id: string; title: string; guideId: string; card: GuideCard }
-  /** A quiz run on `conceptIds` (the session's plan; empty: nothing to run),
-   *  and the course's earlier attempts. */
-  | { kind: "practice"; id: string; title: string; conceptIds: string[]; attempts: AttemptSummary[] }
+  /** A quiz run on `conceptIds` (the session's plan, or the concept a chat's
+   *  `practice` reference row names, then with its `sessionId`; empty:
+   *  nothing to run), and the course's earlier attempts. */
+  | { kind: "practice"; id: string; title: string; conceptIds: string[]; attempts: AttemptSummary[]; sessionId?: string | null }
   | { kind: "mistakes"; id: string; title: string; items: Mistake[] }
   /** The lesson kinds: `storedId` is their `tutor_artifacts` row and `topic`
    *  what it was made on (the block's short title); both absent in fixtures. */
   | { kind: "example"; id: string; title: string; storedId?: string; topic?: string; sessionId?: string | null; problem: string; steps: ExampleStep[]; result?: string | null }
   | { kind: "trace"; id: string; title: string; storedId?: string; topic?: string; sessionId?: string | null; code: string; steps: TraceStep[]; tags?: LineTags }
-  | { kind: "diagram"; id: string; title: string; storedId?: string; topic?: string; sessionId?: string | null; columns: string[]; rows: ComparisonRow[]; tracks: { label: string; steps: DiagramStep[] }[] }
-  | { kind: "sheet"; id: string; title: string; storedId?: string; topic?: string; sessionId?: string | null; takeaways: string[]; columns: string[]; rows: ComparisonRow[]; traps: { title: string; fix: string }[]; template?: { title: string; code: string; tags?: LineTags } | null };
+  /** `tableTitle`: the comparison's own title, when the writer gave one. */
+  | { kind: "diagram"; id: string; title: string; storedId?: string; topic?: string; sessionId?: string | null; columns: string[]; rows: ComparisonRow[]; tracks: DiagramTrack[]; tableTitle?: string | null }
+  /** `trapsSource` "mistakes": the traps are the student's own wrong answers (backend `traps_source`). */
+  | { kind: "sheet"; id: string; title: string; storedId?: string; topic?: string; sessionId?: string | null; takeaways: string[]; columns: string[]; rows: ComparisonRow[]; traps: { title: string; fix: string }[]; template?: { title: string; code: string; tags?: LineTags } | null; trapsSource?: string | null };
+
+/** A diagram's track is drawn as a list (nodes and next pointers) when its
+ *  name says so, otherwise as an array: the viewer and the miniature alike. */
+export const isListTrack = (label: string) => /list|node|chain/i.test(label);
 
 export type Tone = "info" | "err" | "accent" | "amber" | "plum";
 
-/** Each kind's name, its block tile (tone + icon) and the line the design
- *  gives it (Artifacts.dc.html's gallery: "Question and answer cards, …"). */
-export const KIND: Record<ArtifactKind, { label: string; tone: Tone; icon: string; line: string }> = {
-  plan: { label: "Plan", tone: "accent", icon: "art-plan", line: "What the session will cover, in order. Clov makes it after the check-in." },
-  summary: { label: "Session summary", tone: "accent", icon: "art-check", line: "Made at wrap-up: what moved, and one thing to try next time." },
-  map: { label: "Concept map", tone: "plum", icon: "art-map", line: "Where this session’s concepts sit in the course." },
-  material: { label: "Material", tone: "info", icon: "art-doc", line: "A file from the course, with what Clov has used from it." },
-  flashcards: { label: "Flashcards", tone: "accent", icon: "art-cards", line: "Question and answer cards, kept in your Flashcards." },
-  notes: { label: "Notes", tone: "info", icon: "art-notes", line: "A write-up of the idea that you can keep and reshape." },
-  guide: { label: "Study guide", tone: "plum", icon: "art-notes", line: "Your guide from Study, opened beside the chat. Same guide, same progress." },
-  practice: { label: "Practice set", tone: "plum", icon: "art-bulb", line: "Questions with the why after each one, saved to Quiz." },
-  mistakes: { label: "Mistake log", tone: "err", icon: "art-alert", line: "What you got wrong, the right answer, and why." },
-  example: { label: "Worked example", tone: "amber", icon: "art-bulb", line: "One problem solved a step at a time." },
-  trace: { label: "Step-through", tone: "info", icon: "art-play", line: "Run the code one step at a time and watch the call stack." },
-  diagram: { label: "Diagram", tone: "info", icon: "art-play", line: "A picture you can step through." },
-  sheet: { label: "Cheat sheet", tone: "plum", icon: "art-table", line: "One page with what to remember for the exam." },
+/** Each kind's block tone and the line the design gives it (Artifacts.dc.html's
+ *  gallery: "Question and answer cards, …"): how it looks, not what it is. */
+const LOOK: Record<ArtifactKind, { tone: Tone; line: string }> = {
+  plan: { tone: "accent", line: `What the session will cover, in order. ${TUTOR_NAME} makes it after the check-in.` },
+  summary: { tone: "accent", line: "Made at wrap-up: what moved, and one thing to try next time." },
+  map: { tone: "plum", line: "Where this session’s concepts sit in the course." },
+  material: { tone: "info", line: `A file from the course, with what ${TUTOR_NAME} has used from it.` },
+  flashcards: { tone: "accent", line: "Question and answer cards, kept in your Flashcards." },
+  notes: { tone: "info", line: "A write-up of the idea that you can keep and reshape." },
+  guide: { tone: "plum", line: "Your guide from Study, opened beside the chat. Same guide, same progress." },
+  practice: { tone: "plum", line: "Questions with the why after each one, saved to Quiz." },
+  mistakes: { tone: "err", line: "What you got wrong, the right answer, and why." },
+  example: { tone: "amber", line: "One problem solved a step at a time." },
+  trace: { tone: "info", line: "Run the code one step at a time and watch the call stack." },
+  diagram: { tone: "info", line: "A picture you can step through." },
+  sheet: { tone: "plum", line: "One page with what to remember for the exam." },
 };
+
+/** Each kind's name and icon (the registry's) with its tone and line. */
+export const KIND: Record<ArtifactKind, { label: string; tone: Tone; icon: string; line: string }> = Object.fromEntries(
+  ARTIFACT_ORDER.map((k) => [k, { label: ARTIFACT_KINDS[k].label, icon: ARTIFACT_KINDS[k].icon, ...LOOK[k] }]),
+) as Record<ArtifactKind, { label: string; tone: Tone; icon: string; line: string }>;
 
 /** The line under a title in a gallery: the kind, unless the title already
  *  says it ("Recursion flashcards" needs no "Flashcards" under it). */
@@ -88,8 +116,8 @@ export function leanKind(title: string, kind: string): string {
   return out.charAt(0).toUpperCase() + out.slice(1);
 }
 
-/** The order the pane lists kinds in: the session's own first, then the course's. */
-export const ORDER: ArtifactKind[] = ["plan", "summary", "flashcards", "practice", "mistakes", "example", "trace", "diagram", "sheet", "notes", "guide", "map", "material"];
+/** The order the pane lists kinds in (the registry's): the session's own first, then the course's. */
+export const ORDER: readonly ArtifactKind[] = ARTIFACT_ORDER;
 
 /** The session's own: its plan, summary and map, and what was made in it.
  *  Everything else in the pane is the course's (the student's decks, notes,
@@ -128,8 +156,8 @@ export function artifactMeta(a: Artifact): string {
       ? `${a.conceptIds.length} ${a.conceptIds.length === 1 ? "concept" : "concepts"}`
       : `${a.attempts.length} ${a.attempts.length === 1 ? "quiz" : "quizzes"}`;
     case "mistakes": return `${a.items.length} ${a.items.length === 1 ? "miss" : "misses"}`;
-    case "example": return `${a.steps.length} steps`;
-    case "trace": return `${a.steps.length} steps`;
+    case "example": return plural(a.steps.length, "step");
+    case "trace": return plural(a.steps.length, "step");
     case "guide": return a.card.scope_label;
     case "notes": return a.summary ? "Summarised" : "Notes";
     case "diagram": return `${a.tracks.length} ${a.tracks.length === 1 ? "track" : "tracks"}`;

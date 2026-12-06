@@ -127,8 +127,6 @@ Surface = Literal[
     "flashcard_import_paste",
     "flashcard_import_cloze",
     "flashcard_generate",
-    # /api/learn/artifacts (the Tutor's lesson artifacts, §13 A154)
-    "tutor_artifact",
 ]
 SURFACES: tuple[str, ...] = get_args(Surface)
 

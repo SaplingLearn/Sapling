@@ -28,8 +28,10 @@ import { REAUTH_REQUIRED, isReauthRequired, notifyReauthRequired } from '@/lib/r
 import { ApiError, apiErrorOf, errorFieldsFrom, parseErrorBody } from '@/lib/apiError';
 import { askOriginFields, quotedQuestionFields, type AskOrigin, type QuizAskOrigin } from '@/lib/askOrigin';
 import { loopBudgetNoticeOf, type LoopBudgetNotice } from '@/lib/loopBudget';
-import type { LoopSessionStatus } from '@/lib/loopStatusTypes';
+import { CHAT_ARTIFACT_EVENT_HANDLERS, type ChatArtifactHandlers, type LoopChatCheck, type LoopChatCheckSkipped, type LoopSessionStatus, type SessionKind, type WithChatArtifact } from '@/lib/loopStatusTypes';
 import type { LoopCreditFields } from '@/lib/loopCredit';
+import { TUTOR_ACTIVITY_EVENT_HANDLERS, type TutorActivityHandlers, type TutorActivityRow } from '@/lib/tutorActivity';
+import { CHAT_START_EVENT_HANDLERS, type ChatStartHandlers } from '@/lib/chatStartEvents';
 import type {
   AdminCheckItemQueue, AdminAuditSample, AdminItemStatsReport, CheckItemAuditVerdict, CheckItemKeyStatus,
 } from '@/lib/adminCheckItemTypes';
@@ -334,10 +336,10 @@ interface ChatResult extends WithCrisisSupport {
    *  strip changed it. `reply` is always the text to render (spec §13 A46). */
   leak_redacted?: boolean;
   /** The server already had this `turn_id`'s reply and replayed it (#761). */
-  replayed?: boolean;
+  replayed?: boolean; /** The tutor's activity trail of this reply (lib/tutorActivity.ts), when it did something. */ activity?: TutorActivityRow[];
 }
 
-interface StreamEvent {
+export interface StreamEvent {
   type: string;
   step: string;
   message: string;
@@ -406,7 +408,8 @@ export function shouldFallBackToJson(err: unknown): boolean {
   return status === undefined || !NO_JSON_FALLBACK.has(status);
 }
 
-export interface StreamChatHandlers {
+/** `onArtifact` / `onArtifactMaking`: a chat turn's artifact (ChatArtifactHandlers). */
+export interface StreamChatHandlers extends ChatArtifactHandlers, TutorActivityHandlers, ChatStartHandlers {
   onToken?: (delta: string) => void;
   onGraphUpdate?: (delta: GraphDelta) => void;
   /** The tutor started a tool call (`step` = the tool's wire name, e.g.
@@ -442,14 +445,16 @@ function streamErrorOf(ev: StreamEvent): ChatStreamError {
   return err;
 }
 
-type StreamEventHandler = (ev: StreamEvent, pacer: StreamPacer, h: StreamChatHandlers) => void;
+export type StreamEventHandler = (ev: StreamEvent, pacer: StreamPacer, h: StreamChatHandlers) => void;
 
 /** Every event but `done` (which ends the turn): what each one does. An event
  *  type not listed here is ignored. */
 const STREAM_EVENT_HANDLERS = new Map<string, StreamEventHandler>([
   ['token', (ev, pacer) => pacer.push(String(ev.data?.delta ?? ''))],
   ['graph_update', (ev, _p, h) => h.onGraphUpdate?.(ev.data as unknown as GraphDelta)],
-  ['progress', (ev, _p, h) => h.onProgress?.(ev.step)],
+  // `progress` (a tool call, or step `artifact`) and `artifact`: lib/chatArtifactEvents.ts; `tool`
+  // (a row of the tutor's activity trail): lib/tutorActivity.ts; `session` (a chat's start): lib/chatStartEvents.ts
+  ...CHAT_ARTIFACT_EVENT_HANDLERS, ...TUTOR_ACTIVITY_EVENT_HANDLERS, ...CHAT_START_EVENT_HANDLERS,
   ['retract', (ev, pacer, h) => {
     // Learning loop (PKG-07): the server withdrew what it streamed (a
     // caught leak). Text still queued in the pacer must never reach the
@@ -465,7 +470,7 @@ const STREAM_EVENT_HANDLERS = new Map<string, StreamEventHandler>([
   ['error', ev => { throw streamErrorOf(ev); }],
 ]);
 
-async function consumeChatStream(
+export async function consumeChatStream(
   path: string,
   payload: Record<string, unknown>,
   handlers: StreamChatHandlers,
@@ -593,7 +598,7 @@ export interface Session {
   message_count: number;
   is_active: boolean;
   /** A learning-loop session the student can still resume (no close yet). */
-  loop_open?: boolean;
+  loop_open?: boolean; kind?: SessionKind; plan_id?: string | null; // Tutor hierarchy: plan | chat | session, its plan
   summary_line?: string | null; // code-built row line ("Reached Proficient")
 }
 
@@ -612,10 +617,9 @@ export const renameSession = (sessionId: string, userId: string, topic: string) 
     { method: 'PATCH', body: JSON.stringify({ user_id: userId, topic }) }
   );
 
-export const resumeSession = (sessionId: string) =>
-  fetchJSON<{
+export const resumeSession = (sessionId: string) => fetchJSON<{
     session: { id: string; user_id: string; topic: string; mode: string; course_id: string | null; started_at: string; ended_at: string | null; loop?: boolean };
-    messages: { id: string; role: string; content: string; created_at: string }[];
+    messages: { id: string; role: string; content: string; created_at: string; activity?: TutorActivityRow[]; attachments?: { id: string; name: string }[] }[];
   }>(`/api/learn/sessions/${sessionId}/resume`);
 
 // Quiz lives in `lib/quiz/api.ts` — its own client over all six quiz endpoints.
@@ -1196,15 +1200,14 @@ export interface LoopPlan extends LoopLearningScope {
   prereq_edges?: LoopPlanPrereqEdge[]; starting?: LoopPlanStarting[];
 }
 export interface LoopPlanStarting { node_id: string; p_known: number }
-export interface LoopOpenSession { session_id: string; topic: string; started_at: string; phase: LoopPhase }
+export interface LoopOpenSession { session_id: string; topic: string; started_at: string; phase: LoopPhase; kind?: SessionKind; plan_id?: string | null }
 export interface LoopStartResult extends LoopLearningScope, WithCrisisSupport {
   session_id: string;
+  /** "" for a just-ask chat (no greeting). A chat's first message starts on the stream (lib/chatStart.ts). */
   initial_message: string;
   graph_state?: unknown;
   /** Present at the hard level: the opener is then a template, never a 429 (A27). */
   budget?: LoopBudgetNotice | null;
-  /** A128: the opener's course-material retrieval failed (present only when true). */
-  materials_unavailable?: boolean;
   /** W4.3: the opener's prompt included course passages (present only when true). */
   materials_grounded?: boolean;
 }
@@ -1213,15 +1216,13 @@ export interface LoopStartResult extends LoopLearningScope, WithCrisisSupport {
  *  list); absent, nothing moved. */
 export interface LoopPlanMoved { approved_plan?: { concepts: LoopPanelConcept[]; cursor: number } }
 /** A loop turn's `done.data` / JSON body (HANDOFF-07 §Symbols). */
-export interface LoopTurnResult extends ChatResult, LoopPlanMoved, LoopCreditFields { // #866 K07: credit
+/** `artifact`: what the student's message asked the Tutor to make (WithChatArtifact). */
+export interface LoopTurnResult extends ChatResult, LoopPlanMoved, LoopCreditFields, WithChatArtifact { // #866 K07: credit
   phase?: string;
   check?: LoopCheckItem | null;
   budget?: LoopBudgetNotice | null;
   learner_state?: LoopLearnerState[];
   hint_offer?: { rung: number } | null;
-  /** A128: this turn's course-material retrieval failed — present (true) on the
-   *  session's FIRST such turn only; the UI shows one calm note from it. */
-  materials_unavailable?: boolean;
   /** W4.3: this turn's prompt included retrieved course passages — present
    *  (true) only then; the UI's calm "Grounded in your materials" chrome. */
   materials_grounded?: boolean;
@@ -1243,6 +1244,7 @@ export interface LoopTurnResult extends ChatResult, LoopPlanMoved, LoopCreditFie
   /** Spec §13 A138: the prequestion answer route's turn (its guess is saved). */
   prequestion_answered?: boolean;
 }
+
 /** #866 K07: what a correct check answer earned — lib/loopCredit.ts. */
 export type { LoopCredit, LoopCreditReason } from '@/lib/loopCredit';
 /** The perceived-difficulty answer (spec §3.4, §6 zpd.rating). */
@@ -1344,11 +1346,11 @@ export const listLoopSessionsFor = async (
   return { sessions: r.sessions ?? [], resume: r.resume ?? null, complete: r.complete !== false };
 };
 
-export type { LoopSessionStatus } from '@/lib/loopStatusTypes';
+// with a chat turn's artifact types (docs/design/tutor-artifacts-in-chat.md)
+export type { ChatArtifactFailure, ChatArtifactKind, ChatArtifactRow, LoopArtifactMaking, LoopChatCheck, LoopChatCheckSkipped, LoopSessionStatus, LoopTurnArtifact, SessionKind } from '@/lib/loopStatusTypes';
 /** A concept as the Tutor's session panel lists it. */
 export interface LoopPanelConcept { node_id: string; concept_name: string; kind: string; reason?: LoopPlanConcept['reason'] }
-export const getLoopSessionStatus = (sessionId: string, userId: string) =>
-  fetchJSON<LoopSessionStatus>(`/api/learn/loop/status?${new URLSearchParams({ user_id: userId, session_id: sessionId })}`);
+export const getLoopSessionStatus = (sessionId: string, userId: string) => fetchJSON<LoopSessionStatus>(`/api/learn/loop/status?${new URLSearchParams({ user_id: userId, session_id: sessionId })}`);
 
 /** The teaching modes StartSessionBody.mode knows (the legacy deep links' ?mode=). */
 export const LOOP_DEEP_LINK_MODES = ['socratic', 'expository', 'teachback'] as const;
@@ -1357,12 +1359,11 @@ export const LOOP_DEEP_LINK_MODES = ['socratic', 'expository', 'teachback'] as c
  *  note's title — the backend screens the note as stored material, so a crisis
  *  match puts the card beside the session (`crisis_support_alongside`) instead
  *  of in place of it (docs/safety/crisis-support.md). */
-export const startLoopSession = (userId: string, courseId: string, topic: string, mode?: string | null, goal?: LoopGoal | null, fromNoteId?: string | null, ask = false) =>
+export const startLoopSession = (userId: string, courseId: string, topic: string, mode?: string | null, goal?: LoopGoal | null, fromNoteId?: string | null) =>
   loopPost<LoopStartResult>('/start-session', {
     user_id: userId,
     topic,
     course_id: courseId,
-    ...(ask ? { origin: 'just_ask' } : {}), // "Just ask": an ungraded chat (backend services/just_ask.py)
     ...(mode && (LOOP_DEEP_LINK_MODES as readonly string[]).includes(mode) ? { mode } : {}),
     ...(goal !== undefined ? { goal } : {}),
     ...(fromNoteId ? { from_note_id: fromNoteId } : {}),
@@ -1390,11 +1391,11 @@ export const approveLoopPlan = (sessionId: string, userId: string, conceptIds: s
   });
 
 /** #866 K10: a loop turn's `done` is its saved result, kept when Stop comes after it. */
-const LOOP_STREAM = { keepDoneOnStop: true };
+export const LOOP_STREAM = { keepDoneOnStop: true };
 
-export const streamLoopChat = (sessionId: string, userId: string, message: string, handlers: StreamChatHandlers = {}) =>
+export const streamLoopChat = (sessionId: string, userId: string, message: string, handlers: StreamChatHandlers = {}, documentIds: readonly string[] = []) =>
   consumeChatStream(
-    '/api/learn/loop/chat/stream', { session_id: sessionId, user_id: userId, message }, handlers, LOOP_STREAM,
+    '/api/learn/loop/chat/stream', { session_id: sessionId, user_id: userId, message, ...(documentIds.length ? { document_ids: documentIds } : {}) }, handlers, LOOP_STREAM,
   ) as Promise<LoopTurnResult>;
 
 /** The attempt box's ONLY submit path (spec §13 A16): an explicit answer, never a chat message. */
@@ -1446,8 +1447,10 @@ export const postLoopAttempt =(sessionId: string, userId: string, questionHash: 
 
 /** "Check me" (A27): activates the current concept's next item and returns its pose.
  *  It WRITES (activation) — a resume restores through getLoopSessionStatus instead. */
-export const nextLoopCheck = (sessionId: string, userId: string) =>
-  loopPost<LoopCheckNext>('/check/next', { session_id: sessionId, user_id: userId });
+export const nextLoopCheck = (sessionId: string, userId: string) => loopPost<LoopCheckNext>('/check/next', { session_id: sessionId, user_id: userId });
+/** Tutor hierarchy: "Check me on <concept>" in a just-ask chat — one check on `nodeId` (no model). It WRITES. */
+export const checkLoopChatConcept = (sessionId: string, userId: string, nodeId: string) => loopPost<LoopChatCheck>('/chat/check', { session_id: sessionId, user_id: userId, node_id: nodeId });
+export const skipLoopChatCheck = (sessionId: string, userId: string, questionHash: string) => loopPost<LoopChatCheckSkipped>('/chat/check/skip', { session_id: sessionId, user_id: userId, question_hash: questionHash });
 
 export const requestLoopHint = (sessionId: string, userId: string, questionHash: string) =>
   loopPost<LoopHintResponse>('/hint', { session_id: sessionId, user_id: userId, question_hash: questionHash });

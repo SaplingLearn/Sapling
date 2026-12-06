@@ -21,16 +21,15 @@
  * (Check → Next → See results → Scoring…). A quiz that jumps under the cursor
  * between "choose" and "check" is how you mis-click an answer.
  *
- * W7.1 session chrome: SessionTop (leave + course/topic + Question N of M),
- * concept-pill meta row, and an action bar with Hint / Study guide / Skip
- * beside Check. W7.D1: Check / progress / pager = brand forest; `--quiz-accent`
- * is course identity on the concept pill only. No XP in the session top.
- * W7.5: Hint is a Bastani-lite H0–H2 client ladder (scaffold only — no loop
- * /hint). Skip → GO_TO; Study guide opens a leak-safe drawer. Wager/XP stakes
- * stay deferred — A132 confidence only. Meta: Bloom skill chip + tier +
- * Returning + exam-distance. Exam Twin soft timer in SessionTop.
- * W7.2 kit: Sort / Sequence / Label / Build / Compare / Dialogue / Explain /
- * Highlight / Calculate (value|unit|steps) on short_answer.
+ * The /quiz page is main's screen: the app's TopBar above, a header row
+ * (concept · learning chips · format · difficulty), the question, and a
+ * Leave | pager | Submit footer. The learning system adds the stated
+ * confidence under the answer (A132), the W7 kits on a short_answer, the
+ * prerequisite banner and Exam Twin's countdown chip.
+ *
+ * `embedded` (the Tutor's artifacts pane, PracticeRun) keeps the run the
+ * Tutor's design gave it: a status strip at the top, Hint / Study guide /
+ * Skip beside Check in its action bar, and no "Ask about this".
  */
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -43,19 +42,17 @@ import { examTwinDurationSeconds } from "@/lib/quiz/examTimer";
 import type { Phase, QuestionType, QuizConfig, QuizItem, QuizSession } from "@/lib/quiz/types";
 import { expressionParts, superscriptParts, type ExpressionPart } from "@/lib/quiz/answerFormats";
 import { AskPanel } from "./AskPanel";
-import { StudyGuideDrawer } from "./StudyGuideDrawer";
 import { LeaveDialog } from "./LeaveDialog";
 import { AnswerFieldFor } from "./AnswerField";
 import {
   GeneratingStatus,
   PrereqBanner,
-  QuestionFooter,
   QuestionHeader,
   QuestionPager,
-  SessionTop,
   useExamCountdown,
   type QuizConceptSummary,
 } from "./QuestionChrome";
+import { HintPanel, embeddedChrome, footerFor, useEmbeddedTools } from "./embeddedTools";
 import {
   askSeedFor,
   correctOption,
@@ -66,17 +63,11 @@ import {
   missLine,
   outcomeOf,
   primaryButton,
-  hintLadder,
-  scaffoldHint,
-  skipSlotState,
-  hintSlotState,
   verdictShown,
-  type HintRung,
   type ItemView,
   type KitKind,
   type Primary,
   type PrimaryAction,
-  type ScaffoldHint,
   type Verdict,
 } from "./questionView";
 import "./question.css";
@@ -177,19 +168,6 @@ function useQuestionFocus(phase: Phase, cursor: number, written: boolean, showVe
   return { rootRef, feedbackRef };
 }
 
-/** Whether the hint panel is open. A new item closes it, so focus/rubric from
- *  the previous stem cannot linger beside a different question: reset during
- *  render, the way React adjusts state to a changed input, never after. */
-function useHintOpen(cursor: number) {
-  const [hintOpen, setHintOpen] = useState(false);
-  const [hintCursor, setHintCursor] = useState(cursor);
-  if (hintCursor !== cursor) {
-    setHintCursor(cursor);
-    setHintOpen(false);
-  }
-  return [hintOpen, setHintOpen] as const;
-}
-
 /** One toast per attempt, on arrival (§5 B2). */
 function useShortQuizToast(session: QuizSession, total: number, toast: ToastApi) {
   const shortToastRef = useRef<string | null>(null);
@@ -210,6 +188,7 @@ function usePrimary({
   phase,
   hasAnswer,
   showVerdict,
+  submitLabel,
 }: {
   actions: QuizActions;
   busy: boolean;
@@ -217,6 +196,7 @@ function usePrimary({
   phase: Phase;
   hasAnswer: boolean;
   showVerdict: boolean;
+  submitLabel: "Submit" | "Check";
 }): Primary {
   const submit = useCallback(() => {
     if (phase !== "active" || busy || !hasAnswer) return;
@@ -224,14 +204,14 @@ function usePrimary({
   }, [actions, busy, phase, hasAnswer]);
 
   return useMemo(() => {
-    const button = primaryButton({ phase, showVerdict, allAnswered: everyAnswered(items), busy, hasAnswer });
+    const button = primaryButton({ phase, showVerdict, allAnswered: everyAnswered(items), busy, hasAnswer, submitLabel });
     const presses: Record<PrimaryAction, () => void> = {
       none: () => {},
       next: () => actions.next(),
       submit,
     };
     return { ...button, activate: presses[button.action] };
-  }, [actions, busy, items, phase, hasAnswer, showVerdict, submit]);
+  }, [actions, busy, items, phase, hasAnswer, showVerdict, submit, submitLabel]);
 }
 
 // ── Keyboard (§5 B2) ───────────────────────────────────────────────────
@@ -247,6 +227,8 @@ interface RootKeyContext {
   confidenceRef: React.RefObject<HTMLDivElement | null>;
   onOpenGuide: () => void;
   onToggleHint: () => void;
+  /** The Tutor's embedded run: its Study guide (G) and Hint (H) keys. */
+  embedded: boolean;
   hintEnabled: boolean;
 }
 
@@ -295,10 +277,10 @@ function handleRootKey(e: React.KeyboardEvent, ctx: RootKeyContext) {
   if (keyboardIsElsewhere(e, ctx) || confidenceOwnsKey(e, ctx)) return;
   if (e.key === "Escape") leaveOnEscape(e, ctx);
   else if (e.key === "Enter") activateOnEnter(e, ctx);
-  else if (e.key === "g" || e.key === "G") {
+  else if ((e.key === "g" || e.key === "G") && ctx.embedded) {
     e.preventDefault();
     ctx.onOpenGuide();
-  } else if ((e.key === "h" || e.key === "H") && ctx.hintEnabled) {
+  } else if ((e.key === "h" || e.key === "H") && ctx.embedded && ctx.hintEnabled) {
     e.preventDefault();
     ctx.onToggleHint();
   } else if (ctx.selectable) selectByShortcut(e, ctx);
@@ -385,59 +367,6 @@ function VerdictFeedback({
   );
 }
 
-/**
- * W7.5: Bastani-lite client ladder (H0→H1→H2). Scaffold only — never POSTs
- * loop /hint. Each "More help" reveals one rung; Study guide stays leak-safe.
- */
-function HintPanel({ hint, onOpenGuide }: { hint: ScaffoldHint; onOpenGuide: () => void }) {
-  const ladder = hintLadder(hint);
-  const [visible, setVisible] = useState(1);
-  const shown = ladder.slice(0, Math.min(visible, ladder.length));
-  const canClimb = visible < ladder.length;
-  return (
-    <aside
-      id="quiz-hint-panel"
-      className="card quiz-question__hint-panel"
-      data-testid="quiz-hint-panel"
-      aria-label="Question scaffolding"
-    >
-      <ol className="quiz-question__hint-ladder" data-testid="quiz-hint-ladder">
-        {shown.map((rung: HintRung) => (
-          <li
-            key={rung.id}
-            className="quiz-question__hint-rung"
-            data-testid={`quiz-hint-rung-${rung.id}`}
-            data-rung={rung.id}
-          >
-            <span className="quiz-question__hint-rung-title label-micro">{rung.title}</span>
-            <p className="quiz-question__hint-rung-body body-serif">{rung.body}</p>
-          </li>
-        ))}
-      </ol>
-      <div className="quiz-question__hint-actions">
-        {canClimb && (
-          <Button
-            variant="link"
-            size="sm"
-            data-testid="quiz-hint-more"
-            onClick={() => setVisible(n => Math.min(ladder.length, n + 1))}
-          >
-            More help
-          </Button>
-        )}
-        <Button
-          variant="link"
-          size="sm"
-          data-testid="quiz-hint-open-guide"
-          onClick={onOpenGuide}
-        >
-          Open study guides
-        </Button>
-      </div>
-    </aside>
-  );
-}
-
 function QuestionAside({
   flagged,
   onFlag,
@@ -477,24 +406,29 @@ function QuestionAside({
 }
 
 /**
- * Learning-loop spec §13 A132 / W7.4: "How sure are you?". Kit Certain/Unsure + mid-session XP wager stay
- * deferred on purpose — same Guessing / Fairly sure / Sure store as CheckCard;
- * no second confidence API, no XP stakes (W7.D1). Choosing makes no request —
- * the level rides `/answer` — and Check never waits on it.
+ * Learning-loop spec §13 A132: "How sure are you?" — the same Guessing /
+ * Fairly sure / Sure store as the Tutor's CheckCard, no second confidence API.
+ * Choosing makes no request (the level rides `/answer`) and Submit never waits
+ * on it. On /quiz a muted line names it, the way the quiz names its other
+ * controls; the Tutor's embedded run shows the levels alone, as its design does.
  */
 function QuestionConfidence({
   confidenceRef,
   item,
   selectable,
   actions,
+  named,
 }: {
   confidenceRef: React.RefObject<HTMLDivElement | null>;
   item: QuizItem | undefined;
   selectable: boolean;
   actions: QuizActions;
+  named: boolean;
 }) {
   return (
-    <div ref={confidenceRef} className="quiz-question__confidence" data-wager="deferred">
+    <div ref={confidenceRef} className="quiz-question__confidence">
+      {/* The group is named "How sure?" for a screen reader already. */}
+      {named && <p className="quiz-question__confidence-label" aria-hidden="true">How sure are you?</p>}
       <ConfidenceControl
         testIdPrefix="quiz-confidence"
         value={item?.confidence ?? null}
@@ -525,6 +459,13 @@ function flagItem(item: QuizItem | undefined, actions: QuizActions, toast: Toast
   if (!wasFlagged) toast.show("Noted — thanks.");
 }
 
+/** The kit facts the meta row and the hint read: the short_answer's
+ *  interaction kind as served, and the kit it is (a usable payload) or null. */
+function kitFacts(view: ItemView): { interactionKind: string | null; kitKind: KitKind | null } {
+  const interaction = view.format === "short_answer" ? view.item?.question.interaction : undefined;
+  return { interactionKind: interaction?.kind ?? null, kitKind: kitKindOf(interaction) };
+}
+
 /** The generating screen (a plain render call: the tree stays the one the
  *  inline JSX produced). */
 function renderGenerating({
@@ -552,13 +493,6 @@ function renderGenerating({
   );
 }
 
-/** The kit facts the meta row and the hint read: the short_answer's
- *  interaction kind as served, and the kit it is (a usable payload) or null. */
-function kitFacts(view: ItemView): { interactionKind: string | null; kitKind: KitKind | null } {
-  const interaction = view.format === "short_answer" ? view.item?.question.interaction : undefined;
-  return { interactionKind: interaction?.kind ?? null, kitKind: kitKindOf(interaction) };
-}
-
 export function QuizQuestion({
   session,
   actions,
@@ -570,8 +504,6 @@ export function QuizQuestion({
 }: QuizQuestionProps) {
   const toast = useToast();
   const askRef = useRef<HTMLButtonElement>(null);
-  const guideRef = useRef<HTMLButtonElement>(null);
-  const hintRef = useRef<HTMLButtonElement>(null);
   const confidenceRef = useRef<HTMLDivElement>(null);
 
   /**
@@ -580,7 +512,7 @@ export function QuizQuestion({
    * and carrying it across would be answering the wrong question.
    */
   const [askForCursor, setAskForCursor] = useState<number | null>(null);
-  const [guideOpen, setGuideOpen] = useState(false);
+  const closeAsk = useCallback(() => setAskForCursor(null), []);
 
   const { phase, cursor, items } = session;
   const view = itemView(items[cursor]);
@@ -593,8 +525,6 @@ export function QuizQuestion({
     sessionMode === "exam_twin" ? examTwinDurationSeconds(quizLength) : null,
     session.attemptId,
   );
-
-  const [hintOpen, setHintOpen] = useHintOpen(cursor);
 
   /**
    * A quiz call is in flight. Straight off the hook (`useQuizSession`'s
@@ -609,59 +539,17 @@ export function QuizQuestion({
   const askOpen = askForCursor === cursor;
   const selectable = phase === "active" && !busy;
   const difficulty = difficultyLabel(view.item, session);
-  const skip = skipSlotState({
-    phase,
-    busy,
-    cursor,
-    total,
-    hasVerdict: view.verdict != null,
-  });
-  const hint = hintSlotState({
-    phase,
-    busy,
-    sessionMode,
-    hasItem: Boolean(view.item),
-  });
   const { interactionKind, kitKind } = kitFacts(view);
-  const scaffold = scaffoldHint({
-    conceptName: concept.name,
-    conceptTested: view.item?.question.concept_tested,
-    format: view.format,
-    ...(kitKind ? { [kitKind]: true } : {}),
-  });
-  const openGuide = useCallback(() => {
-    setAskForCursor(null);
-    setHintOpen(false);
-    setGuideOpen(true);
-  }, [setHintOpen]);
-  const onToggleHint = useCallback(() => {
-    if (!hint.enabled) return;
-    setAskForCursor(null);
-    setGuideOpen(false);
-    setHintOpen(open => !open);
-  }, [hint.enabled, setHintOpen]);
-  const onSkip = useCallback(() => {
-    if (skip.targetIndex == null) return;
-    actions.goTo?.(skip.targetIndex);
-  }, [actions, skip.targetIndex]);
+  const tools = useEmbeddedTools({ embedded, session, view, busy, concept, actions, closeAsk });
 
   const { rootRef, feedbackRef } = useQuestionFocus(phase, cursor, view.written, showVerdict);
   useShortQuizToast(session, total, toast);
-  const primary = usePrimary({ actions, busy, items, phase, hasAnswer: view.hasAnswer, showVerdict });
-  const hintShown = hintOpen && hint.enabled;
+  const primary = usePrimary({
+    actions, busy, items, phase, hasAnswer: view.hasAnswer, showVerdict, submitLabel: embedded ? "Check" : "Submit",
+  });
   const courseLabel = concept.courseCode || undefined;
 
   const position = Math.min(cursor + 1, quizLength) || 1;
-  const sessionTop = (
-    <SessionTop
-      phase={phase}
-      actions={actions}
-      concept={concept}
-      position={position}
-      quizLength={quizLength}
-      examRemainingSec={examRemainingSec}
-    />
-  );
   const header = (
     <QuestionHeader
       concept={concept}
@@ -670,35 +558,17 @@ export function QuizQuestion({
       showFormat={phase !== "generating" && Boolean(view.item)}
       difficulty={difficulty}
       interactionKind={interactionKind}
+      examRemainingSec={embedded ? null : examRemainingSec}
     />
   );
   const prereqBanner = session.prereq ? <PrereqBanner banner={session.prereq} /> : null;
   const pager = <QuestionPager session={session} actions={actions} busy={busy} quizLength={quizLength} />;
-  const footer = (
-    <QuestionFooter
-      pager={pager}
-      primary={phase === "generating" ? undefined : primary}
-      hint={hint}
-      hintOpen={hintShown}
-      onToggleHint={onToggleHint}
-      hintRef={hintRef}
-      skip={skip}
-      onSkip={onSkip}
-      onOpenGuide={openGuide}
-      guideRef={guideRef}
-    />
-  );
-  const guideDrawer = (
-    <StudyGuideDrawer
-      open={guideOpen}
-      onClose={() => setGuideOpen(false)}
-      userId={userId}
-      conceptName={concept.name}
-      courseId={courseId}
-      courseLabel={courseLabel}
-      returnFocusTo={guideRef}
-    />
-  );
+  const footer = footerFor({
+    embedded, phase, actions, pager, primary: phase === "generating" ? undefined : primary, tools,
+  });
+  const { sessionTop, guideDrawer } = embeddedChrome({
+    embedded, phase, actions, concept, position, quizLength, examRemainingSec, tools, userId, courseId,
+  });
 
   if (phase === "generating") {
     return renderGenerating({
@@ -713,16 +583,17 @@ export function QuizQuestion({
   const onRootKeyDown = (e: React.KeyboardEvent) =>
     handleRootKey(e, {
       askOpen,
-      guideOpen,
+      guideOpen: tools.guideOpen,
       phase,
       primary,
       selectable,
       optionCount: view.options.length,
       actions,
       confidenceRef,
-      onOpenGuide: openGuide,
-      onToggleHint,
-      hintEnabled: hint.enabled,
+      onOpenGuide: tools.openGuide,
+      onToggleHint: tools.toggleHint,
+      embedded,
+      hintEnabled: tools.hint.enabled,
     });
 
   return (
@@ -743,10 +614,16 @@ export function QuizQuestion({
             entrance — from the generating panel, from Next, from the pager. */}
         <div className="quiz-question__body" key={view.item?.question.id ?? cursor}>
           <QuestionPrompt item={view.item} format={view.format} />
-          <AnswerFieldFor view={view} shown={shown} selectable={selectable} actions={actions} primary={primary} />
-          <QuestionConfidence confidenceRef={confidenceRef} item={view.item} selectable={selectable} actions={actions} />
-          {hintShown && (
-            <HintPanel hint={scaffold} onOpenGuide={openGuide} />
+          <AnswerFieldFor view={view} shown={shown} selectable={selectable} actions={actions} primary={primary} compact={embedded} />
+          <QuestionConfidence
+            confidenceRef={confidenceRef}
+            item={view.item}
+            selectable={selectable}
+            actions={actions}
+            named={!embedded}
+          />
+          {tools.hintShown && (
+            <HintPanel hint={tools.scaffold} onOpenGuide={tools.openGuide} />
           )}
           <VerdictFeedback
             feedbackRef={feedbackRef}
@@ -760,8 +637,7 @@ export function QuizQuestion({
             canAsk={!embedded && canAskAbout(phase, sessionMode)}
             askRef={askRef}
             onAsk={() => {
-              setGuideOpen(false);
-              setHintOpen(false);
+              tools.closeTools();
               setAskForCursor(cursor);
             }}
           />
@@ -780,7 +656,7 @@ export function QuizQuestion({
 
       <AskPanel
         open={askOpen}
-        onClose={() => setAskForCursor(null)}
+        onClose={closeAsk}
         userId={userId}
         conceptName={concept.name}
         courseId={courseId}

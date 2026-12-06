@@ -8,7 +8,7 @@ import type { Artifact, ComparisonRow, LineTags } from "./model";
 import React, { useEffect, useId, useState } from "react";
 import { createPortal } from "react-dom";
 import { cn } from "@/lib/cn";
-import { Tile, highlightLines } from "./Block";
+import { ConceptTag, Tile, conceptLabel, highlightLines } from "./Block";
 import { KIND, type Tone } from "./model";
 import { LESSON_COPY } from "./lessonCopy";
 import s from "./SheetView.module.css";
@@ -141,7 +141,8 @@ function SheetBody({ a }: { a: Sheet }) {
         </Section>
       )}
       {traps && (
-        <Section tone="amber" icon="art-alert" full={!take} title={SHEET_COPY.watch} note={LESSON_COPY.traps} testId="artifact-sheet-traps">
+        <Section tone="amber" icon="art-alert" full={!take} title={SHEET_COPY.watch} testId="artifact-sheet-traps"
+          note={a.trapsSource === "mistakes" ? LESSON_COPY.trapsMine : LESSON_COPY.trapsCommon}>
           <ol className={s.traps}>
             {a.traps.map((x, i) => (
               <li key={i} className={s.trap}>
@@ -188,7 +189,10 @@ export function SheetView({ a }: { a: Sheet }) {
   return (
     <article className={cn(s.sheet, "flex flex-col gap-4")} aria-label={a.title} data-testid="artifact-sheet">
       <div className="flex flex-wrap items-center justify-between gap-2 print:hidden">
-        <span className="text-sm text-text-muted">{a.topic ? `${a.topic} · ${KIND.sheet.label}` : KIND.sheet.label}</span>
+        <span className="flex min-w-0 items-center gap-1.5 text-sm text-text-muted">
+          <span className="flex-none">{KIND.sheet.label}</span>
+          <ConceptTag concept={conceptLabel(a.topic, a.title)} className="before:mr-1.5 before:content-['·']" />
+        </span>
         <button type="button" className="btn btn--sm" onClick={print} aria-label={SHEET_COPY.printLabel} data-testid="artifact-sheet-print">
           {SHEET_COPY.print}
         </button>

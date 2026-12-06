@@ -79,13 +79,13 @@
   --quiz-home-due-top: var(--sp-8);
 
   /* ── The swap (a picked concept becoming the card) ────────────────── */
-  --quiz-home-fade-dur: var(--dur);
-  --quiz-home-enter-dur: var(--dur-slow);
+  --quiz-home-fade-dur: 280ms;
+  --quiz-home-enter-dur: 320ms;
   --quiz-home-enter-rise: var(--sp-3);
   /* How long the returned row's tint lingers: a cue to find, not a
      transition. useHomeCard.ts's RETURNED_TINT_MS clears it at the same time. */
   --quiz-home-returned-dur: 1400ms;
-  --quiz-home-enter-ease: var(--ease-emphasized);
+  --quiz-home-enter-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
   /* The fade over the list's last rows, saying there is more below. */
   --quiz-home-scroll-fade: var(--sp-14);
   --quiz-home-scroll-top: var(--sp-9);
@@ -93,9 +93,6 @@
      the columns stack it is capped here instead of at the proposal. */
   --quiz-home-topics-min: 360px;
   --quiz-home-topics-stacked-max: 440px;
-  /* Map pane (W7.10): fills the side column; stacked gets a bounded height. */
-  --quiz-home-map-min: 280px;
-  --quiz-home-map-stacked-max: 420px;
   --quiz-home-row-pad: var(--sp-7) var(--sp-4);
   --quiz-home-row-bleed: calc(-1 * var(--sp-4));
   --quiz-home-row-gap: var(--sp-7);
@@ -229,17 +226,6 @@
   color: var(--text-muted);
 }
 
-/* Full course graph in the side pane (W7.10). Fills leftover column height;
-   stacked, capped like the topic list. Course identity uses --quiz-accent on
-   nodes; Start/Adjust stay brand forest via `.btn--primary`. */
-.quiz-home__map {
-  flex: 1 1 0;
-  min-height: var(--quiz-home-map-min);
-  margin-top: var(--quiz-home-scroll-top);
-  position: relative;
-  overflow: hidden;
-}
-
 /* Stacked below the width both columns need side by side: the lead's 500px,
    two 56px gaps and the hairline, and the list's 320px minimum = 933px.
    (A container condition cannot read the tokens; they are spelled out here.) */
@@ -263,12 +249,6 @@
   .quiz-home__topics-scroll {
     flex: none;
     max-height: var(--quiz-home-topics-stacked-max);
-  }
-
-  .quiz-home__map {
-    flex: none;
-    height: var(--quiz-home-map-stacked-max);
-    max-height: var(--quiz-home-map-stacked-max);
   }
 }
 

@@ -152,9 +152,21 @@
 
 /* ── the comparison ──────────────────────────────────────────────────────── */
 
+/* A table wider than the pane scrolls sideways; the side with more to see fades out. */
+.tableFrame { position: relative; }
+.tableFrame::before, .tableFrame::after {
+  content: ""; position: absolute; top: 0; bottom: 0; z-index: var(--z-raised); width: var(--sp-16);
+  pointer-events: none; opacity: 0; transition: opacity var(--dur-fast) var(--ease-out);
+}
+.tableFrame::before { left: 0; background: linear-gradient(to right, var(--bg-panel), transparent); }
+.tableFrame::after { right: 0; background: linear-gradient(to left, var(--bg-panel), transparent); }
+.tableFrame[data-fade-left="true"]::before, .tableFrame[data-fade-right="true"]::after { opacity: 1; }
 .tableWrap { overflow-x: auto; }
 .tableWrap:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .table { width: 100%; border-collapse: collapse; font-size: var(--fs-md); }
+/* A cell wraps at its words, never inside one, and keeps a reading width: a
+   table that cannot fit then scrolls (and fades) rather than squeezing. */
+.table th, .table td { min-width: calc(var(--sp-16) * 3.5); overflow-wrap: normal; word-break: normal; hyphens: manual; }
 .table th, .table td { padding: var(--sp-6) var(--sp-7); text-align: left; vertical-align: middle; border-bottom: 1px solid var(--border); }
 .table tbody tr:last-child th, .table tbody tr:last-child td { border-bottom: 0; }
 .table thead th { font-family: var(--font-display); font-size: var(--fs-lg); font-weight: 500; line-height: 1.2; color: var(--text); }

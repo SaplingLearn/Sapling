@@ -48,9 +48,9 @@ LOOP_ACTION = abuse_limit(
     detail="You're moving through the tutor faster than we can keep up.",
 )
 
-# ── The Tutor's lesson artifacts (routes/tutor_artifacts.py, §13 A154) ─────
-#: Making a worked example, step-through, diagram or cheat sheet: one model
-#: call behind a button.
+# ── The Tutor's artifacts (services/tutor_artifacts/chat.py, §13 A154) ─────
+#: Making an artifact the student asked for in a conversation: one model call
+#: (or a deck's generation) per ask.
 TUTOR_ARTIFACT = abuse_limit(
     "tutor-artifact", limit=10, window_sec=_MINUTE,
     detail="You've asked for a lot of artifacts in a short time.",

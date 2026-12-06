@@ -16,7 +16,10 @@
 // shared with the multiple-choice options' keys through `useRadioGroup`). One
 // tab stop — the chosen level, or the first while none is — the arrow keys
 // move AND choose (wrapping; Home / End for the ends), and Space / Enter
-// toggles the focused level. Every testid is `${testIdPrefix}…`.
+// choose the focused level (A127 (b)) — they never take it back: a level the
+// arrows just chose stays chosen when Enter or Space follows (a keyboard
+// activation is a click with `detail` 0; only a pointer's click on the chosen
+// level clears it). Every testid is `${testIdPrefix}…`.
 import React from "react";
 import type { StudentConfidence } from "@/lib/api";
 import { useRadioGroup } from "./useRadioGroup";
@@ -53,7 +56,7 @@ export function ConfidenceControl({
           data-testid={`${testIdPrefix}-${o.level}`}
           className="seg__opt label-micro"
           disabled={disabled}
-          onClick={() => onChange(value === o.level ? null : o.level)}
+          onClick={(e) => onChange(value === o.level && e.detail > 0 ? null : o.level)}
         >
           {o.label}
         </button>

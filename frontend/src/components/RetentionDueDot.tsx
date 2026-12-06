@@ -16,8 +16,8 @@ export function RetentionDueDot({ testid, overlay = false }: { testid: string; o
       title="Retention check due"
       data-testid={testid}
       className={cn(
-        "fade-in inline-block shrink-0 size-[7px] rounded-full bg-alert-warn shadow-[0_0_0_2px_var(--sidenav-bg,var(--bg-panel))]",
-        overlay && "absolute -top-0.5 -right-[3px]",
+        "fade-in inline-block shrink-0 size-1.75 rounded-full bg-alert-warn ring-2 ring-[color:var(--sidenav-bg,var(--bg-panel))]",
+        overlay && "absolute -top-0.5 -right-0.75",
       )}
     />
   );

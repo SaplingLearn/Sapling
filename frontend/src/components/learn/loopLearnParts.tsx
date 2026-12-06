@@ -1,10 +1,15 @@
 "use client";
 // LoopLearn's copy, its message helpers and the small pure helpers its
 // handlers share (split out of LoopLearn.tsx; nothing here holds state).
+import { withReturn } from "@/lib/returnTarget";
 import React from "react";
 import type { LoopCheckAnswer, LoopLearnerState, LoopPhase, LoopSessionStatus } from "@/lib/api";
 import type { ChatMsg } from "../chat/ChatPanel";
 import type { Draft } from "./loopShared";
+import type { PlanView } from "./tutor/planPages";
+import type { TutorActivityRow } from "@/lib/tutorActivity";
+import type { AttachSource } from "../chat/AttachPicker";
+import { TUTOR_NAME } from "@/lib/tutorName";
 
 // ── Copy ─────────────────────────────────────────────────────────────────
 export const PROBE_UNAVAILABLE_COPY = "Couldn't grade that one — here's another.";
@@ -15,10 +20,10 @@ export const MOVED_ELSEWHERE_COPY = "This session moved on in another tab — he
 export const CONTINUE_MESSAGE = "Let's continue.";
 /** Chat.dc.html's "Explain it another way" after a teaching turn. */
 export const EXPLAIN_AGAIN_MESSAGE = "Can you explain it another way?";
-/** The line over the composer outside a question (Chat.dc.html's foot note). */
-export const CHAT_NOTE = "Chat never changes your skill levels. Only graded checks do.";
 // spec §13 A139: a self-explanation reply was saved (a polite live region)
 export const SELF_EXPLAIN_SAVED_COPY = "Saved — thanks.";
+/** The composer's placeholder in a session, once nothing else holds it. */
+export const REPLY_PLACEHOLDER = `Reply to ${TUTOR_NAME}…`;
 /** Spec §13 A138: the composer's placeholder while the guess card is open. */
 export const PREQUESTION_COMPOSER_COPY ="Answer the question above first, or choose “No idea”.";
 /** routes/learn_loop.py: the prompt was superseded (a later turn closed it). */
@@ -61,10 +66,18 @@ export const asMsg = (role: "user" | "assistant", content: string, extra?: Parti
 /** W4.3: calm grounded chrome only when the server says passages were in the prompt. */
 export const groundedExtra = (res: { materials_grounded?: boolean }): Partial<ChatMsg> =>
   res.materials_grounded ? { materialsGrounded: true } : {};
-export const toChat = (rows: { id: string; role: string; content: string }[] | undefined): ChatMsg[] =>
+/** A session's messages as the log draws them; a reply keeps its activity trail (lib/tutorActivity.ts). */
+export const toChat = (rows: { id: string; role: string; content: string; activity?: TutorActivityRow[]; attachments?: ChatMsg["attachments"] }[] | undefined): ChatMsg[] =>
   (rows ?? [])
     .filter((m) => m.role === "user" || m.role === "assistant")
-    .map((m) => ({ id: m.id, role: m.role as "user" | "assistant", content: m.content }));
+    .map((m) => ({ id: m.id, role: m.role as "user" | "assistant", content: m.content, ...(m.activity?.length ? { activity: m.activity } : {}),
+      ...(m.attachments?.length ? { attachments: m.attachments } : {}) }));
+/** The composer's "+" (chat/AttachPicker.tsx): the student's files, the course's
+ *  when there is one; none while the Library is hidden (`hide_library`). */
+/** `back`: where the Library's back link returns to (the session or the Tutor home). */
+export const attachSourceOf = (documents: AttachSource["documents"], courseId: string | null,
+  courses: AttachSource["courses"], libraryVisible: boolean, back: string | null = null): AttachSource =>
+  ({ documents, courseId, courses, uploadHref: libraryVisible ? withReturn("/library", back) : null });
 export const EMPTY_DRAFT: Draft = { answer: "", option: "", reason: "", confidence: null };
 
 /** The answer fields a draft submits: `confidence` only when chosen (A127).
@@ -76,9 +89,9 @@ export function draftAnswer(draft: Draft, format: string): LoopCheckAnswer {
     : { answer: draft.answer, idk: false };
   return draft.confidence ? { ...a, confidence: draft.confidence } : a;
 }
-/** The Tutor's main column: a session, New session, a course page, or New
- *  session's goal editor after a refused start (K30). */
-export type TutorView = "session" | "home" | "course" | "goal";
+/** The Tutor's main column: a session, New chat, a course page, or a plan
+ *  page (Plans, New plan: tutor/planPages.tsx). */
+export type TutorView = "session" | "home" | "course" | PlanView;
 
 
 /** The phase GET /status reports for a document, in the UI's vocabulary. */

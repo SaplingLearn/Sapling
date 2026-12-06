@@ -92,6 +92,9 @@ _SKIP_PREFIX = "function_handlers"
 # output validation to retry; the streaming tutor's failure handling belongs
 # to chat_stream's rung ladder, never a hidden re-roll.
 EXPECTED_STRUCTURED_AGENTS = {
+    # docs/design/tutor-artifacts-in-chat.md: does a chat message ask for an artifact,
+    # and which (flat 4-field ArtifactAsk, a closed kind list); retries=2 (no tools)
+    "artifact_request_agent",
     "check_items_agent",  # learning loop PKG-04 (15-field draft + A37 option objects; see the exceptions)
     "check_items_topup_agent",  # A37 top-up: the same CheckItemsOutput, one concept's mc_reason items
     # A140 varied drafter and top-up: VariedCheckItemsOutput (the draft's two derived

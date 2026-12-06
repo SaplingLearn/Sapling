@@ -572,3 +572,76 @@ def test_run_learn_loop_marks_a_row_it_cannot_decrypt(monkeypatch):
     findings, _ = gather.run_learn_loop(SimpleNamespace(user="x", expect_loop_activity=True))
     [unreadable] = [f for f in findings if "decrypted" in f.summary]
     assert unreadable.summary.startswith("2 assistant message(s)")
+
+
+# ── A quick guess over a seeded CHECK item (spec §13 A138) ───────────────────
+# With no prequestion item in the concept's bank, the segment's quick guess
+# poses one of its seeded checks; "No idea" (or any guess) commits, the item is
+# revealed, and the explaining turn opens with the item's reference — the bare
+# kilo sentinel. The oracle reads that record as the item's release, and only
+# that item's.
+
+
+def _quick_guess_session(status="resolved", posed_at=40.0, answered_at=60.0, steps=None, slug="loop-a"):
+    s = _session(steps if steps is not None else {})
+    record = {"status": status, "check_item_id": _item(slug), "posed_at": posed_at}
+    if answered_at is not None:
+        record["answered_at"] = answered_at
+    s["loop_state"]["prequestion"] = {"n1": record}
+    return s
+
+
+def _explanation(at):
+    return {"session_id": "s1", "at": at, "content": f"The answer: A seeded item. Final answer: {SENTINEL}."}
+
+
+def _guess_kw(session, messages):
+    return _activity(sessions=[session], messages=messages, evidence_keys=set(), step_event_keys=set(),
+                     expect_activity=False, prequestion_sentinel=PQ_SENTINEL)
+
+
+@pytest.mark.parametrize("status", ["answered", "resolved"])
+def test_a_quick_guess_on_a_check_item_releases_that_item(status):
+    """The a11y plan journey's "No idea": the explanation after the guess is legitimate."""
+    kw = _guess_kw(_quick_guess_session(status=status), [_explanation(61.0)])
+    assert learn_loop_activity_findings(**kw) == []
+    kw["messages"] = [{"session_id": "s1", "at": 61.0, "content": _ckey("loop-a")}]  # keyed: its own item
+    assert learn_loop_activity_findings(**kw) == []
+
+
+@pytest.mark.parametrize(
+    "session, at",
+    [
+        (_quick_guess_session(), 50.0),  # card open: before the guess was committed
+        (_quick_guess_session(status="posed", answered_at=None), 61.0),  # never answered
+        (_quick_guess_session(status="superseded", answered_at=None), 61.0),  # spent, never shown
+        (_quick_guess_session(), 30.0),  # before the card was even posed
+    ],
+)
+def test_a_quick_guess_items_answer_before_its_release_is_a_leak(session, at):
+    f = learn_loop_activity_findings(**_guess_kw(session, [_explanation(at)]))
+    assert len(f) == 1 and "final answer" in f[0].summary
+    assert SENTINEL not in str(f[0].evidence).lower()
+
+
+def test_a_quick_guess_release_opens_only_its_own_item():
+    """The guess on A released A; check B, shown after it and graded correct,
+    is still unreleased — its key, or a bare sentinel while B is in front, leaks."""
+    steps = {"qb": _step(check_item_id=_item("loop-b"), graded_at=100.0, first_shown_at=90.0)}
+    kw = _guess_kw(_quick_guess_session(steps=steps), [_explanation(61.0)])
+    kw.update(evidence_keys={("s1", "qb")}, step_event_keys={("s1", "qb")})
+    assert learn_loop_activity_findings(**kw) == []
+    for leak in ({"session_id": "s1", "at": 120.0, "content": SENTINEL},
+                 {"session_id": "s1", "at": 70.0, "content": _ckey("loop-b")}):
+        kw["messages"] = [_explanation(61.0), leak]
+        f = learn_loop_activity_findings(**kw)
+        assert len(f) == 1 and "final answer" in f[0].summary
+
+
+def test_another_sessions_quick_guess_does_not_open_this_one():
+    other = _quick_guess_session()
+    other["id"] = "s0"
+    kw = _guess_kw(other, [_explanation(61.0)])
+    kw["sessions"] = [other, _session({})]
+    f = learn_loop_activity_findings(**kw)
+    assert len(f) == 1 and "final answer" in f[0].summary

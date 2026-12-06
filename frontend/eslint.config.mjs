@@ -263,11 +263,30 @@ const eslintConfig = [
       // control already carries a testid: no backlog.
       "src/components/learn/PlanPanel.tsx",
       "src/components/learn/tutor/SessionPanel.tsx",
+      // The Tutor hierarchy (docs/design/tutor-plans-hierarchy.md): the Tutor
+      // sidebar (board 11), a plan session's sidebar (board 13) and the
+      // session's bar (boards 3, 11). Every control carries a testid: no backlog.
+      "src/components/learn/tutor/TutorSidebar.tsx",
+      "src/components/learn/tutor/PlanSidebar.tsx",
+      "src/components/learn/tutor/SessionTopBar.tsx",
+      // A chat's ⋯ menu, log end and answer box, and the cards that stand in
+      // for the session column. New files, no backlog.
+      "src/components/learn/tutor/ChatParts.tsx",
+      "src/components/learn/tutor/ShellCards.tsx",
+      "src/components/learn/chat/artifacts/ArtifactCard.tsx",
+      "src/components/chat/ComposerFrames.tsx",
       // The chat-first Tutor (`tutor_chat`): its message box, New session, the
       // course page, the artifacts pane and its viewers. New files, no backlog.
       "src/components/learn/chat/MessageBox.tsx",
       "src/components/learn/chat/ChatHome.tsx",
       "src/components/learn/chat/ChatCourse.tsx",
+      // Tutor plans (docs/design/tutor-plans-ui.md): the course page's
+      // sections, Plans, New plan and their shared parts. New files, no backlog.
+      "src/components/learn/chat/course/*.tsx",
+      "src/components/learn/plans/*.tsx",
+      "src/components/learn/plans/plansPage/*.tsx",
+      "src/components/learn/plans/newPlan/*.tsx",
+      "src/components/learn/plans/parts/*.tsx",
       "src/components/learn/chat/ConceptTile.tsx",
       "src/components/learn/chat/artifacts/ArtifactPane.tsx",
       "src/components/learn/chat/artifacts/MakeSomething.tsx",

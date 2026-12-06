@@ -9,7 +9,13 @@ import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 vi.mock("next/dynamic", async () => (await import("@/test-utils/mockNextDynamic")).mockNextDynamicModule());
-vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
+const routerPush = vi.hoisted(() => vi.fn());
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: routerPush }) }));
+vi.mock("@/components/quiz/question/askTurn", async importOriginal => ({
+  ...(await importOriginal<typeof import("@/components/quiz/question/askTurn")>()),
+  openTutorSession: vi.fn(),
+  chatWithFallback: vi.fn(),
+}));
 vi.mock("@/context/UserContext", () => ({ useUser: () => ({ userId: "u1", userReady: true }) }));
 vi.mock("@/components/chat/MarkdownChat", () => ({
   MarkdownChat: ({ children }: { children: string }) => <p>{children}</p>,
@@ -25,17 +31,18 @@ vi.mock("@/lib/studyGuide/api", async importOriginal => ({
 
 import { ToastProvider } from "@/components/ToastProvider";
 import { answerCheck, getGuide, patchGuide } from "@/lib/studyGuide/api";
+import { chatWithFallback, openTutorSession } from "@/components/quiz/question/askTurn";
 
 import { GuideReader, OPEN_IN_STUDY } from "./GuideReader";
 import { fixtureGuide, NOW } from "./readerTestKit";
 
 const GUIDE_ID = "guide-fixture-1";
 
-async function openEmbedded(href: string | null = "/study/guide/guide-fixture-1") {
+async function openEmbedded(href: string | null = "/study/guide/guide-fixture-1", onAsk?: (message: string) => void) {
   vi.mocked(getGuide).mockResolvedValue(fixtureGuide());
   render(
     <ToastProvider>
-      <GuideReader guideId={GUIDE_ID} now={NOW} embedded={{ href }} />
+      <GuideReader guideId={GUIDE_ID} now={NOW} embedded={{ href, onAsk }} />
     </ToastProvider>,
   );
   await screen.findByTestId("guide-title");
@@ -81,5 +88,16 @@ describe("the embedded reader", () => {
     await user.click(screen.getByTestId("guide-menu"));
     expect(screen.getByTestId("guide-menu-save")).toBeInTheDocument();
     expect(screen.queryByTestId("guide-menu-export")).not.toBeInTheDocument();
+  });
+
+  it("beside a chat, Ask tutor asks in that chat and never leaves it for a new session", async () => {
+    const onAsk = vi.fn();
+    const user = await openEmbedded(undefined, onAsk);
+    await user.click(screen.getByTestId("guide-concept-s1-i7-1"));
+    await user.click(screen.getByTestId("guide-concept-prompt-s1-i7-1"));
+    expect(onAsk).toHaveBeenCalledWith("Give me another example of Loops.");
+    expect(openTutorSession).not.toHaveBeenCalled();
+    expect(chatWithFallback).not.toHaveBeenCalled();
+    expect(routerPush).not.toHaveBeenCalled();
   });
 });

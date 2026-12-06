@@ -103,10 +103,10 @@ export function TopNav() {
               <span
                 key={i}
                 className={cn(
-                  "w-4.5 h-0.5 rounded-[1px] bg-text-dim [transition:transform_var(--dur-fast)_var(--ease),_opacity_var(--dur-fast)_var(--ease)]",
+                  "w-4.5 h-0.5 rounded-full bg-text-dim [transition:transform_var(--dur-fast)_var(--ease),_opacity_var(--dur-fast)_var(--ease)]",
                   mobileOpen && i === 1 ? "opacity-0" : "opacity-100",
-                  mobileOpen && i === 0 && "[transform:rotate(45deg)_translateY(4px)]",
-                  mobileOpen && i === 2 && "[transform:rotate(-45deg)_translateY(-4px)]",
+                  mobileOpen && i === 0 && "[transform:rotate(45deg)_translateY(--spacing(1))]",
+                  mobileOpen && i === 2 && "[transform:rotate(-45deg)_translateY(--spacing(-1))]",
                 )}
               />
             ))}
@@ -142,7 +142,7 @@ export function TopNav() {
             <div
               aria-label={userName || "Account"}
               title={userName || "Account"}
-              className="flex items-center gap-2 p-[3px] rounded-[var(--r-full)]"
+              className="flex items-center gap-2 p-0.75 rounded-full"
             >
               <Avatar name={userName || "?"} size={30} img={avatarUrl || undefined} />
             </div>
@@ -367,7 +367,7 @@ function MobilePanel({ pathname, groups }: { pathname: string; groups: NavGroup[
   const { due: retentionDue } = useRetentionNavDue();
   return (
     <div
-      className="absolute top-[calc(100%_+_6px)] left-0 min-w-60 py-1.5 px-0 bg-bg-panel border border-border rounded-md shadow-md z-100"
+      className="absolute top-full mt-1.5 left-0 min-w-60 py-1.5 px-0 bg-bg-panel border border-border rounded-md shadow-md z-100"
     >
       {groups.map((g, i) => (
         <React.Fragment key={g.label}>

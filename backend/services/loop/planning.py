@@ -53,7 +53,7 @@ from services.graph_service import _normalize_concept
 from services.prompt_safety import neutralise_control_tags, wrap_untrusted
 from services.request_limits import check_rate_limit
 
-from services.loop.flags import _GRADING_CLAIM, _GRADING_CLAIM_AT
+from services.loop.flags import _GRADING_CLAIM, _GRADING_CLAIM_AT, plan_concepts
 from services.loop.state import (
     _loop_phase,
     _now_s,
@@ -498,6 +498,9 @@ class _PlanView:
     proposal: planner.Plan
     signature: str | None
     practice_unavailable: frozenset[str]
+    #: Tutor plans: due reviews of the plan's concepts outside this session's
+    #: goal scope, planned as "Practice again" (approvable beside the scope)
+    practice_again: frozenset[str] = frozenset()
 
 
 def _planning_observations(state: dict, user_id: str, course_id: str, nodes) -> list[dict]:
@@ -505,6 +508,21 @@ def _planning_observations(state: dict, user_id: str, course_id: str, nodes) -> 
         return read_planning_history(user_id, course_id, nodes)
     except PlanningPersistenceUnavailable as exc:
         raise HTTPException(status_code=503, detail="Learning evidence unavailable; retry") from exc
+
+
+def _reviews_for(state: dict, user_id: str, states: dict[str, float], targets, planning_states,
+                 scope) -> tuple[list[str], frozenset[str]]:
+    """The plan's review section: the course's due reviews, then the goal's
+    proficient targets. Tutor plans: in a plan session, only the due reviews of
+    the PLAN's concepts, in plan order (`planner.plan_session_reviews`); those
+    outside this session's goal scope are returned apart, to be planned too."""
+    proficient_targets = [n for n in sorted(targets) if planning_states[n] >= BKT_PROFICIENT]
+    order = plan_concepts(state)
+    if order is None or scope is None:
+        return list(dict.fromkeys(_plan_due_reviews(user_id, list(states)) + proficient_targets)), frozenset()
+    in_course = [n for n in order if n in states]
+    reviews = planner.plan_session_reviews(_plan_due_reviews(user_id, in_course) + proficient_targets, in_course)
+    return reviews, frozenset(reviews) - scope
 
 
 def _current_plan(state: dict, user_id: str, course_id: str) -> _PlanView:
@@ -527,15 +545,14 @@ def _current_plan(state: dict, user_id: str, course_id: str) -> _PlanView:
     ready = planner.prerequisite_ready(planning_states, edges, transitive=True) if scope is not None else frozenset(states)
     attempted = set(attempted_nodes(state)) if scope is not None else set()
     fringe = planner.outer_fringe(planning_states, edges)
-    reviews = list(dict.fromkeys(_plan_due_reviews(user_id, list(states)) + [
-        n for n in sorted(targets) if planning_states[n] >= BKT_PROFICIENT
-    ]))
+    reviews, practice_again = _reviews_for(state, user_id, states, targets, planning_states, scope)
+    widened = scope | practice_again if scope is not None else None
     proficient = frozenset(n for n, p in planning_states.items() if p >= BKT_PROFICIENT)
     candidates = (set(fringe) | set(reviews) | {s for n in fringe for s in siblings(n) if s in proficient}
                   if scope is not None else set())
     unavailable = (_goal_practice_unavailable(
-        user_id, course_id, state, sorted(candidates & scope & ready - attempted),
-    ) if scope is not None else set())
+        user_id, course_id, state, sorted(candidates & widened & ready - attempted),
+    ) if widened is not None else set())
     previous = state.get("plan") if isinstance(state.get("plan"), dict) else {}
     # Activation may have lost its last item after approval. Preserve that
     # exhausted attempt; new assets never reset this session's finite frontier.
@@ -544,13 +561,13 @@ def _current_plan(state: dict, user_id: str, course_id: str) -> _PlanView:
         fringe,
         reviews,
         siblings,
-        (lambda n: n in scope and n in ready and n not in attempted and n not in unavailable) if scope is not None else None,
+        (lambda n: n in widened and n in ready and n not in attempted and n not in unavailable) if widened is not None else None,
         proficient=proficient,
         started=_plan_started(user_id, course_id),
     )
     return _PlanView(states, planning_states, scope, targets, ready, proposal,
                      scope_signature(targets, scope, edges) if scope is not None else None,
-                     frozenset(unavailable))
+                     frozenset(unavailable), practice_again)
 
 
 def _continue_goal(session_id: str, user_id: str, course_id: str, state: dict) -> dict:

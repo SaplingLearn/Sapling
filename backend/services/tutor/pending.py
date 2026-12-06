@@ -140,7 +140,8 @@ def _consume_pending(session_id: str, user_id: str) -> bool:
                 },
                 content=pending["topic"],
             )
-        save_message_sync(session_id, "assistant", pending["assistant_reply"], pending["graph_update"])
+        if pending.get("assistant_reply"):  # a just-ask chat has no greeting (starts on the student's message)
+            save_message_sync(session_id, "assistant", pending["assistant_reply"], pending["graph_update"])
         PENDING_SESSIONS.pop(session_id, None)
         return True
 

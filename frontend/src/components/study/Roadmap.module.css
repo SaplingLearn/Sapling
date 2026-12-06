@@ -69,16 +69,13 @@
 .ring {
   --ring-box: 28px;
   position: relative; width: var(--ring-box); height: var(--ring-box); flex-shrink: 0;
-  transition: opacity var(--dur-fast) var(--ease);
 }
 .ringSvg { display: block; transform: rotate(-90deg); }
 .ringCheck {
   position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
   color: var(--text-on-fill);
 }
-/* A picture on a dimmed tile may fade; its text may not (spec §13 A135). */
-.faded { opacity: 0.3; }
-.gapMark { display: block; line-height: 0; flex-shrink: 0; transition: opacity var(--dur-fast) var(--ease); }
+.gapMark { display: block; line-height: 0; flex-shrink: 0; }
 
 /* The small tags that ride a tile's top edge: the `.chip` voice, tile-sized. */
 .tag {

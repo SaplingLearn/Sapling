@@ -1,46 +1,41 @@
 "use client";
-// A wrapped-up (or legacy) session, read-only (wireframe T14; moved out of
-// LoopLearn.tsx unchanged): its transcript and "Start a new session".
+// A wrapped-up (or legacy) session, read-only (wireframe T14): its
+// conversation drawn by the same log as a live one (ChatPanel: the tutor's
+// turns as markdown, inert as the loop draws them), and where the composer
+// would be, a bar that says it is read-only with its one action: "Start a new
+// session", or a plan's "Back to session n" (the plan sidebar's finished rows).
 import { LEARNING_COPY } from "@/lib/learningCopy";
 import React from "react";
-import type { ChatMsg } from "../chat/ChatPanel";
-import styles from "./ReadOnlyTranscript.module.css";
+import { ChatPanel, type ChatMsg } from "../chat/ChatPanel";
 
-export function ReadOnlyTranscript({ topic, messages, startDisabled, onStart }: {
+const NOTHING = () => {};
+
+export function ReadOnlyTranscript({ topic, messages, startDisabled, onStart, lede, startLabel }: {
   topic: string;
   messages: ChatMsg[];
   startDisabled: boolean;
   onStart: () => void;
+  /** What the bar says it is (default: "“<topic>” — an earlier session …"). */
+  lede?: string;
+  /** The action's words (default: New session). */
+  startLabel?: string;
 }) {
   return (
-    <div className={styles.scroll}>
-      <div className={styles.stack}>
-        <div className={styles.bar}>
-          <span className="chip">Read-only</span>
-          <span className={styles.lede}>
-            {topic ? `“${topic}” — ` : ""}an earlier session. Start a new one to keep learning.
-          </span>
-          <div className={styles.spacer} />
-          <button data-testid="loop-readonly-new-session" className="btn btn--primary btn--sm" disabled={startDisabled}
-            onClick={onStart}>
-            {LEARNING_COPY.newSession}
-          </button>
-        </div>
-        <div
-          data-testid="loop-readonly-transcript"
-          className={`card ${styles.transcript}`}
-        >
-          {messages.length === 0 && (
-            <div className={styles.empty}>No messages in this session.</div>
-          )}
-          {messages.map((m) => (
-            <div key={m.id} className={m.role === "user" ? `${styles.turn} ${styles.turnUser}` : styles.turn}>
-              <div className={`label-micro ${styles.who}`}>{m.role === "user" ? "You" : "Tutor"}</div>
-              <div className={styles.bubble}>{m.content}</div>
-            </div>
-          ))}
-        </div>
-      </div>
+    <div data-testid="loop-readonly-transcript" className="flex h-full min-h-0 flex-col">
+      <ChatPanel messages={messages} onSend={NOTHING} markdown="inert"
+        tail={messages.length === 0 ? <p className="m-0 text-md text-text-muted">No messages in this session.</p> : null}
+        footer={(
+          <>
+            <span className="chip">Read-only</span>
+            <span className="min-w-0 flex-1 text-base text-text-dim">
+              {lede ?? `${topic ? `“${topic}” — ` : ""}an earlier session. Start a new one to keep learning.`}
+            </span>
+            <button type="button" data-testid="loop-readonly-new-session" className="btn btn--primary btn--sm" disabled={startDisabled}
+              onClick={onStart}>
+              {startLabel ?? LEARNING_COPY.newSession}
+            </button>
+          </>
+        )} />
     </div>
   );
 }

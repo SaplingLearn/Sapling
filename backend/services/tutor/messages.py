@@ -12,7 +12,7 @@ from pydantic_ai.messages import ModelRequest, ModelResponse, TextPart, UserProm
 
 from db.connection import table
 from services.agent_events import SaplingEvent, sapling_event_to_sse
-from services.encryption import bind, decrypt_if_present, encrypt_if_present
+from services.encryption import bind, decrypt_if_present, decrypt_json_column, encrypt_if_present, encrypt_json
 from services.tutor_sessions import (
     araise_if_discarded,
     raise_if_discarded,
@@ -88,8 +88,11 @@ def _history_from_rows(rows: list | None, session_id: str, exclude_id: str | Non
     return history
 
 
-def _message_row(session_id: str, role: str, content: str, graph_update, message_id) -> dict:
-    return {
+def _message_row(
+    session_id: str, role: str, content: str, graph_update, message_id, activity: list | None = None,
+    document_ids: list[str] | None = None,
+) -> dict:
+    row = {
         "id": message_id or str(uuid.uuid4()),
         "session_id": session_id,
         "role": role,
@@ -97,6 +100,22 @@ def _message_row(session_id: str, role: str, content: str, graph_update, message
         "graph_update_json": graph_update if graph_update else None,
         "created_at": datetime.now(timezone.utc).isoformat(),
     }
+    if activity:
+        # the tutor's activity trail of this reply (services/tutor_activity.py), 🔒 bound to the row
+        row["activity_json"] = encrypt_json(activity, bind=bind("messages", "activity_json", row))
+    if document_ids:
+        # the Library files a student's message carried (services/tutor_attachments.py): ids only
+        row["document_ids"] = list(document_ids)
+    return row
+
+
+def message_activity(row: dict) -> dict:
+    """`{"activity": [...]}` for a read `messages` row that kept a trail, else {}."""
+    sealed = row.get("activity_json")
+    if not sealed:
+        return {}
+    rows = decrypt_json_column(sealed, bind=bind("messages", "activity_json", row))
+    return {"activity": rows} if isinstance(rows, list) and rows else {}
 
 
 async def save_message(
@@ -127,13 +146,15 @@ async def save_message(
 
 def save_message_sync(
     session_id: str, role: str, content: str, graph_update: dict = None,
-    *, message_id: str | None = None,
+    *, message_id: str | None = None, activity: list | None = None, document_ids: list[str] | None = None,
 ) -> None:
     """`save_message` for sync callers (`_consume_pending`, which runs in the
     threadpool, and the learning loop's turn). ``message_id``: as
-    `save_message`'s — a turn-derived id makes the write idempotent (#866 B4)."""
+    `save_message`'s — a turn-derived id makes the write idempotent (#866 B4).
+    ``activity``: the reply's activity trail (services/tutor_activity.py).
+    ``document_ids``: the Library files a student's message carried."""
     raise_if_discarded(session_id)
-    row = _message_row(session_id, role, content, graph_update, message_id)
+    row = _message_row(session_id, role, content, graph_update, message_id, activity, document_ids)
     if message_id:
         table("messages").upsert(row, on_conflict="id", ignore_duplicates=True)
     else:
@@ -167,7 +188,7 @@ async def _persisted_turn(session_id: str, turn_id: str | None) -> dict | None:
     if not turn_id:
         return None
     rows = await table("messages").aselect(
-        "content,graph_update_json",
+        "id,content,graph_update_json,activity_json",
         filters={"id": f"eq.{_turn_message_id(session_id, turn_id, 'assistant')}"},
         limit=1,
     )
@@ -185,6 +206,7 @@ async def _persisted_turn(session_id: str, turn_id: str | None) -> dict | None:
         ) or "",
         "graph_update": graph_update,
         "mastery_changes": [],
+        **message_activity(rows[0]),
         "replayed": True,
     }
 

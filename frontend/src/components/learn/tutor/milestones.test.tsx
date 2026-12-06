@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
 /**
  * Milestones in the Tutor: the Study hub's exams and their concept links,
- * read the Tutor's way (the course page's Prepare).
+ * read the Tutor's way.
  */
 import React from "react";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const { api } = vi.hoisted(() => ({
@@ -24,10 +24,8 @@ vi.mock("next/link", () => ({
   }),
 }));
 
-import type { EnrolledCourse } from "@/lib/api";
 import type { GraphNode } from "@/lib/data";
-import { ChatCourse } from "../chat/ChatCourse";
-import { __resetMilestonesForTests, coveredConcepts, daysUntil, milestonesOf, prepareGoal, readinessOf } from "./milestones";
+import { __resetMilestonesForTests, coveredConcepts, daysUntil, milestonesOf, readinessOf } from "./milestones";
 
 const TODAY = new Date(2026, 10, 26, 12);
 const iso = (days: number) => {
@@ -38,14 +36,13 @@ const node = (id: string, name: string, skill: number | null): GraphNode =>
   ({ id, name, mastery_score: skill ?? 0, mastery_tier: skill == null ? "unexplored" : skill >= 0.8 ? "mastered" : skill >= 0.3 ? "learning" : "struggling", skill } as unknown as GraphNode);
 // Midterm 2 covers stacks (Proficient), hash tables (Developing), collisions (Getting started) and queues (not started)
 const NODES = [node("st", "Stacks", 0.9), node("ht", "Hash tables", 0.5), node("cr", "Collision resolution", 0.2), node("q", "Queues", null)];
-const COURSE = { course_id: "c1", course_code: "CS 112", course_name: "Introduction to Computer Science II" } as EnrolledCourse;
 const ASSIGNMENTS = [
   { id: "mid", user_id: "u1", title: "Midterm 2", due_date: iso(13), assignment_type: "exam", course_id: "c1" },
   { id: "hw", user_id: "u1", title: "HW 7", due_date: iso(6), assignment_type: "homework", course_id: "c1" },
   { id: "old", user_id: "u1", title: "Midterm 1", due_date: iso(-20), assignment_type: "exam", course_id: "c1" },
   { id: "ma", user_id: "u1", title: "Exam 3", due_date: iso(20), assignment_type: "exam", course_id: "c2" },
 ];
-const CHECKLIST = { topics: ["st", "ht", "cr", "q"].map((id) => ({ id: `t-${id}`, node_id: id, assessment_ids: ["mid"], assessments: [] })) };
+const CHECKLIST = { topics: [], assessment_concepts: { mid: ["st", "ht", "cr", "q"] } };
 
 beforeEach(() => {
   __resetMilestonesForTests();
@@ -77,28 +74,5 @@ describe("the milestone model", () => {
     const r = readinessOf(covered);
     expect([r.ready, r.total]).toEqual([1, 4]);
     expect(r.counts).toEqual({ profic: 1, develop: 1, novice: 1, not_started: 1 });
-  });
-
-  it("Prepare: a goal on the concepts not ready yet, weakest first, within the goal's cap; none when all are ready", () => {
-    const covered = coveredConcepts(["st", "ht", "cr", "q"], NODES);
-    expect(prepareGoal({ title: "Midterm 2" }, covered)).toEqual({
-      topic: "Prepare for Midterm 2", goal: { text: "Prepare for Midterm 2", target_node_ids: ["q", "cr", "ht"] },
-    });
-    expect(prepareGoal({ title: "Midterm 2" }, coveredConcepts(["st"], NODES))).toBeNull();
-    const many = Array.from({ length: 20 }, (_, i) => node(`n${i}`, `N${i}`, 0.1));
-    expect(prepareGoal({ title: "Final" }, coveredConcepts(many.map((n) => n.id), many))!.goal.target_node_ids).toHaveLength(12);
-  });
-});
-
-describe("where milestones show", () => {
-  it("the course page: Prepare for the next exam with concepts linked, first; it starts the goal", async () => {
-    const onStartGoal = vi.fn();
-    render(<ChatCourse course={COURSE} color="#207a5c" sessions={[]} concepts={NODES} materials={[]} dueCount={0} dueHref={null}
-      libraryHref={null} busy={false} onShowSide={null} onOpen={() => {}} onLearn={() => {}} onStartGoal={onStartGoal} onType={() => {}} />);
-    const prepare = await screen.findByTestId("chat-suggest-prepare");
-    expect(prepare.textContent).toBe("Prepare for Midterm 2");
-    expect(screen.getByTestId("chat-suggestions").firstElementChild).toBe(prepare);
-    fireEvent.click(prepare);
-    expect(onStartGoal).toHaveBeenCalledWith("Prepare for Midterm 2", { text: "Prepare for Midterm 2", target_node_ids: ["q", "cr", "ht"] });
   });
 });

@@ -54,11 +54,13 @@ export interface AnswerFieldProps {
   selectable: boolean;
   actions: QuizActions;
   primary: Primary;
+  /** The Tutor's embedded run: the Tutor's compact answer rows. */
+  compact?: boolean;
 }
 
 /** Multiple choice (and any type this client doesn't know): a radiogroup of
  *  answer rows, chosen by click, A–F / 1–6 on the screen, or the arrows. */
-function ChoiceAnswer({ view, shown, selectable, actions }: AnswerFieldProps) {
+function ChoiceAnswer({ view, shown, selectable, actions, compact = false }: AnswerFieldProps) {
   const optionsRef = useRef<HTMLDivElement>(null);
   const { options, selectedIndex } = view;
 
@@ -81,7 +83,7 @@ function ChoiceAnswer({ view, shown, selectable, actions }: AnswerFieldProps) {
       </p>
       <div
         ref={optionsRef}
-        className={`quiz-question__options ${ANSWER_ROWS_CLASS}`}
+        className={compact ? `quiz-question__options ${ANSWER_ROWS_CLASS}` : "quiz-question__options"}
         role="radiogroup"
         aria-label="Answer choices"
         aria-describedby="quiz-keyboard-hint"

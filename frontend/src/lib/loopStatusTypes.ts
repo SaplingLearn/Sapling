@@ -16,8 +16,16 @@ export interface LoopSessionStatus extends LoopLearningScope, LoopPlanMoved {
   session_id: string;
   /** PKG-08's phase: probe | plan | teach | close. */
   loop_phase: string;
-  /** "Just ask": an ungraded chat session (no Check me); present only then. */
+  /** "Just ask": a chat session (no plan's Check me; its quick checks are
+   *  `checkLoopChatConcept`); present only then. */
   ungraded?: true;
+  /** Tutor hierarchy: what the session is (backend services/session_modes.py). */
+  kind?: SessionKind;
+  /** The plan this session belongs to (`kind: "plan"`), else null. */
+  plan_id?: string | null;
+  /** The concept the chat is about, for "Check me on <concept>". Always null
+   *  today: no tutor turn tags a concept, so match concept names in the text. */
+  focus_node_id?: string | null;
   /** PKG-07's teach refinement: teach | check | feedback. */
   phase: string;
   active_question_hash?: string | null;
@@ -32,4 +40,82 @@ export interface LoopSessionStatus extends LoopLearningScope, LoopPlanMoved {
   practiced_node_ids?: string[];
   // approved_plan (LoopPlanMoved): the approved plan, in order, with its cursor
   // (absent before approval) — always, on /status
+}
+
+/** Tutor hierarchy: "plan" (a plan's session), "chat" (a just-ask chat, or a
+ *  legacy tutor chat) or "session" (any other loop session). */
+export type SessionKind = 'plan' | 'chat' | 'session';
+
+/** POST /api/learn/loop/chat/check ("Check me on <concept>" in a just-ask chat).
+ *  `posed`: the check to answer (answer via streamLoopCheckAnswer, Hint via
+ *  requestLoopHint + requestLoopHintTurn, Skip via skipLoopChatCheck);
+ *  `open`: a check is already open in the chat (`check`, its `node_id`);
+ *  `pending_grade`: an answer is still being graded; `no_check`: the concept
+ *  has no check item yet ("No check for <concept_name> yet"; `preparing` while
+ *  the student's upload is being drafted). Errors: 404 not a course concept,
+ *  409 not a just-ask chat (or a feedback turn still owed). */
+export interface LoopChatCheck {
+  outcome: 'posed' | 'open' | 'pending_grade' | 'no_check';
+  phase: 'check' | 'teach';
+  check?: LoopCheckItem | null;
+  node_id?: string | null;
+  concept_name?: string;
+  pending_grade?: LoopPendingGrade | null;
+  preparing?: boolean;
+}
+/** POST /api/learn/loop/chat/check/skip: the open quick check closed ungraded
+ *  (no mastery change); the chat is back in teach. 404 no such open check. */
+export interface LoopChatCheckSkipped { outcome: 'skipped'; phase: 'teach' }
+
+// ── Artifacts made in the conversation (docs/design/tutor-artifacts-in-chat.md) ──
+
+/** The components the Tutor makes in a chat (backend
+ *  services/tutor_artifacts/components.py). `guide` is named so an ask for a
+ *  study guide is answered (it is made in Study), never made in the chat. */
+export type ChatArtifactKind = 'sheet' | 'example' | 'trace' | 'diagram' | 'flashcards' | 'practice' | 'guide';
+/** A `tutor_artifacts` row as GET /api/learn/artifacts lists it. `content` is
+ *  the kind's config: a lesson body (example/trace/diagram/sheet, the shapes
+ *  the pane's lesson views read), `{topic, count}` for flashcards (the deck is
+ *  the student's `topic` cards) or `{concept_ids, concept_name}` for practice. */
+export interface ChatArtifactRow {
+  id: string;
+  course_id: string;
+  session_id: string | null;
+  kind: Exclude<ChatArtifactKind, 'guide'>;
+  title: string;
+  topic: string;
+  content: Record<string, unknown>;
+  created_at: string | null;
+}
+/** Why an asked-for artifact was not made (the reply says so in words too). */
+export type ChatArtifactFailure =
+  | 'limited' | 'full' | 'refused' | 'withheld' | 'unavailable' | 'elsewhere'
+  | 'no_concept' | 'not_enrolled' | 'budget' | 'error';
+export type LoopTurnArtifact =
+  | { status: 'made'; kind: Exclude<ChatArtifactKind, 'guide'>; label: string; id: string; title: string; topic: string;
+      /** The course concept it was made on, when one matched. */
+      concept: { node_id: string; name: string } | null;
+      row: ChatArtifactRow;
+      /** Spec §13 A156: made while a check was open, so it counted as help on it. */
+      check_help?: { rung: number; checks: number } | null }
+  | { status: 'failed'; kind: ChatArtifactKind; label: string; reason: ChatArtifactFailure; detail: string }
+  /** The student asked for something without saying which: the reply asks;
+   *  `choices` are the ones to offer (a chip sends "Make me a <label> on
+   *  <topic>"); `topic` is the course concept's name or a short clean title,
+   *  "" for none. */
+  | { status: 'ask'; choices: { kind: ChatArtifactKind; label: string }[]; topic: string };
+/** The `progress` event's data while an artifact is being made. */
+export interface LoopArtifactMaking { kind: Exclude<ChatArtifactKind, 'guide'>; label: string }
+/** The stream handler entries of these events (lib/api.ts spreads them in). */
+export { CHAT_ARTIFACT_EVENT_HANDLERS } from '@/lib/chatArtifactEvents';
+/** A turn's answer (`done.data` / the JSON body): the artifact the student's
+ *  message asked for, present only then. */
+export interface WithChatArtifact { artifact?: LoopTurnArtifact }
+/** The stream handlers of a chat turn's artifact: `onArtifactMaking` on the
+ *  `progress` event with step `artifact` (sent while it is made, before any
+ *  token), `onArtifact` on the `artifact` event (made, failed or "which one?"),
+ *  which `done.artifact` repeats. */
+export interface ChatArtifactHandlers {
+  onArtifact?: (artifact: LoopTurnArtifact) => void;
+  onArtifactMaking?: (making: LoopArtifactMaking) => void;
 }

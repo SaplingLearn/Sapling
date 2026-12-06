@@ -255,12 +255,53 @@ def test_the_planned_quiz_handler_writes_short_answers_the_solve_agrees_with(e2e
     from agents.quiz_planned import quiz_planned_agent
 
     with quiz_planned_agent.override(model=model_for("quiz")):
-        mixed = quiz_planned_agent.run_sync(_PLANNED_PROMPT.format(fmt="mixed"), deps=_deps()).output.questions
-    assert [q.type for q in mixed] == ["multiple_choice", "short_answer", "multiple_choice", "short_answer"]
-    written = mixed[1]
+        items = quiz_planned_agent.run_sync(_PLANNED_PROMPT.format(fmt="short_answer"), deps=_deps()).output.questions
+    assert [q.type for q in items] == ["short_answer"] * 4
+    written = items[1]
     assert written.options == [] and written.option_misconceptions == []
     assert written.correct_answer == E2E_CHECK_ITEM_FINAL_ANSWER
     assert _agent_question_to_wire(quiz_planned_to_plain(written), 1) is not None
+
+
+@pytest.mark.parametrize("fmt", ["numeric", "symbolic", "mixed"])
+def test_the_planned_quiz_handler_serves_the_written_fixture(e2e_seam, fmt):
+    """The planned path runs for every quiz, so a numeric, symbolic or mixed
+    one is the plain handler's written-answer fixture (quiz-written.spec.ts,
+    a11y.spec.ts "quiz: a written answer"): the same stems, types and keys,
+    one item per plan line; and the A145 blind solve answers each with its own
+    key, which the quiz grader accepts — so the gate keeps them (AGREE)."""
+    from agents.check_items_solve import build_solve_prompt, check_items_solve_agent
+    from agents.function_handlers_e2e import E2E_WRITTEN_ANSWERS
+    from agents.quiz_planned import quiz_planned_agent
+    from learning import item_keys, quiz_gates
+    from services import quiz_learning
+
+    with quiz_planned_agent.override(model=model_for("quiz")):
+        items = quiz_planned_agent.run_sync(_PLANNED_PROMPT.format(fmt=fmt), deps=_deps()).output.questions
+    kinds = ["short_answer", "numeric", "symbolic", "short_answer"] if fmt == "mixed" else [fmt] * 4
+    assert [(q.slot, q.type) for q in items] == list(enumerate(kinds, 1))
+    with quiz_agent.override(model=model_for("quiz")):
+        plain = quiz_agent.run_sync(f"\nquestion_format: {fmt}.\n", deps=_deps()).output.questions
+    for q, p in zip(items[:3], plain, strict=True):  # the plain handler's first three, verbatim
+        assert (q.question, q.type, q.correct_answer, q.accepted_answers) == (
+            p.question, p.type, p.correct_answer, p.accepted_answers)
+    questions = []
+    for q in items:
+        assert q.correct_answer == E2E_WRITTEN_ANSWERS[q.type] and q.option_misconceptions == []
+        wire = _agent_question_to_wire(quiz_planned_to_plain(q), q.slot)
+        assert wire is not None
+        questions.append(wire)
+    solve = check_items_solve_agent.run_sync(
+        build_solve_prompt([], [quiz_learning._solve_item(i, w) for i, w in enumerate(questions, 1)]),
+        deps=_deps(),
+        model=model_for("quiz_check"),
+    ).output
+    solved = {s.item: s for s in solve.solutions}
+    for i, wire in enumerate(questions, 1):
+        s = solved[quiz_gates.item_id(i)]
+        assert s.solvable and s.answer == E2E_WRITTEN_ANSWERS[wire["type"]]
+        accepted, parsed = quiz_learning._grades(wire, s.answer)
+        assert quiz_gates.key_outcome(wire, s, accepted=accepted, parsed=parsed) == item_keys.AGREE
 
 
 def test_the_planned_quiz_handler_emits_kit_sort_when_prompted(e2e_seam):
@@ -1543,6 +1584,7 @@ def test_topic_checklist_handler_cites_request_evidence(e2e_seam):
             {"id": "document:d1", "label": "notes.pdf", "text": "Unrelated text"},
         ],
         "assessments": [],
+        "concepts": [{"id": "n1", "name": "Recursion"}, {"id": "n2", "name": "Variables and Types"}],
         "existing_topic_names": [],
     }
     with topic_checklist_agent.override(model=model_for("topic_checklist")):
@@ -1551,6 +1593,8 @@ def test_topic_checklist_handler_cites_request_evidence(e2e_seam):
     topics = result.output.topics
     assert [t.name for t in topics] == ["Recursion", "Variables and Types"]
     assert [t.source_ids for t in topics] == [["concept:n1"], ["concept:n2"]]
+    # The outline links its topics to the graph by the ids it was given.
+    assert [t.concept_ids for t in topics] == [["n1"], ["n2"]]
     validate_evidence(result.output, payload)
     assert "topic_checklist" in providers._FUNCTION_HANDLERS
 
@@ -1748,3 +1792,127 @@ def test_tutor_artifact_handler_answers_each_kind_with_a_valid_artifact(e2e_seam
     assert title == E2E_TUTOR_ARTIFACTS[kind]["title"]
     assert title.startswith("[e2e-function-model] ")
     assert "tutor_artifact" in providers._FUNCTION_HANDLERS
+
+
+# ── Artifacts asked for in a chat (docs/design/tutor-artifacts-in-chat.md) ────
+#
+# The chooser (task "artifact_request") answers by fixed trigger phrases in the
+# STUDENT'S message only (the task text names every component), through the
+# agent's real output schema; the made component then runs its real maker on
+# the tutor_artifact / flashcard handlers above.
+
+
+@pytest.mark.parametrize(("message", "kind", "topic"), [
+    ("Make me a cheat sheet on Gradient Descent.", "sheet", "Gradient Descent"),
+    ("flashcards for Learning Rate", "flashcards", "Learning Rate"),
+    ("Can I get a worked example on Gradient Descent?", "example", "Gradient Descent"),
+    ("Walk me through the update rule on Gradient Descent", "trace", "Gradient Descent"),
+    ("Draw a diagram about Learning Rate", "diagram", "Learning Rate"),
+    ("Quiz me on Learning Rate", "practice", "Learning Rate"),
+    ("Make me a study guide", "guide", ""),
+])
+def test_artifact_request_handler_picks_the_component_by_trigger_phrase(e2e_seam, message, kind, topic):
+    from agents.artifact_request import artifact_request_agent
+    from services.tutor_artifacts.chat import _prompt
+    from services.tutor_artifacts.components import REGISTRY
+
+    prompt = _prompt(list(REGISTRY.values()), message, "Gradient Descent", "A reply about a cheat sheet.")
+    with artifact_request_agent.override(model=model_for("artifact_request")):
+        out = artifact_request_agent.run_sync(prompt).output
+    assert (out.asks, out.kind, out.topic) == (True, kind, topic)
+    assert "artifact_request" in providers._FUNCTION_HANDLERS
+
+
+def test_artifact_request_handler_asks_which_or_answers_no_ask(e2e_seam):
+    from agents.artifact_request import artifact_request_agent
+    from agents.function_handlers_e2e import E2E_ARTIFACT_VAGUE_CHOICES
+    from services.tutor_artifacts.chat import _prompt
+    from services.tutor_artifacts.components import REGISTRY
+
+    with artifact_request_agent.override(model=model_for("artifact_request")):
+        vague = artifact_request_agent.run_sync(_prompt(list(REGISTRY.values()), "Make me something for exams", "", "")).output
+        plain = artifact_request_agent.run_sync(_prompt(list(REGISTRY.values()), "Make sense of this?", "", "")).output
+    assert vague.asks and vague.kind is None and vague.choices == E2E_ARTIFACT_VAGUE_CHOICES
+    assert plain.asks is False and plain.kind is None
+
+
+# ── The Tutor's activity trail (docs/design/tutor-activity-trail.md) ───────
+#
+# A message carrying E2E_ACTIVITY_TOKEN makes the teach turn think and call
+# search_course_materials once before its ordinary reply, so
+# frontend/e2e/tutor-activity.spec.ts can assert a deterministic trail; every
+# other turn is unchanged (one request, the PKG-07 reply).
+
+
+class _ActivityRetrieval:
+    """search_course_materials' retrieval seam (ADR 0023), with no database."""
+
+    def __init__(self) -> None:
+        self.queries: list[str] = []
+
+    async def course_materials(self, course_id, query, limit, *, user_id=None):
+        from agents.tools.chat_context import CourseMaterial
+
+        self.queries.append(query)
+        return [CourseMaterial(document_id="d1", file_name="Lecture 3.pdf")]
+
+
+def test_the_activity_token_thinks_and_searches_once_then_answers(e2e_seam):
+    from pydantic_ai.messages import ThinkingPart, ToolCallPart
+
+    import agents.function_handlers_e2e as m
+    from agents.loop_tutor import loop_tutor_agent
+    from services.tutor_activity import TurnActivity
+
+    message, limits = _loop_turn_message("teach", f"why does it stop? {m.E2E_ACTIVITY_TOKEN}")
+    deps = _deps()
+    deps.loop_turn, deps.retrieval = limits, _ActivityRetrieval()
+    result = loop_tutor_agent.run_sync(message, deps=deps, model=model_for("loop_tutor_deep"))
+    assert result.output == m.E2E_LOOP_TUTOR_TURN
+    assert result.usage.requests == 2  # the tool round, then the turn
+    first = result.new_messages()[1]
+    assert [type(p) for p in first.parts] == [ThinkingPart, ToolCallPart]
+    assert first.parts[0].content == m.E2E_ACTIVITY_THINKING
+    assert deps.retrieval.queries == [m.E2E_ACTIVITY_QUERY]
+    activity = TurnActivity()
+    activity.from_messages(result.new_messages())
+    assert [(r["label"], r.get("detail")) for r in activity.rows()] == [
+        ("Thought", None), ("Searched your course files", "1 file"),
+    ]
+
+
+def test_without_the_activity_token_a_teach_turn_calls_no_tool(e2e_seam):
+    import agents.function_handlers_e2e as m
+    from agents.loop_tutor import loop_tutor_agent
+
+    message, limits = _loop_turn_message("teach")
+    deps = _deps()
+    deps.loop_turn, deps.retrieval = limits, _ActivityRetrieval()
+    result = loop_tutor_agent.run_sync(message, deps=deps, model=model_for("loop_tutor"))
+    assert result.output == m.E2E_LOOP_TUTOR_TURN and result.usage.requests == 1
+    assert deps.retrieval.queries == []
+
+
+def test_loop_tutor_handler_says_it_read_an_attached_file(e2e_seam):
+    """A teach turn whose message carries the attached files' block (the
+    composer's "+", services/tutor_attachments.py) answers with
+    E2E_ATTACHED_BODY, as a valid turn with no retry; the pattern is the real
+    block header, and no other loop prompt carries it."""
+    import agents.function_handlers_e2e as m
+    from agents.loop_tutor import assemble_turn_message, loop_tutor_agent, new_nonce
+    from learning.turn_shape import validate_turn
+    from services.prompt_safety import wrap_document_input
+    from services.tutor_attachments import ATTACHED_HEADER
+
+    assert ATTACHED_HEADER.startswith(m.E2E_ATTACHED_PATTERN)
+    plain, limits = _loop_turn_message("teach")
+    assert m.E2E_ATTACHED_PATTERN not in plain
+    prefix = plain.split("\n\n")[0]
+    block = ATTACHED_HEADER + "\n\n" + wrap_document_input("File: Lecture 3.pdf\n\nStacks.")
+    message = assemble_turn_message(prefix=prefix, blocks=[block], nonce=new_nonce(), student_text="explain this")
+    deps = _deps()
+    deps.loop_turn = limits
+    result = loop_tutor_agent.run_sync(message, deps=deps, model=model_for("loop_tutor"))
+    assert result.output == {**m.E2E_LOOP_TUTOR_TURN, "body": m.E2E_ATTACHED_BODY}
+    assert result.usage().requests == 1
+    assert validate_turn(result.output, limits, source="") == []

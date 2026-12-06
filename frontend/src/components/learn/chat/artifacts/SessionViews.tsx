@@ -1,25 +1,21 @@
 "use client";
 // The session's own artifacts: the plan, the summary, the map, a material
-// (Artifacts.dc.html "Plan", "Session summary", "Concept map", "Material").
+// (Artifacts.dc.html "Session summary", "Concept map", "Material"; the plan is
+// Tutor plans board 2, in PlanView.tsx).
 //
-// The plan and the summary share one language: an ordered route of concepts,
-// each with a marker (where it sits in the session) and a meter in its mastery
-// tier's colour (how well it is known). The plan reads the route forward
-// (done, now, next); the summary reads it back (from → to). Both lay out by
-// the pane's width (`@container`), not the viewport's.
+// The summary reads the session's route back: each concept with a marker and
+// a meter in its mastery tier's colour, from → to. It lays out by the pane's
+// width (`@container`), not the viewport's.
 import React from "react";
 import { cn } from "@/lib/cn";
 import { Icon } from "@/components/Icon";
-import { conceptStatus, TIER_TONE } from "../ConceptTile";
+import { TIER_TONE, tierInk } from "../ConceptTile";
 import { meterTier } from "../../tutor/TutorPages";
 import { Block, Body, Counter } from "./Block";
 import { KIND, type Artifact, type ConceptRow } from "./model";
 
 type Of<K extends Artifact["kind"]> = Extract<Artifact, { kind: K }>;
 
-/** A tier's text ink (the map's tiers; `TIER_TONE` is the fill). */
-const INK: Record<string, string> = { mastered: "text-sap-600", learning: "text-warn", struggling: "text-err" };
-const ink = (score: number | null, ladder: boolean) => INK[meterTier(score, ladder)] ?? "text-text-muted";
 const tone = (score: number | null, ladder: boolean) => TIER_TONE[meterTier(score, ladder)] ?? "var(--state-neutral)";
 const pct = (score: number | null | undefined) => (score == null ? 0 : Math.round(Math.max(0, Math.min(1, score)) * 100));
 
@@ -41,64 +37,39 @@ function Meter({ score, start, ladder }: { score: number | null; start?: number 
   );
 }
 
-type MarkerState = "done" | "now" | "next" | "plain";
-
-/** A stop's marker: a check when done, its number otherwise; the one being
- *  taught is ringed in the brand's green. */
-function Marker({ n, state, children }: { n: number; state: MarkerState; children?: React.ReactNode }) {
+/** A row's marker: brand-green when it moved up, plain otherwise. */
+function Marker({ up, children }: { up: boolean; children: React.ReactNode }) {
   return (
-    <span aria-hidden="true" className={cn("relative z-[1] grid size-7 flex-none place-items-center rounded-full text-sm font-bold tabular-nums",
-      state === "done" && "bg-brand-forest text-text-on-fill",
-      state === "now" && "bg-sap-100 text-brand-forest ring-2 ring-brand-forest ring-offset-2 ring-offset-bg-panel",
-      state === "next" && "border border-border-strong bg-bg-panel text-text-muted",
-      state === "plain" && "bg-bg-soft text-text-dim")}>
-      {children ?? (state === "done" ? <Icon name="check" size={14} /> : n)}
+    <span aria-hidden="true" className={cn("relative z-(--z-raised) grid size-7 flex-none place-items-center rounded-full text-sm font-bold tabular-nums",
+      up ? "bg-brand-forest text-text-on-fill" : "bg-bg-soft text-text-dim")}>
+      {children}
     </span>
   );
 }
 
-/** One stop on the route: its marker, then the concept; a button when it can
- *  be gone to. The rail runs down from each marker to the next. */
-function Stop({ marker, rail, current, onClick, testId, label, children }: {
-  marker: React.ReactNode;
-  /** The rail under this stop: travelled (solid) or ahead (dashed); none on the last. */
-  rail: "travelled" | "ahead" | null;
-  current?: boolean;
-  onClick?: () => void;
-  testId?: string;
-  label?: string;
-  children: React.ReactNode;
-}) {
-  const cls = cn("flex w-full items-start gap-3 rounded-md border px-3 py-2.5 text-left font-sans",
-    current ? "border-brand-forest bg-bg-panel shadow-sm" : "border-transparent",
-    onClick && "cursor-pointer motion-safe:transition-colors hover:bg-bg-subtle focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent");
-  const inner = <>{marker}<span className="flex min-w-0 flex-1 flex-col gap-1.5 pt-0.5">{children}</span></>;
+/** One concept read back: its marker, then the concept. */
+function Stop({ marker, current, testId, children }: { marker: React.ReactNode; current?: boolean; testId?: string; children: React.ReactNode }) {
   return (
     <li className="relative">
-      {rail && (
-        <span aria-hidden="true" className={cn("absolute top-[42px] -bottom-[4px] left-[25px] border-l-2",
-          rail === "travelled" ? "border-brand-forest" : "border-dashed border-border-strong")} />
-      )}
-      {onClick
-        ? <button type="button" className={cls} onClick={onClick} data-testid={testId} aria-current={current ? "step" : undefined} aria-label={label}>{inner}</button>
-        : <div className={cls} data-testid={testId} aria-current={current ? "step" : undefined}>{inner}</div>}
+      <div className={cn("flex w-full items-start gap-3 rounded-md border px-3 py-2.5 text-left font-sans",
+        current ? "border-brand-forest bg-bg-panel shadow-sm" : "border-transparent")} data-testid={testId}>
+        {marker}<span className="flex min-w-0 flex-1 flex-col gap-1.5 pt-0.5">{children}</span>
+      </div>
     </li>
   );
 }
 
 /** A concept's name and its state tag; its level and meter under it in a
  *  narrow pane, in a column of their own beside it in a wide one. */
-function ConceptLine({ name, big, dim, tag, level, meter }: {
+function ConceptLine({ name, tag, level, meter }: {
   name: string;
-  big?: boolean;
-  dim?: boolean;
   tag: React.ReactNode;
   level: React.ReactNode;
   meter: React.ReactNode;
 }) {
   return (
-    <span className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1.5 @md:grid-cols-[minmax(0,1fr)_minmax(12rem,18rem)]">
-      <span className={cn("min-w-0 font-semibold [overflow-wrap:anywhere]", big ? "text-lg leading-snug" : "text-md leading-tight", dim ? "text-text-dim" : "text-text")}>{name}</span>
+    <span className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1.5 @md:grid-cols-[minmax(0,1fr)_minmax(--spacing(48),--spacing(72))]">
+      <span className="min-w-0 text-md leading-tight font-semibold text-text [overflow-wrap:anywhere]">{name}</span>
       <span className="justify-self-end @md:hidden">{tag}</span>
       <span className="col-span-2 flex flex-col gap-1.5 @md:col-span-1 @md:col-start-2 @md:row-start-1">
         <span className="flex items-center justify-between gap-2">
@@ -129,94 +100,9 @@ function Headline({ eyebrow, title, children }: { eyebrow: string; title: string
   );
 }
 
-const TAG: Record<ConceptRow["state"], string> = { done: "Checked", now: "Now", next: "Next", skipped: "Not checked" };
-const SEG: Record<ConceptRow["state"], string> = { done: "bg-brand-forest", now: "bg-sap-300", next: "bg-bg-soft", skipped: "bg-bg-soft" };
-/** The plan has moved past this concept, with a graded answer or without one. */
-const passed = (r: ConceptRow) => r.state === "done" || r.state === "skipped";
-
-/** The plan's concepts, a segment per concept, as the Flashcards deck marks progress. */
-function Segments({ rows }: { rows: ConceptRow[] }) {
-  return (
-    <span className="flex gap-[3px]" aria-hidden="true">
-      {rows.map((r) => <i key={r.id} className={cn("h-1.5 flex-1 rounded-full", SEG[r.state])} />)}
-    </span>
-  );
-}
-
-export const PLAN_COPY = {
-  forSession: "This session",
-  map: "See on your map",
-  left: "Click a concept to go straight to it.",
-  done: "All done. Wrap up when you’re ready.",
-  unchecked: "Some concepts had no question ready, so they weren’t checked. Your skill levels only move on a checked one.",
-  through: "You’ve been through today’s plan",
-  end: "End of the plan",
-  onNow: "You’re on",
-  upFirst: "Up first",
-  finished: "All done",
-  allDone: "Today’s plan is done",
-  route: "Today’s concepts, in order",
-  where: (n: number, of: number, done: number) =>
-    of === 1 ? "The one concept today" : done === 0 ? `Concept ${n} of ${of}` : `Concept ${n} of ${of} · ${done} checked`,
-};
-
-/** Where the student is on the route: the concept being taught, else the first still to come. */
-function planHeadline(rows: ConceptRow[], done: number): { eyebrow: string; title: string; sub: string } {
-  if (done === rows.length) return { eyebrow: PLAN_COPY.finished, title: PLAN_COPY.allDone, sub: `${done} of ${rows.length} checked` };
-  if (rows.every(passed)) return { eyebrow: PLAN_COPY.end, title: PLAN_COPY.through, sub: `${done} of ${rows.length} checked` };
-  const now = rows.findIndex((r) => r.state === "now");
-  const at = Math.max(0, now >= 0 ? now : rows.findIndex((r) => r.state === "next"));
-  return { eyebrow: now >= 0 ? PLAN_COPY.onNow : PLAN_COPY.upFirst, title: rows[at].name, sub: PLAN_COPY.where(at + 1, rows.length, done) };
-}
-
-export function PlanView({ a, onConcept, onMap }: { a: Of<"plan">; onConcept?: (id: string) => void; onMap?: () => void }) {
-  const done = a.rows.filter((r) => r.state === "done").length;
-  const note = done === a.rows.length ? PLAN_COPY.done : a.rows.every(passed) ? PLAN_COPY.unchecked : onConcept ? PLAN_COPY.left : null;
-  const head = planHeadline(a.rows, done);
-  return (
-    <div className="@container">
-      <Block tone={KIND.plan.tone} icon={KIND.plan.icon} label="Plan" title={a.goal ?? PLAN_COPY.forSession} testId="artifact-plan"
-        actions={<Counter>{done}/{a.rows.length} checked</Counter>}
-        footer={note ? <span>{note}</span> : undefined}>
-        <Body className="gap-4 @md:px-6 @md:py-5">
-          <Headline eyebrow={head.eyebrow} title={head.title}>
-            <p className="m-0 text-md text-text-muted">{head.sub}</p>
-          </Headline>
-          <Segments rows={a.rows} />
-          <ol aria-label={PLAN_COPY.route} className="m-0 flex list-none flex-col gap-2 p-0">
-            {a.rows.map((r, i) => {
-              const status = conceptStatus(r.score, a.ladder);
-              return (
-                <Stop key={r.id} current={r.state === "now"} testId={`artifact-plan-${r.id}`}
-                  marker={<Marker n={i + 1} state={r.state === "skipped" ? "next" : r.state} />}
-                  rail={i === a.rows.length - 1 ? null : passed(r) ? "travelled" : "ahead"}
-                  onClick={onConcept ? () => onConcept(r.id) : undefined}
-                  label={onConcept ? `${i + 1}. ${r.name}: ${TAG[r.state]}, ${status}` : undefined}>
-                  <ConceptLine name={r.name} big={r.state === "now"} dim={passed(r)}
-                    tag={<Tag on={r.state === "now"}>{TAG[r.state]}</Tag>}
-                    level={<span className={ink(r.score, a.ladder)}>{status}</span>}
-                    meter={<Meter score={r.score} ladder={a.ladder} />} />
-                </Stop>
-              );
-            })}
-          </ol>
-          {onMap && (
-            <div className="flex flex-wrap gap-2">
-              <button type="button" className="btn" onClick={onMap} data-testid="artifact-plan-map">
-                <Icon name="art-map" size={15} />{PLAN_COPY.map}
-              </button>
-            </div>
-          )}
-        </Body>
-      </Block>
-    </div>
-  );
-}
-
 export const SUMMARY_COPY = {
   ended: "Where each concept ended up",
   nextTime: "Next time",
-  pickUp: "Start with the concept you were on: the plan picks up where it left off.",
   still: "Nothing changed level this session",
   moved: (names: string[]) => `${names.join(", ")} moved up`,
   eyebrow: "What moved",
@@ -291,23 +177,26 @@ export function SummaryView({ a, word }: { a: Of<"summary">; word: (score: numbe
               {a.rows.map((r) => {
                 const m = move(r);
                 return (
-                  <Stop key={r.id} rail={null} current={m === "up"} testId={`artifact-summary-row-${r.id}`}
-                    marker={<Marker n={0} state={m === "up" ? "done" : "plain"}>{MOVE_MARK[m]}</Marker>}>
+                  <Stop key={r.id} current={m === "up"} testId={`artifact-summary-row-${r.id}`}
+                    marker={<Marker up={m === "up"}>{MOVE_MARK[m]}</Marker>}>
                     <ConceptLine name={r.name} tag={<Tag on={m === "up"}>{SUMMARY_COPY[m]}</Tag>}
-                      level={<Change from={m === "held" ? null : word(r.start ?? null)} to={word(r.score)} toInk={ink(r.score, a.ladder)} />}
+                      level={<Change from={m === "held" ? null : word(r.start ?? null)} to={word(r.score)} toInk={tierInk(r.score, a.ladder)} />}
                       meter={<Meter score={r.score} start={m === "held" ? null : r.start} ladder={a.ladder} />} />
                   </Stop>
                 );
               })}
             </ol>
           </section>
-          <div className="flex gap-3 rounded-md border border-sap-200 bg-sap-50 px-4 py-3.5">
-            <span className="grid size-7 flex-none place-items-center rounded-full bg-sap-100 text-brand-forest" aria-hidden="true"><Icon name="art-bulb" size={15} /></span>
-            <div className="flex min-w-0 flex-col gap-1">
-              <span className="label-micro font-bold text-sap-900">{SUMMARY_COPY.nextTime}</span>
-              <p className="m-0 body-serif text-lg text-text" data-testid="artifact-summary-next">{a.nextTime || SUMMARY_COPY.pickUp}</p>
+          {/* the close's own next-time line; none, no block (never a fixed line in its place) */}
+          {a.nextTime && (
+            <div className="flex gap-3 rounded-md border border-sap-200 bg-sap-50 px-4 py-3.5">
+              <span className="grid size-7 flex-none place-items-center rounded-full bg-sap-100 text-brand-forest" aria-hidden="true"><Icon name="art-bulb" size={15} /></span>
+              <div className="flex min-w-0 flex-col gap-1">
+                <span className="label-micro font-bold text-sap-900">{SUMMARY_COPY.nextTime}</span>
+                <p className="m-0 body-serif text-lg text-text" data-testid="artifact-summary-next">{a.nextTime}</p>
+              </div>
             </div>
-          </div>
+          )}
         </Body>
       </Block>
     </div>
@@ -316,3 +205,4 @@ export function SummaryView({ a, word }: { a: Of<"summary">; word: (score: numbe
 
 // The views live in their own files; re-exported here for existing imports.
 export { MapView, materialCount, MaterialView } from "./MapMaterialViews";
+export { PLAN_COPY, PlanView, type PlanContext } from "./PlanView";
