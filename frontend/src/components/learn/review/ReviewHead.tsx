@@ -12,7 +12,7 @@ import type { EnrolledCourse } from "@/lib/api";
 // progress on one wrapping line. Each chip IS its radio — the input is hidden
 // but still focusable and read, and the chip wears its focus ring.
 const CHIP = [
-  "relative inline-flex min-h-[30px] cursor-pointer items-center rounded-full border border-border bg-bg-panel px-3 text-sm text-text",
+  "relative inline-flex min-h-7.5 cursor-pointer items-center rounded-full border border-border bg-bg-panel px-3 text-sm text-text",
   "data-[picked=true]:border-accent data-[picked=true]:bg-accent-soft data-[picked=true]:font-semibold",
   "[&_input]:absolute [&_input]:size-px [&_input]:opacity-0",
   "has-[input:focus-visible]:outline-2 has-[input:focus-visible]:outline-offset-2 has-[input:focus-visible]:outline-accent",

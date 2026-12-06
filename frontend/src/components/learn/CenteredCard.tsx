@@ -22,7 +22,7 @@ export function CenteredCard({ testId, children }: { testId: string; children: R
   }, []);
   return (
     <div className="flex-1 overflow-y-auto p-8">
-      <div ref={ref} tabIndex={-1} data-testid={testId} className="card fade-in mx-auto my-6 max-w-[520px] p-(--pad-xl)">
+      <div ref={ref} tabIndex={-1} data-testid={testId} className="card fade-in mx-auto my-6 max-w-130 p-(--pad-xl)">
         {children}
       </div>
     </div>
