@@ -112,7 +112,7 @@ async def _hydrate(docs: list[dict[str, Any]]) -> list[dict[str, Any]]:
             try:
                 d["concept_notes"] = decrypt_json(
                     notes_raw, bind=bind("documents", "concept_notes", d))
-            except Exception:
+            except Exception:  # noqa: BLE001 - one corrupted row degrades to its plaintext shape, not a 500 for the list
                 # decrypt_json re-raises when both decrypt AND plaintext
                 # parse fail (a genuinely corrupted row) — degrade that one
                 # row instead of 500ing the whole list (matches
@@ -246,7 +246,7 @@ async def _withdraw_check_items(document_id: str, user_id: str) -> None:
     never only logged: an operator re-runs the idempotent withdrawal."""
     try:
         await run_in_threadpool(retire_items_for_documents, [document_id])
-    except Exception:
+    except Exception:  # noqa: BLE001 - withdrawal failure is reported on the document, not raised at the deleter
         logger.warning("Retiring check items for doc %s failed", document_id, exc_info=True)
         await run_in_threadpool(report_withdrawal_failure, user_id, document_id)
 

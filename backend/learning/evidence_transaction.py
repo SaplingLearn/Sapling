@@ -120,7 +120,7 @@ def _receipt(value: dict, user_id: str, op_id: str, expected_fingerprint=None) -
             observation = PlanningObservation.model_validate(raw)
             if observation.node_id not in receipt["posteriors"]:
                 raise ValueError("Observation outside committed posterior set")
-    except Exception:
+    except Exception:  # noqa: BLE001 - validation errors can echo the envelope; refuse without chaining
         # Validation errors may contain the supplied envelope. Keep this
         # interface metadata-only and never silently fall back to caller flags.
         raise PlanningPersistenceUnavailable("Invalid final evidence observation") from None
@@ -271,7 +271,7 @@ _VOID_COMMIT_RPC = "learning_evidence_void_commit"
 def _retryable_sql(exc: Exception) -> bool:
     try:
         return exc.response.json().get("code") in _RETRYABLE_SQLSTATES
-    except Exception:
+    except Exception:  # noqa: BLE001 - reads a SQLSTATE off an error while handling it; unreadable means not retryable
         return False
 
 
@@ -382,7 +382,7 @@ def _commit_or_recover(args: dict, user_id: str, op_id: str, semantic: str) -> t
     commit's answer), (_RETRY, {}) or (_RECOVERED, the receipt)."""
     try:
         return _ANSWERED, _result(rpc(_COMMIT_RPC, args))
-    except Exception as first:
+    except Exception as first:  # noqa: BLE001 - any commit failure is classified here, then retried or re-raised
         if _retryable_sql(first):
             return _RETRY, {}  # The server explicitly rolled back the transaction.
         try:
@@ -489,7 +489,7 @@ def commit_void_transaction(
             args = {**args_base, "p_operation_id": op_id, "p_plan": plan.payload}
             try:
                 out = _result(rpc(_VOID_COMMIT_RPC, args))
-            except Exception as first:
+            except Exception as first:  # noqa: BLE001 - any void-commit failure is classified here, then retried or re-raised
                 if _retryable_sql(first):
                     continue  # the server explicitly rolled the transaction back
                 try:

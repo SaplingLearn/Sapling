@@ -176,7 +176,7 @@ def _posttest_reported(user_id: str, question_hash: str) -> bool:
     An unreadable reported set refuses too (503, fail closed)."""
     try:
         return question_hash in reported_hashes(user_id)
-    except Exception:
+    except Exception:  # noqa: BLE001 - fail closed: unread reports refuse the answer, without chaining the body
         logger.warning("post-test: reported items unread; the answer is refused", exc_info=True)
         raise HTTPException(status_code=503, detail="post-test unavailable; retry") from None
 
@@ -383,7 +383,7 @@ async def _settle_posttest_claim(body: PosttestAnswerBody, claim: str, answered:
     if not answered:
         try:
             await asyncio.to_thread(_release_pose, body.user_id, body.node_id, claim)
-        except Exception:
+        except Exception:  # noqa: BLE001 - an unreleased claim goes stale on its own; never fails the answer
             logger.warning("post-test claim on %s not released", body.node_id, exc_info=True)
     clear_posttest_due_cache(body.user_id)
 
@@ -440,7 +440,7 @@ def posttest_shown(body: PosttestShownBody, request: Request) -> dict:
     _posttest_light_limit(body.user_id)
     try:
         stamped = _stamp_served(body.user_id, body.node_id, body.question_hash, _posttest_now())
-    except Exception:
+    except Exception:  # noqa: BLE001 - a display stamp is bookkeeping; the answer reports served=false instead
         logger.warning("post-test display not stamped", exc_info=True)
         stamped = False
     return {"served": stamped}
@@ -557,7 +557,7 @@ def posttest_due(request: Request, user_id: str = "") -> dict:
     _posttest_light_limit(user_id)
     try:
         payload = _retention_due(user_id, _posttest_now())
-    except Exception:
+    except Exception:  # noqa: BLE001 - fail closed: an unreadable retention status is 503, without chaining the body
         logger.warning("retention-due read failed", exc_info=True)
         raise HTTPException(status_code=503, detail="retention status unavailable") from None
     _due_cache_put(user_id, payload)
@@ -581,7 +581,7 @@ def _emit_posttest_step(body, request, item, outcome, band, p_before, changes, f
                 raise LookupError("no learner-state row")
             after = state.p_known
         after = float(after)
-    except Exception:
+    except Exception:  # noqa: BLE001 - zpd.step is telemetry: no posterior means no event, never a failed answer
         logger.warning("zpd.step not emitted for post-test %s: no p_known_after", item.question_hash)
         return
     evidence = outcome.evidence or {}

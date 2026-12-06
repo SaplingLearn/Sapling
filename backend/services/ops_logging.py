@@ -172,7 +172,7 @@ class AccountingLogfireHandler(logging.Handler):
                 attributes={**attributes, "logger.name": record.name},
                 exc_info=False,
             )
-        except Exception:
+        except Exception:  # noqa: BLE001 - a log handler must never recurse or raise into its caller
             # Do not recursively log through this handler or change the caller.
             # The ordinary stderr handler still receives the original record.
             return

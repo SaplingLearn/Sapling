@@ -202,7 +202,7 @@ def plan_approve(body: PlanApproveBody, request: Request) -> dict:
     # PKG-09 post-hoc (spec §13 A19): the learner brief is built once per session, here.
     try:
         store_brief(body.session_id, body.user_id, course_id or None, chosen)
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - the brief is advisory: the first loop turn builds it if this write fails
         logger.warning(
             "learner brief not stored at plan approval (%s); the first loop turn builds it",
             type(exc).__name__,

@@ -320,7 +320,7 @@ def test_start_waiting_on_account_lock_cannot_use_a_pre_wait_expiry_clock(
     def start():
         try:
             outcomes.append(rpc("checklist_budget_start", _identity(row)))
-        except BaseException as exc:
+        except BaseException as exc:  # noqa: BLE001 - a worker thread's assertion is collected and re-raised on the main thread
             failures.append(exc)
 
     thread = threading.Thread(target=start, daemon=True)

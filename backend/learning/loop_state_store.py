@@ -219,7 +219,7 @@ def recent_evidence(user_id: str, node_id: str, *, since: str) -> list[dict] | N
                 shapes[item["id"]] = isomorph_class(
                     item.get("format"), item.get("difficulty"), item.get("concept_key")
                 )
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - an unreadable journal is 'unknown', which every caller fails closed on
         logger.warning("recent_evidence read failed: %s", type(exc).__name__)
         return None
     return [
@@ -266,7 +266,7 @@ def opportunity_window(user_id: str, node_id: str) -> list[Opportunity] | None:
             order="created_at.desc,evidence_seq.desc.nullslast,id.desc",
             limit=WINDOW_KEEP,
         )
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - an unreadable window is 'unknown', which every caller fails closed on
         logger.warning("opportunity_window read failed: %s", type(exc).__name__)
         return None
     return [

@@ -103,7 +103,7 @@ def enqueue_for_document(doc_id: str, *, user_id: str, course_id: str) -> bool:
             dedupe_key=_dedupe_key(doc_id),
         )
         return True
-    except Exception:
+    except Exception:  # noqa: BLE001 - a failed enqueue runs the chain in-process (PKG-04)
         logger.warning(
             "check items: enqueue failed for doc %s; indexing and drafting in-process",
             doc_id, exc_info=True,
@@ -123,7 +123,7 @@ def _concept_names(doc_id: str) -> list[str] | None:
     try:
         notes = (decrypt_json(raw, bind=bind("documents", "concept_notes", rows[0]))
                  if isinstance(raw, str) else (raw or []))
-    except Exception:
+    except Exception:  # noqa: BLE001 - unreadable concept notes draft nothing rather than failing the upload
         logger.warning("check items: concept notes of doc %s unreadable; drafting none", doc_id)
         notes = []
     names = [n.get("name") for n in notes if isinstance(n, dict)] if isinstance(notes, list) else []

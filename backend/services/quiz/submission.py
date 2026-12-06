@@ -279,7 +279,7 @@ def _farm_guard_outcome(user_id: str, attempt_id: str, evidence: list[dict]) -> 
     hashes = [e["question_hash"] for e in evidence if e.get("question_hash")]
     try:
         claimed = _claim_quiz_evidence(user_id, attempt_id, hashes, datetime.now(timezone.utc))
-    except Exception:
+    except Exception:  # noqa: BLE001 - #760 best effort: the score is persisted, so the attempt just moves nothing
         logger.warning("quiz: evidence claim failed; the attempt moves nothing", exc_info=True)
         return [], False
     out: list[dict] = []
@@ -322,7 +322,7 @@ def _help_floor(
     cutoffs = {h: answered_at[h] for h in hashes if answered_at and h in answered_at}
     try:
         floors = max_help_many(user_id, hashes, **({"before": cutoffs} if cutoffs else {}))
-    except Exception:
+    except Exception:  # noqa: BLE001 - fail closed: an unreadable help ledger gives hashed questions no credit
         logger.warning("quiz: help ledger unreadable; hashed questions carry no credit", exc_info=True)
         floors = dict.fromkeys(hashes, RUNG_NO_CREDIT_MIN)
     for ev in evidence:
@@ -562,7 +562,7 @@ def submit_quiz(body: SubmitQuizBody, background_tasks: BackgroundTasks, request
             current_rows = table("quiz_attempts").select(
                 "abandoned_at", filters={"id": f"eq.{body.quiz_id}"},
             )
-        except Exception:
+        except Exception:  # noqa: BLE001 - a lost claim answers already-completed rather than failing the submit
             logger.warning(
                 "quiz: submit re-read failed after a lost claim attempt=%s; "
                 "answering already-completed", body.quiz_id, exc_info=True,
@@ -825,7 +825,7 @@ def submit_quiz(body: SubmitQuizBody, background_tasks: BackgroundTasks, request
     try:
         from services.achievement_service import check_achievements
         check_achievements(user_id, "quizzes_completed", {})
-    except Exception:
+    except Exception:  # noqa: BLE001 - an achievement check never fails a scored submit
         logger.warning("quizzes_completed achievement check failed", exc_info=True)
 
     # G8: read AFTER the achievement pass — a badge earned by this submit pays

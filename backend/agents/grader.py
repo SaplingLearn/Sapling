@@ -789,7 +789,7 @@ def _refuse(
                 "answer_chars": len(student_answer),
             },
         )
-    except Exception:
+    except Exception:  # noqa: BLE001 - best effort: the refusal event is telemetry, the refusal still returns
         logger.debug("%s event dropped", ANSWER_REFUSED_EVENT, exc_info=True)
     return GradeResult(unavailable=True, refused=reason)
 

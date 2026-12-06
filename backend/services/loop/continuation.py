@@ -155,7 +155,7 @@ async def _loop_continuation_text(turn, messages: list) -> str | None:
                     session_id=turn.session_id,
                     course_id=turn.course_id or None,  # #866 K60
                 )
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001 - usage accounting never replaces a provider error or a cancellation
                 # The canonical helper never raises. Keep instrumentation from
                 # replacing a provider error or cancellation if that changes.
                 logger.warning("Usage accounting hook failed (stage=loop_continuation_usage, error_type=%s)", type(exc).__name__)

@@ -552,7 +552,7 @@ def test_both_completions_scan_the_final_text_whole():
     opener = _complete_turn(services.loop.opener._LoopOpener)
     try:
         services.loop.opener._LoopOpener.complete(opener, "hello", {}, [])
-    except Exception:
+    except Exception:  # noqa: BLE001 - the opener's later bookkeeping needs a real request; the test only asserts the scan ran
         pass  # the opener's later bookkeeping needs a real request; the scan came first
     opener._scan_served.assert_called_once_with("hello", whole=True)
 

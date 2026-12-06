@@ -174,7 +174,7 @@ async def _release_unsaved_claim(session_id: str, qh: str, claim: str) -> None:
             session_id,
             _under_claim(qh, claim, lambda e: None, release=True),
         )
-    except Exception:
+    except Exception:  # noqa: BLE001 - an unreleased claim goes stale on its own; never fails the grade
         logger.warning("grading claim could not be released")
 
 

@@ -154,7 +154,7 @@ async def _release_unsaved_claim(session_id: str, qh: str, claim: str) -> None:
         await asyncio.to_thread(
             _update_loop_state, session_id, _under_probe_claim(qh, claim, _release)
         )
-    except Exception:
+    except Exception:  # noqa: BLE001 - an unreleased claim goes stale on its own; never fails the grade
         logger.warning("probe grading claim could not be released")
 
 
@@ -323,7 +323,7 @@ def _corrective_reference(checkpoint):
     try:
         item = get_check_item(checkpoint.continuation["check_item_id"])
         return item, (item.reference_answer if item is not None else None)
-    except Exception:
+    except Exception:  # noqa: BLE001 - a PostgREST body can echo the item; answer 503 without chaining it
         raise HTTPException(status_code=503, detail=_CORRECTIVE_UNAVAILABLE) from None
 
 
@@ -375,7 +375,7 @@ def _write_probe_misconception(checkpoint, diagnosis, item) -> None:
             checkpoint.user_id, GradeOutcome(diagnosis=diagnosis), _item_like(item),
             CheckAnswer.model_validate(checkpoint.continuation["answer"]),
         )
-    except Exception:
+    except Exception:  # noqa: BLE001 - the misconception record is a diagnosis and never fails a saved grade
         logger.warning("probe misconception not recorded after saved grade")
 
 

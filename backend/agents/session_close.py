@@ -270,7 +270,7 @@ async def run_session_close(
             usage_limits=CLOSE_LIMITS,
             usage=usage,
         )
-    except Exception as exc:  # honest degrade — the caller stores fallback_close
+    except Exception as exc:  # honest degrade — the caller stores fallback_close  # noqa: BLE001
         logger.warning("session_close unavailable (%s); storing fallback close", type(exc).__name__)
         return None
     finally:

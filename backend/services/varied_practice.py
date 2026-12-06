@@ -52,7 +52,7 @@ def familiarity_for(
 
     try:
         surfaces = concept_surfaces(course_id, concept_key)
-    except Exception:
+    except Exception:  # noqa: BLE001 - A140 is advisory: unread surfaces fall back to plain order
         logger.warning(
             "varied practice: surfaces unread (course=%s); plain order", course_id, exc_info=True
         )
@@ -128,7 +128,7 @@ def multi_concept_pick(
             return None
         keys = {k for c in combos for k in components_of(c.concept_key) or ()}
         states = _component_states(user_id, course_id, keys)
-    except Exception:
+    except Exception:  # noqa: BLE001 - A141 is advisory: a failed read falls back to the single-concept pick
         logger.warning(
             "varied practice: multi-concept read failed (course=%s); single-concept pick",
             course_id,
@@ -163,5 +163,5 @@ def note_posed(user_id: str, session_id: str | None, item) -> None:
                 "session_id": session_id,
             },
         )
-    except Exception:
+    except Exception:  # noqa: BLE001 - the served event is telemetry and never fails the pose
         logger.warning("varied practice: served event not logged", exc_info=True)

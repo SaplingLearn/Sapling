@@ -700,7 +700,7 @@ def gemini_test(request: Request):
             feature="health",
         )
         return {"ok": True, "reply": result.output.strip()}
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001 - a diagnostics endpoint that reports any failure as its own JSON body
         return {"ok": False, "error": str(e)}
 
 

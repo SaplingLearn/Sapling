@@ -130,7 +130,7 @@ def test_concurrent_submissions_answer_the_pose_once(db_conn):
             ):
                 with lock:
                     closed.append(claim)
-        except BaseException as exc:  # surfaced below
+        except BaseException as exc:  # surfaced below  # noqa: BLE001
             errors.append(exc)
 
     threads = [threading.Thread(target=submit, args=(i,)) for i in range(8)]

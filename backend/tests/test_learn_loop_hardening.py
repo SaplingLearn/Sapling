@@ -1243,6 +1243,6 @@ def test_the_tool_less_continuation_keeps_the_loop_rules():
                 message_history=[ModelResponse(parts=[TextPart("opener")])],
                 deps=SaplingDeps(user_id="u", course_id=None, supabase=None, request_id="r"),
             )
-        except Exception:
+        except Exception:  # noqa: BLE001 - the stub turn may fail output validation; the test only asserts the request was made
             pass  # the output validator may reject the stub turn; the request was made
     assert got and _LOOP_SYSTEM_PROMPT in got[0]

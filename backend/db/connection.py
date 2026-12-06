@@ -134,7 +134,7 @@ def _pg_code(r) -> Optional[str]:
     response, or None. The code only: the message can quote values."""
     try:
         body = r.json()
-    except Exception:
+    except Exception:  # noqa: BLE001 - reads a code off an error body while handling that error; never masks it
         return None
     code = body.get("code") if isinstance(body, dict) else None
     if isinstance(code, str) and 0 < len(code) <= 16 and code.isalnum():
@@ -163,7 +163,7 @@ def _maybe_shadow(name: str, url: str, params: dict, headers: Optional[dict],
     try:
         _submit_shadow(_shadow_compare, *args)
         _scope_report.note_shadow("sampled")
-    except Exception:
+    except Exception:  # noqa: BLE001 - RLS shadow reads are observability and never break a request
         _shadow_slots.release()
         logger.debug("shadow read not submitted", exc_info=True)
 
@@ -188,7 +188,7 @@ def _shadow_compare(name, url, params, headers, timeout, service_count, service_
                 r = _client.get(url, params=params, headers=headers, timeout=timeout)
             else:
                 r = _client.post(url, json=json_body, headers=headers, timeout=timeout)
-        except Exception:
+        except Exception:  # noqa: BLE001 - transport trouble says nothing about RLS; never reported as a divergence
             # Transport trouble says nothing about RLS; never report it as a
             # divergence.
             _scope_report.note_shadow("transport_error")
@@ -215,7 +215,7 @@ def _shadow_compare(name, url, params, headers, timeout, service_count, service_
             service_count=service_count, scoped_count=len(rows), kind=kind,
             method=method, op=op,
         )
-    except Exception:
+    except Exception:  # noqa: BLE001 - RLS shadow comparison is observability and never breaks a request
         logger.debug("shadow comparison of %s failed", name, exc_info=True)
     finally:
         _shadow_slots.release()
@@ -388,7 +388,7 @@ def is_missing_relation(exc: BaseException) -> bool:
         return False
     try:
         body = response.json()
-    except Exception:
+    except Exception:  # noqa: BLE001 - documented contract: anything unreadable is False, so callers fail closed
         return False
     return isinstance(body, dict) and body.get("code") in MISSING_RELATION_CODES
 

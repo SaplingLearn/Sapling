@@ -41,7 +41,7 @@ def _persist_reveals(
         elif hashes:
             record_reveals(user_id, hashes, session_id=session_id, source=source)
         return True
-    except Exception:
+    except Exception:  # noqa: BLE001 - A88: a failed reveals write falls back to loop_state
         logger.warning("learning_reveals write failed; falling back to loop_state", exc_info=True)
     mark = {"at": at.timestamp(), "source": source} if unscanned else None
     try:
@@ -71,7 +71,7 @@ def _reveal_floor(user_id: str, item, posed_at: datetime | None = None) -> int:
         anchor = min((t for t in (first, posed_at) if t is not None), default=None)
         if floor < RUNG_ASSISTED_MIN and unscanned_since(user_id, anchor):
             floor = RUNG_ASSISTED_MIN
-    except Exception:
+    except Exception:  # noqa: BLE001 - fail closed: unread help ledgers give the grade no unassisted credit
         logger.warning("help ledger reads failed; the grade carries no credit", exc_info=True)
         return RUNG_NO_CREDIT_MIN
     return floor

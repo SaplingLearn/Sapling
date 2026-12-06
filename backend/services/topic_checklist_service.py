@@ -444,7 +444,7 @@ async def _generate(payload: dict, user_id: str, reservation: checklist_budget.R
             model_settings=cast(ModelSettings, {SINGLE_ATTEMPT_SETTING: True}),
         ), timeout=GENERATION_TIMEOUT_SECONDS)
         return ChecklistGeneration(usage, dispatches, result.output)
-    except BaseException as error:
+    except BaseException as error:  # noqa: BLE001 - a billed response must be preserved even when output validation fails
         # A response may be billed even when output validation fails. Preserve
         # actual responses and an independent count of handlers entered. Never
         # queue a duplicate analytics bill alongside the durable receipt.
@@ -461,7 +461,7 @@ def _finish_generation(generation: ChecklistGeneration, payload: dict) -> None:
             # the publish RPC stores it there as is.
             content = encrypt_json(generation.outline.model_dump(), bind=bind(
                 "topic_checklists", "content", tracker.reservation.enrollment_id))
-        except Exception as error:
+        except Exception as error:  # noqa: BLE001 - the generation error is carried on the result, never raised here
             generation.error = error
     receipt = None
     no_dispatch = tracker.dispatched == 0 or tracker.nonbillable_test
@@ -547,7 +547,7 @@ def refresh_checklist(user_id: str, course_id: str, semester: str | None = None)
             # leaves only a reclaimable prepared lease, never a possible bill.
             try:
                 checklist_budget.reconcile(reservation, no_dispatch=True)
-            except Exception:
+            except Exception:  # noqa: BLE001 - an unreleased reservation is logged; the original failure still propagates
                 logger.warning("Could not release an unused checklist reservation")
             raise
         try:

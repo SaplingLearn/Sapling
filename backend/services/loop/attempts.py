@@ -304,7 +304,7 @@ def _mark_earnest_blocked(session_id: str, qh: str, step: StepState, entry: dict
 
     try:
         _update_loop_state(session_id, _on_step(qh, mark))
-    except Exception:
+    except Exception:  # noqa: BLE001 - A120 bookkeeping: the block stands whether or not its event lands
         logger.warning("earnest_blocked not recorded for %s", qh, exc_info=True)
 
 

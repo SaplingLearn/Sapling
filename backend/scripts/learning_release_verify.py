@@ -907,7 +907,7 @@ def main(argv=None) -> int:
     report = _new_report()
     try:
         _run_checks(args, report)
-    except Exception as error:
+    except Exception as error:  # noqa: BLE001 - the CLI's top-level handler: every failure becomes the JSON report's status
         report["status"] = "failed"
         report["error_type"] = type(error).__name__
         report["error"] = (

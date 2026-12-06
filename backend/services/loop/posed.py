@@ -92,7 +92,7 @@ def posed_items(user_id: str, *, now: datetime) -> tuple[list[tuple], datetime |
             found.setdefault(qh, (item, open_hashes.get(qh, historical.get(qh))))
         ranked = sorted(found.values(), key=lambda pair: pair[1] or _OLDEST, reverse=True)
         return ranked, overflow
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - A93/A101 fails closed: an unread scan set is None, which callers refuse on
         logger.warning("posed items could not be read (%s)", type(exc).__name__)
         return None
 
