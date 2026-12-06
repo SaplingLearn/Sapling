@@ -113,14 +113,15 @@ def _clear_lru_caches():
     mocked DB state can't leak into another via a cached read."""
     from agents._providers import _unfreeze_model_mode_for_tests, clear_override_model_cache
     from services import (
-        academics, analytics_consent, auth_guard, course_context_service, feature_flags, growth,
-        llm_budget,
+        academics, analytics_consent, auth_guard, course_context_service, feature_flags,
+        gamification_service, growth, llm_budget,
     )
     _unfreeze_model_mode_for_tests()  # #771: a lifespan run latches the mode
     clear_override_model_cache()
     academics.clear_academics_caches()
     course_context_service.clear_course_context_cache()
     growth.clear_growth_cache()
+    gamification_service.clear_achievement_catalog_cache()
     analytics_consent.clear_analytics_consent_cache()
     feature_flags.clear_feature_flags_cache()
     feature_flags.clear_user_roles_cache()
@@ -142,6 +143,7 @@ def _clear_lru_caches():
     academics.clear_academics_caches()
     course_context_service.clear_course_context_cache()
     growth.clear_growth_cache()
+    gamification_service.clear_achievement_catalog_cache()
     analytics_consent.clear_analytics_consent_cache()
     feature_flags.clear_feature_flags_cache()
     feature_flags.clear_user_roles_cache()
