@@ -4,7 +4,8 @@ backend/services/admin/analytics/scan.py
 Range handling for the admin analytics API (#118: moved verbatim out of
 ``routes/admin_analytics.py``). PostgREST has no GROUP BY, so the grouped
 endpoints scan the date-bounded rows with ``_scan_range`` (paged through
-``select_with_count``, capped, truncation surfaced) and aggregate in Python.
+``db.connection.page_all``, capped, truncation surfaced) and aggregate in
+Python.
 ``_resolve_range`` raises ``services.admin.errors.Unprocessable``, which the
 route maps to the same 422.
 """
@@ -13,7 +14,7 @@ from __future__ import annotations
 import logging
 from datetime import datetime, timedelta, timezone
 
-from db.connection import table
+from db.connection import page_all, table
 from services.admin.errors import Unprocessable
 from services.events_service import SYSTEM_CATEGORY
 
@@ -64,7 +65,7 @@ def _scan_range(
     table_name: str, columns: str, from_iso: str, to_iso: str,
     extra_filters: dict | None = None, *, cap: int | None = None, newest_first: bool = False,
 ) -> tuple[list[dict], bool]:
-    """Fetch every row in [from, to] for a table, paging via select_with_count.
+    """Fetch every row in [from, to] for a table, paging via ``page_all``.
 
     Aggregation endpoints need the full (date-bounded) set — PostgREST won't
     GROUP BY for us — so we page to completion rather than relying on the
@@ -73,32 +74,42 @@ def _scan_range(
     warning, and sets ``truncated=True`` so callers can surface the partial
     aggregation. ``newest_first`` pages newest → oldest, so a truncated scan
     keeps the most recent rows rather than the oldest.
+
+    Paging is ``db.connection.page_all``'s (#589/#599), not a hand-rolled loop,
+    for the two reasons that loop exists:
+
+    * **A full page is never evidence of the end; only a short page is.**
+      ``select_with_count`` reports ``total = 0`` whenever the Content-Range
+      header is missing or unparseable, so the old ``len(out) >= total``
+      terminator fired on lap one *holding a completely full page* — and
+      because ``truncated`` was only set on the ``cap`` path BELOW that break,
+      every rollup then answered ``truncated=False`` over an arbitrary first
+      page. A partial number that announces itself is a caveat; one that
+      announces completeness is a wrong number.
+    * **The order must be total.** Offset paging over ``created_at`` alone lets
+      Postgres return rows in a different order for page N and N+1, skipping or
+      duplicating rows across the boundary, so the id breaks every tie.
+
+    ``truncated`` now means exactly "the cap stopped the scan with rows still
+    unread": the cap is checked BEFORE the row that would overflow it is kept,
+    so a range holding exactly ``cap`` rows is complete and says so.
     """
     if cap is None:
         cap = _SCAN_CAP  # read at call time (tests shrink it)
+    filters: dict = {"created_at": [f"gte.{from_iso}", f"lte.{to_iso}"]}
+    if extra_filters:
+        filters.update(extra_filters)
+    order = "created_at.desc,id.desc" if newest_first else "created_at.asc,id.asc"
     out: list[dict] = []
-    offset = 0
     truncated = False
-    while True:
-        filters: dict = {"created_at": [f"gte.{from_iso}", f"lte.{to_iso}"]}
-        if extra_filters:
-            filters.update(extra_filters)
-        rows, total = table(table_name).select_with_count(
-            columns, filters=filters,
-            order="created_at.desc" if newest_first else "created_at.asc",
-            limit=_PAGE, offset=offset,
-        )
-        out.extend(rows)
-        if len(out) >= total or not rows:
-            break
+    for row in page_all(table(table_name), columns, filters=filters, order=order, page=_PAGE):
         if len(out) >= cap:
             truncated = True
             logger.warning(
-                "admin_analytics scan hit cap %d on %r (total=%d); results truncated",
-                cap, table_name, total,
+                "admin_analytics scan hit cap %d on %r; results truncated", cap, table_name,
             )
             break
-        offset += _PAGE
+        out.append(row)
     return out, truncated
 
 

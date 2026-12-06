@@ -160,3 +160,76 @@ def record_agent_usage(
     except Exception:
         logger.debug("record_agent_usage: retry observability slipped", exc_info=True)
     return result
+
+
+def consumed_usage(usage: Any) -> bool:
+    """Whether a usage accumulator holds anything worth a row.
+
+    An untouched ``RunUsage`` (the run died before the first response landed)
+    is all zeros: a row for it would bill a call that never completed and
+    would trip ``events_service``'s #689 zero-token alarm, which exists to
+    catch broken usage extraction. "Nothing measured" and "measured nothing"
+    must not look alike in the ledger.
+    """
+    from services import llm_pricing
+
+    try:
+        if llm_pricing.normalize_usage(usage)["total_tokens"] > 0:
+            return True
+        raw = usage.get("requests") if isinstance(usage, dict) else getattr(usage, "requests", 0)
+        return int(raw or 0) > 0
+    except (AttributeError, KeyError, TypeError, ValueError):
+        logger.debug("consumed_usage: could not read usage", exc_info=True)
+        return False
+
+
+def record_failed_agent_usage(
+    usage: Any,
+    *,
+    feature: str,
+    task: AgentTask | None = None,
+    user_id: str | None = None,
+    request_id: str | None = None,
+    model: str | None = None,
+) -> None:
+    """Record what a FAILED agent run already consumed (#679).
+
+    A run that timed out, was cancelled, or exhausted its usage limits has no
+    ``AgentRunResult`` — but the provider billed every request it DID answer,
+    so recording nothing makes that spend invisible on exactly the failure
+    paths a cost ledger is consulted about. ``usage`` is the live ``RunUsage``
+    handed to ``agent.run(usage=...)``: pydantic-ai increments it in place as
+    each model response lands, so after the failure it holds the requests that
+    were answered and nothing more.
+
+    **Nothing here is estimated.** A request that was sent but never answered
+    (the timeout's own in-flight call) reports no token counts on our side at
+    all — the provider knows what it charged for it, we cannot, and inventing
+    a number would be worse than the gap, because an invented row is
+    indistinguishable from a measured one. A run with nothing measured writes
+    no row (see :func:`consumed_usage`).
+
+    The row is attributed exactly like the success path: same ``feature``,
+    same ``task``, same ``user_id``/``request_id``, provider inferred from the
+    model — so a failed decision call lands in the same rollups as a
+    successful one. The model is ``served_model_name(None, task)``: with no
+    final ``ModelResponse`` to read it falls through to the slot's configured
+    model, which is the model the request was sent to, and reuses the one
+    derivation this module already owns rather than adding a second.
+
+    Never raises, the same contract as :func:`record_agent_usage` — a failure
+    to record cost must never become a failure of the call that incurred it.
+    Every step here is itself guarded: ``consumed_usage`` and
+    ``served_model_name`` swallow their own slips and ``log_llm_usage`` is
+    documented never to raise, so there is no blind catch left to add.
+    """
+    if not consumed_usage(usage):
+        return
+    events_service.log_llm_usage(
+        feature=feature,
+        task=task,
+        model=model or served_model_name(None, task),
+        usage=usage,
+        user_id=user_id,
+        request_id=request_id,
+    )

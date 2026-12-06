@@ -52,6 +52,13 @@ Contract, in the order it matters:
    backend, fallback reason, latency, model, and each key's raw value,
    applied value and confidence; token usage goes to ``llm_usage`` with the
    real provider (``typesafe`` for Jev) so cost rollups stay honest.
+4. **A billed call is recorded even when it fails** (#679). A run that timed
+   out, was cancelled or blew its usage limits still bills every model
+   request the provider answered, so the agent path records what the run
+   actually consumed — never an estimate. The one gap that stays open is a
+   Jev call we abandoned before any response: its counts live in a body we
+   never read, so it is logged as unmeasurable rather than guessed at
+   (``_JEV_MAYBE_BILLED``).
 
 What this module does NOT do: act on answers. Callers decide what an answer
 means; the tutor router (services/tutor_router.py) currently only logs.
@@ -521,27 +528,49 @@ async def _run_agent(
     user_id: str | None,
     request_id: str | None,
 ) -> tuple[dict[str, _Raw], str | None]:
+    from pydantic_ai.usage import RunUsage
+
     from agents import WORKER_LIMITS
     from agents.decision import decision_agent
-    from agents.usage import record_agent_usage, served_model_name
+    from agents.usage import record_agent_usage, record_failed_agent_usage, served_model_name
 
+    # #679: a decision call the provider BILLED but that then failed used to
+    # leave no `llm_usage` row, so the seam's cost ledger undercounted on
+    # exactly the failure paths shadow mode exists to compare. pydantic-ai
+    # increments this accumulator IN PLACE as each model response lands, so
+    # whatever the run got through is still readable after a timeout, a
+    # cancellation or a UsageLimitExceeded — none of which carry usage on the
+    # exception. `finally` records it once, for every way out that is not a
+    # result, including CancelledError (the tutor router's backstop), which
+    # must keep propagating.
+    run_usage = RunUsage()
+    served = False
     try:
-        result = await asyncio.wait_for(
-            decision_agent.run(prompt.text, usage_limits=WORKER_LIMITS),
-            timeout=agent_timeout_s(),
-        )
-    except asyncio.TimeoutError as exc:
-        raise _BackendFailed("agent_timeout") from exc
-    except Exception as exc:
-        # UnregisteredHandlerError (function mode with no handler), the
-        # hermetic transport guard, Gemini errors, validation exhaustion...
-        # all the same to the caller: this backend produced nothing.
-        # Type name only at WARNING (no traceback: the E2E logscan oracle
-        # treats tracebacks as findings, and this failure is handled); the
-        # full chain is at DEBUG.
-        logger.warning("decision agent failed (%s); using defaults", type(exc).__name__)
-        logger.debug("decision agent failure detail", exc_info=True)
-        raise _BackendFailed(f"agent_{type(exc).__name__}") from exc
+        try:
+            result = await asyncio.wait_for(
+                decision_agent.run(prompt.text, usage_limits=WORKER_LIMITS, usage=run_usage),
+                timeout=agent_timeout_s(),
+            )
+            served = True
+        except asyncio.TimeoutError as exc:
+            raise _BackendFailed("agent_timeout") from exc
+        except Exception as exc:
+            # UnregisteredHandlerError (function mode with no handler), the
+            # hermetic transport guard, Gemini errors, validation exhaustion...
+            # all the same to the caller: this backend produced nothing.
+            # Type name only at WARNING (no traceback: the E2E logscan oracle
+            # treats tracebacks as findings, and this failure is handled); the
+            # full chain is at DEBUG.
+            logger.warning("decision agent failed (%s); using defaults", type(exc).__name__)
+            logger.debug("decision agent failure detail", exc_info=True)
+            raise _BackendFailed(f"agent_{type(exc).__name__}") from exc
+    finally:
+        if not served:
+            # request_id is explicit for the same reason as the success path
+            # below, and the attribution is identical, so a billed-but-failed
+            # call lands in the same rollups as a billed-and-answered one.
+            record_failed_agent_usage(run_usage, feature=feature, task="decision",
+                                      user_id=user_id, request_id=request_id)
     # request_id is explicit: the tutor router runs as a detached task (on the
     # streamed path, scheduled from inside the SSE generator), outside the
     # request contextvar, so the implicit lookup would leave the row orphaned
@@ -726,6 +755,15 @@ def _parse_jev_answer(q: Question, ans: Any) -> _Raw | None:
     return (keys[index], conf, None, named)
 
 
+#: Jev failures where TypeSafe may already have processed — and billed — the
+#: request: we stopped waiting (or lost the connection) without ever seeing a
+#: response, so its usage counts are unknowable from here (#679). Every other
+#: kind either never reached TypeSafe (`no_key`, `jev_model_mode`), was
+#: refused before any work (`http_4xx`), or DID answer, in which case the
+#: usage dict below records it.
+_JEV_MAYBE_BILLED = frozenset({"timeout", "transport"})
+
+
 async def _run_jev(
     state: Any,
     questions: Sequence[Question],
@@ -753,6 +791,21 @@ async def _run_jev(
         if exc.kind == "no_key":
             _warn_once("jev_no_key", "decision backend is jev but %s is unset; using the fallback",
                        typesafe_client.API_KEY_ENV)
+        if exc.kind in _JEV_MAYBE_BILLED:
+            # #679, the half that cannot be closed: we gave up before any
+            # response arrived, so TypeSafe may well have processed (and
+            # billed) the request, and its token counts ride on the response
+            # body we never read. Nothing on our side knows them. An estimate
+            # from our own character count would land in `llm_usage` looking
+            # exactly like a measured row, which is worse than the gap: the
+            # cost column's whole value is that every number in it was
+            # reported by the provider. So this is logged, not invented, and
+            # the `decision.made` event already carries the `fallback_reason`
+            # that says a Jev call was spent here.
+            logger.warning(
+                "jev %s: the call may have been billed and its token counts are "
+                "unreadable, so no llm_usage row is written (#679)", exc.kind,
+            )
         raise _BackendFailed(f"jev_{exc.kind}") from exc
     model = data.get("model") if isinstance(data.get("model"), str) else typesafe_client.model_name()
     usage = data.get("usage") if isinstance(data.get("usage"), dict) else {}
