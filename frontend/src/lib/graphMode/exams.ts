@@ -7,7 +7,7 @@
  * stored type is `exam`, or the title says exam / midterm / final), and
  * matched to a course by `course_id`, else by name.
  * An exam covers its whole course: the calendar does not say which concepts
- * a midterm covers (Phase 2, docs/design/graph-mode.md, "Exams").
+ * a midterm covers (docs/design/graph-mode-spec.html, 7.6).
  */
 import type { Assignment, EnrolledCourse } from "@/lib/api";
 import { project } from "./forecast";

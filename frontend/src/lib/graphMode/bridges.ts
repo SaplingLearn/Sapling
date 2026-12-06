@@ -6,8 +6,8 @@
  * Phase 1 finds them the only way the graph payload allows: two concepts in
  * different courses whose names match once case, punctuation and a trailing
  * plural are ignored. That misses "Binary" ↔ "Bitwise Operations"; the
- * stored cross-course links (and their one-line "why") are Phase 2
- * (docs/design/graph-mode.md, "Bridges").
+ * stored cross-course links (and their one-line "why") come from the
+ * backend (docs/design/graph-mode-spec.html, 8.5).
  */
 import { pct, type Concept, type GraphModel } from "./model";
 

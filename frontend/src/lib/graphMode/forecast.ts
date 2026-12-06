@@ -4,9 +4,8 @@
  * stability grows with mastery and with practice.
  *
  * This is a client-side ESTIMATE from two numbers every graph node already
- * carries (mastery, last studied). The handoff (docs/design/graph-mode.md,
- * "Forecast") moves it server-side once review history is exposed; until
- * then the copy says "about" and "slips", never a precise recall figure.
+ * carries (mastery, last studied). The build spec
+ * (docs/design/graph-mode-spec.html, 8.2) moves it server-side; until then the copy says "about" and "slips", never a precise recall figure.
  */
 import { tierFor } from "@/lib/graph/nodeStyle";
 import type { Concept } from "./model";
