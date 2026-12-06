@@ -6,7 +6,8 @@ between concepts, which no single course page can do.
 
 - **Build spec (read first):** [`graph-mode-spec.html`](graph-mode-spec.html),
   one self-contained page with the target screens, icons, motion, rules,
-  backend plan, connections and tests. It replaces the old handoff and the
+  backend plan, connections and tests. Its screenshots are also image files in
+  [`graph-mode-screens/`](graph-mode-screens/README.md), one per feature. It replaces the old handoff and the
   copied Design boards. Where this file and the spec differ on what to build
   next, the spec wins; this file records what is built today.
 - **Route:** `/dashboard/graph` (`frontend/src/app/(shell)/dashboard/graph/page.tsx`).
