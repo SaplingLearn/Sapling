@@ -10,6 +10,13 @@ between concepts, which no single course page can do.
   [`graph-mode-screens/`](graph-mode-screens/README.md), one per feature. It replaces the old handoff and the
   copied Design boards. Where this file and the spec differ on what to build
   next, the spec wins; this file records what is built today.
+- **Playable prototype:** [`graph-mode-prototype/`](graph-mode-prototype/README.md),
+  the Design canvas itself, offline. Play it (`node docs/design/graph-mode-prototype/shoot.cjs --serve`)
+  and screenshot any state at any window size; it is exact for look and motion.
+- **Work in progress:** [PR #995](https://github.com/SaplingLearn/Sapling/pull/995)
+  (branch `graph-mode/pr1-transition`); the spec's "Continuing PR #995" says what to keep and change.
+- **The dashboard at rest does not change.** The transition into Graph Mode (the
+  dashboard's graph morphing into the map) and Graph Mode itself are what change.
 - **Route:** `/dashboard/graph` (`frontend/src/app/(shell)/dashboard/graph/page.tsx`).
 - **Flag:** `graph_mode` (`off` | `on`, client-visible, default off), declared in
   `backend/services/feature_flags.py`. The kill switch is
@@ -177,7 +184,7 @@ studied concept can read **Fading** or **Growing**, the same as Study.
   from mastery and last-studied date. It drives only the By exam day lens. The
   copy says "slips" and never quotes a precise recall figure.
 - **Exams cover the whole course** until the spec's exam coverage lands.
-- **Bridges match by name only.** "Binary" will not match "Two's Complement".
+- **Bridges match by name only** on `main`; PR #995 removed them because name matching finds none. The spec (8.5) brings them back from a stored agent job.
 - **Route minutes are a rough rule:** `(0.8 − mastery) × 40 + 5`, rounded to
   5-minute steps, at least 5.
 
@@ -185,8 +192,9 @@ studied concept can read **Fading** or **Growing**, the same as Study.
 
 Everything still to build (server-side model, the target layout and motion,
 live Clov, stored bridges, signals, Plan these, the lasso quiz, the E2E
-journey) is in [`graph-mode-spec.html`](graph-mode-spec.html). The dashboard
-screen does not change.
+journey), plus the transition from the dashboard and every desktop screen
+size, is in [`graph-mode-spec.html`](graph-mode-spec.html). The dashboard at
+rest does not change; the transition out of it does.
 
 ## Turning it on
 

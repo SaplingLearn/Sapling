@@ -1,10 +1,10 @@
 # Graph Mode screenshots
 
-Used by `../graph-mode-spec.html` (section 1, "Every state, step by step"). `00a` is the real dashboard, which does not change. `00b` is Graph Mode as built today. The `target-*` shots are the design prototype played through each feature: build to these. Words, statuses and rules come from the spec, not from the pictures.
+Used by `../graph-mode-spec.html` (section 1, "Every state, step by step"). `00a` is the real dashboard: it does not change at rest, and it is frame 0 of the transition into Graph Mode. `00b` is Graph Mode as built today. The `target-*` shots are the design prototype played through each feature: build to these. Words, statuses and rules come from the spec, not from the pictures.
 
 | File | Shows | Build | Ignore |
 |---|---|---|---|
-| `00a-dashboard-unchanged.jpg` | The real dashboard. Frozen (Rule 1). Its Graph Mode button opens the full screen. | — |  |
+| `00a-dashboard-unchanged.jpg` | The real dashboard. Unchanged at rest (Rule 1). Its Graph Mode button starts the transition: this graph morphs into Graph Mode's map. | U20, M37 (frame 0) |  |
 | `00b-graph-mode-today.jpg` | Graph Mode as built today: the starting point. | U1–U19 change it to the target shots below |  |
 | `target-01-open-ready-now.jpg` | Opening state: 55% zoom, Ready now open, lens result top right, Map with Map/Key tabs bottom left, Clov bottom right, toolbar bottom centre, hub badges, dotted ground and ring. | U1–U4, U6–U8, U12, U13, M1, M2, M12 |  |
 | `target-02-ready-row-points-at-map.jpg` | Pointing at a Ready now row: Clov's dashed ring lands on that concept and the dotted line runs from the row to it. | M31, M32, M36 |  |
@@ -28,3 +28,26 @@ Used by `../graph-mode-spec.html` (section 1, "Every state, step by step"). `00a
 | `target-20-circled-quiz-bar.jpg` | After circling: the circled concepts ringed, the quiz bar ("10 concepts circled · Mixed quiz") and Clov's line. | U16, M23, M30, 7.8 | The hover card. The quiz is 2–6 concepts in the app (7.8). |
 | `target-21-all-compressed.jpg` | Compress all: every panel in its one-line form, Clov tucked away. | U1, M4 | The hover card. |
 | `target-22-search.jpg` | Search (/): the field in the toolbar with matching concepts above it. | U13, 7.3 |  |
+
+## `sizes/`: other desktop sizes
+
+The prototype's any-size copy (`../graph-mode-prototype/Main-any-size.dc.html`) at other window sizes. Panels keep their size and stay pinned to their corners; the map fills the window (spec "Screen sizes"). Make more with `shoot.cjs --size WxH`.
+
+| File | Shows |
+|---|---|
+| `sizes/1280x720-a-open.jpg` | The smallest supported size, opening state. |
+| `sizes/1280x720-b-by-exam-day.jpg` | 1280×720 with the tallest lens result: 6px above Clov. |
+| `sizes/1280x720-c-bridge-arc.jpg` | 1280×720, a bridge arc. |
+| `sizes/1280x720-d-concept-clov.jpg` | 1280×720, a concept clicked, Clov talking about it. |
+| `sizes/1366x768-a-open.jpg` | 1366×768, opening state. |
+| `sizes/1536x864-a-open.jpg` | 1536×864, opening state. |
+| `sizes/1920x1080-a-open.jpg` | 1920×1080, opening state: more map around the clusters, same panels. |
+| `sizes/1920x1080-b-by-exam-day.jpg` | 1920×1080, By exam day. |
+| `sizes/1920x1080-c-bridge-arc.jpg` | 1920×1080, a bridge arc. |
+| `sizes/1920x1080-d-concept-clov.jpg` | 1920×1080, a concept clicked. |
+| `sizes/2560x1440-a-open.jpg` | 2560×1440, opening state. |
+
+## `transition/`: dashboard ↔ Graph Mode
+
+The prototype's transition at 1440×900, frame by frame (spec "The transition", M37). `in-before` is just before the click, `in-NNNNms` is that many milliseconds after pressing the Graph Mode switch, and `out-NNNNms` is after pressing it again to go back. **Build:** the motion. **Ignore:** the stand-in dashboard's cards and graph. In the app the transition starts from the real dashboard (`00a`) and its own graph.
+

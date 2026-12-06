@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Clov in Graph Mode</title>
+<script src="./_runtime/offline.js"></script>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="./_runtime/fonts/fonts.css" rel="stylesheet">
+<style>
+body{margin:0}
+@keyframes glow{0%,100%{opacity:.5;transform:scale(.9)}50%{opacity:1;transform:scale(1.1)}}
+@keyframes bob{0%,100%{transform:translateY(0)}50%{transform:translateY(-5px)}}
+@keyframes sway{0%,100%{transform:rotate(-7deg)}50%{transform:rotate(7deg)}}
+@keyframes ping{0%{transform:scale(1);opacity:.8}100%{transform:scale(2.4);opacity:0}}
+</style>
+</helmet>
+<div style="width: 1440px; min-height: 1120px; box-sizing: border-box; padding: 56px; background: radial-gradient(56% 66% at 100% 100%, rgba(197,215,178,.55), rgba(255,255,255,0) 72%), radial-gradient(46% 42% at 6% 2%, rgba(226,190,196,.3), rgba(255,255,255,0) 72%), linear-gradient(160deg, #fbf7ef, #faf8f3 50%, #f4f3ea); font-family: 'SUSE', system-ui, sans-serif; color: #1a1814; display: flex; gap: 48px">
+
+<div style="width: 560px; flex: none; display: flex; flex-direction: column; gap: 22px">
+<div>
+<div style="font-size: 11px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; color: #597536">Graph Mode · Clov</div>
+<h1 style="margin: 8px 0 0; font-family: 'Aleo', serif; font-size: 40px; font-weight: 600; letter-spacing: -.02em; line-height: 1.1">Clov, living in your graph</h1>
+<p style="margin: 10px 0 0; font-size: 15px; line-height: 1.55; color: #3f3b31">Graph Mode adds no new assistant. It's Clov, the Tutor you already study with, out of the chat and in your graph. It flies to the concept it's talking about, so every note is anchored to something you can see. Its bubble is the whole conversation: read, tap a reply, or ask.</p>
+</div>
+
+<div style="display: flex; flex-direction: column; gap: 8px">
+<span style="font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: #6f6857">1 · Speaking</span>
+<div style="position: relative; height: 290px; border-radius: 18px; background: rgba(253,252,249,.5); border: 1px solid rgba(42,39,31,.08); overflow: hidden">
+<div style="position: absolute; left: 404px; top: 228px; width: 40px; height: 40px; margin: -20px 0 0 -20px; border-radius: 48% 52% 50% 46%; background: #a88020; opacity: .78"></div>
+<div style="position: absolute; left: 404px; top: 256px; transform: translateX(-50%); font-size: 11px; color: #3f3b31; white-space: nowrap">Proof Techniques</div>
+<div style="position: absolute; left: 404px; top: 228px; width: 54px; height: 54px; margin: -27px 0 0 -27px; border-radius: 50%; border: 1.5px dashed #8a8372"></div>
+<div style="position: absolute; left: 372px; top: 184px">
+<div style="position: absolute; left: -34px; top: -34px; width: 68px; height: 68px; border-radius: 50%; background: radial-gradient(closest-side, rgba(161,188,131,.75), rgba(161,188,131,0)); animation: glow 3s ease-in-out infinite"></div>
+<svg aria-hidden="true" width="34" height="34" viewBox="0 0 25 25" style="position: absolute; left: -17px; top: -17px; overflow: visible; animation: sway 4s ease-in-out infinite; filter: drop-shadow(0 2px 4px rgba(41,60,14,.35))"><path d="{{cloverD}}" style="fill: #597536; stroke: #445D22; stroke-width: .35"></path></svg>
+</div>
+<div style="position: absolute; left: 36px; top: 16px; width: 312px; display: flex; flex-direction: column; gap: 5px">
+<div style="align-self: flex-end; max-width: 284px; padding: 9px 14px; border-radius: 18px 18px 6px 18px; background: rgba(253,252,249,.92); border: 1px solid rgba(42,39,31,.10); box-shadow: 0 10px 26px rgba(26,24,20,.12); font-family: 'Aleo', serif; font-size: 15px; line-height: 1.45">You haven't touched Proof Techniques in 9 days, and your recall is starting to slip.</div>
+<div style="align-self: flex-end; max-width: 284px; padding: 9px 14px; border-radius: 18px 18px 6px 18px; background: rgba(253,252,249,.92); border: 1px solid rgba(42,39,31,.10); box-shadow: 0 10px 26px rgba(26,24,20,.12); font-family: 'Aleo', serif; font-size: 15px; line-height: 1.45">Induction is built on it, so a 6-minute review now helps you with both.</div>
+<div style="align-self: flex-end; padding: 0 6px; font-size: 11.5px; color: #6f6857"><b style="color: #445D22">Clov</b> on Proof Techniques · 2 of 6 · <u>Hide</u></div>
+<div style="align-self: flex-start; padding: 7px 13px; border-radius: 18px 18px 18px 6px; border: 1px solid rgba(68,93,34,.42); background: rgba(253,252,249,.66); font-size: 13px; font-weight: 600; color: #445D22">Review now · 6 min</div>
+<div style="align-self: flex-start; padding: 7px 13px; border-radius: 18px 18px 18px 6px; border: 1px solid rgba(68,93,34,.42); background: rgba(253,252,249,.66); font-size: 13px; font-weight: 600; color: #445D22">Why both?</div>
+</div>
+</div>
+</div>
+
+<div style="display: flex; gap: 16px">
+<div style="flex: 1; display: flex; flex-direction: column; gap: 8px">
+<span style="font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: #6f6857">2 · Tucked away</span>
+<div style="position: relative; height: 150px; border-radius: 18px; background: rgba(253,252,249,.5); border: 1px solid rgba(42,39,31,.08)">
+<div style="position: absolute; left: 50%; top: 62px; animation: bob 5s ease-in-out infinite">
+<div style="position: absolute; left: -30px; top: -30px; width: 60px; height: 60px; border-radius: 50%; background: radial-gradient(closest-side, rgba(161,188,131,.6), rgba(161,188,131,0))"></div>
+<svg aria-hidden="true" width="30" height="30" viewBox="0 0 25 25" style="position: absolute; left: -15px; top: -15px; overflow: visible"><path d="{{cloverD}}" style="fill: #597536; stroke: #445D22; stroke-width: .35"></path></svg>
+<span style="position: absolute; left: 10px; top: -20px; width: 8px; height: 8px; border-radius: 50%; background: #b4562c"></span>
+<span style="position: absolute; left: 10px; top: -20px; width: 8px; height: 8px; border-radius: 50%; background: #b4562c; animation: ping 1.8s ease-out infinite"></span>
+</div>
+<p style="position: absolute; left: 16px; right: 16px; bottom: 12px; margin: 0; font-size: 12.5px; line-height: 1.45; color: #3f3b31; text-align: center">Closed with Hide, Clov keeps floating by its last concept. A dot means something new. Tap to open.</p>
+</div>
+</div>
+<div style="flex: 1; display: flex; flex-direction: column; gap: 8px">
+<span style="font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: #6f6857">3 · Answering</span>
+<div style="height: 150px; box-sizing: border-box; padding: 10px 12px; border-radius: 18px; background: rgba(253,252,249,.5); border: 1px solid rgba(42,39,31,.08); display: flex; flex-direction: column; gap: 5px; overflow: hidden">
+<div style="align-self: flex-end; padding: 6px 12px; border-radius: 16px 16px 6px 16px; background: #445D22; color: #fff; font-size: 12.5px">I'm tired tonight</div>
+<div style="align-self: flex-start; max-width: 86%; padding: 7px 12px; border-radius: 16px 16px 16px 6px; background: rgba(253,252,249,.92); border: 1px solid rgba(42,39,31,.10); box-shadow: 0 10px 26px rgba(26,24,20,.12); font-family: 'Aleo', serif; font-size: 13px; line-height: 1.42">Then let's keep tonight small: one 6-minute review of Proof Techniques, and that's it. I'll have Induction lined up for tomorrow evening.</div>
+<div style="align-self: flex-end; padding: 5px 11px; border-radius: 16px 16px 6px 16px; border: 1px solid rgba(68,93,34,.42); font-size: 12px; font-weight: 600; color: #445D22">Just the 6 minutes</div>
+</div>
+</div>
+</div>
+
+<div style="padding: 16px 18px; border-radius: 16px; background: #293c0e; color: #f2f6ee; display: flex; flex-direction: column; gap: 8px">
+<span style="font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: #c5d7b2">How it moves</span>
+<span style="font-size: 13px; line-height: 1.55; color: #e1ecd7">Clov lives in the same physics as the graph. A spring pulls it to the concept it's talking about, so it overshoots a little and settles. It sways gently and leans into the direction it flies. Its messages arrive as chat bubbles beside it, on the side with more room, so they never cover the node it points at. A short typing pause comes first, and your replies sit on the other side.</span>
+</div>
+</div>
+
+<div style="flex: 1; display: flex; flex-direction: column; gap: 22px; padding-top: 4px">
+<section style="display: flex; flex-direction: column; gap: 10px">
+<h2 style="margin: 0; font-family: 'Aleo', serif; font-size: 24px; font-weight: 600">Five kinds of note</h2>
+<sc-for list="{{kinds}}" as="k" hint-placeholder-count="5">
+<div style="display: grid; grid-template-columns: 130px 1fr; gap: 16px; padding: 13px 16px; border-radius: 14px; background: #fdfcf9; border: 1px solid rgba(42,39,31,.10)">
+<div style="display: flex; flex-direction: column; gap: 3px"><span style="font-size: 14px; font-weight: 700; color: {{k.c}}">{{k.name}}</span><span style="font-size: 11.5px; color: #6f6857; line-height: 1.4">{{k.when}}</span></div>
+<span style="font-family: 'Aleo', serif; font-style: italic; font-size: 14px; line-height: 1.5">“{{k.ex}}”</span>
+</div>
+</sc-for>
+</section>
+
+<section style="display: flex; flex-direction: column; gap: 10px">
+<h2 style="margin: 0; font-family: 'Aleo', serif; font-size: 24px; font-weight: 600">Rules Clov keeps</h2>
+<ol style="margin: 0; padding: 0; list-style: none; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 22px">
+<sc-for list="{{rules}}" as="r" hint-placeholder-count="10">
+<li style="display: flex; gap: 10px"><span style="width: 22px; height: 22px; flex: none; border-radius: 50%; background: #e1ecd7; color: #385015; font-size: 11.5px; font-weight: 700; display: grid; place-items: center">{{r.n}}</span><span style="font-size: 13px; line-height: 1.5; color: #2a271f"><b>{{r.t}}</b> {{r.b}}</span></li>
+</sc-for>
+</ol>
+</section>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1120}}'>
+// Clov's clover (frontend/src/components/BrandIcons.tsx, viewBox 0 0 25 25)
+var CLOVER = 'M24.72,11.96v-.02l.02-.11.02-.11c.01-.1,0-.21-.02-.33l-.04-.18-.03-.18c-.03-.13-.06-.25-.11-.37l-.12-.34c-.05-.11-.09-.22-.14-.34l-.07-.16-.07-.17c-.05-.11-.11-.23-.17-.33l-.1-.16-.09-.15c-.07-.11-.15-.21-.23-.3l-.12-.14-.12-.13c-.08-.09-.16-.18-.23-.27l-.12-.14-.11-.14c-.09-.11-.2-.2-.32-.26l-.16-.08-.17-.09c-.11-.05-.21-.1-.31-.16l-.16-.09-.16-.09c-.11-.06-.22-.11-.34-.16l-.17-.06-.17-.06c-.11-.04-.23-.08-.35-.12l-.17-.06-.17-.05c-.13-.04-.26-.07-.39-.08h-.18s-.18-.03-.18-.03c-.13-.01-.26,0-.39.02l-.19.02-.18.03c-.08.01-.16.01-.25.01,0-.08,0-.15.02-.23v-.18s.03-.18.03-.18c.01-.13.01-.26-.01-.39l-.02-.18-.03-.18c-.01-.13-.03-.25-.06-.37l-.03-.18-.04-.18c-.03-.12-.07-.25-.12-.37l-.07-.16-.07-.17c-.04-.11-.09-.22-.14-.33l-.07-.17-.07-.16c-.05-.12-.11-.23-.17-.34l-.1-.16-.09-.15c-.07-.11-.14-.21-.22-.31l-.12-.15-.11-.14c-.09-.1-.19-.19-.31-.26l-.15-.1-.16-.1c-.1-.06-.19-.13-.28-.2l-.14-.12-.15-.11c-.1-.08-.21-.15-.33-.21l-.17-.07-.16-.07c-.12-.06-.25-.1-.38-.12l-.18-.03-.18-.03c-.12-.02-.24-.04-.35-.06l-.18-.03-.18-.04c-.12-.02-.24-.04-.36-.06l-.18-.02-.18-.03c-.13-.02-.25-.03-.38-.02h-.18s-.19.02-.19.02c-.06,0-.11,0-.14.01-.02,0-.04,0-.05.01-.01,0-.02,0-.04.01,0,0-.02.01-.03.03-.01,0-.01.01-.03.01h-.21c-.08.01-.17.02-.3.02l-.18.02h-.18c-.13.02-.26.05-.38.1l-.17.06-.17.07c-.11.04-.22.09-.33.12l-.34.12c-.13.05-.24.1-.35.17l-.15.1-.16.09c-.11.07-.21.15-.3.24l-.13.12-.13.13c-.09.08-.18.17-.26.26l-.13.13-.12.13c-.09.09-.17.18-.24.28l-.11.15-.1.14c-.08.11-.14.22-.2.33l-.16.32c-.06.11-.11.23-.14.35l-.06.17-.05.18c-.04.11-.07.23-.09.35l-.04.18-.04.17c-.02.12-.04.24-.06.36l-.03.18-.03.18c-.02.13-.04.25-.04.38v.36c0,.11,0,.22,0,.33h-.05l-.18-.02-.18-.02c-.12-.02-.25-.02-.38-.02l-.36.02c-.13,0-.26.02-.39.06l-.17.05-.18.05c-.11.03-.22.05-.33.07l-.19.02-.18.02c-.14.02-.27.07-.39.14l-.15.11-.15.1c-.1.06-.2.12-.3.17l-.17.07-.17.08c-.12.06-.23.13-.33.22l-.13.12-.14.13c-.09.08-.18.17-.26.26l-.26.26c-.09.1-.16.2-.23.31l-.1.16-.09.15c-.07.11-.13.22-.18.33l-.08.17-.07.16c-.05.12-.1.23-.14.35l-.06.17-.07.17c-.04.12-.07.24-.1.37l-.03.17-.03.18c-.03.12-.05.25-.06.37l-.04.36c-.02.13-.02.26,0,.39v.18s.02.18.02.18c.01.12.01.24.01.35v.37c-.01.13,0,.26.04.39l.05.18.04.17c.04.13.08.24.12.36l.07.17.07.17c.04.11.09.22.15.33l.07.16.08.16c.05.11.1.22.16.33l.08.16.08.17c.05.12.13.23.21.33l.12.13.12.14c.09.1.18.19.28.27l.15.11.14.11c.1.08.2.15.3.22l.15.1.15.11c.1.07.22.13.33.18l.17.07.17.08c.11.04.22.09.33.14l.17.08.16.07c.13.06.26.09.4.1h.18s.18.02.18.02c.12,0,.25.01.37.01h.36c.12,0,.24,0,.36,0h.18s.18.01.18.01c.04.01.08.01.11.01v.09l-.02.36c-.01.13,0,.26.02.39l.03.18.03.18c.02.12.03.23.04.35v.18s.03.18.03.18c0,.13.03.26.06.38l.05.18.04.18c.04.13.09.25.16.36l.1.16.09.15c.07.11.13.21.18.31l.09.16.09.16c.06.12.13.22.22.32l.12.14.11.14c.09.1.18.19.27.27l.28.24c.1.08.2.16.31.22l.16.09.15.09c.11.06.21.12.32.18l.16.09.15.09c.12.07.24.12.37.15l.17.04.18.04c.12.03.24.06.35.08l.18.04.18.04c.12.03.24.04.37.05l.36.02c.12,0,.25,0,.37,0h.18s.18,0,.18,0c.13-.01.25-.01.37-.02h.36c.12-.02.24-.03.37-.04l.17-.03.18-.03c.13-.01.25-.04.37-.08l.17-.06.17-.06c.12-.04.23-.08.35-.12l.17-.07.17-.06c.12-.05.24-.11.34-.2l.14-.11.15-.11c.09-.08.19-.16.28-.24l.26-.24c.09-.08.18-.16.27-.25l.13-.12.14-.12c.09-.09.18-.2.24-.31l.1-.16.09-.15c.06-.11.13-.21.19-.32l.09-.15.09-.16c.07-.12.11-.24.14-.38l.04-.18.03-.18.06-.36.02-.18.03-.18c.01-.11.03-.23.05-.35v-.08c.04.09.07.18.11.27l.07.2.08.21c.05.14.09.28.14.41l.08.21.07.21c.05.13.08.26.09.4l.03.22.02.22c.02.15.04.3.08.45l.04.21.05.22c.03.13.05.27.05.41v.44c0,.16.02.3.09.42l.07.13.02.02v.02c0,.08.05.14.11.19h.01v.02h0c0,.08.05.11.06.12.02.01.04.01.05.02.01,0,.04,0,.06.01h.39s.66.01.66.01h.22s.22,0,.22,0c.15,0,.3,0,.45,0h.22s.22-.02.22-.02c.14-.01.29,0,.43.01l.22.02.22.02c.09.01.17,0,.25-.04.06-.03.09-.09.12-.15.1-.02.17-.1.17-.21,0-.04-.01-.11-.01-.16v-.04c.06-.14.08-.3.06-.46l-.02-.22-.02-.22c-.02-.15-.05-.3-.09-.45l-.06-.22-.06-.21c-.05-.14-.09-.28-.15-.42l-.08-.21-.08-.2c-.05-.14-.1-.27-.14-.41l-.06-.22-.07-.21c-.05-.15-.12-.29-.21-.43l-.12-.18-.13-.18c-.08-.13-.17-.25-.27-.36l-.15-.17-.15-.17c-.1-.12-.21-.22-.34-.32l-.18-.13-.17-.13c-.12-.1-.25-.18-.38-.26h-.02c.07-.03.15-.04.22-.08l.17-.08.16-.09c.1-.05.21-.1.32-.15l.16-.07.17-.07c.12-.04.23-.11.34-.18l.14-.11.15-.1c.1-.07.2-.15.29-.23l.14-.12.13-.12c.1-.08.19-.18.26-.28l.11-.14.11-.14c.08-.1.15-.19.23-.28l.12-.14.12-.14c.08-.1.16-.21.21-.33l.08-.16.08-.17c.06-.12.1-.24.12-.37l.04-.18.03-.18c.03-.12.05-.24.07-.36l.02-.18.03-.18c.02-.12.03-.24.04-.37v-.36c0-.12.02-.24.02-.36v-.18s.02-.18.02-.18v-.2s0-.02-.01-.04c0,0-.01-.01-.02-.02ZM15.5,12.34l-.1.05c-.08.04-.14.09-.21.15l-.08.08-.07.08s-.1.08-.15.11l-.1.05-.1.05c-.07.04-.13.08-.2.13l-.08.07-.09.07c-.06.04-.11.09-.17.14l-.08.07-.09.07c-.06.05-.11.1-.17.16l-.07.08-.08.08s-.1.11-.15.18l-.06.09-.06.09c-.05.06-.09.11-.13.17l-.07.09-.06.09c-.05.06-.09.13-.12.2l-.05.1-.05.1c-.02.06-.06.11-.1.16l-.14.16s-.03.05-.05.08c-.02-.06-.05-.11-.08-.17l-.06-.08-.07-.09c-.03-.06-.07-.11-.09-.17l-.04-.11-.05-.1c-.03-.08-.08-.15-.13-.22l-.07-.08-.07-.08c-.05-.06-.1-.12-.15-.17l-.08-.08-.08-.08c-.05-.06-.11-.11-.18-.16l-.09-.06-.09-.07c-.06-.04-.11-.08-.17-.12l-.08-.07-.09-.07s-.09-.08-.13-.14l-.07-.08-.07-.09c-.06-.07-.14-.12-.22-.16l-.1-.05-.1-.04c-.06-.03-.12-.06-.17-.1l-.18-.12c-.06-.05-.14-.09-.21-.12h-.02c.06-.05.12-.08.18-.11l.1-.05.09-.05c.08-.04.15-.09.21-.15l.08-.08.07-.08c.05-.05.1-.09.15-.12l.09-.05.1-.05c.06-.04.13-.08.19-.13l.09-.06.09-.06c.07-.05.13-.1.19-.16l.15-.15c.05-.06.1-.12.15-.17l.07-.09.07-.08c.05-.06.1-.12.14-.18l.06-.09.07-.09c.04-.06.08-.13.12-.19l.05-.1.06-.09c.03-.06.07-.11.11-.16l.07-.08.07-.09c.07-.07.11-.15.13-.24v-.02s.03.03.03.03l.05.09c.04.07.08.14.12.2l.06.09.07.08s.06.11.08.17l.04.11.04.1c.03.09.08.17.14.23l.07.08.08.08c.05.06.1.11.15.16l.08.08.07.08c.06.05.11.11.17.16l.08.07.08.07c.05.05.1.09.15.14l.07.09.08.08c.05.06.11.11.18.16l.09.06.09.06c.07.05.14.09.21.12l.09.05.1.05c.07.03.14.06.21.09l.1.05.1.04s.01.01.02.01l-.03.02Z';
+class Component extends DCLogic {
+  renderVals() {
+    var kinds = [
+      { name: 'Redirect', c: '#a87a3e', when: 'Too much time on something solid', ex: "You've given Linked Lists 31 answers this week, and it moved 1 point. It's Proficient and it will hold. I'd rather tonight's time went to something that needs you more." },
+      { name: 'Warning', c: '#b4562c', when: 'A gap with an exam within 14 days', ex: "You've tried Induction 12 times and your best run is 2 in a row. Your CS 131 midterm is in 12 days, so let's fix what's underneath first." },
+      { name: 'Explain', c: '#3e6f8a', when: 'You tap Why, or ask', ex: 'An induction proof is a direct proof plus one extra step. When your direct proofs get shaky, that step has nothing to stand on.' },
+      { name: 'Celebrate', c: '#3a7d4e', when: 'Real growth, with the number', ex: 'Recursion went from 67% to 81% this week, most of it on Monday, your biggest study day. Memoization is open whenever you want it.' },
+      { name: 'Check-in', c: '#597536', when: 'Your routine shifts, or you say how you feel', ex: 'Most of your week went to CS 112. Your sessions run best in the evening, so 20 minutes a night until Dec 15 gets you ready without a cram.' }
+    ];
+    var rules = [
+      { t: 'Always about a place.', b: 'Every note is about one concept or course, and Clov goes there first.' },
+      { t: 'Numbers, not adjectives.', b: 'Belief %, days since, answer counts, the exam date. No empty praise.' },
+      { t: 'One thing to do.', b: 'Each note ends in something you can press: a review, a session, a lens.' },
+      { t: 'Redirect, never scold.', b: '"It will hold." "The gap is underneath it." Losses are stated plainly, never as failure.' },
+      { t: 'Personal, not jokey.', b: 'It speaks to you in the second person and uses how you study: your strong days, your evenings, your exam. No humour.' },
+      { t: 'Same honesty as the Tutor.', b: 'It never confirms an answer is right or wrong and never reveals a quiz answer.' },
+      { t: 'The words students see.', b: 'Getting started, Developing, Proficient. Mastered is only the badge.' },
+      { t: 'Ordered like what-next.', b: 'Due reviews, then misconceptions, then ready concepts. An exam within 14 days moves its course up.' },
+      { t: 'Quiet by default.', b: 'Notes cycle about every 9 seconds while untouched, and stop when you type, step through them, or tuck Clov away.' },
+      { t: 'Reads, never writes.', b: 'Same agent and safety prompts as the Tutor, but in Graph Mode its tools only read. Only answers you submit change mastery.' }
+    ].map(function (r, i) { return Object.assign({ n: i + 1 }, r); });
+    return { kinds: kinds, rules: rules, cloverD: CLOVER };
+  }
+}
+</script>
+</body>
+</html>
