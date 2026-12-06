@@ -453,6 +453,9 @@ export const BUBBLE = "box-border max-w-full self-start font-sans text-base lead
  * A tutor turn: its text, then whatever sits under it. Also drawn outside the
  * log (`PageTurn`).
  */
+/** The student's message: on the right, at most 70% of the column (a chat quiz's typed answer wears it too). */
+export const USER_BUBBLE = "box-border max-w-[70%] self-end whitespace-pre-wrap rounded-lg bg-accent px-4 py-3 font-sans text-base leading-[1.6] text-accent-fg [overflow-wrap:anywhere]";
+
 /** A tutor turn's place in the log: on the left, at most 85% of the column. */
 export const TUTOR_ROW = "fade-in flex min-w-0 max-w-[85%] flex-col gap-2 self-start";
 
@@ -502,7 +505,7 @@ const Message = React.memo(function Message({
     return (
       <>
         <div data-role="user" data-visually-hidden={m.visuallyHidden ? "true" : undefined}
-          className={cn(!m.still && "chat-sent", "box-border max-w-[70%] self-end whitespace-pre-wrap rounded-lg bg-accent px-4 py-3 font-sans text-base leading-[1.6] text-accent-fg [overflow-wrap:anywhere]", m.visuallyHidden && "sr-only")}>
+          className={cn(!m.still && "chat-sent", USER_BUBBLE, m.visuallyHidden && "sr-only")}>
           {m.content}
         </div>
         <SentFiles files={m.attachments} hidden={m.visuallyHidden} />

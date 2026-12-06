@@ -106,6 +106,10 @@ test.describe("Tutor artifacts, phase 2", () => {
       await expect.poll(async () => (await queryRaw("SELECT status FROM study_guides WHERE id = $1", [guideId]))[0]?.status,
         { timeout: 60_000 }).toBe("ready");
       await expect(pane.locator('section[data-testid^="guide-section-"]').first()).toBeVisible({ timeout: 30_000 });
+      // written in front of the student: no page-wide toast over the panel's header
+      await expect(page.getByText("Guide ready.")).toHaveCount(0);
+      // the card in the chat is Study's look (its bar), not a miniature
+      await expect(card.locator("[data-kind]")).toHaveCount(0);
       await shot(page, "1-guide-in-panel");
 
       // and Study lists it like any other guide

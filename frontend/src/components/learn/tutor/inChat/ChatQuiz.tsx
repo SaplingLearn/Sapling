@@ -11,15 +11,17 @@
 //   How sure? ………………………………………… Submit           the row, as a check's
 //
 // A written question is answered in the composer (composerClaim), as a
-// written check is. Each answered question stays as the record, with quiet
-// lines under it: "Right", or "Not quite — the answer is B." and the why.
+// written check is. Each answered question stays as the record (the pick
+// marked, the right row marked after a miss; a typed answer as the student's
+// own message), with the check's verdict lines under it: "Right" or "Not
+// quite", then the why.
 // A practice set marks each answer as it is given; the plan's practice exam
 // (`mode` exam) holds every verdict to the end. Then one short summary turn
 // with "Review in Quiz".
 import React, { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { cn } from "@/lib/cn";
 import { Icon } from "@/components/Icon";
-import { BUBBLE, TUTOR_ROW } from "@/components/chat/ChatPanel";
+import { BUBBLE, TUTOR_ROW, USER_BUBBLE } from "@/components/chat/ChatPanel";
 import { TRAIL_LINE } from "@/components/chat/ActivityTrail";
 import { buildQuizHref, type EntryRequest } from "@/lib/quiz/source";
 import type { QuizItem, QuizSession } from "@/lib/quiz/types";
@@ -31,7 +33,10 @@ import { OptionList } from "../../OptionList";
 import { modalOpen } from "../../modalOpen";
 import { focusAnswerStart } from "../../loopShared";
 import { CHECKING, QuestionActions, SUBMIT_ANSWER } from "../../question/QuestionCard";
-import { useClaimComposer } from "./composerClaim";
+import { TURN_ACTIONS_ROW } from "../../TeachActions";
+import { Verdict } from "../../verdict/VerdictCard";
+import { SectionAction } from "../SectionAction";
+import { useClaimComposer, useRunOpen } from "./composerClaim";
 import { CHAT_QUIZ_COPY, summaryLines, typedInComposer, verdictLines, writtenAnswerOf, type ChatQuizMode, type ChatQuizRun } from "./chatQuizModel";
 
 /** "✓ Quiz · Recursion · 2 of 5": what the turn is, in the activity trail's quiet style. */
@@ -59,33 +64,45 @@ export function QuizStatus({ text, testId }: { text: string; testId: string }) {
 
 const letterOf = (item: QuizItem, index: number | null) => (index === null ? "" : item.question.options[index]?.label ?? "");
 
-/** An answered question: the stem, what was answered, and (once it may be shown) the verdict. */
+/** A verdict, as a check's reads (verdict/VerdictCard.tsx): "Right" or
+ *  "Not quite", then the muted lines (a written miss's answer, the why). */
+function QuizVerdict({ item, concept }: { item: QuizItem; concept: string }) {
+  const lines = verdictLines(item);
+  if (!lines) return null;
+  return (
+    <div data-testid="chat-quiz-verdict" data-correct={lines.correct ? "true" : "false"}>
+      <Verdict verdict={lines.correct ? "correct" : "incorrect"} concept={concept || "this concept"} held={false}>
+        {lines.notes.map((n, i) => <p key={i} className="m-0">{n}</p>)}
+      </Verdict>
+    </div>
+  );
+}
+
+/** An answered question: the stem, what was answered (a written answer as
+ *  the student's own message), and (once it may be shown) the verdict. */
 function QuestionRecord({ item, mode, concept, count, showVerdict }: {
   item: QuizItem; mode: ChatQuizMode; concept: string; count: string; showVerdict: boolean;
 }) {
   const ids = useId();
-  const lines = showVerdict ? verdictLines(item) : null;
   const written = writtenAnswerOf(item);
   const mc = item.question.type === "multiple_choice" || !item.question.type;
   const v = showVerdict ? item.verdict : null;
+  const verdict = showVerdict && <QuizVerdict item={item} concept={concept} />;
   return (
-    <section aria-labelledby={`${ids}-l`} data-testid="chat-quiz-record" data-index={item.index} className={cn(TUTOR_ROW, "w-full")}>
-      <QuizLabel id={`${ids}-l`} mode={mode} concept={concept} count={count} />
-      <p id={`${ids}-q`} className={cn(BUBBLE, "m-0 whitespace-pre-wrap")}>{item.question.question}</p>
-      {mc && item.question.options.length > 0 && (
-        <OptionList options={item.question.options.map((o) => ({ letter: o.label, text: o.text }))} selected={letterOf(item, item.selectedIndex)}
-          onSelect={() => {}} testIdPrefix={`chat-quiz-record-${item.index}-option`} labelledBy={`${ids}-q`} answered
-          outcome={v ? (v.isCorrect ? "correct" : "wrong") : null} correct={v && !v.isCorrect ? letterOf(item, v.correctIndex) || null : null} />
-      )}
-      {written && <p className="m-0 self-end rounded-lg bg-bg-soft px-3 py-2 text-base text-text" data-testid="chat-quiz-written">{written}</p>}
-      {lines && (
-        <div data-testid="chat-quiz-verdict" data-correct={item.verdict?.isCorrect ? "true" : "false"}
-          className="flex flex-col gap-1 font-sans text-sm leading-normal text-text-muted">
-          <p className="m-0 font-semibold text-text-dim">{lines.title}</p>
-          {lines.why && <p className="m-0">{lines.why}</p>}
-        </div>
-      )}
-    </section>
+    <>
+      <section aria-labelledby={`${ids}-l`} data-testid="chat-quiz-record" data-index={item.index} className={cn(TUTOR_ROW, "w-full")}>
+        <QuizLabel id={`${ids}-l`} mode={mode} concept={concept} count={count} />
+        <p id={`${ids}-q`} className={cn(BUBBLE, "m-0 whitespace-pre-wrap")}>{item.question.question}</p>
+        {mc && item.question.options.length > 0 && (
+          <OptionList options={item.question.options.map((o) => ({ letter: o.label, text: o.text }))} selected={letterOf(item, item.selectedIndex)}
+            onSelect={() => {}} testIdPrefix={`chat-quiz-record-${item.index}-option`} labelledBy={`${ids}-q`} answered
+            outcome={v ? (v.isCorrect ? "correct" : "wrong") : null} correct={v && !v.isCorrect ? letterOf(item, v.correctIndex) || null : null} />
+        )}
+        {!written && verdict}
+      </section>
+      {written && <p className={cn(USER_BUBBLE, "m-0")} data-testid="chat-quiz-written">{written}</p>}
+      {written && verdict && <div className={TUTOR_ROW}>{verdict}</div>}
+    </>
   );
 }
 
@@ -141,10 +158,9 @@ export function QuizSummary({ lines, reviewHref, children }: { lines: string[]; 
   return (
     <div className={TUTOR_ROW} data-testid="chat-quiz-summary">
       {lines.map((l, i) => <p key={i} className={cn(BUBBLE, "m-0", i > 0 && "text-sm text-text-dim")}>{l}</p>)}
-      <div className="flex flex-wrap items-center gap-4">
+      <div className={TURN_ACTIONS_ROW}>
         {reviewHref && (
-          <a href={reviewHref} data-testid="chat-quiz-review"
-            className="font-sans text-sm font-medium text-text-dim underline underline-offset-2 hover:text-text">{CHAT_QUIZ_COPY.review}</a>
+          <SectionAction href={reviewHref} testId="chat-quiz-review" label={CHAT_QUIZ_COPY.review} />
         )}
         {children}
       </div>
@@ -188,6 +204,7 @@ export function ChatQuiz({ userId, mode, concepts, names, courseId, perConcept, 
   const started = useRef(false);
   const nameOf = (id: string) => names.get(id) ?? "";
   const done = runs.length > 0 && runs.length >= (resumeId ? 1 : concepts.length);
+  useRunOpen(!done);
 
   // A fresh run writes its first quiz at once (the student asked for it).
   useEffect(() => {
@@ -225,7 +242,7 @@ export function ChatQuiz({ userId, mode, concepts, names, courseId, perConcept, 
   const live = !filedNow && session.phase === "active" ? session.items[session.cursor] : undefined;
   const writing = session.phase === "generating";
   return (
-    <div className="flex w-full flex-col gap-6" data-testid="chat-quiz" data-mode={mode} data-phase={done ? "done" : session.phase}>
+    <div className="flex w-full flex-col gap-4" data-testid="chat-quiz" data-mode={mode} data-phase={done ? "done" : session.phase}>
       {runs.map((r) => <React.Fragment key={r.attemptId}>{records(r.items, r.conceptId)}</React.Fragment>)}
       {!filedNow && records(session.items, session.conceptId)}
       {live && <QuestionTurn key={`${session.attemptId}:${live.index}`} quiz={quiz} item={live} mode={mode} concept={nameOf(session.conceptId)} count={countOf()} />}
@@ -235,7 +252,7 @@ export function ChatQuiz({ userId, mode, concepts, names, courseId, perConcept, 
         <div role="alert" data-testid="chat-quiz-error" className="flex items-center gap-3 font-sans text-sm text-text-muted">
           <span>{session.error?.message ?? CHAT_QUIZ_COPY.failed}</span>
           {session.error?.retryable !== false && (
-            <button type="button" data-testid="chat-quiz-retry" className="cursor-pointer border-0 bg-transparent p-0 font-medium text-text-dim hover:text-text" onClick={() => actions.retry()}>{CHAT_QUIZ_COPY.retry}</button>
+            <SectionAction testId="chat-quiz-retry" onClick={() => actions.retry()} label={CHAT_QUIZ_COPY.retry} />
           )}
         </div>
       )}

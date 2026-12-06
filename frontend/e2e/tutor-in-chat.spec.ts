@@ -104,6 +104,8 @@ test.describe("Tutor: answered in the chat", () => {
       await expect(first).toBeVisible({ timeout: 60_000 });
       await expect(first).toContainText("Quiz");
       await expect(first).toContainText("1 of 5");
+      // the quiz is the turn in front of the student: no "Check me on …" under it
+      await expect(page.getByTestId("loop-turn-actions")).toHaveCount(0);
       await shot(page, "1-quiz-mid-question");
 
       // right, wrong (the key is C), then the rest right: each answer marked as it is given
@@ -111,14 +113,18 @@ test.describe("Tutor: answered in the chat", () => {
       await expect(quiz.getByTestId("chat-quiz-verdict").first()).toHaveText(/^Right/);
       await answer(quiz, "A");
       const missed = quiz.getByTestId("chat-quiz-verdict").nth(1);
-      await expect(missed).toContainText("Not quite — the answer is C.");
+      // the check's verdict lines; the record marks the right option
+      await expect(missed).toHaveText(/^Not quite/);
       await expect(missed).toHaveAttribute("data-correct", "false");
+      await expect(quiz.getByTestId("chat-quiz-record").nth(1).getByTestId("chat-quiz-record-1-option-C")).toContainText("Correct");
       await shot(page, "2-quiz-after-an-answer");
       for (const letter of ["A", "B", "C"]) await answer(quiz, letter);
 
       const summary = quiz.getByTestId("chat-quiz-summary");
       await expect(summary).toContainText("You got 4 of 5 right.", { timeout: 30_000 });
       await expect(summary.getByTestId("chat-quiz-review")).toHaveAttribute("href", new RegExp(`^/quiz\\?concept=${encodeURIComponent(concept)}`));
+      // done: the turn actions are back
+      await expect(page.getByTestId("loop-turn-actions")).toBeVisible();
       await shot(page, "3-quiz-summary");
 
       // the Quiz section's own attempt: scored, on the concept asked about
@@ -150,7 +156,17 @@ test.describe("Tutor: answered in the chat", () => {
       await expect(log.locator('[data-testid^="artifact-card-cards:"]')).toHaveCount(0);
       const review = cards.getByTestId("flashcards-review-embedded");
       await expect(review).toBeVisible();
+      // in the chat's size: no delete, no shortcut line, and the composer keeps its keys
+      await expect(review).toHaveAttribute("data-in-chat", "true");
+      await expect(review.getByText("Delete card")).toHaveCount(0);
+      await expect(review.getByText(/Space flips/)).toHaveCount(0);
+      const card = review.getByTestId("flashcards-card");
+      await page.getByTestId("tutor-input").fill("a b");
+      await page.getByTestId("tutor-input").press("ArrowLeft");
+      await expect(card).toHaveAttribute("data-flipped", "false");
+      await page.getByTestId("tutor-input").fill("");
       await review.locator("[data-fc-card]").click();
+      await expect(card).toHaveAttribute("data-flipped", "true");
       await shot(page, "4-flashcards-flipped");
       await review.locator('button[data-kind="easy"]').click();
       // rated in Flashcards itself
@@ -210,6 +226,10 @@ test.describe("Tutor: answered in the chat", () => {
       await expect(page.getByTestId("loop-probe-item")).toHaveCount(0);
       const quiz = exam.getByTestId("chat-quiz");
       await expect(quiz.getByTestId("chat-quiz-question")).toContainText("Practice exam", { timeout: 60_000 });
+      // its greeting is the exam's, not the check-in's
+      const greeting = page.getByTestId("tutor-messages").getByTestId("tutor-turn").first();
+      await expect(greeting).toContainText("This session is your practice exam");
+      await expect(page.getByTestId("tutor-messages")).not.toContainText("quick check-in");
       await shot(page, "6-practice-exam");
 
       // every question answered B; nothing is marked until the end

@@ -82,7 +82,7 @@ function Article({ guide, phases, days, generating, onToggleRead, onSave, onFeed
 
 /** A loaded guide: the article, the rail, and the generation that fills them. */
 export function GuideView({ userId, guide, mode, today, update, onToggleRead, onSave, onFeedback, embedded = false, onAsk }: GuideViewProps) {
-  const generation = useGeneration(userId, guide.id, guide.status, update);
+  const generation = useGeneration(userId, guide.id, guide.status, update, { quiet: embedded });
   const block = useBlockRegenerate(userId, guide.id, update);
   const tutor = useTutorHandoff(userId, guide.course_id);
   const generating = generation.active;

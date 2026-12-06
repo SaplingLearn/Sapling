@@ -29,7 +29,7 @@ export function ArtifactView({ a, links, map, word, onStartMaterial, sessionPlan
   onStartMaterial?: (title: string) => void;
   /** Open another artifact in the pane. */
   onOpen: (id: string) => void;
-  /** The plan the session belongs to: Today's plan's minutes and goal strip. */
+  /** The plan the session belongs to: Today's plan's goal strip. */
   sessionPlan?: PlanContext | null;
   /** Ask in the current chat (a session's pane only): a study guide's "Ask
    *  tutor" asks here instead of opening a new session. */

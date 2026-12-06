@@ -30,8 +30,8 @@ import type { QuizItem, WireQuestion } from "@/lib/quiz/types";
 import { ChatQuiz } from "./ChatQuiz";
 import { ChatExam } from "./ChatExam";
 import { ChatPractice } from "./ChatArtifacts";
-import { useComposerClaim } from "./composerClaim";
-import { CHAT_QUIZ_COPY, examPlan, summaryLines, typedInComposer, verdictLines } from "./chatQuizModel";
+import { useAnyRunOpen, useComposerClaim } from "./composerClaim";
+import { CHAT_QUIZ_COPY, examGreeting, examPlan, summaryLines, typedInComposer, verdictLines } from "./chatQuizModel";
 
 const mc = (id: number, stem = `Q${id}?`): WireQuestion => ({ id, question: stem, difficulty: "medium", type: "multiple_choice",
   options: [{ label: "A", text: "first" }, { label: "B", text: "second" }] });
@@ -74,8 +74,14 @@ describe("the model", () => {
 
   it("reads a verdict as quiet lines, and a run as its score", () => {
     const base: QuizItem = { index: 0, question: mc(1), selectedIndex: 1, flagged: false, verdict: { isCorrect: false, correctIndex: 0, explanation: "Because A." } };
-    expect(verdictLines(base)).toEqual({ title: "Not quite — the answer is A.", why: "Because A." });
-    expect(verdictLines({ ...base, verdict: { isCorrect: true, correctIndex: 0, explanation: "" } })).toEqual({ title: "Right", why: null });
+    // the record marks the right option itself: the lines are the check's, then the why
+    expect(verdictLines(base)).toEqual({ correct: false, notes: ["Because A."] });
+    expect(verdictLines({ ...base, verdict: { isCorrect: true, correctIndex: 0, explanation: "" } })).toEqual({ correct: true, notes: [] });
+    // a written miss has no row to mark: it says the expected answer
+    const typed: QuizItem = { ...base, question: written(1), verdict: { isCorrect: false, correctIndex: -1, correctAnswer: "a base case", explanation: "" } };
+    expect(verdictLines(typed)).toEqual({ correct: false, notes: ["The expected answer is a base case."] });
+    expect(examGreeting(["a", "b"], new Map([["a", "Recursion"], ["b", "Trees"]]), 5))
+      .toBe("This session is your practice exam: 4 questions on Recursion and Trees. Answer each one; you'll see how you did at the end.");
     const run = (name: string, score: number) => ({ conceptId: name, name, attemptId: name, items: [], result: scored(score, 2) });
     expect(summaryLines("practice", [run("Recursion", 1)])).toEqual(["You got 1 of 2 right."]);
     expect(summaryLines("exam", [run("Recursion", 1), run("Trees", 2)])).toEqual(["Practice exam done: 3 of 4 right.", "Recursion: 1 of 2", "Trees: 2 of 2"]);
@@ -107,8 +113,9 @@ describe("a practice set in the chat", () => {
     expect(summary.textContent).toContain("You got 1 of 2 right.");
     expect(screen.getByTestId("chat-quiz-review").getAttribute("href")).toBe("/quiz?concept=n1&from=link&return=%2Flearn%3Fresume%3Ds1");
     const verdicts = screen.getAllByTestId("chat-quiz-verdict");
-    expect(verdicts[1].textContent).toContain("Not quite — the answer is A.");
-    expect(verdicts[1].textContent).toContain("Because A.");
+    // the check's lines: "Not quite", the why; the record marks the right row
+    expect(verdicts[1].textContent).toBe("Not quiteBecause A.");
+    expect(screen.getByTestId("chat-quiz-record-1-option-A").textContent).toContain("Correct");
     expect(quizApi.submitQuiz).toHaveBeenCalledWith("qa", expect.anything(), expect.anything());
     // no coloured card: the verdict is text only
     expect(document.querySelector(".quiz-question__verdict-card")).toBeNull();
@@ -124,7 +131,12 @@ describe("a practice set in the chat", () => {
       return claim && <button type="button" data-testid="composer" data-placeholder={claim.placeholder} data-label={claim.answer?.label}
         onClick={() => claim.send("a base case")} />;
     }
-    render(<><Composer /><ChatQuiz userId="u1" mode="practice" concepts={["n1"]} names={NAMES} courseId={null} perConcept={5} back="/learn" /></>);
+    // the turn actions ("Check me on …") wait while the quiz is open (useAnyRunOpen)
+    function RunOpen() {
+      return <span data-testid="run-open">{String(useAnyRunOpen())}</span>;
+    }
+    render(<><Composer /><RunOpen /><ChatQuiz userId="u1" mode="practice" concepts={["n1"]} names={NAMES} courseId={null} perConcept={5} back="/learn" /></>);
+    expect(screen.getByTestId("run-open").textContent).toBe("true");
     const turn = await screen.findByTestId("chat-quiz-question");
     expect(within(turn).queryByTestId("chat-quiz-submit")).toBeNull();
     const composer = await screen.findByTestId("composer");
@@ -134,6 +146,7 @@ describe("a practice set in the chat", () => {
     await screen.findByTestId("chat-quiz-summary");
     expect(screen.queryByTestId("composer")).toBeNull();
     expect(screen.getByTestId("chat-quiz-written").textContent).toBe("a base case");
+    expect(screen.getByTestId("run-open").textContent).toBe("false");
   });
 });
 

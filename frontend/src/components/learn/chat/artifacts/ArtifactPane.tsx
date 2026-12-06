@@ -197,7 +197,7 @@ export function ArtifactPane({ artifacts, label = null, openId, setOpenId, wide,
   onStartMaterial?: (title: string) => void;
   /** A session's "Ask Clov": send this as the student's message. */
   onAsk?: (text: string) => void;
-  /** The plan the session belongs to (`useSessionPlan`): Today's plan's minutes and goal strip. */
+  /** The plan the session belongs to (`useSessionPlan`): Today's plan's goal strip. */
   sessionPlan?: PlanContext | null;
   failed?: string[];
   /** Docked: its width in px, the student's (PanelResizer); the session's default otherwise. */

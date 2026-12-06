@@ -6,8 +6,7 @@
 import { plural } from "@/lib/plural";
 import type { QuizItem, SubmitResult } from "@/lib/quiz/types";
 import { isWrittenType } from "@/lib/quiz/types";
-import { correctOption, kitKindOf, missLine } from "@/components/quiz/question/questionView";
-import { VERDICT_V2_COPY } from "../../verdict/VerdictCard";
+import { correctOption, kitKindOf } from "@/components/quiz/question/questionView";
 
 /** A quiz in the chat asks at most this many questions (longer ones are the panel's practice set). */
 export const CHAT_QUIZ_MAX = 5;
@@ -42,6 +41,19 @@ export function examPlan(conceptIds: readonly string[], questions = CHAT_QUIZ_MA
   return { concepts, perConcept: concepts.length ? Math.max(1, Math.floor(questions / concepts.length)) : 0 };
 }
 
+/** "A, B and C". */
+const inWords = (names: readonly string[]) => (names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`);
+
+/** A practice-exam session's greeting, in place of the check-in's (the exam
+ *  stands in for it): what it covers, and that it is marked at the end. */
+export function examGreeting(conceptIds: readonly string[], names: ReadonlyMap<string, string>, questions = CHAT_QUIZ_MAX): string {
+  const { concepts, perConcept } = examPlan(conceptIds, questions);
+  const named = concepts.map((id) => names.get(id) ?? "").filter(Boolean);
+  const total = concepts.length * perConcept;
+  const on = named.length === concepts.length && named.length > 0 ? ` on ${inWords(named)}` : "";
+  return `This session is your practice exam: ${plural(total, "question")}${on}. Answer each one; you'll see how you did at the end.`;
+}
+
 /** A question is answered in the composer: a written one with no kit of its
  *  own (a kit, like a multiple-choice question, is answered on the turn). */
 export function typedInComposer(item: QuizItem | undefined): boolean {
@@ -49,15 +61,20 @@ export function typedInComposer(item: QuizItem | undefined): boolean {
   return item.question.type !== "short_answer" || kitKindOf(item.question.interaction) === null;
 }
 
-/** The verdict as quiet lines: "Right", or the quiz's own miss line ("Not
- *  quite — the answer is B.", the row marked on the record), and its
- *  explanation under it. */
-export function verdictLines(item: QuizItem): { title: string; why: string | null } | null {
+/** The verdict as the check's quiet lines (verdict/VerdictCard.tsx's
+ *  `Verdict`): "Right" or "Not quite", then the muted lines under it. A
+ *  multiple-choice record marks the right row itself, so only a written
+ *  question's miss says the expected answer; the explanation follows. */
+export function verdictLines(item: QuizItem): { correct: boolean; notes: string[] } | null {
   const v = item.verdict;
   if (!v) return null;
-  if (v.isCorrect) return { title: VERDICT_V2_COPY.correct, why: v.explanation || null };
-  return { title: missLine(v.correctAnswer, correctOption(v, item.question.options)?.label), why: v.explanation || null };
+  const notes: string[] = [];
+  if (!v.isCorrect && v.correctAnswer && !correctOption(v, item.question.options)) notes.push(`The expected answer is ${fullStop(v.correctAnswer)}`);
+  if (v.explanation) notes.push(v.explanation);
+  return { correct: v.isCorrect, notes };
 }
+
+const fullStop = (text: string) => (/[.!?]$/.test(text.trim()) ? text.trim() : `${text.trim()}.`);
 
 /** What the student answered, as the record shows it under a written question. */
 export function writtenAnswerOf(item: QuizItem): string | null {

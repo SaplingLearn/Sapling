@@ -72,8 +72,12 @@ export interface ReviewProps {
    * to the sets, keys heard only while the review has focus (the page around it
    * has its own), it lays out by its container's width, and `href` is the one
    * link out, to this deck in Flashcards (null where Flashcards is hidden).
+   * `inChat`: the cards a chat turn made, in the conversation itself: a
+   * smaller card, no delete and no shortcut line, and only the card takes
+   * keys (Space or Enter flip it) so the arrows and the composer stay the
+   * page's.
    */
-  embedded?: { href: string | null };
+  embedded?: { href: string | null; inChat?: boolean };
 }
 
 const FROM_THE_TOP: ReviewProgress = { idx: 0, ratings: {}, round: null, done: false };
@@ -91,8 +95,9 @@ const ownControl = (target: EventTarget | null): boolean =>
 /** Space, the arrows and 1/2/3 drive the review: from anywhere on the page,
  *  or (embedded) only while focus is inside the review's own root, where Space
  *  on one of its buttons presses that button instead of flipping. */
-function useReviewKeys(root: React.RefObject<HTMLDivElement | null>, embedded: boolean, onKey: (e: KeyboardEvent) => void) {
+function useReviewKeys(root: React.RefObject<HTMLDivElement | null>, embedded: boolean, onKey: (e: KeyboardEvent) => void, off = false) {
   React.useEffect(() => {
+    if (off) return;
     const target: HTMLElement | Window | null = embedded ? root.current : window;
     if (!target) return;
     const listener = (e: Event) => {
@@ -102,7 +107,7 @@ function useReviewKeys(root: React.RefObject<HTMLDivElement | null>, embedded: b
     };
     target.addEventListener("keydown", listener);
     return () => target.removeEventListener("keydown", listener);
-  }, [root, embedded, onKey]);
+  }, [root, embedded, onKey, off]);
 }
 
 /**
@@ -143,7 +148,8 @@ export function Review(props: ReviewProps) {
   return (
     // tabIndex -1: a click anywhere in the review focuses it, so its keys work
     // without listening on the whole page.
-    <div ref={root} className={rv.embedded} tabIndex={-1} role="group" aria-label="Flashcard review" data-testid="flashcards-review-embedded">
+    <div ref={root} className={embedded.inChat ? `${rv.embedded} ${rv.inChat}` : rv.embedded} tabIndex={-1} role="group" aria-label="Flashcard review"
+      data-testid="flashcards-review-embedded" data-in-chat={embedded.inChat ? "true" : undefined}>
       {embedded.href && (
         <div className={rv.embeddedBar}>
           <span>Ratings here schedule these cards in Flashcards.</span>
@@ -273,7 +279,8 @@ function ReviewBody({ deck, accent, fromHome, onRated, onDeleted, onAllSets, ini
     if (intent.kind === "flip") setFlipped(f => !f);
     else step(intent.by);
   }, [canRate, rate, step]);
-  useReviewKeys(root, !!embedded, onKey);
+  const inChat = !!embedded?.inChat;
+  useReviewKeys(root, !!embedded, onKey, inChat);
   useKeepFocus(root, !!embedded, [idx, done, round, rating, deck.length]);
 
   const stage = { "--fc-accent": accent } as React.CSSProperties;
@@ -315,7 +322,7 @@ function ReviewBody({ deck, accent, fromHome, onRated, onDeleted, onAllSets, ini
   return (
     <div className={rv.stage} style={stage}>
       <Progress deck={active} ratings={ratings} idx={idx} />
-      <FlipCard flipped={flipped} onFlip={() => setFlipped(f => !f)} card={card} enter={entered.current} embedded={!!embedded} />
+      <FlipCard flipped={flipped} onFlip={() => setFlipped(f => !f)} card={card} enter={entered.current} embedded={!!embedded} inChat={inChat} />
       <div className={rv.rates}>
         {RATING_OPTIONS.map(r => (
           <button key={r.n} type="button" className={rv.rate} data-kind={r.kind} onClick={() => rate(r.n)}
@@ -329,11 +336,13 @@ function ReviewBody({ deck, accent, fromHome, onRated, onDeleted, onAllSets, ini
         {embedded
           ? <StepButtons onStep={step} first={idx === 0} last={idx >= active.length - 1} busy={rating} />
           : <span className={rv.keys}>Space or ↑ ↓ to flip · ← → to go back and forth · 1 / 2 / 3 to rate</span>}
-        <button type="button" onClick={remove} className={`btn btn--sm btn--ghost ${rv.delete}`} title="Delete this card">
-          <Icon name="x" size={11} /> Delete card
-        </button>
+        {!inChat && (
+          <button type="button" onClick={remove} className={`btn btn--sm btn--ghost ${rv.delete}`} title="Delete this card">
+            <Icon name="x" size={11} /> Delete card
+          </button>
+        )}
       </div>
-      {embedded && <span className={`${rv.keys} ${rv.embeddedKeys}`}>Space flips · ← → move · 1 2 3 rate</span>}
+      {embedded && !inChat && <span className={`${rv.keys} ${rv.embeddedKeys}`}>Space flips · ← → move · 1 2 3 rate</span>}
     </div>
   );
 }
@@ -406,7 +415,7 @@ function Progress({ deck, ratings, idx }: { deck: Card[]; ratings: Ratings; idx:
 /** `enter`: the card arrives (rises in) — false for the first card of the
  *  review, which is there with the page. Keyed by card, so the next card is
  *  a new element and plays the entrance. */
-function FlipCard({ flipped, onFlip, card, enter, embedded = false }: { flipped: boolean; onFlip: () => void; card: Card; enter: boolean; embedded?: boolean }) {
+function FlipCard({ flipped, onFlip, card, enter, embedded = false, inChat = false }: { flipped: boolean; onFlip: () => void; card: Card; enter: boolean; embedded?: boolean; inChat?: boolean }) {
   const m = useMotionPresets();
   const topic = (card.topic ?? "").trim();
   // Embedded, the card is a button a keyboard can reach (Enter or Space flip
@@ -416,7 +425,8 @@ function FlipCard({ flipped, onFlip, card, enter, embedded = false }: { flipped:
     tabIndex: 0,
     "aria-pressed": flipped,
     "data-fc-card": "",
-    onKeyDown: (e: React.KeyboardEvent) => { if (e.key === "Enter" && !e.repeat) { e.preventDefault(); onFlip(); } },
+    // In a chat no listener above it hears Space, so the card takes it too.
+    onKeyDown: (e: React.KeyboardEvent) => { if ((e.key === "Enter" || (inChat && e.key === " ")) && !e.repeat) { e.preventDefault(); onFlip(); } },
   } : {};
   return (
     <motion.div
@@ -438,7 +448,7 @@ function FlipCard({ flipped, onFlip, card, enter, embedded = false }: { flipped:
           <div className={`h-serif ${rv.faceText}`}>
             <MarkdownChat>{card.front}</MarkdownChat>
           </div>
-          <div className={rv.faceHint}>{embedded ? "Click, or press Space, to see the answer" : "Click or press Space to reveal"}</div>
+          <div className={rv.faceHint}>{inChat ? "Click to see the answer" : embedded ? "Click, or press Space, to see the answer" : "Click or press Space to reveal"}</div>
         </div>
         <div className={`${rv.face} ${rv.faceBack}`} aria-hidden={embedded && !flipped ? true : undefined}>
           {embedded && <div className={rv.faceSide}>Answer</div>}

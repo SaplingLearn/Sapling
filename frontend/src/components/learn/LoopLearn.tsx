@@ -109,7 +109,7 @@ import { usePlanSwitch } from "./tutor/usePlanSwitch";
 import { SessionTopBar } from "./tutor/SessionTopBar";
 import { NoCourseCard, PendingGradeCard, SessionsErrorCard, StartErrorCard } from "./tutor/ShellCards";
 import { PlanSidebar } from "./tutor/PlanSidebar";
-import { ChatExam, ChatMenu, ChatTail, answerBoxOf, examFor, inChatContextOf, paneIdOf, useChatArtifacts, useComposerClaim, useTurnActivity } from "./tutor/ChatParts";
+import { ChatExam, ChatMenu, ChatTail, answerBoxOf, examFor, examGreeting, inChatContextOf, paneIdOf, useAnyRunOpen, useChatArtifacts, useComposerClaim, useTurnActivity } from "./tutor/ChatParts";
 import { nextSession, skillByIdOf } from "@/lib/plans/usePlans";
 import { courseLabelOf } from "./tutor/sidebarModel";
 import tutorStyles from "./tutor/tutor.module.css";
@@ -119,7 +119,7 @@ import { claimWrapUpAsk, useWrapUpAsk } from "./WrapUpRating";
 import { checkMeFailure, checkMeNote, FEEDBACK_PENDING_COPY } from "./checkNote";
 import { TeachActions } from "./TeachActions";
 import { SESSION_CLOSED_DETAIL, sessionRefusal } from "./sessionErrors";
-import { withPlanHistory } from "./loopHistory";
+import { withExamGreeting, withPlanHistory } from "./loopHistory";
 import { dropInterruptedTurn } from "./chatRetry";
 import { modalOpen } from "./modalOpen";
 import { LOOP_GOAL_MAX_TARGETS, LOOP_GOAL_TEXT_MAX, OPEN_QUESTION_ID, hintDenial, type Draft, type HintView } from "./loopShared";
@@ -230,7 +230,7 @@ export function LoopLearn() {
   // Teach / check / feedback
   const [messages, setMessages] = useState<ChatMsg[]>([]);
   const [streamingText, setStreamingText] = useState<string | null>(null);
-  const chatArts = useChatArtifacts(), artifactTurn = chatArts.turn, trail = useTurnActivity(), claim = useComposerClaim(); // artifacts the student asks for; the activity trail; a chat quiz's typed answer
+  const chatArts = useChatArtifacts(), artifactTurn = chatArts.turn, trail = useTurnActivity(), claim = useComposerClaim(), runOpen = useAnyRunOpen(); // artifacts the student asks for; the activity trail; a chat quiz's typed answer; a quiz still being answered
   const [attempt, setAttempt] = useState<Draft>(EMPTY_DRAFT);
   const [attemptBusy, setAttemptBusy] = useState(false);
   const [hint, setHint] = useState<HintView>(null);
@@ -1725,7 +1725,9 @@ export function LoopLearn() {
   const logMessages = useMemo(() => {
     // U2: the opener's row shows the approved plan, never steps already done;
     // during the check-in it is the greeting the answered questions follow
-    const history = state.phase === "probe" ? messages : withPlanHistory(messages, panelPlanOf(state.phase, plan, approvedPlan));
+    const ex = state.phase === "probe" ? examFor(exam, sessionId) : null;
+    const history = ex ? withExamGreeting(messages, examGreeting(ex.concept_ids, conceptNames, ex.questions))
+      : state.phase === "probe" ? messages : withPlanHistory(messages, panelPlanOf(state.phase, plan, approvedPlan));
     const { ids, texts: inCard } = shownInChecks(answeredChecks.list);
     if (item?.prompt) inCard.add(item.prompt);
     if (ladderReplies) for (const reply of ladderReplies.split("\u0000")) inCard.add(reply);
@@ -1735,7 +1737,7 @@ export function LoopLearn() {
     const shown = inCard.size + ids.size === 0 ? history
       : history.map((m) => (m.role === "assistant" && (ids.has(m.id) || inCard.has(m.content)) ? { ...m, visuallyHidden: true } : m));
     return withOpening(shown); // a start from a page: the typed line, the tutor's typing row
-  }, [messages, state.phase, plan, approvedPlan, item, hint, ladderReplies, answeredChecks.list, prequestion, withOpening]);
+  }, [messages, state.phase, plan, approvedPlan, item, hint, ladderReplies, answeredChecks.list, prequestion, withOpening, exam, sessionId, conceptNames]);
 
   // spec §13 A135: apply `focusAfter` once the screen has settled — no reply
   // streaming, the target rendered and enabled. Only a lost focus (left on the
@@ -2048,7 +2050,7 @@ export function LoopLearn() {
               onSkip={() => void sendSelfExplain(null)}
             />
           </ChatIndent>
-        ) : !streaming && renderTeachActions())}
+        ) : !streaming && !runOpen && renderTeachActions())}
         {turnArts.tail()}{renderChatTail()}
         {/* Always in the DOM, so a close that must wait, or a saved explanation, is announced (spec §13 A135, A139). */}
         <div aria-live="polite">

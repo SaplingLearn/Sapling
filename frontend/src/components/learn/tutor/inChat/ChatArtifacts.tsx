@@ -11,12 +11,17 @@ import type { ChatArtifactRow } from "@/lib/api";
 import { getAttempt } from "@/lib/quiz/api";
 import type { AttemptDetail } from "@/lib/quiz/types";
 import { buildQuizHref } from "@/lib/quiz/source";
-import { ChatIndent } from "@/components/chat/ChatPanel";
+import { BUBBLE, ChatIndent, TUTOR_ROW } from "@/components/chat/ChatPanel";
+import { cn } from "@/lib/cn";
+import { Icon } from "@/components/Icon";
+import { ARTIFACT_KINDS } from "@/lib/artifactKinds";
 import { linkPracticeAttempt } from "../../chat/artifacts/api";
 import type { Artifact } from "../../chat/artifacts/model";
 import { ChatQuiz, QuizStatus, QuizSummary } from "./ChatQuiz";
 import { CHAT_QUIZ_COPY, CHAT_QUIZ_MAX } from "./chatQuizModel";
 import { QuestionActions } from "../../question/QuestionCard";
+import { TURN_ACTIONS_ROW } from "../../TeachActions";
+import { SectionAction } from "../SectionAction";
 
 /** A deck made in the chat shows at most this many cards there. */
 export const CHAT_CARDS_MAX = 6;
@@ -80,15 +85,16 @@ export function ChatPractice({ row, userId, live, answerable, back }: {
       }
       case "offer":
         return (
-          <div className="flex flex-col gap-2" data-testid="chat-quiz-offer">
-            <p className="m-0 font-sans text-base text-text">{CHAT_QUIZ_COPY.ready(CHAT_QUIZ_MAX, name)}</p>
+          <div className={TUTOR_ROW} data-testid="chat-quiz-offer">
+            <p className={cn(BUBBLE, "m-0")}>{CHAT_QUIZ_COPY.ready(CHAT_QUIZ_MAX, name)}</p>
             <QuestionActions submit={{ label: CHAT_QUIZ_COPY.start, disabled: false, onClick: () => setStage({ kind: "run", resume: null }), testId: "chat-quiz-start" }} />
           </div>
         );
       default: return null;
     }
   })();
-  return body && <ChatIndent><div data-testid="chat-practice" data-artifact-id={row.id}>{body}</div></ChatIndent>;
+  // the quiz's turns are the log's own (each at a tutor turn's width), so no indent of its own
+  return body && <div className="flex w-full flex-col" data-testid="chat-practice" data-artifact-id={row.id}>{body}</div>;
 }
 
 const NO_RATED = () => {};
@@ -100,21 +106,22 @@ export function madeCards(row: ChatArtifactRow, deck: Artifact | undefined): Car
   return deck?.kind === "flashcards" ? deck.cards.filter((c) => made.has(c.id)).slice(0, CHAT_CARDS_MAX) : [];
 }
 
-/** The cards a chat made, flipped and rated in place (Flashcards' review);
- *  the whole deck opens beside the chat. */
+/** The cards a chat made, flipped and rated in place (Flashcards' review, in
+ *  its chat size: no delete, no shortcut line, and only the card itself
+ *  takes keys, so the composer keeps its own); the whole deck opens beside
+ *  the chat. */
 export function ChatCards({ row, initial, onOpen }: { row: ChatArtifactRow; initial: Card[]; onOpen: () => void }) {
   // keyed on its cards by the caller, so a re-read deck starts it again
   const [cards, setCards] = useState<Card[]>(initial);
   if (cards.length === 0) return null;
   return (
     <ChatIndent>
-      <div className="flex w-full flex-col gap-2" data-testid="chat-cards" data-artifact-id={row.id}>
+      <div className="flex w-full flex-col gap-3" data-testid="chat-cards" data-artifact-id={row.id}>
         <Review deck={cards} accent="var(--c-rust)" fromHome={false} onRated={NO_RATED}
-          onDeleted={(id) => setCards((d) => d.filter((c) => c.id !== id))} embedded={{ href: null }} />
-        <button type="button" data-testid="chat-cards-all" onClick={onOpen}
-          className="cursor-pointer self-start border-0 bg-transparent p-0 font-sans text-sm font-medium text-text-dim hover:text-text">
-          {CHAT_CARDS_COPY.all}
-        </button>
+          onDeleted={(id) => setCards((d) => d.filter((c) => c.id !== id))} embedded={{ href: null, inChat: true }} />
+        <div className={TURN_ACTIONS_ROW}>
+          <SectionAction testId="chat-cards-all" onClick={onOpen} icon={<Icon name={ARTIFACT_KINDS.flashcards.icon} size={16} />} label={CHAT_CARDS_COPY.all} />
+        </div>
       </div>
     </ChatIndent>
   );

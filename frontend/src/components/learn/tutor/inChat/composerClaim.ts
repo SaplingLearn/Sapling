@@ -73,3 +73,38 @@ export function useClaimComposer(spec: ClaimSpec | null) {
     };
   }, [active, owner, placeholder, off, describedBy, max, label, held]);
 }
+
+// A quiz or a practice exam running in the log is the turn in front of the
+// student: the actions between checks ("Check me on …", "Explain it another
+// way") wait until it is done. Same one line between the log and LoopLearn.
+const openRuns = new Set<object>();
+const runListeners = new Set<() => void>();
+let anyRunOpen = false;
+const emitRuns = () => {
+  anyRunOpen = openRuns.size > 0;
+  runListeners.forEach((l) => l());
+};
+function subscribeRuns(l: () => void) {
+  runListeners.add(l);
+  return () => { runListeners.delete(l); };
+}
+const runSnapshot = () => anyRunOpen;
+
+/** Whether a quiz or exam in the log is still being answered. */
+export function useAnyRunOpen(): boolean {
+  return useSyncExternalStore(subscribeRuns, runSnapshot, () => false);
+}
+
+/** Mark this run open while `open` is true (and it is on screen). */
+export function useRunOpen(open: boolean) {
+  const [owner] = useState(() => ({}));
+  useEffect(() => {
+    if (!open) return;
+    openRuns.add(owner);
+    emitRuns();
+    return () => {
+      openRuns.delete(owner);
+      emitRuns();
+    };
+  }, [open, owner]);
+}

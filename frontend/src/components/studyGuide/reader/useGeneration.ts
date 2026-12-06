@@ -43,8 +43,11 @@ const AT_LOAD: Record<GuideStatus, GenerationState> = {
  * decides whether to resume: a guide read again after a failed run may say
  * `generating` too, and then it is the student who asks, with Retry.
  */
-export function useGeneration(userId: string, guideId: string, status: GuideStatus, update: GuideUpdate) {
+export function useGeneration(userId: string, guideId: string, status: GuideStatus, update: GuideUpdate, { quiet = false }: { quiet?: boolean } = {}) {
   const toast = useToast();
+  // Embedded (the Tutor's pane), the guide is written in front of the student:
+  // the page-wide toast would only cover the pane's own header.
+  const ready = React.useCallback(() => { if (!quiet) toast.success("Guide ready."); }, [quiet, toast]);
   const [loadedAs] = React.useState(status);
   const [state, setState] = React.useState<GenerationState>(AT_LOAD[loadedAs]);
   /** The sections this run is done with, written or not. */
@@ -92,7 +95,7 @@ export function useGeneration(userId: string, guideId: string, status: GuideStat
         }
         setState(IDLE);
         setUpdated(mode === "update");
-        toast.success("Guide ready.");
+        ready();
       } catch (err) {
         if (signal.aborted) return;
         const { guide, failure } = await failedRun({ userId, guideId, mode }, err);
@@ -102,10 +105,10 @@ export function useGeneration(userId: string, guideId: string, status: GuideStat
         setState({ ...IDLE, failure });
         // No failure: another tab finished the guide before this resume could.
         // That is news only where the guide on screen was not ready yet.
-        if (!failure && wasUnfinished) toast.success("Guide ready.");
+        if (!failure && wasUnfinished) ready();
       }
     },
-    [userId, guideId, update, toast],
+    [userId, guideId, update, ready],
   );
 
   const resume = loadedAs === "generating";

@@ -5,7 +5,8 @@ import { shownSessionId } from "../sessionView";
 
 export { ChatCards, ChatPractice, madeCards } from "./ChatArtifacts";
 export { ChatExam } from "./ChatExam";
-export { useComposerClaim } from "./composerClaim";
+export { examGreeting } from "./chatQuizModel";
+export { useAnyRunOpen, useComposerClaim } from "./composerClaim";
 
 /** What the log needs to take answers in the chat: who answers, whether the
  *  chat takes answers now (a live session, not a transcript), and where Quiz
