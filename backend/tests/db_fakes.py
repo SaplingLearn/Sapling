@@ -7,6 +7,9 @@
 * :func:`with_async_twins` -- the same, for a test's existing ``factory(name)``
   that builds bare ``MagicMock`` handles (``patch("routes.x.table",
   side_effect=with_async_twins(factory))``).
+* :func:`pg_unique_violation` -- the exception a write that loses a UNIQUE
+  race really raises, in the shape ``db.connection.is_unique_violation``
+  tests for.
 
 The ``no_sync_db_on_loop`` fixture (tests/conftest.py) turns the runtime
 ``db.sync_on_loop`` warning into a raise; a converted router's test module
@@ -16,7 +19,27 @@ from __future__ import annotations
 
 from unittest.mock import AsyncMock, MagicMock
 
+import httpx
+
 from db.connection import SupabaseTable
+
+
+def pg_unique_violation(constraint: str = "x_key", *, url: str = "http://127.0.0.1:54321/rest/v1/x"):
+    """The exception a losing UNIQUE insert actually raises.
+
+    PostgREST answers 409 with SQLSTATE 23505 in the body, and
+    ``db.connection.is_unique_violation`` is what callers test with — it looks
+    at the status AND the body code, because a foreign-key violation is a 409
+    too. A bare ``RuntimeError("23505")`` passes a bare ``except Exception``
+    and nothing narrower, so a test that fakes a lost race with one proves
+    only that the caller swallows everything.
+    """
+    request = httpx.Request("POST", url)
+    response = httpx.Response(409, request=request, json={
+        "code": "23505",
+        "message": f'duplicate key value violates unique constraint "{constraint}"',
+    })
+    return httpx.HTTPStatusError("409", request=request, response=response)
 
 #: (async twin, sync sibling) on the table handle.
 TWINS = (

@@ -216,6 +216,58 @@ def _tutor_session_reads_follow_learn_table(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _quiz_answer_claim_follows_the_quiz_table(monkeypatch):
+    """#597 put `/answer`'s `quiz_responses` INSERT behind a claim function
+    (`insert_quiz_response_if_attempt_open`), because the check "is this
+    attempt still open" and the insert have to be one locked sequence and
+    PostgREST cannot express that. The call therefore leaves the `table()`
+    seam for the `arpc()` one.
+
+    Every answer test fakes PostgREST at `table`, so this reimplements the
+    function's decision in Python over whatever `services.quiz.attempts.table`
+    is currently bound to — the same trick, and for the same reason, as
+    `_tutor_session_reads_follow_learn_table` above. What it deliberately does
+    NOT fake is the lock: the fake reads the attempt and then inserts, so a
+    test that wants to prove the guard arbitrates a MID-REQUEST close has to
+    say so, by patching `services.quiz.attempts.arpc` itself (which overrides
+    this) or by making its `quiz_attempts` read return a closed row. See
+    tests/test_quiz_answer_claim_597.py.
+    """
+    from services.quiz import attempts as quiz_attempts
+
+    async def _claim(function_name, params):
+        assert function_name == quiz_attempts.RESPONSE_CLAIM_FN, function_name
+        rows = await quiz_attempts.table("quiz_attempts").aselect(
+            "*", filters={"id": f"eq.{params['p_attempt_id']}"},
+        )
+        if not rows:
+            return "not_found"
+        attempt = rows[0]
+        if attempt.get("user_id") != params["p_user_id"]:
+            return "not_owner"
+        if attempt.get("completed_at"):
+            return "completed"
+        if attempt.get("abandoned_at"):
+            return "abandoned"
+        row = {
+            "attempt_id": params["p_attempt_id"],
+            "question_index": params["p_question_index"],
+            "selected_index": params["p_selected_index"],
+            "is_correct": params["p_is_correct"],
+            "time_ms": params["p_time_ms"],
+            "confidence": params["p_confidence"],
+        }
+        # The column CHECK is "exactly one of selected_index / answer_text",
+        # so a choice answer carries no key at all, as the direct insert did.
+        if params["p_answer_text"] is not None:
+            row["answer_text"] = params["p_answer_text"]
+        await quiz_attempts.table("quiz_responses").ainsert(row)
+        return "inserted"
+
+    monkeypatch.setattr(quiz_attempts, "arpc", _claim)
+
+
+@pytest.fixture(autouse=True)
 def _reset_ocr_fallback_warning():
     """Forget extraction_service's once-per-process "Docling not installed"
     warning around every test, so which test runs first can't decide whether
