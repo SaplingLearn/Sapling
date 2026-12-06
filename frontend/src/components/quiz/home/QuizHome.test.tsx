@@ -1363,18 +1363,24 @@ describe("QuizHome — characterization: behaviour", () => {
     expect(config).toEqual({ count: QUEUE_COUNT, difficulty: "fierce", feedback: "as-you-go" });
   });
 
-  it("runs the due card, not the course, when a `?course=` with nothing due also says `?scope=due`", () => {
+  // #872: the card used to be titled "Review everything due" here while every
+  // other part of it (accent, neighbourhood, Adjust subtitle) described the
+  // ranked primary, and Start ran another course's due queue. The card mode is
+  // now derived from the queue the arrival actually proposes, so a `?course=`
+  // with nothing due reads as the ordinary ranked card — the same as the
+  // `?course=` with no `?scope=` below.
+  it("offers the ranked concept, not the due queue, when a `?course=` with nothing due says `?scope=due` (#872)", () => {
     const { actions } = mount({
       entry: entry({ course: "c-none", scope: "due", source: { kind: "dashboard" } }),
     });
-    expect(screen.getByTestId("quiz-proposal-name")).toHaveTextContent("Review everything due");
+    expect(screen.getByTestId("quiz-proposal-name")).toHaveTextContent("Recursion");
+    expect(screen.getByTestId("quiz-proposal")).not.toHaveTextContent("Review everything due");
     fireEvent.click(screen.getByTestId("quiz-adjust"));
-    // The card under a due title is still the ranked primary.
     expect(screen.getByTestId("quiz-adjust-dialog")).toHaveTextContent("Recursion · CS101");
     fireEvent.click(screen.getByTestId("quiz-adjust-start"));
     const [request] = (actions.start as ReturnType<typeof vi.fn>).mock.calls[0];
-    expect(request.intent).toBe("review");
-    expect(request.scope.kind).toBe("due");
+    expect(request.intent).toBe("practice");
+    expect(request.scope.kind).toBe("concept");
   });
 
   it("offers the ranked card when a `?course=` has nothing due", () => {

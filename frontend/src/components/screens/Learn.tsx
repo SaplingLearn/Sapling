@@ -20,6 +20,7 @@ import { KnowledgeGraph } from "../graph/KnowledgeGraph";
 import { useToast } from "../ToastProvider";
 import { useConfirm } from "@/lib/useConfirm";
 import { useIsMobile } from "@/lib/useIsMobile";
+import { useLatestRequest } from "@/lib/useLatestRequest";
 import { useActiveSemester, courseInTerm } from "@/lib/useActiveSemester";
 import { useUser } from "@/context/UserContext";
 import {
@@ -1487,6 +1488,13 @@ function useRailModel({ userId, graphNodes, graphEdges, topicNode, cardCourseId,
   // dedupes concurrent fetches for the same node.
   const [descCache, setDescCache] = useState<Record<string, string>>({});
   const descInflightRef = useRef<Set<string>>(new Set());
+  // Latest-request-wins (#769), keyed by CONCEPT rather than by effect run:
+  // the reply lands in `descCache` under its own concept id, so a reply that
+  // arrives after the student has focused something else is still the right
+  // answer for the concept that asked for it. One token for the mount is all
+  // this slot needs, and unmount invalidates it.
+  const descReq = useLatestRequest();
+  const descRun = useMemo(() => descReq.begin(), [descReq]);
 
   const neighborIds = useMemo(() => {
     if (!topicNode) return new Set<string>();
@@ -1583,17 +1591,18 @@ function useRailModel({ userId, graphNodes, graphEdges, topicNode, cardCourseId,
     if (!userId || !focusId || !focusName) return;
     if (focusDesc || descCache[focusId] || descInflightRef.current.has(focusId)) return;
     descInflightRef.current.add(focusId);
-    let cancelled = false;
+    // No per-run cancellation: it used to drop the reply when the student
+    // clicked away, and `finally` then cleared the in-flight entry without any
+    // dependency changing — so a concept re-focused while its own fetch was
+    // still running never got a description and sat on the connected-concepts
+    // fallback until the student left and came back (#871).
     describeConcept(userId, focusName, focusCourseName)
       .then(r => {
-        if (!cancelled && r?.description) {
-          setDescCache(prev => ({ ...prev, [focusId]: r.description }));
-        }
+        if (descRun.isCurrent() && r?.description) setDescCache(prev => ({ ...prev, [focusId]: r.description }));
       })
       .catch(() => {})
       .finally(() => { descInflightRef.current.delete(focusId); });
-    return () => { cancelled = true; };
-  }, [userId, focusId, focusName, focusDesc, focusCourseName, descCache]);
+  }, [userId, focusId, focusName, focusDesc, focusCourseName, descCache, descRun]);
 
   return {
     neighborIds, cardCourse, progressItems, relatedItems, railGraph, focusConcept, courseConceptCount,

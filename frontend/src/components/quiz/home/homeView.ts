@@ -64,22 +64,41 @@ export function pickedIdFor(pick: TopicPick | null, entryKey: string, nodes: Gra
   return pick && pick.entryKey === entryKey && nodes.some(n => n.id === pick.id) ? pick.id : null;
 }
 
-export function cardModeFor(pickedId: string | null, arrival: Arrival): CardMode {
-  if (pickedId || arrival.conceptId) return "concept";
-  if (arrival.course && arrival.courseQueue.length > 0) return "course";
-  if (arrival.scope === "due" && arrival.dueQueue.length > 0) return "due";
-  return "concept";
+/** A queue the arrival proposes, in the card shape it asks for. */
+export interface ArrivalQueue {
+  kind: "course" | "due";
+  queue: string[];
 }
 
 /**
  * The queue the arrival itself proposes ("Practice CS101", "Review everything
- * due"), or `null` when it proposes one concept. Unlike `cardModeFor`, a
- * `?course=` with nothing due never falls through to the due set here.
+ * due"), or `null` when it proposes one concept.
+ *
+ * A `?course=` names the course the card is about, so a course with nothing
+ * due proposes no queue at all — it does NOT fall through to the due set,
+ * which is some other course's work.
  */
-export function arrivalQueue(arrival: Arrival): string[] | null {
+export function arrivalQueue(arrival: Arrival): ArrivalQueue | null {
   if (arrival.conceptId) return null;
-  if (arrival.course) return arrival.courseQueue.length > 0 ? arrival.courseQueue : null;
-  return arrival.scope === "due" && arrival.dueQueue.length > 0 ? arrival.dueQueue : null;
+  if (arrival.course) {
+    return arrival.courseQueue.length > 0 ? { kind: "course", queue: arrival.courseQueue } : null;
+  }
+  return arrival.scope === "due" && arrival.dueQueue.length > 0
+    ? { kind: "due", queue: arrival.dueQueue }
+    : null;
+}
+
+/**
+ * The card's shape, derived from the queue the arrival proposes — one decision,
+ * not two. Deciding the mode separately let `?course=X&scope=due` with nothing
+ * due in X title the card "Review everything due" while `arrivalQueue` returned
+ * null, so the accent, neighbourhood and Adjust subtitle described whatever
+ * concept the ranking happened to suggest (#872). With no queue the arrival
+ * falls back to the ordinary one-concept card, the same as `?course=X` alone.
+ */
+export function cardModeFor(pickedId: string | null, arrival: Arrival): CardMode {
+  if (pickedId || arrival.conceptId) return "concept";
+  return arrivalQueue(arrival)?.kind ?? "concept";
 }
 
 /**
