@@ -14,6 +14,19 @@ import { afterEach, expect, it, vi } from "vitest";
 const flag = vi.fn((_key: string) => "off");
 vi.mock("@/context/FlagsContext", () => ({ useFlag: (key: string) => flag(key) }));
 
+// §3.6: with the flag ON, `/quiz?session=` forwards to the session's own
+// URL, so the v2 side of this component needs a router. The FLAG-OFF side
+// deliberately does not — `QuizRoute` reads the flag and returns the old
+// screen before anything here is touched, which is what the first two tests
+// below pin. If a change makes the off path need this mock, that change
+// leaked into flag-off behaviour.
+const replace = vi.fn();
+const query = { value: new URLSearchParams() };
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ replace }),
+  useSearchParams: () => query.value,
+}));
+
 const oldRendered = vi.fn();
 vi.mock("@/components/quiz", () => ({
   QuizScreen: () => {
@@ -37,6 +50,8 @@ afterEach(() => {
   flag.mockReturnValue("off");
   oldRendered.mockClear();
   v2Rendered.mockClear();
+  replace.mockClear();
+  query.value = new URLSearchParams();
 });
 
 it("renders the old quiz when the flag is off", () => {
@@ -70,5 +85,36 @@ it("treats any variant that is not 'on' as off", () => {
   // third variant later and a student must not fall into v2 by accident.
   flag.mockReturnValue("shadow");
   render(<QuizRoute />);
+  expect(screen.getByTestId("old-quiz")).toBeInTheDocument();
+});
+
+
+// ── §3.6: a session has its own URL ─────────────────────────────────────────
+
+it("forwards ?session= to the session's own URL", () => {
+  // Every link the app has already handed out — the Study hub's resume
+  // card among them — spells it `?session=`. §3.6 gives a session its own
+  // address so a refresh resumes at the same question and Back can mean
+  // "leave this session"; the old spelling is forwarded, not broken.
+  flag.mockReturnValue("on");
+  query.value = new URLSearchParams("session=qs_7&from=hub");
+  render(<QuizRoute />);
+  expect(replace).toHaveBeenCalledWith("/quiz/session/qs_7?from=hub");
+});
+
+it("does not mount the screen while it is redirecting", () => {
+  // The route it is about to reach mounts the session. Rendering it here
+  // too would load the same session twice.
+  flag.mockReturnValue("on");
+  query.value = new URLSearchParams("session=qs_7");
+  render(<QuizRoute />);
+  expect(v2Rendered).not.toHaveBeenCalled();
+});
+
+it("forwards nothing when the flag is off", () => {
+  // The old quiz reads the same parameter and must keep working untouched.
+  query.value = new URLSearchParams("session=qs_7");
+  render(<QuizRoute />);
+  expect(replace).not.toHaveBeenCalled();
   expect(screen.getByTestId("old-quiz")).toBeInTheDocument();
 });

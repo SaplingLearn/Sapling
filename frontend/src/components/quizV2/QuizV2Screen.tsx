@@ -600,7 +600,7 @@ function RetryPane({
   );
 }
 
-export function QuizV2Screen() {
+export function QuizV2Screen({ sessionId }: { sessionId?: string } = {}) {
   const router = useRouter();
   const params = useSearchParams();
   const { userId } = useUser();
@@ -626,7 +626,14 @@ export function QuizV2Screen() {
   // The one read of the URL (§9.1). Memoised on the query string, so the
   // effects below depend on a value that changes when the link changes and
   // not on every render.
-  const entry = React.useMemo(() => readEntry(params), [params]);
+  const read = React.useMemo(() => readEntry(params), [params]);
+  // §3.6: a session has its own URL, `/quiz/session/[attemptId]`, so a
+  // refresh resumes at the same question and phase. The path wins over
+  // `?session=`, which is the older spelling the redirect still accepts.
+  const entry = React.useMemo(
+    () => (sessionId ? { ...read, sessionId } : read),
+    [read, sessionId],
+  );
   const { back, courseId } = entry;
 
   // Setup's data. One trip: §7's `/config` carries everything the screen
