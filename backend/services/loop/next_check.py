@@ -180,7 +180,8 @@ def _novice_pause(user_id: str, request: Request, state: dict, qh: str) -> None:
 
 def _no_check_view(user_id: str, course_id: str, position, saved: dict) -> dict:
     """The answer when no item was activated: where the loop stands now."""
-    plan = saved.get("plan") if isinstance(saved.get("plan"), dict) else {}
+    plan_raw = saved.get("plan")
+    plan = plan_raw if isinstance(plan_raw, dict) else {}
     out = {"phase": _loop_phase(saved), "plan_done": bool(plan.get("done")) and _loop_phase(saved) != "plan", "check": None}
     if saved.get("goal") and isinstance(plan.get("goal_progress"), dict):
         out["goal_progress"] = plan["goal_progress"]

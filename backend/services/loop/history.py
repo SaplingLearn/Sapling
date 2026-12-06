@@ -52,7 +52,8 @@ def _brief_node_ids(loop_state: dict, user_id: str, course_id: str | None) -> li
     """The concepts a brief built on a loop turn covers: the approved plan
     (PKG-08, A27) when there is one, else the course's weakest nodes. Runs only
     when a brief is being built — once per session."""
-    plan = loop_state.get("plan") if isinstance(loop_state.get("plan"), dict) else {}
+    plan_raw = loop_state.get("plan")
+    plan = plan_raw if isinstance(plan_raw, dict) else {}
     approved = [n for n in plan.get("approved") or [] if isinstance(n, str) and n]
     if approved:
         return approved

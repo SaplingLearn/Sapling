@@ -269,7 +269,8 @@ def _loop_phase(doc: dict) -> str:
     phase = doc.get("phase")
     if isinstance(phase, str) and phase:
         return phase
-    plan = doc.get("plan") if isinstance(doc.get("plan"), dict) else {}
+    plan_raw = doc.get("plan")
+    plan = plan_raw if isinstance(plan_raw, dict) else {}
     return "teach" if plan.get("approved") else "probe"
 
 
@@ -363,7 +364,8 @@ def _grading_in_flight(doc: dict, now: float) -> bool:
     active = doc.get("current")
     current = (doc.get("steps") or {}).get(active) if active else None
     entries = [current] if isinstance(current, dict) else []
-    probe = doc.get("probe") if isinstance(doc.get("probe"), dict) else {}
+    probe_raw = doc.get("probe")
+    probe = probe_raw if isinstance(probe_raw, dict) else {}
     if isinstance(probe.get("current"), dict):
         entries.append(probe["current"])
     # spec §13 A138 (review fix): a prequestion guess being saved under its
