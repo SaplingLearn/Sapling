@@ -16,9 +16,9 @@ import { artifactIdOf } from "../chat/artifacts/useCourseArtifacts";
 type Msg = { id: string; role: string };
 
 export type Placed = {
-  /** Message id → the artifact ids (the pane's) under it, in the order they were made. */
-  under: Map<string, string[]>;
-  /** Every artifact id placed under a message. */
+  /** Message id → the rows under it, in the order they were made. */
+  under: Map<string, ChatArtifactRow[]>;
+  /** Every artifact id (the pane's) placed under a message. */
   ids: Set<string>;
 };
 
@@ -35,7 +35,7 @@ export function placeRows({ rows, sessionId, live, times, messages }: {
   times: Readonly<Record<string, string>>;
   messages: readonly Msg[];
 }): Placed {
-  const under = new Map<string, string[]>();
+  const under = new Map<string, ChatArtifactRow[]>();
   const ids = new Set<string>();
   if (!sessionId) return { under, ids };
   const shown = new Set(messages.map((m) => m.id));
@@ -46,11 +46,8 @@ export function placeRows({ rows, sessionId, live, times, messages }: {
     const at = live[row.id] && shown.has(live[row.id]) ? live[row.id]
       : replies.find((m) => time(times[m.id]) >= time(row.created_at))?.id;
     if (!at) continue;
-    const id = artifactIdOf(row);
-    const list = under.get(at) ?? [];
-    if (!list.includes(id)) list.push(id);
-    under.set(at, list);
-    ids.add(id);
+    under.set(at, [...(under.get(at) ?? []), row]);
+    ids.add(artifactIdOf(row));
   }
   return { under, ids };
 }

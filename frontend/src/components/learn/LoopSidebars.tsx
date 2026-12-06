@@ -38,18 +38,20 @@ export function LoopPlanSidebar({ plan, folded, today, live, nameOf, nodes, sess
   );
 }
 
-/** A finished plan session, read-only: its conversation, and the way back to today's. */
-export function LoopPlanTranscript({ topic, messages, plan, sessionIndex, busy, onStart, onCourse }: {
+/** A finished plan session, read-only: its conversation (with the artifact
+ *  cards it made), and the way back to today's. */
+export function LoopPlanTranscript({ topic, messages, plan, sessionIndex, busy, cards, onStart, onCourse }: {
   topic: string;
   messages: ChatMsg[];
   plan: NonNullable<Plan>;
   sessionIndex: number;
   busy: boolean;
+  cards: React.ComponentProps<typeof ReadOnlyTranscript>["cards"];
   onStart: (index: number) => void;
   onCourse: (courseId: string) => void;
 }) {
   const next = nextSession(plan);
-  return <ReadOnlyTranscript topic={topic} messages={messages} startDisabled={!next || busy}
+  return <ReadOnlyTranscript topic={topic} messages={messages} startDisabled={!next || busy} cards={cards}
     lede={`Session ${sessionIndex} of ${plan.target.title}, done.`} startLabel={next ? `Back to session ${next.index}` : "Back to the course"}
     onStart={() => (next ? onStart(next.index) : onCourse(plan.course_id))} />;
 }

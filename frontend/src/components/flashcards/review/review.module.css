@@ -202,6 +202,24 @@
 .embedded .summaryTitle { outline: none; }
 .embedded .message { padding: var(--sp-16) var(--sp-8); border: 1px dashed var(--border-strong); border-radius: var(--r-lg); width: 100%; }
 
+/* In a chat (the cards a turn made, Tutor): the same review at the
+   conversation's size, a turn among turns rather than a page. A smaller
+   card, no keys on the rating buttons (only the card takes keys
+   there), and a quieter end. */
+.embedded.inChat .stage {
+  gap: var(--sp-6);
+  --fc-card-text: var(--fs-xl);
+  --fc-card-answer-text: var(--fs-lg);
+  --fc-card-height: clamp(150px, 30cqi, 200px);
+}
+.embedded.inChat .face { padding: var(--sp-9) var(--sp-10); box-shadow: none; }
+.embedded.inChat .faceHead { margin-bottom: var(--sp-4); }
+.embedded.inChat .faceHint { margin-top: var(--sp-5); }
+.embedded.inChat .faceSide { margin-bottom: var(--sp-4); }
+.embedded.inChat .key { display: none; }
+.embedded.inChat .summary { padding: var(--sp-10) var(--sp-8); box-shadow: none; }
+.embedded.inChat .summaryTitle { font-size: var(--fs-xl); }
+
 @container fc-review (max-width: 520px) {
   .embedded .stage { gap: var(--sp-6); }
   .embedded .faceHead { margin-bottom: var(--sp-5); }

@@ -19,7 +19,9 @@ the conversation's side is `learn/tutor/useChatArtifacts.tsx` (state and the
 three seams LoopLearn calls), `tutor/chatArtifacts.ts` (placing a card, the
 copy) and `tutor/TurnArtifacts.tsx` (the placeholder, the cards, the chips);
 the adapter is `chat/artifacts/useCourseArtifacts.ts` (`withDeckRefs`,
-`practiceRefOf`, `artifactIdOf`). Journey: `frontend/e2e/tutor-artifacts.spec.ts`.
+`practiceRefOf`, `artifactIdOf`). Journeys: `frontend/e2e/tutor-artifacts.spec.ts`
+(the kinds opened beside the chat) and `frontend/e2e/tutor-in-chat.spec.ts` (the
+kinds answered in it, and the plan's practice exam).
 
 ## The kinds and the component registry
 
@@ -28,8 +30,7 @@ Every kind the Tutor shows (made or not) is one registry,
 artifacts: what goes where"): its label, noun, icon, places (`chat`, `panel`,
 `page`), the `hide_<feature>` flag that hides it (`/api/learn/artifacts`
 neither lists nor makes a hidden kind; the mistake log 404s under
-`hide_quiz`), and whether the Tutor makes it (`yes`, `pending` for the study
-guide, `no`). The frontend twin `frontend/src/lib/artifactKinds.ts` is pinned
+`hide_quiz`), and whether the Tutor makes it (`yes` or `no`). The frontend twin `frontend/src/lib/artifactKinds.ts` is pinned
 to it by `backend/tests/test_artifact_kinds_frontend_twin.py`, as are the
 activity trail's nouns, the session list's line and the table's CHECK
 constraint. The pane no longer makes artifacts directly: there is no
@@ -48,28 +49,35 @@ away) and `limit` (its feature's own abuse budget).
 | `example` | Worked example | `ExampleBody` | `make_artifact` | | | `ExampleView` |
 | `trace` | Step-through | `TraceBody` | `make_artifact` | | | `TraceView` |
 | `diagram` | Diagram | `DiagramBody` | `make_artifact` | | | `DiagramView` |
-| `flashcards` | Flashcards | `FlashcardsRef {topic, count}` | `services.flashcards.generate_topic_cards` (the Flashcards page's `generation.generate`, 6 cards), then a reference row | `hide_study` | `FLASHCARD_GENERATE` | `FlashcardsView` (the real Review) on the deck `cards:<topic>` |
-| `practice` | Practice set | `PracticeRef {concept_ids, concept_name}` | no model: a reference row on the resolved course concept; the pane's practice run writes the quiz when opened | `hide_quiz` | (the quiz's own limits, when run) | `PracticeRun` on `conceptIds` |
-| `guide` | Study guide | none | none: named so an ask is answered ("made in Study") | `hide_study` | | none |
+| `flashcards` | Flashcards | `FlashcardsRef {topic, count, card_ids}` | `services.flashcards.generate_topic_cards` (the Flashcards page's `generation.generate`, 6 cards), then a reference row | `hide_study` | `FLASHCARD_GENERATE` | in the chat: `ChatCards` (the real Review) on the made cards; beside: `FlashcardsView` on the deck `cards:<topic>` |
+| `practice` | Practice set | `PracticeRef {concept_ids, concept_name, attempt_id}` | no model: a reference row on the resolved course concept; the chat's quiz writes the quiz and links it | `hide_quiz` | (the quiz's own limits, when run) | in the chat: `ChatQuiz`; beside: its record (`PracticeView`) |
+| `guide` | Study guide | `GuideRef {guide_id}` | the Study guide section's own maker (`services.study_guides.aget_options` + `acreate_guide`, via `tutor_artifacts.guides.make_guide`): a normal `study_guides` row, then a reference row | `hide_study` | (Study's own hourly create limit; its generation limit and claim when the reader writes it) | `GuideView` (the real `GuideReader`, embedded) on `guideId` |
 
 Every in-chat make is also charged `abuse_limits.TUTOR_ARTIFACT` (10 a
 minute), the pane's old make budget.
 
-`flashcards` and `practice` rows are REFERENCES (`models/tutor_artifact.py`
-`REF_KINDS`): the deck's cards are the student's `flashcards` rows and the
-practice set is the quiz the pane runs. The row exists so the thing is the
-session's: listed by `GET /api/learn/artifacts/{user}?course_id=` with its
-`session_id`, counted by `akinds_by_session` (the session lists' kinds), and
-re-attached to the conversation after a reload. Migration
-`20261206030413_tutor_artifact_reference_kinds.sql` widens the table's kind
-CHECK to the six stored kinds.
+`flashcards`, `practice` and `guide` rows are REFERENCES
+(`models/tutor_artifact.py` `REF_KINDS`): the deck's cards are the student's
+`flashcards` rows, the practice set is the quiz the pane runs, and the guide
+is a `study_guides` row. The row exists so the thing is the session's: listed
+by `GET /api/learn/artifacts/{user}?course_id=` with its `session_id`, counted
+by `akinds_by_session` (the session lists' kinds; a kind hidden from the
+student is left out, as the list leaves it out), and re-attached to the
+conversation after a reload, a wrapped-up session's read-only transcript
+included. Migrations `20261206030413_tutor_artifact_reference_kinds.sql` and
+`20261206095212_tutor_artifact_guide_kind.sql` widen the table's kind CHECK
+to the seven stored kinds.
 
-A study guide is left out on purpose: a guide is scoped to a course, exam or
-assignment (not a topic), reads materials the student chooses, and is written
-by its own streamed multi-section run (`services/study_guides/generation.py`).
-None of that fits one chat turn, and a topic-less "guide on recursion" has no
-scope to create. The tutor says guides are made in Study and offers a cheat
-sheet.
+A study guide (2026-12-06, phase 2) is made by the Study guide section's own
+maker, never a second generator: `make_guide` asks Study for the class's
+options (`aget_options`), takes the exam or assignment the topic names (else
+the whole course) with the materials the New study guide modal pre-selects
+for it, and creates the guide (`acreate_guide`, with its checks and its hourly
+create limit). The guide is a normal `study_guides` row, listed on the Study
+page; it is written by Study's own generation run (its limit and claim) the
+first time the reader opens it, here the embedded `GuideReader` in the panel.
+The reference row holds only the guide's id. A class with no readable
+material is a failed artifact (`no_materials`).
 
 Practice is not generated in the turn either: a quiz is a multi-question
 model run with its own gates (A145) and limits, and the pane already runs one
@@ -109,8 +117,7 @@ called from `services/loop/teach.py::_artifact_step`):
    listed under (`topic`; a deck's key `cards:<topic>`); its `title` stays
    the writer's. The lesson writer also reads the student's message word for
    word (`request`), so "convert -37" is the problem it solves.
-2. **`respond`**. With a kind: refuse a hidden component (`unavailable`) or the
-   guide (`elsewhere`); run the integrity guard on the message and the topic
+2. **`respond`**. With a kind: refuse a hidden component (`unavailable`); run the integrity guard on the message and the topic
    (A125; a message quoting an open check makes nothing); resolve the course
    concept (`match_concept`: same name, a name the topic contains or that
    contains it, or half the words; an empty topic takes the conversation's
@@ -205,10 +212,47 @@ mirror `chat/artifacts/model.ts`):
 - `trace...frames[].state`: only the last frame (top of the stack) runs;
   every frame below it that was "running" is "waiting".
 
-Practice the student asked for: the pane's run of a `made:` practice set
+Practice the student asked for: the chat's quiz on a `made:` practice set
 sends `explicit_concept: true` on `POST /api/quiz/generate`, which quizzes
 that concept as asked (no W7.6 weak-prerequisite redirect; default false
 for every other caller).
+
+## Answered in the chat (2026-12-06, "what goes where" phase 2)
+
+A kind whose registry `places` has `chat` and that the Tutor makes is drawn
+IN the conversation under the reply that made it, not as an "Open beside"
+card (`lib/artifactKinds.ts::answeredInChat`, read by
+`tutor/TurnArtifacts.tsx::TurnArtifactCards`); every other kind keeps its card.
+
+- **Practice set** (`tutor/inChat/ChatQuiz.tsx`, `ChatArtifacts.tsx::ChatPractice`):
+  the quiz's own session (`useQuizSession`, embedded) on the set's concept,
+  at most 5 questions (`CHAT_QUIZ_MAX`), each a check-like tutor turn
+  ("✓ Quiz · concept · 2 of 5", the stem, the options or kit, How sure? and
+  Submit). A written question is answered in the conversation's composer
+  (`inChat/composerClaim.ts`: the open question claims it, LoopLearn's
+  `composerOf` reads the claim). Each answer stays as its record with quiet
+  lines ("Right" / "Not quite — the answer is C." and the why); then one
+  summary turn ("You got 2 of 3 right.", "Review in Quiz" to `/quiz?concept=`).
+  Made on this screen it starts at once; the quiz it writes is linked to the
+  row (`PUT /api/learn/artifacts/{id}/attempt` → `PracticeRef.attempt_id`,
+  `references.link_practice_attempt`: the student's own attempt on the set's
+  concept, set once, 409 for another), so after a reload an unfinished quiz
+  resumes and a finished one shows its score. An older set never started
+  offers "Start the quiz"; a transcript shows only a finished one. The pane
+  no longer runs a chat-made set (one renderer per kind): it shows its record.
+- **Flashcards** (`ChatArtifacts.tsx::ChatCards`): the cards that turn made
+  (`FlashcardsRef.card_ids`, at most 6) in Flashcards' own Review, flipped and
+  rated in place; "Open the whole deck" opens the deck beside the chat. A deck
+  whose made cards are not read (yet, or deleted) is its card.
+- **The plan's practice exam** (`tutor/inChat/ChatExam.tsx`): in the probe
+  phase of a `practice_exam` session `/probe/next` answers
+  `{done: false, exam: {concept_ids, questions: 5}}` (the goal's sample
+  concepts, at most 5) instead of a check-in item; the chat runs one quiz per
+  concept (`examPlan`: the 5 questions spread over them), verdicts held to the
+  end, no hints, practice mode (mastery moves); then the score per concept and
+  "See your plan", which posts `/probe/exam-done` (the probe ends with
+  `stop_reason: practice_exam`, phase → plan). Under `hide_quiz` there is no
+  exam: the probe ends as `check_in_skipped`. A reload mid-exam starts it again.
 
 A failure to make it never fails the turn: `respond` catches every error into
 a `failed` artifact (logged), and an error in the step itself (the chooser, a
@@ -312,7 +356,7 @@ re-exported from `@/lib/api`).
 - `backend/services/tutor_artifacts/chat.py` — `decide` / `respond` / `making`.
 - `backend/services/tutor_artifacts/references.py` — the flashcards and practice makers.
 - `backend/agents/artifact_request.py` — the chooser (slot `artifact_request`).
-- `backend/models/tutor_artifact.py` — `REF_KINDS`, `STORED_KINDS`, `FlashcardsRef`, `PracticeRef`, `ChatKind`.
+- `backend/models/tutor_artifact.py` — `REF_KINDS`, `STORED_KINDS`, `FlashcardsRef`, `PracticeRef`, `GuideRef`, `ChatKind`.
 - `backend/services/loop/teach.py` (`_artifact_step`), `runner.py` (`prepare`), `turn.py` (`artifact`).
 - `backend/services/agent_events.py` — the `artifact` event type.
 - `backend/db/migrations/20261206030413_tutor_artifact_reference_kinds.sql`.

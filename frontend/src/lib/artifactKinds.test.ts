@@ -19,12 +19,13 @@ describe("the artifact kinds", () => {
     expect(hidden("hide_quiz")).toEqual(["mistakes", "practice"]);
     expect(hidden("hide_study")).toEqual(["flashcards", "guide"]);
     expect(hidden("hide_notetaker")).toEqual(["notes"]);
-    // the Tutor's own lessons, plan, summary, map and files follow no section
-    expect(hidden("hide_quiz", "hide_study", "hide_notetaker", "hide_library")).toEqual(["flashcards", "guide", "mistakes", "notes", "practice"]);
+    expect(hidden("hide_library")).toEqual(["material"]); // the course's files are the Library's
+    // the Tutor's own lessons, plan, summary and map follow no section
+    expect(hidden("hide_quiz", "hide_study", "hide_notetaker", "hide_library")).toEqual(["flashcards", "guide", "material", "mistakes", "notes", "practice"]);
   });
 
-  it("names a study guide as made by the Tutor later (phase 2), and never a mistake log", () => {
-    expect(ARTIFACT_KINDS.guide.maker).toBe("pending");
+  it("makes a study guide (through Study's own maker), and never a mistake log", () => {
+    expect(ARTIFACT_KINDS.guide.maker).toBe("yes");
     expect(ARTIFACT_KINDS.mistakes.maker).toBe("no");
   });
 });

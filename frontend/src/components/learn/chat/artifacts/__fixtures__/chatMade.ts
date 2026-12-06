@@ -69,7 +69,7 @@ function lesson(kind: keyof typeof E2E_TUTOR_ARTIFACTS, n: number): ChatArtifact
 export const MADE_ROWS: ChatArtifactRow[] = [
   lesson("sheet", 1), lesson("example", 2), lesson("trace", 3), lesson("diagram", 4),
   { id: "row-flashcards", course_id: COURSE, session_id: SESSION, kind: "flashcards", title: `${TOPIC} flashcards`, topic: TOPIC,
-    content: { topic: TOPIC, count: 3 }, created_at: at(5) },
+    content: { topic: TOPIC, count: 3, card_ids: ["fc1", "fc2", "fc3"] }, created_at: at(5) },
   { id: "row-practice", course_id: COURSE, session_id: SESSION, kind: "practice", title: `Practice: ${TOPIC}`, topic: TOPIC,
     content: { concept_ids: [NODE], concept_name: TOPIC }, created_at: at(6) },
 ];

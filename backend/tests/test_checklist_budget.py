@@ -600,7 +600,11 @@ def test_a_hold_above_the_daily_cap_is_a_policy_error_before_any_rpc(monkeypatch
 
     from fastapi import HTTPException
 
+    import config
+
     calls = []
+    # The owner-approved default cap: a local .env may raise it for dev testing.
+    monkeypatch.setattr(config, "STUDENT_DAILY_BUDGET_USD", 0.20)
     monkeypatch.setattr(budget, "_call", lambda *a, **k: calls.append(a))
     with caplog.at_level(logging.ERROR, logger=budget.__name__):
         with pytest.raises(HTTPException) as exc:

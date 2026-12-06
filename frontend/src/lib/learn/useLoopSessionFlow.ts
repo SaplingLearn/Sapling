@@ -84,7 +84,8 @@ export interface LoopSessionFlowInput {
     begin: (kind: SessionKind) => void;
     adopt: (sid: string) => void;
   };
-  /** A resumed session's artifact cards are placed from its message times. */
+  /** A resumed session's (and a transcript's) artifact cards are placed from
+   *  its message times. */
   artifactTurn: ChatArtifactsTurn;
   /** The main column shows the session (and a phone's drawer closes). */
   enterSessionView: () => void;
@@ -193,12 +194,12 @@ export function useLoopSessionFlow(input: LoopSessionFlowInput): LoopSessionFlow
     try {
       const r = await resumeSession(id);
       if (g !== gen.current) return;
-      setReadOnly({ id, topic: r.session?.topic ?? "", messages: toChat(r.messages) });
+      setReadOnly({ id, topic: r.session?.topic ?? "", messages: toChat(artifactTurn.restore(r.messages ?? [])) }); // its cards, placed again
     } catch {
       // the same retry state as a failed /sessions — never a probe
       if (g === gen.current) setSessionsError(true);
     }
-  }, [clearSessionView, gen, enter, setReadOnly, setSessionsError]);
+  }, [clearSessionView, gen, enter, setReadOnly, setSessionsError, artifactTurn]);
 
   /** Wrap up the open session being left (A60's wrap-up), so sessions do not
    *  pile up open. True when a new session may start: closed now, or already

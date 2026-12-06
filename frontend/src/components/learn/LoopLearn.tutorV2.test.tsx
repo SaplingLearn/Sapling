@@ -786,13 +786,13 @@ describe("Tutor hierarchy — a chat (board 11)", () => {
     expect(screen.getByTestId("tutor-topbar").dataset.kind).toBe("chat");
   });
 
-  it("has no Artifacts button (board 11): its own artifact is a card that opens beside it, and closing hands focus back to the card", async () => {
+  it("its own artifact is a card that opens beside it, closing hands focus back to the card; Artifacts n opens the list too", async () => {
     made.listArtifacts.mockResolvedValue({ artifacts: [{
       id: "a1", course_id: "c1", session_id: "s2", kind: "sheet", title: "Stacks sheet", topic: "Stacks",
       content: { takeaways: ["Last in, first out."], columns: [], rows: [], traps: [] }, created_at: "",
     }] });
     await resumedChat();
-    expect(screen.queryByTestId("tutor-panel-toggle")).toBeNull();
+    const toggle = await screen.findByTestId("tutor-panel-toggle"); // a chat counts its artifacts too (phase 2)
     const card = await screen.findByTestId("artifact-card-made:a1");
     expect(card.textContent).toContain("Open beside");
     fireEvent.click(card);
@@ -800,6 +800,9 @@ describe("Tutor hierarchy — a chat (board 11)", () => {
     expect(within(pane).getByTestId("artifact-sheet")).toBeTruthy();
     fireEvent.click(within(pane).getByTestId("tutor-panel-hide"));
     await waitFor(() => expect(screen.getByTestId("artifact-card-made:a1")).toHaveFocus());
+    await waitFor(() => expect(screen.queryByTestId("artifact-pane")).toBeNull());
+    fireEvent.click(toggle);
+    expect(within(await screen.findByTestId("artifact-pane")).getByTestId("artifact-list")).toBeTruthy();
   });
 
   it("its concept on today's plan: the line under the chat starts that plan's session", async () => {
@@ -866,6 +869,27 @@ describe("Tutor hierarchy — a plan session (boards 3, 4, 13)", () => {
     expect(back.textContent).toBe("Back to session 3");
     fireEvent.click(back);
     await waitFor(() => expect(plansApi.startPlanSession).toHaveBeenCalledWith("u1", "plan-1", 3));
+  });
+
+  it("a finished session keeps its artifacts (phase 2): its card under the reply it was made for, Artifacts n, the pane", async () => {
+    plansApi.listPlans.mockResolvedValue([running()]);
+    api.getLoopSessionStatus.mockResolvedValue(status({ kind: "plan", plan_id: "plan-1" }));
+    made.listArtifacts.mockResolvedValue({ artifacts: [{
+      id: "a9", course_id: "c1", session_id: "s-1", kind: "sheet", title: "Big-O sheet", topic: "Big-O",
+      content: { takeaways: ["Drop the constants."], columns: [], rows: [], traps: [] }, created_at: "2026-12-05T10:00:00Z",
+    }] });
+    await resumedTeach();
+    await waitFor(() => expect(screen.getByTestId("plan-sidebar")).toBeTruthy());
+    api.resumeSession.mockResolvedValueOnce({ session: { id: "s-1", topic: "Big-O" }, messages: [
+      { id: "o0", role: "user", content: "Make me a cheat sheet on Big-O", created_at: "2026-12-05T09:59:59Z" },
+      { id: "o1", role: "assistant", content: "I made you a cheat sheet.", created_at: "2026-12-05T10:00:05Z" },
+    ] });
+    fireEvent.click(screen.getByTestId("plan-sidebar-open-1"));
+    const transcript = await screen.findByTestId("loop-readonly-transcript");
+    const card = await within(transcript).findByTestId("artifact-card-made:a9");
+    expect(screen.getByTestId("tutor-panel-toggle")).toBeTruthy();
+    fireEvent.click(card);
+    expect(within(await screen.findByTestId("artifact-pane")).getByTestId("artifact-sheet")).toBeTruthy();
   });
 
   it("clicking between sessions (owner, 2026-12-06): while one loads the plan sidebar stays, its row raised, and no empty chat shows; a start answered after Back to the course stays there", async () => {

@@ -1,26 +1,26 @@
 """The learning loop's Tutor-plans rules (docs/design/tutor-plans-backend.md,
 "Loop changes"): a plan session's keys on its loop state make the probe skip
-the check-in (`skip_probe`) or serve the practice exam (`practice_exam`), fold
+the check-in (`skip_probe`) or name the practice exam's quiz (`practice_exam`), fold
 the plan's due reviews in as "Practice again" in plan order, and hand the
 stored close to the plan layer once. A session without `plan_id` keeps every
 rule as it was."""
 from __future__ import annotations
 
 import logging
+from types import SimpleNamespace
 
 import pytest
 
 from learning.goals import encode_goal
-from learning.params import PROBE_SESSION_CAP
 from learning.planner import plan_session_reviews
 from models import LoopGoal
 from services.loop.flags import plan_concepts, plan_session_state, practice_exam, skips_probe
+from services.loop.probe import NOT_A_PRACTICE_EXAM, PRACTICE_EXAM_QUESTIONS, _exam_concepts
 from test_learning_probe_planner import (  # the real CAS route harness
     LOOP,
     NEXT,
     PLAN_Q,
     _node_items,
-    _served_until_done,
     client,
     probe as probe,
 )
@@ -84,30 +84,50 @@ def test_a_check_in_or_a_session_without_a_plan_probes_as_before(probe, doc):
 # ── practice_exam ───────────────────────────────────────────────────────────
 
 
-def test_the_practice_exam_asks_mixed_checks_over_its_sample(probe):
+def test_the_practice_exam_is_a_quiz_on_its_sample_not_probe_items(probe):
     # the goal's targets are the exam's sample of the plan (services/plans/
-    # split.py::exam_sample): the plan's other concepts (K) are not asked
+    # split.py::exam_sample): the plan's other concepts (K) are not asked, nor
+    # one the graph no longer has; the chat takes it as a quiz
     probe.store["doc"] = _doc(practice_exam=True, targets=("A", "B", "unknown"), concepts=("K", "A", "B", "unknown"))
     probe.full = _node_items("A", 6) + _node_items("B", 6)
-    served = _served_until_done(probe, PROBE_SESSION_CAP)
-    pr = probe.store["doc"]["probe"]
-    assert pr["skills"] == ["A", "B"] and pr["scope"] == ["A", "B"]  # graph concepts, plan order
-    nodes = list(served)
-    assert {q.split("-")[1] for q in nodes} == {"A", "B"}
-    assert nodes[0].split("-")[1] != nodes[1].split("-")[1]  # mixed: strands take turns
-    assert probe.store["doc"]["phase"] == "plan"  # no teaching between the items
+    body = client.post(f"{LOOP}/probe/next", json=NEXT).json()
+    assert body["done"] is False and "question_hash" not in body
+    assert body["exam"] == {"concept_ids": ["A", "B"], "questions": PRACTICE_EXAM_QUESTIONS}
+    assert probe.store["doc"]["phase"] == "probe"  # nothing written: a reload serves the exam again
+    probe.items.assert_not_called()  # no check item is read, none is posed
 
 
-def test_the_practice_exam_is_graded_as_probe_evidence(probe):
+def test_the_practice_exam_asks_at_most_its_question_count():
+    targets = [f"n{i}" for i in range(PRACTICE_EXAM_QUESTIONS + 3)]
+    doc = _doc(practice_exam=True, targets=targets, concepts=targets)
+    with patch_loop("_plan_states", return_value={n: 0.5 for n in targets}):
+        assert _exam_concepts(SimpleNamespace(user_id="u"), doc, "c") == targets[:PRACTICE_EXAM_QUESTIONS]
+
+
+def test_no_quiz_no_exam_the_plan_follows_from_the_stored_beliefs(probe, monkeypatch):
+    monkeypatch.setattr("services.feature_flags.flag_on", lambda key, uid: key == "hide_quiz")
     probe.store["doc"] = _doc(practice_exam=True, concepts=("A", "B"))
-    pose = client.post(f"{LOOP}/probe/next", json=NEXT).json()
-    result = client.post(
-        f"{LOOP}/probe/answer",
-        json={**NEXT, "question_hash": pose["question_hash"], "answer": "attempt"},
-    )
-    assert result.status_code == 200, result.text
-    assert probe.commits, "an exam answer is written as evidence, like any check"
-    assert probe.store["doc"]["probe"]["history"][0]["question_hash"] == pose["question_hash"]
+    body = client.post(f"{LOOP}/probe/next", json=NEXT).json()
+    assert body["done"] is True and body["phase"] == "plan" and "exam" not in body
+    assert probe.store["doc"]["probe"]["stop_reason"] == "check_in_skipped"
+
+
+def test_a_taken_practice_exam_ends_the_check_in_once(probe):
+    probe.store["doc"] = _doc(practice_exam=True, concepts=("A", "B"))
+    body = client.post(f"{LOOP}/probe/exam-done", json=NEXT).json()
+    assert body["done"] is True and body["phase"] == "plan"
+    doc = probe.store["doc"]
+    assert doc["phase"] == "plan" and doc["probe"]["stop_reason"] == "practice_exam"
+    assert doc["probe"]["history"] == []  # the quiz moved the beliefs, not probe evidence
+    assert client.post(f"{LOOP}/probe/exam-done", json=NEXT).status_code == 409  # already in the plan
+
+
+@pytest.mark.parametrize("doc", [_doc(skip_probe=False), _doc(plan=False)])
+def test_exam_done_is_refused_outside_a_practice_exam(probe, doc):
+    probe.store["doc"] = doc
+    response = client.post(f"{LOOP}/probe/exam-done", json=NEXT)
+    assert response.status_code == 409 and response.json()["detail"] == NOT_A_PRACTICE_EXAM
+    assert probe.store["doc"]["phase"] == "probe"
 
 
 # ── "Practice again": the plan's due reviews ────────────────────────────────

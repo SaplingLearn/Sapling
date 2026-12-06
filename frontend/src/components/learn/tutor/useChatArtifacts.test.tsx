@@ -9,10 +9,20 @@ import React from "react";
 import { act, cleanup, fireEvent, render, renderHook, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
+vi.mock("@/components/flashcards/review/Review", () => ({
+  Review: ({ deck }: { deck: { id: string }[] }) => <div data-testid="real-review" data-deck={deck.map((c) => c.id).join(",")} />,
+}));
+const quizApi = vi.hoisted(() => ({
+  fetchQuizConfig: vi.fn(() => new Promise(() => {})), generateQuiz: vi.fn(() => new Promise(() => {})), answerQuestion: vi.fn(), submitQuiz: vi.fn(),
+  getAttempt: vi.fn(), listAttempts: vi.fn(), describeConcept: vi.fn(), abandonAttempt: vi.fn(),
+}));
+vi.mock("@/lib/quiz/api", () => quizApi);
+
 import type { ChatMsg } from "@/components/chat/ChatPanel";
 import type { LoopTurnArtifact } from "@/lib/api";
 import { courseArtifactsOf } from "../chat/artifacts/useCourseArtifacts";
-import { MADE_ROWS, SESSION, TOPIC } from "../chat/artifacts/__fixtures__/chatMade";
+import { DECK_CARDS, MADE_ROWS, NODE, SESSION, TOPIC } from "../chat/artifacts/__fixtures__/chatMade";
 import { article, makingCopy, pickText, placeRows } from "./chatArtifacts";
 import { useChatArtifacts, type ChatArtifactsViewInput } from "./useChatArtifacts";
 
@@ -29,7 +39,7 @@ function setup() {
     const rows = over.rows ?? hook.result.current.rows;
     return hook.result.current.view({
       sessionId: SESSION, rows, artifacts: courseArtifactsOf({ made: [...rows] }, null),
-      openId: null, onOpen, onPick, streaming: false, ...over,
+      openId: null, onOpen, onPick, streaming: false, inChat: { userId: "u1", answerable: true, back: "/learn" }, ...over,
     });
   };
   // a render of the log's pieces; `done` unmounts it alone (cleanup() would unmount the hook too)
@@ -204,5 +214,45 @@ describe("after a reload", () => {
   it("places nothing without times or a session", () => {
     expect(placeRows({ rows: MADE_ROWS, sessionId: null, live: {}, times: {}, messages: [] }).ids.size).toBe(0);
     expect(placeRows({ rows: MADE_ROWS, sessionId: SESSION, live: {}, times: {}, messages: [msg("a", "assistant")] }).ids.size).toBe(0);
+  });
+});
+
+describe("one renderer per kind (the registry's places)", () => {
+  const DECK = MADE_ROWS.find((r) => r.kind === "flashcards")!;
+  const PRACTICE = MADE_ROWS.find((r) => r.kind === "practice")!;
+
+  it("takes a practice set made on this screen right under its reply: the quiz starts there", async () => {
+    const { hook, view, show } = setup();
+    let extra: Partial<ChatMsg> = {};
+    act(() => { extra = hook.result.current.turn.served(made(PRACTICE)); });
+    const log = [msg("u1", "user", `Quiz me on ${TOPIC}`), msg(extra.id!, "assistant")];
+    show(view({ messages: log }).after(log[1]));
+    expect(screen.getByTestId("chat-practice").dataset.artifactId).toBe(PRACTICE.id);
+    expect(screen.queryByTestId(`artifact-card-made:${PRACTICE.id}`)).toBeNull();
+    expect(await screen.findByTestId("chat-quiz-writing")).toBeTruthy();
+    expect(quizApi.generateQuiz).toHaveBeenCalledWith(expect.objectContaining({ conceptNodeId: NODE, explicitConcept: true }));
+  });
+
+  it("flips the deck's new cards in place, and opens the whole deck beside the chat", () => {
+    const { hook, view, show, onOpen } = setup();
+    let extra: Partial<ChatMsg> = {};
+    act(() => { extra = hook.result.current.turn.served(made(DECK)); });
+    const log = [msg("u1", "user"), msg(extra.id!, "assistant")];
+    const rows = hook.result.current.rows;
+    show(view({ messages: log, artifacts: courseArtifactsOf({ made: [...rows], cards: [...DECK_CARDS, { ...DECK_CARDS[0], id: "older" }] }, null) }).after(log[1]));
+    expect(screen.getByTestId("real-review").dataset.deck).toBe("fc1,fc2,fc3");
+    expect(screen.queryByTestId(`artifact-card-cards:${TOPIC}`)).toBeNull();
+    fireEvent.click(screen.getByTestId("chat-cards-all"));
+    expect(onOpen).toHaveBeenCalledWith(`cards:${TOPIC}`);
+  });
+
+  it("shows a deck whose cards are not read as its card, and a lesson kind always as its card", () => {
+    const { hook, view, show } = setup();
+    let extra: Partial<ChatMsg> = {};
+    act(() => { extra = hook.result.current.turn.served(made(DECK)); });
+    const log = [msg("u1", "user"), msg(extra.id!, "assistant")];
+    show(view({ messages: log }).after(log[1]));
+    expect(screen.getByTestId(`artifact-card-cards:${TOPIC}`)).toBeTruthy();
+    expect(screen.queryByTestId("chat-cards")).toBeNull();
   });
 });

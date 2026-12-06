@@ -16,7 +16,7 @@ import type { ChatArtifactRow, LoopArtifactMaking, LoopTurnArtifact, StreamChatH
 import type { Artifact } from "../chat/artifacts/model";
 import { artifactIdOf } from "../chat/artifacts/useCourseArtifacts";
 import { placeRows, pickText } from "./chatArtifacts";
-import { ArtifactAsk, ArtifactMaking, TurnArtifactCards } from "./TurnArtifacts";
+import { ArtifactAsk, ArtifactMaking, BesideCards, TurnArtifactCards, type InChatContext } from "./TurnArtifacts";
 import { ArtifactCard } from "../chat/artifacts/ArtifactCard";
 
 type Choice = { kind: string; label: string };
@@ -65,6 +65,8 @@ export type ChatArtifactsViewInput = {
   onPick: (text: string) => void;
   /** A turn is under way. */
   streaming: boolean;
+  /** Who answers what is taken in the chat, and whether the chat takes answers now. */
+  inChat: Omit<InChatContext, "live">;
 };
 
 export function useChatArtifacts() {
@@ -113,21 +115,20 @@ export function chatArtifactsView(held: Held, v: ChatArtifactsViewInput) {
   const placed = placeRows({ rows: v.rows, sessionId: v.sessionId, live: held.live, times: held.times, messages: v.messages });
   const byId = new Map(v.artifacts.map((a) => [a.id, a]));
   const rowsById = new Map(v.rows.map((r) => [r.id, r]));
-  const pendingIds = v.streaming ? held.pending.flatMap((id) => {
-    const row = rowsById.get(id) ?? held.rows.find((r) => r.id === id);
-    return row ? [artifactIdOf(row)] : [];
-  }) : [];
+  const pendingRows = v.streaming ? held.pending.flatMap((id) => rowsById.get(id) ?? held.rows.filter((r) => r.id === id)) : [];
+  const pendingIds = pendingRows.map(artifactIdOf);
+  const inChat: InChatContext = { ...v.inChat, live: new Set([...Object.keys(held.live), ...held.pending]) };
   const lastUser = [...v.messages].reverse().find((m) => m.role === "user")?.id ?? null;
   const last = v.messages[v.messages.length - 1]?.id ?? null;
-  const cards = (ids: readonly string[]) => {
-    const list = ids.flatMap((id) => byId.get(id) ?? []);
-    return list.length > 0 ? <TurnArtifactCards artifacts={list} openId={v.openId} onOpen={v.onOpen} /> : null;
-  };
+  const cards = (rows: readonly ChatArtifactRow[]) => (rows.length > 0
+    ? <TurnArtifactCards rows={rows} artifacts={byId} openId={v.openId} onOpen={v.onOpen} inChat={inChat} /> : null);
+
   const askOf = (id: string) => {
     const ask = held.asks[id];
     if (!ask || id !== last) return null; // the student has said something since
     return <ArtifactAsk choices={ask.choices} disabled={v.streaming} onPick={(label) => v.onPick(pickText(label, ask.topic))} />;
   };
+  const loose = v.messages.length === 0 ? [] : v.artifacts.filter((a) => !placed.ids.has(a.id) && !pendingIds.includes(a.id));
   return {
     /** An artifact's card in the log (the plan's, the summary's), opening it in the pane. */
     card: (id: string): React.ReactNode => {
@@ -141,9 +142,11 @@ export function chatArtifactsView(held: Held, v: ChatArtifactsViewInput) {
       return making || under || ask ? <>{making}{under}{ask}</> : null;
     },
     /** Made in the turn under way: under its reply as it streams in (the log's end). */
-    tail: (): React.ReactNode => cards(pendingIds),
+    tail: (): React.ReactNode => cards(pendingRows),
     /** The artifacts placed under no message (and not in the turn under way);
      *  none while the log is still empty (its messages are being read). */
-    loose: v.messages.length === 0 ? [] : v.artifacts.filter((a) => !placed.ids.has(a.id) && !pendingIds.includes(a.id)),
+    loose,
+    /** The session's own loose ones as cards (a wrapped-up session's log ends with them). */
+    looseCards: <BesideCards artifacts={loose.filter((a) => !!v.sessionId && "sessionId" in a && a.sessionId === v.sessionId)} openId={v.openId} onOpen={v.onOpen} />,
   };
 }

@@ -177,6 +177,8 @@ NO_MODEL_ROUTES = [
     "/chat/check",
     "/probe/next",
     "/probe/answer",
+    # Tutor plans: the practice exam, taken as a quiz in the chat, ends here
+    "/probe/exam-done",
     "/plan",
     "/plan/approve",
     # PKG-09: runs the close model only with evidence, past an INLINE A20 check

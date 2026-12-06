@@ -115,6 +115,12 @@ class FakeDB:
                 db.rows[name].append(row)
                 return [dict(row)]
 
+            def update(self, data, filters, **_):
+                hit = [r for r in db.rows[name] if _matches(r, filters)]
+                for r in hit:
+                    r.update(data)
+                return [dict(r) for r in hit]
+
             def delete(self, filters):
                 gone = [r for r in db.rows[name] if _matches(r, filters)]
                 db.rows[name] = [r for r in db.rows[name] if r not in gone]
@@ -319,7 +325,20 @@ def test_every_route_checks_the_caller(db, guard, monkeypatch):
         assert client.get(f"/api/learn/artifacts/{ME}/mistakes", params={"course_id": "course-cs"}).status_code == 403
         res = client.delete("/api/learn/artifacts/x", params={"user_id": ME})
         assert res.status_code == 403
+        res = client.put("/api/learn/artifacts/x/attempt", json={"user_id": ME, "attempt_id": "a"})
+        assert res.status_code == 403
     assert db.rows["tutor_artifacts"] == []
+
+
+def test_a_practice_sets_quiz_is_linked_through_its_route(db, guard, monkeypatch):
+    monkeypatch.setattr("services.tutor_artifacts.references.table", db.table)
+    row = store.create(ME, course_id="course-cs", session_id=None, kind="practice", title="Practice: Stacks",
+                       topic="Stacks", content={"concept_ids": ["n-stack"], "concept_name": "Stacks"})
+    db.rows["quiz_attempts"].append({"id": "att-1", "user_id": ME, "concept_node_id": "n-stack"})
+    res = client.put(f"/api/learn/artifacts/{row['id']}/attempt", json={"user_id": ME, "attempt_id": "att-1"})
+    assert res.status_code == 200 and res.json()["artifact"]["content"]["attempt_id"] == "att-1"
+    res = client.put(f"/api/learn/artifacts/{row['id']}/attempt", json={"user_id": ME, "attempt_id": "att-9"})
+    assert res.status_code == 409
 
 
 # ── the mistake log ─────────────────────────────────────────────────────────
@@ -392,6 +411,25 @@ def test_a_hidden_sections_kinds_are_neither_listed_nor_their_log_served(db, gua
     assert guard.screened == []  # the log was never read
     on.add("hide_study")
     assert listed() == ["sheet"]
+
+
+def test_the_session_line_leaves_out_a_hidden_sections_kinds(monkeypatch):
+    """Phase 2 (owner, 2026-12-06): the session list's line names what a
+    session made only while its section is shown, as the list does."""
+    import asyncio
+
+    rows = [{"session_id": "s1", "kind": k} for k in ("flashcards", "sheet", "guide", "practice")]
+
+    class _T:
+        async def aselect(self, *a, **k):
+            return [dict(r) for r in rows]
+
+    monkeypatch.setattr(store, "table", lambda name: _T())
+    on: set[str] = set()
+    monkeypatch.setattr("services.feature_flags.flag_on", lambda key, uid: key in on)
+    assert asyncio.run(store.akinds_by_session(ME, ["s1"])) == {"s1": ["flashcards", "sheet", "guide", "practice"]}
+    on.add("hide_study")
+    assert asyncio.run(store.akinds_by_session(ME, ["s1"])) == {"s1": ["sheet", "practice"]}
 
 
 def test_there_is_no_route_that_makes_an_artifact():

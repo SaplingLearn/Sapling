@@ -49,3 +49,14 @@ export function withPlanHistory(messages: ChatMsg[], plan: LoopPanelConcept[] | 
   if (plan === null) return messages.slice(1);
   return [{ ...first, content: planTurnText(plan) }, ...messages.slice(1)];
 }
+
+/**
+ * A plan's practice exam stands in for the check-in, so its session's opener
+ * (the check-in's greeting, stored when the session started) is shown as the
+ * exam's own greeting while the exam is the session's step.
+ */
+export function withExamGreeting(messages: ChatMsg[], greeting: string): ChatMsg[] {
+  const first = messages[0];
+  if (!first || first.role !== "assistant" || !PROBE_PHASE_OPENERS.includes(first.content.trim())) return messages;
+  return [{ ...first, content: greeting }, ...messages.slice(1)];
+}

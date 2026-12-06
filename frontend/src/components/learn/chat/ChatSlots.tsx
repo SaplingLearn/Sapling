@@ -20,6 +20,7 @@ import type { TutorArtifactRow } from "./artifacts/api";
 import { varietyFirst, type Artifact } from "./artifacts/model";
 import { sessionArtifacts, type SessionArtifactsInput } from "./artifacts/session";
 import { useArtifactLinks } from "./artifacts/links";
+import { useHiddenArtifactKinds } from "@/lib/useHiddenArtifactKinds";
 import { tutorHomeHref, tutorSessionHref } from "@/lib/returnTarget";
 import type { PlanContext } from "./artifacts/PlanView";
 
@@ -137,10 +138,13 @@ export function useSessionArtifacts({ courseId, starting, closed, materials, pla
 }) {
   const { userId } = useUser();
   const held = useCourseArtifacts(userId, courseId);
+  const hidden = useHiddenArtifactKinds();
   const planIds = new Set((plan ?? []).map((c) => c.node_id));
   const rows = mergeRows(held.data?.made ?? [], made.filter((r) => r.course_id === courseId));
   const artifacts: Artifact[] = [
-    ...sessionArtifacts({ plan, currentNodeId, cursor, checked, skills, starting, ladder: skillWords, closed, hasMap, materials, close }),
+    // the course's files follow the Library (`hide_library`), as every kind follows its section
+    ...sessionArtifacts({ plan, currentNodeId, cursor, checked, skills, starting, ladder: skillWords, closed, hasMap, materials, close })
+      .filter((a) => !hidden.has(a.kind)),
     ...courseArtifactsOf(held.data && { ...held.data, made: rows }, courseId, planIds.size > 0 ? planIds : undefined),
   ];
   // a row made here that the course's list does not hold yet: read it again

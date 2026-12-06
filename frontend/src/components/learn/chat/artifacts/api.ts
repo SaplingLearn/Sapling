@@ -6,7 +6,7 @@ export type LessonKind = "example" | "trace" | "diagram" | "sheet";
 
 /** A stored artifact: a lesson (`content` is the kind's body,
  *  models/tutor_artifact.py) or a reference a chat made (`flashcards`
- *  `{topic, count}`, `practice` `{concept_ids, concept_name}`;
+ *  `{topic, count, card_ids}`, `practice` `{concept_ids, concept_name, attempt_id}`;
  *  docs/design/tutor-artifacts-in-chat.md). The chat turn's `row` is the same shape. */
 export type TutorArtifactRow = ChatArtifactRow;
 
@@ -22,3 +22,10 @@ export const listArtifacts = (userId: string, courseId: string) =>
 
 export const listMistakes = (userId: string, courseId: string) =>
   fetchJSON<{ mistakes: MistakeRow[] }>(`${base}/${encodeURIComponent(userId)}/mistakes?${new URLSearchParams({ course_id: courseId })}`);
+
+/** A chat's practice set keeps the quiz it started in the chat (`attempt_id`),
+ *  so the chat shows that quiz again after a reload. */
+export const linkPracticeAttempt = (userId: string, artifactId: string, attemptId: string) =>
+  fetchJSON<{ artifact: TutorArtifactRow }>(`${base}/${encodeURIComponent(artifactId)}/attempt`, {
+    method: "PUT", body: JSON.stringify({ user_id: userId, attempt_id: attemptId }),
+  });

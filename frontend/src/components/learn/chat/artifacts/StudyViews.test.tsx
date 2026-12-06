@@ -98,8 +98,8 @@ describe("practice", () => {
     await waitFor(() => expect(setup.textContent).toContain("Recursion"));
     fireEvent.click(screen.getByTestId("artifact-practice-start"));
     expect(quizApi.generateQuiz).toHaveBeenCalledWith(expect.objectContaining({ userId: "u1", conceptNodeId: "n1" }));
-    // written first (the pane's own status), then the quiz's own question screen
-    expect(await screen.findByTestId("artifact-practice-writing")).toBeTruthy();
+    // written first (the quiz's own generating screen), then its question screen
+    expect((await screen.findByTestId("real-question")).dataset.phase).toBe("generating");
     cleanup();
     quizApi.generateQuiz.mockResolvedValue({ quiz_id: "a1", requested_difficulty: "medium", resolved_difficulty: "medium", requested_count: 5, delivered_count: 5,
       questions: [{ id: 1, question: "Q?", options: [{ label: "A", text: "a" }, { label: "B", text: "b" }], difficulty: "medium" }] });

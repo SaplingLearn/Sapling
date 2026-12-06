@@ -131,9 +131,8 @@ describe("a session's practice (a plan)", () => {
     expect(setup.textContent).toContain(PRACTICE_COPY.last(2, 5));
     expect(screen.getByTestId("artifact-practice-earlier")).toBeTruthy();
     fireEvent.click(within(setup).getByRole("button", { name: PRACTICE_COPY.start }));
-    // while the questions are written: no count promised, a way off
-    expect((await screen.findByTestId("artifact-practice-writing")).textContent).toBe(PRACTICE_COPY.writingDetail("Recursion", "medium"));
-    expect(screen.getByTestId("quiz-cancel-generate")).toBeTruthy();
+    // while the questions are written: the quiz's own generating screen
+    expect((await screen.findByTestId("real-question")).dataset.phase).toBe("generating");
     // the run has the pane to itself: no history, no header link
     expect(screen.queryByTestId("artifact-practice-earlier")).toBeNull();
     expect(screen.queryByTestId("artifact-practice-open")).toBeNull();
@@ -144,7 +143,6 @@ describe("a session's practice (a plan)", () => {
     const setup = screen.getByTestId("artifact-practice-setup");
     await waitFor(() => expect(setup.textContent).toContain(PRACTICE_COPY.setup("medium", 1)));
     expect(setup.textContent).not.toMatch(/\d questions/);
-    expect(PRACTICE_COPY.writingDetail("Two's Complement", "MEDIUM")).toBe("A few questions on Two's Complement · medium");
   });
 
   it("says a short quiz in the pane, not in a toast over its head", async () => {
@@ -170,33 +168,14 @@ describe("a practice set asked for in a chat", () => {
     expect(byRequestOf(practice(["n1"]))).toBe(false);
   });
 
-  it("is not called today's plan: the pane's head names it, the setup says what it is", async () => {
+  it("is taken in the chat, so the pane shows its record and no second run", () => {
     render(<PracticeView a={asked()} quizHref={QUIZ} />);
+    expect(screen.queryByTestId("artifact-practice-setup")).toBeNull();
+    expect(screen.queryByTestId("artifact-practice-run")).toBeNull();
     expect(screen.queryByRole("heading", { name: PRACTICE_COPY.title })).toBeNull();
-    expect(document.body.textContent).not.toContain("Today's plan");
-    const setup = screen.getByTestId("artifact-practice-setup");
-    expect(within(setup).getByRole("heading", { name: PRACTICE_COPY.setLabel(1) })).toBeTruthy();
-    await waitFor(() => expect(setup.textContent).toContain("Recursion"));
-  });
-
-  it("says nothing about a short set: its count is the run's own", async () => {
-    quizApi.generateQuiz.mockResolvedValue(shortQuiz);
-    render(<PracticeView a={asked()} quizHref={QUIZ} />);
-    fireEvent.click(await screen.findByTestId("artifact-practice-start"));
-    expect((await screen.findByTestId("real-question")).dataset.short).toBe("false");
-    expect(screen.queryByTestId("artifact-practice-short")).toBeNull();
-  });
-
-  it("quizzes the concept as asked; the plan's set may redirect to a weak prerequisite", async () => {
-    render(<PracticeView a={asked()} quizHref={QUIZ} />);
-    fireEvent.click(await screen.findByTestId("artifact-practice-start"));
-    await waitFor(() => expect(quizApi.generateQuiz).toHaveBeenCalledTimes(1));
-    expect(quizApi.generateQuiz.mock.calls[0][0]).toMatchObject({ conceptNodeId: "n1", explicitConcept: true });
-    cleanup();
-    quizApi.generateQuiz.mockClear();
-    render(<PracticeView a={practice(["n1"])} quizHref={QUIZ} />);
-    fireEvent.click(await screen.findByTestId("artifact-practice-start"));
-    await waitFor(() => expect(quizApi.generateQuiz).toHaveBeenCalledTimes(1));
-    expect(quizApi.generateQuiz.mock.calls[0][0]).not.toHaveProperty("explicitConcept");
+    expect(screen.getByText(PRACTICE_COPY.ledeInChat)).toBeTruthy();
+    expect(screen.getByTestId("artifact-practice-earlier")).toBeTruthy();
+    expect(screen.getByTestId("artifact-practice-open").getAttribute("href")).toBe(QUIZ);
   });
 });
+

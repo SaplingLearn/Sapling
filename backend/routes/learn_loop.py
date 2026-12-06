@@ -383,6 +383,12 @@ def probe_next(body: ProbeNextBody, request: Request) -> dict:
     return loop_service.probe_next(body, request)
 
 
+@router.post("/probe/exam-done")
+@same_doc(loop_service.probe_exam_done)
+def probe_exam_done(body: ProbeNextBody, request: Request) -> dict:
+    return loop_service.probe_exam_done(body, request)
+
+
 @router.post("/probe/answer")
 @same_doc(loop_service.probe_answer)
 async def probe_answer(body: ProbeAnswerBody, request: Request) -> dict:

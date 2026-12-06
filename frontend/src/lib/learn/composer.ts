@@ -9,14 +9,20 @@ import type { LoopBudgetPause, LoopCheckItem, LoopProbeItem } from "@/lib/api";
 import { OPEN_QUESTION_ID } from "@/components/learn/loopShared";
 import { CHECK_ANSWER_PLACEHOLDER } from "@/components/learn/CheckCard";
 import type { SessionKind } from "@/components/learn/tutor/sessions";
+import type { useComposerClaim } from "@/components/learn/tutor/ChatParts";
 import type { AttachSource } from "@/components/chat/AttachPicker";
 import { LOOP_ANSWER_MAX } from "@/lib/inputLimits";
 import { withReturn } from "@/lib/returnTarget";
 import { PREQUESTION_COMPOSER_COPY, REPLY_PLACEHOLDER } from "./copy";
 import { anyOf } from "./predicates";
 
-/** Which submission the composer's Send runs. */
-export type ComposerTarget = "probe" | "check" | "chat";
+/** A quiz question in the chat, holding the composer for its typed answer
+ *  (tutor/inChat/composerClaim.ts). The log publishes it; this reads it. */
+export type ComposerClaim = NonNullable<ReturnType<typeof useComposerClaim>>;
+
+/** Which submission the composer's Send runs. `claim` is a question in the log
+ *  (a chat quiz's, a practice exam's), which carries its own handlers. */
+export type ComposerTarget = "claim" | "probe" | "check" | "chat";
 
 export interface ComposerSpec {
   target: ComposerTarget;
@@ -29,6 +35,9 @@ export interface ComposerSpec {
 export interface ComposerInput {
   phase: string;
   kind: SessionKind;
+  /** A quiz question in the log waits for a typed answer: it outranks every
+   *  other use of the composer while it is open. */
+  claim: ComposerClaim | null;
   /** The check-in question on screen is written (not multiple choice). */
   probeTyped: boolean;
   probeBusy: boolean;
@@ -60,6 +69,11 @@ function chatPlaceholder(i: ComposerInput): string {
 }
 
 export function composerSpec(i: ComposerInput): ComposerSpec {
+  // a quiz question in the chat waits for a typed answer
+  if (i.claim) {
+    const { placeholder, off, max, describedBy } = i.claim;
+    return { target: "claim", placeholder, off, max, describedBy };
+  }
   if (i.phase === "probe") {
     return {
       target: "probe",
@@ -101,6 +115,7 @@ export const attachSourceOf = (documents: AttachSource["documents"], courseId: s
 export function composerInput(i: {
   phase: string;
   kind: SessionKind;
+  claim: ComposerClaim | null;
   probeItem: LoopProbeItem | null;
   probeBusy: boolean;
   item: LoopCheckItem | null;
@@ -113,7 +128,7 @@ export function composerInput(i: {
   paused: LoopBudgetPause | null;
 }): ComposerInput {
   return {
-    phase: i.phase, kind: i.kind,
+    phase: i.phase, kind: i.kind, claim: i.claim,
     probeTyped: !!i.probeItem && i.probeItem.format !== "mc_reason", probeBusy: i.probeBusy,
     checkTyped: !!i.item && i.item.format !== "mc_reason", attemptBusy: i.attemptBusy, hintBusy: i.hintBusy,
     checkOpen: i.checkOpen, guessCardOpen: i.guessCardOpen,

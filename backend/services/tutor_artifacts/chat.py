@@ -37,7 +37,7 @@ from services.llm_budget import budget_error_in
 from services.prompt_safety import wrap_untrusted
 from services.request_context import current_request_id
 from services.request_limits import AbuseLimit, check_rate_limit
-from services.tutor_artifacts import components
+from services.tutor_artifacts import components, kinds
 from services.tutor_artifacts.components import Component, MakeRequest
 from services.tutor_artifacts.errors import TutorArtifactError
 from services.tutor_artifacts.mistakes import _course_nodes
@@ -91,6 +91,16 @@ _MADE = (
     "turn, none skipped, within this turn's limits; when they asked nothing else, add one short line on "
     "how to use it.]"
 )
+#: A kind taken in the chat itself (`kinds.in_chat`): the student answers it under the reply.
+_MADE_IN_CHAT = (
+    "[SAPLING NOTE: Sapling has just made the {label} the student asked for. It is in the chat right "
+    "under your reply, and they take it there. Say so in one short line in the body (for example: "
+    "\"Here's a {label} on it, right below.\"), without asking or answering any of its questions "
+    "yourself. It IS made: never say you can't or won't make it, and never tell them to do it "
+    "themselves instead. Then answer every other part of their message, each question they asked in "
+    "turn, none skipped, within this turn's limits.]"
+)
+
 _FAILED = (
     "[SAPLING NOTE: The student asked for a {label} and Sapling could not make it: {why}. Say so "
     "plainly in one sentence, then help with their topic in the chat.]"
@@ -105,7 +115,7 @@ _WHY = {
     "refused": "their message quotes a check that is still open, which has to be answered first",
     "withheld": "it would have given away the answer to a check that is still open",
     "unavailable": "that kind is not turned on for them",
-    "elsewhere": "study guides are made in Study, with New study guide",
+    "no_materials": "a study guide is written from the course's files, and none of them can be read yet",
     "no_concept": "it could not tell which of the course's concepts they mean, so ask them",
     "not_enrolled": "they are not enrolled in this course",
     "budget": "they have used today's AI allowance",
@@ -117,7 +127,7 @@ _DETAIL = {
     "refused": integrity_guard.REFUSED_DETAIL,
     "withheld": integrity_guard.WITHHELD_DETAIL,
     "unavailable": "That isn't available for you.",
-    "elsewhere": "Study guides are made in Study.",
+    "no_materials": "None of this course's files can be read yet.",
     "no_concept": "Couldn't tell which concept that is.",
     "not_enrolled": "You're not enrolled in this course.",
     "budget": "You've used today's AI allowance.",
@@ -214,9 +224,9 @@ def decide(user_id: str, course_id: str, session_id: str | None, message: str,
 
 def making(ask: Ask) -> dict | None:
     """The `progress` event's data while `ask` is being made ({kind, label}),
-    or None when nothing will be made (no kind, or no maker). Pure."""
+    or None when nothing will be made (it names no kind). Pure."""
     entry = components.component(ask.kind)
-    if entry is None or entry.make is None:
+    if entry is None:
         return None
     return {"kind": entry.kind, "label": entry.label}
 
@@ -301,6 +311,8 @@ def _charge(limit: AbuseLimit, user_id: str) -> bool:
 
 
 def _reason(exc: TutorArtifactError) -> str:
+    if exc.reason in _WHY:
+        return exc.reason
     if exc.status == 409:
         if exc.detail == integrity_guard.REFUSED_DETAIL:
             return "refused"
@@ -317,7 +329,7 @@ def _failed(kind: str, reason: str) -> ChatArtifact:
 
 
 def _ask_which(user_id: str, ask: Ask) -> ChatArtifact:
-    offered = {c.kind: c for c in components.available(user_id) if c.make is not None}
+    offered = {c.kind: c for c in components.available(user_id)}
     kinds = [k for k in ask.choices if k in offered] or [k for k in DEFAULT_CHOICES if k in offered]
     choices = [{"kind": k, "label": offered[k].label} for k in kinds]
     labels = [c["label"].lower() for c in choices]
@@ -337,7 +349,8 @@ def _made(entry: Component, made: dict, concept: tuple[str, str] | None) -> Chat
     }
     if made.get("check_help"):
         payload["check_help"] = made["check_help"]  # A156: it counted as help on an open check
-    return ChatArtifact(payload=payload, note=_MADE.format(label=entry.label.lower()))
+    note = _MADE_IN_CHAT if kinds.in_chat(entry.kind) else _MADE
+    return ChatArtifact(payload=payload, note=note.format(label=entry.label.lower()))
 
 
 def respond(user_id: str, course_id: str, session_id: str | None, message: str, ask: Ask,
@@ -349,8 +362,6 @@ def respond(user_id: str, course_id: str, session_id: str | None, message: str, 
         return _ask_which(user_id, ask)
     if components.hidden(entry, user_id):
         return _failed(entry.kind, "unavailable")
-    if entry.make is None:
-        return _failed(entry.kind, "elsewhere")
     try:
         guard = integrity_guard.open_guard(user_id, surface=SURFACE, texts=[message, ask.topic],
                                            request_id=current_request_id())
@@ -361,7 +372,7 @@ def respond(user_id: str, course_id: str, session_id: str | None, message: str, 
             return _failed(entry.kind, "no_concept")
         # stored and listed under the course concept's name when it names one
         topic = concept[1] if concept else ask.topic
-        if not topic:
+        if not topic and entry.needs_topic:
             return _failed(entry.kind, "no_concept")
         if not _charge(abuse_limits.TUTOR_ARTIFACT, user_id) or (
                 entry.limit is not None and not _charge(entry.limit, user_id)):

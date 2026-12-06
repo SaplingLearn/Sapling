@@ -110,4 +110,23 @@ describe("the chat's card", () => {
     render(<ArtifactTile a={EXAMPLE} onOpen={vi.fn()} />);
     expect(screen.getByText(EXAMPLE.title).className).toContain("line-clamp-2");
   });
+
+  it("a study guide is Study's own: no miniature, Study's bar under its title", () => {
+    const guide: Artifact = {
+      kind: "guide", id: "guide:g1", title: "Recursion and what it builds on", guideId: "g1",
+      card: {
+        id: "g1", title: "Recursion and what it builds on", course_id: "cs", course_name: "Intro CS", course_code: "CS 101", semester: null,
+        scope_kind: "course", scope_label: "Whole course", goal: "exam_prep", depth: "standard", status: "ready", generated_at: null,
+        created_at: "2026-12-06T00:00:00Z", saved_at: null, new_materials: 0,
+        bars: [{ title: "Recursion", tier: "unexplored", weight: 60 }, { title: "Loops", tier: "unexplored", weight: 40 }],
+        counts: { sections: 2, blocks: 6, practice: 2, minutes: 12 },
+      },
+    };
+    render(<ArtifactCard a={guide} open={false} onOpen={vi.fn()} beside />);
+    const card = screen.getByTestId("artifact-card-guide:g1");
+    expect(card.querySelector("[data-kind]")).toBeNull();
+    expect(screen.getByTestId("guide-space-bar")).toBeTruthy();
+    expect(card.textContent).toContain("Study guide");
+  });
 });
+

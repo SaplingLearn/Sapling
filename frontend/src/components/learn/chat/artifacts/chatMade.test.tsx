@@ -7,7 +7,7 @@
  * practice set in the real quiz run), listed under "This session".
  */
 import React from "react";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/context/UserContext", () => ({ useUser: () => ({ userId: "u1", userReady: true }) }));
@@ -138,10 +138,10 @@ describe("in the pane", () => {
     expect(within(screen.getByTestId("artifact-flashcards")).getByTestId("real-review").dataset.deck).toBe("fc1,fc2,fc3");
   });
 
-  it("opens the practice set on its concept, ready to run", async () => {
+  it("opens the practice set as its record: it is taken in the chat, not run again here", () => {
     pane("made:row-practice");
-    const setup = within(screen.getByTestId("artifact-practice")).getByTestId("artifact-practice-setup");
-    await waitFor(() => expect(setup.textContent).toContain(TOPIC));
-    expect(screen.getByTestId("artifact-practice-start")).toBeTruthy();
+    const practice = screen.getByTestId("artifact-practice");
+    expect(within(practice).queryByTestId("artifact-practice-setup")).toBeNull();
+    expect(within(practice).queryByTestId("artifact-practice-start")).toBeNull();
   });
 });

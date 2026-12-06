@@ -15,6 +15,10 @@
  * concepts are Binary Numbers, Bitwise Operators and Two's Complement, so the
  * asks name Two's Complement (a course concept: practice resolves it).
  * Set ARTIFACT_SHOTS=<dir> to save a screenshot of each opened artifact.
+ *
+ * The kinds kept open beside the chat are here; the kinds answered in the
+ * chat itself (a practice set's quiz, a deck's new cards) are
+ * tutor-in-chat.spec.ts.
  */
 import type { Browser, Locator, Page } from "@playwright/test";
 
@@ -27,15 +31,13 @@ import { idkThroughCheckIn, LOOP_COURSE, passQuickGuess, sendInComposer, startPl
 const JOURNEY_TIMEOUT_MS = 240_000;
 const CONCEPT = "Two's Complement";
 
-type Kind = "sheet" | "example" | "trace" | "diagram" | "flashcards" | "practice";
+type Kind = "sheet" | "example" | "trace" | "diagram";
 /** Each kind: what the student types, and what its view shows once opened. */
 const ASKS: { kind: Kind; text: string; view: string; title: RegExp }[] = [
   { kind: "sheet", text: `Make me a cheat sheet on ${CONCEPT}`, view: "artifact-sheet", title: /\[e2e-function-model\] Recursion cheat sheet/ },
   { kind: "example", text: `Show me a worked example on ${CONCEPT}`, view: "artifact-example-step-0", title: /\[e2e-function-model\] Summing a list recursively/ },
   { kind: "trace", text: `Give me a step-through on ${CONCEPT}`, view: "artifact-trace-step", title: /\[e2e-function-model\] fact\(2\), step by step/ },
   { kind: "diagram", text: `Draw me a diagram on ${CONCEPT}`, view: "artifact-diagram", title: /\[e2e-function-model\] Finding 7/ },
-  { kind: "flashcards", text: `Make me flashcards on ${CONCEPT}`, view: "flashcards-review-embedded", title: new RegExp(`${CONCEPT} flashcards`) },
-  { kind: "practice", text: `Quiz me on ${CONCEPT}`, view: "artifact-practice-setup", title: new RegExp(`Practice: ${CONCEPT}`) },
 ];
 
 const shot = async (page: Page, name: string) => {
@@ -85,12 +87,11 @@ async function rowsOf(sessionId: string, kind: Kind): Promise<string[]> {
   return rows.map((r) => String(r.id));
 }
 
-/** The pane's id of the session's `kind` row, once stored: `made:<id>`, or for
- *  a deck `cards:<topic>` (the row's topic is ciphertext here: the concept asked about). */
+/** The pane's id of the session's `kind` row, once stored: `made:<id>`. */
 async function cardIdOf(sessionId: string, kind: Kind): Promise<string> {
   let rows: string[] = [];
   await expect.poll(async () => (rows = await rowsOf(sessionId, kind)).length, { timeout: 30_000 }).toBeGreaterThan(0);
-  return kind === "flashcards" ? `cards:${CONCEPT}` : `made:${rows[0]}`;
+  return `made:${rows[0]}`;
 }
 
 /** The card sits under a tutor reply: a tutor turn comes before it in the log. */
@@ -162,23 +163,15 @@ test.describe("Tutor: artifacts asked for in a conversation", () => {
         await openCard(page, ids[ask.kind], ask.view, `${i + 2}-${ask.kind}`);
       }
 
-      // the deck is the real Review on the made cards; the practice set runs on the concept
-      const concept = await nodeId(CONCEPT);
-      const [deck] = await queryRaw("SELECT count(*)::int AS n FROM flashcards WHERE user_id = $1 AND topic = $2", [USER_LOOP, CONCEPT]);
-      expect(deck.n).toBeGreaterThan(0);
-      const [practice] = await queryRaw("SELECT content FROM tutor_artifacts WHERE id = $1", [ids.practice.slice("made:".length)]);
-      expect(practice).toBeTruthy();
-
-      // the pane's This session list holds all six
+      // the pane's This session list holds all four
       await page.getByTestId("artifact-pane-back").click();
       const mine = page.getByTestId("artifact-group-session");
       for (const ask of ASKS) await expect(mine.getByTestId(`artifact-row-${ids[ask.kind]}`)).toBeVisible();
-      await shot(page, "7-this-session");
+      await shot(page, "5-this-session");
 
       // the DB: one row per kind, all the chat's
       const kinds = await queryRaw("SELECT kind FROM tutor_artifacts WHERE session_id = $1 ORDER BY created_at", [chatId]);
       expect(kinds.map((r) => r.kind)).toEqual(ASKS.map((a) => a.kind));
-      expect(concept).toBeTruthy();
 
       // a reload: the cards are back, each under a tutor reply
       await page.reload();
@@ -193,7 +186,7 @@ test.describe("Tutor: artifacts asked for in a conversation", () => {
       const order = await page.getByTestId("tutor-messages").locator('[data-testid^="artifact-card-"]')
         .evaluateAll((els) => els.map((e) => e.getAttribute("data-testid")));
       expect(order).toEqual(ASKS.map((a) => `artifact-card-${ids[a.kind]}`));
-      await shot(page, "8-after-reload");
+      await shot(page, "6-after-reload");
     } finally {
       await context.close();
     }

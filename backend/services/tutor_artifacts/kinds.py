@@ -17,9 +17,9 @@ Each kind names:
   lists nor makes the kind, and the frontend neither reads nor shows it;
 - `maker`: whether the Tutor makes it in a conversation. `yes`: a
   `tutor_artifacts` row holds it or a reference to it (the table's CHECK
-  constraint is exactly these kinds); `pending`: approved but not built yet
-  (a study guide, made through the Study guide section's own maker: phase 2);
-  `no`: the Tutor shows it but never makes it.
+  constraint is exactly these kinds; a study guide is made through the Study
+  guide section's own maker and is a normal `study_guides` row); `no`: the
+  Tutor shows it but never makes it.
 
 The frontend twin is `frontend/src/lib/artifactKinds.ts`, pinned to this by
 `tests/test_artifact_kinds_frontend_twin.py`. The makers themselves (what a
@@ -32,7 +32,7 @@ from dataclasses import dataclass
 from typing import Literal
 
 Place = Literal["chat", "panel", "page"]
-Maker = Literal["yes", "pending", "no"]
+Maker = Literal["yes", "no"]
 
 
 @dataclass(frozen=True)
@@ -58,15 +58,14 @@ KINDS: dict[str, Kind] = {k.kind: k for k in (
     Kind("diagram", "Diagram", "a diagram", "art-play", ("panel",), None, "yes"),
     Kind("sheet", "Cheat sheet", "a cheat sheet", "art-table", ("panel",), None, "yes"),
     Kind("notes", "Notes", "a note", "art-notes", ("panel", "page"), "hide_notetaker", "no"),
-    Kind("guide", "Study guide", "a study guide", "art-notes", ("panel", "page"), "hide_study", "pending"),
+    Kind("guide", "Study guide", "a study guide", "art-notes", ("panel", "page"), "hide_study", "yes"),
     Kind("map", "Concept map", "a concept map", "art-map", ("panel",), None, "no"),
-    Kind("material", "Material", "a course file", "art-doc", ("panel", "page"), None, "no"),
+    Kind("material", "Material", "a course file", "art-doc", ("panel", "page"), "hide_library", "no"),
 )}
 
-#: The kinds a `tutor_artifacts` row may hold (its CHECK constraint).
+#: The kinds the Tutor makes: the ones a student may ask for (each made by its
+#: `components.REGISTRY` maker), and a `tutor_artifacts` row may hold (its CHECK).
 STORED: tuple[str, ...] = tuple(k for k, v in KINDS.items() if v.maker == "yes")
-#: The kinds a student may ask the Tutor for (made now, or pointed elsewhere until built).
-ASKABLE: tuple[str, ...] = tuple(k for k, v in KINDS.items() if v.maker != "no")
 
 
 def noun(kind: str) -> str | None:
@@ -78,6 +77,14 @@ def noun(kind: str) -> str | None:
 def label(kind: str) -> str:
     entry = KINDS.get(kind)
     return entry.label if entry else kind
+
+
+def in_chat(kind: str) -> bool:
+    """Whether a made one is taken in the conversation itself (its `places`
+    name `chat`: a short quiz answered there, a few cards flipped there),
+    rather than opened beside it in the panel."""
+    entry = KINDS.get(kind)
+    return entry is not None and "chat" in entry.places
 
 
 def _flag_on(flag: str, user_id: str) -> bool:

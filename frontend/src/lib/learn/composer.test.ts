@@ -7,8 +7,8 @@ import { PREQUESTION_COMPOSER_COPY, REPLY_PLACEHOLDER } from "./copy";
 import { attachSourceOf, composerSpec, type ComposerInput } from "./composer";
 
 const base: ComposerInput = {
-  phase: "teach", kind: "session", probeTyped: false, probeBusy: false, checkTyped: false, attemptBusy: false,
-  hintBusy: false, checkOpen: false, guessCardOpen: false, explainDraftHeld: false, paused: null,
+  phase: "teach", kind: "session", claim: null, probeTyped: false, probeBusy: false, checkTyped: false,
+  attemptBusy: false, hintBusy: false, checkOpen: false, guessCardOpen: false, explainDraftHeld: false, paused: null,
 };
 const spec = (over: Partial<ComposerInput> = {}) => composerSpec({ ...base, ...over });
 
@@ -86,6 +86,24 @@ describe("as the chat", () => {
     expect(spec({ hintBusy: true }).off).toBe(true);
     expect(spec({ explainDraftHeld: true }).off).toBe(true);
     expect(spec({ phase: "close" }).off).toBe(true);
+  });
+});
+
+describe("a quiz question in the chat (tutor/inChat)", () => {
+  const claim = { placeholder: "Type your answer…", off: false, max: 400, describedBy: "q1", send: () => {} };
+
+  it("holds the composer for its typed answer, whatever else is open", () => {
+    expect(spec({ claim })).toEqual({
+      target: "claim", placeholder: "Type your answer…", off: false, max: 400, describedBy: "q1",
+    });
+    // it outranks the check-in, an open written check and a paused chat
+    expect(spec({ claim, phase: "probe", probeTyped: true }).target).toBe("claim");
+    expect(spec({ claim, checkTyped: true }).target).toBe("claim");
+    expect(spec({ claim, paused: { resetAt: null, sessionCapped: false } }).placeholder).toBe("Type your answer…");
+  });
+
+  it("is held when the question says so (a run's quiet hold)", () => {
+    expect(spec({ claim: { ...claim, off: true } }).off).toBe(true);
   });
 });
 

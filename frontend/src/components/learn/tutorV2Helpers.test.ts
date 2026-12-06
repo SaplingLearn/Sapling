@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 import type { ChatMsg } from "../chat/ChatPanel";
 import type { LoopCheckNext } from "@/lib/api";
 import { MIN_CHAT_W, PANEL_W, SIDEBAR_W, tutorColumns } from "./tutor/useTutorLayout";
-import { EMPTY_PLAN_COPY, PROBE_PHASE_OPENERS, planTurnText, withPlanHistory } from "./loopHistory";
+import { EMPTY_PLAN_COPY, PROBE_PHASE_OPENERS, planTurnText, withExamGreeting, withPlanHistory } from "./loopHistory";
 import { NO_ITEM_COPY, PLAN_DONE_COPY, PREPARING_COPY, checkMeNote } from "./checkNote";
 import { dropInterruptedTurn } from "./chatRetry";
 
@@ -53,6 +53,16 @@ describe("withPlanHistory (U2)", () => {
     expect(withPlanHistory(rows, plan)).toBe(rows);
     const later = [msg("m0", "user", "hi"), msg("m1", "assistant", PROBE_PHASE_OPENERS[0])];
     expect(withPlanHistory(later, plan)).toBe(later);
+  });
+});
+
+describe("withExamGreeting", () => {
+  const msg = (id: string, role: "user" | "assistant", content: string): ChatMsg => ({ id, role, content });
+  it("shows a practice exam's own greeting where the check-in's was, and nothing else", () => {
+    const out = withExamGreeting([msg("m0", "assistant", PROBE_PHASE_OPENERS[0]), msg("m1", "user", "hi")], "Exam time.");
+    expect(out.map((m) => [m.id, m.content])).toEqual([["m0", "Exam time."], ["m1", "hi"]]);
+    const other = [msg("m0", "assistant", "Something else")];
+    expect(withExamGreeting(other, "Exam time.")).toBe(other);
   });
 });
 

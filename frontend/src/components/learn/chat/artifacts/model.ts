@@ -61,8 +61,9 @@ export type Artifact =
   | { kind: "flashcards"; id: string; title: string; topic: string; cards: Card[]; sessionId?: string | null }
   | { kind: "notes"; id: string; title: string; noteId: string; summary: string | null; body: string; updatedAt: string }
   /** A study guide, opened by `guideId` in the real reader; `card` is the
-   *  Study list's row, for the tile. */
-  | { kind: "guide"; id: string; title: string; guideId: string; card: GuideCard }
+   *  Study list's row, for the tile. `sessionId`: the session whose chat made
+   *  it (a `guide` reference row; Study's own maker made the guide). */
+  | { kind: "guide"; id: string; title: string; guideId: string; card: GuideCard; sessionId?: string | null }
   /** A quiz run on `conceptIds` (the session's plan, or the concept a chat's
    *  `practice` reference row names, then with its `sessionId`; empty:
    *  nothing to run), and the course's earlier attempts. */

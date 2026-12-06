@@ -8,11 +8,15 @@
 // No boxes or borders: a 14px icon, the label, a muted count. A row with
 // something under it (the documents, the concepts and their mastery, the
 // artifact, the reasoning) has a chevron and opens in place, indented under
-// its label; a document or an artifact there opens beside the chat (`onOpen`).
+// its label; a document or an artifact there opens beside the chat (`onOpen`),
+// unless its section is hidden for the student (the course's files under
+// `hide_library`, a guide under `hide_study`): then the line is a record only.
 import React, { useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { Icon } from "../Icon";
 import { cn } from "@/lib/cn";
+import type { ArtifactKind } from "@/lib/artifactKinds";
+import { useHiddenArtifactKinds } from "@/lib/useHiddenArtifactKinds";
 import { useMotionPresets } from "@/lib/motion";
 import { expandable, type TutorActivityItem, type TutorActivityKind, type TutorActivityRow } from "@/lib/tutorActivity";
 import styles from "./ActivityTrail.module.css";
@@ -60,6 +64,10 @@ export function ThinkingRow() {
   );
 }
 
+/** The artifact kind an openable item would open (a document is the course's files). */
+const kindOf = (item: OpenableActivityItem): ArtifactKind =>
+  (item.kind === "material" ? "material" : item.artifact_kind) as ArtifactKind;
+
 function ItemLine({ item, onOpen }: { item: TutorActivityItem; onOpen?: (item: OpenableActivityItem) => void }) {
   const detail = "detail" in item && item.detail ? <span className="shrink-0">· {item.detail}</span> : null;
   const body = (
@@ -69,7 +77,8 @@ function ItemLine({ item, onOpen }: { item: TutorActivityItem; onOpen?: (item: O
       {detail}
     </>
   );
-  if (item.kind === "source" || item.kind === "concept" || !onOpen) return <li className={TRAIL_LINE}>{body}</li>;
+  const hidden = useHiddenArtifactKinds();
+  if (item.kind === "source" || item.kind === "concept" || !onOpen || hidden.has(kindOf(item))) return <li className={TRAIL_LINE}>{body}</li>;
   return (
     <li className="min-w-0">
       <button type="button" data-testid={`tutor-activity-item-${item.id}`} title={item.name} onClick={() => onOpen(item)}

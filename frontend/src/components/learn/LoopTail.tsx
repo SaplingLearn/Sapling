@@ -4,7 +4,9 @@
 // the same log throughout (Chat.dc.html), so only its tail changes.
 import React from "react";
 import { ChatIndent } from "../chat/ChatPanel";
-import type { LoopCloseResponse, LoopDiagnosis, LoopPhase, LoopPlanConcept, LoopPlanStarting, LoopPrequestion, LoopPrequestionGuess, LoopProbeItem, LoopSelfExplain } from "@/lib/api";
+import type { LoopCloseResponse, LoopDiagnosis, LoopLearningScope, LoopPhase, LoopPlanConcept, LoopPlanStarting, LoopPrequestion, LoopPrequestionGuess, LoopProbeItem, LoopSelfExplain } from "@/lib/api";
+import { tutorSessionHref } from "@/lib/returnTarget";
+import type { ExamOnScreen } from "@/lib/learn/useLoopProbe";
 import type { Draft } from "./loopShared";
 import { SELF_EXPLAIN_SAVED_COPY } from "@/lib/learn/copy";
 import { allOf } from "@/lib/learn/predicates";
@@ -14,6 +16,7 @@ import { ClosePanel } from "./ClosePanel";
 import { PrequestionCard } from "./PrequestionCard";
 import { SelfExplainCard } from "./SelfExplainCard";
 import { TeachActions } from "./TeachActions";
+import { ChatExam } from "./tutor/ChatParts";
 import type { WrapUpAsk } from "./WrapUpRating";
 
 export interface LoopTailProps {
@@ -26,6 +29,16 @@ export interface LoopTailProps {
   checkCard: React.ReactNode;
   /** The chat's own artifacts and the plan line under them. */
   artsTail: React.ReactNode;
+  /** A plan's last session: its practice exam stands in for the check-in. */
+  exam: {
+    /** The exam handed over for the session on screen (`examFor`), else null. */
+    on: ExamOnScreen | null;
+    userId: string;
+    courseId: string | null;
+    /** The exam is over on the server: its session, and that session's next
+     *  phase (its plan). */
+    onDone: (sid: string, r: LoopLearningScope & { phase: LoopPhase }) => void;
+  };
   probe: {
     item: LoopProbeItem | null;
     count: number;
@@ -91,6 +104,9 @@ export interface LoopTailProps {
   };
   /** An open check holds the tail: the check card is the one way to answer it. */
   itemOpen: boolean;
+  /** A quiz or exam in the log is still being answered: the actions between
+   *  checks wait until it is done. */
+  runOpen: boolean;
   /** A written answer or a start is in flight: the prompts wait for it. */
   busy: boolean;
 }
@@ -117,6 +133,11 @@ function LoopTeachActions({ teach }: { teach: LoopTailProps["teach"] }) {
 
 export function LoopTail(p: LoopTailProps): React.ReactNode {
   if (p.phase === "probe") {
+    const ex = p.exam.on;
+    if (ex) {
+      return <>{p.unanchored}<ChatExam exam={ex} userId={p.exam.userId} sessionId={ex.sid} names={p.names}
+        courseId={p.exam.courseId} back={tutorSessionHref(ex.sid)} onDone={(r) => p.exam.onDone(ex.sid, r)} /></>;
+    }
     return (
       <>{p.unanchored}<ProbePanel
         item={p.probe.item}
@@ -173,7 +194,7 @@ export function LoopTail(p: LoopTailProps): React.ReactNode {
             onSkip={p.prompts.onExplainSkip}
           />
         </ChatIndent>
-      ) : !p.teach.streaming && <LoopTeachActions teach={p.teach} />)}
+      ) : !p.teach.streaming && !p.runOpen && <LoopTeachActions teach={p.teach} />)}
       {p.artsTail}
       {/* Always in the DOM, so a close that must wait, or a saved explanation, is announced (spec §13 A135, A139). */}
       <div aria-live="polite">

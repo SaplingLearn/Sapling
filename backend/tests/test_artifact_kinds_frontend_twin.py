@@ -47,15 +47,14 @@ def test_every_hiding_flag_is_a_declared_nav_flag():
     for k in registry.KINDS.values():
         assert k.hidden_by is None or (k.hidden_by.startswith("hide_") and k.hidden_by in FLAGS), k.kind
         assert set(k.places) <= {"chat", "panel", "page"} and k.places, k.kind
-        assert k.maker in ("yes", "pending", "no"), k.kind
+        assert k.maker in ("yes", "no"), k.kind
 
 
 def test_the_makers_are_exactly_the_kinds_the_tutor_makes():
-    assert set(components.REGISTRY) == set(registry.ASKABLE) == set(CHAT_KINDS)
+    assert set(components.REGISTRY) == set(registry.STORED) == set(CHAT_KINDS)
     for kind, entry in components.REGISTRY.items():
         assert entry.label == registry.KINDS[kind].label and entry.hidden_by == registry.KINDS[kind].hidden_by
-        # a `pending` kind is named (so an ask is answered) but has no maker yet
-        assert (entry.make is None) == (registry.KINDS[kind].maker == "pending"), kind
+        assert callable(entry.make), kind
     assert set(registry.STORED) == set(KINDS) | set(REF_KINDS)
 
 
@@ -74,23 +73,24 @@ def test_the_table_constraint_allows_exactly_the_stored_kinds():
 def test_the_activity_trail_names_every_made_kind_by_its_noun():
     from services import tutor_activity
 
-    for kind in registry.ASKABLE:
+    for kind in registry.STORED:
         row = tutor_activity.artifact_started({"kind": kind})
         assert row and row["label"] == f"Making {registry.KINDS[kind].noun}", kind
 
 
-def test_the_session_line_names_decks_and_practice_made_in_a_chat():
+def test_the_session_line_names_decks_practice_and_guides_made_in_a_chat():
     from services.tutor.summary_line import summary_line
 
-    line = summary_line({"close_json": None}, ["flashcards", "practice", "sheet", "flashcards"])
-    assert line == "Four artifacts: a flashcard deck, a practice set and a cheat sheet"
-    assert summary_line({"close_json": None}, ["map", "guide"]) is None  # never stored: nothing to name
+    line = summary_line({"close_json": None}, ["flashcards", "practice", "sheet", "flashcards", "guide"])
+    assert line == "Five artifacts: a flashcard deck, a practice set, a cheat sheet and a study guide"
+    assert summary_line({"close_json": None}, ["map", "notes"]) is None  # never stored: nothing to name
 
 
 @pytest.mark.parametrize(("on", "gone"), [
     ({"hide_quiz"}, {"practice", "mistakes"}),
     ({"hide_study"}, {"flashcards", "guide"}),
     ({"hide_notetaker"}, {"notes"}),
+    ({"hide_library"}, {"material"}),
     (set(), set()),
 ])
 def test_a_hidden_section_hides_its_kinds(monkeypatch, on, gone):

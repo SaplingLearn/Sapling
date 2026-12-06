@@ -11,11 +11,11 @@
 //   own page, where it is made and managed);
 // - `hiddenBy`: the `hide_<feature>` flag that takes it away (null: the
 //   Tutor's own); while it is on the kind is neither read nor shown;
-// - `maker`: whether the Tutor makes it in a conversation (`pending`:
-//   approved, not built yet).
+// - `maker`: whether the Tutor makes it in a conversation (a study guide
+//   through Study's own maker: a normal guide, listed in Study too).
 
 export type ArtifactPlace = "chat" | "panel" | "page";
-export type ArtifactMaker = "yes" | "pending" | "no";
+export type ArtifactMaker = "yes" | "no";
 export type ArtifactKindSpec = {
   label: string;
   noun: string;
@@ -37,9 +37,9 @@ export const ARTIFACT_KINDS = {
   diagram: { label: "Diagram", noun: "a diagram", icon: "art-play", places: ["panel"], hiddenBy: null, maker: "yes" },
   sheet: { label: "Cheat sheet", noun: "a cheat sheet", icon: "art-table", places: ["panel"], hiddenBy: null, maker: "yes" },
   notes: { label: "Notes", noun: "a note", icon: "art-notes", places: ["panel", "page"], hiddenBy: "hide_notetaker", maker: "no" },
-  guide: { label: "Study guide", noun: "a study guide", icon: "art-notes", places: ["panel", "page"], hiddenBy: "hide_study", maker: "pending" },
+  guide: { label: "Study guide", noun: "a study guide", icon: "art-notes", places: ["panel", "page"], hiddenBy: "hide_study", maker: "yes" },
   map: { label: "Concept map", noun: "a concept map", icon: "art-map", places: ["panel"], hiddenBy: null, maker: "no" },
-  material: { label: "Material", noun: "a course file", icon: "art-doc", places: ["panel", "page"], hiddenBy: null, maker: "no" },
+  material: { label: "Material", noun: "a course file", icon: "art-doc", places: ["panel", "page"], hiddenBy: "hide_library", maker: "no" },
 } as const satisfies Record<string, ArtifactKindSpec>;
 
 export type ArtifactKind = keyof typeof ARTIFACT_KINDS;
@@ -53,4 +53,11 @@ export function hiddenArtifactKinds(flagOn: (flag: string) => boolean): Readonly
     const flag: string | null = ARTIFACT_KINDS[k].hiddenBy;
     return flag !== null && flagOn(flag);
   }));
+}
+
+/** Whether a kind is answered in the conversation itself (its `places` has
+ *  `chat`): a stored row of it is drawn there, not as a card to open beside. */
+export function answeredInChat(kind: string): boolean {
+  const spec: ArtifactKindSpec | undefined = (ARTIFACT_KINDS as Record<string, ArtifactKindSpec>)[kind];
+  return !!spec && spec.maker === "yes" && spec.places.includes("chat");
 }

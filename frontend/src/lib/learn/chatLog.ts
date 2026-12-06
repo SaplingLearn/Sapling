@@ -13,7 +13,36 @@
 
 import type { ChatMsg } from "@/components/chat/ChatPanel";
 import type { HintView } from "@/components/learn/loopShared";
-import type { LoopCheckItem, LoopPrequestion } from "@/lib/api";
+import { withExamGreeting, withPlanHistory } from "@/components/learn/loopHistory";
+import { examGreeting } from "@/components/learn/tutor/inChat/chatQuizModel";
+import { panelPlanOf } from "@/components/learn/tutor/sessionView";
+import type { LoopCheckItem, LoopPanelConcept, LoopPhase, LoopPlanConcept, LoopPrequestion } from "@/lib/api";
+import type { ExamOnScreen } from "./useLoopProbe";
+
+/**
+ * The rows the log starts from.
+ *
+ * U2: the opener's row shows the approved plan, never steps already done;
+ * during the check-in it is the greeting the answered questions follow. A
+ * plan's last session has no check-in — its practice exam stands in for the
+ * whole of it — so there the opener reads as the exam's own greeting.
+ *
+ * `exam` is the one handed over for the session on screen (`examFor`), null
+ * otherwise.
+ */
+export function logHistory(
+  messages: ChatMsg[],
+  phase: LoopPhase,
+  exam: ExamOnScreen | null,
+  names: Map<string, string>,
+  plan: LoopPlanConcept[] | null,
+  approved: { concepts: LoopPanelConcept[] } | null,
+): ChatMsg[] {
+  if (phase === "probe") {
+    return exam ? withExamGreeting(messages, examGreeting(exam.concept_ids, names, exam.questions)) : messages;
+  }
+  return withPlanHistory(messages, panelPlanOf(phase, plan, approved));
+}
 
 /** The assistant rows another part of the screen is showing right now: the open
  *  check's pose and hints, and an open guess's pose. `ladderReplies` is the
