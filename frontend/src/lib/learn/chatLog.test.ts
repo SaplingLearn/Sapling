@@ -2,10 +2,8 @@ import { describe, expect, it } from "vitest";
 
 import type { ChatMsg } from "@/components/chat/ChatPanel";
 import type { LoopCheckItem, LoopPanelConcept, LoopPrequestion } from "@/lib/api";
-import { PROBE_PHASE_OPENERS } from "@/components/learn/loopHistory";
-import { examGreeting } from "@/components/learn/tutor/inChat/chatQuizModel";
+import { PROBE_PHASE_OPENERS, planTurnText } from "@/components/learn/loopHistory";
 import { cardRows, crisisOnScreen, hideCardRows, logHistory } from "./chatLog";
-import type { ExamOnScreen } from "./useLoopProbe";
 
 const msg = (role: "user" | "assistant", content: string): ChatMsg => ({ id: content, role, content });
 const item = (prompt: string) =>
@@ -14,35 +12,30 @@ const item = (prompt: string) =>
 describe("the rows the log starts from", () => {
   const opener = msg("assistant", PROBE_PHASE_OPENERS[0]);
   const said = msg("user", "ok");
-  const names = new Map([["n1", "Linked lists"], ["n2", "Hash maps"]]);
-  const exam: ExamOnScreen = { sid: "s1", concept_ids: ["n1", "n2"], questions: 4 };
   const approved = { concepts: [{ node_id: "n1", concept_name: "Linked lists" }] as LoopPanelConcept[] };
+  // the server's own greeting for a practice exam session (services/loop/probe.py)
+  const examGreeting = msg("assistant", "This session is your practice exam: 4 questions on Linked lists and Hash maps.");
 
-  it("leaves the check-in's greeting as the tutor said it", () => {
-    expect(logHistory([opener, said], "probe", null, names, null, null)).toEqual([opener, said]);
-  });
-
-  it("reads the opener as the practice exam's own greeting when one stands in for the check-in", () => {
-    const shown = logHistory([opener, said], "probe", exam, names, null, null);
-    expect(shown[0].content).toBe(examGreeting(exam.concept_ids, names, exam.questions));
-    expect(shown[0].content).toContain("Linked lists and Hash maps");
-    expect(shown[1]).toBe(said);
+  it("leaves the greeting as the tutor said it during the check-in, or its exam", () => {
+    expect(logHistory([opener, said], "probe", false, null, null)).toEqual([opener, said]);
+    const exam = [examGreeting, said];
+    expect(logHistory(exam, "probe", false, null, null)).toBe(exam);
   });
 
   it("shows the approved plan on the opener's row past the check-in (U2)", () => {
-    const shown = logHistory([opener, said], "teach", null, names, null, approved);
+    const shown = logHistory([opener, said], "teach", false, null, approved);
     expect(shown[0].content).not.toBe(PROBE_PHASE_OPENERS[0]);
     expect(shown[0].content).toContain("Linked lists");
   });
 
-  it("ignores an exam outside the check-in — the plan's row wins", () => {
-    expect(logHistory([opener, said], "teach", exam, names, null, approved))
-      .toEqual(logHistory([opener, said], "teach", null, names, null, approved));
+  it("past a taken exam, keeps the exam's greeting and puts the plan after it", () => {
+    const shown = logHistory([examGreeting, said], "teach", true, null, approved);
+    expect(shown.map((m) => m.content)).toEqual([examGreeting.content, planTurnText(approved.concepts), "ok"]);
   });
 
   it("leaves a log whose first row is not the opener alone", () => {
     const own = [msg("assistant", "Something else"), said];
-    expect(logHistory(own, "probe", exam, names, null, null)).toBe(own);
+    expect(logHistory(own, "teach", false, null, approved)).toBe(own);
   });
 });
 

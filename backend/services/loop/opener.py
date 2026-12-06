@@ -35,6 +35,7 @@ from services.loop.planning import (
     _validate_goal,
     _with_goal_context,
 )
+from services.loop.probe import _quiz_hidden, practice_exam_greeting
 from services.loop.turn import _LoopTurn
 
 #: Every module of the package logs as the route always did (the ops-log
@@ -77,7 +78,10 @@ class _LoopOpener(_LoopTurn):
     persists and counts nothing (no sessions row exists yet). Spec §13 A121:
     while the session is in the probe phase (every session but a quiz-ask one)
     the opener is a template — a neutral welcome and the check-in's intro, no
-    model run, no teaching, no question — at every budget level."""
+    model run, no teaching, no question — at every budget level. Tutor plans:
+    a plan's practice exam session (`practice_exam`, its start says so) opens
+    on the exam's own template instead, the exam standing in for the
+    check-in — unless Quiz is hidden from the student, when no exam runs."""
 
     def __init__(
         self,
@@ -85,6 +89,7 @@ class _LoopOpener(_LoopTurn):
         body: StartSessionBody,
         request: Request,
         session_id: str | None = None,
+        practice_exam: bool = False,
     ):
         self.start = body
         self.user_id, self.session_id = body.user_id, session_id or str(uuid.uuid4())
@@ -152,6 +157,11 @@ class _LoopOpener(_LoopTurn):
         if body.goal is not None:
             self.state["goal"] = encode_goal(body.goal, self.session_id)
             self.state["goal_version"] = 1
+        self.exam_greeting = (
+            practice_exam_greeting(self.user_id, body.goal.target_node_ids)
+            if practice_exam and body.goal is not None and not _quiz_hidden(self.user_id)
+            else None
+        )
         self._derive(None)
 
     def history(self) -> list:
@@ -171,7 +181,7 @@ class _LoopOpener(_LoopTurn):
 
     def _deterministic_text(self, *, hard: bool) -> str | None:
         if self._probing():
-            return _probe_opener(self.course_id)
+            return self.exam_greeting or _probe_opener(self.course_id)
         if self.just_ask:
             return ""  # Tutor hierarchy: a chat starts on the student's message
         if not hard:

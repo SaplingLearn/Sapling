@@ -3146,6 +3146,45 @@ def test_a_probe_opener_for_a_course_without_check_items_introduces_the_plan(gat
         assert pending_session["assistant_reply"] == want
 
 
+@pytest.mark.parametrize("quiz_hidden", [False, True])
+def test_a_practice_exam_sessions_opener_is_the_exams_own_template(gate_on, seams, monkeypatch, quiz_hidden):
+    """Tutor plans: the plan's practice exam session (its start says so,
+    services/plans/sessions.py) opens on the exam's template, stored as the
+    session's greeting — what the exam covers, no model run. With Quiz hidden
+    no exam runs, so the session opens on the check-in's template as before."""
+    import asyncio
+
+    from learning.turn_shape import LOOP_PROBE_OPENER
+    from models import LoopGoal, StartSessionBody
+    from services.loop import teach
+    from services.tutor_sessions import PENDING_SESSIONS
+    from starlette.requests import Request
+
+    agent = MagicMock()
+    agent.run = AsyncMock(side_effect=AssertionError("the exam's opener ran the model"))
+    monkeypatch.setattr("services.feature_flags.flag_on", lambda key, uid: quiz_hidden and key == "hide_quiz")
+    body = StartSessionBody(user_id="u1", topic="Midterm 2",
+                            goal=LoopGoal(text="", target_node_ids=["A", "B", "gone", "C"]))
+    request = Request({"type": "http", "method": "POST", "path": "/", "headers": [], "query_string": b""})
+    topic_p, offering_p, graph_p = _opener_patches()
+    with (
+        patch_loop("loop_tutor_agent", agent),
+        patch_loop("_plan_states", return_value={"A": 0.3, "B": 0.3, "C": 0.3, "gone": 0.3}),
+        patch_loop("_plan_node_names", return_value={"A": "Recursion", "B": "Trees", "C": "Heaps"}),
+        topic_p,
+        offering_p,
+        graph_p,
+    ):
+        out = asyncio.run(teach.start_session(body, request, practice_exam=True))
+    want = LOOP_PROBE_OPENER if quiz_hidden else (
+        "This session is your practice exam: 3 questions on Recursion, Trees and Heaps. "
+        "Answer each one; you'll see how you did at the end."
+    )
+    assert out["initial_message"] == want
+    assert PENDING_SESSIONS.pop(out["session_id"])["assistant_reply"] == want
+    seams.model_tier.assert_not_called()
+
+
 def test_start_session_stream_done_carries_session_and_graph_state(gate_on, seams):
     from services.tutor_sessions import PENDING_SESSIONS
 

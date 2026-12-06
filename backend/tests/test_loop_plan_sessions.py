@@ -15,7 +15,14 @@ from learning.goals import encode_goal
 from learning.planner import plan_session_reviews
 from models import LoopGoal
 from services.loop.flags import plan_concepts, plan_session_state, practice_exam, skips_probe
-from services.loop.probe import NOT_A_PRACTICE_EXAM, PRACTICE_EXAM_QUESTIONS, _exam_concepts
+from services.loop.probe import (
+    EXAM_RESULTS_KEY,
+    NOT_A_PRACTICE_EXAM,
+    NOT_EXAM_ATTEMPTS,
+    PRACTICE_EXAM_QUESTIONS,
+    _exam_concepts,
+    practice_exam_greeting,
+)
 from test_learning_probe_planner import (  # the real CAS route harness
     LOOP,
     NEXT,
@@ -112,22 +119,88 @@ def test_no_quiz_no_exam_the_plan_follows_from_the_stored_beliefs(probe, monkeyp
     assert probe.store["doc"]["probe"]["stop_reason"] == "check_in_skipped"
 
 
-def test_a_taken_practice_exam_ends_the_check_in_once(probe):
+#: The exam's two quizzes, as quiz_attempts holds them (the student's own, finished).
+_ATTEMPTS = [{"id": "qa-2", "concept_node_id": "B", "score": 1, "total": 2},
+             {"id": "qa-1", "concept_node_id": "A", "score": 2, "total": 2}]
+EXAM_DONE = {**NEXT, "attempt_ids": ["qa-1", "qa-2"]}
+
+
+@pytest.fixture
+def attempts(monkeypatch):
+    """quiz_attempts as the exam-done read sees it: `rows` are what it returns."""
+    reads = SimpleNamespace(rows=list(_ATTEMPTS), calls=[])
+
+    class _Table:
+        def select(self, columns, **kw):
+            reads.calls.append((columns, kw))
+            return reads.rows
+
+    monkeypatch.setattr("services.loop.probe.table", lambda name: _Table() if name == "quiz_attempts" else None)
+    return reads
+
+
+def test_a_taken_practice_exam_ends_the_check_in_once(probe, attempts):
     probe.store["doc"] = _doc(practice_exam=True, concepts=("A", "B"))
-    body = client.post(f"{LOOP}/probe/exam-done", json=NEXT).json()
+    body = client.post(f"{LOOP}/probe/exam-done", json=EXAM_DONE).json()
     assert body["done"] is True and body["phase"] == "plan"
+    # its results, in the order taken: kept on the probe document and answered
+    results = [{"concept_id": "A", "score": 2, "total": 2}, {"concept_id": "B", "score": 1, "total": 2}]
+    assert body["practice_exam_results"] == results
     doc = probe.store["doc"]
     assert doc["phase"] == "plan" and doc["probe"]["stop_reason"] == "practice_exam"
+    assert doc["probe"][EXAM_RESULTS_KEY] == results
     assert doc["probe"]["history"] == []  # the quiz moved the beliefs, not probe evidence
-    assert client.post(f"{LOOP}/probe/exam-done", json=NEXT).status_code == 409  # already in the plan
+    columns, read = attempts.calls[0]
+    assert columns == "id,concept_node_id,score,total"
+    assert read["filters"] == {"user_id": f"eq.{NEXT['user_id']}", "id": "in.(qa-1,qa-2)",
+                               "completed_at": "not.is.null"}
+    assert client.post(f"{LOOP}/probe/exam-done", json=EXAM_DONE).status_code == 409  # already in the plan
+
+
+def test_exam_done_takes_only_the_students_own_finished_quizzes(probe, attempts):
+    probe.store["doc"] = _doc(practice_exam=True, concepts=("A", "B"))
+    attempts.rows = _ATTEMPTS[1:]  # qa-2 is not the student's, or not finished
+    response = client.post(f"{LOOP}/probe/exam-done", json=EXAM_DONE)
+    assert response.status_code == 422 and response.json()["detail"] == NOT_EXAM_ATTEMPTS
+    assert probe.store["doc"]["phase"] == "probe" and "probe" not in probe.store["doc"]
+
+
+@pytest.mark.parametrize("ids", [[], [f"qa-{i}" for i in range(PRACTICE_EXAM_QUESTIONS + 1)], ["qa-1,qa-2"]])
+def test_exam_done_names_one_to_five_plain_attempt_ids(probe, attempts, ids):
+    probe.store["doc"] = _doc(practice_exam=True, concepts=("A", "B"))
+    assert client.post(f"{LOOP}/probe/exam-done", json={**NEXT, "attempt_ids": ids}).status_code == 422
+    assert attempts.calls == []
 
 
 @pytest.mark.parametrize("doc", [_doc(skip_probe=False), _doc(plan=False)])
-def test_exam_done_is_refused_outside_a_practice_exam(probe, doc):
+def test_exam_done_is_refused_outside_a_practice_exam(probe, attempts, doc):
     probe.store["doc"] = doc
-    response = client.post(f"{LOOP}/probe/exam-done", json=NEXT)
+    response = client.post(f"{LOOP}/probe/exam-done", json=EXAM_DONE)
     assert response.status_code == 409 and response.json()["detail"] == NOT_A_PRACTICE_EXAM
     assert probe.store["doc"]["phase"] == "probe"
+
+
+def test_the_resume_reads_the_exam_results_where_the_probe_keeps_them():
+    from services.tutor.sessions import _EXAM_RESULTS_SELECT
+
+    assert _EXAM_RESULTS_SELECT == f"practice_exam_results:loop_state->probe->{EXAM_RESULTS_KEY}"
+
+
+# ── the practice exam's greeting ────────────────────────────────────────────
+
+
+@pytest.mark.parametrize("targets,names,want", [
+    (["A"], {"A": "Recursion"}, "5 questions on Recursion"),
+    (["A", "B", "gone"], {"A": "Recursion", "B": "Trees"}, "4 questions on Recursion and Trees"),
+    (["A", "B", "C"], {"A": "Recursion", "B": "Trees", "C": "Heaps"}, "3 questions on Recursion, Trees and Heaps"),
+    ([f"n{i}" for i in range(7)], {f"n{i}": f"N{i}" for i in range(7)}, "5 questions on N0, N1, N2, N3 and N4"),
+    (["A", "B"], {"A": "Recursion", "B": ""}, "4 questions"),  # a nameless concept: no list
+])
+def test_the_practice_exams_greeting_says_what_it_covers(targets, names, want):
+    with patch_loop("_plan_node_names", return_value=names) as read:
+        text = practice_exam_greeting("u1", targets)
+    assert text == f"This session is your practice exam: {want}. Answer each one; you'll see how you did at the end."
+    read.assert_called_once_with("u1", list(dict.fromkeys(targets)))
 
 
 # ── "Practice again": the plan's due reviews ────────────────────────────────

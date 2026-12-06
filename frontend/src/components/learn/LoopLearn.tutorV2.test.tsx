@@ -568,6 +568,29 @@ describe("U2 — the history stays true after the plan is approved", () => {
     expect(screen.getByTestId("tutor-messages").textContent).not.toContain("Here's today's plan");
   });
 
+  it("a resumed practice exam session keeps its greeting, its results under it, then the plan", async () => {
+    const greeting = "This session is your practice exam: 2 questions on Recursion and Stacks.";
+    api.resumeSession.mockResolvedValue({
+      session: { id: "s2", practice_exam_results: [{ concept_id: "n1", score: 1, total: 1 }, { concept_id: "n2", score: 0, total: 1 }] },
+      messages: [
+        { id: "m0", role: "assistant", content: greeting, created_at: "" },
+        { id: "m1", role: "assistant", content: "welcome back", created_at: "" },
+      ],
+    });
+    api.getLoopSessionStatus.mockResolvedValue(status({ approved_plan: { concepts: [{ node_id: "n1", concept_name: "Recursion", kind: "new" }], cursor: 0 } }));
+    await resumedTeach();
+    const results = await screen.findByTestId("chat-exam-results");
+    expect(results.textContent).toContain("Practice exam done: 1 of 2 right.");
+    expect(screen.queryByTestId("chat-exam-next")).toBeNull();
+    const log = screen.getByTestId("tutor-messages");
+    await waitFor(() => expect(log.textContent).toContain("1. Recursion — New"));
+    // greeting, then its results, then the plan, then the teaching
+    const text = log.textContent ?? "";
+    expect(text.indexOf(greeting)).toBeLessThan(text.indexOf("Practice exam done"));
+    expect(text.indexOf("Practice exam done")).toBeLessThan(text.indexOf("1. Recursion — New"));
+    expect(text.indexOf("1. Recursion — New")).toBeLessThan(text.indexOf("welcome back"));
+  });
+
   it("K28: a goal session's plan keeps its reasons after a reload (/status sends them)", async () => {
     api.resumeSession.mockResolvedValue({ session: { id: "s2" }, messages: [
       { id: "m0", role: "assistant", content: OPENER, created_at: "" },

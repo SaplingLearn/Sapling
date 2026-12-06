@@ -13,11 +13,9 @@
 
 import type { ChatMsg } from "@/components/chat/ChatPanel";
 import type { HintView } from "@/components/learn/loopShared";
-import { withExamGreeting, withPlanHistory } from "@/components/learn/loopHistory";
-import { examGreeting } from "@/components/learn/tutor/inChat/chatQuizModel";
+import { withPlanHistory } from "@/components/learn/loopHistory";
 import { panelPlanOf } from "@/components/learn/tutor/sessionView";
 import type { LoopCheckItem, LoopPanelConcept, LoopPhase, LoopPlanConcept, LoopPrequestion } from "@/lib/api";
-import type { ExamOnScreen } from "./useLoopProbe";
 
 /**
  * The rows the log starts from.
@@ -25,23 +23,19 @@ import type { ExamOnScreen } from "./useLoopProbe";
  * U2: the opener's row shows the approved plan, never steps already done;
  * during the check-in it is the greeting the answered questions follow. A
  * plan's last session has no check-in — its practice exam stands in for the
- * whole of it — so there the opener reads as the exam's own greeting.
- *
- * `exam` is the one handed over for the session on screen (`examFor`), null
- * otherwise.
+ * whole of it, and its opener is the exam's own greeting (the server's) — so
+ * once the exam was taken (`examTaken`) the opener stays, its results under
+ * it, and the plan follows them.
  */
 export function logHistory(
   messages: ChatMsg[],
   phase: LoopPhase,
-  exam: ExamOnScreen | null,
-  names: Map<string, string>,
+  examTaken: boolean,
   plan: LoopPlanConcept[] | null,
   approved: { concepts: LoopPanelConcept[] } | null,
 ): ChatMsg[] {
-  if (phase === "probe") {
-    return exam ? withExamGreeting(messages, examGreeting(exam.concept_ids, names, exam.questions)) : messages;
-  }
-  return withPlanHistory(messages, panelPlanOf(phase, plan, approved));
+  if (phase === "probe") return messages;
+  return withPlanHistory(messages, panelPlanOf(phase, plan, approved), examTaken);
 }
 
 /** The assistant rows another part of the screen is showing right now: the open

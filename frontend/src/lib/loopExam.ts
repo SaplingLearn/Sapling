@@ -7,7 +7,18 @@ import { fetchJSON, type LoopLearningScope, type LoopPhase, type LoopProbeNext }
 /** The exam: its concepts (the plan's sample, in order) and how many questions in all. */
 export type LoopProbeExam = Extract<LoopProbeNext, { exam: unknown }>["exam"];
 
-export const finishLoopExam = (sessionId: string, userId: string) =>
-  fetchJSON<LoopLearningScope & { done: true; phase: LoopPhase }>("/api/learn/loop/probe/exam-done", {
-    method: "POST", body: JSON.stringify({ session_id: sessionId, user_id: userId }),
+/** One of a taken exam's quizzes, as the server keeps it (the probe
+ *  document's `exam_results`): its concept (null once deleted) and its score. */
+export interface LoopExamResult { concept_id: string | null; score: number; total: number }
+
+/** /probe/exam-done's answer: the session's next phase (its plan) and the
+ *  exam's results, as kept. */
+export type LoopExamDone = LoopLearningScope & { done: true; phase: LoopPhase; practice_exam_results: LoopExamResult[] };
+
+/** The exam's quizzes were taken (`attemptIds`, the Quiz section's own
+ *  attempts, in the order taken): the server keeps their scores, which stay
+ *  in the transcript, and the session moves on to its plan. */
+export const finishLoopExam = (sessionId: string, userId: string, attemptIds: string[]) =>
+  fetchJSON<LoopExamDone>("/api/learn/loop/probe/exam-done", {
+    method: "POST", body: JSON.stringify({ session_id: sessionId, user_id: userId, attempt_ids: attemptIds }),
   });

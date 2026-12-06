@@ -38,6 +38,7 @@ from models import (
     PosttestStartBody,
     PrequestionAnswerBody,
     ProbeAnswerBody,
+    ProbeExamDoneBody,
     ProbeNextBody,
     ReviewAnswerBody,
     SelfExplainBody,
@@ -385,7 +386,7 @@ def probe_next(body: ProbeNextBody, request: Request) -> dict:
 
 @router.post("/probe/exam-done")
 @same_doc(loop_service.probe_exam_done)
-def probe_exam_done(body: ProbeNextBody, request: Request) -> dict:
+def probe_exam_done(body: ProbeExamDoneBody, request: Request) -> dict:
     return loop_service.probe_exam_done(body, request)
 
 

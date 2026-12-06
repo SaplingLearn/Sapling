@@ -14,7 +14,7 @@
 import { useCallback, useEffect, useRef } from "react";
 import {
   closeLoopSession, getLoopPlan, getLoopSessionStatus, loopPauseOf, nextLoopProbe,
-  type LoopLearningScope, type LoopPhase, type LoopSessionStatus,
+  type LoopSessionStatus,
 } from "@/lib/api";
 import { extractErrorDetail, humanizeError } from "@/lib/errorMessage";
 import type { useToast } from "@/components/ToastProvider";
@@ -28,6 +28,7 @@ import type { LoopDegraded } from "./useLoopDegraded";
 import type { LoopSessionState } from "./useLoopSession";
 import type { LoopGoalState } from "./useLoopGoal";
 import type { LoopProbeState } from "./useLoopProbe";
+import type { LoopExamDone } from "@/lib/loopExam";
 import type { LoopPlanState } from "./useLoopPlan";
 import type { LoopAttemptState } from "./useLoopAttempt";
 import type { LoopPromptState } from "./useLoopPrompts";
@@ -71,7 +72,7 @@ export interface LoopSync {
   loadLearningScope: (sid: string, g: number) => Promise<LoopSessionStatus | null>;
   loadPlan: (sid: string, g: number) => Promise<void>;
   nextProbe: (sid: string, g: number) => Promise<void>;
-  examDone: (sid: string, r: LoopLearningScope & { phase: LoopPhase }) => void;
+  examDone: (sid: string, r: LoopExamDone) => void;
   retryLearningScope: () => Promise<void>;
   /** K26: re-enter the session on screen as the server now has it. The session
    *  flow puts its `resume` here, because that is what re-entering is; this
@@ -90,7 +91,7 @@ export function useLoopSync(input: LoopSyncInput): LoopSync {
   const { dropFromPicker } = picker;
   const { setStarting, setLoadError, reset: resetSession } = session;
   const { applyScope, setScopeLoading, setScopeReady, setScopeError, setBusy: setGoalBusy, reset: resetGoal } = goal;
-  const { setItem: setProbeItem, setBusy: setProbeBusy, setExam, pose: poseProbe, reset: resetProbe } = probe;
+  const { setItem: setProbeItem, setBusy: setProbeBusy, setExam, setExamResults, pose: poseProbe, reset: resetProbe } = probe;
   const { setPlan, setPrereqs, setGoalVersion, setBusy: setPlanBusy, setLoading: setPlanLoading, setApproved, reset: resetPlan } = plan;
   const { invalidateHint, setFeedbackPending, setPendingGrade, reset: resetAttempt } = attempt;
   const { setPrequestion, setSelfExplain, reset: resetPrompts } = prompts;
@@ -295,12 +296,13 @@ export function useLoopSync(input: LoopSyncInput): LoopSync {
   ]);
 
   /** The practice exam is over on the server (`finishLoopExam`): what it moved,
-   *  and on to the session's plan. */
-  const examDone = useCallback((sid: string, r: LoopLearningScope & { phase: LoopPhase }) => {
+   *  its results (they stay in the transcript), and on to the session's plan. */
+  const examDone = useCallback((sid: string, r: LoopExamDone) => {
     applyScope(r);
+    setExamResults({ sid, results: r.practice_exam_results });
     dispatch({ type: "phase", phase: r.phase });
     void loadPlan(sid, gen.current);
-  }, [applyScope, dispatch, loadPlan, gen]);
+  }, [applyScope, setExamResults, dispatch, loadPlan, gen]);
 
   const loadLearningScope = useCallback(async (sid: string, g: number) => {
     if (g !== gen.current) return null;

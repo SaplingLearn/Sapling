@@ -188,17 +188,18 @@ async def _open_chat(body: StartSessionBody, request: Request, message: str) -> 
 # crisis support: a crisis topic, goal or first message opens no session (nothing
 # is stashed or written). The legacy /api/learn routes that delegate here screen
 # first themselves.
-async def start_session(body: StartSessionBody, request: Request):
+async def start_session(body: StartSessionBody, request: Request, *, practice_exam: bool = False):
     """The session start. A just-ask chat (`origin: "just_ask"`) saves no
     greeting; one that starts on the student's first message is answered on
     the stream (POST /start-session/stream), so `message` here is a 422.
     Started empty, nothing is saved until the student's first message (POST
-    /chat on the returned `session_id`)."""
+    /chat on the returned `session_id`). `practice_exam`: a plan's practice
+    exam session (services/plans/sessions.py), whose opener is the exam's."""
     if _first_message(body) is not None:
         raise HTTPException(status_code=422, detail=FIRST_MESSAGE_STREAMED)
     await _agate(body.user_id, request)
     result = await _json_turn(
-        lambda: _LoopOpener(body=body, request=request),
+        lambda: _LoopOpener(body=body, request=request, practice_exam=practice_exam),
         "loop start-session agent",
     )
     out = {

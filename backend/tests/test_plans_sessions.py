@@ -38,8 +38,8 @@ def _plan(sessions, *, status="active", concepts=("a", "b", "c", "d"), note="Mid
 @pytest.fixture
 def start(monkeypatch):
     """start_plan_session with the store, the session read and the Tutor's start faked."""
-    ns = SimpleNamespace(plan=None, open_rows=[], bodies=[], recorded=[], started=[], expected=[], live=None,
-                         winner=None, released=[])
+    ns = SimpleNamespace(plan=None, open_rows=[], bodies=[], exams=[], recorded=[], started=[], expected=[],
+                         live=None, winner=None, released=[])
     monkeypatch.setattr(ps.store, "get_plan", lambda uid, pid: ns.plan if (uid, pid) == (UID, PLAN_ID) else None)
     sessions = MagicMock()
     ns.closed_rows = []
@@ -48,8 +48,9 @@ def start(monkeypatch):
     monkeypatch.setattr(ps, "table", lambda name: sessions)
     ns.sessions = sessions
 
-    def open_tutor_session(body, request):
+    def open_tutor_session(body, request, *, practice_exam):
         ns.bodies.append(body)
+        ns.exams.append(practice_exam)
         return "s-new"
 
     monkeypatch.setattr(ps, "_open_tutor_session", open_tutor_session)
@@ -102,6 +103,13 @@ def test_the_practice_exam_is_the_probe_over_the_plan(start):
     ps.start_plan_session(UID, PLAN_ID, 2, REQUEST)
     keys = start.recorded[0][1]
     assert keys["practice_exam"] is True and keys["skip_probe"] is False
+    assert start.exams == [True]  # its opener is the exam's own greeting
+
+
+def test_a_learn_sessions_opener_is_the_check_ins(start):
+    start.plan = _plan([_session(1, ["a"], check_in=True)])
+    ps.start_plan_session(UID, PLAN_ID, 1, REQUEST)
+    assert start.exams == [False]
 
 
 def test_the_goal_takes_the_first_twelve_concepts(start):
@@ -152,10 +160,12 @@ def test_starting_a_later_session_first_is_allowed(start):
     assert ps.start_plan_session(UID, PLAN_ID, 3, REQUEST) == {"session_id": "s-new"}
 
 
-def test_open_tutor_session_is_the_tutors_start_then_materialised(monkeypatch):
+@pytest.mark.parametrize("exam", [False, True])
+def test_open_tutor_session_is_the_tutors_start_then_materialised(monkeypatch, exam):
     """The start reuses the Tutor's own path: services.tutor.start_session (its
-    limits) handing over to the loop's start_session; outside a server worker
-    thread the coroutine runs on a fresh loop."""
+    limits) handing over to the loop's start_session, told whether the session
+    is the practice exam; outside a server worker thread the coroutine runs on
+    a fresh loop."""
     tutor_start = AsyncMock(return_value={"session_id": "s9", "initial_message": "Welcome!"})
     consumed = []
     with (
@@ -163,9 +173,10 @@ def test_open_tutor_session_is_the_tutors_start_then_materialised(monkeypatch):
         patch.object(tutor, "_consume_pending", lambda sid, uid: consumed.append((sid, uid))),
     ):
         body = ps._start_body(UID, _plan([_session(1, ["a"])]), _session(1, ["a"]), {"a"})
-        assert ps._open_tutor_session(body, REQUEST) == "s9"
+        assert ps._open_tutor_session(body, REQUEST, practice_exam=exam) == "s9"
     args = tutor_start.await_args.args
-    assert args[0] is body and args[1] is REQUEST and args[2] is loop.start_session
+    assert args[0] is body and args[1] is REQUEST
+    assert args[2].func is loop.start_session and args[2].keywords == {"practice_exam": exam}
     assert consumed == [("s9", UID)]
 
 

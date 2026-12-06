@@ -4,9 +4,10 @@
 // the same log throughout (Chat.dc.html), so only its tail changes.
 import React from "react";
 import { ChatIndent } from "../chat/ChatPanel";
-import type { LoopCloseResponse, LoopDiagnosis, LoopLearningScope, LoopPhase, LoopPlanConcept, LoopPlanStarting, LoopPrequestion, LoopPrequestionGuess, LoopProbeItem, LoopSelfExplain } from "@/lib/api";
+import type { LoopCloseResponse, LoopDiagnosis, LoopPhase, LoopPlanConcept, LoopPlanStarting, LoopPrequestion, LoopPrequestionGuess, LoopProbeItem, LoopSelfExplain } from "@/lib/api";
 import { tutorSessionHref } from "@/lib/returnTarget";
 import type { ExamOnScreen } from "@/lib/learn/useLoopProbe";
+import type { LoopExamDone } from "@/lib/loopExam";
 import type { Draft } from "./loopShared";
 import { SELF_EXPLAIN_SAVED_COPY } from "@/lib/learn/copy";
 import { allOf } from "@/lib/learn/predicates";
@@ -35,9 +36,9 @@ export interface LoopTailProps {
     on: ExamOnScreen | null;
     userId: string;
     courseId: string | null;
-    /** The exam is over on the server: its session, and that session's next
-     *  phase (its plan). */
-    onDone: (sid: string, r: LoopLearningScope & { phase: LoopPhase }) => void;
+    /** The exam is over on the server: its session, its results and that
+     *  session's next phase (its plan). */
+    onDone: (sid: string, r: LoopExamDone) => void;
   };
   probe: {
     item: LoopProbeItem | null;

@@ -35,23 +35,11 @@ export const CHAT_QUIZ_COPY = {
 /** How the exam's questions are spread over its concepts: one quiz per
  *  concept, in plan order, the same number of questions each, at most
  *  `questions` in all (and at least one per concept, the concepts capped at
- *  `questions`). */
+ *  `questions`). The exam session's greeting counts them the same way
+ *  (backend services/loop/probe.py::practice_exam_greeting). */
 export function examPlan(conceptIds: readonly string[], questions = CHAT_QUIZ_MAX): { concepts: string[]; perConcept: number } {
   const concepts = [...new Set(conceptIds)].slice(0, Math.max(1, questions));
   return { concepts, perConcept: concepts.length ? Math.max(1, Math.floor(questions / concepts.length)) : 0 };
-}
-
-/** "A, B and C". */
-const inWords = (names: readonly string[]) => (names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`);
-
-/** A practice-exam session's greeting, in place of the check-in's (the exam
- *  stands in for it): what it covers, and that it is marked at the end. */
-export function examGreeting(conceptIds: readonly string[], names: ReadonlyMap<string, string>, questions = CHAT_QUIZ_MAX): string {
-  const { concepts, perConcept } = examPlan(conceptIds, questions);
-  const named = concepts.map((id) => names.get(id) ?? "").filter(Boolean);
-  const total = concepts.length * perConcept;
-  const on = named.length === concepts.length && named.length > 0 ? ` on ${inWords(named)}` : "";
-  return `This session is your practice exam: ${plural(total, "question")}${on}. Answer each one; you'll see how you did at the end.`;
 }
 
 /** A question is answered in the composer: a written one with no kit of its
@@ -85,8 +73,11 @@ export function writtenAnswerOf(item: QuizItem): string | null {
 /** One finished quiz of the run (an exam has one per concept). */
 export type ChatQuizRun = { conceptId: string; name: string; attemptId: string | null; items: QuizItem[]; result: SubmitResult };
 
+/** What a summary reads of a finished quiz: its concept's name and its score. */
+export type ScoredRun = { name: string; result: { score: number; total: number } };
+
 /** The summary turn's lines: the score, and an exam's per concept. */
-export function summaryLines(mode: ChatQuizMode, runs: readonly ChatQuizRun[]): string[] {
+export function summaryLines(mode: ChatQuizMode, runs: readonly ScoredRun[]): string[] {
   const right = runs.reduce((s, r) => s + r.result.score, 0);
   const total = runs.reduce((s, r) => s + r.result.total, 0);
   if (mode === "practice") return [CHAT_QUIZ_COPY.score(right, total)];

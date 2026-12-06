@@ -250,9 +250,17 @@ card (`lib/artifactKinds.ts::answeredInChat`, read by
   concepts, at most 5) instead of a check-in item; the chat runs one quiz per
   concept (`examPlan`: the 5 questions spread over them), verdicts held to the
   end, no hints, practice mode (mastery moves); then the score per concept and
-  "See your plan", which posts `/probe/exam-done` (the probe ends with
-  `stop_reason: practice_exam`, phase → plan). Under `hide_quiz` there is no
-  exam: the probe ends as `check_in_skipped`. A reload mid-exam starts it again.
+  "See your plan", which posts `/probe/exam-done` with the quizzes'
+  `attempt_ids` (the probe ends with `stop_reason: practice_exam`, phase →
+  plan, and keeps each quiz's `{concept_id, score, total}` as
+  `probe.exam_results`). The results stay in the chat under the session's
+  greeting (`ChatExam.tsx::ExamResults`): after "See your plan" from the
+  exam-done answer, and on a reopen (or a transcript) from the resume's
+  `session.practice_exam_results`; the approved plan is the row after them.
+  The session's greeting is the exam's own template, stored when the plan's
+  session starts (`services/loop/probe.py::practice_exam_greeting`). Under
+  `hide_quiz` there is no exam: the session opens on the check-in's greeting
+  and the probe ends as `check_in_skipped`. A reload mid-exam starts it again.
 
 A failure to make it never fails the turn: `respond` catches every error into
 a `failed` artifact (logged), and an error in the step itself (the chooser, a

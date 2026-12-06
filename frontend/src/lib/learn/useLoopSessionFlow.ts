@@ -38,6 +38,7 @@ import type { LoopPicker } from "./useLoopPicker";
 import type { LoopGraphState } from "./useLoopGraph";
 import type { LoopSessionState } from "./useLoopSession";
 import type { LoopGoalState } from "./useLoopGoal";
+import { examResultsOf, type LoopProbeState } from "./useLoopProbe";
 import type { LoopAttemptState } from "./useLoopAttempt";
 import type { LoopPromptState } from "./useLoopPrompts";
 import type { LoopChatState } from "./useLoopChat";
@@ -71,6 +72,8 @@ export interface LoopSessionFlowInput {
   graph: LoopGraphState;
   session: LoopSessionState;
   goal: LoopGoalState;
+  /** A taken practice exam's results, read with the session's messages. */
+  probe: Pick<LoopProbeState, "setExamResults">;
   attempt: LoopAttemptState;
   prompts: LoopPromptState;
   chat: LoopChatState;
@@ -119,7 +122,7 @@ export interface LoopSessionFlow {
 export function useLoopSessionFlow(input: LoopSessionFlowInput): LoopSessionFlow {
   const {
     core, state, toast, deepLink, transitionBusy, interceptCrisis, sync, turns, shell, picker,
-    graph, session, goal, attempt, prompts, chat, close, opening, shellKind, artifactTurn,
+    graph, session, goal, probe, attempt, prompts, chat, close, opening, shellKind, artifactTurn,
     enterSessionView, startFromLink,
   } = input;
   const { userId, gen, sessionRef, phaseRef, streamAbortRef, dispatch } = core;
@@ -131,6 +134,7 @@ export function useLoopSessionFlow(input: LoopSessionFlowInput): LoopSessionFlow
   } = picker;
   const { sessionId, readOnly, setReadOnly, setStarting, setLoadError, setStartCrisis, enter } = session;
   const { applyScope, setScopeReady } = goal;
+  const { setExamResults } = probe;
   const { setFeedbackPending, pendingGrade } = attempt;
   const { setPrequestion, setSelfExplain } = prompts;
   const { setMessages, streaming } = chat;
@@ -156,6 +160,7 @@ export function useLoopSessionFlow(input: LoopSessionFlowInput): LoopSessionFlow
         const r = await resumeSession(s.session_id);
         if (g !== gen.current) return;
         setMessages(toChat(artifactTurn.restore(r.messages ?? [])));
+        setExamResults(examResultsOf(s.session_id, r.session));
       } catch (err) {
         if (g === gen.current) toast.error(humanizeError(err, "Couldn't load this session's messages."));
       }
@@ -173,7 +178,7 @@ export function useLoopSessionFlow(input: LoopSessionFlowInput): LoopSessionFlow
     }
   }, [
     clearSessionView, nextProbe, loadPlan, loadLearningScope, toast, gen, dispatch,
-    enter, setStarting, setFeedbackPending, setMessages, artifactTurn,
+    enter, setStarting, setFeedbackPending, setMessages, artifactTurn, setExamResults,
   ]);
 
   const resyncing = useRef(false);
@@ -195,11 +200,12 @@ export function useLoopSessionFlow(input: LoopSessionFlowInput): LoopSessionFlow
       const r = await resumeSession(id);
       if (g !== gen.current) return;
       setReadOnly({ id, topic: r.session?.topic ?? "", messages: toChat(artifactTurn.restore(r.messages ?? [])) }); // its cards, placed again
+      setExamResults(examResultsOf(id, r.session));
     } catch {
       // the same retry state as a failed /sessions — never a probe
       if (g === gen.current) setSessionsError(true);
     }
-  }, [clearSessionView, gen, enter, setReadOnly, setSessionsError, artifactTurn]);
+  }, [clearSessionView, gen, enter, setReadOnly, setSessionsError, artifactTurn, setExamResults]);
 
   /** Wrap up the open session being left (A60's wrap-up), so sessions do not
    *  pile up open. True when a new session may start: closed now, or already

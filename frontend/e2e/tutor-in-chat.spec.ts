@@ -3,7 +3,8 @@
  * what goes where", 2026-12-06): asked for in a conversation, a practice set
  * is a short quiz taken right under the reply that made it, and a flashcard
  * deck's new cards are flipped and rated there; the plan's practice exam is a
- * quiz in the chat in place of the check-in. Each is the real feature: the
+ * quiz in the chat in place of the check-in, opened by the server's own exam
+ * greeting, its results staying in the chat after the plan and a reopen. Each is the real feature: the
  * quiz is the Quiz section's own (graded, saved, mastery moved), the cards
  * are Flashcards' own review.
  *
@@ -226,10 +227,17 @@ test.describe("Tutor: answered in the chat", () => {
       await expect(page.getByTestId("loop-probe-item")).toHaveCount(0);
       const quiz = exam.getByTestId("chat-quiz");
       await expect(quiz.getByTestId("chat-quiz-question")).toContainText("Practice exam", { timeout: 60_000 });
-      // its greeting is the exam's, not the check-in's
+      // its greeting is the exam's, not the check-in's — the server's own,
+      // stored as the session's first row when the session started
       const greeting = page.getByTestId("tutor-messages").getByTestId("tutor-turn").first();
       await expect(greeting).toContainText("This session is your practice exam");
       await expect(page.getByTestId("tutor-messages")).not.toContainText("quick check-in");
+      const resumed = await page.request.get(`/api/learn/sessions/${sessionId}/resume`);
+      expect(resumed.status()).toBe(200);
+      const [opener] = (await resumed.json()).messages as { role: string; content: string }[];
+      expect(opener.role).toBe("assistant");
+      expect(opener.content).toMatch(/^This session is your practice exam: \d+ questions? on .+\. Answer each one; you'll see how you did at the end\.$/);
+      await expect(greeting).toContainText(opener.content); // shown as stored, nothing swapped in
       await shot(page, "6-practice-exam");
 
       // every question answered B; nothing is marked until the end
@@ -242,6 +250,8 @@ test.describe("Tutor: answered in the chat", () => {
         if (!(await summary.isVisible())) await expect(quiz.getByTestId("chat-quiz-verdict")).toHaveCount(0);
       }
       await expect(summary).toContainText("Practice exam done:", { timeout: 30_000 });
+      const score = (await summary.locator("p").first().textContent())!;
+      expect(score).toMatch(/^Practice exam done: \d+ of \d+ right\.$/);
       const answered = await quiz.getByTestId("chat-quiz-record").count();
       await expect(quiz.getByTestId("chat-quiz-verdict")).toHaveCount(answered);
       await shot(page, "7-practice-exam-results");
@@ -263,6 +273,27 @@ test.describe("Tutor: answered in the chat", () => {
       await expect.poll(async () => (await queryRaw(
         "SELECT loop_state->'probe'->>'stop_reason' AS stop FROM sessions WHERE id = $1", [sessionId]))[0]?.stop,
       { timeout: 15_000 }).toBe("practice_exam");
+      // its results stay in the chat, under its greeting, with nothing left to press
+      const log = page.getByTestId("tutor-messages");
+      const results = log.getByTestId("chat-exam-results");
+      await expect(results).toContainText(score);
+      await expect(results.getByTestId("chat-quiz-review")).toHaveAttribute("href", /\/quiz\?.*concept=/);
+      await expect(log.getByTestId("chat-exam-next")).toHaveCount(0);
+      expect(await underATutorReply(results)).toBe(true);
+      await shot(page, "8-practice-exam-plan");
+
+      // and after the session is opened again: the server keeps them
+      const [kept] = await queryRaw(
+        "SELECT loop_state->'probe'->'exam_results' AS results FROM sessions WHERE id = $1", [sessionId]);
+      const keptResults = kept.results as { score: number; total: number }[];
+      const [, right, of] = score.match(/(\d+) of (\d+)/)!;
+      expect(keptResults.reduce((n, r) => n + r.score, 0)).toBe(Number(right));
+      expect(keptResults.reduce((n, r) => n + r.total, 0)).toBe(Number(of));
+      await page.goto(`/learn?course=${LOOP_COURSE}&resume=${sessionId}`);
+      await expect(phase).toHaveAttribute("data-session-id", sessionId, { timeout: 30_000 });
+      await expect(log.getByTestId("tutor-turn").first()).toContainText("This session is your practice exam");
+      await expect(log.getByTestId("chat-exam-results")).toContainText(score, { timeout: 30_000 });
+      await expect(log.getByTestId("chat-exam")).toHaveCount(0);
     } finally {
       await context.close();
     }

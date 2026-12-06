@@ -3,6 +3,7 @@ import { type ChatResult, consumeChatStream, type StreamChatHandlers } from './s
 import { type AskOrigin, askOriginFields, type QuizAskOrigin, quotedQuestionFields } from '@/lib/askOrigin';
 import type { WithCrisisSupport } from '@/lib/crisisSupport';
 import type { SessionKind } from '@/lib/loopStatusTypes';
+import type { LoopExamResult } from '@/lib/loopExam';
 import type { TutorActivityRow } from '@/lib/tutorActivity';
 
 // The legacy tutor turn: start-session, chat and their streamed twins, plus
@@ -162,6 +163,8 @@ export const renameSession = (sessionId: string, userId: string, topic: string) 
   );
 
 export const resumeSession = (sessionId: string) => fetchJSON<{
-    session: { id: string; user_id: string; topic: string; mode: string; course_id: string | null; started_at: string; ended_at: string | null; loop?: boolean };
+    session: { id: string; user_id: string; topic: string; mode: string; course_id: string | null; started_at: string; ended_at: string | null; loop?: boolean;
+      /** A plan's practice exam, taken: its results (present only then). */
+      practice_exam_results?: LoopExamResult[] };
     messages: { id: string; role: string; content: string; created_at: string; activity?: TutorActivityRow[]; attachments?: { id: string; name: string }[] }[];
   }>(`/api/learn/sessions/${sessionId}/resume`);

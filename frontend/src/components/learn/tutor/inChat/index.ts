@@ -4,8 +4,7 @@ import { tutorSessionHref } from "@/lib/returnTarget";
 import { shownSessionId } from "../sessionView";
 
 export { ChatCards, ChatPractice, madeCards } from "./ChatArtifacts";
-export { ChatExam } from "./ChatExam";
-export { examGreeting } from "./chatQuizModel";
+export { ChatExam, ExamResults } from "./ChatExam";
 export { useAnyRunOpen, useComposerClaim } from "./composerClaim";
 
 /** What the log needs to take answers in the chat: who answers, whether the

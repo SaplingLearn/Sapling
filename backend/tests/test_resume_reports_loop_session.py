@@ -79,3 +79,17 @@ def test_a_pending_session_carries_its_loop_marker(loop):
         tutor_sessions.discard_if_pending(sid, user_id="u1", reason="deleted", always=True)
     assert r.status_code == 200, r.text
     assert r.json()["session"]["loop"] is loop
+
+
+def test_a_taken_practice_exam_resumes_with_its_results():
+    """Tutor plans: a practice exam's results stay in its transcript, so the
+    resume carries them (the probe document's record, services/loop/probe.py
+    EXAM_RESULTS_KEY); a session without one carries no key."""
+    results = [{"concept_id": "A", "score": 2, "total": 2}]
+    seen: dict = {}
+    r = _resume({"id": "s-exam", **BASE, "loop_phase": "plan", "practice_exam_results": results}, seen)
+    assert r.status_code == 200, r.text
+    assert r.json()["session"]["practice_exam_results"] == results
+    assert any("practice_exam_results:loop_state->probe->exam_results" in c for c in seen["cols"])
+    r = _resume({"id": "s-plain", **BASE, "loop_phase": "teach", "practice_exam_results": None}, {})
+    assert "practice_exam_results" not in r.json()["session"]

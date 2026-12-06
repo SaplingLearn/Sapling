@@ -28,10 +28,10 @@ import type { ChatArtifactRow } from "@/lib/api";
 import { resetQuizConfigCache } from "@/lib/quiz/useQuizConfig";
 import type { QuizItem, WireQuestion } from "@/lib/quiz/types";
 import { ChatQuiz } from "./ChatQuiz";
-import { ChatExam } from "./ChatExam";
+import { ChatExam, ExamResults } from "./ChatExam";
 import { ChatPractice } from "./ChatArtifacts";
 import { useAnyRunOpen, useComposerClaim } from "./composerClaim";
-import { CHAT_QUIZ_COPY, examGreeting, examPlan, summaryLines, typedInComposer, verdictLines } from "./chatQuizModel";
+import { CHAT_QUIZ_COPY, examPlan, summaryLines, typedInComposer, verdictLines } from "./chatQuizModel";
 
 const mc = (id: number, stem = `Q${id}?`): WireQuestion => ({ id, question: stem, difficulty: "medium", type: "multiple_choice",
   options: [{ label: "A", text: "first" }, { label: "B", text: "second" }] });
@@ -80,8 +80,6 @@ describe("the model", () => {
     // a written miss has no row to mark: it says the expected answer
     const typed: QuizItem = { ...base, question: written(1), verdict: { isCorrect: false, correctIndex: -1, correctAnswer: "a base case", explanation: "" } };
     expect(verdictLines(typed)).toEqual({ correct: false, notes: ["The expected answer is a base case."] });
-    expect(examGreeting(["a", "b"], new Map([["a", "Recursion"], ["b", "Trees"]]), 5))
-      .toBe("This session is your practice exam: 4 questions on Recursion and Trees. Answer each one; you'll see how you did at the end.");
     const run = (name: string, score: number) => ({ conceptId: name, name, attemptId: name, items: [], result: scored(score, 2) });
     expect(summaryLines("practice", [run("Recursion", 1)])).toEqual(["You got 1 of 2 right."]);
     expect(summaryLines("exam", [run("Recursion", 1), run("Trees", 2)])).toEqual(["Practice exam done: 3 of 4 right.", "Recursion: 1 of 2", "Trees: 2 of 2"]);
@@ -189,7 +187,7 @@ describe("the plan's practice exam", () => {
       Promise.resolve(generated(`q-${conceptNodeId}`, [mc(1, `${conceptNodeId}?`)])));
     quizApi.answerQuestion.mockResolvedValueOnce(answer(0, false)).mockResolvedValueOnce(answer(0, true));
     quizApi.submitQuiz.mockResolvedValueOnce(scored(0, 1)).mockResolvedValueOnce(scored(1, 1));
-    const scope = { done: true, phase: "plan" };
+    const scope = { done: true, phase: "plan", practice_exam_results: [{ concept_id: "n1", score: 0, total: 1 }, { concept_id: "n2", score: 1, total: 1 }] };
     loop.finishLoopExam.mockResolvedValue(scope);
     const onDone = vi.fn();
     render(<ChatExam exam={{ concept_ids: ["n1", "n2"], questions: 2 }} userId="u1" sessionId="s1" names={NAMES} courseId="cs" back="/learn?resume=s1" onDone={onDone} />);
@@ -208,6 +206,18 @@ describe("the plan's practice exam", () => {
     expect(onDone).not.toHaveBeenCalled();
     fireEvent.click(screen.getByTestId("chat-exam-next"));
     await waitFor(() => expect(onDone).toHaveBeenCalledWith(scope));
-    expect(loop.finishLoopExam).toHaveBeenCalledWith("s1", "u1");
+    // the server is told which quizzes the exam was, in the order taken
+    expect(loop.finishLoopExam).toHaveBeenCalledWith("s1", "u1", ["q-n1", "q-n2"]);
+  });
+
+  it("keeps a taken exam's results as the server has them: the score, each concept's, and Review in Quiz", () => {
+    render(<ExamResults results={[{ concept_id: "n1", score: 0, total: 1 }, { concept_id: "n2", score: 1, total: 1 }]} names={NAMES} back="/learn?resume=s1" />);
+    const results = screen.getByTestId("chat-exam-results");
+    expect(within(results).getByTestId("chat-quiz-summary").textContent).toContain("Practice exam done: 1 of 2 right.");
+    expect(results.textContent).toContain("Recursion: 0 of 1");
+    expect(results.textContent).toContain("Trees: 1 of 1");
+    expect(within(results).getByTestId("chat-quiz-review").getAttribute("href")).toContain("concept=n1");
+    // nothing to go on to: the session has moved on
+    expect(screen.queryByTestId("chat-exam-next")).toBeNull();
   });
 });

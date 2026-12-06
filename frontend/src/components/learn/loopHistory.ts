@@ -41,22 +41,16 @@ export function planTurnText(plan: LoopPanelConcept[]): string {
  * were still ahead and the plan was gone. The opener's row now shows the plan
  * the student approved (`plan`: [] for an empty one), or — when the plan is
  * unknown (its read failed) — is left out rather than describe finished steps.
- * Any other first row (a quiz-ask session's own opener) is kept as it is.
+ * A practice exam session (`exam`: its exam was taken) keeps its opener, the
+ * exam's own greeting, whose results the log shows under it: the plan is the
+ * row after it. Any other first row (a quiz-ask session's own opener) is kept
+ * as it is.
  */
-export function withPlanHistory(messages: ChatMsg[], plan: LoopPanelConcept[] | null): ChatMsg[] {
+export function withPlanHistory(messages: ChatMsg[], plan: LoopPanelConcept[] | null, exam: boolean): ChatMsg[] {
   const first = messages[0];
-  if (!first || first.role !== "assistant" || !PROBE_PHASE_OPENERS.includes(first.content.trim())) return messages;
+  if (!first || first.role !== "assistant") return messages;
+  if (exam) return plan === null ? messages : [first, { id: `${first.id}:plan`, role: "assistant", content: planTurnText(plan) }, ...messages.slice(1)];
+  if (!PROBE_PHASE_OPENERS.includes(first.content.trim())) return messages;
   if (plan === null) return messages.slice(1);
   return [{ ...first, content: planTurnText(plan) }, ...messages.slice(1)];
-}
-
-/**
- * A plan's practice exam stands in for the check-in, so its session's opener
- * (the check-in's greeting, stored when the session started) is shown as the
- * exam's own greeting while the exam is the session's step.
- */
-export function withExamGreeting(messages: ChatMsg[], greeting: string): ChatMsg[] {
-  const first = messages[0];
-  if (!first || first.role !== "assistant" || !PROBE_PHASE_OPENERS.includes(first.content.trim())) return messages;
-  return [{ ...first, content: greeting }, ...messages.slice(1)];
 }

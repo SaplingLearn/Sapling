@@ -131,4 +131,4 @@ export function answerBoxOf(kind: SessionKind, item: LoopCheckItem | null, { hin
 }
 export { useChatArtifacts } from "./useChatArtifacts";
 export { paneIdOf, useTurnActivity } from "./useTurnActivity";
-export { ChatExam, examFor, examGreeting, inChatContextOf, useAnyRunOpen, useComposerClaim } from "./inChat";
+export { ChatExam, ExamResults, examFor, inChatContextOf, useAnyRunOpen, useComposerClaim } from "./inChat";

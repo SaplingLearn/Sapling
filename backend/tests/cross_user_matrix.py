@@ -241,6 +241,9 @@ ID_SOURCES: dict[str, IdSource] = {
     # the student's (the check-item kind is a course asset, reached only
     # through the caller's own review session).
     "quiz_attempt_id": _owned(_ATTEMPT),
+    # a plan's practice exam names its quizzes when it ends (probe/exam-done
+    # reads them as the caller's own finished attempts, 422 otherwise)
+    "attempt_ids": _owned(_ATTEMPT, many=True),
     "concept_ids": _owned(_NODE, many=True),
     "prompt_id": _owned(
         "SELECT id::text FROM learning_self_explanations WHERE user_id = %(a)s "

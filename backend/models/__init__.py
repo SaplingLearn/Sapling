@@ -378,6 +378,21 @@ class ProbeNextBody(BaseModel):
     user_id: str
 
 
+#: Tutor plans: a plan's practice exam is a quiz of at most this many
+#: questions, taken in the chat (the owner's "Tutor artifacts: what goes
+#: where", 2026-12-06): at most this many quizzes, one per concept.
+PRACTICE_EXAM_QUESTIONS = 5
+
+
+class ProbeExamDoneBody(ProbeNextBody):
+    """Tutor plans /api/learn/loop/probe/exam-done — the practice exam was
+    taken: its quizzes' attempts (the Quiz section's own), in the order taken."""
+    model_config = ConfigDict(extra="forbid")
+    attempt_ids: list[Annotated[str, Field(pattern=r"^[A-Za-z0-9_\-]{1,128}$")]] = Field(
+        ..., min_length=1, max_length=PRACTICE_EXAM_QUESTIONS
+    )
+
+
 class ProbeAnswerBody(BaseModel):
     """PKG-08 /api/learn/loop/probe/answer — an explicit answer to the posed probe
     item, graded through grade_answer (A16). The answer fields are PKG-07's

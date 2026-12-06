@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 import type { ChatMsg } from "../chat/ChatPanel";
 import type { LoopCheckNext } from "@/lib/api";
 import { MIN_CHAT_W, PANEL_W, SIDEBAR_W, tutorColumns } from "./tutor/useTutorLayout";
-import { EMPTY_PLAN_COPY, PROBE_PHASE_OPENERS, planTurnText, withExamGreeting, withPlanHistory } from "./loopHistory";
+import { EMPTY_PLAN_COPY, PROBE_PHASE_OPENERS, planTurnText, withPlanHistory } from "./loopHistory";
 import { NO_ITEM_COPY, PLAN_DONE_COPY, PREPARING_COPY, checkMeNote } from "./checkNote";
 import { dropInterruptedTurn } from "./chatRetry";
 
@@ -38,31 +38,29 @@ describe("withPlanHistory (U2)", () => {
     { node_id: "b", concept_name: "Heaps", kind: "new", reason: "goal" as const },
   ];
   it("puts the approved plan in the opener's row", () => {
-    const out = withPlanHistory([msg("m0", "assistant", PROBE_PHASE_OPENERS[0]), msg("m1", "user", "hi")], plan);
+    const out = withPlanHistory([msg("m0", "assistant", PROBE_PHASE_OPENERS[0]), msg("m1", "user", "hi")], plan, false);
     expect(out.map((m) => m.id)).toEqual(["m0", "m1"]);
     expect(out[0].content).toBe(planTurnText(plan));
     expect(out[0].content).toContain("1. Big\\-O \\(worst case\\) — Practice again"); // markdown-escaped
     expect(out[0].content).toContain("2. Heaps — Your selected goal");
   });
   it("an empty plan says so; an unknown one drops the opener", () => {
-    expect(withPlanHistory([msg("m0", "assistant", PROBE_PHASE_OPENERS[1])], [])[0].content).toBe(EMPTY_PLAN_COPY);
-    expect(withPlanHistory([msg("m0", "assistant", PROBE_PHASE_OPENERS[0]), msg("m1", "assistant", "next")], null).map((m) => m.id)).toEqual(["m1"]);
+    expect(withPlanHistory([msg("m0", "assistant", PROBE_PHASE_OPENERS[1])], [], false)[0].content).toBe(EMPTY_PLAN_COPY);
+    expect(withPlanHistory([msg("m0", "assistant", PROBE_PHASE_OPENERS[0]), msg("m1", "assistant", "next")], null, false).map((m) => m.id)).toEqual(["m1"]);
   });
   it("any other first row (a quiz-ask opener, a student's message) is left alone", () => {
     const rows = [msg("m0", "assistant", "Let's look at your quiz question. What does n do?")];
-    expect(withPlanHistory(rows, plan)).toBe(rows);
+    expect(withPlanHistory(rows, plan, false)).toBe(rows);
     const later = [msg("m0", "user", "hi"), msg("m1", "assistant", PROBE_PHASE_OPENERS[0])];
-    expect(withPlanHistory(later, plan)).toBe(later);
+    expect(withPlanHistory(later, plan, false)).toBe(later);
   });
-});
-
-describe("withExamGreeting", () => {
-  const msg = (id: string, role: "user" | "assistant", content: string): ChatMsg => ({ id, role, content });
-  it("shows a practice exam's own greeting where the check-in's was, and nothing else", () => {
-    const out = withExamGreeting([msg("m0", "assistant", PROBE_PHASE_OPENERS[0]), msg("m1", "user", "hi")], "Exam time.");
-    expect(out.map((m) => [m.id, m.content])).toEqual([["m0", "Exam time."], ["m1", "hi"]]);
-    const other = [msg("m0", "assistant", "Something else")];
-    expect(withExamGreeting(other, "Exam time.")).toBe(other);
+  it("a taken practice exam keeps its greeting (its results show under it); the plan is the row after", () => {
+    const greeting = msg("m0", "assistant", "This session is your practice exam: 3 questions.");
+    const out = withPlanHistory([greeting, msg("m1", "user", "hi")], plan, true);
+    expect(out.map((m) => [m.id, m.content])).toEqual([["m0", greeting.content], ["m0:plan", planTurnText(plan)], ["m1", "hi"]]);
+    expect(out[1].role).toBe("assistant");
+    const rows = [greeting];
+    expect(withPlanHistory(rows, null, true)).toBe(rows); // an unknown plan: the greeting stays
   });
 });
 

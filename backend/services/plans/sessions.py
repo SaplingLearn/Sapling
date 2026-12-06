@@ -19,11 +19,13 @@ after its last session. Idempotent, and it never raises: the close it follows
 is already stored. A start that finds a closed session the hook never
 finished runs it again (`_after_session`), so a failed hook loses nothing.
 
-No LLM call: the opener of a probe-phase session is a template.
+No LLM call: the opener of a probe-phase session is a template (the
+practice exam's own, for the plan's exam session).
 """
 from __future__ import annotations
 
 import asyncio
+import functools
 import logging
 from collections.abc import Collection
 from datetime import datetime, timezone
@@ -86,11 +88,13 @@ def _await(fn, *args):
         return asyncio.run(fn(*args))
 
 
-def _open_tutor_session(body: StartSessionBody, request: Request) -> str:
+def _open_tutor_session(body: StartSessionBody, request: Request, *, practice_exam: bool) -> str:
     """The Tutor's own start (services/tutor/turns.py::start_session handing
-    over to the loop's start_session), then the lazy session materialised.
-    Returns its id."""
-    started = _await(tutor.start_session, body, request, loop.start_session)
+    over to the loop's start_session, told whether the session is the plan's
+    practice exam: its stored opener is then the exam's), then the lazy
+    session materialised. Returns its id."""
+    opener = functools.partial(loop.start_session, practice_exam=practice_exam)
+    started = _await(tutor.start_session, body, request, opener)
     session_id = started["session_id"]
     tutor._consume_pending(session_id, body.user_id)
     return session_id
@@ -185,13 +189,13 @@ def start_plan_session(user_id: str, plan_id: str, index: int, request: Request)
             plan, session = _startable(user_id, plan_id, index)
             stale = session.get("session_id")
     live = set(plan_beliefs.course_concepts(user_id, plan["course_id"])[0])
-    session_id = _open_tutor_session(_start_body(user_id, plan, session, live), request)
+    exam = session.get("kind") == PRACTICE_EXAM
+    session_id = _open_tutor_session(_start_body(user_id, plan, session, live), request, practice_exam=exam)
     holder = store.set_session_started(plan_id, index, session_id, expected=stale)
     if holder != session_id:
         logger.info("plan %s session %d: a concurrent start won; %s stays a plain session",
                     plan_id, index, session_id)
         return {"session_id": holder}
-    exam = session.get("kind") == PRACTICE_EXAM
     try:
         loop.record_plan_session(session_id, loop.plan_session_state(
             plan_id, index, _live(plan.get("concept_ids"), live),

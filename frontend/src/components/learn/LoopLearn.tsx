@@ -61,7 +61,7 @@ import { planBarOf, planShellOf } from "./tutor/planSession";
 import { usePlanSwitch } from "./tutor/usePlanSwitch";
 import { SessionTopBar } from "./tutor/SessionTopBar";
 import { NoCourseCard, PendingGradeCard, SessionsErrorCard, StartErrorCard } from "./tutor/ShellCards";
-import { ChatMenu, ChatTail, answerBoxOf, examFor, inChatContextOf, paneIdOf, useAnyRunOpen, useChatArtifacts, useComposerClaim, useTurnActivity } from "./tutor/ChatParts";
+import { ChatMenu, ChatTail, ExamResults, answerBoxOf, examFor, inChatContextOf, paneIdOf, useAnyRunOpen, useChatArtifacts, useComposerClaim, useTurnActivity } from "./tutor/ChatParts";
 import { courseLabelOf } from "./tutor/sidebarModel";
 import tutorStyles from "./tutor/tutor.module.css";
 import { CenteredCard } from "./CenteredCard";
@@ -240,7 +240,7 @@ export function LoopLearn() {
 
   const flow = useLoopSessionFlow({
     core, state, toast, deepLink, transitionBusy: sessionTransitionBusy, interceptCrisis, sync, turns,
-    shell, picker, graph: graphState, session, goal: goalState, attempt, prompts, chat, close: closeState,
+    shell, picker, graph: graphState, session, goal: goalState, probe, attempt, prompts, chat, close: closeState,
     opening: openingAdopt, shellKind, artifactTurn: chatArts.turn, startFromLink,
     enterSessionView: () => { shell.setView("session"); closeDrawer(); },
   });
@@ -304,12 +304,15 @@ export function LoopLearn() {
   const ladderReplies = item ? hintLadder.view.steps.map((s) => s.reply).join("\u0000") : "";
   const messages = chat.messages;
   const examOnScreen = examFor(probe.exam, sessionId);
+  // a taken practice exam's results: under the session's greeting, in its log or its transcript
+  const examResults = examFor(probe.examResults, shownId);
+  const examTaken = examResults !== null;
   const logMessages = useMemo(() => {
-    const history = logHistory(messages, state.phase, state.phase === "probe" ? examOnScreen : null, conceptNames, planState.plan, planState.approved);
+    const history = logHistory(messages, state.phase, examTaken, planState.plan, planState.approved);
     const { ids, texts: inCard } = shownInChecks(answeredChecks.list);
     cardRows(item, attempt.hint, prompts.prequestion, ladderReplies, inCard);
     return withOpening(hideCardRows(history, ids, inCard)); // a start from a page: the typed line, the tutor's typing row
-  }, [messages, state.phase, planState.plan, planState.approved, item, attempt.hint, ladderReplies, answeredChecks.list, prompts.prequestion, withOpening, examOnScreen, conceptNames]);
+  }, [messages, state.phase, planState.plan, planState.approved, item, attempt.hint, ladderReplies, answeredChecks.list, prompts.prequestion, withOpening, examTaken]);
 
   // spec §13 A135: apply `focusAfter` once the screen has settled — no reply
   // streaming, the target rendered and enabled. Only a lost focus (left on the
@@ -473,12 +476,16 @@ export function LoopLearn() {
     </ChatIndent>
   );
   const checkAnchor = poseRow(messages, item?.prompt);
+  /** A taken practice exam's results, under the session's greeting (the log's first row). */
+  const examCard = (m: ChatMsg, log: readonly ChatMsg[]) => examResults && m.id === log[0]?.id ? (
+    <ExamResults results={examResults.results} names={conceptNames} back={tutorSessionHref(examResults.sid)} />
+  ) : null;
   const afterMessage = (m: ChatMsg): React.ReactNode => {
     const probes = answeredProbes.list.filter((r) => r.anchor === m.id);
     const kept = answeredChecks.list.filter((r) => r.anchor === m.id);
     const live = checkAnchor === m.id ? renderCheckCard() : null;
-    const said = notes.after(m.id), made = turnArts.after(m);
-    return probes.length + kept.length > 0 || live || said || made ? <>{probes.map(renderProbeRecord)}{kept.map(records.answered)}{said}{made}{live}</> : null;
+    const said = notes.after(m.id), made = turnArts.after(m), exam = examCard(m, logMessages);
+    return probes.length + kept.length > 0 || live || said || made || exam ? <>{exam}{probes.map(renderProbeRecord)}{kept.map(records.answered)}{said}{made}{live}</> : null;
   };
   /** Kept cards whose row is not in the log (a reload): at the top of the tail. */
   const unanchored = () => (
@@ -592,11 +599,13 @@ export function LoopLearn() {
     } else if (noCourses) {
       return <NoCourseCard />;
     } else if (readOnly) {
+      // its exam's results under its greeting, as in the live log
+      const cards = { ...turnArts, after: (m: ChatMsg) => <>{examCard(m, readOnly.messages)}{turnArts.after(m)}</> };
       return planOnScreen && planSessionN ? (
         <LoopPlanTranscript topic={readOnly.topic} messages={readOnly.messages} plan={planOnScreen} sessionIndex={planSessionN}
-          busy={sessionTransitionBusy} cards={turnArts} onStart={(n) => sw.start(planOnScreen, n)} onCourse={showCourse} />
+          busy={sessionTransitionBusy} cards={cards} onStart={(n) => sw.start(planOnScreen, n)} onCourse={showCourse} />
       ) : (
-        <ReadOnlyTranscript topic={readOnly.topic} messages={readOnly.messages} startDisabled={sessionTransitionBusy} cards={turnArts}
+        <ReadOnlyTranscript topic={readOnly.topic} messages={readOnly.messages} startDisabled={sessionTransitionBusy} cards={cards}
           onStart={() => void flow.newSession({ closeCurrent: true, mode: deepLink.mode })} />
       );
     } else if (startCrisis && !sessionId) {

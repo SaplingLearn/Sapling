@@ -418,6 +418,12 @@ def delete_session(session_id: str, request: Request, user_id: str | None = None
     return {"deleted": True}
 
 
+#: A taken practice exam's results, as the loop keeps them on the session's
+#: probe document (services/loop/probe.py EXAM_RESULTS_KEY; pinned by
+#: tests/test_loop_plan_sessions.py).
+_EXAM_RESULTS_SELECT = "practice_exam_results:loop_state->probe->exam_results"
+
+
 async def resume_session(session_id: str, request: Request):
     user_id = await guard_off_loop(get_session_user_id, request)
     await arequire_session_owner(session_id, user_id)
@@ -449,7 +455,7 @@ async def resume_session(session_id: str, request: Request):
         }
 
     session_rows = await table("sessions").aselect(
-        "id,user_id,topic,mode,started_at,ended_at,offering_id,loop_phase:loop_state->>phase",
+        f"id,user_id,topic,mode,started_at,ended_at,offering_id,loop_phase:loop_state->>phase,{_EXAM_RESULTS_SELECT}",
         filters={"id": f"eq.{session_id}", **NOT_REVIEW},  # a review session is never resumed
     )
     if not session_rows:
@@ -463,6 +469,10 @@ async def resume_session(session_id: str, request: Request):
     # code-served class material, so a client that resumes it with the loop
     # off still draws its transcript inert. Every other session is unchanged.
     session["loop"] = bool(session.pop("loop_phase", None))
+    # Tutor plans: a taken practice exam's results stay in its transcript
+    exam_results = session.pop("practice_exam_results", None)
+    if isinstance(exam_results, list):
+        session["practice_exam_results"] = exam_results
     session["course_id"] = await run_in_threadpool(offering_course_id, session.get("offering_id"))
 
     msgs = await table("messages").aselect(
