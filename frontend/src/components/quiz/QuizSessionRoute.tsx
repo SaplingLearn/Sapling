@@ -19,21 +19,26 @@
 import React from "react";
 import { useRouter } from "next/navigation";
 
-import { useFlag } from "@/context/FlagsContext";
+import { useFlagMap } from "@/context/FlagsContext";
 
 const QuizV2Screen = React.lazy(() =>
   import("@/components/quizV2/QuizV2Screen").then((m) => ({ default: m.QuizV2Screen })),
 );
 
 export function QuizSessionRoute({ attemptId }: { attemptId: string }) {
-  const quizV2 = useFlag("quiz_v2") === "on";
+  // `ready`, not just the value. Before the flag map arrives every flag reads
+  // as off, and redirecting on that sends a student with quiz v2 ON back to
+  // `/quiz` the instant they open a session link — the link works, the answer
+  // just had not arrived yet.
+  const { flags, ready } = useFlagMap();
+  const quizV2 = flags.quiz_v2 === "on";
   const router = useRouter();
 
   React.useEffect(() => {
-    if (!quizV2) router.replace("/quiz");
-  }, [quizV2, router]);
+    if (ready && !quizV2) router.replace("/quiz");
+  }, [ready, quizV2, router]);
 
-  if (!quizV2) return null;
+  if (!ready || !quizV2) return null;
   return (
     <React.Suspense fallback={null}>
       <QuizV2Screen sessionId={attemptId} />

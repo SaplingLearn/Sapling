@@ -29,3 +29,26 @@ html:has([data-quiz-session]) [data-app-sidenav-slot],
 html:has([data-quiz-session]) nav[aria-label="Primary"] {
   display: none !important;
 }
+
+/* "Full viewport" means the viewport, not the hole the shell leaves behind.
+ *
+ * Hiding the SideNav is only half of it: the shell also insets its main
+ * panel by 8px and rounds it by 10, on the green sidebar ground. A session
+ * left inside that panel sits in a rounded window with a green border —
+ * which is not what §3.2 asks for and not what the Simulation shows.
+ *
+ * Taking the session OUT OF FLOW does it without reaching into the shell's
+ * markup: no new attribute on `ShellFrame`, nothing for another branch to
+ * collide with, and it holds whatever the shell's panel does next. The
+ * session is its own layer, edge to edge, at every size — the geometry
+ * inside it (§3.3's column, the 76px header, the 100px footer) is fluid and
+ * needs no breakpoint of its own.
+ */
+[data-quiz-session] {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  background: var(--bg);
+}
