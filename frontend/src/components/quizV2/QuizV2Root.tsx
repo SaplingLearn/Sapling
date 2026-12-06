@@ -103,7 +103,17 @@ export function QuizV2Root({
   const screen = errorCode ? "error" : screenFor(status);
 
   return (
-    <main className="mx-auto flex w-full max-w-3xl flex-col gap-6 p-6" data-testid="quiz-v2-root" data-screen={screen}>
+    <main
+      // 1000px, which is what the reference's screens are drawn at — the
+      // session's option list measures exactly 1000 and the preview's type
+      // grid is 10 columns of 81px plus 9 gaps of 10, which is 900. At
+      // `max-w-3xl` (768px) every one of those wrapped: the questions got
+      // taller, the type grid broke to five rows, and screens that fit the
+      // design's 900px height needed scrolling.
+      className="mx-auto flex w-full max-w-[1000px] flex-col gap-6 p-6"
+      data-testid="quiz-v2-root"
+      data-screen={screen}
+    >
       {screen === "error" ? (
         <QuizV2Error code={errorCode ?? null} onRetry={onRetry} onSetup={onSetup} />
       ) : (

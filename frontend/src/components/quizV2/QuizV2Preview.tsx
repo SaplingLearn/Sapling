@@ -27,11 +27,10 @@
 
 import React from "react";
 
-import { Icon } from "@/components/Icon";
 import { Switch } from "@/components/ui/Switch";
 import { cn } from "@/lib/cn";
 import { quizStyles as q } from "./kit";
-import { typeIconPath } from "./typeIcons";
+import { META_ICONS, typeIconPath } from "./typeIcons";
 import type {
   QuizV2Item,
   QuizV2Session,
@@ -124,19 +123,41 @@ export interface QuizV2PreviewProps {
  * The paths are the handoff's own (`typeIcons`). They were never brought
  * across, so every tile grid in the product rendered as bare numbers.
  */
+/** One 18px meta glyph, at the reference's stroke weight. */
+function MetaGlyph({ d }: { d: string }) {
+  return (
+    <svg
+      aria-hidden="true"
+      width="18"
+      height="18"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className="shrink-0"
+    >
+      <path d={d} />
+    </svg>
+  );
+}
+
 function TypeGlyph({ type }: { type: string }) {
   return (
     <span
       aria-hidden="true"
-      className="flex size-8 shrink-0 items-center justify-center rounded-sm bg-accent-soft text-accent"
+      // 40x40, 12px radius, `--sap-100` — the reference's own numbers,
+      // read off the rendered frame rather than guessed.
+      className="flex size-10 shrink-0 items-center justify-center rounded-[12px] bg-sap-100 text-text"
     >
       <svg
-        width="18"
-        height="18"
+        width="20"
+        height="20"
         viewBox="0 0 24 24"
         fill="none"
         stroke="currentColor"
-        strokeWidth="1.6"
+        strokeWidth="2"
         strokeLinecap="round"
         strokeLinejoin="round"
       >
@@ -192,7 +213,11 @@ export function QuizV2Preview({
 
       <div className="flex flex-col gap-1.5">
         {courseLabel && <span className="text-md text-text-muted">{courseLabel}</span>}
-        <h1 className="font-serif text-4xl text-text" data-testid="quiz-v2-preview-title">
+        <h1
+          // Aleo 44/500 with -0.88px tracking, as the frame renders it.
+          className="font-serif text-[44px] leading-[1.1] font-medium tracking-[-0.88px] text-text"
+          data-testid="quiz-v2-preview-title"
+        >
           {title}
         </h1>
         {/* Three facts, each with its own glyph, as the reference has them —
@@ -200,21 +225,21 @@ export function QuizV2Preview({
             thing that changes the last one, so the line always says what the
             student is actually about to get. */}
         <p
-          className="mt-1 flex flex-wrap items-center gap-x-5 gap-y-1 text-base font-medium text-text-dim"
+          className="mt-1 flex flex-wrap items-center gap-x-5 gap-y-1 text-lg font-semibold text-text-dim"
           data-testid="quiz-v2-preview-meta"
         >
           {lengthName && (
             <span className="flex items-center gap-1.5">
-              <Icon name="library" size={16} />
+              <MetaGlyph d={META_ICONS.length} />
               {lengthName}
             </span>
           )}
           <span className="flex items-center gap-1.5">
-            <Icon name="notebook" size={16} />
+            <MetaGlyph d={META_ICONS.count} />
             {items.length} question{items.length === 1 ? "" : "s"}
           </span>
           <span className="flex items-center gap-1.5">
-            <Icon name="bolt" size={16} />
+            <MetaGlyph d={META_ICONS.time} />
             {stopwatchOn ? `${minutes} min recommended` : "Untimed"}
           </span>
         </p>
@@ -228,16 +253,25 @@ export function QuizV2Preview({
               Without the glyph this was a row of bare numbers, which reads
               as a statistic rather than as "here is what you are about to
               be asked". */}
-          <ul className="flex flex-wrap gap-x-5 gap-y-4" data-testid="quiz-v2-preview-types">
+          {/* `repeat(auto-fill, 81px)` with 14px/10px gaps: the reference
+              lays the tiles on a 10-column grid of 81px, which is exactly
+              the 900px its content column measures. Auto-fill rather than a
+              hard 10 so a narrow window reflows instead of clipping. */}
+          <ul
+            className="grid grid-cols-[repeat(auto-fill,81px)] gap-x-2.5 gap-y-3.5"
+            data-testid="quiz-v2-preview-types"
+          >
             {mix.map((t) => (
               <li
                 key={t.key}
-                className="flex w-20 flex-col gap-1.5"
+                className="flex w-[81px] flex-col gap-2"
                 data-testid={`quiz-v2-preview-type-${t.key}`}
               >
                 <span className="flex items-center gap-2">
                   <TypeGlyph type={t.key} />
-                  <span className="font-serif text-2xl leading-none text-text">{t.n}</span>
+                  <span className="font-serif text-[26px] leading-none font-semibold text-text">
+                    {t.n}
+                  </span>
                 </span>
                 <span className="text-sm leading-tight text-text-dim">{t.name}</span>
               </li>
@@ -313,7 +347,9 @@ export function QuizV2Preview({
           onClick={onStart}
           disabled={starting}
           className={cn(
-            "h-15 rounded-xl bg-accent px-10 text-lg font-bold text-accent-fg",
+            // 56px tall, 14px radius, 17px/700, 40px of side padding —
+            // the reference's own numbers.
+            "h-14 rounded-[14px] bg-accent px-10 text-[17px] font-bold text-accent-fg",
             "[--raise:var(--raise-accent)] disabled:opacity-60",
             q.raised,
           )}
