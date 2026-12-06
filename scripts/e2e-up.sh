@@ -43,7 +43,10 @@ cd "$REPO_ROOT" || exit 1
 # SUPABASE_API_PORT stay overridable to match a shifted config.toml: Windows
 # reserves whole bands of the ephemeral range for WinNAT/Hyper-V — on this
 # project's dev box TCP 54288-54788 is excluded, which swallows the classic
-# API (54321), DB (54322) and Studio (54323) ports.
+# API (54321), DB (54322) and Studio (54323) ports. The slot's defaults are now
+# READ from supabase/config.toml rather than written down again (#594), and an
+# override that does NOT match the config the stack boots from is refused
+# instead of silently connecting to another port.
 source "$REPO_ROOT/scripts/lib/e2e-slot.sh"
 resolve_e2e_slot "$REPO_ROOT" || exit 1
 mapfile -t SUPABASE_ARGS < <(e2e_supabase_args)

@@ -90,7 +90,7 @@ jobs:
       # (which is what seed_local_rich needs for SUPABASE_URL + ENCRYPTION_KEY).
       - name: Migrate + seed
         run: |
-          SUPABASE_DB_URL=postgresql://postgres:postgres@127.0.0.1:54322/postgres python -m db.migrate
+          SUPABASE_DB_URL=postgresql://postgres:postgres@127.0.0.1:$(bash ../scripts/lib/supabase-ports.sh db)/postgres python -m db.migrate
           cp .env.local.example .env
           python -m db.seed_local_rich
       # Function mode is a requirement of the lane, not a preference: the quiz
