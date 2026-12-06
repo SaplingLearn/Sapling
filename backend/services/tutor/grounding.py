@@ -71,6 +71,27 @@ UNGROUNDED_CONTEXT_LINE = (
     "in front of you."
 )
 
+#: The ungrounded line for a turn that DOES carry the catalog block (#636
+#: follow-up). The plain ungrounded line tells the model there is no course
+#: document in front of it, which is false when "COURSE CATALOG INFO (official
+#: BU course data)" is sitting directly above it in the same prompt — and it
+#: would make the tutor disclaim an answer it can give properly. "What are the
+#: prerequisites?" in a class with no uploads is exactly that turn. So the
+#: distinction the student needs is drawn where it actually lies: the official
+#: catalog entry is there and authoritative for course facts; what is missing
+#: is anything from the class's own indexed materials.
+UNGROUNDED_WITH_CATALOG_CONTEXT_LINE = (
+    "COURSE MATERIAL: nothing in this course's INDEXED MATERIALS (its "
+    "uploaded notes, slides and readings) matched this question. The official "
+    "course catalog entry above is still yours to use and is authoritative "
+    "for course facts like prerequisites, credits and the catalog "
+    "description. For anything that depends on this class's own materials — "
+    "its notation, its definition of a term, what a particular lecture "
+    "covered — say in one short clause that you are not drawing on them here. "
+    "Do not cite, quote or describe an uploaded course document on this turn: "
+    "there is none in front of you."
+)
+
 #: The same, for a turn where the lookup FAILED. The difference matters to
 #: the student: "your class has nothing on this" is advice about their
 #: course, "I couldn't check" is advice about us.
@@ -133,7 +154,10 @@ class TurnGrounding(NamedTuple):
         if self.status == FAILED:
             return RETRIEVAL_FAILED_CONTEXT_LINE
         if self.status == UNGROUNDED:
-            return UNGROUNDED_CONTEXT_LINE
+            # The catalog block changes what is true to say: see
+            # UNGROUNDED_WITH_CATALOG_CONTEXT_LINE.
+            return (UNGROUNDED_WITH_CATALOG_CONTEXT_LINE if self.has_catalog
+                    else UNGROUNDED_CONTEXT_LINE)
         return ""
 
     def wire(self) -> dict:

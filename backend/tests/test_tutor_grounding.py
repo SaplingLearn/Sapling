@@ -29,6 +29,7 @@ from services.tutor.grounding import (
     RETRIEVAL_FAILED_CONTEXT_LINE,
     UNGROUNDED,
     UNGROUNDED_CONTEXT_LINE,
+    UNGROUNDED_WITH_CATALOG_CONTEXT_LINE,
     TurnGrounding,
     grounding_event_fields,
     grounding_for,
@@ -112,6 +113,31 @@ def test_an_ungrounded_turn_is_told_so():
     g = TurnGrounding(status=UNGROUNDED, reason=NO_MATCH_FOR_CONCEPT,
                       bu_code="CS101")
     assert g.context_line() == UNGROUNDED_CONTEXT_LINE
+
+
+def test_an_ungrounded_turn_with_the_catalog_does_not_deny_the_catalog():
+    """The plain ungrounded line ends "there is none in front of you", which
+    is false when the catalog block is in the same prompt — and it would make
+    the tutor disclaim an answer it can give. "What are the prerequisites?" in
+    a class with no uploads is that turn."""
+    g = TurnGrounding(status=UNGROUNDED, reason=NO_MATCH_FOR_CONCEPT,
+                      bu_code="CS101", has_catalog=True)
+    line = g.context_line()
+    assert line == UNGROUNDED_WITH_CATALOG_CONTEXT_LINE
+    assert line != UNGROUNDED_CONTEXT_LINE
+    # It still withholds the class's own materials, and still names the
+    # catalog as usable rather than telling the model nothing is there.
+    assert "INDEXED MATERIALS" in line
+    assert "catalog entry above is still yours to use" in line
+    assert "answering from general knowledge" not in line
+
+
+def test_the_catalog_does_not_soften_a_failed_lookup():
+    """A failed lookup is still "I couldn't check", catalog or not: the
+    catalog says nothing about whether the class's materials were searched."""
+    g = TurnGrounding(status=FAILED, reason=COVERAGE_UNKNOWN,
+                      bu_code="CS101", has_catalog=True)
+    assert g.context_line() == RETRIEVAL_FAILED_CONTEXT_LINE
 
 
 def test_a_failed_turn_is_told_the_difference():
