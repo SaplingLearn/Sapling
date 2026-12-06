@@ -33,8 +33,6 @@ export interface LoopCore {
   /** The chat composer: a written answer's box, and the focus target of a turn. */
   composerRef: RefObject<HTMLTextAreaElement | null>;
   dispatch: Dispatch<LoopUiEvent>;
-  /** `g` is still the live generation: this response may be applied. */
-  current: (g: number) => boolean;
   /** A written answer's composer, held while a hint loads, takes focus back
    *  after (if lost). */
   holdComposerFocus: () => void;
@@ -58,13 +56,12 @@ export function useLoopCore(userId: string, dispatch: Dispatch<LoopUiEvent>, pha
     phaseRef.current = phase;
   }, [phase]);
 
-  const current = useCallback((g: number) => g === gen.current, []);
   const holdComposerFocus = useCallback(() => {
     focusAfterRef.current ??= "turn";
   }, []);
 
   return {
     userId, gen, sessionRef, turnEpoch, mounted, phaseRef, streamAbortRef, focusAfterRef,
-    composerRef, dispatch, current, holdComposerFocus,
+    composerRef, dispatch, holdComposerFocus,
   };
 }

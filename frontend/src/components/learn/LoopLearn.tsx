@@ -34,8 +34,7 @@ import type { EnrolledCourse } from "@/lib/api";
 import { useFlag } from "@/context/FlagsContext";
 import { useStudyNavShown } from "../useRetentionNav";
 import { useFeedbackHold } from "@/lib/feedbackPacing";
-import { initialLoopState, reduceLoopEvent } from "@/lib/learn/machine";
-import { checkIsOpen } from "@/lib/learn/machine";
+import { checkIsOpen, initialLoopState, reduceLoopEvent } from "@/lib/learn/machine";
 import { hasDeepLink, readDeepLink, useMilestoneLink } from "./deepLink";
 import styles from "./LoopLearn.module.css";
 import { GoalEditor, ScopeSummary } from "./LearningScope";
@@ -166,6 +165,9 @@ export function LoopLearn() {
   const sync = useLoopSync({ ...parts, answered });
   const turns = useLoopTurns({ ...parts, focusNodeId: state.focusNodeId, sync });
   const { adopt: adoptOpening, log: withOpening, ...opening } = useOpening(session.sessionId);
+  // Stable, so the session flow's callbacks keep the identity they had when
+  // `adoptStarted` was a callback of this component.
+  const openingAdopt = useMemo(() => ({ adopt: adoptOpening }), [adoptOpening]);
 
   // A visible session id is not readiness: resume still reads its scope and
   // may pose a probe or materialise its plan. Let those operations settle before
@@ -176,7 +178,7 @@ export function LoopLearn() {
   );
   const flow = useLoopSessionFlow({
     ...parts, deepLink, transitionBusy: sessionTransitionBusy, interceptCrisis, sync,
-    opening: { adopt: adoptOpening },
+    opening: openingAdopt,
   });
   const answers = useLoopAnswers({ ...parts, interceptCrisis, sync, answeredProbes, send: turns.send });
 
