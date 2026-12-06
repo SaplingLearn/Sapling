@@ -206,7 +206,11 @@ export function Calendar() {
   };
 
   return (
-    <div>
+    // Pinned to <main>'s height (as FullHeightScreen) while the Agenda fills it
+    // (CalendarV2's data-fill), so its list scrolls instead of the page. The
+    // other views keep their natural height, and the page scrolls under the
+    // sticky TopBar as before.
+    <div className="flex flex-col min-h-full has-[[data-fill]]:h-full">
       {loading ? (
         <>
           <TopBar title="Calendar" />
