@@ -78,7 +78,7 @@ import { useStudyNavShown } from "../useRetentionNav";
 import { LOOP_ANSWER_MAX } from "@/lib/inputLimits";
 import { forgetEndedSession, noteLearningSession, useFeedbackHold } from "@/lib/feedbackPacing";
 import { type DwellArm, dwellArm, useHypercorrectionDwell } from "@/lib/hypercorrectionDwell";
-import { checkIsOpen, hintTurnEvents, initialLoopState, isGradedTurn, reduceLoopEvent } from "./loopState";
+import { checkIsOpen, hintTurnEvents, initialLoopState, isGradedTurn, reduceLoopEvent } from "@/lib/learn/machine";
 import { hasDeepLink, readDeepLink, useMilestoneLink } from "./deepLink";
 import styles from "./LoopLearn.module.css";
 import { GoalEditor, ScopeSummary } from "./LearningScope";
