@@ -301,6 +301,119 @@ class TestLeaderboard:
         assert [(x["user_id"], x["rank"]) for x in rows] == [("u1", 1), ("u3", 2)]
         assert seen[0]["deleted_at"] == "is.null"
 
+    # ── #559: the 'school' visibility tier on the leaderboard ──────────────
+    # 0031 added 'school' between 'public' and 'private'; the board treated it
+    # as 'public', so a student who chose "only people at your school can find
+    # me" was listed by name, level, XP and streak on a board spanning every
+    # school. The fix FILTERS the cross-school board rather than narrowing it
+    # (routes/gamification.py::_hidden_ids explains why).
+
+    def _board(self, settings_rows, *, scope="everyone", peers=None,
+               user_rows=None, viewer="u1"):
+        handles = {"xp_events": MagicMock(), "users": MagicMock(),
+                   "user_settings": MagicMock(), "friendships": MagicMock()}
+        _one_page(handles["xp_events"], self._week_events())
+        handles["users"].select.return_value = user_rows if user_rows is not None else [
+            {"id": "u1", "level": 5, "total_xp": 900, "streak_count": 3},
+            {"id": "u2", "level": 9, "total_xp": 2000, "streak_count": 12},
+            {"id": "u3", "level": 2, "total_xp": 200, "streak_count": 1},
+        ]
+        handles["user_settings"].select.return_value = settings_rows
+        handles["friendships"].select.return_value = [{"friend_id": "u2"}]
+        with _patched_tables(handles), \
+             patch("routes.gamification.stage_for_level", return_value=STAGE), \
+             patch("routes.gamification.academics.school_peer_user_ids",
+                   return_value=set() if peers is None else peers), \
+             patch("routes.gamification.get_display_names",
+                   return_value={"u1": "A", "u2": "B", "u3": "C"}):
+            r = client.get(
+                f"/api/gamification/leaderboard?user_id={viewer}&scope={scope}"
+            )
+        return handles, r.json()
+
+    def test_school_tier_is_hidden_from_a_cross_school_viewer(self):
+        _, body = self._board(
+            [{"user_id": "u2", "profile_visibility": "school"}],
+            peers={"u1", "u3"},          # u2 is at another school
+        )
+        ids = [x["user_id"] for x in body["rows"]]
+        assert "u2" not in ids, "a 'school' student leaked onto the everyone board"
+        assert ids == ["u1", "u3"], "ranks must close up, no gap"
+        assert body["you"]["user_id"] == "u1"
+
+    def test_school_tier_is_still_shown_to_a_school_mate(self):
+        """"Only people at your school can find you" is a tier, not an
+        opt-out: a school-mate on the everyone board still sees them."""
+        _, body = self._board(
+            [{"user_id": "u2", "profile_visibility": "school"}],
+            peers={"u1", "u2", "u3"},
+        )
+        assert {x["user_id"] for x in body["rows"]} == {"u1", "u2", "u3"}
+
+    def test_the_everyone_board_is_not_narrowed_to_the_viewers_school(self):
+        """The alternative fix — scoping `everyone` to the viewer's school —
+        would demote every public student's cross-school board. u2 is at
+        another school and public, so they stay."""
+        handles, body = self._board(
+            [{"user_id": "u2", "profile_visibility": "public"}],
+            peers={"u1", "u3"},
+        )
+        assert {x["user_id"] for x in body["rows"]} == {"u1", "u2", "u3"}
+        # No school resolution is paid for when nobody chose the tier.
+        assert handles["friendships"].select.call_count == 0
+
+    def test_a_school_tier_viewer_still_sees_their_own_row(self):
+        _, body = self._board(
+            [{"user_id": "u1", "profile_visibility": "school"}],
+            peers=set(),                 # unenrolled viewer, no peers at all
+            user_rows=[{"id": "u1", "level": 5, "total_xp": 900, "streak_count": 3}],
+        )
+        assert body["you"]["user_id"] == "u1"
+
+    def test_private_is_hidden_even_from_a_school_mate(self):
+        """'private' stays absolute; only 'school' is relative to the viewer."""
+        _, body = self._board(
+            [{"user_id": "u2", "profile_visibility": "private"}],
+            peers={"u1", "u2", "u3"},
+        )
+        assert "u2" not in [x["user_id"] for x in body["rows"]]
+
+    def test_missing_or_null_settings_still_default_to_public(self):
+        _, body = self._board([{"user_id": "u2", "profile_visibility": None}],
+                              peers={"u1"})
+        assert {x["user_id"] for x in body["rows"]} == {"u1", "u2", "u3"}
+
+    def test_the_school_scope_board_keeps_school_tier_peers(self):
+        """The school board is already scoped by school_peer_user_ids, so the
+        tier is satisfied there; only 'private' drops out."""
+        _, body = self._board(
+            [{"user_id": "u2", "profile_visibility": "school"},
+             {"user_id": "u3", "profile_visibility": "private"}],
+            scope="school", peers={"u1", "u2", "u3"},
+        )
+        ids = {x["user_id"] for x in body["rows"]}
+        assert "u2" in ids and "u3" not in ids
+
+    def test_the_friends_board_hides_no_tier(self):
+        """Unchanged by #559: an accepted friendship is the consent, and the
+        friends board is only ever the viewer's own friends."""
+        _, body = self._board(
+            [{"user_id": "u2", "profile_visibility": "school"}],
+            scope="friends", peers=set(),
+            user_rows=[{"id": "u1", "level": 5, "total_xp": 900, "streak_count": 3},
+                       {"id": "u2", "level": 9, "total_xp": 2000, "streak_count": 12}],
+        )
+        assert {x["user_id"] for x in body["rows"]} == {"u1", "u2"}
+
+    def test_the_visibility_read_is_scoped_to_the_board(self):
+        """It used to scan every 'private' row in user_settings; it now asks
+        only about the ids on this board."""
+        handles, _ = self._board([], peers={"u1"})
+        filters = handles["user_settings"].select.call_args.kwargs["filters"]
+        assert filters["user_id"].startswith("in.(")
+        assert "u1" not in filters["user_id"], "the viewer is never filtered out"
+        assert "u2" in filters["user_id"] and "u3" in filters["user_id"]
+
     def test_rejects_an_unknown_scope(self):
         with patch("routes.gamification.table"):
             r = client.get("/api/gamification/leaderboard?user_id=u1&scope=galaxy")

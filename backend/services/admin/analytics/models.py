@@ -111,7 +111,18 @@ class ErrorEvent(BaseModel):
 
 class ErrorsPage(BaseModel):
     range: Range
-    total: int
+    #: The exact count of matching rows, or NULL when it is not knowable.
+    #: PostgREST reports the total in a Content-Range header, and
+    #: `select_with_count` returns 0 when that header is missing or
+    #: unparseable — indistinguishable from a genuinely empty range (#599).
+    #: `services/admin/analytics/counts.py::credible_total` checks the number
+    #: against the page actually served and answers None where the two cannot
+    #: both be true, so a 0 here is always a measured 0. NULL means "unknown":
+    #: render it as "—", and page by the feed itself (a short page is the end).
+    total: int | None = Field(
+        default=None,
+        description="Exact matching-row count; NULL when the count is not knowable (never a 0).",
+    )
     limit: int
     offset: int
     errors: list[ErrorEvent]

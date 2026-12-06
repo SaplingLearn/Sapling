@@ -423,8 +423,8 @@ class TestSaveOnboardingProfile:
         assert res.status_code == 200, res.text
         writes = db.writes()
         assert writes[-1] == "users.update"
-        assert writes.index("user_profiles.upsert") < writes.index("enrollments.insert")
-        assert writes.index("enrollments.insert") < writes.index("user_settings.upsert")
+        assert writes.index("user_profiles.upsert") < writes.index("enrollments.upsert")
+        assert writes.index("enrollments.upsert") < writes.index("user_settings.upsert")
         assert writes.index("user_settings.upsert") < writes.index("legal_acceptances.upsert")
         flag = [c for c in db.calls if c[:2] == ("users", "update")][-1]
         assert flag[2] == {"onboarding_completed": True}
@@ -542,8 +542,9 @@ class TestSaveOnboardingProfile:
         assert len(db.rows["enrollments"]) == 2  # only cid-ma225 was added
 
     def test_a_concurrent_duplicate_enrollment_reads_as_enrolled(self, db):
-        """Two submits race past the "already held?" read; the loser's insert
-        hits UNIQUE (user_id, offering_id). That student IS enrolled: 200."""
+        """Two submits race past the "already held?" read; the loser's write
+        conflicts on UNIQUE (user_id, offering_id) and the database drops it
+        (ON CONFLICT DO NOTHING). That student IS enrolled: 200, one row."""
         db.rows["course_offerings"] = [
             {"id": "off-cs", "course_id": "cid-cs111", "term_id": TERM["id"]},
             {"id": "off-ma", "course_id": "cid-ma225", "term_id": TERM["id"]},
@@ -556,6 +557,29 @@ class TestSaveOnboardingProfile:
         assert res.json()["courses_linked"] == 2
         assert sorted(e["offering_id"] for e in db.rows["enrollments"]) == ["off-cs", "off-ma"]
         assert db.rows["users"][0]["onboarding_completed"] is True
+
+    def test_an_enrollment_is_one_atomic_insert_on_conflict_do_nothing(self, db):
+        """The write is INSERT ... ON CONFLICT (user_id, offering_id) DO
+        NOTHING — not a read of the row followed by a write that depends on
+        it, and not a DO UPDATE that would rewrite the winner's row."""
+        res = _post()
+        assert res.status_code == 200, res.text
+        calls = [c for c in db.calls if c[0] == "enrollments" and c[1] in WRITES]
+        assert [c[1] for c in calls] == ["upsert", "upsert"], calls
+        for _, _, data, kw in calls:
+            assert kw == {"on_conflict": "user_id,offering_id", "ignore_duplicates": True}
+            assert set(data) == {"id", "user_id", "offering_id"}
+
+    def test_the_route_does_not_parse_a_postgrest_conflict_itself(self):
+        """A unique violation is `db.connection.is_unique_violation`; this
+        route used to carry its own copy of the SQLSTATE check, which is the
+        duplication CLAUDE.md names. Now the DB settles the race, so neither
+        the helper nor httpx is needed here."""
+        import routes.onboarding as onboarding
+
+        assert not hasattr(onboarding, "_is_unique_violation")
+        assert not hasattr(onboarding, "_UNIQUE_VIOLATION")
+        assert not hasattr(onboarding, "httpx")
 
     def test_a_retry_after_a_failure_completes_without_duplicates(self, db):
         db.fail["legal_acceptances.upsert"] = RuntimeError("postgrest down")
@@ -654,7 +678,7 @@ class TestOnboardingIsAOneWayGate:
     """#757: `onboarding_completed` is written last, and a replay is a 409."""
 
     def test_a_failure_part_way_leaves_the_account_not_onboarded(self, db):
-        db.fail["enrollments.insert"] = RuntimeError("postgrest down")
+        db.fail["enrollments.upsert"] = RuntimeError("postgrest down")
         local = TestClient(app, raise_server_exceptions=False)
         res = local.post("/api/onboarding/profile", json=VALID_PAYLOAD)
         assert res.status_code == 500
@@ -662,9 +686,10 @@ class TestOnboardingIsAOneWayGate:
         assert "legal_acceptances.upsert" not in db.log
 
     def test_an_enrollment_conflict_that_is_not_a_duplicate_still_fails(self, db):
-        """Only a 23505 means "already enrolled"; a foreign-key 409 (an
-        offering deleted under us) is a real failure."""
-        db.fail["enrollments.insert"] = _pg_error(409, "23503")
+        """The conflict target only covers (user_id, offering_id), so a 409
+        from this write is a foreign-key violation (an offering deleted under
+        us) — a real failure, and nothing here swallows it."""
+        db.fail["enrollments.upsert"] = _pg_error(409, "23503")
         local = TestClient(app, raise_server_exceptions=False)
         res = local.post("/api/onboarding/profile", json=VALID_PAYLOAD)
         assert res.status_code == 500

@@ -24,6 +24,7 @@ from fastapi import APIRouter, HTTPException, Query, Request, Response
 from db.connection import rpc, table
 from services.admin.analytics import db_scope as admin_db_scope
 from services.admin.analytics import scan as _scan
+from services.admin.analytics.counts import credible_total
 from services.admin.errors import Unprocessable
 from services.auth_guard import require_admin
 from services.llm_pricing import COST_SCALE
@@ -284,10 +285,23 @@ def errors(
     # the rag.* pair (#482) carry the error category without the name
     # prefix; filtering by name hid exactly the events whose invisibility
     # they were added to end. Non-HTTP rows simply null the payload fields.
-    rows, total = table("events").select_with_count(
+    rows, raw_total = table("events").select_with_count(
         "created_at,event_type,request_id,user_id,payload",
         filters={"created_at": [f"gte.{from_iso}", f"lte.{to_iso}"], "category": "eq.error"},
-        order="created_at.desc", limit=limit, offset=offset,
+        # `id` breaks the tie: without it two events sharing a created_at have
+        # undefined relative order across the separate queries serving page N
+        # and N+1, so a row can repeat or vanish at the boundary.
+        order="created_at.desc,id.desc", limit=limit, offset=offset,
+    )
+    rows = rows or []
+    # `total` is only reported when the page in hand can be reconciled with it
+    # (#599, same root cause as the scan terminator): PostgREST's count rides a
+    # Content-Range header, and `select_with_count` answers 0 when that header
+    # is missing or unparseable — so `total: 0` used to sit beside a non-empty
+    # `errors` list. `credible_total` answers None there, and None serializes
+    # as null: unknown, never a zero an admin would read as "no errors".
+    total = credible_total(
+        raw_total, offset=offset, got=len(rows), limit=limit, where="/errors",
     )
     series = None
     series_truncated = False

@@ -43,7 +43,7 @@ base64url(payload).base64url(signature)
 - **Algorithm:** HMAC-SHA256 over the base64 payload using `SESSION_SECRET` (≥32 bytes, validated at runtime in `sessionToken.ts:6`).
 - **Frontend signs** with `crypto.subtle.importKey` + `crypto.subtle.sign('HMAC', …)`.
 - **Backend verifies** with `hmac.compare_digest()` for timing-safe comparison (`auth_guard.py:35`).
-- **Expiry:** 7 days from issue (`SESSION_MAX_AGE = 604800` in `sessionToken.ts`, `config.SESSION_MAX_AGE_SECONDS` on the backend); both ends refuse a session whose `iat` is older, whatever its `exp` says. A token minted before `iat` existed is dated `exp - 30 days`.
+- **Expiry:** 14 days from issue (`SESSION_MAX_AGE = 1209600` in `sessionToken.ts`, `config.SESSION_MAX_AGE_SECONDS` on the backend); both ends refuse a session whose `iat` is older, whatever its `exp` says. The frontend middleware RENEWS a live session (a fresh `iat`) while a student uses the app, so this is the longest they can stay away, not how long a session lasts; however often it is renewed, a session ends 90 days after the Google sign-in it descends from (`SESSION_ABSOLUTE_MAX_AGE = 7776000`, `config.SESSION_ABSOLUTE_MAX_AGE_SECONDS`, read off the `auth_time` claim a renewal carries unchanged). A token minted before `iat` existed is dated `exp - 30 days` (`LEGACY_SESSION_LIFETIME`).
 - **Lookup:** Backend reads the token from the session cookie only: `__Host-sapling_session`, or the plain `sapling_session` (the http name; on a deployed backend only the legacy-cookie grace of §1.3). The `?auth_token=` query parameter is not a credential (tokens in URLs reach access logs, Referer headers and browser history); the OAuth handoff token travels in the frontend callback URL and reaches the session BFF in a JSON body.
 - **Revocation:** `users.sessions_valid_after`; a session issued before it is refused (`auth_guard.get_session_user_id`, through its 30 s account cache).
 
@@ -61,7 +61,7 @@ The session cookie is set exclusively by the Next.js route handler — never by 
 | `sameSite`  | `lax`                | Blocks cross-SITE sends (not sibling subdomains: see §1.6) |
 | `path`      | `/`                  | Whole site                                          |
 | `domain`    | none (host-only)     | Sent only to the exact frontend host                |
-| `maxAge`    | 7 days               | Set to `0` on sign-out for immediate deletion       |
+| `maxAge`    | 14 days              | `SESSION_MAX_AGE` (`sessionToken.ts`), equal to `config.SESSION_MAX_AGE_SECONDS`; set to `0` on sign-out for immediate deletion |
 
 **Host-only since sec2 (M1).** The cookie used to be `sapling_session; Domain=.saplinglearn.com`: sent to every subdomain (staging, `api.staging`, previews) and overwritable by any of them (cookie tossing / session fixation). Every deployed environment is https, and the frontend uses the `__Host-` names there whatever the request scheme (`usesHostCookies`), so the plain name is never the live cookie in prod/staging. There is no `COOKIE_DOMAIN` any more; `FRONTEND_ENVS.cookieDomain` (`deployGuard.ts`) is kept only to delete the legacy cookie. The browser reaches the API same-origin (`/api` rewrite), and server-side calls (middleware `/me`, sign-out revoke) send the token as `__Host-sapling_session`, which the backend reads in every environment.
 
@@ -376,12 +376,12 @@ Security-relevant packages currently in use:
 
 | Domain                | Mechanism                              | File(s)                                                |
 |-----------------------|----------------------------------------|--------------------------------------------------------|
-| Sign-in               | OAuth 2.0 + PKCE (S256), `@bu.edu`     | `backend/routes/auth.py`                               |
-| Session               | HMAC-SHA256, 30-day expiry             | `backend/services/auth_guard.py`, `frontend/src/lib/sessionToken.ts` |
-| Cookie                | HttpOnly, Secure, SameSite=Lax, `.saplinglearn.com` | `frontend/src/app/api/auth/session/route.ts`, `frontend/wrangler.toml` |
+| Sign-in               | OAuth 2.0 + PKCE (S256); NO email-domain restriction (the waitlist is the only gate; `is_school_email` is the Allowlist's "Non-BU" label) | `backend/routes/auth.py`, `backend/services/open_access.py` |
+| Session               | HMAC-SHA256; 14-day cap on `iat` (renewed on use), 90-day absolute on `auth_time` | `backend/services/session_tokens.py`, `backend/services/auth_guard.py`, `frontend/src/lib/sessionToken.ts` |
+| Cookie                | HttpOnly, Secure, SameSite=Lax, host-only (no Domain): `__Host-sapling_session` over https, `sapling_session` over http — §1.3 | `frontend/src/lib/sessionCookie.ts`, `backend/services/session_tokens.py`, `frontend/src/app/api/auth/session/route.ts` |
 | Frontend gate         | Next.js middleware → `/api/auth/me`    | `frontend/src/middleware.ts`                           |
 | Backend gate          | `require_self` / `require_admin`       | `backend/services/auth_guard.py`                       |
-| Approval              | `users.is_approved` + `/pending`       | `backend/routes/auth.py`, `frontend/src/middleware.ts` |
+| Approval              | `is_approved` OR (`open_access` flag AND `users.open_access_at`) + `/pending` | `backend/services/open_access.py`, `backend/routes/auth.py`, `frontend/src/middleware.ts` |
 | Encryption at rest    | AES-256-GCM, random nonce, base64      | `backend/services/encryption.py`                       |
 | Backfill              | Idempotent re-encrypt walker           | `backend/db/backfill_encryption.py`                    |
 | Supabase key split    | Service (backend) vs anon (frontend)   | `backend/db/connection.py`, `frontend/src/lib/supabase.ts` |

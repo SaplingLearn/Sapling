@@ -3,8 +3,8 @@ backend/routes/auth.py
 
 Google OAuth sign-in. Identity only (openid, email, profile): calendar access
 has its own consent flow (routes/calendar_connect.py), and a student who granted it
-before keeps it (services/auth/signin.py). Restricts sign-in to the configured
-email domains (default @bu.edu).
+before keeps it (services/auth/signin.py). No email-domain restriction: the
+waitlist and `services/open_access.py` are the only gate (config.py).
 """
 
 import asyncio
@@ -183,7 +183,9 @@ def google_callback(
     state: str = Query(None),
     error: str = Query(None),
 ):
-    """Exchange auth code for tokens, validate @bu.edu, upsert user.
+    """Exchange auth code for tokens and upsert the user.
+
+    No email-domain check happens here; see the module docstring.
 
     Google comes back with ``error=access_denied`` and no ``code`` when the
     student cancels on its screen. That is a cancelled sign-in, not a bad

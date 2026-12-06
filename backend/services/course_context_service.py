@@ -1,7 +1,7 @@
 """
 services/course_context_service.py
 
-Builds and caches shared class-level context from real DB data.
+Builds the shared class-level context from real DB data.
 Aggregates graph_nodes mastery data and quiz_context across the students in an
 offering (a course taught in a term) who share class context (#72 — the
 persisted user_settings.share_class_context opt-out is enforced here, at the
@@ -11,16 +11,22 @@ keyed on the offering.
 Stores data in:
 - offering_concept_stats: per-concept aggregated metrics (per offering)
 - offering_summary: class-wide summary with Gemini-generated text (per offering)
+
+WRITE SIDE ONLY. There is no read helper here: `get_course_context` (and the
+per-process TTL cache behind it, plus `clear_course_context_cache`) was deleted
+as dead code (#558 review). It served both tables raw — including
+`offering_concept_stats.common_misconceptions` WITHOUT the
+MIN_MISTAKE_CONTRIBUTORS floor every served row is now stamped with — and had
+no caller outside its own tests (the 2026-08-13 student-data-inventory audit
+had already recorded it as having no production reader). The one reader of
+these aggregates is `agents/tools/graph_read.py::read_misconceptions_for_course`,
+which applies the floor. A new reader belongs there, or beside it, behind the
+same floor — not here.
 """
 
-import copy
 import json
 import hashlib
 import logging
-import random
-import threading
-import time
-from collections import OrderedDict
 from datetime import datetime, timezone
 
 from db.connection import table
@@ -133,112 +139,6 @@ def _generate_summary_with_gemini(
         )
 
 
-#: Upper bound on how stale a cached course context can be (#771). The clear
-#: hook below only reaches THIS process: another worker's
-#: `update_course_context` used to leave this one serving its old copy for
-#: as long as the process lived. Each entry expires on its own clock, at a
-#: jittered 90-100% of this TTL from when it was read, so every worker
-#: converges within one TTL without all offerings refetching at the same
-#: instant; a same-process update still clears at once.
-COURSE_CONTEXT_TTL_S = 60.0
-_TTL_JITTER = 0.1
-#: Entries kept per process; expired entries go first, then least recently used.
-COURSE_CONTEXT_CACHE_MAX = 512
-
-# offering_id -> (expires_at monotonic, context). LRU order, newest last.
-_cache: "OrderedDict[str, tuple[float, dict]]" = OrderedDict()
-_cache_lock = threading.Lock()
-#: Bumped by every clear: a read that began before a clear must not store its
-#: (pre-update) result after it.
-_cache_generation = 0
-
-
-@runs_as_service  # #115: a class aggregate shared through a per-process cache: the fill must not depend on which student asked first
-def _read_course_context(offering_id: str) -> dict:
-    """Uncached read. Raises on a store error (the caller answers {} and
-    caches nothing, so a transient failure never pins an empty context)."""
-    summary_rows = table("offering_summary").select(
-        "*",
-        filters={"offering_id": f"eq.{offering_id}"},
-    )
-    if not summary_rows:
-        return {}
-
-    summary = summary_rows[0]
-
-    # Get concept stats for this offering
-    stats_rows = table("offering_concept_stats").select(
-        "*",
-        filters={"offering_id": f"eq.{offering_id}"},
-    )
-
-    return {
-        "course_summary": {
-            "offering_id": summary["offering_id"],
-            "student_count": summary["student_count"],
-            "avg_class_mastery": summary["avg_class_mastery"],
-            "top_struggling_concepts": summary.get("top_struggling_concepts", []),
-            "top_mastered_concepts": summary.get("top_mastered_concepts", []),
-            "summary_text": summary.get("summary_text", ""),
-            "updated_at": summary["updated_at"],
-        },
-        "concept_stats": stats_rows or [],
-    }
-
-
-def get_course_context(offering_id: str) -> dict:
-    """
-    Return the cached class context for an offering: summary + concept stats.
-    Offering-scoped (one class instance in one term). Returns {} if not found.
-
-    Cached per-process (#98), invalidated by ``update_course_context`` (which
-    runs after graph updates) in this process and by COURSE_CONTEXT_TTL_S in
-    every other (#771). Returns a deep copy so callers can't mutate the shared
-    cached value. A failed read returns {} and is not cached.
-    """
-    if not offering_id:
-        return {}
-    now = time.monotonic()
-    with _cache_lock:
-        hit = _cache.get(offering_id)
-        if hit is not None and hit[0] > now:
-            _cache.move_to_end(offering_id)
-            return copy.deepcopy(hit[1])
-        generation = _cache_generation
-    try:
-        value = _read_course_context(offering_id)
-    except Exception:
-        return {}
-    ttl = COURSE_CONTEXT_TTL_S * (1.0 - random.uniform(0.0, _TTL_JITTER))
-    with _cache_lock:
-        if generation == _cache_generation:
-            _cache[offering_id] = (time.monotonic() + ttl, value)
-            _cache.move_to_end(offering_id)
-            _evict_locked()
-    return copy.deepcopy(value)
-
-
-def _evict_locked() -> None:
-    """Hold the size bound: drop expired entries, then the least recently
-    used. Caller holds _cache_lock."""
-    if len(_cache) <= COURSE_CONTEXT_CACHE_MAX:
-        return
-    now = time.monotonic()
-    for key in [k for k, (exp, _) in _cache.items() if exp <= now]:
-        del _cache[key]
-    while len(_cache) > COURSE_CONTEXT_CACHE_MAX:
-        _cache.popitem(last=False)
-
-
-def clear_course_context_cache() -> None:
-    """Drop the per-process course-context cache. Called whenever the underlying
-    aggregates change (``update_course_context``) and from test setup."""
-    global _cache_generation
-    with _cache_lock:
-        _cache.clear()
-        _cache_generation += 1
-
-
 @runs_as_service  # #115: reads every classmate's graph + quiz context; under a user scope it would silently compute class stats from one student
 def update_course_context(offering_id: str) -> None:
     """
@@ -263,7 +163,6 @@ def update_course_context(offering_id: str) -> None:
         # No students enrolled — purge any stale aggregates
         table("offering_concept_stats").delete({"offering_id": f"eq.{offering_id}"})
         table("offering_summary").delete({"offering_id": f"eq.{offering_id}"})
-        clear_course_context_cache()  # #98: aggregates changed → drop cached read
         return
 
     user_ids = [r["user_id"] for r in enrollment_rows]
@@ -276,7 +175,6 @@ def update_course_context(offering_id: str) -> None:
         # served, rather than crashing or publishing stats nobody consented to.
         table("offering_concept_stats").delete({"offering_id": f"eq.{offering_id}"})
         table("offering_summary").delete({"offering_id": f"eq.{offering_id}"})
-        clear_course_context_cache()  # #98: aggregates changed → drop cached read
         return
 
     student_count = len(user_ids)
@@ -512,9 +410,6 @@ def update_course_context(offering_id: str) -> None:
         on_conflict="offering_id",
     )
 
-    # #98: the aggregates this offering's context reads from just changed.
-    clear_course_context_cache()
-
 
 def refresh_course_context(offering_id: str, *, user_id: str | None = None) -> None:
     """Refresh an offering's class aggregates: the one trigger every caller uses.
@@ -533,10 +428,6 @@ def refresh_course_context(offering_id: str, *, user_id: str | None = None) -> N
     ``jobs`` and the aggregates go stale until one starts. If the enqueue
     itself fails (the jobs migration not applied yet, PostgREST down) the
     refresh runs inline instead, so turning the flag on never loses one.
-
-    The cache: ``update_course_context`` clears THIS process's course-context
-    cache. On the queue it runs in the worker, so API processes pick the new
-    aggregates up within COURSE_CONTEXT_TTL_S (#771) instead of at once.
     """
     if not offering_id:
         return

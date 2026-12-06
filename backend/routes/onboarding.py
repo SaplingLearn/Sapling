@@ -3,7 +3,6 @@ import re
 import uuid
 from datetime import datetime, timezone
 
-import httpx
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request
 
 from db.connection import like_literal, pg_quote_value, table
@@ -159,20 +158,6 @@ LEGAL_OUTDATED = "legal_outdated"
 NO_KNOWN_COURSES = "no_known_courses"
 COURSES_SPAN_SCHOOLS = "courses_span_schools"
 
-# Postgres unique_violation. PostgREST answers it with a 409, as it does a
-# foreign-key violation, so only the body's SQLSTATE tells the two apart.
-_UNIQUE_VIOLATION = "23505"
-
-
-def _is_unique_violation(exc: httpx.HTTPStatusError) -> bool:
-    if exc.response is None or exc.response.status_code != 409:
-        return False
-    try:
-        body = exc.response.json()
-    except ValueError:
-        return False
-    return isinstance(body, dict) and body.get("code") == _UNIQUE_VIOLATION
-
 
 def _known_courses(course_ids: list[str]) -> dict[str, str | None]:
     """`{course id: school id}` for the requested courses the catalog has, in
@@ -189,19 +174,29 @@ def _known_courses(course_ids: list[str]) -> dict[str, str | None]:
 
 
 def _enroll(user_id: str, offering_id: str) -> None:
-    """Insert one enrollment. `enrollments` is UNIQUE (user_id, offering_id)
-    (the baseline's user_courses constraint, which followed the 0020 rename),
-    so a concurrent or retried submit that loses the race gets a 23505: that
-    student is enrolled already, which is the outcome this wanted."""
-    try:
-        table("enrollments").insert({
+    """Make one enrollment EXIST, atomically.
+
+    `enrollments` is UNIQUE (user_id, offering_id) (the baseline's
+    user_courses constraint, which followed the 0020 rename), so the database
+    can settle a concurrent or retried submit by itself: this is an
+    INSERT … ON CONFLICT DO NOTHING (`upsert(ignore_duplicates=True)`, the
+    sanctioned get-or-create of #674), not a read followed by a write whose
+    outcome depends on which request got there first.
+
+    DO NOTHING rather than DO UPDATE: the row already says what this wanted
+    to say, and a merge would fire the race loser's UPDATE triggers and
+    rewrite `enrolled_at`. Nothing is caught — a 409 from here is now only a
+    foreign-key violation (23503), which is a real failure and must raise.
+    """
+    table("enrollments").upsert(
+        {
             "id": str(uuid.uuid4()),
             "user_id": user_id,
             "offering_id": offering_id,
-        })
-    except httpx.HTTPStatusError as exc:
-        if not _is_unique_violation(exc):
-            raise
+        },
+        on_conflict="user_id,offering_id",
+        ignore_duplicates=True,
+    )
 
 
 def _enroll_in_courses(user_id: str, course_ids: list[str], term_id: str) -> int:

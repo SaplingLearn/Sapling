@@ -113,13 +113,11 @@ def _clear_lru_caches():
     mocked DB state can't leak into another via a cached read."""
     from agents._providers import _unfreeze_model_mode_for_tests, clear_override_model_cache
     from services import (
-        academics, analytics_consent, auth_guard, course_context_service, feature_flags, growth,
-        llm_budget,
+        academics, analytics_consent, auth_guard, feature_flags, growth, llm_budget,
     )
     _unfreeze_model_mode_for_tests()  # #771: a lifespan run latches the mode
     clear_override_model_cache()
     academics.clear_academics_caches()
-    course_context_service.clear_course_context_cache()
     growth.clear_growth_cache()
     analytics_consent.clear_analytics_consent_cache()
     feature_flags.clear_feature_flags_cache()
@@ -136,11 +134,15 @@ def _clear_lru_caches():
     crisis_support = sys.modules.get("services.crisis_support")
     if crisis_support is not None:
         crisis_support.clear_once_a_day()
+    # #98: the BU-catalog blurb cache (tutor turns + quiz grounding). Lives in
+    # services.tutor.course; only if imported.
+    tutor_course = sys.modules.get("services.tutor.course")
+    if tutor_course is not None:
+        tutor_course.clear_catalog_chunk_cache()
     yield
     _unfreeze_model_mode_for_tests()
     clear_override_model_cache()
     academics.clear_academics_caches()
-    course_context_service.clear_course_context_cache()
     growth.clear_growth_cache()
     analytics_consent.clear_analytics_consent_cache()
     feature_flags.clear_feature_flags_cache()
@@ -154,6 +156,11 @@ def _clear_lru_caches():
     crisis_support = sys.modules.get("services.crisis_support")
     if crisis_support is not None:
         crisis_support.clear_once_a_day()
+    # #98: the BU-catalog blurb cache (tutor turns + quiz grounding). Lives in
+    # services.tutor.course; only if imported.
+    tutor_course = sys.modules.get("services.tutor.course")
+    if tutor_course is not None:
+        tutor_course.clear_catalog_chunk_cache()
 
 
 @pytest.fixture(autouse=True)

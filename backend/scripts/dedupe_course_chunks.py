@@ -41,7 +41,7 @@ BASE = Path(__file__).parent.parent
 load_dotenv(BASE / ".env")
 sys.path.insert(0, str(BASE))
 
-from db.connection import table  # noqa: E402
+from db.connection import page_all, table  # noqa: E402
 from services.encryption import bind, decrypt_if_present, encrypt_if_present  # noqa: E402
 from services.encryption_canary import abort_unless_key_verified  # noqa: E402
 from services.rag_service import chunk_id  # noqa: E402
@@ -57,26 +57,35 @@ COLUMNS = (
 
 
 def fetch_document_rows() -> list[dict]:
-    rows: list[dict] = []
-    offset = 0
-    while True:
-        page, total = table("course_chunks").select_with_count(
-            COLUMNS,
-            # `neq.catalog` rather than `eq.document`: "document rows" is the
-            # complement of the catalog namespace, not one literal category —
-            # #630 replaces the hardcoded 'document' with the classifier's real
-            # category, at which point `eq.document` would quietly stop matching
-            # anything. `visibility=eq.shared` is the #629 exclusion explained in
-            # the module docstring.
-            filters={"category": "neq.catalog", "visibility": "eq.shared"},
-            order="id.asc",
-            limit=PAGE_SIZE,
-            offset=offset,
-        )
-        rows.extend(page)
-        offset += len(page)
-        if not page or offset >= total:
-            return rows
+    """Every shared, non-catalog chunk row, paged to the end via ``page_all``.
+
+    Paging is ``db.connection.page_all``'s, not a hand-rolled loop (#599). The
+    loop this replaced ended on ``offset >= total``, and ``total`` comes from
+    the Content-Range header, which ``select_with_count`` reports as 0 whenever
+    the header is missing or unparseable — so lap one ended the read *holding a
+    completely full page*, and the script then reported a confident "N document
+    rows -> M unique chunks" over an arbitrary first 1000. A short read here is
+    worse than a wrong number: the rows it never saw are duplicates it was
+    asked to collapse, left behind silently, and a `--apply` run looks like it
+    succeeded. ``page_all`` stops only on a SHORT page and trusts ``total``
+    only when it is credible.
+
+    ``order="id.asc"`` is already the total order ``page_all`` requires: ``id``
+    is the primary key, so no tiebreaker is needed.
+    """
+    return list(page_all(
+        table("course_chunks"),
+        COLUMNS,
+        # `neq.catalog` rather than `eq.document`: "document rows" is the
+        # complement of the catalog namespace, not one literal category —
+        # #630 replaces the hardcoded 'document' with the classifier's real
+        # category, at which point `eq.document` would quietly stop matching
+        # anything. `visibility=eq.shared` is the #629 exclusion explained in
+        # the module docstring.
+        filters={"category": "neq.catalog", "visibility": "eq.shared"},
+        order="id.asc",
+        page=PAGE_SIZE,
+    ))
 
 
 def plan_migration(rows: list[dict]) -> tuple[list[dict], list[str]]:

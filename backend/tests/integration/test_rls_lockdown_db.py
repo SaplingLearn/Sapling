@@ -118,8 +118,13 @@ AUTHENTICATED_TABLE_GRANTS: dict[str, frozenset[str]] = {
     # 20261203211919 (audit L6): the mastery journal is server-written.
     "node_mastery_events": _S,
     "note_concepts": frozenset({"SELECT", "INSERT", "DELETE"}),
+    # 20261206172843 (audit L6, follow-up): `is_correct` is the server's grade
+    # and the column is NOT NULL, so no INSERT column subset is coherent —
+    # every write of a recorded answer is the service role's. SELECT stays:
+    # a student reads their own answers.
+    "quiz_responses": _S,
     **{t: _SIUD for t in (
-        "quiz_responses", "gradebook_categories", "assignments", "gradescope_course_links",
+        "gradebook_categories", "assignments", "gradescope_course_links",
         "topic_checklists", "topic_checklist_progress",
     )},
     # bucket C: shared

@@ -281,6 +281,48 @@ def _insert_attempt(attempt_row: dict) -> None:
     table("quiz_attempts").insert(attempt_row)
 
 
+#: Every column the `/answer` insert may name. Unlike ATTEMPT_INSERT_COLUMNS
+#: this is NOT a mirror of a column grant: a student's token holds no write on
+#: `quiz_responses` at all (20261206172843). `is_correct` is the server's
+#: grade and the column is BOOLEAN NOT NULL, so there is no column subset a
+#: token could insert without it — the whole row is written as the service
+#: role instead. The list is still pinned, so a new column is a decision
+#: someone makes on purpose rather than one that rides along.
+RESPONSE_INSERT_COLUMNS = frozenset({
+    "attempt_id", "question_index", "selected_index", "answer_text",
+    "is_correct", "time_ms", "confidence",
+})
+
+#: Of those, the ones the SERVER decides rather than the student. These are
+#: why the insert runs as the service role; the rest is the student's own
+#: answer, validated by `answer_question` before it is written.
+RESPONSE_SERVER_COLUMNS = frozenset({"is_correct"})
+
+
+async def _ainsert_response(row: dict) -> None:
+    """Record one graded answer, as the service role (20261206172843).
+
+    `is_correct` is the server's verdict: `answer_question` resolves the
+    correct option (or grades the written answer) itself and never reads a
+    verdict from the request body. A student's token therefore holds no
+    INSERT, UPDATE or DELETE on `quiz_responses`, and the owner check that
+    the dropped insert policy used to make is the route's own — the attempt
+    was loaded through `_aload_owned_attempt` before this is reached, and
+    `attempt_id` is that row's id.
+
+    A key outside `RESPONSE_INSERT_COLUMNS` is refused before the database is
+    asked: under the service role it would simply be written.
+    """
+    extra = sorted(set(row) - RESPONSE_INSERT_COLUMNS)
+    if extra:
+        raise ValueError(
+            f"quiz response insert names unknown column(s) {extra}; "
+            "see RESPONSE_INSERT_COLUMNS"
+        )
+    with service_scope():
+        await table("quiz_responses").ainsert(row)
+
+
 async def answer_question(attempt_id: str, body: AnswerQuestionBody, request: Request):
     """#541 C1: grade one question server-side and record the response.
 
@@ -373,8 +415,12 @@ async def answer_question(attempt_id: str, body: AnswerQuestionBody, request: Re
         # needs a trigger or an RPC — i.e. a migration — which is what #597 is
         # for.
         try:
-            await table("quiz_responses").ainsert(row)
+            await _ainsert_response(row)
             response_row = row
+        except ValueError:
+            # A row naming an unknown column is a bug here, not a lost race:
+            # never let the re-read below answer as if someone else had won.
+            raise
         except Exception:
             # Lost a race with a concurrent answer for the same index — the
             # UNIQUE arbitrates; return whatever won.

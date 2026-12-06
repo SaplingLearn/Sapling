@@ -4,6 +4,9 @@ Unit tests for the shared course context system.
 Tests: course_context_service (incl. course_summary agent), graph_service
        (apply_graph_update side-effects), learn.py topic/offering helpers.
 
+(The get_course_context tests went with the function itself, deleted as dead
+code in #558 review — see services/course_context_service.py's docstring.)
+
 (The legacy build_system_prompt tests were deleted with the template
 pipeline in #151a. Their surviving contracts moved to the agent side:
 academic integrity + injection guard per mode in
@@ -30,75 +33,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-# 1. course_context_service — get_course_context
-# ─────────────────────────────────────────────────────────────────────────────
-
-class TestGetCourseContext(unittest.TestCase):
-
-    def test_empty_course_name_returns_empty_dict(self):
-        from services.course_context_service import get_course_context
-        result = get_course_context("")
-        self.assertEqual(result, {})
-
-    @patch("services.course_context_service.table")
-    def test_returns_context_json_when_found(self, mock_table):
-        summary_row = {
-            "offering_id": "off-1",
-            "student_count": 5,
-            "avg_class_mastery": 0.6,
-            "top_struggling_concepts": ["Pointers"],
-            "top_mastered_concepts": ["Variables"],
-            "summary_text": "Good progress.",
-            "updated_at": "2026-04-01T00:00:00+00:00",
-        }
-        stat_row = {
-            "offering_id": "off-1",
-            "concept_name": "Pointers",
-            "avg_mastery_score": 0.2,
-            "pct_struggling": 0.6,
-            "pct_mastered": 0.1,
-            "pct_unexplored": 0.3,
-            "student_count": 5,
-            "common_misconceptions": ["Dangling pointer"],
-        }
-
-        def _tbl(name):
-            m = MagicMock()
-            if name == "offering_summary":
-                m.select.return_value = [summary_row]
-            elif name == "offering_concept_stats":
-                m.select.return_value = [stat_row]
-            else:
-                m.select.return_value = []
-            return m
-        mock_table.side_effect = _tbl
-
-        from services.course_context_service import get_course_context
-        result = get_course_context("off-1")
-        self.assertIn("course_summary", result)
-        self.assertIn("concept_stats", result)
-        self.assertEqual(result["course_summary"]["offering_id"], "off-1")
-        self.assertEqual(result["concept_stats"][0]["concept_name"], "Pointers")
-
-    @patch("services.course_context_service.table")
-    def test_returns_empty_dict_when_not_found(self, mock_table):
-        mock_table.return_value.select.return_value = []
-
-        from services.course_context_service import get_course_context
-        result = get_course_context("CS101")
-        self.assertEqual(result, {})
-
-    @patch("services.course_context_service.table")
-    def test_returns_empty_dict_on_exception(self, mock_table):
-        mock_table.return_value.select.side_effect = RuntimeError("network error")
-
-        from services.course_context_service import get_course_context
-        result = get_course_context("CS101")
-        self.assertEqual(result, {})
-
-
-# ─────────────────────────────────────────────────────────────────────────────
-# 2. course_context_service — update_course_context
+# 1. course_context_service — update_course_context
 # ─────────────────────────────────────────────────────────────────────────────
 
 class TestUpdateCourseContext(unittest.TestCase):
@@ -423,7 +358,7 @@ class TestUpdateCourseContext(unittest.TestCase):
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-# 3. graph_service — apply_graph_update side-effects on course context
+# 2. graph_service — apply_graph_update side-effects on course context
 # ─────────────────────────────────────────────────────────────────────────────
 
 class TestApplyGraphUpdateTriggersContext(unittest.TestCase):
@@ -517,7 +452,7 @@ class TestApplyGraphUpdateTriggersContext(unittest.TestCase):
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-# 4. learn.py — topic/offering resolution helpers
+# 3. learn.py — topic/offering resolution helpers
 # ─────────────────────────────────────────────────────────────────────────────
 
 class TestLearnHelpers(unittest.TestCase):
@@ -597,7 +532,7 @@ class TestLearnHelpers(unittest.TestCase):
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-# 5. quiz.py — generate_quiz prompt augmentation
+# 4. quiz.py — generate_quiz prompt augmentation
 # ─────────────────────────────────────────────────────────────────────────────
 
 

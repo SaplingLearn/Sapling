@@ -4,6 +4,7 @@ Profile routes — public profiles, settings, cosmetics, achievements, account m
 
 import base64
 import functools
+import logging
 import re
 from datetime import datetime, timezone
 from typing import Optional
@@ -29,6 +30,7 @@ from models import (
 )
 from services import abuse_limits
 from services.analytics_consent import clear_analytics_consent_cache
+from services.events_service import log_event
 from services.auth_guard import require_self, get_session_user_id
 from services.http_cache import cached_json, conditional, make_etag
 from services.request_limits import enforce_abuse_limit
@@ -317,6 +319,35 @@ def get_settings(user_id: str, request: Request):
 
 #: user_settings columns with a CHECK list, and the values each allows
 #: (user_settings_profile_visibility_check / _theme_check / _font_size_check).
+logger = logging.getLogger(__name__)
+
+#: `log_event` type of a Class Intel refresh that died after the response.
+COURSE_CONTEXT_REFRESH_FAILED = "course_context.refresh_failed"
+
+
+def _refresh_course_context_guarded(offering_id: str, user_id: str) -> None:
+    """`refresh_course_context` with the error boundary a BackgroundTask needs.
+
+    This refresh CARRIES OUT a Class Intel opt-out: it recomputes an
+    offering's aggregates without this student's data. After the response an
+    exception reaches no caller and no status code (the student is told the
+    toggle saved while their data stays in the class aggregate) and, since
+    starlette awaits queued tasks in order, it also skipped the
+    `resync_user_chunk_visibility` behind it — the task that withdraws their
+    shared RAG chunks. So it is logged and counted exactly as that resync's
+    own failure is (#629), leaving the gap visible and re-runnable; both are
+    idempotent. Raises nothing, by design.
+    """
+    try:
+        refresh_course_context(offering_id, user_id=user_id)
+    except Exception as e:
+        logger.error("[profile] Class Intel refresh FAILED for offering %s after "
+                     "user %s moved share_class_context — the opt-out is not yet "
+                     "applied to that aggregate", offering_id, user_id, exc_info=True)
+        log_event(COURSE_CONTEXT_REFRESH_FAILED, category="error", user_id=user_id,
+                  payload={"offering_id": offering_id, "error_type": type(e).__name__})
+
+
 _SETTINGS_CHECKS = {
     "profile_visibility": ("public", "school", "private"),
     "theme": ("light", "dark"),
@@ -382,7 +413,7 @@ def update_settings(
         )
         for offering_id in {r["offering_id"] for r in enrollment_rows or []}:
             background_tasks.add_task(
-                refresh_course_context, offering_id, user_id=user_id)
+                _refresh_course_context_guarded, offering_id, user_id=user_id)
         # #629: the aggregates above are recomputed from scratch, so dropping
         # out of them is enough. RAG rows are not — an upload that already
         # landed in the shared course pool stays there until something flips

@@ -89,6 +89,11 @@ ALLOWLIST: dict[tuple[str, str, str], str] = {
         "L6: the discard claim on an attempt the route loaded as the student",
     ("services/quiz/attempts.py", "_sweep_abandoned", "service_scope"):
         "L6: stamps the caller's own stale attempts abandoned (ids read as the student)",
+    # L6 follow-up (20261206172843): `is_correct` is the server's grade, and the
+    # column is NOT NULL, so no column subset of quiz_responses is left to a
+    # student's token — the whole row is a service-role write.
+    ("services/quiz/attempts.py", "_ainsert_response", "service_scope"):
+        "L6: records the server's grade for one answer on an attempt the route loaded as the student",
     ("services/quiz/grounding.py", "_course_chunk_coverage", "runs_as_service"):
         "L2: a COUNT filtered on course_chunks.uploader_id, which the token cannot read; never text",
     # ── Services ──
@@ -112,8 +117,6 @@ ALLOWLIST: dict[tuple[str, str, str], str] = {
         "rewrites shared course_chunks + ledgers",
     ("services/jobs.py", "enqueue", "runs_as_service"):
         "#116 job queue: jobs + enqueue_job are service-only; enqueued from request paths (refresh_course_context)",
-    ("services/course_context_service.py", "_read_course_context", "runs_as_service"):
-        "class aggregate behind a shared per-process cache",
     ("services/course_context_service.py", "update_course_context", "runs_as_service"):
         "class stats over every classmate (silently wrong under a user scope)",
     ("services/document_indexing.py", "index_document", "runs_as_service"):

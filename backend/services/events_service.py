@@ -87,6 +87,9 @@ rag.index_recovered           usage     doc_id, attempts, chunk_count — a docu
                                         failed or was stranded, later indexed (#482)
 rag.visibility_resync_failed  error     error_type (the Class Intel toggle moved but
                                         course_chunks.visibility was not updated, #629)
+course_context.refresh_failed error     offering_id, error_type (the same toggle moved but
+                                        the class-context rollup was not recomputed, so the
+                                        student's contribution stayed in the aggregate)
 rag.relevance_scored          usage     doc_id, course_id (BU code), category, sample
                                         (summary | first_chunk — what was scored), score (cosine
                                         of the upload vs the course's catalog embedding —
@@ -248,6 +251,13 @@ EVENT_TAXONOMY: frozenset[str] = frozenset({
     # while their uploads stay in classmates' retrieval, with nothing saying
     # so. Rare and per-user, so category="error" is affordable on the feed.
     "rag.visibility_resync_failed",
+    # The other half of the same opt-out: the Class Intel toggle moved but the
+    # course-context rollup that applies it to the class aggregate failed. Also
+    # a post-response BackgroundTask, and Starlette awaits those IN ORDER, so
+    # an unguarded failure here also aborted the visibility resync queued
+    # behind it — one exception left BOTH halves unapplied while the student
+    # saw the opt-out succeed.
+    "course_context.refresh_failed",
     # #620: admin feature-flag change (audit).
     "flag.changed",
     # Admin account tools: seed by major / wipe / copy between environments
