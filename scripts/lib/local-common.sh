@@ -8,10 +8,25 @@
 # The caller is expected to have already:
 #   • set -uo pipefail
 #   • cd'd to the repo root
+#   • set REPO_ROOT (used at source time to resolve the venv interpreter)
 #   • exported DOCKER_HOST (rootless podman socket) when running under podman
-#   • defined LOCAL_DB_URL and DB_CONTAINER
+#   • defined LOCAL_DB_URL and DB_CONTAINER before calling migrate_reload_seed
+#     (`local_db_url` below builds the former out of supabase/config.toml)
 #
 # No shebang / +x needed — this file is meant to be `source`d.
+
+# The local Supabase ports come from supabase/config.toml, never a literal
+# (#594).
+# shellcheck source=scripts/lib/supabase-ports.sh
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/supabase-ports.sh"
+
+# The classic local stack's Postgres URL, built from config.toml's [db] port.
+# The two local dev scripts share it; an E2E slot has its own (e2e-slot.sh).
+local_db_url() {
+  local port
+  port="$(supabase_port db)" || return 1
+  printf 'postgresql://postgres:postgres@127.0.0.1:%s/postgres\n' "$port"
+}
 
 # Container runtime used to `exec` into the Supabase DB container: rootless
 # Podman is the documented default, Docker also works (#384). An explicit
@@ -128,11 +143,15 @@ migrate_reload_seed() {
     -c "NOTIFY pgrst, 'reload schema';" >/dev/null 2>&1 || true
 
   echo "▶ Waiting for PostgREST to expose the schema…"
-  local KEY code
+  local KEY code api_port
   KEY="$(grep -E '^SUPABASE_SERVICE_KEY=' backend/.env | cut -d= -f2-)"
+  # An E2E slot exports its own SUPABASE_API_PORT; the local scripts take
+  # config.toml's (#594 — this default used to be a literal 54321).
+  api_port="${SUPABASE_API_PORT:-}"
+  [ -n "$api_port" ] || api_port="$(supabase_port api)" || return 1
   for _ in $(seq 1 30); do
     code="$(curl -s -o /dev/null -w '%{http_code}' \
-      "http://127.0.0.1:${SUPABASE_API_PORT:-54321}/rest/v1/terms?select=id&limit=1" \
+      "http://127.0.0.1:$api_port/rest/v1/terms?select=id&limit=1" \
       -H "apikey: $KEY" -H "Authorization: Bearer $KEY")"
     [ "$code" = "200" ] && { echo "  ready"; break; }
     sleep 1

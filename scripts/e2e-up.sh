@@ -265,7 +265,7 @@ echo "▶ Starting local Supabase (no-op if already running)…"
 # From here on this checkout owns a stack on the slot: what a cycle's teardown
 # (and e2e-down) may stop.
 echo "$E2E_SLOT" >"$E2E_DIR/booted"
-write_e2e_slot_supabase_config "$REPO_ROOT"
+write_e2e_slot_supabase_config "$REPO_ROOT" || exit 1
 EXCLUDE_ARGS=()
 [ -n "$E2E_SUPABASE_EXCLUDE" ] && EXCLUDE_ARGS=(-x "$E2E_SUPABASE_EXCLUDE")
 if ! supabase start "${SUPABASE_ARGS[@]}" "${EXCLUDE_ARGS[@]}"; then
