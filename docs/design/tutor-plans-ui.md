@@ -155,8 +155,9 @@ npm run max-lines
 
 Other agents are editing other files in the same checkout at the same time:
 judge only errors in files you touched, and say which others you saw.
-`LoopLearn.tsx` is at its max-lines ceiling: put new logic in new files
-(a hook or a component) and keep its own diff to a few lines.
+`LoopLearn.tsx` is composition and layout only: put new logic in the
+`frontend/src/lib/learn/` hook or pure module that owns that concern, and keep
+its own diff to a few lines.
 
 ## Rules for every agent
 
