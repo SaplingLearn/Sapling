@@ -120,20 +120,20 @@ unpacked bundle to **`docs/design/quiz-v2-reference/`** — 509 files, verified:
 and it's there. Earlier drafts of this brief told you to unpack the bundle — ignore that; it
 would produce a second copy of files you already have.
 
-**The one thing that is NOT in the repo is the handoff's written document** — sections 1–12 and
-Appendices A, B and C (the interaction rules, the motion catalogue, the grading rules, the frame
-list, the 28 fixture questions). `design-handoff/` is gitignored, so that comes from Jack
-separately as `sapling-quiz-handoff.html`. That is the only file you need from outside the
-repo; everything else lives here.
+**The handoff bundle itself is in the repo too**, at
+`docs/design/quiz-v2-reference/sapling-quiz-handoff.html` — sections 1–12 and Appendices A, B
+and C (the interaction rules, the motion catalogue, the grading rules, the frame list, the 28
+fixture questions), plus the embedded design source it unpacks to. Open it straight from the
+repo; **you need nothing from outside it.**
 
 (The read-the-whole-thing requirement is §1b below. Do it before you write code.)
 
-### You have exactly two documents from Jack. Nothing else outside the repo is current.
+### Everything you need is in the repo
 
 | Document | Status |
 | --- | --- |
-| **This brief** (`quiz-v2-ANDRES-TAKEOVER.md`, committed as `docs/design/quiz-v2-takeover.md`) | **Current.** The single source of truth for state, decisions and what is left. |
-| **`sapling-quiz-handoff.html`** | **Current and authoritative on design.** Sections 1–12 + Appendices A–C. Beats this brief wherever they differ (except §4's approved deviations). |
+| **This brief** — `docs/design/quiz-v2-takeover.md` | **Current.** The single source of truth for state, decisions and what is left. |
+| **`docs/design/quiz-v2-reference/sapling-quiz-handoff.html`** | **Current and authoritative on design.** Sections 1–12 + Appendices A–C. Beats this brief wherever they differ (except §4's approved deviations). Read it in full (§1b). |
 | **`docs/design/quiz-v2.md` + `quiz-v2-handoff.md`** | **In the repo, live, and authoritative** on product, backend and learning — they beat the design handoff there. See the table below. |
 
 ### The repo's own quiz v2 docs, and which are live
@@ -155,10 +155,10 @@ Anything else calling itself a quiz v2 status, inventory or gaps document is **s
 act on it, tell Jack.** Several were written during earlier iterations against a design that has
 since been replaced; two were deleted in slice 0 for exactly that reason.
 
-If you do want the bundle locally anyway, put it at `design-handoff/sapling-quiz-handoff.html`
-and run the unpack from the comment at its top (also §1.2); it must print
-`508 files written to sapling-quiz-design/`. Treat that as a cross-check of
-`docs/design/quiz-v2-reference/`, not as the thing you work from.
+You never need to unpack it: `quiz-v2-reference/` already holds all 508 files it contains. If
+you ever want to verify that, run the unpack from the comment at the bundle's top (also §1.2)
+into a scratch directory — it must print `508 files written`. Treat that as a cross-check, not
+as the thing you work from.
 
 ### The simulator IS in the repo, and it is the thing you compare against
 
@@ -220,7 +220,11 @@ it, deliberately — duplicating its rules would create a second copy that drift
 brief and the handoff disagree, **the handoff wins** (except the §4 deviations, which the owner
 approved in writing).
 
-### Prove it — `design-handoff/READ-LOG.md`
+### Prove it — a read log
+
+Write it to `docs/design/quiz-v2-read-log.md` and commit it. It is a durable artefact, not a
+scratch file: the next person to touch this needs it as much as you do, and the reason it is
+being asked for is that the last pass produced nothing like it.
 
 For **every section and subsection** (1.1 … 12.1, plus A, B, C), write 2–5 bullets of the
 concrete facts it states — numbers, timings, colours, copy, rules — **each tagged with its
@@ -1034,9 +1038,10 @@ incidental coverage through `test_quiz_v2_sessions/items/routes`.
   `notetaker/page.tsx`, `GradescopeSyncModal`, `KnowledgeGraph2D`, `LoopLearn`, `Admin`,
   `AdminAnalytics`, `Dashboard`, `Gradebook/Course`, `Social`, `lib/api.ts`,
   `graph/radialLayout.ts`.
-- **The handoff's written document is not in the repo.** Every `§` citation in the code and in
-  this brief points at a document a new reader cannot open. Worth committing the prose part, or
-  keeping it somewhere the team shares.
+- ~~The handoff's written document is not in the repo.~~ **Resolved 2026-12-06** — the bundle is
+  committed at `docs/design/quiz-v2-reference/sapling-quiz-handoff.html`, so every `§` citation
+  in the code and in this brief now points at something a reader can open. It costs 11.8 MB, most
+  of it the design source duplicated as embedded base64; that was judged worth paying once.
 
 ---
 
