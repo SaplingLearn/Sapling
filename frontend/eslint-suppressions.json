@@ -279,9 +279,44 @@
       "count": 11
     }
   },
-  "src/lib/api.ts": {
+  "src/lib/api/academics.ts": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 20
+      "count": 4
+    }
+  },
+  "src/lib/api/calendar.ts": {
+    "@typescript-eslint/no-explicit-any": {
+      "count": 1
+    }
+  },
+  "src/lib/api/documents.ts": {
+    "@typescript-eslint/no-explicit-any": {
+      "count": 2
+    }
+  },
+  "src/lib/api/flashcards.ts": {
+    "@typescript-eslint/no-explicit-any": {
+      "count": 2
+    }
+  },
+  "src/lib/api/profile.ts": {
+    "@typescript-eslint/no-explicit-any": {
+      "count": 1
+    }
+  },
+  "src/lib/api/social.ts": {
+    "@typescript-eslint/no-explicit-any": {
+      "count": 6
+    }
+  },
+  "src/lib/api/stream.ts": {
+    "@typescript-eslint/no-explicit-any": {
+      "count": 1
+    }
+  },
+  "src/lib/api/tutor.ts": {
+    "@typescript-eslint/no-explicit-any": {
+      "count": 3
     }
   },
   "src/lib/reauth.ts": {
