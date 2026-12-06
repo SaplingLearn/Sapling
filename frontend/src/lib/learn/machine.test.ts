@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { LoopTurnResult } from '@/lib/api';
-import { initialLoopState, isGradedTurn, reduceLoopEvent } from './loopState';
+import { initialLoopState, isGradedTurn, reduceLoopEvent } from './machine';
 
 const item = { question_hash: 'qh1', format: 'free' as const, difficulty: 1 as const, prompt: 'p' };
 

@@ -13,7 +13,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { ChatPanel, type ChatMsg } from "./ChatPanel";
 import { ATTACHED_FILES_MAX } from "@/lib/inputLimits";
 import { attachGroups, type AttachSource } from "./AttachPicker";
-import { toChat } from "../learn/loopLearnParts";
+import { toChat } from "@/lib/learn/messages";
 import { MessageBox } from "../learn/chat/MessageBox";
 
 vi.mock("next/link", () => ({

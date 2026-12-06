@@ -1,4 +1,5 @@
-// Learning loop (PKG-13): the pure UI state LoopLearn keeps about the loop.
+// Learning loop (PKG-13): the pure state machine of the Tutor's loop screen
+// (`components/learn/LoopLearn.tsx`), the twin of `lib/quiz/machine.ts`.
 // Every change comes from the SERVER — a route response, a stream event, a
 // listed session — so this reducer never advances the phase on its own (spec
 // §9: the ZPD gates are server-side). No React import.
