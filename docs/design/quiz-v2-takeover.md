@@ -1,332 +1,900 @@
-# Quiz v2 — takeover brief
+# Taking over Quiz v2 — `feat/quiz-v2` (PR #985)
 
-**For Andres.** Written 2026-12-05, at the point the work changed hands. Branch
-`feat/quiz-v2`, PR #985 (draft), worktree `~/Desktop/vscode/Sapling-quizv2`.
+Hi Andres — handing you the Quiz v2 build.
 
-Everything below is either verified or flagged as unverified. Where I am guessing, it
-says so.
+> ## Start here
+>
+> **Read the handoff document — sections 1–12 and Appendices A, B, C — in full, end to end,
+> before writing any production code. Then write `READ-LOG.md` and send it to me for review.**
+>
+> That is a gate, not a suggestion (§1b). The last pass skipped it, and stated requirements
+> were missed as a direct result — including a footer that is specified to reflow into two rows
+> and never did, and a column width that was wrong by 16px in a way no desktop could reveal.
+> They were both written plainly in one short table that nobody read.
 
----
+Read this brief start to finish too. Several constraints are non-obvious, and two in particular
+will cost you real time: the job splits into **porting the look** and **adapting the plumbing**,
+which want opposite instincts (§0) — and the prototype must be opened at a specific viewport or
+every measurement you take is silently wrong (§1).
 
-## 1. Where it stands in one paragraph
+**The short version of what's expected:**
 
-The quiz works end to end. Builder → Setup → generation → preview → questions →
-feedback → summary, driven in a browser against a real backend. All 26 question types
-render and can be answered. Quick reviews (§16) are **half built** — the card and the
-endpoint work, the done screen does not exist. What is left is mostly
-**visual**: inside the 26 type renderers, roughly two-thirds of the surfaces are still
-flat bordered boxes where the reference has raised keys, and two per-type states
-(`revealed`, `disabled`) have no React equivalent at all. There is one feature still
-unbuilt (self-explanation, §13 A139) and a handful of wiring jobs.
+- **Port the look one-to-one from the playable simulator** in the repo — screenshots, assets,
+  components, states, animations (§0, §1, §2). Where the existing UI differs from the
+  simulation, the simulation wins and the code changes.
+- **Make it work on all eleven desktop sizes**, not just the 1440×900 it was drawn at (§7).
+  Components keep their exact size; only the space around them adapts.
+- **Don't rewrite the plumbing** — grading, evidence, XP, the state machine and the wire are
+  ~70% sound and should be adapted, not replaced (§5b).
+- **Run Sonnet subagents** for anything that divides cleanly (§7c).
+- **Run the full test suites every time** — all three lanes (§8).
+- **Report back with paired screenshots**, yours beside the reference, not prose (§8).
+- **Stop after each slice and wait.**
 
-**Do not mark the PR ready and do not merge.** Those are the owner's.
-
----
-
-## 2. The one thing to understand before you touch anything
-
-Today I found **eight question types that could not be answered at all** in
-production. Every one shipped with a completely green test suite.
-
-The reason is the same in all eight cases, and it is worth internalising because it
-will happen again:
-
-> The frontend tests invented their own answer shapes. The backend tests only ever
-> passed Python dicts. **Nothing compared the two**, and nothing sent an answer
-> through JSON — which is the only way an answer ever actually arrives.
-
-Concretely: `mc`'s answer is `selected: list[int]` on the wire, and the renderer sent a
-bare index. `dialogue` sent `role`, the field is `speaker`. Five types declared
-`dict[int, …]` under `strict=True` — and a JSON object key is *always* a string, so no
-client that has ever existed could satisfy them. Each of these was a 400 or a 500 on
-every Check, and the suites were green throughout.
-
-**The check that catches this class** — run every type's own client-side `answered()`
-against the fixture answers the server actually grades:
-
-```ts
-// scratch test, not committed — see §7 "Decisions I'd revisit"
-import FIXTURES from "./__fixtures.json";   // exported from tests/quiz_v2_fixtures.py
-import { RENDERERS } from "./index";
-for (const r of Object.values(RENDERERS)) {
-  const fx = FIXTURES[r.type];
-  expect(r.answered(fx.right, fx.payload), r.type).toBe(true);
-}
-```
-
-It found `mc` and `dialogue` after I had already fixed `compare`, `steps` and `sketch`
-by hand. All 26 agree now. **I deleted it rather than committing it** — see §7.
-
-There is a committed backend half of the same idea:
-`backend/tests/test_quiz_v2_answers_over_the_wire.py` sends every type's right and
-wrong answer through `json.dumps`/`json.loads` before parsing. That one line is the
-difference between what the tests were doing and what a browser does.
+**Before any of that: read the handoff document in full and write the read log (§1b).** That is
+a hard gate — Jack reviews the read log before you write production code. This brief summarises;
+the handoff specifies, and it contains stated requirements that were missed last time precisely
+because nobody read it end to end.
 
 ---
 
-## 3. What is done
+## 0. What you're taking over, and how to approach it
 
-Verified by walking it in a browser unless marked otherwise.
+- **Branch** `feat/quiz-v2`, PR #985 (draft), based on PR #866 (`feat/learning-loop-reland`).
+- Everything is pushed to `origin/feat/quiz-v2` as of 2026-12-06.
+- **This brief is the single source of truth** for what is built, what deliberately differs
+  from the design, and what is left. It is committed at `docs/design/quiz-v2-takeover.md`, so
+  the copy in the repo and the copy you were sent are the same file. If you find another quiz
+  v2 status doc anywhere, it is stale — tell Jack.
+- **Do not edit the `Sapling-pr866` worktree.**
 
-| Area | State |
+### Port the look. Adapt the plumbing.
+
+These are two different jobs on the same branch, and conflating them is how this goes wrong in
+either direction. Be clear which one you are doing at any moment.
+
+#### The visual layer is a PORT — one-to-one, from the simulation
+
+Everything a student sees comes across from `docs/design/quiz-v2-reference/` **exactly**:
+structure, markup, sizes, colours, shapes, shadows, borders, radii, fonts, icons, illustrations,
+copy, button placement, every state, and every animation. Take the values from
+`Quiz Simulation.dc.html` and the other `.dc.html` sources, and the artwork from `assets/`.
+Copy SVG paths verbatim. **Do not eyeball any of it, and do not treat what the branch already
+renders as correct just because it exists.**
+
+The existing UI was built against an earlier design export. Where it differs from the
+simulation, **the simulation wins and the code changes** — including where that means replacing
+a component wholesale. The only exceptions are the deviations in §4, which the owner approved
+explicitly and in writing.
+
+This is the heart of the job. Assume the current screens are *approximately* right and
+*precisely* wrong, and prove each one against the source by measurement (§8).
+
+#### The plumbing is an ADAPTATION — don't rewrite what works
+
+Underneath the pixels there are ~34,000 lines that an audit on 2026-12-06 found largely sound:
+**~70% directly usable as-is** (§5b). 19,892 backend tests pass with **zero quiz_v2 failures**;
+553 quizV2 frontend tests pass. All 26 question types exist on both sides, 23 endpoints are
+mounted, 6 migrations have landed, and there is not one `TODO` or `NotImplementedError` in the
+feature.
+
+So keep the data flow, the grading, the evidence and XP wiring, the state machine, the type
+models and the wire format. §5b names the specific trap here: the handoff's §7.4 sketch of the
+graded-answer payload **disagrees with the implemented wire, and the implementation is the one
+to keep.** Renaming it to match an illustrative sketch would break the spec's contract for
+nothing.
+
+#### So, per screen
+
+1. **Open the frame in the simulator** at 1708×924 (§1) and drive it to the state you need.
+2. **Find what currently renders it** — §5 maps frames to components. Most frames have one; slice 8's 19 Builder/Setup frames and slice 9's practice
+   library mostly don't.
+3. **Measure both**, don't compare by eye (`frontend/e2e/design/sizes.mjs`, plus the
+   computed-style diff in §8).
+4. **Port the presentation across until the numbers match**, at **every** supported viewport
+   (§7) — not only 1440×900.
+5. **Leave the plumbing alone** unless §5b/§5c says otherwise.
+
+**Before deleting anything, read §5d "What is redundant."** Some of what is here is genuinely
+superseded leftovers; some only looks like it.
+
+---
+
+## 1. What you need, and what you already have
+
+**The design source is already in the repo.** Slice 0 (`e9f74f8e5`) committed the whole
+unpacked bundle to **`docs/design/quiz-v2-reference/`** — 509 files, verified:
+
+| Contents | Count |
 | --- | --- |
-| Generation (SSE, 4 steps) | works; CRLF frame parsing fixed |
-| Builder, Setup, preview, loading | works |
-| Session chrome, footer, wager, hints, skip | works |
-| All 26 renderers | render; all 26 answer shapes agree with the server |
-| Feedback card | works, incl. explanation + "why mastery didn't move" copy |
-| Summary | works, incl. "What next" exits (§19.3.6) |
-| Retry round | built; **not walked in a browser** |
-| Quick reviews (§16) | `16-review-card` + `GET /reviews` + session start, walked. **`16-review-done` not built** — a review ends on the generic "Session complete" summary |
-| Practice from your files (§6.8) | `pe-upload`/`pe-uploaded`/`pe-reading`/`pe-blueprint` built over real twin generation; **not walked today** |
+| `.dc.html` pages (`Quiz Simulation` is the session's single source of truth) | 9 |
+| Scripts — `support.js`, `qtype-previews.js`, `sapling-graph.js`, `sapling-path.js` | 4 |
+| `assets/icons/` — 12 tone folders × 29 names, plus 29 untinted | 377 |
+| `assets/fonts/` | 6 |
+| `assets/illustrations/` | 19 |
+| `assets/logo/` | 4 |
+| `reference/screenshots/` + `index.json` | 89 |
 
-### Today's commits (newest first)
+**So you do NOT need to unpack anything to port assets or read the design source.** `git pull`
+and it's there. Earlier drafts of this brief told you to unpack the bundle — ignore that; it
+would produce a second copy of files you already have.
 
-```
-16f594d59 feat(quiz-v2): quick reviews
-3238cfa62 fix(quiz-v2): make a concept able to be due at all
-06624bcc7 fix(quiz-v2): let a student answer an mc or a dialogue question
-404f984ec feat(quiz-v2): offer the summary's "What next"
-372bbed52 fix(quiz-v2): let a student answer a steps or a sketch question
-d63b1f868 fix(quiz-v2): send a compare answer as the grid the server reads
-ed41f1f59 fix(quiz-v2): say why mastery didn't move, instead of printing the code
-8aa0f899e fix(quiz-v2): two things a student reads after Check
-c1c771490 fix(quiz-v2): let a browser answer case, connect, data, passage and sort
-3d905d800 test(quiz-v2): prove a model can write every one of the 26 types
-d54bc5e75 fix(quiz-v2): substitute a label slot when no diagram can be drawn
-1aaf145da fix(quiz-v2): draw the bar chart a data question is asking about
-0647b2f10 fix(quiz-v2): don't call the quiz missing before the config has answered
-9045fc47f fix(quiz-v2): read the CRLF frames the generation stream actually sends
-bb419f3fe fix(quiz-v2): score usefulness on the student, not on defaults
-```
+**The one thing that is NOT in the repo is the handoff's written document** — sections 1–12 and
+Appendices A, B and C (the interaction rules, the motion catalogue, the grading rules, the frame
+list, the 28 fixture questions). `design-handoff/` is gitignored, so that comes from Jack
+separately as `sapling-quiz-handoff.html`.
 
-Every commit message explains the bug, not just the change. Read them — they are the
-densest available record of why the code looks the way it does.
+(The read-the-whole-thing requirement is §1b below. It is a gate, not advice.)
 
----
+### You have exactly three documents. Nothing else is current.
 
-## 4. What is left, in the order I would do it
+| Document | Status |
+| --- | --- |
+| **This brief** (`quiz-v2-ANDRES-TAKEOVER.md`, committed as `docs/design/quiz-v2-takeover.md`) | **Current.** The single source of truth for state, decisions and what is left. |
+| **`sapling-quiz-handoff.html`** | **Current and authoritative on design.** Sections 1–12 + Appendices A–C. Beats this brief wherever they differ (except §4's approved deviations). |
+| **`quiz-v2-PLAN.md`** | **Historical background only.** Written 2026-12-05, before the audits. Useful for the Appendix A frame table and the salvage notes; **superseded wherever it disagrees with this brief.** Two known stale items: it says `typeIcons.ts` needs re-verification (it doesn't — §2) and lists Q11 as open (it is answered — §5d). |
 
-### 4.1 The per-type surfaces (biggest visual win)
+### The repo's own quiz v2 docs, and which are live
 
-`src/components/quizV2/types/TypeC.tsx`, `TypeD.tsx`, `TypeE.tsx` have **7 flat
-surfaces each** (21 total) using `rounded-sm border` / `border-border bg-bg-panel`
-where the reference has raised keys. The shared surfaces are already correct —
-`types/OptionRow.tsx` (the 60px raised answer row), `types/shared.tsx`'s `TextAnswer`
-and `Stem`, and `kit.tsx`'s `Raised` / `quizStyles`. The per-type ones were never
-converted.
+`docs/design/` has several. Exactly three are current, and the order of authority (§3) depends
+on knowing which:
 
-Specifically: drag cards, diagram labels, sequence rows, "Lock in", the toolbars, the
-slider thumbs.
+| File | Status |
+| --- | --- |
+| `quiz-v2.md` | **LIVE and authoritative.** The owner-approved spec (2026-12-03). **Wins over the handoff** on product, backend and learning: XP, mastery, evidence, data model, models, dictation, flags, commits. |
+| `quiz-v2-handoff.md` | **LIVE.** The hard rules that accompany the spec — read with it. |
+| `quiz-v2-takeover.md` | **LIVE.** This brief. |
+| `quiz-v2-reference/` | **LIVE.** The design source — simulator, assets, screenshots (§1). |
+| `quiz-v2-implementation-plan.md` | **SUPERSEDED.** Pre-handoff order of work; points at two docs that no longer exist. Use §5's slice table instead. |
+| `quiz-v2-kickoff.md` | **SUPERSEDED.** The original kickoff prompt; this brief replaces it. |
+| `quiz-v2-rollout.md` | Flag rollout — still accurate, narrow scope. |
 
-Reference: `docs/design/quiz-v2-reference/Quiz Components 7.*.dc.html` — six files,
-~30–37 frames each, every type in both examples and every state. `quiz-kit.js` in that
-folder holds the styling the frames build from.
+Anything else calling itself a quiz v2 status, inventory or gaps document is **stale — don't
+act on it, tell Jack.** Several were written during earlier iterations against a design that has
+since been replaced; two were deleted in slice 0 for exactly that reason.
 
-This is shallow but wide. Each surface is a known target with a frame to match.
+If you do want the bundle locally anyway, put it at `design-handoff/sapling-quiz-handoff.html`
+and run the unpack from the comment at its top (also §1.2); it must print
+`508 files written to sapling-quiz-design/`. Treat that as a cross-check of
+`docs/design/quiz-v2-reference/`, not as the thing you work from.
 
-### 4.2 `revealed` and `disabled` states
+### The simulator IS in the repo, and it is the thing you compare against
 
-Every type's component file shows these two states. **React has no equivalent for
-either.** This is not polish — they are missing states, and they are what the session
-shows after an answer is locked and during a retry round.
+`docs/design/quiz-v2-reference/Quiz Simulation.dc.html` is not a static mockup — it is the
+**playable prototype**, and it is the single source of truth for the session. It ships with
+`support.js` (69 KB of runtime), `qtype-previews.js`, `sapling-graph.js` and `sapling-path.js`,
+and every path inside it is relative. Verified 2026-12-06: every dependency it references
+resolves inside the committed folder.
 
-### 4.3 Self-explanation prompt (§13 A139, frame `5-5-explain`)
-
-The only remaining item that needs a **migration**, so the only one with real risk.
-Pattern to copy: `backend/learning/self_explain.py` + `learning/self_explain_store.py`
-(`learning_self_explanations` table) already exist for the *tutor* loop. The quiz needs
-its own juncture rules and store. Note the table is 🔒 encrypted and service-only, and
-a new per-user table must be added to **both** `account_wipe` and `account_bundle`
-(or named in `KEPT_PER_USER` with a reason) or `tests/test_account_wipe.py` fails.
-
-### 4.4 Wiring jobs (components exist, nothing calls them)
-
-- **Launcher Map view** + course/focus menus — `onMap` prop exists on `QuizV2Builder`, unwired.
-- **App hooks** — Study Hub v3 up-next card, Knowledge Tree panel, Settings v2 switches.
-- **Exam Twin summary band** — the streak burst is done (`Confetti` is wired); the Exam Twin band is not.
-- **`pe-settings` / `pe-library`** — 2 frames of §6.8.
-- **`s-noexam`** — 1 Setup frame.
-
-### 4.5 Two verification passes
-
-- **Panels by keyboard** — G (study guide), ? (shortcuts), toasts, why-this-question, leave dialog. All built, **never driven by keyboard**. §13 A135 requires WCAG 2.1 AA on student surfaces; `frontend/e2e/a11y.spec.ts` runs axe over student surfaces and a new one must be added there.
-- **Visual pass at 1440×900** against the reference frames. This is the pass that would make any estimate of "how done is the UI" trustworthy. I have not done it, so treat my "about three-quarters" as a guess.
-
----
-
-## 5. How to run it
-
-### Backend
+Serve the folder and play it:
 
 ```bash
-cd backend
-PORT=5050 SAPLING_MODEL_MODE=function \
-  SAPLING_FUNCTION_HANDLERS=agents.function_handlers_e2e \
-  venv/Scripts/python.exe -m uvicorn main:app --host 127.0.0.1 --port 5050 --no-access-log
+cd docs/design/quiz-v2-reference
+python -m http.server 8080
+# then open http://localhost:8080/Quiz%20Simulation.dc.html
 ```
 
-**Use `--no-reload`** (as above). `python main.py` runs uvicorn with `reload=True`, and
-killing the supervisor orphans the worker, which keeps the socket — you then get a
-stale backend answering on a port you think is free. The one-line diagnostic: curl a
-route you just changed and look for a header or field only the new code sets.
+Open it **at 1708×924** (see below). Its reviewer panel has outcome buttons that force a
+verdict — that is how you reach the states the bundled screenshots don't cover (attempt-1
+wrong, attempt-2 revealed, partial credit, the retry round).
 
-To kill every one of them:
+**All the motion lives here.** §5.6's keyframe catalogue and §5.7's per-animation table describe
+what this file does; the file itself is the authority when the prose is ambiguous. Every
+duration, delay, easing and interval you port should be read off it and checked back against it
+— side by side, not from memory.
 
-```powershell
-Get-CimInstance Win32_Process |
-  Where-Object { $_.CommandLine -like '*uvicorn main:app*' } |
-  ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
+### The one gotcha that will waste your week if you miss it
+
+The prototype renders at `transform: scale(0.88)` to fit its own reviewer panel. You must open
+it at **1708×924** so its transform resolves to identity (`matrix(1, 0, 0, 1, -720, -450)`).
+At any other viewport every measurement you take is silently wrong. This invalidated an entire
+earlier round of comparison work.
+
+Never build the reviewer simulator panel, the black coach-mark pills, the stand-in green
+sidebar, or the reviewer notes above each page's frames. Those are scaffolding, not design.
+
+---
+
+## 1b. STOP — read the handoff in full, and prove it, before any production code
+
+**This is a gate, not a recommendation. No production code until Jack has seen your read log.**
+
+### Read it
+
+Read the handoff document **sections 1 through 12 and Appendices A, B and C, start to end, in
+full.** Not skimmed. Not looked up section by section as you reach each screen. Not searched for
+the bits that seem relevant. The file is large because the design source is embedded after the
+prose; the prose itself is a normal read, and it is the specification for everything you are
+about to build.
+
+Then read every unpacked design page in full, **including the scripts** — all of
+`Quiz Simulation.dc.html` and its `support.js`. The simulation is the session's source of truth,
+and its behaviour lives in that script.
+
+**This brief is a summary. The handoff is the specification.** Everything here is a pointer into
+it, deliberately — duplicating its rules would create a second copy that drifts. Where this
+brief and the handoff disagree, **the handoff wins** (except the §4 deviations, which the owner
+approved in writing).
+
+### Prove it — `design-handoff/READ-LOG.md`
+
+For **every section and subsection** (1.1 … 12.1, plus A, B, C), write 2–5 bullets of the
+concrete facts it states — numbers, timings, colours, copy, rules — **each tagged with its
+section number.** Include the full frame list from Appendix A and the 26 question types from
+§7.2. Note anything unclear or contradictory as you go; those become questions for Jack rather
+than guesses.
+
+Then **stop and send Jack the read log.** He reviews it before you write production code. That
+gate was in the original brief for this work and skipping it is how the facts below got missed.
+
+### Why this is a gate and not a nicety
+
+The previous pass never produced a read log, and specific, stated requirements were missed as a
+direct result. Two found on 2026-12-06, both by finally reading the section rather than looking
+at a screen:
+
+- **§3.4**: between 768 and 1079px the footer **becomes two rows** — Hint/Guide/Skip/Check on
+  one, the wager centred above — rather than the buttons shrinking. That is the design's own
+  answer to "the controls don't fit." Not implemented, and nothing in this brief would have
+  pointed you at it.
+- **§3.4**: the focus column is `100vw − 80px`. The code said 64, with a plausible-sounding
+  justification written into the comment. At ≥1440 the column caps at 1000px so the difference
+  never renders — **no amount of looking at a desktop would have caught it.** Fixed in
+  `ac12454e8`.
+
+Both were stated plainly in one short table. Neither was guessable. Assume there are more, and
+that the read log is how you find them rather than discovering them a slice at a time.
+
+The document is dense with values you will not guess and will not find here: exact reflow
+behaviour per width band, the pixel tolerance a visual diff must meet (**§3.5: layout boxes
+within 2px, colours exact**), recommended seconds per question type, the long-content cases every
+component must survive, the full keyframe catalogue with source line numbers. **Treat every one
+as a requirement to verify the build against**, not as background.
+
+### Then keep using it
+
+The read log is your verification checklist for the rest of the work. Before each slice report,
+re-read the sections that slice touches and tick them off against what you built. "I read it
+once in week one" is not the same as verified.
+
+---
+
+## 2. Asset porting
+
+Port **from the design source, not from the screenshots and not from memory.** Take each
+element's structure, text and style values from the `.dc.html` and reproduce them exactly.
+**Copy SVG paths verbatim** — question-type icons, stat icons, stopwatch, star, figures.
+
+The design source is `docs/design/quiz-v2-reference/` in the repo (§1). Everything below reads
+from there; nothing needs unpacking.
+
+### Icons
+
+§4.4 is explicit: the tone folders are the *same* 24×24 path recoloured, so do **not** ship
+377 files. One `QuizIcon`/`QuizArt` component inlines the path with `fill="currentColor"` and
+the tone becomes a `text-*` token on the element.
+
+The component and `components/quizV2/artPaths.ts` already exist, but `ART` holds only **2 of
+the 29** names (`bulb`, `file`) and was hand-copied. Since the geometry is tone-invariant and
+the SVGs are now committed, **generate the other 27 rather than pasting path data in by hand** —
+read `docs/design/quiz-v2-reference/assets/icons/<any-one-tone>/*.svg` once and emit `ART`.
+See §5d.
+
+Watch for this failure mode: `components/Icon.tsx` returns `null` silently for a name it
+doesn't have, so a wrong name renders as blank space rather than an error. Two live instances
+of exactly that were found and fixed on 2026-12-05 (`QuizV2Summary`'s `clock`, `panels`'
+`info`). Grep for icon names that aren't in the registry before you trust a screen.
+
+### `typeIcons.ts` is fine — verified, don't touch it
+
+Earlier notes on this branch warned that `typeIcons.ts` was extracted
+from a now-retired file and must be re-verified. **It was verified on 2026-12-06: all 26 path
+strings are byte-identical to the current `docs/design/quiz-v2-reference/Quiz Setup.dc.html`'s
+inline `QT` map.** The file is accurate and current, despite its own docstring hedging.
+KEEP as-is.
+
+(It is *not* sourced from `qtype-previews.js` — that file carries preview and animation data,
+no icon geometry.)
+
+### Fonts
+
+Go through the repo's existing font setup. ⚠️ **Never commit a Gummi font file** — it is
+licensed for saplinglearn.com only, lives in the R2 bucket, and must be referenced as
+`var(--font-gummi)`, never a bare `'Gummi'`. See `docs/licensed-fonts.md`.
+
+### Everything else
+
+- **Concept nodes** use the repo's existing `ConceptNode`/`blobShape`, not a new drawing.
+- **Illustrations and logos** — port from `docs/design/quiz-v2-reference/assets/`; don't redraw.
+- **Colour, size, spacing, radius, border, shadow, font size and weight** all come from the
+  design values. Map each to an existing repo token where the value is identical; otherwise
+  add a named token (in `tokens.css` + its `--color-*`/`--radius-*` alias in `theme.css`) and
+  list it in your slice report. **No hardcoded colours or pixel values in components.** The
+  only sanctioned colour deviation is the four AA text-contrast swaps in §4.1.
+- **Motion** — copy every `@keyframes` from §5.6 **verbatim** into the one quiz motion
+  stylesheet (`components/quizV2/quizV2.module.css`). Put every duration, delay, easing and
+  interval from §5.1–5.4 into **named constants**, each commented with its handoff section and
+  source `file:line` (§5.7 lists them). Respect `prefers-reduced-motion` as §5 says — there's
+  an app-wide reset in `globals.css`, so the module doesn't need its own media query.
+- **The raised 3D style** (border, solid bottom shadow, press translate) goes exactly where the
+  design uses it. **Inputs stay flat** (§4.3).
+
+---
+
+## 3. Order of authority
+
+1. Screens, layout, copy, motion, question-type UI → **the handoff wins**.
+2. Product/backend/learning — XP, mastery, evidence, data model, models, dictation, flags,
+   commits, no AI attribution → **`docs/design/quiz-v2.md`** (owner-approved 2026-12-03) and
+   the hard rules in **`docs/design/quiz-v2-handoff.md`** win.
+3. Inside the handoff: **design source files** beat the written sections, which beat the
+   screenshots.
+4. The "Screen sizes" section of this brief (§7) beats handoff §3.4.
+
+**If something is still unclear after reading the handoff, the design source and the spec —
+ask Jack. Do not guess.**
+
+---
+
+## 4. Deviations already approved — do not revert these
+
+One deliberate, owner-approved departure from the handoff, made 2026-12-06. §4 of
+The full table is below. The reasoning:
+
+Every number in the design was measured off the prototype at 1:1 in its 1708×924 frame. The
+question column is a fixed 1000px, so 1708 is the only width where those absolute px are the
+*proportion* that was drawn. On a real laptop that column is 69–78% of the screen and the same
+keys read as oversized, with nowhere left for the question. §3.1 forbids `transform: scale` and
+§3.4 says "≥1440 — as designed, extra width becomes margin" — so the handoff mandates exactly
+the thing that fails.
+
+Resolution: the quiz is sized against the app it lives in, matched to `styles/components.css`
+(`.btn--lg` 39px, `.btn` 36, `.btn--sm` 28). Footer keys 56→40, option rows 60→48, chips 36→28,
+stem 28→22, header 76→60, footer 100→76.
+
+Several of these are the handoff's *own* smaller variants, not inventions — it draws a 40px key
+beside the 56px one, and an option row at three densities (60/54/48) keeping radius 14 at all
+three.
+
+**Anything else that differs from the design is a bug.** Two known real deltas are still
+unfixed: the concept chip should be 15px/700 per §4.3, and the source chip should be
+pad-left 14.
+
+---
+
+## 5. Slices — what's left
+
+| # | Slice | Status |
+| --- | --- | --- |
+| 0 | Docs swap | ✅ done (`e9f74f8e5`) |
+| 1 | Session shell, focus mode, routes, deterministic types, per-answer grading | 🟡 in progress |
+| 2 | Generation: attempt-first + job + SSE events | ⬜ |
+| 3 | Hints, skip, wager, two attempts, XP display | ⬜ |
+| 4 | AI-graded types (short, explain, scenario, flaw fix, dialogue, sketch) | ⬜ |
+| 5 | Visual types and figures (label, data, sketch, manip, predict, position, connect) | ⬜ |
+| 6 | Retry round + Quick Reviews | ⬜ |
+| 7 | Summary + Study Hub progress update | ⬜ |
+| 8 | Builder, Setup, type picker — 19 missing frames, the largest surface | ⬜ |
+| 9 | Practice from your files | ⬜ |
+
+**Don't read the slice numbering as "nothing exists."** A measured inventory on 2026-12-06
+found: all 26 question types implemented on both sides (the frontend registry pins
+`TYPE_COUNT = 26`; the backend has an import-time assertion that the sets match), 23 endpoints
+mounted in `routes/quiz_v2.py`, 6 migrations landed, ~15,300 lines of backend service and
+~19,000 of frontend components — and **zero `TODO`/`FIXME`/`NotImplementedError` across
+~34,000 lines.** Slices 2–9 are mostly wiring, flow, design fidelity and verification over code
+that already exists.
+
+### Slice 1's remaining items
+
+**Blocked on Jack, not you:**
+
+- **Source-locator chip** — needs embeddings. `GEMINI_API_KEY` is invalid, so grounding returns
+  `source: null` and every item shows "General practice". Anthropic has no embeddings API, so
+  this cannot move to the Anthropic key; it needs a valid Gemini key, or a different provider
+  plus a full re-embed of `course_chunks`.
+- **XP display** — `mastery_xp_on()` resolves the flag *globally* (`flag_on(FLAG, None)`, spec
+  §9.4). `/api/flags` reports `on` because a per-user target is set, but the global is off, so
+  XP is dark. Config, not code.
+
+**Yours:**
+
+- The §11 visual-diff baseline. The 88 bundled screenshots are indexed, but **the Playwright
+  capture of the prototype has never been run**, so there is no diff baseline. This is
+  explicitly slice-1 work.
+- Motion constants + Playwright assertions (§5.7's table isn't extracted; no motion test
+  exists).
+- 26 types end to end — no per-type e2e has ever run. **See §6 below; this is the biggest
+  single risk on the branch.**
+- The static no-LLM seed pack under `services/account_seed/packs/`.
+- axe + keyboard + reduced-motion audit.
+- The 11-viewport responsive test — nothing currently asserts the screen-size rules.
+- `?` "How to answer" popover polish; the §6.2 feedback footer row
+  (`source · Review in study guide · Why? · Continue`).
+
+### Do this first
+
+**The band-scaled spacing tokens don't exist.** `--page-pad-x`, `--page-pad-y`,
+`--section-gap`, `--column-gap`, `--grid-gap`, `--stack-gap` are specified in the brief and are
+not in `tokens.css` — layout spacing is currently literal Tailwind utilities, so the
+width/height bands are unimplemented. Every later slice is supposed to be *written in* those
+tokens, and retrofitting gets worse with each one you add.
+
+---
+
+## 5b. Is the existing code compatible with the handoff? (audited 2026-12-06)
+
+Short answer: **yes, mostly.** This is not a codebase built against a retired design. It was
+built faithfully against `docs/design/quiz-v2.md` — the owner-approved backend spec that
+handoff §10 *explicitly subordinates itself to* on data model and API ("the owner-approved quiz
+v2 spec … wins over this section").
+
+| | Share | What |
+| --- | --- | --- |
+| **Directly usable as-is** | ~70% | the 26 type modules, grading and partial credit, mastery/XP through `apply_graph_update` + `mastery_xp_service`, the two-attempt machine, session/item CRUD, stopwatch, retry round, source-sets, catalog/config |
+| **Targeted modification** | ~20% | the three missing capabilities below |
+| **Structural rewrite** | ~10% | the generation pipeline (§5c) |
+
+### Do NOT "fix" the wire shape to match §7.4
+
+The handoff sketches `GradedAnswer` as flat
+`{verdict, attempt, final, xpDelta, xpTotal, explanation, why, reveal, misconception}`. The code
+returns `{outcome, credit, feedback{…}, mastery, xp{delta,total,enabled}, can_try_again}`.
+
+**Frontend and backend agree with each other** — both follow the spec. Every semantic the
+handoff asks for is present under different keys, plus `credit` and `mastery` which the
+handoff's sketch lacks. The order of authority puts the spec above the handoff on API shape, and
+the handoff's field names are illustrative. **Keep the current shape.** Renaming would be a
+large diff for no behavioural gain and would break the spec's contract.
+
+(The code's `outcome` enum adds `ungraded` and `skipped`, which the handoff's `verdict` enum
+lacks entirely — the code being *more* complete, not less.)
+
+### Three real gaps — capabilities, not naming
+
+| Gap | Handoff requires | Repo today |
+| --- | --- | --- |
+| **No `version` column** | §10.2 "all responses include `version` for the 409 stale-tab check"; §9.2 "server rejects stale writes (409 with a version number)" | Zero optimistic-concurrency field anywhere in `services/quiz_v2/`. The only 409 is duplicate-answer idempotency via `client_request_id` — a different mechanism that does **not** detect two-tab conflict. Spec §21's two-tab test cannot pass as built. |
+| **No draft autosave** | §9.2's `PATCH /attempts/{id}/progress` | Only `POST /sessions/{id}/stopwatch` exists, and no draft-answer field exists on any of the three tables. **A refresh mid-question loses the student's in-progress written answer.** |
+| **No hub-delta** | §8.6's Study Hub progress update | No endpoint, route or service function, and no snapshot columns. Slice 7. |
+
+Smaller, workable as-is: `quiz_v2_sessions` has no `mode` column (`status` doubles, with
+`'retry'` as a status value); scope/settings live inside encrypted `plan_json` rather than the
+plaintext resume columns §10.7 describes.
+
+### §1.4 reversals / §10.8 retirements
+
+All 26 types first-class and two attempts (was one) are **confirmed done**. Exam Twin is **not**
+retired — `learning/quiz_session_mode.py` still defines it and `services/quiz/` still references
+it — but that is the flag-off path, which §10.9's rollout keeps alive until cutover, and §10.8
+says "ask before deleting". Owner has already decided: build no Exam Twin screens, delete no
+Exam Twin code in this PR.
+
+## 5c. Slice 2 is the one real architectural rewrite
+
+§10.3 requires: create the attempt immediately (fast POST returning `attemptId`), generation
+continues in the background, **each verified question streams individually** as `question_ready`,
+and the session begins once the first slot is ready.
+
+What `services/quiz_v2/sessions.py::_run` does today (~lines 370–482): `POST /sessions` *is* the
+`EventSourceResponse`, held open for the whole generation, emitting four coarse `status` events
+— read, concepts, write, check — then one final `ready`. Every item is written in one
+`write_batch` (line 413), checked in one `checking.check_batch` (line 425), stored in one
+`_store_items` (line 453). **There is no per-item `question_ready` anywhere in the codebase**,
+and the student cannot start before the whole batch finishes checking.
+
+Turning that into a per-slot streaming loop is a control-flow rewrite of the core generation
+sequence, not a tweak. Budget for it accordingly. The underlying pieces — writer, gates, store —
+are all reusable; it is the orchestration that changes.
+
+## 5d. What is redundant — keep / adapt / delete (audited 2026-12-06)
+
+Every item below was checked against the committed design source and repo-wide usage. Do not
+delete anything not on this list without doing the same check.
+
+| Item | Action | Why |
+| --- | --- | --- |
+| `components/quizV2/typeIcons.ts` | **KEEP** | All 26 glyph paths verified byte-identical to the current `Quiz Setup.dc.html` `QT` map. The "needs re-verification" warning in older notes is resolved. |
+| `components/quizV2/setup/icons.ts` | **KEEP** | Already-collapsed duplication — it re-exports `TYPE_ICONS` from `typeIcons.ts` rather than holding a second copy. Correct as-is. |
+| `types/index.ts` `FALLBACK` / `rendererFor`'s `?? FALLBACK` | **KEEP, document** | Currently **unreachable**: all 26 catalog keys have entries, pinned by `TYPE_COUNT = 26`. It is a real safety net for a backend key with no renderer, not scaffolding — but a reader should know it never fires today. |
+| `components/quizV2/artPaths.ts` | **REGENERATE** | Hand-copied, and holds only **2 of the 29** icon names (`bulb`, `file`). The geometry is tone-invariant, so a one-time codegen reading `quiz-v2-reference/assets/icons/<one-tone>/*.svg` can emit all 29. Don't keep pasting raw path data in by hand. |
+| `previews/definitions.ts` — `Preview` / `PREVIEWS` | **ADAPT** | **Real disagreement with the new design.** `qtype-previews.js` has **27** keys, not 26: `sequence` *and* a separate `rank` ("Drag to put the best choice first, then say why"), matching `catalog.py`'s `VARIANTS["sequence"] = ("sequence.time", "sequence.rank")`. `PREVIEW_BY_TYPE` is keyed by bare type with no `variant` field, so a `sequence.rank` item shows the plain-sequence caption — even though `types/TypeD.tsx:225-311` already renders the rank variant correctly. Add a variant dimension and the `rank` entry. |
+| `previews/HowToAnswer.tsx` `Scene*` components | **KEEP, know the limit** | The captions are verbatim from the reference; the scenes are generic abstract redraws, **not** ports of `qtype-previews.js`'s literal looping animations. A deliberate simplification. Treat as a known fidelity gap, not a bug — raise it with Jack before investing in faithful previews. |
+| `services/quiz_v2/rollups.py` — `readiness_for`, `by_scope`, `Readiness` | **DELETE** | **Dead in production.** Referenced only inside `rollups.py` and its own test. No route or service calls them, and the frontend's readiness UI (`useExamReadiness.ts`, `ReadinessBand.tsx`) is backed by a different, non-quiz-v2 path that imports nothing from `rollups`. |
+| `services/quiz_v2/rollups.py::is_due` | **MIGRATE, then DELETE** | Owner decision Q7: `learning/learner_next.is_due` is canonical. Exactly **two** production callers: `reviews.py:114-115` (a thin re-export wrapper) and `wire.py:306`. `LearnerState` already carries `fsrs_due_at`, so no adapter type is needed — swap the call and pass `now` instead of `n_scheduled`/`exam_within_days`. Once done, `_retrievability`, `DEFAULT_WEIGHT` and `_weight` go too, and essentially the whole module disappears. |
+| Stale invariant comments in `reviews.py` and `wire.py` | **UPDATE with the migration** | Both assert "due is decided once, here, in `rollups`". That becomes false the moment one of the two call sites moves. Move both together. |
+| `components/Icon.tsx` vs the handoff icon set | **KEEP both, mind the collision** | Deliberately different systems (single-stroke body-text glyphs vs filled design artwork). But **10 names exist in both with different artwork**: `check`, `clock`, `home`, `lock`, `mic`, `plus`, `search`, `send`, `stop`, `target`. Easy to reach for the wrong one. Worth a lint or a comment. |
+| `docs/design/quiz-v2-design-inventory.md`, `quiz-v2-ui-gaps.md` | **ALREADY DELETED** | Built on retired design files; removed in slice 0. Don't resurrect them. |
+| Exam Twin (`learning/quiz_session_mode.py`, `services/quiz/*`) | **LEAVE ALONE** | Still referenced, but only on the flag-off path §10.9 keeps alive until cutover. Owner decided: build no Exam Twin screens, delete no Exam Twin code in this PR. |
+| `components/quiz/`, `services/quiz/` (incl. the W7 port) | **LEAVE ALONE** | The flag-off path. Never edit it to add v2 behaviour. |
+
+### This resolves open question Q11
+
+Q11 asked whether deleting `rollups.is_due` would break `readiness_for` — the "exam ready"
+claim, whose docstring says the "and none due" half is what stops it going green after a cram.
+
+**It doesn't, because `readiness_for` has no production callers at all.** The exam-readiness UI
+is served by a different code path that never imports `rollups`. So `readiness_for` can be
+deleted outright rather than rewired, and Q11 needs no owner decision — just confirm with Jack
+before you remove it.
+
+### Nothing else is orphaned
+
+Every other component and lib module under `components/quizV2/` and `lib/quizV2/` has a live,
+non-test importer — `QuizV2Reviews`, `QuizV2Summary`, `QuizV2Root`, `QuizV2RetryIntro`,
+`QuizV2ResumeRail`, `QuizV2States`, `builder/QuizV2Builder`, `practice/*`, `unmoved.ts`,
+`refusals.ts`, `diagramTemplates.json`, `Chart.tsx`, `GeneratedDiagram.tsx`, `useDragDrop.ts`,
+`builderModel.ts`. The three sources of question-type metadata — `catalog.py`,
+`typeIcons.ts` + `setup/icons.ts`, and `Quiz Setup.dc.html`'s `QT`/`GROUPS` — **agree** on all
+26 keys, names, groups and order. There is no sprawl to clean up here.
+
+## 6. The known risk: wire-shape mismatches in the untested types
+
+This is the thing most likely to bite you, so it gets its own section.
+
+All 26 types render, and all 26 have unit tests. But **no per-type end-to-end test has ever
+run** — nothing has verified that type X's answer payload round-trips to the server and grades
+correctly against the real models.
+
+That matters because of what the earlier bug sweep found. Eight bugs were fixed on this branch,
+and **five of them were exactly this class** of defect:
+
+| Bug | What was wrong |
+| --- | --- |
+| `compare` | sent `{"0.0": …}`; the server wants a grid |
+| `steps` | sent a record; the server wants a list |
+| `sketch` | sent `shape` into a model with `extra="forbid"` |
+| `mc` | sent a bare index; the wire is `list[int]` |
+| 5 types | `dict[int, …]` is unsatisfiable over JSON (case, connect, data, passage, sort) |
+
+Every one of those existed **because the type had never been exercised end to end.** Unit tests
+on both sides passed the whole time, because each side was internally consistent and they
+disagreed only at the boundary.
+
+So: assume more of these exist in the types that still haven't been walked. The cheapest way to
+find them is a per-type e2e that answers one question of each type against a real backend and
+asserts a graded verdict comes back — before you spend time on that type's pixels.
+
+---
+
+## 7. Screen sizes — a first-class requirement, not a final check
+
+The design was drawn once, at 1440×900. **It has to look right on all eleven desktop sizes
+below**, and "right" is defined precisely here rather than left to judgement. This is where the
+port is most likely to be declared done while actually being broken, because a screen that is
+pixel-perfect at 1440×900 can be clipped at 1366×768 and adrift at 2560×1440.
+
+**Nothing in a slice is finished until it has been rendered and looked at across the whole
+list.** Not inferred from one width — rendered. §8 requires the three screenshots; the
+11-viewport Playwright assertion is what proves the rest.
+
+Supported: 1280×720, 1280×800, 1366×768, **1440×900** (the design's size), 1512×982, 1536×864,
+1600×900, 1680×1050, 1920×1080, 1920×1200, 2560×1440.
+
+The two that catch people: **1366×768** (the narrowest and shortest in common use — things clip
+here first) and **1536×864** (a 1080p laptop at 125% Windows scaling, which is extremely common
+and is 36px shorter than the design's own height).
+
+**The rule in one line: components never change size; only the space around them does.**
+
+The real SideNav is a 64px rail that opens *over* content, so app-shell pages lay out in
+(viewport − 64px). **The session has no SideNav.**
+
+Width bands: compact <1366, base 1366–1599, wide 1600–1919, xwide ≥1920 (0.75× / 1× / 1.15× /
+1.3× horizontal). Height bands: short <800, normal 800–999, tall ≥1000 (0.75× / 1× / 1.2×
+vertical). Round to whole pixels.
+
+- Grids keep the design's column count and tile width; extra width goes into `--grid-gap` up to
+  its band value, then the grid centres. A compact screen may drop a column rather than shrink
+  tiles — **say where that happens.**
+- Side panels and asides keep their design width; the main column fills the rest.
+- Content is centred; leftover width splits equally, never left on one side.
+- Session: bands span full width with `--page-pad-x`, column centred, middle scrolls, bands
+  never scroll away. **The Check button is always visible.**
+- Short screens: nothing is cut off; dialogs use `max-height: 100vh − 2 × --page-pad-y` and
+  scroll inside.
+- Components on a 1000-unit canvas (Connect lines, Position track, Sketch, charts, diagram
+  labels) keep their coordinates and scale with the column.
+- **No `transform: scale`, no zoom, no viewport-based font or component sizes.** Browser zoom
+  80–200% works. No horizontal page scroll at any size.
+
+### What the 11-viewport test must assert
+
+Write it once and run it per slice. For every screen in the slice, at every supported viewport:
+
+- every component's **width and height equal its 1440×900 size** — the only exceptions being
+  the question column below 1080px wide, and a grid that deliberately dropped a column;
+- **nothing overflows, nothing overlaps, nothing is clipped**;
+- **no horizontal page scroll**;
+- **content is centred**, with leftover width split equally — never pooled on one side;
+- in a session, **the Check button is visible** without scrolling.
+
+Every grid that drops a column on a compact screen must be **named in the slice report.** That
+is a deliberate design decision, and the owner wants to know where it was taken.
+
+### ⚠️ The spacing tokens this depends on do not exist yet
+
+The band system above is specified and **unimplemented**. `--page-pad-x`, `--page-pad-y`,
+`--section-gap`, `--column-gap`, `--grid-gap` and `--stack-gap` are not in `tokens.css`; layout
+spacing is currently written as literal Tailwind utilities, so there are no bands at all today.
+
+**Build these first** (§5 "Do this first"). Every later slice is supposed to be written in them,
+and retrofitting them screen by screen afterwards is far worse than doing it once up front.
+
+---
+
+## 7b. Running it locally
+
+You need three things up: the app, the backend, and the simulator beside them.
+
+```bash
+# backend — from backend/, with .env populated from .env.example
+python main.py                                  # uvicorn on PORT (default 5000)
+
+# frontend — from frontend/
+npm run dev                                     # Next dev server on :3000
+
+# the simulator, to compare against — from docs/design/quiz-v2-reference/
+python -m http.server 8080
 ```
 
-### Frontend
+**Use `--reload` if you run uvicorn directly.** A backend started without it serves stale code
+and will silently ignore your edits — that cost an afternoon on this branch on 2026-12-05.
+
+**Never boot E2E on :3000/:5000/:54321.** Those are the human dev stack, and Google sign-in can
+only land on :5000. E2E runs in numbered slots (`scripts/e2e-cycle.sh`, or `make e2e`), which
+claim a lock and use :310N/:510N. One cycle per checkout; parallel runs need separate worktrees.
+Always `make e2e-down` afterwards, even after a failure.
+
+To get a seeded student to walk as, use the test-login minter
+(`POST /api/auth/test-login`, local/test only — it 404s elsewhere); `frontend/e2e/design/sizes.mjs`
+shows the exact call. **Say in every report whether a screen was driven by the real model or by
+test fixtures** — the owner has asked for this explicitly, and the two look identical on screen.
+
+To see a quiz v2 screen at all, the per-user `quiz_v2` flag must be on for your account
+(default off). XP additionally needs the **global** `mastery_xp` flag — it resolves globally,
+not per user, so a per-user target will not light it up.
+
+## 7c. Use Sonnet subagents
+
+The owner's standing instruction: **run Sonnet subagents wherever work divides cleanly**, to
+use tokens efficiently and keep separate concerns separate. This brief was itself produced that
+way — the compatibility audit, the redundancy audit and the code inventory were each one Sonnet
+agent, and each returned findings the main thread would have burned far more context to reach.
+
+Good candidates here, each independent:
+
+- **One agent per question type** for the end-to-end wire check in §6 — 26 near-identical,
+  fully parallel tasks.
+- **One agent per screen** for the computed-style diff against the simulator.
+- **One agent per viewport band** for the 11-viewport responsive sweep.
+- **An audit agent** before each slice report, asked specifically "what did I not check?"
+
+Give each one a narrow, verifiable question and ask for evidence (`file:line`, measured numbers)
+rather than impressions. Launch independent agents in a single message so they run concurrently.
+Don't delegate the final judgement — a subagent misattributed a real test failure to "pre-existing
+flakiness" on this branch once already, and that needed catching.
+
+## 8. Per-slice procedure
+
+1. Build it to match the design source exactly.
+2. Add that slice's tests from handoff §11 and spec §21.
+3. Verify, and put **every** result in the slice report:
+   - **Screenshot diff at 1440×900** against the reference, every screen and state, with a
+     pixel-diff tool. Fix every difference the handoff can't justify; report the rest with
+     reasons.
+   - **Computed-style check** — a Playwright script comparing `getComputedStyle` (font
+     family/size/weight/line-height, colour, background, border, radius, padding, box-shadow,
+     width, height) between the prototype and your build. List every mismatch.
+   - **Screen-size check** — render every screen at all 11 viewports; assert each component's
+     width and height equal its 1440×900 size (except the column below 1080 wide and any grid
+     that dropped a column), nothing overflows or overlaps, no horizontal scroll, content
+     centred, Check visible. Include shots at 1366×768, 1536×864, 1920×1080.
+   - **Motion check** — record the same interactions as the reference videos, side by side;
+     confirm each named constant matches.
+4. Walk the slice in a browser as a student, **on the real model with a seeded account** (tests
+   stay hermetic). One click sends one request; every wait shows a state.
+5. Run the **full** backend, frontend and e2e suites — **not a subset**, and not just the files
+   you touched. All three lanes:
+
+   ```bash
+   cd frontend && npx vitest run              # full suite, ~8 min
+   cd frontend && npx tsc --noEmit
+   cd frontend && node scripts/complexity_ratchet.mjs && node scripts/max_lines_ratchet.mjs
+   cd backend  && python -m pytest tests/ -q \
+       --deselect "tests/test_worker.py::test_sigterm_sets_the_stop_event"   # ~45 min
+   make e2e                                   # whole cycle in a free slot; make e2e-down after
+   ```
+
+   Compare against the known-failing baseline in §10 and **state explicitly whether your
+   numbers match it.** A new failure is yours; don't fold it into "pre-existing". Lint and the
+   import-boundary contracts too: `ruff check .`, `python scripts/lint_ratchet.py`,
+   `lint-imports`, `python scripts/type_ratchet.py`.
+
+6. Commit, then stop. **Don't start the next slice until Jack says go.**
+
+### What to send Jack, every time
+
+He wants to *see* it, not read that it works. Send:
+
+- **Screenshots of every screen and state in the slice**, each one **beside the reference**
+  capture of the same frame. Not a description — the actual images, paired.
+- The **three screen-size shots per screen** (1366×768, 1536×864, 1920×1080).
+- **Side-by-side motion recordings** against the simulator for anything that animates.
+- The **computed-style mismatch list**, in full, including the ones you decided were fine and
+  why.
+- The **local URL** so he can click through it himself.
+- Your **test numbers for all three lanes**, against the §10 baseline.
+- **What you did not check.** This one matters most. Every gap named up front is cheap; every
+  gap discovered later is not.
+
+Say in the report whether each screen was driven by **the real model or test fixtures.**
+
+---
+
+## 9. Hard rules
+
+- The session is **full-screen focus mode**; every other quiz page uses the real SideNav and
+  app shell (§3.2).
+- **The server grades, scores XP, writes mastery evidence and schedules reviews.** The client
+  only renders what the server returns. **Answer keys never reach the browser before the final
+  verdict.**
+- Quiz v2 stays its own system: `services/quiz_v2/`, `components/quizV2/`, its router, its
+  tables, the `quiz_v2` flag. **The old quiz (`components/quiz/`, `services/quiz/`) is the
+  flag-off path — never edit it to add v2 behaviour.** Reuse shared pieces
+  (`apply_graph_update`, FSRS, `quiz_gates`, agents, `Dialog`, `ConceptNode`,
+  `KnowledgeGraph2D`, tokens).
+- With `quiz_v2` and `mastery_xp` off, the product behaves **exactly as today.** **Never edit or
+  regenerate pinned flag-off tests, snapshots or test ids to make them pass** — if one fails,
+  fix the code.
+- Leave the temporary re-export shims and the modules teammates' open PRs touch alone.
+- Don't delete anything the tutor, flashcards, study guide or learning loop still use — search
+  callers first.
+- New tables or columns must allow existing rows and go into the account wipe and seed lists.
+- **Always tell Jack whether he is looking at the real model or test fixtures.**
+- Don't stage with `git add -A` or a diff-name-only sweep — concurrent sessions have had each
+  other's in-progress work swept into commits. Stage explicit paths.
+
+---
+
+## 10. Verification baseline — what "green" looks like today
 
 ```bash
 cd frontend
-BACKEND_URL=http://127.0.0.1:5050 npm run dev     # :3000
+npx vitest run src/components/quizV2   # 553 pass
+npx tsc --noEmit                       # clean
+node scripts/complexity_ratchet.mjs    # 0 over the limit of 25
+node scripts/max_lines_ratchet.mjs     # 11 over — all pre-existing, none quizV2
+
+# design measurement, against a running dev stack (:3000 app, :5050 api)
+W=1440 H=900 SESSION_ID=<id> node e2e/design/sizes.mjs
 ```
 
-### A session cookie for curl
+`sizes.mjs` prints each element beside its target and marks which targets are the handoff's and
+which are the 2026-12-06 app-scaled deviations.
 
-The test-login route is local/test only. Cookies are host-scoped, so use
-`localhost`, **not** `127.0.0.1`, or the cookie is not sent and everything 404s with
-`QUIZ_HTTP_ERROR / Not found` (which looks like a routing bug and is not).
+### Known-failing baseline — don't chase these
 
-```bash
-curl -s -c ck.txt -H 'Content-Type: application/json' -H 'Origin: http://localhost:5050' \
-  -d '{"user_id":"user_101943847465851028450"}' \
-  http://localhost:5050/api/auth/test-login
-curl -s -b ck.txt "http://localhost:5050/api/auth/me"
-```
+- **Full frontend suite: 6702 pass, 18 fail** across 14 files. **None are quizV2** —
+  flashcards, chat security, `dependencySecurity`, `licensedFonts`, `saplingSymbol`,
+  `feedbackFlows`, `StudyViews`. The `dependencySecurity` ones are the documented Windows CRLF
+  digest mismatch (normalise `patches/` to LF); `saplingSymbol` arrived with the logo merge
+  from main.
+- **Backend suite: 19,892 pass, 128 fail**, 643 skipped, ~45 min (measured 2026-12-06).
+  **Zero are quiz_v2.** The causes are almost entirely platform:
 
-The cookie expires — if everything suddenly 404s, mint a new one before debugging
-anything else. I lost ten minutes to this today.
+  | Cause | Count | What it is |
+  | --- | --- | --- |
+  | `AttributeError: module 'signal' has no attribute 'SIGPROF'` | 74 | SIGPROF is POSIX-only; the linear-time perf guards cannot run on Windows |
+  | `UnicodeDecodeError: 'charmap' codec` | ~40 | UTF-8 files read under the Windows ANSI codepage |
+  | `ModuleNotFoundError: docling` / hermetic egress | 4 | `docling`/`torch` are in `requirements-worker.txt` and deliberately not installed |
 
-### Flags
+  That leaves ~a dozen real assertion failures, all in the learning-loop suite the branch
+  **inherits from its base (PR #866)**. Whether the base is itself clean has **not** been
+  verified — assume inherited until shown otherwise.
 
-Both ship **off**. For the test user they are already on in `feature_flag_targets`:
-`quiz_v2` (per-user), `mastery_xp` (global).
-
-### Useful URLs
-
-```
-/quiz?from=hub                 Builder
-/quiz?from=hub&reviews=1       Quick reviews
-/quiz?from=hub&session=<id>    Resume a session (the fastest way back into a question)
-```
-
----
-
-## 6. Traps I hit, so you don't
-
-**Function mode cannot generate a quick review.** There are no embeddings, so §16.3's
-`relevance` term is 0 and a well-known due concept scores ~0.38 against a 0.45 floor.
-With real embeddings a material-grounded item scores ~0.70. To test the flow locally,
-use a **low-mastery** due concept — that clears the floor either way. This is an
-environment artifact, not a shipping bug, but it will look like one.
-
-**`is_due` was broken for everyone until today** (commit `3238cfa62`). It read a
-`retrievability` attribute `LearnerState` does not have. If you see stale behaviour in
-anything FSRS-related elsewhere in the app, that fix may have changed it — it also
-feeds `Readiness.exam_ready`.
-
-**Windows full-suite flakiness is real and recorded.** `npm test` fails ~11 files that
-pass in isolation; the backend has ~13 cp1252 `UnicodeDecodeError`s including
-`test_inv_17_rollup_not_a_tutor_tool`. Compare against
-`scratchpad/vitest-baseline.txt` before chasing anything.
-
-**`npm test` rewrites snapshot files with different line endings.** Check
-`git status` after a suite run and `git checkout --` any snapshot whose diff is empty.
-Three of them are not quiz v2 files and must not end up in a commit.
-
-**There is no prettier in this repo.** No config, no dependency. `npx prettier` will
-reformat to its own defaults and produce a huge diff.
-
-**Never `git add -A`.** Other sessions work in this tree. Stage by explicit path.
+- **Run the backend with the deselect, always, on Windows:**
+  `python -m pytest tests/ -q --deselect "tests/test_worker.py::test_sigterm_sets_the_stop_event"`.
+  That test does `os.kill(os.getpid(), SIGTERM)`, which on Windows maps to `TerminateProcess`
+  and kills the pytest runner outright, so the suite "dies at ~98%" with no summary. **Do not
+  read a truncated run as a pass.**
+- **`make e2e` can't run in Git Bash** (needs `flock`); the "cycle already running" error there
+  is a false positive.
+- **`vitest.setup.ts` has no auto-cleanup** — a test file that re-renders needs a
+  `// @vitest-environment jsdom` pragma and an explicit `afterEach(cleanup)`. jsdom applies no
+  stylesheet, so assert styles with `twStyle(el)` / `toHaveTwStyle` from `@/test-utils/twStyle`.
+- **Watch for line-ending churn.** Running the test suite rewrites some snapshot files with
+  CRLF. The content is identical; `git checkout --` them rather than committing the noise, and
+  never commit a regenerated pinned flag-off snapshot.
 
 ---
 
-## 7. Decisions I'd revisit, and things I'm not sure about
+## 10b. Decisions already made — do not relitigate
 
-Being straight with you about the soft spots:
-
-1. **I deleted the all-types shape check instead of committing it.** The user asked me
-   to stop writing tests and work the plan, and I complied — but that check is the one
-   thing that would have caught all eight unanswerable types, and it is ~12 lines. I
-   think it should exist. The snippet is in §2; it needs the fixtures exported from
-   `backend/tests/quiz_v2_fixtures.py` to JSON.
-
-2. **My "UI is three-quarters done" estimate is a grep, not a comparison.** I counted
-   flat vs raised class usages. Nobody has put a frame next to a screenshot at
-   1440×900. Do that before you trust any number, including mine.
-
-3. **The retry round and Practice-from-your-files are built but I did not walk them
-   today.** Given that eight types were broken in ways no test caught, I would not
-   assume either works until someone clicks through it.
-
-4. **`sketch` now accepts a stated `shape` as a whole answer** (all the marks or none).
-   That was my call, justified by §4.18's key naming a shape and A135 requiring a
-   non-pointer path. It is defensible but it is a grading decision — worth the owner
-   seeing it.
-
-5. **Quick reviews reuse the ordinary session.** No review mode, no new table. I think
-   this is right and §9.3 supports it, but it means a review is indistinguishable from
-   a normal quiz in the data except for `entry='quick_review'`.
-
----
-
-## 8. Rules that are not mine to change
-
-Carried from the owner, in force for the rest of this PR:
-
-- **No AI attribution of any kind** — no `Co-Authored-By:` naming Claude/Anthropic, no
-  "Generated with", no `Claude-Session:` line, in any commit message, PR title, PR body
-  or PR comment.
-- Many small Conventional-Commit commits, authored `darkest-teddy <hel.jack14@gmail.com>`.
-  **Never squash, amend pushed commits, or force-push.**
-- All checks before every commit. **Never commit red.** Never skip, weaken or
-  baseline-around a test. Never `--no-verify`.
-- Every learning-system change tested in the same commit (`docs/learning-loop/contributing.md`).
-- Migrations are new, append-only, UTC-prefixed, with RLS and grants. **Never edit an
-  applied migration.**
-- Hermetic tests: every new agent needs a function-mode handler; **no test calls a live model**.
-- **Never commit a Gummi font file.** Never copy `assets/fonts/` out of the handoff.
-- Secrets: never commit `.env` or keys. `.claude/settings.local.json` is never committed.
-- Both flags ship **off**.
-- **Follow the simulator** (`Quiz Simulation.dc.html` and the reference folder) where it
-  and the spec prose disagree on look or copy.
-- The owner's main checkout at `~/Desktop/vscode/Sapling` must not be touched.
-
-### Permitted red checks (and nothing else)
-
-- `type_ratchet`: **only** `services/study_guides/verify.py:127`
-- The recorded flaky frontend vitest files
-- Security CI: npm audit `ws` / `dompurify`
+- **XP display**: keep the design's three XP animations (float after Check, counting top-bar
+  total, counting summary total), showing **mastery XP from spec §9.4** — gains green, losses
+  neutral grey, `+0 XP` grey, **no float for hints**. A zero or negative summary still counts
+  and shows.
+- **Wager stakes text**: do **not** show it. `+10 / −5` and `+25 / −15` are gone from `WAGERS`
+  (the `stake` field is deleted and a test pins its absence). The caption ("Set before you
+  check") and the hint line ("Hints used: wager set to Unsure.") stay.
+- **Exam Twin**: build no Exam Twin screens and delete no Exam Twin code in this PR (Phase 4).
+- **Quick Reviews**: answers are evidence, so mastery XP moves both ways; "No wager, no XP lost"
+  is dropped. **The wager IS shown** — this overrides §6.4. The retry round keeps no wager. A
+  review still gets one attempt.
+- **"No change"**: feedback shows `+0 XP · <Concept> stays at N%` plus the spec's reason
+  ("Already counted today"); summary rows and the Hub update show a grey **"Steady"** chip.
+  Exact strings go in the slice report for approval.
+- **Stopwatch**: Setup owns the toggle; Session start shows it only when Setup was skipped.
+- **Diagnostic**: deferred. Build Builder 7.10 with "Start diagnostic" **hidden**.
+- **Routes**: every session has its own URL. New routes only when `quiz_v2` is on; with it on,
+  old `/quiz?…` links redirect; with it off nothing changes.
+- **"Due"**: `learning/learner_next.is_due` is canonical (not yet implemented — §5d).
+- **Seed pack**: static, no-LLM, under `services/account_seed/packs/`, test and review accounts
+  only.
+- **Generation defaults**: serve if `passed >= max(3, 0.6 × requested)`, else regenerate once
+  then fail; 20s grading timeout; 60s hidden-tab pause; 2,000-char written cap; 3× per-question
+  time cap; no spinner >30s without a step change.
 
 ---
 
-## 9. Where the authority lives
+## 10c. Known conflicts between the handoff and the spec
 
-| Question | Read |
-| --- | --- |
-| What the quiz *does* | `docs/design/quiz-v2.md` |
-| What it *looks like* | `docs/design/quiz-v2-reference/` — **the reference wins** |
-| Which frames exist and which are open | `docs/design/quiz-v2-design-inventory.md` |
-| The original plan | `docs/design/quiz-v2-implementation-plan.md` |
-| Rollout | `docs/design/quiz-v2-rollout.md` |
-| Backend module map | `backend/CLAUDE.md`, the `routes/quiz_v2.py` entry |
-| Frontend styling rules | `frontend/CLAUDE.md` |
+Already resolved per the order of authority (§3). Recorded so nobody re-derives them.
 
-The design inventory (`quiz-v2-design-inventory.md`) is the file to keep current — it
-is a frame-by-frame checklist and it exists because the first pass at Phase 3 was built
-from the spec alone and looked nothing like the design.
+| # | Conflict | Follow |
+| --- | --- | --- |
+| C1 | XP per answer | No conflict — §6.3 defers to spec §9.4 |
+| C2 | §10.2 names `/api/quiz`, `quiz_attempts`, `attemptId`; spec uses `/api/quiz/v2`, `quiz_v2_sessions`, `session_id` | **Spec.** `/quiz/session/[id]` is the UI route only |
+| C3 | §10.8 "retire Exam Twin wrappers" | **Neither** — Phase 4 |
+| C4 | §6.5 Settings "Skip anytime" removes the lock; we have the lock, not the setting | Handoff. Slice 3 + Settings in slice 8 |
+| C5 | §6.2 retry verdict "Fixed it"; our verdict set has no such label | Handoff (copy). Slice 6 |
+| C6 | §7.1 `label`↔`diagram`, `sequence`↔`order` ids differ in the prototype | Picker ids are canonical; our keys already match |
+| C7 | §7.1 "Rank & judge" not in the picker; rank = Sequence + `ranking: true` | Handoff. No `ranking` flag yet — add in slice 5 |
+| C8 | §9.1 "serve what passed if ≥60%" vs our `MIN_SERVABLE_ITEMS = 3` | Resolved as D1: `max(3, 0.6 × requested)` |
 
 ---
 
-## 10. If you read only one thing
+## 10d. Test gaps and carried debt
 
-The bugs that mattered today were all found by **using the product**, not by reading it
-or by running its tests. Four thousand green assertions did not notice that five of the
-twenty-six question types were unanswerable.
+### Where the tests aren't
 
-Boot it, click through it, and watch the network tab.
+31 quizV2 frontend test files, 48 `test_quiz_v2_*.py` on the backend, 8 quiz Playwright specs
+(2 explicitly v2: `quiz-v2-learning.spec.ts`, `quiz-v2-types.spec.ts`). The **types** are well
+covered. The **screen/composition layer is not** — these have no dedicated test:
+
+`QuizV2Root` · `QuizV2Reviews` · `QuizV2Summary` · `SessionFooter` · `setup/TypePicker` ·
+`setup/SettingsRail` · `setup/ConceptCard` · `builder/builderModel` · `practice/PracticePane` ·
+`types/Chart` · `types/GeneratedDiagram` · `types/shared` · `types/useDragDrop`
+
+Also unverified: whether `store.py` (the only DB writer) has store-level coverage, or only
+incidental coverage through `test_quiz_v2_sessions/items/routes`.
+
+### Carried debt
+
+- **The band-scaled spacing tokens do not exist** — see §7. Build them first.
+- **Two definitions of "due" still coexist.** `learner_next.is_due` is canonical and
+  `rollups.is_due` goes (§5d) — not done yet.
+- **11 files exceed the 800-line `max-lines` limit.** All pre-existing, none in quizV2:
+  `notetaker/page.tsx`, `GradescopeSyncModal`, `KnowledgeGraph2D`, `LoopLearn`, `Admin`,
+  `AdminAnalytics`, `Dashboard`, `Gradebook/Course`, `Social`, `lib/api.ts`,
+  `graph/radialLayout.ts`.
+- **The handoff's written document is not in the repo.** Every `§` citation in the code and in
+  this brief points at a document a new reader cannot open. Worth committing the prose part, or
+  keeping it somewhere the team shares.
+
+---
+
+## 11. Open questions — these need Jack, not a decision from you
+
+- **Embeddings provider** (blocking the source chip).
+- **Q3** — the "no change" state: §6.3 says a zero total "still counts and shows"; is that
+  sufficient, or does he want wording?
+- **Q10** — is the stuck ladder (`5-1-stuck` / `5-1-solution`) out for good?
+- ~~**Q11**~~ — **answered by the audit, no decision needed.** `readiness_for` has no production callers, so deleting it changes nothing; just confirm before removal.
+  it outright and point `readiness_for` at the canonical `learning/learner_next.is_due`?
+- **Q12** — Quick Reviews get one attempt vs the session's two; still right now the wager is
+  shown?
+- **Pull Builder (slice 8) forward?** Largest missing surface; slices 2–7 don't depend on it.
+- **The header's "ahead"/"on pace" word** is not in the design but has a test and a rationale —
+  keep or cut?

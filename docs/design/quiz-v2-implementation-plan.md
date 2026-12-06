@@ -1,5 +1,10 @@
 # Quiz v2 — implementation plan for Claude Code
 
+> **SUPERSEDED (2026-12-06).** This file predates the design handoff and is kept only
+> for history. The current brief — state, slices, decisions, what is left — is
+> `docs/design/quiz-v2-takeover.md`. It also references two files that were deleted
+> in slice 0. Do not plan work from this document.
+
 Read `docs/design/quiz-v2.md` first; it is the spec. This file is the order of work.
 The visual reference is the "Sapling Quiz Design Handoff" artifact (`project/Quiz Simulation.dc.html`
 and friends), exported into `docs/design/quiz-v2-reference/` before Phase 3 so the frontend can be
