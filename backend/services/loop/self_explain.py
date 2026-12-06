@@ -105,7 +105,7 @@ def self_explain_reply(body: SelfExplainBody, request: Request) -> dict:
         if reply:
             try:
                 save_message(body.session_id, "user", reply)
-            except Exception:
+            except Exception:  # noqa: BLE001 - A139 bookkeeping: the reply is accepted whether or not its row lands
                 logger.warning("self-explanation reply row not saved", exc_info=True)
         _emit_self_explanation(
             body.user_id,

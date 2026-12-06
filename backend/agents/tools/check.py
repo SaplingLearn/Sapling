@@ -243,7 +243,7 @@ async def match_wrong_key(item, *, prior, answer_text: str | None, deps: Sapling
     state = decisions.WrongReasonState(question=item.prompt, answer=answer_text or "", wrong=wrong)
     try:
         pick = await decisions.match_wrong_reason(state, deps=deps, prior=prior)
-    except Exception as exc:  # the seam has its own fallbacks; this is the last guard
+    except Exception as exc:  # the seam has its own fallbacks; this is the last guard  # noqa: BLE001
         logger.warning("match_wrong_reason failed for item %s: %s", item.id, type(exc).__name__)
         return None
     if pick is None:  # unavailable (PKG-05b); never after a returned grade

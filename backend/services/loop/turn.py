@@ -345,7 +345,7 @@ class _LoopTurn:
             return None, None
         try:
             item = get_check_item(rec["check_item_id"]) if rec.get("check_item_id") else None
-        except Exception:
+        except Exception:  # noqa: BLE001 - A138 is optional: an unreadable item means this turn does not explain it
             logger.warning("prequestion item unreadable; this turn does not explain it", exc_info=True)
             return None, None
         return rec, item
@@ -413,7 +413,7 @@ class _LoopTurn:
                 trial["current"] = None
             _count_feedback_and_move(trial, trial["steps"][self.active])
             return _pose_prequestion(self.user_id, self.course_id, trial, now=_now_s()).item is not None
-        except Exception:
+        except Exception:  # noqa: BLE001 - A138 is optional: a failed trial keeps the turn's own question
             logger.warning("prequestion trial failed; the turn keeps its question", exc_info=True)
             return False
 
@@ -469,7 +469,7 @@ class _LoopTurn:
                 )
                 is not None
             )
-        except Exception:
+        except Exception:  # noqa: BLE001 - A121 is optional: a failed trial keeps the turn's own question
             logger.warning("check activation trial failed; the turn keeps its question", exc_info=True)
             return False
 
@@ -488,7 +488,7 @@ class _LoopTurn:
         scan, _overflow = got
         try:
             return bool(scan.stated(self.message))
-        except Exception:
+        except Exception:  # noqa: BLE001 - fail closed: a reply that cannot be scanned gets no verdict this turn
             logger.warning("the reply could not be scanned; no verdict this turn", exc_info=True)
             return True
 
@@ -506,7 +506,7 @@ class _LoopTurn:
         node_id, reason = focus
         try:
             name = (_plan_node_names(self.user_id, [node_id]).get(node_id) or "").strip()
-        except Exception:
+        except Exception:  # noqa: BLE001 - the plan focus is advisory: the turn goes without the concept name
             logger.warning("plan focus: the concept name could not be read; the turn goes without it", exc_info=True)
             return None
         return (name, reason) if name else None
@@ -1188,7 +1188,7 @@ class _LoopTurn:
                 )
                 _emit_self_explanation(self.user_id, self.request_id, self.session_id, prompt, "shown")
                 keys["self_explain"] = _self_explain_payload(prompt)
-        except Exception:
+        except Exception:  # noqa: BLE001 - the turn is already saved; its teach-prompt bookkeeping is best effort
             logger.warning("teach-prompt bookkeeping failed after the turn was saved", exc_info=True)
         return keys
 
@@ -1275,7 +1275,7 @@ class _LoopTurn:
                     require_open=True,
                     require_existing=True,
                 )
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001 - interruption timing is telemetry and never fails the turn
                 if (isinstance(exc, HTTPException) and exc.status_code == 409
                         and exc.detail == _SESSION_CLOSED):
                     logger.info("Tutor interruption timing skipped: session already closed")
@@ -1373,7 +1373,7 @@ class _LoopTurn:
             if marker_at is not None:
                 record_unscanned(self.user_id, session_id=self.session_id, source=self.phase, at=marker_at)
                 self._overflow_marked = True
-        except Exception:
+        except Exception:  # noqa: BLE001 - A88: a failed reveals write falls back to loop_state
             logger.warning("learning_reveals write failed; falling back to loop_state", exc_info=True)
             mark = (
                 {"at": marker_at.timestamp(), "source": self.phase} if marker_at is not None else None

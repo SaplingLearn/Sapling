@@ -265,7 +265,7 @@ async def _relay_partials(
         async for response in stream.stream_response(debounce_by=None):
             try:
                 partial = await stream.validate_response_output(response, allow_partial=True)
-            except Exception:
+            except Exception:  # noqa: BLE001 - a partial that does not validate yet is simply not shown; the graph validates the final
                 # Not parseable yet (or not output at all, e.g. a tool call):
                 # the graph validates the final response for real.
                 continue
@@ -314,7 +314,7 @@ def _settle_structured_usage(
             )
             if on_incomplete_usage is not None:
                 on_incomplete_usage(usage)
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - usage accounting never replaces a provider error or a cancellation
         logger.warning("Usage accounting hook failed (stage=structured_stream_usage, error_type=%s)", type(exc).__name__)
 
 
@@ -475,7 +475,7 @@ async def stream_structured_turn(
             )
         # Exception, never BaseException: cancelling the producer must stay a
         # cancellation.
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - the producer owns settlement: every failure is carried to the failure events
             outcome["error"] = exc
         finally:
             # The producer owns settlement: a consumer can close at any yield,
@@ -508,7 +508,7 @@ async def stream_structured_turn(
         try:
             raw_reply = render_final(final)
             reply = (transform_final or xf)(raw_reply)
-        except Exception as render_exc:
+        except Exception as render_exc:  # noqa: BLE001 - a render failure is carried to the failure events like any other
             exc = render_exc
 
     if exc is not None:
@@ -534,7 +534,7 @@ async def stream_structured_turn(
         # #117: the hook makes DB writes; never inline on the event loop (the
         # sync hook hops to a worker thread, as stream_agent_turn's does, #761)
         extra = await _run_on_complete(on_complete, raw_reply, merged, mastery) or {}
-    except Exception as complete_exc:
+    except Exception as complete_exc:  # noqa: BLE001 - on_complete persistence never turns a streamed reply into a 500
         logger.warning(
             "on_complete persistence failed after streamed reply", exc_info=complete_exc
         )

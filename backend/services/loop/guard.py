@@ -172,7 +172,7 @@ def _confrontation_text(loop_state: dict) -> str | None:
         return None
     try:
         item = get_check_item(confront["check_item_id"])
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - the confrontation line is optional: no item read means no line
         logger.warning("confrontation: check item read failed (%s)", type(exc).__name__)
         return None
     if item is None:

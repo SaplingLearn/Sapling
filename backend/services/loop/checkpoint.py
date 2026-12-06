@@ -445,7 +445,7 @@ def _graded_difficulty(difficulty: int | None, checkpoint) -> int | None:
     ]
     try:
         item = get_check_item(ids[0]) if ids else None
-    except Exception:
+    except Exception:  # noqa: BLE001 - band control is advisory: an unreadable item takes no difficulty step
         logger.warning("graded item unreadable; band control takes no difficulty step")
         return None
     return item.difficulty if item is not None else None
@@ -484,7 +484,7 @@ def _band_verdict(user_id: str, node_id: str, difficulty: int | None) -> _BandOu
             policy.BandAction.WHEELSPIN,
         ) or (adjusts and band == "novice")
         prerequisites = _prerequisites(user_id, node_id) if checks_prereqs else []
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - band control is advisory: it is skipped rather than failing the grade
         logger.warning("band control skipped for this grade: %s", type(exc).__name__)
         return None
     target = policy.repair_target(prerequisites)
@@ -624,7 +624,7 @@ def _write_check_misconception(checkpoint, state: dict, diagnosis) -> None:
         if item is not None:
             _write_misconception(checkpoint.user_id, GradeOutcome(diagnosis=diagnosis),
                                  _item_like(item), CheckAnswer.model_validate(checkpoint.continuation["answer"]))
-    except Exception:
+    except Exception:  # noqa: BLE001 - the misconception rollup is a diagnosis and never fails a saved grade
         logger.warning("optional misconception rollup unavailable after saved grade")
 
 

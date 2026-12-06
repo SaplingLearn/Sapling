@@ -316,7 +316,7 @@ def _report_line(frm: str, to: str) -> tuple[dict, bool]:
     events: list[dict] = []
     try:
         usage = _window_rows("llm_usage", _USAGE_COLS, frm, to)
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - an ops CLI: each read reports REPORT_FAIL and the pass still prints a report
         print(f"REPORT_FAIL llm_usage {type(exc).__name__}")
         failed = True
     try:
@@ -327,13 +327,13 @@ def _report_line(frm: str, to: str) -> tuple[dict, bool]:
             to,
             {"event_type": f"in.({','.join(_REPORT_EVENTS)})"},
         )
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - an ops CLI: each read reports REPORT_FAIL and the pass still prints a report
         print(f"REPORT_FAIL events {type(exc).__name__}")
         failed = True
     quiz_ask: set[str] = set()
     try:
         quiz_ask = quiz_ask_session_ids(table("sessions"), to_iso=to)  # A106
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - an ops CLI: each read reports REPORT_FAIL and the pass still prints a report
         print(f"REPORT_FAIL sessions {type(exc).__name__}")
         failed = True
     out = report(
@@ -346,7 +346,7 @@ def _report_line(frm: str, to: str) -> tuple[dict, bool]:
     out["window"] = {"from": frm, "to": to}
     try:
         out["check_item_coverage"] = {c: list(coverage(c)) for c in _course_ids()}
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - an ops CLI: each read reports REPORT_FAIL and the pass still prints a report
         print(f"REPORT_FAIL check_items {type(exc).__name__}")
         failed = True
     return out, failed
@@ -384,7 +384,7 @@ def main(argv: list[str] | None = None) -> int:
             print(f"ROW {uid} {nid} {json.dumps(values, sort_keys=True)}{tag}")
             if not args.dry_run:
                 write_metrics(uid, nid, **values)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - an ops CLI: one student's failure never stops the rest of the pass
             print(f"FAIL {uid} {nid} {type(exc).__name__}")
             rc = 1
 

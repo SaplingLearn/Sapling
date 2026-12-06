@@ -1003,7 +1003,7 @@ class _ResilientModelMixin:
                     self._fallback_settings(model_settings),
                     model_request_parameters,
                 )
-            except Exception as fb_exc:
+            except Exception as fb_exc:  # noqa: BLE001 - the primary LLM error is what the caller gets; any fallback failure is logged
                 _logger.warning(
                     "llm fallback failed too: task=%s %s (%s); raising the primary error",
                     self._res_task, fallback.model_name, _resilience.describe(fb_exc),
@@ -1048,7 +1048,7 @@ class _ResilientModelMixin:
                             run_context,
                         )
                     )
-                except Exception as fb_exc:
+                except Exception as fb_exc:  # noqa: BLE001 - the primary LLM error is what the caller gets; any fallback failure is logged
                     _logger.warning(
                         "llm fallback failed too: task=%s %s (%s); raising the primary error",
                         self._res_task, fallback.model_name, _resilience.describe(fb_exc),
@@ -1590,7 +1590,7 @@ def _emit_system_event(event_type: str, payload: dict) -> None:
         from services.events_service import SYSTEM_CATEGORY, log_event
 
         log_event(event_type, category=SYSTEM_CATEGORY, payload=payload)
-    except Exception:  # pragma: no cover - log_event itself never raises
+    except Exception:  # pragma: no cover - log_event itself never raises  # noqa: BLE001
         _logger.debug("%s not emitted", event_type, exc_info=True)
 
 
@@ -1618,7 +1618,7 @@ def note_slot_model(task: str, model: str) -> str | None:
             "system.unevaluated_slot", {"slot": task, "model": bare, "reason": reason}
         )
         return reason
-    except Exception:
+    except Exception:  # noqa: BLE001 - the A128 evidence-slot guard never fails a slot resolution
         _logger.debug("evidence-slot guard failed for %r", task, exc_info=True)
         return None
 
@@ -1690,7 +1690,7 @@ def check_slot_guards() -> list[dict]:
                 {"slot": v["slot"], "model": v["model"], "independent_of": v["independent_of"]},
             )
         return slot_warnings()
-    except Exception:
+    except Exception:  # noqa: BLE001 - a boot-time guard that cannot run reports nothing rather than refusing boot
         _logger.warning("the evidence-slot guard could not run at boot", exc_info=True)
         return []
 

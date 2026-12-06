@@ -196,7 +196,7 @@ def report_item(body: LoopReportBody, request: Request) -> dict:
             reason=body.reason,
             surface=body.surface,
         )
-    except Exception:
+    except Exception:  # noqa: BLE001 - a PostgREST body can echo the item; answer 503 without chaining it
         logger.warning("check item report not recorded (course=%s)", item.course_id, exc_info=True)
         raise HTTPException(status_code=503, detail="report not recorded; retry") from None
     # stop serving it to the reporter on the surface it came from (a refresh,

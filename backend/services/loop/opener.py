@@ -63,7 +63,7 @@ def _probe_opener(course_id: str | None) -> str:
     plan intro. One `limit=1` read; an unreadable bank gets the check-in intro."""
     try:
         has_items = _probe_course_has_items(course_id or "")
-    except Exception:
+    except Exception:  # noqa: BLE001 - an unreadable bank serves the check-in intro rather than failing the opener
         logger.warning("opener: check-item bank unreadable; serving the check-in intro", exc_info=True)
         return LOOP_PROBE_OPENER
     return LOOP_PROBE_OPENER if has_items else LOOP_PLAN_OPENER

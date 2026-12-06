@@ -103,7 +103,7 @@ def releases(user_id: str, node_id: str, *, since: datetime) -> list[dict] | Non
             },
             order="answered_at.asc",
         )
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - an unread release list is 'unknown'; the caller fails closed
         logger.warning("prequestion releases read failed: %s", type(exc).__name__)
         return None
     out = []
@@ -129,7 +129,7 @@ def evidence_since(user_id: str, node_id: str, at: datetime) -> bool | None:
             },
             limit=1,
         )
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - an unread journal is 'unknown'; the caller fails closed
         logger.warning("prequestion evidence-since read failed: %s", type(exc).__name__)
         return None
     return bool(rows)

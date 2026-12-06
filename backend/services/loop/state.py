@@ -67,7 +67,7 @@ def _loop_arm(user_id: str) -> str | None:
     plumbing can never turn a student into an arm session by accident."""
     try:
         rows = table("user_settings").select("loop_arm", filters={"user_id": f"eq.{user_id}"})
-    except Exception as exc:  # the arm is plumbing: a failed read is "no experiment"
+    except Exception as exc:  # the arm is plumbing: a failed read is "no experiment"  # noqa: BLE001
         logger.warning("loop_arm read failed for %s: %s", user_id, type(exc).__name__)
         return None
     raw = rows[0].get("loop_arm") if rows and isinstance(rows[0], dict) else None

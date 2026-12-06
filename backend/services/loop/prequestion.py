@@ -280,7 +280,7 @@ def _give_back_quietly(session_id: str, give_back: Callable[[dict], None]) -> No
     cannot be given back goes stale after LOOP_GRADING_CLAIM_STALE_S)."""
     try:
         _update_loop_state(session_id, give_back)
-    except Exception:
+    except Exception:  # noqa: BLE001 - an ungiven claim goes stale on its own; never fails the answer
         logger.warning("prequestion answer claim not given back; it goes stale", exc_info=True)
 
 

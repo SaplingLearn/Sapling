@@ -189,7 +189,7 @@ def _finish_close(session_id: str, claim: str, *, closed: bool) -> None:
 
     try:
         _update_loop_state(session_id, finish)
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - the close is already stored; its loop-state stamp is bookkeeping
         logger.warning("session close: loop state not updated (%s)", type(exc).__name__)
 
 
@@ -492,7 +492,7 @@ async def _store_claimed_close(
         return await asyncio.to_thread(  # #117: off the event loop
             store_close, session_id, user_id, record, phase, row_defaults=row_defaults
         )
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - the claim is handed back and the store failure answered as 502, unchained
         if claim:
             await asyncio.to_thread(_finish_close, session_id, claim, closed=False)
         logger.warning("session close not stored (%s)", type(exc).__name__)

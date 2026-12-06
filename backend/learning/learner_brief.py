@@ -162,7 +162,7 @@ def _read_closes(user_id: str, course_id: str | None) -> list[tuple[str, dict]]:
             continue
         try:
             close = decrypt_json_column(row.get("close_json"), bind=bind("sessions", "close_json", row))
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - a brief is advisory: an unreadable close is skipped, not fatal
             logger.warning(
                 "learner_brief: close %s skipped (%s)", row.get("id"), type(exc).__name__
             )
@@ -252,7 +252,7 @@ def _open_misconception_keys(
 def _section(name: str, build) -> str:
     try:
         return build() or ""
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - a brief is advisory: a section that cannot be built is left out
         logger.warning("learner_brief: %s section skipped (%s)", name, type(exc).__name__)
         return ""
 

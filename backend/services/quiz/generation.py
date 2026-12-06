@@ -777,7 +777,7 @@ async def _top_up(
                 gate, wire_questions, start, material, collector.filled_slots,
                 within_s=_time_left(began),
             )
-        except (Exception, asyncio.TimeoutError) as e:
+        except (Exception, asyncio.TimeoutError) as e:  # noqa: BLE001 - the request deliberately succeeds: serve the short quiz with an honest count
             # The request deliberately SUCCEEDS from here — serve the
             # short quiz with an honest count. No traceback: the E2E
             # logscan oracle reports those as findings, and this path
@@ -984,7 +984,7 @@ def _item_gate(
                     request_id=request_id,
                     writer_model=writer_model,
                 )
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - A145 degrades: unavailable gates serve the questions as practice
             logger.warning("quiz: item gates unavailable (%s); serving as practice", type(exc).__name__)
             return quiz_learning.unchecked_run(
                 questions, user_id=user_id, request_id=request_id, grounded=bool(material.passages),

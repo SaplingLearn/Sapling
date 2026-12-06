@@ -158,7 +158,7 @@ async def _template_events(turn: _LoopTurn) -> list[SaplingEvent]:
     terminal error when it could not be persisted."""
     try:
         extra = await asyncio.to_thread(turn.complete, turn.text, {}, [])  # #117
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - the turn was served; persistence failure becomes a refusal event (#866 K11)
         # Behaviour 19: stream_agent_turn's on_complete guard, for the template path
         logger.warning("Deterministic loop turn failed to persist", exc_info=True)
         refused = refusal_event(exc, turn.request_id)  # #866 K11

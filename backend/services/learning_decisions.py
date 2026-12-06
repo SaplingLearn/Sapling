@@ -401,7 +401,7 @@ def _emit(event_type: str, category: str, deps, payload: dict) -> None:
             request_id=deps.request_id,
             payload=payload,
         )
-    except Exception:  # pragma: no cover - log_event itself never raises
+    except Exception:  # pragma: no cover - log_event itself never raises  # noqa: BLE001
         logger.debug("decision event %s dropped", event_type, exc_info=True)
 
 
@@ -897,7 +897,7 @@ async def _call_jev(decision: str, state) -> _JevOut:
             model=exc.model,
             error_code=exc.code,
         )
-    except Exception as exc:  # a bug below the seam is still only "Jev answered nothing"
+    except Exception as exc:  # a bug below the seam is still only "Jev answered nothing"  # noqa: BLE001
         logger.warning("jev call failed unexpectedly (%s): %s", decision, type(exc).__name__)
         return _JevOut(None, error_code="bad_answer")
     billing = dict(
@@ -908,7 +908,7 @@ async def _call_jev(decision: str, state) -> _JevOut:
     )
     try:
         value, conf, probs, p_yes = decode(result.answers)
-    except Exception:  # pragma: no cover - ask() already validated every answer
+    except Exception:  # pragma: no cover - ask() already validated every answer  # noqa: BLE001
         return _JevOut(None, error_code="bad_answer", **billing)
     return _JevOut(value, conf, probs, p_yes, **billing)
 
@@ -988,7 +988,7 @@ def _shadow(decision: str, state, deps, primary_value, primary_confidence: float
         )
         _SHADOW_TASKS.add(task)
         task.add_done_callback(_SHADOW_TASKS.discard)
-    except Exception:  # pragma: no cover - scheduling itself failed; the decision stands
+    except Exception:  # pragma: no cover - scheduling itself failed; the decision stands  # noqa: BLE001
         logger.warning("decision shadow not scheduled for %s", decision, exc_info=True)
 
 
@@ -1031,7 +1031,7 @@ async def _run_shadow(decision, state, sdeps, primary_value: str, primary_confid
             shadow_input_tokens=out.input_tokens,
             error_code=out.error_code,
         )
-    except Exception:  # a shadow never fails anything
+    except Exception:  # a shadow never fails anything  # noqa: BLE001
         logger.warning("decision shadow failed for %s", decision, exc_info=False)
 
 
@@ -1060,7 +1060,7 @@ async def shutdown_shadows(timeout_s: float = JEV_SHADOW_DRAIN_S) -> int:
                 timeout_s,
             )
         return len(still)
-    except Exception:  # pragma: no cover - shutdown is best effort
+    except Exception:  # pragma: no cover - shutdown is best effort  # noqa: BLE001
         logger.warning("decision shadow drain failed at shutdown", exc_info=True)
         return 0
 

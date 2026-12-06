@@ -113,7 +113,7 @@ def _load_loop_history(
                     _brief_node_ids(loop_state or {}, user_id, course_id),
                 )
                 _BRIEF_FAILED.pop(session_id, None)
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001 - the brief is advisory: a failure is backed off and the turn runs without it
                 now = _now_s()
                 for stale in [
                     k for k, at in _BRIEF_FAILED.items() if now - at > LEARNER_BRIEF_RETRY_AFTER_S

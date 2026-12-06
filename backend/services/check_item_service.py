@@ -2084,7 +2084,7 @@ def _recheck_sources(
     batches: a blip is not a withdrawal."""
     try:
         return _withdrawn_sources(source_docs)
-    except Exception:
+    except Exception:  # noqa: BLE001 - a failed source re-check drops the drafts; it never fails the upload
         logger.warning(
             "check items: source re-check failed (course=%s); drafts dropped",
             course_id,
@@ -2675,7 +2675,7 @@ def _write_checked(
                 exclude_ids=exclude_ids,
                 unsourced=sources.unsourced,
             )
-        except Exception:
+        except Exception:  # noqa: BLE001 - a failed write is reported on the document, not raised at the uploader
             logger.warning(
                 "check items write failed (course=%s concept=%s)", course_id, key, exc_info=True
             )
@@ -2754,7 +2754,7 @@ def used_surfaces(course_id: str, keys: Iterable[str]) -> dict[str, list[tuple[s
             },
             order="created_at,id",
         )
-    except Exception:
+    except Exception:  # noqa: BLE001 - A140 is advisory: unread surfaces draft without them
         logger.warning(
             "check items: stored surfaces unread (course=%s); drafting without them",
             course_id,
@@ -2848,7 +2848,7 @@ def _top_up_mc_reason(
         return _NO_TOPUP  # this pass alone stored enough: no read, no call
     try:
         stored_items = _stored_items(course_id, key)
-    except Exception:
+    except Exception:  # noqa: BLE001 - an unreadable count means no top-up, not a failed draft run
         logger.warning(
             "check items: mc_reason count read failed (course=%s concept=%s); no top-up",
             course_id,
@@ -3083,7 +3083,7 @@ class _DraftFailures:
                     "concept_key": f"in.({','.join(pg_quote_value(k) for k in keys)})",
                 },
             )
-        except Exception:
+        except Exception:  # noqa: BLE001 - an unreadable draft-failure ledger drafts every concept
             logger.warning(
                 "check items: draft-failure read failed (course=%s); drafting every concept",
                 course_id,
@@ -3129,7 +3129,7 @@ class _DraftFailures:
         }
         try:
             table(_FAILURES_TABLE).upsert([row], on_conflict=_FAILURES_ON_CONFLICT)
-        except Exception:
+        except Exception:  # noqa: BLE001 - the draft-failure ledger is bookkeeping; a failed write never fails drafting
             logger.warning(
                 "check items: draft-failure write failed (course=%s concept=%s)",
                 self.course_id,
@@ -3703,7 +3703,7 @@ def generate_combos_for_document(
         return _NOTHING
     try:
         names, parents = _uploader_graph(user_id, course_id)
-    except Exception:
+    except Exception:  # noqa: BLE001 - A141 is optional: an unread graph means no multi-concept drafting
         logger.warning(
             "check items: course graph unread (course=%s); no multi-concept drafting",
             course_id,
@@ -3920,7 +3920,7 @@ def _write_drafting(document_id: str, data: dict, only_if: dict, what: str) -> N
             filters={"id": f"eq.{document_id}", **only_if},
             prefer_return_minimal=True,
         )
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - A128 drafting status is bookkeeping; a failed write never fails the upload
         # The class only, no traceback: bookkeeping, and before the migration
         # runs every upload meets it (a traceback per upload is noise).
         logger.warning(
@@ -3955,7 +3955,7 @@ def drafting_pending(user_id: str, course_id: str | None) -> bool:
             },
             limit=1,
         )
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - an unreadable drafting status means 'not preparing', never an error
         logger.warning(
             "check items: drafting status unreadable for course %s (%s); not preparing",
             course_id,

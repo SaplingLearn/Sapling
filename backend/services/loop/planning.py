@@ -316,7 +316,7 @@ def _unanchored_skills(user_id: str, skills: list[str], history: list) -> frozen
         return frozenset()
     try:
         rows, _ = posttest_anchors(user_id=user_id)
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - anchors only match a pretest; unread means no matched pretest this time
         logger.warning("probe: anchors unread (%s); no matched pretest this time", type(exc).__name__)
         return frozenset()
     anchored = {row.get("node_id") for row in rows}
@@ -338,7 +338,7 @@ def _preparing(user_id: str, course_id: str, *, no_items: bool = False) -> dict:
         if not no_items and _probe_course_has_items(course_id):
             return {}
         return {"preparing": True} if drafting_pending(user_id, course_id) else {}
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - an unreadable preparing state is 'nothing preparing', never an error
         logger.warning("loop: the preparing state could not be read (%s)", type(exc).__name__)
         return {}
 

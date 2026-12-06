@@ -70,7 +70,7 @@ def _pose_prequestion(user_id: str, course_id: str, state: dict, *, now: float) 
             key = _concept_key_for_node(user_id, node)
             bank = list_items(course_id, key) if key and course_id else []
             item, reason = prequestion_rules.choose(bank, excluded)
-    except Exception:
+    except Exception:  # noqa: BLE001 - A138 is optional: the segment opens without a prequestion
         logger.warning("prequestion: the concept could not be read; the segment opens without one", exc_info=True)
         return _NO_POSE
     records = dict(prequestion_rules.records(state))
@@ -149,7 +149,7 @@ def _posed_prequestion(user_id: str, session_id: str, request_id: str, pose: _Po
     _ledger(record_posed, user_id, pose.item.question_hash, source=PREQUESTION_SOURCE, session_id=session_id)
     try:
         save_message(session_id, "assistant", prequestion_rules.pose_text(pose.item))
-    except Exception:
+    except Exception:  # noqa: BLE001 - the card is already posed; only its transcript row is lost
         # the card is posed (the write above): only the transcript row is lost;
         # the explaining turn carries the question in its own prefix block
         logger.warning("prequestion pose row not saved", exc_info=True)
