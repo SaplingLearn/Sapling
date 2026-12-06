@@ -38,6 +38,7 @@ import { unmovedCopy } from "@/lib/quizV2/unmoved";
 import { Raised, VerdictBadge, quizStyles as s } from "./kit";
 import type {
   QuizV2AnswerResult,
+  QuizV2Mastery,
   QuizV2MasteryChange,
   QuizV2Outcome,
   QuizV2PartMark,
@@ -51,6 +52,9 @@ import type {
  * simulation the last word on what a student reads. They are also simply
  * better than the labels they replaced: this card is read by someone who
  * has just got it wrong, and there is no information in a harsher word.
+ *
+ * These are the attempt-1 words (handoff §6.2 rows 1-3). Attempt 2 and the
+ * retry round reuse the outcome but change the word — see `verdictLabel`.
  */
 const VERDICT: Record<QuizV2Outcome, string> = {
   correct: "Nice work!",
@@ -60,7 +64,28 @@ const VERDICT: Record<QuizV2Outcome, string> = {
   skipped: "Skipped",
 };
 
-export function verdictLabel(outcome: QuizV2Outcome): string {
+/**
+ * §6.2's full six-row table. The outcome alone only carries rows 1-3
+ * (attempt 1); rows 4-6 need to know the attempt and the round too, so the
+ * second argument is optional and defaults to "attempt 1, main round" —
+ * exactly today's behaviour for a caller that does not pass it.
+ */
+export function verdictLabel(
+  outcome: QuizV2Outcome,
+  attemptInfo: { attempt?: number; retry?: boolean } = {},
+): string {
+  const { attempt = 1, retry = false } = attemptInfo;
+  if (outcome === "correct") {
+    if (retry) return "Fixed it"; // Retry round correct.
+    if (attempt >= 2) return "Got it"; // Attempt 2 correct.
+    return VERDICT.correct; // Attempt 1 correct.
+  }
+  if (outcome === "partial" || outcome === "wrong") {
+    // Attempt 2 partly/wrong: the key is revealed, so the banner says so
+    // rather than repeating "Almost there"/"Not quite", which promised
+    // another try that is no longer on offer.
+    if (attempt >= 2) return "Here's the right answer";
+  }
   return VERDICT[outcome] ?? VERDICT.wrong;
 }
 
@@ -115,10 +140,38 @@ export function percent(value: number): string {
  *
  * A real minus sign, not a hyphen: "-40" renders narrow and reads as a
  * dash, and this number is the one students screenshot.
+ *
+ * Zero is "+0 XP", in the same grey as a loss — not "No XP change". §6.3
+ * is explicit that a zero still counts and still shows, and the reason is
+ * that under mastery XP a zero is a RESULT, not an absence: the student
+ * answered, the graph was updated, and the shown mastery came back where
+ * it was. "No XP change" reads as "nothing happened here", which is the
+ * one thing it does not mean.
  */
 export function xpLabel(delta: number): string {
-  if (delta === 0) return "No XP change";
-  return delta > 0 ? `+${delta} XP` : `−${Math.abs(delta)} XP`;
+  return delta >= 0 ? `+${delta} XP` : `−${Math.abs(delta)} XP`;
+}
+
+/** §9.2/§6.3: a gain is green, a loss or no change is neutral grey — NEVER
+ *  red, even inside a "wrong"-toned banner. XP tracks mastery and mastery
+ *  decays, so red on an ordinary loss reads as punishment. */
+function xpTone(delta: number): string {
+  return delta > 0 ? "text-positive" : "text-text-muted";
+}
+
+/**
+ * §6.3's banner line: "+118 XP · Photosynthesis 52% → 64%" — the XP change
+ * and the concept it moved, in one sentence. Only the first concept: the
+ * design's own example never shows more than one, and a multi-concept
+ * answer still has the full per-concept list below for the rest.
+ */
+function xpTail(mastery: QuizV2Mastery): string {
+  const change = mastery.concepts[0];
+  if (!change) return "";
+  const same = change.after === change.before;
+  return same
+    ? ` · ${change.name} ${percent(change.before)}`
+    : ` · ${change.name} ${percent(change.before)} → ${percent(change.after)}`;
 }
 
 function MasteryLine({ change }: { change: QuizV2MasteryChange }) {
@@ -195,6 +248,13 @@ export interface FeedbackProps {
   nextLabel?: string;
   /** "Attempt 1 of 2", while a retry is still on offer. */
   attemptLabel?: string;
+  /** §6.2: 1 or 2. Defaults to 1, so a caller that does not pass it keeps
+   *  today's attempt-1 wording ("Nice work!"/"Almost there"/"Not quite")
+   *  rather than silently jumping to the attempt-2 words. */
+  attemptNumber?: number;
+  /** §6.2: true in the retry round, where a correct answer reads "Fixed
+   *  it" rather than "Nice work!". Defaults to false. */
+  isRetry?: boolean;
 }
 
 export function Feedback({
@@ -206,14 +266,21 @@ export function Feedback({
   selfAssessed = false,
   nextLabel = "Continue",
   attemptLabel,
+  attemptNumber = 1,
+  isRetry = false,
 }: FeedbackProps) {
   const { outcome, feedback, mastery, xp } = result;
   const ungraded = outcome === "ungraded";
   const tryAgain = result.can_try_again && onTryAgain;
+  // §6.2's attempt-1 partly/wrong body is a fixed sentence, not the
+  // per-question explanation — showing the answer's own explanation here
+  // would leak the key while Try again is still on offer (§9.2).
+  const attempt1Retryable =
+    result.can_try_again && (outcome === "partial" || outcome === "wrong");
 
   return (
     <section
-      className={cn("flex items-start gap-4 rounded-2xl px-6 py-5", toneFor(outcome), s.up)}
+      className={cn("flex items-start gap-4 rounded-lg px-6 py-5", toneFor(outcome), s.up)}
       // The result is new content arriving after an action, so it is
       // announced. `polite` rather than `assertive`: a student reading the
       // question should not be cut off mid-sentence.
@@ -227,18 +294,23 @@ export function Feedback({
       {BADGE[outcome] && <VerdictBadge verdict={BADGE[outcome]!} size={34} className="mt-0.5" />}
       <div className="flex min-w-0 flex-1 flex-col gap-1">
         <div className="flex flex-wrap items-baseline gap-3">
-          <h2 className="font-serif text-2xl font-semibold" data-testid="quiz-v2-verdict">
-            {verdictLabel(outcome)}
+          {/* 24px/600 (measured 1:1 off the prototype; the token scale's
+              text-2xl/22 undershoots and text-3xl/26 overshoots it). */}
+          <h2 className="font-serif text-[24px] font-semibold" data-testid="quiz-v2-verdict">
+            {verdictLabel(outcome, { attempt: attemptNumber, retry: isRetry })}
           </h2>
           {/* §9.4: hidden entirely when the flag is off — absent, not zero.
-              Beside the verdict, in the verdict's own colour: what it cost
-              or earned is part of the same sentence. */}
+              Beside the verdict: what it cost or earned is part of the same
+              sentence. §6.3: green for a gain, neutral grey for a loss or
+              zero — NEVER the banner's own red, even on a "wrong" card, and
+              the "· Concept 52% → 64%" tail names what moved. */}
           {xp.enabled && (
             <span
-              className="text-base font-bold tracking-[-0.02em]"
+              className={cn("text-[15px] font-bold tracking-[-0.02em]", xpTone(xp.delta))}
               data-testid="quiz-v2-xp"
             >
               {xpLabel(xp.delta)}
+              {xpTail(mastery)}
             </span>
           )}
           {/* "Attempt 1 of 2" (handoff). A student offered a retry should
@@ -250,16 +322,26 @@ export function Feedback({
           )}
         </div>
 
+      {/* 16px/400, rgb(63,59,49) measured off the prototype — text-lg is
+          the token scale's 16px, text-ink-600 its exact body colour. */}
       {ungraded && (
-        <p className="text-md text-text" data-testid="quiz-v2-ungraded">
+        <p className="text-lg text-ink-600" data-testid="quiz-v2-ungraded">
           Compare your answer with the model answer below.
         </p>
       )}
 
-      {feedback.explanation && (
-        <p className="text-md leading-6 text-text" data-testid="quiz-v2-explanation">
-          {feedback.explanation}
+      {attempt1Retryable ? (
+        // §6.2's fixed attempt-1 partly/wrong sentence — not the answer's
+        // own explanation, which would reveal the key before the retry.
+        <p className="text-lg text-ink-600" data-testid="quiz-v2-explanation">
+          Not quite yet. Take another look, use a hint if you need one, and try once more.
         </p>
+      ) : (
+        feedback.explanation && (
+          <p className="text-lg text-ink-600" data-testid="quiz-v2-explanation">
+            {feedback.explanation}
+          </p>
+        )
       )}
 
       <PartMarks parts={feedback.parts} />
@@ -308,7 +390,14 @@ export function Feedback({
 
         <div className="flex flex-wrap items-center gap-3 pt-2">
           {tryAgain && (
-            <Raised onClick={onTryAgain} data-testid="quiz-v2-try-again">
+            // The handoff's "Try again (orange)"/"Try again (coral)": filled
+            // in the banner's own tone, like the Continue CTA below.
+            <Raised
+              tone={CTA_TONE[outcome]}
+              fill="solid"
+              onClick={onTryAgain}
+              data-testid="quiz-v2-try-again"
+            >
               Try again
             </Raised>
           )}

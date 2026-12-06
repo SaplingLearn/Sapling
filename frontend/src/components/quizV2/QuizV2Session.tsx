@@ -257,6 +257,12 @@ function Verdict({
               ? `Attempt ${state.attempt} of ${MAX_ATTEMPTS}`
               : undefined
           }
+          // §6.2's labels change on the second attempt and again in the
+          // retry round — "Got it", "Here's the right answer", "Fixed
+          // it". The banner cannot know which it is on its own: the
+          // attempt number and the round belong to the session.
+          attemptNumber={state.attempt}
+          isRetry={state.round === "retry"}
         />
   );
 }

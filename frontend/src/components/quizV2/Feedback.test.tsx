@@ -128,7 +128,10 @@ it("writes a gain and a loss the same way", () => {
   // A real minus sign: "-40" renders narrow and reads as a dash, and this
   // is the number students screenshot.
   expect(xpLabel(-40)).toBe("−40 XP");
-  expect(xpLabel(0)).toBe("No XP change");
+  // §6.3: zero is "+0 XP", in grey — not "No XP change". Under mastery XP
+  // a zero is a result, not an absence: the answer was graded and the
+  // shown mastery came back where it started.
+  expect(xpLabel(0)).toBe("+0 XP");
 });
 
 it("never shows lost XP as an alarm", () => {
