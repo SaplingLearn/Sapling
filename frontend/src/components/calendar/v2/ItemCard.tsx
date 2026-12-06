@@ -389,7 +389,7 @@ export function ItemCard({ item, userId, courses, today, googleConnected, onChan
   return (
     /* clips only while it resizes, so an open dropdown's list can run past it */
     <motion.div initial={false} animate={{ height }} transition={reduced ? { duration: 0 } : { duration: 0.22, ease: EASE }}
-      style={{ overflow: resizing ? "hidden" : "visible" }}
+      className={cn(resizing ? "overflow-hidden" : "overflow-visible")}
       onAnimationStart={() => setResizing(true)} onAnimationComplete={() => setResizing(false)} data-testid="calendar-card">
       <div ref={body} className={cn("flex flex-col gap-3.5", inline ? "pt-3" : "p-4 pt-3.5")}>
         {/* the title's line: colour · title (a field while editing) · G and Edit.
