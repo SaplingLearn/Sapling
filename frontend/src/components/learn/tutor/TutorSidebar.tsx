@@ -3,6 +3,7 @@ import React from "react";
 import type { EnrolledCourse } from "@/lib/api";
 import type { Plan } from "@/lib/plans/types";
 import { cn } from "@/lib/cn";
+import { GLYPH_BUTTON } from "./glyphButton";
 import { SearchField } from "@/components/ui/SearchField";
 import { Icon } from "../../Icon";
 import { ChatGlyph, NewSessionGlyph, PlanGlyph, SidebarGlyph } from "./TutorIcons";
@@ -130,7 +131,7 @@ export function TutorSidebar<C extends SidebarChat>(props: TutorSidebarProps<C>)
         <div className="flex items-center justify-between px-1.5">
           <h2 className="h-serif m-0 text-2xl font-medium tracking-[-0.01em]">Tutor</h2>
           <button type="button" onClick={onHide} aria-label="Hide tutor sidebar" data-testid="tutor-sidebar-hide"
-            className="inline-grid size-7.5 shrink-0 cursor-pointer place-items-center rounded-sm border border-transparent bg-transparent text-text-dim transition-colors hover:bg-bg-soft hover:text-text">
+            className={cn(GLYPH_BUTTON, "size-7.5")}>
             <SidebarGlyph />
           </button>
         </div>

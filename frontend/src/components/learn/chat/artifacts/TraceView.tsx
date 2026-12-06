@@ -15,8 +15,7 @@ import { KIND } from "./model";
 import { LESSON_COPY } from "./lessonCopy";
 import codeCss from "./code.module.css";
 
-import { Button } from "@/components/ui";
-
+import { Button, Chip } from "@/components/ui";
 type Of<K extends Artifact["kind"]> = Extract<Artifact, { kind: K }>;
 type Frame = Of<"trace">["steps"][number]["frames"][number];
 
@@ -104,7 +103,7 @@ function Returned({ frames }: { frames: Frame[] }) {
     <div className="flex flex-col gap-1.5 pt-1">
       <span className="label-micro">{LESSON_COPY.returned}</span>
       <div className="flex flex-wrap items-center gap-1.5">
-        {frames.map((f) => <span key={f.call} className="chip chip--accent font-code">{f.call}{f.value ? ` = ${f.value}` : ""}</span>)}
+        {frames.map((f) => <Chip key={f.call} variant="accent" className="font-code">{f.call}{f.value ? ` = ${f.value}` : ""}</Chip>)}
       </div>
     </div>
   );
@@ -130,10 +129,10 @@ function TraceStack({ frames, deepest, returned }: { frames: Frame[]; deepest: n
               <motion.li key={f.call} layout="position" {...m.fadeUp} data-state={f.state}
                 className={cn("flex min-h-10 min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1 rounded-sm border px-3 py-1.5 text-md", FRAME_TONE[f.state].box)}>
                 <code className="mr-auto min-w-0 font-code [overflow-wrap:anywhere]">{f.call}</code>
-                <span className={cn("chip flex-none whitespace-nowrap", FRAME_TONE[f.state].chip)}>
+                <Chip className={cn("flex-none whitespace-nowrap", FRAME_TONE[f.state].chip)}>
                   {f.state === "returned" && <span aria-hidden="true">↩</span>}
                   {frameLabel(f, under)}
-                </span>
+                </Chip>
               </motion.li>
             ))}
           </AnimatePresence>
