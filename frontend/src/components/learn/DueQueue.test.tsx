@@ -747,7 +747,7 @@ describe("DueQueue — the answer boxes are visible fields (#866 Z29)", () => {
   // class (FIELD_CLASS, as the loop's check card does) and a visible label.
   const looksLikeAField = (box: HTMLElement) => {
     expect(FIELD_CLASS).toBeTruthy();
-    expect(box.classList.contains(FIELD_CLASS)).toBe(true);
+    for (const cls of FIELD_CLASS.split(" ")) expect(box.classList.contains(cls)).toBe(true);
   };
 
   it("a free check's answer box is styled and has a visible label", async () => {

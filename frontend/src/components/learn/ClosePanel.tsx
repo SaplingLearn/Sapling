@@ -2,6 +2,7 @@
 import React, { useLayoutEffect, useRef } from "react";
 import type { LoopCloseResponse } from "@/lib/api";
 import { LEARNING_COPY } from "@/lib/learningCopy";
+import { Button } from "@/components/ui";
 import { ChatIndent } from "../chat/ChatPanel";
 import { modalOpen } from "./modalOpen";
 import { QuestionNote } from "./question/QuestionCard";
@@ -48,9 +49,9 @@ export function ClosePanel({
               <div ref={setFocusTarget} tabIndex={-1} className="outline-none"><TutorTurn>{note}</TutorTurn></div>
               {onNew && (
                 <ChatIndent>
-                  <button type="button" data-testid="loop-close-new-session" className="btn btn--sm btn--primary" onClick={onNew}>
+                  <Button data-testid="loop-close-new-session" size="sm" variant="primary" onClick={onNew}>
                     {LEARNING_COPY.newSession}
-                  </button>
+                  </Button>
                 </ChatIndent>
               )}
             </>

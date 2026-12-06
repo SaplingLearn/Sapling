@@ -1,5 +1,6 @@
 "use client";
 import React from "react";
+import { Button } from "@/components/ui";
 
 /**
  * The "How was that session?" scale, as `feedback.rating` stores it (type
@@ -29,17 +30,17 @@ export function SessionRatingScale({
   return (
     <div className="flex flex-wrap items-center gap-1.5">
       {SESSION_RATINGS.map((r) => (
-        <button
+        <Button
           key={r.value}
-          type="button"
           data-testid={testIdPrefix ? `${testIdPrefix}-${r.value}` : undefined}
           aria-pressed={value === r.value}
           disabled={disabled}
           onClick={() => onSelect(r.value)}
-          className="btn btn--sm aria-pressed:border-accent aria-pressed:bg-accent-soft"
+          size="sm"
+          className="aria-pressed:border-accent aria-pressed:bg-accent-soft"
         >
           {r.value} · {r.label}
-        </button>
+        </Button>
       ))}
     </div>
   );
