@@ -1,3 +1,4 @@
+@layer components {
 /* A lesson's code: highlight.js's github theme, with the four colours that
    theme gives under 4.5:1 on this paper (--bg-subtle, and the lit line's
    wash) swapped for tokens that clear it. Measured (WCAG AA, 13px):
@@ -8,3 +9,4 @@
 .code :global(:is(.hljs-built_in, .hljs-symbol)) { color: var(--c-brown); }
 .code :global(:is(.hljs-code, .hljs-comment, .hljs-formula)) { color: var(--text-muted); }
 .code :global(:is(.hljs-name, .hljs-quote, .hljs-selector-pseudo, .hljs-selector-tag)) { color: var(--sap-600); }
+}
