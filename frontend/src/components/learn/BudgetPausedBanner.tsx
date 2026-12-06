@@ -10,7 +10,9 @@ import { motion } from "framer-motion";
 import type { LoopBudgetPause } from "@/lib/api";
 import { useMotionPresets } from "@/lib/motion";
 import { Icon } from "../Icon";
-import styles from "./BudgetPausedBanner.module.css";
+
+// A status line on the warn tint; the bell sits on the first line of text.
+const BANNER = "flex items-start gap-2.5 rounded-md bg-warn-soft px-3.5 py-2.5 text-md leading-[1.45] text-text";
 
 const MS_PER_DAY = 86_400_000;
 const DAYS_PER_WEEK = 7;
@@ -37,12 +39,12 @@ export function BudgetPausedBanner({
       data-testid={testId}
       data-reset-at={resetAt ?? ""}
       data-session-capped={sessionCapped ? "true" : "false"}
-      className={styles.banner}
+      className={BANNER}
     >
-      <span aria-hidden className={styles.icon}>
+      <span aria-hidden className="inline-flex pt-0.5 text-warn">
         <Icon name="bell" size={14} />
       </span>
-      <div className={styles.body}>
+      <div className="min-w-0 flex-1">
         {message}
         {children}
       </div>
