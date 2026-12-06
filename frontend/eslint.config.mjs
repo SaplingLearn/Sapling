@@ -256,6 +256,15 @@ const eslintConfig = [
       // Learning loop (PKG-13): the loop-path Learn screen and its budget banner.
       "src/components/learn/LoopLearn.tsx",
       "src/components/learn/BudgetPausedBanner.tsx",
+      // LoopLearn's own render branches, split out of it: the log's tail per
+      // phase, the conversation, the open check, the two non-session pages and
+      // a plan session's sidebar. Enrolled with it, so a control that moves
+      // into one of them does not leave the gate.
+      "src/components/learn/LoopTail.tsx",
+      "src/components/learn/LoopConversation.tsx",
+      "src/components/learn/LoopCheckCard.tsx",
+      "src/components/learn/LoopPages.tsx",
+      "src/components/learn/LoopSidebars.tsx",
       // LoopLearn's actions between checks, moved out of it. No backlog.
       "src/components/learn/TeachActions.tsx",
       // The plan card (approve / retry; W3.1's dependency block renders inside it)
