@@ -210,7 +210,14 @@ def recently_deleted_accounts(limit: int = POSTHOG_ERASURE_SCAN_LIMIT) -> list[s
     rows = table("users").select(
         "id,deleted_at",
         filters={"deleted_at": f"gte.{cutoff.isoformat()}"},
-        order="deleted_at.asc",
+        # NEWEST first, deliberately. The cap is a cap, not a page: past
+        # `limit` deletes inside the window some ids go unsent this pass, and
+        # the ones worth having are the recent deletes, whose erasure is most
+        # likely to have been undone by ingestion lag or an SDK retry backoff.
+        # Ascending meant a burst of deletes starved exactly those — the oldest
+        # thousand were re-issued every pass (already long since erased) while
+        # a same-day bulk delete's overflow was never reconciled at all.
+        order="deleted_at.desc",
         limit=limit,
     ) or []
     return [

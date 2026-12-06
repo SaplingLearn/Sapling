@@ -364,11 +364,21 @@ STORE_UNREADABLE_TTL_S = 30.0
 #: docstrings and ADR 0028/0029 promise: a slow-but-alive store could hold a
 #: request for the sum of them. This bounds the series: every read inside the
 #: fill is granted the lesser of STORE_TIMEOUT_S and what is left of the
-#: budget, and once nothing is left the next read is not started at all — the
+#: budget AT THE MOMENT IT STARTS, and once nothing is left the next read is
+#: not started at all — the
 #: fill gives up as an outage (`_mark_store_down`, the same cooldown a failed
 #: read takes, so nothing re-reads a sick store for STORE_UNREADABLE_TTL_S and
 #: every caller fails closed meanwhile). Three reads at the per-read bound, so
 #: a healthy-but-slow fill is never cut short.
+#:
+#: Precisely: the bound is on each read's START, not a hard wall clock. A
+#: read's timeout is capped once per `page_all` call, so pages 2..N of a table
+#: carry the full per-read bound, and the worst case overshoots the budget by
+#: up to one STORE_TIMEOUT_S per table paged. Deliberate: cutting a page off
+#: mid-flight would abandon a fill that is making progress, and the fail
+#: direction is unchanged either way — an overshoot still ends in
+#: `_mark_store_down` and a closed answer. `test_feature_flags_cold_read`
+#: pins this behaviour rather than the tidier claim.
 STORE_DEADLINE_S = STORE_TIMEOUT_S * 3
 #: How long after the leader's own deadline a waiter still waits for it to
 #: publish the result, before failing closed on its own.

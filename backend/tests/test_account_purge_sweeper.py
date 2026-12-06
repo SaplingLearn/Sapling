@@ -399,7 +399,10 @@ def test_the_scan_is_windowed_ordered_and_capped(erasures):
 
     (read,) = erasures["selects"]
     assert read["limit"] == sw.POSTHOG_ERASURE_SCAN_LIMIT
-    assert read["order"] == "deleted_at.asc"
+    # Newest first: past the cap it is the RECENT deletes that must be
+    # re-issued, since those are the ones ingestion lag may have undone.
+    # Ascending starved them — a burst re-sent the oldest thousand forever.
+    assert read["order"] == "deleted_at.desc"
     # `deleted_at >= cutoff` excludes every live account (NULL never matches).
     assert read["filters"]["deleted_at"].startswith("gte.")
     assert sw.POSTHOG_ERASURE_WINDOW_DAYS >= 2
