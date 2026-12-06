@@ -711,7 +711,8 @@ flakiness" on this branch once already, and that needed catching.
    import-boundary contracts too: `ruff check .`, `python scripts/lint_ratchet.py`,
    `lint-imports`, `python scripts/type_ratchet.py`.
 
-6. Commit, then stop. **Don't start the next slice until Jack says go.**
+6. Commit in scoped pieces, push with the report, then stop (§8b). **Don't start the next
+   slice until Jack says go.**
 
 ### What to send Jack, every time
 
@@ -729,6 +730,58 @@ He wants to *see* it, not read that it works. Send:
   gap discovered later is not.
 
 Say in the report whether each screen was driven by **the real model or test fixtures.**
+
+---
+
+## 8b. Git — committing, pushing, and what is not yours to do
+
+### Never yours
+
+- **Do not mark PR #985 ready for review, and do not merge it.** Those are Jack's calls.
+- **Do not merge or rebase onto the base branch** (`feat/learning-loop-reland`) without asking.
+  It moves independently, and resolving conflicts in files other people own is a decision, not
+  a chore. As of 2026-12-06 the base is 5 commits ahead and **6 files conflict** — `CLAUDE.md`,
+  `backend/main.py`, `backend/services/account_bundle.py`,
+  `backend/agents/function_handlers_e2e.py`, `backend/tests/test_account_wipe.py`,
+  `frontend/e2e/a11y.spec.ts`. **None are quiz v2**, and none block your work.
+- **Never force-push** this branch. Other people and other sessions read it.
+- **Never skip hooks** (`--no-verify`) or bypass signing. If a hook fails, fix the cause.
+
+### Staging — the one that has actually bitten us
+
+**Stage explicit paths. Never `git add -A`, `git add .`, or a `diff --name-only` sweep.**
+Concurrent sessions and agents work in this repo, and a sweep has more than once absorbed
+somebody else's in-progress edits into an unrelated commit. If you are unsure what is yours,
+`git status` first and name each path.
+
+Related trap: `git checkout <ref> -- <paths>` **stages** what it restores. Run `git reset -q`
+afterwards if you only meant to restore the working tree, or your next commit quietly swallows
+those files.
+
+Also: running the frontend suite rewrites some snapshot files with CRLF. The content is
+identical — `git checkout --` them rather than committing the churn, and **never commit a
+regenerated pinned flag-off snapshot.**
+
+### Commits
+
+- One commit per coherent change, scoped to its own files. A slice is usually several commits,
+  not one.
+- Conventional prefixes, matching the branch's history: `feat(quiz-v2):`, `fix(quiz-v2):`,
+  `test(quiz-v2):`, `docs(quiz-v2):`, `chore(frontend):`.
+- The subject says what changed; **the body says why**, especially when a value comes from the
+  design — cite the section or the source file. Future readers cannot re-derive a measurement
+  from the number alone.
+- When you deviate from the handoff for any reason, say so in the commit body **and** add it to
+  §4. An unrecorded deviation is indistinguishable from a bug six weeks later.
+
+### Pushing
+
+Push to `origin feat/quiz-v2` at the end of each slice, after the suites pass — **together with
+the slice report** (§8), not silently. Pushing is how the work survives a lost machine; the
+report is how Jack knows what landed.
+
+If a push is rejected because the remote moved, **fetch and look before you reconcile.** Another
+session may be working the same branch.
 
 ---
 
