@@ -7,12 +7,21 @@ This is the working brief for whoever picks the branch up. It restates the stand
 instructions, then records what is actually built, what is deliberately different from the
 design, and what is left — slice by slice.
 
-> **Read this first if you are new to the branch.** `design-handoff/` is **gitignored**, so
-> `PLAN.md`, `READ-LOG.md`, the unpacked design bundle and the captured reference
-> screenshots are **not in this repo**. They live only on the original machine. You need the
-> handoff bundle (`sapling-quiz-handoff.html`) from the owner and must re-run the unpack in
-> its §1.2 before any pixel-level work. Everything in this file that cites a `§` is citing
-> that bundle.
+> **Read this first if you are new to the branch.**
+>
+> **The design source IS in this repo**, at `docs/design/quiz-v2-reference/` — slice 0
+> (`e9f74f8e5`) committed the whole unpacked bundle there: 9 `.dc.html` pages
+> (`Quiz Simulation.dc.html` is the session's single source of truth), `qtype-previews.js` and
+> 3 helper scripts, `assets/icons/` (12 tone folders × 29 names + 29 untinted = 377),
+> `assets/fonts/` (6), `assets/illustrations/` (19), `assets/logo/` (4), and
+> `reference/screenshots/` (88 + `index.json`). **Nothing needs unpacking to port an asset or
+> read the design.**
+>
+> What is **not** in the repo is the handoff's written *document* — sections 1–12 and
+> Appendices A, B, C (interaction rules, motion catalogue, grading rules, frame list, the 28
+> fixture questions). `design-handoff/` is gitignored, so that, plus `PLAN.md` and
+> `READ-LOG.md`, must come from the owner as `sapling-quiz-handoff.html`. Every `§` citation in
+> this file refers to that document.
 
 ---
 
@@ -231,6 +240,36 @@ still references it — but that is the flag-off path, which §10.9's rollout ke
 cutover, and §10.8 itself says "ask before deleting". Open, not a violation. (Owner decision
 already recorded: build no Exam Twin screens, delete no Exam Twin code in this PR.)
 
+### What is redundant — keep / adapt / delete (audited 2026-12-06)
+
+Checked against the committed design source and repo-wide usage. Don't delete anything that is
+not on this list without doing the same check.
+
+| Item | Action | Why |
+| --- | --- | --- |
+| `quizV2/typeIcons.ts` | **KEEP** | 26 glyph paths verified byte-identical to the current `QT` map |
+| `quizV2/setup/icons.ts` | **KEEP** | Already collapsed — re-exports `TYPE_ICONS`, no second copy |
+| `types/index.ts` `FALLBACK` | **KEEP, document** | Unreachable today (all 26 keys have entries, pinned by `TYPE_COUNT`). A real safety net, not scaffolding |
+| `quizV2/artPaths.ts` | **REGENERATE** | Hand-copied, holds **2 of 29** icon names. Geometry is tone-invariant → codegen from `quiz-v2-reference/assets/icons/<one-tone>/*.svg` |
+| `previews/definitions.ts` | **ADAPT** | `qtype-previews.js` has **27** keys — `sequence` *and* `rank`, matching `catalog.py`'s `VARIANTS["sequence"]`. `PREVIEW_BY_TYPE` has no `variant` dimension, so a `sequence.rank` item shows the wrong caption, though `TypeD.tsx:225-311` renders the variant correctly |
+| `previews/HowToAnswer.tsx` scenes | **KEEP, known gap** | Captions are verbatim; the scenes are abstract redraws, not ports of the reference's literal animations. Deliberate simplification — raise before investing |
+| `rollups.readiness_for` / `by_scope` / `Readiness` | **DELETE** | **Dead in production.** Only `rollups.py` and its own test reference them; the readiness UI is a different path that never imports `rollups` |
+| `rollups.is_due` | **MIGRATE then DELETE** | Q7. Two callers: `reviews.py:114-115`, `wire.py:306`. `LearnerState` already has `fsrs_due_at`, so no adapter needed. Then `_retrievability`, `DEFAULT_WEIGHT`, `_weight` go too and the module all but disappears |
+| Invariant comments in `reviews.py` / `wire.py` | **UPDATE with it** | Both assert "due is decided once, here". False the moment one caller moves — move both together |
+| `Icon.tsx` vs the handoff icon set | **KEEP both** | Different systems by design, but **10 names collide** with different artwork: `check`, `clock`, `home`, `lock`, `mic`, `plus`, `search`, `send`, `stop`, `target` |
+| Exam Twin, `components/quiz/`, `services/quiz/` | **LEAVE ALONE** | The flag-off path §10.9 keeps alive until cutover |
+
+**This resolves Q11.** It asked whether deleting `rollups.is_due` would break `readiness_for`
+and therefore the "exam ready" claim. It would not — **`readiness_for` has no production
+callers at all**, and the exam-readiness UI is served by a path that never imports `rollups`.
+It can be deleted outright rather than rewired. Confirm with the owner, but no design decision
+is needed.
+
+**Nothing else is orphaned.** Every other component and lib module under `components/quizV2/`
+and `lib/quizV2/` has a live non-test importer, and the three sources of question-type metadata
+(`catalog.py`, `typeIcons.ts`+`setup/icons.ts`, `Quiz Setup.dc.html`'s `QT`/`GROUPS`) agree on
+all 26 keys, names, groups and order.
+
 ### Test gaps (frontend composition layer)
 
 31 quizV2 frontend test files, 48 `test_quiz_v2_*.py` on the backend, 8 quiz Playwright specs
@@ -283,7 +322,7 @@ incidental coverage through `test_quiz_v2_sessions/items/routes`.
 | **The 11-viewport responsive test** | Not written. Nothing currently asserts the screen-size rules above. |
 | **Full backend suite** | Not run this session. |
 | **e2e suite** | Not run this session. |
-| **`typeIcons.ts` re-verification** | It was extracted from `Quiz Setup.dc.html`'s `QT` map — **a retired file**. Must be re-checked against `qtype-previews.js` and the new `Quiz Setup.dc.html`. |
+| ~~`typeIcons.ts` re-verification~~ | **Done 2026-12-06 — it is correct.** All 26 glyph paths are byte-identical to the current `quiz-v2-reference/Quiz Setup.dc.html` `QT` map. Earlier notes (and `PLAN.md`) warned it came from a retired file; that worry is resolved. Keep as-is. |
 | **`?` "How to answer" popover** | Built, not polished against the frame. |
 | **Feedback footer transform** | §6.2's `source · Review in study guide · Why? · Continue` row is not built. |
 
@@ -345,9 +384,12 @@ Open design deltas **not yet fixed** (found by measurement, real):
   means the width/height bands are unimplemented. **This should probably be the first thing
   the next person builds**, because every later slice is supposed to be written in those
   tokens and retrofitting them is worse.
-- **`design-handoff/` is gitignored**, so `PLAN.md`, `READ-LOG.md`, the 508-file unpacked
-  bundle and the reference captures do not travel with the branch. Either get them from the
-  owner or un-ignore a subset.
+- **The handoff's written document does not travel with the branch.** The design *source* does
+  (`docs/design/quiz-v2-reference/`, see the note at the top), but `design-handoff/` is
+  gitignored, so sections 1–12, Appendices A–C, `PLAN.md` and `READ-LOG.md` live only on the
+  original machine. Every `§` citation in this file and in the code comments points at a
+  document a new reader cannot open. Worth either committing the document part or keeping a
+  copy somewhere the team shares.
 - **Two definitions of "due" still coexist.** Q7 decided `learning/learner_next.is_due`
   (`fsrs_due_at <= now`) is canonical and `rollups.is_due` goes — **not done yet**. Q11 notes
   `rollups.is_due` also feeds `readiness_for` (the "exam ready" claim), so removing it changes
@@ -394,7 +436,7 @@ Open design deltas **not yet fixed** (found by measurement, real):
 | --- | --- |
 | **Q3** | **"No change" state.** The owner asked to see a design before it is built. §6.3 says a zero total "still counts and shows; the screen does not change" — sufficient, or is wording wanted? |
 | **Q10** | **Stuck ladder.** The old Shell frame had "What got you stuck?" and a worked solution (`5-1-stuck` / `5-1-solution`), excluded on the reading that §19.4 Q4 caps the help ladder at H1–H3. The new §6.5 describes three hints and says nothing about a stuck ladder. Is it out for good? |
-| **Q11** | **Q7's reach.** Deleting `rollups.is_due` changes `readiness_for` — the "exam ready" claim, whose docstring says the "and none due" half is what stops it going green after a cram. Delete it outright and have `readiness_for` call the canonical one? |
+| ~~**Q11**~~ | **Answered by the 2026-12-06 audit — no decision needed.** The worry was that deleting `rollups.is_due` would change `readiness_for` and so the "exam ready" claim. It does not: **`readiness_for` has no production callers**, and the readiness UI is served by a path that never imports `rollups`. Delete `readiness_for`/`by_scope`/`Readiness` outright; migrate the two real `is_due` callers to `learner_next`. Confirm before removing, but there is no design question here. |
 | **Q12** | **Quick Reviews attempts.** §6.2 gives a review one attempt; the main session gets two. With the wager now shown in reviews, is one attempt still right? |
 | — | **Pull Builder (slice 8) forward?** It is the largest missing surface (19 frames) and slices 2–7 do not depend on it. |
 | — | **The "ahead"/"on pace" word** in the header (see §4). |
