@@ -1,3 +1,4 @@
+@layer components {
 /* The worked example (ExampleView): a problem, steps revealed one at a time
    with their math set apart from the reasoning, a progress track and the
    result. The type follows the study guide reader's worked example
@@ -136,4 +137,5 @@
 
 @media print {
   .actions, .upcoming { display: none; }
+}
 }

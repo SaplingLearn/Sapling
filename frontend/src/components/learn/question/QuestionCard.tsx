@@ -21,7 +21,7 @@ import { useMotionPresets } from "@/lib/motion";
 import { LOOP_ANSWER_MAX } from "@/lib/inputLimits";
 import { cn } from "@/lib/cn";
 import { FIELD_CLASS } from "../loopShared";
-import { Button } from "@/components/ui";
+import { Button, Chip } from "@/components/ui";
 
 /** The chip of a card whose answer never counts, and of one that does. */
 export const NOT_GRADED = "Not graded";
@@ -124,12 +124,12 @@ export function QuestionCard({
         <div className="flex flex-col gap-3.5" data-testid={headTestId} {...(head ? headData : {})}>
           <div className="flex items-center gap-2">
             <Heading id={ids.headingId} className="m-0 flex min-w-0 items-center gap-2 text-sm font-normal text-text-muted">
-              <span className={graded ? "chip chip--accent" : "chip"}>{graded ? GRADED : NOT_GRADED}</span>
+              <Chip variant={graded ? "accent" : "neutral"}>{graded ? GRADED : NOT_GRADED}</Chip>
               <span className="sr-only">, </span>
               <span className="min-w-0 truncate">{meta}</span>
             </Heading>
             <span className="flex-1" />
-            {credit && <span className="chip" data-testid="question-credit">{credit}</span>}
+            {credit && <Chip data-testid="question-credit">{credit}</Chip>}
             {headAction}
           </div>
           <p id={ids.promptId} data-testid={promptTestId} className={nested || dashed ? PROMPT.nested : PROMPT.card}>
