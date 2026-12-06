@@ -18,6 +18,7 @@ from learning.turn_shape import (
 from models import StartSessionBody
 from services.tutor import _get_course_id_for_topic_sync as _get_course_id_for_topic
 from services.tutor_sessions import stash_pending
+from services import academics
 from services.academics import require_course_enrollment, resolve_offering
 from services.check_item_jobs import draft_missing_for_course
 from services.graph_service import get_graph
@@ -115,15 +116,24 @@ class _LoopOpener(_LoopTurn):
         # #115: a course the session names — the client's, or a quiz-ask's node
         # course (main's legacy opener names that one on the body too) — passes
         # the enrollment gate first (404 unless the student is enrolled), and
-        # the session keys on the offering the gate returns; a topic-derived
-        # course keeps the current-term resolution (routes/learn.py::
-        # _session_offering).
+        # the session keys on the offering the gate returns. A topic-derived
+        # course lands on the offering the student is enrolled in when there is
+        # one (after a term rollover that is last term's, where their documents
+        # and class stats for the course live; resolving the current term
+        # instead minted an offering nobody is enrolled in and filed the
+        # session there), and only a course they hold no enrollment in keeps
+        # the current-term resolution.
         if self.course_id and (self.quiz_ask is not None or body.course_id):
             self.offering_id = require_course_enrollment(self.user_id, self.course_id)
-        else:
+        elif self.course_id:
+            # Through the module, as `require_course_enrollment` reads it: one
+            # patch of `academics.enrolled_offering_for_course` covers both.
             self.offering_id = (
-                resolve_offering(self.course_id, create=True) if self.course_id else ""
+                academics.enrolled_offering_for_course(self.user_id, self.course_id)
+                or resolve_offering(self.course_id, create=True)
             )
+        else:
+            self.offering_id = ""
         if body.goal is not None:
             _validate_goal(body.goal, _plan_states(self.user_id, self.course_id or ""))
         if self.course_id:

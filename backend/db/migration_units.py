@@ -1,9 +1,9 @@
 """Read migrations as the units they were written in.
 
-#866's 76 migrations were consolidated into one file before any environment
+#866's 77 migrations were consolidated into one file before any environment
 applied them (staging and production had none of them in their ledgers). The
 runner (`db/migrate.py`) applies that file as one migration, in one
-transaction. Its SQL is the 76 files' SQL, concatenated in filename order;
+transaction. Its SQL is the 77 files' SQL, concatenated in filename order;
 each original starts at a `-- @@ unit <original filename>` line, so tests,
 scripts and docs can still name the migration a change came from.
 

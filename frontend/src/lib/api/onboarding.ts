@@ -19,6 +19,9 @@ export interface OnboardingProfilePayload {
   first_name: string;
   last_name: string;
   year: string;
+  /** The studies screen's answers; either may be empty or left out. */
+  majors?: string[];
+  minors?: string[];
   /** Catalog course ids; empty when the student will add their courses later. */
   course_ids: string[];
   /** Under 18: the account starts with a private profile and class sharing off. */
@@ -45,10 +48,6 @@ export const submitOnboardingProfile = (
 ) =>
   fetchJSON<OnboardingProfileResult>('/api/onboarding/profile', {
     method: 'POST',
-    // Deploy-skew shim (PKG-14b): the pre-launch backend still REQUIRES
-    // `learning_style` (a bare str), the post-launch one ignores it. Sending ""
-    // keeps onboarding working whichever deploys first (the frontend worker or
-    // Railway). Remove once both run PKG-14b.
-    body: JSON.stringify({ ...payload, learning_style: '' }),
+    body: JSON.stringify(payload),
     signal: init?.signal,
   });

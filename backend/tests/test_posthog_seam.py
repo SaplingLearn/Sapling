@@ -398,8 +398,7 @@ class TestFlashcardEvents:
             })
         assert r.status_code == 200
         with patch_flashcards("table"), \
-             patch_flashcards("check_achievements"), \
-             patch_flashcards("resolve_offering", return_value=None):
+             patch_flashcards("check_achievements"):
             r = TestClient(app).post("/api/flashcards/import/commit", json={
                 "user_id": USER_ID, "topic": "CS", "cards": cards, "dedup": False,
             })

@@ -248,6 +248,11 @@ GRAPH_WRITER_FUNCS = (
     # #118 (spec §13 A149): the single writer's topology upserts moved into its
     # phase helpers; each is still reached only from apply_graph_update
     "_upsert_new_nodes", "_upsert_new_edges",
+    # main's audit L6 (merged 2026-12-06): a new node's non-zero starting
+    # mastery is set as the service role, since the student's token may not
+    # write the mastery columns. Reached only from _upsert_new_nodes, on the
+    # row that call created; every caller passes 0.0 today.
+    "_set_initial_mastery",
 )
 GRAPH_ENTRY = GRAPH_WRITER_FUNCS[0]
 # Writers that name neither table() nor write_state at a call site, so the
@@ -261,6 +266,7 @@ GRAPH_PRIVATE_CALLER = {
     "_calculate_void": "_apply_void",
     "_upsert_new_nodes": GRAPH_ENTRY,  # #118's phase helpers (A149)
     "_upsert_new_edges": GRAPH_ENTRY,
+    "_set_initial_mastery": "_upsert_new_nodes",
 }
 TRANSACTION_MODULE = "learning/evidence_transaction.py"
 TRANSACTION_ENTRY = "commit_evidence_transaction"
@@ -287,6 +293,9 @@ GRAPH_WRITER_SANCTIONED = frozenset({
     # only from apply_graph_update: GRAPH_PRIVATE_CALLER, spec §13 A149)
     ("graph_nodes", "upsert", "_upsert_new_nodes"),
     ("graph_edges", "upsert", "_upsert_new_edges"),
+    # a just-created node's starting mastery (main's audit L6; see
+    # GRAPH_WRITER_FUNCS): conditional on the row being untouched
+    ("graph_nodes", "update", "_set_initial_mastery"),
     # a student deletes one of their own concept nodes (owner-scoped): its
     # edges, then the node. ON DELETE CASCADE removes that node's
     # learner_state, journal, void and misconception rows in the same
@@ -2704,6 +2713,13 @@ INV21_TEST_FILES_NAMING_THE_DORMANT_FUNCTION = frozenset({
     "tests/integration/test_rls_policies_db.py",
     "tests/test_db_scope_report.py",
     "tests/test_db_user_scope.py",
+    # main's schema hardening (#989, L6) revokes the dormant function from
+    # `authenticated` and pins that (and its search_path) in these.
+    "tests/integration/test_permission_narrowings_db.py",
+    "tests/test_permission_narrowings_migration.py",
+    "tests/test_service_scope_allowlist.py",
+    # its REGISTRY pins the re-definitions (main's 20261203211919)
+    "tests/test_learning_migration_functions.py",
 })
 
 

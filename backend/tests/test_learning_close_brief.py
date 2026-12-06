@@ -2370,10 +2370,10 @@ def test_teaching_routes_wait_while_a_close_is_being_written(monkeypatch, path, 
 
 def test_close_and_brief_columns_are_in_the_ciphertext_manifest():
     """Review M4: the `ciphertext` oracle samples both columns."""
-    from e2e_oracles.gather import _CIPHERTEXT_MANIFEST
+    from e2e_oracles.gather import ciphertext_manifest
 
     for column in ("close_json", "loop_brief"):
-        assert ("sessions", "id", column) in _CIPHERTEXT_MANIFEST, column
+        assert ("sessions", "id", column) in ciphertext_manifest(), column
 
 
 # ── fix round 2 MAJOR: only course-authored concept names reach the brief ───

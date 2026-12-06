@@ -38,7 +38,7 @@ from agents._run import run_agent_sync
 from agents.flashcard import flashcard_agent
 from agents.usage import record_agent_usage
 from services import extraction_service, request_limits
-from services.archive_limits import check_zip_bounds
+from services.archive_limits import check_office_xml, check_zip_bounds
 from services.encryption import bind, decrypt_if_present
 from services.llm_budget import LLMBudgetExceeded
 
@@ -144,7 +144,7 @@ def parse_xlsx(file_bytes: bytes) -> list[Card]:
     """Read a .xlsx workbook, treating col A as front and col B as back."""
     from openpyxl import load_workbook
 
-    check_zip_bounds(file_bytes, max_uncompressed=MAX_IMPORT_UNCOMPRESSED)
+    check_office_xml(file_bytes, max_uncompressed=MAX_IMPORT_UNCOMPRESSED)
     wb = load_workbook(io.BytesIO(file_bytes), read_only=True, data_only=True)
     ws = wb.active
     cards: list[Card] = []

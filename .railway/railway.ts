@@ -169,6 +169,9 @@ const FLAG_KILL_SWITCHES = [
   // in the auth guard. No job reads it; shared so the switch reads the same
   // everywhere.
   "open_access",
+  // services/rag_service.py: own-term-first ordering of retrieved chunks. No
+  // job reads it today; shared so the switch reads the same everywhere.
+  "rag_term_preference",
 ].map((key) => `SAPLING_FLAG_${key.toUpperCase()}`);
 
 /** Per-slot model overrides (agents/_providers.py: `SAPLING_MODEL_<TASK>`,

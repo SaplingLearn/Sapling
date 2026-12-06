@@ -24,6 +24,7 @@ from db.scope import runs_as_service
 from services.chunk_visibility import SHARED, record_contributors
 from services.encryption import bind, decrypt_if_present, encrypt_if_present
 from services.events_service import log_event
+from services.feature_flags import flag_on
 
 logger = logging.getLogger(__name__)
 
@@ -509,6 +510,83 @@ def cap_per_uploader(
     return out
 
 
+#: Flag: serve the reader's own term first (services/feature_flags.py).
+TERM_PREFERENCE_FLAG = "rag_term_preference"
+#: The affinity read is an extra round trip on every retrieval, so it is
+#: bounded well under the client default; past it the order stays as ranked.
+TERM_AFFINITY_TIMEOUT_S = 2.0
+#: After a failed affinity read (the function not migrated yet, a timeout)
+#: retrievals skip it for this long, so an outage costs one bounded wait per
+#: window and one WARNING, not one of each per retrieval.
+TERM_AFFINITY_BACKOFF_S = 30.0
+_term_affinity_down_until = 0.0
+
+
+def reset_term_affinity_backoff() -> None:
+    """Forget a failed affinity read (tests)."""
+    global _term_affinity_down_until
+    _term_affinity_down_until = 0.0
+
+
+def _term_affinity(chunk_ids: list[str], reader_id: str) -> dict[str, int]:
+    """`chunk_term_affinity()` for these ids: 0 = the reader's term, their own
+    material or not term-bound, 1 = an earlier term only, 2 = a later term
+    only. NOT `runs_as_service`: under db_user_scope=enforce it runs as the
+    student, where the function answers for the JWT's user whatever
+    `p_reader` says."""
+    rows = rpc(
+        "chunk_term_affinity", {"p_chunk_ids": chunk_ids, "p_reader": reader_id},
+        timeout=TERM_AFFINITY_TIMEOUT_S,
+    ) or []
+    out: dict[str, int] = {}
+    for r in rows:
+        if not isinstance(r, dict) or not isinstance(r.get("chunk_id"), str):
+            continue
+        value = r.get("affinity")
+        if isinstance(value, int) and not isinstance(value, bool) and 0 <= value <= 2:
+            out[r["chunk_id"]] = value
+    return out
+
+
+def prefer_reader_term(rows: list[dict], *, reader_id: str | None) -> list[dict]:
+    """``rows`` (rank order) with the reader's own term first.
+
+    A stable sort on the affinity alone, so rank order holds inside each
+    group: same-term, own and catalog rows first, then rows sourced only from
+    an earlier term, then only from a later one. An id missing from the
+    answer counts as the first group. A preference, not a filter: every
+    row is still returned, and the caller's cap and top-k decide what is
+    served.
+
+    Off (the `rag_term_preference` flag, or no reader) this returns ``rows``
+    untouched and makes no call. Any failure, the flag read included, logs one
+    WARNING per outage and returns ``rows`` untouched: retrieval never fails
+    or reorders on a guess because of it.
+    """
+    global _term_affinity_down_until
+    if not reader_id or len(rows) < 2:
+        return rows
+    try:
+        if not flag_on(TERM_PREFERENCE_FLAG, reader_id):
+            return rows
+        if time.monotonic() < _term_affinity_down_until:
+            return rows
+        ids = [r["id"] for r in rows if isinstance(r.get("id"), str) and r["id"]]
+        if not ids:
+            return rows
+        affinity = _term_affinity(ids, reader_id)
+    except Exception as exc:  # noqa: BLE001 — a ranking preference must never fail retrieval
+        _term_affinity_down_until = time.monotonic() + TERM_AFFINITY_BACKOFF_S
+        logger.warning(
+            "[RAG] term affinity unavailable (%s); keeping similarity order for %.0f s",
+            type(exc).__name__, TERM_AFFINITY_BACKOFF_S,
+        )
+        return rows
+    if not any(affinity.values()):
+        return rows
+    return sorted(rows, key=lambda r: affinity.get(str(r.get("id")), 0))
+
+
 def retrieve_chunks(
     query: str,
     course_id: str | None = None,
@@ -555,6 +633,10 @@ def retrieve_chunks_detailed(
         }
         rows = rpc("match_course_chunks", params)
         kept = [r for r in rows if r.get("similarity", 0) >= min_similarity]
+        # Own term first (flag `rag_term_preference`), BEFORE the cap and the
+        # top-k cut, so another term's rows only fill the slots the reader's
+        # own term leaves. Off: no call, same order.
+        kept = prefer_reader_term(kept, reader_id=user_id)
         kept = cap_per_uploader(kept, reader_id=user_id, k=k)
         # The single decrypt boundary for retrieval (#484). Every consumer —
         # `format_rag_context`, the quiz's catalog de-dup, the benchmarks —

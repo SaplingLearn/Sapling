@@ -7,6 +7,7 @@ import time as _time
 
 from config import SESSION_SECRET
 from services.encryption import claim_binding, decrypt_if_present, encrypt
+from services.session_tokens import derived_key
 
 # ── Unapproved sign-in → /pending ─────────────────────────────────────────────
 # An unapproved sign-in gets no account and no session. The hand-off to /pending
@@ -18,12 +19,16 @@ from services.encryption import claim_binding, decrypt_if_present, encrypt
 # travels in the redirect URL, not a cookie, because the OAuth callback runs on
 # the API origin rather than the frontend's.
 _PENDING_TOKEN_TTL_SECONDS = 3600
+#: Its derived-key label (services/session_tokens.py lists them all).
+PENDING_KEY_LABEL = b"sapling-pending-v1"
 
 
 def _pending_token_key() -> str:
     if not SESSION_SECRET:
         return ""
-    return _hmac.new(SESSION_SECRET.encode(), b"sapling-pending-v1", hashlib.sha256).hexdigest()
+    # HMAC(SESSION_SECRET, label) as hex, used as the HMAC key's text: the
+    # same bytes this token has always been signed with.
+    return derived_key(PENDING_KEY_LABEL, secret=SESSION_SECRET).hex()
 
 
 def _b64(raw: bytes) -> str:

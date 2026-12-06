@@ -193,6 +193,15 @@ check_session_secrets backend/.env frontend/package.json || exit 1
 # APP_ENV is exactly local or test — warn, the stack still boots without it.
 grep -qE '^APP_ENV=(local|test)$' backend/.env \
   || echo "  ⚠ backend/.env APP_ENV is not local/test — /api/auth/test-login will 404 for E2E harnesses"
+# The stack's profile: `e2e` (default) is the test lane; `sec` is the security
+# range (docs/security/sec-range.md), sourced here so its exports precede the
+# model-mode reads below.
+E2E_PROFILE="${E2E_PROFILE:-e2e}"
+case "$E2E_PROFILE" in
+  e2e) ;;
+  sec) source "$REPO_ROOT/scripts/sec-range/profile.sh" ;;
+  *) echo "✗ E2E_PROFILE must be e2e or sec, got '$E2E_PROFILE'"; exit 1 ;;
+esac
 # RLS step 2e: study-room live chat subscribes ONLY with the backend-minted
 # Realtime token (room_messages has RLS on and no anon SELECT), signed with
 # SUPABASE_JWT_SIGNING_KEY. Without it GET /api/auth/realtime-token answers
@@ -280,6 +289,12 @@ fi
 # /api/auth/test-login, which needs the seeded rich-* users. SEED_RICH=0 skips.
 export SEED_RICH="${SEED_RICH:-1}"
 migrate_reload_seed
+# The sec profile's trust-boundary personas, on top of the rich dataset.
+if [ "${SEED_SEC_PERSONAS:-0}" = "1" ]; then
+  echo "▶ Seeding security-range personas (db.seed_sec_personas)…"
+  ( cd backend && SUPABASE_DB_URL="$LOCAL_DB_URL" "$VENV_PY" -m db.seed_sec_personas ) \
+    || { echo "✗ persona seed failed"; exit 1; }
+fi
 
 # ── Backend (uvicorn) ────────────────────────────────────────────────────────
 # Same app entry as `python main.py` but without --reload: a file-watcher
@@ -297,6 +312,11 @@ echo "▶ Starting backend (uvicorn on :$BACKEND_PORT, log: .e2e/backend.log)…
 # thing the limit exists to bound. Exported, so it beats backend/.env
 # (python-dotenv never overrides existing env); overridable for anyone who
 # wants to exercise the real guard.
+# The sec profile keeps every production limit: a rate limit is one of the
+# things the range attacks. Its `else` runs to the abuse multiplier below.
+if [ "$E2E_PROFILE" = "sec" ]; then
+  echo "  ℹ sec profile: production rate limits (QUIZ_/STUDY_GUIDE_ limits and ABUSE_RATE_LIMIT_MULTIPLIER not raised)"
+else
 export QUIZ_GENERATE_RATE_LIMIT="${QUIZ_GENERATE_RATE_LIMIT:-1000}"
 echo "  ℹ QUIZ_GENERATE_RATE_LIMIT=$QUIZ_GENERATE_RATE_LIMIT for this stack (production default is 8; #537)"
 # The study-guide limits (services/study_guides/limits.py: 20 generations, 40
@@ -321,8 +341,10 @@ echo "  ℹ ABUSE_RATE_LIMIT_MULTIPLIER=$ABUSE_RATE_LIMIT_MULTIPLIER for this st
 # gates' independent-work and dwell times) by 0.01, so a journey waits a
 # fraction of a second where a student waits a minute. Production never sets it
 # (config.LEARNING_GATE_TIME_SCALE defaults to 1.0); only the loop reads it.
+# Not in the sec profile, which keeps production's timings with its limits.
 export LEARNING_GATE_TIME_SCALE="${LEARNING_GATE_TIME_SCALE:-0.01}"
 echo "  ℹ LEARNING_GATE_TIME_SCALE=$LEARNING_GATE_TIME_SCALE for this stack (spec §13 A5; production is 1.0)"
+fi
 # ADR 0029 §9: the backend caches the flag snapshot (30 s) and each user's
 # roles (60 s) per process, and the per-test TRUNCATE + re-seed writes the DB
 # directly, which clears neither — one journey's rules would leak into the

@@ -126,10 +126,11 @@ def resolve_scope(user_id: str, course_id: str, semester: str | None) -> dict:
 
 
 def _tracked_nodes(user_id: str, course_id: str) -> list[dict]:
-    """The student's tracked concepts for this course, in id order."""
+    """The student's tracked concepts for this course, in id order. Every
+    stored node is a concept: a course's root is built by ``get_graph`` and
+    never stored (graph_nodes_mastery_tier_check has no 'subject_root')."""
     return list(page_all(table("graph_nodes"), "id,concept_name,mastery_score,times_studied,last_studied_at,created_at", filters={
         "user_id": f"eq.{user_id}", "course_id": f"eq.{course_id}",
-        "mastery_tier": "neq.subject_root",
     }, order="id"))
 
 

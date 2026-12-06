@@ -164,6 +164,31 @@ def _spawn_post_roll(*tasks: tuple) -> None:
         task.add_done_callback(lambda t, _label=label: _log_post_roll_exc(t, _label))
 
 
+def hold_task(coro, label: str, *, log_failure: bool = True) -> asyncio.Task:
+    """Run ``coro`` as a task this module holds: referenced until it is done
+    (the loop itself only holds a weak reference) and waited for by
+    `drain_post_roll` at shutdown.
+
+    For work that must outlive the request that started it. A request is
+    cancelled when its client goes away; a task created here is not the
+    request's, so the cancellation does not reach it. The caller awaits it
+    through ``asyncio.shield`` (or reads what it produces) and decides, when
+    it is itself cancelled, whether to cancel the task too.
+
+    ``log_failure=False``: the caller awaits the task and handles what it
+    raises; its exception is only marked retrieved here, so a caller that was
+    cancelled first does not leave "exception was never retrieved" behind.
+    """
+    task = asyncio.create_task(coro, name=f"post_roll:{label}")
+    _POST_ROLL_TASKS.add(task)
+    task.add_done_callback(_POST_ROLL_TASKS.discard)
+    if log_failure:
+        task.add_done_callback(lambda t: _log_post_roll_exc(t, label))
+    else:
+        task.add_done_callback(lambda t: t.cancelled() or t.exception())
+    return task
+
+
 async def drain_post_roll(timeout: float = POST_ROLL_DRAIN_TIMEOUT_S) -> None:  # noqa: ASYNC109 - bounds the WAIT; a cancel scope would kill the tasks it is draining
     """Wait (bounded) for in-flight post-roll tasks — called from the app
     lifespan at shutdown so an upload's indexing / course-context refresh is

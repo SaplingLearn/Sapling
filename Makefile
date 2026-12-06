@@ -19,7 +19,7 @@
 # environment into the gitignored backups/. `make promote` takes the same dump
 # of production automatically before migrating. See backend/promotion/README.md.
 
-.PHONY: e2e e2e-up e2e-down explore explore-down gallery-shots promote backup-db
+.PHONY: e2e e2e-up e2e-down sec sec-up sec-down explore explore-down gallery-shots promote backup-db
 
 # A whole cycle in a free slot: up → Playwright suite + oracles → down.
 # A subset: scripts/e2e-cycle.sh -- bash -c 'cd frontend && npx playwright test e2e/quiz*.spec.ts'
@@ -33,6 +33,19 @@ e2e-up:
 
 e2e-down:
 	@if [ "$$CI" = "true" ]; then scripts/e2e-down.sh; else scripts/e2e-cycle.sh --stop; fi
+
+# Security range (docs/security/sec-range.md): the same stack in its `sec`
+# profile (hardened flags, production rate limits, the worker, trust-boundary
+# personas). `make sec` runs the access matrix + oracles and tears down;
+# `make sec-up` holds it for an attacker (an agent, ZAP, you) to work against.
+sec:
+	E2E_PROFILE=sec scripts/e2e-cycle.sh -- scripts/sec-range/run.sh
+
+sec-up:
+	@E2E_PROFILE=sec scripts/e2e-cycle.sh --background
+
+sec-down:
+	scripts/e2e-cycle.sh --stop
 
 # Capture the /gallery product screenshots (local only; runs in a free E2E slot).
 gallery-shots:

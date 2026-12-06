@@ -81,9 +81,9 @@ class TestMigration:
     def test_evidence_text_is_in_the_ciphertext_manifest(self):
         """The E2E `ciphertext` oracle samples the encrypted column (the PKG-04 /
         PKG-09 precedent)."""
-        from e2e_oracles.gather import _CIPHERTEXT_MANIFEST
+        from e2e_oracles.gather import ciphertext_manifest
 
-        assert ("misconceptions", "id", "evidence_text") in _CIPHERTEXT_MANIFEST
+        assert ("misconceptions", "id", "evidence_text") in ciphertext_manifest()
 
 
 # ── the rule (pure) ─────────────────────────────────────────────────────────

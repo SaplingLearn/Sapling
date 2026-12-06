@@ -4,7 +4,7 @@
  * only, or a token that exists on one side only, fails here.
  */
 import { describe, expect, it } from "vitest";
-import { MOTION, Z, cssBezier } from "./designTokens";
+import { CANVAS_INK, MOTION, Z, cssBezier } from "./designTokens";
 import { readAppCss } from "@/test-utils/appCss";
 
 // globals.css is an import list (ADR 0031): read every stylesheet it pulls in.
@@ -102,6 +102,25 @@ describe("the spacing scale", () => {
       const value = tokens.get(pad) ?? "";
       const step = /^var\((--sp-\d+)\)$/.exec(value)?.[1];
       expect(step && tokens.has(step), `${pad}: ${value}`).toBe(true);
+    }
+  });
+});
+
+describe("the canvas ink mirror", () => {
+  /** A token's value, following `var(--x)` aliases to the hex they end at. */
+  const resolve = (name: string): string | undefined => {
+    let value = tokens.get(name);
+    for (let i = 0; value && i < 8; i++) {
+      const alias = /^var\((--[\w-]+)\)$/.exec(value);
+      if (!alias) break;
+      value = tokens.get(alias[1]);
+    }
+    return value;
+  };
+
+  it("holds each colour exactly as its token does", () => {
+    for (const [name, hex] of Object.entries(CANVAS_INK)) {
+      expect(resolve(name)?.toLowerCase(), name).toBe(hex.toLowerCase());
     }
   });
 });

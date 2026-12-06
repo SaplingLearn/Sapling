@@ -1,5 +1,4 @@
 import logging
-import re
 import uuid
 
 import httpx
@@ -28,11 +27,15 @@ ALLOWED_RESUME_TYPES = {
 }
 #: Legacy Word (.doc) files are OLE2 compound documents.
 _OLE2_MAGIC = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"
+DOC = "application/msword"
 
-# Storage object keys are built from the uploaded filename's extension. Bound
-# it: the raw value is attacker-controlled and ends up in a URL path.
-MAX_EXT_LEN = 10
-_EXT_RE = re.compile(r"^[A-Za-z0-9]+$")
+#: The stored object's key extension for each type the BYTES may be. The
+#: stored Content-Type and the extension both come from the bytes, never from
+#: the client's declared type or filename (both free text on a public route):
+#: a `cv.html` declared as a PDF and carrying `%PDF-` in a comment is stored as
+#: `<uuid>.pdf` with Content-Type application/pdf, so no reviewer's browser
+#: opens it as HTML.
+_RESUME_EXTENSION = {PDF: "pdf", DOCX: "docx", DOC: "doc"}
 
 router = APIRouter()
 
@@ -55,7 +58,7 @@ def _validate_resume(file: UploadFile) -> bytes:
         raise HTTPException(status_code=400, detail="Resume file is empty.")
     # The declared type is free text: the bytes must be a PDF, a DOCX or an
     # OLE2 (legacy .doc) file too.
-    if sniff_type(content) not in (PDF, DOCX) and not content.startswith(_OLE2_MAGIC):
+    if _resume_type(content) is None:
         raise HTTPException(
             status_code=415,
             detail="Unsupported resume type. Allowed: PDF, DOC, DOCX.",
@@ -63,25 +66,22 @@ def _validate_resume(file: UploadFile) -> bytes:
     return content
 
 
-def _safe_ext(filename: str | None) -> str:
-    """The upload's extension, reduced to something safe to put in a URL path.
-
-    The raw value is attacker-controlled and was previously interpolated into
-    the Storage object key verbatim, so a crafted filename chose the key's
-    shape (slashes, dot segments, unbounded length). Accept a short
-    alphanumeric extension or fall back to `pdf`.
-    """
-    if not filename or "." not in filename:
-        return "pdf"
-    ext = filename.rsplit(".", 1)[-1].strip().lower()
-    if not ext or len(ext) > MAX_EXT_LEN or not _EXT_RE.match(ext):
-        return "pdf"
-    return ext
+def _resume_type(content: bytes) -> str | None:
+    """PDF, DOCX or DOC by the file's bytes, else None."""
+    kind = sniff_type(content)
+    if kind in (PDF, DOCX):
+        return kind
+    return DOC if content.startswith(_OLE2_MAGIC) else None
 
 
 def _upload_resume(file: UploadFile, content: bytes) -> str:
-    """Upload a validated resume to Supabase Storage and return the path."""
-    path = f"{uuid.uuid4()}.{_safe_ext(file.filename)}"
+    """Upload a validated resume to Supabase Storage and return the path.
+
+    The key is a fresh uuid plus the extension of the type the bytes are, and
+    the stored Content-Type is that same type (`_RESUME_EXTENSION`); the
+    client's filename and declared type are never used."""
+    kind = _resume_type(content) or PDF
+    path = f"{uuid.uuid4()}.{_RESUME_EXTENSION[kind]}"
     url = f"{SUPABASE_URL}/storage/v1/object/{BUCKET}/{path}"
     try:
         r = httpx.put(
@@ -90,7 +90,7 @@ def _upload_resume(file: UploadFile, content: bytes) -> str:
             headers={
                 "apikey": SUPABASE_KEY,
                 "Authorization": f"Bearer {SUPABASE_KEY}",
-                "Content-Type": file.content_type or "application/pdf",
+                "Content-Type": kind,
             },
             # Without a timeout this blocks a threadpool worker indefinitely
             # when Storage hangs; enough concurrent applications would then

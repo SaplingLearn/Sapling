@@ -27,10 +27,10 @@ ENCRYPTED = (
 
 
 def test_the_ciphertext_oracle_covers_every_encrypted_check_items_column():
-    from e2e_oracles.gather import _CIPHERTEXT_MANIFEST
+    from e2e_oracles.gather import ciphertext_manifest
 
     for column in ENCRYPTED:
-        assert ("check_items", "id", column) in _CIPHERTEXT_MANIFEST, column
+        assert ("check_items", "id", column) in ciphertext_manifest(), column
 
 
 def test_the_list_matches_what_the_service_encrypts():

@@ -71,9 +71,11 @@ _REPO = __import__("pathlib").Path(__file__).resolve().parents[2]
 #: The three frontend copies of the one tier function (PKG-14b, spec §11.2):
 #: (file, function name). Each is parsed with the same regex and compared to
 #: learning.params, so the graph and the Learn screen never disagree.
+#: e2e/graph.spec.ts no longer carries a copy: the graph is coloured by the
+#: learner model's skill, and the spec imports the app's own skill -> tier map
+#: (frontend/src/lib/levels.ts, pinned by tests/test_levels_frontend_twin.py).
 FRONTEND_TIER_MIRRORS = (
     ("frontend/src/lib/graph/nodeStyle.ts", "tierFor"),
-    ("frontend/e2e/graph.spec.ts", "tierFor"),
 )
 
 
@@ -81,9 +83,8 @@ FRONTEND_TIER_MIRRORS = (
 def test_the_frontend_mirror_matches_the_backend_thresholds(rel, fn):
     """The copies that cannot import.
 
-    `nodeStyle.ts::tierFor` labels a quiz result's `mastery_after`;
-    `e2e/graph.spec.ts::tierFor` is the E2E judge. They are deliberate
-    cross-language mirrors — but silent ones: move a threshold in
+    `nodeStyle.ts::tierFor` labels a quiz result's `mastery_after`. It is a
+    deliberate cross-language mirror — but a silent one: move a threshold in
     learning/params.py and a node landing in the shifted band paints one tier
     live and a different tier after the next refetch. So each is pinned here
     rather than trusted to a comment.

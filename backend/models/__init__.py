@@ -1,7 +1,8 @@
 import math
 import re
+from datetime import date
 from typing import Annotated, Optional, Union, List, Literal
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator, model_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StringConstraints, field_validator, model_validator
 
 from services.email_shape import is_email_shape
 from services.quiz.config import QUIZ_MIN_QUESTIONS, QUIZ_MAX_QUESTIONS
@@ -592,12 +593,39 @@ class SubmitQuizBody(BaseModel):
 #: Assignments one save may carry (a syllabus lists far fewer).
 ASSIGNMENTS_PER_SAVE_MAX = 500
 
+#: assignments.assignment_type is CHECK-constrained to these. The same six are
+#: `services/assignment_types.ASSIGNMENT_TYPES` (the write-side guard for rows
+#: no request model saw); tests/test_assignment_types.py pins the two together.
+AssignmentType = Literal["homework", "exam", "reading", "project", "quiz", "other"]
+
+_ISO_DAY = re.compile(r"\d{4}-\d{2}-\d{2}(?:[T ].*)?")
+
+
+def iso_day(value: str) -> str:
+    """A due date as the DATE column stores it: ``YYYY-MM-DD``, the day of an
+    ISO date or datetime. Blank stays blank (each caller decides what no date
+    means). Anything else raises, so the request is a 422 rather than a
+    Postgres date error on the write."""
+    text = value.strip()
+    if not text:
+        return ""
+    if not _ISO_DAY.fullmatch(text):
+        raise ValueError("must be an ISO date (YYYY-MM-DD)")
+    try:
+        return date.fromisoformat(text[:10]).isoformat()
+    except ValueError:
+        raise ValueError("must be a real calendar date (YYYY-MM-DD)") from None
+
+
+#: A client-sent `assignments.due_date`, normalised by `iso_day`.
+IsoDay = Annotated[str, Field(max_length=64), AfterValidator(iso_day)]
+
 
 class AssignmentItem(BaseModel):
     title: str = Field(max_length=500)
     course_id: Id = ""  # Changed from course_name to course_id
-    due_date: str = Field(max_length=64)
-    assignment_type: str = Field(default="other", max_length=64)
+    due_date: IsoDay  # "" = no date: the save drops the row uncounted
+    assignment_type: AssignmentType = "other"
     notes: Optional[str] = Field(default=None, max_length=LONG_TEXT_MAX)
 
 
@@ -628,8 +656,8 @@ class UpdateCalendarAssignmentBody(BaseModel):
     Omitted fields are left alone; ``due_date: ""`` clears the date."""
     user_id: Optional[Id] = None
     title: Optional[str] = Field(default=None, max_length=500)
-    due_date: Optional[str] = Field(default=None, max_length=64)
-    assignment_type: Optional[str] = Field(default=None, max_length=64)
+    due_date: Optional[IsoDay] = None
+    assignment_type: Optional[AssignmentType] = None
 
 
 # ── Graph (Courses) ─────────────────────────────────────────────────────────
@@ -794,12 +822,32 @@ class SubmitFeedbackBody(BaseModel):
     topic: Optional[ShortText] = None
 
 
+#: The most screenshots one issue report carries: the report UI's own cap
+#: (ReportIssueFlow's MAX_SCREENSHOTS).
+MAX_ISSUE_SCREENSHOTS = 5
+
+#: A storage path exactly as POST /api/issue-reports/screenshot returns it
+#: (storage_service.upload_issue_screenshot): `<user id>/<uuid4>.<ext>`, the
+#: extension one the upload sniffs. Nothing else (a URL, a `javascript:` or
+#: `../` string) can be stored, so a future admin view that renders these can
+#: never be handed a link (P1-09). The route also requires the user id segment
+#: to be the caller's own.
+IssueScreenshotPath = Annotated[str, StringConstraints(
+    max_length=ID_MAX + 64,
+    pattern=(
+        r"^[^/\s]+/[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}"
+        r"\.(?:png|jpg|gif|webp)$"
+    ),
+)]
+
+
 class SubmitIssueReportBody(BaseModel):
     user_id: Id
     topic: ShortText
     description: LongText
-    # The report UI attaches at most 5 (ReportIssueFlow's MAX_SCREENSHOTS).
-    screenshot_urls: list[Url] = Field(default_factory=list, max_length=10)
+    screenshot_urls: list[IssueScreenshotPath] = Field(
+        default_factory=list, max_length=MAX_ISSUE_SCREENSHOTS,
+    )
 
 
 # ── Documents ──────────────────────────────────────────────────────────────────
@@ -847,8 +895,9 @@ class OnboardingBody(BaseModel):
     first_name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]
     last_name: Annotated[str, StringConstraints(strip_whitespace=True, max_length=80)]
     year: OnboardingYear
-    # The redesigned onboarding (school -> year + courses) no longer asks for
-    # majors or a learning style; both stay accepted for older clients.
+    # Onboarding's studies screen asks for the year and, optionally, up to two
+    # majors and two minors. It no longer asks for a learning style, which
+    # stays accepted for older clients.
     majors: list[ShortText] = Field(default_factory=list, max_length=20)
     minors: list[ShortText] = Field(default_factory=list, max_length=20)
     # Abstract catalog course ids; enrollment resolves each to an offering of
@@ -1054,10 +1103,16 @@ class CreateAchievementBody(BaseModel):
     is_secret: bool = False
 
 
+#: achievement_triggers.trigger_threshold: an INT column with a CHECK (>= 0,
+#: achievement_triggers_trigger_threshold_check). A value outside it is a 422,
+#: not a database error.
+TriggerThreshold = Annotated[int, Field(ge=0, le=2_147_483_647)]
+
+
 class CreateAchievementTriggerBody(BaseModel):
     achievement_id: Id
     trigger_type: ShortText
-    trigger_threshold: int
+    trigger_threshold: TriggerThreshold
 
 
 class GrantAchievementBody(BaseModel):
@@ -1067,7 +1122,7 @@ class GrantAchievementBody(BaseModel):
 
 class UpdateAchievementTriggerBody(BaseModel):
     trigger_type: Optional[ShortText] = None
-    trigger_threshold: Optional[int] = None
+    trigger_threshold: Optional[TriggerThreshold] = None
 
 
 class LinkAchievementCosmeticBody(BaseModel):
@@ -1152,7 +1207,7 @@ class UpdateCosmeticBody(BaseModel):
 # Enrollment / gradebook key on the abstract course_id + an optional `semester`
 # (a term label, e.g. "Spring 2026"; default = current term). The route maps
 # (course_id, semester) -> the user's enrollment via services.academics.
-AssignmentType = Literal["homework", "exam", "reading", "project", "quiz", "other"]
+# `AssignmentType` is defined with the calendar bodies above.
 
 
 class CategoryItem(BaseModel):
@@ -1185,7 +1240,7 @@ class CreateAssignmentBody(BaseModel):
     category_id: Optional[Id] = None
     points_possible: Optional[float] = Field(default=None, gt=0)
     points_earned: Optional[float] = Field(default=None, ge=0)
-    due_date: Optional[str] = Field(default=None, max_length=64)
+    due_date: Optional[IsoDay] = None  # "" or null = no date (the route stores NULL)
     assignment_type: Optional[AssignmentType] = None
     notes: Optional[LongText] = None
     curve_class_mean: Optional[float] = Field(default=None, ge=0, le=1)
@@ -1200,7 +1255,7 @@ class UpdateAssignmentBody(BaseModel):
     category_id: Optional[Id] = None
     points_possible: Optional[float] = Field(default=None, gt=0)
     points_earned: Optional[float] = Field(default=None, ge=0)
-    due_date: Optional[str] = Field(default=None, max_length=64)
+    due_date: Optional[IsoDay] = None  # "" or null = no date (the route stores NULL)
     assignment_type: Optional[AssignmentType] = None
     notes: Optional[LongText] = None
     curve_class_mean: Optional[float] = Field(default=None, ge=0, le=1)
@@ -1243,6 +1298,28 @@ class SyllabusApplyBody(BaseModel):
     doc_id: Id
     categories: list[CategoryItem] = Field(max_length=100)
     assignments: list[dict] = Field(max_length=ASSIGNMENTS_PER_SAVE_MAX)            # uses the same shape as syllabus extraction
+
+    @field_validator("assignments")
+    @classmethod
+    def _due_dates_are_days(cls, v: list[dict]) -> list[dict]:
+        """The review step lets the student edit each date, and the rows go
+        into a DATE column after the categories were already replaced: a date
+        Postgres would refuse is a 422 here. Blank means no date. (An
+        out-of-list `assignment_type` is the extraction's, not the student's:
+        the write coerces it, `services/assignment_types.py`.)"""
+        out = []
+        for i, item in enumerate(v):
+            due = item.get("due_date")
+            if due is not None:
+                if not isinstance(due, str) or len(due) > 64:
+                    raise ValueError(f"assignments[{i}].due_date must be an ISO date (YYYY-MM-DD)")
+                try:
+                    due = iso_day(due) or None
+                except ValueError as e:
+                    raise ValueError(f"assignments[{i}].due_date {e}") from None
+                item = {**item, "due_date": due}
+            out.append(item)
+        return out
 
 
 # ── Newsletter & Allowlist (Admin) ──────────────────────────────────────────

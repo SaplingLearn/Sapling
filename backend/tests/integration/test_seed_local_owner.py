@@ -6,7 +6,7 @@ import pytest
 
 from db import seed_local_rich
 from e2e_oracles import judges
-from e2e_oracles.gather import _CIPHERTEXT_MANIFEST, _ORPHAN_CHECKS
+from e2e_oracles.gather import _ORPHAN_CHECKS, ciphertext_manifest
 from services.encryption import bind, decrypt
 from tests.integration.conftest import _client_for
 
@@ -75,7 +75,7 @@ def test_personal_account_seed_populates_api_surfaces_and_stays_idempotent(
     for name in tables:
         assert db_conn.execute(f'SELECT * FROM "{name}" ORDER BY id').fetchall() == before[name]
 
-    for name, pk, column in _CIPHERTEXT_MANIFEST:
+    for name, pk, column in ciphertext_manifest():
         rows = db_conn.execute(
             f'SELECT * FROM "{name}" WHERE "{column}" IS NOT NULL',
         ).fetchall()

@@ -243,7 +243,13 @@ async function scanStudyHub(page: Page) {
  * puts the default back after.
  */
 async function scanStudyGuides(page: Page) {
-  await page.evaluate(([key, term]) => window.localStorage.setItem(key, term), [SEMESTER_KEY, GUIDE_TERM]);
+  // The epoch beside the label marks the choice as made on purpose: a bare
+  // label for a term that has ended is a leftover, and the app clears it
+  // (lib/useActiveSemester.ts).
+  await page.evaluate(([key, term]) => {
+    window.localStorage.setItem(key, term);
+    window.localStorage.setItem(`${key}_epoch`, "pending");
+  }, [SEMESTER_KEY, GUIDE_TERM]);
   await page.goto("/study/guide");
   const seededCard = page.getByTestId(`guides-card-${SEEDED_GUIDE.id}`);
   await expect(seededCard).toBeVisible({ timeout: 20_000 });
@@ -283,7 +289,10 @@ async function scanStudyGuides(page: Page) {
   await expect(page.getByTestId("guide-title")).toHaveText(SEEDED_GUIDE.title, { timeout: 20_000 });
   await expect(page.getByTestId("guide-generating")).toHaveCount(0);
   await expectAccessible(page, "study: guide open");
-  await page.evaluate((key) => window.localStorage.removeItem(key), SEMESTER_KEY);
+  await page.evaluate((key) => {
+    window.localStorage.removeItem(key);
+    window.localStorage.removeItem(`${key}_epoch`);
+  }, SEMESTER_KEY);
 }
 
 test("study and flashcards", async ({ page }) => {

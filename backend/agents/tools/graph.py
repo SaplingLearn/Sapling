@@ -171,6 +171,24 @@ def _turn_new_concepts(deps: SaplingDeps) -> int:
     )
 
 
+def _turn_lock(deps: SaplingDeps) -> asyncio.Lock:
+    """One lock per run (per deps) around the graph write tool.
+
+    The per-turn new-concept budget is read off `deps.graph_updates`, and a
+    call appends to it only after its write returns. pydantic-ai runs the
+    tool calls of one model response concurrently, so without this every
+    parallel call read the same empty budget: three parallel
+    `apply_graph_update_tool` calls added 15 concepts against a cap of 10
+    (P4I). Serialising the check and the write makes the cap hold however
+    the calls are issued.
+    """
+    lock = deps.__dict__.get("_graph_write_lock")
+    if lock is None:
+        lock = asyncio.Lock()
+        deps.__dict__["_graph_write_lock"] = lock
+    return lock
+
+
 async def apply_graph_update_tool(
     ctx: RunContext[SaplingDeps],
     update: GraphUpdateInput,
@@ -179,6 +197,14 @@ async def apply_graph_update_tool(
 
     Call this when a new topic comes up that isn't already tracked.
     """
+    async with _turn_lock(ctx.deps):
+        return await _apply_graph_update(ctx, update)
+
+
+async def _apply_graph_update(
+    ctx: RunContext[SaplingDeps],
+    update: GraphUpdateInput,
+) -> str:
     names = [name.strip() for name in update.concepts if name and name.strip()]
     if not names:
         return "Graph update skipped: no concepts to add."

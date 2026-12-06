@@ -287,7 +287,7 @@ EXCLUDED_PARAMS: dict[str, str] = {
 #: Route-level coverage outside the per-param matrix. Admin and server routes
 #: are covered wholesale by their group (B is rejected before any id is read).
 ADMIN_PREFIX = "/api/admin/"
-ADMIN_EXTRA = frozenset({("GET", "/api/gemini-test")})
+ADMIN_EXTRA: frozenset[tuple[str, str]] = frozenset()
 SERVER_PREFIX = "/api/internal/"
 
 #: Routes whose resource case is not run, with the reason. Their swap case
@@ -373,6 +373,14 @@ RESOURCE_EXPECT: dict[tuple[str, str], tuple[tuple[int, ...], str]] = {
         ((404,), "not enrolled in the course: academics.require_course_enrollment"),
     ("POST", "/api/notes"):
         ((404,), "not enrolled in the course: academics.require_course_enrollment"),
+    # The plan's concepts are read off B's own course graph
+    # (plans/beliefs.py::course_concepts filters to the caller), so A's node is
+    # "not in this course": the same 422 a made-up id gets, so no existence
+    # oracle, and nothing is written.
+    ("POST", "/api/learn/plans"):
+        ((422,), "plan_invalid 'A concept you picked is not in this course.': B's graph only"),
+    ("POST", "/api/learn/plans/preview"):
+        ((422,), "plan_invalid 'A concept you picked is not in this course.': B's graph only"),
     ("POST", "/api/study-guide/{user_id}/plan"):
         ((200,), "an empty plan: the materials are filtered to B's own documents, and the "
                  "planned outline does not read the scope"),

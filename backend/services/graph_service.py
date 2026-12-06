@@ -731,8 +731,9 @@ def add_course(
     the caller is enrolling into (the active tab in the Courses & Semesters hub).
     When given and resolvable it picks that term's offering, so the course shows
     up under the tab the user was viewing instead of being silently dropped into
-    the date-derived current term. When omitted/unresolvable it falls back to the
-    current term.
+    the date-derived current term. Omitted, it is the term new enrollments
+    default to (``academics.onboarding_term``); a label that names no term is
+    an error, never a silent fallback.
 
     Single return contract: ``{course_id, already_existed, ...}`` —
     ``already_existed=True`` carries ``term`` (the label the course is already
@@ -748,6 +749,8 @@ def add_course(
         return {"course_id": course_id, "error": "Course not found in catalog"}
 
     from services.academics import (
+        latest_term_offering,
+        onboarding_term,
         resolve_offering,
         user_offering_ids_for_course,
         term_for_offering,
@@ -759,16 +762,30 @@ def add_course(
     # rejected instead of silently creating a second enrollment.)
     existing_offerings = user_offering_ids_for_course(user_id, course_id)
     if existing_offerings:
-        existing_term = term_for_offering(existing_offerings[0]) or {}
+        existing_term = term_for_offering(
+            latest_term_offering(existing_offerings) or existing_offerings[0]
+        ) or {}
         return {
             "course_id": course_id,
             "already_existed": True,
             "term": existing_term.get("label", ""),
         }
 
-    # Resolve the requested semester label → term id. An unknown label yields
-    # None, which resolve_offering treats as "current term".
-    term_id = term_id_for_label(term) if term else None
+    # Resolve the requested semester label → term id. A label that names no
+    # term is refused: it used to fall through to the current term, so a client
+    # asking for a semester that was not seeded yet got a success and an
+    # enrollment filed under a different one.
+    if term:
+        term_id = term_id_for_label(term)
+        if not term_id:
+            return {"course_id": course_id, "error": "Unknown semester"}
+    else:
+        # No term named: the one a student signing up today would enroll into
+        # (the current term, or the upcoming one once the current has ended),
+        # the same answer onboarding uses and GET /api/semesters reports as
+        # `enroll_term_id`.
+        enroll = onboarding_term()
+        term_id = enroll["id"] if enroll else None
     offering_id = resolve_offering(course_id, term_id=term_id, create=True)
     if not offering_id:
         return {"course_id": course_id, "error": "No term available to enroll into"}
@@ -1468,6 +1485,28 @@ def _existing_nodes_by_name(existing_rows: list[dict]) -> dict[str, dict]:
 
 
 
+@runs_as_service  # mastery is server-decided (audit L6); pinned to the caller's own, just-created row
+def _set_initial_mastery(user_id: str, node_id: str, score: float) -> None:
+    """Give a node that was JUST created a non-zero starting mastery.
+
+    A student's token cannot write the mastery columns, so the create in
+    ``_upsert_new_nodes`` leaves them at their defaults (0.0 / 'unexplored')
+    and this sets the rest as the service role. Every caller passes 0.0
+    today; the path exists for a ``GraphUpdate`` that carries a real value.
+
+    Conditional on the row still being untouched (score 0, never studied):
+    if the create merged into a concept that already existed, the mastery
+    the student earned there is not replaced by a starting value.
+    """
+    table("graph_nodes").update(
+        {"mastery_score": score, "mastery_tier": bkt.tier_for(score)},
+        filters={
+            "id": f"eq.{node_id}", "user_id": f"eq.{user_id}",
+            "mastery_score": "eq.0", "times_studied": "eq.0",
+        },
+    )
+
+
 def _upsert_new_nodes(
     user_id: str,
     new_nodes: list[NewNode],
@@ -1497,13 +1536,16 @@ def _upsert_new_nodes(
         # pre-existing (user_id, course_id, concept_name) the row is merged rather
         # than duplicated. Read the canonical id back from the representation so
         # later edge/update writes target the surviving row.
+        #
+        # No mastery columns (audit L6). The student's token cannot write
+        # them, and their defaults (0.0 / 'unexplored' / 0 / NULL) are a new
+        # concept's starting state. It also means a merge into an existing
+        # row no longer resets the mastery that row had earned.
         returned = table("graph_nodes").upsert(
             {
                 "id": new_id,
                 "user_id": user_id,
                 "concept_name": name,
-                "mastery_score": init_m,
-                "mastery_tier": bkt.tier_for(init_m),
                 "course_id": node_course_id,
             },
             on_conflict="user_id,course_id,concept_name",
@@ -1511,6 +1553,10 @@ def _upsert_new_nodes(
         canonical_id = new_id
         if returned and isinstance(returned, list) and isinstance(returned[0], dict):
             canonical_id = returned[0].get("id", new_id)
+        if init_m > 0 and canonical_id == new_id:
+            # Only on the row this call created; _set_initial_mastery also
+            # refuses a row that has any mastery of its own.
+            _set_initial_mastery(user_id, new_id, init_m)
         # Track in-batch inserts so subsequent new_edges in the
         # same call resolve against just-created nodes.
         inserted_in_batch[norm] = {

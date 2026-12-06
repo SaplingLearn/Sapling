@@ -3055,6 +3055,8 @@ def test_start_session_stashes_pending_with_loop_flag(gate_on, seams):
     with (
         patch_loop("loop_tutor_agent", agent),
         patch_loop("stream_structured_turn", MagicMock(side_effect=AssertionError)),
+        # not enrolled in the topic's course: the current-term offering (#988)
+        patch("services.academics.enrolled_offering_for_course", return_value=None),
         topic_p,
         offering_p,
         graph_p,
@@ -3098,6 +3100,32 @@ def test_start_session_stashes_pending_with_loop_flag(gate_on, seams):
     seams.save_msg.assert_not_called()  # the opener persists nothing (lazy session)
     seams.save.assert_not_called()
     seams.scope.assert_not_called()
+
+
+@pytest.mark.parametrize("enrolled,expected", [("off-fall", "off-fall"), (None, "off-1")])
+def test_a_topic_only_session_lands_on_the_enrolled_offering(gate_on, seams, enrolled, expected):
+    """#988 (main's multi-semester fix, ported to the loop opener): after a term
+    rollover the topic's course is last term's, so a topic-derived session goes
+    to the offering the student is enrolled in, and no current-term offering is
+    resolved (or created) for it. Not enrolled: the current-term resolution,
+    never a gate."""
+    from services.tutor_sessions import PENDING_SESSIONS
+
+    topic_p, offering_p, graph_p = _opener_patches()
+    with (
+        patch("services.academics.enrolled_offering_for_course", return_value=enrolled) as gate,
+        topic_p,
+        offering_p as ro,
+        graph_p,
+    ):
+        r = client.post(
+            "/api/learn/loop/start-session",
+            json={"user_id": "u1", "topic": "Recursion", "model_pref": "smart"},
+        )
+    assert r.status_code == 200
+    gate.assert_called_once_with("u1", "c1")
+    assert (ro.call_count == 0) == (enrolled is not None)
+    assert PENDING_SESSIONS.pop(r.json()["session_id"])["offering_id"] == expected
 
 
 @pytest.mark.parametrize("path", ["/api/learn/loop/start-session", "/api/learn/loop/start-session/stream"])

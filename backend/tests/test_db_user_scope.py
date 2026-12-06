@@ -604,18 +604,23 @@ def test_router_marks_service(wire, real_guard, keys, monkeypatch):
     assert wire.scoped() == []
 
 
-def test_admin_router_rechecks_admin_once_past_off(wire, real_guard, keys, monkeypatch):
+def test_admin_router_checks_admin_whatever_the_flag(wire, real_guard, keys, monkeypatch):
+    """P1-05: the admin check used to run only once the flag was past `off`,
+    so under `off` (the default) a handler that forgot `require_admin` was
+    open to any student. It runs for every variant now, after the mark."""
     seen = []
-    monkeypatch.setattr(auth_guard, "require_admin", lambda request: seen.append("checked"))
+
+    def check(request):
+        seen.append(request.scope["state"].get(db_scope.SCOPE_KEY))
+
+    monkeypatch.setattr(auth_guard, "require_admin", check)
     client = _app(lambda: {"ok": 1}, dependencies=[Depends(db_scope.admin_service_route)])
 
-    monkeypatch.setenv(FLAG_ENV, "off")
-    client.get("/probe", cookies=_cookie("u1"))
-    assert seen == []  # off: marks only, no extra read
-
-    monkeypatch.setenv(FLAG_ENV, "enforce")
-    client.get("/probe", cookies=_cookie("u1"))
-    assert seen == ["checked"]
+    for variant in ("off", "shadow", "enforce"):
+        monkeypatch.setenv(FLAG_ENV, variant)
+        client.get("/probe", cookies=_cookie("u1"))
+    # Checked every time, with the request already marked service.
+    assert seen == [db_scope.SERVICE] * 3
 
 
 # ── The guard, the flag store and the pre-session auth endpoints stay service

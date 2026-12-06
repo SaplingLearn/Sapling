@@ -68,6 +68,44 @@ REGISTRY: dict[tuple[str, int], dict[str, Change]] = {
             ),
         ),
     },
+    # main's dormant mastery move (not a loop function; no backend code calls
+    # it): in scope because main's schema hardening re-created it on
+    # 2026-12-03 (#989, L6).
+    ("apply_mastery_delta", 6): {
+        "20261106055333_state_machines_audit.sql": Change(
+            requires=("FOR UPDATE", "GREATEST(0.0, LEAST(1.0, v_before + COALESCE(p_delta, 0.0)))"),
+        ),
+        # L6: owner resolved from the session, SECURITY DEFINER, empty path
+        "20261203211919_schema_hardening_permission_narrowings.sql": Change(
+            requires=("SECURITY DEFINER", "app_auth.effective_reader(p_user_id)", "g.user_id = v_owner"),
+            forbids=("g.user_id = p_user_id",),
+        ),
+    },
+    # main's RAG search (not a loop function): re-created by main on
+    # 2026-12-03 (school scope, the hardening's reader and definer rights).
+    ("match_course_chunks", 4): {
+        "20260920072705_course_chunk_visibility.sql": Change(
+            requires=("c.visibility = 'shared'", "course_chunk_contributors k"),
+        ),
+        # #760: a chunk with only trashed sources is not served; the inline
+        # check became app_auth.chunk_has_live_source (20261203060408)
+        "20261106055333_state_machines_audit.sql": Change(
+            requires=("c.embedding IS NOT NULL",),
+        ),
+        # shared rows only within the reader's school; the live-source helper
+        "20261203060408_course_chunks_school_scope.sql": Change(
+            requires=("app_auth.chunk_in_reader_school(", "app_auth.chunk_has_live_source(c.id)"),
+            forbids=("FROM course_chunk_sources s",),
+        ),
+        # the reader resolved once; a stable order (H2)
+        "20261203101453_schema_hardening_security.sql": Change(
+            requires=("app_auth.effective_reader(filter_user_id)", "ORDER BY n.distance + 0, n.id"),
+        ),
+        # definer rights, and a token session must name its reader
+        "20261203211919_schema_hardening_permission_narrowings.sql": Change(
+            requires=("SECURITY DEFINER", "app_auth.is_token_session()"),
+        ),
+    },
     ("learning_evidence_commit", 5): {
         "20261019131339_learning_evidence_transaction.sql": Change(
             requires=(

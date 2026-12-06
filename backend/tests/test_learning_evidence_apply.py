@@ -438,8 +438,8 @@ LEGACY_TRACE = [
                 "id": "<UUID>",
                 "user_id": "u1",
                 "concept_name": "Loops",
-                "mastery_score": 0.0,
-                "mastery_tier": "unexplored",
+                # no mastery columns: main's audit L6 (their defaults are a
+                # new concept's starting state)
                 "course_id": "c1",
             }
         ],

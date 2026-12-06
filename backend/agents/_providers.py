@@ -341,12 +341,6 @@ def fallback_model_name_for(task: AgentTask, primary_name: str) -> str | None:
     return default if provider_for_model(default) == "anthropic" else None
 
 
-# The admin `/api/gemini-test` connectivity probe has no `_DEFAULTS` task of
-# its own; it just needs the cheapest round-trip. Pinned here so probe sites
-# (agents/health.py) can't drift from each other.
-HEALTH_PROBE_MODEL = "claude-haiku-5-5"
-
-
 # ── Per-task request settings ────────────────────────────────────────────
 #
 # Attached to the Model instance (`Model(settings=...)`), so they are the

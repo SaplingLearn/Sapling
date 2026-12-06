@@ -626,6 +626,39 @@ class TestTriggers:
         assert r.json()["updated"] is True
         assert audit.call_args.kwargs["action"] == "trigger.update"
 
+    @pytest.mark.parametrize("threshold", [-1, -500, 2**31])
+    def test_a_threshold_the_column_refuses_is_a_422_and_unwritten(self, threshold):
+        """achievement_triggers_trigger_threshold_check (>= 0) on an INT
+        column: a value Postgres would refuse never reaches it."""
+        with _mock_admin(), patch_admin("table") as t, \
+             patch("routes.admin.get_session_user_id", return_value="u1"), \
+             patch_admin("log_admin_action") as audit:
+            created = client.post("/api/admin/achievements/triggers", json={
+                "achievement_id": "a1", "trigger_type": "login_streak", "trigger_threshold": threshold,
+            })
+            updated = client.patch("/api/admin/achievements/triggers/t1",
+                                   json={"trigger_threshold": threshold})
+        assert (created.status_code, updated.status_code) == (422, 422)
+        t.return_value.insert.assert_not_called()
+        t.return_value.update.assert_not_called()
+        audit.assert_not_called()
+
+    @pytest.mark.parametrize("threshold", [0, 1, 2**31 - 1])
+    def test_a_threshold_from_zero_up_is_written(self, threshold):
+        with _mock_admin(), patch_admin("table") as t, \
+             patch("routes.admin.get_session_user_id", return_value="u1"), \
+             patch_admin("log_admin_action"):
+            t.return_value.insert.return_value = [{"id": "t1"}]
+            t.return_value.update.return_value = [{}]
+            created = client.post("/api/admin/achievements/triggers", json={
+                "achievement_id": "a1", "trigger_type": "login_streak", "trigger_threshold": threshold,
+            })
+            updated = client.patch("/api/admin/achievements/triggers/t1",
+                                   json={"trigger_threshold": threshold})
+        assert (created.status_code, updated.status_code) == (200, 200)
+        assert t.return_value.insert.call_args.args[0]["trigger_threshold"] == threshold
+        assert t.return_value.update.call_args.args[0] == {"trigger_threshold": threshold}
+
     def test_update_trigger_rejects_empty(self):
         with _mock_admin(), patch("routes.admin.get_session_user_id", return_value="u1"):
             r = client.patch("/api/admin/achievements/triggers/t1", json={})

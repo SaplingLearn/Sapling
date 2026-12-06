@@ -42,10 +42,14 @@ account bundle never copies it to another environment), gradescope_credentials,
 user_cosmetics, social (rooms, friendships, …), feedback, issue_reports,
 events, llm_usage, admin_audit_log, the checklist budget ledger
 (checklist_budget_accounts/_reservations: spend records, see `KEPT_PER_USER`),
-and class-wide or course-shared rows (offering_concept_stats; check_items
-drafted from other students' uploads, and the review/audit/draft records). `KEPT_PER_USER` names every kept table that
-has a `user_id` column, with its reason (tests/test_account_wipe.py fails on a
-`user_id` table in neither list); the 30-day purge of a self-deleted account
+the admin-set overrides that name the account without a `user_id` column
+(feature_flag_targets, llm_budgets: account configuration like user_roles;
+only the purge removes them, its `PURGE_SCOPED_DELETES`), and class-wide or
+course-shared rows (offering_concept_stats; check_items drafted from other
+students' uploads, and the review/audit/draft records). `KEPT_PER_USER` names
+every kept table that has a `user_id` column, with its reason
+(tests/test_account_wipe.py fails on a `user_id` table in neither list); the
+30-day purge of a self-deleted account
 (services/account_purge.py) runs this wipe first and then removes most of them.
 
 Not atomic — PostgREST has no transactions. Each step selects the ids it is

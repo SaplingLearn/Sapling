@@ -13,7 +13,9 @@ import {
   onboardingCoursesSearch,
   type EnrolledCourse,
   type OnboardingCourse,
+  type SemestersResponse,
 } from "@/lib/api";
+import { addTermLabel, loadSemesters, resolveTerms, semesterTabLabels } from "@/lib/semesters";
 import { useActiveSemester, distinctTerms, courseInTerm } from "@/lib/useActiveSemester";
 import { useLatestRequest } from "@/lib/useLatestRequest";
 import { humanizeError } from "@/lib/errorMessage";
@@ -43,11 +45,33 @@ interface Props {
 export function ManageCoursesModal({ open, userId, courses, onClose, onChanged }: Props) {
   const toast = useToast();
   const [activeSemester, setActiveSemester] = useActiveSemester();
-  const terms = React.useMemo(() => distinctTerms(courses), [courses]);
+  // The term list, asked for once per open (shared and cached in
+  // lib/semesters.ts). Until it lands, or if it fails, the modal works off
+  // the student's own terms alone, as it did before.
+  const [termList, setTermList] = React.useState<SemestersResponse | null>(null);
+  React.useEffect(() => {
+    if (!open) return;
+    let stale = false;
+    loadSemesters().then(
+      data => { if (!stale) setTermList(data); },
+      () => { if (!stale) setTermList(null); },
+    );
+    return () => { stale = true; };
+  }, [open]);
+  const resolved = React.useMemo(() => resolveTerms(termList), [termList]);
+  // Held terms plus the ones still open for enrollment, so an upcoming term
+  // has a tab before the student holds a course in it.
+  const terms = React.useMemo(
+    () => semesterTabLabels(distinctTerms(courses), resolved),
+    [courses, resolved],
+  );
   // Empty stored value = "All semesters" (the default): no term filter, and
   // every surface fetches unscoped. A term only scopes once the user picks it
   // here — the choice persists via the shared hook.
   const activeTerm = activeSemester;
+  // Where an added course lands: the tab being viewed, or the enroll term
+  // when that tab is "All semesters" or a term that has ended.
+  const addTerm = addTermLabel(activeTerm, resolved);
   const [query, setQuery] = React.useState("");
   const [results, setResults] = React.useState<OnboardingCourse[]>([]);
   const [loading, setLoading] = React.useState(false);
@@ -89,10 +113,9 @@ export function ManageCoursesModal({ open, userId, courses, onClose, onChanged }
     setAddingId(course.id);
     try {
       const color = COURSE_COLORS[courses.length % COURSE_COLORS.length].hex;
-      // Enroll into the semester tab the user is viewing so the course lands
-      // where they expect it. Empty activeTerm (no courses yet) → the backend
-      // falls back to the current term.
-      const res = await addCourse(userId, course.id, color, undefined, activeTerm || undefined);
+      // Enroll into the term the add area names (addTerm). Undefined (no
+      // term list and no tab picked) → the backend picks its enroll term.
+      const res = await addCourse(userId, course.id, color, undefined, addTerm);
       if (res.already_existed) {
         // The no-retake rule caught an enrollment this list didn't know about
         // (e.g. added from another tab/device). Nothing was created, so don't
@@ -175,6 +198,11 @@ export function ManageCoursesModal({ open, userId, courses, onClose, onChanged }
           </div>
 
           <div className="label-micro mb-2">Add a course</div>
+          {addTerm && (
+            <div className="text-xs text-text-muted mb-2" data-testid="manage-courses-add-term">
+              Adding to {addTerm}
+            </div>
+          )}
           <SearchField
             autoFocus
             testid="manage-courses-search"

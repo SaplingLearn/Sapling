@@ -98,13 +98,17 @@ the three legacy duplicate-prefix pairs whose order is load-bearing.
 
 ## Consolidated migrations
 
-`20261206174653_learning_system.sql` holds the learning system (#866): the 76
+`20261206174653_learning_system.sql` holds the learning system (#866): the 77
 migrations written for it, concatenated unchanged in filename order and
 consolidated before any environment applied them (staging's and production's
 ledgers held none). The runner applies it as one migration, in one
 transaction. The first 62 were consolidated on 2026-11-20; the 14 written on
 the branch after that (`20261124005521` to `20261206095212`) were appended on
-2026-12-06.
+2026-12-06, and so was `20261206180000_learning_system_hardening`, which brings
+the learning system's tables under main's schema hardening (#989) and was
+written while merging main into the branch. A database that already applied
+the file (a dev database that ran the branch) does not re-run it, so that last
+unit is applied there once by hand.
 
 The file was `20261120205818_learning_system.sql` until 2026-12-06, when it
 took a name later than every migration on main (the last,

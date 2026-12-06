@@ -176,3 +176,26 @@ def test_supabase_retrieval_delegates_verbatim():
         "graph_neighborhood": ("u1", "c1", ("A",), 9),
         "concept_mastery": ("u1", "c1"),
     }
+
+
+def test_model_chosen_limits_are_clamped():
+    """P4I: `limit` / `concepts` are the MODEL's arguments, so a
+    prompt-injected "limit=100000" cannot widen the read."""
+    from agents.tools.chat_context import MAX_TOOL_MATERIALS
+    from agents.tools.graph_read import MAX_SEED_CONCEPTS, MAX_TOOL_ROWS
+
+    fake = FakeRetrieval()
+    ctx = _Ctx(_deps(fake))
+    _run(search_course_materials_tool(ctx, "q", 100000))
+    _run(read_graph_neighborhood_tool(ctx, [f"C{i}" for i in range(500)], limit=100000))
+    by = {c[0]: c for c in fake.calls}
+    assert by["course_materials"][3] == MAX_TOOL_MATERIALS
+    assert by["graph_neighborhood"][4] == MAX_TOOL_ROWS
+    assert len(by["graph_neighborhood"][3]) == MAX_SEED_CONCEPTS
+
+    class Many(FakeRetrieval):
+        async def concept_mastery(self, user_id, course_id):
+            return [ConceptMastery(concept_name=f"C{i}", mastery=0.5) for i in range(200)]
+
+    rows = _run(read_concepts_for_user_tool(_Ctx(_deps(Many())), limit=100000))
+    assert len(rows) == MAX_TOOL_ROWS

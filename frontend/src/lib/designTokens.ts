@@ -104,6 +104,28 @@ export const Z = {
 
 export type ZLayer = keyof typeof Z;
 
+/**
+ * The palette colours canvas code mixes channel by channel (onboarding's
+ * graph, components/onboarding/graphPaint.ts), as the `#rrggbb` the CSS token
+ * holds. Canvas code reads the live token first and falls back to these where
+ * the page's value is not a plain hex.
+ */
+export const CANVAS_INK = {
+  "--bg": "#faf8f3",
+  "--ink-200": "#ddd6c6",
+  "--ink-300": "#b9b1a0",
+  "--ink-400": "#8a8372",
+  "--sap-100": "#e1ecd7",
+  "--sap-200": "#c5d7b2",
+  "--sap-300": "#a1bc83",
+  "--sap-400": "#7ea055",
+  "--sap-500": "#60842c",
+  "--sap-600": "#49671d",
+  "--brand-forest": "#445D22",
+} as const;
+
+export type CanvasInkToken = keyof typeof CANVAS_INK;
+
 /** `cubic-bezier(a, b, c, d)` for a Bezier, for a CSS string built in code. */
 export function cssBezier(points: Bezier): string {
   return `cubic-bezier(${points.join(", ")})`;

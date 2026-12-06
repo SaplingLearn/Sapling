@@ -6,7 +6,8 @@
  * src/lib/analytics.ts refuses to load posthog-js under either (in an
  * analytics build it would still load only for a signed-in student whose
  * account says `analytics_opt_out: false`). This journey
- * is the browser-level proof: walk the public landing page, the authed shell
+ * is the browser-level proof: walk a public page (/about: the landing itself
+ * now sends a signed-in student on to the app), the authed shell
  * and a REAL client-side navigation (a click on the shell's own nav link —
  * the `history_change` path posthog-js would capture a pageview on), and
  * assert the browser never requested the /ingest proxy or any PostHog host.
@@ -31,7 +32,7 @@ test("the E2E build sends no analytics, and the opt-out still shows the account 
     if (isAnalyticsRequest(req)) analytics.push(`${req.method()} ${req.url()}`);
   });
 
-  await page.goto("/");
+  await page.goto("/about");
   await page.waitForLoadState("networkidle");
 
   await page.goto("/dashboard");

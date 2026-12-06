@@ -142,7 +142,6 @@ EXPECTED_STRUCTURED_AGENTS = {
     "syllabus_extraction_agent",
 }
 EXPECTED_TEXT_AGENTS = {
-    "health_probe_agent",
     "note_chat_agent",
     "ocr_vision_agent",
     # The section writer answers in text because its items (models/study_guide.py)

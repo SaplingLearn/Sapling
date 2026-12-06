@@ -400,13 +400,31 @@ def reset_security_counts() -> None:
         _counts.clear()
 
 
+#: Tables whose AAD row key is personal data rather than an opaque id:
+#: `newsletter_emails.first_name` binds to the plaintext email (ADR 0026). A
+#: refusal there logs a fingerprint of the key, never the address itself.
+_PII_ROW_KEY_TABLES = frozenset({"newsletter_emails"})
+
+
+def _loggable_row_key(bind_: Binding | None) -> str | None:
+    """The row key as the WARNING may show it: as is for an opaque id, a
+    short SHA-256 fingerprint where the key is personal data."""
+    if bind_ is None:
+        return None
+    if bind_.table in _PII_ROW_KEY_TABLES:
+        digest = hashlib.sha256(bind_.row_key.encode("utf-8")).hexdigest()[:12]
+        return f"sha256:{digest}"
+    return bind_.row_key
+
+
 def _report(kind: str, bind_: Binding | None, reason: str, version: str) -> None:
-    """Count and log one refusal. Never the value, never the plaintext."""
+    """Count and log one refusal. Never the value, never the plaintext, and
+    never a row key that is itself personal data (`_PII_ROW_KEY_TABLES`)."""
     table_, column = (bind_.table, bind_.column) if bind_ else ("<unbound>", "<unbound>")
     with _counts_lock:
         _counts[(kind, table_, column)] += 1
     logger.warning("encryption %s: %s.%s (%s, %s) row_key=%s", kind, table_, column,
-                   reason, version, bind_.row_key if bind_ else None)
+                   reason, version, _loggable_row_key(bind_))
     try:
         from services import events_service
 

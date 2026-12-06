@@ -137,24 +137,65 @@ class TestGetCourseIdForTopic:
 
 # ── GET /api/learn/sessions/{user_id} ────────────────────────────────────────
 
+def _embed_refused(status=400, code="PGRST123", message="Use of aggregate functions is not allowed"):
+    """What `db.connection` raises when PostgREST will not build the embedded
+    count: httpx's status error, PostgREST's JSON body on the response."""
+    import httpx
+
+    request = httpx.Request("GET", "http://test/rest/v1/sessions")
+    response = httpx.Response(status, request=request, json={
+        "code": code, "details": None, "hint": None, "message": message,
+    })
+    return httpx.HTTPStatusError(f"Client error '{status}'", request=request, response=response)
+
+
+class _SessionTables:
+    """`sessions` and `messages` as list_sessions reads them. `embed` is what
+    the sessions read does with `messages(count)`: "ok" answers each row with
+    PostgREST's `"messages": [{"count": n}]`; an exception is raised instead
+    (the plain read still answers). Every read is recorded."""
+
+    def __init__(self, sessions, counts, *, embed="ok"):
+        self.sessions, self.counts, self.embed = sessions, counts, embed
+        self.reads: list[tuple[str, str]] = []
+
+    def _select_sessions(self, cols, filters=None, order=None, limit=None, **_k):
+        self.reads.append(("sessions", cols))
+        if "messages(count)" not in cols:
+            return [dict(s) for s in self.sessions]
+        if self.embed != "ok":
+            raise self.embed
+        return [{**s, "messages": [{"count": self.counts[s["id"]]}]} for s in self.sessions]
+
+    def _count_messages(self, cols, filters=None, limit=None, **_k):
+        self.reads.append(("messages", cols))
+        return [{"id": "m"}], self.counts[filters["session_id"][3:]]
+
+    def __call__(self, name):
+        mock = MagicMock()
+        if name == "sessions":
+            mock.select.side_effect = self._select_sessions
+        elif name == "messages":
+            mock.select_with_count.side_effect = self._count_messages
+        else:
+            mock.select.return_value = []
+        return add_async_twins(mock)
+
+
+def _session_rows(n):
+    return [{"id": f"s{i}", "user_id": "user_andres", "topic": f"T{i}", "mode": "socratic",
+             "offering_id": None, "started_at": f"2026-01-{i + 1:02d}T00:00:00",
+             "ended_at": None if i % 2 else f"2026-01-{i + 1:02d}T01:00:00"} for i in range(n)]
+
+
 class TestListSessions:
     def test_returns_sessions_with_message_count(self):
         sessions = [
             {"id": "s1", "topic": "Loops", "mode": "socratic", "started_at": "2026-01-01T10:00:00", "ended_at": None},
         ]
+        tables = _SessionTables(sessions, {"s1": 2})
 
-        def factory(name):
-            mock = MagicMock()
-            if name == "sessions":
-                mock.select.return_value = sessions
-            elif name == "messages":
-                # count=exact over a one-row body: the total, not every id
-                mock.select_with_count.return_value = ([{"id": "m1"}], 2)
-            else:
-                mock.select.return_value = []
-            return mock
-
-        with patch_tutor("table", side_effect=with_async_twins(factory)):
+        with patch_tutor("table", side_effect=tables):
             r = client.get("/api/learn/sessions/user_andres")
 
         assert r.status_code == 200
@@ -167,13 +208,7 @@ class TestListSessions:
     def test_ended_session_is_not_active(self):
         sessions = [{"id": "s1", "topic": "X", "mode": "socratic", "started_at": "2026-01-01T00:00:00", "ended_at": "2026-01-01T01:00:00"}]
 
-        def factory(name):
-            mock = MagicMock()
-            mock.select.return_value = sessions if name == "sessions" else []
-            mock.select_with_count.return_value = ([], 0)
-            return mock
-
-        with patch_tutor("table", side_effect=with_async_twins(factory)):
+        with patch_tutor("table", side_effect=_SessionTables(sessions, {"s1": 0})):
             r = client.get("/api/learn/sessions/user_andres")
 
         assert r.json()["sessions"][0]["is_active"] is False
@@ -255,9 +290,87 @@ class TestListSessions:
         assert "close_json" not in rows["closed"]  # the ciphertext is never returned
         assert "loop_phase:loop_state->>phase" in seen["cols"]
 
+    def test_the_counts_come_with_the_sessions_in_one_read(self):
+        """One PostgREST read for the whole list: each session row carries its
+        message count as an embedded `messages(count)`. `messages` is never
+        read on its own, however many sessions are listed."""
+        sessions = _session_rows(30)
+        tables = _SessionTables(sessions, {f"s{i}": i for i in range(30)})
+
+        with patch_tutor("table", side_effect=tables):
+            r = client.get("/api/learn/sessions/user_andres?limit=30")
+
+        assert r.status_code == 200
+        assert [s["message_count"] for s in r.json()["sessions"]] == list(range(30))
+        from services.tutor.sessions import _SESSION_LIST_COLUMNS
+        assert tables.reads == [("sessions", f"{_SESSION_LIST_COLUMNS},messages(count)")]
+
+    def test_a_session_with_no_embedded_rows_has_no_messages(self):
+        sessions = [{**_session_rows(1)[0], "messages": []}]
+
+        def factory(name):
+            mock = MagicMock()
+            mock.select.return_value = sessions if name == "sessions" else []
+            return mock
+
+        with patch_tutor("table", side_effect=with_async_twins(factory)):
+            r = client.get("/api/learn/sessions/user_andres")
+        assert r.json()["sessions"][0]["message_count"] == 0
+
+    @pytest.mark.parametrize("embed", [
+        _embed_refused(),                                             # aggregates switched off
+        _embed_refused(400, "PGRST200", "Could not find a relationship between 'sessions' and 'messages'"),
+        _embed_refused(300, "PGRST201", "Could not embed because more than one relationship was found"),
+    ])
+    def test_a_postgrest_that_refuses_the_embed_still_lists_with_the_same_bytes(self, embed):
+        """If PostgREST will not build the embedded count, the list falls back
+        to the per-session counts and answers exactly what the one read does."""
+        sessions = _session_rows(5)
+        counts = {f"s{i}": i * 3 for i in range(5)}
+        one_read, fallback = _SessionTables(sessions, counts), _SessionTables(sessions, counts, embed=embed)
+
+        with patch_tutor("table", side_effect=one_read):
+            a = client.get("/api/learn/sessions/user_andres")
+        with patch_tutor("table", side_effect=fallback):
+            b = client.get("/api/learn/sessions/user_andres")
+
+        assert a.status_code == b.status_code == 200
+        assert a.content == b.content
+        assert [name for name, _ in fallback.reads] == ["sessions", "sessions"] + ["messages"] * 5
+        from services.tutor.sessions import _SESSION_LIST_COLUMNS
+        assert fallback.reads[1] == ("sessions", _SESSION_LIST_COLUMNS)
+
+    def test_rows_without_the_embedded_count_are_counted_not_guessed(self):
+        """A row that comes back without the count it was asked for is never
+        reported as zero messages: the counts are read."""
+        sessions = _session_rows(2)
+
+        def factory(name):
+            mock = MagicMock()
+            mock.select.return_value = sessions if name == "sessions" else []
+            mock.select_with_count.return_value = ([{"id": "m"}], 7)
+            return mock
+
+        with patch_tutor("table", side_effect=with_async_twins(factory)):
+            r = client.get("/api/learn/sessions/user_andres")
+        assert [s["message_count"] for s in r.json()["sessions"]] == [7, 7]
+
+    @pytest.mark.parametrize("status", [401, 403, 500, 503])
+    def test_any_other_failure_of_the_read_is_not_retried_as_counts(self, status):
+        """Only "PostgREST cannot build this read" falls back. A refusal of the
+        caller (RLS, a rejected token) or a server error is that request's
+        answer; reading `messages` 100 times would not change it."""
+        tables = _SessionTables(_session_rows(2), {"s0": 1, "s1": 1},
+                                embed=_embed_refused(status, "42501", "permission denied"))
+        with patch_tutor("table", side_effect=tables):
+            r = TestClient(app, raise_server_exceptions=False).get("/api/learn/sessions/user_andres")
+        assert r.status_code >= 400
+        assert [name for name, _ in tables.reads] == ["sessions"]
+
     def test_message_counts_are_head_counts_with_bounded_concurrency(self):
-        """One count=exact read per session with a one-row body (never every
-        message id), at most _SESSION_COUNT_CONCURRENCY in flight at once."""
+        """The fallback: one count=exact read per session with a one-row body
+        (never every message id), at most _SESSION_COUNT_CONCURRENCY in
+        flight at once."""
         from routes import learn
 
         sessions = [{"id": f"s{i}", "topic": "T", "mode": "socratic",
@@ -272,9 +385,17 @@ class TestListSessions:
             live[0] -= 1
             return [{"id": "m"}], int(filters["session_id"][4:])
 
+        def select(cols, **_k):
+            if "messages(count)" in cols:
+                raise _embed_refused()
+            return sessions
+
         def factory(name):
             mock = MagicMock()
-            mock.select.return_value = sessions if name == "sessions" else []
+            if name == "sessions":
+                mock.select.side_effect = select
+            else:
+                mock.select.return_value = []
             mock = add_async_twins(mock)
             mock.aselect_with_count = AsyncMock(side_effect=count)
             return mock
@@ -532,6 +653,15 @@ class TestStartSessionAgent:
     """The JSON opener now runs `_start_session_agent` (chat_tutor_agent via
     _prepare_chat_run) with the same lazy PENDING_SESSIONS contract the
     legacy pipeline had, and the shared guardrail → status mapping."""
+
+    @pytest.fixture(autouse=True)
+    def _not_enrolled_in_the_topics_course(self, monkeypatch):
+        """A topic-started session lands on the offering the student is
+        enrolled in, else on the current-term one (`resolve_offering`, which
+        `_stack` pins). Here the student holds no enrollment in the course."""
+        monkeypatch.setattr(
+            "services.academics.enrolled_offering_for_course", lambda *_a: None
+        )
 
     def _post(self, **body_extra):
         return client.post("/api/learn/start-session", json={

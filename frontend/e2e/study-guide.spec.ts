@@ -380,8 +380,11 @@ test("a guide is made in the dialog, written, read, answered, saved and found ag
   await requireFunctionMode();
   // The same key the Courses & Semesters hub writes (lib/useActiveSemester.ts;
   // semester-scope.spec.ts drives that hub). Here the term is the fixture.
+  // The epoch beside it marks the choice as made on purpose: a bare label for
+  // a term that has ended is a leftover, and the app clears it.
   await page.addInitScript(term => {
     window.localStorage.setItem("sapling_active_semester", term);
+    window.localStorage.setItem("sapling_active_semester_epoch", "pending");
   }, TERM);
 
   const documents = await classDocuments();

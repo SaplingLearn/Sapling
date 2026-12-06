@@ -1,10 +1,12 @@
 -- 20261206174653_learning_system.sql
 -- The learning system (#866): the learning loop, Tutor V2, the quiz's learning
--- features and their fixes, the Tutor's artifacts and plans. These are the 76
+-- features and their fixes, the Tutor's artifacts and plans. These are the 77
 -- migrations written for it, consolidated into one file before any environment
 -- applied them (staging's and production's ledgers held none), concatenated
 -- unchanged in their original filename order: the first 62 on 2026-11-20, the
--- 14 written after that (20261124005521 to 20261206095212) on 2026-12-06.
+-- 14 written after that (20261124005521 to 20261206095212) on 2026-12-06, and
+-- the last (20261206180000_learning_system_hardening, main's #989 hardening for
+-- the learning system's own tables) the same day, while merging main.
 --
 -- The file was 20261120205818_learning_system.sql until 2026-12-06. It took a
 -- name later than every migration on main (the last, 20261203212452, is
@@ -7915,3 +7917,116 @@ ALTER TABLE public.tutor_artifacts ADD CONSTRAINT tutor_artifacts_kind_check
 
 COMMENT ON TABLE public.tutor_artifacts IS
     'Artifacts the Tutor made for a student: lesson artifacts (worked example, step-through, diagram, cheat sheet) and references to a deck, practice set or study guide made in a chat. title/topic/content are encrypted (services/encryption.py).';
+
+-- @@ unit 20261206180000_learning_system_hardening.sql
+-- The learning system's tables and columns brought under main's schema
+-- hardening (#989: 20261203101032 indexes, 20261203101453 security L4,
+-- 20261203101852 owned references L3, 20261203211919 permission narrowings
+-- L6), which was written against main's schema and so does not know them.
+-- Written while merging main into #866 (2026-12-06).
+--
+-- What this changes
+-- -----------------
+-- 1. quiz_attempts: `authenticated` may also INSERT `session_mode`.
+--    20261203211919 section 5 narrowed the token's INSERT to the columns
+--    generation writes, built from a fixed list that predates the Exam Twin.
+--    The attempt insert is the student's own write
+--    (services/quiz/attempts.py::ATTEMPT_INSERT_COLUMNS, which names
+--    session_mode), so without this an Exam Twin start under
+--    `db_user_scope` = enforce is refused at INSERT. Where section 5 was
+--    skipped (enforce configured), the token still holds table-level INSERT
+--    and this grant changes nothing.
+-- 2. tutor_artifacts.session_id must be one of the caller's sessions (the L3
+--    owned-reference rule of 20261203101852, same shape as feedback.session_id).
+--    The INSERT and UPDATE policies gain "session_id IS NULL or the session is
+--    the caller's". The writer (services/tutor_artifacts/store.py) only ever
+--    names the session the request already owns. As in 20261203101852, the
+--    UPDATE policy is left as it was, with a WARNING, if any existing row
+--    already names another user's session.
+-- 3. Indexes on five foreign keys nothing indexes (the ON DELETE action, and
+--    the account purge, look rows up by them alone): learner_state.node_id,
+--    misconceptions.node_id (both lead with user_id elsewhere),
+--    learning_evidence_operations.user_id, check_item_reviews.reviewed_by and
+--    check_item_audits.audited_by (partial: mostly NULL), in the style of
+--    20261203101032.
+-- 4. search_path pinned on public.ai_budget_bump_tutor_calls(text, date), the
+--    one learning-system function created without one (audit L4,
+--    20261203101453 section 3).
+--
+-- Idempotent: GRANT, IF NOT EXISTS, DROP POLICY IF EXISTS + CREATE POLICY,
+-- ALTER FUNCTION ... SET. Role guards keep it appliable on a bare Postgres.
+--
+-- Reverse (by hand, as the migration role):
+--   REVOKE INSERT (session_mode) ON public.quiz_attempts FROM authenticated;
+--   -- then the tutor_artifacts_insert_own / _update_own statements of the
+--   -- 20261130225430_tutor_artifacts.sql unit;
+--   DROP INDEX IF EXISTS public.idx_learner_state_node, public.idx_misconceptions_node,
+--       public.idx_learning_evidence_operations_user, public.idx_check_item_reviews_reviewed_by,
+--       public.idx_check_item_audits_audited_by;
+--   ALTER FUNCTION public.ai_budget_bump_tutor_calls(text, date) RESET search_path;
+
+SET LOCAL lock_timeout = '5s';
+
+-- ── 1. quiz_attempts.session_mode at INSERT ──────────────────────────────────
+DO $$
+BEGIN
+    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticated') THEN
+        GRANT INSERT (session_mode) ON public.quiz_attempts TO authenticated;
+    END IF;
+END $$;
+
+-- ── 2. tutor_artifacts: the session is the caller's ──────────────────────────
+DO $$
+DECLARE
+    bad_artifacts bigint;
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticated') THEN
+        RAISE NOTICE 'no authenticated role: tutor_artifacts owned-reference policies skipped';
+        RETURN;
+    END IF;
+
+    SELECT count(*) INTO bad_artifacts
+      FROM public.tutor_artifacts t
+     WHERE t.session_id IS NOT NULL
+       AND NOT EXISTS (SELECT 1 FROM public.sessions s
+                        WHERE s.id = t.session_id AND s.user_id = t.user_id);
+
+    EXECUTE $q$DROP POLICY IF EXISTS tutor_artifacts_insert_own ON public.tutor_artifacts$q$;
+    EXECUTE $q$CREATE POLICY tutor_artifacts_insert_own ON public.tutor_artifacts FOR INSERT TO authenticated
+        WITH CHECK (user_id = (SELECT app_auth.uid())
+            AND (session_id IS NULL
+                 OR EXISTS (SELECT 1 FROM public.sessions s
+                             WHERE s.id = tutor_artifacts.session_id AND s.user_id = (SELECT app_auth.uid()))))$q$;
+    IF bad_artifacts > 0 THEN
+        RAISE WARNING 'tutor_artifacts: % row(s) name a session of another user; tutor_artifacts_update_own left unchanged', bad_artifacts;
+    ELSE
+        EXECUTE $q$DROP POLICY IF EXISTS tutor_artifacts_update_own ON public.tutor_artifacts$q$;
+        EXECUTE $q$CREATE POLICY tutor_artifacts_update_own ON public.tutor_artifacts FOR UPDATE TO authenticated
+            USING (user_id = (SELECT app_auth.uid()))
+            WITH CHECK (user_id = (SELECT app_auth.uid())
+                AND (session_id IS NULL
+                     OR EXISTS (SELECT 1 FROM public.sessions s
+                                 WHERE s.id = tutor_artifacts.session_id AND s.user_id = (SELECT app_auth.uid()))))$q$;
+    END IF;
+END $$;
+
+-- ── 3. Foreign keys with no index ────────────────────────────────────────────
+CREATE INDEX IF NOT EXISTS idx_learner_state_node
+    ON public.learner_state (node_id);
+
+CREATE INDEX IF NOT EXISTS idx_misconceptions_node
+    ON public.misconceptions (node_id);
+
+CREATE INDEX IF NOT EXISTS idx_learning_evidence_operations_user
+    ON public.learning_evidence_operations (user_id);
+
+CREATE INDEX IF NOT EXISTS idx_check_item_reviews_reviewed_by
+    ON public.check_item_reviews (reviewed_by)
+    WHERE reviewed_by IS NOT NULL;
+
+CREATE INDEX IF NOT EXISTS idx_check_item_audits_audited_by
+    ON public.check_item_audits (audited_by)
+    WHERE audited_by IS NOT NULL;
+
+-- ── 4. search_path on the tutor-call counter ─────────────────────────────────
+ALTER FUNCTION public.ai_budget_bump_tutor_calls(text, date) SET search_path = public, pg_temp;
