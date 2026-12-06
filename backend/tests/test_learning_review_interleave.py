@@ -134,7 +134,7 @@ UNIQUE_CASES = [_random_case(random.Random(10_000 + s), unique=True) for s in ra
 
 
 def _no_repeat(seq, previous) -> bool:
-    return all(a != b for a, b in zip([previous, *seq], seq))
+    return all(a != b for a, b in zip([previous, *seq], seq, strict=False))
 
 
 def _feasible(keys, previous) -> bool:
@@ -148,7 +148,7 @@ def _feasible(keys, previous) -> bool:
             return True
         return any(
             n and k != last and arrange(counts[:i] + (n - 1,) + counts[i + 1 :], k)
-            for i, (k, n) in enumerate(zip(distinct, counts))
+            for i, (k, n) in enumerate(zip(distinct, counts, strict=True))
         )
 
     return arrange(tuple(Counter(keys)[k] for k in distinct), previous)

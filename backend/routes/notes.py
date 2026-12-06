@@ -462,7 +462,7 @@ async def extract_concepts(
         names = [n.strip() for n in (result.output.concepts or []) if n and n.strip()]
         keep = await asyncio.to_thread(guard.screen_each, names, own=guard.own_text)
         withheld = keep.count(False)
-        names = [n for n, ok in zip(names, keep) if ok]
+        names = [n for n, ok in zip(names, keep, strict=True) if ok]
         await apply_concepts_to_graph(user_id=body.user_id, course_id=course_id, concept_names=names)
         nodes = await _lookup_concept_nodes_by_name(user_id=body.user_id, course_id=course_id, names=names)
         # Both sides are already proven the student's: get_note above is

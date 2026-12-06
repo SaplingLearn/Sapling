@@ -159,7 +159,7 @@ def _quiz_evidence(
     """
     stated = stated or []
     out = []
-    for i, (question, result) in enumerate(zip(questions, results)):
+    for i, (question, result) in enumerate(zip(questions, results, strict=True)):
         ev = {
             "node_id": concept_node_id,
             "channel": "mc",
@@ -192,7 +192,7 @@ def _lint_gate(
     event per such item: ids, codes and the outcome only. The score and the
     results are not touched."""
     kept: list[dict] = []
-    for question, result, ev in zip(questions, results, evidence):
+    for question, result, ev in zip(questions, results, evidence, strict=True):
         flags = quiz_evidence.question_lint_flags(question)
         # Spec §13 A145: a question its item gate did not verify is no
         # evidence either ([] for a question stored without a gate: one stored

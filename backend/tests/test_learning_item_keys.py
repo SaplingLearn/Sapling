@@ -460,7 +460,7 @@ class TestGenerationWrite:
         (sent_items,) = [c["items"] for c in calls["solve"]]
         rows = {r["question_hash"]: r for r in _stored(table_)}
         stored_letters = set()
-        for draft, sent in zip(drafts, sent_items):
+        for draft, sent in zip(drafts, sent_items, strict=True):
             row = rows[question_hash(draft.prompt)]
             stored_letter = decrypt_if_present(row["correct_option"], bind=bind("check_items", "correct_option", row))
             stored_letters.add(stored_letter)

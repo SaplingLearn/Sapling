@@ -135,5 +135,5 @@ def build_decision_message(question: str, state: list[tuple[str, str]], options=
     options = list(options)
     shown = option_keys(key for key, _ in options)
     return "\n".join(
-        lines + [f"OPTION {alias}: {_one_line(text)}" for alias, (_, text) in zip(shown, options)]
+        lines + [f"OPTION {alias}: {_one_line(text)}" for alias, (_, text) in zip(shown, options, strict=True)]
     )

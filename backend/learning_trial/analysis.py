@@ -209,8 +209,8 @@ def _average_marginal_effect(design: _Design, beta: Sequence[float], vcov) -> tu
     for x, count in Counter(design.x).items():
         x1 = _counterfactual(x, design, 1.0)
         x0 = _counterfactual(x, design, 0.0)
-        m1 = expit(sum(b * v for b, v in zip(beta, x1)))
-        m0 = expit(sum(b * v for b, v in zip(beta, x0)))
+        m1 = expit(sum(b * v for b, v in zip(beta, x1, strict=True)))
+        m0 = expit(sum(b * v for b, v in zip(beta, x0, strict=True)))
         total += count * (m1 - m0)
         w1, w0 = m1 * (1.0 - m1), m0 * (1.0 - m0)
         for j in range(p):
@@ -268,14 +268,14 @@ def fit_primary(
     ia = design.arm_index
     se_by: dict[str, float] = {"model": math.sqrt(max(fit.bread_inv[ia][ia], 0.0))}
     dim_names = {"two-way": ("student", "concept"), "student": ("student",), "concept": ("concept",)}[clustering]
-    for name, one in zip(dim_names, robust.one_way):
+    for name, one in zip(dim_names, robust.one_way, strict=True):
         se_by[name] = math.sqrt(max(one[ia][ia], 0.0))
     se_by[clustering] = arm.se
     if not arm.se > 0:
         raise AnalysisError("the arm coefficient has no variance: the data cannot test it")
     n_by_arm = {TREATMENT: 0, CONTROL: 0}
     hits = {TREATMENT: 0, CONTROL: 0}
-    for r, yi in zip(design.rows, design.y):
+    for r, yi in zip(design.rows, design.y, strict=True):
         a = r.arm if _arm_of is None else _arm_of[(r.student, r.concept)]
         n_by_arm[a] += 1
         hits[a] += yi
@@ -310,7 +310,7 @@ def fit_primary(
             arm.estimate / COX_DIVISOR, arm.se / COX_DIVISOR, arm.low / COX_DIVISOR, arm.high / COX_DIVISOR
         ),
         df=df,
-        clusters=dict(zip(dim_names, robust.clusters)),
+        clusters=dict(zip(dim_names, robust.clusters, strict=True)),
         se_arm_by_clustering=se_by,
         converged=fit.converged,
         notes=tuple(notes),

@@ -214,7 +214,7 @@ def parse_anki_apkg(file_bytes: bytes) -> list[Card]:
         with zipfile.ZipFile(io.BytesIO(file_bytes)) as z:
             db_bytes = _read_collection(z)
     except zipfile.BadZipFile as e:
-        raise ValueError(f"Anki file is not a valid .apkg: {e}")
+        raise ValueError(f"Anki file is not a valid .apkg: {e}") from e
 
     with tempfile.NamedTemporaryFile(suffix=".anki2", delete=False) as tmp:
         tmp.write(db_bytes)
@@ -329,8 +329,8 @@ def _getaddrinfo_bounded(host: str) -> list:
         future = pool.submit(socket.getaddrinfo, host, 443, type=socket.SOCK_STREAM)
         try:
             return future.result(timeout=_QUIZLET_DNS_TIMEOUT_SECONDS)
-        except FutureTimeoutError:
-            raise QuizletBlocked("Could not reach Quizlet: DNS lookup timed out")
+        except FutureTimeoutError as exc:
+            raise QuizletBlocked("Could not reach Quizlet: DNS lookup timed out") from exc
     finally:
         pool.shutdown(wait=False)
 
@@ -354,14 +354,14 @@ class _QuizletResolver:
         try:
             infos = _getaddrinfo_bounded(host)
         except (socket.gaierror, UnicodeError) as e:
-            raise QuizletBlocked(f"Could not reach Quizlet: {e}")
+            raise QuizletBlocked(f"Could not reach Quizlet: {e}") from e
         addrs: list[str] = []
         for info in infos:
             addr = str(info[4][0]).split("%", 1)[0]  # drop an IPv6 zone id
             try:
                 ip = ipaddress.ip_address(addr)
-            except ValueError:
-                raise QuizletURLRejected(_URL_REJECTED_MSG)
+            except ValueError as exc:
+                raise QuizletURLRejected(_URL_REJECTED_MSG) from exc
             if not _is_public_ip(ip):
                 logger.warning("quizlet import refused: %s resolved to %s", host, ip)
                 raise QuizletURLRejected(_URL_REJECTED_MSG)
@@ -452,8 +452,8 @@ def _validate_quizlet_url(
     redirect hop that downgrades to http is refused."""
     try:
         parsed = url if isinstance(url, httpx.URL) else httpx.URL(str(url).strip())
-    except (httpx.InvalidURL, TypeError, ValueError):
-        raise QuizletURLRejected(_URL_REJECTED_MSG)
+    except (httpx.InvalidURL, TypeError, ValueError) as exc:
+        raise QuizletURLRejected(_URL_REJECTED_MSG) from exc
     if submitted and parsed.scheme == "http" and parsed.port in (None, 80):
         parsed = parsed.copy_with(scheme="https", port=None)
     host = (parsed.host or "").lower().rstrip(".")
@@ -514,7 +514,7 @@ def scrape_quizlet_url(url: str) -> list[Card]:
             try:
                 resp = _get_capped(client, current)
             except httpx.HTTPError as e:
-                raise QuizletBlocked(f"Could not reach Quizlet: {e}")
+                raise QuizletBlocked(f"Could not reach Quizlet: {e}") from e
             if resp.status_code not in _REDIRECT_STATUSES:
                 break
             location = resp.headers.get("location")
@@ -543,7 +543,7 @@ def scrape_quizlet_url(url: str) -> list[Card]:
     try:
         data = json.loads(match.group(1))
     except json.JSONDecodeError as e:
-        raise QuizletBlocked(f"Quizlet payload was not valid JSON: {e}")
+        raise QuizletBlocked(f"Quizlet payload was not valid JSON: {e}") from e
 
     terms = (data.get("set") or {}).get("terms") or []
     cards: list[Card] = []

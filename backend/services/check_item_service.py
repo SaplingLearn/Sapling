@@ -1336,7 +1336,7 @@ def check_stored_alignment(
         found = _verdicts_for([_item_subject(i) for _, i in singles], scope, deps=deps, flex=flex)
         if found is None:
             return None
-        for (n, item), verdict in zip(singles, found):
+        for (n, item), verdict in zip(singles, found, strict=True):
             out[n] = align(
                 len(content_criteria(item)), item.concept_key, verdict, scope,
                 final_answer=item.final_answer,
@@ -1349,7 +1349,7 @@ def check_stored_alignment(
         found = _combo_verdicts_for(named, deps=deps, flex=flex)
         if found is None:
             return None
-        for (n, item), (_, names), verdict in zip(multis, named, found):
+        for (n, item), (_, names), verdict in zip(multis, named, found, strict=True):
             out[n] = align_components(
                 len(content_criteria(item)), len(names), item.concept_key, verdict
             )
@@ -2409,16 +2409,16 @@ def _key_checks_for(
         batch = subjects[start : start + CHECK_ITEM_SOLVE_MAX_ITEMS]
         ids = [str(n) for n in range(1, len(batch) + 1)]
         items = [
-            SolveItem(i, s.format, s.prompt, s.options, s.answer_kind) for i, s in zip(ids, batch)
+            SolveItem(i, s.format, s.prompt, s.options, s.answer_kind) for i, s in zip(ids, batch, strict=True)
         ]
         result = run_agent_sync(solve_items(passages, items, deps=deps, flex=flex))
         if isinstance(result, CheckItemsUnavailable):
             return None
         solved = solutions(result)
-        outcomes = [compare(s, solved.get(i)) for i, s in zip(ids, batch)]
+        outcomes = [compare(s, solved.get(i)) for i, s in zip(ids, batch, strict=True)]
         pairs = [
             MatchItem(i, s.prompt, s.final_answer, solved[i].answer)
-            for i, s, outcome in zip(ids, batch, outcomes)
+            for i, s, outcome in zip(ids, batch, outcomes, strict=True)
             if outcome == TO_MATCH
         ]
         same: dict[str, bool] = {}
@@ -2427,7 +2427,7 @@ def _key_checks_for(
             if isinstance(found, CheckItemsUnavailable):
                 return None
             same = matches(found)
-        out.extend(settle(outcome, same.get(i)) for i, outcome in zip(ids, outcomes))
+        out.extend(settle(outcome, same.get(i)) for i, outcome in zip(ids, outcomes, strict=True))
     return out
 
 
@@ -2554,7 +2554,7 @@ def _align_combo_screened(
     found = _combo_verdicts_for(subjects, deps=deps, flex=flex)
     if found is None:
         return None
-    verdict_at = iter(zip(subjects, found))
+    verdict_at = iter(zip(subjects, found, strict=True))
     out: dict[str, list[_Screened]] = {key: [] for key in screened}
     rejected = trimmed = 0
     for key, rows in screened.items():
@@ -3856,7 +3856,7 @@ def _generate_for_document(
         flex=flex,
         document_id=document_id,
     )
-    return GenerationOutcome(*(a + b for a, b in zip(outcome, combos)))
+    return GenerationOutcome(*(a + b for a, b in zip(outcome, combos, strict=True)))
 
 
 # ── per-document drafting status (A128) ────────────────────────────────────

@@ -80,7 +80,7 @@ def plan_sections(
     shares = weights(section_tiers, use_history=use_history)
     return [
         PlanSection(title=name, tier=tier, weight=share)
-        for name, tier, share in zip(names, section_tiers, shares)
+        for name, tier, share in zip(names, section_tiers, shares, strict=True)
     ]
 
 

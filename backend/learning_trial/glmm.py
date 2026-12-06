@@ -138,9 +138,9 @@ def fit_glmm(
     model = model_cls.from_formula(formula, {"student": "0 + C(student)", "concept": "0 + C(concept)"}, frame)
     result = model.fit_vb(rng=np.random.default_rng(seed))
     fixed = {
-        name: (float(m), float(s)) for name, m, s in zip(model.fep_names, result.fe_mean, result.fe_sd)
+        name: (float(m), float(s)) for name, m, s in zip(model.fep_names, result.fe_mean, result.fe_sd, strict=True)
     }
-    log_sd = dict(zip(model.vcp_names, (float(v) for v in result.vcp_mean)))
+    log_sd = dict(zip(model.vcp_names, (float(v) for v in result.vcp_mean), strict=True))
     sd_student, sd_concept = math.exp(log_sd["student"]), math.exp(log_sd["concept"])
     arm, arm_sd = fixed["arm"]
     return GlmmResult(

@@ -2062,7 +2062,7 @@ class TestEvidenceSeq:
         assert [r["evidence_seq"] for r in rows] == [0, 1, 2]
         assert len({r["created_at"] for r in rows}) == 1, "the timestamp cannot order them"
         assert rows[0]["p_before"] == pytest.approx(BKT_L0)
-        for earlier, later in zip(rows, rows[1:]):
+        for earlier, later in zip(rows, rows[1:], strict=False):
             assert later["p_before"] == pytest.approx(earlier["p_after"])
         # Replaying in evidence_seq order reproduces every posterior.
         from learning import bkt

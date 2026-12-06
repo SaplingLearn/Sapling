@@ -507,7 +507,7 @@ async def gate_questions(
 
     outcomes: dict[str, str] = {}
     pairs = []
-    for qid, question in zip(ids, questions):
+    for qid, question in zip(ids, questions, strict=True):
         if solved is None:
             continue
         s = solved.get(qid)
@@ -527,7 +527,7 @@ async def gate_questions(
             same = item_keys.collect_matches((m.item, m.same) for m in matched.matches)
 
     grounded = bool(passages)
-    for qid, question in zip(ids, questions):
+    for qid, question in zip(ids, questions, strict=True):
         alignment = quiz_gates.alignment_of(concepts.get(qid), concept_name)
         if not independent:
             key = quiz_gates.KEY_NOT_INDEPENDENT
@@ -718,7 +718,7 @@ def misconceptions_after_submit(
     resolved: list[str] = []
     # Fail closed: an unread journal is a release (nothing closes).
     released = exposure.released if exposure is not None else True
-    for question, result, confidence in zip(questions, results, stated):
+    for question, result, confidence in zip(questions, results, stated, strict=True):
         qh = question.get("question_hash")
         ev = by_hash.get(qh) if qh else None
         correct = bool(result.get("correct"))

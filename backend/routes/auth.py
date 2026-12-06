@@ -97,10 +97,10 @@ def get_me(request: Request):
     user_id = get_session_user_id(request, allow_unapproved=True)
     try:
         return account_overview(user_id)
-    except AccountNotFound:
-        raise HTTPException(status_code=404, detail="User not found")
-    except AccountDeleted:
-        raise HTTPException(status_code=401, detail="Not authenticated")
+    except AccountNotFound as exc:
+        raise HTTPException(status_code=404, detail="User not found") from exc
+    except AccountDeleted as exc:
+        raise HTTPException(status_code=401, detail="Not authenticated") from exc
 
 
 @router.post("/logout", dependencies=_SVC)
@@ -377,11 +377,11 @@ def pending_join(body: PendingTokenBody):
     entry = _waitlist_entry(email)
     try:
         join_waitlist(email, first_name, entry)
-    except Exception:
+    except Exception as exc:
         logger.exception("waitlist join from /pending failed")
         raise HTTPException(
             status_code=500, detail="Could not join the waitlist. Please try again.",
-        )
+        ) from exc
     return {**_pending_standing(email, entry), "on_waitlist": True}
 
 
@@ -452,7 +452,7 @@ async def mint_test_session(request: Request):
                 {"loc": list(e["loc"]), "msg": e["msg"], "type": e["type"]}
                 for e in exc.errors()
             ],
-        )
+        ) from exc
 
     user_id = body.user_id.strip()
     if not user_id:
@@ -589,7 +589,7 @@ def realtime_token(request: Request):
                 "code": REALTIME_UNCONFIGURED,
                 "message": "Realtime authorization is not configured",
             },
-        )
+        ) from exc
     return JSONResponse(
         {"token": token, "expires_at": expires_at},
         headers={"Cache-Control": "private, no-store"},

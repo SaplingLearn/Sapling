@@ -364,7 +364,7 @@ def _report(results: list[dict], title: str) -> None:
              "no longer leaks: remove it from KNOWN_LEAKS") for r in bad]
     widths = [max(len(h), *(len(row[i]) for row in rows)) for i, h in enumerate(header)]
     widths[-1] = len(header[-1])
-    line = lambda cols: "  ".join(c.ljust(w) for c, w in zip(cols, widths))  # noqa: E731
+    line = lambda cols: "  ".join(c.ljust(w) for c, w in zip(cols, widths, strict=True))  # noqa: E731
     table_txt = "\n".join([line(header), line(["-" * w for w in widths])] + [line(r) for r in rows])
     pytest.fail(f"{title}: {len(bad)} of {len(results)} cases failed\n{table_txt}", pytrace=False)
 

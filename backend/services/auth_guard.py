@@ -182,8 +182,8 @@ def _decode_session(request: Request) -> dict:
         payload_b64 += "=" * padding
     try:
         payload = json.loads(base64.urlsafe_b64decode(payload_b64).decode())
-    except Exception:
-        raise HTTPException(status_code=401, detail="Invalid session token")
+    except Exception as exc:
+        raise HTTPException(status_code=401, detail="Invalid session token") from exc
 
     if not isinstance(payload, dict):
         raise HTTPException(status_code=401, detail="Invalid session token")
@@ -318,9 +318,9 @@ def account_record(user_id: str) -> AccountRecord:
         return hit[1]
     try:
         record = _read_account_state(user_id)
-    except Exception:
+    except Exception as exc:
         logger.warning("auth guard: could not read account state for %r", user_id, exc_info=True)
-        raise HTTPException(status_code=503, detail="Could not verify your account. Please try again.")
+        raise HTTPException(status_code=503, detail="Could not verify your account. Please try again.") from exc
     with _account_state_lock:
         if len(_account_state_cache) >= _ACCOUNT_STATE_MAX_ENTRIES:
             expired = [k for k, (exp, _) in _account_state_cache.items() if exp <= now]
@@ -353,8 +353,8 @@ def get_session_user_id(request: Request, *, allow_unapproved: bool = False) -> 
         payload = _decode_session(request)
     except HTTPException:
         raise
-    except Exception:
-        raise HTTPException(status_code=401, detail="Not authenticated")
+    except Exception as exc:
+        raise HTTPException(status_code=401, detail="Not authenticated") from exc
     user_id = payload.get("user_id")
     if not user_id or not isinstance(user_id, str):
         raise HTTPException(status_code=401, detail="Not authenticated")

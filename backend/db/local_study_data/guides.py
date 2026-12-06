@@ -257,7 +257,7 @@ def content(place: Placement, spec: GuideSpec) -> GuideContent:
         takeaways=list(spec.takeaways),
         sections=[
             _section(place, spec, number, key, tier, share, facts)
-            for number, (key, tier, share) in enumerate(zip(spec.sections, tiers, shares), start=1)
+            for number, (key, tier, share) in enumerate(zip(spec.sections, tiers, shares, strict=True), start=1)
         ],
         sources=_sources(place, used, facts),
         scope_label=scope_label(data, spec.scope),
@@ -303,7 +303,7 @@ def _base(place: Placement, key: str, scope: str | None, made_hours_ago: int) ->
 def _check_answers(spec: GuideSpec, written: GuideContent) -> dict | None:
     """``answers``: what was picked on a section's check, by block id."""
     answers = {}
-    for key, section in zip(spec.sections, written.sections):
+    for key, section in zip(spec.sections, written.sections, strict=True):
         if key in spec.answers:
             check = next(item for item in section.items if item.type == "check")
             picked = spec.answers[key]

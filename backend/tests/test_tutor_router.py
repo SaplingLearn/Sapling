@@ -243,7 +243,7 @@ def test_a_warm_off_flag_schedules_nothing(monkeypatch):
 def test_routed_turn_is_fire_and_forget_and_emits_one_event(monkeypatch, sink):
     _flash_lite(monkeypatch)
     answers = [dict(a, value=v) for a, v in zip(
-        DISRUPTIVE, ["yes", "no", "medium", "no", "no"])]
+        DISRUPTIVE, ["yes", "no", "medium", "no", "no"], strict=True)]
 
     async def run():
         task = _observe()

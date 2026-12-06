@@ -236,7 +236,7 @@ def save_credentials(body: CredentialsBody, request: Request):
         except gradescope_service.GradescopeAuthError as e:
             return _gs_error(422, GS_AUTH_FAILED, str(e) or "Gradescope rejected those credentials.")
         except gradescope_service.GradescopeFetchError as e:
-            raise _upstream_error(e)
+            raise _upstream_error(e) from e
         save_cookie_creds(
             body.user_id, cookies.get("_gradescope_session"), cookies.get("signed_token"),
             via="password",
@@ -256,7 +256,7 @@ def save_credentials(body: CredentialsBody, request: Request):
         except gradescope_service.GradescopeAuthError as e:
             return _gs_error(422, GS_AUTH_FAILED, str(e) or "Gradescope rejected those cookies.")
         except gradescope_service.GradescopeFetchError as e:
-            raise _upstream_error(e)
+            raise _upstream_error(e) from e
         save_cookie_creds(
             body.user_id, reveal(body.gradescope_session), reveal(body.signed_token), via="cookies",
         )
@@ -297,15 +297,15 @@ async def save_credentials_via_bu_sso(body: BuSsoBody, request: Request):
     except gradescope_service.GradescopeDuoTimeout as e:
         # 408 reads more honestly than 401 here — the credentials may be
         # fine, the user just didn't tap in time.
-        raise HTTPException(status_code=408, detail=str(e) or "Duo push timed out.")
+        raise HTTPException(status_code=408, detail=str(e) or "Duo push timed out.") from e
     except gradescope_service.GradescopeAuthError as e:
         return _gs_error(422, GS_AUTH_FAILED, str(e) or "Gradescope auth failed.")
-    except Exception:
+    except Exception as exc:
         logger.exception("Unexpected error in BU SSO flow")
         raise HTTPException(
             status_code=500,
             detail="BU sign-in is unavailable. Please retry or connect using session cookies.",
-        )
+        ) from exc
 
     # Cookie presence does not prove the SAML callback created a usable login.
     try:
@@ -317,7 +317,7 @@ async def save_credentials_via_bu_sso(body: BuSsoBody, request: Request):
     except gradescope_service.GradescopeAuthError as e:
         return _gs_error(422, GS_AUTH_FAILED, str(e) or "Gradescope auth failed.")
     except gradescope_service.GradescopeFetchError as e:
-        raise _upstream_error(e)
+        raise _upstream_error(e) from e
 
     await run_in_threadpool(  # #117: an async handler; keep the write off the loop
         save_cookie_creds, body.user_id,
@@ -370,7 +370,7 @@ def list_gradescope_courses(user_id: str, request: Request):
     try:
         creds = _load_creds(user_id)
     except GradescopeCredsError as e:
-        raise HTTPException(status_code=500, detail=e.detail)
+        raise HTTPException(status_code=500, detail=e.detail) from e
     if not creds:
         return _not_connected()
     conn = None
@@ -379,11 +379,11 @@ def list_gradescope_courses(user_id: str, request: Request):
         conn = _establish_connection(creds, user_id=user_id)
         courses = gradescope_service.list_student_courses(conn)
     except GradescopeCredsError as e:
-        raise HTTPException(status_code=500, detail=e.detail)
+        raise HTTPException(status_code=500, detail=e.detail) from e
     except gradescope_service.GradescopeAuthError as e:
         return _reauth_required(user_id, creds, reauth_message(creds, e))
     except gradescope_service.GradescopeFetchError as e:
-        raise _upstream_error(e)
+        raise _upstream_error(e) from e
     finally:
         if conn is not None:
             conn.session.close()
@@ -412,7 +412,7 @@ def upsert_link(body: LinkBody, request: Request):
     try:
         link = link_course(body.user_id, body.sapling_course_id, body.gradescope_course_id, body.semester)
     except GradescopeLinkError as e:
-        raise _link_http_error(e)
+        raise _link_http_error(e) from e
     return {"link": link}
 
 
@@ -447,7 +447,7 @@ def sync_course(sapling_course_id: str, user_id: str, request: Request, semester
     try:
         gs_course_id, enrollment_id, link_id = linked_course(user_id, sapling_course_id, semester)
     except GradescopeLinkError as e:
-        raise _link_http_error(e)
+        raise _link_http_error(e) from e
 
     # #116: `jobs_queue` on -> the login, scrape and gradebook writes below run
     # in the worker (services/gradescope/jobs.py) and this request waits for

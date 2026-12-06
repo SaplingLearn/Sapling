@@ -202,7 +202,7 @@ async def apply_graph_update_tool(
         # a concept name stating one of the student's posed checks' keys — the
         # student would read it in their graph; their own words pass unscanned
         keep = await asyncio.to_thread(guard.screen_each, names, own=guard.own_text)
-        names = [name for name, ok in zip(names, keep) if ok]
+        names = [name for name, ok in zip(names, keep, strict=True) if ok]
 
     notes: list[str] = []
     if ungrounded:

@@ -1008,7 +1008,7 @@ class _ResilientModelMixin:
                     "llm fallback failed too: task=%s %s (%s); raising the primary error",
                     self._res_task, fallback.model_name, _resilience.describe(fb_exc),
                 )
-                raise exc
+                raise exc from None
 
     @asynccontextmanager
     async def request_stream(
@@ -1053,7 +1053,7 @@ class _ResilientModelMixin:
                         "llm fallback failed too: task=%s %s (%s); raising the primary error",
                         self._res_task, fallback.model_name, _resilience.describe(fb_exc),
                     )
-                    raise exc
+                    raise exc from None
             # A failure AFTER the first chunk is neither retried (it would
             # duplicate text) nor seen here: pydantic-ai consumes the stream
             # from another task, so it surfaces to the caller, not into this

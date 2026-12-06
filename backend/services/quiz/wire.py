@@ -423,7 +423,7 @@ def _record_plan(question: dict, spec, tags, plan) -> None:
         kept = quiz_gates.validate_tags(
             tags, options=len(options), correct_index=correct, allowed=plan.allowed_keys
         )
-        for option, tag in zip(options, kept):
+        for option, tag in zip(options, kept, strict=True):
             if tag:
                 option[quiz_gates.TAG_KEY] = tag
     question[quiz_gates.PLANNED_KEY] = {

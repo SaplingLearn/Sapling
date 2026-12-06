@@ -501,7 +501,7 @@ def scan_document_concepts(document_id: str, request: Request, body: ScanConcept
     try:
         return scan_for_document(user_id, document_id)
     except ConceptScanFailed as e:
-        raise HTTPException(status_code=500, detail=e.detail)
+        raise HTTPException(status_code=500, detail=e.detail) from e
 
 
 @router.post("/course/{course_id}/scan-concepts")
@@ -518,7 +518,7 @@ def scan_course_concepts(course_id: str, request: Request, body: ScanConceptsBod
     try:
         return _scan_concepts_for_course(user_id, course_id)
     except ConceptScanFailed as e:
-        raise HTTPException(status_code=500, detail=e.detail)
+        raise HTTPException(status_code=500, detail=e.detail) from e
 
 
 # -- folders ----------------------------------------------------------------

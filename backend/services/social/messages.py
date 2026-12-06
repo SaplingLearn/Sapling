@@ -66,8 +66,8 @@ def get_room_messages(room_id: str, viewer_id: str, before: str | None = None, l
         # (e.g. `null`, `is.null`, `gt.2026-01-01`) into the filter value.
         try:
             datetime.fromisoformat(before.replace("Z", "+00:00"))
-        except ValueError:
-            raise InvalidRequest("`before` must be an ISO 8601 timestamp")
+        except ValueError as exc:
+            raise InvalidRequest("`before` must be an ISO 8601 timestamp") from exc
         filters["created_at"] = f"lt.{before}"
     # Fetch newest-first so the slice covers the page we need, then reverse to ascending.
     # Over-fetch one row so `has_more` is exact: if the DB returns more than

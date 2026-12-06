@@ -449,7 +449,7 @@ def _finish_generation(generation: ChecklistGeneration, payload: dict) -> None:
     except Exception:
         if generation.error is not None and not isinstance(generation.error, Exception):
             logger.warning("Checklist cancellation left usage pending reconciliation")
-            raise generation.error
+            raise generation.error from None
         raise
     if receipt is not None:
         # #866 Z54: the bill is now a committed llm_usage row; give it what every

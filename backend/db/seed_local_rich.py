@@ -1268,7 +1268,7 @@ def seed_learning_loop() -> None:
                 },
                 on_conflict="user_id,course_id,concept_name",
             )
-        for (pre, _, _), (dep, _, _) in zip(LOOP_NODES, LOOP_NODES[1:]):
+        for (pre, _, _), (dep, _, _) in zip(LOOP_NODES, LOOP_NODES[1:], strict=False):
             pre_id, dep_id = loop_node_id(uid, pre), loop_node_id(uid, dep)
             src, tgt = (pre_id, dep_id) if EDGE_PREREQ_SOURCE_IS_PREREQ else (dep_id, pre_id)
             h.upsert(

@@ -184,7 +184,7 @@ def test_no_placeholders_never_hide_ambiguous_or_substantive_support(monkeypatch
         # actual nonce labels. Preserve this malformed provider wire shape.
         out["support"] = [
             mapped if ":" in raw else mapped.partition(":")[0]
-            for raw, mapped in zip(support, out["support"])
+            for raw, mapped in zip(support, out["support"], strict=True)
         ]
         return grader_fakes.reply(info, out)
 

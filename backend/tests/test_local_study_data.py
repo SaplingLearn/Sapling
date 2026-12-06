@@ -315,7 +315,9 @@ def test_sources_materials_and_concepts_resolve_to_seeded_rows(guides, rows):
     for row, content in guides:
         source_ids = [s.id for s in content.sources if s.id != QUIZ_HISTORY_SOURCE]
         assert source_ids == [f"document:{doc_id}" for doc_id in row["material_ids"]] and source_ids
-        for doc_id, source in zip(row["material_ids"], content.sources):
+        # not strict: content.sources also carries QUIZ_HISTORY_SOURCE, which
+        # source_ids above filters out — the material sources lead
+        for doc_id, source in zip(row["material_ids"], content.sources, strict=False):
             assert documents[doc_id]["offering_id"] == row["offering_id"]
             assert source.name == documents[doc_id]["file_name"]
             # A guide cannot be made from a document uploaded after it.
@@ -547,7 +549,7 @@ def test_no_two_blocks_touch_and_each_is_led_in_by_a_real_paragraph(guides):
     # what stands before it is prose of at least one full paragraph.
     blocks = 0
     for depth, section in _written(guides):
-        for before, item in zip([None, *section.items], section.items):
+        for before, item in zip([None, *section.items], section.items, strict=False):
             if item.type == "prose":
                 continue
             blocks += 1
@@ -589,7 +591,7 @@ def test_in_skim_too_a_sentence_stands_between_every_pair_of_blocks(guides):
     for depth, section in _written(guides):
         shown = [item for item in section.items if item.type != "prose" or item.summary]
         assert shown[0].type == "prose", section.title
-        for before, item in zip(shown, shown[1:]):
+        for before, item in zip(shown, shown[1:], strict=False):
             assert item.type == "prose" or before.type == "prose", (section.title, item.id)
 
 

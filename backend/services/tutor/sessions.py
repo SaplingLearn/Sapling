@@ -303,7 +303,7 @@ async def list_sessions(user_id: str, request: Request, limit: int = 10):
     # Map each offering → its abstract course once.
     offering_to_course: dict[str, str | None] = {}
     result = []
-    for s, n_messages in zip(sessions, counts):
+    for s, n_messages in zip(sessions, counts, strict=True):
         off_id = s.get("offering_id")
         if off_id and off_id not in offering_to_course:
             offering_to_course[off_id] = await run_in_threadpool(offering_course_id, off_id)

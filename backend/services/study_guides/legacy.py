@@ -88,7 +88,7 @@ def content_from_topics(legacy: Mapping[str, Any]) -> GuideContent:
         takeaways=takeaways,
         sections=[
             _section(number, weight, topic)
-            for number, (topic, weight) in enumerate(zip(topics, weights), start=1)
+            for number, (topic, weight) in enumerate(zip(topics, weights, strict=True), start=1)
         ],
         scope_label=title[:200],
     )
