@@ -56,8 +56,9 @@ sidebar). Source HTML `hf-*.dc.html` plus a `*.png` render each.
 - A plan session is known on the backend by `loop_state.plan_id` /
   `sessions.plan_id`; the frontend only finds out through `useSessionPlan`.
   Neither session list returns a kind.
-- `LoopLearn.tsx` sits exactly at its max-lines ceiling (1892): new code goes in
-  new modules, and LoopLearn must shrink.
+- `LoopLearn.tsx` was decomposed into `frontend/src/lib/learn/` (the module map
+  is in `docs/learning-loop/architecture.md` "Frontend"): new logic goes in the
+  hook or pure module that owns that concern, not back into the screen.
 
 ## Session kinds
 

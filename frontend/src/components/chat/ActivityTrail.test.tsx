@@ -13,7 +13,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 
 import { ActivityTrail } from "./ActivityTrail";
 import { ChatPanel } from "./ChatPanel";
-import { toChat } from "../learn/loopLearnParts";
+import { toChat } from "@/lib/learn/messages";
 import type { TutorActivityRow } from "@/lib/tutorActivity";
 
 vi.mock("../Icon", () => ({ Icon: () => null }));
