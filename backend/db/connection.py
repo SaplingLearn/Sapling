@@ -255,11 +255,11 @@ class SupabaseTable(_aconn.AsyncTableMixin):
             params["limit"] = str(limit)
         if offset is not None:
             params["offset"] = str(offset)
-        kw = {"timeout": timeout} if timeout is not None else {}
         scoped = _scope_headers(self.name)
-        if scoped is not None:
-            kw["headers"] = scoped
-        r = _client.get(self.url, params=params, **kw)
+        # Spelled out rather than spread from a dict: httpx's own sentinel is
+        # what "no per-call override" means, and `headers=None` is its default.
+        r = _client.get(self.url, params=params, headers=scoped,
+                        timeout=httpx.USE_CLIENT_DEFAULT if timeout is None else timeout)
         _raise_for_status(r, scoped, self.name, "select")
         rows = r.json()
         if scoped is None:
@@ -287,9 +287,9 @@ class SupabaseTable(_aconn.AsyncTableMixin):
         if offset is not None:
             params["offset"] = str(offset)
         headers = {"Prefer": "count=exact"}
-        kw = {"timeout": timeout} if timeout is not None else {}
         scoped = _scope_headers(self.name)
-        r = _client.get(self.url, params=params, headers=_merge(headers, scoped), **kw)
+        r = _client.get(self.url, params=params, headers=_merge(headers, scoped),
+                        timeout=httpx.USE_CLIENT_DEFAULT if timeout is None else timeout)
         _raise_for_status(r, scoped, self.name, "select")
         rows = r.json()
         if scoped is None:
@@ -520,11 +520,10 @@ def rpc(function_name: str, params: dict, *, timeout: float | None = None) -> li
     target = f"rpc/{function_name}"
     read_only = function_name in SHADOW_READ_RPCS
     scoped = _scope_headers(target, None if read_only else "rpc", data=params)
-    extra = {} if timeout is None else {"timeout": timeout}
-    if scoped is None:
-        r = _client.post(url, json=params, **extra)
-    else:
-        r = _client.post(url, json=params, headers=scoped, **extra)
+    # Spelled out rather than spread from a dict: httpx's own sentinel is what
+    # "no per-call override" means, and `headers=None` is its default.
+    r = _client.post(url, json=params, headers=scoped,
+                     timeout=httpx.USE_CLIENT_DEFAULT if timeout is None else timeout)
     _raise_for_status(r, scoped, target, "rpc")
     rows = r.json()
     if scoped is None and read_only:

@@ -59,12 +59,16 @@ import inspect
 import logging
 import threading
 import weakref
-from typing import Any, AsyncIterator, Optional
+from typing import TYPE_CHECKING, Any, AsyncIterator, Optional, cast
 
 import anyio
+import anyio.to_thread
 import httpx
 
 from db import scope as _scope
+
+if TYPE_CHECKING:  # the mixin's only host; a real base class would be circular
+    from db.connection import SupabaseTable
 
 logger = logging.getLogger("sapling.db")
 
@@ -290,6 +294,15 @@ class AsyncTableMixin:
     name: str
     url: str
 
+    @property
+    def _sync(self) -> SupabaseTable:
+        """``self`` as the sync handle each a* verb offloads to. The mixin is
+        only ever mixed into ``db.connection.SupabaseTable``, which cannot be
+        its base class here (``db.connection`` imports this module), so the
+        sync twins are reached through this one narrowing instead of going
+        Unknown at every offload."""
+        return cast("SupabaseTable", self)
+
     async def aselect(
         self,
         columns: str = "*",
@@ -300,7 +313,7 @@ class AsyncTableMixin:
         timeout: Optional[float] = None,  # noqa: ASYNC109 - httpx per-call timeout, as on the sync twin
     ) -> list:
         if not await _native():
-            return await _offload(self.select, columns, filters=filters, order=order,
+            return await _offload(self._sync.select, columns, filters=filters, order=order,
                                   limit=limit, offset=offset, timeout=timeout)
         await _prime_scope()
         c = _conn()
@@ -313,10 +326,11 @@ class AsyncTableMixin:
             params["limit"] = str(limit)
         if offset is not None:
             params["offset"] = str(offset)
-        kw = {"timeout": timeout} if timeout is not None else {}
         scoped = _headers(self.name)
-        r = await _async_client().get(self.url, params=params,
-                                      headers=_identity(None, scoped), **kw)
+        r = await _async_client().get(
+            self.url, params=params, headers=_identity(None, scoped),
+            timeout=httpx.USE_CLIENT_DEFAULT if timeout is None else timeout,
+        )
         c._raise_for_status(r, scoped, self.name, "select")
         rows = r.json()
         if scoped is None:
@@ -333,7 +347,7 @@ class AsyncTableMixin:
         timeout: Optional[float] = None,  # noqa: ASYNC109 - httpx per-call timeout, as on the sync twin
     ) -> tuple[list, int]:
         if not await _native():
-            return await _offload(self.select_with_count, columns, filters=filters,
+            return await _offload(self._sync.select_with_count, columns, filters=filters,
                                   order=order, limit=limit, offset=offset, timeout=timeout)
         await _prime_scope()
         c = _conn()
@@ -347,10 +361,11 @@ class AsyncTableMixin:
         if offset is not None:
             params["offset"] = str(offset)
         headers = {"Prefer": "count=exact"}
-        kw = {"timeout": timeout} if timeout is not None else {}
         scoped = _headers(self.name)
-        r = await _async_client().get(self.url, params=params,
-                                      headers=_identity(headers, scoped), **kw)
+        r = await _async_client().get(
+            self.url, params=params, headers=_identity(headers, scoped),
+            timeout=httpx.USE_CLIENT_DEFAULT if timeout is None else timeout,
+        )
         c._raise_for_status(r, scoped, self.name, "select")
         rows = r.json()
         if scoped is None:
@@ -366,7 +381,7 @@ class AsyncTableMixin:
 
     async def ainsert(self, data) -> list:
         if not await _native():
-            return await _offload(self.insert, data)
+            return await _offload(self._sync.insert, data)
         await _prime_scope()
         scoped = _headers(self.name, "insert", data=data)
         r = await _async_client().post(self.url, json=data, headers=_identity(None, scoped))
@@ -376,7 +391,7 @@ class AsyncTableMixin:
     async def aupdate(self, data: dict, filters: dict, *,
                       prefer_return_minimal: bool = False) -> list:
         if not await _native():
-            return await _offload(self.update, data, filters,
+            return await _offload(self._sync.update, data, filters,
                                   prefer_return_minimal=prefer_return_minimal)
         await _prime_scope()
         headers = {"Prefer": "return=minimal"} if prefer_return_minimal else None
@@ -397,7 +412,7 @@ class AsyncTableMixin:
         columns: Optional[str] = None,
     ) -> list:
         if not await _native():
-            return await _offload(self.upsert, data, on_conflict,
+            return await _offload(self._sync.upsert, data, on_conflict,
                                   ignore_duplicates=ignore_duplicates, columns=columns)
         await _prime_scope()
         resolution = "ignore-duplicates" if ignore_duplicates else "merge-duplicates"
@@ -414,7 +429,7 @@ class AsyncTableMixin:
 
     async def adelete(self, filters: dict) -> list:
         if not await _native():
-            return await _offload(self.delete, filters)
+            return await _offload(self._sync.delete, filters)
         await _prime_scope()
         scoped = _headers(self.name, "delete", filters=filters)
         r = await _async_client().delete(self.url, params=filters,
@@ -427,9 +442,8 @@ async def arpc(function_name: str, params: dict, *, timeout: float | None = None
     """The coroutine twin of ``db.connection.rpc``. Never retried. ``timeout``
     as in ``rpc``: it bounds this one call instead of the client default."""
     c = _conn()
-    kw = {"timeout": timeout} if timeout is not None else {}
     if not await _native():
-        return await _offload(c.rpc, function_name, params, **kw)
+        return await _offload(c.rpc, function_name, params, timeout=timeout)
     await _prime_scope()
     url = f"{c.REST_URL}/rpc/{function_name}"
     target = f"rpc/{function_name}"
@@ -437,7 +451,10 @@ async def arpc(function_name: str, params: dict, *, timeout: float | None = None
     # not noted as a write and is shadow-compared like a select.
     read_only = function_name in c.SHADOW_READ_RPCS
     scoped = _headers(target, None if read_only else "rpc", data=params)
-    r = await _async_client().post(url, json=params, headers=_identity(None, scoped), **kw)
+    r = await _async_client().post(
+        url, json=params, headers=_identity(None, scoped),
+        timeout=httpx.USE_CLIENT_DEFAULT if timeout is None else timeout,
+    )
     c._raise_for_status(r, scoped, target, "rpc")
     rows = r.json()
     if scoped is None and read_only:
@@ -465,10 +482,9 @@ async def apage_all(
         )
     seen = 0
     offset = 0
-    extra = {"timeout": timeout} if timeout is not None else {}
     while True:
         rows, total = await handle.aselect_with_count(
-            columns, filters=filters, order=order, limit=page, offset=offset, **extra,
+            columns, filters=filters, order=order, limit=page, offset=offset, timeout=timeout,
         )
         rows = rows or []
         for row in rows:

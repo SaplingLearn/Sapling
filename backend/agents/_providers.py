@@ -34,7 +34,7 @@ import threading
 import weakref
 from contextlib import AsyncExitStack, asynccontextmanager
 from dataclasses import replace
-from typing import TYPE_CHECKING, Any, Callable, Literal
+from typing import TYPE_CHECKING, Any, Callable, Literal, cast
 
 import httpx
 from pydantic_ai.exceptions import ModelHTTPError
@@ -49,7 +49,7 @@ from config import ANTHROPIC_API_KEY, GEMINI_API_KEY
 from agents import _resilience
 
 if TYPE_CHECKING:  # keep pydantic-ai's function-model imports out of the prod path
-    from pydantic_ai.messages import ModelMessage, ModelResponse
+    from pydantic_ai.messages import ModelMessage, ModelResponse, TextPart, ToolCallPart
     from pydantic_ai.models import Model
     from pydantic_ai.models.function import AgentInfo
 
@@ -922,6 +922,7 @@ class _ResilientModelMixin:
 
     settings: Any
     model_name: str
+    _res_task: AgentTask | None
 
     def _init_resilience(
         self, *, provider: str, task: AgentTask | None, allow_fallback: bool
@@ -1438,15 +1439,19 @@ def _function_model_for(task: AgentTask) -> "Model":
         for index, part in enumerate(response.parts):
             kind = getattr(part, "part_kind", "")
             if kind == "text":
-                if not part.content:
+                # `part_kind` is the dispatch (a handler may yield any part
+                # pydantic-ai knows); the cast is what tells pyright which
+                # member of the ModelResponsePart union this branch holds.
+                text = cast("TextPart", part)
+                if not text.content:
                     continue
                 if delay_s > 0:
                     chunks = [
-                        part.content[i : i + _FUNCTION_STREAM_CHUNK_CHARS]
-                        for i in range(0, len(part.content), _FUNCTION_STREAM_CHUNK_CHARS)
+                        text.content[i : i + _FUNCTION_STREAM_CHUNK_CHARS]
+                        for i in range(0, len(text.content), _FUNCTION_STREAM_CHUNK_CHARS)
                     ]
                 else:
-                    chunks = [part.content]
+                    chunks = [text.content]
                 for chunk in chunks:
                     if emitted_text and delay_s > 0:
                         await asyncio.sleep(delay_s)
@@ -1459,13 +1464,14 @@ def _function_model_for(task: AgentTask) -> "Model":
                 if delay_s > 0:
                     await asyncio.sleep(delay_s)
             elif kind == "tool-call":
-                args = part.args
+                call = cast("ToolCallPart", part)
+                args = call.args
                 json_args = args if isinstance(args, str) else json.dumps(args or {})
                 yield {
                     index: DeltaToolCall(
-                        name=part.tool_name,
+                        name=call.tool_name,
                         json_args=json_args,
-                        tool_call_id=part.tool_call_id,
+                        tool_call_id=call.tool_call_id,
                     )
                 }
 
@@ -1602,14 +1608,16 @@ def unevaluated_reason(task: str, model: str) -> str | None:
     its set ever named one: it leaves the pending set when its eval passes."""
     if task not in EVALUATED_MODELS:
         return None
+    # The membership check above is the proof: callers pass any string.
+    slot = cast(AgentTask, task)
     bare = _bare_model_name(model)
     try:
         anthropic = provider_for_model(bare) == "anthropic"
     except ValueError:
         anthropic = False  # an unknown name is outside every set
-    if task in LOOP_SLOTS_PENDING_CLAUDE_EVAL and anthropic:
+    if slot in LOOP_SLOTS_PENDING_CLAUDE_EVAL and anthropic:
         return PENDING_CLAUDE_EVAL
-    return None if bare in EVALUATED_MODELS[task] else NOT_EVALUATED
+    return None if bare in EVALUATED_MODELS[slot] else NOT_EVALUATED
 
 
 def _emit_system_event(event_type: str, payload: dict) -> None:
@@ -1642,7 +1650,8 @@ def note_slot_model(task: str, model: str) -> str | None:
             "evidence slot %r runs %r, outside its evaluated models %s (%s; spec §13 "
             "A128). Its quality gates were not recorded on this model — run the "
             "slot's evals (A111 (d)) before relying on its evidence.",
-            task, bare, sorted(EVALUATED_MODELS[task]), reason,
+            # a reason was returned, so `task` is one of EVALUATED_MODELS' slots
+            task, bare, sorted(EVALUATED_MODELS[cast(AgentTask, task)]), reason,
         )
         _emit_system_event(
             "system.unevaluated_slot", {"slot": task, "model": bare, "reason": reason}
