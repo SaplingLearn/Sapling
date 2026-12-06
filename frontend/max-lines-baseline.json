@@ -4,7 +4,6 @@
     "src/app/(shell)/notetaker/page.tsx": 1387,
     "src/components/Gradebook/GradescopeSyncModal.tsx": 1173,
     "src/components/graph/KnowledgeGraph2D.tsx": 1313,
-    "src/components/learn/LoopLearn.tsx": 1892,
     "src/components/screens/Admin.tsx": 1096,
     "src/components/screens/AdminAnalytics.tsx": 944,
     "src/components/screens/Dashboard.tsx": 938,

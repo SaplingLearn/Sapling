@@ -255,6 +255,9 @@ const eslintConfig = [
       "src/components/screens/Learn.tsx",
       // Learning loop (PKG-13): the loop-path Learn screen and its budget banner.
       "src/components/learn/LoopLearn.tsx",
+      // LoopLearn's top bar and its centred states, moved out of it. No backlog.
+      "src/components/learn/LoopTopBar.tsx",
+      "src/components/learn/LoopStatusCards.tsx",
       "src/components/learn/BudgetPausedBanner.tsx",
       // LoopLearn's actions between checks, moved out of it. No backlog.
       "src/components/learn/TeachActions.tsx",
