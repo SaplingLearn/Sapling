@@ -141,3 +141,52 @@ def test_the_recorder_reads_the_scope_at_call_time():
     assert [c["service"] for c in rec.calls] == [False, True, False]
     assert [c["row"]["id"] for c in rec.of("insert", "graph_nodes")] == ["n1", "n2"]
     assert rec.of("update", "graph_nodes") == []
+
+
+# ── in.(…) lists built with pg_quote_value ───────────────────────────────────
+
+
+def test_a_quoted_in_list_matches_its_operands():
+    """Every in-list the services build for anything but a bare id goes
+    through `pg_quote_value`, so each operand arrives as `"abc"`. Comparing
+    `abc` against `"abc"` matched NOTHING, and because the filter still
+    "applied", the tests over those reads were exercising the empty branch
+    while reading as though they covered the hit."""
+    from db.connection import pg_quote_value
+
+    quoted = "(" + ",".join(pg_quote_value(v) for v in ("n1", "n2")) + ")"
+    assert match_filters({"id": "n1"}, {"id": f"in.{quoted}"})
+    assert match_filters({"id": "n2"}, {"id": f"in.{quoted}"})
+    assert not match_filters({"id": "n3"}, {"id": f"in.{quoted}"})
+
+
+def test_a_quoted_operand_may_contain_a_comma():
+    """Which is the whole reason `pg_quote_value` exists — a course called
+    "Ethics, Law and Society" parses as two broken operands unquoted. Splitting
+    on every comma tears it apart again inside the fake."""
+    from db.connection import pg_quote_value
+
+    name = "Ethics, Law and Society"
+    quoted = "(" + ",".join(pg_quote_value(v) for v in (name, "Calculus")) + ")"
+    assert match_filters({"course_name": name}, {"course_name": f"in.{quoted}"})
+    assert match_filters({"course_name": "Calculus"}, {"course_name": f"in.{quoted}"})
+    assert not match_filters({"course_name": "Ethics"}, {"course_name": f"in.{quoted}"})
+
+
+def test_a_quoted_operand_may_contain_an_escaped_quote():
+    from db.connection import pg_quote_value
+
+    name = 'the "hard" one'
+    quoted = f"({pg_quote_value(name)})"
+    assert match_filters({"t": name}, {"t": f"in.{quoted}"})
+
+
+def test_an_unquoted_in_list_still_works():
+    assert match_filters({"id": "b"}, {"id": "in.(a,b,c)"})
+    assert not match_filters({"id": "d"}, {"id": "in.(a,b,c)"})
+
+
+def test_whitespace_is_kept_inside_quotes_and_trimmed_outside():
+    assert match_filters({"id": "b"}, {"id": "in.(a, b ,c)"})
+    assert match_filters({"id": " b "}, {"id": 'in.(" b ")'})
+    assert not match_filters({"id": "b"}, {"id": 'in.(" b ")'})

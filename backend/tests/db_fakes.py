@@ -155,10 +155,60 @@ def _passes(have, cond: str) -> bool:
             return have is not None and bool(have) is (wanted == "true")
         raise NotImplementedError(f"the shared fake has no `is.{wanted}`")
     if op == "in":
-        return have is not None and str(have) in wanted.strip("()").split(",")
+        return have is not None and str(have) in _in_list(wanted)
     if op in ("lt", "lte", "gt", "gte"):
         return have is not None and _compare(have, wanted, op)
     raise NotImplementedError(f"{cond!r}: the shared fake has no {op!r}")
+
+
+def _in_list(wanted: str) -> list[str]:
+    """The operands of a PostgREST ``in.(…)`` list, unquoted.
+
+    A naive ``strip("()").split(",")`` is wrong twice, and both ways make the
+    fake answer with rows the database would have withheld — silently, since
+    the filter still "applies". Every in-list the services build for a value
+    that is not a bare id goes through `db.connection.pg_quote_value`
+    (`_own_source_documents`, `_fetch_quiz_context_rows`,
+    `_prune_dropped_concepts`, `_lookup_many`), so:
+
+    * each operand arrives as ``"abc"``, quotes included, and ``abc`` is not
+      ``"abc"`` — the list matched NOTHING and the tests over it were
+      exercising the empty branch while reading as if they covered the hit;
+    * a quoted operand may itself contain a comma (the reason for quoting),
+      which splitting on every comma tears into two broken operands.
+
+    So: split only on commas OUTSIDE quotes, then unquote and undo the
+    backslash escaping `pg_quote_value` applies.
+    """
+    body = wanted.strip()
+    if body.startswith("(") and body.endswith(")"):
+        body = body[1:-1]
+    out: list[str] = []
+    buf: list[str] = []
+    in_quotes = False
+    was_quoted = False
+    escaped = False
+
+    def _flush() -> None:
+        # Whitespace is significant inside quotes and incidental outside them.
+        out.append("".join(buf) if was_quoted else "".join(buf).strip())
+
+    for ch in body:
+        if escaped:
+            buf.append(ch)
+            escaped = False
+        elif ch == "\\" and in_quotes:
+            escaped = True
+        elif ch == '"':
+            in_quotes = not in_quotes
+            was_quoted = True
+        elif ch == "," and not in_quotes:
+            _flush()
+            buf, was_quoted = [], False
+        else:
+            buf.append(ch)
+    _flush()
+    return out
 
 
 def match_filters(row: dict, filters: dict | None) -> bool:
