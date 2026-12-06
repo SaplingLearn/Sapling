@@ -380,8 +380,9 @@ Two non-agent helpers matter as much as the agents:
 | File | Role |
 |---|---|
 | `frontend/src/components/screens/Learn.tsx` | The Learn screen: renders LoopLearn (the legacy tutor is gone). |
-| `frontend/src/components/learn/LoopLearn.tsx` | The loop screen. The phase is server-driven; answers go only to `/check/answer/stream`; no model toggle is sent. |
-| `frontend/src/components/learn/loopState.ts` | The UI reducer over loop events (`reduceLoopEvent`). |
+| `frontend/src/components/learn/LoopLearn.tsx` | The loop screen: composition and layout only. The phase is server-driven; answers go only to `/check/answer/stream`; no model toggle is sent. |
+| `frontend/src/lib/learn/machine.ts` | The UI reducer over loop events (`reduceLoopEvent`). |
+| `frontend/src/lib/learn/` | The loop screen's state and flows, one file per concern (the shape of `lib/quiz/`): a hook per thing owned (`useLoopGoal`, `useLoopProbe`, `useLoopPlan`, `useLoopAttempt`, `useLoopChat`, `useLoopPrompts`, `useLoopClose`, `useLoopSession`, `useLoopPicker`, `useLoopGraph`, `useLoopShell`, `useLoopDegraded`), a hook per flow (`useLoopSync` for the reads and the error routing, `useLoopTurns` for the streams, `useLoopSessionFlow`, `useLoopAnswers`, `useLoopChecks`, `useLoopPrompting`), and the pure derivations beside them (`copy`, `messages`, `composer`, `chatLog`, `graphView`, `focus`, `notices`). |
 | `frontend/src/components/learn/LearningScope.tsx` | Goal editor and diagnosis summary. |
 | `frontend/src/components/learn/ConfidenceControl.tsx` | The 3-point stated confidence (A127). |
 | `frontend/src/components/learn/ReportQuestion.tsx` | "Report this question" (A113). |
