@@ -184,7 +184,8 @@ export interface QuizToastProps {
 }
 
 const TOAST_ICON: Record<ToastTone, { name: string; className: string }> = {
-  info: { name: "info", className: "bg-info-soft text-info" },
+  // Design handoff §5.2: info toasts carry a bulb, not a generic info glyph.
+  info: { name: "art-bulb", className: "bg-info-soft text-info" },
   warn: { name: "art-alert", className: "bg-warn-soft text-warn" },
   ok: { name: "art-check", className: "bg-sap-100 text-accent" },
 };

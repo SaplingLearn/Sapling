@@ -130,6 +130,25 @@ const paths: Record<string, string | IconSpec> = {
   "art-plus": { d: "M12 5v14M5 12h14", strokeWidth: 2.2 },
   expand: { d: "M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5", strokeWidth: 1.8 },
   "chev-left": { d: "m15 6-6 6 6 6", strokeWidth: 2 },
+  // Quiz v2 design handoff §4.4 ("ink" set). Source: docs/design/quiz-v2-reference/
+  // assets/icons/ink/*.svg — each is stroke-width 1.8, round cap/join (this
+  // registry's defaults), so the shapes are carried over unchanged: a <circle>/
+  // <rect> becomes the equivalent arc/rounded-rect path (same geometry, just
+  // expressed the only way this registry can render it — stroking a <path>),
+  // and every original <path> d is copied verbatim.
+  clock: { d: ["M4 13a8 8 0 1 0 16 0a8 8 0 1 0 -16 0", "M12 9v4l2.5 2M9 2h6"] },
+  lock: {
+    d: ["M7 11H17A2 2 0 0 1 19 13V19A2 2 0 0 1 17 21H7A2 2 0 0 1 5 19V13A2 2 0 0 1 7 11Z", "M8 11V8a4 4 0 0 1 8 0v3"],
+  },
+  mic: { d: ["M12 2A3 3 0 0 1 15 5V11A3 3 0 0 1 12 14A3 3 0 0 1 9 11V5A3 3 0 0 1 12 2Z", "M5 11a7 7 0 0 0 14 0M12 18v4"] },
+  stop: "M8 6H16A2 2 0 0 1 18 8V16A2 2 0 0 1 16 18H8A2 2 0 0 1 6 16V8A2 2 0 0 1 8 6Z",
+  target: {
+    d: [
+      "M2.5 12a9.5 9.5 0 1 0 19 0a9.5 9.5 0 1 0 -19 0",
+      "M6.5 12a5.5 5.5 0 1 0 11 0a5.5 5.5 0 1 0 -11 0",
+      "M10.5 12a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0 -3 0",
+    ],
+  },
 };
 
 const brandAliases: Record<string, string> = {
