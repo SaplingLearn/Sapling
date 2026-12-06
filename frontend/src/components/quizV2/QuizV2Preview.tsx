@@ -196,7 +196,7 @@ export function QuizV2Preview({
   const notes = session.plan?.notes ?? [];
 
   return (
-    <div className="flex flex-col gap-7" data-testid="quiz-v2-session-preview">
+    <div className={cn("flex flex-col gap-7 py-10", q.column)} data-testid="quiz-v2-session-preview">
       {onBack && (
         <header className="flex items-center">
           <button

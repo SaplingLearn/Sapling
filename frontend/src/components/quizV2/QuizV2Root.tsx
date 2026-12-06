@@ -83,9 +83,31 @@ export function screenOf(
   return state.sessionId === null && !starting ? "setup" : "loading";
 }
 
+/**
+ * Which screens own the whole viewport (handoff §3.2).
+ *
+ * Session start, Building, every question, feedback, the drawer, shortcuts,
+ * the leave dialog, retry and the summary are **focus mode**: no SideNav, no
+ * TopNav, no app top bar, and the only way out is the session's own close or
+ * the summary's buttons. Setup and the Builder stay in the app shell, because
+ * a student choosing what to practise has not committed to anything yet.
+ */
+export function isFocusScreen(screen: QuizV2Screen): boolean {
+  return screen !== "setup";
+}
+
 export interface QuizV2RootProps {
   /** The session's status, or null before one exists. */
   status?: string | null;
+  /**
+   * The screen the SCREEN decided, when it has one.
+   *
+   * `screenFor(status)` cannot tell a preview from a setup — both are a
+   * session that has not started — so a root left to derive it on its own
+   * put `data-screen="setup"` on the preview and would have handed it the
+   * app shell. The caller knows; it says.
+   */
+  screen?: QuizV2Screen;
   from?: string | null;
   children?: React.ReactNode;
   errorCode?: string | null;
@@ -95,22 +117,32 @@ export interface QuizV2RootProps {
 
 export function QuizV2Root({
   status,
+  screen: given,
   errorCode,
   onRetry,
   onSetup,
   children,
 }: QuizV2RootProps) {
-  const screen = errorCode ? "error" : screenFor(status);
+  const screen = errorCode ? "error" : (given ?? screenFor(status));
+  const focus = isFocusScreen(screen);
 
   return (
     <main
-      // 1000px, which is what the reference's screens are drawn at — the
-      // session's option list measures exactly 1000 and the preview's type
-      // grid is 10 columns of 81px plus 9 gaps of 10, which is 900. At
-      // `max-w-3xl` (768px) every one of those wrapped: the questions got
-      // taller, the type grid broke to five rows, and screens that fit the
-      // design's 900px height needed scrolling.
-      className="mx-auto flex w-full max-w-[1000px] flex-col gap-6 p-6"
+      // Focus mode is full-bleed: `SessionLayout` owns the fixed 76px header,
+      // the 100px footer and the scrolling middle, so a width or a padding
+      // here would fight it. In the app shell the column is 1000px, which is
+      // what the reference's screens are drawn at — the session's option list
+      // measures exactly 1000 and the preview's type grid is ten 81px columns
+      // plus nine 10px gaps, which is 900. At `max-w-3xl` (768px) every one of
+      // those wrapped.
+      className={
+        focus
+          ? "flex w-full flex-col"
+          : "mx-auto flex w-full max-w-[1000px] flex-col gap-6 p-6"
+      }
+      // The hook `globals.css` matches from `html` to hide the SideNav and
+      // TopNav for the length of the attempt.
+      {...(focus ? { "data-quiz-session": "" } : {})}
       data-testid="quiz-v2-root"
       data-screen={screen}
     >

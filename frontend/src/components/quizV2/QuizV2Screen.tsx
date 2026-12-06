@@ -63,6 +63,7 @@ import type { Refusal } from "@/lib/quizV2/refusals";
 import { useQuizV2Stopwatch } from "@/lib/quizV2/useStopwatch";
 import type { StopwatchControls } from "@/lib/quizV2/useStopwatch";
 import { QuizV2Root, screenOf } from "./QuizV2Root";
+import type { QuizV2Screen } from "./QuizV2Root";
 import { PracticePane } from "./practice/PracticePane";
 import { QuizV2Session } from "./QuizV2Session";
 import { QuizV2Setup } from "./QuizV2Setup";
@@ -476,9 +477,14 @@ function shellProps(
   state: QuizV2State,
   onRetry: () => void,
   onSetup: () => void,
+  screen: QuizV2Screen,
 ) {
   return {
     status: state.phase,
+    // The screen the machine actually reached, passed in rather than
+    // recomputed: `screenFor(status)` cannot tell a preview from a setup,
+    // and `screenOf` needs `starting`, which only the screen has.
+    screen,
     errorCode: state.error?.code ?? null,
     onRetry: state.error?.retryable ? onRetry : undefined,
     onSetup,
@@ -953,7 +959,7 @@ export function QuizV2Screen() {
   }
 
   return (
-    <QuizV2Root {...shellProps(state, start, reconfigure)}>
+    <QuizV2Root {...shellProps(state, start, reconfigure, screen)}>
       {screen === "setup" && (
         <SetupPane
           files={files}

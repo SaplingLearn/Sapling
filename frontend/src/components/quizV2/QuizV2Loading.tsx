@@ -25,6 +25,7 @@
 import React from "react";
 
 import { cn } from "@/lib/cn";
+import { quizStyles as q } from "./kit";
 
 /** §6.1's four steps, in order, with the handoff's labels. */
 export const STEPS = [
@@ -101,7 +102,7 @@ export function QuizV2Loading({
   const pct = Math.round(progressOf(step) * 100);
 
   return (
-    <div className="flex flex-col gap-6" data-testid="quiz-v2-loading">
+    <div className={cn("flex flex-col gap-6 py-10", q.column)} data-testid="quiz-v2-loading">
       {(courseLabel || title || onLeave) && (
         <header className="flex items-center gap-3">
           {courseLabel && <span className="text-md text-text-muted">{courseLabel}</span>}

@@ -10,3 +10,22 @@
 /* Library: the design handoff's own stylesheet, kept in its own file so a
    future drop can be re-ported by replacing it. See its header. */
 @import "./library-notes.css" layer(components);
+
+/* Focus mode for a quiz attempt (quiz v2 handoff §3.2).
+ *
+ * A session owns the whole viewport: no SideNav, no TopNav, no app top bar,
+ * and the only way out is the session's own close or the summary's buttons.
+ * `[data-quiz-session]` is the hook, matched from `html` with `:has()` so the
+ * shell's chrome can be hidden by a descendant that renders long after it —
+ * the same pattern the study guide's print stylesheet uses.
+ *
+ * The old quiz carries an identical rule in `components/quiz/quiz.css`, which
+ * only loads when that screen renders. This copy is here because the hook is
+ * an app-level contract rather than one quiz's private business, and it is
+ * what quiz v2 relies on; the duplicate goes when the old quiz does.
+ */
+html:has([data-quiz-session]) [data-app-sidenav],
+html:has([data-quiz-session]) [data-app-sidenav-slot],
+html:has([data-quiz-session]) nav[aria-label="Primary"] {
+  display: none !important;
+}

@@ -176,3 +176,19 @@
 /* ── the question, sliding between items ─────────────────────────────── */
 
 .slideIn { animation: qsUp var(--dur) var(--ease-out) both; }
+
+/* ── the focus column (handoff §3.3) ─────────────────────────────────────
+ *
+ * `width: min(1000px, 100vw - 80px)`, centred. Everything inside a focus
+ * screen sits in it — the chips row, the prompt, the answer component, the
+ * verdict banner, the summary's content — and the prototype's literal
+ * `width:1000px` means exactly this.
+ *
+ * One definition because focus mode has no app shell to inherit padding
+ * from: without it a screen renders flush to the viewport edge, which is
+ * what `QuizV2Loading` did the moment the SideNav stopped being there.
+ */
+.column {
+  width: min(1000px, 100vw - 80px);
+  margin-inline: auto;
+}
