@@ -17,7 +17,11 @@
  *    notice, home, the adjust dialog, a multiple-choice question, its checked
  *    answer, the ask panel, a written answer, results; the learning system's
  *    home with the plan's reason and results with the learning block, spec
- *    §13 A143–A147), the admin check-item queue and key audit;
+ *    §13 A143–A147), quiz v2 behind its per-user flag (the Builder empty and
+ *    with a selection, Setup, the 26-type picker, generating, the session
+ *    preview, a question, its three panels, a refused control and the
+ *    leave dialog — docs/design/quiz-v2.md §10.3),
+ *    the admin check-item queue and key audit;
  *  - the learning loop (on for every student): New session (ChatHome), the
  *    check-in question, an answered one kept in the conversation, the plan, a
  *    teaching turn with the session's artifacts pane, a check card with its
@@ -44,19 +48,21 @@
 import type { Browser, Page, Route } from "@playwright/test";
 
 import { expectAccessible } from "./support/a11y";
-import { queryRaw, seedTeachPromptItems } from "./support/db";
+import { queryRaw, seedTeachPromptItems, setUserFlag } from "./support/db";
 import { expect, test } from "./support/fixtures";
 import { learningParams } from "./support/params";
 import { showsAnotherItem } from "./support/probe";
 import { expectAskReply, STREAM_TIMEOUT } from "./support/quiz";
 import { mintStorageState } from "./support/session";
-import { USER_CAPPED, USER_LOOP } from "./support/stack";
+import { USER_ACTIVE, USER_CAPPED, USER_LOOP } from "./support/stack";
 import { liveCheck, liveCheckCard, liveProbe, sendInComposer, startTyped } from "./support/tutor";
 
 const USER_ADMIN = "rich-user-admin"; // seeded with the admin role
 const USER_SECOND = "rich-user-second";
 /** The seeded struggling concept (db/seed_local_rich.py), as the quiz journeys use it. */
 const QUIZ_NODE = "rich-node-cs-recursion";
+/** The course the rich seed hangs that concept off (quiz v2 scopes by it). */
+const QUIZ_COURSE = "rich-course-cs101";
 /** The active student's first course, CS101, and the one term whose CS101
  *  offering has documents (db/seed_local_rich.py; study-guide.spec.ts). */
 const COURSE_CS = "rich-course-cs101";
@@ -384,6 +390,78 @@ test("quiz: notice, home, a multiple-choice question, its verdict, the ask panel
   } finally {
     await context.close();
   }
+});
+
+test("quiz v2: the Builder, Setup, the type picker, the preview and a verdict", async ({ page }) => {
+  // Quiz v2 is a student surface in its own right (docs/design/quiz-v2.md),
+  // behind a per-user flag — so the scan turns it on for THIS student only,
+  // leaving the v1 scans above looking at v1.
+  test.setTimeout(QUIZ_TIMEOUT_MS);
+  await setUserFlag("quiz_v2", USER_ACTIVE, "on");
+  await page.goto(`/quiz?course=${QUIZ_COURSE}&from=hub`);
+
+  await expect(page.getByTestId("quiz-v2-builder")).toBeVisible({ timeout: 30_000 });
+  await expectAccessible(page, "quiz v2: builder");
+  await page.getByTestId(`quiz-v2-builder-concept-${QUIZ_NODE}`).click();
+  // With something in the tray the fixed bar gains its chips and its button.
+  await expect(page.getByTestId("quiz-v2-builder-setup")).toBeEnabled();
+  await expectAccessible(page, "quiz v2: builder with a selection");
+
+  await page.getByTestId("quiz-v2-builder-setup").click();
+  await expect(page.getByTestId("quiz-v2-setup")).toBeVisible();
+  await expectAccessible(page, "quiz v2: setup");
+
+  await page.getByTestId("quiz-v2-open-types").click();
+  await expect(page.getByTestId("quiz-v2-type-picker")).toBeVisible();
+  // The 26 types as a modal: a radiogroup of presets over five groups of
+  // checkboxes, which is the densest control surface in the feature.
+  await expectAccessible(page, "quiz v2: question types");
+  await page.getByTestId("quiz-v2-type-picker-cancel").click();
+
+  await page.getByTestId("quiz-v2-length-quick").click();
+  await page.getByTestId("quiz-v2-start").click();
+  await expect(page.getByTestId("quiz-v2-loading")).toBeVisible();
+  await expectAccessible(page, "quiz v2: generating");
+
+  await expect(page.getByTestId("quiz-v2-session-preview")).toBeVisible({
+    timeout: GENERATE_TIMEOUT,
+  });
+  await expectAccessible(page, "quiz v2: session preview");
+
+  await page.getByTestId("quiz-v2-preview-start").click();
+  await expect(page.getByTestId("quiz-v2-session")).toBeVisible();
+  await expectAccessible(page, "quiz v2: a question");
+
+  // The three panels that open OVER a question. Each one is a surface a
+  // student can land in with the keyboard and has to be able to leave the
+  // same way, and each was added after the session's own scan existed.
+  await page.getByTestId("quiz-v2-shortcuts-toggle").click();
+  await expect(page.getByTestId("quiz-v2-shortcuts")).toBeVisible();
+  await expectAccessible(page, "quiz v2: the shortcut card");
+  await page.getByTestId("quiz-v2-shortcuts-toggle").click();
+
+  await page.getByTestId("quiz-v2-how-to").click();
+  await expect(page.getByTestId("quiz-v2-how-to-popover")).toBeVisible();
+  await expectAccessible(page, "quiz v2: how to answer");
+  await page.getByTestId("quiz-v2-how-to-close").click();
+
+  await page.getByTestId("quiz-v2-guide-open").click();
+  await expect(page.getByTestId("quiz-v2-guide")).toBeVisible();
+  await expectAccessible(page, "quiz v2: the study guide drawer");
+  await page.keyboard.press("Escape");
+
+  // A dark control still takes the click and answers. The toast is a live
+  // region over the header, so it is scanned where it actually appears.
+  await page.getByTestId("quiz-v2-skip").click();
+  await expect(page.getByTestId("quiz-v2-toast")).toBeVisible();
+  await expectAccessible(page, "quiz v2: a refused control");
+  await page.getByTestId("quiz-v2-toast-close").click();
+
+  // The leave dialog is the one modal a student meets mid-session.
+  await page.getByTestId("quiz-v2-leave").click();
+  await expect(page.getByTestId("quiz-v2-leave-dialog")).toBeVisible();
+  await expectAccessible(page, "quiz v2: leave dialog");
+  await page.getByTestId("quiz-v2-leave-stay").click();
 });
 
 test("quiz: a written answer", async ({ page }) => {

@@ -2,11 +2,15 @@
 // types with react-docgen-typescript (the parser Storybook's docs use).
 import { createRequire } from "node:module";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 
 const require = createRequire(import.meta.url);
 const docgen = require("react-docgen-typescript");
 
-const parser = docgen.withCustomConfig(path.resolve(path.dirname(new URL(import.meta.url).pathname), "../../tsconfig.json"), {
+// `new URL(import.meta.url).pathname` is "/C:/…" on Windows, so resolving
+// against it built "C:\C:\…" and the parser could not find tsconfig.json.
+// `fileURLToPath` is the one conversion that is right on both platforms.
+const parser = docgen.withCustomConfig(path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../tsconfig.json"), {
   savePropValueAsString: true,
   shouldExtractLiteralValuesFromEnum: true,
   shouldRemoveUndefinedFromOptional: true,

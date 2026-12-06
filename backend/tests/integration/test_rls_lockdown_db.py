@@ -109,6 +109,10 @@ AUTHENTICATED_TABLE_GRANTS: dict[str, frozenset[str]] = {
     "user_cosmetics": _S,
     "user_roles": _S,
     "xp_events": _S,
+    # Quiz v2 §3.6b: the mastery-XP ledger a student may read their own
+    # rows of. Writes are service-only, and service_role itself is
+    # narrowed to SELECT + INSERT (SERVICE_ROLE_NARROWED).
+    "mastery_xp_events": _S,
     "friendships": frozenset({"SELECT", "INSERT", "DELETE"}),
     # bucket B: owned through a parent
     "messages": _SIUD,
@@ -331,6 +335,15 @@ SERVICE_ROLE_NARROWED: dict[str, frozenset[str]] = {
     "misconception_attempts": frozenset({"SELECT", "INSERT"}),
     "learning_prequestions": frozenset({"SELECT", "INSERT"}),
     "learning_self_explanations": frozenset({"SELECT", "INSERT", "UPDATE"}),
+    # Quiz v2 §3.6b: the mastery-XP ledger is append-only. An XP change is
+    # never retracted — a later row corrects it — so no request path may
+    # update or delete one.
+    "mastery_xp_events": frozenset({"SELECT", "INSERT"}),
+    # Quiz v2 §3.4: an action a student took is a fact about the past, and
+    # nothing in the product edits one. chunk_profiles is deliberately NOT
+    # here: a re-indexed document re-profiles its chunks, so that table needs
+    # its UPDATE.
+    "quiz_v2_item_events": frozenset({"SELECT", "INSERT"}),
 }
 
 

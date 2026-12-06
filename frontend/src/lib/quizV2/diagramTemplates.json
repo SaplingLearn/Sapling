@@ -1,0 +1,698 @@
+[
+  {
+    "id": "animal_cell",
+    "name": "Animal cell",
+    "parts": [
+      "nucleus",
+      "cell membrane",
+      "cytoplasm",
+      "mitochondrion",
+      "ribosome"
+    ],
+    "slots": [
+      {
+        "id": "s1",
+        "x": 200,
+        "y": 60
+      },
+      {
+        "id": "s2",
+        "x": 320,
+        "y": 150
+      },
+      {
+        "id": "s3",
+        "x": 200,
+        "y": 250
+      },
+      {
+        "id": "s4",
+        "x": 80,
+        "y": 150
+      },
+      {
+        "id": "s5",
+        "x": 250,
+        "y": 120
+      }
+    ],
+    "viewbox": [
+      400.0,
+      300.0
+    ]
+  },
+  {
+    "id": "plant_cell",
+    "name": "Plant cell",
+    "parts": [
+      "nucleus",
+      "cell wall",
+      "vacuole",
+      "chloroplast",
+      "cytoplasm"
+    ],
+    "slots": [
+      {
+        "id": "s1",
+        "x": 200,
+        "y": 60
+      },
+      {
+        "id": "s2",
+        "x": 330,
+        "y": 150
+      },
+      {
+        "id": "s3",
+        "x": 200,
+        "y": 250
+      },
+      {
+        "id": "s4",
+        "x": 70,
+        "y": 150
+      },
+      {
+        "id": "s5",
+        "x": 260,
+        "y": 200
+      }
+    ],
+    "viewbox": [
+      400.0,
+      300.0
+    ]
+  },
+  {
+    "id": "heart",
+    "name": "Heart",
+    "parts": [
+      "right atrium",
+      "left atrium",
+      "right ventricle",
+      "left ventricle"
+    ],
+    "slots": [
+      {
+        "id": "s1",
+        "x": 140,
+        "y": 80
+      },
+      {
+        "id": "s2",
+        "x": 260,
+        "y": 80
+      },
+      {
+        "id": "s3",
+        "x": 140,
+        "y": 200
+      },
+      {
+        "id": "s4",
+        "x": 260,
+        "y": 200
+      }
+    ],
+    "viewbox": [
+      400.0,
+      300.0
+    ]
+  },
+  {
+    "id": "neuron",
+    "name": "Neuron",
+    "parts": [
+      "dendrite",
+      "cell body",
+      "axon",
+      "axon terminal"
+    ],
+    "slots": [
+      {
+        "id": "s1",
+        "x": 70,
+        "y": 150
+      },
+      {
+        "id": "s2",
+        "x": 150,
+        "y": 150
+      },
+      {
+        "id": "s3",
+        "x": 260,
+        "y": 150
+      },
+      {
+        "id": "s4",
+        "x": 350,
+        "y": 150
+      }
+    ],
+    "viewbox": [
+      400.0,
+      300.0
+    ]
+  },
+  {
+    "id": "mitochondrion",
+    "name": "Mitochondrion",
+    "parts": [
+      "outer membrane",
+      "cristae",
+      "inner membrane",
+      "matrix"
+    ],
+    "slots": [
+      {
+        "id": "s1",
+        "x": 200,
+        "y": 60
+      },
+      {
+        "id": "s2",
+        "x": 200,
+        "y": 150
+      },
+      {
+        "id": "s3",
+        "x": 320,
+        "y": 150
+      },
+      {
+        "id": "s4",
+        "x": 200,
+        "y": 240
+      }
+    ],
+    "viewbox": [
+      400.0,
+      300.0
+    ]
+  },
+  {
+    "id": "dna",
+    "name": "DNA",
+    "parts": [
+      "sugar-phosphate backbone",
+      "hydrogen bond",
+      "base pair",
+      "nucleotide"
+    ],
+    "slots": [
+      {
+        "id": "s1",
+        "x": 120,
+        "y": 70
+      },
+      {
+        "id": "s2",
+        "x": 280,
+        "y": 70
+      },
+      {
+        "id": "s3",
+        "x": 200,
+        "y": 150
+      },
+      {
+        "id": "s4",
+        "x": 120,
+        "y": 230
+      }
+    ],
+    "viewbox": [
+      400.0,
+      300.0
+    ]
+  },
+  {
+    "id": "flower",
+    "name": "Flower",
+    "parts": [
+      "stigma",
+      "anther",
+      "filament",
+      "ovary"
+    ],
+    "slots": [
+      {
+        "id": "s1",
+        "x": 200,
+        "y": 50
+      },
+      {
+        "id": "s2",
+        "x": 120,
+        "y": 120
+      },
+      {
+        "id": "s3",
+        "x": 280,
+        "y": 120
+      },
+      {
+        "id": "s4",
+        "x": 200,
+        "y": 230
+      }
+    ],
+    "viewbox": [
+      400.0,
+      300.0
+    ]
+  },
+  {
+    "id": "eye",
+    "name": "Eye",
+    "parts": [
+      "cornea",
+      "lens",
+      "retina",
+      "optic nerve"
+    ],
+    "slots": [
+      {
+        "id": "s1",
+        "x": 90,
+        "y": 150
+      },
+      {
+        "id": "s2",
+        "x": 160,
+        "y": 150
+      },
+      {
+        "id": "s3",
+        "x": 310,
+        "y": 120
+      },
+      {
+        "id": "s4",
+        "x": 310,
+        "y": 190
+      }
+    ],
+    "viewbox": [
+      400.0,
+      300.0
+    ]
+  },
+  {
+    "id": "ear",
+    "name": "Ear",
+    "parts": [
+      "pinna",
+      "eardrum",
+      "ossicles",
+      "cochlea"
+    ],
+    "slots": [
+      {
+        "id": "s1",
+        "x": 80,
+        "y": 150
+      },
+      {
+        "id": "s2",
+        "x": 190,
+        "y": 150
+      },
+      {
+        "id": "s3",
+        "x": 280,
+        "y": 120
+      },
+      {
+        "id": "s4",
+        "x": 320,
+        "y": 200
+      }
+    ],
+    "viewbox": [
+      400.0,
+      300.0
+    ]
+  },
+  {
+    "id": "nephron",
+    "name": "Nephron",
+    "parts": [
+      "glomerulus",
+      "proximal tubule",
+      "loop of Henle",
+      "collecting duct"
+    ],
+    "slots": [
+      {
+        "id": "s1",
+        "x": 100,
+        "y": 90
+      },
+      {
+        "id": "s2",
+        "x": 190,
+        "y": 150
+      },
+      {
+        "id": "s3",
+        "x": 290,
+        "y": 120
+      },
+      {
+        "id": "s4",
+        "x": 290,
+        "y": 230
+      }
+    ],
+    "viewbox": [
+      400.0,
+      300.0
+    ]
+  },
+  {
+    "id": "circuit",
+    "name": "Simple circuit",
+    "parts": [
+      "cell",
+      "resistor",
+      "switch"
+    ],
+    "slots": [
+      {
+        "id": "s1",
+        "x": 90,
+        "y": 90
+      },
+      {
+        "id": "s2",
+        "x": 310,
+        "y": 90
+      },
+      {
+        "id": "s3",
+        "x": 200,
+        "y": 240
+      }
+    ],
+    "viewbox": [
+      400.0,
+      300.0
+    ]
+  },
+  {
+    "id": "cell_membrane",
+    "name": "Cell membrane",
+    "parts": [
+      "phospholipid head",
+      "hydrophobic tail",
+      "channel protein",
+      "cholesterol"
+    ],
+    "slots": [
+      {
+        "id": "s1",
+        "x": 200,
+        "y": 70
+      },
+      {
+        "id": "s2",
+        "x": 200,
+        "y": 150
+      },
+      {
+        "id": "s3",
+        "x": 110,
+        "y": 150
+      },
+      {
+        "id": "s4",
+        "x": 300,
+        "y": 230
+      }
+    ],
+    "viewbox": [
+      400.0,
+      300.0
+    ]
+  },
+  {
+    "id": "atom",
+    "name": "Atom",
+    "parts": [
+      "nucleus",
+      "electron shell",
+      "electron"
+    ],
+    "slots": [
+      {
+        "id": "s1",
+        "x": 200,
+        "y": 150
+      },
+      {
+        "id": "s2",
+        "x": 200,
+        "y": 60
+      },
+      {
+        "id": "s3",
+        "x": 330,
+        "y": 150
+      }
+    ],
+    "viewbox": [
+      400.0,
+      300.0
+    ]
+  },
+  {
+    "id": "water_cycle",
+    "name": "Water cycle",
+    "parts": [
+      "evaporation",
+      "condensation",
+      "precipitation",
+      "runoff"
+    ],
+    "slots": [
+      {
+        "id": "s1",
+        "x": 100,
+        "y": 230
+      },
+      {
+        "id": "s2",
+        "x": 100,
+        "y": 90
+      },
+      {
+        "id": "s3",
+        "x": 280,
+        "y": 70
+      },
+      {
+        "id": "s4",
+        "x": 320,
+        "y": 200
+      }
+    ],
+    "viewbox": [
+      400.0,
+      300.0
+    ]
+  },
+  {
+    "id": "rock_cycle",
+    "name": "Rock cycle",
+    "parts": [
+      "igneous",
+      "sedimentary",
+      "metamorphic"
+    ],
+    "slots": [
+      {
+        "id": "s1",
+        "x": 200,
+        "y": 60
+      },
+      {
+        "id": "s2",
+        "x": 320,
+        "y": 200
+      },
+      {
+        "id": "s3",
+        "x": 80,
+        "y": 200
+      }
+    ],
+    "viewbox": [
+      400.0,
+      300.0
+    ]
+  },
+  {
+    "id": "plate_boundary",
+    "name": "Plate boundary",
+    "parts": [
+      "oceanic plate",
+      "continental plate",
+      "subduction zone"
+    ],
+    "slots": [
+      {
+        "id": "s1",
+        "x": 110,
+        "y": 120
+      },
+      {
+        "id": "s2",
+        "x": 290,
+        "y": 120
+      },
+      {
+        "id": "s3",
+        "x": 200,
+        "y": 230
+      }
+    ],
+    "viewbox": [
+      400.0,
+      300.0
+    ]
+  },
+  {
+    "id": "supply_demand",
+    "name": "Supply and demand",
+    "parts": [
+      "supply curve",
+      "demand curve",
+      "equilibrium"
+    ],
+    "slots": [
+      {
+        "id": "s1",
+        "x": 120,
+        "y": 80
+      },
+      {
+        "id": "s2",
+        "x": 120,
+        "y": 220
+      },
+      {
+        "id": "s3",
+        "x": 220,
+        "y": 150
+      }
+    ],
+    "viewbox": [
+      400.0,
+      300.0
+    ]
+  },
+  {
+    "id": "free_body",
+    "name": "Free-body diagram",
+    "parts": [
+      "normal force",
+      "weight",
+      "friction",
+      "applied force"
+    ],
+    "slots": [
+      {
+        "id": "s1",
+        "x": 200,
+        "y": 60
+      },
+      {
+        "id": "s2",
+        "x": 200,
+        "y": 250
+      },
+      {
+        "id": "s3",
+        "x": 90,
+        "y": 150
+      },
+      {
+        "id": "s4",
+        "x": 310,
+        "y": 150
+      }
+    ],
+    "viewbox": [
+      400.0,
+      300.0
+    ]
+  },
+  {
+    "id": "right_triangle",
+    "name": "Right triangle",
+    "parts": [
+      "adjacent",
+      "opposite",
+      "hypotenuse"
+    ],
+    "slots": [
+      {
+        "id": "s1",
+        "x": 200,
+        "y": 240
+      },
+      {
+        "id": "s2",
+        "x": 100,
+        "y": 150
+      },
+      {
+        "id": "s3",
+        "x": 300,
+        "y": 150
+      }
+    ],
+    "viewbox": [
+      400.0,
+      300.0
+    ]
+  },
+  {
+    "id": "earth_layers",
+    "name": "Earth's layers",
+    "parts": [
+      "crust",
+      "mantle",
+      "outer core",
+      "inner core"
+    ],
+    "slots": [
+      {
+        "id": "s1",
+        "x": 200,
+        "y": 50
+      },
+      {
+        "id": "s2",
+        "x": 200,
+        "y": 110
+      },
+      {
+        "id": "s3",
+        "x": 200,
+        "y": 170
+      },
+      {
+        "id": "s4",
+        "x": 200,
+        "y": 230
+      }
+    ],
+    "viewbox": [
+      400.0,
+      300.0
+    ]
+  }
+]

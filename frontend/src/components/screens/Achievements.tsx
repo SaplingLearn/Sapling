@@ -63,7 +63,9 @@ function StatTile({ label, value, sub }: { label: string; value: React.ReactNode
 function GoalRing({ value, max, size = 40 }: { value: number; max: number; size?: number }) {
   const r = (size - 6) / 2;
   const c = 2 * Math.PI * r;
-  const pct = max > 0 ? Math.min(1, value / max) : 0;
+  // §9.4: a day spent forgetting makes today's mastery XP NEGATIVE, and
+  // the ring shows zero rather than unwinding backwards past its own start.
+  const pct = max > 0 ? Math.max(0, Math.min(1, value / max)) : 0;
   return (
     <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} className="shrink-0 [transform:rotate(-90deg)]">
       <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="var(--bg-soft)" strokeWidth={5} />
@@ -85,7 +87,9 @@ function StatRow({ me }: { me: GamificationMe }) {
         <GoalRing value={me.today_xp} max={me.daily_goal_xp} />
         <div className="min-w-0">
           <div className="label-micro">Daily goal</div>
-          <div className="text-lg font-semibold mt-0.5">{me.today_xp} / {me.daily_goal_xp} XP</div>
+          <div className="text-lg font-semibold mt-0.5" data-testid="gamification-daily-goal">
+            {me.today_xp.toLocaleString()} / {me.daily_goal_xp.toLocaleString()} XP
+          </div>
         </div>
       </div>
       <StatTile label="Badges" value={`${me.earned_count} / ${me.total_count}`} sub="earned" />

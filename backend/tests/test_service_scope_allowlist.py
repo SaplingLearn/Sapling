@@ -278,6 +278,69 @@ ALLOWLIST: dict[tuple[str, str, str], str] = {
     ("services/social_cache_service.py", "save_summary", "runs_as_service"): "room_summaries cache",
     ("services/streak_service.py", "touch_streak", "runs_as_service"): "users streak columns",
     ("services/users_search.py", "paginate_users", "runs_as_service"): "admin directory of every user",
+    # Quiz v2 §9.4: the mastery-XP ledger and the users cache beside it.
+    ("services/mastery_xp_service.py", "current_total", "runs_as_service"):
+        "reads the whole graph and its learner_state to total the XP",
+    ("services/mastery_xp_service.py", "latest_total", "runs_as_service"):
+        "users.mastery_xp is a service-only cache column",
+    ("services/mastery_xp_service.py", "_already_written", "runs_as_service"):
+        "mastery_xp_events is INSERT-only for the backend, SELECT-own for students",
+    ("services/mastery_xp_service.py", "sync", "runs_as_service"):
+        "appends mastery_xp_events and refreshes users.mastery_xp",
+    # Quiz v2 §3.5b: chunk_profiles is service-only (bucket E). A profile
+    # describes a chunk, and who may read a chunk is decided by
+    # chunk_visibility on the chunk itself, not by RLS on its description.
+    ("services/quiz_v2/profiles.py", "profiles_for", "runs_as_service"):
+        "chunk_profiles is service-only; the planner reads it for every student",
+    ("services/quiz_v2/profiles.py", "save", "runs_as_service"):
+        "the profile job is the table's only writer",
+    ("services/quiz_v2/profiles.py", "unprofiled", "runs_as_service"):
+        "the backfill's work list, over the same service-only table",
+    ("services/quiz_v2_profile_jobs.py", "profile_chunk", "runs_as_service"):
+        "reads any uploader's chunk to describe it; nothing is served from here",
+    # Quiz v2 §3.1-3.4: the four quiz v2 tables are service-only (bucket E),
+    # like quiz_attempts. Every read here filters on the owner's user_id (or
+    # on a session that was), so RLS is replaced by the filter, not dropped.
+    **{
+        ("services/quiz_v2/store.py", name, "runs_as_service"): reason
+        for name, reason in {
+            "create_session": "opens the student's own session row",
+            "get_session": "filters on user_id; a wrong owner matches nothing",
+            "update_session": "same filter, on the student's own row",
+            "resumable_sessions": "the student's own sessions, scoped by user_id",
+            "session_items": "items of a session the caller already proved is theirs",
+            "get_item": "resolves the item, then proves the session is the caller's",
+            "item_key": "the answer key, for the grader and the post-answer reveal",
+            "item_hints": "a hint is a partial answer; same narrow caller set",
+            "insert_items": "writes a generated session's items",
+            "mark_returning": "moves a skipped item to the end of its own session",
+            "save_response": "writes the student's own answer",
+            "responses_for": "answers to items of a session proved to be theirs",
+            "set_response_xp": "stamps the XP a graded answer earned",
+            "log_item_event": "quiz_v2_item_events is INSERT-only for the backend",
+            "item_counts": "counts a session's items without decrypting them",
+            "item_keys": "every key of a finished session, in one read",
+        }.items()
+    },
+    # Quiz v2 §3.5: the source sets and blueprints are service-only too. Each
+    # read is scoped through the set's own user_id, and `_owned_documents`
+    # exists precisely to prove a document is the student's before anything
+    # is read from it.
+    **{
+        ("services/quiz_v2/sources.py", name, "runs_as_service"): reason
+        for name, reason in {
+            "_owned_documents": "proves the documents are the student's own",
+            "create_set": "opens the student's own set row",
+            "save_blueprints": "writes what the blueprint agent read",
+            "read_set": "filters on user_id; another student's set matches nothing",
+            "set_included": "applies the ticks, scoped through the set's owner",
+            "read_documents": "reads documents _owned_documents already proved are theirs",
+        }.items()
+    },
+    ("services/xp_source.py", "totals", "runs_as_service"):
+        "reads whichever XP cache column is live off users",
+    ("services/xp_source.py", "events_since", "runs_as_service"):
+        "the leaderboard reads EVERY student's XP rows to rank them",
     ("services/xp_service.py", "award_xp", "runs_as_service"): "xp_events + users.total_xp",
     ("services/xp_service.py", "record_ledger_row", "runs_as_service"): "xp_events is SELECT-only for students",
     ("services/xp_service.py", "settle_ledger_writes", "runs_as_service"): "users.total_xp",

@@ -1,0 +1,194 @@
+/*
+ * Quiz v2's motion and its two raised surfaces (`Quiz Simulation.dc.html`).
+ *
+ * The simulation's look is carried by one idea the flat build missed
+ * entirely: almost every interactive surface is RAISED — a solid offset
+ * shadow underneath, no blur — and pressing it moves the surface down onto
+ * its own shadow. That is what makes an option feel like a key rather than
+ * a div, and it is why the first build read as a wireframe of the design
+ * rather than the design.
+ *
+ * Scoped as a module rather than added to globals: these are quiz v2's
+ * surfaces, and a utility must still beat them (frontend/CLAUDE.md).
+ *
+ * Every value here is a token (docs/frontend-design-tokens.md). The raise's
+ * own offsets are declared once, below, rather than repeated down the
+ * file: how deep a key sits is a measurement of this design, so changing
+ * it should be one edit. The three lighting washes are `--surface-*` in
+ * tokens.css, because a lit surface is not only this quiz's idea.
+ *
+ * Every animation sits under the app-wide `prefers-reduced-motion` reset in
+ * globals.css, so none of it needs its own media query.
+ */
+
+:root,
+.raised,
+.raisedSm,
+.progressTrack {
+  /* How far a key stands off the page, and how far it has left to fall
+     when pressed. `--sp-2` (4px) is the simulation's own offset. */
+  --quiz-lift: var(--sp-2);
+  --quiz-lift-sm: var(--sp-3);
+  --quiz-press: var(--sp-1);
+}
+
+/* ── the raised surface ──────────────────────────────────────────────── */
+
+.raised {
+  box-shadow: 0 var(--quiz-lift) 0 var(--raise, var(--raise-neutral));
+  transition:
+    transform var(--dur-instant) var(--ease),
+    box-shadow var(--dur-instant) var(--ease),
+    background var(--dur) var(--ease),
+    border-color var(--dur) var(--ease);
+}
+.raised:active:not(:disabled) {
+  transform: translateY(var(--sp-2));
+  box-shadow: 0 var(--quiz-press) 0 var(--raise, var(--raise-neutral));
+}
+.raised:disabled {
+  box-shadow: 0 var(--quiz-lift) 0 var(--raise, var(--raise-neutral));
+}
+
+/* A shallower lift, for rows and tiles rather than buttons. */
+.raisedSm {
+  box-shadow: 0 var(--quiz-lift-sm) 0 var(--raise, var(--raise-neutral));
+  transition:
+    transform var(--dur-instant) var(--ease),
+    box-shadow var(--dur-instant) var(--ease),
+    background var(--dur) var(--ease),
+    border-color var(--dur) var(--ease);
+}
+.raisedSm:active:not(:disabled) {
+  transform: translateY(var(--sp-2));
+  box-shadow: none;
+}
+
+/* The chosen state lifts OFF the page rather than pressing into it, so
+ * "selected" and "being pressed" never look like the same thing. */
+.lifted {
+  transform: translateY(calc(-1 * var(--sp-1)));
+  box-shadow: 0 var(--sp-3) 0 var(--raise, var(--raise-neutral));
+}
+
+/* ── motion (the simulation's `qs-*` keyframes) ──────────────────────── */
+
+@keyframes qsUp {
+  from { transform: translateY(28px); opacity: 0; }
+  to { transform: none; opacity: 1; }
+}
+@keyframes qsPop {
+  0% { transform: scale(0.97); }
+  50% { transform: scale(1.015); }
+  100% { transform: none; }
+}
+@keyframes qsShake {
+  0%, 100% { transform: none; }
+  20% { transform: translateX(-10px); }
+  40% { transform: translateX(9px); }
+  60% { transform: translateX(-6px); }
+  80% { transform: translateX(4px); }
+}
+@keyframes qsFloat {
+  0% { transform: translateY(0); opacity: 0; }
+  15% { opacity: 1; }
+  100% { transform: translateY(-48px); opacity: 0; }
+}
+@keyframes qsSq {
+  0% { transform: scale(0); opacity: 0; }
+  70% { transform: scale(1.18); opacity: 1; }
+  100% { transform: scale(1); opacity: 1; }
+}
+@keyframes qsFade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes qsDialog {
+  from { transform: translateY(14px) scale(0.96); opacity: 0; }
+  to { transform: none; opacity: 1; }
+}
+@keyframes qsDrawer {
+  from { transform: translateX(100%); }
+  to { transform: none; }
+}
+@keyframes qsNote {
+  from { opacity: 0; transform: translate(-50%, -8px); }
+  to { opacity: 1; transform: translate(-50%, 0); }
+}
+@keyframes qsSpin {
+  to { transform: rotate(360deg); }
+}
+@keyframes qsFall {
+  from { transform: translateY(-60px) rotate(0); }
+  to { transform: translateY(980px) rotate(720deg); }
+}
+
+.up { animation: qsUp var(--dur-slow) var(--ease-out) both; }
+.pop { animation: qsPop var(--dur) var(--ease) both; }
+/* A wrong answer shakes the question, once. */
+.shake { animation: qsShake var(--dur-slow) var(--ease) both; }
+/* The XP delta, rising off the counter and fading. */
+.float { animation: qsFloat var(--dur-slower) var(--ease-out) both; }
+/* A verdict badge lands with a slight overshoot. */
+.sq { animation: qsSq var(--dur) var(--ease-emphasized) both; }
+.fade { animation: qsFade var(--dur) var(--ease) both; }
+.dialog { animation: qsDialog var(--dur) var(--ease-emphasized) both; }
+.drawer { animation: qsDrawer var(--dur-slow) var(--ease-out) both; }
+.note { animation: qsNote var(--dur-fast) var(--ease) both; }
+.spin { animation: qsSpin var(--dur-slower) linear infinite; }
+/* One piece of confetti, falling and tumbling once. The duration is set
+ * per piece at runtime, so this only names the curve. */
+.fall { animation: qsFall var(--ease-in-out) both; }
+
+/* ── the progress bar ────────────────────────────────────────────────── */
+
+/* A pill with an inner highlight along the top of the fill and a darker
+ * lip at its foot — the same solid-shadow language as the buttons, which
+ * is what stops it reading as a loading bar. */
+.progressTrack {
+  height: var(--sp-8);
+  border-radius: var(--r-full);
+  background: var(--bg-soft);
+  overflow: hidden;
+  box-shadow: inset 0 var(--sp-1) 0 var(--surface-well);
+}
+.progressFill {
+  position: relative;
+  height: 100%;
+  min-width: var(--sp-8);
+  border-radius: var(--r-full);
+  box-shadow: inset 0 calc(-1 * var(--sp-2)) 0 var(--surface-shade);
+  transition:
+    width var(--dur-slower) var(--ease-emphasized),
+    background var(--dur) var(--ease);
+}
+.progressFill::after {
+  content: "";
+  position: absolute;
+  left: var(--sp-4);
+  right: var(--sp-4);
+  top: var(--sp-2);
+  height: var(--sp-2);
+  border-radius: var(--r-full);
+  background: var(--surface-sheen);
+}
+
+/* ── the question, sliding between items ─────────────────────────────── */
+
+.slideIn { animation: qsUp var(--dur) var(--ease-out) both; }
+
+/* ── the focus column (handoff §3.3) ─────────────────────────────────────
+ *
+ * `width: min(1000px, 100vw - 80px)`, centred. Everything inside a focus
+ * screen sits in it — the chips row, the prompt, the answer component, the
+ * verdict banner, the summary's content — and the prototype's literal
+ * `width:1000px` means exactly this.
+ *
+ * One definition because focus mode has no app shell to inherit padding
+ * from: without it a screen renders flush to the viewport edge, which is
+ * what `QuizV2Loading` did the moment the SideNav stopped being there.
+ */
+.column {
+  width: min(1000px, 100vw - 80px);
+  margin-inline: auto;
+}

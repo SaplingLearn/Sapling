@@ -1,0 +1,558 @@
+"""Reading and writing a v2 quiz (spec §3.1–3.4).
+
+The one place the three quiz v2 tables are touched. Everything above this
+module works in dataclasses; everything below is PostgREST rows, and the
+translation — including every seal and open — happens here.
+
+**The id is minted in Python.** Every one of these tables is in the
+encryption registry, and an AAD bind needs the row key BEFORE the row is
+written (`services/encryption.py`): a database-minted id cannot be bound to.
+So `qs_`/`qi_`/`qr_` + uuid, chosen here, inserted with the row.
+
+**The key is withheld.** `key_json` and `hints_json` are decrypted only by
+the two callers that have earned them — the grader, and the reveal after an
+answer. The session read that renders the quiz never asks for them, so an
+accidental serialisation of a row cannot leak an answer: the column is not
+in the SELECT. That is invariant 6 enforced by what we ask for rather than
+by what we remember to strip.
+
+Reads go through ``decrypt_json_column`` rather than ``decrypt_json``: a
+value that will not open reads as ``None`` and the student sees a question
+that failed to load, instead of a 500 that takes the whole session down with
+it. A bind mismatch is already logged by the encryption layer.
+
+**A response row is the idempotency record.** `UNIQUE (item_id, round,
+attempt)` means a retried POST hits a conflict, and the stored row is
+returned instead of a second grading. The uniqueness is the database's, not
+a check-then-write here, because two taps of Check race.
+"""
+
+from __future__ import annotations
+
+import logging
+import uuid
+from dataclasses import dataclass, field
+from typing import Any
+
+from db.connection import table
+from db.scope import runs_as_service
+from services import encryption
+from services.encryption import decrypt_json_column, encrypt_json
+
+logger = logging.getLogger(__name__)
+
+SESSIONS = "quiz_v2_sessions"
+ITEMS = "quiz_v2_items"
+RESPONSES = "quiz_v2_item_responses"
+EVENTS = "quiz_v2_item_events"
+
+#: Spec §3.1: the statuses, and the ones a student can still return to.
+GENERATING = "generating"
+READY = "ready"
+IN_PROGRESS = "in_progress"
+RETRY = "retry"
+COMPLETED = "completed"
+ABANDONED = "abandoned"
+FAILED = "failed"
+STATUSES = (GENERATING, READY, IN_PROGRESS, RETRY, COMPLETED, ABANDONED, FAILED)
+
+#: Spec §9.6: what `GET /resume` offers. `ready` is included — a student who
+#: closed the tab on the preview screen has a generated quiz waiting, and
+#: regenerating it would spend their budget twice for the same questions.
+RESUMABLE = (READY, IN_PROGRESS, RETRY, ABANDONED)
+
+#: Spec §9.6: and for how long.
+RESUME_DAYS = 7
+
+MAIN = "main"
+RETRY_ROUND = "retry"
+
+#: What the render read asks for. `key_json` and `hints_json` are NOT here,
+#: and that absence is the protection (invariant 6).
+ITEM_PUBLIC_COLS = (
+    "id,session_id,position,type,variant,concept_node_id,secondary_concept_ids,"
+    "difficulty,payload_json,source_json,question_hash,recommended_ms,"
+    "is_prereq_warmup,group_id,group_position,is_returning,is_spare,"
+    "generation_meta,blueprint_id,created_at"
+)
+SESSION_COLS = (
+    "id,user_id,course_id,entry,status,plan_json,length,preset,types,"
+    "stopwatch_on,elapsed_ms,budget_ms,xp_delta,generation_json,"
+    "created_at,started_at,completed_at,abandoned_at"
+)
+RESPONSE_COLS = (
+    "id,item_id,round,attempt,answer_json,outcome,credit,wager,hints_used,"
+    "time_ms,grader,grader_confidence,feedback_json,xp_delta,answered_at"
+)
+
+
+def new_session_id() -> str:
+    return f"qs_{uuid.uuid4()}"
+
+
+def new_item_id() -> str:
+    return f"qi_{uuid.uuid4()}"
+
+
+def new_response_id() -> str:
+    return f"qr_{uuid.uuid4()}"
+
+
+def new_event_id() -> str:
+    return f"qe_{uuid.uuid4()}"
+
+
+@dataclass
+class ItemRow:
+    """One stored item, as the service works with it."""
+
+    id: str
+    session_id: str
+    position: int
+    type: str
+    payload: dict
+    concept_node_id: str | None = None
+    secondary_concept_ids: list[str] = field(default_factory=list)
+    difficulty: str = "medium"
+    variant: str | None = None
+    source: dict = field(default_factory=dict)
+    question_hash: str = ""
+    recommended_ms: int = 0
+    is_prereq_warmup: bool = False
+    group_id: str | None = None
+    group_position: int | None = None
+    is_returning: bool = False
+    #: Spec §9.3: written with the main batch to stand in for a missed item
+    #: in the retry round. Never served in the main round.
+    is_spare: bool = False
+    generation_meta: dict = field(default_factory=dict)
+    blueprint_id: str | None = None
+
+
+def _bind(table_name: str, column: str, row: dict):
+    return encryption.bind(table_name, column, row)
+
+
+# ── sessions ────────────────────────────────────────────────────────────────
+
+
+@runs_as_service
+def create_session(
+    *,
+    session_id: str,
+    user_id: str,
+    course_id: str | None,
+    entry: str,
+    plan: dict,
+    length: str,
+    preset: str,
+    types: list[str],
+    stopwatch_on: bool,
+    budget_ms: int,
+) -> dict:
+    """Insert the session row at `generating` (spec §3.1).
+
+    Written before any model call, so a generation that dies leaves a row an
+    operator can find and a student can be told about, rather than a request
+    that vanished.
+    """
+    row: dict[str, Any] = {
+        "id": session_id,
+        "user_id": user_id,
+        "course_id": course_id,
+        "entry": entry,
+        "status": GENERATING,
+        "length": length,
+        "preset": preset,
+        "types": list(types),
+        "stopwatch_on": bool(stopwatch_on),
+        "budget_ms": int(budget_ms),
+        "generation_json": {},
+    }
+    row["plan_json"] = encrypt_json(plan, bind=_bind(SESSIONS, "plan_json", row))
+    table(SESSIONS).insert(row)
+    return row
+
+
+@runs_as_service
+def get_session(session_id: str, *, user_id: str) -> dict | None:
+    """One session, scoped to its owner.
+
+    `user_id` is a filter rather than a check afterwards: a read that cannot
+    match the wrong student's row cannot leak one through a logging change
+    later.
+    """
+    rows = table(SESSIONS).select(
+        SESSION_COLS,
+        filters={"id": f"eq.{session_id}", "user_id": f"eq.{user_id}"},
+        limit=1,
+    ) or []
+    if not rows:
+        return None
+    row = rows[0]
+    row["plan"] = decrypt_json_column(
+        row.get("plan_json"), bind=_bind(SESSIONS, "plan_json", row)
+    ) or {}
+    row.pop("plan_json", None)
+    return row
+
+
+@runs_as_service
+def update_session(session_id: str, *, user_id: str, **fields) -> None:
+    """Patch a session's plaintext columns.
+
+    Deliberately refuses the encrypted one: `plan_json` is written once, at
+    creation, and a patch path for it would need a bind the caller does not
+    have. Changing a plan means a new session.
+    """
+    if "plan_json" in fields or "plan" in fields:
+        raise ValueError("plan_json is written once, at creation")
+    if not fields:
+        return
+    table(SESSIONS).update(
+        fields, {"id": f"eq.{session_id}", "user_id": f"eq.{user_id}"}
+    )
+
+
+@runs_as_service
+def resumable_sessions(user_id: str, *, course_id: str | None = None,
+                       since_iso: str | None = None, limit: int = 5) -> list[dict]:
+    """Spec §9.6: the sessions a student can still walk back into."""
+    filters: dict[str, str] = {
+        "user_id": f"eq.{user_id}",
+        "status": f"in.({','.join(RESUMABLE)})",
+    }
+    if course_id:
+        filters["course_id"] = f"eq.{course_id}"
+    if since_iso:
+        filters["created_at"] = f"gte.{since_iso}"
+    return table(SESSIONS).select(
+        SESSION_COLS, filters=filters, order="created_at.desc", limit=limit
+    ) or []
+
+
+# ── items ───────────────────────────────────────────────────────────────────
+
+
+@runs_as_service
+def insert_items(rows: list[dict]) -> None:
+    """Write a generated session's items in one statement.
+
+    One insert rather than one per item: a half-written session is the one
+    state the render cannot make sense of, and a single statement is atomic
+    where a loop is not.
+    """
+    if rows:
+        table(ITEMS).insert(rows)
+
+
+def item_row(
+    item: ItemRow,
+    *,
+    key: dict,
+    hints: list[str],
+) -> dict:
+    """The row for one item, with its three sealed columns.
+
+    Built here rather than at the call site so no caller can forget the bind
+    — a v2 value that is not bound to its own cell opens anywhere
+    (finding M13).
+    """
+    row: dict[str, Any] = {
+        "id": item.id,
+        "session_id": item.session_id,
+        "position": item.position,
+        "type": item.type,
+        "variant": item.variant,
+        "concept_node_id": item.concept_node_id,
+        "secondary_concept_ids": list(item.secondary_concept_ids),
+        "difficulty": item.difficulty,
+        "source_json": item.source,
+        "question_hash": item.question_hash,
+        "recommended_ms": int(item.recommended_ms),
+        "is_prereq_warmup": bool(item.is_prereq_warmup),
+        "group_id": item.group_id,
+        "group_position": item.group_position,
+        "is_returning": bool(item.is_returning),
+        "is_spare": bool(item.is_spare),
+        "generation_meta": item.generation_meta,
+        "blueprint_id": item.blueprint_id,
+    }
+    row["payload_json"] = encrypt_json(
+        item.payload, bind=_bind(ITEMS, "payload_json", row))
+    row["key_json"] = encrypt_json(key, bind=_bind(ITEMS, "key_json", row))
+    row["hints_json"] = encrypt_json(
+        {"hints": list(hints)}, bind=_bind(ITEMS, "hints_json", row))
+    return row
+
+
+@runs_as_service
+def session_items(session_id: str, *, spares: bool = False) -> list[dict]:
+    """A session's items, in served order, WITHOUT keys or hints.
+
+    The MAIN round by default. §9.3's spares live in the same table and
+    are excluded here rather than filtered by every caller: a spare on the
+    question list would be a question the student was never meant to see
+    in the main round, and "remember to filter" is not a safeguard.
+    """
+    rows = table(ITEMS).select(
+        ITEM_PUBLIC_COLS,
+        filters={"session_id": f"eq.{session_id}", "is_spare": f"is.{str(spares).lower()}"},
+        order="position",
+    ) or []
+    for row in rows:
+        row["payload"] = decrypt_json_column(
+            row.get("payload_json"), bind=_bind(ITEMS, "payload_json", row)) or {}
+        row.pop("payload_json", None)
+    return rows
+
+
+@runs_as_service
+def get_item(item_id: str, *, user_id: str) -> dict | None:
+    """One item and its session, scoped to the owner.
+
+    Two reads rather than a PostgREST embed: the ownership test belongs to
+    the session, and reading the session separately means the item read
+    cannot be the thing that decides who may see it.
+    """
+    rows = table(ITEMS).select(
+        ITEM_PUBLIC_COLS, filters={"id": f"eq.{item_id}"}, limit=1) or []
+    if not rows:
+        return None
+    item = rows[0]
+    session = get_session(str(item["session_id"]), user_id=user_id)
+    if session is None:
+        return None
+    item["payload"] = decrypt_json_column(
+        item.get("payload_json"), bind=_bind(ITEMS, "payload_json", item)) or {}
+    item.pop("payload_json", None)
+    item["session"] = session
+    return item
+
+
+@runs_as_service
+def item_counts(session_id: str) -> tuple[int, int]:
+    """(answered, total) for a session, without decrypting anything.
+
+    `session_items` + `responses_for` would answer this too, and would
+    decrypt every payload, every answer and every feedback block to do it —
+    twenty AES opens to produce two integers. Telemetry and the leave dialog
+    only ever wanted the numbers.
+    """
+    items = table(ITEMS).select(
+        "id", filters={"session_id": f"eq.{session_id}"}) or []
+    ids = [str(r["id"]) for r in items if r.get("id")]
+    if not ids:
+        return 0, 0
+    answered = table(RESPONSES).select(
+        "item_id", filters={"item_id": f"in.({','.join(ids)})"}) or []
+    return len({str(r["item_id"]) for r in answered}), len(ids)
+
+
+@runs_as_service
+def item_keys(item_ids: list[str]) -> dict[str, dict]:
+    """Several answer keys in ONE read.
+
+    The history detail reveals every key of a finished session; asking for
+    them one at a time is a round trip per question, which on a twenty-item
+    session is twenty. Same narrowness as `item_key`: the caller still has
+    to have earned them.
+    """
+    ids = [i for i in dict.fromkeys(item_ids) if i]
+    if not ids:
+        return {}
+    rows = table(ITEMS).select(
+        "id,key_json", filters={"id": f"in.({','.join(ids)})"}) or []
+    return {
+        str(row["id"]): decrypt_json_column(
+            row.get("key_json"), bind=_bind(ITEMS, "key_json", row)) or {}
+        for row in rows
+    }
+
+
+@runs_as_service
+def item_key(item_id: str) -> dict:
+    """The answer key — for the grader and the post-answer reveal ONLY.
+
+    Its own function, and a narrow one, so that every caller is visible in a
+    grep: "who can see the answer" is a question invariant 6 makes someone
+    ask, and it should have a short answer.
+    """
+    rows = table(ITEMS).select(
+        "id,key_json", filters={"id": f"eq.{item_id}"}, limit=1) or []
+    if not rows:
+        return {}
+    return decrypt_json_column(
+        rows[0].get("key_json"), bind=_bind(ITEMS, "key_json", rows[0])) or {}
+
+
+@runs_as_service
+def item_hints(item_id: str) -> list[str]:
+    """The three hints. Same narrowness, same reason: a hint is a partial
+    answer, and H3 is close to the whole one."""
+    rows = table(ITEMS).select(
+        "id,hints_json", filters={"id": f"eq.{item_id}"}, limit=1) or []
+    if not rows:
+        return []
+    stored = decrypt_json_column(
+        rows[0].get("hints_json"), bind=_bind(ITEMS, "hints_json", rows[0])) or {}
+    hints = stored.get("hints")
+    return [str(h) for h in hints] if isinstance(hints, list) else []
+
+
+@runs_as_service
+def mark_returning(item_id: str, *, position: int) -> None:
+    """Spec §9.2: a skipped item comes back once, at the end."""
+    table(ITEMS).update(
+        {"is_returning": True, "position": position}, {"id": f"eq.{item_id}"})
+
+
+# ── responses ───────────────────────────────────────────────────────────────
+
+
+@runs_as_service
+def save_response(
+    *,
+    response_id: str,
+    item_id: str,
+    round_name: str,
+    attempt: int,
+    answer: dict,
+    outcome: str,
+    credit: float,
+    wager: str | None,
+    hints_used: int,
+    time_ms: int,
+    grader: str,
+    grader_confidence: float | None,
+    feedback: dict,
+) -> dict | None:
+    """Write one graded answer, or None when this attempt already exists.
+
+    The UNIQUE on (item_id, round, attempt) is the idempotency record: two
+    taps of Check race, and a check-then-write here would let both through.
+    `insert_ignore_duplicates` makes the loser a no-op rather than a 500, and
+    the caller reads the stored row back.
+    """
+    row: dict[str, Any] = {
+        "id": response_id,
+        "item_id": item_id,
+        "round": round_name,
+        "attempt": int(attempt),
+        "outcome": outcome,
+        "credit": float(credit),
+        "wager": wager,
+        "hints_used": int(hints_used),
+        "time_ms": int(time_ms),
+        "grader": grader,
+        "grader_confidence": grader_confidence,
+        "xp_delta": 0,
+    }
+    row["answer_json"] = encrypt_json(
+        answer, bind=_bind(RESPONSES, "answer_json", row))
+    row["feedback_json"] = encrypt_json(
+        feedback, bind=_bind(RESPONSES, "feedback_json", row))
+    written = table(RESPONSES).insert_ignore_duplicates(
+        row, on_conflict="item_id,round,attempt")
+    return row if written else None
+
+
+@runs_as_service
+def responses_for(item_ids: list[str]) -> dict[str, list[dict]]:
+    """Every answer to these items, by item id, oldest first."""
+    out: dict[str, list[dict]] = {}
+    ids = [i for i in dict.fromkeys(item_ids) if i]
+    if not ids:
+        return out
+    rows = table(RESPONSES).select(
+        RESPONSE_COLS,
+        filters={"item_id": f"in.({','.join(ids)})"},
+        order="answered_at",
+    ) or []
+    for row in rows:
+        row["answer"] = decrypt_json_column(
+            row.get("answer_json"), bind=_bind(RESPONSES, "answer_json", row)) or {}
+        row["feedback"] = decrypt_json_column(
+            row.get("feedback_json"),
+            bind=_bind(RESPONSES, "feedback_json", row)) or {}
+        row.pop("answer_json", None)
+        row.pop("feedback_json", None)
+        out.setdefault(str(row["item_id"]), []).append(row)
+    return out
+
+
+@runs_as_service
+def set_response_xp(response_id: str, delta: int) -> None:
+    """The XP a graded answer earned, written after the evidence commits."""
+    table(RESPONSES).update({"xp_delta": int(delta)}, {"id": f"eq.{response_id}"})
+
+
+# ── events (§3.4) ───────────────────────────────────────────────────────────
+
+
+@runs_as_service
+def log_item_event(
+    *,
+    session_id: str,
+    event_type: str,
+    item_id: str | None = None,
+    meta: dict | None = None,
+) -> None:
+    """Record one action. Counts and enums only (invariant 14).
+
+    Never raises: an analytics row is not worth failing a student's answer
+    for, and a swallowed write loses a number rather than their work.
+    """
+    try:
+        table(EVENTS).insert({
+            "id": new_event_id(),
+            "session_id": session_id,
+            "item_id": item_id,
+            "type": event_type,
+            "meta": meta or {},
+        })
+    except Exception:  # noqa: BLE001 - analytics must not fail an answer
+        logger.warning("quiz_v2: could not log %s", event_type, exc_info=True)
+
+
+__all__ = [
+    "ABANDONED",
+    "COMPLETED",
+    "EVENTS",
+    "FAILED",
+    "GENERATING",
+    "IN_PROGRESS",
+    "ITEMS",
+    "ITEM_PUBLIC_COLS",
+    "MAIN",
+    "READY",
+    "RESPONSES",
+    "RESUMABLE",
+    "RESUME_DAYS",
+    "RETRY",
+    "RETRY_ROUND",
+    "SESSIONS",
+    "STATUSES",
+    "ItemRow",
+    "create_session",
+    "get_item",
+    "get_session",
+    "insert_items",
+    "item_counts",
+    "item_hints",
+    "item_key",
+    "item_keys",
+    "item_row",
+    "log_item_event",
+    "mark_returning",
+    "new_event_id",
+    "new_item_id",
+    "new_response_id",
+    "new_session_id",
+    "resumable_sessions",
+    "responses_for",
+    "save_response",
+    "session_items",
+    "set_response_xp",
+    "update_session",
+]

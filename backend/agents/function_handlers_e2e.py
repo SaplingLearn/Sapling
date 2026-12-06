@@ -698,6 +698,8 @@ E2E_VERIFY_ASKS = "[e2e-function-model] What the question asks."
 _ITEM_HEAD_RE = re.compile(r"^ITEM (\S+)$", re.M)
 _CRITERION_RE = re.compile(r"^CRITERION (\S+):", re.M)
 _E2E_CONCEPT_RE = re.compile(r"\[e2e-function-model\]\[([^\]\n]+)\]")
+#: The concept list a verify prompt opens with ("- Meiosis").
+_CONCEPT_LINE_RE = re.compile(r"^- (.+)$", re.M)
 
 
 # Spec §13 A141: the multi-concept alignment check rides this slot with its own
@@ -712,6 +714,7 @@ def _verify_handler(messages, info) -> ModelResponse:
     text, tool = _last_user_prompt_text(messages), info.output_tools[0]
     combining = "components" in (tool.parameters_json_schema or {}).get("properties", {})
     heads = list(_ITEM_HEAD_RE.finditer(text))
+    listed = [name.strip() for name in _CONCEPT_LINE_RE.findall(text) if name.strip()]
     criteria, concepts, components = [], [], []
     for n, head in enumerate(heads):
         block = text[head.end() : heads[n + 1].start() if n + 1 < len(heads) else len(text)]
@@ -721,9 +724,30 @@ def _verify_handler(messages, info) -> ModelResponse:
             for cid in _CRITERION_RE.findall(block)
         ]
         marked = _E2E_CONCEPT_RE.search(block)
-        concepts.append(
-            {"item": item, "asks": E2E_VERIFY_ASKS, "concept": marked.group(1) if marked else "none"}
-        )
+        # A119's answer: which listed concept this item tests.
+        #
+        # A loop check item carries `[e2e-function-model][Concept]`, and
+        # the marker names it. Without one the handler answers "none" and
+        # the check rejects the item — it never GUESSES a concept, which
+        # `test_e2e_alignment_handler_answers_none_for_an_unmarked_item`
+        # pins.
+        #
+        # A quiz v2 item is the documented exception (see the quiz gates
+        # section below): its marker carries no concept, and it "tests the
+        # quizzed concept, the FIRST name the check lists ... so a plain
+        # quiz under the gates is served". Without this it answered
+        # "none", every question came back MISALIGNED, and a generated
+        # session could never reach three items — every quiz v2 run in
+        # function mode ended QUIZ_V2_NOT_ENOUGH_ITEMS.
+        quizzed = E2E_QUIZ_V2_MARKER in block and not marked
+        concepts.append({
+            "item": item,
+            "asks": E2E_VERIFY_ASKS,
+            "concept": (
+                marked.group(1) if marked
+                else (listed[0] if quizzed and listed else "none")
+            ),
+        })
         components += [
             {"item": item, "component": kid, "why": E2E_VERIFY_WHY, "required": bool(marked)}
             for kid in _COMPONENT_RE.findall(block)
@@ -826,11 +850,38 @@ register_function_handler("check_items_solve", _solve_handler)
 # (services/quiz_learning.py lists it first), so a plain quiz under the gates
 # is served — as practice, its key unsolved and ungrounded — never dropped.
 
-_CONCEPT_LINE_RE = re.compile(r"^- (.+)$", re.M)
+
+
+def _quiz_v2_diagram_solve_handler(messages, info) -> ModelResponse:
+    """§4.16 step 3: place every chip.
+
+    The identity placement — chip i into slot i — which is what
+    `quiz_v2_diagram.as_payload` builds the key as, so the E2E lane walks
+    the path where a generated diagram VERIFIES. The failing path is unit
+    tested; a lane that always refused its own diagram would exercise the
+    substitution and never the feature.
+    """
+    slots = _diagram_slot_ids(_last_user_prompt_text(messages))
+    return ModelResponse(parts=[TextPart(content=json.dumps({
+        "placements": [
+            {"slot_id": slot_id, "chip_index": i}
+            for i, slot_id in enumerate(slots)
+        ],
+        "unreadable": not slots,
+    }))])
+
+
+_DIAGRAM_SLOT_RE = re.compile(r"^    - (\S+) at \(", re.M)
+
+
+def _diagram_slot_ids(prompt: str) -> list[str]:
+    return _DIAGRAM_SLOT_RE.findall(prompt)
 
 
 def _quiz_check_handler(messages, info) -> ModelResponse:
     properties = (info.output_tools[0].parameters_json_schema or {}).get("properties", {})
+    if "placements" in properties:
+        return _quiz_v2_diagram_solve_handler(messages, info)
     if "concepts" not in properties:
         return _solve_handler(messages, info)
     response = _verify_handler(messages, info)
@@ -1499,3 +1550,181 @@ def _tutor_artifact_handler(messages, info) -> ModelResponse:
 
 
 register_function_handler("tutor_artifact", _tutor_artifact_handler)
+
+
+# ── quiz v2 (docs/design/quiz-v2.md §6.6) ─────────────────────────────────────
+#
+# Hard rule 8: every new agent has a function-mode handler, so no test and no
+# browser journey ever calls a live model. These are the SAME fixtures the
+# unit suite grades against (tests/quiz_v2_fixtures.py), reached through the
+# shared loader below — one definition of "a valid sort item", so a Playwright
+# assertion and a grader test cannot drift apart.
+
+E2E_QUIZ_V2_MARKER = "[e2e-function-model]"
+#: The order slots are filled when a batch asks for types the fixtures do not
+#: cover. `mc` is the fallback every type can stand in for.
+E2E_QUIZ_V2_FALLBACK_TYPE = "mc"
+
+
+def _quiz_v2_fixtures() -> dict:
+    """The 26 fixture items, loaded lazily from the test package.
+
+    Lazy and guarded: this module is imported only in the E2E lanes, where
+    `tests/` is on the path. A missing fixture set degrades to one scripted
+    `mc` item rather than taking the whole stack down — a journey that then
+    fails says "the quiz had one question", which is a far better error than
+    an import crash at boot.
+    """
+    try:
+        from tests.quiz_v2_fixtures import ITEMS
+    except Exception:  # noqa: BLE001 - the stack must still boot
+        return {}
+    return ITEMS
+
+
+def _quiz_v2_item(slot: int, type_key: str) -> dict:
+    fixtures = _quiz_v2_fixtures()
+    fixture = fixtures.get(type_key)
+    if fixture is None:
+        # A slot asking for a type with no fixture gets a question, not a
+        # 502 — one bad slot must not cost the whole session. The reported
+        # type_key moves WITH the payload: a reply claiming `sketch` while
+        # carrying an `mc` payload would fail validation downstream and be
+        # dropped, which is the one failure the fallback exists to avoid.
+        type_key = E2E_QUIZ_V2_FALLBACK_TYPE
+        fixture = fixtures.get(type_key)
+    if fixture is None:
+        payload = {
+            "prompt": f"{E2E_QUIZ_V2_MARKER} Which phase separates the homologues?",
+            "concept": {"name": "Meiosis"},
+            "source": {"kind": "general"},
+            "options": ["Anaphase I", "Anaphase II"],
+        }
+        key = {"correct": [0]}
+    else:
+        payload = dict(fixture["payload"])
+        key = fixture["key"]
+        payload["prompt"] = f"{E2E_QUIZ_V2_MARKER} {payload['prompt']}"
+    return {
+        "slot": slot,
+        "type_key": type_key,
+        "payload_json": json.dumps(payload),
+        "key_json": json.dumps(key),
+        "explanation": "Scripted quiz v2 fixture: meiosis I separates the homologues.",
+        "hints": [
+            "What has to pair up before anything can be swapped?",
+            "Look again at the stage where the pairs are still together.",
+            "If the pairs are already apart, can they still exchange anything?",
+        ],
+        "bloom": "understand",
+        "used_chunk_ids": [],
+    }
+
+
+#: SLOT n / type: <key> — the shape agents/quiz_v2_writer.py::slot_brief writes.
+_QUIZ_V2_SLOT = re.compile(r"^SLOT (\d+)\s*\n\s*type: ([a-z_]+)", re.M)
+
+
+def _quiz_v2_write_handler(messages, info) -> ModelResponse:
+    """One item per slot, of exactly the type the slot asked for.
+
+    Reading the slots back rather than returning a fixed list is the one
+    place this file echoes the request, and it has to: the planner decides
+    the types, and a handler that always returned `mc` would make every
+    journey through the other 25 types a journey through `mc`.
+    """
+    prompt = _last_user_prompt_text(messages)
+    slots = _QUIZ_V2_SLOT.findall(prompt) or [("0", E2E_QUIZ_V2_FALLBACK_TYPE)]
+    items = [_quiz_v2_item(int(n), type_key) for n, type_key in slots]
+    return ModelResponse(parts=[TextPart(content=json.dumps({"items": items}))])
+
+
+register_function_handler("quiz_v2_write", _quiz_v2_write_handler)
+
+
+#: §6.2 step 2: every chunk on topic, so a journey's items are `material`.
+E2E_QUIZ_V2_RELEVANCE = {"on_topic": "high", "sub_skill": "definition"}
+
+#: §16.1: the affordances the scripted lecture notes carry. Enough that every
+#: type's fit rule passes, so a journey can exercise all 26.
+E2E_QUIZ_V2_AFFORDANCES = [
+    "definition", "process", "quantity", "dataset", "experiment", "argument",
+    "comparison", "structure", "category", "cause_effect", "misconception", "example",
+]
+
+
+def _quiz_v2_relevance_handler(messages, info) -> ModelResponse:
+    return ModelResponse(parts=[TextPart(content=json.dumps(
+        {"chunks": [E2E_QUIZ_V2_RELEVANCE]}
+    ))])
+
+
+def _quiz_v2_profile_handler(messages, info) -> ModelResponse:
+    return ModelResponse(parts=[TextPart(content=json.dumps({
+        "affordances": [
+            {"kind": kind, "concept_ids": [], "section": "Lecture 7",
+             "locator": "slide 5", "level": "core"}
+            for kind in E2E_QUIZ_V2_AFFORDANCES
+        ],
+    }))])
+
+
+#: §4.16: a typed spec the renderer draws — never SVG, never markup. Three
+#: slots, far enough apart to pass the geometry checks.
+E2E_QUIZ_V2_DIAGRAM = {
+    "viewbox": [200.0, 200.0],
+    "shapes": [
+        {"id": "cell", "kind": "ellipse", "geometry": [100.0, 100.0, 80.0, 60.0],
+         "fill_token": "panel", "stroke_token": "ink"},
+        {"id": "spindle", "kind": "line", "geometry": [20.0, 20.0, 180.0, 180.0],
+         "fill_token": "none", "stroke_token": "muted"},
+    ],
+    "slots": [
+        {"id": "s1", "x": 40.0, "y": 30.0, "anchor_shape_id": "cell"},
+        {"id": "s2", "x": 160.0, "y": 30.0, "anchor_shape_id": "cell"},
+        {"id": "s3", "x": 100.0, "y": 150.0, "anchor_shape_id": "spindle"},
+    ],
+}
+
+
+#: The same diagram in the shape the AGENT returns it: slots carry their
+#: answers, which `as_payload` strips before the payload is stored. The two
+#: constants are separate because the difference between them — whether a
+#: slot knows its own answer — is exactly what must not leak to the student
+#: or to the blind solve.
+E2E_QUIZ_V2_DIAGRAM_LABELS = ["Homologous pair", "Spindle fibre", "Centromere"]
+E2E_QUIZ_V2_DRAWN = {
+    "viewbox": list(E2E_QUIZ_V2_DIAGRAM["viewbox"]),
+    "shapes": [dict(shape) for shape in E2E_QUIZ_V2_DIAGRAM["shapes"]],
+    "slots": [
+        {**slot, "answer": answer}
+        for slot, answer in zip(E2E_QUIZ_V2_DIAGRAM["slots"],
+                                E2E_QUIZ_V2_DIAGRAM_LABELS, strict=True)
+    ],
+}
+
+
+def _quiz_v2_diagram_handler(messages, info) -> ModelResponse:
+    return ModelResponse(parts=[TextPart(content=json.dumps(E2E_QUIZ_V2_DRAWN))])
+
+
+#: §6.8: one question read off an uploaded exam.
+E2E_QUIZ_V2_BLUEPRINT = {
+    "questions": [{
+        "type": "mc",
+        "concept": "Meiosis",
+        "points": 4.0,
+        "skill": "identify the stage",
+        "stem_summary": f"{E2E_QUIZ_V2_MARKER} Which division separates the homologues?",
+    }],
+}
+
+
+def _quiz_v2_blueprint_handler(messages, info) -> ModelResponse:
+    return ModelResponse(parts=[TextPart(content=json.dumps(E2E_QUIZ_V2_BLUEPRINT))])
+
+
+register_function_handler("quiz_v2_relevance", _quiz_v2_relevance_handler)
+register_function_handler("quiz_v2_profile", _quiz_v2_profile_handler)
+register_function_handler("quiz_v2_diagram", _quiz_v2_diagram_handler)
+register_function_handler("quiz_v2_blueprint", _quiz_v2_blueprint_handler)

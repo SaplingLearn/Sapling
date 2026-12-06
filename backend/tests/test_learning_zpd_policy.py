@@ -3673,6 +3673,35 @@ _PKG06_SANCTIONED_IMPORTERS = frozenset(
         # (loop_state_store, policy.LoopState, session_close.store_close). The
         # app never imports it, which the app-load probe below still proves.
         "db/seed_local_artifacts.py",
+        # quiz v2 §19.4 Q4 (§13 A159): the quiz's hints ARE ladder rungs
+        # H1..H3, leak-checked before each is emitted. It reads
+        # learning.ladder for the rung intents and learning.leak for the
+        # check — the two PKG-06 names a hint cannot be written without —
+        # and runs no model and writes nothing. Serving its own hints
+        # instead would mean a second ladder with its own idea of what a
+        # hint may say.
+        "services/quiz_v2/hints.py",
+        # quiz v2 §19.3.1: after each graded answer the session asks the
+        # LOOP's band controller what the concept needs next and swaps the
+        # next planned item for an easier or harder one. It imports
+        # learning.policy for `BandAction` and learning.params for the target
+        # band, decides on a verdict the caller hands it, and runs no model
+        # and writes nothing. A quiz-local rule for "too hard" would be a
+        # second definition that drifts from the Tutor's and makes the two
+        # surfaces disagree about the same student.
+        "services/quiz_v2/adaptivity.py",
+        # quiz v2: the one module that wires the pure quiz services to the
+        # rest of the app. It reaches PKG-06 twice, both LAZILY and both
+        # inside the function that needs them: `learning.quiz_gates` through
+        # `services/quiz_v2/gating.py` for §6.5 step 3's verdicts, and
+        # `learning.policy.band_verdict` for §19.3.1's adaptive swap. It
+        # runs no model of its own and writes no loop state.
+        "services/quiz_v2/wire.py",
+        # §6.5 step 3 (A145): turns the two gate checks' answers into a
+        # verdict through `learning/quiz_gates.py::decide`, unchanged. It
+        # re-decides nothing — without it every item would carry the
+        # `verified` default and the gates would be a parameter nobody set.
+        "services/quiz_v2/gating.py",
     }
 )
 #: PKG-07: the loop wires the whole layer. Its handler bodies and their helpers

@@ -18,6 +18,11 @@ client = TestClient(app, raise_server_exceptions=False)
 #: (flag, a gated path, an exempt path or None) — one per gated router.
 GATED = [
     ("hide_quiz", "/api/quiz/config", "/api/quiz/attempts?user_id=u1"),
+    # Quiz v2's own router (docs/design/quiz-v2.md §7). It carries a SECOND
+    # gate — the per-user quiz_v2 flag — so the probes below turn that on;
+    # otherwise its 404 would be the feature flag's, not hide_quiz's, and the
+    # "not gated" case could never pass.
+    ("hide_quiz", "/api/quiz/v2/config", "/api/quiz/v2/resume?user_id=u1"),
     ("hide_study", "/api/flashcards/user/u1", None),
     ("hide_study", "/api/study-guide/u1/guides", None),
     ("hide_study", "/api/study/u1/daily", None),
@@ -47,12 +52,19 @@ def test_every_hide_flag_is_enforced_or_says_why():
 
 def test_every_gated_router_has_a_probe():
     prefixes = {p for routers in ff.NAV_FEATURE_API.values() for p in routers}
-    probed = {next(p for p in prefixes if path.startswith(p + "/")) for _, path, _ in GATED}
+    # LONGEST match, not the first one a set happens to yield: /api/quiz and
+    # /api/quiz/v2 are both prefixes of /api/quiz/v2/config, and Starlette
+    # serves the longer mount, so that is the router the probe covers.
+    probed = {
+        max((p for p in prefixes if path.startswith(p + "/")), key=len)
+        for _, path, _ in GATED
+    }
     assert probed == prefixes
 
 
 @pytest.mark.parametrize("flag,path,exempt", GATED)
 def test_a_hidden_feature_404s_on_its_api(monkeypatch, flag, path, exempt):
+    monkeypatch.setenv("SAPLING_FLAG_QUIZ_V2", "on")  # see the GATED note
     monkeypatch.setenv(f"SAPLING_FLAG_{flag.upper()}", "on")
     assert _gated(client.get(path)), f"{path} served while {flag} hides it"
     if exempt:
@@ -61,6 +73,7 @@ def test_a_hidden_feature_404s_on_its_api(monkeypatch, flag, path, exempt):
 
 @pytest.mark.parametrize("flag,path,exempt", GATED)
 def test_a_visible_feature_is_not_gated(monkeypatch, flag, path, exempt):
+    monkeypatch.setenv("SAPLING_FLAG_QUIZ_V2", "on")  # see the GATED note
     monkeypatch.setenv(f"SAPLING_FLAG_{flag.upper()}", "off")
     assert not _gated(client.get(path))
 
@@ -79,6 +92,9 @@ EXEMPT_CALLS = [
     ("hide_calendar", "DELETE", "/api/calendar/assignments/a1?user_id=u1"),
     # Tree + Study hub: recent attempts.
     ("hide_quiz", "GET", "/api/quiz/attempts?user_id=u1"),
+    # The Study hub's "Resume quiz" card (quiz v2 §9.6): hiding the Quiz nav
+    # row must not discard a half-done session.
+    ("hide_quiz", "GET", "/api/quiz/v2/resume?user_id=u1"),
 ]
 
 #: (flag, method, path): the rest of an exempted router stays hidden. An
@@ -94,6 +110,10 @@ STILL_GATED_CALLS = [
     ("hide_calendar", "DELETE", "/api/calendar/disconnect/u1"),
     # The hub hides its own Quiz buttons under hide_quiz: no exemption.
     ("hide_quiz", "POST", "/api/quiz/generate"),
+    # The rest of quiz v2 stays hidden: the resume CARD is exempt, the quiz
+    # itself is not.
+    ("hide_quiz", "GET", "/api/quiz/v2/config"),
+    ("hide_quiz", "GET", "/api/quiz/v2/history?user_id=u1"),
     ("hide_quiz", "GET", "/api/quiz/attempts/a1"),
 ]
 
@@ -105,6 +125,7 @@ def _call(method: str, path: str):
 
 @pytest.mark.parametrize("flag,method,path", EXEMPT_CALLS)
 def test_a_cross_feature_call_survives_the_hidden_feature(monkeypatch, flag, method, path):
+    monkeypatch.setenv("SAPLING_FLAG_QUIZ_V2", "on")  # see the GATED note
     monkeypatch.setenv(f"SAPLING_FLAG_{flag.upper()}", "on")
     r = _call(method, path)
     assert not _gated(r), f"{method} {path} is used by another surface"
@@ -113,6 +134,7 @@ def test_a_cross_feature_call_survives_the_hidden_feature(monkeypatch, flag, met
 
 @pytest.mark.parametrize("flag,method,path", STILL_GATED_CALLS)
 def test_the_rest_of_an_exempted_router_stays_hidden(monkeypatch, flag, method, path):
+    monkeypatch.setenv("SAPLING_FLAG_QUIZ_V2", "on")  # see the GATED note
     monkeypatch.setenv(f"SAPLING_FLAG_{flag.upper()}", "on")
     assert _gated(_call(method, path)), f"{method} {path} served while {flag} hides it"
     monkeypatch.setenv(f"SAPLING_FLAG_{flag.upper()}", "off")

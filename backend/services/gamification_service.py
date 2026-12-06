@@ -22,6 +22,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 
 from db.connection import MAX_ROWS, page_all, table
+from services import xp_source
 from services.growth import stage_for_level, xp_into_level
 from services.streak_service import effective_streak
 
@@ -67,14 +68,23 @@ class MeInputs:
     daily_goal_xp: int
     earned_count: int
     total_count: int
+    #: Quiz v2 §9.4: these totals are 1,000 x the mastery the graph
+    #: shows, not the activity ledger. The client labels the scale from
+    #: it and allows a falling number without alarm.
+    from_mastery: bool = False
 
 
 def read_me_inputs(user_id: str) -> MeInputs:
     rows = table("users").select(
-        "total_xp,level,streak_count,last_active_date,longest_streak,daily_goal_xp",
+        "total_xp,mastery_xp,level,streak_count,last_active_date,longest_streak,daily_goal_xp",
         filters={"id": f"eq.{user_id}"},
     )
     u = rows[0] if rows else {}
+    # Quiz v2 §9.4: which ledger is live, and on which scale. From the row
+    # already read, through the seam, so the card, the leaderboard and the
+    # activity feed cannot end up on different scales — and so this costs
+    # no extra round trip.
+    totals = xp_source.totals_from_row(u, user_id=user_id)
 
     # Both halves of "N of M" filter to live, or N can exceed M. Migration
     # 20260731194102 demoted ten legacy seeds to draft and deliberately kept
@@ -100,8 +110,9 @@ def read_me_inputs(user_id: str) -> MeInputs:
 
     return MeInputs(
         user_id=user_id,
-        total_xp=int(u.get("total_xp") or 0),
-        level=int(u.get("level") or 1),
+        total_xp=totals.total,
+        level=totals.level,
+        from_mastery=totals.from_mastery,
         # #767: a lapsed streak keeps its stored count until the next activity.
         streak=effective_streak(u),
         longest_streak=int(u.get("longest_streak") or 0),
@@ -116,11 +127,24 @@ def me_payload(inputs: MeInputs) -> dict:
     today = datetime.now(timezone.utc).replace(
         hour=0, minute=0, second=0, microsecond=0
     )
-    today_xp = sum(
-        int(e.get("amount") or 0) for e in events_since(inputs.user_id, today)
-    )
+    # Through the seam: on the mastery ledger today's XP is SIGNED, so a
+    # day spent forgetting reads negative (the goal ring shows 0, §9.4).
+    today_xp = xp_source.xp_in_day(inputs.user_id, today)
 
-    into, for_level = xp_into_level(inputs.total_xp)
+    # `inputs` already carries the live ledger's total and scale.
+    #
+    # The level CURVE walks mastery XP divided by ten (§9.4's scale), but
+    # what comes back out is shown to a student beside their total, in the
+    # same sentence and under the same word. Returning the curve's own
+    # units would print "24,500 XP total — 450 / 800 XP to Level 7": two
+    # different currencies, both called XP, three inches apart. So the
+    # progress is scaled back up to the number they can actually see.
+    #
+    # Off the mastery ledger the divisor is one, so this is the old
+    # payload byte for byte.
+    scale = xp_source.MASTERY_XP_LEVEL_DIVISOR if inputs.from_mastery else 1
+    into, for_level = xp_into_level(inputs.total_xp // scale)
+    into, for_level = into * scale, for_level * scale
     stage = stage_for_level(inputs.level)
     return {
         "level": inputs.level,
@@ -133,8 +157,11 @@ def me_payload(inputs: MeInputs) -> dict:
         "level_pct": round(into / for_level * 100) if for_level else 100,
         "streak": inputs.streak,
         "longest_streak": inputs.longest_streak,
-        "daily_goal_xp": inputs.daily_goal_xp,
+        "daily_goal_xp": xp_source.daily_goal_xp(
+            inputs.daily_goal_xp, user_id=inputs.user_id
+        ),
         "today_xp": today_xp,
+        "xp_from_mastery": inputs.from_mastery,
         "earned_count": inputs.earned_count,
         "total_count": inputs.total_count,
     }

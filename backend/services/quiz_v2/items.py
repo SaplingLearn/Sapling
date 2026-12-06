@@ -1,0 +1,670 @@
+"""Answering one question (spec §5, §7, §8, §9.2).
+
+The handler bodies behind `/api/quiz/v2/items/{id}/*`. Everything a student
+does to a single question goes through here: Check, Hint, Skip, Try again,
+the self-assessment after an ungraded answer, and Report a problem.
+
+The order inside `answer` is the part that matters, and it is A75(a)'s:
+
+1. **Grade.** Deterministic first; the AI adapter finishes what it could not.
+2. **Save** the response row. Its UNIQUE is the idempotency record, so a
+   second tap of Check returns the stored result rather than grading twice.
+3. **Write evidence**, once, from the FINAL grade. A provisional grade
+   raises rather than being mapped — recording a case's choice parts as the
+   whole answer leaves nothing to take back.
+4. **Then** XP, and **then** the misconception feed. In that order because a
+   failed evidence write must close no misconception and credit no XP: a
+   student whose answer was not counted has not demonstrated anything.
+5. **Reveal** the key.
+
+Step 5 is last on purpose. The key is read only after the answer is stored,
+so a request that dies between grading and saving has shown the student
+nothing (invariant 6).
+"""
+
+from __future__ import annotations
+
+import logging
+
+from services.quiz_v2 import (
+    errors,
+    evidence,
+    grading,
+    hints,
+    misconceptions,
+    store,
+    telemetry,
+    types,
+)
+from services.quiz_v2.grading.result import Grade, UNGRADED
+from services.quiz_v2.hints import HintNotAvailable
+
+logger = logging.getLogger(__name__)
+
+#: Spec §9.2: Try again is offered once, after a wrong main-round answer.
+MAX_ATTEMPTS = 2
+
+#: Spec §9.2: Skip unlocks only after all three hints are spent. The rule
+#: comes from the simulation: a skip button available from the start is a
+#: skip button, and a skip button after three hints is a way out.
+SKIP_AFTER_HINTS = len(hints.QUIZ_RUNGS)
+
+#: Spec §4.15: a dialogue item allows at most this many student turns.
+MAX_DIALOGUE_TURNS = 6
+
+#: Spec §7: what Report a problem accepts.
+REPORT_REASONS = ("wrong_key", "unclear", "off_topic", "other")
+
+#: Spec §3.4 event types this module logs.
+EVENT_HINT = "hint"
+EVENT_SKIP = "skip"
+EVENT_REPORT = "report"
+EVENT_DIALOGUE = "dialogue_turn"
+
+#: Spec §5.4: the self-assessment is stored for the score and calibration
+#: and is NEVER evidence, so it is recorded as its own grader.
+GRADER_SELF = "self"
+GRADER_DETERMINISTIC = "deterministic"
+GRADER_AI = "ai"
+
+
+def _item(item_id: str, user_id: str, found: dict | None = None) -> dict:
+    """The item, its session, and the ownership check.
+
+    `found` lets a caller that has ALREADY read it hand it over. The answer
+    path needs the item twice — once in `wire` to learn the course, once
+    here — and that is two PostgREST round trips and two AES opens on the
+    hottest request in the product.
+    """
+    if found is None:
+        found = store.get_item(item_id, user_id=user_id)
+    if found is None:
+        raise errors.item_not_found()
+    if found["session"]["status"] in (store.ABANDONED, store.COMPLETED,
+                                      store.FAILED):
+        raise errors.session_closed()
+    return found
+
+
+def _answered(responses: list[dict], round_name: str) -> list[dict]:
+    return [r for r in responses if r.get("round") == round_name]
+
+
+# ── Check (spec §7 POST /items/{id}/answer) ─────────────────────────────────
+
+
+def answer(
+    item_id: str,
+    *,
+    user_id: str,
+    body: dict,
+    grade_with_ai=None,
+    commit_evidence,
+    sync_xp=None,
+    feed_misconceptions=None,
+    item: dict | None = None,
+) -> dict:
+    """Grade one attempt and record everything it is evidence of.
+
+    The three collaborators are injected: `grade_with_ai` finishes a
+    provisional grade, `commit_evidence` is `apply_graph_update` (the single
+    writer — this module never touches learner state), and the last two are
+    the XP sync and the misconception feed. Injected so the order above can
+    be tested without a model, a database or the learning system.
+    """
+    found = _item(item_id, user_id, item)
+    round_name = str(body.get("round") or store.MAIN)
+    attempt = int(body.get("attempt") or 1)
+    wager = body.get("wager")
+    hints_used = int(body.get("hints_used") or 0)
+
+    existing = store.responses_for([item_id]).get(item_id, [])
+    stored = next(
+        (r for r in existing
+         if r.get("round") == round_name and int(r.get("attempt") or 0) == attempt),
+        None,
+    )
+    if stored is not None:
+        # Spec §7: 409 unless this is the same submission, in which case the
+        # stored result comes back with a 200. A flaky network must not cost
+        # a student their answer.
+        if body.get("client_request_id") and body["client_request_id"] == stored.get(
+                "feedback", {}).get("client_request_id"):
+            return _answer_payload(found, stored, key=store.item_key(item_id))
+        raise errors.already_answered()
+
+    _check_attempt_allowed(round_name, attempt, existing)
+    if round_name == store.MAIN and not wager:
+        # Spec §9.2: the wager is required before Check in the main round.
+        # It is the calibration signal; an answer without it is not a
+        # measurement we can use (§5.5).
+        raise errors.wager_required()
+
+    key = store.item_key(item_id)
+    try:
+        graded = grading.grade(found["type"], found["payload"], key,
+                               body.get("answer") or {})
+    except types.ItemInvalid as exc:
+        # §7: an answer the server cannot read is ANSWER_SHAPE_INVALID, a
+        # 400 with a sentence a student can act on. `grading.grade` has
+        # always said so in a comment and nothing acted on it, so the
+        # exception escaped the route as an unhandled 500 and the student
+        # got a toast reading "Internal server error." — about their own
+        # answer, with no way to tell what to do next.
+        raise errors.answer_shape_invalid(
+            {"type": found["type"], "reason": str(exc)}) from exc
+    grader = GRADER_DETERMINISTIC
+    if not graded.is_final:
+        if grade_with_ai is None:
+            graded = _unchecked(graded, "grader_unavailable")
+        else:
+            graded = grade_with_ai(found, key, body.get("answer") or {}, graded)
+            grader = GRADER_AI
+
+    response_id = store.new_response_id()
+    written = store.save_response(
+        response_id=response_id,
+        item_id=item_id,
+        round_name=round_name,
+        attempt=attempt,
+        answer=body.get("answer") or {},
+        outcome=graded.outcome,
+        credit=graded.credit,
+        wager=wager,
+        hints_used=hints_used,
+        time_ms=int(body.get("time_ms") or 0),
+        grader=grader,
+        grader_confidence=None,
+        feedback=_feedback_json(graded, body.get("client_request_id"),
+                                found.get("payload")),
+    )
+    if written is None:
+        # Lost the race with another tap of Check. The winner's row is the
+        # answer; nothing here is written twice.
+        again = store.responses_for([item_id]).get(item_id, [])
+        stored = next(
+            (r for r in again
+             if r.get("round") == round_name
+             and int(r.get("attempt") or 0) == attempt),
+            None,
+        )
+        if stored is not None:
+            return _answer_payload(found, stored, key=key)
+        raise errors.already_answered()
+
+    mastery = _commit(found, graded, commit_evidence, hints_used=hints_used,
+                      attempt=attempt, round_name=round_name)
+    _report_answer(found, graded, user_id=user_id, round_name=round_name,
+                   attempt=attempt, hints_used=hints_used, wager=wager,
+                   time_ms=int(body.get("time_ms") or 0), grader=grader,
+                   mastery=mastery)
+    xp = _award(user_id, response_id, sync_xp) if mastery.get("moved") else _no_xp()
+    if mastery.get("moved") and feed_misconceptions is not None:
+        _feed(found, graded, key, body, feed_misconceptions,
+              hints_used=hints_used, attempt=attempt)
+
+    return {
+        **_answer_payload(found, {
+            "id": response_id,
+            "round": round_name,
+            "attempt": attempt,
+            "outcome": graded.outcome,
+            "credit": graded.credit,
+            "feedback": _feedback_json(graded, body.get("client_request_id"),
+                                       found.get("payload")),
+        }, key=key),
+        "mastery": mastery,
+        "xp": xp,
+        "can_try_again": _can_try_again(round_name, attempt, graded),
+    }
+
+
+def _report_answer(found, graded, *, user_id, round_name, attempt,
+                   hints_used, wager, time_ms, grader, mastery) -> None:
+    """Spec §13: one row per graded answer, and a second for an ungraded one.
+
+    Separate events because the thing being watched differs: a wrong answer
+    is a learning signal, an ungraded one is a failure of ours.
+    """
+    telemetry.item_answered(
+        user_id=user_id,
+        session_id=str(found.get("session_id") or ""),
+        item_id=str(found.get("id") or ""),
+        type_key=found["type"],
+        outcome=graded.outcome,
+        credit=graded.credit,
+        grader=grader,
+        ms=time_ms,
+        hints=hints_used,
+        wager=wager,
+        round_name=round_name,
+        attempt=attempt,
+        moved=bool(mastery.get("moved")),
+        unmoved_reason=mastery.get("unmoved_reason"),
+    )
+    if graded.outcome == UNGRADED:
+        telemetry.ungraded(
+            user_id=user_id,
+            session_id=str(found.get("session_id") or ""),
+            item_id=str(found.get("id") or ""),
+            type_key=found["type"],
+            reason=graded.unchecked_reason or "unknown",
+        )
+
+
+def _check_attempt_allowed(round_name: str, attempt: int, existing: list[dict]) -> None:
+    """Spec §9.2: Try again is one extra attempt, after a WRONG answer.
+
+    Not after a partial one: a student who got half of a five-part case is
+    being told which halves were right, and letting them resubmit would turn
+    the feedback into the answer.
+    """
+    if attempt == 1:
+        return
+    if attempt > MAX_ATTEMPTS:
+        raise errors.attempt_not_allowed()
+    first = next((r for r in _answered(existing, round_name)
+                  if int(r.get("attempt") or 0) == 1), None)
+    if first is None or first.get("outcome") != "wrong":
+        raise errors.attempt_not_allowed()
+
+
+def _can_try_again(round_name: str, attempt: int, graded: Grade) -> bool:
+    return (
+        round_name == store.MAIN
+        and attempt < MAX_ATTEMPTS
+        and graded.outcome == "wrong"
+    )
+
+
+def _unchecked(graded: Grade, reason: str) -> Grade:
+    from services.quiz_v2.grading.result import unchecked
+
+    logger.info("quiz_v2: falling back to self-assessment (%s)", reason)
+    return unchecked(reason)
+
+
+def _explanation(graded: Grade, payload: dict) -> str:
+    """What the card teaches with, after the verdict (spec §6.4, §19.4).
+
+    Two different things, and the card had only one of them. `graded.feedback`
+    is the GRADER's remark about this answer — "That isn't the one.", "Right
+    answer, wrong reason.", the first wrong step of a `steps` item. The
+    item's own `explanation` is the 1-3 sentences the writer produced for
+    every item, which is where the learning is.
+
+    Only the grader's remark was sent, so a student who answered correctly
+    read "Nice work!" and nothing else — every deterministic grader returns
+    an empty remark when the answer is right, so the teaching was dropped
+    exactly when the explanation was free to read. A wrong answer got the
+    remark and still no explanation, which is worse: that is the moment the
+    sentence exists for.
+
+    Both, in that order: what happened to this answer, then why the answer
+    is what it is.
+    """
+    remark = (graded.feedback or "").strip()
+    written = str(payload.get("explanation") or "").strip()
+    if not written:
+        return remark
+    if not remark or remark in written:
+        return written
+    return f"{remark} {written}"
+
+
+def _feedback_json(graded: Grade, client_request_id, payload: dict | None = None) -> dict:
+    """What the student reads, stored encrypted with their answer."""
+    return {
+        "verdict": graded.outcome,
+        "explanation": _explanation(graded, payload or {}),
+        "parts": [
+            {"label": p.label, "correct": p.correct, "credit": p.credit,
+             "expected": p.expected, "note": p.note}
+            for p in graded.parts
+        ],
+        "misconception": graded.misconception,
+        "unchecked_reason": graded.unchecked_reason,
+        "client_request_id": client_request_id,
+    }
+
+
+def _answer_payload(found: dict, response: dict, *, key: dict) -> dict:
+    """Spec §7's answer response. The key is in it, and only here.
+
+    This function is the reveal: it is called after the answer is stored, so
+    a request that died earlier showed the student nothing (invariant 6).
+    """
+    return {
+        "outcome": response.get("outcome"),
+        "credit": response.get("credit"),
+        "feedback": {k: v for k, v in (response.get("feedback") or {}).items()
+                     if k != "client_request_id"},
+        "key": key,
+    }
+
+
+def _commit(
+    found: dict,
+    graded: Grade,
+    commit_evidence,
+    *,
+    hints_used: int,
+    attempt: int,
+    round_name: str,
+) -> dict:
+    """Map the grade to evidence and hand it to the single writer.
+
+    An excluded answer is reported with its reason rather than silently not
+    moving: "this didn't count, and here's why" is the difference between a
+    rule and a bug (§8.2).
+    """
+    meta = found.get("generation_meta") or {}
+    facts = evidence.ItemFacts(
+        type_key=found["type"],
+        concept_node_id=found.get("concept_node_id"),
+        secondary_concept_ids=tuple(found.get("secondary_concept_ids") or ()),
+        question_hash=found.get("question_hash"),
+        session_id=found.get("session_id"),
+        gate_status=str(meta.get("gate") or "verified"),
+        lint_flags=tuple(meta.get("lint_flags") or ()),
+        reported=bool(meta.get("reported")),
+        revealed=bool(found.get("is_returning")),
+        max_rung=hints_used,
+        same_session_recheck=attempt > 1 and round_name == store.MAIN,
+    )
+    if graded.outcome == UNGRADED:
+        # Spec §5.4: never evidence. Said here rather than relying on the
+        # mapping to notice, because this is the rule a reader comes looking
+        # for.
+        return {"moved": False, "unmoved_reason": "ungraded", "concepts": []}
+    mapped = evidence.map_answer(graded, facts)
+    if mapped.excluded:
+        # `Exclusion` is a plain enum string; the student-facing copy for it
+        # lives in services/quiz/unmoved.py, which the summary reads.
+        return {
+            "moved": False,
+            "unmoved_reason": mapped.excluded[0],
+            "concepts": [],
+        }
+    changes = commit_evidence(mapped)
+    return {"moved": True, "unmoved_reason": None, "concepts": changes or []}
+
+
+def _award(user_id: str, response_id: str, sync_xp) -> dict:
+    """Spec §9.4: XP follows the evidence, never leads it."""
+    if sync_xp is None:
+        return _no_xp()
+    delta, total = sync_xp(user_id, response_id)
+    store.set_response_xp(response_id, int(delta))
+    return {"delta": int(delta), "total": int(total), "enabled": True}
+
+
+def _no_xp() -> dict:
+    return {"delta": 0, "total": 0, "enabled": False}
+
+
+def _feed(found, graded, key, body, feed, *, hints_used: int, attempt: int) -> None:
+    """Spec §5.5: record or close, after the evidence committed.
+
+    Never raises: a misconception row is a diagnosis, and failing a
+    student's answer because a diagnosis could not be filed would be the
+    tail wagging the dog.
+    """
+    try:
+        meta = found.get("generation_meta") or {}
+        feed(misconceptions.plan(
+            graded,
+            question_hash=str(found.get("question_hash") or ""),
+            node_id=found.get("concept_node_id"),
+            item_keys=misconceptions.keys_of_item(found["payload"], key),
+            confidence=body.get("wager"),
+            gate_status=str(meta.get("gate") or "verified"),
+            assisted=hints_used > 0,
+            first_attempt=attempt == 1,
+        ))
+    except Exception:  # noqa: BLE001 - a diagnosis must not fail an answer
+        logger.warning("quiz_v2: misconception feed failed", exc_info=True)
+
+
+# ── Hint (spec §7 POST /items/{id}/hint) ────────────────────────────────────
+
+
+def hint(item_id: str, *, user_id: str, rung: int) -> dict:
+    """One hint, leak-checked before it leaves (invariant 27).
+
+    Idempotent per rung: asking for H2 twice is one help event, because a
+    student who re-read a hint has not taken more help than one who read it
+    carefully the first time.
+    """
+    found = _item(item_id, user_id)
+    key = store.item_key(item_id)
+    answer_text = _answer_text(found["payload"], key)
+    if not answer_text:
+        # The leak check needs something to check AGAINST. With nothing to
+        # compare, a hint cannot be shown to withhold the answer, and an
+        # unchecked hint is exactly what invariant 27 exists to stop.
+        raise errors.item_not_found()
+    try:
+        given = hints.hint_for(
+            rung,
+            hints=store.item_hints(item_id),
+            answer_text=answer_text,
+            canonical_answer=key.get("canonical_answer"),
+            correct_option=key.get("correct_option"),
+        )
+    except HintNotAvailable as exc:
+        raise errors.item_not_found() from exc
+
+    store.log_item_event(
+        session_id=str(found["session_id"]),
+        item_id=item_id,
+        event_type=EVENT_HINT,
+        meta={"rung": rung, "source": given.source, "withheld": given.withheld},
+    )
+    return {
+        "rung": rung,
+        "text": given.text,
+        "withheld": given.withheld,
+        "help_floor": hints.help_floor(list(range(1, rung + 1))),
+        "skip_unlocked": rung >= SKIP_AFTER_HINTS,
+    }
+
+
+def _answer_text(payload: dict, key: dict) -> str:
+    """What a hint must not state.
+
+    Everything the item says the answer is, joined: a leak check that saw
+    only one field would pass a hint that spelled out another.
+
+    For a choice type the answer is not IN the key — the key names an index,
+    and the words live in the payload the student is already looking at. So
+    the chosen options are resolved here. Without this, every `mc` item's
+    answer text would be empty and its hints would go out unchecked.
+    """
+    parts: list = [
+        key.get("canonical_answer"),
+        key.get("correct_option"),
+        key.get("final_answer"),
+        key.get("explanation"),
+        payload.get("explanation"),
+    ]
+    parts.extend(key.get("accepted") or [])
+    options = payload.get("options") or payload.get("items") or []
+    correct = key.get("correct")
+    if correct is not None and isinstance(options, list):
+        wanted = correct if isinstance(correct, list) else [correct]
+        for index in wanted:
+            if isinstance(index, int) and 0 <= index < len(options):
+                parts.append(options[index])
+    if isinstance(key.get("value"), bool):
+        # `tf`: the answer is "True" or "False", and a hint that says either
+        # has given it away.
+        parts.append(str(key["value"]))
+    return " ".join(str(p) for p in parts if p)
+
+
+# ── Skip (spec §9.2) ────────────────────────────────────────────────────────
+
+
+def skip(item_id: str, *, user_id: str, hints_taken: int, last_position: int) -> dict:
+    """Move the item to the end, once.
+
+    Locked until all three hints are spent: a skip available from the start
+    is a skip button; a skip after three hints is a way out.
+    """
+    found = _item(item_id, user_id)
+    if hints_taken < SKIP_AFTER_HINTS:
+        raise errors.skip_locked()
+    if found.get("is_returning"):
+        # It has already come back once. A second skip would loop.
+        raise errors.skip_locked()
+    store.mark_returning(item_id, position=last_position + 1)
+    store.log_item_event(
+        session_id=str(found["session_id"]), item_id=item_id,
+        event_type=EVENT_SKIP, meta={"hints_taken": hints_taken},
+    )
+    return {"returning": True, "position": last_position + 1}
+
+
+# ── Self-assessment after an ungraded answer (spec §5.4) ────────────────────
+
+
+def self_assess(item_id: str, *, user_id: str, got_it: bool) -> dict:
+    """Record what the student said about their own ungraded answer.
+
+    For the score and for calibration. NEVER evidence — only a graded answer
+    is (invariant 2) — so this writes no evidence and no XP, and says so.
+    """
+    found = _item(item_id, user_id)
+    responses = store.responses_for([item_id]).get(item_id, [])
+    latest = responses[-1] if responses else None
+    if latest is None or latest.get("outcome") != UNGRADED:
+        raise errors.item_not_found()
+    store.save_response(
+        response_id=store.new_response_id(),
+        item_id=item_id,
+        round_name=str(latest.get("round") or store.MAIN),
+        attempt=int(latest.get("attempt") or 1) + 1,
+        answer={"got_it": bool(got_it)},
+        outcome="correct" if got_it else "wrong",
+        credit=1.0 if got_it else 0.0,
+        wager=None,
+        hints_used=int(latest.get("hints_used") or 0),
+        time_ms=0,
+        grader=GRADER_SELF,
+        grader_confidence=None,
+        feedback={"verdict": "self", "explanation": ""},
+    )
+    return {
+        "got_it": bool(got_it),
+        "mastery": {"moved": False, "unmoved_reason": "self_assessed",
+                    "concepts": []},
+        "xp": _no_xp(),
+        "session_id": found["session_id"],
+    }
+
+
+# ── Report a problem (spec §7) ──────────────────────────────────────────────
+
+
+#: Spec §7's reasons in the loop ledger's enum (`params.ITEM_REPORT_REASONS`).
+#: The ledger has no "other": its job is counting how many DIFFERENT students
+#: hit a problem with a question, and a student who cannot categorise what is
+#: wrong has still hit one. `unclear` is the reading that claims least about
+#: the item — the precise reason is kept on the quiz's own event row, which
+#: is where the per-reason analytics are read from anyway.
+_LEDGER_REASON = {
+    "wrong_key": "wrong_answer",
+    "unclear": "unclear",
+    "off_topic": "not_from_my_course",
+    "other": "unclear",
+}
+
+
+def report(item_id: str, *, user_id: str, reason: str, note: str | None = None,
+           void_evidence=None, record_report=None) -> dict:
+    """Exclude this item from mastery and record why.
+
+    Three things happen, and the order matters.
+
+    The event is logged first, so the report is recorded whatever else
+    fails. The note is NOT stored: `quiz_v2_item_events.meta` is plaintext
+    and holds counts and enums only (invariant 14). A student's words about
+    a bad question belong in the existing feedback surface, which is
+    encrypted.
+
+    Then the evidence this student already earned on the item is VOIDED
+    (§19.4 row 4) — appended as a void row, never deleted, and the belief
+    recomputed from the non-void journal. Until this existed, the response
+    said `excluded_from_mastery: True` and nothing was excluded: a student
+    who told us the answer key was wrong kept the mastery that wrong key
+    had moved.
+
+    Then the report joins the loop's own ledger (§19.2.6), which counts
+    DISTINCT reporters and quarantines the question at two. A quiz item's
+    `question_hash` is its cross-attempt identity, so the same bad question
+    generated for two students is one question with two reporters.
+    """
+    found = _item(item_id, user_id)
+    if reason not in REPORT_REASONS:
+        raise errors.answer_shape_invalid({"reason": reason})
+    store.log_item_event(
+        session_id=str(found["session_id"]), item_id=item_id,
+        event_type=EVENT_REPORT,
+        meta={"reason": reason, "had_note": bool(note)},
+    )
+    telemetry.reported(
+        user_id=user_id, session_id=str(found["session_id"]), item_id=item_id,
+        type_key=found["type"], reason=reason,
+    )
+
+    question_hash = str(found.get("question_hash") or "")
+    voided = False
+    if void_evidence is not None and question_hash:
+        # Best effort, and deliberately after the event: a void that fails
+        # must not swallow the report. The item is already excluded from
+        # everything served NEXT; this is about what it already moved.
+        try:
+            voided = bool(void_evidence(question_hash))
+        except Exception:  # noqa: BLE001 - the report is the thing to keep
+            logger.warning("quiz_v2: could not void evidence for %s", item_id,
+                           exc_info=True)
+
+    quarantined = False
+    if record_report is not None and question_hash:
+        try:
+            quarantined = bool(record_report(
+                question_hash, _LEDGER_REASON.get(reason, "unclear")))
+        except Exception:  # noqa: BLE001 - same rule
+            logger.warning("quiz_v2: could not record report for %s", item_id,
+                           exc_info=True)
+
+    return {
+        "reported": True,
+        "excluded_from_mastery": True,
+        "reason": reason,
+        # What actually happened, rather than what was intended: the summary
+        # shows this, and a mastery bar that did not move needs explaining.
+        "evidence_voided": voided,
+        "quarantined": quarantined,
+    }
+
+
+__all__ = [
+    "EVENT_DIALOGUE",
+    "EVENT_HINT",
+    "EVENT_REPORT",
+    "EVENT_SKIP",
+    "GRADER_AI",
+    "GRADER_DETERMINISTIC",
+    "GRADER_SELF",
+    "MAX_ATTEMPTS",
+    "MAX_DIALOGUE_TURNS",
+    "REPORT_REASONS",
+    "SKIP_AFTER_HINTS",
+    "answer",
+    "hint",
+    "report",
+    "self_assess",
+    "skip",
+]

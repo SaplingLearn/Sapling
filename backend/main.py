@@ -34,7 +34,7 @@ from services import log_privacy  # noqa: E402
 
 log_privacy.install()
 
-from routes import graph, learn, learn_loop, quiz, calendar, social, extract, auth, documents, flashcards, study_guide, feedback, careers, onboarding, gradebook, gradescope, notes, academics, gamification
+from routes import graph, learn, learn_loop, quiz, quiz_v2, calendar, social, extract, auth, documents, flashcards, study_guide, feedback, careers, onboarding, gradebook, gradescope, notes, academics, gamification
 from routes.profile import router as profile_router
 from routes.tutor_artifacts import router as tutor_artifacts_router
 from routes.auth_handoff import router as auth_handoff_router
@@ -57,7 +57,7 @@ from routes.topic_checklist import router as topic_checklist_router
 from routes.study import router as study_router
 from services import ai_budget
 from services.quiz import config as quiz_config, errors as quiz_errors
-from services.feature_flags import nav_feature_gate, nav_feature_path_gate
+from services.feature_flags import nav_feature_gate, nav_feature_path_gate, require_flag
 from services.llm_budget import LLMBudgetExceeded
 from db.scope import (
     ScopeUnavailable,
@@ -414,6 +414,9 @@ async def http_exception_handler(request: Request, exc: StarletteHTTPException):
         rid,
         code=getattr(exc, "code", None),
         machine_detail=getattr(exc, "machine_detail", None),
+        # spec quiz-v2 §7: present only when the raise site states it, so
+        # every pre-quiz-v2 error body is byte-identical.
+        retryable=getattr(exc, "retryable", None),
     )
     # Preserve headers the raise site set (e.g. Retry-After on a 429) —
     # dropping them would strip the only machine-readable part of a
@@ -592,6 +595,16 @@ app.include_router(
     dependencies=nav_feature_path_gate("/api/learn/loop") + _SVC,
 )
 app.include_router(quiz.router,        prefix="/api/quiz", dependencies=nav_feature_gate("/api/quiz"))
+# docs/design/quiz-v2.md: the new quiz, behind the per-user quiz_v2 flag, so
+# with the flag off the whole surface answers 404 and only the old quiz
+# exists. Mounted BEFORE nothing and AFTER /api/quiz on purpose: the prefix
+# is longer, so Starlette matches it first whatever the order, and Phase 4
+# moves it to /api/quiz with a 301 shim.
+app.include_router(
+    quiz_v2.router,
+    prefix="/api/quiz/v2",
+    dependencies=nav_feature_gate("/api/quiz/v2") + [Depends(require_flag("quiz_v2"))],
+)
 app.include_router(calendar.router,    prefix="/api/calendar", dependencies=nav_feature_gate("/api/calendar"))
 # Social stays service role until step 2e: room_messages has no policies or
 # grants yet, and invite-code join / owner transfer / room teardown /

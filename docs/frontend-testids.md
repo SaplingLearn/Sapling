@@ -83,6 +83,7 @@ renders the element.
 | Upload modal | `upload-modal` | `frontend/src/components/DocumentUploadModal.tsx` |
 | Tutor | `tutor` | `frontend/src/components/chat/ChatPanel.tsx` (rendered by `screens/Learn.tsx`; + the session-resume rows in `src/components/screens/Learn.tsx` itself) |
 | Quiz | `quiz` | `frontend/src/components/quiz/**` — `QuizScreen.tsx` (route root + error card) switching on phase between `home/QuizHome.tsx` (+ `AdjustDialog`/`TopicList`/`LiveNeighbourhood`/`QuizSettings`), `question/QuizQuestion.tsx` (+ `AskPanel`/`LeaveDialog`) and `results/QuizResults.tsx` (+ `MissedList`); the ids on the shared `ui/` primitives and `graph/ConceptNeighbourhood.tsx` are passed in from those files as a `testid` prop (#537) |
+| Quiz v2 | `quiz-v2` | `frontend/src/components/quizV2/**` — `QuizV2Screen.tsx` inside `QuizV2Root.tsx`, switching between `builder/QuizV2Builder.tsx`, `QuizV2Setup.tsx` (+ `setup/TypePicker.tsx`, `ConceptCard.tsx`, `SettingsRail.tsx`), `QuizV2Loading.tsx`, `QuizV2Preview.tsx`, `QuizV2Session.tsx` (+ `types/`, `SessionChrome.tsx`, `Feedback.tsx`), `QuizV2Summary.tsx` and `QuizV2States.tsx`; `QuizV2ResumeRail.tsx` renders on the Study hub's rail. Behind the `quiz_v2` flag, chosen by `components/quiz/QuizRoute.tsx`; it shares no id with `quiz` |
 | Knowledge graph | `graph` | `frontend/src/components/graph/KnowledgeGraph.tsx` (wrapper: container root + mode toggle) plus `KnowledgeGraph2D.tsx`/`KnowledgeGraph3D.tsx` (the render/data-layer seam — hidden a11y node list, SVG node/edge marks, zoom controls — added with the #395 graph-integrity journey) |
 | Topic Checklist | `topic-checklist` | `frontend/src/components/TopicChecklistPanel.tsx` (course-scoped outline and study checkmarks) |
 | App shell | `app` | `frontend/src/components/ShellFrame.tsx` (the authed layout frame every `(shell)` route renders inside) |
@@ -458,6 +459,165 @@ journeys keep anchoring: `quiz-panel`, `quiz-start`,
 The last three carry another surface's prefix because they render in that
 surface's file. They are listed here because they are quiz entry points, and a
 quiz journey is what drives them.
+
+### `quiz-v2`
+
+Quiz v2 (`docs/design/quiz-v2.md`), behind the per-user `quiz_v2` flag. It is a
+second surface rather than a rename of `quiz`: both exist until Phase 4 deletes
+the old one, `components/quiz/QuizRoute.tsx` chooses between them, and a journey
+has to be able to say which quiz it is looking at. So every id here is prefixed
+`quiz-v2-`, and none of the `quiz-` ids are reused — an anchor that matched both
+would make a flag-off regression invisible.
+
+Owning files: `frontend/src/components/quizV2/**` — `QuizV2Screen.tsx` (the one
+stateful component) inside `QuizV2Root.tsx`, switching between
+`builder/QuizV2Builder.tsx`, `QuizV2Setup.tsx` (+ `setup/`),
+`QuizV2Loading.tsx`, `QuizV2Preview.tsx`, `QuizV2Session.tsx` (+ `types/`,
+`SessionLayout.tsx`, `SessionChrome.tsx`, `SessionFooter.tsx`, `panels.tsx`,
+`kit.tsx`, `Feedback.tsx`) and `QuizV2Summary.tsx` (+ `summaryParts.tsx`), with
+`QuizV2States.tsx` for the error, leave, resume and offline states and
+`QuizV2ResumeRail.tsx` on the Study hub's rail.
+
+**The screens.**
+
+| testid | element |
+| --- | --- |
+| `quiz-v2-root` | route root, whichever screen is showing |
+| `quiz-v2-builder` | the Builder: a course by unit (§9.1's first lane) |
+| `quiz-v2-setup` | Setup: the chosen concepts and the settings rail |
+| `quiz-v2-loading` | generation, with §6.1's four steps |
+| `quiz-v2-session-preview` | the confirm screen between a built quiz and the first question |
+| `quiz-v2-session` | the question and its chrome |
+| `quiz-v2-summary` | the finished session |
+| `quiz-v2-error` | a failure, `role="alert"` |
+
+**Builder** (`builder/QuizV2Builder.tsx`).
+
+| testid | element |
+| --- | --- |
+| `quiz-v2-builder-back` | back to where the student came from (§9.1's `?from=`) |
+| `quiz-v2-builder-search` | search concepts and units |
+| `quiz-v2-builder-focus` | "Focus on": narrow to one exam |
+| `quiz-v2-builder-map` | the dashboard's graph, the handoff's Map view |
+| `quiz-v2-builder-files` | §6.8 "Practice from your files", when reachable |
+| `quiz-v2-builder-empty` | nothing matched, or the course has no concepts |
+| `quiz-v2-builder-shelf-{unit}` | one unit's shelf, keyed by its name |
+| `quiz-v2-builder-quiz-unit-{unit}` | add that whole shelf to the tray |
+| `quiz-v2-builder-concept-{nodeId}` | one concept card, `role="checkbox"` |
+| `quiz-v2-builder-tray` | the fixed selection tray |
+| `quiz-v2-builder-chip-{nodeId}` | one chip in the tray |
+| `quiz-v2-builder-setup` | "Set up quiz" |
+
+**Setup** (`QuizV2Setup.tsx`, `setup/ConceptCard.tsx`, `setup/SettingsRail.tsx`).
+
+| testid | element |
+| --- | --- |
+| `quiz-v2-setup-back` / `quiz-v2-setup-browse` | back, and "Browse all concepts" → the Builder |
+| `quiz-v2-setup-title` | the quiz's name, from its concepts |
+| `quiz-v2-setup-empty` | nothing picked yet |
+| `quiz-v2-setup-concept-{nodeId}` | one chosen concept's card |
+| `quiz-v2-setup-tier-{nodeId}` | its mastery tier pill |
+| `quiz-v2-setup-flag-{nodeId}` | Weak point / Going stale / Ready to learn — never a tier |
+| `quiz-v2-setup-remove-{nodeId}` | drop it; absent on the last one |
+| `quiz-v2-setup-add-{nodeId}` | one "Add to this quiz" suggestion |
+| `quiz-v2-setup-rail` | the settings rail |
+| `quiz-v2-length-{key}` | Quick / Standard / Deep |
+| `quiz-v2-open-types` | opens the type picker; names the current preset |
+| `quiz-v2-type-summary` | "10 types · Multiple choice, …" |
+| `quiz-v2-stopwatch-toggle` / `quiz-v2-prereq-toggle` | the two switches |
+| `quiz-v2-setup-split` | how the questions divide across the concepts |
+| `quiz-v2-start` / `quiz-v2-start-why` | Start Quiz, and why it is refused |
+
+**The type picker** (`setup/TypePicker.tsx`), a modal over Setup.
+
+| testid | element |
+| --- | --- |
+| `quiz-v2-type-picker` | the dialog |
+| `quiz-v2-preset-{key}` | one preset tile; `custom` is never one |
+| `quiz-v2-type-picker-why` | §16.4's explanation for the exam preset |
+| `quiz-v2-type-{key}` | one of the 26 types, `role="checkbox"` |
+| `quiz-v2-type-exampick-{key}` | the "Exam pick" badge |
+| `quiz-v2-type-preview` | the hovered/focused type's animated how-to-answer |
+| `quiz-v2-type-count` | "N out of 26 types chosen" |
+| `quiz-v2-type-picker-cancel` / `-apply` / `-close` | Cancel, Use these types, × |
+
+**Loading** (`QuizV2Loading.tsx`) and **preview** (`QuizV2Preview.tsx`).
+
+| testid | element |
+| --- | --- |
+| `quiz-v2-loading-title` / `-status` / `-bar` / `-source` / `-leave` | the generation screen |
+| `quiz-v2-step-{read/concepts/write/check}` | §6.1's four steps; `data-done` when reached |
+| `quiz-v2-tip` | the rotating study tip (a card, never a banner) |
+| `quiz-v2-preview-title` / `-meta` | the quiz's name, and length · count · time |
+| `quiz-v2-preview-types` / `quiz-v2-preview-type-{key}` | the counted type mix |
+| `quiz-v2-preview-notes` | §16.4's substitution lines |
+| `quiz-v2-preview-concepts` / `quiz-v2-preview-concept-{nodeId}` | the focus list |
+| `quiz-v2-preview-stopwatch` / `-stopwatch-note` | the switch `POST /start` carries |
+| `quiz-v2-preview-start` / `quiz-v2-preview-back` | Start session, and × |
+
+**The session** (`QuizV2Session.tsx`, `SessionChrome.tsx`, `Feedback.tsx`).
+
+| testid | element |
+| --- | --- |
+| `quiz-v2-progress` | the progress bar, `role="progressbar"` over the whole session |
+| `quiz-v2-stopwatch` / `-time` / `-pause` / `-hide` / `-show` | §9.5's clock. Hidden collapses to `-show`, so `-time` is absent rather than reading dashes |
+| `quiz-v2-xp` / `quiz-v2-xp-delta` | the XP star and the figure that floats off it; both absent when `mastery_xp` is off |
+| `quiz-v2-meta` / `quiz-v2-concept` / `quiz-v2-source` | the 52px meta row and its first two chips |
+| `quiz-v2-returning` / `quiz-v2-retry-chip` | "Skipped earlier" (§9.2) and "Retry round" (§9.3) |
+| `quiz-v2-item-time` / `quiz-v2-wager-chip` | time on THIS question, and what they wagered |
+| `quiz-v2-shortcuts-toggle` / `quiz-v2-shortcuts` | the header's key card |
+| `quiz-v2-question` / `quiz-v2-prompt` | the question area and its stem |
+| `quiz-v2-warmup` | a prerequisite warm-up's label |
+| `quiz-v2-wager` / `quiz-v2-wager-{unsure\|fairly\|certain}` | §9.2's wager `radiogroup`, keys 1–3 |
+| `quiz-v2-footer` | the fixed 100px action band |
+| `quiz-v2-check` / `quiz-v2-hint` / `quiz-v2-skip` / `quiz-v2-leave` | the actions. All three use `aria-disabled`, never `disabled`: a dark one still takes the click and answers with a toast |
+| `quiz-v2-wager-caption` | the stake under the wager track, or why hints pinned it |
+| `quiz-v2-toast` / `quiz-v2-toast-close` | why a control refused |
+| `quiz-v2-guide-open` / `quiz-v2-guide` (+ `-close`, `-loading`, `-empty`, `-mark`) | §9.2's study-guide drawer, on `G` |
+| `quiz-v2-hints` | the hints served so far |
+| `quiz-v2-how-to` / `quiz-v2-how-to-popover` / `-close` | the "?" over the question, and the popover it opens |
+| `quiz-v2-feedback` / `quiz-v2-verdict` / `quiz-v2-explanation` | the feedback card |
+| `quiz-v2-parts` / `quiz-v2-mark-{i}` | per-part marks (§5.1) |
+| `quiz-v2-misconception` | the named mix-up, when there is one |
+| `quiz-v2-mastery` / `quiz-v2-mastery-{nodeId}` / `quiz-v2-unmoved` | §8.2's meters, and why one did not move |
+| `quiz-v2-try-again` / `quiz-v2-next` | §9.2's one retry, and moving on |
+| `quiz-v2-self-assess` / `quiz-v2-got-it` / `quiz-v2-missed-it` | §5.4's ungraded card |
+| `quiz-v2-report` | report a problem (§7) |
+| `quiz-v2-why-open` / `quiz-v2-why-this` (+ `-close`, `-reasons`, `-plain`, `-excerpt`) | §16.5's "Why this question?", on the feedback card only. Not `quiz-v2-why`, which is the **why** question TYPE |
+| `quiz-v2-ungraded` | the ungraded verdict |
+
+**The 26 types** each own a root testid equal to their catalog key, prefixed:
+`quiz-v2-mc`, `-tf`, `-fill`, `-short`, `-explain`, `-connect`, `-compare`,
+`-flaw`, `-dialogue`, `-label`, `-sequence`, `-sketch`, `-sort`, `-highlight`,
+`-position`, `-calc`, `-manip`, `-predict`, `-build`, `-data`, `-scenario`,
+`-why`, `-case`, `-passage`, `-design`, `-steps`. Their inner controls are keyed
+by index or by the payload's own ids, under their own type's prefix —
+`quiz-v2-{type}-option-{index}` (`quiz-v2-tf-options-{index}` for
+true/false, whose prefix is written out),
+`quiz-v2-blank-{id}`, `quiz-v2-slot-{id}`, `quiz-v2-chip-{i}`,
+`quiz-v2-sequence-{pos}` (+ `-up-`/`-down-`, the keyboard path A135 requires for
+every drag), `quiz-v2-cell-{r}-{c}`, `quiz-v2-bucket-{key}`,
+`quiz-v2-sort-item-{i}`, `quiz-v2-connect-left-{i}` / `-right-{i}`,
+`quiz-v2-span-{i}`, `quiz-v2-block-{i}`, `quiz-v2-step-{i}`,
+`quiz-v2-position-{i}`, `quiz-v2-evidence-{i}`, `quiz-v2-turn-{i}`,
+`quiz-v2-sentence-{i}`, `quiz-v2-sketch-{value}`, `quiz-v2-template-{id}`.
+
+**Summary, and the states.**
+
+| testid | element |
+| --- | --- |
+| `quiz-v2-summary-score` / `-time` / `-hints` / `-xp` | the headline numbers |
+| `quiz-v2-squares` / `quiz-v2-square-{n}` / `quiz-v2-square-retry-{n}` / `quiz-v2-squares-caption` | every question as one labelled square; the retry round past a divider |
+| `quiz-v2-time-chart` | where the time went, one labelled bar per question |
+| `quiz-v2-leveled` | a concept that crossed into mastery this session |
+| `quiz-v2-summary-mastery` / `quiz-v2-summary-mastery-{nodeId}` | §9.5's meters |
+| `quiz-v2-learned` | "What you learned" |
+| `quiz-v2-summary-handoffs` | §19.3.6's next steps, built by `learningHandoffs` |
+| `quiz-v2-summary-retry` / `-hub` / `-graph` / `-guide` | where the summary goes next |
+| `quiz-v2-error-title` / `-body` / `-retry` / `-setup` | the error card; no retry where retrying cannot work |
+| `quiz-v2-leave-dialog` / `-confirm` / `-stay` | §9.6's leave dialog |
+| `quiz-v2-resume-card` / `quiz-v2-resume` / `-progress` / `-discard` | the Study hub's resume card |
+| `quiz-v2-offline` / `quiz-v2-offline-retry` | §11, a `status` rather than an `alert` |
 
 ### `graph`
 

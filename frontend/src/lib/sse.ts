@@ -112,7 +112,16 @@ async function readWithTimeout(
   }
 }
 
-function findBlockEnd(buffer: string): number {
+/**
+ * Where the next SSE block ends — the index of the blank line after it,
+ * or -1. Exported because quiz v2 reads its own stream (`lib/quizV2/api.ts`)
+ * and a SECOND answer to "where does a frame end" is how that stream broke:
+ * it looked for "
+
+" alone, `sse_starlette` writes CRLF, so not one
+ * frame was ever found in a perfectly good stream.
+ */
+export function findBlockEnd(buffer: string): number {
   const lf = buffer.indexOf("\n\n");
   const crlf = buffer.indexOf("\r\n\r\n");
   if (lf === -1) return crlf === -1 ? -1 : crlf;

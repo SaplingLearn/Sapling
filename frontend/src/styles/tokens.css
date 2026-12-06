@@ -120,6 +120,17 @@
   --warn-soft: #f7e6d8;
   --err:  #a83a3a;
   --err-soft: #f5d8d3;
+  /* Quiz v2's raised surfaces (docs/design/quiz-v2.md §10.2,
+     `Quiz Simulation.dc.html`): the solid, unblurred shadow a control sits
+     on, and presses down onto. One shade darker than the surface above it,
+     never a tint of it — a lighter shadow reads as a glow and loses the
+     physical "key" the whole design is built from. */
+  --raise-neutral: #e3ddd0;
+  --raise-accent:  #2f4016;
+  --raise-ok:      #2b5c3a;
+  --raise-info:    #2f5870;
+  --raise-warn:    #7d3a1c;
+  --raise-err:     #7f2b2b;
   --info: #3a6984;  /* A135: AA on --info-soft, so .chip--info is AA */
   --info-soft: #dfe9ef;
 
@@ -142,6 +153,20 @@
      from --warn (#b4562c) / --err (#a83a3a), whose values differ. */
   --alert-warn: #e87734;
   --alert-err:  #e94b5c;
+
+  /* The deep heading colours on the three soft grounds (quiz v2's feedback
+     banner, `Quiz Simulation.dc.html`'s `FB` table). Darker than --warn /
+     --err / --accent, which are tuned to be AA as BODY text on those
+     grounds; a 24px serif verdict carries the weight the headline needs. */
+  --accent-ink: #2f4016;
+  --warn-ink:   #8a3f1e;
+  --err-ink:    #8a3f3c;
+
+  /* The XP star (quiz v2 §9.4, `Quiz Simulation.dc.html`). A soft antique
+     gold rather than --c-amber: the star sits on the quiz header beside
+     body text, and the amber used for a grade-B pill reads as a warning
+     there. XP is a reward, not a grade. */
+  --xp-gold: #c89b5e;
 
   --font-inter: var(--font-sans);
 
@@ -239,6 +264,17 @@
   --tool-quiz:      #7a4a78;
   --tool-quiz-soft: #ebddee;
   --series-compare: #8a7bc4;
+
+  /* The three lighting washes a RAISED surface is lit by (quiz v2 §10.2,
+     `Quiz Simulation.dc.html`). Not colours of their own: white and black
+     at low alpha over whatever colour the surface happens to be, which is
+     what lets one progress bar read as lit whether it is accent green or
+     mastery green. --sheen is the highlight along the top of a fill,
+     --shade the darker lip at its foot, --well the recess a track sits
+     in. */
+  --surface-sheen: rgb(255 255 255 / 0.35);
+  --surface-shade: rgb(0 0 0 / 0.14);
+  --surface-well:  rgb(0 0 0 / 0.06);
 
   /* Type scale (#289).
      DERIVED, not invented: every step is a size the app already uses, counted

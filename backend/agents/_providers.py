@@ -84,6 +84,16 @@ AgentTask = Literal[
     "loop_tutor_lite", "loop_tutor", "loop_tutor_deep",
     # The end-of-session close: summary, self-evaluation, if-then plan (PKG-09; spec §13 A12).
     "session_close",
+    # Quiz v2 (docs/design/quiz-v2.md). Every one of these is Haiku 5.5 by
+    # owner decision (spec §15.4), including the exam preset: no Sonnet
+    # escalation anywhere in the new quiz. The item GATES are the one
+    # exception, and they are the learning loop's `quiz_check` slot, which
+    # already runs on a different model from the writer on purpose (A145).
+    "quiz_v2_write",     # §6.4: a batch of up to four items
+    "quiz_v2_relevance", # §6.2: one cheap rerank of a session's chunks
+    "quiz_v2_profile",   # §16.1: one chunk's affordances, at index time
+    "quiz_v2_diagram",   # §4.16: a typed diagram spec, never SVG
+    "quiz_v2_blueprint", # §6.8: one uploaded exam question, as a spec
 ]
 
 
@@ -119,6 +129,13 @@ _DEFAULTS: dict[AgentTask, str] = {
     # One JSON artifact per call from retrieved course passages (§13 A154).
     "tutor_artifact": "claude-haiku-5-5",
     "quiz_context": "claude-haiku-5-5",
+    # Quiz v2 (spec §15.4): Haiku 5.5 on every slot, every preset. The
+    # quality dial is `effort`, below, not the model.
+    "quiz_v2_write": "claude-haiku-5-5",
+    "quiz_v2_relevance": "claude-haiku-5-5",
+    "quiz_v2_profile": "claude-haiku-5-5",
+    "quiz_v2_diagram": "claude-haiku-5-5",
+    "quiz_v2_blueprint": "claude-haiku-5-5",
     "concept_scan": "claude-haiku-5-5",
     "concept_describe": "claude-haiku-5-5",
     # How a course's concepts depend on each other (the graph's ring depth).
@@ -227,6 +244,12 @@ _GEMINI_FALLBACKS: dict[AgentTask, str | None] = {
     "concepts": "gemini-2.5-flash",
     "syllabus": "gemini-2.5-flash",
     "quiz": "gemini-2.5-flash-lite",
+    # Quiz v2: the same tier each slot's neighbour falls back to.
+    "quiz_v2_write": "gemini-2.5-flash",
+    "quiz_v2_relevance": "gemini-2.5-flash-lite",
+    "quiz_v2_profile": "gemini-2.5-flash-lite",
+    "quiz_v2_diagram": "gemini-2.5-flash",
+    "quiz_v2_blueprint": "gemini-2.5-flash-lite",
     "chat_tutor": "gemini-2.5-pro",
     "note_summary": "gemini-2.5-flash-lite",
     "note_concepts": "gemini-2.5-flash-lite",
@@ -272,6 +295,14 @@ _DEFAULT_TIMEOUT_S = 120.0
 _SLOT_TIMEOUT_S: dict[AgentTask, float] = {
     # Long structured outputs (up to `_ANTHROPIC_MAX_TOKENS` after a think).
     "quiz": 240.0,
+    # Quiz v2: a session runs four batches concurrently inside the
+    # generation's own 90 s wall clock, so one batch gets well under it;
+    # the profiler and the reranker are single cheap calls.
+    "quiz_v2_write": 60.0,
+    "quiz_v2_relevance": 20.0,
+    "quiz_v2_profile": 30.0,
+    "quiz_v2_diagram": 45.0,
+    "quiz_v2_blueprint": 45.0,
     "study_guide": 240.0,
     "syllabus": 240.0,
     "concepts": 180.0,
@@ -368,6 +399,15 @@ _ANTHROPIC_EFFORT: dict[AgentTask, Literal["low", "medium", "high"]] = {
     "classifier": "low",
     "summary": "low",
     "quiz": "low",
+    # Quiz v2 (spec §6.4): writing a good question is the expensive
+    # judgement in the product, so the writer and the diagram get medium;
+    # the rerank, the profile and the blueprint are extraction, which low
+    # does as well and faster.
+    "quiz_v2_write": "medium",
+    "quiz_v2_diagram": "medium",
+    "quiz_v2_relevance": "low",
+    "quiz_v2_profile": "low",
+    "quiz_v2_blueprint": "low",
     "concepts": "medium",
     "syllabus": "medium",
     "topic_checklist": "medium",

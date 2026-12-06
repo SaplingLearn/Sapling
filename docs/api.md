@@ -18,6 +18,8 @@ Every route is mounted under `/api/<name>` in `backend/main.py`. Unless noted, r
 
 - `POST` `/api/quiz/generate` — Generate an adaptive quiz
 - `POST` `/api/quiz/submit` — Submit answers and update mastery
+- `POST` `/api/quiz/v2/sessions` — Build a quiz v2 session (SSE; `docs/design/quiz-v2.md` §6.1)
+- `POST` `/api/quiz/v2/items/{item_id}/answer` — Grade one v2 answer and commit its evidence
 
 **Flashcards**
 
@@ -502,7 +504,7 @@ Generated from the app's OpenAPI schema (`app.openapi()` in `backend/main.py`) o
 
 </details>
 
-<details><summary><code>/api/quiz</code> (7)</summary>
+<details><summary><code>/api/quiz</code> (8)</summary>
 
 - `GET /api/quiz/attempts`
 - `GET /api/quiz/attempts/{attempt_id}`
@@ -510,7 +512,43 @@ Generated from the app's OpenAPI schema (`app.openapi()` in `backend/main.py`) o
 - `POST /api/quiz/attempts/{attempt_id}/answer`
 - `GET /api/quiz/config`
 - `POST /api/quiz/generate`
+- `GET /api/quiz/plan`
 - `POST /api/quiz/submit`
+
+</details>
+
+<details><summary><code>/api/quiz/v2</code> (20)</summary>
+
+Quiz v2 (`docs/design/quiz-v2.md` §7). Behind the per-user `quiz_v2` flag —
+with it off the whole router 404s and the surface does not exist for that
+student — and under the `hide_quiz` nav gate, with one exemption: `GET
+/resume`, which the Study hub's "Resume quiz" card reads on a surface Quiz
+does not own.
+
+Errors use the #540 envelope with a `retryable` field (§7); the code enum is
+`services/quiz_v2/errors.py::QuizV2ErrorCode`, and whether a failure is worth
+retrying is a property of the code, not of the raise site.
+
+- `GET /api/quiz/v2/config` — the 26 types, presets and lengths (no user data)
+- `GET /api/quiz/v2/setup` — concept tiles, read from the learner model
+- `POST /api/quiz/v2/sessions` — build a session; **SSE**, four status steps then `ready` or `error`
+- `GET /api/quiz/v2/sessions/{session_id}` — render or resume; **no keys** for unanswered items
+- `POST /api/quiz/v2/sessions/{session_id}/start`
+- `POST /api/quiz/v2/sessions/{session_id}/stopwatch` — heartbeat; the server clamps (§9.5)
+- `POST /api/quiz/v2/sessions/{session_id}/retry` — the retry set (§9.3)
+- `POST /api/quiz/v2/sessions/{session_id}/complete` — claim-once
+- `POST /api/quiz/v2/sessions/{session_id}/abandon`
+- `GET /api/quiz/v2/resume` — the newest resumable session (exempt from `hide_quiz`)
+- `GET /api/quiz/v2/history`
+- `GET /api/quiz/v2/history/{session_id}` — keys revealed; the session is over
+- `POST /api/quiz/v2/items/{item_id}/answer` — grade, commit evidence, then reveal
+- `POST /api/quiz/v2/items/{item_id}/hint` — H1–H3 only, leak-checked
+- `POST /api/quiz/v2/items/{item_id}/skip` — unlocks after three hints
+- `POST /api/quiz/v2/items/{item_id}/self-assess` — for `ungraded`; never evidence
+- `POST /api/quiz/v2/items/{item_id}/dialogue` — one turn, up to six
+- `POST /api/quiz/v2/items/{item_id}/report`
+- `POST /api/quiz/v2/source-sets` — Practice from your files (§6.8)
+- `GET /api/quiz/v2/source-sets/{set_id}`
 
 </details>
 

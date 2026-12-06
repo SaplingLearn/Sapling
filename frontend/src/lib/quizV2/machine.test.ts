@@ -1,0 +1,581 @@
+/**
+ * The session machine (Phase 3 step 2; spec §9).
+ *
+ * Every rule here is one a component would otherwise re-implement as a
+ * `disabled={...}` expression. These tests are the reason it only exists
+ * once: each asserts a rule from §9.2, so a component that asks the machine
+ * gets the same answer as every other component.
+ */
+import { describe, expect, it } from "vitest";
+
+import {
+  HINTS_PER_ITEM,
+  MAX_ATTEMPTS,
+  canCheck,
+  canHint,
+  canSkip,
+  canTryAgain,
+  currentItem,
+  initialState,
+  isLastItem,
+  needsSelfAssess,
+  needsWager,
+  progress,
+  reduce,
+  showsXp,
+  type QuizV2Event,
+  type QuizV2State,
+} from "./machine";
+import type { QuizV2AnswerResult, QuizV2Item } from "./types";
+
+const item = (id: string, over: Partial<QuizV2Item> = {}): QuizV2Item => ({
+  id,
+  session_id: "qs_1",
+  position: 0,
+  type: "mc",
+  difficulty: "medium",
+  payload: {},
+  recommended_ms: 45_000,
+  responses: [],
+  ...over,
+});
+
+const result = (over: Partial<QuizV2AnswerResult> = {}): QuizV2AnswerResult => ({
+  outcome: "correct",
+  credit: 1,
+  feedback: { verdict: "correct", explanation: "", parts: [] },
+  key: {},
+  mastery: { moved: true, concepts: [] },
+  xp: { delta: 10, total: 100, enabled: true },
+  can_try_again: false,
+  ...over,
+});
+
+const run = (events: QuizV2Event[], from: QuizV2State = initialState) =>
+  events.reduce(reduce, from);
+
+/** A session mid-flight, on its first of three questions. */
+const answering = (over: Partial<QuizV2State> = {}): QuizV2State => ({
+  ...run([
+    {
+      type: "session/loaded",
+      view: {
+        session: {
+          id: "qs_1",
+          entry: "builder",
+          status: "ready",
+          length: "quick",
+          preset: "learn",
+          types: ["mc"],
+          stopwatch_on: true,
+          elapsed_ms: 0,
+          budget_ms: 1000,
+        },
+        items: [item("qi_1"), item("qi_2"), item("qi_3")],
+        resume_position: 0,
+      },
+    },
+    { type: "session/start" },
+  ]),
+  ...over,
+});
+
+describe("generation", () => {
+  it("shows each step as it arrives", () => {
+    const state = run([
+      { type: "generation/step", step: "read", detail: "42 passages" },
+    ]);
+    expect(state.step).toBe("read");
+    expect(state.stepDetail).toBe("42 passages");
+  });
+
+  it("collects the tips rather than replacing them", () => {
+    const state = run([
+      { type: "generation/tip", text: "one" },
+      { type: "generation/tip", text: "two" },
+    ]);
+    expect(state.tips).toEqual(["one", "two"]);
+  });
+
+  it("remembers that a session came up short", () => {
+    // §11: so the client can say "we could only build 9 of 12" rather than
+    // letting a student wonder why their quiz is shorter than they asked.
+    const state = run([
+      { type: "generation/ready", sessionId: "qs_1", short: true },
+    ]);
+    expect(state.short).toBe(true);
+  });
+
+  it("an error ends in the error phase with its retryability", () => {
+    const state = run([
+      { type: "generation/error", code: "QUIZ_V2_NOT_ENOUGH_ITEMS", retryable: false },
+    ]);
+    expect(state.phase).toBe("error");
+    expect(state.error).toEqual({
+      code: "QUIZ_V2_NOT_ENOUGH_ITEMS",
+      retryable: false,
+    });
+  });
+});
+
+describe("resume (§9.6)", () => {
+  it("lands on the first unanswered item", () => {
+    // Re-asking what they already answered would be a second attempt they
+    // did not ask for.
+    const state = run([
+      {
+        type: "session/loaded",
+        view: {
+          session: {
+            id: "qs_1",
+            entry: "builder",
+            status: "in_progress",
+            length: "quick",
+            preset: "learn",
+            types: ["mc"],
+            stopwatch_on: true,
+            elapsed_ms: 90_000,
+            budget_ms: 1000,
+          },
+          items: [item("qi_1"), item("qi_2")],
+          resume_position: 1,
+        },
+      },
+    ]);
+    expect(state.index).toBe(1);
+    expect(state.elapsedMs).toBe(90_000);
+  });
+
+  it("goes straight back to the question, not back to the preview", () => {
+    // A session in progress has already started its clock. Asking a
+    // student to confirm a quiz they are halfway through would be the
+    // screen forgetting what they already did.
+    const state = run([
+      {
+        type: "session/loaded",
+        view: {
+          session: {
+            id: "qs_1",
+            entry: "hub",
+            status: "in_progress",
+            length: "quick",
+            preset: "learn",
+            types: ["mc"],
+            stopwatch_on: true,
+            elapsed_ms: 90_000,
+            budget_ms: 1000,
+          },
+          items: [item("qi_1"), item("qi_2")],
+          resume_position: 1,
+        },
+      },
+    ]);
+    expect(state.phase).toBe("answering");
+  });
+
+  it("treats an abandoned session as resumable, not as an ending", () => {
+    // §9.6: Leave keeps the progress for seven days. The hub's resume card
+    // is the only way back in, and it must not land on a dead screen.
+    const state = run([
+      {
+        type: "session/loaded",
+        view: {
+          session: {
+            id: "qs_1",
+            entry: "hub",
+            status: "abandoned",
+            length: "quick",
+            preset: "learn",
+            types: ["mc"],
+            stopwatch_on: true,
+            elapsed_ms: 0,
+            budget_ms: 1000,
+          },
+          items: [item("qi_1")],
+          resume_position: 0,
+        },
+      },
+    ]);
+    expect(state.phase).toBe("answering");
+  });
+
+  it("a completed session opens on its summary", () => {
+    const state = run([
+      {
+        type: "session/loaded",
+        view: {
+          session: {
+            id: "qs_1",
+            entry: "builder",
+            status: "completed",
+            length: "quick",
+            preset: "learn",
+            types: ["mc"],
+            stopwatch_on: true,
+            elapsed_ms: 0,
+            budget_ms: 1000,
+          },
+          items: [],
+          resume_position: null,
+        },
+      },
+    ]);
+    expect(state.phase).toBe("summary");
+  });
+});
+
+describe("what the session is about (step 13)", () => {
+  const loaded = (over = {}) =>
+    run([
+      {
+        type: "session/loaded",
+        view: {
+          session: {
+            id: "qs_1",
+            entry: "builder",
+            status: "ready",
+            length: "quick",
+            preset: "learn",
+            types: ["mc"],
+            stopwatch_on: true,
+            elapsed_ms: 0,
+            budget_ms: 300_000,
+          },
+          items: [item("qi_1")],
+          resume_position: 0,
+          ...over,
+        },
+      },
+    ] as QuizV2Event[]);
+
+  it("keeps the session row, not just its id", () => {
+    // The preview reads `budget_ms` off it. Handing the screen a hand-built
+    // stand-in is how a preview starts quoting a time nobody computed.
+    expect(loaded().session?.budget_ms).toBe(300_000);
+  });
+
+  it("remembers the concepts the quiz is about", () => {
+    const state = loaded({
+      concepts: [{ concept_id: "n1", name: "Recursion", mastery: 0.3 }],
+    });
+    expect(state.concepts).toEqual([{ concept_id: "n1", name: "Recursion", mastery: 0.3 }]);
+  });
+
+  it("copes with a server that does not send them", () => {
+    expect(loaded().concepts).toEqual([]);
+  });
+
+  it("holds a loaded session on the preview", () => {
+    // §9.1: built, not started. The clock begins when the student confirms.
+    expect(loaded().phase).toBe("preview");
+  });
+});
+
+describe("mastery across the session (§9.5)", () => {
+  const graded = (conceptId: string, before: number, after: number) =>
+    ({
+      type: "answer/graded",
+      result: result({
+        mastery: {
+          moved: true,
+          concepts: [{ concept_id: conceptId, name: "Recursion", before, after }],
+        },
+      }),
+    }) as QuizV2Event;
+
+  it("keeps the reading a concept STARTED at", () => {
+    // Taking the last answer's pair instead would show a student who
+    // climbed 20% → 60% across three questions only the final 55% → 60%
+    // step, and have them conclude the quiz barely moved them.
+    const state = run([graded("n1", 0.2, 0.4), graded("n1", 0.4, 0.6)], answering());
+    expect(state.mastery).toEqual([
+      { concept_id: "n1", name: "Recursion", before: 0.2, after: 0.6 },
+    ]);
+  });
+
+  it("keeps a row per concept", () => {
+    const state = run([graded("n1", 0.2, 0.4), graded("n2", 0.5, 0.5)], answering());
+    expect(state.mastery.map((m) => m.concept_id)).toEqual(["n1", "n2"]);
+  });
+
+  it("records nothing when an answer moved nothing", () => {
+    // §8.2: `moved: false` is a rule, not a failure. A flat bar for a
+    // concept the quiz never measured would be a claim we cannot make.
+    const state = run(
+      [{ type: "answer/graded", result: result({ mastery: { moved: false, concepts: [] } }) }],
+      answering(),
+    );
+    expect(state.mastery).toEqual([]);
+  });
+});
+
+describe("the wager (§9.2)", () => {
+  it("is required before Check in the main round", () => {
+    const state = answering();
+    expect(needsWager(state)).toBe(true);
+    expect(canCheck(state, true)).toBe(false);
+  });
+
+  it("unblocks Check once given", () => {
+    const state = run([{ type: "answer/wager", wager: "certain" }], answering());
+    expect(canCheck(state, true)).toBe(true);
+  });
+
+  it("is not asked for in the retry round", () => {
+    // A stated confidence about a question they have already seen measures
+    // their memory of the feedback.
+    const state = run([{ type: "retry/start", items: [item("qi_9")] }], answering());
+    expect(needsWager(state)).toBe(false);
+    expect(canCheck(state, true)).toBe(true);
+  });
+});
+
+describe("Check", () => {
+  it("needs the type's own answered rule", () => {
+    // Only the type's component knows whether three blanks of four is an
+    // answer, so the machine takes it rather than guessing.
+    const state = run([{ type: "answer/wager", wager: "fairly" }], answering());
+    expect(canCheck(state, false)).toBe(false);
+  });
+
+  it("is not offered while the feedback card is up", () => {
+    const state = run([{ type: "answer/graded", result: result() }], answering());
+    expect(canCheck(state, true)).toBe(false);
+  });
+});
+
+describe("hints (§9.2)", () => {
+  it("are offered up to three", () => {
+    let state = answering();
+    for (let rung = 1; rung <= HINTS_PER_ITEM; rung += 1) {
+      expect(canHint(state)).toBe(true);
+      state = reduce(state, {
+        type: "hint/received",
+        hint: { rung, text: "…", withheld: false, help_floor: rung, skip_unlocked: false },
+      });
+    }
+    expect(canHint(state)).toBe(false);
+  });
+
+  it("are idempotent per rung", () => {
+    // Re-reading a hint is not more help than reading it carefully once.
+    const hint = { rung: 2, text: "…", withheld: false, help_floor: 2, skip_unlocked: false };
+    const state = run(
+      [{ type: "hint/received", hint }, { type: "hint/received", hint }],
+      answering(),
+    );
+    expect(state.hints).toHaveLength(1);
+  });
+});
+
+describe("Skip (§9.2)", () => {
+  const withHints = (n: number) => {
+    let state = answering();
+    for (let rung = 1; rung <= n; rung += 1) {
+      state = reduce(state, {
+        type: "hint/received",
+        hint: { rung, text: "…", withheld: false, help_floor: rung, skip_unlocked: false },
+      });
+    }
+    return state;
+  };
+
+  it("is locked before the third hint", () => {
+    // A skip available from the start is a skip button.
+    expect(canSkip(withHints(0))).toBe(false);
+    expect(canSkip(withHints(2))).toBe(false);
+  });
+
+  it("unlocks at the third", () => {
+    expect(canSkip(withHints(HINTS_PER_ITEM))).toBe(true);
+  });
+
+  it("is refused on an item that has already come back", () => {
+    // A second skip would loop.
+    const state = withHints(HINTS_PER_ITEM);
+    const returning = { ...state, items: [item("qi_1", { is_returning: true })] };
+    expect(canSkip(returning)).toBe(false);
+  });
+});
+
+describe("Try again (§9.2)", () => {
+  const afterAnswer = (over: Partial<QuizV2AnswerResult>) =>
+    run([{ type: "answer/graded", result: result(over) }], answering());
+
+  it("is offered after a wrong main-round answer", () => {
+    expect(
+      canTryAgain(afterAnswer({ outcome: "wrong", can_try_again: true })),
+    ).toBe(true);
+  });
+
+  it("is not offered after a correct one", () => {
+    expect(canTryAgain(afterAnswer({ outcome: "correct" }))).toBe(false);
+  });
+
+  it("is not offered after a PARTIAL one", () => {
+    // They are being shown which halves were right; resubmitting would be
+    // answering against the feedback.
+    expect(
+      canTryAgain(afterAnswer({ outcome: "partial", can_try_again: true })),
+    ).toBe(false);
+  });
+
+  it("is not offered when the server says no", () => {
+    // The server's rule wins: it knows the stored attempts.
+    expect(
+      canTryAgain(afterAnswer({ outcome: "wrong", can_try_again: false })),
+    ).toBe(false);
+  });
+
+  it("is gone after the second attempt", () => {
+    const state = run(
+      [{ type: "attempt/again" }, { type: "answer/graded", result: result({ outcome: "wrong", can_try_again: true }) }],
+      afterAnswer({ outcome: "wrong", can_try_again: true }),
+    );
+    expect(state.attempt).toBe(MAX_ATTEMPTS);
+    expect(canTryAgain(state)).toBe(false);
+  });
+
+  it("keeps the hints already served", () => {
+    // They were served; pretending otherwise hands back a help floor the
+    // student has spent.
+    const hinted = reduce(answering(), {
+      type: "hint/received",
+      hint: { rung: 1, text: "…", withheld: false, help_floor: 1, skip_unlocked: false },
+    });
+    const state = run(
+      [{ type: "answer/graded", result: result({ outcome: "wrong" }) }, { type: "attempt/again" }],
+      hinted,
+    );
+    expect(state.hints).toHaveLength(1);
+  });
+
+  it("clears the draft so they answer again rather than resubmit", () => {
+    const state = run(
+      [
+        { type: "answer/draft", value: { selected: [1] } },
+        { type: "answer/graded", result: result({ outcome: "wrong" }) },
+        { type: "attempt/again" },
+      ],
+      answering(),
+    );
+    expect(state.draft).toBeNull();
+  });
+});
+
+describe("moving on", () => {
+  it("resets everything that belongs to one question", () => {
+    const state = run(
+      [
+        { type: "answer/draft", value: { selected: [0] } },
+        { type: "answer/wager", wager: "certain" },
+        {
+          type: "hint/received",
+          hint: { rung: 1, text: "…", withheld: false, help_floor: 1, skip_unlocked: false },
+        },
+        { type: "answer/graded", result: result() },
+        { type: "item/next" },
+      ],
+      answering(),
+    );
+    expect(state.index).toBe(1);
+    expect(state.phase).toBe("answering");
+    expect(state).toMatchObject({
+      draft: null,
+      wager: null,
+      hints: [],
+      result: null,
+      attempt: 1,
+    });
+  });
+
+  it("the last item ends in the summary", () => {
+    const state = run(
+      [{ type: "item/next" }, { type: "item/next" }, { type: "item/next" }],
+      answering(),
+    );
+    expect(state.phase).toBe("summary");
+  });
+
+  it("knows which item is last", () => {
+    expect(isLastItem(answering())).toBe(false);
+    expect(isLastItem(run([{ type: "item/next" }, { type: "item/next" }], answering()))).toBe(true);
+  });
+});
+
+describe("the retry round (§9.3)", () => {
+  it("replaces the items and starts at the first", () => {
+    const state = run(
+      [{ type: "item/next" }, { type: "retry/start", items: [item("qi_r1"), item("qi_r2")] }],
+      answering(),
+    );
+    expect(state.round).toBe("retry");
+    expect(state.index).toBe(0);
+    expect(currentItem(state)?.id).toBe("qi_r1");
+  });
+});
+
+describe("§5.4 ungraded", () => {
+  it("asks the student to self-assess", () => {
+    const state = run(
+      [{ type: "answer/graded", result: result({ outcome: "ungraded" }) }],
+      answering(),
+    );
+    expect(needsSelfAssess(state)).toBe(true);
+  });
+
+  it("a graded answer needs no self-assessment", () => {
+    const state = run([{ type: "answer/graded", result: result() }], answering());
+    expect(needsSelfAssess(state)).toBe(false);
+  });
+});
+
+describe("progress", () => {
+  it("counts answered items, not the index", () => {
+    // A skipped item that will return must not look finished.
+    const state = {
+      ...answering(),
+      index: 2,
+      items: [
+        item("qi_1", { responses: [{} as never] }),
+        item("qi_2"),
+        item("qi_3"),
+      ],
+    };
+    expect(progress(state)).toEqual({ done: 1, total: 3 });
+  });
+});
+
+describe("XP (§9.4)", () => {
+  it("is shown when the flag is on", () => {
+    const state = run([{ type: "answer/graded", result: result() }], answering());
+    expect(showsXp(state)).toBe(true);
+  });
+
+  it("is hidden entirely when the flag is off", () => {
+    // Not shown as zero, which would read as "you earned nothing".
+    const state = run(
+      [{ type: "answer/graded", result: result({ xp: { delta: 0, total: 0, enabled: false } }) }],
+      answering(),
+    );
+    expect(showsXp(state)).toBe(false);
+  });
+});
+
+describe("the stopwatch (§9.5)", () => {
+  it("records the session total and the current item's time", () => {
+    const state = run(
+      [{ type: "stopwatch/tick", elapsedMs: 12_000, itemMs: 4_000 }],
+      answering(),
+    );
+    expect(state.elapsedMs).toBe(12_000);
+    expect(state.perItemMs).toEqual({ qi_1: 4_000 });
+  });
+});
+
+describe("an unknown event", () => {
+  it("leaves the state exactly as it was", () => {
+    const state = answering();
+    expect(reduce(state, { type: "nope" } as unknown as QuizV2Event)).toBe(state);
+  });
+});

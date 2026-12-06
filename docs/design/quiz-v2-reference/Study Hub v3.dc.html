@@ -1,0 +1,406 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<meta name="design_doc_mode" content="canvas">
+<script src="sapling-graph.js"></script>
+<style>
+@keyframes qs-drop{from{opacity:0;transform:translateY(-6px) scale(0.98)}to{opacity:1;transform:none}}
+@font-face{font-family:'Aleo';src:url(assets/fonts/Aleo-variable.woff2) format('woff2');font-weight:100 900;font-style:normal;font-display:swap}
+@font-face{font-family:'SUSE';src:url(assets/fonts/SUSE-variable.woff2) format('woff2');font-weight:100 900;font-display:swap}
+*,*::before,*::after{box-sizing:border-box}
+body{margin:0;background:#faf8f3}
+button{font-family:inherit;color:inherit;background:none;border:0;cursor:pointer;padding:0}
+a{color:#445D22}a:hover{color:#384E19}
+</style>
+</helmet>
+<div style="display:flex;gap:80px;align-items:flex-start;width:max-content;padding:{{ pad }};background:{{ canvasBg }}">
+<sc-for list="{{ frames }}" as="fr" hint-placeholder-count="2">
+<div id="{{ fr.id }}" style="display:flex;flex-direction:column;gap:18px">
+<sc-if value="{{ showLabels }}" hint-placeholder-val="{{ true }}"><span style="font-family:'SUSE',system-ui,sans-serif;font-size:24px;color:#3f3b31">{{ fr.label }}</span></sc-if>
+<div data-screen-label="{{ fr.label }}" style="width:1440px;height:900px;display:flex;flex-direction:row;overflow:hidden;position:relative;background:#faf8f3;color:#1a1814;font-family:'SUSE',system-ui,sans-serif;font-size:14px;line-height:1.5;-webkit-font-smoothing:antialiased">
+  <dc-import name="SideNav" active="/study" hint-size="200px,900px" style="height:100%;flex-shrink:0"></dc-import>
+  <div style="flex:1;min-width:0;display:flex;flex-direction:column;position:relative">
+    <main style="flex:1;overflow-y:auto;min-width:0;position:relative">
+      <div style="container-type:inline-size;background:#faf8f3">
+        <div style="position:relative;display:grid;grid-template-columns:minmax(0,1fr) clamp(280px,24cqi,340px);grid-template-rows:auto auto auto 1fr;align-content:start;column-gap:40px;padding:18px 32px 24px;font-size:13px;line-height:1.45">
+
+          <header style="grid-column:1 / 3;grid-row:1;display:flex;flex-direction:column;gap:10px;padding:6px 0 18px">
+            <div style="display:flex;align-items:center;gap:16px">
+              <h1 style="margin:0;font-family:'Aleo',georgia,serif;font-weight:500;font-size:42px;letter-spacing:-0.02em;line-height:1.15;color:#1a1814">Study</h1>
+              <div style="position:relative;flex:0 1 auto;min-width:0;max-width:560px">
+                <button type="button" style="display:inline-flex;align-items:center;gap:8px;max-width:100%;height:36px;padding:0 11px;border-radius:6px;font-size:13px;font-weight:500;border:1px solid rgba(42,39,31,0.10);background:#fdfcf9;color:#1a1814" style-hover="border-color:rgba(42,39,31,0.18)">
+                  <span style="display:flex;align-items:center;gap:8px;min-width:0">
+                    <span style="width:9px;height:9px;border-radius:50%;background:#3e8030;flex-shrink:0"></span>
+                    <span style="min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis"><span style="font-size:14px;font-weight:600">BIO 201</span><span style="margin-left:8px;font-size:13px;font-weight:400;color:#3f3b31">Cell Biology</span></span>
+                    <span aria-hidden="true" style="visibility:hidden;padding-left:8px;flex-shrink:0;font-size:11px;font-weight:400;white-space:nowrap">2 upcoming</span>
+                  </span>
+                  <img src="assets/icons/muted/chevron-down.svg" alt="" width="10" height="10" style="display:block;flex-shrink:0;margin-left:auto">
+                </button>
+              </div>
+              <nav aria-label="Study tools" style="display:flex;gap:8px;flex-shrink:0;margin-left:auto">
+                <a href="Quiz Launcher 7.dc.html?from=hub" style="display:inline-flex;align-items:center;gap:8px;height:40px;padding:0 16px;border-radius:6px;font-size:13px;font-weight:500;white-space:nowrap;border:1px solid rgba(42,39,31,0.10);background:#fdfcf9;color:#1a1814;text-decoration:none" style-hover="border-color:rgba(42,39,31,0.18);background:#f4f1ea;color:#1a1814">
+                  <img src="assets/icons/plum/bulb.svg" alt="" width="14" height="14" style="display:block;flex-shrink:0">Quiz Builder
+                </a>
+                <button type="button" style="display:inline-flex;align-items:center;gap:8px;height:40px;padding:0 16px;border-radius:6px;font-size:13px;font-weight:500;white-space:nowrap;border:1px solid rgba(42,39,31,0.10);background:#fdfcf9;color:#1a1814" style-hover="border-color:rgba(42,39,31,0.18);background:#f4f1ea">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="#445D22" aria-hidden="true"><path d="M7 3h11a2 2 0 0 1 2 2v11h-2V5H7z"></path><path d="M4 7h11a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2z"></path></svg>Flashcards
+                </button>
+                <button type="button" style="display:inline-flex;align-items:center;gap:8px;height:40px;padding:0 16px;border-radius:6px;font-size:13px;font-weight:500;white-space:nowrap;border:1px solid rgba(42,39,31,0.10);background:#fdfcf9;color:#1a1814" style-hover="border-color:rgba(42,39,31,0.18);background:#f4f1ea">
+                  <img src="assets/icons/warn/file.svg" alt="" width="14" height="14" style="display:block;flex-shrink:0">Study Guide
+                </button>
+              </nav>
+            </div>
+
+          </header>
+
+          <div style="grid-column:1;grid-row:2;display:flex;align-items:center;gap:16px;border-bottom:1px solid rgba(42,39,31,0.10);min-width:0">
+            <div role="tablist" aria-label="Exams" style="flex:0 1 auto;min-width:0;align-self:stretch;display:flex;gap:28px">
+              <button role="tab" aria-selected="true" style="transition:background-color 200ms ease,color 200ms ease,box-shadow 200ms ease,border-color 200ms ease,transform 160ms ease;position:relative;display:flex;flex-direction:column;align-items:flex-start;flex-shrink:0;padding:0 0 8px;border-bottom:2px solid transparent;text-align:left">
+                <span style="font-size:14px;font-weight:600;color:#1a1814;white-space:nowrap">Midterm 2</span>
+                <span style="font-size:12px;color:#6f6857;white-space:nowrap">Fri, Nov 20</span>
+                <span aria-hidden="true" style="position:absolute;left:0;right:0;bottom:-2px;height:2px;background:#445D22"></span>
+              </button>
+              <button role="tab" aria-selected="false" style="transition:background-color 200ms ease,color 200ms ease,box-shadow 200ms ease,border-color 200ms ease,transform 160ms ease;position:relative;display:flex;flex-direction:column;align-items:flex-start;flex-shrink:0;padding:0 0 8px;border-bottom:2px solid transparent;text-align:left" style-hover="border-bottom-color:#a1bc83">
+                <span style="font-size:14px;font-weight:600;color:#6f6857;white-space:nowrap">Final</span>
+                <span style="font-size:12px;color:#6f6857;white-space:nowrap">Tue, Dec 15</span>
+              </button>
+            </div>
+            <button type="button" aria-label="Add exam or deadline" style="width:28px;height:28px;margin-bottom:8px;flex-shrink:0;display:grid;place-items:center;border:1px dashed rgba(42,39,31,0.18);border-radius:6px;color:#6f6857" style-hover="background:#f2f6ee;border-color:#445D22;color:#445D22">
+              <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M6 1.5v9M1.5 6h9" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"></path></svg>
+            </button>
+            <div style="display:flex;align-items:center;gap:2px;flex-shrink:0;margin-left:auto;padding-bottom:6px">
+              <button aria-label="Upcoming deadlines" style="width:36px;height:36px;display:flex;align-items:center;justify-content:center;border-radius:6px;color:#3f3b31;position:relative" style-hover="background:#ebe6dc;color:#1a1814">
+                <img src="assets/icons/dim/nofitication.svg" alt="" width="18" height="18" style="display:block;flex-shrink:0">
+              </button>
+            </div>
+          </div>
+
+          <section aria-label="Readiness" style="grid-column:1;grid-row:3;display:grid;grid-template-columns:minmax(240px,5fr) minmax(300px,7fr);align-items:start;gap:32px;position:relative;align-content:start;padding:16px 0;border-bottom:1px solid rgba(42,39,31,0.10)">
+            <div style="position:relative;align-self:stretch;display:flex;flex-direction:column;justify-content:center;gap:14px;min-width:0">
+              <div style="display:flex;align-items:center;gap:14px">
+                <span style="font-family:'Aleo',georgia,serif;font-size:72px;font-weight:600;line-height:1;letter-spacing:-0.02em">68%</span>
+                <div style="display:flex;flex-direction:column;gap:3px">
+                  <span style="font-size:14px;line-height:1.3;font-weight:600">Ready for Midterm 2</span>
+                  <span style="font-size:12px;color:#6f6857">Midterm 2 in 9 days</span>
+                  <span style="align-self:flex-start;display:inline-flex;align-items:center;gap:6px;padding:3px 9px;border-radius:999px;font-size:11px;font-family:'SUSE',system-ui,sans-serif;letter-spacing:0.02em;text-transform:uppercase;white-space:nowrap;background:#f2f6ee;color:#49671d;border:1px solid #c5d7b2">+4% this week</span>
+                </div>
+              </div>
+              <div style="display:flex;flex-direction:column;gap:10px">
+                <div role="img" aria-label="Overall mastery 68 percent" style="display:flex;flex-wrap:wrap;gap:4px">
+                  <sc-for list="{{ squares }}" as="sq" hint-placeholder-count="9">
+                    <button title="{{ sq.title }}" style="width:14px;height:14px;flex-shrink:0;border-radius:4px;background:{{ sq.color }};box-shadow:{{ sq.shadow }};transition:transform 120ms ease" style-hover="transform:scale(1.15)"></button>
+                  </sc-for>
+                </div>
+                <div style="display:flex;flex-wrap:wrap;gap:2px 4px;margin-left:-6px">
+                  <sc-for list="{{ legend }}" as="lg" hint-placeholder-count="4">
+                    <button style="display:inline-flex;align-items:center;gap:5px;height:22px;padding:0 8px 0 6px;border-radius:999px;font-size:11px;white-space:nowrap;color:#6f6857" style-hover="background:#f4f1ea;color:#1a1814">
+                      <span style="width:7px;height:7px;border-radius:50%;background:{{ lg.color }}"></span>
+                      <span>{{ lg.count }} {{ lg.label }}</span>
+                    </button>
+                  </sc-for>
+                </div>
+              </div>
+            </div>
+
+            <div data-testid="focus-card" style="position:relative;border-radius:16px;background:#688443;color:#FFFFFF;padding:16px 18px;min-width:0">
+              <div style="display:grid;grid-template-columns:minmax(0,1fr);gap:14px">
+                <div style="display:flex;flex-direction:column;gap:10px;min-width:0">
+                  <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;height:15px">
+                    <span style="font-family:'SUSE',system-ui,sans-serif;font-size:10px;letter-spacing:0.14em;text-transform:uppercase;color:#e1ecd7;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0">Up Next · {{ up.reason }}</span>
+                    <div role="tablist" aria-label="Up next queue" style="display:flex;align-items:center;gap:4px">
+                      <sc-for list="{{ queue }}" as="q" hint-placeholder-count="3">
+                        <button type="button" role="tab" aria-selected="{{ q.on }}" onClick="{{ q.pick }}" title="{{ q.n }}. {{ q.name }} · {{ q.reason }}" aria-label="{{ q.name }}" style="transition:background-color 200ms ease,color 200ms ease,box-shadow 200ms ease,border-color 200ms ease,transform 160ms ease;position:relative;width:22px;height:22px;border-radius:50%;display:grid;place-items:center;background:{{ q.bg }};box-shadow:{{ q.ring }}" style-hover="background:#fdfcf9">
+                          <svg width="15" height="15" viewBox="0 0 30 30" aria-hidden="true" style="overflow:visible"><path d="{{ q.d }}" fill="{{ q.fill }}" opacity="{{ q.opacity }}"></path></svg>
+                        </button>
+                      </sc-for>
+                    </div>
+                  </div>
+                  <div style="display:flex;align-items:center;gap:14px;min-height:79px">
+                    <span style="position:relative;width:72px;height:72px;flex-shrink:0">
+                      <svg width="72" height="72" viewBox="0 0 72 72" aria-hidden="true" style="display:block;transform:rotate(-90deg)">
+                        <circle cx="36" cy="36" r="31" fill="none" stroke="rgba(255,255,255,0.18)" stroke-width="6.5"></circle>
+                        <circle cx="36" cy="36" r="31" fill="none" stroke="{{ up.ringColor }}" stroke-width="6.5" stroke-linecap="round" stroke-dasharray="{{ up.dash }}"></circle>
+                      </svg>
+                      <span style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:24px;font-weight:600;letter-spacing:-0.02em">{{ up.pct }}</span>
+                    </span>
+                    <div style="min-width:0;display:flex;flex-direction:column;gap:4px">
+                      <span style="font-family:'Aleo',georgia,serif;font-size:22px;font-weight:600;line-height:1.2;letter-spacing:-0.01em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ up.name }}</span>
+                      <div style="display:flex;flex-wrap:nowrap;align-items:center;gap:6px;height:22px;min-width:0;font-size:12px;color:rgba(255,255,255,0.9)">
+                        <sc-if value="{{ up.hasGap }}" hint-placeholder-val="{{ true }}">
+                          <span title="{{ up.gapTitle }}" style="display:inline-flex;align-items:center;height:22px;padding:0 6px;border-radius:11px;background:#f7e6d8;flex-shrink:0">
+                          <svg width="13" height="13" viewBox="0 0 24 24" aria-hidden="true" style="display:block;flex-shrink:0"><path fill="#b4562c" d="M23.62,17.47c-.56-1.65-.86-3.75-1.75-5.26-.69-.94-1.05-2.34-1.77-3.2-.19-.25-.44-.49-.61-.76-1.48-2.92-4.17-5.22-6.64-7.34-.25-.21-.56-.37-.89-.37-.46.03-.93.11-1.41.4-.56.49-.8.93-1.33,1.42-.67.58-1.29,1.35-1.79,2.04-.67.75-1.44,1.34-1.97,2.18-.88,1.25-1.87,2.76-2.53,4.11-.22.71-.64,1.22-1,1.86-.71,1.31-.84,2.85-1.35,4.26-.2.67-.36,1.34-.19,2.03.33,1.38,1.7,1.93,2.93,2.26,1.08.4,2.1.83,3.25,1.11.61.15,1.28.05,1.8.1.74.33,1.72.18,2.37.7.37.24.75.49,1.22.47.7,0,1.13-.55,1.73-.78.57-.13,1.4-.16,1.95-.39,1.7.14,3.35-.54,4.94-1.14,1.58-.49,3.39-1.69,3.05-3.56l-.02-.11ZM11.78,19.32c-.78,0-1.41-.63-1.41-1.41s.63-1.41,1.41-1.41,1.41.64,1.41,1.41-.63,1.41-1.41,1.41ZM13.28,14.14c-.05.74-.66,1.31-1.4,1.31h-.2c-.74,0-1.35-.57-1.4-1.31l-.51-7.05c-.05-.82.59-1.51,1.41-1.51h1.2c.82,0,1.47.69,1.41,1.51l-.51,7.05Z"></path></svg>
+                        </span>
+                          <span title="{{ up.gap }} · {{ up.gapTier }}" style="display:inline-flex;align-items:center;gap:5px;height:22px;padding:0 8px;border-radius:11px;color:#FFFFFF;font-size:11px;font-weight:600;white-space:nowrap;background:rgba(255,255,255,0.12)"><span style="width:7px;height:7px;border-radius:50%;background:{{ up.gapDot }}"></span>{{ up.gap }}</span>
+                        </sc-if>
+                        <sc-if value="{{ up.noGap }}" hint-placeholder-val="{{ false }}"><span style="white-space:nowrap">Prerequisites mastered</span></sc-if>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+                <nav aria-label="Study {{ up.name }}" style="display:flex;flex-wrap:nowrap;gap:8px;min-width:0">
+                  <a href="Quiz Simulation.dc.html?screen=start" style="flex:1 1 0;min-width:0;justify-content:center;display:inline-flex;align-items:center;gap:7px;height:34px;padding:0 12px;border-radius:6px;background:#fdfcf9;color:#445D22;font-size:13px;font-weight:600;text-decoration:none;white-space:nowrap" style-hover="background:#fff;color:#445D22">
+                    <img src="assets/icons/forest/bulb.svg" alt="" width="14" height="14" style="display:block;flex-shrink:0">Start quiz
+                  </a>
+                  <a href="{{ up.altHref }}" style="flex:1 1 0;min-width:0;justify-content:center;display:inline-flex;align-items:center;gap:7px;height:34px;padding:0 12px;border-radius:6px;background:rgba(255,255,255,0.13);color:#fff;font-size:13px;font-weight:600;text-decoration:none;white-space:nowrap" style-hover="background:rgba(255,255,255,0.22);color:#fff">{{ up.alt }}</a>
+                </nav>
+              </div>
+            </div>
+          </section>
+
+          <section aria-label="Roadmap" style="grid-column:1;grid-row:4;position:relative;padding:16px 6px 24px 0">
+            <div style="display:flex;align-items:baseline;gap:10px;margin-bottom:12px">
+              <span style="flex-shrink:0;font-family:'SUSE',system-ui,sans-serif;font-size:10px;letter-spacing:0.14em;text-transform:uppercase;color:#6f6857">Roadmap</span>
+              <span style="min-width:0;font-size:12px;color:#6f6857;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">4 units · 9 concepts on Midterm 2</span>
+            </div>
+            <div style="position:relative;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:20px 14px;align-items:start;align-content:start">
+              <sc-for list="{{ columns }}" as="col" hint-placeholder-count="2">
+                <div style="position:relative;display:flex;flex-direction:column;gap:6px;min-width:0">
+                  <div style="display:flex;flex-direction:column;gap:5px;padding-bottom:2px">
+                    <div style="display:flex;align-items:baseline;justify-content:space-between;gap:8px">
+                      <span style="font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ col.label }}</span>
+                      <span style="font-family:'SUSE',system-ui,sans-serif;letter-spacing:-0.02em;font-size:11px;color:#3f3b31;flex-shrink:0">{{ col.frac }}</span>
+                    </div>
+                    <div style="display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:4px 3px">
+                      <sc-for list="{{ col.bars }}" as="bar" hint-placeholder-count="4">
+                        <span style="height:4px;border-radius:999px;background:{{ bar }}"></span>
+                      </sc-for>
+                    </div>
+                  </div>
+                  <sc-for list="{{ col.tiles }}" as="t" hint-placeholder-count="4">
+                    <div role="button" tabindex="0" style="position:relative;display:flex;align-items:center;gap:10px;padding:9px 11px;border-radius:10px;cursor:pointer;background:{{ t.bg }};box-shadow:{{ t.shadow }};outline:{{ t.outline }};outline-offset:-2px;transition:background-color 160ms ease" style-hover="background:{{ t.hover }}">
+                      <span style="position:relative;width:28px;height:28px;flex-shrink:0">
+                        <svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true" style="display:block;transform:rotate(-90deg)">
+                          <circle cx="14" cy="14" r="11.5" fill="none" stroke="#ebe6dc" stroke-width="3"></circle>
+                          <circle cx="14" cy="14" r="11.5" fill="none" stroke="{{ t.ringColor }}" stroke-width="3" stroke-linecap="round" stroke-dasharray="{{ t.dash }}"></circle>
+                          <circle cx="14" cy="14" r="7.5" fill="{{ t.inner }}"></circle>
+                        </svg>
+                        <span style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#FFFFFF">
+                          <sc-if value="{{ t.mastered }}" hint-placeholder-val="{{ false }}">
+                            <img src="assets/icons/white/check.svg" alt="" width="10" height="10" style="display:block;flex-shrink:0">
+                          </sc-if>
+                          <sc-if value="{{ t.stale }}" hint-placeholder-val="{{ false }}"><span title="Stale · last reviewed 12 days ago" style="position:absolute;right:-4px;top:-4px;width:14px;height:14px;border-radius:50%;display:grid;place-items:center;background:#c89b5e;box-shadow:0 0 0 2px #f4f1ea"><svg width="8" height="8" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" aria-hidden="true"><path d="M12 6v6l4 2"></path></svg></span></sc-if>
+                        </span>
+                      </span>
+                      <span style="flex:1;min-width:0;overflow:hidden;display:flex;flex-direction:column">
+                        <span style="font-size:13px;font-weight:600;line-height:1.25;text-wrap:pretty">{{ t.name }}</span>
+                        <span style="font-size:11px;color:{{ t.lineColor }};white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ t.line }}</span>
+                      </span>
+                      <sc-if value="{{ t.next }}" hint-placeholder-val="{{ false }}">
+                        <span style="position:absolute;top:-7px;right:8px;height:15px;padding:0 6px;border-radius:999px;font-family:'SUSE',system-ui,sans-serif;font-size:9px;letter-spacing:0.06em;text-transform:uppercase;font-weight:600;display:inline-flex;align-items:center;box-shadow:0 0 0 2px #faf8f3;background:#445D22;color:#FFFFFF">Next</span>
+                      </sc-if>
+                      <sc-if value="{{ t.gap }}" hint-placeholder-val="{{ false }}">
+                        <span title="{{ t.gapText }}" style="display:block;line-height:0;flex-shrink:0">
+                          <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true" style="display:block;flex-shrink:0"><path fill="#b4562c" d="M23.62,17.47c-.56-1.65-.86-3.75-1.75-5.26-.69-.94-1.05-2.34-1.77-3.2-.19-.25-.44-.49-.61-.76-1.48-2.92-4.17-5.22-6.64-7.34-.25-.21-.56-.37-.89-.37-.46.03-.93.11-1.41.4-.56.49-.8.93-1.33,1.42-.67.58-1.29,1.35-1.79,2.04-.67.75-1.44,1.34-1.97,2.18-.88,1.25-1.87,2.76-2.53,4.11-.22.71-.64,1.22-1,1.86-.71,1.31-.84,2.85-1.35,4.26-.2.67-.36,1.34-.19,2.03.33,1.38,1.7,1.93,2.93,2.26,1.08.4,2.1.83,3.25,1.11.61.15,1.28.05,1.8.1.74.33,1.72.18,2.37.7.37.24.75.49,1.22.47.7,0,1.13-.55,1.73-.78.57-.13,1.4-.16,1.95-.39,1.7.14,3.35-.54,4.94-1.14,1.58-.49,3.39-1.69,3.05-3.56l-.02-.11ZM11.78,19.32c-.78,0-1.41-.63-1.41-1.41s.63-1.41,1.41-1.41,1.41.64,1.41,1.41-.63,1.41-1.41,1.41ZM13.28,14.14c-.05.74-.66,1.31-1.4,1.31h-.2c-.74,0-1.35-.57-1.4-1.31l-.51-7.05c-.05-.82.59-1.51,1.41-1.51h1.2c.82,0,1.47.69,1.41,1.51l-.51,7.05Z"></path></svg>
+                        </span>
+                      </sc-if>
+                      <button type="button" aria-label="Actions" aria-haspopup="menu" aria-expanded="{{ t.menuOpen }}" onClick="{{ t.toggleMenu }}" title="Quiz this concept or make flashcards" style="width:24px;height:24px;margin-right:-4px;flex-shrink:0;display:grid;place-items:center;border-radius:6px;color:#6f6857" style-hover="background:rgba(42,39,31,0.10);color:#1a1814">
+                        <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true" fill="currentColor"><circle cx="2.5" cy="7" r="1.3"></circle><circle cx="7" cy="7" r="1.3"></circle><circle cx="11.5" cy="7" r="1.3"></circle></svg>
+                      </button>
+                      <sc-if value="{{ t.menuOpen }}" hint-placeholder-val="{{ false }}">
+                        <div role="menu" aria-label="{{ t.name }} actions" style="position:absolute;right:6px;top:calc(100% + 4px);z-index:30;width:200px;padding:6px;display:flex;flex-direction:column;gap:2px;background:#fdfcf9;border:1.5px solid rgba(42,39,31,0.14);border-radius:12px;box-shadow:0 4px 0 #e3ddd0,0 20px 48px rgba(25,37,11,0.10);animation:qs-drop 180ms cubic-bezier(0.2,0.8,0.2,1);transform-origin:top right">
+                          <a role="menuitem" href="Quiz Setup.dc.html#s-concept" style="display:flex;align-items:center;gap:10px;padding:9px 10px;border-radius:8px;font-size:13px;font-weight:600;color:#1a1814;text-decoration:none" style-hover="background:#f4f1ea;color:#1a1814"><img src="assets/icons/plum/bulb.svg" alt="" width="14" height="14" style="display:block">Quiz this concept</a>
+                          <a role="menuitem" href="#" style="display:flex;align-items:center;gap:10px;padding:9px 10px;border-radius:8px;font-size:13px;font-weight:600;color:#1a1814;text-decoration:none" style-hover="background:#f4f1ea;color:#1a1814"><svg width="14" height="14" viewBox="0 0 24 24" fill="#445D22" aria-hidden="true"><path d="M7 3h11a2 2 0 0 1 2 2v11h-2V5H7z"></path><path d="M4 7h11a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2z"></path></svg>Make flashcards</a>
+                        </div>
+                      </sc-if>
+                    </div>
+                  </sc-for>
+                </div>
+              </sc-for>
+            </div>
+          </section>
+
+          <aside aria-label="Activity" style="grid-column:2;grid-row:2 / 5;padding:6px 32px 0 40px;margin:0 -32px 0 -40px;display:flex;flex-direction:column">
+            <sc-if value="{{ fr.resume }}" hint-placeholder-val="{{ false }}">
+              <section aria-label="Unfinished quiz" style="padding-bottom:16px">
+                <div style="background:#fdfcf9;border:1px solid rgba(42,39,31,0.10);border-radius:16px;box-shadow:0 1px 2px rgba(25,37,11,0.04),0 1px 1px rgba(25,37,11,0.03);padding:16px 18px;display:flex;flex-direction:column;gap:12px">
+                  <span style="font-family:'SUSE',system-ui,sans-serif;font-size:10px;letter-spacing:0.14em;text-transform:uppercase;color:#6f6857">Pick up where you left off</span>
+                  <div style="display:flex;align-items:center;gap:12px;min-width:0">
+                    <span style="flex-shrink:0;width:36px;height:36px;border-radius:10px;background:#EBDDEE;display:grid;place-items:center"><img src="assets/icons/plum/bulb.svg" alt="" width="16" height="16" style="display:block"></span>
+                    <span style="min-width:0;display:flex;flex-direction:column;gap:1px">
+                      <span style="font-size:15px;font-weight:600;line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">Cell Division quiz</span>
+                      <span style="font-size:12px;color:#6f6857;white-space:nowrap">Question 5 of 12 · Paused 2 hours ago</span>
+                    </span>
+                  </div>
+                  <div role="progressbar" aria-label="4 of 12 answered" aria-valuenow="4" aria-valuemin="0" aria-valuemax="12" style="height:6px;border-radius:3px;background:#ebe6dc;overflow:hidden"><span style="display:block;width:33.3%;height:100%;border-radius:3px;background:#445D22"></span></div>
+                  <a href="Quiz Simulation.dc.html?screen=resume" style="display:flex;align-items:center;justify-content:center;gap:8px;height:40px;border-radius:6px;background:#445D22;color:#fff;font-size:13px;font-weight:600;text-decoration:none" style-hover="background:#384E19;color:#fff">Resume quiz<img src="assets/icons/white/chevron-right.svg" alt="" width="12" height="12" style="display:block;flex-shrink:0"></a>
+                </div>
+              </section>
+            </sc-if>
+            <section aria-label="Daily goal" style="display:flex;flex-direction:column;gap:12px;padding-bottom:24px">
+              <div style="background:#fdfcf9;border:1px solid rgba(42,39,31,0.10);border-radius:16px;box-shadow:0 1px 2px rgba(25,37,11,0.04),0 1px 1px rgba(25,37,11,0.03);padding:16px 18px;display:flex;flex-direction:column;font-size:13px;line-height:1.4;color:#1a1814">
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:20px">
+                  <span style="font-family:'SUSE',system-ui,sans-serif;font-size:10px;letter-spacing:0.14em;text-transform:uppercase;color:#6f6857">Daily goal</span>
+                </div>
+                <div style="display:flex;align-items:center;gap:6px;height:32px;margin-top:8px">
+                  <span style="font-family:'Aleo',georgia,serif;font-size:22px;font-weight:600;line-height:1;color:#1a1814">20</span>
+                  <span style="font-size:13px;color:#3f3b31">of</span>
+                  <button type="button" title="Change daily goal" style="display:inline-flex;align-items:center;gap:4px;height:26px;margin-left:-4px;padding:0 4px;border-radius:6px;font-size:13px;font-weight:600;color:#3f3b31;text-decoration:underline dotted #b9b1a0;text-decoration-thickness:1px;text-underline-offset:4px" style-hover="background:#f2f6ee;color:#1a1814">
+                    30 min
+                    <span style="display:inline-flex;color:#6f6857;opacity:0.55"><svg width="11" height="11" viewBox="0 0 12 12" aria-hidden="true"><path d="M8.2 1.8l2 2L4 10H2v-2l6.2-6.2z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"></path></svg></span>
+                  </button>
+                </div>
+                <div role="progressbar" style="position:relative;height:6px;margin-top:10px;border-radius:3px;background:#ebe6dc;overflow:hidden"><span style="position:absolute;inset:0 auto 0 0;width:66.7%;border-radius:3px;background:#445D22"></span></div>
+                <div style="margin-top:16px;padding-top:14px;border-top:1px solid rgba(42,39,31,0.10)">
+                  <div style="display:flex;align-items:baseline;justify-content:space-between;gap:8px;margin-bottom:10px;font-size:12px;font-weight:600;color:#3f3b31">
+                    <span>This week</span>
+                    <span style="font-size:11px;font-weight:400;color:#6f6857;white-space:nowrap">Goal met 4 of 6 days</span>
+                  </div>
+                  <div role="img" aria-label="Last 7 days" style="position:relative;display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px;height:56px;align-items:end">
+                    <span aria-hidden="true" style="position:absolute;left:0;right:0;bottom:75%;border-top:1px dashed #7ea055;opacity:0.8;z-index:1"></span>
+                    <sc-for list="{{ week }}" as="d" hint-placeholder-count="7">
+                      <span title="{{ d.title }}" style="display:flex;justify-content:center;align-items:flex-end;height:100%"><span style="display:block;width:100%;max-width:22px;border-radius:4px 4px 2px 2px;height:{{ d.height }};background:{{ d.bg }}"></span></span>
+                    </sc-for>
+                  </div>
+                  <div aria-hidden="true" style="display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px;margin-top:6px;font-size:11px;color:#6f6857;text-align:center">
+                    <sc-for list="{{ week }}" as="d" hint-placeholder-count="7">
+                      <span style="font-weight:{{ d.fw }};color:{{ d.fg }}">{{ d.dow }}</span>
+                    </sc-for>
+                  </div>
+                </div>
+                <div style="margin-top:16px;padding-top:14px;border-top:1px solid rgba(42,39,31,0.10)">
+                  <div style="display:flex;align-items:baseline;justify-content:space-between;gap:8px;margin-bottom:10px;font-size:12px;font-weight:600;color:#3f3b31"><span>Today by activity</span></div>
+                  <div style="display:flex;flex-direction:column;gap:8px">
+                    <sc-for list="{{ activities }}" as="a" hint-placeholder-count="3">
+                      <div style="display:grid;grid-template-columns:84px minmax(0,1fr) 44px;align-items:center;gap:10px">
+                        <span style="display:inline-flex;align-items:center;gap:7px;font-size:13px;color:#1a1814;white-space:nowrap"><span style="width:7px;height:7px;border-radius:50%;flex-shrink:0;background:{{ a.color }}"></span>{{ a.label }}</span>
+                        <span style="height:4px;border-radius:2px;background:#ebe6dc;overflow:hidden"><span style="display:block;height:100%;border-radius:2px;width:{{ a.width }};background:{{ a.color }}"></span></span>
+                        <span style="font-size:12px;text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap;color:{{ a.fg }}">{{ a.min }} min</span>
+                      </div>
+                    </sc-for>
+                  </div>
+                </div>
+              </div>
+              <div style="position:relative">
+                <a href="Quick Reviews.dc.html#16-review-card" style="width:100%;text-decoration:none;display:flex;align-items:center;gap:8px;padding:12px 14px;border-radius:10px;background:#dfe9ef;color:#1a1814;text-align:left;transition:filter 140ms" style-hover="filter:brightness(0.97)">
+                  <span aria-hidden="true" style="width:24px;display:grid;place-items:center;flex-shrink:0;color:#3e6f8a"><svg width="21" height="21" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 3h11a2 2 0 0 1 2 2v11h-2V5H7z"></path><path d="M4 7h11a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2z"></path></svg></span>
+                  <span style="flex:1;min-width:0;font-size:13px;font-weight:600;color:#3e6f8a;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">5 Quick Reviews</span>
+                  <span style="display:inline-flex;align-items:center;gap:6px;flex-shrink:0;height:30px;padding:0 12px;border-radius:6px;background:#3e6f8a;color:#ffffff;border:1px solid transparent;font-family:'SUSE',system-ui,sans-serif;letter-spacing:0.02em;text-transform:uppercase;font-size:12px;font-weight:700">
+                    ~ 6 min
+                    <img src="assets/icons/white/chevron-right.svg" alt="" width="12" height="12" style="display:block;flex-shrink:0">
+                  </span>
+                </a>
+              </div>
+            </section>
+            <section aria-label="Recent activity" style="display:flex;flex-direction:column;gap:2px;padding-top:16px;border-top:1px solid rgba(42,39,31,0.10)">
+              <span style="margin-bottom:6px;font-family:'SUSE',system-ui,sans-serif;font-size:10px;letter-spacing:0.14em;text-transform:uppercase;color:#6f6857">Recent Activity</span>
+              <sc-for list="{{ recent }}" as="r" hint-placeholder-count="4">
+                <div style="display:grid;grid-template-columns:28px minmax(0,1fr);column-gap:10px;padding:8px 0">
+                  <span style="width:28px;height:28px;border-radius:7px;background:{{ r.bg }};color:{{ r.fg }};display:flex;align-items:center;justify-content:center">
+                    <sc-if value="{{ r.isCards }}" hint-placeholder-val="{{ false }}">
+                      <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 3h11a2 2 0 0 1 2 2v11h-2V5H7z"></path><path d="M4 7h11a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2z"></path></svg>
+                    </sc-if>
+                    <sc-if value="{{ r.isMask }}" hint-placeholder-val="{{ true }}">
+                      <img src="{{ r.mask }}" alt="" width="13" height="13" style="display:block;flex-shrink:0">
+                    </sc-if>
+                  </span>
+                  <div style="min-width:0;display:flex;flex-direction:column;gap:4px">
+                    <div style="display:flex;align-items:baseline;gap:10px">
+                      <span style="flex:1;min-width:0">
+                        <span style="display:block;font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ r.title }}</span>
+                        <span style="display:block;font-size:12px;color:#6f6857">{{ r.meta }}</span>
+                      </span>
+                      <span style="font-size:13px;font-weight:600;color:{{ r.resultColor }};white-space:nowrap">{{ r.result }}</span>
+                    </div>
+                    <sc-if value="{{ r.hasChip }}" hint-placeholder-val="{{ false }}">
+                      <div style="display:flex;flex-wrap:wrap;gap:4px">
+                        <button title="Mastery change from this quiz" style="display:inline-flex;align-items:center;gap:5px;height:22px;padding:0 8px;border-radius:11px;background:{{ r.chipBg }};color:#1a1814;font-size:11px;white-space:nowrap;flex-shrink:0">{{ r.chipName }}<span style="font-weight:600;color:{{ r.chipFg }}">{{ r.chipDelta }}</span></button>
+                      </div>
+                    </sc-if>
+                  </div>
+                </div>
+              </sc-for>
+              <button type="button" style="align-self:flex-start;margin-top:4px;margin-left:-10px;display:inline-flex;align-items:center;gap:8px;padding:5px 10px;border-radius:6px;font-size:12px;font-weight:500;border:1px solid transparent;color:#3f3b31" style-hover="background:#ebe6dc">Show all 9 <span aria-hidden="true">→</span></button>
+            </section>
+          </aside>
+        </div>
+      </div>
+    </main>
+    <div style="position:absolute;bottom:20px;right:24px;z-index:20">
+      <button type="button" aria-label="Report an issue" style="display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;border:1px solid rgba(42,39,31,0.10);border-radius:6px;background:#fdfcf9;color:#6f6857" style-hover="color:#597536">
+        <img src="assets/icons/muted/error.svg" alt="" width="16" height="16" style="display:block;flex-shrink:0">
+      </button>
+    </div>
+  </div>
+</div>
+</div>
+</sc-for>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"only":{"editor":"enum","options":["","11-hub-resume","11-hub-no-resume"],"default":"","tsType":"string"}}'>
+class Component extends DCLogic {
+  state = { upNext: 0, menu: null };
+  renderVals() {
+    const only = this.props.only;
+    const G = window.SaplingGraph, BIO = "#3e8030";
+    const mark = (id, m) => (G ? G.conceptMark(id, m, G.tierFor(m), BIO) : { d: "", fill: BIO, opacity: 1 });
+    const UP = [
+      { id: "meiosis", name: "Meiosis", short: "Meiosis", m: 0.28, ring: "#F08A80", reason: "Weak point", reasonDot: "#F08A80", gap: "Mitosis", gapDot: "#b25855", gapTier: "Struggling", gapTitle: "Meiosis · Based on Mitosis, which isn't mastered yet. You can still start, but expect to revisit it.", alt: "Review 8 flashcards", altHref: "#" },
+      { id: "cell-cycle-checkpoints", name: "Cell cycle checkpoints", short: "checkpoints", m: 0.47, ring: "#e8c48a", reason: "Stale · 12 days", reasonDot: "#e8c48a", gap: "Cell cycle", gapDot: "#c89b5e", gapTier: "Learning", gapTitle: "Cell cycle checkpoints · Based on Cell cycle, which isn't mastered yet. You can still start, but expect to revisit it.", alt: "Review 5 flashcards", altHref: "#" },
+      { id: "cytokinesis", name: "Cytokinesis", short: "Cytokinesis", m: 0, ring: "#a9c6d6", reason: "Ready to learn", reasonDot: "#a9c6d6", gap: "", alt: "Open study guide", altHref: "Study Guide v2.dc.html", ready: true },
+    ];
+    const sel = this.state.upNext || 0, cur = UP[sel], C = 194.8;
+    const up = Object.assign({}, cur, { pos: String(sel + 1), pct: Math.round(cur.m * 100) + "%", ringColor: cur.ring, dash: (cur.m * C).toFixed(1) + " " + C, hasGap: !!cur.gap, noGap: !cur.gap });
+    const queue = UP.map((u, i) => Object.assign({ n: String(i + 1), name: u.name, reason: u.reason, ready: !!u.ready, on: i === sel,
+      bg: i === sel ? "#fdfcf9" : "rgba(253,252,249,0.55)", ring: i === sel ? "0 0 0 2px #688443, 0 0 0 3.5px #fdfcf9" : "none",
+      pick: () => this.setState({ upNext: i }) }, mark(u.id, u.m)));
+    const frames = [
+      { id: "11-hub-resume", label: "11 – Study Hub – With Resume card", resume: true },
+      { id: "11-hub-no-resume", label: "11 – Study Hub – Without Resume card", resume: false },
+    ].filter(f => !only || f.id === only);
+    const TC = { mastered: "#3a7d4e", progress: "#c89b5e", review: "#b25855", new: "#9a9a9a" };
+    const SC = { mastered: "#49671d", progress: "#b4562c", review: "#a83a3a", new: "#6f6857" };
+    const LABEL = { mastered: "Mastered", progress: "Learning", review: "Struggling", new: "Not Started" };
+    const W = { mastered: 1, progress: 0.6, review: 0.3, new: 0 };
+    const ring = (m, r) => { const C = 2 * Math.PI * r; return ((C * m) / 100).toFixed(1) + " " + C.toFixed(1); };
+    const tile = (name, st, m, o) => {
+      o = o || {};
+      return { name, st, m, menuOpen: this.state.menu === name, toggleMenu: e => { e.stopPropagation(); this.setState(s => ({ menu: s.menu === name ? null : name })); }, line: o.stale ? "Stale · 12 days ago" : st === "new" ? "Not Started" : LABEL[st] + " · " + m + "%", lineColor: o.stale ? "#b4562c" : SC[st], stale: !!o.stale, outline: o.ready ? "1.5px dashed #3e6f8a" : "none", ringColor: TC[st],
+        dash: ring(m, 11.5), inner: st === "new" ? "transparent" : TC[st], mastered: st === "mastered",
+        next: !!o.next, gap: !!o.gap, gapText: o.gap ? "Based on " + o.gap + ", which isn't mastered yet. You can still start, but expect to revisit it." : "",
+        bg: o.next ? "#f2f6ee" : "#f4f1ea", hover: o.next ? "#e1ecd7" : "#ebe6dc", shadow: o.next ? "inset 0 0 0 1.5px #445D22" : "none" };
+    };
+    const order = (list) => list.slice().sort((p, q) => W[q.st] - W[p.st] || q.m - p.m);
+    const column = (label, tiles) => ({ label, tiles, frac: tiles.filter(t => t.mastered).length + "/" + tiles.length, bars: order(tiles).map(t => TC[t.st]) });
+    const columns = [
+      column("Cell Structure", [tile("Cell membrane", "mastered", 94), tile("Organelles", "mastered", 91), tile("Membrane transport", "review", 38), tile("Osmosis", "progress", 62)]),
+      column("Cell Division", [tile("Cell cycle", "progress", 58), tile("Cell cycle checkpoints", "progress", 47, { gap: "Cell cycle", stale: true }), tile("Mitosis", "review", 36, { gap: "Cell cycle" }), tile("Cytokinesis", "new", 0, { ready: true }), tile("Meiosis", "review", 28, { next: true, gap: "Mitosis" })]),
+      column("Genetics", [tile("Mendelian inheritance", "new", 0), tile("DNA replication", "new", 0), tile("Gene expression", "new", 0), tile("Mutations", "new", 0)]),
+      column("Metabolism", [tile("Enzymes", "progress", 62), tile("Cellular respiration", "new", 0), tile("Photosynthesis", "new", 0)]),
+    ];
+    const all = order(columns[0].tiles.concat(columns[1].tiles));
+    const squares = all.map(t => ({ color: TC[t.st], title: t.name + " · " + LABEL[t.st], shadow: "none" }));
+    const legend = ["mastered", "progress", "review", "new"].map(k => ({ color: TC[k], label: LABEL[k], count: all.filter(t => t.st === k).length }));
+    const goal = 30, max = 40;
+    const days = [["Thu", 35], ["Fri", 12], ["Sat", 0], ["Sun", 40], ["Mon", 32], ["Tue", 31], ["Wed", 20]];
+    const week = days.map((d, i) => {
+      const today = i === days.length - 1, min = d[1];
+      const bg = min <= 0 ? "#ebe6dc" : today ? "#445D22" : min >= goal ? "#a1bc83" : "#ddd6c6";
+      return { dow: d[0], title: d[0] + ": " + min + " min", height: min <= 0 ? "3px" : Math.max(6, (Math.min(min, max) / max) * 100) + "%", bg, fw: today ? 700 : 400, fg: today ? "#1a1814" : "#6f6857" };
+    });
+    const activities = [["Quiz", "#7A4A78", 12], ["Flashcards", "#597536", 8], ["Tutor", "#B8873F", 0]].map(a => ({ label: a[0], color: a[1], min: a[2], width: Math.min(100, (a[2] / goal) * 100) + "%", fg: a[2] > 0 ? "#1a1814" : "#6f6857" }));
+    const TOOL = { quiz: { bg: "#EBDDEE", fg: "#7A4A78", icon: "bulb", tone: "plum" }, cards: { bg: "#e1ecd7", fg: "#445D22", icon: "" }, guide: { bg: "#F1E3C4", fg: "#b4562c", icon: "file", tone: "warn" } };
+    const row = (kind, title, meta, result, resultColor, chip) => {
+      const look = TOOL[kind];
+      return { bg: look.bg, fg: look.fg, isCards: kind === "cards", isMask: kind !== "cards", mask: "assets/icons/" + look.tone + "/" + look.icon + ".svg",
+        title, meta, result: result || "", resultColor: resultColor || "#3f3b31", hasChip: !!chip,
+        chipName: chip ? chip[0] : "", chipDelta: chip ? (chip[1] >= 0 ? "+" : "−") + Math.abs(chip[1]) + "%" : "",
+        chipBg: chip && chip[1] < 0 ? "#f5d8d3" : "#e1ecd7", chipFg: chip && chip[1] < 0 ? "#a83a3a" : "#49671d" };
+    };
+    const recent = [
+      row("quiz", "Meiosis Quiz", "Quiz · Yesterday", "60%", "#b4562c", ["Meiosis", 3]),
+      row("cards", "Mitosis", "Flashcards · Yesterday", "8 cards"),
+      row("guide", "Midterm 2 Study Guide", "Study Guide · Nov 9"),
+      row("quiz", "Osmosis Quiz", "Quiz · Nov 8", "80%", "#49671d", ["Osmosis", 6]),
+    ];
+    return { columns, squares, legend, week, activities, recent, up, queue, frames, showLabels: !only, pad: only ? "0" : "120px", canvasBg: only ? "transparent" : "#e6e1d6" };
+  }
+}
+</script>
+</body>
+</html>

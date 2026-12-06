@@ -123,6 +123,16 @@ def test_event_taxonomy_is_pinned():
         # coverage lives in test_quiz_learning.py.
         "quiz.items_gated",
         "quiz.misconception_recorded",
+        # Quiz v2 §13. Category "quiz" like the old quiz's, so the admin
+        # analytics can compare the two during the rollout.
+        "quiz_v2.session_created",
+        "quiz_v2.ready",
+        "quiz_v2.item_answered",
+        "quiz_v2.ungraded",
+        "quiz_v2.reported",
+        "quiz_v2.completed",
+        "quiz_v2.abandoned",
+        "quiz_v2.generation_failed",
         "chat.message_sent",
         "note.created",
         # ADR 0028: flashcard generation/review had no event; added so both
