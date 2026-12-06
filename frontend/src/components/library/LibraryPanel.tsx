@@ -74,6 +74,7 @@ export function FolderCard(props: FolderCardProps) {
 
 export interface DocCardProps {
   view: RowView;
+  readOnly?: boolean;
   doc: Doc;
   isTrash: boolean;
   selected: boolean;
@@ -110,7 +111,7 @@ export function DocCard(props: DocCardProps) {
       tabIndex={0}
       data-testid={`library-doc-${doc.id}`}
       aria-pressed={selected}
-      draggable
+      draggable={!props.readOnly}
       onDragStart={onDragStart}
       onDragEnd={onDragEnd}
       onClick={onSelect}
@@ -137,14 +138,14 @@ export function DocCard(props: DocCardProps) {
       </div>
 
       <span className="absolute top-2.5 left-2.5">
-        <CheckBox
+        {props.readOnly ? <span aria-hidden="true" /> : <CheckBox
           checked={checked}
           onClick={onCheck}
           label={checked ? `Deselect ${page.heading}` : `Select ${page.heading}`}
           size={22}
           radius={6}
           background="rgba(253,252,249,0.92)"
-        />
+        />}
       </span>
 
       {isTrash ? (

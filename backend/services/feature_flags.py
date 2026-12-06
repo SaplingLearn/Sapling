@@ -81,6 +81,8 @@ REGISTRY: dict[str, FlagDef] = {f.key: f for f in (
                   slug, f"Hide {label} from the nav; its pages redirect to /dashboard."),
               True)
       for slug, label in NAV_FEATURES),
+    FlagDef("first_login_tour", ("off", "on"),
+            "Offer the Library and Calendar walkthrough after account setup.", True),
     # #672 (ADR 0027): which decision-seam backends the observe-only tutor
     # router runs for a student. Server-only: the router acts on nothing, so
     # the client has no use for it. SAPLING_FLAG_DECISION_ROUTER is its env

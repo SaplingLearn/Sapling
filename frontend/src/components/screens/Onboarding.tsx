@@ -29,6 +29,7 @@ import { EMPTY_DRAFT, advance, canAdvance, finished } from "@/components/onboard
 import { useOnboardingDraft } from "@/components/onboarding/useOnboardingDraft";
 import { useStage } from "@/components/onboarding/useStage";
 import { useHiddenConnections, visibleChoices } from "@/components/onboarding/useHiddenConnections";
+import { queueProductTour } from "@/components/onboarding/tour/productTour";
 import { classifySaveError, handoffFor, saveProfile, type Handoff, type SaveFailure } from "@/components/onboarding/profile";
 import type { Dob } from "@/components/onboarding/screens";
 import { OnboardingFrame, type NoticeKind } from "@/components/onboarding/Frame";
@@ -157,6 +158,7 @@ export function Onboarding() {
       void saved.then(ok => {
         if (!ok) return;
         // Before leaving: the shell would otherwise send a still-"new" student back here.
+        queueProductTour(userId);
         markOnboarded();
         // A choice whose feature is switched off (since it was made) is dropped.
         go(handoffFor(userId, visibleChoices(final.conn, hiddenNow())));

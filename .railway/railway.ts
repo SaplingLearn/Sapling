@@ -142,6 +142,7 @@ const FLAG_KILL_SWITCHES = [
   // reads it; shared so the switch reads the same on every service.
   "spend_alerts",
   "account_purge",
+  "first_login_tour",
   // services/account_purge_sweeper.py: the daily leftover-credential sweep.
   // No job reads it; shared so the switch reads the same on every service.
   "credential_sweep",

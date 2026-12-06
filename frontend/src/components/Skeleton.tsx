@@ -357,7 +357,7 @@ export function StudyHubSkeleton({ isMobile = false }: { isMobile?: boolean }) {
   return (
     <div
       aria-busy="true"
-      aria-label="Loading your study hub"
+      aria-label="Loading your study hub" data-tour-page-pending=""
       role="status"
       className={cn("grid gap-x-10 [align-content:start] box-border bg-bg", isMobile ? "h-auto" : "h-full", isMobile ? "min-h-full" : "min-h-160", isMobile ? "grid-cols-[minmax(0,_1fr)]" : "grid-cols-[minmax(0,_1fr)_340px]", isMobile ? "pt-2 px-5 pb-4" : "pt-4.5 px-8 pb-0")}
     >

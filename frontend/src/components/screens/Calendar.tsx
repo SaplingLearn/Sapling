@@ -206,7 +206,7 @@ export function Calendar() {
   };
 
   return (
-    <div>
+    <div data-tour-page-pending={loading ? "" : undefined}>
       {loading ? (
         <>
           <TopBar title="Calendar" />

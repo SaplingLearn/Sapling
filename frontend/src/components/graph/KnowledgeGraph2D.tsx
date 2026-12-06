@@ -127,7 +127,7 @@ type Props = {
    * zoom, nodes size by how many concepts build on them, and links stay quiet
    * with direction arrows when zoomed in or focused.
    */
-  legible?: boolean;
+  legible?: boolean; layoutPreset?: import("@/lib/graph/radialLayout").GraphLayoutPreset;
   /** Legible: fade every course but this one (a hovered "My courses" row). */
   focusCourseId?: string | null;
   /** Legible: the course of the concept under the pointer, or null on leave. */
@@ -373,10 +373,11 @@ export function settleQuietly<N extends SimulationNodeDatum, L extends Simulatio
  */
 function startPlanned<N extends SimulationNodeDatum, L extends SimulationLinkDatum<N>>(
   sim: Simulation<N, L>,
-  dragging: boolean,
+  dragging: boolean, fixedLayout: boolean,
 ): boolean {
-  if (IS_TEST_MODE || prefersReducedMotion()) {
-    sim.alpha(1).tick(200).alpha(0).stop();
+  if (fixedLayout || IS_TEST_MODE || prefersReducedMotion()) {
+    sim.stop();
+    if (!fixedLayout) sim.alpha(1).tick(200).alpha(0);
     return true;
   }
   if (dragging) {
@@ -458,7 +459,7 @@ function KnowledgeGraph2DImpl({
   zoomControlsTop = 12,
   zoomControlsSlot,
   bleed = NO_BLEED,
-  legible = false,
+  legible = false, layoutPreset,
   focusCourseId = null,
   onHoverCourse,
   onNodeHover,
@@ -717,7 +718,7 @@ function KnowledgeGraph2DImpl({
     // Course spokes are layout-only: the root is a position, never a hub, so
     // only real concept-to-concept edges join the simulation and the render.
     const { concept: conceptEdges } = splitEdges(nodes, edges);
-    const plan = planRadial(nodes, conceptEdges, width, height, openZoom);
+    const plan = planRadial(nodes, conceptEdges, width, height, openZoom, layoutPreset);
     const kept = new Set<string>();
     for (const [id, seat] of placedRef.current) {
       const o = plan.orbit.get(id);
@@ -919,15 +920,13 @@ function KnowledgeGraph2DImpl({
 
     // A graph with its own opening frame is framed on where its nodes came
     // to rest, at once, rather than zooming there over the first ticks.
-    if (startPlanned(sim, freeRef.current.dragging != null)) frameContentRef.current(true);
+    if (startPlanned(sim, freeRef.current.dragging != null, Boolean(layoutPreset))) frameContentRef.current(true);
     // One structural render mounts the node/edge elements at their current
     // coordinates; from here on ticks write positions straight to the DOM.
     forceRerender();
 
-    return () => {
-      // Simulation is kept across renders; only stop on full unmount below.
-    };
-  }, [dataKey, width, height, openZoom]);
+    // Simulation is kept across renders and stopped on full unmount below.
+  }, [dataKey, width, height, openZoom, layoutPreset]);
 
   // Stop the simulation on unmount.
   React.useEffect(() => {
@@ -947,11 +946,11 @@ function KnowledgeGraph2DImpl({
   // (each course's plan is remembered, so this costs only the packing).
   const planned = React.useMemo(() => {
     const { concept } = splitEdges(nodes, edges);
-    const plan = planRadial(nodes, concept, width, height, openZoom);
+    const plan = planRadial(nodes, concept, width, height, openZoom, layoutPreset);
     const roots = nodes.filter((n) => n.is_subject_root);
     const rootOfCourse = new Map(roots.map((r) => [r.course_id, r.id]));
     return { concept, plan, roots, rootOfCourse };
-  }, [nodes, edges, width, height, openZoom]);
+  }, [nodes, edges, width, height, openZoom, layoutPreset]);
   // The host's key asked to zoom to a course (Dashboard: click a row).
   const zoomSeq = zoomRequest?.seq;
   const zoomCourse = zoomRequest?.courseId;

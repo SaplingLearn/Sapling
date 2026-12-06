@@ -161,7 +161,7 @@ export function DashboardStage({
   actions,
   suggest,
   panels,
-  nodes,
+  layoutPreset, sampleGraph, nodes,
   edges,
   highlightId,
   focus,
@@ -176,6 +176,8 @@ export function DashboardStage({
   suggest: React.ReactNode;
   /** The Today column, in its `stage` variant. */
   panels: React.ReactNode;
+  layoutPreset?: import("@/lib/graph/radialLayout").GraphLayoutPreset;
+  sampleGraph?: boolean;
   nodes: GraphNode[];
   edges: GraphEdge[];
   highlightId: string | undefined;
@@ -220,8 +222,15 @@ export function DashboardStage({
           !shown && "translate-x-51",
         )}
       >
+        <div data-tour-anchor="dashboard-stage-graph" data-tour-target-pending={!size ? "" : undefined}
+          aria-hidden="true" className="pointer-events-none absolute inset-x-0 -bottom-14 top-0 z-10">
+          {sampleGraph && (
+            <span className="absolute left-4 top-2 text-sm font-semibold text-text-dim">Sample graph</span>
+          )}
+        </div>
         {size && (
           <KnowledgeGraph
+            layoutPreset={layoutPreset}
             legible
             bare
             nodes={concepts.graph.nodes}
