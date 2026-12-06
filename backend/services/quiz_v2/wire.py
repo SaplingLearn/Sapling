@@ -914,7 +914,39 @@ async def session_view(session_id: str, *, user_id: str) -> dict:
     except Exception:  # noqa: BLE001 - a nameless focus list, never a 500
         logger.warning("quiz_v2: concept names unavailable", exc_info=True)
         rendered["concepts"] = []
+    rendered["xp"] = await asyncio.to_thread(_session_xp, user_id)
     return rendered
+
+
+def _session_xp(user_id: str) -> dict:
+    """What the header's star reads BEFORE the first answer (§6.3, §3.3).
+
+    The design shows a running total from question one; until now the
+    chip had nothing to show until an answer came back, so the star was
+    simply absent for the whole first question.
+
+    ``latest_total`` rather than ``current_total``: the cached ledger head
+    is one row, and it is the number the counter will tick away FROM when
+    the first answer lands, so reading the same source keeps the first
+    tick continuous instead of jumping to a freshly recomputed figure.
+
+    Never raises. A missing total costs the header a chip; it must not
+    cost the student the session they asked for.
+    """
+    from services import mastery_xp_service
+    from services.xp_source import mastery_xp_on
+
+    try:
+        if not mastery_xp_on(user_id):
+            return {"total": 0, "delta": 0, "enabled": False}
+        return {
+            "total": int(mastery_xp_service.latest_total(user_id)),
+            "delta": 0,
+            "enabled": True,
+        }
+    except Exception:  # noqa: BLE001 - a starless header, never a 500
+        logger.warning("quiz_v2: xp total unavailable", exc_info=True)
+        return {"total": 0, "delta": 0, "enabled": False}
 
 
 def _resume_details(user_id: str, session_id: str) -> dict:
