@@ -146,7 +146,10 @@ class TestUpdateCourseContext(unittest.TestCase):
 
         # offering_concept_stats should be upserted for "Loops"
         stats_tbl.upsert.assert_called_once()
-        upsert_payload = stats_tbl.upsert.call_args[0][0]
+        # F12: one batch call carrying every concept row, not one call each.
+        batch = stats_tbl.upsert.call_args[0][0]
+        self.assertIsInstance(batch, list)
+        upsert_payload = batch[0]
         self.assertEqual(upsert_payload["offering_id"], "off-1")
         self.assertEqual(upsert_payload["concept_name"], "Loops")
         self.assertEqual(upsert_payload["student_count"], 2)
@@ -225,7 +228,7 @@ class TestUpdateCourseContext(unittest.TestCase):
 
         # All "off-by-one" variants are the same after folding — only one kept
         stats_tbl.upsert.assert_called_once()
-        upsert_payload = stats_tbl.upsert.call_args[0][0]
+        upsert_payload = stats_tbl.upsert.call_args[0][0][0]
         self.assertEqual(len(upsert_payload["common_misconceptions"]), 1)
         # M8: two students are below the three-student floor.
         self.assertEqual(upsert_payload["prerequisite_gaps"], [])
@@ -276,7 +279,7 @@ class TestUpdateCourseContext(unittest.TestCase):
             update_course_context("off-1")
 
         stats_tbl.upsert.assert_called_once()
-        upsert_payload = stats_tbl.upsert.call_args[0][0]
+        upsert_payload = stats_tbl.upsert.call_args[0][0][0]
         self.assertNotIn("effective_explanations", upsert_payload)
         # The legitimate siblings still come through unaffected.
         self.assertEqual(upsert_payload["common_misconceptions"], ["Off-by-one error"])
@@ -285,11 +288,22 @@ class TestUpdateCourseContext(unittest.TestCase):
     # ── #72: the persisted Class Intel opt-out gates the WRITE path ──────────
 
     @staticmethod
-    def _table_factory(settings_rows, nodes_tbl, stats_tbl, summary_tbl, quiz_rows=None):
+    def _table_factory(settings_rows, nodes_tbl, stats_tbl, summary_tbl,
+                       quiz_rows=None, stored_concepts=None):
         """Dispatch table() by name — shared across the update_course_context
         tests (the share_class_context ones plus any test that just needs the
         standard 2-student CS101/off-1 fixture around a custom graph_nodes /
-        quiz_context payload)."""
+        quiz_context payload).
+
+        `stored_concepts` are the concept names ALREADY in
+        offering_concept_stats for the offering: what the drop-out prune
+        (#595/F1) pages through to find rows this refresh no longer writes.
+        """
+        # The prune reads through db.connection.page_all, which unpacks a
+        # (rows, total) tuple — a bare MagicMock cannot answer that.
+        stats_tbl.select_with_count.return_value = (
+            [{"concept_name": c} for c in (stored_concepts or [])], 0,
+        )
         enrollment_rows = [{"user_id": "u1"}, {"user_id": "u2"}]
         course_rows = [{"course_code": "CS101", "course_name": "Intro CS"}]
         offering_rows = [{"course_id": "abstract-cs101"}]

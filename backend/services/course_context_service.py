@@ -23,13 +23,14 @@ import time
 from collections import OrderedDict
 from datetime import datetime, timezone
 
-from db.connection import table
+from db.connection import page_all, pg_quote_value, table
 from db.scope import runs_as_service
 from agents._run import run_agent_sync
 from agents.course_summary import course_summary_agent
 from agents.usage import record_agent_usage
 from services import jobs
 from services.encryption import bind, decrypt_json_column
+from services.events_service import log_event
 from services.feature_flags import flag_on
 
 logger = logging.getLogger(__name__)
@@ -238,6 +239,327 @@ def clear_course_context_cache() -> None:
         _cache.clear()
         _cache_generation += 1
 
+def _purge_offering_aggregates(offering_id: str, reason: str) -> None:
+    """Unpublish an offering's aggregates: delete both rows, drop the cache.
+
+    Every exit that cannot stand behind a published rollup goes through here.
+    #595/F1: two of them used to ``return`` bare, which left the PREVIOUS
+    refresh's `offering_concept_stats`/`offering_summary` rows standing — data
+    that nothing in the current state of the class backs any more — and the
+    reader kept serving them indefinitely.
+    """
+    table("offering_concept_stats").delete({"offering_id": f"eq.{offering_id}"})
+    table("offering_summary").delete({"offering_id": f"eq.{offering_id}"})
+    clear_course_context_cache()  # #98: aggregates changed -> drop cached read
+    logger.info(
+        "course context: unpublished offering %s aggregates (%s)", offering_id, reason,
+    )
+
+
+#: Concept names per `in.(…)` delete, as elsewhere in the repo (chunked so one
+#: course with very many concepts cannot build an unbounded URL).
+_NAME_BATCH = 80
+
+
+def _prune_dropped_concepts(offering_id: str, live_names: set) -> int:
+    """Delete this offering's stats rows for concepts the refresh no longer
+    aggregates; return how many went.
+
+    #595/F1 — and the privacy half of #72. The per-concept upsert only ever
+    touches concepts present in THIS refresh, so a concept that dropped out
+    kept its row forever: the last node holding it was deleted, or — the case
+    that matters — its only holders opted out of sharing class context, and
+    their mastery numbers (and whatever misconception text had been published
+    for that concept) stayed in the class aggregate after their consent was
+    withdrawn. Rebuilding from scratch is only a purge for rows the rebuild
+    still writes; this is what makes the rest of them go.
+
+    Contrast `services/chunk_visibility.py`: `course_chunks` needs the
+    `course_chunk_contributors` ledger because a deduped shared row SURVIVES
+    the next index and `uploader_id` names only its last writer, so "whose
+    row is this" is otherwise unanswerable. This rollup needs no ledger — it
+    is recomputed from the live `graph_nodes`/`quiz_context` rows of exactly
+    the students who still consent, so every published number is answerable
+    from the current state of the class. The gap was never the contributors;
+    it was the rows nothing recomputed.
+
+    Paged (not one `not.in.(<live names>)` delete): a silently truncated read
+    would leave an orphan standing, which is the bug, and concept names are
+    students' graph text — unbounded in length and not ours to characterise,
+    so each one is quoted for the `in.(…)` list.
+    """
+    stored = {
+        r["concept_name"]
+        for r in page_all(
+            table("offering_concept_stats"),
+            "concept_name",
+            filters={"offering_id": f"eq.{offering_id}"},
+            # Total order, as page_all requires: UNIQUE (offering_id,
+            # concept_name) and offering_id is pinned by the filter above.
+            order="concept_name",
+        )
+        if r.get("concept_name")
+    }
+    stale = sorted(stored - set(live_names))
+    for i in range(0, len(stale), _NAME_BATCH):
+        chunk = stale[i : i + _NAME_BATCH]
+        table("offering_concept_stats").delete({
+            "offering_id": f"eq.{offering_id}",
+            "concept_name": f"in.({','.join(pg_quote_value(n) for n in chunk)})",
+        })
+    if stale:
+        logger.info(
+            "course context: offering %s dropped %s concept row(s) no longer "
+            "aggregated (nodes gone, or their holders opted out)",
+            offering_id, len(stale),
+        )
+    return len(stale)
+
+
+#: Graph node ids per `quiz_context` read. `quiz_context` is UNIQUE (user_id,
+#: concept_node_id) and a node has one owner, so a chunk this size comes back
+#: well under PostgREST's 1000-row cap.
+_NODE_BATCH = 80
+
+
+def _fetch_quiz_context_rows(offering_id: str, node_ids: list) -> tuple[list, bool]:
+    """Every `quiz_context` row for these nodes, and whether the read was COMPLETE.
+
+    #595/F2: the old form answered a bare ``[]`` on any error, which is
+    indistinguishable from "these concepts genuinely have no quiz notes yet" —
+    and the caller then published that emptiness over the previous refresh's
+    real arrays. The second element is the missing half of the signal: False
+    means rows are missing, which is a reason to leave the stored arrays
+    alone rather than overwrite them with what this pass could see.
+    """
+    if not node_ids:
+        return [], True
+    out: list = []
+    complete = True
+    for i in range(0, len(node_ids), _NODE_BATCH):
+        chunk = node_ids[i : i + _NODE_BATCH]
+        node_filter = ",".join(pg_quote_value(nid) for nid in chunk)
+        try:
+            rows = table("quiz_context").select(
+                # user_id: half of the context_json binding (AAD).
+                "user_id,concept_node_id,context_json",
+                filters={"concept_node_id": f"in.({node_filter})"},
+            )
+        except Exception:
+            # WARNING, not silence: a transient PostgREST error here used to
+            # read exactly like "no quiz context exists".
+            logger.warning(
+                "course context: quiz_context read failed for offering %s "
+                "(%s node ids); misconception arrays will be left as stored",
+                offering_id, len(chunk), exc_info=True,
+            )
+            complete = False
+            continue
+        out.extend(rows or [])
+    return out, complete
+
+
+def _parse_quiz_context_to_arrays(
+    ctx_rows: list, node_owner: dict,
+) -> tuple[list, list, bool, int]:
+    """(misconceptions, weak areas, every row read, legacy-shaped values skipped).
+
+    `node_owner` maps a graph node id to the student who owns it.
+    """
+    # #572 (canonical telling — other mentions of this drop point back
+    # here): `quiz_context.context_json` never carries an
+    # `effective_explanations` key — `agents/quiz_context.py::QuizContext`
+    # writes exactly `weak_areas`/`common_mistakes`/`questions_seen_summary`/
+    # `recommended_difficulty`/`notes` (every stored row also carries a
+    # server-stamped `schema_version`, added by
+    # `services/quiz_context_service.py::save_quiz_context`, not by the
+    # model). A prior version of this function read `effective_explanations`
+    # here too, which meant `offering_concept_stats.effective_explanations`
+    # always persisted an empty array — indistinguishable from "this class
+    # produced no effective explanations". Only the dead read is gone; the
+    # column itself stays. Its DB default (`'{}'`) covers a fresh INSERT,
+    # but the upsert below runs `on_conflict="offering_id,concept_name"` —
+    # a merge-duplicates UPDATE on an existing row — and never mentions
+    # this column in its payload, so an existing row's value (including
+    # anything written out-of-band) is left untouched, not reset.
+    # M8: each entry is counted once per DISTINCT student (a student's
+    # notes on one concept can vouch for a mistake only once), and only
+    # entries at least MIN_MISTAKE_CONTRIBUTORS students share are kept.
+    # A row whose owner cannot be told is not counted at all.
+    mistakes: dict = {}  # key -> {"text": first spelling, "students": set}
+    weak: dict = {}
+    complete = True
+    legacy = 0
+
+    def _count(bucket: dict, value, student) -> None:
+        text = value.strip() if isinstance(value, str) else ""
+        key = _mistake_key(text)
+        if not key:
+            return
+        entry = bucket.setdefault(key, {"text": text, "students": set()})
+        entry["students"].add(student)
+
+    def _entries(cj: dict, key: str) -> list:
+        """The list under `key`; [] for a legacy value that is not a list.
+
+        #595/F4: `agents/tools/quiz_history.py::_coerce_summary` guards this
+        same `context_json` shape, because legacy free-form rows can hold a
+        string (or a dict) under a list-shaped key. Iterating one element-wise
+        sprayed single-character "misconceptions" into the class aggregate (a
+        dict yields its keys instead). Skipping the value is the tolerant
+        read; the count returned alongside is what keeps it from being
+        silently wrong — a row skipped here is a row that did not vote, which
+        can hold an entry below the MIN_MISTAKE_CONTRIBUTORS floor.
+        """
+        nonlocal legacy
+        raw = cj.get(key)
+        if raw is None:
+            return []
+        if not isinstance(raw, list):
+            legacy += 1
+            return []
+        return raw
+
+    for ctx in ctx_rows:
+        student = node_owner.get(ctx.get("concept_node_id"))
+        if not student:
+            continue
+        cj = ctx.get("context_json") or {}
+        # Outside the try: a row without its key is a select bug, not a
+        # corrupt value to skip quietly.
+        where = bind("quiz_context", "context_json", ctx)
+        try:
+            cj = decrypt_json_column(cj, bind=where) or {}
+        except Exception:
+            # #595/F2: a value that would not open is not "this student wrote
+            # nothing" — it is a row we could not read, so the caller keeps
+            # the stored arrays instead of publishing an aggregate missing it.
+            logger.warning(
+                "course context: quiz_context.context_json would not decrypt; "
+                "misconception arrays will be left as stored", exc_info=True,
+            )
+            complete = False
+            continue
+        if not isinstance(cj, dict):
+            # A whole legacy row stored as a bare string or list: no keys to read.
+            legacy += 1
+            continue
+
+        for m in _entries(cj, "common_mistakes"):
+            _count(mistakes, m, student)
+        for w in _entries(cj, "weak_areas"):
+            _count(weak, w, student)
+
+    def _shared(bucket: dict) -> list:
+        kept = [e for e in bucket.values() if len(e["students"]) >= MIN_MISTAKE_CONTRIBUTORS]
+        kept.sort(key=lambda e: -len(e["students"]))  # most widely shared first
+        return [e["text"] for e in kept]
+
+    return _shared(mistakes)[:20], _shared(weak)[:20], complete, legacy
+
+
+def _write_concept_stats(
+    offering_id: str, concept_metrics: dict, node_concept: dict, node_owner: dict,
+) -> None:
+    """Publish this refresh's per-concept rows and retire the ones that dropped out.
+
+    One chunked `quiz_context` read for every concept at once and one batch
+    upsert, instead of a read and a write per concept (#595/F11, F12): every
+    node id is already known before the loop, and
+    `db/connection.py::SupabaseTable.upsert` posts `data` straight through, so
+    PostgREST takes a JSON array as a native merge-duplicates batch.
+    """
+    ctx_rows, quiz_read_complete = _fetch_quiz_context_rows(
+        offering_id, [nid for nid in node_concept if nid],
+    )
+    rows_by_concept: dict = {}
+    for ctx in ctx_rows:
+        name = node_concept.get(ctx.get("concept_node_id"))
+        if name is not None:
+            rows_by_concept.setdefault(name, []).append(ctx)
+
+    now_iso = datetime.now(timezone.utc).isoformat()
+    #: Rows whose quiz arrays this pass can vouch for, and rows it cannot.
+    fresh: list = []
+    without_arrays: list = []
+    legacy_skipped = 0
+    for name, metrics in concept_metrics.items():
+        cm, pg, complete, legacy = _parse_quiz_context_to_arrays(
+            rows_by_concept.get(name, []), node_owner,
+        )
+        legacy_skipped += legacy
+        row = {
+            "offering_id": offering_id,
+            "concept_name": name,
+            "student_count": metrics["student_count"],
+            "avg_mastery_score": metrics["avg_mastery_score"],
+            "pct_mastered": metrics["pct_mastered"],
+            "pct_struggling": metrics["pct_struggling"],
+            "pct_unexplored": metrics["pct_unexplored"],
+            "updated_at": now_iso,
+        }
+        if quiz_read_complete and complete:
+            row["common_misconceptions"] = cm
+            row["prerequisite_gaps"] = pg
+            # M8: the distinct-student floor these arrays were built under.
+            row["min_mistake_contributors"] = MIN_MISTAKE_CONTRIBUTORS
+            fresh.append(row)
+        else:
+            # #595/F2: the three keys are OMITTED, not emptied. The upsert is
+            # a merge-duplicates UPDATE, so a column the payload never names
+            # keeps its stored value — the previous refresh's real arrays
+            # stand instead of being overwritten with [] by a pass that could
+            # not read the rows behind them. A fresh INSERT gets the column
+            # defaults ('{}' and a NULL floor, which the reader never serves).
+            # Deliberate cost: a refresh that cannot read quiz context also
+            # cannot carry out the array half of an opt-out purge. The mastery
+            # numbers above are still rewritten from consenting students only,
+            # the arrays are anonymised text that already needed
+            # MIN_MISTAKE_CONTRIBUTORS distinct students, and the next
+            # successful refresh completes the purge — whereas publishing []
+            # on every transient blip would destroy good class data for
+            # everyone.
+            without_arrays.append(row)
+
+    # Two batches, not one: PostgREST requires every object in a bulk insert
+    # to carry the same keys, and the degraded rows deliberately carry three
+    # fewer. Still 2 writes at worst, not one per concept.
+    for batch in (fresh, without_arrays):
+        if batch:
+            table("offering_concept_stats").upsert(
+                batch, on_conflict="offering_id,concept_name",
+            )
+
+    if without_arrays:
+        logger.warning(
+            "course context: offering %s published %s of %s concept row(s) "
+            "without their misconception arrays (quiz context unreadable); "
+            "the stored arrays were left in place",
+            offering_id, len(without_arrays), len(concept_metrics),
+        )
+        log_event(
+            # Not `services/tool_signals.py::report_empty_result` (F5): that
+            # seam asks "did THIS STUDENT plausibly have data" and attributes
+            # `quiz.tool_empty` to them. This is a service-scoped write path
+            # with no student to probe or attribute, and the remedy here is
+            # not to report the empty but to not write it.
+            "course_context.quiz_context_degraded",
+            category="error",
+            payload={
+                "offering_id": offering_id,
+                "concepts_without_arrays": len(without_arrays),
+                "concepts": len(concept_metrics),
+            },
+        )
+    if legacy_skipped:
+        logger.warning(
+            "course context: offering %s skipped %s legacy-shaped "
+            "quiz_context value(s) — a non-list under a list-shaped key",
+            offering_id, legacy_skipped,
+        )
+
+    _prune_dropped_concepts(offering_id, set(concept_metrics))
+
 
 @runs_as_service  # #115: reads every classmate's graph + quiz context; under a user scope it would silently compute class stats from one student
 def update_course_context(offering_id: str) -> None:
@@ -260,10 +582,8 @@ def update_course_context(offering_id: str) -> None:
         filters={"offering_id": f"eq.{offering_id}"},
     )
     if not enrollment_rows:
-        # No students enrolled — purge any stale aggregates
-        table("offering_concept_stats").delete({"offering_id": f"eq.{offering_id}"})
-        table("offering_summary").delete({"offering_id": f"eq.{offering_id}"})
-        clear_course_context_cache()  # #98: aggregates changed → drop cached read
+        # No students enrolled — unpublish any stale aggregates.
+        _purge_offering_aggregates(offering_id, "no enrollments")
         return
 
     user_ids = [r["user_id"] for r in enrollment_rows]
@@ -274,9 +594,7 @@ def update_course_context(offering_id: str) -> None:
         # Every enrolled student opted out — same treatment as "no students":
         # purge any stale aggregates so previously shared data stops being
         # served, rather than crashing or publishing stats nobody consented to.
-        table("offering_concept_stats").delete({"offering_id": f"eq.{offering_id}"})
-        table("offering_summary").delete({"offering_id": f"eq.{offering_id}"})
-        clear_course_context_cache()  # #98: aggregates changed → drop cached read
+        _purge_offering_aggregates(offering_id, "every enrolled student opted out")
         return
 
     student_count = len(user_ids)
@@ -285,6 +603,9 @@ def update_course_context(offering_id: str) -> None:
     from services.academics import offering_course_id
     abstract_course_id = offering_course_id(offering_id)
     if not abstract_course_id:
+        # The offering no longer resolves to a course, so nothing can
+        # recompute — let alone back — what is published for it.
+        _purge_offering_aggregates(offering_id, "offering resolves to no course")
         return
     course_rows = table("courses").select(
         "course_code,course_name",
@@ -300,7 +621,14 @@ def update_course_context(offering_id: str) -> None:
         filters={"course_id": f"eq.{abstract_course_id}", "user_id": f"in.({user_filter})"},
     )
     if not node_rows:
-        return  # No graph data yet for this course
+        # No graph data for the students who still share class context:
+        # the last node was deleted, or everyone who had one opted out.
+        # Either way the standing aggregates are nobody's data to publish
+        # any more (#595/F1) — and on a class that never had any, this
+        # deletes nothing.
+        _purge_offering_aggregates(
+            offering_id, "no graph nodes for the students who share context")
+        return
 
     # ── 4. Group by concept_name, track per-user scores ───────────────────────
     concept_data: dict = {}
@@ -308,6 +636,9 @@ def update_course_context(offering_id: str) -> None:
     #: graph node id -> the student who owns it, so a quiz-context row (keyed
     #: on its node) can be counted per distinct student (M8).
     node_owner: dict = {}
+    #: graph node id -> its concept, so one quiz_context read for every
+    #: node can be grouped back per concept (F11).
+    node_concept: dict = {}
     for n in node_rows:
         name = n["concept_name"]
         if name not in concept_data:
@@ -316,6 +647,7 @@ def update_course_context(offering_id: str) -> None:
         concept_data[name]["tiers"].append(n["mastery_tier"] or "unexplored")
         concept_data[name]["node_ids"].append(n["id"])
         node_owner[n["id"]] = n.get("user_id")
+        node_concept[n["id"]] = name
 
     # ── 5. Compute per-concept metrics ────────────────────────────────────────
     concept_metrics: dict = {}
@@ -345,106 +677,8 @@ def update_course_context(offering_id: str) -> None:
             "node_ids": data["node_ids"],
         }
 
-    # ── 6. Helpers: quiz_context rows for a set of graph node ids ────────────
-    def _fetch_quiz_context_rows(node_ids: list) -> list:
-        if not node_ids:
-            return []
-        chunk_size = 80
-        out = []
-        for i in range(0, len(node_ids), chunk_size):
-            chunk = node_ids[i : i + chunk_size]
-            node_filter = ",".join(chunk)
-            try:
-                rows = table("quiz_context").select(
-                    # user_id: half of the context_json binding (AAD).
-                    "user_id,concept_node_id,context_json",
-                    filters={"concept_node_id": f"in.({node_filter})"},
-                )
-            except Exception:
-                rows = []
-            out.extend(rows or [])
-        return out
-
-    def _parse_quiz_context_to_arrays(ctx_rows: list) -> tuple[list, list]:
-        # #572 (canonical telling — other mentions of this drop point back
-        # here): `quiz_context.context_json` never carries an
-        # `effective_explanations` key — `agents/quiz_context.py::QuizContext`
-        # writes exactly `weak_areas`/`common_mistakes`/`questions_seen_summary`/
-        # `recommended_difficulty`/`notes` (every stored row also carries a
-        # server-stamped `schema_version`, added by
-        # `services/quiz_context_service.py::save_quiz_context`, not by the
-        # model). A prior version of this function read `effective_explanations`
-        # here too, which meant `offering_concept_stats.effective_explanations`
-        # always persisted an empty array — indistinguishable from "this class
-        # produced no effective explanations". Only the dead read is gone; the
-        # column itself stays. Its DB default (`'{}'`) covers a fresh INSERT,
-        # but the upsert below runs `on_conflict="offering_id,concept_name"` —
-        # a merge-duplicates UPDATE on an existing row — and never mentions
-        # this column in its payload, so an existing row's value (including
-        # anything written out-of-band) is left untouched, not reset.
-        # M8: each entry is counted once per DISTINCT student (a student's
-        # notes on one concept can vouch for a mistake only once), and only
-        # entries at least MIN_MISTAKE_CONTRIBUTORS students share are kept.
-        # A row whose owner cannot be told is not counted at all.
-        mistakes: dict = {}  # key -> {"text": first spelling, "students": set}
-        weak: dict = {}
-
-        def _count(bucket: dict, value, student) -> None:
-            text = value.strip() if isinstance(value, str) else ""
-            key = _mistake_key(text)
-            if not key:
-                return
-            entry = bucket.setdefault(key, {"text": text, "students": set()})
-            entry["students"].add(student)
-
-        for ctx in ctx_rows:
-            student = node_owner.get(ctx.get("concept_node_id"))
-            if not student:
-                continue
-            cj = ctx.get("context_json") or {}
-            # Outside the try: a row without its key is a select bug, not a
-            # corrupt value to skip quietly.
-            where = bind("quiz_context", "context_json", ctx)
-            try:
-                cj = decrypt_json_column(cj, bind=where) or {}
-            except Exception:
-                cj = {}
-
-            for m in cj.get("common_mistakes", []) or []:
-                _count(mistakes, m, student)
-            for w in cj.get("weak_areas", []) or []:
-                _count(weak, w, student)
-
-        def _shared(bucket: dict) -> list:
-            kept = [e for e in bucket.values() if len(e["students"]) >= MIN_MISTAKE_CONTRIBUTORS]
-            kept.sort(key=lambda e: -len(e["students"]))  # most widely shared first
-            return [e["text"] for e in kept]
-
-        return _shared(mistakes)[:20], _shared(weak)[:20]
-
-    # ── 7. Upsert into course_concept_stats (quiz arrays per concept) ─────────
-    for name, metrics in concept_metrics.items():
-        node_ids_for_concept = concept_data.get(name, {}).get("node_ids", [])
-        ctx_rows = _fetch_quiz_context_rows(node_ids_for_concept)
-        cm, pg = _parse_quiz_context_to_arrays(ctx_rows)
-
-        table("offering_concept_stats").upsert(
-            {
-                "offering_id": offering_id,
-                "concept_name": name,
-                "student_count": metrics["student_count"],
-                "avg_mastery_score": metrics["avg_mastery_score"],
-                "pct_mastered": metrics["pct_mastered"],
-                "pct_struggling": metrics["pct_struggling"],
-                "pct_unexplored": metrics["pct_unexplored"],
-                "common_misconceptions": cm,
-                "prerequisite_gaps": pg,
-                # M8: the distinct-student floor these arrays were built under.
-                "min_mistake_contributors": MIN_MISTAKE_CONTRIBUTORS,
-                "updated_at": datetime.now(timezone.utc).isoformat(),
-            },
-            on_conflict="offering_id,concept_name",
-        )
+    # ── 6+7. Publish the per-concept rows ──────────────────────────
+    _write_concept_stats(offering_id, concept_metrics, node_concept, node_owner)
 
     # ── 8. Compute course-wide summary metrics ────────────────────────────────
     avg_class_mastery = round(sum(all_scores) / len(all_scores), 4) if all_scores else 0.0
