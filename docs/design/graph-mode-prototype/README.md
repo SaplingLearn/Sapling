@@ -3,7 +3,9 @@
 The Claude Design canvas for Graph Mode, as published on 2026-12-05, so you can **play it** while
 building. It runs offline: React, ReactDOM, Babel and both fonts are in `_runtime/`.
 
-What to build, and every rule, is in `../graph-mode-spec.html`. This folder is the exact source for
+What to build, and every rule, is in `../graph-mode-spec.html`. That one file also carries this whole
+folder: open it in a browser and press **Play** in its "The prototype" section (it plays offline,
+straight from the file), or download this folder as a .zip from there. This folder is the exact source for
 **look and motion**: sizes, spacing, colours, icons, timings, easing and what moves when (spec Rule 2
 and Rule 4). It never decides words, status names, rules, data, or anything on the dashboard.
 
@@ -40,6 +42,7 @@ Playwright comes from the environment or from `frontend/node_modules` (`@playwri
 | `canvas.json` | Where the boards sit on the canvas. |
 | `support.js` | The Design runtime that renders `.dc.html` files. Unchanged. |
 | `shoot.cjs` | Serves the folder and screenshots the states (above). |
+| `bundle_into_spec.py` | Puts this folder, every screenshot and both fonts into `../graph-mode-spec.html`, so the spec is one self-contained file. |
 | `_runtime/` | React 18.3.1, ReactDOM and Babel standalone 7.29.0 (with their licence notices); `offline.js`, which points the runtime at them; and `fonts/`: Aleo and SUSE (SIL Open Font License, `OFL-*.txt`), latin and latin-ext. |
 
 ## How these files differ from the published canvas
@@ -90,3 +93,4 @@ Words, statuses and numbers come from Study and the server.
 2. Apply the two-line offline change to each board again.
 3. Apply the any-size changes above to `Main-any-size.dc.html` again.
 4. Re-run `shoot.cjs` at 1440×900 and check it still matches the `target-*` shots in `../graph-mode-screens/`.
+5. Run `python3 docs/design/graph-mode-prototype/bundle_into_spec.py` so the spec carries the new files.

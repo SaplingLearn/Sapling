@@ -51,3 +51,13 @@ The prototype's any-size copy (`../graph-mode-prototype/Main-any-size.dc.html`) 
 
 The prototype's transition at 1440×900, frame by frame (spec "The transition", M37). `in-before` is just before the click, `in-NNNNms` is that many milliseconds after pressing the Graph Mode switch, and `out-NNNNms` is after pressing it again to go back. **Build:** the motion. **Ignore:** the stand-in dashboard's cards and graph. In the app the transition starts from the real dashboard (`00a`) and its own graph.
 
+
+## `boards/`: the other boards, whole
+
+| File | What it shows |
+|---|---|
+| `boards/board-main-dashboard-standin.jpg` | `Main.dc.html` as it opens: the prototype's stand-in dashboard. Don't build it (spec section 3); the real dashboard is `00a`. |
+| `boards/board-signals.jpg` | The Signals board (spec 7.4). Its "What the build needs" box is older than the spec: the week digest and replay are not built. |
+| `boards/board-clov-voice.jpg` | Clov's board (spec 7.5): states, five kinds of note, rules. |
+
+All of these, every file in this folder, are also inside `../graph-mode-spec.html` (Appendix C).
