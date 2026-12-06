@@ -1,13 +1,22 @@
-# Graph Mode — handoff
+# Graph Mode — what is built
 
 Graph Mode is the knowledge graph as a full-screen map you can ask questions
 of. It covers every course at once, and each tool uses the prerequisite links
 between concepts, which no single course page can do.
 
-- **Design source:** the Design canvas "Sapling Graph Mode" (its Play view).
-  A copy of all its boards is in [`graph-mode/`](graph-mode/README.md): the
-  live prototype (`Main.dc.html`), Signals and Clov. They are Design-canvas
-  templates, kept for reference rather than to run.
+- **Build spec (read first):** [`graph-mode-spec.html`](graph-mode-spec.html),
+  one self-contained page with the target screens, icons, motion, rules,
+  backend plan, connections and tests. Its screenshots are also image files in
+  [`graph-mode-screens/`](graph-mode-screens/README.md), one per feature. It replaces the old handoff and the
+  copied Design boards. Where this file and the spec differ on what to build
+  next, the spec wins; this file records what is built today.
+- **Playable prototype:** [`graph-mode-prototype/`](graph-mode-prototype/README.md),
+  the Design canvas itself, offline. Play it (`node docs/design/graph-mode-prototype/shoot.cjs --serve`)
+  and screenshot any state at any window size; it is exact for look and motion.
+- **Work in progress:** [PR #995](https://github.com/SaplingLearn/Sapling/pull/995)
+  (branch `graph-mode/pr1-transition`); the spec's "Continuing PR #995" says what to keep and change.
+- **The dashboard at rest does not change.** The transition into Graph Mode (the
+  dashboard's graph morphing into the map) and Graph Mode itself are what change.
 - **Route:** `/dashboard/graph` (`frontend/src/app/(shell)/dashboard/graph/page.tsx`).
 - **Flag:** `graph_mode` (`off` | `on`, client-visible, default off), declared in
   `backend/services/feature_flags.py`. The kill switch is
@@ -57,7 +66,7 @@ data exists for them:
 - **Resting:** a plateau.
 
 Misconceptions currently exist only as class-level aggregates for quiz prompts
-(`course_context_service`). See Phase 2.
+(`course_context_service`). The spec (7.4) adds per-student signals.
 
 ## What is built (Phase 1, frontend only)
 
@@ -174,44 +183,24 @@ studied concept can read **Fading** or **Growing**, the same as Study.
 - **Forecast** (`forecast.ts`): a client-side power-law forgetting estimate built
   from mastery and last-studied date. It drives only the By exam day lens. The
   copy says "slips" and never quotes a precise recall figure.
-- **Exams cover the whole course.** The calendar does not say which concepts a
-  midterm covers.
-- **Bridges match by name only.** "Binary" will not match "Two's Complement".
+- **Exams cover the whole course** until the spec's exam coverage lands.
+- **Bridges match by name only** on `main`; PR #995 removed them because name matching finds none. The spec (8.5) brings them back from a stored agent job.
 - **Route minutes are a rough rule:** `(0.8 − mastery) × 40 + 5`, rounded to
   5-minute steps, at least 5.
 
-## Phase 2 (needs backend or more design)
+## Next
 
-The build plan for all of this, and for the dashboard ↔ Graph Mode hand-off, is
-[`graph-mode-handoff.md`](graph-mode-handoff.md).
-
-
-1. **Stored bridges.** Add a `concept_bridges` table, or have the
-   concept-edges agent emit cross-course `related` links with a one-line "why".
-   `bridges.ts` already has a `why` field, and `bridgeSentence` prints it when
-   present.
-2. **Per-student signals** for Mix-up / Stuck / Resting. One option is
-   `GET /api/graph/{user_id}/signals`, built from `node_mastery_events` and quiz
-   responses: same wrong option twice, many attempts with no streak of three,
-   many answers with little movement. Each needs a Study-page counterpart first
-   so the vocabulary stays shared.
-3. **Exam coverage:** link calendar exams to concepts. The topic checklist
-   already links topics to `assessment_ids`, so reuse that.
-4. **Server-side forecast** once review history (FSRS columns) is read. At that
-   point Fading becomes "due" rather than "7 days".
-5. **Lasso quiz:** circle concepts on the map to start a mixed quiz. This needs
-   quiz generation to accept several concept ids.
-6. **Live Clov:** stream the tutor into the Clov pane instead of fixed copy.
-7. **What-if "Plan these":** add the picked concepts to the Study plan.
-8. **Minimap, mobile layout, and an E2E journey** in `frontend/e2e/`.
-   - The journey covers: open from dashboard, click a concept, route, what-if,
-     key filter.
+Everything still to build (server-side model, the target layout and motion,
+live Clov, stored bridges, signals, Plan these, the lasso quiz, the E2E
+journey), plus the transition from the dashboard and every desktop screen
+size, is in [`graph-mode-spec.html`](graph-mode-spec.html). The dashboard at
+rest does not change; the transition out of it does.
 
 ## Turning it on
 
 Admin → Flags → `graph_mode`: set the default to `on`, or target users or roles
-first. Nothing else is needed. Graph Mode reads the same graph, courses and
-calendar endpoints the dashboard already calls, so it adds no API or migration.
+first. Today it reads the same graph, courses and calendar endpoints the
+dashboard calls; the spec adds `/api/graph-mode`.
 
 ## Verified
 

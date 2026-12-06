@@ -105,4 +105,4 @@ before rollout.
 2. **Hands-free mode:** listen again after a reply has been read.
 3. **Voice choice and speed** in Settings.
 4. **Clov in Graph Mode:** the same controls, once Clov is connected to the
-   live tutor (`docs/design/graph-mode.md`, Phase 2 item 6).
+   live tutor (`docs/design/graph-mode-spec.html`, section 7.5).
