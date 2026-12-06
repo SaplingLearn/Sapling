@@ -512,6 +512,39 @@ describe("knowledge-map rail", () => {
     );
   });
 
+  // #871: the fetch used to be cancelled per effect run. Clicking away set
+  // `cancelled`, the reply was dropped, and `finally` then cleared the concept
+  // from the in-flight set without any dependency changing — so a concept
+  // re-focused mid-flight never got its description.
+  it("keeps a description that lands after the student clicked away and straight back (#871)", async () => {
+    api.getGraph.mockResolvedValue({
+      ...GRAPH,
+      nodes: GRAPH.nodes.map(n => (n.id === "n-trees" ? { ...n, description: undefined } : n)),
+    });
+    const vectors = deferred<{ description: string }>();
+    const trees = deferred<{ description: string }>();
+    api.describeConcept.mockImplementation((_userId: string, concept: string) =>
+      concept === "Vectors" ? vectors.promise : trees.promise,
+    );
+    renderLearn();
+    await openSessionOnMap("sess-a", "A function calling itself.");
+
+    fireEvent.click(screen.getByTestId("kg-node-n-vec"));
+    await waitFor(() => expect(api.describeConcept).toHaveBeenCalledWith("u1", "Vectors", "Intro CS"));
+    // Away while Vectors is still in flight, then straight back to it.
+    fireEvent.click(screen.getByTestId("kg-node-n-trees"));
+    await waitFor(() => expect(api.describeConcept).toHaveBeenCalledWith("u1", "Trees", "Intro CS"));
+    fireEvent.click(screen.getByTestId("kg-node-n-vec"));
+
+    await act(async () => { vectors.resolve({ description: "Magnitude and direction." }); });
+    await waitFor(() =>
+      expect(screen.getByTestId("tutor-focus-concept-description")).toHaveTextContent("Magnitude and direction."),
+    );
+    // The reply was kept, not re-requested: still one fetch for Vectors.
+    expect(api.describeConcept.mock.calls.filter(c => c[1] === "Vectors")).toHaveLength(1);
+    await act(async () => { trees.resolve({ description: "Hierarchies." }); });
+  });
+
   it("a topic that is no concept anchors the card on the course", async () => {
     api.resumeSession.mockResolvedValue({
       session: { id: "sess-x", topic: "Exam prep", mode: "socratic", course_id: "c1" },

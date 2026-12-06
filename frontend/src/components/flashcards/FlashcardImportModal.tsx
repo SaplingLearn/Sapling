@@ -107,9 +107,18 @@ function useImportSession(
   };
 }
 
-function useFinalCards(cards: ParsedCard[], reverse: boolean): ImportCard[] {
-  const validCards = validCardsOf(cards);
-  return React.useMemo(() => buildFinalCards(validCards, reverse), [validCards, reverse]);
+/**
+ * The pairs a commit would send, rebuilt only when the deck or the reverse
+ * switch changes.
+ *
+ * Memoised on `cards`/`reverse`, with the valid-row filter INSIDE the memo:
+ * `validCardsOf(cards)` returns a fresh array every render, so a memo keyed on
+ * it never hit and the list (plus its reversed copies) was rebuilt on every
+ * keystroke in the topic field, handing `finalCards` a new identity each time
+ * (#873). `cards` is the session's own state, so it is stable between edits.
+ */
+export function useFinalCards(cards: ParsedCard[], reverse: boolean): ImportCard[] {
+  return React.useMemo(() => buildFinalCards(validCardsOf(cards), reverse), [cards, reverse]);
 }
 
 function useCommit(

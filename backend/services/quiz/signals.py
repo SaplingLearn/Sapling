@@ -23,10 +23,15 @@ actually supports rather than the one the issue's wording implied:
     as concept-level would be a lie about the student, which is precisely why
     this half was deferred rather than shipped as specified.
   * tutor recency — days since the last tutor turn that touched THIS concept,
-    plus how many tutor sessions this course has had lately. `messages` has no
-    `user_id` (it is session-scoped), so this is one bounded owner-scoped
-    `sessions` read followed by one `messages` read over the ids it returned,
-    matching the concept inside `graph_update_json`.
+    plus how many tutor sessions this course has had lately. The concept half
+    reads `node_mastery_events` first (#596: indexed on `(node_id,
+    created_at)`, no name matching, no offering dependency), and falls back to
+    the `sessions` + `messages` scan it used to do alone, which is the only
+    read that can see a turn the mastery log did not classify or did not
+    record at all. The session COUNT still comes from `sessions`, which is
+    offering-keyed; `messages` has no `user_id` (it is session-scoped), so
+    ownership comes from that read and the message read is bounded to the ids
+    it returned.
 
 The keyspace, which is the whole difficulty
 -------------------------------------------
@@ -102,6 +107,25 @@ _TUTOR_WINDOW_DAYS = 14
 #: reports unknown rather than "not recently tutored".
 _TUTOR_SESSION_SCAN = 5
 _TUTOR_MESSAGE_SCAN = 120
+
+#: The `node_mastery_events.event_type` values a TUTOR turn writes (#596).
+#: Written by `agents/tools/graph.py::update_mastery_tool` through
+#: `TUTOR_EVENT_TYPES`, and pinned against that map in
+#: `tests/test_quiz_signals.py` — a new tutor label that was added there and
+#: not here would silently fall out of this filter, which is the "two copies of
+#: one number" failure #557 records the cost of.
+#:
+#: Filtering on the value, not on the `tutor_` PREFIX (20260814051517 made the
+#: prefixes load-bearing, so a prefix match would work): `like` would also
+#: match a future `tutor`-prefixed value written by something that is not a
+#: tutor TURN, and the point of this read is "the tutor covered this concept",
+#: not "something tutor-ish happened".
+#:
+#: A NULL `event_type` — an unclassified turn — is deliberately NOT here. A
+#: mastery event exists but does not identify itself as a tutor turn, and
+#: deciding that NULL means "tutor" would hand the model a quiz submission as
+#: tutoring. Those turns are what the message-scan fallback is for.
+_TUTOR_MASTERY_EVENT_TYPES = ("tutor_interaction", "tutor_correction", "tutor_quiz")
 
 class CourseScope(NamedTuple):
     """How this student's course-keyed rows can be found.
@@ -231,21 +255,26 @@ def gather_signals(
             # Resolved, and found none — a fact, and a suspicious one. `None`
             # (couldn't resolve) is a different situation and stays quiet.
             _report_dark_scope(user_id, course_id, has_graph)
-        if scope.offering_ids is not None:
-            # BOTH signals need the offering leg, even the flashcard one that
-            # can also match on the course name: with the offerings unknown,
-            # a topic-only match would silently omit every imported deck and
-            # report the remainder as though it were the whole collection.
-            # A partial count presented as a fact is worse than no count.
+        if scope.offering_ids is not None and not scope.name_failed:
+            # The flashcard signal needs the offering leg even though it can
+            # also match on the course name: with the offerings unknown, a
+            # topic-only match would silently omit every imported deck and
+            # report the remainder as though it were the whole collection. A
+            # partial count presented as a fact is worse than no count.
             #
-            # The flashcard leg needs the NAME leg to be trustworthy too, for
-            # the mirror-image reason: a `courses` read that RAISED leaves an
+            # And it needs the NAME leg to be trustworthy too, for the
+            # mirror-image reason: a `courses` read that RAISED leaves an
             # offering-only tree, which cannot see an AI-generated card (those
             # carry no `offering_id`), so it would report a subset of the
             # collection — or a verified zero — as the whole answer.
-            if not scope.name_failed:
-                flashcards = _flashcards(user_id, scope)
-            tutor = _tutor_recency(user_id, scope, concept_name)
+            flashcards = _flashcards(user_id, scope)
+        # The tutor signal is no longer gated on the offering leg (#596). Its
+        # session COUNT still is, and says so by staying `None` — but its
+        # concept half now reads `node_mastery_events`, which is keyed on the
+        # node and has no offering dependency at all. A course whose offering
+        # could not be resolved used to lose both halves; it keeps the one
+        # that never needed an offering.
+        tutor = _tutor_recency(user_id, scope, concept_name, concept_node_id)
 
     return QuizSignals(
         times_studied=_coerce_int(times_studied),
@@ -511,25 +540,48 @@ def _oldest_review(rows: list[dict]) -> int | None:
     return min(ages) if ages else None
 
 
-def _tutor_recency(user_id: str, scope: CourseScope, concept_name: str) -> _Tutor:
+def _tutor_recency(
+    user_id: str, scope: CourseScope, concept_name: str, concept_node_id: str = "",
+) -> _Tutor:
     """When the tutor last covered THIS concept, and how busy this course has
     been in the tutor lately (started in the window, or still open).
 
+    #596: the concept half reads `node_mastery_events` FIRST. That table is
+    indexed on `(node_id, created_at)` — the exact shape of the question — it
+    needs no name matching, so a concept the tutor spelled differently cannot
+    silently miss, and it has no offering dependency at all, so it is immune
+    to the keyspace class #553/#529 and the #592 merge-gate review were about.
+    `_velocity` in this module already reads it, so the table is not new here.
+
+    It is a SUPPLEMENT, not a replacement, and the reviewer who said so was
+    right. Two things the mastery log cannot answer:
+
+      * an UNCLASSIFIED turn writes a NULL `event_type`, so a mastery event
+        exists but does not say it was a tutor turn;
+      * a new-node INTRODUCTION writes no mastery event at all — often the
+        most interesting "we just covered this" case.
+
+    So the `sessions` + `messages` scan stays, as the fallback that covers
+    both. Which read answered is itself worth counting: see
+    `_report_mastery_recency_miss`. The fallback is the expensive half (a
+    message scan over up to `_TUTOR_MESSAGE_SCAN` rows), and a primary hit
+    skips it entirely.
+
+    The session COUNT is a different fact and still offering-keyed, so it is
+    unknown without an offering even when the concept half answered.
     `messages` is session-scoped and carries no `user_id`, so ownership comes
     from the `sessions` read and the message read is bounded to the ids it
     returned. `content` is column-encrypted and never selected — the concept
     lives in the plaintext `graph_update_json` the tutor's graph tools write.
-
-    `node_mastery_events` would be a cheaper primary read for this — indexed
-    on `(node_id, created_at)`, no name matching, no offering dependency — but
-    only as a supplement: unclassified turns write a NULL `event_type` and a
-    new-node introduction writes no event at all, so a straight swap trades
-    one silent miss for two others. #596 tracks the combination.
     """
+    primary = _mastery_recency(concept_node_id)
     if not scope.offering_ids:
         # Sessions key on the offering only; without one there is no way to
-        # tell this course's sessions from any other's.
-        return _Tutor()
+        # tell this course's sessions from any other's — and no fallback
+        # either, since it reads those same sessions. The mastery read above
+        # needed no offering, which is the point of it: this used to return
+        # nothing at all here.
+        return _Tutor(concept_days_since=primary)
 
     cutoff = datetime.now(timezone.utc) - timedelta(days=_TUTOR_WINDOW_DAYS)
     try:
@@ -554,12 +606,19 @@ def _tutor_recency(user_id: str, scope: CourseScope, concept_name: str) -> _Tuto
         )
     except Exception:
         logger.debug("quiz signals: tutor session read failed", exc_info=True)
-        return _Tutor()
+        # The count is unknown, but the mastery read already answered the
+        # concept half and owes nothing to `sessions`.
+        return _Tutor(concept_days_since=primary)
 
     # `total` (the exact count) is what gets reported, not `len(sessions)`:
     # the cap bounds the concept scan below, and reporting it as the session
     # count would hand the model the cap as a fact about the student.
     sessions = sessions or []
+    if primary is not None:
+        # The primary read answered, so the message scan — the expensive half
+        # of this signal — is not made at all.
+        return _Tutor(sessions_14d=total, concept_days_since=primary)
+
     session_ids = [s["id"] for s in sessions if s.get("id")]
     key = _normalize(concept_name)
     if not session_ids or not key:
@@ -583,14 +642,93 @@ def _tutor_recency(user_id: str, scope: CourseScope, concept_name: str) -> _Tuto
 
     for msg in messages:  # newest first — the first match is the most recent
         if _touches_concept(msg.get("graph_update_json"), key):
-            return _Tutor(
-                sessions_14d=total,
-                concept_days_since=_days_since(msg.get("created_at")),
-            )
+            days = _days_since(msg.get("created_at"))
+            _report_mastery_recency_miss(user_id, concept_node_id, days)
+            return _Tutor(sessions_14d=total, concept_days_since=days)
     # Unknown, not "never": the scan is bounded to the most recent sessions in
     # a 14-day window, so a concept last tutored before that looks identical
-    # to one never tutored at all.
+    # to one never tutored at all. Nothing is reported here: both reads empty
+    # is exactly what a student who has not been tutored on this concept looks
+    # like, and firing on ordinary emptiness is the alarm fatigue
+    # `tool_signals` exists to avoid.
     return _Tutor(sessions_14d=total)
+
+
+def _mastery_recency(concept_node_id: str) -> int | None:
+    """Days since the last TUTOR-classified mastery event on this node (#596).
+
+    One indexed read on `(node_id, created_at)`, newest first, capped at one
+    row: this asks "when", not "how often". `None` means the log cannot
+    answer — no tutor-classified event, or the read failed — and the caller
+    falls back to the message scan. It never means "never": see the
+    `_TUTOR_MASTERY_EVENT_TYPES` note on what the log does not record.
+
+    No owner filter, and none available: `node_mastery_events` has no
+    `user_id` (ownership is through `graph_nodes`, which is how its RLS policy
+    is written). The node id comes from the row `generate_quiz` already read
+    for this student, so the scoping is the caller's, as it is for `_velocity`
+    on the same table.
+    """
+    if not concept_node_id:
+        return None
+    try:
+        rows = table("node_mastery_events").select(
+            "created_at",
+            filters={
+                "node_id": f"eq.{concept_node_id}",
+                "event_type": f"in.({','.join(_TUTOR_MASTERY_EVENT_TYPES)})",
+            },
+            order="created_at.desc",
+            limit=1,
+        ) or []
+    except Exception:  # noqa: BLE001 — a signal read must never fail a quiz
+        # "Can't tell", and the fallback below the caller covers it. Narrowing
+        # this would turn an unforeseen transport error into a 502 on a
+        # generation that has everything it needs.
+        logger.debug("quiz signals: tutor mastery read failed", exc_info=True)
+        return None
+    return _days_since(rows[0].get("created_at")) if rows else None
+
+
+def _report_mastery_recency_miss(
+    user_id: str, concept_node_id: str, fallback_days: int | None,
+) -> None:
+    """F5: the mastery read came back empty for a concept the FALLBACK can
+    prove was tutored.
+
+    This is the one case here worth counting. Both reads empty is ordinary
+    (nobody tutored this concept), so it is silent. A fallback hit, though, is
+    a tutor turn that touched this concept and that the mastery log did not
+    record as one — and `plausible` is not a probe or a guess but a fact this
+    request holds, which is exactly what that argument is for.
+
+    It is not an error, and the event is `category="usage"` accordingly: #596
+    names two legitimate causes (an unclassified turn's NULL `event_type`, an
+    introduction that writes no event). What the count is FOR is the two
+    questions nobody could answer otherwise — how often the cheap read cannot
+    answer, i.e. whether the fallback could ever be retired; and whether a
+    drifted `event_type` vocabulary has quietly made the primary read dead,
+    which is #529's failure in a new place and would show up here as this
+    number going to "always".
+
+    `plausible=True` means no probe read runs, so this costs nothing on the
+    request path.
+    """
+    report_empty_result(
+        "quiz_signals.tutor_mastery_recency",
+        user_id=user_id,
+        count=0,
+        expect=Expect.HAS_MASTERY_EVENTS,
+        feature="quiz",
+        plausible=True,
+        scope={"node_id": f"eq.{concept_node_id}"},
+        payload={
+            "node_id": concept_node_id,
+            # How far back the fallback had to look. A miss on a turn from
+            # today reads very differently from one near the window's edge.
+            "fallback_days_since": fallback_days,
+        },
+    )
 
 
 def _touches_concept(payload: Any, key: str) -> bool:

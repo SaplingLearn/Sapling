@@ -520,7 +520,17 @@ def seed_rooms(writer=h) -> None:
             # from-empty replay fails on the INSERT.
             {"id": room_id, "name": name, "invite_code": invite_code,
              "created_by": created_by, "owner_id": created_by},
-            on_conflict="invite_code",
+            # The PK, NOT `invite_code` (#610). `invite_code` is merely UNIQUE,
+            # and it is a column other local tooling rewrites —
+            # `db/seed_showcase.py::overlay_rooms` renames both the room and
+            # its code for the /gallery captures. Keyed on the code, a re-seed
+            # of a database the overlay had touched matched nothing, fell
+            # through to an INSERT, and collided on `rooms_pkey` instead: a
+            # PostgREST 409 that aborted the rich seed (and with it `e2e-up`).
+            # The fixed `rich-room-*` ids are what identify these rows, so
+            # upserting on them restores the seed's own name/code whatever the
+            # overlay left behind, and a second run is a plain no-op update.
+            on_conflict="id",
         )
 
     for room_id, user_id in _ROOM_MEMBERS:

@@ -10,10 +10,6 @@ one such on-demand fetch:
     relevant to the student's current question, scored by simple keyword
     overlap (no embeddings yet — the corpus per course is small enough
     that BM25-lite is fine; revisit when courses cross ~200 docs).
-  - `read_session_history` — quick lookup of the last N messages in the
-    current session. The agent already gets full multi-turn via
-    Pydantic AI's `message_history`, so this exists only for mid-response
-    self-reference (e.g. "what did the student just say their major was?").
   - `read_user_progress` — aggregated mastery counts for a course so the
     agent can decide whether to introduce new material or reinforce
     existing weak areas.
@@ -28,8 +24,12 @@ Each tool exposes two surfaces, mirroring the pattern in
     `ctx.deps`. The LLM is only allowed to choose the *query string* /
     `last_n`; it can never specify whose data to read.
 
-Encryption: `documents.summary`, `documents.concept_notes`, and
-`messages.content` are encrypted at rest (see CLAUDE.md / encryption.py).
+(`read_session_history` was here until #638: the agent already gets the
+session verbatim through Pydantic AI's `message_history`, so a tool that
+re-read it only paid for a second copy.)
+
+Encryption: `documents.summary` and `documents.concept_notes` are encrypted
+at rest (see CLAUDE.md / encryption.py).
 Every read in this file decrypts at the boundary before returning to
 the agent, so the tool contract never leaks ciphertext to the LLM.
 """
@@ -38,7 +38,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from typing import Any, Literal
+from typing import Any
 
 from pydantic import BaseModel, Field
 from pydantic_ai import RunContext
@@ -62,11 +62,11 @@ logger = logging.getLogger(__name__)
 # search_course_materials
 
 
-#: Upper bounds on the model-chosen `limit` / `last_n` of the two tool wrappers
-#: below (P4I): a prompt-injected "limit=100000" must not widen the read. The
-#: pure functions (route and eval callers) are not capped.
+#: Upper bound on the model-chosen `limit` of the tool wrapper below (P4I):
+#: a prompt-injected "limit=100000" must not widen the read. The pure
+#: function (route and eval callers) is not capped. `MAX_TOOL_HISTORY` went
+#: with `read_session_history_tool` (#638).
 MAX_TOOL_MATERIALS = 10
-MAX_TOOL_HISTORY = 50
 
 
 def _clamp(value, upper: int) -> int:
@@ -381,117 +381,16 @@ async def search_course_materials_tool(
     return hardened
 
 
-# read_session_history
-
-
-class SessionMessage(BaseModel):
-    """One past chat turn in the current session."""
-
-    role: Literal["user", "model"]
-    content: str
-    created_at: str
-
-
-# Map storage role values to the tool's public role values. The
-# messages.role column historically used 'assistant'; the agent-facing
-# contract uses 'model' to align with Pydantic AI / Gemini terminology.
-_ROLE_MAP: dict[str, Literal["user", "model"]] = {
-    "user": "user",
-    "model": "model",
-    "assistant": "model",
-    "system": "model",  # legacy; collapse into model so it's never lost.
-}
-
-
-async def read_session_history(
-    session_id: str,
-    last_n: int = 10,
-) -> list[SessionMessage]:
-    """Return up to `last_n` most-recent messages from `session_id`.
-
-    Newest first — the agent typically wants 'what was just said' rather
-    than the start of the session. Decrypts `content` at the boundary so
-    the LLM never sees ciphertext, and skips any row whose role doesn't
-    map to {user, model} or whose content decrypts to empty.
-
-    Failures degrade to []. A history-less response is degraded but not
-    broken; raising would kill the chat turn entirely.
-    """
-    if not session_id:
-        return []
-    n = max(0, int(last_n))
-    if n == 0:
-        return []
-
-    def _fetch() -> list[dict[str, Any]]:
-        try:
-            return (
-                table("messages").select(
-                    "role,content,created_at",
-                    filters={"session_id": f"eq.{session_id}"},
-                    order="created_at.desc",
-                    limit=n,
-                )
-                or []
-            )
-        except Exception:
-            logger.exception(
-                "read_session_history fetch failed session=%s",
-                session_id,
-            )
-            return []
-
-    rows = await asyncio.to_thread(_fetch)
-    out: list[SessionMessage] = []
-    for r in rows:
-        raw_role = (r.get("role") or "").lower()
-        role = _ROLE_MAP.get(raw_role)
-        if role is None:
-            continue
-        content = decrypt_if_present(
-            r.get("content"), bind=bind("messages", "content", session_id),
-        )
-        if not content:
-            continue
-        out.append(
-            SessionMessage(
-                role=role,
-                content=str(content),
-                created_at=str(r.get("created_at") or ""),
-            )
-        )
-    return out
-
-
-async def read_session_history_tool(
-    ctx: RunContext[SaplingDeps],
-    last_n: int = 10,
-) -> list[SessionMessage]:
-    """Pydantic AI tool wrapper.
-
-    `session_id` is read off `ctx.deps` rather than accepted from the
-    LLM — letting the model supply it would let it read other students'
-    chat history. The LLM supplies only `last_n`. Fetches through the
-    retrieval seam (ADR 0023).
-    """
-    from agents.tools.retrieval import resolve_retrieval
-
-    from services.prompt_safety import neutralize_delimiters
-
-    if not ctx.deps.session_id:
-        return []
-    rows = await resolve_retrieval(ctx.deps).session_history(
-        ctx.deps.session_id, _clamp(last_n, MAX_TOOL_HISTORY)
-    )
-    # #150 (PR #471 review): past USER turns are replayed verbatim — a
-    # student can plant a literal envelope delimiter in one turn and have
-    # this tool hand it back as a REAL byte-match later. Neutralize; the
-    # guard preamble covers the rest (a full envelope here would be
-    # theater while message_history itself carries the same text).
-    return [
-        m.model_copy(update={"content": neutralize_delimiters(m.content)})
-        for m in rows
-    ]
+# read_session_history — REMOVED (#638)
+#
+# The tutor registered `read_session_history_tool` to fetch the last N
+# messages of the session it was already being handed verbatim in
+# `message_history` (services/tutor/messages.py::_load_message_history).
+# It bought nothing the model did not have and cost a tool slot, a round
+# trip and a second copy of the transcript in the same request. Removed
+# with its seam method (`agents/tools/retrieval.py`) and its `SessionMessage`
+# shape. The tutor's view of the conversation is now exactly the bounded
+# history the route loads — one place that decides how much it sees.
 
 
 # read_user_progress

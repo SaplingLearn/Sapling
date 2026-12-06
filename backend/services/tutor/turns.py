@@ -24,6 +24,7 @@ from services.graph_service import get_graph
 from services.request_context import current_request_id
 from services.tutor.course import _get_course_id_for_topic, _session_course_id, _session_offering
 from services.tutor.errors import HTTPException
+from services.tutor.grounding import grounding_event_fields
 from services.tutor.messages import (
     _load_message_history,
     _persisted_turn,
@@ -38,6 +39,7 @@ from services.tutor.run import (
     _observe_persisted_turn,
     _prepare_chat_run,
     _ran_on,
+    grounding_of,
 )
 from services.tutor_sessions import astash_pending
 
@@ -138,7 +140,7 @@ async def _start_session_agent(
         "Begin the session with a warm greeting and your first question or explanation."
     )
 
-    agent, assembled, run_kwargs, deps = await run_in_threadpool(
+    prepared = await run_in_threadpool(
         _prepare_chat_run,
         user_id=body.user_id,
         session_id=session_id,
@@ -150,6 +152,8 @@ async def _start_session_agent(
         request_id=request_id,
         model_pref=model_pref if model_pref is not None else body.model_pref,
     )
+    agent, assembled, run_kwargs, deps = prepared
+    grounding = grounding_of(prepared)
 
     try:
         result = record_agent_usage(
@@ -221,6 +225,11 @@ async def _start_session_agent(
         "graph_update": graph_update,
         "mastery_changes": list(deps.mastery_changes),
         "graph_state": await run_in_threadpool(get_graph, body.user_id),
+        # #635/#636: where the greeting's context came from, and whether it
+        # stands on the course's own material. See `TurnGrounding.wire` /
+        # `ChunkSource.as_wire` for what either may contain.
+        "sources": grounding.wire_sources(),
+        "grounding": grounding.wire(),
     }
 
 
@@ -268,7 +277,7 @@ async def _chat_via_agent(
     need this guard rail. Keeping the constraint in-band rather than
     branching the agent surface keeps the agent definition stable.
     """
-    agent, user_message, run_kwargs, deps = await run_in_threadpool(
+    prepared = await run_in_threadpool(
         _prepare_chat_run,
         user_id=user_id,
         session_id=session_id,
@@ -280,6 +289,8 @@ async def _chat_via_agent(
         request_id=request_id,
         model_pref=model_pref,
     )
+    agent, user_message, run_kwargs, deps = prepared
+    grounding = grounding_of(prepared)
 
     try:
         result = record_agent_usage(
@@ -355,6 +366,14 @@ async def _chat_via_agent(
         # Real before/after deltas accumulated by update_mastery_tool.
         # Empty when no mastery moved this turn.
         "mastery_changes": deps.mastery_changes,
+        # #635: one citation per retrieved passage, numbered as the prompt
+        # numbered them. What a citation may say is decided in
+        # `rag_service.ChunkSource` — never an uploader, never a classmate's
+        # file name. Empty when the turn retrieved nothing.
+        "sources": grounding.wire_sources(),
+        # #636: grounded / ungrounded / failed / skipped, with the reason on
+        # the quiz's taxonomy. The same verdict the model was told about.
+        "grounding": grounding.wire(),
     }
     # Out of band, never in the wire dict: what this run actually ran on, for
     # the #640 router's event.
@@ -428,7 +447,15 @@ async def _chat_turn_json(
         category="usage",
         user_id=body.user_id,
         request_id=request_id,
-        payload={"mode": body.mode, "session_id": body.session_id},
+        # #636: the grounding fields ride this event rather than a new type.
+        # It is already one-per-persisted-turn and already in
+        # EVENT_TAXONOMY, and `course_code` on it is what makes ungrounded
+        # turns countable per course.
+        payload={
+            "mode": body.mode,
+            "session_id": body.session_id,
+            **grounding_event_fields(response),
+        },
         content=body.message,
     )
     _observe_persisted_turn(
@@ -481,7 +508,7 @@ async def _action_turn(body: ActionBody, request: Request) -> dict:
         _session_course_id(body.session_id), _load_message_history(body.session_id),
     )
 
-    agent, assembled, run_kwargs, deps = await run_in_threadpool(
+    prepared = await run_in_threadpool(
         _prepare_chat_run,
         user_id=body.user_id,
         session_id=body.session_id,
@@ -493,6 +520,8 @@ async def _action_turn(body: ActionBody, request: Request) -> dict:
         request_id=request_id,
         model_pref=body.model_pref,
     )
+    agent, assembled, run_kwargs, deps = prepared
+    grounding = grounding_of(prepared)
 
     result = record_agent_usage(
         await agent.run(assembled, **run_kwargs),
@@ -529,7 +558,14 @@ async def _action_turn(body: ActionBody, request: Request) -> dict:
 
     graph_update = merge_graph_updates(deps.graph_updates)
     await save_message(body.session_id, "assistant", reply, graph_update or None)
-    return {"reply": reply, "graph_update": graph_update}
+    # Same #635/#636 shape as a chat turn: a hint is still answered from (or
+    # without) the course's material, and the client renders it the same way.
+    return {
+        "reply": reply,
+        "graph_update": graph_update,
+        "sources": grounding.wire_sources(),
+        "grounding": grounding.wire(),
+    }
 
 
 async def action(body: ActionBody, request: Request):

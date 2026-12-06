@@ -22,7 +22,7 @@ from fastapi.testclient import TestClient
 
 from main import app
 from agents.quiz import Quiz, QuizQuestion
-from tests.db_fakes import with_async_twins
+from tests.db_fakes import pg_unique_violation, with_async_twins
 from tests.split_patches import patch_quiz
 
 # #117: a sync PostgREST call reached on the event loop raises here.
@@ -447,10 +447,12 @@ class TestConcurrency:
                 state["insert_attempts"] += 1
                 for r in rows:
                     if r["question_index"] == payload["question_index"]:
-                        raise RuntimeError(
-                            'duplicate key value violates unique constraint '
-                            '"quiz_responses_attempt_question_key" (23505)'
-                        )
+                        # The real 409/23505 shape: #597 narrowed the race
+                        # handler to `is_unique_violation`, so a RuntimeError
+                        # here would no longer prove the loser was arbitrated
+                        # by the UNIQUE rather than by a swallowed error.
+                        raise pg_unique_violation(
+                            "quiz_responses_attempt_question_key")
                 rows.append(dict(payload))
                 return [dict(payload)]
 

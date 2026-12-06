@@ -60,8 +60,6 @@ quiz.started                  usage     quiz_id, concept_node_id, num_questions,
 quiz.completed                usage     quiz_id, concept_node_id, score, total, mastery_delta
 quiz.tool_empty               usage     tool, feature, expect, concept_node_id
 quiz.rag_uncovered            usage     concept_node_id, reason, course_chunks, k_chunks
-quiz.answer_key_served        usage     quiz_id
-quiz.answer_key_flag_omitted  usage     quiz_id
 chat.message_sent             usage     mode, session_id (+ content=message -> fingerprint)
 note.created                  usage     note_id, course_id, offering_id, has_body
 flashcard.generated           usage     card_count, documents_used, weak_concepts_used, via
@@ -207,16 +205,12 @@ EVENT_TAXONOMY: frozenset[str] = frozenset({
     # it used to be indistinguishable from a retrieval that quietly failed.
     # category="usage" for that reason — see the emit site in routes/quiz.py.
     "quiz.rag_uncovered",
-    # #546: the deprecated `include_answer_key` flag, made countable. Its
-    # deletion is gated on "nobody still asks for the client-side answer
-    # key", and only a rollup can answer that — a log line can't. Two types,
-    # not one with a payload flag, because by_event_type doesn't break
-    # payloads out and the two populations mean opposite things: _served is
-    # the caller that BLOCKS deletion (it got the key), _flag_omitted is the
-    # flag-unaware caller for whom deletion is a no-op. See the emit site,
-    # routes/quiz.py::_record_answer_key_flag.
-    "quiz.answer_key_served",
-    "quiz.answer_key_flag_omitted",
+    # `quiz.answer_key_served` and `quiz.answer_key_flag_omitted` stood here
+    # (#546) to count the `include_answer_key` caller populations while that
+    # parameter was being retired. The parameter is deleted, so nothing emits
+    # them and they are out of the taxonomy. Historical rows are untouched:
+    # the by_event_type rollup aggregates the `events` table, not this set, so
+    # the counts that justified the deletion stay readable.
     "chat.message_sent",
     "note.created",
     # ADR 0028: flashcard generation (an LLM feature) and review had no event

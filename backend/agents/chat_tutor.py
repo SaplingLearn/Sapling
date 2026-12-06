@@ -4,8 +4,9 @@ Replaces routes/learn.py:152's build_system_prompt + call_gemini_multiturn
 with a typed Pydantic AI agent. Tools handle the data lookups that used
 to be string-stuffed — wire names: search_course_materials (registered
 under that prompt-facing name via Tool(..., name=...), #135),
-read_session_history_tool, read_user_progress_tool,
-apply_graph_update_tool, update_mastery_tool.
+read_user_progress_tool, apply_graph_update_tool, update_mastery_tool.
+(`read_session_history_tool` was registered here until #638: it re-read
+the session the agent is already handed verbatim in `message_history`.)
 
 Modes (Socratic, Expository, TeachBack) are gated by selecting different
 prompts at construction time (passed as `instructions=`, so they are sent
@@ -35,7 +36,6 @@ from agents.deps import SaplingDeps
 from services.crisis_support_copy import MODEL_SAFETY_PROMPT
 from services.prompt_safety import INJECTION_GUARD_PROMPT
 from agents.tools.chat_context import (
-    read_session_history_tool,
     read_user_progress_tool,
     search_course_materials_tool,
 )
@@ -165,7 +165,7 @@ _PROMPT_HASHES: dict[TutorMode, str] = {
 # the frontend renders via MarkdownChat. No structured output here; that
 # is reserved for routes that grade or extract.
 
-# All seven tools are registered on every mode. The mode's instructions
+# All six tools are registered on every mode. The mode's instructions
 # steer WHEN to call them; the surface stays uniform so a Pro-tier model can
 # decide for itself which lookups are worth the round trip.
 
@@ -177,7 +177,6 @@ def _build_tools() -> list:
         # #135: register under the prompt-facing name — the bare callable
         # would derive the wire name "search_course_materials_tool".
         Tool(search_course_materials_tool, name="search_course_materials", takes_ctx=True),
-        read_session_history_tool,
         read_user_progress_tool,
         apply_graph_update_tool,
         update_mastery_tool,

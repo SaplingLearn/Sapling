@@ -20,7 +20,7 @@ from fastapi.testclient import TestClient
 
 from main import app
 from tests.agent_run_fakes import run_result
-from tests.db_fakes import with_async_twins
+from tests.db_fakes import TableRegistry, with_async_twins
 from tests.split_patches import patch_tutor
 
 #: #117 wave 3: a sync PostgREST call on the event loop raises here.
@@ -34,21 +34,20 @@ INTRUDER = "user_intruder"
 SESSION = "sess-owned-by-owner"
 
 
-class _Tables:
+class _Tables(TableRegistry):
     """Hermetic `table()` factory that records what each route touched.
 
     `sessions` answers with one row owned by `session_owner` (or nothing,
     for the missing-session case). `messages` reads return one encrypted-
-    looking row so a history load is observable.
+    looking row so a history load is observable. The memo and `touched`
+    come from the shared `TableRegistry` (#927).
     """
 
     def __init__(self, session_owner: str | None = OWNER):
+        super().__init__()
         self.session_owner = session_owner
-        self.mocks: dict[str, MagicMock] = {}
 
-    def __call__(self, name):
-        if name in self.mocks:
-            return self.mocks[name]
+    def build(self, name):
         m = MagicMock()
         if name == "sessions":
             m.select.return_value = (
@@ -76,12 +75,7 @@ class _Tables:
         # A conditional end (#761) reports the row it closed.
         m.update.return_value = [{"id": SESSION}] if name == "sessions" else []
         m.delete.return_value = []
-        self.mocks[name] = m
         return m
-
-    def touched(self, name: str, method: str) -> bool:
-        m = self.mocks.get(name)
-        return bool(m and getattr(m, method).called)
 
 
 def _agent():

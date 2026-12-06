@@ -545,9 +545,15 @@ class TestFlashcardCourseState:
 
 
 class TestTutorRecency:
-    """`messages` has no `user_id` — it is session-scoped — so this is a
-    bounded owner-scoped `sessions` read followed by one `messages` read over
-    the ids it returned."""
+    """The session COUNT is an owner-scoped, offering-scoped `sessions` read.
+
+    The concept half is `node_mastery_events` first (#596) and the
+    `sessions` + `messages` scan as the fallback — `messages` has no
+    `user_id` (it is session-scoped), so that scan is bounded to the ids the
+    session read returned. `TestTutorRecencyFromMasteryEvents` below covers
+    the primary read and the handover between the two; the tests in here that
+    name `messages` are the fallback's, and they reach it because the fake
+    answers `node_mastery_events` empty unless a test says otherwise."""
 
     def _spec(self, sessions, msgs, total=None):
         return {
@@ -660,6 +666,215 @@ class TestTutorRecency:
         )
         assert s.tutor_course_sessions_14d == 1
         assert s.tutor_concept_days_since is None
+
+
+class TestTutorRecencyFromMasteryEvents:
+    """#596: `node_mastery_events` is the PRIMARY read for "when did the tutor
+    last cover this concept", with the message scan kept as the fallback.
+
+    The combination is the whole point, and the reviewer who called a straight
+    swap wrong was right: the mastery log cannot see an unclassified turn
+    (NULL `event_type`) or a new-node introduction (no event at all), so each
+    half is pinned here against the case the OTHER one cannot answer.
+    """
+
+    def _spec(self, *, events=(), sessions=(), msgs=(), total=None):
+        sessions = list(sessions)
+        return {
+            # `delta` is here because `_velocity` reads this same table
+            # through the same fake; only `created_at`/`event_type` matter to
+            # the recency read.
+            "node_mastery_events": (list(events), len(events)),
+            "sessions": (sessions, len(sessions) if total is None else total),
+            "messages": (list(msgs), len(msgs)),
+        }
+
+    @staticmethod
+    def _event(days_ago, event_type="tutor_interaction"):
+        return {"created_at": _iso(days_ago), "event_type": event_type, "delta": 0.05}
+
+    @staticmethod
+    def _touch(days_ago, bucket="updated_nodes", name="Gradient Descent"):
+        return {"created_at": _iso(days_ago),
+                "graph_update_json": {bucket: [{"concept_name": name}]}}
+
+    # ── the primary read ───────────────────────────────────────────────────
+
+    def test_the_mastery_log_answers_and_the_message_scan_is_not_made(self):
+        """The cheap half. A straight message scan is up to
+        `_TUTOR_MESSAGE_SCAN` rows of JSON pulled across the wire to find one
+        timestamp; this is one indexed row. If the primary read answers, the
+        expensive read must not happen at all — that is the saving."""
+        s, reads, _ = _gather(self._spec(
+            events=[self._event(3)],
+            sessions=[{"id": "s1", "started_at": _iso(1)}],
+            msgs=[self._touch(9)],
+        ))
+
+        assert s.tutor_concept_days_since == 3
+        assert s.tutor_course_sessions_14d == 1
+        assert "messages" not in reads.calls
+
+    def test_the_mastery_read_is_node_scoped_newest_first_and_capped_at_one(self):
+        """The query is the shape of the index (`node_id, created_at`), and it
+        asks "when", not "how often" — so one row, newest first. `desc` +
+        limit 1 keeps the NEWEST event; `asc` would keep the oldest, which is
+        the opposite of what recency wants (the mistake `_velocity`'s own
+        comment in this module records)."""
+        _s, reads, _ = _gather(self._spec(events=[self._event(2)]))
+        call = next(
+            c for c in reads.calls["node_mastery_events"]
+            if "event_type" in c["filters"]
+        )
+
+        assert call["filters"]["node_id"] == "eq.node1"
+        assert call["order"] == "created_at.desc"
+        assert call["limit"] == 1
+        # No name matching anywhere in it: a concept the tutor spelled
+        # differently cannot silently miss, which is half of why this read is
+        # better than the scan.
+        assert "Gradient Descent" not in str(call)
+
+    def test_the_event_type_filter_is_the_tutors_own_vocabulary(self):
+        """Two copies of one list is two things to update (#557). The filter
+        is pinned against the map the tutor actually writes through, so a new
+        tutor label added there cannot silently fall out of this read."""
+        from agents.tools.graph import TUTOR_EVENT_TYPES
+        from services.quiz.signals import _TUTOR_MASTERY_EVENT_TYPES
+
+        assert set(_TUTOR_MASTERY_EVENT_TYPES) == set(TUTOR_EVENT_TYPES.values())
+
+    def test_a_quiz_event_on_the_same_node_is_not_tutoring(self):
+        """`submit_quiz` writes `quiz_correct`/`quiz_partial`/`quiz_confusion`
+        to this same column. The filter is server-side, so this pins the
+        INTENT: the prompt line says the TUTOR covered this concept, and a
+        graded submission is not that."""
+        from services.quiz.signals import _TUTOR_MASTERY_EVENT_TYPES
+
+        for value in ("quiz_correct", "quiz_partial", "quiz_confusion"):
+            assert value not in _TUTOR_MASTERY_EVENT_TYPES
+
+    # ── the fallback, i.e. what the primary read alone gets wrong ──────────
+
+    def test_an_unclassified_turn_still_answers_through_the_message_scan(self):
+        """#596's first blind spot: an unclassified turn writes a NULL
+        `event_type`, so a mastery event exists but does not say it was a
+        tutor turn — and `in.(tutor_*)` does not return it. This test fails
+        against the primary read alone."""
+        s, reads, _ = _gather(self._spec(
+            sessions=[{"id": "s1", "started_at": _iso(1)}],
+            msgs=[self._touch(4)],
+        ))
+
+        assert s.tutor_concept_days_since == 4
+        assert "messages" in reads.calls
+
+    def test_a_new_node_introduction_still_answers_through_the_message_scan(self):
+        """#596's second blind spot, and the more interesting one: the first
+        time the tutor introduces a concept it writes no mastery event at all,
+        which is exactly the "we just covered this" case a quiz generator
+        wants. Also fails against the primary read alone."""
+        s, _, _ = _gather(self._spec(
+            sessions=[{"id": "s1", "started_at": _iso(1)}],
+            msgs=[self._touch(1, bucket="new_nodes")],
+        ))
+
+        assert s.tutor_concept_days_since == 1
+
+    def test_a_failing_mastery_read_falls_back_rather_than_going_dark(self):
+        s, reads, _ = _gather(
+            self._spec(sessions=[{"id": "s1", "started_at": _iso(1)}],
+                       msgs=[self._touch(6)]),
+            raises={"node_mastery_events"},
+        )
+
+        assert s.tutor_concept_days_since == 6
+        assert "messages" in reads.calls
+
+    # ── what the fallback alone gets wrong ─────────────────────────────────
+
+    def test_the_concept_half_survives_an_offering_that_could_not_be_resolved(self):
+        """The keyspace win, and the test that fails against the fallback
+        alone: `sessions` is offering-keyed, so with the offerings unknown the
+        scan has nothing to read and this signal used to go dark entirely.
+        `node_mastery_events` is keyed on the NODE and has no offering
+        dependency at all, so the concept half still answers — while the
+        session COUNT stays honestly unknown."""
+        s, reads, _ = _gather(
+            self._spec(events=[self._event(5)]), offerings=None,
+        )
+
+        assert s.tutor_concept_days_since == 5
+        assert s.tutor_course_sessions_14d is None
+        assert "sessions" not in reads.calls
+        assert "messages" not in reads.calls
+
+    def test_a_course_with_no_offering_at_all_keeps_the_concept_half_too(self):
+        s, _, _ = _gather(self._spec(events=[self._event(0)]), offerings=())
+
+        assert s.tutor_concept_days_since == 0
+        assert s.tutor_course_sessions_14d is None
+
+    def test_a_failing_session_read_keeps_the_mastery_answer(self):
+        """Two reads, two independent facts — now in the other direction:
+        losing the count is no reason to discard a concept recency that owes
+        nothing to `sessions`."""
+        s, _, _ = _gather(
+            self._spec(events=[self._event(7)]), raises={"sessions"},
+        )
+
+        assert s.tutor_concept_days_since == 7
+        assert s.tutor_course_sessions_14d is None
+
+    # ── F5: the empty case ────────────────────────────────────────────────
+
+    def test_a_fallback_hit_is_counted_as_a_mastery_miss(self):
+        """F5, with `plausible` as a FACT rather than a probe: the mastery read
+        was empty and the fallback can prove this concept was tutored, so the
+        cheap read could not answer. `category="usage"` — #596 names two
+        legitimate causes — and the number is what says whether the fallback
+        could ever be retired, and whether a drifted `event_type` vocabulary
+        has quietly made the primary read dead (#529's failure, new place)."""
+        from services.tool_signals import Expect
+
+        with patch("services.quiz.signals.report_empty_result") as report:
+            _gather(self._spec(
+                sessions=[{"id": "s1", "started_at": _iso(1)}],
+                msgs=[self._touch(2)],
+            ), has_graph=True)
+
+        assert report.call_count == 1
+        kwargs = report.call_args.kwargs
+        assert kwargs["expect"] is Expect.HAS_MASTERY_EVENTS
+        assert kwargs["feature"] == "quiz"
+        assert kwargs["count"] == 0
+        # A fact this request holds, so no probe read runs on the hot path.
+        assert kwargs["plausible"] is True
+        # Narrowed to the same slice the read asked about.
+        assert kwargs["scope"] == {"node_id": "eq.node1"}
+        assert kwargs["payload"]["fallback_days_since"] == 2
+
+    def test_both_reads_empty_reports_nothing(self):
+        """A student nobody has tutored on this concept is the ordinary case,
+        and firing on ordinary emptiness is the alarm fatigue `tool_signals`
+        exists to avoid. Only a fallback HIT says the primary read missed
+        something that was there."""
+        with patch("services.quiz.signals.report_empty_result") as report:
+            s, _, _ = _gather(self._spec(
+                sessions=[{"id": "s1", "started_at": _iso(1)}], msgs=[],
+            ), has_graph=True)
+
+        report.assert_not_called()
+        assert s.tutor_concept_days_since is None
+
+    def test_a_primary_hit_reports_nothing(self):
+        with patch("services.quiz.signals.report_empty_result") as report:
+            _gather(self._spec(
+                events=[self._event(1)],
+                sessions=[{"id": "s1", "started_at": _iso(1)}],
+            ), has_graph=True)
+
+        report.assert_not_called()
 
 
 class TestPromptBlockForTheDeferredSignals:

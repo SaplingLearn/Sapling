@@ -21,8 +21,40 @@ from services.tutor_sessions import (
 )
 
 
-async def _load_message_history(session_id: str, *, exclude_id: str | None = None) -> list:
-    """Load the prior conversation as Pydantic AI `ModelMessage` objects.
+#: How many transcript rows the tutor is handed verbatim, newest-first
+#: (#638). Twenty student/tutor exchanges: past that the model is paying for
+#: text no turn has referred back to since, and the whole transcript was
+#: being re-sent on EVERY turn (`/chat`, `/chat/stream` and `/action`), so the
+#: per-turn input grew without bound as a session ran.
+#:
+#: Why 40 and not a summary: a rolling summary of the dropped turns is the
+#: scope #638 sketches, and it needs a new encrypted `sessions` column (the
+#: existing `summary_json` is the end-session structural summary flashcards
+#: read). That is a migration plus an `encryption.ENCRYPTED_COLUMNS` entry;
+#: this bound is the part that fixes the cost AND the correctness bug on its
+#: own, and it is deliberately generous so dropping the summary costs
+#: coherence only in sessions longer than any observed one.
+HISTORY_MAX_MESSAGES = 40
+
+#: Second cap, on characters rather than rows (#638). `models.CHAT_MESSAGE_MAX`
+#: is 8000, so 40 rows is up to ~320 KB of text — ~80k tokens, most of
+#: TUTOR_LIMITS' whole 100k ceiling — and a handful of pasted-essay turns
+#: would reintroduce the unbounded cost the row cap exists to stop. 24k
+#: characters is ~6k tokens of history, which an average (~400-character)
+#: turn never reaches. Newest turns win: the budget is spent walking
+#: backwards, and the newest row is always kept even if it alone exceeds it,
+#: because a turn with no history at all answers worse than a truncated one.
+HISTORY_MAX_CHARS = 24_000
+
+
+async def _load_message_history(
+    session_id: str,
+    *,
+    exclude_id: str | None = None,
+    max_messages: int = HISTORY_MAX_MESSAGES,
+    max_chars: int = HISTORY_MAX_CHARS,
+) -> list:
+    """Load the recent conversation as Pydantic AI `ModelMessage` objects.
 
     Reads the encrypted `messages` rows, decrypts at the boundary, and
     converts each turn into a `ModelRequest`/`ModelResponse` pair so
@@ -46,15 +78,35 @@ async def _load_message_history(session_id: str, *, exclude_id: str | None = Non
     ``exclude_id``: the current turn's own user row, left behind by an
     earlier attempt that persisted it and then failed (#761) — it is this
     turn's message, not prior history, so it must not be sent twice.
+
+    BOUNDED (#638), by rows and by characters — see `HISTORY_MAX_MESSAGES`
+    and `HISTORY_MAX_CHARS`. The read is ``created_at.desc`` so the bound
+    keeps the NEWEST turns: ascending-with-no-limit also hit PostgREST's
+    1000-row response cap (`db/connection.py`), which silently kept the
+    OLDEST 1000 rows and dropped the turns the student had just had. The
+    result is still returned oldest-first, which is the order pydantic-ai's
+    ``message_history`` expects.
+
+    The window may begin on an assistant row (its student turn fell outside
+    the bound). That is a valid `ModelMessage` list and reads as a tutor
+    remark the conversation then continues from, so it is not trimmed —
+    trimming it would spend a slot to hide one.
     """
+    # +1 row of headroom so excluding this turn's own user row (#761) cannot
+    # shrink the window below the bound.
     rows = await table("messages").aselect(
         "id,role,content",
         filters={"session_id": f"eq.{session_id}"},
-        order="created_at.asc",
+        order="created_at.desc",
+        limit=max_messages + 1,
     )
 
-    history: list = []
+    # Newest-first, spending both budgets; reversed at the end.
+    newest_first: list = []
+    chars = 0
     for r in rows or []:
+        if len(newest_first) >= max_messages:
+            break
         if exclude_id and r.get("id") == exclude_id:
             continue
         raw_role = (r.get("role") or "").lower()
@@ -63,13 +115,22 @@ async def _load_message_history(session_id: str, *, exclude_id: str | None = Non
         )
         if not content:
             continue
+        text = str(content)
+        # The newest kept row is never dropped for the character budget: a
+        # turn with no history answers worse than one with a short history.
+        if newest_first and chars + len(text) > max_chars:
+            break
         if raw_role == "user":
-            history.append(ModelRequest(parts=[UserPromptPart(content=str(content))]))
+            newest_first.append(ModelRequest(parts=[UserPromptPart(content=text)]))
         elif raw_role in ("assistant", "model"):
-            history.append(ModelResponse(parts=[TextPart(content=str(content))]))
-        # else: drop (legacy 'system' rows have no equivalent in
-        # Pydantic AI's role taxonomy).
-    return history
+            newest_first.append(ModelResponse(parts=[TextPart(content=text)]))
+        else:
+            # Drop (legacy 'system' rows have no equivalent in Pydantic AI's
+            # role taxonomy) — and do not charge the budget for them.
+            continue
+        chars += len(text)
+    newest_first.reverse()
+    return newest_first
 
 
 def _message_row(session_id: str, role: str, content: str, graph_update, message_id) -> dict:

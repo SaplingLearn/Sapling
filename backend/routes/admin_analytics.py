@@ -7,10 +7,11 @@ error feed. Mounted at `/api/admin/analytics`; every endpoint is gated by
 
 Aggregation strategy: PostgREST (via `db/connection.py::table()`) has no
 GROUP BY, so the grouped endpoints scan the (date-bounded) rows and aggregate
-in Python. Scans page through `select_with_count` and use its exact count both
-to know when to stop and to detect the rare truncation case (logged and
-surfaced as `truncated: true` in the response, never silent). The `/errors`
-feed needs no aggregation, so it paginates server-side.
+in Python. Scans page through `db/connection.py::page_all`, which terminates on
+a SHORT page (a full one is never evidence of the end, and `total = 0` is what
+an unparseable Content-Range reports — #599), and stop at a row cap that is
+logged and surfaced as `truncated: true` in the response, never silent. The
+`/errors` feed needs no aggregation, so it paginates server-side.
 """
 
 from __future__ import annotations

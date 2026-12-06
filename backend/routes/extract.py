@@ -8,6 +8,7 @@ from services.extraction_service import (
     extract_text_from_image_bytes,
     extract_text_from_pdf_native,
     extract_text_from_pdf_ocr,
+    ocr_engine_status,
 )
 from services.extraction_backends.docling_backend import docling_available
 from services.extraction_backends.got_ocr_backend import got_ocr_available
@@ -88,10 +89,17 @@ def extraction_health():
     return {
         "tesseract_available": tess_ok,
         "tesseract_version": tess_ver,
+        # #704: `docling_available` only imports the package, so it reads True
+        # for an installed Docling that cannot run (#700). `ocr_engine` is the
+        # boot probe's verdict — ok | absent | degraded | skipped | unknown —
+        # and is the field to watch. Its `detail` is NOT returned: this route
+        # takes no session, and the exception text names binaries, paths and
+        # library internals (see OCR_UNAVAILABLE_DETAIL). It is in the logs.
         "docling_available": docling_ok,
         "docling_version": docling_ver,
         "got_ocr_available": got_ocr_available(),
         "active_engine": os.getenv("OCR_ENGINE", "docling").lower(),
+        "ocr_engine": ocr_engine_status()["state"],
     }
 
 

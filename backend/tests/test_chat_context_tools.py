@@ -5,11 +5,14 @@ Covers:
   - search_course_materials: keyword scoring + top-N + drops empty rows
   - search_course_materials: decryption boundary on summary + concept_notes
   - search_course_materials: None course_id short-circuits to []
-  - read_session_history: most-recent-first ordering, decrypts content
-  - read_session_history: drops empty content + maps assistant->model
   - read_user_progress: aggregates mastered/weak/in_progress counts + avg
   - read_user_progress: empty graph returns zeros
-  - tool wrappers: extract user_id / course_id / session_id from ctx.deps
+  - tool wrappers: extract user_id / course_id from ctx.deps
+
+`read_session_history` and its wrapper were removed in #638 (the tutor is
+handed the session verbatim in `message_history`), so their cases went with
+them; the bounded loader that replaced them is covered by
+tests/test_tutor_history_bound.py.
 
 Mocks `db.connection.table` and `services.encryption.*` via patch on the
 imported references inside `agents.tools.chat_context`, mirroring the
@@ -28,8 +31,6 @@ from services.tool_signals import Expect
 
 from agents.tools.chat_context import (
     CourseProgress,
-    read_session_history,
-    read_session_history_tool,
     read_user_progress,
     read_user_progress_tool,
     search_course_materials,
@@ -239,74 +240,6 @@ class TestSearchCourseMaterials:
         ]
 
 
-# ── read_session_history ──────────────────────────────────────────────────
-
-
-class TestReadSessionHistory:
-    def test_most_recent_first_decrypts_and_maps_role(self):
-        # PostgREST returns these in created_at DESC order (we ask for
-        # it). We verify (1) order is preserved, (2) content is decrypted,
-        # (3) legacy "assistant" role is mapped to "model".
-        rows = [
-            {
-                "role": "user",
-                "content": "ENC::user_msg",
-                "created_at": "2026-05-04T12:02:00Z",
-            },
-            {
-                "role": "assistant",  # legacy role label
-                "content": "ENC::asst_msg",
-                "created_at": "2026-05-04T12:01:00Z",
-            },
-        ]
-
-        def fake_decrypt(value, **_kw):
-            return {
-                "ENC::user_msg": "what is recursion?",
-                "ENC::asst_msg": "It is a function that calls itself.",
-            }.get(value, value)
-
-        with patch("agents.tools.chat_context.table") as t, patch(
-            "agents.tools.chat_context.decrypt_if_present", side_effect=fake_decrypt
-        ) as dec:
-            t.return_value.select.return_value = rows
-            result = _run(read_session_history("sess_42", last_n=5))
-
-        assert dec.called, "decrypt_if_present must run on each content"
-        assert [m.role for m in result] == ["user", "model"]
-        assert [m.content for m in result] == [
-            "what is recursion?",
-            "It is a function that calls itself.",
-        ]
-        # Verify the underlying read uses the right table + ordering.
-        t.assert_called_with("messages")
-        select_kwargs = t.return_value.select.call_args
-        assert "created_at.desc" in str(select_kwargs)
-        assert "sess_42" in str(select_kwargs)
-
-    def test_drops_empty_content_and_unknown_role(self):
-        rows = [
-            {"role": "user", "content": None, "created_at": "t1"},
-            {"role": "tool", "content": "should_drop", "created_at": "t2"},  # unknown role
-            {"role": "model", "content": "keeper", "created_at": "t3"},
-        ]
-        with patch("agents.tools.chat_context.table") as t, patch(
-            "agents.tools.chat_context.decrypt_if_present", side_effect=lambda v, **_kw: v
-        ):
-            t.return_value.select.return_value = rows
-            result = _run(read_session_history("sess_1"))
-
-        assert [m.content for m in result] == ["keeper"]
-        assert result[0].role == "model"
-
-    def test_empty_session_id_short_circuits(self):
-        # No table call when session_id is falsy.
-        with patch("agents.tools.chat_context.table") as t:
-            result = _run(read_session_history("", last_n=10))
-        assert result == []
-        t.assert_not_called()
-
-
 # ── read_user_progress ────────────────────────────────────────────────────
 
 
@@ -446,37 +379,6 @@ class TestToolWrappers:
             ))
 
         signal.assert_not_awaited()
-
-    def test_history_tool_passes_session_id_from_deps(self):
-        with patch(
-            "agents.tools.chat_context.read_session_history",
-            new_callable=AsyncMock,
-        ) as inner:
-            inner.return_value = []
-            _run(read_session_history_tool(self._ctx(), last_n=7))
-
-        inner.assert_awaited_once_with("sess_42", 7)
-
-    def test_history_tool_returns_empty_when_session_id_missing(self):
-        # Eval mode / batch tasks construct SaplingDeps with session_id=None.
-        # Don't blow up — return [].
-        ctx = SimpleNamespace(
-            deps=SimpleNamespace(
-                user_id="u",
-                course_id="c",
-                supabase=None,
-                request_id="r",
-                session_id=None,
-            )
-        )
-        with patch(
-            "agents.tools.chat_context.read_session_history",
-            new_callable=AsyncMock,
-        ) as inner:
-            result = _run(read_session_history_tool(ctx, last_n=5))
-
-        assert result == []
-        inner.assert_not_called()
 
     def test_progress_tool_passes_user_and_course_from_deps(self):
         with patch(

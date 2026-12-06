@@ -773,9 +773,12 @@ class TestChatViaAgent:
         `content` so the agent never receives ciphertext."""
         from routes.learn import _load_message_history
 
+        # NEWEST FIRST: since #638 the read is `created_at.desc` with a
+        # bound (see tests/test_tutor_history_bound.py), and the loader
+        # reverses what it keeps back to oldest-first.
         history_rows = [
-            {"role": "user", "content": "ENC:hello"},
             {"role": "assistant", "content": "ENC:hi back"},
+            {"role": "user", "content": "ENC:hello"},
         ]
 
         def factory(name):
@@ -1202,7 +1205,15 @@ class TestActionAgent:
         ):
             r = self._post()
         assert r.status_code == 200
-        assert r.json() == {"reply": "Here's a scaffold.", "graph_update": {}}
+        body = r.json()
+        assert body["reply"] == "Here's a scaffold."
+        assert body["graph_update"] == {}
+        # #635/#636: an action turn carries the same citation + grounding
+        # shape a chat turn does. No course in this fixture, so nothing was
+        # retrieved and the verdict is the honest "no course to ground on".
+        assert body["sources"] == []
+        assert body["grounding"]["status"] == "ungrounded"
+        assert body["grounding"]["reason"] == "course_unresolved"
         # Today's shape: ONE assistant row, no user row for action turns.
         assert [s[1] for s in saved] == ["assistant"]
         # The agent got the same [ACTION: ...] message the legacy prompt sent.

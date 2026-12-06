@@ -353,24 +353,27 @@ def _agent_question_to_wire(q: QuizQuestion, qid: int) -> dict | None:
 
 
 # Keys that exist for the server's benefit and are never part of the client
-# contract. `_strip_answer_key`'s allowlist already excludes them on the
-# keyless (default) path; this is the same exclusion for the opt-in keyed
-# path (`include_answer_key=true` — see
-# models.GenerateQuizBody.include_answer_key, #546), so provenance can't leak
-# into a browser payload just because a caller asked for the answer key too.
+# contract. `_strip_answer_key`'s allowlist already excludes them, so this
+# tuple is now documentation of WHICH keys that allowlist is keeping out
+# rather than a second projection: #546 deleted the keyed branch of
+# `_client_questions` that needed its own exclusion list, and with it the only
+# code path that could have let `provenance` reach a browser.
 #
 # `question_hash` sits here too — not because it is sensitive (it is the
 # student's own question) but because nothing client-side consumes it yet.
 # Per-question feedback (#26) is the change that should surface it, and it
 # should do so by adding it to the keyless allowlist, deliberately.
+# `tests/test_quiz_provenance_e5_e6.py` pins both out of the payload.
 _INTERNAL_QUESTION_KEYS = ("provenance", "question_hash")
 
 
-def _client_questions(wire_questions: list[dict], include_answer_key: bool) -> list[dict]:
-    """The questions as the client may see them."""
-    if not include_answer_key:
-        return _strip_answer_key(wire_questions)
-    return [
-        {k: v for k, v in q.items() if k not in _INTERNAL_QUESTION_KEYS}
-        for q in wire_questions
-    ]
+def _client_questions(wire_questions: list[dict]) -> list[dict]:
+    """The questions as the client may see them — keyless, always.
+
+    One projection, no parameter: #546 deleted `include_answer_key`, so there
+    is no longer a caller-selectable shape here. Kept as a named function
+    rather than collapsed into `_strip_answer_key` at the call site because
+    this is the name that says WHOSE questions these are (the client's), and
+    it is the seam a future per-question-feedback payload (#26) would widen.
+    """
+    return _strip_answer_key(wire_questions)

@@ -17,7 +17,14 @@ from agents.deps import SaplingDeps
 from agents.usage import record_agent_usage, served_model_name
 from models import ChatBody
 from services.chat_stream import join_text_parts
+from services.tutor.context_policy import should_inject_context
 from services.tutor.course import _get_catalog_chunk, _get_course_info
+from services.tutor.grounding import (
+    SKIPPED_GROUNDING,
+    TurnGrounding,
+    grounding_for,
+    no_course_grounding,
+)
 from services.tutor_router import observe_tutor_turn
 
 # Log records keep the name they had in routes/learn.py before the #118 split:
@@ -295,6 +302,33 @@ async def _continuation_text(
     return _new_run_text(result).strip() or None
 
 
+class PreparedRun(tuple):
+    """``(agent, assembled_message, run_kwargs, deps)`` — plus `grounding`.
+
+    A plain 4-tuple by construction, so every caller (and every test double
+    that hands back a 4-tuple) keeps unpacking exactly what it did before
+    #635/#636 gave the turn a fifth thing to say. The grounding rides
+    alongside as an attribute and is read through `grounding_of`, which
+    answers the honest "we were not told" for a caller handed a bare tuple
+    rather than inventing a verdict.
+    """
+
+    grounding: TurnGrounding
+
+    def __new__(cls, agent, message, run_kwargs, deps, grounding):
+        obj = super().__new__(cls, (agent, message, run_kwargs, deps))
+        obj.grounding = grounding
+        return obj
+
+
+def grounding_of(prepared) -> TurnGrounding:
+    """The `TurnGrounding` of a prepared run, or the unknown-coverage
+    default when the caller was handed a bare 4-tuple (a test double, or a
+    patched `_prepare_chat_run`). Never guesses `grounded`."""
+    found = getattr(prepared, "grounding", None)
+    return found if isinstance(found, TurnGrounding) else TurnGrounding()
+
+
 def _prepare_chat_run(
     *,
     user_id: str,
@@ -306,16 +340,17 @@ def _prepare_chat_run(
     use_shared_context: bool,
     request_id: str,
     model_pref: str | None = None,
-) -> tuple:
-    """Build (agent, assembled_message, run_kwargs, deps) for a chat turn.
+) -> PreparedRun:
+    """Build (agent, assembled_message, run_kwargs, deps) for a chat turn,
+    plus the turn's `grounding` (#635/#636 — see `PreparedRun`).
 
     Shared verbatim by the JSON path (`_chat_via_agent`) and the streaming
-    route so prompt assembly never forks. Extracted from `_chat_via_agent`;
-    behavior is unchanged.
+    route so prompt assembly never forks.
     """
     agent = agent_for_mode(mode)
 
-    # `session_id` scopes read_session_history_tool to *this* session.
+    # `session_id` scopes this turn's transcript reads and writes to *this*
+    # session (the history load, the message rows).
     deps = SaplingDeps(
         user_id=user_id,
         course_id=course_id or None,
@@ -325,8 +360,19 @@ def _prepare_chat_run(
         feature="tutor",
     )
 
-    bu_code = _get_course_info(course_id).get("course_code") if course_id else None
+    # #639: an acknowledgement ("thanks!", "got it") needs no catalog, no
+    # retrieval and no graph. The embedding call alone is an external round
+    # trip paid on a turn whose every chunk the 0.55 floor was going to drop
+    # anyway. Flag-gated (`tutor_conditional_context`), and the judgement
+    # only ever errs towards injecting.
+    wants_context = should_inject_context(user_message, user_id=user_id)
+
+    bu_code = (
+        _get_course_info(course_id).get("course_code")
+        if (course_id and wants_context) else None
+    )
     context_blocks: list[str] = []
+    grounding = SKIPPED_GROUNDING if not wants_context else no_course_grounding()
     if bu_code:
         # Always inject the course catalog (prerequisites, description, credits)
         # so the agent can answer factual questions about the course without
@@ -335,19 +381,37 @@ def _prepare_chat_run(
         if catalog_text:
             context_blocks.append("COURSE CATALOG INFO (official BU course data):\n\n" + catalog_text)
 
-        # Semantic RAG: per-message retrieval for concept-level context
-        from services.rag_service import retrieve_chunks, format_rag_context
+        # Semantic RAG: per-message retrieval for concept-level context.
+        # `_detailed` since #636: `[]` alone cannot say whether retrieval ran
+        # — it is both "nothing matched" and "the index was unreachable", and
+        # the tutor now has to tell the student which.
+        from services.rag_service import (
+            format_rag_context,
+            retrieve_chunks_detailed,
+            source_labels,
+        )
         # `user_id` is the READER (#629): shared course rows plus this
         # student's own uploads. Omitting it would silently cut an opted-out
         # student off from their own documents in their own tutor.
-        rag_chunks = retrieve_chunks(
-            user_message, course_id=bu_code, k=5, user_id=user_id
+        retrieval = retrieve_chunks_detailed(
+            user_message, course_id=bu_code, k=5, user_id=user_id,
+            feature="tutor",
         )
-        rag_block = format_rag_context(rag_chunks)
+        rag_chunks = retrieval.chunks
+        # #635: what each passage may be cited as. The reader is named here
+        # too — ownership is resolved against THIS student's own documents,
+        # and without a reader every row falls back to its category label.
+        sources = tuple(source_labels(rag_chunks, reader_id=user_id))
+        rag_block = format_rag_context(rag_chunks, sources=list(sources))
         if rag_block:
             context_blocks.append(rag_block)
+        grounding = grounding_for(
+            retrieval, bu_code=bu_code, user_id=user_id,
+            k_chunks=len(rag_chunks) if rag_block else 0,
+            has_catalog=bool(catalog_text), sources=sources,
+        )
 
-    if course_id:
+    if course_id and wants_context:
         # #149 AC(1): deterministic graph seed block — the student's tracked
         # concepts for THIS course (message-relevant first, weakest fill),
         # compact serialization, no ids. Placed after catalog/RAG so the
@@ -361,7 +425,18 @@ def _prepare_chat_run(
     # M7: the text a NEW concept must appear in this turn: the student's own
     # message and the context assembled for it. The run's read tools extend
     # it with what they return (agents/tools/graph.py::allow_concept_text).
+    # Set BEFORE the grounding line is appended: that line is our own prose,
+    # not material, and letting it widen the allowlist would let a turn
+    # register "general knowledge" as one of the student's concepts.
     deps.concept_context = [user_message, *context_blocks]
+
+    # #636: tell the model when it is NOT standing on course material,
+    # instead of leaving it to infer that from an absent block. Trusted
+    # framing, so it goes with the headers and never inside the envelope;
+    # last, so it is the note closest to the student's question.
+    grounding_line = grounding.context_line()
+    if grounding_line:
+        context_blocks.append(grounding_line)
 
     if context_blocks:
         user_message = "\n\n".join(context_blocks) + "\n\n[STUDENT QUESTION]\n" + user_message
@@ -395,4 +470,4 @@ def _prepare_chat_run(
         if deep is not None:
             run_kwargs["model_settings"] = deep
 
-    return agent, user_message, run_kwargs, deps
+    return PreparedRun(agent, user_message, run_kwargs, deps, grounding)

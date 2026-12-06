@@ -1487,6 +1487,21 @@ function useRailModel({ userId, graphNodes, graphEdges, topicNode, cardCourseId,
   // dedupes concurrent fetches for the same node.
   const [descCache, setDescCache] = useState<Record<string, string>>({});
   const descInflightRef = useRef<Set<string>>(new Set());
+  // Latest-request-wins (#769), keyed by CONCEPT rather than by effect run:
+  // the reply lands in `descCache` under its own concept id, so a reply that
+  // arrives after the student has focused something else is still the right
+  // answer for the concept that asked for it. One token for the mount is all
+  // this slot needs, and unmount invalidates it.
+  // No latest-request token here, deliberately. #785's pattern guards a single
+  // shared slot that the newest reply must win; this writes into `descCache`
+  // keyed by concept id through a functional update, so two replies in flight
+  // are for two different keys and neither can clobber the other. A token
+  // begun once for the mount would be true until unmount anyway — an unmount
+  // guard wearing the name of a race guard, which reads as protection that
+  // is not there. What #871 actually needed was dropping the per-effect-run
+  // `cancelled` cleanup: it discarded a reply and cleared the concept from the
+  // in-flight set without any dependency changing, so a concept re-focused
+  // while its own fetch was running stayed blocked and never refetched.
 
   const neighborIds = useMemo(() => {
     if (!topicNode) return new Set<string>();
@@ -1583,16 +1598,17 @@ function useRailModel({ userId, graphNodes, graphEdges, topicNode, cardCourseId,
     if (!userId || !focusId || !focusName) return;
     if (focusDesc || descCache[focusId] || descInflightRef.current.has(focusId)) return;
     descInflightRef.current.add(focusId);
-    let cancelled = false;
+    // No per-run cancellation: it used to drop the reply when the student
+    // clicked away, and `finally` then cleared the in-flight entry without any
+    // dependency changing — so a concept re-focused while its own fetch was
+    // still running never got a description and sat on the connected-concepts
+    // fallback until the student left and came back (#871).
     describeConcept(userId, focusName, focusCourseName)
       .then(r => {
-        if (!cancelled && r?.description) {
-          setDescCache(prev => ({ ...prev, [focusId]: r.description }));
-        }
+        if (r?.description) setDescCache(prev => ({ ...prev, [focusId]: r.description }));
       })
       .catch(() => {})
       .finally(() => { descInflightRef.current.delete(focusId); });
-    return () => { cancelled = true; };
   }, [userId, focusId, focusName, focusDesc, focusCourseName, descCache]);
 
   return {
