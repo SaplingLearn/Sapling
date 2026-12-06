@@ -703,6 +703,9 @@ test("regenerating one block rewrites that block and nothing else", async ({ pag
 
   await expect(keyTerms).toContainText(KEY_TERMS.title);
   await expect(keyTerms).toContainText(KEY_TERMS.onlyTerm);
+  // Prose draws through a lazily loaded Markdown, empty until it arrives:
+  // read the neighbours only once they hold their text.
+  for (const block of [comparison, conceptMap, passage]) await expect(block).not.toBeEmpty();
   const before = {
     comparison: await comparison.textContent(),
     conceptMap: await conceptMap.textContent(),

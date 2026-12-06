@@ -204,7 +204,7 @@ def _update_loop_state(session_id: str, mutate: Callable[[dict], None], *, requi
         raise _StateConflict() from exc
     if saved is None:
         if require_existing:
-            raise HTTPException(status_code=409, detail="Session unavailable; reload before retrying")
+            raise HTTPException(status_code=409, detail=_SESSION_UNAVAILABLE)
         logger.warning("loop state for %s not saved: no sessions row", session_id)
         return last.get("doc", {})
     return saved.state.to_json()
@@ -275,6 +275,7 @@ def _loop_phase(doc: dict) -> str:
 
 
 _SESSION_CLOSED = "this session is closed"
+_SESSION_UNAVAILABLE = "Session unavailable; reload before retrying"
 
 
 #: PKG-08 reopen: the teaching routes' 409 while the probe or the plan is open.

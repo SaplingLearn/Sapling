@@ -81,6 +81,7 @@ from services.loop.state import (
     _refuse_while_closing,
     _request_id,
     _SESSION_CLOSED,
+    _SESSION_UNAVAILABLE,
     _session_scope,
     _StateConflict,
     _step_state,
@@ -1337,6 +1338,9 @@ class _LoopTurn:
                 if (isinstance(exc, HTTPException) and exc.status_code == 409
                         and exc.detail == _SESSION_CLOSED):
                     logger.info("Tutor interruption timing skipped: session already closed")
+                elif (isinstance(exc, HTTPException) and exc.status_code == 409
+                        and exc.detail == _SESSION_UNAVAILABLE):
+                    logger.info("Tutor interruption timing skipped: session row gone")
                 else:
                     logger.warning("Tutor interruption timing could not be stored", exc_info=True)
 
