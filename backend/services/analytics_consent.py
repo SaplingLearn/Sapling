@@ -162,8 +162,7 @@ def _lookup_many(user_ids: list[str]) -> dict[str, Consent]:
 
     Raises like ``_lookup`` does — the caller fails the whole batch closed
     rather than guessing which ids the read reached."""
-    from db.connection import pg_quote_value
-    from db.connection import table
+    from db.connection import pg_quote_value, table
 
     ids = ",".join(pg_quote_value(uid) for uid in user_ids)
     rows = table("users").select(

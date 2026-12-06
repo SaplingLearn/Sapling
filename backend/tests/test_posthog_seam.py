@@ -2549,7 +2549,7 @@ class TestBatchedConsentLookups:
         assert threads and all(t != loop_thread for t in threads)
         assert all(t.startswith("posthog-send") for t in threads)
 
-    def test_the_flag_decides_whose_consent_is_even_asked_about(self, monkeypatch):
+    def test_the_flag_decides_whose_consent_is_even_asked_about(self, fake_client, monkeypatch):
         """Only actors `product_analytics` is on for reach the consent read:
         the rest are dropped anyway, so their consent is nobody's business."""
         warmed: list = []
@@ -2560,6 +2560,18 @@ class TestBatchedConsentLookups:
                  for a in ("user_on", "user_off")]
         posthog_client._prime_consent(batch)
         assert warmed == [{"user_on"}]
+
+    def test_no_client_means_no_consent_read_at_all(self, consent_db, monkeypatch):
+        """The gate was decided at boot: with no client nothing is delivered,
+        so the batch does no database work either."""
+        warmed: list = []
+        monkeypatch.setattr(posthog_client, "_client", None)
+        monkeypatch.setattr(
+            "services.analytics_consent.warm_consent_cache", lambda ids: warmed.append(ids))
+        batch = [posthog_client._Item(name="e", properties={}, actor=a, captured_at=0.0)
+                 for a in ("user_a", "user_b")]
+        posthog_client._prime_consent(batch)
+        assert warmed == [] and consent_db.calls == []
 
     def test_the_batch_is_bounded(self, fake_client, consent_db, batch_db):
         assert 0 < posthog_client._BATCH_MAX <= 1000
