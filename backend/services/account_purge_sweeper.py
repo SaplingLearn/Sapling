@@ -7,7 +7,11 @@ and its after-response retries failed); that runs whatever `account_purge`
 says, since the credentials were due at the delete itself, behind its own
 `credential_sweep` flag (seeded on; SAPLING_FLAG_CREDENTIAL_SWEEP=off is the
 kill switch), on one replica at a time (a `services/pg_lease.py` lease, under
-`stateless_locks`). Then, when the
+`stateless_locks`). It then reconciles the PostHog erasures of the accounts
+deleted in the last `POSTHOG_ERASURE_WINDOW_DAYS` days
+(`reconcile_posthog_erasures`, #685), the same shape: its own flag
+(`posthog_erasure_sweep`, seeded on; SAPLING_FLAG_POSTHOG_ERASURE_SWEEP=off is
+the kill switch) and its own lease. Then, when the
 `account_purge` flag is
 on (resolved globally, at the start of every pass, so turning it off stops
 the next pass without a restart) it claims accounts deleted more than
@@ -35,9 +39,12 @@ import contextlib
 import logging
 import sys
 import threading
+from datetime import datetime, timedelta, timezone
 
-from db.connection import rpc
-from services import account_credentials, account_purge, events_service, pg_lease
+from db.connection import rpc, table
+from services import (
+    account_credentials, account_purge, events_service, pg_lease, posthog_client,
+)
 from services.feature_flags import flag_on
 
 logger = logging.getLogger(__name__)
@@ -60,6 +67,22 @@ BATCH_SIZE = 50
 #: that starts meanwhile skips its sweep.
 CREDENTIAL_SWEEP_LEASE_KEY = "account_purge:credential_sweep"
 CREDENTIAL_SWEEP_LEASE_SECONDS = 10 * 60
+
+#: The PostHog erasure reconciliation (#685): its own switch, seeded "on" by
+#: 20261206120500_posthog_erasure_sweep_flag.sql, because it issues third-party
+#: deletes every pass. SAPLING_FLAG_POSTHOG_ERASURE_SWEEP=off is the kill switch.
+POSTHOG_ERASURE_FLAG = "posthog_erasure_sweep"
+POSTHOG_ERASURE_LEASE_KEY = "account_purge:posthog_erasure"
+POSTHOG_ERASURE_LEASE_SECONDS = 10 * 60
+#: How far back one reconciliation pass looks. Passes are daily, so every
+#: delete is re-issued several times over, which is what covers an ingestion
+#: lag or an SDK retry backoff that outlasted the delete's own two passes. An
+#: older account has been reconciled by earlier passes and is hard-purged at
+#: `account_purge.GRACE_DAYS`.
+POSTHOG_ERASURE_WINDOW_DAYS = 7
+#: Most accounts one reconciliation pass reads (PostgREST caps a response at
+#: 1000 rows; `posthog_client.reconcile_erasures` batches the deletes itself).
+POSTHOG_ERASURE_SCAN_LIMIT = 1000
 
 _task: asyncio.Task | None = None
 _stop: threading.Event | None = None
@@ -175,13 +198,94 @@ def _sweep_leftover_credentials(stop: threading.Event | None) -> int:
     return cleaned
 
 
+def recently_deleted_accounts(limit: int = POSTHOG_ERASURE_SCAN_LIMIT) -> list[str]:
+    """Accounts soft-deleted within the last `POSTHOG_ERASURE_WINDOW_DAYS`,
+    oldest delete first. Raises on a database failure.
+
+    `deleted_at >= <cutoff>` already excludes the live accounts (a NULL never
+    satisfies a comparison), and each row is re-checked in Python: a filter
+    that stopped applying must never hand a LIVE student's id to an erasure.
+    """
+    cutoff = datetime.now(timezone.utc) - timedelta(days=POSTHOG_ERASURE_WINDOW_DAYS)
+    rows = table("users").select(
+        "id,deleted_at",
+        filters={"deleted_at": f"gte.{cutoff.isoformat()}"},
+        order="deleted_at.asc",
+        limit=limit,
+    ) or []
+    return [
+        r["id"] for r in rows
+        if isinstance(r, dict) and r.get("id") and r.get("deleted_at")
+    ]
+
+
+def reconcile_posthog_erasures(stop: threading.Event | None = None) -> int:
+    """Re-issue the PostHog person delete for every recently deleted account
+    (#685). Returns how many ids were sent. Never raises.
+
+    The delete's own two passes are best-effort: ingestion lag or the SDK's
+    retry backoff during an outage can outlast both, and then an event handed
+    to the SDK just before the deletion re-creates the person — an erasure
+    that failed silently, which for a GDPR erasure path is not acceptable.
+    This pass notices, and `bulk_delete` is idempotent, so re-issuing it for
+    an already-erased account costs one 400 ("no person for this id").
+
+    One replica reconciles at a time (the POSTHOG_ERASURE_LEASE_KEY lease,
+    under `stateless_locks`); with that flag off, or the lease store
+    unreachable, every replica reconciles, which costs duplicate deletes of
+    the same already-deleted people and nothing else.
+
+    A no-op (nothing read, no lease taken, no request issued) while the
+    `posthog_erasure_sweep` flag is off, or cannot be read. Erasure itself is
+    NOT gated by `product_analytics` or the project token — only by the
+    personal API key, project id and API host (`posthog_client`).
+    """
+    if stop is not None and stop.is_set():
+        return 0
+    try:
+        if not flag_on(POSTHOG_ERASURE_FLAG, None):
+            return 0
+    except Exception:  # noqa: BLE001 — never raises; the reconciliation is skipped
+        logger.warning("[account-purge] could not read the %s flag; PostHog erasure "
+                       "reconciliation skipped", POSTHOG_ERASURE_FLAG)
+        return 0
+    try:
+        with pg_lease.lease(POSTHOG_ERASURE_LEASE_KEY, POSTHOG_ERASURE_LEASE_SECONDS) as held:
+            if not held:
+                logger.info("[account-purge] another replica is reconciling PostHog "
+                            "erasures; skipped")
+                return 0
+            return _reconcile_posthog_erasures(stop)
+    except Exception:  # noqa: BLE001 — the lease's own release is best effort
+        logger.warning("[account-purge] the PostHog erasure reconciliation stopped",
+                       exc_info=True)
+        return 0
+
+
+def _reconcile_posthog_erasures(stop: threading.Event | None) -> int:
+    try:
+        user_ids = recently_deleted_accounts()
+    except Exception:  # noqa: BLE001 — never raises; logged with the traceback
+        logger.warning("[account-purge] could not list recently deleted accounts for the"
+                       " PostHog erasure reconciliation", exc_info=True)
+        return 0
+    if not user_ids or (stop is not None and stop.is_set()):
+        return 0
+    sent = posthog_client.reconcile_erasures(user_ids)
+    if sent:
+        logger.info("[account-purge] re-issued the PostHog person delete for %d deleted"
+                    " account(s)", sent)
+    return sent
+
+
 def run_pass(stop: threading.Event | None = None) -> int:
-    """One daily pass: the leftover credentials, then the purge (flag-gated).
-    Returns how many accounts were purged. Stops early on a stop request.
-    Never raises."""
+    """One daily pass: the leftover credentials, the PostHog erasure
+    reconciliation, then the purge (each flag-gated). Returns how many
+    accounts were purged. Stops early on a stop request. Never raises."""
     if stop is not None and stop.is_set():
         return 0
     sweep_leftover_credentials(stop)
+    reconcile_posthog_erasures(stop)
     return purge_once(stop)
 
 

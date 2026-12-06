@@ -243,6 +243,19 @@ REGISTRY: dict[str, FlagDef] = {f.key: f for f in (
             "Daily job: remove (and revoke at Google) the credentials a deleted "
             "account still holds after its delete could not remove them. "
             "Global: per-user rules and rollouts do not apply.", False),
+    # #685: the daily pass's PostHog erasure reconciliation
+    # (services/account_purge_sweeper.py::reconcile_posthog_erasures): re-issues
+    # the person `bulk_delete` for every account soft-deleted in the last few
+    # days, since ingestion lag or an SDK retry backoff can outlast the two
+    # passes the delete itself runs. Independent of account_purge and of
+    # product_analytics (erasure is never gated by the capture switch or the
+    # project token). Resolved GLOBALLY at the start of every pass. Seeded "on"
+    # by 20261206120500_posthog_erasure_sweep_flag.sql; switching it off (or
+    # SAPLING_FLAG_POSTHOG_ERASURE_SWEEP=off) is the kill switch. Server-only.
+    FlagDef("posthog_erasure_sweep", ("off", "on"),
+            "Daily job: re-issue the PostHog person delete for recently deleted "
+            "accounts, so an erasure PostHog ingestion lag undid does not go "
+            "unnoticed. Global: per-user rules and rollouts do not apply.", False),
     # docs/design/open-access-gate.md: the waitlist requirement. On = it is
     # lifted: anyone who signs in (any email domain) gets in, stamped
     # `users.open_access_at` and linked on the waitlist UNAPPROVED, so closing
