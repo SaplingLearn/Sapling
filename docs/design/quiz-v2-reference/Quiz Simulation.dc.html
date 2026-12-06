@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html>
-<head><script src="./_runtime/open-from-disk.js" data-key="92179d18-c34c-42d6-9915-7666690ecbac"></script>
+<head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <script src="./support.js"></script>
@@ -1481,7 +1481,7 @@ class Component extends DCLogic {
         if (el.tagName === "A") { stop(); this.showToast("Not part of this simulation. Press Start Quiz."); }
       },
       isHub: s.screen === "hub", isStart: s.screen === "start", startSw: s.screen === "start" && s.via !== "setup" && !this.fromSetup, swOnAria: s.swOn ? "true" : "false", isLoading: s.screen === "loading", isQuiz: s.screen === "quiz", isRetryIntro: s.screen === "retryIntro", isSummary: s.screen === "summary",
-      hubClick: e => { const a = e.target.closest && e.target.closest("a"); if (!a) return; e.preventDefault(); e.stopPropagation(); const hr = a.getAttribute("href") || ""; if (hr.indexOf("Quiz Session") >= 0) this.go("start", { via: "" }); else if (hr.indexOf("Quiz Launcher") >= 0) this.go("builder", { builderFrame: "7-default" }); else this.showToast("Not part of this simulation. Try Start quiz or the Quiz Builder."); },
+      hubClick: e => { const a = e.target.closest && e.target.closest("a"); if (!a) return; e.preventDefault(); e.stopPropagation(); const hr = a.getAttribute("href") || ""; if (hr.indexOf("Quiz Session") >= 0 || hr.indexOf("screen=start") >= 0) this.go("start", { via: "" }); else if (hr.indexOf("Quiz Launcher") >= 0) this.go("builder", { builderFrame: "7-default" }); else this.showToast("Not part of this simulation. Try Start quiz or the Quiz Builder."); },
       toHub: () => { if (this.fromSetup && this.state.screen === "start") { location.href = "Quiz Setup.dc.html"; return; } if (this.state.via === "setup" && this.state.screen === "start") { this.go("setup"); return; } this.go("hub", Object.assign(this.fresh(), { fade: 1, screen: "hub" })); },
       startSession: () => this.go("loading", { gen: 0 }),
       startMeta: [["M12 3l9 4.5-9 4.5-9-4.5zM3 12l9 4.5 9-4.5M3 16.5l9 4.5 9-4.5", "Deep"], [TYPES.mc[1], QS.length + " questions"], ["M12 21a8 8 0 1 0 0-16 8 8 0 0 0 0 16zM12 9v4l2.5 2M10 2h4", s.swOn ? Math.round(BUDGET / 60) + " min recommended" : "Untimed"]].map(m => ({ d: m[0], text: m[1] })),

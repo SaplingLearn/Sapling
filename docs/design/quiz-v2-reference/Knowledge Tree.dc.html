@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html>
-<head><script src="./_runtime/open-from-disk.js" data-key="92179d18-c34c-42d6-9915-7666690ecbac"></script>
+<head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <script src="./support.js"></script>
@@ -209,7 +209,7 @@ class Component extends DCLogic {
         const s = byId["root-" + t.course], seg = G.linkSegment(s, t, false);
         links.push({ x1: seg[0], y1: seg[1], x2: seg[2], y2: seg[3], stroke: color, opacity: 0.1, width: 1.8, marker: "none" });
       }
-      t.pre.forEach(p => {
+      t.pre.filter(p => byId[p]).forEach(p => {
         const seg = G.linkSegment(byId[p], t, true);
         links.push({ x1: seg[0], y1: seg[1], x2: seg[2], y2: seg[3], stroke: color, opacity: 0.26, width: G.edgeWidthFor(0.5), marker: "url(#kt-arrow)" });
       });
