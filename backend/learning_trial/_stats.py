@@ -144,7 +144,7 @@ def mat_inv(a: list[list[float]]) -> list[list[float]]:
             f = m[r][col]
             if f != 0.0:
                 row = m[r]
-                m[r] = [rv - f * pv for rv, pv in zip(row, prow)]
+                m[r] = [rv - f * pv for rv, pv in zip(row, prow, strict=True)]
     return [row[n:] for row in m]
 
 
@@ -194,8 +194,8 @@ def psd_part(a: list[list[float]]) -> tuple[list[list[float]], bool]:
 
 
 def mat_mul(a: list[list[float]], b: list[list[float]]) -> list[list[float]]:
-    bt = list(zip(*b))
-    return [[sum(x * y for x, y in zip(row, col)) for col in bt] for row in a]
+    bt = list(zip(*b, strict=True))
+    return [[sum(x * y for x, y in zip(row, col, strict=True)) for col in bt] for row in a]
 
 
 def sandwich(bread_inv: list[list[float]], meat: list[list[float]]) -> list[list[float]]:
@@ -205,4 +205,4 @@ def sandwich(bread_inv: list[list[float]], meat: list[list[float]]) -> list[list
 
 def quad_form(v: list[float], m: list[list[float]]) -> float:
     """v' m v."""
-    return sum(vi * sum(mij * vj for mij, vj in zip(row, v)) for vi, row in zip(v, m))
+    return sum(vi * sum(mij * vj for mij, vj in zip(row, v, strict=True)) for vi, row in zip(v, m, strict=True))

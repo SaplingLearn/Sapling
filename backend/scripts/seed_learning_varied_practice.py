@@ -142,7 +142,7 @@ def seed_varied() -> dict:
         prompt = f"[e2e-varied][{label}] In one sentence, what does the learning rate control? ({token})"
         draft = _draft(name, prompt, difficulty=1, surface_representation=rep, surface_context=ctx)
         ids += _store(key, [draft])
-    return {"session_id": _session([node]), "node_id": node, "hashes": dict(zip(("S", "T1", "T2"), _hashes(ids)))}
+    return {"session_id": _session([node]), "node_id": node, "hashes": dict(zip(("S", "T1", "T2"), _hashes(ids), strict=True))}
 
 
 def seed_multi() -> dict:

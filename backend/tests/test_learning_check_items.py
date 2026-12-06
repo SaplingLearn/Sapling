@@ -1741,7 +1741,7 @@ class TestRepairAndOptions:
         other = [lettered_options(d, slot_key=b"another server" * 2)[1] for d in drafts]
         chance = len(drafts) / len(letters)
         for guess in (public, other):
-            hits = sum(a == b for a, b in zip(mine, guess))
+            hits = sum(a == b for a, b in zip(mine, guess, strict=True))
             assert abs(hits - chance) < chance / 3, hits
 
     def test_lettering_needs_the_server_secret(self):
@@ -4666,7 +4666,7 @@ class TestMcTopUp:
         main = CheckItemsOutput(items=[_draft(), _mc("Learning Rate", 1)])
         out, items, topups, ev = self._run(monkeypatch, main, None, items=earlier)
         assert topups == [] and self._topup_events(ev) == []
-        read = [f for f, c in zip(items.selects, items.columns) if "format" in c]
+        read = [f for f, c in zip(items.selects, items.columns, strict=True) if "format" in c]
         assert read == [{"course_id": "eq.course-1", "concept_key": "eq.learning rate"}]
         # A124: plus what says whether a key hold withdraws a stored item
         assert [c for c in items.columns if "format" in c] == [

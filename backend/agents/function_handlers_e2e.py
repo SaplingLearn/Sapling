@@ -126,7 +126,7 @@ _E2E_QUIZ_QUESTIONS = [
         "explanation": f"Scripted E2E fixture: option {label} is the marked answer for question {n}.",
         "concept": "Recursion",
     }
-    for n, label in zip((1, 2, 3), E2E_QUIZ_CORRECT_LABELS)
+    for n, label in zip((1, 2, 3), E2E_QUIZ_CORRECT_LABELS, strict=True)
 ]
 
 

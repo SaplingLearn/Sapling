@@ -229,10 +229,10 @@ def internal_metrics(authorization: str | None = Header(default=None)) -> dict:
     _authorize(authorization)
     try:
         document = _metrics_document()
-    except Exception:
+    except Exception as exc:
         # Includes the function not existing yet (code deployed before the
         # migration: PostgREST 404s the RPC). The traceback names the Supabase
         # URL and status, never a credential — the token is not in scope here.
         logger.exception("canopy metrics: document unavailable")
-        raise HTTPException(status_code=503, detail=_UNAVAILABLE)
+        raise HTTPException(status_code=503, detail=_UNAVAILABLE) from exc
     return document

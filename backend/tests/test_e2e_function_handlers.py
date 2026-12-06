@@ -210,7 +210,7 @@ def test_the_planned_quiz_handler_writes_one_item_per_plan_line(e2e_seam):
     items = result.output.questions
     assert [q.slot for q in items] == [1, 2, 3, 4]
     labels = [*E2E_QUIZ_CORRECT_LABELS, E2E_QUIZ_CORRECT_LABELS[0]]
-    for q, label in zip(items, labels):
+    for q, label in zip(items, labels, strict=True):
         assert q.options["ABCD".index(label)] == E2E_CHECK_ITEM_FINAL_ANSWER == q.correct_answer
         assert "[e2e-function-model][Gradient Descent]" in q.question
         tags = [t for t in q.option_misconceptions if t]
@@ -799,7 +799,7 @@ def test_env_module_registers_check_items_handler_on_dispatch(e2e_seam):
         assert i.wrong_keys == [] and i.wrong_texts == []
         assert common_wrong(i) == [
             WrongReason(key=k, text=t)
-            for k, t in zip(E2E_CHECK_ITEM_MC_WRONG_KEYS, E2E_CHECK_ITEM_MC_WRONG_TEXTS)
+            for k, t in zip(E2E_CHECK_ITEM_MC_WRONG_KEYS, E2E_CHECK_ITEM_MC_WRONG_TEXTS, strict=True)
         ]
         stored, letter = lettered_options(i, slot_key=b"any server secret")
         assert [o.letter for o in stored if o.wrong_key is None] == [letter]
@@ -867,7 +867,7 @@ def test_env_module_alignment_check_keeps_every_e2e_item_as_drafted(e2e_seam):
     assert {c.asks for c in out.concepts} == {E2E_VERIFY_ASKS}
     found = verdicts(out)
     scope = {concept_key(n): n for n in names}
-    for item, draft in zip(items, drafts):
+    for item, draft in zip(items, drafts, strict=True):
         result = align(len(draft.rubric), concept_key(draft.concept), found[item.id], scope)
         assert result.reject is None and result.flags == (), (draft.concept, draft.format)
         assert result.keep == tuple(range(len(draft.rubric)))
@@ -925,8 +925,8 @@ def test_env_module_key_check_verifies_every_e2e_item(e2e_seam):
         out = check_items_solve_agent.run_sync(build_solve_prompt(passages, items), deps=_deps()).output
     assert {s.basis for s in out.solutions} == {E2E_SOLVE_BASIS}
     found = solutions(out)
-    outcomes = [compare(s, found.get(i.id)) for i, s in zip(items, subjects)]
-    assert outcomes == [AGREE] * len(drafts), list(zip([d.format for d in drafts], outcomes))
+    outcomes = [compare(s, found.get(i.id)) for i, s in zip(items, subjects, strict=True)]
+    assert outcomes == [AGREE] * len(drafts), list(zip([d.format for d in drafts], outcomes, strict=True))
     assert {d.format for d in drafts} == {"free", "teachback", "mc_reason"}
     assert "check_items_solve" in providers._FUNCTION_HANDLERS
 

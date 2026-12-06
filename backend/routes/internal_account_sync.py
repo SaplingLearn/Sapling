@@ -138,13 +138,13 @@ def export(
         # Held so an export cannot read an account mid-wipe/seed here.
         with account_op(user_id):
             bundle = account_bundle.export_account(user_id)
-    except AccountBusy:
-        raise HTTPException(status_code=409, detail="operation already running for this account")
-    except AccountNotFound:
-        raise HTTPException(status_code=404, detail=ACCOUNT_NOT_FOUND)
+    except AccountBusy as exc:
+        raise HTTPException(status_code=409, detail="operation already running for this account") from exc
+    except AccountNotFound as exc:
+        raise HTTPException(status_code=404, detail=ACCOUNT_NOT_FOUND) from exc
     except BundleError as exc:
         logger.warning("account sync export refused: %s", exc)
-        raise HTTPException(status_code=400, detail=str(exc))
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     log_event(
         "account.export", category="audit", user_id=None,
         payload={"target_user_id": user_id,
@@ -203,23 +203,23 @@ async def import_(
     user_id = _require_user_id(user_id)
     try:
         bundle = json.loads(raw)
-    except ValueError:
-        raise HTTPException(status_code=400, detail="body is not JSON")
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail="body is not JSON") from exc
     if not isinstance(bundle, dict):
         raise HTTPException(status_code=400, detail="body is not a bundle object")
     try:
         counts = await run_in_threadpool(_import_locked, user_id, bundle)
-    except AccountBusy:
-        raise HTTPException(status_code=409, detail="operation already running for this account")
-    except AccountNotFound:
-        raise HTTPException(status_code=404, detail=ACCOUNT_NOT_FOUND)
+    except AccountBusy as exc:
+        raise HTTPException(status_code=409, detail="operation already running for this account") from exc
+    except AccountNotFound as exc:
+        raise HTTPException(status_code=404, detail=ACCOUNT_NOT_FOUND) from exc
     except BundleError as exc:
         logger.warning("account sync import refused: %s", exc)
-        raise HTTPException(status_code=400, detail=str(exc))
-    except AccountWipeIncomplete:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except AccountWipeIncomplete as exc:
         # Raised before any row is written; re-running the copy resumes the wipe.
         logger.exception("account sync import: wipe did not finish")
-        raise HTTPException(status_code=503, detail="the wipe did not finish; re-run the copy")
+        raise HTTPException(status_code=503, detail="the wipe did not finish; re-run the copy") from exc
     source_env = bundle.get("source_env")
     log_event(
         "account.import", category="audit", user_id=None,

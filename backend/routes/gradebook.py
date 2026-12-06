@@ -363,9 +363,9 @@ def apply_syllabus(body: SyllabusApplyBody, request: Request):
     try:
         apply_syllabus_to_enrollment(enr, body)
     except DocumentNotOwned as e:
-        raise HTTPException(status_code=403, detail=e.detail)
+        raise HTTPException(status_code=403, detail=e.detail) from e
     except InvalidCategoryWeights as e:
-        raise HTTPException(status_code=400, detail=e.detail)
+        raise HTTPException(status_code=400, detail=e.detail) from e
 
     # Return the refreshed course payload so the client can swap state in.
     refreshed = get_course(body.course_id, request, user_id=body.user_id, semester=body.semester)

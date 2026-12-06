@@ -116,7 +116,7 @@ def _item_block(entry: ComboVerifyItem) -> str:
     lines = [_verify_block(entry.item)]
     lines.extend(
         f"COMPONENT {kid}: {one_line(name)}"
-        for kid, name in zip(component_ids(len(entry.components)), entry.components)
+        for kid, name in zip(component_ids(len(entry.components)), entry.components, strict=True)
     )
     return "\n".join(lines)
 

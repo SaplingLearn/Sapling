@@ -384,7 +384,7 @@ def test_row_backed_counts_and_totals_move_by_exactly_what_landed(client, db_con
         ).fetchall()
     ]
     assert len(achievement_ids) == 4
-    for achievement_id, age in zip(achievement_ids, ages):
+    for achievement_id, age in zip(achievement_ids, ages, strict=True):
         db_conn.execute(
             "INSERT INTO user_achievements (user_id, achievement_id, earned_at)"
             " VALUES (%s, %s, now() - %s::interval)",

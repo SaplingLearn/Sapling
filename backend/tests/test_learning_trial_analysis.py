@@ -110,14 +110,14 @@ def test_logistic_fit_is_the_exact_mle_on_a_saturated_design():
 def _reference_two_way(x, y, beta, students, concepts):
     """CGM two-way variance written out longhand (CR1 per term)."""
     n, p = len(x), len(x[0])
-    mu = [expit(sum(b * v for b, v in zip(beta, xi))) for xi in x]
-    resid = [(1.0 if yi else 0.0) - m for yi, m in zip(y, mu)]
-    info = [[sum(m * (1 - m) * xi[a] * xi[b] for xi, m in zip(x, mu)) for b in range(p)] for a in range(p)]
+    mu = [expit(sum(b * v for b, v in zip(beta, xi, strict=True))) for xi in x]
+    resid = [(1.0 if yi else 0.0) - m for yi, m in zip(y, mu, strict=True)]
+    info = [[sum(m * (1 - m) * xi[a] * xi[b] for xi, m in zip(x, mu, strict=True)) for b in range(p)] for a in range(p)]
     bread = mat_inv(info)
 
     def meat(ids):
         sums = {}
-        for xi, r, g in zip(x, resid, ids):
+        for xi, r, g in zip(x, resid, ids, strict=True):
             s = sums.setdefault(g, [0.0] * p)
             for j in range(p):
                 s[j] += xi[j] * r
@@ -125,7 +125,7 @@ def _reference_two_way(x, y, beta, students, concepts):
         scale = g / (g - 1) * (n - 1) / (n - p)
         return [[scale * sum(s[a] * s[b] for s in sums.values()) for b in range(p)] for a in range(p)]
 
-    ms, mc, mi = meat(students), meat(concepts), meat(list(zip(students, concepts)))
+    ms, mc, mi = meat(students), meat(concepts), meat(list(zip(students, concepts, strict=True)))
     total = [[ms[a][b] + mc[a][b] - mi[a][b] for b in range(p)] for a in range(p)]
     return mat_mul(mat_mul(bread, total), bread)
 

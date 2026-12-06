@@ -567,7 +567,7 @@ def decrypt_json(value: str, *, bind: Binding | None = None) -> dict | list:
         try:
             return json.loads(value)
         except Exception:
-            raise e
+            raise e from None
 
 
 def decrypt_json_column(value: Any, *, bind: Binding | None = None) -> Any:

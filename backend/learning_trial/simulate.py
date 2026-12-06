@@ -135,7 +135,7 @@ _PHI = [math.exp(-0.5 * z * z) / math.sqrt(2.0 * math.pi) for z in _Z]
 
 def marginal_rate(mu: float, sd: float) -> float:
     """E[expit(mu + sd Z)], Z standard normal (trapezoid rule on [-8, 8])."""
-    total = sum(expit(mu + sd * z) * w for z, w in zip(_Z, _PHI))
+    total = sum(expit(mu + sd * z) * w for z, w in zip(_Z, _PHI, strict=True))
     edge = 0.5 * (expit(mu + sd * _Z[0]) * _PHI[0] + expit(mu + sd * _Z[-1]) * _PHI[-1])
     return (total - edge) * 0.05
 
@@ -349,7 +349,7 @@ def run_cells(
         key=lambda i: -jobs[i][0].n_students * jobs[i][0].concepts_per_student * jobs[i][0].items_per_posttest,
     )
     with ProcessPoolExecutor(max_workers=workers) as pool:
-        done = dict(zip(order, pool.map(_run_task, [jobs[i] for i in order], chunksize=1)))
+        done = dict(zip(order, pool.map(_run_task, [jobs[i] for i in order], chunksize=1), strict=True))
     return [done[i] for i in range(len(jobs))]
 
 

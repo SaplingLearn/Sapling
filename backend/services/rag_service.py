@@ -819,7 +819,7 @@ def _embed_records(records: list[dict], doc_id: str) -> tuple[bool, bool, str | 
         texts = [r["chunk_text"] for r in batch]
         try:
             vecs = _embed_documents_batch(texts)
-            for rec, vec in zip(batch, vecs):
+            for rec, vec in zip(batch, vecs, strict=True):
                 rec["embedding"] = vec
         except _EmbeddingDisabled as e:
             embedding_disabled = True

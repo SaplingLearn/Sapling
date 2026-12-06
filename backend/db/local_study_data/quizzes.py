@@ -116,7 +116,7 @@ def _question(place: Placement, attempt: Taken, position: int) -> dict:
         "question": front,
         "options": [
             {"label": label, "text": text, "correct": text == back}
-            for label, text in zip(_LABELS, options)
+            for label, text in zip(_LABELS, options, strict=True)
         ],
         "explanation": back,
         "concept_tested": place.data.concept(quiz.concept).name,
@@ -211,7 +211,7 @@ def responses(place: Placement) -> list[dict]:
     for attempt in taken(place):
         picks = _picks(place, attempt)
         times = _answer_times(place, attempt, len(picks))
-        for position, ((_, chosen, right), at) in enumerate(zip(picks, times)):
+        for position, ((_, chosen, right), at) in enumerate(zip(picks, times, strict=True)):
             rows.append({
                 "attempt_id": attempt.attempt_id,
                 "question_index": position,

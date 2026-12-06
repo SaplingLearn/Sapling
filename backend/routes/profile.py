@@ -276,8 +276,8 @@ def upload_user_avatar(user_id: str, body: _AvatarUploadBody, request: Request):
 
     try:
         file_bytes = base64.b64decode(raw, validate=True)
-    except Exception:
-        raise HTTPException(status_code=400, detail="Invalid base64 payload")
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail="Invalid base64 payload") from exc
 
     # Enforce the binary size cap at the route layer so the 413 is
     # immediate and the response shape matches the multipart endpoint

@@ -68,7 +68,7 @@ def _social_errors():
     try:
         yield
     except SocialError as e:
-        raise HTTPException(status_code=domain_status(e, _ERROR_STATUS), detail=e.detail)
+        raise HTTPException(status_code=domain_status(e, _ERROR_STATUS), detail=e.detail) from e
 
 
 @router.post("/rooms/create")

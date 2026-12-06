@@ -66,7 +66,7 @@ def test_expected_success_monotone_in_p():
 
     grid = [i / 20 for i in range(21)]
     vals = [expected_success(p, 2, "free_response") for p in grid]
-    assert all(a <= b for a, b in zip(vals, vals[1:]))
+    assert all(a <= b for a, b in zip(vals, vals[1:], strict=False))
     assert 0.0 <= min(vals) and max(vals) <= 1.0
 
 
@@ -1534,7 +1534,7 @@ def test_plan_get_returns_ordered_sections_and_stores_proposal(probe):
     assert body["prereq_edges"] == []
     plan_doc = probe.store["doc"]["plan"]
     assert plan_doc["proposed"] == ids
-    assert plan_doc["proposed_kinds"] == dict(zip(ids, kinds))
+    assert plan_doc["proposed_kinds"] == dict(zip(ids, kinds, strict=True))
     assert probe.store["doc"]["phase"] == "plan"
     assert probe.due.call_args.args[0] == UID
     assert set(probe.due.call_args.args[1]) == set(probe.states.return_value)

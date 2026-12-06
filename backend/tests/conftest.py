@@ -501,7 +501,7 @@ def assert_keyless_projection():
             f"questions actually served ({len(served)})"
         )
 
-        for i, (q, sq) in enumerate(zip(served, stored)):
+        for i, (q, sq) in enumerate(zip(served, stored, strict=True)):
             leaked = set(q.keys()) - _KEYLESS_QUESTION_KEYS
             assert not leaked, (
                 f"generate response question {i} carries unexpected key(s): {leaked}"
@@ -517,7 +517,7 @@ def assert_keyless_projection():
                 f"question {i}: served {len(q['options'])} options, "
                 f"stored {len(sq['options'])}"
             )
-            for j, (opt, sopt) in enumerate(zip(q["options"], sq["options"])):
+            for j, (opt, sopt) in enumerate(zip(q["options"], sq["options"], strict=True)):
                 option_drift = set(opt.keys()) ^ set(_KEYLESS_OPTION_KEYS)
                 assert not option_drift, (
                     f"question {i} option {j} key drift (missing or "

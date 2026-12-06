@@ -533,7 +533,7 @@ def rubric_labels(item, student_answer: str, *, rng=None) -> dict[str, str]:
             for _ in ids
         ]
         if len(set(labels)) == len(labels) and not any(lb.casefold() in seen for lb in labels):
-            return dict(zip(ids, labels))
+            return dict(zip(ids, labels, strict=True))
 
 
 def parse_labelled(entries: list[str], labels: dict[str, str]) -> dict[str, bool]:

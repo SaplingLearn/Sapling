@@ -541,11 +541,11 @@ def _numeric_hits(
         denominator = Fraction(m.group("den"))
         if denominator and Fraction(m.group("num")) / denominator == target:
             hits.append(m.span())
-    for t, nxt in zip(toks, toks[1:]):
+    for t, nxt in zip(toks, toks[1:], strict=False):
         if t.number and nxt.value in ("%", "percent") and Fraction(t.value) / nw.PERCENT == target:
             hits.append((t.start, nxt.end))
     rest = toks[1:]
-    for t, slash, den in zip(toks, rest, rest[1:]):
+    for t, slash, den in zip(toks, rest, rest[1:], strict=False):
         if t.number and slash.value == "/" and den.number and Fraction(den.value):
             if Fraction(t.value) / Fraction(den.value) == target:
                 hits.append((t.start, den.end))
