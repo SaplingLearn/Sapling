@@ -458,12 +458,56 @@ def _parse_quiz_context_to_arrays(
     return _shared(mistakes)[:20], _shared(weak)[:20], complete, legacy
 
 
+def _concept_stats_row(
+    offering_id: str, name: str, metrics: dict, now_iso: str, arrays: tuple | None,
+) -> dict:
+    """One `offering_concept_stats` row.
+
+    `arrays` is this refresh's (misconceptions, prerequisite gaps) when it
+    could read every `quiz_context` row behind that concept, and None when it
+    could not. #595/F2: in the None case the three array columns are OMITTED
+    rather than emptied. The upsert is a merge-duplicates UPDATE, so a column
+    the payload never names keeps its stored value — the previous refresh's
+    real arrays stand instead of being overwritten with `[]` by a pass that
+    could not read the rows behind them. A fresh INSERT gets the column
+    defaults (`'{}'`, and a NULL floor, which the reader never serves).
+
+    Deliberate cost: a refresh that cannot read quiz context also cannot carry
+    out the array half of an opt-out purge. The mastery numbers below are
+    still rewritten from consenting students only, the arrays are anonymised
+    text that already needed MIN_MISTAKE_CONTRIBUTORS distinct students to
+    appear at all, and the next successful refresh completes the purge —
+    whereas publishing `[]` on every transient blip would destroy good class
+    data for every class.
+    """
+    row = {
+        "offering_id": offering_id,
+        "concept_name": name,
+        "student_count": metrics["student_count"],
+        "avg_mastery_score": metrics["avg_mastery_score"],
+        "pct_mastered": metrics["pct_mastered"],
+        "pct_struggling": metrics["pct_struggling"],
+        "pct_unexplored": metrics["pct_unexplored"],
+        "updated_at": now_iso,
+    }
+    if arrays is None:
+        return row
+    misconceptions, gaps = arrays
+    return {
+        **row,
+        "common_misconceptions": misconceptions,
+        "prerequisite_gaps": gaps,
+        # M8: the distinct-student floor these arrays were built under.
+        "min_mistake_contributors": MIN_MISTAKE_CONTRIBUTORS,
+    }
+
+
 def _write_concept_stats(
     offering_id: str, concept_metrics: dict, node_concept: dict, node_owner: dict,
 ) -> None:
     """Publish this refresh's per-concept rows and retire the ones that dropped out.
 
-    One chunked `quiz_context` read for every concept at once and one batch
+    One chunked `quiz_context` read covering every concept and one batch
     upsert, instead of a read and a write per concept (#595/F11, F12): every
     node id is already known before the loop, and
     `db/connection.py::SupabaseTable.upsert` posts `data` straight through, so
@@ -478,76 +522,52 @@ def _write_concept_stats(
         if name is not None:
             rows_by_concept.setdefault(name, []).append(ctx)
 
-    now_iso = datetime.now(timezone.utc).isoformat()
-    #: Rows whose quiz arrays this pass can vouch for, and rows it cannot.
-    fresh: list = []
-    without_arrays: list = []
+    #: concept -> this refresh's (misconceptions, gaps), or None where it could
+    #: not read every row behind them (F2).
+    arrays: dict = {}
     legacy_skipped = 0
-    for name, metrics in concept_metrics.items():
-        cm, pg, complete, legacy = _parse_quiz_context_to_arrays(
+    for name in concept_metrics:
+        misconceptions, gaps, read_whole, legacy = _parse_quiz_context_to_arrays(
             rows_by_concept.get(name, []), node_owner,
         )
         legacy_skipped += legacy
-        row = {
-            "offering_id": offering_id,
-            "concept_name": name,
-            "student_count": metrics["student_count"],
-            "avg_mastery_score": metrics["avg_mastery_score"],
-            "pct_mastered": metrics["pct_mastered"],
-            "pct_struggling": metrics["pct_struggling"],
-            "pct_unexplored": metrics["pct_unexplored"],
-            "updated_at": now_iso,
-        }
-        if quiz_read_complete and complete:
-            row["common_misconceptions"] = cm
-            row["prerequisite_gaps"] = pg
-            # M8: the distinct-student floor these arrays were built under.
-            row["min_mistake_contributors"] = MIN_MISTAKE_CONTRIBUTORS
-            fresh.append(row)
-        else:
-            # #595/F2: the three keys are OMITTED, not emptied. The upsert is
-            # a merge-duplicates UPDATE, so a column the payload never names
-            # keeps its stored value — the previous refresh's real arrays
-            # stand instead of being overwritten with [] by a pass that could
-            # not read the rows behind them. A fresh INSERT gets the column
-            # defaults ('{}' and a NULL floor, which the reader never serves).
-            # Deliberate cost: a refresh that cannot read quiz context also
-            # cannot carry out the array half of an opt-out purge. The mastery
-            # numbers above are still rewritten from consenting students only,
-            # the arrays are anonymised text that already needed
-            # MIN_MISTAKE_CONTRIBUTORS distinct students, and the next
-            # successful refresh completes the purge — whereas publishing []
-            # on every transient blip would destroy good class data for
-            # everyone.
-            without_arrays.append(row)
+        arrays[name] = (misconceptions, gaps) if (quiz_read_complete and read_whole) else None
 
-    # Two batches, not one: PostgREST requires every object in a bulk insert
-    # to carry the same keys, and the degraded rows deliberately carry three
-    # fewer. Still 2 writes at worst, not one per concept.
-    for batch in (fresh, without_arrays):
-        if batch:
-            table("offering_concept_stats").upsert(
-                batch, on_conflict="offering_id,concept_name",
-            )
-
-    if without_arrays:
+    now_iso = datetime.now(timezone.utc).isoformat()
+    vouched = [n for n in concept_metrics if arrays[n] is not None]
+    kept = [n for n in concept_metrics if arrays[n] is None]
+    # Two batches at most, not one per concept — and two rather than one
+    # because PostgREST requires every object in a bulk insert to carry the
+    # same keys, and the rows that keep their stored arrays carry three fewer.
+    if vouched:
+        table("offering_concept_stats").upsert(
+            [_concept_stats_row(offering_id, n, concept_metrics[n], now_iso, arrays[n])
+             for n in vouched],
+            on_conflict="offering_id,concept_name",
+        )
+    if kept:
+        table("offering_concept_stats").upsert(
+            [_concept_stats_row(offering_id, n, concept_metrics[n], now_iso, None)
+             for n in kept],
+            on_conflict="offering_id,concept_name",
+        )
         logger.warning(
             "course context: offering %s published %s of %s concept row(s) "
             "without their misconception arrays (quiz context unreadable); "
             "the stored arrays were left in place",
-            offering_id, len(without_arrays), len(concept_metrics),
+            offering_id, len(kept), len(concept_metrics),
         )
         log_event(
             # Not `services/tool_signals.py::report_empty_result` (F5): that
             # seam asks "did THIS STUDENT plausibly have data" and attributes
             # `quiz.tool_empty` to them. This is a service-scoped write path
-            # with no student to probe or attribute, and the remedy here is
-            # not to report the empty but to not write it.
+            # with no student to probe or to attribute an event to, and the
+            # remedy here is not to report the empty but to not write it.
             "course_context.quiz_context_degraded",
             category="error",
             payload={
                 "offering_id": offering_id,
-                "concepts_without_arrays": len(without_arrays),
+                "concepts_without_arrays": len(kept),
                 "concepts": len(concept_metrics),
             },
         )
