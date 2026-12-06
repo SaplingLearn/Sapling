@@ -597,10 +597,17 @@ def update_course_context(offering_id: str) -> None:
         return
 
     # ── 1. Get all students enrolled in this offering via enrollments ─────────
-    enrollment_rows = table("enrollments").select(
+    # Paged for the same reason as the node read below: a truncated roster
+    # silently drops students, their nodes then fall out of the aggregate, and
+    # `_prune_dropped_concepts` deletes the concepts only they held. A large
+    # lecture section reaching MAX_ROWS is ordinary. `student_count` published
+    # below is this list's length, so a short read would also understate it.
+    enrollment_rows = list(page_all(
+        table("enrollments"),
         "user_id",
         filters={"offering_id": f"eq.{offering_id}"},
-    )
+        order="user_id.asc",
+    ))
     if not enrollment_rows:
         # No students enrolled — unpublish any stale aggregates.
         _purge_offering_aggregates(offering_id, "no enrollments")
@@ -636,10 +643,19 @@ def update_course_context(offering_id: str) -> None:
     # ── 3. All graph nodes for this (abstract) course across enrolled students ─
     # Build user_id filter for PostgREST
     user_filter = ",".join(user_ids)
-    node_rows = table("graph_nodes").select(
+    # PAGED, and this one matters more than most. `_prune_dropped_concepts`
+    # DELETES every `offering_concept_stats` row whose concept is absent from
+    # this read, so a silent 206 at MAX_ROWS does not merely leave stale rows
+    # standing (the pre-#595 behaviour) — it deletes the class aggregates for
+    # every concept that fell past the cap. A 60-student offering clears 1000
+    # nodes easily. Ordered by id so the page boundary is a total order and
+    # the set cannot churn between refreshes.
+    node_rows = list(page_all(
+        table("graph_nodes"),
         "id,concept_name,mastery_score,mastery_tier,user_id",
         filters={"course_id": f"eq.{abstract_course_id}", "user_id": f"in.({user_filter})"},
-    )
+        order="id.asc",
+    ))
     if not node_rows:
         # No graph data for the students who still share class context:
         # the last node was deleted, or everyone who had one opted out.

@@ -113,6 +113,9 @@ class TestUpdateCourseContext(unittest.TestCase):
     @patch("services.course_context_service.table")
     def test_no_op_when_no_nodes(self, mock_table):
         mock_table.return_value.select.return_value = []
+        # The roster and node reads page (#595/F1): page_all unpacks a
+        # (rows, total) tuple, and an empty short page is how it sees the end.
+        mock_table.return_value.select_with_count.return_value = ([], 0)
 
         from services.course_context_service import update_course_context
         update_course_context("CS101")
@@ -304,6 +307,12 @@ class TestUpdateCourseContext(unittest.TestCase):
         stats_tbl.select_with_count.return_value = (
             [{"concept_name": c} for c in (stored_concepts or [])], 0,
         )
+        # The roster and the node read page too: both feed the set the prune
+        # DELETES against, so neither may be silently truncated. Each answers
+        # one short page, which is how page_all learns it has reached the end.
+        nodes_tbl.select_with_count.return_value = (
+            nodes_tbl.select.return_value, 0,
+        )
         enrollment_rows = [{"user_id": "u1"}, {"user_id": "u2"}]
         course_rows = [{"course_code": "CS101", "course_name": "Intro CS"}]
         offering_rows = [{"course_id": "abstract-cs101"}]
@@ -314,6 +323,7 @@ class TestUpdateCourseContext(unittest.TestCase):
             m = MagicMock()
             if name == "enrollments":
                 m.select.return_value = enrollment_rows
+                m.select_with_count.return_value = (enrollment_rows, 0)
             elif name == "user_settings":
                 return settings_tbl
             elif name == "course_offerings":
@@ -361,8 +371,9 @@ class TestUpdateCourseContext(unittest.TestCase):
 
         # graph_nodes must be filtered to opted-in users only — u2's graph is
         # never queried.
-        nodes_tbl.select.assert_called_once()
-        node_filters = nodes_tbl.select.call_args.kwargs["filters"]
+        # Paged since #595/F1, so the read lands on select_with_count.
+        nodes_tbl.select_with_count.assert_called_once()
+        node_filters = nodes_tbl.select_with_count.call_args.kwargs["filters"]
         self.assertEqual(node_filters["user_id"], "in.(u1)")
         # And the class summary counts only the opted-in student.
         summary_tbl.upsert.assert_called_once()
@@ -401,7 +412,7 @@ class TestUpdateCourseContext(unittest.TestCase):
         settings_filters = settings_tbl.select.call_args.kwargs["filters"]
         self.assertEqual(settings_filters["user_id"], "in.(u1,u2)")
         # …and both users are aggregated (u2 included despite no row).
-        node_filters = nodes_tbl.select.call_args.kwargs["filters"]
+        node_filters = nodes_tbl.select_with_count.call_args.kwargs["filters"]
         self.assertEqual(node_filters["user_id"], "in.(u1,u2)")
         summary_tbl.upsert.assert_called_once()
         self.assertEqual(summary_tbl.upsert.call_args[0][0]["student_count"], 2)
@@ -430,6 +441,7 @@ class TestUpdateCourseContext(unittest.TestCase):
             update_course_context("off-1")  # must not raise
 
         nodes_tbl.select.assert_not_called()
+        nodes_tbl.select_with_count.assert_not_called()
         stats_tbl.upsert.assert_not_called()
         summary_tbl.upsert.assert_not_called()
         stats_tbl.delete.assert_called_once_with({"offering_id": "eq.off-1"})

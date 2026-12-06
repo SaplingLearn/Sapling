@@ -68,6 +68,11 @@ def _run(
     """Run `update_course_context(OFFERING)` against fake tables."""
     f = _Fakes()
     f.nodes.select.return_value = node_rows
+    # The roster and the node read page (#595/F1): both feed the set
+    # `_prune_dropped_concepts` deletes against, so a silent truncation there
+    # would delete live class aggregates. page_all unpacks (rows, total) and
+    # takes a short page as the end.
+    f.nodes.select_with_count.return_value = (node_rows, 0)
     f.stats.select_with_count.return_value = (
         [{"concept_name": c} for c in (stored_concepts or [])], 0,
     )
@@ -95,7 +100,9 @@ def _run(
             return f.summary
         m = MagicMock()
         if name == "enrollments":
-            m.select.return_value = [{"user_id": u} for u in users]
+            rows = [{"user_id": u} for u in users]
+            m.select.return_value = rows
+            m.select_with_count.return_value = (rows, 0)
         elif name == "user_settings":
             m.select.return_value = settings_rows or []
         elif name == "course_offerings":
@@ -341,3 +348,68 @@ def test_aggregation_is_unchanged_by_the_batching():
     f = _run(nodes, quiz_rows=ctx)
     assert f.upserted_rows["Loops"]["common_misconceptions"] == ["Off-by-one"]
     assert f.upserted_rows["Recursion"]["common_misconceptions"] == []
+
+
+# ── The node read pages, because the prune deletes against it ────────────────
+
+
+def test_a_course_past_max_rows_keeps_the_concepts_beyond_the_cap():
+    """A truncated node read must not cost the class its published stats.
+
+    PostgREST answers 206 Partial Content at `max_rows`, which is a 2xx, so an
+    unpaged `select()` of a big table comes back silently short
+    (`db/connection.py::MAX_ROWS`). `_prune_dropped_concepts` DELETES every
+    `offering_concept_stats` row whose concept is absent from this refresh, so
+    a short read here does not leave stale rows standing — it deletes the
+    aggregates for every concept past the cap. Before #595 truncation cost
+    staleness; with the prune it costs data.
+
+    1200 concepts, one node each, with the fake honouring limit/offset the way
+    PostgREST does. Every concept must survive, and the read must have taken
+    more than one page to get them.
+    """
+    from db.connection import MAX_ROWS
+
+    nodes = [_node(f"n{i}", "u1", f"Concept {i}") for i in range(1200)]
+    assert len(nodes) > MAX_ROWS
+
+    f = _Fakes()
+    f.nodes.select.return_value = nodes  # an unpaged read would see all of them
+    f.stats.select_with_count.return_value = ([], 0)
+
+    def _paged(_cols, filters=None, order=None, limit=None, offset=0, **_kw):
+        window = nodes[offset: offset + (limit or MAX_ROWS)]
+        return window, 0  # total=0 is what an unparseable Content-Range reports
+
+    f.nodes.select_with_count.side_effect = _paged
+
+    def _table(name):
+        f.calls[name] += 1
+        if name == "graph_nodes":
+            return f.nodes
+        if name == "offering_concept_stats":
+            return f.stats
+        if name == "offering_summary":
+            return f.summary
+        m = MagicMock()
+        if name == "enrollments":
+            m.select.return_value = [{"user_id": "u1"}]
+            m.select_with_count.return_value = ([{"user_id": "u1"}], 0)
+        elif name == "course_offerings":
+            m.select.return_value = [{"course_id": COURSE}]
+        elif name == "courses":
+            m.select.return_value = [{"course_code": "CS101", "course_name": "Intro"}]
+        else:
+            m.select.return_value = []
+        return m
+
+    with patch.object(ccs, "table", side_effect=_table), \
+         patch.object(ccs, "_generate_summary_with_gemini",
+                      return_value="summary"), \
+         patch("services.academics.table", side_effect=_table):
+        ccs.update_course_context(OFFERING)
+
+    assert f.nodes.select_with_count.call_count > 1, "the node read did not page"
+    written = {r["concept_name"] for b in f.upsert_batches for r in b}
+    assert "Concept 1199" in written, "a concept past max_rows was dropped"
+    assert len(written) == 1200
