@@ -134,7 +134,7 @@ The real SideNav is a 64px rail that opens *over* content, so app-shell pages la
 | --- | --- | --- | --- |
 | **0** | Docs swap | ✅ **done** (`e9f74f8e5`) | — |
 | **1** | Session shell, focus mode, routes, deterministic types, per-answer grading | 🟡 **in progress** — see §3 | §2, §4, §5 |
-| **2** | Generation: attempt-first + job + SSE events | ⬜ not started | §6 |
+| **2** | Generation: attempt-first + job + SSE events — **highest-risk slice, see below** | ⬜ not started | §6 |
 | **3** | Hints, skip, wager, two attempts, XP display | ⬜ not started | §9.4, §13 |
 | **4** | AI-graded types (short, explain, scenario, flaw fix, dialogue, sketch) | ⬜ not started | §5.3 |
 | **5** | Visual types and figures (label, data, sketch, manip, predict, position, connect) | ⬜ not started | §4.16 |
@@ -145,6 +145,24 @@ The real SideNav is a 64px rail that opens *over* content, so app-shell pages la
 
 Slices 2 and 3 carry migrations and new endpoints; see `design-handoff/PLAN.md` §1 for the
 per-slice file/endpoint/migration table (not in this repo — get it from the owner).
+
+#### Slice 2 is the one real architectural rewrite on this branch
+
+§10.3 requires: create the attempt immediately (fast POST returning `attemptId`), generation
+continues in the background, **each verified question streams individually** as
+`question_ready`, and the session begins once the first slot is ready.
+
+What `services/quiz_v2/sessions.py::_run` does today (~lines 370–482): `POST /sessions` *is*
+the `EventSourceResponse`, held open for the whole generation, emitting four coarse
+`status` events — read, concepts, write, check — then one final `ready`. Every item is written
+in one `write_batch` (line 413), checked in one `checking.check_batch` (line 425) and stored in
+one `_store_items` (line 453). **There is no per-item `question_ready` anywhere in the
+codebase**, and the student cannot start before the entire batch finishes checking.
+
+Turning that into a per-slot streaming loop is a control-flow rewrite of the core generation
+sequence, not a tweak. Budget for it accordingly — it is the single highest-risk item on the
+branch. The underlying pieces (writer, gates, store) are all reusable; it is the orchestration
+that has to change.
 
 ### What already exists (measured 2026-12-06, not recalled)
 
@@ -162,6 +180,56 @@ surprising amount does. Before assuming something is missing, check:
 
 So slices 2–9 are mostly about **wiring, flow, design fidelity and verification** over code that
 largely exists — not about writing it from nothing.
+
+### Is the existing code compatible with the handoff? (audited 2026-12-06)
+
+Short answer: **yes.** This is not a codebase built against a retired design. It was built
+faithfully against `docs/design/quiz-v2.md` — the owner-approved backend spec that handoff §10
+*explicitly subordinates itself to* on data model and API ("the owner-approved quiz v2 spec …
+wins over this section"). Rough allocation across `services/quiz_v2/` + `lib/quizV2/`:
+
+| | Share | What |
+| --- | --- | --- |
+| **Directly usable as-is** | ~70% | the 26 type modules, grading and partial credit, mastery/XP through `apply_graph_update` + `mastery_xp_service`, the two-attempt machine, session/item CRUD, stopwatch, retry round, source-sets, catalog/config |
+| **Targeted modification** | ~20% | the three genuinely missing capabilities below |
+| **Structural rewrite** | ~10% | the generation pipeline (see §Slice 2 risk) |
+
+#### Not a defect: the wire-shape "disagreement"
+
+The handoff §7.4 sketches `GradedAnswer` as flat
+`{verdict, attempt, final, xpDelta, xpTotal, explanation, why, reveal, misconception}`. The
+code returns `{outcome, credit, feedback{…}, mastery, xp{delta,total,enabled}, can_try_again}`.
+
+**Frontend and backend agree with each other** — both follow the spec. Every semantic the
+handoff asks for is present, under different keys, plus `credit` and `mastery` which the
+handoff's sketch lacks. Since the order of authority puts the spec above the handoff on API
+shape, and the handoff's own field names are illustrative, **keep the current shape.** Do not
+rename these to match the sketch; that would be a large diff for no behavioural gain and would
+break the spec's contract.
+
+The one genuinely narrower spot: the code's `outcome` enum adds `ungraded` and `skipped`,
+which the handoff's `verdict` enum has no concept of. That is the code being *more* complete,
+not less.
+
+#### Three real gaps — capabilities, not naming
+
+| Gap | Handoff requires | Repo today |
+| --- | --- | --- |
+| **No `version` column** | §10.2: "all responses include `version` for the 409 stale-tab check"; §9.2: "server rejects stale writes (409 with a version number)" | Zero occurrences of an optimistic-concurrency field anywhere in `services/quiz_v2/`. The only 409 is duplicate-answer idempotency via `client_request_id` — a different mechanism that does **not** detect two-tab conflict. Spec §21 has a two-tab test; it cannot pass as built. |
+| **No draft autosave** | §9.2 requires `PATCH /attempts/{id}/progress` | Only `POST /sessions/{id}/stopwatch` exists, and no draft-answer field exists on any of the three tables. **A refresh mid-question loses the student's in-progress written answer.** |
+| **No hub-delta** | §8.6's Study Hub progress update | No endpoint, route or service function, and no snapshot columns. Slice 7. |
+
+Smaller shape notes, workable as-is: `quiz_v2_sessions` has no `mode` column (`status` doubles,
+with `'retry'` as a status value); scope/settings live inside encrypted `plan_json` rather than
+the plaintext resume columns §10.7 describes.
+
+#### §1.4 reversals / §10.8 retirements
+
+All 26 types first-class and two attempts (was one) are **confirmed done**. Exam Twin is
+**not** retired — `learning/quiz_session_mode.py` still defines it and `services/quiz/`
+still references it — but that is the flag-off path, which §10.9's rollout keeps alive until
+cutover, and §10.8 itself says "ask before deleting". Open, not a violation. (Owner decision
+already recorded: build no Exam Twin screens, delete no Exam Twin code in this PR.)
 
 ### Test gaps (frontend composition layer)
 
