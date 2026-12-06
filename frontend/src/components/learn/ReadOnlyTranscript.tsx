@@ -3,6 +3,7 @@
 // LoopLearn.tsx unchanged): its transcript and "Start a new session".
 import { LEARNING_COPY } from "@/lib/learningCopy";
 import React from "react";
+import { Button, Chip } from "@/components/ui";
 import type { ChatMsg } from "../chat/ChatPanel";
 import styles from "./ReadOnlyTranscript.module.css";
 
@@ -16,15 +17,15 @@ export function ReadOnlyTranscript({ topic, messages, startDisabled, onStart }: 
     <div className={styles.scroll}>
       <div className={styles.stack}>
         <div className={styles.bar}>
-          <span className="chip">Read-only</span>
+          <Chip>Read-only</Chip>
           <span className={styles.lede}>
             {topic ? `“${topic}” — ` : ""}an earlier session. Start a new one to keep learning.
           </span>
           <div className={styles.spacer} />
-          <button data-testid="loop-readonly-new-session" className="btn btn--primary btn--sm" disabled={startDisabled}
+          <Button data-testid="loop-readonly-new-session" variant="primary" size="sm" disabled={startDisabled}
             onClick={onStart}>
             {LEARNING_COPY.newSession}
-          </button>
+          </Button>
         </div>
         <div
           data-testid="loop-readonly-transcript"

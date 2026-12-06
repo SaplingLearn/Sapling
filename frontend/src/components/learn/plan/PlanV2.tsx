@@ -9,6 +9,7 @@ import React, { useLayoutEffect, useRef } from "react";
 import type { LoopDiagnosis, LoopPlanConcept, LoopPlanStarting } from "@/lib/api";
 import { LEARNING_COPY } from "@/lib/learningCopy";
 import { levelFor, type SkillLevel } from "@/lib/levels";
+import { Button } from "@/components/ui";
 import { ChatIndent } from "../../chat/ChatPanel";
 import { modalOpen } from "../modalOpen";
 import { TutorTurn } from "../TutorTurn";
@@ -120,18 +121,18 @@ export function PlanV2({
         <ChatIndent>
           <div className="flex flex-wrap items-center gap-1.5">
             {plan === null && loadFailed && (
-              <button data-testid="loop-plan-retry" className="btn btn--sm" onClick={onRetry}>Try again</button>
+              <Button data-testid="loop-plan-retry" size="sm" onClick={onRetry}>Try again</Button>
             )}
             {ready && (
-              <button data-testid="loop-plan-approve" className="btn btn--sm btn--primary" disabled={busy} onClick={onApprove}>
+              <Button data-testid="loop-plan-approve" size="sm" variant="primary" disabled={busy} onClick={onApprove}>
                 {busy ? "Saving…" : LEARNING_COPY.startPlan}
-              </button>
+              </Button>
             )}
             {plan !== null && (
-              <button ref={goalRef} type="button" data-testid="loop-set-goal" className="btn btn--sm"
+              <Button ref={goalRef} data-testid="loop-set-goal" size="sm"
                 disabled={goal.disabled} onClick={goal.open}>
                 {goal.has ? PLAN_V2_COPY.changeGoal : PLAN_V2_COPY.setGoal}
-              </button>
+              </Button>
             )}
           </div>
         </ChatIndent>

@@ -1,6 +1,5 @@
 /** Pieces LoopLearn and its panels share (moved out of LoopLearn.tsx). */
 import type { LoopHintResponse, StudentConfidence } from "@/lib/api";
-import fieldStyles from "./loopShared.module.css";
 
 /** A learning goal's free text, as the goal editor caps it (POST /goal's `text`),
  *  and its target concepts' cap, re-exported beside it for the goal's checks. */
@@ -9,7 +8,8 @@ export { LOOP_GOAL_MAX_TARGETS } from "@/lib/inputLimits";
 
 /** The loop's written-answer field: a textarea carries it to read as a field
  *  (Tailwind's preflight strips a textarea's own border, padding and fill). */
-export const FIELD_CLASS = fieldStyles.field;
+export const FIELD_CLASS =
+  "w-full resize-y box-border rounded-md border border-border bg-bg-input px-3 py-2.5 text-base leading-[1.45] [transition:border-color_var(--dur-fast)_var(--ease)] focus:border-border-strong";
 
 /** An answer being written. `confidence` (spec §13 A127) is the student's stated
  *  confidence — null until chosen, and a skip sends none. */

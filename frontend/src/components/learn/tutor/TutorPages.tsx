@@ -2,6 +2,7 @@
 import { LEVEL_TIER, levelFor } from "@/lib/levels";
 import React from "react";
 import { MASTERY_PALETTE, tierFor, type MasteryTier } from "@/lib/graph/nodeStyle";
+import { Button } from "@/components/ui";
 import styles from "./tutor.module.css";
 
 /** The mastery tier a meter shows (#866 K21): the map's own tiers (`tierFor`, the
@@ -23,7 +24,7 @@ export function LoadFailed({ what, onRetry, testId }: { what: string; onRetry: (
   return (
     <div role="status" data-testid={testId} className={`${styles.listRow} ${styles.listRowStatic} ${styles.loadFailed}`}>
       <span className={styles.ls}>Couldn&apos;t load {what}.</span>
-      <button type="button" className="btn btn--sm" onClick={onRetry}>Try again</button>
+      <Button size="sm" onClick={onRetry}>Try again</Button>
     </div>
   );
 }

@@ -6,6 +6,7 @@
 import React from "react";
 import { ChatIndent } from "../chat/ChatPanel";
 import { Icon } from "@/components/Icon";
+import { Button } from "@/components/ui";
 import { FEEDBACK_PENDING_COPY, isNoCheckNote } from "./checkNote";
 
 export function TeachActions({
@@ -50,30 +51,32 @@ export function TeachActions({
       </div>
       <div className="flex flex-wrap items-center gap-1.5">
         {feedback && (
-          <button
+          <Button
             ref={continueRef}
             data-testid="loop-continue"
-            className="btn btn--sm btn--primary"
+            size="sm"
+            variant="primary"
             onClick={onContinue}
             disabled={continueDisabled}
           >
             {feedbackPending ? "Retry feedback" : "Continue"}
-          </button>
+          </Button>
         )}
-        {!ungraded && <button
+        {!ungraded && <Button
           ref={checkMeRef}
           data-testid="loop-check-me"
-          className={feedback || noCheck ? "btn btn--sm" : "btn btn--sm btn--primary"}
+          size="sm"
+          variant={feedback || noCheck ? "secondary" : "primary"}
           onClick={onCheckMe}
           disabled={checkMeDisabled}
           title={feedbackPending ? FEEDBACK_PENDING_COPY : "Get a question on this concept"}
         >
           Check me
-        </button>}
+        </Button>}
         {!feedback && !ungraded && onExplainAgain && (
-          <button data-testid="loop-explain-again" className="btn btn--sm" onClick={onExplainAgain} disabled={streaming}>
+          <Button data-testid="loop-explain-again" size="sm" onClick={onExplainAgain} disabled={streaming}>
             Explain it another way
-          </button>
+          </Button>
         )}
         {pendingNote && <span role="status" className={note}>{FEEDBACK_PENDING_COPY}</span>}
         <span aria-live="polite">
