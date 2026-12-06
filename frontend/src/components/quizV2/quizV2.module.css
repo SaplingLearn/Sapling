@@ -181,7 +181,11 @@
 
 /* ── the focus column (handoff §3.3) ─────────────────────────────────────
  *
- * `width: min(1000px, 100vw - 64px)`, centred (64 = the bands' own px-8). Everything inside a focus
+ * `width: min(1000px, 100vw - 80px)`, centred — §3.4's own number for the
+ * 1080-1439 band ("Column shrinks (100vw - 80px)"). It was 64 for a while, to
+ * match the bands' px-8; that was a 16px deviation from a stated value with
+ * no decision behind it, which is exactly what the 1:1 mandate is about.
+ * The bands keep their own padding; this is the column's. Everything inside a focus
  * screen sits in it — the chips row, the prompt, the answer component, the
  * verdict banner, the summary's content — and the prototype's literal
  * `width:1000px` means exactly this.
@@ -191,7 +195,7 @@
  * what `QuizV2Loading` did the moment the SideNav stopped being there.
  */
 .column {
-  width: min(1000px, 100vw - 64px);
+  width: min(1000px, 100vw - 80px);
   margin-inline: auto;
 }
 
