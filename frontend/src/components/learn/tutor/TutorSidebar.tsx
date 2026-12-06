@@ -10,6 +10,7 @@ import { courseColor, dotColor } from "./sessions";
 import { SidebarSessionRow } from "./SidebarSessionRow";
 import { SectionAction } from "./SectionAction";
 import { SECTION_LABEL } from "./sectionLabel";
+import { Button } from "@/components/ui";
 import {
   chatSideWhen, planMarkOf, planProgressWords, rowCourseOf, sidebarChats, sidebarPlans, type RowCourse, type SidebarChat,
 } from "./sidebarModel";
@@ -135,12 +136,12 @@ export function TutorSidebar<C extends SidebarChat>(props: TutorSidebarProps<C>)
         </div>
         {showNew && (
           <div className="flex gap-1.5">
-            <button type="button" data-testid="tutor-side-new-plan" className="btn btn--sm btn--primary flex-1 justify-center" onClick={onNewPlan} disabled={newDisabled}>
+            <Button data-testid="tutor-side-new-plan" variant="primary" size="sm" className="flex-1 justify-center" onClick={onNewPlan} disabled={newDisabled}>
               <Icon name="plus" size={13} /> New plan
-            </button>
-            <button type="button" data-testid="tutor-side-new-chat" className="btn btn--sm flex-1 justify-center" onClick={onNewChat} disabled={newDisabled}>
+            </Button>
+            <Button data-testid="tutor-side-new-chat" size="sm" className="flex-1 justify-center" onClick={onNewChat} disabled={newDisabled}>
               <ChatGlyph size={14} /> New chat
-            </button>
+            </Button>
           </div>
         )}
         <SearchField size="sm" value={query} onChange={setQuery} label="Search plans and chats" placeholder="Search plans and chats"

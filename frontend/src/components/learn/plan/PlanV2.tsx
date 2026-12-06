@@ -13,6 +13,8 @@ import { ChatIndent } from "../../chat/ChatPanel";
 import { mayTakeFocus } from "../modalOpen";
 import { TutorTurn } from "../TutorTurn";
 
+import { Button } from "@/components/ui";
+
 export const PLAN_V2_COPY = {
   placed: "Thanks, that's enough to place you.",
   today: "Here's what I'd do today. It's open on the right, and you can change it.",
@@ -122,18 +124,18 @@ export function PlanV2({
         <ChatIndent>
           <div className="flex flex-wrap items-center gap-1.5">
             {plan === null && loadFailed && (
-              <button data-testid="loop-plan-retry" className="btn btn--sm" onClick={onRetry}>Try again</button>
+              <Button data-testid="loop-plan-retry" size="sm" onClick={onRetry}>Try again</Button>
             )}
             {ready && (
-              <button data-testid="loop-plan-approve" className="btn btn--sm btn--primary" disabled={busy} onClick={onApprove}>
+              <Button data-testid="loop-plan-approve" variant="primary" size="sm" disabled={busy} onClick={onApprove}>
                 {busy ? "Saving…" : LEARNING_COPY.startPlan}
-              </button>
+              </Button>
             )}
             {plan !== null && (
-              <button ref={goalRef} type="button" data-testid="loop-set-goal" className="btn btn--sm"
+              <Button ref={goalRef} data-testid="loop-set-goal" size="sm"
                 disabled={goal.disabled} onClick={goal.open}>
                 {goal.has ? PLAN_V2_COPY.changeGoal : PLAN_V2_COPY.setGoal}
-              </button>
+              </Button>
             )}
           </div>
         </ChatIndent>

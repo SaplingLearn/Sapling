@@ -8,6 +8,8 @@ import { LEARNING_COPY } from "@/lib/learningCopy";
 import React from "react";
 import { ChatPanel, type ChatMsg } from "../chat/ChatPanel";
 
+import { Button } from "@/components/ui";
+
 const NOTHING = () => {};
 
 export function ReadOnlyTranscript({ topic, messages, startDisabled, onStart, lede, startLabel }: {
@@ -30,10 +32,10 @@ export function ReadOnlyTranscript({ topic, messages, startDisabled, onStart, le
             <span className="min-w-0 flex-1 text-base text-text-dim">
               {lede ?? `${topic ? `“${topic}” — ` : ""}an earlier session. Start a new one to keep learning.`}
             </span>
-            <button type="button" data-testid="loop-readonly-new-session" className="btn btn--primary btn--sm" disabled={startDisabled}
+            <Button data-testid="loop-readonly-new-session" variant="primary" size="sm" disabled={startDisabled}
               onClick={onStart}>
               {startLabel ?? LEARNING_COPY.newSession}
-            </button>
+            </Button>
           </>
         )} />
     </div>

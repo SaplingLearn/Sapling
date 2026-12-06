@@ -17,6 +17,8 @@ import { COURSE_PAGE_COPY, endedPlans } from "./coursePlan";
 import { PlanCard } from "./PlanCard";
 import { CourseSection } from "./Section";
 
+import { Button } from "@/components/ui";
+
 /** "✓ 2 finished in CS 112: Quiz 2 · Nov 20 · Problem set 4 · Nov 14". */
 function FinishedLine({ plans, courseId, code, onAllPlans }: { plans: Plan[] | null; courseId: string; code: string; onAllPlans: () => void }) {
   const ended = endedPlans(plans, courseId);
@@ -28,9 +30,9 @@ function FinishedLine({ plans, courseId, code, onAllPlans }: { plans: Plan[] | n
       {ended.map((p, i) => (
         <React.Fragment key={p.id}>
           {i > 0 && <span aria-hidden="true">·</span>}
-          <button type="button" className="btn btn--link text-sm font-semibold text-text-dim" onClick={onAllPlans} data-testid={`plan-finished-${p.id}`}>
+          <Button variant="link" className="text-sm font-semibold text-text-dim" onClick={onAllPlans} data-testid={`plan-finished-${p.id}`}>
             {p.label}
-          </button>
+          </Button>
         </React.Fragment>
       ))}
     </p>
@@ -66,7 +68,7 @@ export function CoursePlan({ read, courseId, code, skillById, nameOf, onAllPlans
     empty: () => (
       <div className="card px-6" data-testid="plan-empty">
         <EmptyState title={COURSE_PAGE_COPY.noPlanTitle} body={COURSE_PAGE_COPY.noPlanBody}
-          action={<button type="button" className="btn btn--primary" onClick={onNewPlan} data-testid="plan-empty-new">{COURSE_PAGE_COPY.newPlan}</button>} />
+          action={<Button variant="primary" onClick={onNewPlan} data-testid="plan-empty-new">{COURSE_PAGE_COPY.newPlan}</Button>} />
       </div>
     ),
     plan: () => plan && <PlanCard plan={plan} skillById={skillById} nameOf={nameOf} onStartSession={onStartSession} />,

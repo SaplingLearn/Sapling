@@ -20,6 +20,8 @@ import { Block } from "./Block";
 import { KIND } from "./model";
 import s from "./mapMaterial.module.css";
 
+import { Button } from "@/components/ui";
+
 type Of<K extends Artifact["kind"]> = Extract<Artifact, { kind: K }>;
 
 // ── the concept map ──────────────────────────────────────────────────────────
@@ -238,7 +240,7 @@ export function MaterialView({ a, onStart, libraryHref }: {
             <div className={s.go}>
               <div className={s.goRow}>
                 {onStart && (
-                  <button type="button" className="btn btn--primary" onClick={onStart} data-testid="artifact-material-start">{LEARNING_COPY.startOnMaterial}</button>
+                  <Button variant="primary" onClick={onStart} data-testid="artifact-material-start">{LEARNING_COPY.startOnMaterial}</Button>
                 )}
                 {libraryHref && (
                   <Link href={libraryHref} className="btn" data-testid="artifact-material-library">Open in Library</Link>

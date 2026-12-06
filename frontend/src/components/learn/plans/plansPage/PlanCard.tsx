@@ -19,6 +19,7 @@ import type { PlanCourse } from "../pageProps";
 import { isPlanNow, planMeta, startAction, type StartAction } from "./model";
 import { itemMotion, type PlansMove } from "./move";
 
+import { Button } from "@/components/ui";
 export type PlanCardProps = {
   plan: Plan;
   course: PlanCourse | undefined;
@@ -77,11 +78,11 @@ function CardFoot({ plan, titleId, action, onStart, onOpen }: {
     <div className="flex flex-col gap-2 border-t border-border pt-3.5">
       <div className="flex flex-wrap items-center gap-3">
         {action && (
-          <button type="button" data-testid={`plans-start-${plan.id}`} className={cn("btn", action.primary && "btn--primary")}
+          <Button data-testid={`plans-start-${plan.id}`} variant={action.primary ? "primary" : "secondary"}
             aria-describedby={titleId} disabled={busy} aria-busy={busy || undefined} onClick={() => void run(() => onStart(plan.id, action.index))}>
             {action.label}
             {action.primary && <Icon name="chev" size={13} />}
-          </button>
+          </Button>
         )}
         <SectionAction icon={<PlanGlyph size={16} />} label="Open" onClick={() => void run(() => onOpen(plan))} testId={`plans-open-${plan.id}`}
           describedBy={titleId} disabled={busy} />

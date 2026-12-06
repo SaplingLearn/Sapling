@@ -6,6 +6,7 @@
 // chat/AttachPicker.tsx), the course and the round send.
 import React, { useRef, useState } from "react";
 import { cn } from "@/lib/cn";
+import { Button } from "@/components/ui";
 import { Menu, MenuContent, MenuRadioGroup, MenuRadioItem, MenuTrigger } from "@/components/ui/Menu";
 import { Icon } from "../../Icon";
 import { COMPOSER_FIELD, ComposerCard, ROUND_QUIET, RoundSend, useAutoGrow } from "@/components/chat/ComposerFrames";
@@ -40,14 +41,14 @@ function CoursePicker({ course, testId }: { course: BoxCourse; testId?: string }
   return (
     <Menu>
       <MenuTrigger asChild>
-        <button type="button" aria-label={`Course: ${course.code}. Change course`} data-testid={testId}
-          className={cn("btn btn--sm group shrink-0 rounded-full px-3 py-0", CONTROL_H)}>
+        <Button aria-label={`Course: ${course.code}. Change course`} data-testid={testId} size="sm"
+          className={cn("group shrink-0 rounded-full px-3 py-0", CONTROL_H)}>
           {dot}
           {course.code}
           <span aria-hidden className="grid text-text-muted transition-transform duration-[var(--dur-fast)] group-data-[state=open]:rotate-180 motion-reduce:transition-none">
             <Icon name="chevron-down" size={10} />
           </span>
-        </button>
+        </Button>
       </MenuTrigger>
       <MenuContent label="Course" align="end" width="w-72">
         <MenuRadioGroup value={current} onValueChange={(id) => { if (id !== current) course.onPick(id); }}>

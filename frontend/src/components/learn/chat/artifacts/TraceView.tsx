@@ -15,6 +15,8 @@ import { KIND } from "./model";
 import { LESSON_COPY } from "./lessonCopy";
 import codeCss from "./code.module.css";
 
+import { Button } from "@/components/ui";
+
 type Of<K extends Artifact["kind"]> = Extract<Artifact, { kind: K }>;
 type Frame = Of<"trace">["steps"][number]["frames"][number];
 
@@ -187,13 +189,13 @@ function Controls({ at, last, set }: { at: number; last: number; set: React.Disp
   const done = at >= last;
   return (
     <div className="flex flex-wrap gap-2">
-      <button type="button" className="btn" data-testid="artifact-trace-back" aria-disabled={at === 0} onClick={() => set((x) => Math.max(0, x - 1))}>
+      <Button data-testid="artifact-trace-back" aria-disabled={at === 0} onClick={() => set((x) => Math.max(0, x - 1))}>
         <span aria-hidden="true" className="contents"><Icon name="chev-left" size={14} /></span>{LESSON_COPY.back}
-      </button>
-      <button type="button" className={cn("btn", !done && "btn--primary")} data-testid="artifact-trace-step" aria-disabled={done} onClick={() => set((x) => Math.min(last, x + 1))}>
+      </Button>
+      <Button variant={done ? "secondary" : "primary"} data-testid="artifact-trace-step" aria-disabled={done} onClick={() => set((x) => Math.min(last, x + 1))}>
         {LESSON_COPY.step}<span aria-hidden="true" className="contents"><Icon name="chev" size={14} /></span>
-      </button>
-      <button type="button" className={cn("btn", done && "btn--primary")} onClick={() => set(0)} data-testid="artifact-trace-restart">{LESSON_COPY.restart}</button>
+      </Button>
+      <Button variant={done ? "primary" : "secondary"} onClick={() => set(0)} data-testid="artifact-trace-restart">{LESSON_COPY.restart}</Button>
     </div>
   );
 }

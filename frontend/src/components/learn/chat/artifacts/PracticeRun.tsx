@@ -29,6 +29,8 @@ import "@/components/quiz/quiz.css";
 import "@/components/quiz/embedded.css";
 import type { Artifact } from "./model";
 
+import { Button } from "@/components/ui";
+
 type Of<K extends Artifact["kind"]> = Extract<Artifact, { kind: K }>;
 
 export const PRACTICE_COPY = {
@@ -272,7 +274,7 @@ function StartPanel({ conceptIds, graph, quiz, attempts, byRequest }: {
         </ul>
       )}
       <div className="flex flex-wrap items-center gap-x-4 gap-y-3 border-t border-border pt-4">
-        <button type="button" className="btn btn--primary" onClick={start} data-testid="artifact-practice-start">{PRACTICE_COPY.start}</button>
+        <Button variant="primary" onClick={start} data-testid="artifact-practice-start">{PRACTICE_COPY.start}</Button>
         <span className="text-md text-text-muted">{PRACTICE_COPY.setup(session.config.difficulty, conceptIds.length)}</span>
       </div>
     </section>
@@ -293,7 +295,7 @@ function Writing({ concept, difficulty, onCancel }: { concept: string; difficult
           <p className="quiz-generating__slow">{PRACTICE_COPY.writingSlow}</p>
         </div>
         <div>
-          <button type="button" className="btn btn--sm" onClick={onCancel} data-testid="quiz-cancel-generate">{PRACTICE_COPY.cancel}</button>
+          <Button size="sm" onClick={onCancel} data-testid="quiz-cancel-generate">{PRACTICE_COPY.cancel}</Button>
         </div>
       </div>
     </div>

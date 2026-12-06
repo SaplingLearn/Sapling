@@ -4,7 +4,7 @@
 // per active plan; "Finished", a row per ended one. A failed read says it
 // couldn't load, with a retry; the page never spins or crashes.
 import { useState } from "react";
-import { EmptyState } from "@/components/ui";
+import { Button, EmptyState } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import { usePlans, type PlanRead } from "@/lib/plans/usePlans";
 import type { Plan } from "@/lib/plans/types";
@@ -50,7 +50,7 @@ function PlansBody({ read, onNewPlan, lists }: {
   if (!read.data?.length) {
     return (
       <EmptyState title="No plans yet" testid="plans-empty"
-        action={<button type="button" data-testid="plans-empty-new" className="btn btn--primary" onClick={onNewPlan}>New plan</button>} />
+        action={<Button data-testid="plans-empty-new" variant="primary" onClick={onNewPlan}>New plan</Button>} />
     );
   }
   return <PlansLists plans={read.data} {...lists} />;

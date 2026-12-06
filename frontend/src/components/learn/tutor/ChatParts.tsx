@@ -16,6 +16,8 @@ import { ArtifactCard } from "../chat/artifacts/ArtifactCard";
 import type { Artifact } from "../chat/artifacts/model";
 import type { SessionKind } from "./sessions";
 
+import { Button } from "@/components/ui";
+
 /** The ⋯ menu of a chat's top bar: Rename (a field in a dialog) and Delete (asked once more). */
 export function ChatMenu({ title, onRename, onDelete }: {
   title: string;
@@ -50,17 +52,17 @@ export function ChatMenu({ title, onRename, onDelete }: {
           <input ref={field} aria-label="Chat name" data-testid="tutor-chat-name" className="field" value={draft} maxLength={SESSION_NAME_MAX}
             onChange={(e) => setDraft(e.target.value)} />
           <div className="flex justify-end gap-2">
-            <button type="button" data-testid="tutor-chat-rename-cancel" className="btn btn--sm" onClick={close}>Cancel</button>
-            <button type="submit" className="btn btn--sm btn--primary" data-testid="tutor-chat-rename-save" disabled={!draft.trim()}>Save</button>
+            <Button data-testid="tutor-chat-rename-cancel" size="sm" onClick={close}>Cancel</Button>
+            <Button type="submit" variant="primary" size="sm" data-testid="tutor-chat-rename-save" disabled={!draft.trim()}>Save</Button>
           </div>
         </form>
       </Dialog>
       <Dialog open={open === "delete"} onClose={close} title="Delete this chat?" size="sm">
         <p className="m-0 mb-4 text-md text-text-dim">“{title}” and its messages are deleted. This can’t be undone.</p>
         <div className="flex justify-end gap-2">
-          <button type="button" data-testid="tutor-chat-delete-cancel" className="btn btn--sm" onClick={close}>Cancel</button>
-          <button type="button" className="btn btn--sm btn--primary" data-testid="tutor-chat-delete-confirm"
-            onClick={() => { close(); onDelete(); }}>Delete</button>
+          <Button data-testid="tutor-chat-delete-cancel" size="sm" onClick={close}>Cancel</Button>
+          <Button variant="primary" size="sm" data-testid="tutor-chat-delete-confirm"
+            onClick={() => { close(); onDelete(); }}>Delete</Button>
         </div>
       </Dialog>
     </>
