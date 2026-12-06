@@ -3,7 +3,7 @@
 // filter and New plan. The Tutor sidebar beside the page is the way back.
 import { useId, useLayoutEffect, useRef } from "react";
 import { Icon } from "@/components/Icon";
-import { Toggle } from "@/components/ui";
+import { Button, Toggle } from "@/components/ui";
 import type { PlanCourse } from "../pageProps";
 import { ALL_COURSES } from "./model";
 
@@ -31,9 +31,9 @@ export function PlansHeader({ courses, filter, onFilter, onNewPlan }: {
       <div className="ml-auto flex flex-wrap items-center gap-2">
         <span id={labelId} className="sr-only">Course</span>
         <Toggle options={options} value={filter} onChange={onFilter} testid="plans-filter" labelledBy={labelId} />
-        <button type="button" data-testid="plans-new" className="btn" onClick={onNewPlan}>
+        <Button data-testid="plans-new" onClick={onNewPlan}>
           <Icon name="plus" size={14} />New plan
-        </button>
+        </Button>
       </div>
     </header>
   );

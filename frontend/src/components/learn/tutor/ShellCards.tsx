@@ -9,12 +9,14 @@ import { tutorPauseMessage } from "../BudgetPausedBanner";
 import { CenteredCard } from "../CenteredCard";
 import styles from "../LoopLearn.module.css";
 
+import { Button } from "@/components/ui";
+
 export function SessionsErrorCard({ onRetry }: { onRetry: () => void }) {
   return (
     <CenteredCard testId="loop-sessions-error">
       <h2 className={`h-serif ${styles.cardTitle}`}>Couldn&apos;t load your sessions</h2>
       <p className={styles.cardText}>Nothing was started. Try again to pick up where you left off.</p>
-      <button data-testid="loop-sessions-retry" className="btn btn--primary" onClick={onRetry}>Retry</button>
+      <Button data-testid="loop-sessions-retry" variant="primary" onClick={onRetry}>Retry</Button>
     </CenteredCard>
   );
 }
@@ -41,7 +43,7 @@ export function StartErrorCard({ starting, onRetry, paused = null }: { starting:
         <p role="status" data-testid="loop-budget-paused" data-reset-at={paused.resetAt ?? ""} data-session-capped={paused.sessionCapped ? "true" : "false"}
           className={styles.cardText}>{tutorPauseMessage(paused.resetAt, paused.sessionCapped, paused.pauseNovice, paused.aiLimit)}</p>
       ) : <p className={styles.cardText}>Nothing was started. Try again in a moment.</p>}
-      <button data-testid="loop-start-retry" className="btn btn--primary" disabled={starting} onClick={onRetry}>Try again</button>
+      <Button data-testid="loop-start-retry" variant="primary" disabled={starting} onClick={onRetry}>Try again</Button>
     </CenteredCard>
   );
 }
@@ -53,10 +55,10 @@ export function PendingGradeCard({ busy, onRecover }: { busy: boolean; onRecover
       <p role="status" className={`${styles.cardText} ${styles.cardTextLoose}`}>
         Your answer was saved before checking finished. Continue with that saved result; you don&apos;t need to answer again.
       </p>
-      <button type="button" data-testid="loop-recover-grade" className={`btn btn--primary ${styles.recoverBtn}`}
+      <Button data-testid="loop-recover-grade" variant="primary" className={styles.recoverBtn}
         disabled={busy} aria-busy={busy} onClick={onRecover}>
         {busy ? "Finishing check…" : "Finish checking saved answer"}
-      </button>
+      </Button>
     </CenteredCard>
   );
 }

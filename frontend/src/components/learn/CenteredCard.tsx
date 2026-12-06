@@ -1,7 +1,6 @@
 "use client";
 import React, { useLayoutEffect, useRef } from "react";
 import { modalOpen } from "./modalOpen";
-import styles from "./CenteredCard.module.css";
 
 /** A card that stands in for the screen: an error, the saved-grade recovery,
  *  no course, the start's crisis-support card, a session closed elsewhere.
@@ -22,8 +21,8 @@ export function CenteredCard({ testId, children }: { testId: string; children: R
     heading.focus();
   }, []);
   return (
-    <div className={styles.scroll}>
-      <div ref={ref} tabIndex={-1} data-testid={testId} className={`card fade-in ${styles.card}`}>
+    <div className="flex-1 overflow-y-auto p-8">
+      <div ref={ref} tabIndex={-1} data-testid={testId} className="card fade-in mx-auto my-6 max-w-130 p-(--pad-xl)">
         {children}
       </div>
     </div>

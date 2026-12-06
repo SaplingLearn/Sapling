@@ -8,7 +8,7 @@ import React, { useMemo, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { Icon } from "@/components/Icon";
 import { Skeleton } from "@/components/Skeleton";
-import { SearchField } from "@/components/ui";
+import { Button, SearchField } from "@/components/ui";
 import type { RoadmapColumn } from "@/components/study/hubModel";
 import { useMotionPresets } from "@/lib/motion";
 import { PlanField } from "./bits";
@@ -32,7 +32,7 @@ function Matches({ query, matches, code, onPick }: { query: string; matches: rea
             <ul aria-label="Concepts to add" className="m-0 flex list-none flex-wrap gap-1.5 p-0">
               {matches.map((c) => (
                 <li key={c.id}>
-                  <button type="button" className="btn btn--sm" onClick={() => onPick(c.id)} data-testid={`new-plan-search-${c.id}`}>+ {c.name}</button>
+                  <Button size="sm" onClick={() => onPick(c.id)} data-testid={`new-plan-search-${c.id}`}>+ {c.name}</Button>
                 </li>
               ))}
             </ul>

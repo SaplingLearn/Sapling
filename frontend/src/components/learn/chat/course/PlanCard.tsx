@@ -21,6 +21,8 @@ import { ReadinessKey } from "../../plans/parts/ReadinessKey";
 import { SessionTimeline } from "../../plans/parts/SessionTimeline";
 import { COURSE_PAGE_COPY, sessionChip, towardLabel } from "./coursePlan";
 
+import { Button } from "@/components/ui";
+
 /** One of the session's concepts: its ring, its name, its level in the level's ink. */
 function MiniConcept({ concept }: { concept: ConceptLevel }) {
   const st = LEVEL_STATUS[concept.level];
@@ -77,9 +79,9 @@ function TodayPanel({ session, concepts, onStart }: {
           {concepts.map((c) => <MiniConcept key={c.id} concept={c} />)}
         </ul>
       )}
-      <button type="button" className="btn btn--primary btn--lg mt-auto self-start" onClick={start} aria-disabled={busy} data-testid="plan-start">
+      <Button variant="primary" size="lg" className="mt-auto self-start" onClick={start} aria-disabled={busy} data-testid="plan-start">
         {startLabel(session)}<Icon name="chev" size={14} />
-      </button>
+      </Button>
       {failed && <p role="alert" className="m-0 text-sm text-err" data-testid="plan-start-error">{COURSE_PAGE_COPY.startFailed(session.index)}</p>}
     </section>
   );

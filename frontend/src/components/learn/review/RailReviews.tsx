@@ -18,7 +18,16 @@ import { StudyModal } from "../../study/StudyModal";
 import q from "../../study/QuickReviews.module.css";
 import { RetentionCheck } from "../RetentionCheck";
 import { ReviewSlot } from "./ReviewSlot";
-import styles from "./RailReviews.module.css";
+import { cn } from "@/lib/cn";
+import { Chip } from "@/components/ui";
+
+// In the modal the queue's and the check's own card frames go (the modal is
+// the card), and so does their own scrolling: the modal scrolls, and a scroll
+// box here would clip the focus ring of a field at its edge.
+const SHEET = "[&_.card]:border-0 [&_.card]:bg-transparent [&_.card]:p-0 [&_.card]:shadow-none [&_.card]:max-h-none [&_.card]:overflow-visible";
+// The retention row reads quieter than Review: the panel's ground, not the
+// info wash.
+const QUIET = "border border-border bg-bg-panel";
 
 export const RAIL_COPY = {
   retention: "Retention check",
@@ -62,30 +71,30 @@ export function RailReviews({ courses, retentionCourse }: {
 
   const retentionReady = dueCourses.length > 0;
   return (
-    <div className={styles.rows} data-testid="study-reviews">
+    <div className="flex flex-col gap-3" data-testid="study-reviews">
       <button type="button" className={q.row} onClick={() => setOpen("review")} aria-haspopup="dialog" data-testid="study-rail-review">
         <span aria-hidden="true" className={q.glyph}><CardsIcon size={21} /></span>
         <span className={q.title}>{reviewTitle(count)}</span>
         {(count ?? 0) > 0 && (
-          <span className={`chip ${q.estimate}`} data-testid="study-rail-review-count">
+          <Chip className={q.estimate} data-testid="study-rail-review-count">
             {quickReviewEstimate(count ?? 0)}<Icon name="chev" size={12} />
-          </span>
+          </Chip>
         )}
       </button>
-      <button type="button" className={`${q.row} ${styles.quiet}`} onClick={() => setOpen("retention")} aria-haspopup="dialog" data-testid="study-rail-retention">
-        <span aria-hidden="true" className={`${q.glyph} ${styles.quietGlyph}`}><Icon name="cal" size={18} /></span>
-        <span className={`${q.title} ${styles.quietTitle}`}>{RAIL_COPY.retention}</span>
+      <button type="button" className={cn(q.row, QUIET)} onClick={() => setOpen("retention")} aria-haspopup="dialog" data-testid="study-rail-retention">
+        <span aria-hidden="true" className={cn(q.glyph, "text-text")}><Icon name="cal" size={18} /></span>
+        <span className={cn(q.title, "text-text")}>{RAIL_COPY.retention}</span>
         {retentionReady && (
-          <span className={`chip ${q.estimate} ${styles.readyChip}`} data-testid="study-rail-retention-ready">
+          <Chip className={cn(q.estimate, "bg-brand-forest")} data-testid="study-rail-retention-ready">
             {RAIL_COPY.ready}<Icon name="chev" size={12} />
-          </span>
+          </Chip>
         )}
       </button>
       <StudyModal open={open === "review"} onClose={close} label={LEARNING_COPY.review} width={640} maxHeight={760} top={72} gap={0}>
-        <div className={styles.sheet}><ReviewSlot userId={userId} courses={courses} /></div>
+        <div className={SHEET}><ReviewSlot userId={userId} courses={courses} /></div>
       </StudyModal>
       <StudyModal open={open === "retention"} onClose={close} label={RAIL_COPY.retention} width={640} maxHeight={760} top={72} gap={0}>
-        <div className={styles.sheet}>
+        <div className={SHEET}>
           <RetentionCheck key={userId} userId={userId} courses={courses} initialCourseId={retentionCourse || dueCourses[0] || ""} />
         </div>
       </StudyModal>

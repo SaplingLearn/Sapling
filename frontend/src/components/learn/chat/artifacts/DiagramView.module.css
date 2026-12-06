@@ -1,3 +1,4 @@
+@layer components {
 /* DiagramView: tracks drawn as the data structures they are (an array's
    slots with their indexes, a list's nodes joined by next pointers), the cells
    a step touches lit in the diagram kind's hue (Thumb.tsx HUE: --c-sky), and
@@ -200,4 +201,5 @@
   .rowLabel { flex-direction: row; align-items: center; gap: var(--sp-3); flex-wrap: wrap; }
   .tested { margin-top: 0; }
   .table th, .table td { padding: var(--sp-7) var(--sp-8); }
+}
 }

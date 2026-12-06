@@ -7,7 +7,16 @@
 // head's "N min left" chip is gone: it changed no decision on the page.
 import React, { useId } from "react";
 import type { EnrolledCourse } from "@/lib/api";
-import styles from "./ReviewHead.module.css";
+
+// The head after the Claude Design board: the title, the course chips and the
+// progress on one wrapping line. Each chip IS its radio — the input is hidden
+// but still focusable and read, and the chip wears its focus ring.
+const CHIP = [
+  "relative inline-flex min-h-7.5 cursor-pointer items-center rounded-full border border-border bg-bg-panel px-3 text-sm text-text",
+  "data-[picked=true]:border-accent data-[picked=true]:bg-accent-soft data-[picked=true]:font-semibold",
+  "[&_input]:absolute [&_input]:size-px [&_input]:opacity-0",
+  "has-[input:focus-visible]:outline-2 has-[input:focus-visible]:outline-offset-2 has-[input:focus-visible]:outline-accent",
+].join(" ");
 
 export const REVIEW_COPY = {
   title: "Review",
@@ -30,12 +39,12 @@ export function ReviewHead({ scope, progress }: { scope: ReviewScope; progress: 
   const name = useId();
   const label = (c: EnrolledCourse) => c.course_code || c.nickname || c.course_name;
   return (
-    <div className={styles.head}>
-      <h2 className={`h-serif ${styles.title}`}>{REVIEW_COPY.title}</h2>
+    <div className="flex flex-wrap items-center gap-3">
+      <h2 className="h-serif m-0 text-2xl">{REVIEW_COPY.title}</h2>
       {scope.courses.length > 1 && (
-        <div role="radiogroup" aria-label={REVIEW_COPY.scope} className={styles.chips} data-testid="review-scope">
+        <div role="radiogroup" aria-label={REVIEW_COPY.scope} className="flex flex-wrap gap-1.5" data-testid="review-scope">
           {[...scope.courses.map((c) => ({ id: c.course_id, text: label(c) })), { id: "", text: REVIEW_COPY.allCourses }].map((o) => (
-            <label key={o.id || "all"} className={styles.chip} data-picked={o.id === scope.value ? "true" : "false"}
+            <label key={o.id || "all"} className={CHIP} data-picked={o.id === scope.value ? "true" : "false"}
               data-testid={`review-scope-${o.id || "all"}`}>
               <input type="radio" name={name} value={o.id} checked={o.id === scope.value} onChange={() => scope.onChange(o.id)} />
               {o.text}
@@ -43,7 +52,7 @@ export function ReviewHead({ scope, progress }: { scope: ReviewScope; progress: 
           ))}
         </div>
       )}
-      {progress && <span className={styles.progress} data-testid="review-progress">{progress}</span>}
+      {progress && <span className="ml-auto text-md tabular-nums text-text-dim" data-testid="review-progress">{progress}</span>}
     </div>
   );
 }

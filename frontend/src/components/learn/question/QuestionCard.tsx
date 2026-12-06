@@ -23,6 +23,7 @@ import { LOOP_ANSWER_MAX } from "@/lib/inputLimits";
 import { cn } from "@/lib/cn";
 import { FIELD_CLASS } from "../loopShared";
 
+import { Button, Chip } from "@/components/ui";
 /** The chip of a card whose answer never counts, and of one that does. */
 export const NOT_GRADED = "Not graded";
 export const GRADED = "Graded";
@@ -133,12 +134,12 @@ export function QuestionCard({
         <div className="flex flex-col gap-3.5" data-testid={headTestId} {...(head ? headData : {})}>
           <div className="flex items-center gap-2">
             <Heading id={ids.headingId} className="m-0 flex min-w-0 items-center gap-2 text-sm font-normal text-text-muted">
-              <span className={graded ? "chip chip--accent" : "chip"}>{graded ? GRADED : NOT_GRADED}</span>
+              <Chip variant={graded ? "accent" : "neutral"}>{graded ? GRADED : NOT_GRADED}</Chip>
               <span className="sr-only">, </span>
               <span className="min-w-0 truncate">{meta}</span>
             </Heading>
             <span className="flex-1" />
-            {credit && <span className="chip" data-testid="question-credit">{credit}</span>}
+            {credit && <Chip data-testid="question-credit">{credit}</Chip>}
             {headAction}
           </div>
           {promptEl}
@@ -218,34 +219,33 @@ export type QuestionActionsProps = {
 /** The card's foot row (design `.x-qfoot`): How sure? on the left, then the
  *  help, the opt-out and the primary action on the right, all small buttons. */
 export function QuestionActions({ submit, optOut, leading, children, size = "sm" }: QuestionActionsProps) {
-  const sm = size === "sm" ? " btn--sm" : "";
   return (
     <div className="flex flex-wrap items-center gap-2">
       {leading}
       <span className="flex-1" />
       {children}
       {optOut && (
-        <button
-          type="button"
+        <Button
           data-testid={optOut.testId}
-          className={`btn${sm} btn--ghost`}
+          size={size}
+          variant="ghost"
           disabled={optOut.disabled}
           onClick={optOut.onClick}
         >
           {optOut.label}
-        </button>
+        </Button>
       )}
       {submit && (
-        <button
-          type="button"
+        <Button
           data-testid={submit.testId}
           {...(submit.answerStart ? { "data-answer-start": "" } : {})}
-          className={`btn${sm} btn--primary`}
+          size={size}
+          variant="primary"
           disabled={submit.disabled}
           onClick={submit.onClick}
         >
           {submit.busy && submit.busyLabel ? submit.busyLabel : submit.label}
-        </button>
+        </Button>
       )}
     </div>
   );

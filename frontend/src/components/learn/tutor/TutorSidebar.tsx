@@ -3,6 +3,7 @@ import React from "react";
 import type { EnrolledCourse } from "@/lib/api";
 import type { Plan } from "@/lib/plans/types";
 import { cn } from "@/lib/cn";
+import { GLYPH_BUTTON } from "./glyphButton";
 import { SearchField } from "@/components/ui/SearchField";
 import { Icon } from "../../Icon";
 import { ChatGlyph, NewSessionGlyph, PlanGlyph, SidebarGlyph } from "./TutorIcons";
@@ -10,6 +11,7 @@ import { courseColor, dotColor } from "./sessions";
 import { SidebarSessionRow } from "./SidebarSessionRow";
 import { SectionAction } from "./SectionAction";
 import { SECTION_LABEL } from "./sectionLabel";
+import { Button } from "@/components/ui";
 import {
   chatSideWhen, planMarkOf, planProgressWords, rowCourseOf, sidebarChats, sidebarPlans, type RowCourse, type SidebarChat,
 } from "./sidebarModel";
@@ -129,18 +131,18 @@ export function TutorSidebar<C extends SidebarChat>(props: TutorSidebarProps<C>)
         <div className="flex items-center justify-between px-1.5">
           <h2 className="h-serif m-0 text-2xl font-medium tracking-[-0.01em]">Tutor</h2>
           <button type="button" onClick={onHide} aria-label="Hide tutor sidebar" data-testid="tutor-sidebar-hide"
-            className="inline-grid size-7.5 shrink-0 cursor-pointer place-items-center rounded-sm border border-transparent bg-transparent text-text-dim transition-colors hover:bg-bg-soft hover:text-text">
+            className={cn(GLYPH_BUTTON, "size-7.5")}>
             <SidebarGlyph />
           </button>
         </div>
         {showNew && (
           <div className="flex gap-1.5">
-            <button type="button" data-testid="tutor-side-new-plan" className="btn btn--sm btn--primary flex-1 justify-center" onClick={onNewPlan} disabled={newDisabled}>
+            <Button data-testid="tutor-side-new-plan" variant="primary" size="sm" className="flex-1 justify-center" onClick={onNewPlan} disabled={newDisabled}>
               <Icon name="plus" size={13} /> New plan
-            </button>
-            <button type="button" data-testid="tutor-side-new-chat" className="btn btn--sm flex-1 justify-center" onClick={onNewChat} disabled={newDisabled}>
+            </Button>
+            <Button data-testid="tutor-side-new-chat" size="sm" className="flex-1 justify-center" onClick={onNewChat} disabled={newDisabled}>
               <ChatGlyph size={14} /> New chat
-            </button>
+            </Button>
           </div>
         )}
         <SearchField size="sm" value={query} onChange={setQuery} label="Search plans and chats" placeholder="Search plans and chats"

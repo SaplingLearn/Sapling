@@ -19,6 +19,8 @@ import { SECTION_LABEL } from "../../tutor/sectionLabel";
 import { PreviewSessions } from "./PreviewSessions";
 import type { CreateError } from "./useCreatePlan";
 
+import { Button } from "@/components/ui";
+
 /** A figure under the title; null until it is known (no guess in its place). */
 function Stat({ label, value, testId }: { label: string; value: number; testId: string }) {
   return (
@@ -33,7 +35,7 @@ function Stat({ label, value, testId }: { label: string; value: number; testId: 
 
 function CreateFailed({ error, code, onOpenPlan }: { error: CreateError; code: string; onOpenPlan: (plan: Plan) => void }) {
   const open = (plan: Plan, label: string) => (
-    <button type="button" className="btn btn--link p-0 text-sm" onClick={() => onOpenPlan(plan)} data-testid="new-plan-open-active">{label}</button>
+    <Button variant="link" className="p-0 text-sm" onClick={() => onOpenPlan(plan)} data-testid="new-plan-open-active">{label}</Button>
   );
   return (
     <p role="alert" data-testid="new-plan-create-error" className="m-0 text-center text-sm text-err">
@@ -113,12 +115,12 @@ export function PreviewCard(p: PreviewCardProps) {
             A plan holds up to {p.max} concepts. Drop {plural(p.picked.length - p.max, "concept")} to make it.
           </p>
         )}
-        <button type="button" className="btn btn--primary btn--lg justify-center" disabled={!canCreate} onClick={() => p.onCreate(true)} data-testid="new-plan-create-start">
+        <Button variant="primary" size="lg" className="justify-center" disabled={!canCreate} onClick={() => p.onCreate(true)} data-testid="new-plan-create-start">
           Create and start session 1
-        </button>
-        <button type="button" className="btn justify-center" disabled={!canCreate} onClick={() => p.onCreate(false)} data-testid="new-plan-create-later">
+        </Button>
+        <Button className="justify-center" disabled={!canCreate} onClick={() => p.onCreate(false)} data-testid="new-plan-create-later">
           Create, start later
-        </button>
+        </Button>
         <p className="m-0 mt-0.5 text-center text-sm leading-normal text-text-muted">Each session adjusts to how the last one went.</p>
       </div>
     </motion.aside>

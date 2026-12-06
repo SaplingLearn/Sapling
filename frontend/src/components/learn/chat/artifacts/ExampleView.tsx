@@ -16,6 +16,8 @@ import { isTex, texSymbols } from "./tex";
 import { TexMath } from "./TexMath";
 import s from "./example.module.css";
 
+import { Button } from "@/components/ui";
+
 type Of<K extends Artifact["kind"]> = Extract<Artifact, { kind: K }>;
 
 export const EXAMPLE_COPY = {
@@ -221,9 +223,9 @@ export function ExampleView({ a }: { a: Of<"example"> }) {
           </motion.div>
         )}
         <div className={s.actions}>
-          {!done && <button type="button" className="btn btn--primary" onClick={() => reveal(n + 1)} data-testid="artifact-example-next">{LESSON_COPY.next}</button>}
-          {total - n > 1 && <button type="button" className="btn btn--ghost" onClick={() => reveal(total)} data-testid="artifact-example-all">{EXAMPLE_COPY.showAll}</button>}
-          {n > 1 && <button ref={restartRef} type="button" className="btn" onClick={() => { revealed.current = false; setShown(1); }} data-testid="artifact-example-restart">{LESSON_COPY.restart}</button>}
+          {!done && <Button variant="primary" onClick={() => reveal(n + 1)} data-testid="artifact-example-next">{LESSON_COPY.next}</Button>}
+          {total - n > 1 && <Button variant="ghost" onClick={() => reveal(total)} data-testid="artifact-example-all">{EXAMPLE_COPY.showAll}</Button>}
+          {n > 1 && <Button ref={restartRef} onClick={() => { revealed.current = false; setShown(1); }} data-testid="artifact-example-restart">{LESSON_COPY.restart}</Button>}
         </div>
       </div>
     </Block>

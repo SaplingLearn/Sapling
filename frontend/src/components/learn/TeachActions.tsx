@@ -12,6 +12,8 @@ import { Icon } from "@/components/Icon";
 import { FEEDBACK_PENDING_COPY, isNoCheckNote } from "./checkNote";
 import { SECTION_ACTION } from "./tutor/SectionAction";
 
+import { Button } from "@/components/ui";
+
 /** A concept's name inside a sentence ("Check me on linked lists"): a
  *  sentence-case name is lowered; one that keeps its capitals ("Big-O
  *  notation", "Control Flow", "SQL joins") keeps its case. The course page's
@@ -71,10 +73,10 @@ export function TeachActions({
       </div>
       <div data-testid="loop-turn-actions" className={TURN_ACTIONS_ROW}>
         {feedback && (
-          <button ref={continueRef} type="button" data-testid="loop-continue" className="btn btn--sm btn--primary"
+          <Button ref={continueRef} data-testid="loop-continue" variant="primary" size="sm"
             onClick={onContinue} disabled={continueDisabled}>
             {feedbackPending ? "Retry feedback" : "Continue"}
-          </button>
+          </Button>
         )}
         {showCheckMe && (
           <button ref={checkMeRef} type="button" data-testid="loop-check-me" className={TURN_ACTION} onClick={onCheckMe}

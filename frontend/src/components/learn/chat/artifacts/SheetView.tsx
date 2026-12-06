@@ -13,6 +13,8 @@ import { KIND, type Tone } from "./model";
 import { LESSON_COPY } from "./lessonCopy";
 import s from "./SheetView.module.css";
 
+import { Button } from "@/components/ui";
+
 type Of<K extends Artifact["kind"]> = Extract<Artifact, { kind: K }>;
 type Sheet = Of<"sheet">;
 
@@ -193,9 +195,9 @@ export function SheetView({ a }: { a: Sheet }) {
           <span className="flex-none">{KIND.sheet.label}</span>
           <ConceptTag concept={conceptLabel(a.topic, a.title)} className="before:mr-1.5 before:content-['·']" />
         </span>
-        <button type="button" className="btn btn--sm" onClick={print} aria-label={SHEET_COPY.printLabel} data-testid="artifact-sheet-print">
+        <Button size="sm" onClick={print} aria-label={SHEET_COPY.printLabel} data-testid="artifact-sheet-print">
           {SHEET_COPY.print}
-        </button>
+        </Button>
       </div>
       <SheetBody a={a} />
       {printing && typeof document !== "undefined" && createPortal(

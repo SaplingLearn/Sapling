@@ -11,6 +11,8 @@ import { ArtifactCard } from "../chat/artifacts/ArtifactCard";
 import type { Artifact } from "../chat/artifacts/model";
 import { makingCopy } from "./chatArtifacts";
 
+import { Button } from "@/components/ui";
+
 /** While it is made: a quiet card in the shape of the one that replaces it. */
 export function ArtifactMaking({ making }: { making: LoopArtifactMaking }) {
   const { label } = making;
@@ -49,8 +51,8 @@ export function ArtifactAsk({ choices, disabled, onPick }: {
     <ChatIndent>
       <div role="group" aria-label="What to make" data-testid="artifact-ask" className="flex flex-wrap items-center gap-2">
         {choices.map((c) => (
-          <button key={c.kind} type="button" className="btn btn--sm" disabled={disabled} data-testid={`artifact-ask-${c.kind}`}
-            onClick={() => onPick(c.label)}>{c.label}</button>
+          <Button key={c.kind} size="sm" disabled={disabled} data-testid={`artifact-ask-${c.kind}`}
+            onClick={() => onPick(c.label)}>{c.label}</Button>
         ))}
       </div>
     </ChatIndent>
