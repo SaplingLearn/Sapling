@@ -314,18 +314,24 @@ class TestTheMigrationShipsTheFunction:
         assert "'anon', 'authenticated'" in sql
         assert "GRANT EXECUTE ON FUNCTION" in sql and "service_role" in sql
 
-    def test_it_takes_the_attempt_row_lock(self):
-        """Without a row lock the function is only the pre-read again, one
-        statement lower down: READ COMMITTED would let a concurrent discard
-        commit between its SELECT and its INSERT."""
-        from pathlib import Path
+    def test_the_claim_is_a_single_round_trip_through_the_function(self):
+        """The route must not re-read the attempt around the claim: the whole
+        point is that one statement decides, inside one transaction.
 
-        (migration,) = [
-            p for p in Path("db/migrations").glob("*.sql")
-            if f"CREATE OR REPLACE FUNCTION public.{quiz_attempts.RESPONSE_CLAIM_FN}"
-            in p.read_text(encoding="utf-8")
-        ]
-        assert "FOR KEY SHARE" in migration.read_text(encoding="utf-8")
+        The LOCK MODE is not asserted here. It was, by regex over the migration
+        file — which is the pattern e75667c removes elsewhere on this branch,
+        and it blessed FOR KEY SHARE, a mode that does NOT conflict with the
+        plain non-key UPDATE both closers issue. A lock conflict is a property
+        of two concurrent sessions, so it is tested where it can be observed:
+        tests/integration/test_quiz_response_claim_db.py.
+        """
+        import inspect
+
+        source = inspect.getsource(quiz_attempts.answer_question)
+        assert quiz_attempts.RESPONSE_CLAIM_FN in source
+        # No second read of the attempt after the claim returns.
+        after = source.split(quiz_attempts.RESPONSE_CLAIM_FN, 1)[1]
+        assert 'table("quiz_attempts")' not in after
 
 
 def test_the_accepted_risk_comment_is_gone():

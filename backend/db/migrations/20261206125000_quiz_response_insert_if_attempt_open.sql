@@ -98,24 +98,33 @@ AS $$
 DECLARE
     a public.quiz_attempts%ROWTYPE;
 BEGIN
-    -- FOR KEY SHARE, not a bare SELECT. This is the whole point of the
-    -- function: a concurrent `/abandon` or `/submit` UPDATE of this attempt
-    -- blocks here until this transaction commits, and if it got there FIRST
-    -- then READ COMMITTED re-reads the row version it wrote (EvalPlanQual), so
-    -- the stamps tested below are the committed ones and the refusal is the
-    -- right answer. A plain read would re-open the very window this file
-    -- closes, one statement lower down.
+    -- FOR SHARE, not a bare SELECT. This is the whole point of the function:
+    -- a concurrent `/abandon` or `/submit` UPDATE of this attempt blocks here
+    -- until this transaction commits, and if it got there FIRST then READ
+    -- COMMITTED re-reads the row version it wrote (EvalPlanQual), so the
+    -- stamps tested below are the committed ones and the refusal is the right
+    -- answer. A plain read would re-open the very window this file closes,
+    -- one statement lower down.
     --
-    -- KEY SHARE rather than SHARE or UPDATE: it is the weakest mode that still
-    -- conflicts with the FOR UPDATE / UPDATE of the two claim paths, and it
-    -- does not block another answer to a different question of the same
-    -- attempt behind this one (two answers in flight is ordinary — a student
-    -- with two tabs, a retry) nor contend with the `quiz_responses` → attempt
-    -- foreign key check.
+    -- SHARE, specifically, and NOT KEY SHARE. Both claim paths close an
+    -- attempt with a plain UPDATE of `completed_at` / `abandoned_at` —
+    -- non-key columns, so each takes a FOR NO KEY UPDATE row lock, not FOR
+    -- UPDATE. Postgres's row-lock matrix has FOR KEY SHARE conflicting with
+    -- FOR UPDATE *only*: against FOR NO KEY UPDATE it is compatible, so a
+    -- KEY SHARE read here would let /abandon commit straight through the
+    -- window and the INSERT below would still record a response on a closed
+    -- attempt. FOR SHARE is the weakest mode that does conflict with FOR NO
+    -- KEY UPDATE, so it is the weakest one that actually closes this race.
+    --
+    -- It still does not block another answer to a different question of the
+    -- same attempt (two FOR SHARE readers are compatible, and two answers in
+    -- flight is ordinary — a student with two tabs, a retry), nor contend
+    -- with the `quiz_responses` → attempt foreign key check, which takes KEY
+    -- SHARE and is compatible with SHARE.
     SELECT * INTO a
       FROM public.quiz_attempts q
      WHERE q.id = p_attempt_id
-       FOR KEY SHARE;
+       FOR SHARE;
 
     IF NOT FOUND THEN
         RETURN 'not_found';
