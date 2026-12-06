@@ -250,7 +250,8 @@ def _session_view(doc: dict | None = None) -> dict:
     shopping) and `/review/answer` anchors A93's unscanned-marker rule on its
     `served_at` (`_review_posed_at`). A non-object "open" reads as {}."""
     doc = copy.deepcopy(doc or {})
-    review = doc.get("review") if isinstance(doc.get("review"), dict) else {}
+    review_raw = doc.get("review")
+    review = review_raw if isinstance(review_raw, dict) else {}
     review.setdefault("spent_s", 0)
     review.setdefault("served_hashes", [])
     opened = doc.get("open")

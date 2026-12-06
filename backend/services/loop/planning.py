@@ -190,7 +190,8 @@ def _learning_scope_payload(state: dict, session_id: str) -> dict:
             available_difficulties=pr.get("available_difficulties"),
         ),
     }
-    plan = state.get("plan") if isinstance(state.get("plan"), dict) else {}
+    plan_raw = state.get("plan")
+    plan = plan_raw if isinstance(plan_raw, dict) else {}
     progress = plan.get("goal_progress")
     if state.get("goal") and isinstance(progress, dict):
         payload["goal_progress"] = copy.deepcopy(progress)
@@ -536,7 +537,8 @@ def _current_plan(state: dict, user_id: str, course_id: str) -> _PlanView:
     unavailable = (_goal_practice_unavailable(
         user_id, course_id, state, sorted(candidates & scope & ready - attempted),
     ) if scope is not None else set())
-    previous = state.get("plan") if isinstance(state.get("plan"), dict) else {}
+    previous_raw = state.get("plan")
+    previous = previous_raw if isinstance(previous_raw, dict) else {}
     # Activation may have lost its last item after approval. Preserve that
     # exhausted attempt; new assets never reset this session's finite frontier.
     unavailable |= set(previous.get("practice_unavailable_node_ids") or []) & attempted
@@ -559,7 +561,8 @@ def _continue_goal(session_id: str, user_id: str, course_id: str, state: dict) -
     Every exhausted concept is remembered, so an unresolved/bank-starved
     foundation cannot repeat indefinitely. A new frontier still needs approval.
     """
-    previous = state.get("plan") if isinstance(state.get("plan"), dict) else {}
+    previous_raw = state.get("plan")
+    previous = previous_raw if isinstance(previous_raw, dict) else {}
     if not state.get("goal") or not previous.get("done"):
         return state
     version = goal_version(state)

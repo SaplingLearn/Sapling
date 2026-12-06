@@ -631,7 +631,8 @@ def _write_check_misconception(checkpoint, state: dict, diagnosis) -> None:
 def _check_dwell_ms(c) -> int:
     """W2.5: high stated confidence + wrong → Continue holds for corrective feedback."""
     verdict = c["verdict"]
-    answer = c.get("answer") if isinstance(c.get("answer"), dict) else {}
+    answer_raw = c.get("answer")
+    answer = answer_raw if isinstance(answer_raw, dict) else {}
     return policy.hypercorrection_feedback_dwell_ms(
         correct=verdict == "correct",
         student_confidence=stated_confidence(

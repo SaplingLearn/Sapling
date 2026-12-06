@@ -45,7 +45,8 @@ def goal_version(state: dict) -> int:
 
 def attempted_nodes(state: dict) -> list[str]:
     """Exhausted session frontiers, never a claim that these skills are known."""
-    plan = state.get("plan") if isinstance(state.get("plan"), dict) else {}
+    plan_raw = state.get("plan")
+    plan = plan_raw if isinstance(plan_raw, dict) else {}
     attempted = plan.get("attempted")
     if not isinstance(attempted, list):
         return []
@@ -58,9 +59,12 @@ def planning_observations(state: dict) -> list[dict]:
     Legacy steps without explicit independence provenance cannot resolve an
     observed failure. No response, reference or other learner prose is read.
     """
-    probe = state.get("probe") if isinstance(state.get("probe"), dict) else {}
-    history = probe.get("history") if isinstance(probe.get("history"), list) else []
-    steps = state.get("steps") if isinstance(state.get("steps"), dict) else {}
+    probe_raw = state.get("probe")
+    probe = probe_raw if isinstance(probe_raw, dict) else {}
+    history_raw = probe.get("history")
+    history = history_raw if isinstance(history_raw, list) else []
+    steps_raw = state.get("steps")
+    steps = steps_raw if isinstance(steps_raw, dict) else {}
     graded = [
         entry
         for entry in steps.values()
@@ -91,10 +95,12 @@ def scope_signature(targets, scope, edges) -> str:
 
 def progress(state: dict, states: dict[str, float], scope, *, continue_available: bool) -> dict:
     """Bounded goal progress, distinct from mastery or successful learning."""
-    goal = state.get("goal") if isinstance(state.get("goal"), dict) else {}
+    goal_raw = state.get("goal")
+    goal = goal_raw if isinstance(goal_raw, dict) else {}
     targets = list(goal.get("target_node_ids") or [])
     attempted = attempted_nodes(state)
-    plan = state.get("plan") if isinstance(state.get("plan"), dict) else {}
+    plan_raw = state.get("plan")
+    plan = plan_raw if isinstance(plan_raw, dict) else {}
     checked = set(plan["checked_nodes"]) if isinstance(plan.get("checked_nodes"), list) else set()
     remaining = [n for n in targets if n not in checked or states[n] < BKT_PROFICIENT]
     unresolved = sorted(n for n in scope if n not in targets and states[n] < BKT_PROFICIENT)
@@ -119,16 +125,19 @@ def approved_plan_view(state: dict, names) -> dict:
     order (name and kind) and the cursor, so the Tutor's session panel lists the
     plan after a reload. Absent before approval (the plan phase reads GET /plan),
     so a probe or plan status costs no extra read. `names(ids)` → {id: name}."""
-    plan = state.get("plan") if isinstance(state.get("plan"), dict) else {}
+    plan_raw = state.get("plan")
+    plan = plan_raw if isinstance(plan_raw, dict) else {}
     approved = [n for n in plan.get("approved") or [] if isinstance(n, str) and n]
     if not approved:
         return {}
-    kinds = plan.get("proposed_kinds") if isinstance(plan.get("proposed_kinds"), dict) else {}
+    kinds_raw = plan.get("proposed_kinds")
+    kinds = kinds_raw if isinstance(kinds_raw, dict) else {}
     cursor = plan.get("cursor")
     named = names(approved)
     # #866 K28: GET /plan's `reason` in a goal session (the goal, or a
     # prerequisite of it): every concept a goal session plans is in its scope
-    goal = state.get("goal") if isinstance(state.get("goal"), dict) else {}
+    goal_raw = state.get("goal")
+    goal = goal_raw if isinstance(goal_raw, dict) else {}
     targets = set(goal.get("target_node_ids") or [])
 
     def reason(n: str) -> dict:

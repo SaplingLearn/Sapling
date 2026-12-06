@@ -78,7 +78,8 @@ def group_rows(rows: list[dict]) -> dict[tuple, dict]:
     """Group scanned event rows (newest first) — the pre-migration path."""
     groups: dict[tuple, dict] = {}
     for r in rows:
-        payload = r.get("payload") if isinstance(r.get("payload"), dict) else {}
+        payload_raw = r.get("payload")
+        payload = payload_raw if isinstance(payload_raw, dict) else {}
         g = groups.setdefault(key_of(r.get("event_type") or "?", payload), _new_group())
         g["count"] += 1
         if r.get("user_id"):

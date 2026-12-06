@@ -71,7 +71,8 @@ def plan_get(request: Request, user_id: str, session_id: str) -> dict:
         _require_phase(doc, "plan")
         _check_goal_version(doc, version)
         _refuse_while_closing(doc, _now_s())
-        plan_doc = doc.get("plan") if isinstance(doc.get("plan"), dict) else {}
+        plan_doc_raw = doc.get("plan")
+        plan_doc = plan_doc_raw if isinstance(plan_doc_raw, dict) else {}
         plan_doc["proposed"], plan_doc["proposed_kinds"] = list(ids), dict(kinds)
         plan_doc["goal_version"] = version
         if view.scope is not None:
@@ -159,7 +160,8 @@ def plan_approve(body: PlanApproveBody, request: Request) -> dict:
     def approve(doc: dict) -> None:
         _require_phase(doc, "plan")
         _refuse_while_closing(doc, _now_s())
-        plan_doc = doc.get("plan") if isinstance(doc.get("plan"), dict) else {}
+        plan_doc_raw = doc.get("plan")
+        plan_doc = plan_doc_raw if isinstance(plan_doc_raw, dict) else {}
         version = goal_version(doc)
         if version and (body.goal_version != version or plan_doc.get("goal_version") != version):
             raise HTTPException(status_code=409, detail="Goal changed; review the current plan")
