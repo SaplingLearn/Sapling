@@ -12,7 +12,15 @@ import { handoffStudyHref, practiceUnavailableHandoffCtas } from "@/lib/learning
 import { LEARNING_COPY } from "@/lib/learningCopy";
 import { BudgetPausedBanner, tutorPauseMessage } from "./BudgetPausedBanner";
 import { PREPARING_COPY } from "./checkNote";
-import styles from "./LoopNotices.module.css";
+import { Button } from "@/components/ui";
+import { PRESS_CLASS } from "./loopShared";
+
+// The notices region: always in the DOM (an empty polite region takes no
+// room); with notices it is a padded column, and the padding tweens so the
+// region opens and closes with the notice collapsing in or out of it.
+const REGION =
+  "[transition:padding_var(--dur)_var(--ease-in-out)] data-[has-notices=true]:flex data-[has-notices=true]:flex-col data-[has-notices=true]:gap-2 data-[has-notices=true]:px-[var(--tutor-gutter,var(--sp-16))] data-[has-notices=true]:pt-3 data-[has-notices=true]:pb-0";
+const NOTE = "rounded-md bg-info-soft px-3.5 py-2.5 text-md";
 
 const NO_CHECK_ITEMS_COPY =
   "No practice questions for this course yet. You can still learn with the tutor; nothing is graded until the course has some.";
@@ -69,7 +77,7 @@ export function LoopNotices({
           sessionCapped={paused.sessionCapped}
           message={tutorPauseMessage(paused.resetAt, paused.sessionCapped, paused.pauseNovice, paused.aiLimit)}
         >
-          {studyVisible && <>{" "}<HandoffLink variant="plain" testId="loop-budget-study-link" href={handoffStudyHref(courseId)} className={styles.studyLink}>
+          {studyVisible && <>{" "}<HandoffLink variant="plain" testId="loop-budget-study-link" href={handoffStudyHref(courseId)} className="font-medium text-accent">
             {LEARNING_COPY.review}
           </HandoffLink></>}
         </BudgetPausedBanner>
@@ -82,16 +90,17 @@ export function LoopNotices({
       key: "topic-offer",
       on: !!topicOffer,
       render: () => (
-        <div data-testid="loop-topic-offer" role="status" className={styles.topicOffer}>
-          <span className={styles.topicCopy}>You picked “{topicOffer}”. Learning it wraps up this session first.</span>
-          <button
+        <div data-testid="loop-topic-offer" role="status" className="flex flex-wrap items-center gap-2.5 text-md">
+          <span className="text-text-dim">You picked “{topicOffer}”. Learning it wraps up this session first.</span>
+          <Button
             data-testid="loop-topic-start"
-            className={`btn btn--sm ${styles.press}`}
+            size="sm"
+            className={PRESS_CLASS}
             disabled={topicStartDisabled}
             onClick={onTopicStart}
           >
             {LEARNING_COPY.learnConcept(topicOffer ?? "")}
-          </button>
+          </Button>
         </div>
       ),
     },
@@ -104,8 +113,8 @@ export function LoopNotices({
       render: () => (
         <PracticeGoalNotice practiceUnavailable={practiceUnavailable} names={names} exhausted={exhaustedPracticeAttempt} goal={goalProgress}>
           {!exhaustedPracticeAttempt && canRefreshPractice && practiceUnavailable.length > 0 && (
-            <button data-testid="loop-practice-refresh" type="button" className="btn btn--sm btn--primary"
-              disabled={refreshDisabled} onClick={onRefreshPractice}>Check for new questions</button>
+            <Button data-testid="loop-practice-refresh" size="sm" variant="primary"
+              disabled={refreshDisabled} onClick={onRefreshPractice}>Check for new questions</Button>
           )}
           {/* the concept's own quiz; the generic study "Review" is the sidebar's */}
           {practiceHandoffs.filter((link) => link.key === "quiz").map((link) => (
@@ -120,20 +129,20 @@ export function LoopNotices({
     {
       key: "no-check-items",
       on: noCheckItems === "none",
-      render: () => <div data-testid="loop-no-check-items" role="status" className={styles.note}>{NO_CHECK_ITEMS_COPY}</div>,
+      render: () => <div data-testid="loop-no-check-items" role="status" className={NOTE}>{NO_CHECK_ITEMS_COPY}</div>,
     },
     {
       key: "preparing",
       on: preparing,
-      render: () => <div data-testid="loop-preparing-items" role="status" className={styles.note}>{PREPARING_COPY}</div>,
+      render: () => <div data-testid="loop-preparing-items" role="status" className={NOTE}>{PREPARING_COPY}</div>,
     },
     {
       key: "materials",
       on: materialsNote,
-      render: () => <div data-testid="loop-materials-unavailable" role="status" className={styles.note}>{MATERIALS_UNAVAILABLE_COPY}</div>,
+      render: () => <div data-testid="loop-materials-unavailable" role="status" className={NOTE}>{MATERIALS_UNAVAILABLE_COPY}</div>,
     },
   ];
-  return <StatusSlot notices={notices} testId="loop-notices" className={styles.region} />;
+  return <StatusSlot notices={notices} testId="loop-notices" className={REGION} />;
 }
 
 const chip = "inline-flex items-center rounded-full border border-border bg-bg-panel px-2.5 py-0.5 text-sm text-text";

@@ -59,11 +59,6 @@
       "count": 4
     }
   },
-  "src/components/SideNav.tsx": {
-    "no-restricted-syntax": {
-      "count": 5
-    }
-  },
   "src/components/Skeleton.tsx": {
     "no-restricted-syntax": {
       "count": 10

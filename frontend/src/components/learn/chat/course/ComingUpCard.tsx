@@ -9,7 +9,8 @@ import { useFlag } from "@/context/FlagsContext";
 import { SyllabusUploadFlow } from "@/components/Gradebook/SyllabusUploadFlow";
 import { LoadFailed } from "../../tutor/TutorPages";
 import { dueDate } from "../../tutor/course";
-import { CARD_LINK, CourseCard, CourseNote, CourseRow, CourseRows } from "./CourseCard";
+import { Button } from "@/components/ui";
+import { CourseCard, CourseNote, CourseRow, CourseRows } from "./CourseCard";
 
 export const COMING_UP_COPY = {
   comingUp: "Coming up",
@@ -27,9 +28,9 @@ export function ComingUpCard({ upcoming, onPrepare }: {
   return (
     <CourseCard label={COMING_UP_COPY.comingUp} labelId="chat-course-coming"
       action={gradesShown && (
-        <button type="button" className={CARD_LINK} onClick={() => setSyllabus(true)} data-testid="chat-course-syllabus">
+        <Button variant="link" className="whitespace-nowrap" onClick={() => setSyllabus(true)} data-testid="chat-course-syllabus">
           {COMING_UP_COPY.fromSyllabus}
-        </button>
+        </Button>
       )}>
       {upcoming.failed ? <LoadFailed testId="chat-course-upcoming-error" what="what's coming up" onRetry={upcoming.retry} />
         : upcoming.items === null ? null : upcoming.items.length > 0 ? (

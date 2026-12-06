@@ -13,6 +13,7 @@ import { StudyModal } from "./StudyModal";
 import type { AssessType } from "./studyModel";
 import type { DatesEditor } from "./useDatesEditor";
 import { cn } from "@/lib/cn";
+import { Button } from "@/components/ui";
 
 function DraftRow({ draft, nameRef, onChange, onRemove }: {
   draft: Draft;
@@ -60,10 +61,10 @@ export function DatesEditorModal({ editor, drafts, course, isMobile }: {
         <DraftRow key={draft.id} draft={draft} nameRef={draft.isNew && i === last ? editor.newNameRef : undefined}
           onChange={patch => editor.update(i, patch)} onRemove={() => editor.remove(i)} />
       ))}
-      <button type="button" className="btn btn--sm self-start h-8.5 py-0 px-3 border-dashed border-border-strong bg-transparent text-brand-forest text-md font-semibold" onClick={editor.addRow}>+ Add Exam or Deadline</button>
+      <Button size="sm" className="h-8.5 self-start border-dashed border-border-strong bg-transparent px-3 py-0 text-md font-semibold text-brand-forest" onClick={editor.addRow}>+ Add Exam or Deadline</Button>
       <div className="flex justify-end gap-2 pt-3.5 border-t border-t-border">
-        <button type="button" className="btn btn--ghost h-10 py-0 px-4" onClick={editor.close}>Cancel</button>
-        <button type="button" className={cn("btn btn--primary", "h-10 py-0 px-4", saving ? "cursor-wait" : "cursor-pointer")} onClick={editor.save} disabled={saving}>{saving ? "Saving" : "Save Dates"}</button>
+        <Button variant="ghost" className="h-10 px-4 py-0" onClick={editor.close}>Cancel</Button>
+        <Button variant="primary" className={cn("h-10 px-4 py-0", saving ? "cursor-wait" : "cursor-pointer")} onClick={editor.save} disabled={saving}>{saving ? "Saving" : "Save Dates"}</Button>
       </div>
     </StudyModal>
   );

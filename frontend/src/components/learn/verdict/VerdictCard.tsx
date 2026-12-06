@@ -8,6 +8,7 @@
 // The skill is the learner model's (one measure, lib/levels.ts): the concept's
 // belief just before the answer (`useVerdictSkill.snapshot`, taken at submit)
 // against the one the graded turn left.
+import { Chip } from "@/components/ui";
 import React, { useCallback, useState } from "react";
 import { motion } from "framer-motion";
 import type { LoopCredit, LoopCreditReason, LoopLearnerState } from "@/lib/api";
@@ -99,7 +100,7 @@ export function VerdictCard({ verdict, credit, reasons = [], concept, before, af
     <motion.div {...m.fade} data-testid="loop-verdict" data-verdict={verdict} data-credit={yes ? credit ?? undefined : undefined}
       className="flex flex-col gap-2 border-t border-border pt-3">
       <div className="flex flex-wrap items-center gap-2.5">
-        <span className={yes ? "chip chip--accent" : "chip chip--err"}>{verdictTitle(verdict, credit, reasons)}</span>
+        <Chip variant={yes ? "accent" : "err"}>{verdictTitle(verdict, credit, reasons)}</Chip>
         {skill && <span className="text-md font-semibold" data-testid="loop-verdict-skill">{skill}</span>}
       </div>
       {line && (

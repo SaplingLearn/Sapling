@@ -8,6 +8,7 @@ import type { Artifact, ComparisonRow, LineTags } from "./model";
 import React, { useEffect, useId, useState } from "react";
 import { createPortal } from "react-dom";
 import { cn } from "@/lib/cn";
+import { Button } from "@/components/ui";
 import { Tile, highlightLines } from "./Block";
 import { KIND, type Tone } from "./model";
 import { LESSON_COPY } from "./lessonCopy";
@@ -189,9 +190,9 @@ export function SheetView({ a }: { a: Sheet }) {
     <article className={cn(s.sheet, "flex flex-col gap-4")} aria-label={a.title} data-testid="artifact-sheet">
       <div className="flex flex-wrap items-center justify-between gap-2 print:hidden">
         <span className="text-sm text-text-muted">{a.topic ? `${a.topic} · ${KIND.sheet.label}` : KIND.sheet.label}</span>
-        <button type="button" className="btn btn--sm" onClick={print} aria-label={SHEET_COPY.printLabel} data-testid="artifact-sheet-print">
+        <Button size="sm" onClick={print} aria-label={SHEET_COPY.printLabel} data-testid="artifact-sheet-print">
           {SHEET_COPY.print}
-        </button>
+        </Button>
       </div>
       <SheetBody a={a} />
       {printing && typeof document !== "undefined" && createPortal(

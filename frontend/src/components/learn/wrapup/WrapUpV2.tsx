@@ -8,6 +8,7 @@ import React, { useState } from "react";
 import type { LoopCloseConcept, LoopCloseResponse } from "@/lib/api";
 import { LEARNING_COPY } from "@/lib/learningCopy";
 import { LEVEL_WORDS, levelFor, type SkillLevel } from "@/lib/levels";
+import { Button } from "@/components/ui";
 import { ChatIndent } from "../../chat/ChatPanel";
 import { TutorTurn } from "../TutorTurn";
 import { WrapUpRating } from "../WrapUpRating";
@@ -72,12 +73,12 @@ export function WrapUpV2({ close, names, onNew, rating, headingRef, summary, bac
         {(!rating || rated) && <ChatIndent>
           <div data-testid="loop-close-done" className="flex flex-wrap items-center gap-1.5">
             {onNew && (
-              <button type="button" data-testid="loop-close-new-session" className="btn btn--sm btn--primary" onClick={onNew}>
+              <Button data-testid="loop-close-new-session" size="sm" variant="primary" onClick={onNew}>
                 {LEARNING_COPY.newSession}
-              </button>
+              </Button>
             )}
             {back && (
-              <button type="button" data-testid="loop-close-back" className="btn btn--sm" onClick={back.onClick}>{back.label}</button>
+              <Button data-testid="loop-close-back" size="sm" onClick={back.onClick}>{back.label}</Button>
             )}
           </div>
         </ChatIndent>}

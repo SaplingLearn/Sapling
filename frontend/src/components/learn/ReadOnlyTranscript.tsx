@@ -3,8 +3,13 @@
 // LoopLearn.tsx unchanged): its transcript and "Start a new session".
 import { LEARNING_COPY } from "@/lib/learningCopy";
 import React from "react";
+import { cn } from "@/lib/cn";
+import { Button, Chip } from "@/components/ui";
 import type { ChatMsg } from "../chat/ChatPanel";
-import styles from "./ReadOnlyTranscript.module.css";
+
+// A bubble's widest is 85%, so the two sides stay visibly apart.
+const TURN = "max-w-[85%]";
+const BUBBLE = "rounded-md px-3 py-2 text-base whitespace-pre-wrap";
 
 export function ReadOnlyTranscript({ topic, messages, startDisabled, onStart }: {
   topic: string;
@@ -13,30 +18,30 @@ export function ReadOnlyTranscript({ topic, messages, startDisabled, onStart }: 
   onStart: () => void;
 }) {
   return (
-    <div className={styles.scroll}>
-      <div className={styles.stack}>
-        <div className={styles.bar}>
-          <span className="chip">Read-only</span>
-          <span className={styles.lede}>
+    <div className="flex-1 overflow-y-auto px-8 py-5">
+      <div className="flex flex-col gap-3.5">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <Chip>Read-only</Chip>
+          <span className="text-base text-text-dim">
             {topic ? `“${topic}” — ` : ""}an earlier session. Start a new one to keep learning.
           </span>
-          <div className={styles.spacer} />
-          <button data-testid="loop-readonly-new-session" className="btn btn--primary btn--sm" disabled={startDisabled}
+          <div className="flex-1" />
+          <Button data-testid="loop-readonly-new-session" variant="primary" size="sm" disabled={startDisabled}
             onClick={onStart}>
             {LEARNING_COPY.newSession}
-          </button>
+          </Button>
         </div>
         <div
           data-testid="loop-readonly-transcript"
-          className={`card ${styles.transcript}`}
+          className="card flex flex-col gap-3 p-(--pad-lg)"
         >
           {messages.length === 0 && (
-            <div className={styles.empty}>No messages in this session.</div>
+            <div className="text-md text-text-muted">No messages in this session.</div>
           )}
           {messages.map((m) => (
-            <div key={m.id} className={m.role === "user" ? `${styles.turn} ${styles.turnUser}` : styles.turn}>
-              <div className={`label-micro ${styles.who}`}>{m.role === "user" ? "You" : "Tutor"}</div>
-              <div className={styles.bubble}>{m.content}</div>
+            <div key={m.id} className={cn(TURN, m.role === "user" ? "self-end" : "self-start")}>
+              <div className="label-micro mb-0.5">{m.role === "user" ? "You" : "Tutor"}</div>
+              <div className={cn(BUBBLE, m.role === "user" ? "bg-accent-soft" : "bg-bg-soft")}>{m.content}</div>
             </div>
           ))}
         </div>

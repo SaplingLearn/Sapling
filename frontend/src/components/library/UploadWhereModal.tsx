@@ -10,6 +10,7 @@
  */
 import React from "react";
 
+import { useOverlayBehaviour } from "@/components/Dialog";
 import type { DocFolder } from "@/lib/types";
 import type { EnrolledCourse } from "@/lib/api";
 import { FMT, FMT_FALLBACK, courseLabel } from "./libraryModel";
@@ -260,6 +261,12 @@ export function UploadWhereModal(props: UploadWhereModalProps) {
     started, busy, finished, onConfirm, onRetry, onCancelRow, onClose, closing,
   } = props;
 
+  // Dialog's modal engine (`useOverlayBehaviour`): scroll lock, focus in and
+  // back out, Escape and the Tab trap. The shell stays this dialog's own —
+  // it sits inside the Library panel and animates itself. Escape is off while
+  // an upload runs, for the same reason the scrim click is.
+  const { panelRef, onKeyDown } = useOverlayBehaviour({ open: true, onClose, dismissible: !busy });
+
   const n = rows.length;
   const heading = started ? (busy ? "Reading Your Documents" : "Done") : "Where Does This Belong?";
   const subtitle = started
@@ -274,6 +281,9 @@ export function UploadWhereModal(props: UploadWhereModalProps) {
       <div onClick={busy ? undefined : onClose} className="absolute inset-0" />
 
       <div
+        ref={panelRef}
+        tabIndex={-1}
+        onKeyDown={onKeyDown}
         role="dialog"
         aria-modal="true"
         aria-label="Choose where the upload belongs"

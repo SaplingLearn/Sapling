@@ -2,6 +2,7 @@
 import React, { useMemo } from "react";
 import type { EnrolledCourse } from "@/lib/api";
 import { cn } from "@/lib/cn";
+import { Button } from "@/components/ui";
 import { Icon } from "../../Icon";
 import { NewSessionGlyph, SidebarGlyph } from "./TutorIcons";
 import { courseColor, dotColor, sessionTitle, type TutorSessionRow } from "./sessions";
@@ -89,9 +90,9 @@ export function TutorSidebar({
             </button>
           </div>
           {showNew && (
-            <button type="button" data-testid="loop-new-session" className="btn btn--primary w-full justify-center" onClick={onNew} disabled={newDisabled}>
+            <Button data-testid="loop-new-session" variant="primary" className="w-full justify-center" onClick={onNew} disabled={newDisabled}>
               <NewSessionGlyph /> New session
-            </button>
+            </Button>
           )}
           <label className="flex h-9 cursor-text items-center gap-2 rounded-md border border-border-strong bg-bg-panel pr-1.5 pl-3 text-text-muted transition-[border-color,box-shadow] focus-within:border-accent focus-within:shadow-[0_0_0_3px_var(--color-focus-halo)]">
             <Icon name="search" size={14} />

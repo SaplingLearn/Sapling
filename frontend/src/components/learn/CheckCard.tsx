@@ -11,6 +11,7 @@ import { HINT_LADDER_COPY, HintSteps, clock, creditLabel, laddersEnd, nextHintLa
 import React, { useLayoutEffect, useRef } from "react";
 import { type LoopCheckItem } from "@/lib/api";
 import { ConfidenceControl } from "./ConfidenceControl";
+import { Button } from "@/components/ui";
 import { OptionList, type OptionOutcome } from "./OptionList";
 import { modalOpen } from "./modalOpen";
 import { type Draft, type HintView, OPEN_QUESTION_ID, focusAnswerStart } from "./loopShared";
@@ -144,17 +145,17 @@ export function CheckCard({
               submit={inComposer ? undefined : { label: SUBMIT_ANSWER, busyLabel: CHECKING, busy, disabled: !canSubmit, onClick: onSubmit, testId: "loop-attempt-submit" }}
               optOut={{ label: DONT_KNOW, disabled: busy || hintBusy, onClick: onIdk, testId: "loop-attempt-idk" }}
             >
-              <button
-                type="button"
+              <Button
                 data-testid="loop-hint-button"
-                className="btn btn--sm aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
+                size="sm"
+                className="aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
                 aria-disabled={hintUnavailable}
                 onClick={() => {
                   if (!hintUnavailable) onHint();
                 }}
               >
                 {hintBusy ? "Hint…" : hintRetry ? "Retry hint" : locked ? `Hint in ${clock(waitLeft)}` : nextHintLabel(ladder.steps)}
-              </button>
+              </Button>
             </QuestionActions>
           )}
           {/* Always in the DOM while live, so a refused hint is announced. */}

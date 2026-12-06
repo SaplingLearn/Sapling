@@ -18,6 +18,7 @@
 import React, { useLayoutEffect, useRef, useState } from "react";
 
 import type { LoopPrequestion, LoopPrequestionGuess } from "@/lib/api";
+import { Button } from "@/components/ui";
 import { OptionList } from "./OptionList";
 import { modalOpen } from "./modalOpen";
 import { AnswerField, QuestionActions, QuestionCard, QuestionNote } from "./question/QuestionCard";
@@ -81,10 +82,10 @@ export function PrequestionCard({
       dashed
       meta={PREQUESTION_HEADING}
       headAction={answered ? undefined : (
-        <button type="button" data-testid="loop-prequestion-no-idea" className="btn btn--sm btn--ghost underline"
+        <Button data-testid="loop-prequestion-no-idea" size="sm" variant="ghost" className="underline"
           disabled={busy} onClick={() => onGuess({ no_idea: true })}>
           No idea
-        </button>
+        </Button>
       )}
       prompt={prequestion.prompt}
       promptTestId="loop-prequestion-prompt"
@@ -100,16 +101,16 @@ export function PrequestionCard({
       {({ promptId }) => answered ? (
         <div className="flex flex-wrap items-center gap-2.5">
           <QuestionNote>Your guess is saved.</QuestionNote>
-          <button
-            type="button"
+          <Button
             data-testid="loop-prequestion-explain"
             data-answer-start=""
-            className="btn btn--sm btn--primary"
+            size="sm"
+            variant="primary"
             disabled={busy}
             onClick={onExplain}
           >
             Show the explanation
-          </button>
+          </Button>
         </div>
       ) : (
         <>

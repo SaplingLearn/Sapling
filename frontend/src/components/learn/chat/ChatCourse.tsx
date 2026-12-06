@@ -25,6 +25,7 @@ import { courseArtifactsOf, useCourseArtifacts } from "./artifacts/useCourseArti
 import { useArtifactLinks } from "./artifacts/links";
 import { type Artifact, varietyFirst } from "./artifacts/model";
 import { CourseHead, CourseShowSessions } from "./course/CourseHead";
+import { Button } from "@/components/ui";
 import { CARD_LINK, CourseCard, CourseNote, CourseRow, CourseRows, CourseSection } from "./course/CourseCard";
 import { ComingUpCard } from "./course/ComingUpCard";
 import { useTileRow } from "./course/useTileRow";
@@ -184,9 +185,9 @@ export function ChatCourse({
           </CourseSection>
           <CourseSection label={CHAT_COURSE_COPY.artifacts} labelId="chat-course-artifacts"
             action={tiles.length > 0 && (
-              <button type="button" className={CARD_LINK} onClick={() => setPane({ openId: null })} data-testid="chat-course-all-artifacts">
+              <Button variant="link" className="whitespace-nowrap" onClick={() => setPane({ openId: null })} data-testid="chat-course-all-artifacts">
                 {CHAT_COURSE_COPY.allArtifacts}
-              </button>
+              </Button>
             )}>
             {tiles.length > 0 ? (
               <div className="grid gap-3" data-testid="chat-course-artifact-tiles"

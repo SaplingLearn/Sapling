@@ -9,6 +9,7 @@
 import React, { useState } from "react";
 import { generateFlashcards } from "@/lib/api";
 import { cn } from "@/lib/cn";
+import { Button } from "@/components/ui";
 import { humanizeError } from "@/lib/errorMessage";
 import { CrisisSupportCard } from "@/components/safety/CrisisSupportCard";
 import type { CrisisSupport } from "@/lib/crisisSupport";
@@ -165,7 +166,7 @@ export function SetupView({ mode, userId, courseId, sessionId, topics, have, hel
     <Block tone="accent" icon="art-sliders" label="Set-up" title="Clov filled this in" testId="artifact-setup"
       footer={<>
         <span role="status">{held ? MAKE_COPY.held : note ?? (changed ? MAKE_COPY.changed(changed) : MAKE_COPY.picks)}</span>
-        {changed > 0 && <button type="button" className="btn btn--sm btn--ghost whitespace-nowrap" onClick={() => { setTopic(pick); setCount(5); }} data-testid="artifact-make-reset">{MAKE_COPY.reset}</button>}
+        {changed > 0 && <Button size="sm" variant="ghost" className="whitespace-nowrap" onClick={() => { setTopic(pick); setCount(5); }} data-testid="artifact-make-reset">{MAKE_COPY.reset}</Button>}
       </>}>
       <Body>
         <div className="flex items-start gap-3.5">
@@ -175,7 +176,7 @@ export function SetupView({ mode, userId, courseId, sessionId, topics, have, hel
         {deck?.kind === "flashcards" && (
           <Callout label={MAKE_COPY.secondCopy}>
             <p className="m-0">{MAKE_COPY.existing(topic, deck.cards.length)}</p>
-            <Actions className="mt-1.5"><button type="button" className="btn btn--sm" onClick={() => onOpen(deck.id)} data-testid="artifact-make-open-set">{MAKE_COPY.openSet}</button></Actions>
+            <Actions className="mt-1.5"><Button size="sm" onClick={() => onOpen(deck.id)} data-testid="artifact-make-open-set">{MAKE_COPY.openSet}</Button></Actions>
           </Callout>
         )}
         <Group label={MAKE_COPY.covers} why={MAKE_COPY.coverWhy(pick)}>
@@ -191,10 +192,10 @@ export function SetupView({ mode, userId, courseId, sessionId, topics, have, hel
           </Group>
         )}
         <Actions>
-          <button type="button" className="btn btn--primary whitespace-nowrap" aria-disabled={busy || held || !topic} onClick={go} data-testid={`artifact-make-${mode === "flashcards" ? "cards" : mode}-go`}>
+          <Button variant="primary" className="whitespace-nowrap" aria-disabled={busy || held || !topic} onClick={go} data-testid={`artifact-make-${mode === "flashcards" ? "cards" : mode}-go`}>
             {busy ? MAKE_COPY.busy : MAKE_COPY.go}
-          </button>
-          <button type="button" className="btn" onClick={onCancel} data-testid="artifact-make-cancel">{MAKE_COPY.cancel}</button>
+          </Button>
+          <Button onClick={onCancel} data-testid="artifact-make-cancel">{MAKE_COPY.cancel}</Button>
         </Actions>
       </Body>
     </Block>

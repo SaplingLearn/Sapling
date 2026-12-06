@@ -8,6 +8,7 @@ import type { Artifact } from "./model";
 import React, { useMemo, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { cn } from "@/lib/cn";
+import { Button, Chip } from "@/components/ui";
 import { useMotionPresets } from "@/lib/motion";
 import { Icon } from "@/components/Icon";
 import { Block, Counter, highlightLines } from "./Block";
@@ -89,7 +90,7 @@ function TraceCode({ code, lit, tags }: { code: string; lit: number | null; tags
 const FRAME_TONE: Record<Frame["state"], { box: string; chip: string }> = {
   running: { box: cn("border-c-teal font-bold text-text", TEAL_WASH, TEAL_BAR), chip: cn("border-transparent bg-[color-mix(in_srgb,var(--c-teal)_16%,var(--bg-panel))]", TEAL_INK) },
   waiting: { box: "border-dashed border-border-strong bg-bg-panel text-text-dim", chip: "" },
-  returned: { box: "border-sap-200 bg-sap-50 text-text", chip: "chip--accent" },
+  returned: { box: "border-sap-200 bg-sap-50 text-text", chip: "" },
 };
 
 /** What has come back so far, one chip per call. */
@@ -99,7 +100,7 @@ function Returned({ frames }: { frames: Frame[] }) {
     <div className="flex flex-col gap-1.5 pt-1">
       <span className="label-micro">{LESSON_COPY.returned}</span>
       <div className="flex flex-wrap items-center gap-1.5">
-        {frames.map((f) => <span key={f.call} className="chip chip--accent font-code">{f.call}{f.value ? ` = ${f.value}` : ""}</span>)}
+        {frames.map((f) => <Chip key={f.call} variant="accent" className="font-code">{f.call}{f.value ? ` = ${f.value}` : ""}</Chip>)}
       </div>
     </div>
   );
@@ -125,10 +126,11 @@ function TraceStack({ frames, deepest, returned }: { frames: Frame[]; deepest: n
               <motion.li key={f.call} layout="position" {...m.fadeUp} data-state={f.state}
                 className={cn("flex min-h-10 min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1 rounded-sm border px-3 py-1.5 text-md", FRAME_TONE[f.state].box)}>
                 <code className="mr-auto min-w-0 font-code [overflow-wrap:anywhere]">{f.call}</code>
-                <span className={cn("chip flex-none whitespace-nowrap", FRAME_TONE[f.state].chip)}>
+                <Chip variant={f.state === "returned" ? "accent" : "neutral"}
+                  className={cn("flex-none whitespace-nowrap", FRAME_TONE[f.state].chip)}>
                   {f.state === "returned" && <span aria-hidden="true">↩</span>}
                   {frameLabel(f, under)}
-                </span>
+                </Chip>
               </motion.li>
             ))}
           </AnimatePresence>
@@ -187,13 +189,13 @@ function Controls({ at, last, set }: { at: number; last: number; set: React.Disp
   const done = at >= last;
   return (
     <div className="flex flex-wrap gap-2">
-      <button type="button" className={cn("btn", OFF)} data-testid="artifact-trace-back" aria-disabled={at === 0} onClick={() => set((x) => Math.max(0, x - 1))}>
+      <Button className={OFF} data-testid="artifact-trace-back" aria-disabled={at === 0} onClick={() => set((x) => Math.max(0, x - 1))}>
         <span aria-hidden="true" className="contents"><Icon name="chev-left" size={14} /></span>{LESSON_COPY.back}
-      </button>
-      <button type="button" className={cn("btn", OFF, !done && "btn--primary")} data-testid="artifact-trace-step" aria-disabled={done} onClick={() => set((x) => Math.min(last, x + 1))}>
+      </Button>
+      <Button variant={done ? "secondary" : "primary"} className={OFF} data-testid="artifact-trace-step" aria-disabled={done} onClick={() => set((x) => Math.min(last, x + 1))}>
         {LESSON_COPY.step}<span aria-hidden="true" className="contents"><Icon name="chev" size={14} /></span>
-      </button>
-      <button type="button" className={cn("btn", done && "btn--primary")} onClick={() => set(0)} data-testid="artifact-trace-restart">{LESSON_COPY.restart}</button>
+      </Button>
+      <Button variant={done ? "primary" : "secondary"} onClick={() => set(0)} data-testid="artifact-trace-restart">{LESSON_COPY.restart}</Button>
     </div>
   );
 }
