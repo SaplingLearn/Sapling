@@ -75,7 +75,6 @@ import {
 } from "@/lib/api";
 import { useFlag } from "@/context/FlagsContext";
 import { useStudyNavShown } from "../useRetentionNav";
-import { LOOP_ANSWER_MAX } from "@/lib/inputLimits";
 import { forgetEndedSession, noteLearningSession, useFeedbackHold } from "@/lib/feedbackPacing";
 import { type DwellArm, dwellArm, useHypercorrectionDwell } from "@/lib/hypercorrectionDwell";
 import { checkIsOpen, hintTurnEvents, initialLoopState, isGradedTurn, reduceLoopEvent } from "@/lib/learn/machine";
@@ -111,7 +110,7 @@ import { SESSION_CLOSED_DETAIL, sessionRefusal } from "./sessionErrors";
 import { withPlanHistory } from "./loopHistory";
 import { dropInterruptedTurn } from "./chatRetry";
 import { modalOpen } from "./modalOpen";
-import { LOOP_GOAL_MAX_TARGETS, LOOP_GOAL_TEXT_MAX, OPEN_QUESTION_ID, hintDenial, type Draft, type HintView } from "./loopShared";
+import { LOOP_GOAL_MAX_TARGETS, LOOP_GOAL_TEXT_MAX, hintDenial, type Draft, type HintView } from "./loopShared";
 import { ProbeCard, ProbePanel } from "./ProbePanel";
 import { PlanV2, goalLocked } from "./plan/PlanV2";
 import { CheckCard } from "./CheckCard";
@@ -125,12 +124,20 @@ import {
 import { TUTOR_GUTTER } from "./tutor/gutter";
 import { PlanPills } from "./tutor/PlanPills";
 
+import { LearnerStateHook } from "./LearnerStateHook";
 import {
-  ALREADY_GRADED_DETAIL, CHAT_NOTE, CLOSED_ELSEWHERE_COPY, CLOSE_RETRY_COPY, CONTINUE_MESSAGE, EMPTY_DRAFT, EXPLAIN_AGAIN_MESSAGE,
-  LearnerStateHook, MAX_TIMER_MS, MOVED_ELSEWHERE_COPY, PREQUESTION_COMPOSER_COPY, PROBE_REFUSED_COPY, PROBE_UNAVAILABLE_COPY,
-  SELF_EXPLAIN_GONE_DETAIL, SELF_EXPLAIN_SAVED_COPY, TEACHING, allOf, anyOf, asMsg, checkClosedCopy, draftAnswer, groundedExtra,
-  statusPhase, toChat, type FocusAfter, type TutorView,
-} from "./loopLearnParts";
+  ALREADY_GRADED_DETAIL, CHAT_NOTE, CLOSED_ELSEWHERE_COPY, CLOSE_RETRY_COPY, CONTINUE_MESSAGE, EXPLAIN_AGAIN_MESSAGE,
+  MAX_TIMER_MS, MOVED_ELSEWHERE_COPY, PROBE_REFUSED_COPY, PROBE_UNAVAILABLE_COPY, SELF_EXPLAIN_GONE_DETAIL,
+  SELF_EXPLAIN_SAVED_COPY, TEACHING, checkClosedCopy,
+} from "@/lib/learn/copy";
+import { EMPTY_DRAFT, asMsg, draftAnswer, groundedExtra, statusPhase, toChat } from "@/lib/learn/messages";
+import { allOf, anyOf } from "@/lib/learn/predicates";
+import { composerSpec } from "@/lib/learn/composer";
+import { cardRows, crisisOnScreen, hideCardRows } from "@/lib/learn/chatLog";
+import { conceptSkills, linkedNodeIdOf, loopConceptNames, railGraphOf, skillConceptIds } from "@/lib/learn/graphView";
+import { focusBlocked, focusTargetFor, focusWasLost } from "@/lib/learn/focus";
+import { canRefreshPractice, exhaustedPracticeAttempt, topicOfferOf } from "@/lib/learn/notices";
+import type { ChatDraft, Composer, FocusAfter, LoopLoadError, NoCheckItems, TutorView, VerdictView } from "@/lib/learn/types";
 
 export function LoopLearn() {
   const { userId } = useUser();
@@ -184,13 +191,13 @@ export function LoopLearn() {
   const [starting, setStarting] = useState(false);
   // A route the current view is waiting on failed (not a budget pause): the
   // panel offers a retry instead of sitting empty.
-  const [loadError, setLoadError] = useState<"start" | "probe" | "plan" | null>(null);
+  const [loadError, setLoadError] = useState<LoopLoadError | null>(null);
   // docs/safety/crisis-support.md: a session start answered with the card (no
   // session was opened) shows it where the session would be
   const [startCrisis, setStartCrisis] = useState<CrisisSupport | null>(null);
   // A chat message the budget pause answered (no reply) comes back to the
   // composer: ChatPanel applies `text` whenever `key` changes.
-  const [chatDraft, setChatDraft] = useState<{ text: string; key: number }>({ text: "", key: 0 });
+  const [chatDraft, setChatDraft] = useState<ChatDraft>({ text: "", key: 0 });
 
   // Goals are session-owned. New sessions start whole-course unless the student
   // chose concepts: the goal editor, or a concept they clicked (K05: its node
@@ -215,7 +222,7 @@ export function LoopLearn() {
   const [probeCount, setProbeCount] = useState(0);
   const [probeBusy, setProbeBusy] = useState(false);
   // A26: the course has no check items — or (A128) none YET: the student's upload is being drafted
-  const [noCheckItems, setNoCheckItems] = useState<"none" | "preparing" | null>(null);
+  const [noCheckItems, setNoCheckItems] = useState<NoCheckItems | null>(null);
   // A128: this session's course materials could not be retrieved (served once per session)
   const [materialsNote, setMaterialsNote] = useState(false);
 
@@ -243,7 +250,7 @@ export function LoopLearn() {
   const [pendingGrade, setPendingGrade] = useState<LoopPendingGrade | null>(null);
   // PKG-14: the session a graded check asked to rate (done.ask_rating); one click hides it
   // Wireframe T9: the last graded check's verdict, shown over the feedback turn
-  const [verdict, setVerdict] = useState<{ verdict: string; nodeId: string | null; credit?: LoopTurnResult["credit"]; reasons?: LoopTurnResult["credit_reasons"]; correctOption?: string | null } | null>(null);
+  const [verdict, setVerdict] = useState<VerdictView | null>(null);
   // W2.5: ms Continue / probe Next holds after high-confidence wrong (server-scaled)
   const [feedbackDwellMs, setFeedbackDwellMs] = useState<DwellArm>(null);
   const hypercorrectionHold = useHypercorrectionDwell(feedbackDwellMs);
@@ -374,10 +381,10 @@ export function LoopLearn() {
   const item = state.item;
   const hintLadder = useHintSteps(item);
   const verdictSkill = useVerdictSkill();
-  const answeredChecks = useAnsweredChecks<NonNullable<typeof verdict>>();
+  const answeredChecks = useAnsweredChecks<VerdictView>();
   const answeredProbes = useAnsweredProbes();
   const checkOpen = checkIsOpen(state);
-  const exhaustedPracticeAttempt = practiceUnavailable.some((id) => goalProgress?.attempted_node_ids.includes(id));
+  const exhaustedPractice = exhaustedPracticeAttempt(practiceUnavailable, goalProgress);
 
   // A daily (or per-minute) pause lifts at its reset time — never earlier, and
   // a session cap never (a new session starts fresh, A39). Owner question in
@@ -1638,22 +1645,14 @@ export function LoopLearn() {
   };
 
   // ── Derived view data ──────────────────────────────────────────────────
-  const conceptNames = useMemo(() => {
-    const names = new Map<string, string>();
-    for (const n of graph.nodes) if (n.course_id === courseId) names.set(n.id, n.name);
-    for (const c of [...(plan ?? []), ...(approvedPlan?.concepts ?? [])]) if (c.concept_name) names.set(c.node_id, c.concept_name);
-    return names;
-  }, [graph.nodes, plan, approvedPlan, courseId]);
-  const railGraph = useMemo(() => {
-    const nodes = graph.nodes.filter((n) => n.course_id === courseId);
-    const ids = new Set(nodes.map((n) => n.id));
-    return { nodes, edges: graph.edges.filter((e) => ids.has(e.source as string) && ids.has(e.target as string)) };
-  }, [graph, courseId]);
+  const conceptNames = useMemo(
+    () => loopConceptNames(graph.nodes, courseId, plan, approvedPlan), [graph.nodes, plan, approvedPlan, courseId],
+  );
+  const railGraph = useMemo(() => railGraphOf(graph, courseId), [graph, courseId]);
   // The deep link's ?suggest= / ?topic= concept, until a turn names one (legacy parity).
-  const linkedNodeId = useMemo(() => {
-    const want = (deepLink.suggest || deepLink.topic).toLowerCase();
-    return want ? railGraph.nodes.find((n) => n.name.toLowerCase() === want)?.id ?? null : null;
-  }, [railGraph.nodes, deepLink]);
+  const linkedNodeId = useMemo(
+    () => linkedNodeIdOf(railGraph.nodes, deepLink.suggest, deepLink.topic), [railGraph.nodes, deepLink],
+  );
   const focusNodeId = state.focusNodeId ?? linkedNodeId;
   // K08: the concept the session is on — the plan cursor the server moves
   const currentNodeId = currentConcept(approvedPlan, focusNodeId);
@@ -1671,13 +1670,7 @@ export function LoopLearn() {
     // U2: the opener's row shows the approved plan, never steps already done;
     // during the check-in it is the greeting the answered questions follow
     const history = state.phase === "probe" ? messages : withPlanHistory(messages, panelPlanOf(state.phase, plan, approvedPlan));
-    const inCard = new Set<string>();
-    if (item?.prompt) inCard.add(item.prompt);
-    if (item && hint && "reply" in hint) inCard.add(hint.reply);
-    // spec §13 A138: the guess's pose, while its card shows it
-    if (prequestion?.text) inCard.add(prequestion.text);
-    const shown = inCard.size === 0 ? history
-      : history.map((m) => (m.role === "assistant" && inCard.has(m.content) ? { ...m, visuallyHidden: true } : m));
+    const shown = hideCardRows(history, cardRows(item, hint, prequestion));
     return withOpening(shown); // a start from a page: the typed line, the tutor's typing row
   }, [messages, state.phase, plan, approvedPlan, item, hint, prequestion, withOpening]);
 
@@ -1694,35 +1687,26 @@ export function LoopLearn() {
       return;
     }
     if (streaming) return;
-    // Lost: on the page itself, or still on the control the action disabled
-    // (or, after a written answer sent from it, the composer's own refocus).
-    const active = document.activeElement;
-    const lost = !active || active === document.body || active.matches(":disabled") || (want === "answered" && active === composerRef.current);
     const composer = composerRef.current;
+    const lost = focusWasLost(document.activeElement, want, composer);
     // a written answer's box is the composer (Chat.dc.html)
     const typed = item && item.format !== "mc_reason" ? composer : null;
     const answer = rootRef.current?.querySelector<HTMLElement>("[data-answer-start]") ?? typed;
-    const target =
-      // spec §13 A139: a "why" prompt that replaced the Continue row takes it first
-      want === "answered" ? selfExplainRef.current ?? continueRef.current ?? answer ?? checkMeRef.current
-        : want === "turn" ? composer
-          // a posed written check: its box is the composer, once enabled (the
-          // worked example a novice's check opens on holds it while it loads)
-          : want === "check-me" ? typed ?? checkMeRef.current
-            : want === "teaching" ? composer
-              : answer;
+    const target = focusTargetFor(want, {
+      selfExplain: selfExplainRef.current, continueButton: continueRef.current,
+      answer, checkMe: checkMeRef.current, composer, typed,
+    });
     if (!target) {
       if (!lost) focusAfter.current = null; // the target is gone and focus is held elsewhere: settled
       return;
     }
-    if (target.matches(":disabled") || target.getAttribute("aria-disabled") === "true") return;
+    if (focusBlocked(target)) return;
     focusAfter.current = null;
     if (lost) target.focus();
   });
-  // F3: never offered for the session that is already on the link's topic
-  const onLinkTopic = (listedTopic ?? "").trim().toLowerCase() === deepLink.topic.toLowerCase();
-  const topicOffer =
-    allOf(!!deepLink.topic, !!sessionId, teaching, !starting, openSessions !== null, !onLinkTopic) ? deepLink.topic : null;
+  const topicOffer = topicOfferOf(deepLink.topic, {
+    sessionId, teaching, starting, sessionsListed: openSessions !== null, listedTopic,
+  });
 
   // ── Render ─────────────────────────────────────────────────────────────
   const noCourses = courses !== null && courses.length === 0;
@@ -1762,18 +1746,8 @@ export function LoopLearn() {
   /** Skill per concept in today's plan (else the concept being taught): the
    *  session's latest estimate when it has one, else the graph's — with the
    *  loop on, the learner model's skill too (`lib/levels.ts::applySkill`). */
-  const panelSkills = (): PanelConcept[] => {
-    const ids = panelPlan && panelPlan.length > 0 ? panelPlan.map((c) => c.node_id) : mapNodeId ? [mapNodeId] : [];
-    return ids.map((id) => {
-      // measured only: the loop's estimate once this session observed the
-      // concept, else the map's mastery. The plan's p_known for an untested
-      // concept is the prior, not a measurement — it reads "Not started".
-      const live = state.learnerState[id]?.p_known;
-      const node = railGraph.nodes.find((n) => n.id === id);
-      const mapScore = node && node.mastery_tier !== "unexplored" ? node.mastery_score : null;
-      return { nodeId: id, name: conceptNames.get(id) ?? "Concept", score: live ?? mapScore };
-    });
-  };
+  const panelSkills = (): PanelConcept[] =>
+    conceptSkills(skillConceptIds(panelPlan, mapNodeId), state.learnerState, railGraph.nodes, conceptNames);
   const dueHref = studyVisible ? dueLink(dueCourseIds) : null;
   const hasMap = railGraph.nodes.some((n) => !n.is_subject_root);
   const sessionArtsInput = (): Parameters<typeof useSessionArtifacts>[0] => ({
@@ -1853,11 +1827,7 @@ export function LoopLearn() {
   // conversation), the degraded-mode notes stand aside, so nothing operational
   // shows beside the card. They come back once the card is no longer the
   // latest thing on screen. (The budget pause stays: it is the real state.)
-  const crisisOnScreen = anyOf(
-    !!startCrisis && !sessionId,
-    crisisDialogSupport !== null,
-    messages[messages.length - 1]?.crisisSupport != null,
-  );
+  const crisisShown = crisisOnScreen(!!startCrisis && !sessionId, crisisDialogSupport !== null, messages);
   // a render call, not a component: React sees the tree the inline JSX produced
   const renderNotices = () => (
     <LoopNotices
@@ -1866,13 +1836,13 @@ export function LoopLearn() {
       quizVisible={quizVisible}
       courseId={courseId}
       noCheckItems={noCheckItems}
-      preparing={noCheckItems === "preparing" && !crisisOnScreen}
-      materialsNote={materialsNote && !crisisOnScreen}
+      preparing={noCheckItems === "preparing" && !crisisShown}
+      materialsNote={materialsNote && !crisisShown}
       practiceUnavailable={practiceUnavailable} goalProgress={goal ? goalProgress : null}
       names={conceptNames}
-      exhaustedPracticeAttempt={exhaustedPracticeAttempt}
+      exhaustedPracticeAttempt={exhaustedPractice}
       libraryVisible={libraryVisible}
-      canRefreshPractice={state.phase === "plan" || (teaching && !item && !feedbackPending)}
+      canRefreshPractice={canRefreshPractice(state.phase, teaching, !!item, feedbackPending)}
       refreshDisabled={sessionTransitionBusy || streaming || checkBusy}
       onRefreshPractice={() => {
         if (!sessionId) return;
@@ -2042,35 +2012,24 @@ export function LoopLearn() {
     );
   };
 
-  /** What the composer is for right now (Chat.dc.html's placeholders): a
-   *  written answer to the open check-in question or check is typed here. */
-  type Composer = { placeholder: string; send: (text: string) => void; off: boolean; draft?: (text: string) => void; max?: number; describedBy?: string };
+  // What the composer is for right now (lib/learn/composer.ts decides the copy
+   // and what holds it): a written answer to the open check-in question or check
+   // is typed here — the composer is its box (the card has none), and what is
+   // typed is the draft a Hint records as the attempt (K32).
   const composerOf = (): Composer => {
-    const probeTyped = !!probeItem && probeItem.format !== "mc_reason";
-    const checkTyped = !!item && item.format !== "mc_reason";
-    // a written answer: the composer is its box (the card has none), and what is
-    // typed is the draft a Hint records as the attempt (K32)
-    if (state.phase === "probe") {
-      return {
-        placeholder: probeTyped ? "Type your answer…" : "Or answer in your own words…", off: anyOf(!probeTyped, probeBusy),
-        send: (t) => void submitProbe(false, t), draft: (t) => setProbeDraft((d) => ({ ...d, answer: t })), max: LOOP_ANSWER_MAX, describedBy: probeTyped ? OPEN_QUESTION_ID : undefined,
-      };
+    const spec = composerSpec({
+      phase: state.phase,
+      probeTyped: !!probeItem && probeItem.format !== "mc_reason", probeBusy,
+      checkTyped: !!item && item.format !== "mc_reason", attemptBusy, hintBusy,
+      checkOpen, guessCardOpen, explainDraftHeld: explainDraft && !!selfExplain, paused,
+    });
+    if (spec.target === "probe") {
+      return { ...spec, send: (t) => void submitProbe(false, t), draft: (t) => setProbeDraft((d) => ({ ...d, answer: t })) };
     }
-    if (checkTyped) {
-      return {
-        placeholder: "Type your answer…", off: anyOf(attemptBusy, hintBusy),
-        send: (t) => void submitAttempt(false, t), draft: (t) => setAttempt((d) => ({ ...d, answer: t })), max: LOOP_ANSWER_MAX, describedBy: OPEN_QUESTION_ID,
-      };
+    if (spec.target === "check") {
+      return { ...spec, send: (t) => void submitAttempt(false, t), draft: (t) => setAttempt((d) => ({ ...d, answer: t })) };
     }
-    return {
-      placeholder: checkOpen ? "Ask about the question…" : guessCardOpen ? PREQUESTION_COMPOSER_COPY : state.phase === "plan" ? "Say what to change, or start the plan…"
-        : paused ? paused.aiLimit ? "AI features are paused until today's limit resets." : "Tutor chat is paused — check answers still count." : "Reply to Clov…",
-      send,
-      // spec §13 A138: the open guess card is the turn's one open prompt (A121);
-      // F7: a loading hint holds it too; K06: so does an open check (a chat
-      // would only re-pose it); Z60: so does an unsent self-explanation
-      off: anyOf(guessCardOpen, hintBusy, checkOpen, explainDraft && !!selfExplain, state.phase === "close"),
-    };
+    return { ...spec, send };
   };
   const composer = composerOf();
   /** The session's conversation: every phase is one chat (Chat.dc.html). */
