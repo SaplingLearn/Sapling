@@ -1,13 +1,21 @@
 // @vitest-environment jsdom
 /**
- * The numbers the design states, pinned (handoff §3.3, §4.3, §6.4).
+ * The numbers this design states, pinned (handoff §3.3, §4.3, §6.4).
  *
- * Every value here was MEASURED off the prototype at 1:1 — it renders
- * itself scaled to fit a reviewer panel, so it has to be opened at
- * 1708×924 for its own transform to be 1, and every comparison made
- * before that was against a 0.88 copy. The harness that takes the
- * measurements is `e2e/design/measure.mjs`; this file is the subset a
- * unit test can hold, so a refactor cannot quietly walk them back.
+ * The RADII and the COPY are the prototype's, measured off it at 1:1 — it
+ * renders itself scaled to fit a reviewer panel, so it has to be opened at
+ * 1708×924 for its own transform to be 1, and every comparison made before
+ * that was against a 0.88 copy. The harness that takes the measurements is
+ * `e2e/design/measure.mjs`.
+ *
+ * The SIZES are not. The owner rejected the prototype's absolute heights
+ * on 2026-12-06: the question column is a fixed 1000px, so 1708 is the
+ * only width where 56px keys and 60px rows are the proportion that was
+ * drawn, and at a real laptop width they left the question nowhere to go.
+ * They are sized against the app around them instead — `.btn--lg` in
+ * `styles/components.css` is 39px — and the reasoning is in `kit.tsx`.
+ * So the heights below are pinned to THAT decision; the radii are still
+ * pinned to the prototype.
  *
  * It asserts SHAPE and COPY, not behaviour: the behaviour tests live
  * beside each component and this would only duplicate them. What it
@@ -32,16 +40,23 @@ afterEach(cleanup);
 
 describe("the answer row (§4.3: answer cards are 14)", () => {
   it("is radius 14, not the 22 the token scale's `xl` would give it", () => {
+    // A constant, not a ratio: the handoff draws this row at 60, 54 and 48
+    // and keeps 14 on all three.
     render(<OptionRow letter="A" text="Cohesin" state="default" testid="opt" />);
     expect(twStyle(screen.getByTestId("opt")).borderRadius).toBe("14px");
   });
 
-  it("is 60px tall with the design's 12/18 inset", () => {
+  it("is the handoff's COMPACT row: 48px on a 9/14 inset, not 60 on 12/18", () => {
+    // The handoff draws this row at three densities and 48 is the one for
+    // a screen carrying something under the options — which is most of
+    // them. Six rows stack down a ~700px question area, so the 12px saved
+    // per row is 72px, and it goes BETWEEN the rows (`shared.tsx` sets the
+    // gap to 16) where it does the work of telling four options apart.
     render(<OptionRow letter="A" text="Cohesin" state="default" testid="opt" />);
     const row = twStyle(screen.getByTestId("opt"));
-    expect(row.minHeight).toBe("60px");
-    expect(row.paddingTop).toBe("12px");
-    expect(row.paddingLeft).toBe("18px");
+    expect(row.minHeight).toBe("48px");
+    expect(row.paddingTop).toBe("9px");
+    expect(row.paddingLeft).toBe("14px");
   });
 
   it("draws a 1px hairline, which is what the design draws", () => {
@@ -53,25 +68,50 @@ describe("the answer row (§4.3: answer cards are 14)", () => {
 });
 
 describe("the raised key (§4.3: primary buttons are 14)", () => {
-  it("is radius 14 at every size", () => {
+  it("is radius 12 at every size — the handoff's number for a 40px key", () => {
+    // 14 is the 56px key's radius; this one is 40, and the handoff spells
+    // out 12 for it. A key is not a row (the row keeps 14).
     const { rerender } = render(<Raised size="sm">Check</Raised>);
-    expect(twStyle(screen.getByRole("button")).borderRadius).toBe("14px");
+    expect(twStyle(screen.getByRole("button")).borderRadius).toBe("12px");
     rerender(<Raised size="lg">Check</Raised>);
-    expect(twStyle(screen.getByRole("button")).borderRadius).toBe("14px");
+    expect(twStyle(screen.getByRole("button")).borderRadius).toBe("12px");
   });
 
-  it("is 56px tall at `lg`, the height the footer keys measure", () => {
+  it("is drawn with a 2px edge, which is what makes it a rectangle", () => {
+    // `border:2px solid rgba(42,39,31,0.14)` on every footer key in the
+    // handoff. The build shipped a 1px hairline, and a hairline under a
+    // soft corner reads as a pill however the radius is tuned.
     render(<Raised size="lg">Check</Raised>);
-    expect(twStyle(screen.getByRole("button")).height).toBe("56px");
+    expect(twStyle(screen.getByRole("button")).borderWidth).toBe("2px");
+  });
+
+  it("is 40px tall at `lg` — Sapling's large button, not the prototype's 56", () => {
+    // `.btn--lg` is 39px (9px inset, 14px text). A student moving from the
+    // study guide to a quiz should not feel the controls grow; the extra
+    // pixel is this key standing off the page.
+    render(<Raised size="lg">Check</Raised>);
+    expect(twStyle(screen.getByRole("button")).height).toBe("40px");
+  });
+
+  it("stays under the house large button at every size", () => {
+    // The guard the 56px key needed and did not have: `md` was 44 and
+    // `sm` was 36, so the quiz's SMALL key matched the app's medium one.
+    const { rerender } = render(<Raised size="sm">Check</Raised>);
+    expect(twStyle(screen.getByRole("button")).height).toBe("32px");
+    rerender(<Raised size="md">Check</Raised>);
+    expect(twStyle(screen.getByRole("button")).height).toBe("36px");
   });
 });
 
 describe("the chip (§4.3: pills are 999)", () => {
-  it("is a 36px pill on an 11px left inset", () => {
+  it("is a 28px pill on a 10px left inset", () => {
+    // It LABELS the question rather than competing with it, so it sits a
+    // step under the smallest key. At the prototype's 36 it was the same
+    // height as the app's default button and read as one.
     render(<Pill testid="chip">Mitosis</Pill>);
     const chip = twStyle(screen.getByTestId("chip"));
-    expect(chip.height).toBe("36px");
-    expect(chip.paddingLeft).toBe("11px");
+    expect(chip.height).toBe("28px");
+    expect(chip.paddingLeft).toBe("10px");
   });
 });
 

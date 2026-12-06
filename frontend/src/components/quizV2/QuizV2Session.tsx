@@ -68,7 +68,7 @@ import {
   type ToastTone,
 } from "./panels";
 import { CheckButton, HintButton, SessionFooter, SkipButton, WagerTrack } from "./SessionFooter";
-import { Raised, quizStyles as s } from "./kit";
+import { QuizArt, Raised, quizStyles as s } from "./kit";
 import type { Refusal } from "@/lib/quizV2/refusals";
 import { HowToAnswer } from "./previews/HowToAnswer";
 import { isAnswered, rendererFor } from "./types";
@@ -676,7 +676,9 @@ function Controls({
                 />
               )}
               <Raised size="lg" onClick={onOpenGuide} data-testid="quiz-v2-guide-open">
-                <Icon name="art-doc" size={16} />
+                {/* `assets/icons/warn/file.svg` -- the handoff's own
+                    artwork at its own tone. */}
+                <QuizArt name="file" size={16} className="text-warn" />
                 Study guide
               </Raised>
             </>
@@ -855,7 +857,13 @@ const QuestionBlock = React.forwardRef<HTMLDivElement, {
         )}
         <div className="relative flex items-start gap-3">
           <h2
-            className="m-0 min-w-0 flex-1 text-[28px] leading-[1.3] font-bold tracking-[-0.01em] text-balance"
+            // Aleo 600, not the UI sans (handoff §4.2: "Question prompts and
+            // screen titles use Aleo 600 with letter-spacing -0.015em,
+            // line-height 1.1-1.25"). The design draws most prompts at 30;
+            // this is the scaled step. The part lines under it stay SUSE --
+            // the display face is for the question being asked, and setting
+            // its sub-parts in it too would flatten that distinction.
+            className="m-0 min-w-0 flex-1 font-serif text-2xl leading-[1.2] font-semibold tracking-[-0.015em] text-balance"
             data-testid="quiz-v2-prompt"
           >
             {String(item.payload.prompt ?? "")}
@@ -867,7 +875,7 @@ const QuestionBlock = React.forwardRef<HTMLDivElement, {
             aria-label="How to answer this question"
             title="How to answer"
             className={cn(
-              "mt-0.5 grid size-8 shrink-0 place-items-center rounded-full border-[1.5px] transition-colors",
+              "mt-0.5 grid size-7 shrink-0 place-items-center rounded-full border-[1.5px] transition-colors",
               showHow
                 ? "border-accent bg-sap-100 text-accent"
                 : "border-border bg-bg-panel text-text-dim hover:border-accent hover:text-accent",

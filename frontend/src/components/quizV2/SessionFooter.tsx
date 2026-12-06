@@ -23,11 +23,10 @@
 
 import React from "react";
 
-import { Icon } from "@/components/Icon";
 import { cn } from "@/lib/cn";
 import type { QuizV2Wager } from "@/lib/quizV2/types";
 
-import { Raised, quizStyles as s } from "./kit";
+import { QuizArt, Raised, quizStyles as s } from "./kit";
 import { WAGERS } from "./SessionChrome";
 
 export interface SessionFooterProps {
@@ -42,7 +41,7 @@ export function SessionFooter({ left, right, wager }: SessionFooterProps) {
   return (
     <footer
       className={cn(
-        "grid shrink-0 grid-cols-[1fr_auto_1fr] items-center gap-6 border-t border-border bg-bg px-10",
+        "grid shrink-0 grid-cols-[1fr_auto_1fr] items-center gap-6 border-t border-border bg-bg px-8",
         s.footer,
       )}
       data-testid="quiz-v2-footer"
@@ -97,7 +96,7 @@ export function WagerTrack({
         role="radiogroup"
         aria-label="How sure are you?"
         aria-required="true"
-        className="inline-flex items-center gap-0.5 rounded-full bg-bg-soft p-1.5 shadow-[inset_0_2px_3px_rgb(42_39_31_/_0.12)]"
+        className="inline-flex items-center gap-0.5 rounded-full bg-bg-soft p-1 shadow-[inset_0_2px_3px_rgb(42_39_31_/_0.12)]"
         data-testid="quiz-v2-wager"
       >
         {WAGERS.map((w) => {
@@ -112,7 +111,7 @@ export function WagerTrack({
               onClick={() => !disabled && onChange(w.value)}
               data-testid={`quiz-v2-wager-${w.value}`}
               className={cn(
-                "h-9.5 rounded-full px-4.5 text-base whitespace-nowrap transition-[background-color,color,box-shadow,transform] duration-200",
+                "h-8 rounded-full px-3.5 text-md whitespace-nowrap transition-[background-color,color,box-shadow,transform] duration-200",
                 on
                   ? "-translate-y-px bg-accent font-semibold text-accent-fg shadow-[0_3px_0_var(--raise-accent)]"
                   : "font-medium text-text hover:bg-bg-subtle",
@@ -163,16 +162,19 @@ export function HintButton({
       size="lg"
       onClick={onUse}
       aria-disabled={disabled}
-      className={cn("min-w-30", disabled && "opacity-60", className)}
+      className={cn("min-w-26", disabled && "opacity-60", className)}
       {...rest}
     >
-      <Icon name="art-bulb" size={16} />
+      {/* §4.4's own artwork at its own tone, which is what the key is
+          drawn with. `Icon`'s `art-bulb` is a single-stroke outline in
+          inherited ink -- a different drawing and no colour. */}
+      <QuizArt name="bulb" size={16} className="text-info" />
       Hint
       <span aria-hidden="true" className="mr-1 ml-1.5 h-5 w-px bg-border" />
       <span
         role="img"
         aria-label={`${taken} of ${total} hints used`}
-        className="inline-flex gap-1.5"
+        className="inline-flex gap-[5px]"
       >
         {Array.from({ length: total }, (_, i) => (
           <span
@@ -217,7 +219,10 @@ export function CheckButton({
       aria-busy={checking || undefined}
       onClick={onCheck}
       className={cn(
-        "min-w-32 px-10 text-[17px]",
+        // No border: the handoff draws every quiet key with a 2px edge
+        // and the Check with none at all -- it is a filled key, and an
+        // edge on it reads as a second outline inside the fill.
+        "min-w-28 border-transparent px-7 text-base",
         // §6: not a dimmed primary. The design gives an unready Check its
         // own flat tan, so "you still owe me a wager" is a state of the
         // button rather than the button looking broken.
@@ -246,7 +251,7 @@ export function SkipButton({ open, onSkip }: { open: boolean; onSkip: () => void
       size="lg"
       aria-disabled={!open}
       onClick={onSkip}
-      className={cn("min-w-30", !open && "opacity-60")}
+      className={cn("min-w-26", !open && "opacity-60")}
       data-testid="quiz-v2-skip"
     >
       <svg
@@ -254,6 +259,9 @@ export function SkipButton({ open, onSkip }: { open: boolean; onSkip: () => void
         height="14"
         viewBox="0 0 24 24"
         fill="none"
+        // The open shackle is drawn in forest, not ink: the handoff
+        // colours the unlocked state as well as reshaping it.
+        className={open ? "text-accent" : undefined}
         stroke="currentColor"
         strokeWidth="1.8"
         strokeLinecap="round"

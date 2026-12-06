@@ -25,6 +25,7 @@ import React from "react";
 import { Icon } from "@/components/Icon";
 import { cn } from "@/lib/cn";
 
+import { ART } from "./artPaths";
 import s from "./quizV2.module.css";
 
 export type Tone = "neutral" | "accent" | "info" | "warn" | "err" | "ok";
@@ -67,10 +68,34 @@ export interface RaisedProps extends React.ButtonHTMLAttributes<HTMLButtonElemen
   size?: "sm" | "md" | "lg";
 }
 
+/**
+ * The key, at Sapling's size rather than the prototype's (owner, 2026-12-06).
+ *
+ * Every number in this design was measured off the prototype at 1:1, in a
+ * 1708x924 frame, and the build matched it. The frame is the problem: the
+ * question column is a fixed 1000px, so 1708 is the only width where those
+ * numbers are the proportion that was drawn. On a real laptop the same
+ * column is 69-78% of the screen, and a 56px key that read as confident at
+ * 1708 reads as oversized at 1440 -- with nowhere left for the question.
+ *
+ * So the quiz is sized against the app it lives in, not the frame it was
+ * drawn in. `.btn--lg` (`styles/components.css`) is 39px, `.btn` is 36 and
+ * `.btn--sm` is 28; these are those, standing 4px off the page. A student
+ * moving from the study guide to a quiz should not feel the controls grow.
+ *
+ * Scaled flat rather than stepped at a breakpoint: the first attempt at
+ * this kept the prototype's numbers and shrank them under `max-[1599px]`,
+ * which made the design a different size at three widths and the right one
+ * at a width nobody has.
+ */
 const SIZE = {
-  sm: "h-9 px-3.5 text-md",
-  md: "h-11 px-5 text-base",
-  lg: "h-14 px-5.5 text-[15px]",
+  sm: "h-8 px-3 text-sm",
+  md: "h-9 px-4 text-md",
+  // The handoff's OWN 40px key: `height:40px;padding:0 16px;font-size:14px`
+  // ("Quiz Simulation.dc.html"). It draws the footer at 56 and a smaller
+  // key at 40, and 40 is also `.btn--lg`'s 39 (`styles/components.css`) --
+  // so the size the design already had is the size the app already had.
+  lg: "h-10 px-4 text-base",
 };
 
 /** The simulation's button: raised, and pressed down onto its own shadow.
@@ -94,7 +119,12 @@ export const Raised = React.forwardRef<HTMLButtonElement, RaisedProps>(function 
       ref={ref}
       type="button"
       className={cn(
-        "inline-flex items-center justify-center gap-2 rounded-quiz border font-bold whitespace-nowrap",
+        // `border-2`, which the handoff draws on every one of these
+        // (`border:2px solid rgba(42,39,31,0.14)`) and this never had. A
+        // 1px hairline under a soft radius is what made a key read as a
+        // pill rather than the rectangle that was drawn; the weight of
+        // the edge is doing as much of that work as the corner is.
+        "inline-flex items-center justify-center gap-2 rounded-quiz-key border-2 font-bold whitespace-nowrap",
         "disabled:cursor-not-allowed disabled:opacity-60",
         SIZE[size],
         fill === "solid" ? SOLID[tone] : fill === "soft" ? SOFT[tone] : SOLID.neutral,
@@ -121,15 +151,17 @@ export interface PillProps {
   title?: string;
 }
 
-/** The simulation's chip: a 36px pill with a 1.5px border. Used for the
- *  concept, the source, "Skipped earlier", "Retry round" and the wager. */
+/** The chip: a 28px pill with a 1.5px border. Used for the concept, the
+ *  source, "Skipped earlier", "Retry round" and the wager. It labels the
+ *  question rather than competing with it, so it sits a step under the
+ *  smallest key. */
 export function Pill({ tone = "neutral", dot, icon, children, className, testid, title }: PillProps) {
   return (
     <span
       title={title}
       data-testid={testid}
       className={cn(
-        "inline-flex h-9 items-center gap-2 rounded-full border-[1.5px] px-[11px] text-base font-bold whitespace-nowrap",
+        "inline-flex h-7 items-center gap-1.5 rounded-full border-[1.5px] px-2.5 text-sm font-bold whitespace-nowrap",
         SOFT[tone],
         className,
       )}
@@ -137,12 +169,12 @@ export function Pill({ tone = "neutral", dot, icon, children, className, testid,
       {dot && (
         <span
           aria-hidden="true"
-          className="size-3 shrink-0 rounded-full"
+          className="size-2.5 shrink-0 rounded-full"
           // Runtime: the concept's own mastery colour.
           style={{ background: dot }}
         />
       )}
-      {icon && <Icon name={icon} size={14} />}
+      {icon && <Icon name={icon} size={12} />}
       {children}
     </span>
   );
@@ -231,3 +263,44 @@ export function Ordinal({ n }: { n: number }) {
 }
 
 export { s as quizStyles };
+
+/**
+ * One of the handoff's own icons, at the tone it ships in (§4.4).
+ *
+ * `fill="currentColor"` and the colour comes from a `text-*` token on the
+ * element, which is §4.4's instruction verbatim. The default is the tone
+ * the bundle ships the file in, mapped to the nearest Sapling token —
+ * `info/bulb.svg` is #3e6f8a and `--info` is #3a6984, the AA-safe step
+ * under it (A135) — so a caller gets the drawn colour without naming it.
+ *
+ * It is deliberately separate from `components/Icon`: that set is
+ * single-stroke glyphs sized to sit beside body text, and these are the
+ * design's filled artwork. Painting one of those in `--warn` would not
+ * produce this drawing, which is why the keys looked monochrome.
+ */
+export function QuizArt({
+  name,
+  size = 16,
+  className,
+}: {
+  name: keyof typeof ART;
+  size?: number;
+  className?: string;
+}) {
+  const art = ART[name];
+  if (!art) return null;
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="currentColor"
+      aria-hidden="true"
+      className={cn("block shrink-0", className)}
+    >
+      {art.d.map((d, i) => (
+        <path key={i} d={d} />
+      ))}
+    </svg>
+  );
+}

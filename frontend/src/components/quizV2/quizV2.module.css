@@ -28,7 +28,7 @@
   /* How far a key stands off the page, and how far it has left to fall
      when pressed. `--sp-2` (4px) is the simulation's own offset. */
   --quiz-lift: var(--sp-2);
-  --quiz-lift-sm: var(--sp-3);
+  --quiz-lift-sm: var(--sp-2);
   --quiz-press: var(--sp-1);
 }
 
@@ -50,7 +50,9 @@
   box-shadow: 0 var(--quiz-lift) 0 var(--raise, var(--raise-neutral));
 }
 
-/* A shallower lift, for rows and tiles rather than buttons. */
+/* The row's lift. Level with the buttons rather than deeper than them:
+ * 6px under the prototype's 60px row was a tenth of its height, and the
+ * same 6px under a 44px row reads as a shelf. */
 .raisedSm {
   box-shadow: 0 var(--quiz-lift-sm) 0 var(--raise, var(--raise-neutral));
   transition:
@@ -179,7 +181,7 @@
 
 /* ── the focus column (handoff §3.3) ─────────────────────────────────────
  *
- * `width: min(1000px, 100vw - 80px)`, centred. Everything inside a focus
+ * `width: min(1000px, 100vw - 64px)`, centred (64 = the bands' own px-8). Everything inside a focus
  * screen sits in it — the chips row, the prompt, the answer component, the
  * verdict banner, the summary's content — and the prototype's literal
  * `width:1000px` means exactly this.
@@ -189,18 +191,22 @@
  * what `QuizV2Loading` did the moment the SideNav stopped being there.
  */
 .column {
-  width: min(1000px, 100vw - 80px);
+  width: min(1000px, 100vw - 64px);
   margin-inline: auto;
 }
 
-/* ── the fixed bands, on a screen shorter than the design's ──────────────
+/* ── the fixed bands ─────────────────────────────────────────────────────
  *
  * §3.3 draws a 76px header and a 100px footer inside a 900px-tall frame.
- * Most real laptops are shorter than that — 1920×1080 at 125% Windows
- * scaling leaves about 820 — and because the bands are fixed, every pixel
- * they keep comes out of the question. At 820 the content region is 644px
- * where the design budgets 724, so the footer reads as a third of the
- * screen and the last option meets it.
+ * Those are gone with the rest of the prototype's absolute numbers (the
+ * reasoning is in `kit.tsx`): a band is sized by the keys standing in it,
+ * and the keys are 40px now rather than 56. 60 and 76 leave each band the
+ * same breathing room around its contents that the prototype gave its own.
+ *
+ * They still step down on a short screen. Most real laptops are shorter
+ * than 900 — 1920×1080 at 125% Windows scaling leaves about 820 — and
+ * because the bands are fixed, every pixel they keep comes out of the
+ * question.
  *
  * The bands give the pixels back rather than the question going on
  * scrolling: §3.4's rule is that nothing may clip the Check button, and a
@@ -210,16 +216,16 @@
  * Steps, not a clamp, so the type inside each band stays on the design's
  * scale — the band gets shorter, the keys in it do not get smaller.
  */
-.header { height: 76px; }
-.footer { height: 100px; }
+.header { height: 60px; }
+.footer { height: 76px; }
 
 @media (max-height: 880px) {
-  .header { height: 64px; }
-  .footer { height: 88px; }
+  .header { height: 56px; }
+  .footer { height: 72px; }
 }
 @media (max-height: 760px) {
-  .header { height: 56px; }
-  .footer { height: 80px; }
+  .header { height: 52px; }
+  .footer { height: 68px; }
 }
 
 /* The question's own slide, between questions (§5.1 `slideTo`).

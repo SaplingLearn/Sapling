@@ -302,10 +302,20 @@ it("treats a part with no options as written", () => {
   expect(caseAnswered({ parts: { "0": "words" } }, { parts: [{ prompt: "p" }] })).toBe(true);
 });
 
-it("numbers the parts for the student", () => {
+it("names the parts for the student, the way the design names them", () => {
+  // "Part A", not "1." — the simulation's own label (`"Part " + "ABC"[i]`).
   render(<CaseQuestion payload={CASE} draft={null} onDraft={vi.fn()} />);
-  expect(screen.getByTestId("quiz-v2-case")).toHaveTextContent("1.");
-  expect(screen.getByTestId("quiz-v2-case")).toHaveTextContent("2.");
+  expect(screen.getByTestId("quiz-v2-case")).toHaveTextContent("Part A");
+  expect(screen.getByTestId("quiz-v2-case")).toHaveTextContent("Part B");
+});
+
+it("tells a screen reader which part each group belongs to", () => {
+  // The head row is two elements, so a group announced by its prompt
+  // alone would lose the part it sits under.
+  render(<CaseQuestion payload={CASE} draft={null} onDraft={vi.fn()} />);
+  expect(
+    screen.getByRole("radiogroup", { name: `Part A. ${CASE.parts[0].prompt}` }),
+  ).toBeInTheDocument();
 });
 
 // ── registry ────────────────────────────────────────────────────────────────

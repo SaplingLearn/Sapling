@@ -204,7 +204,14 @@
      and neither. It is a token rather than a literal because it repeats
      across every raised surface in the session, so how round a key is
      stays one edit. */
+  /* Quiz v2's answer-row radius. 14 at every row height the handoff
+     draws -- it has compact variants at 48 and 54px and keeps 14 on both
+     ("Quiz Simulation.dc.html"), so this is a constant there, not a
+     ratio. */
   --r-quiz: 14px;
+  /* Its KEYS are 12, which is the handoff's own number for the 40px
+     button (the 56px one is 14). A key is not a row. */
+  --r-quiz-key: 12px;
   --r-lg: 16px;
   --r-xl: 22px;
   --r-full: 999px;

@@ -22,7 +22,7 @@ import { cn } from "@/lib/cn";
 import type { Draft, TypeProps } from "./contract";
 import { asArray, asRecord, hasText, isIndex } from "./contract";
 import { Chart, parseChart } from "./Chart";
-import { ChoiceGroup, Stem, TextAnswer, wordCount } from "./shared";
+import { ChoiceGroup, PartHeader, Stem, TextAnswer, partLabel, partSpoken, wordCount } from "./shared";
 
 // ── parts, shared by the multi-part types ──────────────────────────────────
 
@@ -161,8 +161,8 @@ export function PassageQuestion({ payload, draft, onDraft, locked, result }: Typ
       </div>
       <div className="flex max-h-80 flex-col gap-4 overflow-y-auto">
         {parts.map((part, index) => (
-          <div key={index} className="flex flex-col gap-2">
-            <p className="text-md text-text">{part.prompt}</p>
+          <div key={index} className="flex flex-col gap-2.5">
+            <PartHeader label={partLabel(index)} prompt={part.prompt} />
             {part.kind === "choice" ? (
               <ChoiceGroup
                 options={part.options}
@@ -170,7 +170,7 @@ export function PassageQuestion({ payload, draft, onDraft, locked, result }: Typ
                 onPick={(pick) => onDraft(setPart(draft, index, pick))}
                 locked={locked}
                 answerKey={partKey(result, index)}
-                label={part.prompt || `Part ${index + 1}`}
+                label={partSpoken(index, part.prompt)}
                 testid={`quiz-v2-passage-part-${index}`}
               />
             ) : (
@@ -219,8 +219,8 @@ export function DesignQuestion({ payload, draft, onDraft, locked, result }: Type
     <div className="flex flex-col gap-4" data-testid="quiz-v2-design">
       <Stem text={String(payload.stem ?? "")} />
       {roles.map((role) => (
-        <div key={role.key} className="flex flex-col gap-2">
-          <p className="text-md text-text">{role.prompt}</p>
+        <div key={role.key} className="flex flex-col gap-2.5">
+          <PartHeader prompt={role.prompt} />
           <ChoiceGroup
             options={role.options}
             picked={isIndex(chosen[role.key]) ? [chosen[role.key] as number] : []}
@@ -349,17 +349,14 @@ export function CaseQuestion({ payload, draft, onDraft, locked, result }: TypePr
     <div className="flex flex-col gap-4" data-testid="quiz-v2-case">
       <Stem text={String(payload.stem ?? "")} />
       {parts.map((part, index) => (
-        <div key={index} className="flex flex-col gap-2">
-          <p className="text-md text-text">
-            <span className="mr-1 text-text-muted">{index + 1}.</span>
-            {part.prompt}
-          </p>
+        <div key={index} className="flex flex-col gap-2.5">
+          <PartHeader label={partLabel(index)} prompt={part.prompt} />
           {part.written ? (
             <TextAnswer
               value={typeof answers[String(index)] === "string" ? (answers[String(index)] as string) : ""}
               onChange={(value) => onDraft(setPart(draft, index, value))}
               locked={locked}
-              label={part.prompt || `Part ${index + 1}`}
+              label={partSpoken(index, part.prompt)}
               testid={`quiz-v2-case-part-${index}`}
             />
           ) : (
@@ -369,7 +366,7 @@ export function CaseQuestion({ payload, draft, onDraft, locked, result }: TypePr
               onPick={(pick) => onDraft(setPart(draft, index, pick))}
               locked={locked}
               answerKey={partKey(result, index)}
-              label={part.prompt || `Part ${index + 1}`}
+              label={partSpoken(index, part.prompt)}
               testid={`quiz-v2-case-part-${index}`}
             />
           )}

@@ -86,7 +86,7 @@ export function SessionLayout({
     <div className="absolute inset-0 flex flex-col" data-testid="quiz-v2-session">
       <header
         className={cn(
-          "relative grid shrink-0 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-7 px-10",
+          "relative grid shrink-0 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-6 px-8",
           s.header,
         )}
       >
@@ -95,7 +95,7 @@ export function SessionLayout({
             type="button"
             onClick={onLeave}
             aria-label="Leave session"
-            className="grid size-10 place-items-center rounded-[12px] text-text-dim hover:bg-bg-subtle"
+            className="grid size-8 place-items-center rounded-[12px] text-text-dim hover:bg-bg-subtle"
             data-testid="quiz-v2-leave"
           >
             <svg
@@ -114,7 +114,7 @@ export function SessionLayout({
         ) : (
           // An empty cell, not a missing one: the grid's three columns are
           // what keep the progress bar centred whether or not × is there.
-          <span aria-hidden="true" className="size-10" />
+          <span aria-hidden="true" className="size-8" />
         )}
         {progress}
         <div className="relative flex items-center gap-4.5">
@@ -152,14 +152,14 @@ export function SessionLayout({
         {shortcutsOpen && shortcuts}
       </header>
 
-      <div className="flex h-13 shrink-0 items-center justify-center">
+      <div className="flex h-11 shrink-0 items-center justify-center">
         <MetaRow key={`meta:${slideKey}`} meta={meta} />
       </div>
 
       <div className="flex min-h-0 flex-1 justify-center overflow-y-auto">
         <div
           key={`body:${slideKey}`}
-          className={cn("flex flex-col gap-4.5 pt-2.5 pb-7", s.column, s.slideIn)}
+          className={cn("flex flex-col gap-5 pt-1 pb-6", s.column, s.slideIn)}
         >
           {children}
         </div>

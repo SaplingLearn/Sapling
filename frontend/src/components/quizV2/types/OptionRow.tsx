@@ -54,7 +54,7 @@ const SURFACE: Record<OptionState, string> = {
   muted: "bg-bg-panel border-border [--raise:var(--raise-neutral)] opacity-70",
 };
 
-/** The 22px dial. Chosen fills it with a thick ring in the verdict's own
+/** The 20px dial. Chosen fills it with a thick ring in the verdict's own
  *  colour, which is what makes "this is the one I picked" survive the row
  *  also being marked right or wrong. */
 const DIAL: Record<OptionState, string> = {
@@ -117,7 +117,13 @@ export function OptionRow({
       }}
       data-testid={testid}
       className={cn(
-        "flex min-h-15 items-center gap-3.5 rounded-quiz border px-4.5 py-3 text-left",
+        // The handoff's own COMPACT row: `min-height:48px;padding:9px 14px;
+        // gap:12px;font-size:15px` ("Quiz Simulation.dc.html"). It draws
+        // this question at three densities -- 60, 54 and 48 -- and 48 is
+        // the one for a screen with a second part under the options. The
+        // radius stays 14 at all three, so it is a constant here, not a
+        // ratio of the height.
+        "flex min-h-12 items-center gap-3 rounded-quiz border px-3.5 py-[9px] text-left",
         SURFACE[state],
         s.raisedSm,
         checked && !disabled && s.lifted,
@@ -126,11 +132,14 @@ export function OptionRow({
     >
       <span
         aria-hidden="true"
-        className={cn("size-5.5 shrink-0 rounded-full bg-bg-panel transition-[border]", DIAL[state])}
+        className={cn("size-5 shrink-0 rounded-full bg-bg-panel transition-[border]", DIAL[state])}
       />
-      {/* 17px: the design's own step for an option label, which the
-          type scale has no name for (it runs 16 then 18). */}
-      <span className="min-w-0 flex-1 text-[17px] leading-snug">{text}</span>
+      {/* 15px, the label size on the handoff's own compact row. Written
+          as a literal because the type scale runs 14 then 16 and has no
+          name for it. */}
+      <span className="min-w-0 flex-1 text-[15px] leading-snug">
+        {text}
+      </span>
       {/* Reserved whether or not there is a mark: revealing the verdict
           must not reflow the row under the student's eye. */}
       <span className="grid size-6 shrink-0 place-items-center">

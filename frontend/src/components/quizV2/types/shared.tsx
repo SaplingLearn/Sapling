@@ -63,7 +63,87 @@ export interface ChoiceGroupProps {
    *  design answers that by pairing the options rather than stacking them
    *  — the drug-X bar chart frame puts four options in two rows — which is
    *  what keeps the last one above the footer instead of under it. */
-  columns?: 1 | 2;
+  columns?: 1 | 2 | "auto";
+}
+
+/** How long an option can be and still read as a pair rather than a
+ *  paragraph. Measured against the design's own figure frame, whose
+ *  longest paired option is "It stops sister chromatids from separating,
+ *  so cells stall at metaphase" -- 68 characters, over two lines. */
+const PAIRABLE = 72;
+
+/**
+ * Whether these options should sit two to a row.
+ *
+ * The design pairs short options and stacks long ones, and the figure
+ * types are only the most obvious case: four one-word answers stacked
+ * full-width spend 240px of a 700px question area saying four words, and
+ * push whatever comes after them -- a second part, a written answer --
+ * under the footer. Pairing them is what keeps the whole question on one
+ * screen, which is §3.4's rule.
+ *
+ * An even count only. An odd option left alone in the first column reads
+ * as a fifth choice the student has already been given a reason to treat
+ * differently, and the design never draws one.
+ */
+function pairs(options: string[]): boolean {
+  return (
+    options.length >= 4 &&
+    options.length % 2 === 0 &&
+    options.every((option) => option.length <= PAIRABLE && !option.includes("\n"))
+  );
+}
+
+/**
+ * The head row on one part of a multi-part question.
+ *
+ * The simulation draws it as a baseline-aligned pair 10px apart:
+ *
+ *   <span 14px/700, #445D22>Part A</span>
+ *   <span 16-17px/600, line-height 1.4>{prompt}</span>
+ *
+ * and the group sits 10px under it. The LABEL is the loud half and it is
+ * the brand green, which is the whole point: a case or passage question is
+ * several questions stacked on one screen, and this line is the only thing
+ * telling a student where one ends and the next begins. Ours was a muted
+ * "1." in 13px body text -- quieter than the 15px options beneath it,
+ * which inverts the hierarchy the line exists to carry.
+ *
+ * `text-accent` rather than the literal #445D22: that green is
+ * `--brand-forest`, which does not clear AA on every surface this lands
+ * on, and `--accent` is the step under it that does (A135, tokens.css).
+ *
+ * The prompt stays in the UI sans. The display face is for the QUESTION
+ * (`QuizV2Session`'s prompt, handoff 4.2); setting its sub-parts in it too
+ * would flatten the difference between the question and its parts.
+ */
+export function PartHeader({ label, prompt }: { label?: string; prompt?: string }) {
+  if (!label && !prompt) return null;
+  return (
+    <div className="flex items-baseline gap-2.5">
+      {/* The design type labels nothing -- its parts are named by their
+          own prompts ("What will you change?"), and numbering them on top
+          of that would be a second ordering to hold. */}
+      {label ? (
+        <span className="shrink-0 text-base font-bold whitespace-nowrap text-accent">{label}</span>
+      ) : null}
+      {prompt ? <span className="text-lg leading-[1.4] font-semibold">{prompt}</span> : null}
+    </div>
+  );
+}
+
+/** What a part is called, and what its radiogroup is announced as. One
+ *  helper so the two can never drift: a student who sees "Part B" and
+ *  hears "Part A" has been told the wrong thing about where they are. */
+export function partLabel(index: number): string {
+  return `Part ${letterFor(index)}`;
+}
+
+/** The same part, spoken. The visible head row is two elements, so a
+ *  screen reader would otherwise hear the group announced by its prompt
+ *  alone and lose which part it belongs to. */
+export function partSpoken(index: number, prompt?: string): string {
+  return prompt ? `${partLabel(index)}. ${prompt}` : partLabel(index);
 }
 
 /**
@@ -85,9 +165,10 @@ export function ChoiceGroup({
   label,
   testid,
   optionTestid,
-  columns = 1,
+  columns = "auto",
 }: ChoiceGroupProps) {
   const [focus, setFocus] = React.useState(0);
+  const twoUp = columns === "auto" ? pairs(options) : columns === 2;
   const prefix = optionTestid ?? `${testid}-option`;
 
   const onKeyDown = (event: React.KeyboardEvent) => {
@@ -117,11 +198,15 @@ export function ChoiceGroup({
       role={multi ? "group" : "radiogroup"}
       aria-label={label}
       className={cn(
-        "gap-3",
+        // 16, against the prototype's 12. Each row sits on a 4px solid
+        // shadow, so the gap a student actually sees is 16 minus that --
+        // and at 12 the remainder was 8, close enough that four options
+        // read as one block of text rather than four keys.
+        "gap-4",
         // Two columns are a GRID so both rows share a height: paired
         // options are rarely the same length, and a flex row would leave
         // the shorter one floating against a taller neighbour.
-        columns === 2 ? "grid grid-cols-2 items-stretch" : "flex flex-col",
+        twoUp ? "grid grid-cols-2 items-stretch" : "flex flex-col",
       )}
       onKeyDown={onKeyDown}
       data-testid={testid}
@@ -246,7 +331,7 @@ export function Stem({ text, testid }: { text: string; testid?: string }) {
   if (!text) return null;
   return (
     <div
-      className="rounded-xl border-[1.5px] border-border bg-bg-subtle px-4.5 py-3.5 text-base leading-relaxed text-text"
+      className="rounded-lg border-[1.5px] border-border bg-bg-subtle px-4 py-3 text-md leading-relaxed text-text"
       data-testid={testid ?? "quiz-v2-stem"}
     >
       {text}
