@@ -7,10 +7,11 @@ Hi Andres — handing you the Quiz v2 build.
 > **Read the handoff document — sections 1–12 and Appendices A, B, C — in full, end to end,
 > before writing any production code. Then write `READ-LOG.md` and send it to me for review.**
 >
-> That is a gate, not a suggestion (§1b). The last pass skipped it, and stated requirements
-> were missed as a direct result — including a footer that is specified to reflow into two rows
-> and never did, and a column width that was wrong by 16px in a way no desktop could reveal.
-> They were both written plainly in one short table that nobody read.
+> Send me the read log and keep going — you don't need to wait on me. But do the reading first
+> and do it properly: the last pass skipped it, and stated requirements were missed as a direct
+> result — a footer specified to reflow into two rows that never did, and a column width wrong
+> by 16px in a way no desktop could reveal. Both were written plainly in one short table that
+> nobody read.
 
 Read this brief start to finish too. Several constraints are non-obvious, and two in particular
 will cost you real time: the job splits into **porting the look** and **adapting the plumbing**,
@@ -29,12 +30,12 @@ every measurement you take is silently wrong (§1).
 - **Run Sonnet subagents** for anything that divides cleanly (§7c).
 - **Run the full test suites every time** — all three lanes (§8).
 - **Report back with paired screenshots**, yours beside the reference, not prose (§8).
-- **Stop after each slice and wait.**
+- **Keep going.** Report each slice, then start the next one — don't wait for approval.
 
-**Before any of that: read the handoff document in full and write the read log (§1b).** That is
-a hard gate — Jack reviews the read log before you write production code. This brief summarises;
-the handoff specifies, and it contains stated requirements that were missed last time precisely
-because nobody read it end to end.
+**Before any of that: read the handoff document in full and write the read log (§1b).** Send it
+to Jack and carry straight on — he'll read it alongside your first slice. The reading itself is
+not optional: this brief summarises, the handoff specifies, and it contains stated requirements
+that were missed last time precisely because nobody read it end to end.
 
 ---
 
@@ -124,7 +125,7 @@ Appendices A, B and C (the interaction rules, the motion catalogue, the grading 
 list, the 28 fixture questions). `design-handoff/` is gitignored, so that comes from Jack
 separately as `sapling-quiz-handoff.html`.
 
-(The read-the-whole-thing requirement is §1b below. It is a gate, not advice.)
+(The read-the-whole-thing requirement is §1b below. Do it before you write code.)
 
 ### You have exactly three documents. Nothing else is current.
 
@@ -195,9 +196,11 @@ sidebar, or the reviewer notes above each page's frames. Those are scaffolding, 
 
 ---
 
-## 1b. STOP — read the handoff in full, and prove it, before any production code
+## 1b. First: read the handoff in full, and prove it, before any production code
 
-**This is a gate, not a recommendation. No production code until Jack has seen your read log.**
+**Do this before you write production code.** You don't have to wait for Jack's reply — send
+the read log and carry on — but the reading comes first, properly, not in parallel with
+building.
 
 ### Read it
 
@@ -224,8 +227,8 @@ section number.** Include the full frame list from Appendix A and the 26 questio
 §7.2. Note anything unclear or contradictory as you go; those become questions for Jack rather
 than guesses.
 
-Then **stop and send Jack the read log.** He reviews it before you write production code. That
-gate was in the original brief for this work and skipping it is how the facts below got missed.
+Then **send Jack the read log and keep going.** He reads it alongside your first slice. Writing
+it is what makes the reading stick — skipping this step is how the facts below got missed.
 
 ### Why this is a gate and not a nicety
 
@@ -711,8 +714,36 @@ flakiness" on this branch once already, and that needed catching.
    import-boundary contracts too: `ruff check .`, `python scripts/lint_ratchet.py`,
    `lint-imports`, `python scripts/type_ratchet.py`.
 
-6. Commit in scoped pieces, push with the report, then stop (§8b). **Don't start the next
-   slice until Jack says go.**
+6. Commit in scoped pieces, push with the report (§8b), **and start the next slice.** Don't wait
+   for approval between slices — keep moving. Jack will interrupt if he wants a change of
+   direction.
+
+   The one thing that does stop you: **a slice whose tests do not pass, or whose screenshots do
+   not match the design, is not finished.** Fix it before moving on rather than leaving it for a
+   later pass — an unfinished slice compounds into the next one. If something is genuinely
+   blocked (see §5's blocked items), say so in the report, carry on with the rest, and come back
+   to it.
+
+### Keep moving
+
+Work straight through the slices in order. **Don't pause for approval between them** — report
+what you did, push it, and begin the next one. Jack will interrupt if he wants a change of
+direction; silence means carry on.
+
+What this is *not* licence for: shipping a slice that isn't actually done. "Keep going" and
+"test every slice properly" are the same instruction, not competing ones. Before a slice counts
+as finished:
+
+- its tests pass — **all three lanes, full suites**, matched against the §10 baseline;
+- its screens match the design at **every** supported viewport, measured not eyeballed;
+- anything that differs is either fixed or written down in §4 with a reason.
+
+A slice that fails any of those is not finished, and moving past it just moves the problem into
+the next slice with interest. Fix it now.
+
+If a slice is genuinely blocked — the embeddings key, the `mastery_xp` global flag, anything in
+§5's blocked list — **don't stall on it.** Do everything in that slice that isn't blocked, say
+plainly in the report what you left and why, and keep going. Come back when the block clears.
 
 ### What to send Jack, every time
 
