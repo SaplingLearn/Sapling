@@ -297,7 +297,7 @@ class AsyncTableMixin:
         order: Optional[str] = None,
         limit: Optional[int] = None,
         offset: Optional[int] = None,
-        timeout: Optional[float] = None,
+        timeout: Optional[float] = None,  # noqa: ASYNC109 - httpx per-call timeout, as on the sync twin
     ) -> list:
         if not await _native():
             return await _offload(self.select, columns, filters=filters, order=order,
@@ -330,7 +330,7 @@ class AsyncTableMixin:
         order: Optional[str] = None,
         limit: Optional[int] = None,
         offset: Optional[int] = None,
-        timeout: Optional[float] = None,
+        timeout: Optional[float] = None,  # noqa: ASYNC109 - httpx per-call timeout, as on the sync twin
     ) -> tuple[list, int]:
         if not await _native():
             return await _offload(self.select_with_count, columns, filters=filters,
@@ -423,7 +423,7 @@ class AsyncTableMixin:
         return r.json()
 
 
-async def arpc(function_name: str, params: dict, *, timeout: float | None = None) -> list:
+async def arpc(function_name: str, params: dict, *, timeout: float | None = None) -> list:  # noqa: ASYNC109 - httpx per-call timeout, as on the sync twin
     """The coroutine twin of ``db.connection.rpc``. Never retried. ``timeout``
     as in ``rpc``: it bounds this one call instead of the client default."""
     c = _conn()
@@ -452,7 +452,7 @@ async def apage_all(
     filters: Optional[dict] = None,
     order: str,
     page: Optional[int] = None,
-    timeout: Optional[float] = None,
+    timeout: Optional[float] = None,  # noqa: ASYNC109 - httpx per-call timeout, as on the sync twin
 ) -> AsyncIterator[dict]:
     """The async twin of ``db.connection.page_all``: same contract (a SHORT
     page is the only proof of the end; ``order`` must be a total order)."""

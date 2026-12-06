@@ -164,7 +164,7 @@ def _spawn_post_roll(*tasks: tuple) -> None:
         task.add_done_callback(lambda t, _label=label: _log_post_roll_exc(t, _label))
 
 
-async def drain_post_roll(timeout: float = POST_ROLL_DRAIN_TIMEOUT_S) -> None:
+async def drain_post_roll(timeout: float = POST_ROLL_DRAIN_TIMEOUT_S) -> None:  # noqa: ASYNC109 - bounds the WAIT; a cancel scope would kill the tasks it is draining
     """Wait (bounded) for in-flight post-roll tasks — called from the app
     lifespan at shutdown so an upload's indexing / course-context refresh is
     not cut off by a deploy. Only this loop's tasks are awaited. Never raises.
