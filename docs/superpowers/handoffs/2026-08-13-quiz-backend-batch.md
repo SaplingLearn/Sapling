@@ -185,7 +185,8 @@ Read `backend/routes/quiz.py` — it is the centre of all of it. Then
   `category = error` so non-HTTP failures actually appear.
 - **C** — `POST /api/quiz/attempts/{id}/answer` (owner-checked, 409 after completion,
   idempotent on `(attempt_id, question_index)`, optional `question_id` cross-check),
-  `quiz_responses`, `include_answer_key` (default true, logged, removal tracked in **#546**),
+  `quiz_responses`, `include_answer_key` (REMOVED by **#546**, 2026-12-06: the
+  client never asked for a key, so the parameter and its telemetry are gone),
   and submit reconciling recorded responses over the payload — persisting **what it graded**.
 - **D** — mastery snapshot on the attempt, derived status (`completed_at` → completed,
   `abandoned_at` → abandoned, else in_progress) with a 24h TTL that respects answer
@@ -239,7 +240,7 @@ only), #556 (cheap blind spots, behind F6), #557 (unify mastery-tier thresholds)
 aggregates, propose n≥5), #559 (leaderboard exposure), #560 (RAG chunks never term-scoped or
 deleted), #561 (stale security docs + ADR 0025's unscheduled `chunk_text` gap).
 
-**Also open:** #546 (flip then delete `include_answer_key`), #545 (the batch's cross-cutting
+**Also open:** #545 (the batch's cross-cutting
 test gate).
 
 A published report of the verification, forensics, blast radius and cap measurements:
