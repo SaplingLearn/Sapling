@@ -8,6 +8,7 @@ import logging
 import threading
 import uuid
 from datetime import datetime, timezone
+from typing import cast
 from services.loop.errors import HTTPException
 from services.just_ask import is_just_ask
 from starlette.requests import Request
@@ -27,6 +28,7 @@ from learning import arms, gates, ladder, policy, turn_activity, zpd_events
 from learning import prequestion as prequestion_rules
 from learning import self_explain
 from learning.self_explain_store import record_prompt as record_self_explain_prompt
+from learning.bkt import Band
 from learning.bkt import band as bkt_band
 from learning.ladder import Rung
 from learning.leak import confront_text_states_answer, detect_leak, leak_spans
@@ -213,6 +215,12 @@ class _LoopTurn:
     reference answer is an attribute of this object only.
     """
 
+    # The BKT band and the turn's phase. Declared because pyright widens an
+    # inferred attribute declaration to the literal's base type: without these
+    # every `policy`/`gates` call reading them would be `str` where the spec's
+    # Literal is required.
+    band: Band
+    phase: policy.ContextPhase
     # Set by services/loop/grading.py on a graded turn only; read with getattr
     # so an unset one means "absent" (PKG-14 ask_rating, W2.5 dwell).
     ask_rating: bool
@@ -843,13 +851,15 @@ class _LoopTurn:
         leaked = confront_text_states_answer(text, **answer)
         return None if leaked else line
 
-    def _tier_phase(self) -> str:
+    def _tier_phase(self) -> policy.TurnPhase:
         """PKG-06's TurnPhase: the feedback verdict rides the phase value."""
         if self.kind == "opener":
             return "opener"
         if self.phase == _FEEDBACK:
             return "feedback_correct" if self.verdict == _CORRECT else "feedback_wrong"
-        return self.phase  # "teach" | "hint"
+        # Only the tier block calls this, and it is guarded on phase != check,
+        # so what is left of ContextPhase here is "teach" | "hint".
+        return cast(policy.TurnPhase, self.phase)
 
     def _deterministic_text(self, *, hard: bool) -> str | None:
         if self.withdrawn_feedback:

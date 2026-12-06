@@ -22,7 +22,7 @@ from learning.loop_state_store import (
     update_loop_state,
 )
 from learning.params import CLOSE_PHASES, LOOP_GRADING_CLAIM_STALE_S
-from learning.policy import LoopState, StepState
+from learning.policy import ContextPhase, LoopState, StepState
 from services.academics import offering_course_id
 from services.agent_events import SaplingEvent
 from services.auth_guard import guard_off_loop, require_self
@@ -222,7 +222,7 @@ def _step_state(state: dict, question_hash: str | None) -> StepState:
     return LoopState.from_json({"steps": {question_hash: entry}}).steps[question_hash]
 
 
-def _phase_for(state: dict) -> str:
+def _phase_for(state: dict) -> ContextPhase:
     active = state.get("current")
     entry = (state.get("steps") or {}).get(active) if active else None
     if not isinstance(entry, dict):
@@ -312,7 +312,7 @@ def _teaching_open(session_id: str, user_id: str) -> None:
         raise HTTPException(status_code=409, detail="Finish checking the saved answer before continuing")
 
 
-def _turn_phase(kind: str, state_phase: str) -> str:
+def _turn_phase(kind: str, state_phase: ContextPhase) -> ContextPhase:
     """The phase a turn of `kind` runs in, given the document's phase."""
     if kind == "feedback":
         return "feedback"
