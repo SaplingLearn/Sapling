@@ -326,11 +326,10 @@ class AsyncTableMixin:
             params["limit"] = str(limit)
         if offset is not None:
             params["offset"] = str(offset)
+        kw: dict[str, Any] = {"timeout": timeout} if timeout is not None else {}
         scoped = _headers(self.name)
-        r = await _async_client().get(
-            self.url, params=params, headers=_identity(None, scoped),
-            timeout=httpx.USE_CLIENT_DEFAULT if timeout is None else timeout,
-        )
+        r = await _async_client().get(self.url, params=params,
+                                      headers=_identity(None, scoped), **kw)
         c._raise_for_status(r, scoped, self.name, "select")
         rows = r.json()
         if scoped is None:
@@ -361,11 +360,10 @@ class AsyncTableMixin:
         if offset is not None:
             params["offset"] = str(offset)
         headers = {"Prefer": "count=exact"}
+        kw: dict[str, Any] = {"timeout": timeout} if timeout is not None else {}
         scoped = _headers(self.name)
-        r = await _async_client().get(
-            self.url, params=params, headers=_identity(headers, scoped),
-            timeout=httpx.USE_CLIENT_DEFAULT if timeout is None else timeout,
-        )
+        r = await _async_client().get(self.url, params=params,
+                                      headers=_identity(headers, scoped), **kw)
         c._raise_for_status(r, scoped, self.name, "select")
         rows = r.json()
         if scoped is None:
@@ -442,8 +440,9 @@ async def arpc(function_name: str, params: dict, *, timeout: float | None = None
     """The coroutine twin of ``db.connection.rpc``. Never retried. ``timeout``
     as in ``rpc``: it bounds this one call instead of the client default."""
     c = _conn()
+    kw: dict[str, Any] = {"timeout": timeout} if timeout is not None else {}
     if not await _native():
-        return await _offload(c.rpc, function_name, params, timeout=timeout)
+        return await _offload(c.rpc, function_name, params, **kw)
     await _prime_scope()
     url = f"{c.REST_URL}/rpc/{function_name}"
     target = f"rpc/{function_name}"
@@ -451,10 +450,7 @@ async def arpc(function_name: str, params: dict, *, timeout: float | None = None
     # not noted as a write and is shadow-compared like a select.
     read_only = function_name in c.SHADOW_READ_RPCS
     scoped = _headers(target, None if read_only else "rpc", data=params)
-    r = await _async_client().post(
-        url, json=params, headers=_identity(None, scoped),
-        timeout=httpx.USE_CLIENT_DEFAULT if timeout is None else timeout,
-    )
+    r = await _async_client().post(url, json=params, headers=_identity(None, scoped), **kw)
     c._raise_for_status(r, scoped, target, "rpc")
     rows = r.json()
     if scoped is None and read_only:
@@ -482,9 +478,10 @@ async def apage_all(
         )
     seen = 0
     offset = 0
+    extra: dict[str, Any] = {"timeout": timeout} if timeout is not None else {}
     while True:
         rows, total = await handle.aselect_with_count(
-            columns, filters=filters, order=order, limit=page, offset=offset, timeout=timeout,
+            columns, filters=filters, order=order, limit=page, offset=offset, **extra,
         )
         rows = rows or []
         for row in rows:
