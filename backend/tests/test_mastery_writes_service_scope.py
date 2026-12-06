@@ -21,24 +21,21 @@ import pytest
 
 from db import scope as db_scope
 from services import graph_service
+from tests.db_fakes import ScopeRecorder
 
 USER = "user_a"
 COURSE = "course-1"
 SERVER_COLUMNS = {"mastery_score", "mastery_tier", "times_studied", "last_studied_at"}
 
 
-class _Recorder:
-    """One fake for `table(...)` and `rpc(...)` that records every call with
-    whether the service scope was active when it was made."""
+class _Recorder(ScopeRecorder):
+    """`table(...)` and `rpc(...)` for graph_service. The ledger — every call
+    with the scope it ran in — is the shared `ScopeRecorder` (#927)."""
 
     def __init__(self, nodes: list[dict] | None = None, upsert_returns_id: str | None = None):
-        self.calls: list[dict] = []
+        super().__init__()
         self.nodes = nodes or []
         self.upsert_returns_id = upsert_returns_id
-
-    def _note(self, **call):
-        call["service"] = db_scope.in_service_scope()
-        self.calls.append(call)
 
     def table(self, name: str):
         handle = MagicMock()
@@ -70,9 +67,6 @@ class _Recorder:
     def rpc(self, name: str, params: dict):
         self._note(op="rpc", table=name, params=params)
         return [{"before_score": 0.2, "after_score": 0.5, "new_tier": "learning"}]
-
-    def of(self, op: str, table: str) -> list[dict]:
-        return [c for c in self.calls if c["op"] == op and c["table"] == table]
 
 
 @pytest.fixture

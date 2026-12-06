@@ -29,7 +29,7 @@ from main import app
 from services import tutor_sessions
 from services.encryption import encrypt_if_present, encrypt_json
 from tests.agent_run_fakes import run_result
-from tests.db_fakes import with_async_twins
+from tests.db_fakes import TableRegistry, with_async_twins
 from tests.split_patches import patch_tutor
 
 #: #117 wave 3: a sync PostgREST call on the event loop raises here.
@@ -44,10 +44,12 @@ STARTED = "2026-01-01T10:00:00+00:00"
 ENDED = "2026-01-01T10:45:00+00:00"
 
 
-class _Tables:
-    """Hermetic table() factory with a mutable sessions row."""
+class _Tables(TableRegistry):
+    """Hermetic table() factory with a mutable sessions row. The memo and
+    `touched` come from the shared `TableRegistry` (#927)."""
 
     def __init__(self, *, ended_at=None, row=True, close_wins=True, summary_json=None):
+        super().__init__()
         self.row = (
             {
                 "id": SESSION, "user_id": USER, "offering_id": None,
@@ -59,11 +61,8 @@ class _Tables:
         )
         self.close_wins = close_wins
         self.message_rows: list[dict] = []
-        self.mocks: dict[str, MagicMock] = {}
 
-    def __call__(self, name):
-        if name in self.mocks:
-            return self.mocks[name]
+    def build(self, name):
         m = MagicMock(name=f"table({name})")
         if name == "sessions":
             m.select.side_effect = lambda *a, **k: [dict(self.row)] if self.row else []
@@ -80,12 +79,7 @@ class _Tables:
             m.select.return_value = []
         for meth in ("insert", "upsert", "delete"):
             getattr(m, meth).return_value = []
-        self.mocks[name] = m
         return m
-
-    def called(self, name: str, method: str) -> bool:
-        m = self.mocks.get(name)
-        return bool(m and getattr(m, method).called)
 
 
 @pytest.fixture
@@ -179,7 +173,7 @@ def test_ending_a_pending_session_twice_is_idempotent_and_turns_then_409(h):
     assert r.status_code == 409, r.text
     assert r.json()["error"]["code"] == "SESSION_ENDED"
     assert not h["agent"].run.called
-    assert not h["tables"].called("messages", "insert")
+    assert not h["tables"].touched("messages", "insert")
 
 
 # ── turns on an ended session → 409 SESSION_ENDED ────────────────────────────
@@ -201,8 +195,8 @@ def test_turns_on_an_ended_session_answer_409(h, label, path, extra):
     assert body["error"]["code"] == "SESSION_ENDED"
     assert body["detail"] == tutor_sessions.SESSION_ENDED_MESSAGE  # legacy key kept
     assert not h["agent"].run.called
-    assert not h["tables"].called("messages", "insert")
-    assert not h["tables"].called("messages", "upsert")
+    assert not h["tables"].touched("messages", "insert")
+    assert not h["tables"].touched("messages", "upsert")
     writes = [c.args[0] for c in h["tables"].mocks["sessions"].update.call_args_list]
     assert not any("mode" in w for w in writes)
 
@@ -225,8 +219,8 @@ def test_mode_switch_refuses_an_unknown_mode_before_writing(h):
         "session_id": SESSION, "user_id": USER, "new_mode": "freestyle",
     })
     assert r.status_code == 422
-    assert not h["tables"].called("sessions", "update")
-    assert not h["tables"].called("messages", "insert")
+    assert not h["tables"].touched("sessions", "update")
+    assert not h["tables"].touched("messages", "insert")
 
 
 # ── PENDING_SESSIONS bounds ─────────────────────────────────────────────────
@@ -292,8 +286,8 @@ def test_turn_racing_a_discard_does_not_write_for_a_missing_row(h, reason, statu
         })
     assert r.status_code == status, r.text
     assert not h["agent"].run.called
-    assert not h["tables"].called("messages", "insert")
-    assert not h["tables"].called("sessions", "upsert")
+    assert not h["tables"].touched("messages", "insert")
+    assert not h["tables"].touched("sessions", "upsert")
 
 
 def test_delete_leaves_a_tombstone_that_stops_an_inflight_write(h):
@@ -321,7 +315,7 @@ def test_turn_id_makes_both_writes_idempotent_upserts(h):
         learn._turn_message_id(SESSION, TURN, "assistant"),
     ]
     assert all(c.kwargs == {"on_conflict": "id", "ignore_duplicates": True} for c in upserts)
-    assert not h["tables"].called("messages", "insert")
+    assert not h["tables"].touched("messages", "insert")
 
 
 def test_turn_message_ids_are_session_scoped():
@@ -342,7 +336,7 @@ def test_resent_persisted_turn_replays_instead_of_running_again(h):
     assert r.json()["reply"] == "The stored reply."
     assert r.json()["replayed"] is True
     assert not h["agent"].run.called, "a persisted turn must never run twice"
-    assert not h["tables"].called("messages", "upsert")
+    assert not h["tables"].touched("messages", "upsert")
 
 
 def test_resent_persisted_turn_replays_on_the_stream_route(h):
