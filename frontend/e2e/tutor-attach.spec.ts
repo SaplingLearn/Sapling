@@ -127,9 +127,11 @@ test.describe("Tutor: attaching a Library file", () => {
       // the Library's own entry has no back link; this one goes back to the Tutor
       const back = page.getByTestId("back-link");
       await expect(back).toContainText("Tutor");
+      await expect(back).toHaveAttribute("href", `/learn?course=${LOOP_COURSE}&view=course`);
       await back.click();
-      await expect(page).toHaveURL(new RegExp(`/learn\\?course=${LOOP_COURSE}&view=course`));
+      // the Tutor opens that course's page (and tidies its own URL once read)
       await expect(page.getByTestId("chat-course")).toBeVisible({ timeout: 30_000 });
+      await expect(page.getByTestId("chat-home-box")).toBeVisible();
     } finally {
       await context.close();
     }

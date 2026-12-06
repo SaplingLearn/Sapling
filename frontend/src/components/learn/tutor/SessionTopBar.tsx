@@ -69,7 +69,9 @@ function Crumbs({ kind, back, trail = [], title, titleHidden = false, pill }: Pi
   );
   const lastTrail = titleHidden ? trail.length - 1 : -1;
   return (
-    <nav aria-label="Breadcrumb" className="min-w-0 flex-1">
+    // pl-1.5: the boards' `.sb-back` inset (6px) inside the bar's 10px, so the
+    // crumb's first word starts 16px in, where the board's back link does
+    <nav aria-label="Breadcrumb" className="min-w-0 flex-1 pl-1.5">
       <ol className="m-0 flex min-w-0 list-none items-center p-0 font-sans text-base">
         {back && (
           <li className="flex shrink-0 items-center">
@@ -108,7 +110,7 @@ export function SessionTopBar({ kind, back, trail, title, titleHidden, pill = tr
     // wider than the screen) the bar wraps onto a second row rather than push
     // its actions off the right edge (learn-loop.spec.ts' 320px journey).
     <header data-testid="tutor-topbar" data-kind={kind}
-      className="box-border flex h-13 shrink-0 items-center gap-3 border-b border-b-border bg-bg pr-4 pl-4 max-md:h-auto max-md:min-h-13 max-md:flex-wrap max-md:gap-y-1.5 max-md:py-2">
+      className="box-border flex h-13 shrink-0 items-center gap-3 border-b border-b-border bg-bg pr-4 pl-2.5 max-md:h-auto max-md:min-h-13 max-md:flex-wrap max-md:gap-y-1.5 max-md:py-2">
       {lead}
       <Crumbs kind={kind} back={back} trail={trail} title={title} titleHidden={titleHidden} pill={pill} />
       {artifacts && (
