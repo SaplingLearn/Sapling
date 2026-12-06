@@ -220,6 +220,12 @@ export interface QuizV2SessionView {
    *  still has to call a concept something a student recognises. Absent on
    *  an older server, so every reader treats it as optional. */
   concepts?: QuizV2SessionConcept[];
+  /** §3.3's header star, before any answer has been graded. The design
+   *  shows a running XP total from question one; without this the chip
+   *  had nothing to read until the first result came back, so the star
+   *  was simply missing for the whole first question. Absent on an older
+   *  server, so every reader treats it as optional. */
+  xp?: QuizV2Xp;
 }
 
 /** One row of the preview's "Focus concepts" list. */

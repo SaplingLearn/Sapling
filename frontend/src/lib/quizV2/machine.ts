@@ -24,6 +24,7 @@ import type {
   QuizV2MasteryChange,
   QuizV2Session,
   QuizV2SessionConcept,
+  QuizV2Xp,
   QuizV2SessionView,
   QuizV2Wager,
 } from "./types";
@@ -65,6 +66,11 @@ export interface QuizV2State {
   result: QuizV2AnswerResult | null;
   /** What the session asks about, named: the preview's focus list. */
   concepts: QuizV2SessionConcept[];
+  /** §6.3's running total for the header star, seeded by the session read
+   *  and then owned by each graded answer. Kept beside `result` rather
+   *  than inside it so the star survives moving to the next question,
+   *  which clears the result. */
+  xp: QuizV2Xp | null;
   /** What the session MOVED, accumulated answer by answer: `before` is the
    *  first reading we were given for a concept and `after` the latest, so
    *  the summary's meters span the whole session rather than the last
@@ -93,6 +99,7 @@ export const initialState: QuizV2State = {
   session: null,
   items: [],
   concepts: [],
+  xp: null,
   mastery: [],
   retry: null,
   index: 0,
@@ -182,6 +189,11 @@ function endOfRound(state: QuizV2State): QuizV2Phase {
 const conceptsOf = (view: QuizV2SessionView): QuizV2SessionConcept[] =>
   view.concepts ?? [];
 
+/** The session's XP total, or none — §6.3's starting value for the header
+ *  star. Out here for the same reason as `conceptsOf`: inline, its `??`
+ *  was the one branch that pushed `reduce` over the ratchet. */
+const xpOf = (view: QuizV2SessionView): QuizV2Xp | null => view.xp ?? null;
+
 /**
  * What an SSE generation frame means to the machine (§6.1).
  *
@@ -268,6 +280,7 @@ export function reduce(state: QuizV2State, event: QuizV2Event): QuizV2State {
         session: view.session,
         items: view.items,
         concepts: conceptsOf(view),
+        xp: xpOf(view),
         // §9.6: a resume lands on the first unanswered item, not at the
         // start — re-asking what they already answered would be a second
         // attempt they did not ask for.

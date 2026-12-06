@@ -56,6 +56,14 @@ export interface ChoiceGroupProps {
   testid: string;
   /** Prefix for each option's testid. */
   optionTestid?: string;
+  /** Lay the options two to a row (§7.3's figure types).
+   *
+   *  A question with a chart, a passage or a diagram above it has already
+   *  spent most of the column's height on the thing being asked about. The
+   *  design answers that by pairing the options rather than stacking them
+   *  — the drug-X bar chart frame puts four options in two rows — which is
+   *  what keeps the last one above the footer instead of under it. */
+  columns?: 1 | 2;
 }
 
 /**
@@ -77,6 +85,7 @@ export function ChoiceGroup({
   label,
   testid,
   optionTestid,
+  columns = 1,
 }: ChoiceGroupProps) {
   const [focus, setFocus] = React.useState(0);
   const prefix = optionTestid ?? `${testid}-option`;
@@ -107,7 +116,13 @@ export function ChoiceGroup({
     <div
       role={multi ? "group" : "radiogroup"}
       aria-label={label}
-      className="flex flex-col gap-3"
+      className={cn(
+        "gap-3",
+        // Two columns are a GRID so both rows share a height: paired
+        // options are rarely the same length, and a flex row would leave
+        // the shorter one floating against a taller neighbour.
+        columns === 2 ? "grid grid-cols-2 items-stretch" : "flex flex-col",
+      )}
       onKeyDown={onKeyDown}
       data-testid={testid}
     >

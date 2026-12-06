@@ -79,6 +79,11 @@ export function DataQuestion({ payload, draft, onDraft, locked, result }: TypePr
           answerKey={isIndex(result?.key?.correct) ? [result?.key?.correct as number] : null}
           label="Choose one"
           testid="quiz-v2-data-options"
+          // §7.3: the chart has already taken most of the column, so the
+          // design pairs the options rather than stacking them. Two short
+          // options read fine side by side; four stacked under a chart put
+          // the last one under the footer.
+          columns={chart ? 2 : 1}
         />
       )}
     </div>
