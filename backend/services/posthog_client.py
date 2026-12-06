@@ -435,6 +435,8 @@ def _prime_consent(batch: list[_Item]) -> None:
     an unknown, unreadable or opted-out student; it now answers from the cache
     this filled. Consent is still read HERE, on the worker. Never raises.
     """
+    if _client is None:
+        return  # nothing will be delivered: do no reads at all
     if len(batch) < 2:
         return  # one actor: consent_for's own read is the same one round trip
     try:

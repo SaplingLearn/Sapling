@@ -145,6 +145,10 @@ const FLAG_KILL_SWITCHES = [
   // services/account_purge_sweeper.py: the daily leftover-credential sweep.
   // No job reads it; shared so the switch reads the same on every service.
   "credential_sweep",
+  // services/account_purge_sweeper.py: the daily PostHog erasure
+  // reconciliation (#685). No job reads it; shared so the switch reads the
+  // same on every service.
+  "posthog_erasure_sweep",
   // docs/safety/crisis-support.md: the crisis-support screen on student AI
   // routes. No job reads it; shared so the switch reads the same everywhere.
   "crisis_support",
