@@ -147,6 +147,29 @@ export async function truncateMutable(): Promise<void> {
 }
 
 /**
+ * The backend venv's interpreter. $E2E_SEED_PYTHON wins (scripts/e2e-cycle.sh
+ * exports it for its slot, and .e2e/env.sh carries it; CI can pin one);
+ * otherwise take whichever layout is actually on disk — a POSIX venv puts the
+ * interpreter in bin/, a Windows venv in Scripts/python.exe. The bin/ fallback
+ * alone failed every spec in reseedBaseline on Git Bash (#532 blocker 3). Same
+ * resolution as $VENV_PY in scripts/lib/local-common.sh; falling back to the
+ * POSIX path when neither exists keeps the "no venv" error familiar.
+ *
+ * Resolved here rather than shared from ./stack for the reason
+ * readStackManifest gives above: e2e/figma/reset-db.ts loads this module under
+ * plain Node ESM. support/decrypt.ts keeps the same copy.
+ */
+function venvPython(backendDir: string): string {
+  const pinned = process.env.E2E_SEED_PYTHON?.trim();
+  if (pinned) return pinned;
+  const posix = path.join(backendDir, "venv", "bin", "python");
+  const windows = path.join(backendDir, "venv", "Scripts", "python.exe");
+  if (fs.existsSync(posix)) return posix;
+  if (fs.existsSync(windows)) return windows;
+  return posix;
+}
+
+/**
  * Restore the rich seed baseline by running the canonical seeder — not a
  * reimplementation: `db/seed_local_rich.py` owns the dataset (encrypted
  * columns included, which plain SQL could not reproduce). Runs the backend
@@ -156,9 +179,7 @@ export async function truncateMutable(): Promise<void> {
 export async function reseedBaseline(): Promise<void> {
   const repoRoot = path.resolve(__dirname, "..", "..", "..");
   const backendDir = path.join(repoRoot, "backend");
-  const python =
-    process.env.E2E_SEED_PYTHON?.trim() ||
-    path.join(backendDir, "venv", "bin", "python");
+  const python = venvPython(backendDir);
   try {
     await execFileAsync(python, ["-m", "db.seed_local_rich"], {
       cwd: backendDir,

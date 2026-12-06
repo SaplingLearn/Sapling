@@ -31,6 +31,11 @@
 # from supabase/config.toml rather than written down again here (#594).
 # shellcheck source=scripts/lib/supabase-ports.sh
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/supabase-ports.sh"
+# The slot and checkout locks (and the `flock`-less fallback Git Bash needs —
+# #532). Sourced here so every script that reaches a lock through this file
+# (e2e-cycle.sh, e2e-up.sh, e2e-down.sh, explore.sh) gets the same one.
+# shellcheck source=scripts/lib/locks.sh
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/locks.sh"
 
 E2E_SLOTS_MAX="${E2E_SLOTS_MAX:-3}"
 E2E_LOCK_DIR="/tmp/claude-$(id -u)"
@@ -167,7 +172,7 @@ e2e_held_cycle_pid() { # repo_root
   local dir="$1/.e2e" pid
   pid="$(cat "$dir/cycle.pid" 2>/dev/null)" || return 1
   [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null || return 1
-  flock -n "$dir/cycle.lock" true 2>/dev/null && return 1
+  e2e_lock_free "$dir/cycle.lock" && return 1
   if [ -r "/proc/$pid/cmdline" ]; then
     tr '\0' ' ' <"/proc/$pid/cmdline" | grep -q 'e2e-cycle\.sh' || return 1
   fi
@@ -232,6 +237,13 @@ export E2E_DB_URL=$E2E_DB_URL
 export SUPABASE_DB_URL=$E2E_DB_URL
 export SUPABASE_URL=$SUPABASE_URL
 ENV
+  # The interpreter the TS harness shells out to and the oracles run under.
+  # Written here too, so `source .e2e/env.sh && npx playwright test` after a
+  # bare `make e2e-up` finds the Windows venv layout as well (#532 blocker 3).
+  # Quoted: a native Windows path can contain spaces.
+  if [ -n "${E2E_SEED_PYTHON:-}" ]; then
+    printf 'export E2E_SEED_PYTHON="%s"\n' "$E2E_SEED_PYTHON" >>"$dir/env.sh"
+  fi
 }
 
 # Arguments for `supabase start|stop|status` against this slot.

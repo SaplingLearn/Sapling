@@ -56,6 +56,66 @@ if [ -z "${VENV_PY:-}" ]; then
   fi
 fi
 
+# ── Git Bash / Windows portability (#532) ───────────────────────────────────
+#
+# Everything below is a no-op on Linux and macOS. `cygpath` is the tell: it
+# ships with Git Bash / MSYS2 and nowhere else, and it is also the translation.
+
+# A path a NATIVE Windows program can open. Git Bash's /c/… is an MSYS
+# invention that node, npm and the Supabase CLI see as a relative path that
+# does not exist, so a POSIX path handed to the Playwright harness fails with
+# a bare ENOENT. `-m` keeps forward slashes, which survive shell quoting and
+# JSON alike.
+native_path() { # path → the same path a Windows program can open
+  if command -v cygpath >/dev/null 2>&1; then
+    cygpath -m "$1" 2>/dev/null || printf '%s\n' "$1"
+  else
+    printf '%s\n' "$1"
+  fi
+}
+
+# The one interpreter knob the TS harness reads: frontend/e2e/support/db.ts's
+# re-seed and support/decrypt.ts both shell out to it, and the oracles run
+# under it. $VENV_PY already accepts both venv layouts (above); this publishes
+# it in a form node can actually spawn. An explicit E2E_SEED_PYTHON always
+# wins, so CI and an unusual setup can still pin one.
+export_e2e_seed_python() {
+  [ -n "${E2E_SEED_PYTHON:-}" ] && return 0
+  [ -n "${VENV_PY:-}" ] || return 0
+  E2E_SEED_PYTHON="$(native_path "$VENV_PY")"
+  export E2E_SEED_PYTHON
+}
+
+# npm on Windows runs every package.json script through cmd.exe, which cannot
+# read the POSIX `VAR=value cmd` prefixes or the `${E2E_BACKEND_URL:-…}`
+# defaults that `build:test` / `start:test` are written in:
+#
+#   'NEXT_PUBLIC_TEST_MODE' is not recognized as an internal or external command
+#   ✗ frontend build failed
+#
+# So point npm's script-shell at the bash we are already running in — the
+# documented workaround (#532 blocker 2), applied by the lane instead of by
+# hand. npm spawns that shell as a native Windows process, so the path has to
+# be native: /usr/bin/bash means nothing to it.
+#
+# This is deliberately NOT `script-shell` in frontend/.npmrc: that would also
+# redirect a PowerShell or cmd.exe user's `npm run build`, where no bash is
+# necessarily on PATH. The proper fix for hand-run scripts is cross-env in
+# package.json, which needs a lockfile change (see frontend/.npmrc).
+set_npm_script_shell() {
+  [ -n "${npm_config_script_shell:-}" ] && return 0
+  command -v cygpath >/dev/null 2>&1 || return 0
+  local sh
+  sh="$(command -v bash 2>/dev/null)" || return 0
+  [ -n "$sh" ] || return 0
+  # MSYS resolves a bare `bash` to bash.exe; be explicit for CreateProcess.
+  [ -f "$sh.exe" ] && sh="$sh.exe"
+  sh="$(native_path "$sh")"
+  [ -n "$sh" ] || return 0
+  export npm_config_script_shell="$sh"
+  echo "  ℹ npm script-shell → $sh (Git Bash: npm would run package.json scripts through cmd.exe)"
+}
+
 # Point the Supabase CLI at the rootless podman socket, but ONLY when that
 # socket actually exists. Sourced by the callers that used to inline this.
 #

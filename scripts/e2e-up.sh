@@ -75,6 +75,15 @@ else
   echo "  ℹ setsid not found (Git Bash?) — servers start as plain background jobs; e2e-down falls back to a process-tree kill"
 fi
 
+# Two more Git Bash adjustments, both no-ops elsewhere (local-common.sh):
+#   • npm would run package.json's build:test / start:test through cmd.exe,
+#     which cannot read their POSIX `VAR=value` prefixes (#532 blocker 2);
+#   • the harness and the oracles need the venv interpreter in a form node can
+#     spawn, and in the Windows venv layout (#532 blocker 3). Set BEFORE
+#     write_e2e_slot_manifest, which copies it into .e2e/env.sh.
+set_npm_script_shell
+export_e2e_seed_python
+
 E2E_DIR="$REPO_ROOT/.e2e"
 
 # Poll a URL until it returns HTTP 200 (same curl style as local-common.sh),

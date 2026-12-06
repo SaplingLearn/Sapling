@@ -33,7 +33,28 @@ set_docker_host_for_podman
 LOCAL_DB_URL="$(local_db_url)" || exit 1
 
 echo "▶ Recreating local database (empty)…"
-supabase db reset --no-seed || { echo "✗ supabase db reset failed"; exit 1; }
+if ! supabase db reset --no-seed; then
+  # `db reset` can fail HALFWAY (seen on Windows 10 + rootless Podman as
+  # "Initialising schema... error running container: exit 1" — #532 blocker 4).
+  # That is worse than a refusal: the storage schema is left half-built, so the
+  # next db.migrate dies with `column "public" of relation "buckets" does not
+  # exist`, which reads like a migration bug and is not one. Recreating the
+  # volume is the documented recovery and this script's own contract anyway —
+  # a clean slate. It also drops any Storage OBJECTS the local stack held,
+  # which a plain reset would have kept; LOCAL_DB_RESET_RECREATE=0 refuses
+  # instead. The underlying container failure needs the Windows box to
+  # diagnose; this only stops it leaving an unusable database behind.
+  echo "  ⚠ supabase db reset failed — the database may be half-initialised."
+  if [ "${LOCAL_DB_RESET_RECREATE:-1}" != "1" ]; then
+    echo "✗ supabase db reset failed (LOCAL_DB_RESET_RECREATE=0, not recreating the volume)"
+    echo "  Recover by hand: supabase stop --no-backup && supabase start"
+    exit 1
+  fi
+  echo "    Recreating the volume instead (supabase stop --no-backup + supabase start);"
+  echo "    local Storage objects go with it. Migrations then replay from empty."
+  supabase stop --no-backup >/dev/null 2>&1 || true
+  supabase start || { echo "✗ supabase start failed after a failed db reset"; exit 1; }
+fi
 
 migrate_reload_seed
 
