@@ -13,7 +13,7 @@ import type { LoopTurnResult } from "@/lib/api";
 export type TutorView = "session" | "home" | "course" | "goal";
 
 /** Where focus goes once an action settles without new content of its own (see
- *  `focusAfter` in LoopLearn): after an answer (Continue, else the card's
+ *  `focusAfterRef` in LoopLearn): after an answer (Continue, else the card's
  *  answer, else Check me), after a tutor turn (the chat composer), after Check
  *  me found nothing (Check me), after the plan is approved ("Start with …", else
  *  the composer), and after a check-in answer that left the item up (its answer). */
