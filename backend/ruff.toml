@@ -65,7 +65,6 @@ max-complexity = 15
 "scripts/code_size_ratchet.py" = ["C901"]
 "scripts/prune_junk_concepts.py" = ["C901"]
 "services/account_seed/seeder.py" = ["C901"]
-"services/concept_edges.py" = ["C901"]
 "services/course_context_service.py" = ["C901"]
 "services/documents/stream.py" = ["C901"]
 "services/email_service.py" = ["C901"]
