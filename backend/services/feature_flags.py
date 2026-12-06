@@ -719,10 +719,16 @@ def _get_snapshot(fresh: bool = False) -> Snapshot:
         # caller to the store. Join a read already in flight for this
         # generation (one begun before a clear would serve a pre-write view);
         # otherwise lead one.
-        flight = _flight
-        leader = flight is None or flight.generation != generation
-        if leader:
+        # Bound to a local in both branches rather than through `leader`, so
+        # the narrowing is visible: everything below dereferences `flight`,
+        # and a type checker cannot tie a separate bool back to the
+        # assignment that made it non-None.
+        joined = _flight
+        if joined is not None and joined.generation == generation:
+            flight, leader = joined, False
+        else:
             flight = _flight = _Flight(generation)
+            leader = True
     if not leader:
         # The leader's whole fill is bounded by the flight's budget (#725):
         # wait that out, plus the moment it takes to publish the result, then

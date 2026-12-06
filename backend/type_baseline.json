@@ -59,7 +59,6 @@
   "services/encryption.py::reportOptionalMemberAccess": 1,
   "services/extraction_backends/tesseract_backend.py::reportAttributeAccessIssue": 1,
   "services/extraction_service.py::reportGeneralTypeIssues": 1,
-  "services/feature_flags.py::reportOptionalMemberAccess": 8,
   "services/flashcards/generation.py::reportArgumentType": 1,
   "services/flashcards/import_flow.py::reportArgumentType": 3,
   "services/flashcards/import_flow.py::reportAssignmentType": 1,
