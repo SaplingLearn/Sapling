@@ -98,10 +98,24 @@ the three legacy duplicate-prefix pairs whose order is load-bearing.
 
 ## Consolidated migrations
 
-`20261120205818_learning_system.sql` holds the learning system (#866): the 62 migrations written for it,
-concatenated unchanged in filename order and consolidated before any
-environment applied them (staging's and production's ledgers held none). The
-runner applies it as one migration, in one transaction.
+`20261206174653_learning_system.sql` holds the learning system (#866): the 76
+migrations written for it, concatenated unchanged in filename order and
+consolidated before any environment applied them (staging's and production's
+ledgers held none). The runner applies it as one migration, in one
+transaction. The first 62 were consolidated on 2026-11-20; the 14 written on
+the branch after that (`20261124005521` to `20261206095212`) were appended on
+2026-12-06.
+
+The file was `20261120205818_learning_system.sql` until 2026-12-06, when it
+took a name later than every migration on main (the last,
+`20261203212452_schema_hardening_enrollment_school.sql`, is already applied on
+staging). Staging and production apply it after main's migrations whatever its
+name; the later name makes a fresh database (E2E, a local reset) run it in that
+same place instead of before them. A database that applied it under the old
+name needs that one ledger row renamed:
+`UPDATE schema_migrations SET filename = '20261206174653_learning_system.sql'
+WHERE filename = '20261120205818_learning_system.sql';` (and, where the 14
+were applied as separate files, their 14 rows deleted).
 
 Each original starts at a `-- @@ unit <original filename>` line. Code that
 needs one migration's SQL reads it by that name through

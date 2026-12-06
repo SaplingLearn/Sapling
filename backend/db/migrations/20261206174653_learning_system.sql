@@ -1,9 +1,17 @@
--- 20261120205818_learning_system.sql
+-- 20261206174653_learning_system.sql
 -- The learning system (#866): the learning loop, Tutor V2, the quiz's learning
--- features and their fixes. These are the 62 migrations written for it,
--- consolidated into one file before any environment applied them (staging's and
--- production's ledgers held none), concatenated unchanged in their original
--- filename order.
+-- features and their fixes, the Tutor's artifacts and plans. These are the 76
+-- migrations written for it, consolidated into one file before any environment
+-- applied them (staging's and production's ledgers held none), concatenated
+-- unchanged in their original filename order: the first 62 on 2026-11-20, the
+-- 14 written after that (20261124005521 to 20261206095212) on 2026-12-06.
+--
+-- The file was 20261120205818_learning_system.sql until 2026-12-06. It took a
+-- name later than every migration on main (the last, 20261203212452, is
+-- already applied on staging) so that every database runs it in the same
+-- place: after main's migrations, where staging and production apply it. A
+-- fresh database (E2E, a local reset) used to run it before them. A unit's
+-- own text may still cite the old name.
 --
 -- Each original starts at its "-- @@ unit <original filename>" line, so a test,
 -- script or doc can still name the migration a change came from
@@ -6958,3 +6966,952 @@ END $$;
 -- stack does not reliably reload on DDL (docs/local-supabase.md). NOTIFY is
 -- delivered at COMMIT and is a no-op with no listener.
 NOTIFY pgrst, 'reload schema';
+
+-- @@ unit 20261124005521_quiz_attempts_session_mode.sql
+-- W7.8: Practice vs Exam Twin session mode on each quiz attempt.
+--
+-- practice (default) = learning evidence path (A132/A145 → farm → help → graph).
+-- exam_twin = score-only, tool-light; never writes mastery and never claims the
+-- A100 farm window (must not double-count / block daily Practice evidence).
+--
+-- Nullable with DEFAULT 'practice' so legacy rows and omitted inserts read as
+-- Practice. CHECK keeps the wire vocabulary closed.
+ALTER TABLE quiz_attempts
+    ADD COLUMN IF NOT EXISTS session_mode TEXT;
+
+UPDATE quiz_attempts
+    SET session_mode = 'practice'
+    WHERE session_mode IS NULL;
+
+ALTER TABLE quiz_attempts
+    ALTER COLUMN session_mode SET DEFAULT 'practice';
+
+DO $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint
+        WHERE conname = 'quiz_attempts_session_mode_check'
+    ) THEN
+        ALTER TABLE quiz_attempts
+            ADD CONSTRAINT quiz_attempts_session_mode_check
+            CHECK (session_mode IN ('practice', 'exam_twin'));
+    END IF;
+END $$;
+
+ALTER TABLE quiz_attempts
+    ALTER COLUMN session_mode SET NOT NULL;
+
+-- @@ unit 20261125074254_checklist_budget_function_usage.sql
+-- 20261125074254_checklist_budget_function_usage.sql
+-- The checklist budget's "unknown price" guard read the SAPLING_MODEL_MODE=
+-- function seam's usage rows as unpriced bills. checklist_budget_admit and
+-- checklist_budget_start refuse ('usage_unavailable') while the student has any
+-- llm_usage row this UTC month with cost_usd NULL, so that an unpriced REAL
+-- model can never be read as free headroom. But every function-mode agent run
+-- records its row as model 'function:<task>', provider 'function', cost NULL
+-- (services/llm_pricing.py::cost_usd: "a deliberate free stand-in, not an
+-- unpriced real model"). So on the E2E/explore stacks one quiz or tutor turn
+-- made every later learning-loop checklist refresh of that student answer 503
+-- for the rest of the month, while the checklist run itself is the seam's
+-- non-billable path (services/checklist_budget_run.py) and never bills.
+--
+-- Re-create the two functions with that one condition narrowed: a NULL cost
+-- on a function-seam row (provider 'function' AND model 'function:%', the
+-- pair llm_pricing.usage_provider writes for that seam only) is not an unknown
+-- price. A NULL cost on any other row, a negative or non-finite cost and a
+-- missing or negative token count still refuse. NOTHING else changed (bodies
+-- copied from 20261118194745 for admit, 20261108033310 for start). CREATE OR
+-- REPLACE keeps their signatures and grants (service_role only). No real-mode
+-- environment ever writes a function-seam row, so production is unchanged.
+
+CREATE OR REPLACE FUNCTION checklist_budget_admit(
+    p_user_id text, p_enrollment_id text, p_input_hash text,
+    p_operation_id uuid, p_receipt_id text, p_policy text,
+    p_daily_usd numeric, p_monthly_usd numeric, p_daily_tokens bigint,
+    p_held_usd numeric, p_held_tokens bigint, p_models text[]
+) RETURNS jsonb LANGUAGE plpgsql SET search_path = public, pg_temp AS $$
+DECLARE
+    a checklist_budget_accounts%ROWTYPE;
+    r checklist_budget_reservations%ROWTYPE;
+    t timestamptz;
+    d timestamptz;
+    m timestamptz;
+    day_spend numeric; month_spend numeric; tokens bigint;
+    day_holds numeric; month_holds numeric; token_holds bigint;
+BEGIN
+    IF p_user_id IS NULL OR length(p_user_id) NOT BETWEEN 1 AND 255
+       OR p_input_hash !~ '^[0-9a-f]{64}$' OR p_operation_id IS NULL
+       OR p_receipt_id IS NULL OR p_policy IS DISTINCT FROM 'checklist-50k-3x8192-v2'
+       OR p_input_hash IS NULL OR p_daily_usd IS NULL OR p_daily_usd <= 0
+       OR p_monthly_usd IS NULL OR p_monthly_usd <= 0 OR p_daily_tokens IS NULL OR p_daily_tokens <= 0
+       OR p_daily_usd::text IN ('NaN','Infinity','-Infinity') OR p_monthly_usd::text IN ('NaN','Infinity','-Infinity')
+       OR p_held_usd IS NULL OR p_held_usd::text IN ('NaN','Infinity','-Infinity') OR p_held_usd <= 0
+       OR round(p_held_usd, 10) <> p_held_usd OR p_held_tokens IS NULL OR p_held_tokens <= 0
+       OR p_models IS NULL OR cardinality(p_models) = 0 OR array_position(p_models, NULL) IS NOT NULL
+       OR EXISTS (SELECT 1 FROM unnest(p_models) AS label WHERE label !~ '^[a-z]+:[A-Za-z0-9._-]+$') THEN
+        RAISE EXCEPTION 'Invalid checklist admission identity/policy';
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM enrollments e JOIN course_offerings o ON o.id=e.offering_id
+                   JOIN courses c ON c.id=o.course_id
+                   WHERE e.id=p_enrollment_id AND e.user_id=p_user_id) THEN
+        RETURN jsonb_build_object('status','ownership');
+    END IF;
+    INSERT INTO checklist_budget_accounts(user_id) VALUES(p_user_id) ON CONFLICT DO NOTHING;
+    SELECT * INTO a FROM checklist_budget_accounts WHERE user_id=p_user_id FOR UPDATE;
+    t := clock_timestamp();
+    -- Workers may only tighten stored policy. A stale/looser worker cannot
+    -- undo a lower cap; changing it upward requires an explicit DB policy edit.
+    UPDATE checklist_budget_accounts SET daily_usd=least(daily_usd,p_daily_usd),
+        monthly_usd=least(monthly_usd,p_monthly_usd),daily_tokens=least(daily_tokens,p_daily_tokens)
+        WHERE user_id=p_user_id RETURNING * INTO a;
+    -- Prepared leases may be released: start is a fenced compare-and-swap under
+    -- this same mutex, so an expired prepared operation can never dispatch later.
+    UPDATE checklist_budget_reservations SET state='released', reason='prepared_expired'
+        WHERE user_id=p_user_id AND state='prepared' AND expires_at <= t;
+    -- A started timeout is exposure, never a refund. It ceases to own the cache
+    -- claim so a deliberate later refresh may reserve additional capacity.
+    UPDATE checklist_budget_reservations SET state='unknown', reason='dispatch_outcome_unknown'
+        WHERE user_id=p_user_id AND state='started' AND expires_at <= t;
+    SELECT * INTO r FROM checklist_budget_reservations WHERE operation_id=p_operation_id;
+    IF FOUND THEN
+        IF r.user_id IS DISTINCT FROM p_user_id OR r.enrollment_id IS DISTINCT FROM p_enrollment_id
+           OR r.input_hash IS DISTINCT FROM p_input_hash OR r.receipt_id IS DISTINCT FROM p_receipt_id
+           OR r.held_usd IS DISTINCT FROM p_held_usd OR r.held_tokens IS DISTINCT FROM p_held_tokens
+           OR r.models IS DISTINCT FROM p_models THEN
+            RETURN jsonb_build_object('status','conflict');
+        END IF;
+        RETURN jsonb_build_object('status','replay','reservation',to_jsonb(r));
+    END IF;
+    IF EXISTS (SELECT 1 FROM topic_checklists WHERE enrollment_id=p_enrollment_id AND input_hash=p_input_hash) THEN
+        RETURN jsonb_build_object('status','cached');
+    END IF;
+    SELECT * INTO r FROM checklist_budget_reservations
+        WHERE enrollment_id=p_enrollment_id AND state IN ('prepared','started');
+    IF FOUND THEN RETURN jsonb_build_object('status','busy','reservation',to_jsonb(r)); END IF;
+    IF a.blocked THEN RETURN jsonb_build_object('status','blocked'); END IF;
+    d := date_trunc('day', t AT TIME ZONE 'UTC') AT TIME ZONE 'UTC';
+    m := date_trunc('month', t AT TIME ZONE 'UTC') AT TIME ZONE 'UTC';
+    -- Unknown legacy prices/negative or malformed counters cannot establish
+    -- remaining headroom. No coalesce(NULL cost,0) financial fallback.
+    -- A function-seam row's NULL cost is a free stand-in, not an unknown price.
+    IF EXISTS (SELECT 1 FROM llm_usage WHERE user_id=p_user_id AND created_at >= m
+               AND ((cost_usd IS NULL AND (provider IS DISTINCT FROM 'function'
+                                         OR model IS NULL OR model NOT LIKE 'function:%'))
+                    OR cost_usd < 0 OR cost_usd::text IN ('NaN','Infinity','-Infinity')
+                    OR total_tokens IS NULL OR total_tokens < 0)) THEN
+        RETURN jsonb_build_object('status','usage_unavailable');
+    END IF;
+    SELECT coalesce(sum(cost_usd) FILTER (WHERE created_at >= d),0), coalesce(sum(cost_usd),0),
+           coalesce(sum(total_tokens) FILTER (WHERE created_at >= d AND
+              coalesce(task,'') NOT IN ('decision_shadow','decision_jev_extra')),0)
+        INTO day_spend, month_spend, tokens FROM llm_usage WHERE user_id=p_user_id AND created_at >= m;
+    SELECT coalesce(sum(held_usd) FILTER (WHERE coalesce(dispatch_at,created_at) >= d),0),
+           coalesce(sum(held_usd) FILTER (WHERE coalesce(dispatch_at,created_at) >= m),0),
+           coalesce(sum(held_tokens) FILTER (WHERE coalesce(dispatch_at,created_at) >= d),0)
+        INTO day_holds,month_holds,token_holds FROM checklist_budget_reservations
+        WHERE user_id=p_user_id AND state IN ('prepared','started','unknown');
+    IF day_spend + day_holds + p_held_usd > a.daily_usd
+       OR month_spend + month_holds + p_held_usd > a.monthly_usd
+       OR tokens + token_holds + p_held_tokens > a.daily_tokens THEN
+        RETURN jsonb_build_object('status','denied','retry_at', CASE
+            WHEN month_spend + month_holds + p_held_usd > a.monthly_usd THEN m + interval '1 month'
+            ELSE d + interval '1 day' END);
+    END IF;
+    UPDATE checklist_budget_accounts SET next_fence=next_fence+1 WHERE user_id=p_user_id RETURNING * INTO a;
+    INSERT INTO checklist_budget_reservations(operation_id,user_id,enrollment_id,input_hash,fence,state,
+        created_at,expires_at,receipt_id,held_usd,held_tokens,models) VALUES(p_operation_id,p_user_id,
+        p_enrollment_id,p_input_hash,a.next_fence,'prepared',t,t + interval '2 minutes',p_receipt_id,
+        p_held_usd,p_held_tokens,p_models) RETURNING * INTO r;
+    RETURN jsonb_build_object('status','admitted','reservation',to_jsonb(r));
+END $$;
+
+CREATE OR REPLACE FUNCTION checklist_budget_start(p_user_id text,p_operation_id uuid,p_fence bigint)
+RETURNS jsonb LANGUAGE plpgsql SET search_path = public, pg_temp AS $$
+DECLARE
+    r checklist_budget_reservations%ROWTYPE;
+    a checklist_budget_accounts%ROWTYPE;
+    t timestamptz;
+    d timestamptz;
+    m timestamptz;
+    ds numeric; ms numeric; ts bigint;
+    dh numeric; mh numeric; th bigint;
+BEGIN
+    SELECT * INTO a FROM checklist_budget_accounts WHERE user_id=p_user_id FOR UPDATE;
+    t := clock_timestamp();
+    SELECT * INTO r FROM checklist_budget_reservations WHERE operation_id=p_operation_id AND user_id=p_user_id;
+    IF NOT FOUND OR r.fence IS DISTINCT FROM p_fence THEN RETURN jsonb_build_object('status','conflict'); END IF;
+    IF r.state <> 'prepared' OR r.expires_at <= t OR EXISTS (SELECT 1 FROM checklist_budget_accounts WHERE user_id=p_user_id AND blocked) THEN RETURN jsonb_build_object('status','not_started','reservation',to_jsonb(r)); END IF;
+    IF NOT EXISTS (SELECT 1 FROM enrollments e JOIN course_offerings o ON o.id=e.offering_id
+                   JOIN courses c ON c.id=o.course_id
+                   WHERE e.id=r.enrollment_id AND e.user_id=p_user_id) THEN
+        UPDATE checklist_budget_reservations SET state='released',reason='ownership_changed' WHERE operation_id=p_operation_id;
+        RETURN jsonb_build_object('status','ownership');
+    END IF;
+    -- Do not move a prepared hold across UTC windows. Re-admit after midnight.
+    IF (t AT TIME ZONE 'UTC')::date <> (r.created_at AT TIME ZONE 'UTC')::date THEN
+        UPDATE checklist_budget_reservations SET state='released',reason='window_changed' WHERE operation_id=p_operation_id;
+        RETURN jsonb_build_object('status','window_changed');
+    END IF;
+    d := date_trunc('day', t AT TIME ZONE 'UTC') AT TIME ZONE 'UTC';
+    m := date_trunc('month', t AT TIME ZONE 'UTC') AT TIME ZONE 'UTC';
+    -- As in admit: a function-seam row's NULL cost is not an unknown price.
+    IF EXISTS (SELECT 1 FROM llm_usage WHERE user_id=p_user_id AND created_at>=m
+               AND ((cost_usd IS NULL AND (provider IS DISTINCT FROM 'function'
+                                         OR model IS NULL OR model NOT LIKE 'function:%'))
+                    OR cost_usd<0 OR cost_usd::text IN ('NaN','Infinity','-Infinity')
+                    OR total_tokens IS NULL OR total_tokens<0)) THEN
+        UPDATE checklist_budget_reservations SET state='released',reason='usage_unavailable' WHERE operation_id=p_operation_id;
+        RETURN jsonb_build_object('status','usage_unavailable');
+    END IF;
+    SELECT coalesce(sum(cost_usd) FILTER (WHERE created_at>=d),0),coalesce(sum(cost_usd),0),
+           coalesce(sum(total_tokens) FILTER (WHERE created_at>=d AND
+              coalesce(task,'') NOT IN ('decision_shadow','decision_jev_extra')),0)
+        INTO ds,ms,ts FROM llm_usage WHERE user_id=p_user_id AND created_at>=m;
+    SELECT coalesce(sum(held_usd) FILTER (WHERE coalesce(dispatch_at,created_at)>=d),0),
+           coalesce(sum(held_usd) FILTER (WHERE coalesce(dispatch_at,created_at)>=m),0),
+           coalesce(sum(held_tokens) FILTER (WHERE coalesce(dispatch_at,created_at)>=d),0)
+        INTO dh,mh,th FROM checklist_budget_reservations WHERE user_id=p_user_id AND state IN ('prepared','started','unknown');
+    -- This includes the already-reserved operation, not another new hold.
+    IF ds+dh>a.daily_usd OR ms+mh>a.monthly_usd OR ts+th>a.daily_tokens THEN
+        UPDATE checklist_budget_reservations SET state='released',reason='capacity_changed' WHERE operation_id=p_operation_id;
+        RETURN jsonb_build_object('status','denied');
+    END IF;
+    UPDATE checklist_budget_reservations SET state='started', dispatch_at=t,
+        expires_at=t+interval '2 minutes' WHERE operation_id=p_operation_id RETURNING * INTO r;
+    -- Only this successful CAS authorizes one logical run. A replay NEVER grants
+    -- dispatch; an ambiguous start acknowledgment must not launch a second call.
+    RETURN jsonb_build_object('status','started','reservation',to_jsonb(r));
+END $$;
+
+NOTIFY pgrst, 'reload schema';
+
+-- @@ unit 20261126055016_tutor_saved_items.sql
+-- Saved study items (the Tutor session panel's "Saved" tab; Tutor redesign,
+-- owner decision 2026-11-26).
+--
+-- What this adds
+-- --------------
+-- public.tutor_saved_items: one row per thing a student saved from a tutor
+-- session (an explanation, a worked example) to come back to: its session,
+-- the session's course, a short title and the saved text.
+--
+--   session_id  the session it was saved from. ON DELETE CASCADE: deleting a
+--               session deletes what was saved from it.
+--   course_id   the ABSTRACT course (the id the HTTP boundary speaks), copied
+--               from the session when saved, so a course's saved items list
+--               without a join. ON DELETE CASCADE, like flashcard_sets.
+--   title       🔒 TEXT (services/encryption.py, bound to the row id).
+--   content     🔒 TEXT: the saved text, a tutor message's content, which is
+--               itself encrypted in messages.content.
+--
+-- Access: owned directly (RLS bucket A, docs/security/rls-step2-plan.md §1.2),
+-- exactly like `flashcard_sets` (20261112060028): RLS on; anon gets nothing;
+-- `authenticated` gets SELECT/INSERT/UPDATE/DELETE behind own-row policies on
+-- `user_id = (SELECT app_auth.uid())`; service_role gets ALL.
+--
+-- Account data: wiped by services/account_wipe.py and copied by
+-- services/account_bundle.py (re-sealed per row; course_id remapped).
+--
+-- Idempotent, additive, touches no existing data.
+--
+-- Reverse (by hand, as the migration role):
+--   DROP TABLE IF EXISTS public.tutor_saved_items;   -- drops its policies and indexes
+
+CREATE TABLE IF NOT EXISTS public.tutor_saved_items (
+    id         TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text,
+    user_id    TEXT NOT NULL REFERENCES public.users(id)    ON DELETE CASCADE,
+    session_id TEXT NOT NULL REFERENCES public.sessions(id) ON DELETE CASCADE,
+    course_id  TEXT          REFERENCES public.courses(id)  ON DELETE CASCADE,
+    title      TEXT NOT NULL,                       -- 🔒
+    content    TEXT NOT NULL,                       -- 🔒
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+COMMENT ON TABLE public.tutor_saved_items IS
+    'What a student saved from a tutor session (the Saved tab). title/content are encrypted (services/encryption.py).';
+
+-- The panel lists one session's items; the milestone page and the wipe list a user's.
+CREATE INDEX IF NOT EXISTS idx_tutor_saved_items_user_session
+    ON public.tutor_saved_items (user_id, session_id);
+-- The sessions and courses ON DELETE CASCADEs look rows up by them alone.
+CREATE INDEX IF NOT EXISTS idx_tutor_saved_items_session
+    ON public.tutor_saved_items (session_id);
+CREATE INDEX IF NOT EXISTS idx_tutor_saved_items_course
+    ON public.tutor_saved_items (course_id);
+
+-- ── access: owned directly (bucket A, the same shape as `flashcard_sets`) ───
+
+ALTER TABLE public.tutor_saved_items ENABLE ROW LEVEL SECURITY;
+
+DO $$
+DECLARE
+    r TEXT;
+BEGIN
+    FOREACH r IN ARRAY ARRAY['anon', 'authenticated'] LOOP
+        IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = r) THEN
+            EXECUTE format('REVOKE ALL ON TABLE public.tutor_saved_items FROM %I', r);
+        END IF;
+    END LOOP;
+    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'service_role') THEN
+        GRANT ALL ON TABLE public.tutor_saved_items TO service_role;
+    END IF;
+END $$;
+
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticated') THEN
+        RETURN;
+    END IF;
+    EXECUTE $q$DROP POLICY IF EXISTS tutor_saved_items_select_own ON public.tutor_saved_items$q$;
+    EXECUTE $q$CREATE POLICY tutor_saved_items_select_own ON public.tutor_saved_items FOR SELECT TO authenticated
+            USING (user_id = (SELECT app_auth.uid()))$q$;
+    EXECUTE $q$DROP POLICY IF EXISTS tutor_saved_items_insert_own ON public.tutor_saved_items$q$;
+    EXECUTE $q$CREATE POLICY tutor_saved_items_insert_own ON public.tutor_saved_items FOR INSERT TO authenticated
+            WITH CHECK (user_id = (SELECT app_auth.uid()))$q$;
+    EXECUTE $q$DROP POLICY IF EXISTS tutor_saved_items_update_own ON public.tutor_saved_items$q$;
+    EXECUTE $q$CREATE POLICY tutor_saved_items_update_own ON public.tutor_saved_items FOR UPDATE TO authenticated
+            USING (user_id = (SELECT app_auth.uid()))
+            WITH CHECK (user_id = (SELECT app_auth.uid()))$q$;
+    EXECUTE $q$DROP POLICY IF EXISTS tutor_saved_items_delete_own ON public.tutor_saved_items$q$;
+    EXECUTE $q$CREATE POLICY tutor_saved_items_delete_own ON public.tutor_saved_items FOR DELETE TO authenticated
+            USING (user_id = (SELECT app_auth.uid()))$q$;
+    EXECUTE $q$GRANT SELECT, INSERT, UPDATE, DELETE ON public.tutor_saved_items TO authenticated$q$;
+END $$;
+
+-- @@ unit 20261126060659_course_concept_exclusions.sql
+-- Concepts a student took out of a course (the Tutor's course setup, "Untick
+-- any that aren't part of your course"; Tutor redesign, owner decision
+-- 2026-11-26).
+--
+-- What this adds
+-- --------------
+-- public.course_concept_exclusions: one row per (student, course, concept)
+-- the student removed in course setup. The concept's graph node is deleted
+-- at the same time (services/graph_service.py::delete_node); this row is what
+-- keeps it out: apply_graph_update skips a new concept whose normalized name
+-- is excluded for that student and course, so a later upload of the same
+-- material does not bring it back.
+--
+--   course_id    the ABSTRACT course. ON DELETE CASCADE.
+--   concept_key  the concept's name, normalized as graph_service does
+--                (`_normalize_concept`). PLAINTEXT on purpose, like
+--                graph_nodes.concept_name: a label, not study content.
+--
+-- Access: owned directly (RLS bucket A), the same shape as flashcard_sets
+-- (20261112060028). Account data: wiped (services/account_wipe.py) and copied
+-- by the bundle (services/account_bundle.py, course_id remapped).
+--
+-- Idempotent, additive, touches no existing data.
+--
+-- Reverse (by hand, as the migration role):
+--   DROP TABLE IF EXISTS public.course_concept_exclusions;
+-- (Removed concepts may come back with a later upload.)
+
+CREATE TABLE IF NOT EXISTS public.course_concept_exclusions (
+    id          TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text,
+    user_id     TEXT NOT NULL REFERENCES public.users(id)   ON DELETE CASCADE,
+    course_id   TEXT NOT NULL REFERENCES public.courses(id) ON DELETE CASCADE,
+    concept_key TEXT NOT NULL,                      -- plaintext, normalized
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+    CONSTRAINT course_concept_exclusions_key_check CHECK (btrim(concept_key) <> ''),
+    CONSTRAINT course_concept_exclusions_unique UNIQUE (user_id, course_id, concept_key)
+);
+
+COMMENT ON TABLE public.course_concept_exclusions IS
+    'Concepts a student removed from a course in course setup; apply_graph_update does not re-create them.';
+
+-- The unique constraint's index serves the (user, course) read; the courses
+-- ON DELETE CASCADE looks rows up by course alone.
+CREATE INDEX IF NOT EXISTS idx_course_concept_exclusions_course
+    ON public.course_concept_exclusions (course_id);
+
+ALTER TABLE public.course_concept_exclusions ENABLE ROW LEVEL SECURITY;
+
+DO $$
+DECLARE
+    r TEXT;
+BEGIN
+    FOREACH r IN ARRAY ARRAY['anon', 'authenticated'] LOOP
+        IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = r) THEN
+            EXECUTE format('REVOKE ALL ON TABLE public.course_concept_exclusions FROM %I', r);
+        END IF;
+    END LOOP;
+    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'service_role') THEN
+        GRANT ALL ON TABLE public.course_concept_exclusions TO service_role;
+    END IF;
+END $$;
+
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticated') THEN
+        RETURN;
+    END IF;
+    EXECUTE $q$DROP POLICY IF EXISTS course_concept_exclusions_select_own ON public.course_concept_exclusions$q$;
+    EXECUTE $q$CREATE POLICY course_concept_exclusions_select_own ON public.course_concept_exclusions FOR SELECT TO authenticated
+            USING (user_id = (SELECT app_auth.uid()))$q$;
+    EXECUTE $q$DROP POLICY IF EXISTS course_concept_exclusions_insert_own ON public.course_concept_exclusions$q$;
+    EXECUTE $q$CREATE POLICY course_concept_exclusions_insert_own ON public.course_concept_exclusions FOR INSERT TO authenticated
+            WITH CHECK (user_id = (SELECT app_auth.uid()))$q$;
+    EXECUTE $q$DROP POLICY IF EXISTS course_concept_exclusions_update_own ON public.course_concept_exclusions$q$;
+    EXECUTE $q$CREATE POLICY course_concept_exclusions_update_own ON public.course_concept_exclusions FOR UPDATE TO authenticated
+            USING (user_id = (SELECT app_auth.uid()))
+            WITH CHECK (user_id = (SELECT app_auth.uid()))$q$;
+    EXECUTE $q$DROP POLICY IF EXISTS course_concept_exclusions_delete_own ON public.course_concept_exclusions$q$;
+    EXECUTE $q$CREATE POLICY course_concept_exclusions_delete_own ON public.course_concept_exclusions FOR DELETE TO authenticated
+            USING (user_id = (SELECT app_auth.uid()))$q$;
+    EXECUTE $q$GRANT SELECT, INSERT, UPDATE, DELETE ON public.course_concept_exclusions TO authenticated$q$;
+END $$;
+
+-- @@ unit 20261130225430_tutor_artifacts.sql
+-- Lesson artifacts the Tutor makes for a student (the chat-first Tutor's
+-- artifacts pane, `tutor_chat`; owner decision 2026-11-30; learning-loop spec
+-- §13 A154).
+--
+-- What this adds
+-- --------------
+-- public.tutor_artifacts: one row per lesson artifact a student asked the
+-- Tutor to make for a course: a worked example, a step-through, a diagram or
+-- a cheat sheet (services/tutor_artifacts). The other artifacts in the pane
+-- are views of rows that already exist (the plan, flashcards, notes, study
+-- guides, quiz attempts, saved items) and store nothing here.
+--
+--   course_id   the ABSTRACT course (the id the HTTP boundary speaks).
+--               ON DELETE CASCADE, like tutor_saved_items.
+--   session_id  the tutor session it was made from, when it was (nullable).
+--               ON DELETE SET NULL: the artifact belongs to the course, so
+--               deleting the session keeps it.
+--   kind        'example' | 'trace' | 'diagram' | 'sheet' (CHECK below).
+--   title       🔒 TEXT (services/encryption.py, bound to the row id).
+--   topic       🔒 TEXT: what the student asked for, as typed.
+--   content     🔒 JSON: the artifact's body (models/tutor_artifact.py).
+--
+-- Access: owned directly (RLS bucket A, docs/security/rls-step2-plan.md §1.2),
+-- exactly like tutor_saved_items (20261126055016): RLS on; anon gets nothing;
+-- `authenticated` gets SELECT/INSERT/UPDATE/DELETE behind own-row policies on
+-- `user_id = (SELECT app_auth.uid())`; service_role gets ALL.
+--
+-- Account data: wiped by services/account_wipe.py and copied by
+-- services/account_bundle.py (re-sealed per row; course_id remapped).
+--
+-- Order: additive; apply before the code that reads it. With `tutor_chat` off
+-- nothing reads or writes the table.
+--
+-- Idempotent, additive, touches no existing data.
+--
+-- Reverse (by hand, as the migration role):
+--   DROP TABLE IF EXISTS public.tutor_artifacts;   -- drops its policies and indexes
+
+CREATE TABLE IF NOT EXISTS public.tutor_artifacts (
+    id         TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text,
+    user_id    TEXT NOT NULL REFERENCES public.users(id)    ON DELETE CASCADE,
+    course_id  TEXT NOT NULL REFERENCES public.courses(id)  ON DELETE CASCADE,
+    session_id TEXT          REFERENCES public.sessions(id) ON DELETE SET NULL,
+    kind       TEXT NOT NULL CHECK (kind IN ('example', 'trace', 'diagram', 'sheet')),
+    title      TEXT NOT NULL,                       -- 🔒
+    topic      TEXT NOT NULL,                       -- 🔒
+    content    TEXT NOT NULL,                       -- 🔒 (JSON)
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+COMMENT ON TABLE public.tutor_artifacts IS
+    'Lesson artifacts the Tutor made for a student (worked example, step-through, diagram, cheat sheet). title/topic/content are encrypted (services/encryption.py).';
+
+-- The pane lists one course's artifacts; the wipe lists a user's.
+CREATE INDEX IF NOT EXISTS idx_tutor_artifacts_user_course
+    ON public.tutor_artifacts (user_id, course_id, created_at DESC);
+-- The courses and sessions ON DELETE actions look rows up by them alone.
+CREATE INDEX IF NOT EXISTS idx_tutor_artifacts_course
+    ON public.tutor_artifacts (course_id);
+CREATE INDEX IF NOT EXISTS idx_tutor_artifacts_session
+    ON public.tutor_artifacts (session_id);
+
+-- ── access: owned directly (bucket A, the same shape as tutor_saved_items) ──
+
+ALTER TABLE public.tutor_artifacts ENABLE ROW LEVEL SECURITY;
+
+DO $$
+DECLARE
+    r TEXT;
+BEGIN
+    FOREACH r IN ARRAY ARRAY['anon', 'authenticated'] LOOP
+        IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = r) THEN
+            EXECUTE format('REVOKE ALL ON TABLE public.tutor_artifacts FROM %I', r);
+        END IF;
+    END LOOP;
+    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'service_role') THEN
+        GRANT ALL ON TABLE public.tutor_artifacts TO service_role;
+    END IF;
+END $$;
+
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticated') THEN
+        RETURN;
+    END IF;
+    EXECUTE $q$DROP POLICY IF EXISTS tutor_artifacts_select_own ON public.tutor_artifacts$q$;
+    EXECUTE $q$CREATE POLICY tutor_artifacts_select_own ON public.tutor_artifacts FOR SELECT TO authenticated
+            USING (user_id = (SELECT app_auth.uid()))$q$;
+    EXECUTE $q$DROP POLICY IF EXISTS tutor_artifacts_insert_own ON public.tutor_artifacts$q$;
+    EXECUTE $q$CREATE POLICY tutor_artifacts_insert_own ON public.tutor_artifacts FOR INSERT TO authenticated
+            WITH CHECK (user_id = (SELECT app_auth.uid()))$q$;
+    EXECUTE $q$DROP POLICY IF EXISTS tutor_artifacts_update_own ON public.tutor_artifacts$q$;
+    EXECUTE $q$CREATE POLICY tutor_artifacts_update_own ON public.tutor_artifacts FOR UPDATE TO authenticated
+            USING (user_id = (SELECT app_auth.uid()))
+            WITH CHECK (user_id = (SELECT app_auth.uid()))$q$;
+    EXECUTE $q$DROP POLICY IF EXISTS tutor_artifacts_delete_own ON public.tutor_artifacts$q$;
+    EXECUTE $q$CREATE POLICY tutor_artifacts_delete_own ON public.tutor_artifacts FOR DELETE TO authenticated
+            USING (user_id = (SELECT app_auth.uid()))$q$;
+    EXECUTE $q$GRANT SELECT, INSERT, UPDATE, DELETE ON public.tutor_artifacts TO authenticated$q$;
+END $$;
+
+-- @@ unit 20261201050014_drop_loop_flags.sql
+-- The learning system is the app now (owner decision 2026-11-30): the
+-- `learning_loop` flag, every flag that acted only where it was on, and
+-- `course_setup` left the registry (backend/services/feature_flags.py) with
+-- their off paths, and the LEARNING_LOOP_ENABLED kill switch is gone. A stored
+-- row for an unregistered key is never read, so this only clears what an
+-- admin saved while the loop was being rolled out. The rules are deleted
+-- first (feature_flag_targets also cascades on the flag's key). Running it
+-- again deletes nothing.
+DELETE FROM feature_flag_targets WHERE flag_key IN (
+    'learning_loop',
+    'item_reports', 'retention_due_badge', 'probe_matched_pretest', 'upload_prereq_edges',
+    'loop_tutor_v2', 'help_gate_strict', 'segment_prequestion', 'self_explanation_prompts',
+    'next_probe_hint', 'varied_isomorphs', 'multi_concept_items',
+    'quiz_concept_plan', 'quiz_planned_questions', 'quiz_item_gates', 'quiz_misconceptions',
+    'quiz_results_routing', 'skill_ladder', 'hint_ladder', 'verdict_v2', 'wrapup_v2',
+    'plan_v2', 'new_session_v2', 'session_v2', 'course_page_v2', 'review_v2', 'milestones',
+    'just_ask', 'saved_items', 'tutor_chat',
+    'course_setup'
+);
+DELETE FROM feature_flags WHERE key IN (
+    'learning_loop',
+    'item_reports', 'retention_due_badge', 'probe_matched_pretest', 'upload_prereq_edges',
+    'loop_tutor_v2', 'help_gate_strict', 'segment_prequestion', 'self_explanation_prompts',
+    'next_probe_hint', 'varied_isomorphs', 'multi_concept_items',
+    'quiz_concept_plan', 'quiz_planned_questions', 'quiz_item_gates', 'quiz_misconceptions',
+    'quiz_results_routing', 'skill_ladder', 'hint_ladder', 'verdict_v2', 'wrapup_v2',
+    'plan_v2', 'new_session_v2', 'session_v2', 'course_page_v2', 'review_v2', 'milestones',
+    'just_ask', 'saved_items', 'tutor_chat',
+    'course_setup'
+);
+
+-- @@ unit 20261205204901_tutor_plans.sql
+-- 20261205204901_tutor_plans.sql
+-- Tutor plans (docs/design/tutor-plans-backend.md, owner-approved 2026-12-05).
+--
+-- What this adds
+-- --------------
+-- public.plans: one row per plan, a stored goal a student works through in a
+-- few tutor sessions (services/plans/store.py is the only writer).
+--
+--   course_id        the ABSTRACT course (the id the HTTP boundary speaks).
+--   target_*         what the plan is for. The title and date of an exam or
+--                    assignment are COPIED at creation, so a later syllabus
+--                    change never moves a plan.
+--   status           'active' | 'finished' | 'stopped'; at most one active
+--                    plan per (student, course), by the partial unique index
+--                    below (a second create is the API's 409 plan_active).
+--   concept_ids      every concept in learning order (graph_nodes ids).
+--   prerequisite_ids the ones added because a picked concept builds on them;
+--                    a subset of concept_ids.
+--   note             🔒 TEXT: the student's note for the tutor
+--                    (services/encryption.py, bound to the row id, which is
+--                    minted in Python before the insert).
+--   readiness_start  node id -> belief (or null) when the plan was made.
+--   readiness_end    the same snapshot when it finished or was stopped.
+--
+-- public.plan_sessions: the plan's sessions, PK (plan_id, idx). `idx` is the
+-- 1-based index (`index` on the wire). `session_id` is the tutor session that
+-- ran it (UNIQUE: one tutor session runs at most one plan session; SET NULL
+-- when that session is deleted). Sessions not yet started are rewritten when
+-- the plan is replanned; a started or finished one never is.
+--
+-- public.sessions.plan_id: the plan a tutor session belongs to (SET NULL when
+-- the plan goes).
+--
+-- Access: service-only (bucket E), the learning loop's idiom
+-- (20261120205818_learning_system.sql, e.g. learning_reveals): RLS on, no
+-- policies, PUBLIC/anon/authenticated revoked, service_role gets SELECT,
+-- INSERT, UPDATE, DELETE. The plan routes check ownership in code.
+--
+-- Account data: wiped by services/account_wipe.py (plan_sessions by cascade),
+-- copied by services/account_bundle.py (note re-sealed per row, course_id
+-- remapped, session ids preserved), purged with the wipe.
+--
+-- Order: additive; apply before the code that reads it.
+--
+-- Idempotent, additive, touches no existing data.
+--
+-- Reverse (by hand, as the migration role):
+--   ALTER TABLE public.sessions DROP COLUMN IF EXISTS plan_id;
+--   DROP TABLE IF EXISTS public.plan_sessions;
+--   DROP TABLE IF EXISTS public.plans;
+
+CREATE TABLE IF NOT EXISTS plans (
+    id               TEXT        PRIMARY KEY,
+    user_id          TEXT        NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    course_id        TEXT        NOT NULL REFERENCES courses(id) ON DELETE CASCADE,
+    target_kind      TEXT        NOT NULL CHECK (target_kind IN ('exam', 'assignment', 'course', 'custom')),
+    target_ref       TEXT,
+    target_title     TEXT        NOT NULL,
+    target_date      DATE,
+    status           TEXT        NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'finished', 'stopped')),
+    concept_ids      TEXT[]      NOT NULL,
+    prerequisite_ids TEXT[]      NOT NULL DEFAULT '{}',
+    note             TEXT,
+    session_minutes  SMALLINT    NOT NULL CHECK (session_minutes IN (20, 30, 45)),
+    check_in         BOOLEAN     NOT NULL,
+    practice_exam    BOOLEAN     NOT NULL,
+    readiness_start  JSONB       NOT NULL DEFAULT '{}'::jsonb,
+    readiness_end    JSONB,
+    created_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
+    ended_at         TIMESTAMPTZ,
+    CONSTRAINT plans_prerequisites_in_plan CHECK (prerequisite_ids <@ concept_ids),
+    CONSTRAINT plans_ended_iff_not_active CHECK ((status = 'active') = (ended_at IS NULL))
+);
+
+COMMENT ON TABLE plans IS
+    'Tutor plans: a goal worked through in a few tutor sessions. note is encrypted (services/encryption.py).';
+COMMENT ON COLUMN plans.note IS '🔒 encrypted (services/encryption.py, bound to plans.id)';
+
+-- One active plan per course per student (the API's 409 plan_active).
+CREATE UNIQUE INDEX IF NOT EXISTS plans_one_active_per_course
+    ON plans (user_id, course_id) WHERE status = 'active';
+-- The Plans page lists a student's plans newest first; the wipe lists them too.
+CREATE INDEX IF NOT EXISTS plans_user_created
+    ON plans (user_id, created_at DESC);
+-- The courses ON DELETE CASCADE looks rows up by course alone.
+CREATE INDEX IF NOT EXISTS plans_course
+    ON plans (course_id);
+
+CREATE TABLE IF NOT EXISTS plan_sessions (
+    plan_id      TEXT        NOT NULL REFERENCES plans(id) ON DELETE CASCADE,
+    idx          SMALLINT    NOT NULL CHECK (idx >= 1),
+    kind         TEXT        NOT NULL CHECK (kind IN ('learn', 'practice_exam')),
+    planned_date DATE,
+    concept_ids  TEXT[]      NOT NULL,
+    check_in     BOOLEAN     NOT NULL DEFAULT false,
+    session_id   TEXT        UNIQUE REFERENCES sessions(id) ON DELETE SET NULL,
+    finished_at  TIMESTAMPTZ,
+    PRIMARY KEY (plan_id, idx)
+);
+
+COMMENT ON TABLE plan_sessions IS
+    'The sessions of a tutor plan (1-based idx). Rows not yet started are rewritten on replan.';
+
+ALTER TABLE sessions
+    ADD COLUMN IF NOT EXISTS plan_id TEXT REFERENCES plans(id) ON DELETE SET NULL;
+
+-- The plans ON DELETE SET NULL, and "the sessions of this plan", look up by it.
+CREATE INDEX IF NOT EXISTS idx_sessions_plan_id
+    ON sessions (plan_id) WHERE plan_id IS NOT NULL;
+
+-- ── access: service-only (bucket E), the learning loop's idiom ──────────────
+
+ALTER TABLE plans ENABLE ROW LEVEL SECURITY;
+ALTER TABLE plan_sessions ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON TABLE plans FROM PUBLIC;
+REVOKE ALL ON TABLE plan_sessions FROM PUBLIC;
+DO $$
+DECLARE
+    r TEXT;
+BEGIN
+    FOREACH r IN ARRAY ARRAY['anon', 'authenticated'] LOOP
+        IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = r) THEN
+            EXECUTE format('REVOKE ALL ON TABLE plans FROM %I', r);
+            EXECUTE format('REVOKE ALL ON TABLE plan_sessions FROM %I', r);
+        END IF;
+    END LOOP;
+    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'service_role') THEN
+        GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE plans TO service_role;
+        GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE plan_sessions TO service_role;
+    END IF;
+END $$;
+
+NOTIFY pgrst, 'reload schema';
+
+-- @@ unit 20261206010106_tutor_pending_no_greeting.sql
+-- Tutor hierarchy (docs/design/tutor-plans-hierarchy.md, owner's call 3): a
+-- chat starts on the student's own message, with no canned greeting.
+--
+-- A "Just ask" chat is stashed lazily like every tutor session, but with no
+-- greeting (`assistant_reply` NULL): the first thing its transcript holds is
+-- the student's own message. Two changes to the #117 pending-session store:
+--
+-- public.tutor_pending_sessions_pending_shape_check: a pending row may carry
+--   no greeting when it is a learning-loop session (its loop document set);
+--   a legacy tutor session still always has one.
+-- public.materialize_tutor_session (same signature and result): the greeting
+--   message is written only when there is one. Everything else is the
+--   previous definition (20261111030007_tutor_pending_loop_state.sql), copied
+--   verbatim.
+--
+-- Additive and idempotent (a guarded constraint swap; CREATE OR REPLACE keeps
+-- the function's owner and grants). Inert until the backend stashes a pending
+-- row with no greeting, and only with `stateless_tutor_sessions` on.
+--
+-- Reverse (by hand, as the migration role): first make sure no pending row
+-- has a NULL greeting (DELETE FROM public.tutor_pending_sessions WHERE state =
+-- 'pending' AND assistant_reply IS NULL), then restore the constraint of
+-- 20261109024225_tutor_pending_sessions.sql and re-run the
+-- materialize_tutor_session definition of 20261111030007.
+
+DO $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint
+         WHERE conname = 'tutor_pending_sessions_pending_shape_check'
+           AND conrelid = 'public.tutor_pending_sessions'::regclass
+           AND pg_get_constraintdef(oid) LIKE '%loop_state IS NOT NULL%'
+    ) THEN
+        ALTER TABLE public.tutor_pending_sessions
+            DROP CONSTRAINT IF EXISTS tutor_pending_sessions_pending_shape_check;
+        ALTER TABLE public.tutor_pending_sessions
+            ADD CONSTRAINT tutor_pending_sessions_pending_shape_check
+            CHECK (state <> 'pending' OR (mode IS NOT NULL AND topic IS NOT NULL
+                                          AND (assistant_reply IS NOT NULL
+                                               OR loop_state IS NOT NULL)));
+    END IF;
+END $$;
+
+-- ── materialize_tutor_session ───────────────────────────────────────────────
+
+CREATE OR REPLACE FUNCTION public.materialize_tutor_session(
+    p_session_id            TEXT,
+    p_user_id               TEXT,
+    p_ttl_seconds           INTEGER,
+    p_tombstone_ttl_seconds INTEGER,
+    p_created_at            TIMESTAMPTZ
+)
+RETURNS TABLE (outcome TEXT, session_mode TEXT, session_topic TEXT, session_offering_id TEXT)
+LANGUAGE plpgsql
+VOLATILE
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+DECLARE
+    v_now TIMESTAMPTZ := clock_timestamp();
+    r     public.tutor_pending_sessions%ROWTYPE;
+BEGIN
+    SELECT * INTO r
+      FROM public.tutor_pending_sessions t
+     WHERE t.session_id = p_session_id
+       FOR UPDATE;
+
+    IF NOT FOUND THEN
+        outcome := 'none';
+        RETURN NEXT;
+        RETURN;
+    END IF;
+
+    IF r.state <> 'pending' THEN
+        -- A tombstone answers only its own user, and only within its TTL.
+        IF r.user_id = p_user_id
+           AND r.discarded_at >= v_now - pg_catalog.make_interval(secs => p_tombstone_ttl_seconds) THEN
+            outcome := r.state;
+        ELSE
+            outcome := 'none';
+        END IF;
+        RETURN NEXT;
+        RETURN;
+    END IF;
+
+    IF r.stashed_at < v_now - pg_catalog.make_interval(secs => p_ttl_seconds) THEN
+        outcome := 'none';  -- expired: answers like an evicted session
+        RETURN NEXT;
+        RETURN;
+    END IF;
+
+    IF r.user_id <> p_user_id THEN
+        outcome := 'foreign';
+        RETURN NEXT;
+        RETURN;
+    END IF;
+
+    -- A learning-loop session keeps the document it started with (a quiz-ask
+    -- session's teach phase, a goal); a tutor session gets the column default.
+    INSERT INTO public.sessions (id, user_id, mode, topic, offering_id, loop_state)
+    VALUES (r.session_id, r.user_id, r.mode, r.topic, NULLIF(r.offering_id, ''),
+            COALESCE(r.loop_state, '{}'::jsonb))
+    ON CONFLICT (id) DO NOTHING;
+
+    -- A chat starts on the student's own message: no greeting, no row.
+    IF r.assistant_reply IS NOT NULL THEN
+        INSERT INTO public.messages (session_id, role, content, graph_update_json, created_at)
+        VALUES (r.session_id, 'assistant', r.assistant_reply, r.graph_update,
+                COALESCE(p_created_at, v_now));
+    END IF;
+
+    DELETE FROM public.tutor_pending_sessions t WHERE t.session_id = p_session_id;
+
+    outcome := 'materialized';
+    session_mode := r.mode;
+    session_topic := r.topic;
+    session_offering_id := r.offering_id;
+    RETURN NEXT;
+END;
+$$;
+
+COMMENT ON FUNCTION public.materialize_tutor_session(TEXT, TEXT, INTEGER, INTEGER, TIMESTAMPTZ) IS
+    'The first turn of a pending tutor session, atomically: its sessions row (with its loop document) and its greeting when it has one; the pending row removed. Service-only (#117).';
+
+NOTIFY pgrst, 'reload schema';
+
+-- @@ unit 20261206030413_tutor_artifact_reference_kinds.sql
+-- The Tutor makes artifacts in the conversation (docs/design/tutor-artifacts-in-chat.md):
+-- a deck of flashcards and a practice set join the four lesson kinds.
+--
+-- What this changes
+-- -----------------
+-- public.tutor_artifacts.kind may now also be 'flashcards' or 'practice'.
+-- Such a row is a REFERENCE (models/tutor_artifact.py::FlashcardsRef /
+-- PracticeRef): the deck's cards are `flashcards` rows and the practice set
+-- is the quiz the pane runs on a concept; the row ties the thing to the
+-- session that asked for it, so the session's artifacts list it after a
+-- reload. `content` stays 🔒 JSON (the deck's topic and count, or the concept
+-- ids and name); nothing else about the table changes.
+--
+-- The CHECK was declared inline by 20261130225430_tutor_artifacts.sql, so
+-- Postgres named it `tutor_artifacts_kind_check`; it is dropped and re-added
+-- under the same name.
+--
+-- Order: apply before the code that writes the new kinds. Old code reads a
+-- row of a new kind as nothing (the pane's adapter drops an unknown kind).
+--
+-- Idempotent, touches no existing row (every stored kind is in the new list).
+--
+-- Reverse (by hand, as the migration role; first delete the reference rows):
+--   DELETE FROM public.tutor_artifacts WHERE kind IN ('flashcards', 'practice');
+--   ALTER TABLE public.tutor_artifacts DROP CONSTRAINT IF EXISTS tutor_artifacts_kind_check;
+--   ALTER TABLE public.tutor_artifacts ADD CONSTRAINT tutor_artifacts_kind_check
+--       CHECK (kind IN ('example', 'trace', 'diagram', 'sheet'));
+
+ALTER TABLE public.tutor_artifacts DROP CONSTRAINT IF EXISTS tutor_artifacts_kind_check;
+ALTER TABLE public.tutor_artifacts ADD CONSTRAINT tutor_artifacts_kind_check
+    CHECK (kind IN ('example', 'trace', 'diagram', 'sheet', 'flashcards', 'practice'));
+
+COMMENT ON TABLE public.tutor_artifacts IS
+    'Artifacts the Tutor made for a student: lesson artifacts (worked example, step-through, diagram, cheat sheet) and references to a deck or practice set made in a chat. title/topic/content are encrypted (services/encryption.py).';
+
+-- @@ unit 20261206045734_message_activity.sql
+-- The Tutor's activity trail (docs/design/tutor-activity-trail.md): what the
+-- tutor did while it answered a turn — read course passages, searched the
+-- student's files, checked their mastery, made an artifact, thought — kept
+-- with the reply it belongs to, so the rows above that reply are still there
+-- after a reload.
+--
+-- public.messages.activity_json: the trail of one assistant row, a JSON list
+--   of rows (services/tutor_activity.py). 🔒 encrypted JSON
+--   (services/encryption.py::ENCRYPTED_COLUMNS, bound to the message's own
+--   id): it names the student's documents and may hold the model's reasoning.
+--   NULL on every row a turn wrote without doing anything (and on every row
+--   written before this migration).
+--
+-- Additive: a nullable column, no default, no backfill. It rides the
+-- messages row everywhere the row goes (the account wipe and purge delete
+-- messages; the account bundle copies every column and re-seals the 🔒 ones).
+--
+-- Reverse (by hand, as the migration role):
+--   ALTER TABLE public.messages DROP COLUMN IF EXISTS activity_json;
+
+ALTER TABLE public.messages ADD COLUMN IF NOT EXISTS activity_json TEXT;
+
+COMMENT ON COLUMN public.messages.activity_json IS
+    'Encrypted JSON: the tutor''s activity trail for this reply (services/tutor_activity.py); NULL when the turn did nothing.';
+
+-- @@ unit 20261206060855_message_document_ids.sql
+-- The Library files a student attached to a tutor message (the composer's
+-- "+", services/tutor_attachments.py), kept with that message so the file
+-- chips under it are still there after a reload.
+--
+-- public.messages.document_ids: the ids of the student's own documents the
+--   user row carried, in the order attached (at most five, the request
+--   bound). Plaintext: ids only. The file names are read off `documents` at
+--   read time (the student's own live documents), so nothing sensitive is
+--   stored here and a file deleted since simply drops out. NULL on every row
+--   that carried none (and on every row written before this migration).
+--
+-- Additive: a nullable column, no default, no backfill. It rides the
+-- messages row everywhere the row goes (the account wipe and purge delete
+-- messages; the account bundle copies every column, and document ids are
+-- preserved by the bundle, so the ids still name the copied documents).
+--
+-- Reverse (by hand, as the migration role):
+--   ALTER TABLE public.messages DROP COLUMN IF EXISTS document_ids;
+
+ALTER TABLE public.messages ADD COLUMN IF NOT EXISTS document_ids TEXT[];
+
+COMMENT ON COLUMN public.messages.document_ids IS
+    'Ids of the student''s own documents this user message carried (services/tutor_attachments.py); NULL when none.';
+
+-- @@ unit 20261206070853_plans_session_minutes_default.sql
+-- Tutor plans: New plan no longer asks "How long each" (owner, 2026-12-06).
+-- The app stops writing and reading plans.session_minutes; the column stays
+-- (migrations are append-only and existing rows keep their value), so a new
+-- row takes this default: 30, the old choice's default and the split's fixed
+-- capacity (learning/params.py PLAN_SESSION_CAPACITY_MIN).
+ALTER TABLE public.plans ALTER COLUMN session_minutes SET DEFAULT 30;
+
+-- @@ unit 20261206092040_drop_tutor_saved_items.sql
+-- Drop public.tutor_saved_items, the Tutor's former "Saved" tab
+-- (20261126055016_tutor_saved_items.sql). The owner's "Tutor artifacts: what
+-- goes where" (2026-12-06, decision 6: remove the unused pieces).
+--
+-- What this changes
+-- -----------------
+-- The table, its three indexes and its four RLS policies go (DROP TABLE takes
+-- them with it). Nothing has read or written it since the Saved tab and the
+-- /api/learn/saved routes were removed on 2026-12-01: no route, service or
+-- frontend reader. The same change takes it out of the account wipe and
+-- bundle, the encryption registry (its 🔒 title/content) and the ciphertext
+-- oracle, so no code names it once this is applied.
+--
+-- Order: apply with (or after) the code that stops naming it. Old code only
+-- names it in the account wipe and bundle, which would fail on a missing
+-- table, so deploy the code first or together.
+--
+-- Data: any rows (a reply a student saved before 2026-12-01) are dropped.
+-- They were already unreachable to the student.
+--
+-- Idempotent (IF EXISTS).
+--
+-- Reverse: re-apply the body of 20261126055016_tutor_saved_items.sql by hand
+-- as the migration role (the rows are not recoverable).
+
+DROP TABLE IF EXISTS public.tutor_saved_items;
+
+-- @@ unit 20261206095212_tutor_artifact_guide_kind.sql
+-- The Tutor makes study guides in the conversation, through the Study guide
+-- section's own maker (the owner's "Tutor artifacts: what goes where",
+-- 2026-12-06, phase 2).
+--
+-- What this changes
+-- -----------------
+-- public.tutor_artifacts.kind may now also be 'guide'. Such a row is a
+-- REFERENCE (models/tutor_artifact.py::GuideRef): the guide itself is a
+-- normal `study_guides` row, made by services/study_guides (its create, its
+-- hourly limits, and its generation run and claim when the reader opens it),
+-- which the Study page lists like any other. The row only ties the guide to
+-- the session that asked for it, so the session's artifacts list it after a
+-- reload. `content` stays 🔒 JSON (the guide's id); nothing else about the
+-- table changes.
+--
+-- Order: apply before the code that writes the new kind. Old code reads a row
+-- of a new kind as nothing (the pane's adapter drops an unknown kind).
+--
+-- Idempotent, touches no existing row (every stored kind is in the new list).
+--
+-- Reverse (by hand, as the migration role; first delete the reference rows,
+-- which leaves the guides themselves in Study):
+--   DELETE FROM public.tutor_artifacts WHERE kind = 'guide';
+--   ALTER TABLE public.tutor_artifacts DROP CONSTRAINT IF EXISTS tutor_artifacts_kind_check;
+--   ALTER TABLE public.tutor_artifacts ADD CONSTRAINT tutor_artifacts_kind_check
+--       CHECK (kind IN ('example', 'trace', 'diagram', 'sheet', 'flashcards', 'practice'));
+
+ALTER TABLE public.tutor_artifacts DROP CONSTRAINT IF EXISTS tutor_artifacts_kind_check;
+ALTER TABLE public.tutor_artifacts ADD CONSTRAINT tutor_artifacts_kind_check
+    CHECK (kind IN ('example', 'trace', 'diagram', 'sheet', 'flashcards', 'practice', 'guide'));
+
+COMMENT ON TABLE public.tutor_artifacts IS
+    'Artifacts the Tutor made for a student: lesson artifacts (worked example, step-through, diagram, cheat sheet) and references to a deck, practice set or study guide made in a chat. title/topic/content are encrypted (services/encryption.py).';
