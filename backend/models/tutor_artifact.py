@@ -306,13 +306,14 @@ def parse_artifact(kind: str, text: str, *, fallback_title: str) -> tuple[str, d
 
 # ── Made in a chat: the reference kinds (docs/design/tutor-artifacts-in-chat.md) ──
 #
-# A deck of flashcards and a practice set the Tutor makes in a conversation
-# live in their own features (the `flashcards` rows, the quiz the pane runs on
-# concept ids). The `tutor_artifacts` row of one is a REFERENCE: it ties the
-# thing to the session that asked for it (the pane's "This session" list, the
-# card in the conversation after a reload) and holds nothing but where it is.
+# A deck of flashcards, a practice set and a study guide the Tutor makes in a
+# conversation live in their own features (the `flashcards` rows, the quiz the
+# pane runs on concept ids, the `study_guides` row). The `tutor_artifacts` row
+# of one is a REFERENCE: it ties the thing to the session that asked for it
+# (the pane's "This session" list, the card in the conversation after a
+# reload) and holds nothing but where it is.
 
-RefKind = Literal["flashcards", "practice"]
+RefKind = Literal["flashcards", "practice", "guide"]
 REF_KINDS: tuple[str, ...] = get_args(RefKind)
 # Every kind a `tutor_artifacts` row may hold is the artifact registry's
 # (`services/tutor_artifacts/kinds.py::STORED`; a test pins KINDS + REF_KINDS to it).
@@ -320,25 +321,43 @@ REF_KINDS: tuple[str, ...] = get_args(RefKind)
 
 class FlashcardsRef(BaseModel):
     """A deck made in a chat: the `flashcards` rows of `topic` (the pane's
-    deck key, `cards:<topic>`) and how many this request made."""
+    deck key, `cards:<topic>`), how many this request made, and those cards'
+    ids (the few the chat shows to flip and rate in place)."""
 
     topic: str = Field(min_length=1, max_length=300)
     count: int = Field(ge=0, le=50)
+    card_ids: list[str] = Field(default_factory=list, max_length=50)
 
 
 class PracticeRef(BaseModel):
-    """A practice set made in a chat: the quiz the pane runs on these graph
-    concepts (the course's `graph_nodes` ids; ids travel unchanged with an
-    account copy) when it is opened."""
+    """A practice set made in a chat: a short quiz on these graph concepts
+    (the course's `graph_nodes` ids; ids travel unchanged with an account
+    copy), taken in the chat, and once it has started the quiz attempt it is
+    (`quiz_attempts.id`, linked by `references.link_practice_attempt`)."""
 
     concept_ids: Annotated[list[str], _items(4, "practice.concept_ids")] = Field(min_length=1, max_length=4)
     concept_name: str = Field(default="", max_length=200)
+    attempt_id: str | None = Field(default=None, max_length=64)
 
 
-REFS: dict[str, type[BaseModel]] = {"flashcards": FlashcardsRef, "practice": PracticeRef}
+class GuideRef(BaseModel):
+    """A study guide made in a chat: the `study_guides` row the Study guide
+    section's own maker created (Study lists it too; its reader writes it when
+    it is first opened). Row ids travel unchanged with an account copy."""
 
-#: What a student may ask the Tutor for in a chat: every kind it makes, and a
-#: study guide, which it names and points to Study for (a guide is scoped to a
-#: course or an exam and written by its own run, never in a chat turn).
+    guide_id: str = Field(min_length=1, max_length=100)
+
+
+REFS: dict[str, type[BaseModel]] = {"flashcards": FlashcardsRef, "practice": PracticeRef, "guide": GuideRef}
+
+
+class PracticeAttemptBody(BaseModel):
+    """PUT /api/learn/artifacts/{id}/attempt: the quiz a chat's practice set started."""
+
+    user_id: str = Field(min_length=1, max_length=128)
+    attempt_id: str = Field(min_length=1, max_length=64)
+
+
+#: What a student may ask the Tutor for in a chat: every kind it makes.
 ChatKind = Literal["example", "trace", "diagram", "sheet", "flashcards", "practice", "guide"]
 CHAT_KINDS: tuple[str, ...] = get_args(ChatKind)

@@ -70,3 +70,11 @@ export function tutorTopTitle(
 
 /** The session on screen: the open one, else the transcript shown read-only. */
 export const shownSessionId = (sessionId: string | null, readOnly: { id: string } | null): string | null => sessionId ?? readOnly?.id ?? null;
+
+/** The log on screen, as its artifact cards are placed: the read-only
+ *  transcript's session and messages, else the open session's. */
+export const shownLog = <M,>(sessionId: string | null, readOnly: { id: string; messages: M[] } | null, live: M[]) =>
+  ({ sessionId: shownSessionId(sessionId, readOnly), messages: readOnly ? readOnly.messages : live });
+
+/** What asking from the panel does: nothing in a read-only transcript. */
+export const askFrom = <F,>(readOnly: unknown, send: F): F | undefined => (readOnly ? undefined : send);

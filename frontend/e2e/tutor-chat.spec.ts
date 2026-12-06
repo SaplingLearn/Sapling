@@ -97,8 +97,8 @@ test.describe("Tutor: a chat", () => {
       // no plan parts: no plan sidebar, no Wrap up; the Tutor sidebar stays and lists it in Chats
       await expect(page.getByTestId("plan-sidebar")).toHaveCount(0);
       await expect(page.getByTestId("loop-close-button")).toHaveCount(0);
-      // board 11: a chat's bar has only its ⋯ menu (its artifacts are cards in its log)
-      await expect(page.getByTestId("tutor-panel-toggle")).toHaveCount(0);
+      // a chat's bar: its ⋯ menu and, as any session's, Artifacts n (phase 2, 2026-12-06)
+      await expect(page.getByTestId("tutor-panel-toggle")).toBeVisible();
       await expect(page.getByTestId("tutor-sidebar").getByTestId(`tutor-side-chat-${chatId}`)).toBeVisible();
       // the student's words come first: no canned greeting before them
       const first = page.getByTestId("tutor-messages").locator('[data-role="user"], [data-testid="tutor-turn"]').first();

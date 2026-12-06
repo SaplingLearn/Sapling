@@ -109,7 +109,7 @@ import { usePlanSwitch } from "./tutor/usePlanSwitch";
 import { SessionTopBar } from "./tutor/SessionTopBar";
 import { NoCourseCard, PendingGradeCard, SessionsErrorCard, StartErrorCard } from "./tutor/ShellCards";
 import { PlanSidebar } from "./tutor/PlanSidebar";
-import { ChatMenu, ChatTail, answerBoxOf, paneIdOf, useChatArtifacts, useTurnActivity } from "./tutor/ChatParts";
+import { ChatExam, ChatMenu, ChatTail, answerBoxOf, examFor, inChatContextOf, paneIdOf, useChatArtifacts, useComposerClaim, useTurnActivity } from "./tutor/ChatParts";
 import { nextSession, skillByIdOf } from "@/lib/plans/usePlans";
 import { courseLabelOf } from "./tutor/sidebarModel";
 import tutorStyles from "./tutor/tutor.module.css";
@@ -129,7 +129,7 @@ import { CHECK_ANSWER_PLACEHOLDER, CheckCard, CheckHintButton } from "./CheckCar
 import { goalNotice, noteSpecsOf, useSessionNotes } from "./tutor/sessionNotes";
 import { SidebarReopen } from "./tutor/SidebarReopen";
 import { ReadOnlyTranscript } from "./ReadOnlyTranscript";
-import { conceptAt, currentConcept, findRow, panelPlanOf, shownSessionId, tutorTopTitle, weakestConcept, type ApprovedPlan } from "./tutor/sessionView";
+import { askFrom, conceptAt, currentConcept, findRow, panelPlanOf, shownLog, shownSessionId, tutorTopTitle, weakestConcept, type ApprovedPlan } from "./tutor/sessionView";
 
 import {
   ALREADY_GRADED_DETAIL, CLOSED_ELSEWHERE_COPY, CLOSE_RETRY_COPY, CONTINUE_MESSAGE, EMPTY_DRAFT, EXPLAIN_AGAIN_MESSAGE,
@@ -209,7 +209,7 @@ export function LoopLearn() {
   const goalButton = useRef<HTMLButtonElement>(null);
 
   // Probe
-  const [probeItem, setProbeItem] = useState<LoopProbeItem | null>(null);
+  const [probeItem, setProbeItem] = useState<LoopProbeItem | null>(null), [exam, setExam] = useState<{ sid: string; concept_ids: string[]; questions: number } | null>(null); // a plan's practice exam stands in for the check-in
   const [probeDraft, setProbeDraft] = useState<Draft>(EMPTY_DRAFT);
   const [probeNote, setProbeNote] = useState<string | null>(null);
   const [probeCount, setProbeCount] = useState(0);
@@ -230,7 +230,7 @@ export function LoopLearn() {
   // Teach / check / feedback
   const [messages, setMessages] = useState<ChatMsg[]>([]);
   const [streamingText, setStreamingText] = useState<string | null>(null);
-  const chatArts = useChatArtifacts(), artifactTurn = chatArts.turn, trail = useTurnActivity(); // artifacts the student asks for; the activity trail
+  const chatArts = useChatArtifacts(), artifactTurn = chatArts.turn, trail = useTurnActivity(), claim = useComposerClaim(); // artifacts the student asks for; the activity trail; a chat quiz's typed answer
   const [attempt, setAttempt] = useState<Draft>(EMPTY_DRAFT);
   const [attemptBusy, setAttemptBusy] = useState(false);
   const [hint, setHint] = useState<HintView>(null);
@@ -314,7 +314,7 @@ export function LoopLearn() {
   const rootRef = useRef<HTMLDivElement>(null);
   // The sidebar and the session panel: collapse when the conversation would
   // be too narrow, keep the student's own Show/Hide, return focus (U5, F6).
-  const layout = useTutorLayout(rootRef, isMobile, allOf(view === "session", !!sessionId, !readOnly), sessionId, !!plansRead.plan);
+  const layout = useTutorLayout(rootRef, isMobile, allOf(view === "session", !!shownSessionId(sessionId, readOnly)), shownSessionId(sessionId, readOnly), !!plansRead.plan);
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const continueRef = useRef<HTMLButtonElement>(null);
   const checkMeRef = useRef<HTMLButtonElement>(null);
@@ -615,6 +615,7 @@ export function LoopLearn() {
         if (r.no_check_items) setNoCheckItems(r.preparing ? "preparing" : "none");
         dispatch({ type: "phase", phase: r.phase });
         if (r.phase === "plan") await loadPlan(sid, g);
+      } else if ("exam" in r) { setPendingGrade(null); setProbeItem(null); setExam({ sid, ...r.exam });
       } else if ("pending_grade" in r) {
         setPendingGrade(r.pending_grade);
         setProbeItem(null);
@@ -698,12 +699,12 @@ export function LoopLearn() {
     try {
       const r = await resumeSession(id);
       if (g !== gen.current) return;
-      setReadOnly({ id, topic: r.session?.topic ?? "", messages: toChat(r.messages) });
+      setReadOnly({ id, topic: r.session?.topic ?? "", messages: toChat(artifactTurn.restore(r.messages)) }); // its cards, placed again
     } catch {
       // the same retry state as a failed /sessions — never a probe
       if (g === gen.current) setSessionsError(true);
     }
-  }, [clearSessionView]);
+  }, [clearSessionView, artifactTurn]);
 
   /** Wrap up the open session being left (A60's wrap-up), so sessions do not
    *  pile up open. True when a new session may start: closed now, or already
@@ -1804,7 +1805,8 @@ export function LoopLearn() {
   // a start under way: the session it leaves lends the header nothing
   const topTitle = tutorTopTitle(view, course, opening.over(readOnly), sessionRow);
   const liveSession = allOf(inSession, !!opening.over(sessionId), !readOnly, !sessionsError, !noCourses);
-  const showPanel = allOf(liveSession, !isMobile, layout.panelOpen);
+  // any session's artifacts, a chat's and a wrapped-up one's (read-only) included
+  const artsShown = allOf(anyOf(liveSession, allOf(inSession, !!readOnly)), !isMobile), showPanel = allOf(artsShown, layout.panelOpen);
   // A plan session's sidebar (board 13) stands in for the Tutor sidebar (desktop
   // only); a chat on a concept in today's plan says so (board 6). Its rows switch sessions (tutor/usePlanSwitch.ts).
   const sw = usePlanSwitch({ shown: shownSessionId(sessionId, readOnly), inSession, failed: sessionsError, openRow, letGo, startSession: plans.startSession, reportError });
@@ -1845,7 +1847,7 @@ export function LoopLearn() {
   const openArtifact = (id: string) => { setPaneOpenId(id); layout.revealPanel(); };
   // An artifact opens only when the student opens it (owner, 2026-12-01: the
   // plan and the summary no longer open the pane on their own).
-  const turnArts = chatArts.view({ sessionId, messages: logMessages, rows: arts.made, artifacts: arts.artifacts, openId: showPanel ? paneOpenId : null, onOpen: openArtifact, onPick: send, streaming });
+  const turnArts = chatArts.view({ ...shownLog(sessionId, readOnly, logMessages), rows: arts.made, artifacts: arts.artifacts, openId: showPanel ? paneOpenId : null, onOpen: openArtifact, onPick: send, streaming, inChat: inChatContextOf(userId, sessionId, readOnly) });
   const artifactCard = turnArts.card;
 
   // A phone has no sidebar or panel on screen: the map and New session sit here.
@@ -1860,13 +1862,12 @@ export function LoopLearn() {
   const goalButtonDisabled = goalLocked([starting, probeBusy, planBusy, goalBusy, !scopeReady, !!pendingGrade]);
   const openGoalEditor = () => { setGoalEditor(true); setGoalError(null); };
   /** The session's one bar (boards 3, 11): its breadcrumb (the course, a plan,
-   *  the title), Artifacts and Wrap up. A chat has only its ⋯ menu: its artifacts
-   *  are cards in its log that open beside it (board 11). */
+   *  the title), Artifacts (any session's, a chat's too) and Wrap up, or a chat's ⋯ menu. */
   const renderTopBar = () => (
     <SessionTopBar kind={planOnScreen ? "plan" : kind} {...planBarOf(planOnScreen, planSessionN, planSide, topTitle)}
       back={course ? { label: courseLabelOf(course), onClick: () => showCourse(course.course_id) } : null}
       lead={renderReopen("bar")}
-      artifacts={allOf(liveSession, !isMobile, kind !== "chat") ? { count: arts.artifacts.length, open: showPanel, onToggle: showPanel ? layout.hidePanel : () => { setPaneOpenId(null); layout.showPanel(); } } : undefined}
+      artifacts={artsShown ? { count: arts.artifacts.length, open: showPanel, onToggle: showPanel ? layout.hidePanel : () => { setPaneOpenId(null); layout.showPanel(); } } : undefined}
       wrapUp={allOf(inSession, teaching, !!sessionId, kind !== "chat")
         ? { label: closeBusy ? "Wrapping up…" : "Wrap up", disabled: anyOf(closeBusy, !!pendingGrade, streaming), onClick: () => void doClose() } : undefined}
       menu={<>
@@ -1989,6 +1990,8 @@ export function LoopLearn() {
    *  between checks, or the wrap-up. */
   const renderTail = (): React.ReactNode => {
     if (state.phase === "probe") {
+      const ex = examFor(exam, sessionId);
+      if (ex) return <>{unanchored()}<ChatExam exam={ex} userId={userId} sessionId={ex.sid} names={conceptNames} courseId={courseId} back={tutorSessionHref(ex.sid)} onDone={(r) => { applyLearningScope(r); dispatch({ type: "phase", phase: r.phase }); void loadPlan(ex.sid, gen.current); }} /></>;
       return (
         <>{unanchored()}<ProbePanel
           item={probeItem}
@@ -2062,6 +2065,7 @@ export function LoopLearn() {
    *  written answer to the open check-in question or check is typed here. */
   type Composer = { placeholder: string; send: (text: string) => void; off: boolean; draft?: (text: string) => void; max?: number; describedBy?: string };
   const composerOf = (): Composer => {
+    if (claim) return claim; // a quiz question in the chat waits for a typed answer
     const probeTyped = !!probeItem && probeItem.format !== "mc_reason";
     const checkTyped = !!item && item.format !== "mc_reason";
     // a written answer: the composer is its box (the card has none), and what is
@@ -2112,7 +2116,7 @@ export function LoopLearn() {
         onRetry={retryTurn}
         disabled={anyOf(starting, scopeLoading, composer.off)}
         placeholder={composer.placeholder}
-        answer={answerBox()}
+        answer={claim?.answer ?? answerBox()}
         attach={composer.send === send ? attachSourceOf(lists.materials, courseId, listedCourses, libraryVisible, sessionId ? tutorSessionHref(sessionId) : tutorHomeHref(courseId)) : undefined}
         // Z08: code serves class material verbatim here (a check pose, an H2
         // passage, a worked sibling, a reference): drawn inert, never a live link
@@ -2130,7 +2134,7 @@ export function LoopLearn() {
       return <NoCourseCard />;
     } else if (readOnly) {
       return planOnScreen && planSessionN ? renderPlanTranscript(readOnly, planOnScreen, planSessionN) : (
-        <ReadOnlyTranscript topic={readOnly.topic} messages={readOnly.messages} startDisabled={sessionTransitionBusy}
+        <ReadOnlyTranscript topic={readOnly.topic} messages={readOnly.messages} startDisabled={sessionTransitionBusy} cards={turnArts}
           onStart={() => void newSession({ closeCurrent: true, mode: deepLink.mode })} />
       );
     } else if (startCrisis && !sessionId) {
@@ -2156,11 +2160,11 @@ export function LoopLearn() {
     return renderChat();
   };
 
-  // A chat has no Artifacts button: hiding the pane hands focus back to the card that opened it.
-  const hidePane = () => (kind === "chat" ? layout.hidePanelTo(`artifact-card-${paneOpenId ?? ""}`, "tutor-input") : layout.hidePanel());
+  // A chat's pane opens from its cards: hiding it hands focus back to the card that opened it (else Artifacts).
+  const hidePane = () => (kind === "chat" ? layout.hidePanelTo(`artifact-card-${paneOpenId ?? ""}`, "tutor-panel-toggle") : layout.hidePanel());
   const renderRail = () => (
     <RailSlot key="rail" arts={arts} sessionPlan={sessionPlan} courseId={courseId} skillWords={graphUsesSkill(railGraph.nodes)}
-      sessionId={readOnly ? null : sessionId} openId={paneOpenId} setOpenId={setPaneOpenId} onAsk={send} onHide={hidePane}
+      sessionId={shownSessionId(sessionId, readOnly)} openId={paneOpenId} setOpenId={setPaneOpenId} onAsk={askFrom(readOnly, send)} onHide={hidePane}
       map={hasMap ? (
         <SessionMap
           nodes={railGraph.nodes}
@@ -2258,7 +2262,7 @@ export function LoopLearn() {
   /** A finished plan session, read-only: its conversation, and the way back to today's. */
   const renderPlanTranscript = (r: NonNullable<typeof readOnly>, plan: NonNullable<typeof planOnScreen>, n: number) => {
     const next = nextSession(plan);
-    return <ReadOnlyTranscript topic={r.topic} messages={r.messages} startDisabled={!next || sessionTransitionBusy}
+    return <ReadOnlyTranscript topic={r.topic} messages={r.messages} startDisabled={!next || sessionTransitionBusy} cards={turnArts}
       lede={`Session ${n} of ${plan.target.title}, done.`} startLabel={next ? `Back to session ${next.index}` : "Back to the course"}
       onStart={() => (next ? sw.start(plan, next.index) : showCourse(plan.course_id))} />;
   };

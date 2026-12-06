@@ -68,8 +68,10 @@ PLAN_ID_KEY = "plan_id"
 PLAN_INDEX_KEY = "plan_index"
 #: no check-in: the probe ends at once and the plan reads the stored beliefs
 SKIP_PROBE_KEY = "skip_probe"
-#: the plan's practice exam: the probe asks mixed checks over its goal's targets
-#: (the exam's sample of the plan, services/plans/split.py::exam_sample)
+#: the plan's practice exam: instead of probe items, /probe/next names a quiz on
+#: its goal's targets (the exam's sample of the plan,
+#: services/plans/split.py::exam_sample) that the chat runs; /probe/exam-done
+#: ends the check-in once it is taken
 PRACTICE_EXAM_KEY = "practice_exam"
 #: every concept of the plan, in plan order (its "Practice again" order)
 PLAN_CONCEPTS_KEY = "plan_concept_ids"
@@ -82,7 +84,7 @@ def plan_session_state(
     return {
         PLAN_ID_KEY: plan_id,
         PLAN_INDEX_KEY: index,
-        SKIP_PROBE_KEY: bool(skip_probe) and not practice_exam,  # the exam IS the probe
+        SKIP_PROBE_KEY: bool(skip_probe) and not practice_exam,  # the exam stands in for the check-in
         PRACTICE_EXAM_KEY: bool(practice_exam),
         PLAN_CONCEPTS_KEY: list(dict.fromkeys(concept_ids)),
     }

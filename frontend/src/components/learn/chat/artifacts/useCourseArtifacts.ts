@@ -43,9 +43,17 @@ export function notesOf(notes: readonly Note[]): Extract<Artifact, { kind: "note
   return notes.map((n) => ({ kind: "notes", id: `note:${n.id}`, title: n.title || "Untitled note", noteId: n.id, summary: n.last_summary, body: n.body, updatedAt: n.updated_at }));
 }
 
-export function guidesOf(guides: readonly GuideCard[], courseId: string | null): Extract<Artifact, { kind: "guide" }>[] {
-  return guides.filter((g) => !courseId || g.course_id === courseId).filter((g) => g.status === "ready")
-    .map((g) => ({ kind: "guide", id: `guide:${g.id}`, title: g.title, guideId: g.id, card: g }));
+type Guide = Extract<Artifact, { kind: "guide" }>;
+const guideOf = (g: GuideCard): Guide => ({ kind: "guide", id: `guide:${g.id}`, title: g.title, guideId: g.id, card: g });
+
+/** The course's written guides, and the ones a chat made (`guide` reference
+ *  rows), with their session, whatever their status: the reader writes a
+ *  guide a chat just made when it is first opened. A reference to a guide
+ *  Study no longer lists (deleted there, or not read) is left out. */
+export function guidesOf(guides: readonly GuideCard[], courseId: string | null, rows: readonly TutorArtifactRow[] = []): Guide[] {
+  const made = new Map(rows.filter((r) => r.kind === "guide").map((r) => [text(r.content?.guide_id), r.session_id ?? null]));
+  return guides.filter((g) => !courseId || g.course_id === courseId).filter((g) => g.status === "ready" || made.has(g.id))
+    .map((g) => (made.has(g.id) ? { ...guideOf(g), sessionId: made.get(g.id) } : guideOf(g)));
 }
 
 /** One practice artifact: a quiz run on `concepts` (a session's plan) with
@@ -120,9 +128,11 @@ export function lessonOf(row: TutorArtifactRow): Artifact | null {
 type Deck = Extract<Artifact, { kind: "flashcards" }>;
 
 /** The pane's id of a stored row: `cards:<topic>` for a deck (the deck IS the
- *  student's cards on that topic), `made:<id>` for everything else. */
+ *  student's cards on that topic), `guide:<id>` for a study guide (the guide
+ *  IS Study's), `made:<id>` for everything else. */
 export function artifactIdOf(row: Pick<TutorArtifactRow, "id" | "kind" | "content">): string {
-  return row.kind === "flashcards" ? `cards:${text(row.content?.topic).trim() || "Cards"}` : `made:${row.id}`;
+  if (row.kind === "flashcards") return `cards:${text(row.content?.topic).trim() || "Cards"}`;
+  return row.kind === "guide" ? `guide:${text(row.content?.guide_id)}` : `made:${row.id}`;
 }
 
 /** The decks with the chat-made `flashcards` references on them
@@ -202,7 +212,7 @@ export function useCourseArtifacts(userId: string | null | undefined, courseId: 
 
 /** Everything the course holds, as artifacts (a failed read is simply absent).
  *  `made` rows are the stored lessons and the chat-made references (a deck,
- *  a practice set). A kind in `hidden` is left out, whatever was read. */
+ *  a practice set, a study guide). A kind in `hidden` is left out, whatever was read. */
 export function courseArtifactsOf(data: Partial<Omit<Held, "base" | "failed">> | null, courseId: string | null, concepts?: ReadonlySet<string>): Artifact[] {
   if (!data) return [];
   const hidden = data.hidden ?? new Set<ArtifactKind>();
@@ -213,7 +223,7 @@ export function courseArtifactsOf(data: Partial<Omit<Held, "base" | "failed">> |
     ...withDeckRefs(decks, made), ...practiceOf(attempts, courseId, concepts),
     ...made.filter((r) => r.kind === "practice").map((r) => practiceRefOf(r, attempts)),
     ...mistakesOf(data.mistakes ?? []), ...made.map(lessonOf).filter((a): a is Artifact => a !== null),
-    ...notesOf(data.notes ?? []), ...guidesOf(data.guides ?? [], courseId),
+    ...notesOf(data.notes ?? []), ...guidesOf(data.guides ?? [], courseId, made),
   ];
   return all.filter((a) => !hidden.has(a.kind));
 }

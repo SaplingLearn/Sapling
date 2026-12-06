@@ -6,8 +6,8 @@
 // course's plan, then a row of its chats (two fifths) beside what it holds
 // (its artifacts, three fifths; stacked, artifacts first, when the column is
 // narrow); on the right, from the top of the page (level with the name), its
-// recent concepts (once one is studied) and its files. Narrow, the right
-// column stacks under.
+// recent concepts (once one is studied) and its files (while the Library is
+// shown, `hide_library`). Narrow, the right column stacks under.
 // An artifact opens in the window beside the page, or in the page's place
 // where there is no room for one.
 import React, { useMemo, useState } from "react";
@@ -28,6 +28,7 @@ import { Presence } from "../tutor/Presence";
 import { ArtifactPane } from "./artifacts/ArtifactPane";
 import { courseArtifactsOf, useCourseArtifacts } from "./artifacts/useCourseArtifacts";
 import { useArtifactLinks } from "./artifacts/links";
+import { useHiddenArtifactKinds } from "@/lib/useHiddenArtifactKinds";
 import { tutorCourseHref, withReturn } from "@/lib/returnTarget";
 import { type Artifact, varietyFirst } from "./artifacts/model";
 import { ArtifactWindow } from "./ArtifactWindow";
@@ -46,6 +47,9 @@ const NO_EDGES: readonly GraphEdge[] = [];
 
 /** A material's artifact id: Course files opens it in the pane by it. */
 const materialId = (id: string) => `material:${id}`;
+/** The right column's name: what it holds (files only while the Library is shown). */
+const asideLabel = (concepts: boolean, files: boolean) =>
+  concepts && files ? "This course’s concepts and files" : concepts ? "This course’s concepts" : "This course’s files";
 
 /** The course's concepts as the Study hub reads them (the roadmap's tiles). */
 function useStudyConcepts(concepts: GraphNode[], edges: readonly GraphEdge[], courseId: string) {
@@ -99,11 +103,13 @@ export function ChatCourse({
   // a page opened from here comes back to this course page
   const back = tutorCourseHref(courseId);
   const links = useArtifactLinks(courseId, back);
-  const filesHref = libraryHref && withReturn(libraryHref, back);
   const made = courseArtifactsOf(held.data, courseId);
+  // the course's files are the Library's: hidden with it (`hide_library`), tiles, list and "+" alike
+  const filesShown = !useHiddenArtifactKinds().has("material");
+  const filesHref = filesShown && libraryHref ? withReturn(libraryHref, back) : null;
   const artifacts: Artifact[] = [
     ...made,
-    ...(materials ?? []).map((mt): Artifact => ({ kind: "material", id: materialId(mt.id), title: mt.file_name, category: mt.category ?? null,
+    ...(filesShown ? materials ?? [] : []).map((mt): Artifact => ({ kind: "material", id: materialId(mt.id), title: mt.file_name, category: mt.category ?? null,
       pages: mt.page_count ?? null, summary: mt.summary ?? null, concepts: mt.concept_notes ?? null })),
   ];
   const ladder = concepts.some(carriesSkill);
@@ -140,11 +146,11 @@ export function ChatCourse({
           </div>
         </motion.div>
         <motion.aside variants={m.list.container} initial="hidden" animate="shown"
-          aria-label={conceptsShown(study, onRetryConcepts) ? "This course’s concepts and files" : "This course’s files"}
+          aria-label={asideLabel(conceptsShown(study, onRetryConcepts), filesShown)}
           className="flex min-w-0 flex-col gap-7">
           <CourseConcepts courseId={courseId} concepts={study} onLearn={onLearn} onRetry={onRetryConcepts} />
-          <CourseFiles files={materials} libraryHref={filesHref} onRetry={onRetryMaterials}
-            onOpen={(f) => setPane({ openId: materialId(f.id) })} />
+          {filesShown && <CourseFiles files={materials} libraryHref={filesHref} onRetry={onRetryMaterials}
+            onOpen={(f) => setPane({ openId: materialId(f.id) })} />}
         </motion.aside>
       </div>
     </div>

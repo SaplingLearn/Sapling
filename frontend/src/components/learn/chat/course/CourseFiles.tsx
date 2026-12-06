@@ -5,7 +5,8 @@
 // name in its tooltip) and its length ("9 pages") or its category. A file
 // opens where the page opens its materials: the artifacts window beside the
 // page, as the `material` kind. "All" in the head is the Library; while
-// `hide_library` hides it the files are still listed, with no link.
+// `hide_library` hides it the course page leaves the section out (the files
+// are the Library's, lib/artifactKinds.ts).
 import React from "react";
 import { Icon } from "@/components/Icon";
 import { LoadFailed } from "../../tutor/TutorPages";

@@ -639,8 +639,13 @@ def test_the_default_dataset_is_unchanged_and_never_runs_the_study_seed(monkeypa
     """The `rich-*` accounts are what the E2E journeys, the oracles and the
     integration suite assert on, row for row. If this fails because the
     dataset was changed on purpose, check those lanes, then update the digest."""
+    import config
+
     db = _database(monkeypatch)
     db.rows["users"], db.rows["user_profiles"] = [], []  # no developer account: the fixtures only
+    # The capped student's spend is priced off the daily cap: pin the
+    # owner-approved default, which a local .env may raise for dev testing.
+    monkeypatch.setattr(config, "STUDENT_DAILY_BUDGET_USD", 0.20)
     monkeypatch.setattr(study, "apply", lambda *_, **__: pytest.fail("the study seed ran"))
     rich.main([])
     assert not any(str(row.get("id", "")).startswith("study-") for rows in db.rows.values() for row in rows)

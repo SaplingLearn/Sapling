@@ -1,7 +1,7 @@
 "use client";
 // Practice in the artifacts pane: a REAL quiz run, not a lookalike. It is the
 // quiz's own session (useQuizSession, embedded) and screens (QuizQuestion,
-// QuizResults) on the session plan's concepts, one attempt per concept in
+// QuizResults, the generating screen included) on the session plan's concepts, one attempt per concept in
 // turn, each generated, answered and submitted through the quiz API: saved to
 // Quiz like any attempt, so its history and the repetition guard see it, and
 // mastery moves as it does on /quiz. Under it, the earlier attempts on those
@@ -36,18 +36,12 @@ export const PRACTICE_COPY = {
   titleNoPlan: "How your quizzes have gone",
   lede: "A real quiz, saved to Quiz like any other, and your skill moves with it.",
   ledeNoPlan: "Every quiz on this course, newest first. Practice starts from a session's plan.",
+  ledeInChat: "Taken in the chat and saved to Quiz. Your quizzes on it, newest first.",
   planLabel: (n: number) => `Today's plan · ${plural(n, "concept")}`,
-  /** A set the student asked for in a chat: the pane's head names it, so the label says what it is. */
-  setLabel: (n: number) => `Practice set · ${plural(n, "concept")}`,
   // How many questions come is known only once they are written (a concept's
   // bank can be short), so the count is never promised before then.
   setup: (difficulty: string, concepts: number) =>
     concepts > 1 ? `A few questions on each, one after another · ${difficulty}` : `A few questions · ${difficulty}`,
-  writing: "Writing your quiz",
-  writingDetail: (concept: string, difficulty: string) =>
-    `A few questions${concept ? ` on ${concept}` : ""}${difficulty ? ` · ${difficulty.toLowerCase()}` : ""}`,
-  writingSlow: "Still writing. Longer quizzes take a little more time.",
-  cancel: "Cancel",
   short: (n: number) => `Only ${plural(n, "question")} ${n === 1 ? "was" : "were"} ready for this concept.`,
   start: "Start practice",
   earlier: "Earlier attempts",
@@ -242,8 +236,8 @@ function EarlierAttempts({ attempts, finish }: { attempts: AttemptSummary[]; fin
 
 // ── The run ─────────────────────────────────────────────────────────────
 
-function StartPanel({ conceptIds, graph, quiz, attempts, byRequest }: {
-  conceptIds: string[]; graph: Graph; quiz: QuizSessionHandle; attempts: AttemptSummary[]; byRequest: boolean;
+function StartPanel({ conceptIds, graph, quiz, attempts }: {
+  conceptIds: string[]; graph: Graph; quiz: QuizSessionHandle; attempts: AttemptSummary[];
 }) {
   const { session, actions } = quiz;
   const first = graph.nodes.find((n) => n.id === conceptIds[0]) ?? null;
@@ -259,7 +253,7 @@ function StartPanel({ conceptIds, graph, quiz, attempts, byRequest }: {
       aria-labelledby="artifact-practice-setup-h" data-testid="artifact-practice-setup">
       <h3 id="artifact-practice-setup-h" className="label-micro m-0 inline-flex items-center gap-2">
         <span className="size-2 rounded-full bg-c-amber" aria-hidden="true" />
-        {byRequest ? PRACTICE_COPY.setLabel(conceptIds.length) : PRACTICE_COPY.planLabel(conceptIds.length)}
+        {PRACTICE_COPY.planLabel(conceptIds.length)}
       </h3>
       {concepts.some((c) => c.name) && (
         <ul className="m-0 flex list-none flex-wrap gap-2 p-0">
@@ -279,27 +273,6 @@ function StartPanel({ conceptIds, graph, quiz, attempts, byRequest }: {
   );
 }
 
-/** While the questions are written: what is coming, without a count the
- *  concept's bank may not have (the quiz says "Question 1 of 4" once they are
- *  here), and a way off. */
-function Writing({ concept, difficulty, onCancel }: { concept: string; difficulty: string; onCancel: () => void }) {
-  return (
-    <div className="quiz-question" data-testid="quiz-generating">
-      <div className="quiz-question__col">
-        <div className="quiz-generating" role="status">
-          <p className="quiz-generating__title h-serif">{PRACTICE_COPY.writing}</p>
-          <p className="quiz-generating__detail" data-testid="artifact-practice-writing">{PRACTICE_COPY.writingDetail(concept, difficulty)}</p>
-          <div className="quiz-generating__bar" aria-hidden="true"><span className="quiz-generating__fill" /></div>
-          <p className="quiz-generating__slow">{PRACTICE_COPY.writingSlow}</p>
-        </div>
-        <div>
-          <button type="button" className="btn btn--sm" onClick={onCancel} data-testid="quiz-cancel-generate">{PRACTICE_COPY.cancel}</button>
-        </div>
-      </div>
-    </div>
-  );
-}
-
 /** A finished run as a history row, so the list has it before it is re-read. */
 function finishedOf(session: QuizSession, conceptName: string): AttemptSummary | null {
   const r = session.result;
@@ -314,14 +287,14 @@ function finishedOf(session: QuizSession, conceptName: string): AttemptSummary |
 }
 
 /** The run: the start panel, then the quiz's own question and results screens. */
-function PracticeRun({ conceptIds, attempts, byRequest, onPhase, onFinished }: {
-  conceptIds: string[]; attempts: AttemptSummary[]; byRequest: boolean; onPhase: (p: Phase) => void; onFinished: (t: AttemptSummary) => void;
+function PracticeRun({ conceptIds, attempts, onPhase, onFinished }: {
+  conceptIds: string[]; attempts: AttemptSummary[]; onPhase: (p: Phase) => void; onFinished: (t: AttemptSummary) => void;
 }) {
   const { userId } = useUser();
   // One entry for the run's life: the queue is the plan's concepts.
   const key = conceptIds.join(",");
   const entry = useMemo<EntryRequest>(() => ({ scope: "due", queue: key.split(","), source: { kind: "link", returnTo: "/learn" } }), [key]);
-  const quiz = useQuizSession(userId ?? "", entry, { embedded: true, explicitConcept: byRequest });
+  const quiz = useQuizSession(userId ?? "", entry, { embedded: true });
   const graph = useQuizGraph(userId ?? "");
   const reduced = usePrefersReducedMotion();
   const { session, pending, config, actions } = quiz;
@@ -331,15 +304,13 @@ function PracticeRun({ conceptIds, attempts, byRequest, onPhase, onFinished }: {
   const finished = session.phase === "results" ? finishedOf(session, concept.name) : null;
   useEffect(() => { if (finished) onFinished(finished); }, [finished?.quiz_id]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // A short quiz is said in the pane, not in a toast over its head (and not
-  // at all for a set the student asked for: its count is the run's own).
+  // A short quiz is said in the pane, not in a toast over its head.
   const quiet = useMemo(() => ({ ...session, deliveredShort: false }), [session]);
-  const short = !byRequest && session.deliveredShort && session.items.length > 0 && QUESTION_PHASES.has(session.phase);
+  const short = session.deliveredShort && session.items.length > 0 && QUESTION_PHASES.has(session.phase);
 
   const body = () => {
     if (!userId) return null;
     if (session.phase === "error" && session.error) return <QuizErrorPanel error={session.error} actions={actions} />;
-    if (session.phase === "generating") return <Writing concept={concept.name} difficulty={session.config.difficulty} onCancel={() => actions.cancel()} />;
     if (QUESTION_PHASES.has(session.phase)) {
       return <QuizQuestion session={quiet} actions={actions} config={config} concept={concept} userId={userId}
         courseId={node?.course_id ?? null} pending={pending} embedded />;
@@ -349,7 +320,7 @@ function PracticeRun({ conceptIds, attempts, byRequest, onPhase, onFinished }: {
         neighbourhood={{ siblings: conceptSiblings(node, graph.nodes, graph.courses, graph.edges) }}
         nextConcept={nextConceptInQueue(session, graph.nodes)} />;
     }
-    return <StartPanel conceptIds={conceptIds} graph={graph} quiz={quiz} attempts={attempts} byRequest={byRequest} />;
+    return <StartPanel conceptIds={conceptIds} graph={graph} quiz={quiz} attempts={attempts} />;
   };
   return (
     <div className="quiz-root quiz-embedded" data-testid="artifact-practice-run" data-phase={session.phase}
@@ -363,14 +334,16 @@ function PracticeRun({ conceptIds, attempts, byRequest, onPhase, onFinished }: {
 /** A run on the plan's concepts where Quiz is shown and there is a plan;
  *  the earlier attempts; and the one link out to Quiz. While a run is under
  *  way it has the pane to itself. */
-/** A set the student asked for in a chat (a `practice` reference row), not the plan's. */
+/** A set the student asked for in a chat (a `practice` reference row), not the
+ *  plan's: it is taken in the chat (tutor/inChat), so the pane shows its record. */
 export const byRequestOf = (a: Of<"practice">): boolean => a.id.startsWith("made:");
 
 /** `back`: where Quiz comes back to (this session, the course page, the Tutor home). */
 export function PracticeView({ a, quizHref, back = null }: { a: Of<"practice">; quizHref: string | null; back?: string | null }) {
   const finish: Finish = quizHref === null ? null : (quizId) => buildQuizHref({ attempt: quizId }, { kind: "link", returnTo: back ?? "/learn" });
-  const canRun = quizHref !== null && a.conceptIds.length > 0;
   const byRequest = byRequestOf(a);
+  // a set asked for in a chat is taken there (tutor/inChat): here, its record only
+  const canRun = quizHref !== null && a.conceptIds.length > 0 && !byRequest;
   const [phase, setPhase] = useState<Phase>("home");
   const [done, setDone] = useState<AttemptSummary[]>([]);
   const onFinished = useCallback((t: AttemptSummary) => setDone((d) => (d.some((x) => x.quiz_id === t.quiz_id) ? d : [t, ...d])), []);
@@ -382,13 +355,13 @@ export function PracticeView({ a, quizHref, back = null }: { a: Of<"practice">; 
         <header className="flex flex-col items-start gap-4 @sm:flex-row @sm:justify-between">
           <div className="flex min-w-0 flex-col gap-2">
             {/* a set asked for in a chat is headed by the pane ("Practice: Two's Complement") */}
-            {!(canRun && byRequest) && <h2 className="h-serif m-0 text-2xl text-text @md:text-3xl">{canRun ? PRACTICE_COPY.title : PRACTICE_COPY.titleNoPlan}</h2>}
-            <p className="body-serif m-0 text-base text-text-dim italic">{canRun ? PRACTICE_COPY.lede : PRACTICE_COPY.ledeNoPlan}</p>
+            {!byRequest && <h2 className="h-serif m-0 text-2xl text-text @md:text-3xl">{canRun ? PRACTICE_COPY.title : PRACTICE_COPY.titleNoPlan}</h2>}
+            <p className="body-serif m-0 text-base text-text-dim italic">{byRequest ? PRACTICE_COPY.ledeInChat : canRun ? PRACTICE_COPY.lede : PRACTICE_COPY.ledeNoPlan}</p>
           </div>
           {quizHref && <a className="btn btn--sm flex-none" href={quizHref} data-testid="artifact-practice-open">{PRACTICE_COPY.open}</a>}
         </header>
       )}
-      {canRun && <PracticeRun conceptIds={a.conceptIds} attempts={attempts} byRequest={byRequest} onPhase={setPhase} onFinished={onFinished} />}
+      {canRun && <PracticeRun conceptIds={a.conceptIds} attempts={attempts} onPhase={setPhase} onFinished={onFinished} />}
       {resting && attempts.length > 0 && <EarlierAttempts attempts={attempts} finish={finish} />}
     </div>
   );

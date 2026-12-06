@@ -129,3 +129,4 @@ export function answerBoxOf(kind: SessionKind, item: LoopCheckItem | null, { hin
 }
 export { useChatArtifacts } from "./useChatArtifacts";
 export { paneIdOf, useTurnActivity } from "./useTurnActivity";
+export { ChatExam, examFor, inChatContextOf, useComposerClaim } from "./inChat";

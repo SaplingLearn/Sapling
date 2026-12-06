@@ -24,11 +24,13 @@ from pydantic_ai.messages import ModelResponse, ToolCallPart
 from pydantic_ai.models.function import FunctionModel
 
 from agents.artifact_request import MESSAGE_HEADER, ArtifactAsk, artifact_request_agent, student_message
-from models.tutor_artifact import BODIES, CHAT_KINDS, KINDS, REF_KINDS, FlashcardsRef, PracticeRef
+from models.study_guide import GuideOptions, MaterialOption, ScopeOption
+from models.tutor_artifact import BODIES, CHAT_KINDS, KINDS, REF_KINDS, FlashcardsRef, GuideRef, PracticeRef
 from services import encryption, integrity_guard
 from services.llm_budget import LLMBudgetExceeded
 from services.prompt_safety import UNTRUSTED_BEGIN_PREFIX
-from services.tutor_artifacts import chat, components, references, store
+from services.study_guides import GuideInvalid, GuideRateLimited
+from services.tutor_artifacts import chat, components, guides, references, store
 from services.tutor_artifacts import kinds as artifact_kinds
 from services.tutor_artifacts.chat import Ask, ChatArtifact
 from services.tutor_artifacts.errors import TutorArtifactError
@@ -53,9 +55,9 @@ def test_the_registry_is_the_closed_list_the_chooser_picks_from():
     assert components.REGISTRY["flashcards"].config is FlashcardsRef
     assert components.REGISTRY["practice"].config is PracticeRef and components.REGISTRY["practice"].needs_concept
     guide = components.REGISTRY["guide"]
-    assert guide.make is None and guide.config is None  # named, and pointed to Study
-    assert all(c.label and c.asks for c in components.REGISTRY.values())
-    assert set(artifact_kinds.STORED) == set(KINDS) | set(REF_KINDS) and "guide" not in artifact_kinds.STORED
+    assert guide.config is GuideRef and not guide.needs_topic  # Study's own maker, for the course or an exam
+    assert all(c.label and c.asks and callable(c.make) for c in components.REGISTRY.values())
+    assert set(artifact_kinds.STORED) == set(KINDS) | set(REF_KINDS) and "guide" in artifact_kinds.STORED
 
 
 def test_a_hidden_feature_takes_its_component_away(monkeypatch):
@@ -85,7 +87,7 @@ def test_a_row_of_a_kind_outside_the_table_is_refused(monkeypatch):
     fake = FakeDB()
     monkeypatch.setattr(store, "table", fake.table)
     with pytest.raises(TutorArtifactError) as err:
-        store.create(ME, course_id=COURSE, session_id=None, kind="guide", title="t", topic="t", content={})
+        store.create(ME, course_id=COURSE, session_id=None, kind="map", title="t", topic="t", content={})
     assert err.value.status == 422 and fake.rows["tutor_artifacts"] == []
 
 
@@ -369,21 +371,21 @@ def test_a_message_quoting_an_open_check_is_refused_before_any_make(world, monke
     maker.assert_not_called()
 
 
-def test_a_hidden_component_and_a_study_guide_are_not_made(world, monkeypatch):
+def test_a_hidden_component_is_not_made(world, monkeypatch):
     monkeypatch.setattr("services.feature_flags.flag_on", lambda key, uid: key == "hide_study")
     assert chat.respond(ME, COURSE, SESSION, "flashcards", Ask("flashcards", "x")).payload["reason"] == "unavailable"
-    monkeypatch.setattr("services.feature_flags.flag_on", lambda key, uid: False)
     out = chat.respond(ME, COURSE, SESSION, "make me a study guide", Ask("guide", ""))
-    assert out.payload["reason"] == "elsewhere" and "Study" in out.note
+    assert out.payload["reason"] == "unavailable"  # a guide is Study's: hidden with it
     assert world.charged == []
 
 
 def test_an_ask_without_a_kind_asks_which_among_what_they_may_have(world, monkeypatch):
     out = chat.respond(ME, COURSE, SESSION, "make me something", Ask(None, "Stacks", ("sheet", "guide", "practice")))
     assert out.payload == {"status": "ask", "choices": [{"kind": "sheet", "label": "Cheat sheet"},
+                                                        {"kind": "guide", "label": "Study guide"},
                                                         {"kind": "practice", "label": "Practice set"}],
                            "topic": "Stacks"}  # what a chip's message names
-    assert "cheat sheet or practice set" in out.note and world.charged == []
+    assert "cheat sheet, study guide or practice set" in out.note and world.charged == []
     monkeypatch.setattr("services.feature_flags.flag_on", lambda key, uid: key == "hide_study")
     out = chat.respond(ME, COURSE, SESSION, "make me something", Ask(None, ""))
     assert [c["kind"] for c in out.payload["choices"]] == ["sheet", "example"]  # flashcards hidden
@@ -396,10 +398,106 @@ def test_a_practice_set_is_a_reference_to_the_concept_and_lists_with_the_session
     assert stored["kind"] == "practice" and stored["session_id"] == SESSION
     bind = encryption.bind("tutor_artifacts", "content", {"id": stored["id"]})
     assert encryption.decrypt_json_column(stored["content"], bind=bind) == {"concept_ids": ["n-stack"],
-                                                                            "concept_name": "Stacks"}
+                                                                            "concept_name": "Stacks",
+                                                                            "attempt_id": None}
+    assert "in the chat right under your reply" in out.note  # taken in the chat (its places name `chat`)
     [listed] = store.list_artifacts(ME, COURSE)
     assert listed["kind"] == "practice" and listed["title"] == "Practice: Stacks"
     assert out.payload["row"]["id"] == listed["id"]
+
+
+_OPTIONS = GuideOptions(
+    scopes=[
+        ScopeOption(kind="course", id=None, title="Whole course", due_date=None, suggested_material_ids=["d1", "d2"]),
+        ScopeOption(kind="exam", id="ex-2", title="Midterm 2", due_date="2026-12-20", suggested_material_ids=["d2"]),
+    ],
+    materials=[MaterialOption(id=d, file_name=f"{d}.pdf", category="lecture_notes", created_at="2026-12-01") for d in ("d1", "d2")],
+)
+
+
+@pytest.fixture
+def study(monkeypatch):
+    """Study's own maker, stood in: what it was asked to create, or what it raises."""
+    seen: dict = {"made": [], "raise": None}
+
+    async def options(user_id, course_id, semester):
+        assert (user_id, course_id, semester) == (ME, COURSE, None)
+        return _OPTIONS
+
+    async def create(user_id, request):
+        if seen["raise"]:
+            raise seen["raise"]
+        seen["made"].append(request)
+        return "guide-1"
+
+    monkeypatch.setattr(guides, "aget_options", options)
+    monkeypatch.setattr(guides, "acreate_guide", create)
+    return seen
+
+
+def test_a_study_guide_is_made_by_studys_own_maker_and_stored_as_a_reference(world, study):
+    out = chat.respond(ME, COURSE, SESSION, "make me a study guide", Ask("guide", ""))
+    assert out.payload["status"] == "made" and out.payload["kind"] == "guide" and out.payload["concept"] is None
+    [request] = study["made"]  # the modal's whole-course choice, with the materials it pre-selects
+    assert (request.course_id, request.scope_kind, request.scope_id, request.material_ids) == (COURSE, "course", None, ["d1", "d2"])
+    [stored] = world.rows["tutor_artifacts"]
+    assert stored["kind"] == "guide" and stored["session_id"] == SESSION
+    bind = encryption.bind("tutor_artifacts", "content", {"id": stored["id"]})
+    assert encryption.decrypt_json_column(stored["content"], bind=bind) == {"guide_id": "guide-1"}
+    assert world.charged == ["tutor-artifact"]  # Study's create limit is its maker's own
+    assert "study guide" in out.note
+
+
+def test_a_study_guide_for_an_exam_is_for_that_exam(world, study):
+    out = chat.respond(ME, COURSE, SESSION, "a study guide for midterm 2", Ask("guide", "Midterm 2"))
+    [request] = study["made"]
+    assert (request.scope_kind, request.scope_id, request.material_ids) == ("exam", "ex-2", ["d2"])
+    assert out.payload["title"] == "Study guide: Midterm 2"
+    assert guides.pick_scope(_OPTIONS, "recursion").kind == "course"  # no exam of that name: the course
+
+
+@pytest.mark.parametrize(("raised", "reason"), [
+    (GuideInvalid("Choose at least one of this class's materials."), "no_materials"),
+    (GuideRateLimited("You have asked for a lot of writing this hour."), "limited"),
+])
+def test_a_study_guide_study_refuses_is_a_failed_artifact(world, study, raised, reason):
+    study["raise"] = raised
+    out = chat.respond(ME, COURSE, SESSION, "make me a study guide", Ask("guide", ""))
+    assert out.payload["status"] == "failed" and out.payload["reason"] == reason
+    assert world.rows["tutor_artifacts"] == []
+
+
+def _linkable(world, *, user=ME, concept="n-stack"):
+    chat.respond(ME, COURSE, SESSION, "quiz me on stacks", Ask("practice", "stacks"))
+    world.rows["quiz_attempts"] = [{"id": "att-1", "user_id": user, "concept_node_id": concept}]
+    return world.rows["tutor_artifacts"][0]["id"]
+
+
+def test_a_practice_set_keeps_the_quiz_its_chat_started(world, monkeypatch):
+    monkeypatch.setattr(references, "table", world.table)
+    aid = _linkable(world)
+    row = references.link_practice_attempt(ME, aid, "att-1")
+    assert row["content"]["attempt_id"] == "att-1"
+    [listed] = store.list_artifacts(ME, COURSE)
+    assert listed["content"] == {"concept_ids": ["n-stack"], "concept_name": "Stacks", "attempt_id": "att-1"}
+    assert references.link_practice_attempt(ME, aid, "att-1")["content"]["attempt_id"] == "att-1"  # again: no-op
+    with pytest.raises(TutorArtifactError) as again:
+        references.link_practice_attempt(ME, aid, "att-2")
+    assert again.value.status == 409  # one set, one quiz
+
+
+@pytest.mark.parametrize("attempt", [
+    {"user_id": "someone-else", "concept_node_id": "n-stack"},
+    {"user_id": ME, "concept_node_id": "n-ll"},  # another concept's quiz
+])
+def test_only_the_students_own_quiz_on_the_sets_concept_links(world, monkeypatch, attempt):
+    monkeypatch.setattr(references, "table", world.table)
+    aid = _linkable(world, user=attempt["user_id"], concept=attempt["concept_node_id"])
+    with pytest.raises(TutorArtifactError) as refused:
+        references.link_practice_attempt(ME, aid, "att-1")
+    assert refused.value.status == 404
+    with pytest.raises(TutorArtifactError):
+        references.link_practice_attempt("someone-else", aid, "att-1")  # not their set
 
 
 def test_practice_on_this_takes_the_conversations_concept_and_an_unknown_one_asks(world):
@@ -425,7 +523,8 @@ def test_a_deck_runs_the_flashcard_path_and_stores_a_reference(world, monkeypatc
     assert out.payload["status"] == "made" and out.payload["title"] == "Linked Lists flashcards"
     [stored] = world.rows["tutor_artifacts"]
     bind = encryption.bind("tutor_artifacts", "content", {"id": stored["id"]})
-    assert encryption.decrypt_json_column(stored["content"], bind=bind) == {"topic": "Linked Lists", "count": 2}
+    assert encryption.decrypt_json_column(stored["content"], bind=bind) == {"topic": "Linked Lists", "count": 2,
+                                                                            "card_ids": ["c1", "c2"]}
 
     from services.flashcards.integrity import IntegrityRefused
 

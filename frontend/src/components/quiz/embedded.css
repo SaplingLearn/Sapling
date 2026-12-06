@@ -38,29 +38,16 @@
   --quiz-meta-h: auto;
 }
 
-/* The session top is a status strip inside the pane, not a page band: its
-   own card, the leave control framed so it does not read as the pane's
-   close, and the progress as one line (count, then the bar). */
+/* The session top, as on /quiz, in a pane's width: the progress on its
+   own line under the title (count, then the bar) until there is room. */
 .quiz-embedded .quiz-session-top {
   grid-template-columns: minmax(0, 1fr) auto;
   grid-template-rows: auto auto;
   height: auto;
   min-height: 0;
   gap: var(--sp-5) var(--sp-6);
-  padding: var(--sp-5) var(--sp-6) var(--sp-6);
-  border: 1px solid var(--border);
-  border-radius: var(--r-md);
-  background: var(--bg-subtle);
 }
 .quiz-embedded .quiz-session-top__start { gap: var(--sp-4); }
-.quiz-embedded .quiz-session-top__leave {
-  width: auto;
-  height: var(--quiz-chip-h);
-  padding: 0 var(--sp-3);
-  border: 1px solid var(--border);
-  background: var(--bg-panel);
-}
-.quiz-embedded .quiz-session-top__leave:hover { border-color: var(--border-strong); }
 .quiz-embedded .quiz-session-top__course { display: none; }
 .quiz-embedded .quiz-session-top__progress {
   grid-column: 1 / -1;
@@ -138,23 +125,6 @@
   .quiz-embedded .quiz-connect__columns,
   .quiz-embedded .quiz-calculate__fields,
   .quiz-embedded .quiz-compare__sides { grid-template-columns: 1fr; }
-}
-
-/* The run's chrome is the brand's forest, not the course colour (W7.D1):
-   the answer selection, the pager's dots, the generating bar and the format
-   chip. On /quiz they keep the course accent, as they always have. */
-.quiz-embedded .quiz-question .answer-option { --answer-tone: var(--brand-forest, var(--accent)); }
-.quiz-embedded .quiz-question .progress-dots__dot--current,
-.quiz-embedded .quiz-question .progress-dots__dot--step.progress-dots__dot--current,
-.quiz-embedded .quiz-question .progress-dots__dot--step:hover:not(:disabled) { border-color: var(--brand-forest, var(--accent)); }
-.quiz-embedded .quiz-question .progress-dots__dot--done { background: var(--brand-forest, var(--accent)); }
-.quiz-embedded .quiz-question .progress-dots__dot--step.progress-dots__dot--current[data-outcome] {
-  box-shadow: 0 0 0 var(--sp-1) var(--bg), 0 0 0 var(--sp-2) var(--brand-forest, var(--accent));
-}
-.quiz-embedded .quiz-generating__fill { background: var(--brand-forest, var(--accent)); }
-.quiz-embedded .quiz-question__format {
-  background: color-mix(in srgb, var(--accent) 10%, var(--bg-panel));
-  color: color-mix(in srgb, var(--accent) 75%, var(--text));
 }
 
 /* ── The results screen ──────────────────────────────────────────────── */

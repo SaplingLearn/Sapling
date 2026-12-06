@@ -62,12 +62,13 @@ on:
       - 'backend/models/__init__.py'
       # the loop's teach step makes and offers artifacts in the chat
       # (services/tutor_artifacts), which reach flashcards, study, RAG and
-      # extraction
+      # extraction; a study guide is made by Study's own maker (study_guides)
       - 'backend/services/extraction_backends/**'
       - 'backend/services/flashcards/**'
       - 'backend/services/gradebook/**'
       - 'backend/services/quiz/**'
       - 'backend/services/study/**'
+      - 'backend/services/study_guides/**'
       - 'backend/services/tutor/**'
       - 'backend/services/tutor_artifacts/**'
       - 'backend/models/study_guide.py'
@@ -82,6 +83,7 @@ on:
       - 'backend/services/check_item_service.py'
       - 'backend/services/chunk_visibility.py'
       - 'backend/services/chunker.py'
+      - 'backend/services/concept_edges.py'
       - 'backend/services/concept_prereqs.py'
       - 'backend/services/course_context_service.py'
       - 'backend/services/course_setup.py'
@@ -93,6 +95,7 @@ on:
       - 'backend/services/extraction_service.py'
       - 'backend/services/feature_flags.py'
       - 'backend/services/fingerprint.py'
+      - 'backend/services/gamification_service.py'
       - 'backend/services/graph_update_model.py'
       - 'backend/services/growth.py'
       - 'backend/services/image_safety.py'
@@ -103,7 +106,9 @@ on:
       - 'backend/services/log_privacy.py'
       - 'backend/services/open_access.py'
       - 'backend/services/posthog_client.py'
+      - 'backend/services/profiles.py'
       - 'backend/services/prompt_dimensions.py'
+      - 'backend/services/question_evidence.py'
       - 'backend/services/quiz_learning.py'
       - 'backend/services/rag_service.py'
       - 'backend/services/request_context.py'

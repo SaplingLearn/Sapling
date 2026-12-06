@@ -70,18 +70,19 @@ export interface LoopChatCheckSkipped { outcome: 'skipped'; phase: 'teach' }
 // ── Artifacts made in the conversation (docs/design/tutor-artifacts-in-chat.md) ──
 
 /** The components the Tutor makes in a chat (backend
- *  services/tutor_artifacts/components.py). `guide` is named so an ask for a
- *  study guide is answered (it is made in Study), never made in the chat. */
+ *  services/tutor_artifacts/components.py). A `guide` is made by Study's own
+ *  maker: a normal study guide, listed in Study too. */
 export type ChatArtifactKind = 'sheet' | 'example' | 'trace' | 'diagram' | 'flashcards' | 'practice' | 'guide';
 /** A `tutor_artifacts` row as GET /api/learn/artifacts lists it. `content` is
  *  the kind's config: a lesson body (example/trace/diagram/sheet, the shapes
  *  the pane's lesson views read), `{topic, count}` for flashcards (the deck is
- *  the student's `topic` cards) or `{concept_ids, concept_name}` for practice. */
+ *  the student's `topic` cards), `{concept_ids, concept_name}` for practice or
+ *  `{guide_id}` for a study guide (the `study_guides` row). */
 export interface ChatArtifactRow {
   id: string;
   course_id: string;
   session_id: string | null;
-  kind: Exclude<ChatArtifactKind, 'guide'>;
+  kind: ChatArtifactKind;
   title: string;
   topic: string;
   content: Record<string, unknown>;
@@ -89,10 +90,10 @@ export interface ChatArtifactRow {
 }
 /** Why an asked-for artifact was not made (the reply says so in words too). */
 export type ChatArtifactFailure =
-  | 'limited' | 'full' | 'refused' | 'withheld' | 'unavailable' | 'elsewhere'
+  | 'limited' | 'full' | 'refused' | 'withheld' | 'unavailable' | 'no_materials'
   | 'no_concept' | 'not_enrolled' | 'budget' | 'error';
 export type LoopTurnArtifact =
-  | { status: 'made'; kind: Exclude<ChatArtifactKind, 'guide'>; label: string; id: string; title: string; topic: string;
+  | { status: 'made'; kind: ChatArtifactKind; label: string; id: string; title: string; topic: string;
       /** The course concept it was made on, when one matched. */
       concept: { node_id: string; name: string } | null;
       row: ChatArtifactRow;
@@ -105,7 +106,7 @@ export type LoopTurnArtifact =
    *  "" for none. */
   | { status: 'ask'; choices: { kind: ChatArtifactKind; label: string }[]; topic: string };
 /** The `progress` event's data while an artifact is being made. */
-export interface LoopArtifactMaking { kind: Exclude<ChatArtifactKind, 'guide'>; label: string }
+export interface LoopArtifactMaking { kind: ChatArtifactKind; label: string }
 /** The stream handler entries of these events (lib/api.ts spreads them in). */
 export { CHAT_ARTIFACT_EVENT_HANDLERS } from '@/lib/chatArtifactEvents';
 /** A turn's answer (`done.data` / the JSON body): the artifact the student's

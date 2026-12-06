@@ -15,6 +15,9 @@ const push = vi.fn();
 vi.mock("@/context/UserContext", () => ({ useUser: () => ({ userId: "u1", userReady: true, username: "Andres Lopez" }) }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push }) }));
 vi.mock("../../useRetentionNav", () => ({ useStudyNavShown: () => true }));
+const flagged = vi.hoisted(() => ({ flags: {} as Record<string, string> }));
+vi.mock("@/context/FlagsContext", async (orig) => ({ ...(await orig<typeof import("@/context/FlagsContext")>()),
+  useFlagMap: () => ({ flags: flagged.flags, ready: true }), useFlag: (key: string) => flagged.flags[key] ?? "off" }));
 vi.mock("next/link", () => ({
   default: React.forwardRef<HTMLAnchorElement, React.AnchorHTMLAttributes<HTMLAnchorElement>>(function LinkStub(props, ref) {
     return <a ref={ref} {...props} />;
@@ -255,11 +258,11 @@ describe("New session", () => {
 });
 
 /** The panel with the session's artifacts read as LoopLearn reads them. */
-function Rail({ onHide }: { onHide: () => void }) {
+function Rail({ onHide, materials = [] }: { onHide: () => void; materials?: { id: string; file_name: string }[] }) {
   const arts = useSessionArtifacts({
     plan: [{ node_id: "st", concept_name: "Stacks", kind: "learn" }, { node_id: "ht", concept_name: "Hash tables", kind: "learn" }],
     currentNodeId: "st", skills: [{ nodeId: "st", name: "Stacks", score: 0.44 }], skillWords: false,
-    courseId: "cs", starting: [], closed: false, materials: [], hasMap: true,
+    courseId: "cs", starting: [], closed: false, materials, hasMap: true,
   });
   const [openId, setOpenId] = React.useState<string | null>(null);
   return (
@@ -267,9 +270,9 @@ function Rail({ onHide }: { onHide: () => void }) {
       onHide={onHide} map={<SessionMap nodes={NODES} edges={EDGES} />} />
   );
 }
-function rail() {
+function rail(materials?: { id: string; file_name: string }[]) {
   const onHide = vi.fn();
-  render(<ToastProvider><Rail onHide={onHide} /></ToastProvider>);
+  render(<ToastProvider><Rail onHide={onHide} materials={materials} /></ToastProvider>);
   return { onHide };
 }
 
@@ -284,6 +287,20 @@ describe("the session's panel", () => {
     expect(within(screen.getByTestId("artifact-group-course")).getAllByRole("button")).toHaveLength(2);
     fireEvent.click(screen.getByTestId("tutor-panel-hide"));
     expect(p.onHide).toHaveBeenCalled();
+  });
+
+  it("lists the course's files only while the Library is shown (`hide_library`)", async () => {
+    rail([{ id: "d1", file_name: "Lecture 4.pdf" }]);
+    expect(await screen.findByTestId("artifact-row-material:d1")).toBeTruthy();
+    cleanup();
+    flagged.flags = { hide_library: "on" };
+    try {
+      rail([{ id: "d1", file_name: "Lecture 4.pdf" }]);
+      await screen.findByTestId("artifact-row-cards:Trees");
+      expect(screen.queryByTestId("artifact-row-material:d1")).toBeNull();
+    } finally {
+      flagged.flags = {};
+    }
   });
 
   it("goes full screen and back", async () => {

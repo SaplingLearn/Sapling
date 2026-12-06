@@ -273,6 +273,10 @@ const eslintConfig = [
       // for the session column. New files, no backlog.
       "src/components/learn/tutor/ChatParts.tsx",
       "src/components/learn/tutor/ShellCards.tsx",
+      // What is answered in the chat itself (a chat's quiz and cards, the
+      // plan's practice exam) and the turn's artifacts. New files, no backlog.
+      "src/components/learn/tutor/TurnArtifacts.tsx",
+      "src/components/learn/tutor/inChat/*.tsx",
       "src/components/learn/chat/artifacts/ArtifactCard.tsx",
       "src/components/chat/ComposerFrames.tsx",
       // The chat-first Tutor (`tutor_chat`): its message box, New session, the

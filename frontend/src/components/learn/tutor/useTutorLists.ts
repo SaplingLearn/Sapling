@@ -2,6 +2,9 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { getDocuments, getSessions, type Session } from "@/lib/api";
 import { courseInTerm, useActiveSemester, type TermScoped } from "@/lib/useActiveSemester";
+import { useHiddenArtifactKinds } from "@/lib/useHiddenArtifactKinds";
+
+const NO_MATERIALS: TutorMaterial[] = [];
 
 export type TutorMaterial = {
   id: string; file_name: string; category?: string | null; course_id?: string | null;
@@ -18,7 +21,9 @@ export type TutorMaterial = {
  * material. Nothing here is "due" (docs/design/tutor-plans-ui.md rule 2).
  *
  * A read that fails says so (`recentFailed`, `materialsFailed`, each with a
- * retry) instead of reading as "No chats yet" or "No material yet".
+ * retry) instead of reading as "No chats yet" or "No material yet". The
+ * course's files are the Library's: while it is hidden (`hide_library`) they
+ * are not read, and the list is empty.
  */
 export function useTutorLists({ userId, sessionId, sessionClosed }: {
   userId: string | null | undefined;
@@ -44,15 +49,16 @@ export function useTutorLists({ userId, sessionId, sessionClosed }: {
 
   const [materials, setMaterials] = useState<TutorMaterial[] | null>(null);
   const [materialsFailed, setMaterialsFailed] = useState(false);
+  const filesHidden = useHiddenArtifactKinds().has("material");
   useEffect(() => {
     // The course's material is read once, then kept (the session's artifacts and the course page).
-    if (materials !== null || materialsFailed || !userId) return;
+    if (materials !== null || materialsFailed || !userId || filesHidden) return;
     let cancelled = false;
     getDocuments(userId)
       .then((r) => { if (!cancelled) setMaterials(r.documents ?? []); })
       .catch(() => { if (!cancelled) setMaterialsFailed(true); });
     return () => { cancelled = true; };
-  }, [materials, materialsFailed, userId]);
+  }, [materials, materialsFailed, userId, filesHidden]);
 
   // #866 K31: a rename or a delete the student made here, before the next read
   const renameRecent = useCallback((id: string, topic: string) => {
@@ -66,9 +72,9 @@ export function useTutorLists({ userId, sessionId, sessionClosed }: {
     dropRecent,
     /** Present while the last sessions read failed: try it again. */
     retryRecent: recentFailed ? () => setRecentTry((t) => t + 1) : null,
-    materials,
+    materials: filesHidden ? NO_MATERIALS : materials,
     /** Present while the material read failed: try it again. */
-    retryMaterials: materialsFailed ? () => setMaterialsFailed(false) : null,
+    retryMaterials: materialsFailed && !filesHidden ? () => setMaterialsFailed(false) : null,
   };
 }
 

@@ -4,15 +4,20 @@
 // turns as markdown, inert as the loop draws them), and where the composer
 // would be, a bar that says it is read-only with its one action: "Start a new
 // session", or a plan's "Back to session n" (the plan sidebar's finished rows).
+// The artifacts the session made keep their cards (`cards`), under the replies
+// they were made for, each opening beside it as in a live session.
 import { LEARNING_COPY } from "@/lib/learningCopy";
 import React from "react";
 import { ChatPanel, type ChatMsg } from "../chat/ChatPanel";
+import type { chatArtifactsView } from "./tutor/useChatArtifacts";
 
 const NOTHING = () => {};
 
-export function ReadOnlyTranscript({ topic, messages, startDisabled, onStart, lede, startLabel }: {
+export function ReadOnlyTranscript({ topic, messages, startDisabled, onStart, lede, startLabel, cards }: {
   topic: string;
   messages: ChatMsg[];
+  /** The session's artifact cards: under their replies, and the ones placed under none. */
+  cards?: Pick<ReturnType<typeof chatArtifactsView>, "after" | "looseCards">;
   startDisabled: boolean;
   onStart: () => void;
   /** What the bar says it is (default: "“<topic>” — an earlier session …"). */
@@ -22,8 +27,8 @@ export function ReadOnlyTranscript({ topic, messages, startDisabled, onStart, le
 }) {
   return (
     <div data-testid="loop-readonly-transcript" className="flex h-full min-h-0 flex-col">
-      <ChatPanel messages={messages} onSend={NOTHING} markdown="inert"
-        tail={messages.length === 0 ? <p className="m-0 text-md text-text-muted">No messages in this session.</p> : null}
+      <ChatPanel messages={messages} onSend={NOTHING} markdown="inert" afterMessage={cards?.after}
+        tail={messages.length === 0 ? <p className="m-0 text-md text-text-muted">No messages in this session.</p> : cards?.looseCards}
         footer={(
           <>
             <span className="chip">Read-only</span>

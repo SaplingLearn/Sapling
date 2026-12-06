@@ -17,6 +17,8 @@ import { toChat } from "../learn/loopLearnParts";
 import type { TutorActivityRow } from "@/lib/tutorActivity";
 
 vi.mock("../Icon", () => ({ Icon: () => null }));
+const flagged = vi.hoisted(() => ({ flags: {} as Record<string, string> }));
+vi.mock("@/context/FlagsContext", () => ({ useFlagMap: () => ({ flags: flagged.flags, ready: true }) }));
 vi.mock("next/dynamic", () => ({
   default: () =>
     function MarkdownStub({ children }: { children: React.ReactNode }) {
@@ -24,7 +26,7 @@ vi.mock("next/dynamic", () => ({
     },
 }));
 
-afterEach(cleanup);
+afterEach(() => { cleanup(); flagged.flags = {}; });
 
 const PASSAGES: TutorActivityRow = {
   id: "passages", kind: "passages", status: "done", label: "Read your course files", count: 3, detail: "3 passages",
@@ -80,6 +82,17 @@ describe("ActivityTrail", () => {
     fireEvent.click(screen.getByTestId("tutor-activity-row-artifact").querySelector("button")!);
     fireEvent.click(screen.getByTestId("tutor-activity-item-art-1"));
     expect(onOpen).toHaveBeenCalledWith(MADE.items[0]);
+  });
+
+  it("keeps the line, but opens nothing, while its section is hidden (the files under hide_library, a guide under hide_study)", () => {
+    flagged.flags = { hide_library: "on", hide_study: "on" };
+    const guide: TutorActivityRow = { ...MADE, id: "guide", items: [{ kind: "artifact", id: "art-2", artifact_kind: "guide", name: "Study guide" }] };
+    render(<ActivityTrail rows={[PASSAGES, MADE, guide]} onOpen={vi.fn()} />);
+    for (const id of ["passages", "artifact", "guide"]) fireEvent.click(screen.getByTestId(`tutor-activity-row-${id}`).querySelector("button")!);
+    expect(screen.getByTestId("tutor-activity-details-passages").textContent).toContain("Lecture 3.pdf· 2 passages");
+    expect(screen.queryByTestId("tutor-activity-item-doc-1")).toBeNull();
+    expect(screen.queryByTestId("tutor-activity-item-art-2")).toBeNull();
+    expect(screen.getByTestId("tutor-activity-item-art-1")).toBeTruthy(); // a cheat sheet is the Tutor's own
   });
 
   it("expands a thought to its reasoning, and a thought with none shows only its time", () => {

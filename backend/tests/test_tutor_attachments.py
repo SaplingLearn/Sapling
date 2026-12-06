@@ -78,6 +78,16 @@ def test_a_classmates_deleted_or_unknown_file_refuses_the_turn(docs, foreign):
     assert err.value.status_code == 404 and err.value.detail == tutor_attachments.NOT_FOUND
 
 
+def test_while_the_library_is_hidden_no_file_is_attached(docs, monkeypatch):
+    """`hide_library` takes the "+" away, and the server agrees: even the
+    student's own file is refused, and no document is read."""
+    monkeypatch.setattr(tutor_attachments, "flag_on", lambda key, uid: key == "hide_library")
+    with pytest.raises(HTTPException) as err:
+        tutor_attachments.attached_documents("u1", ["d1"])
+    assert err.value.status_code == 404 and err.value.detail == tutor_attachments.NOT_FOUND
+    assert docs.reads == []
+
+
 def test_no_files_reads_nothing(docs):
     assert tutor_attachments.attached_documents("u1", []) == []
     assert tutor_attachments.attached_documents("u1", None) == []

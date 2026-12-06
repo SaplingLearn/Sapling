@@ -15,9 +15,8 @@ names:
 - `limit`: the per-student abuse budget of that feature, charged as well as
   the in-chat one (`abuse_limits.TUTOR_ARTIFACT`).
 
-A study guide is named (`guide`) so a student who asks for one is pointed to
-Study, but it has no maker yet (`kinds.KINDS["guide"].maker` is `pending`):
-phase 2 makes it through the Study guide section's own maker.
+A study guide (`guide`) is made by the Study guide section's own maker
+(`guides.make_guide`): a normal `study_guides` row that Study lists too.
 """
 from __future__ import annotations
 
@@ -51,11 +50,14 @@ class MakeRequest:
 class Component:
     kind: str
     asks: str
-    config: type[BaseModel] | None
-    make: Callable[[MakeRequest], dict] | None
+    config: type[BaseModel]
+    make: Callable[[MakeRequest], dict]
     limit: AbuseLimit | None = None
     #: The maker needs one of the course's concepts (it is made ON it).
     needs_concept: bool = False
+    #: The maker needs a topic (a study guide is for the course, or an exam
+    #: the topic names, so it needs none).
+    needs_topic: bool = True
 
     @property
     def label(self) -> str:
@@ -88,6 +90,12 @@ def _practice(req: MakeRequest) -> dict:
     return make_practice(req)
 
 
+def _guide(req: MakeRequest) -> dict:
+    from services.tutor_artifacts.guides import make_guide
+
+    return make_guide(req)
+
+
 REGISTRY: dict[str, Component] = {c.kind: c for c in (
     Component(
         "sheet",
@@ -118,20 +126,21 @@ REGISTRY: dict[str, Component] = {c.kind: c for c in (
     ),
     Component(
         "flashcards",
-        "a deck of question-and-answer cards kept in their Flashcards (\"flashcards for X\", "
-        "\"make me cards\")",
+        "a few question-and-answer cards to flip and rate right in the chat, kept in their "
+        "Flashcards (\"flashcards for X\", \"make me cards\")",
         REFS["flashcards"], _flashcards, limit=abuse_limits.FLASHCARD_GENERATE,
     ),
     Component(
         "practice",
-        "a short quiz on one course concept, answered beside the chat and saved to Quiz "
+        "a short quiz on one course concept, answered right in the chat and saved to Quiz "
         "(\"quiz me on X\", \"practice questions on X\", \"test me\", \"drill me on X\")",
         REFS["practice"], _practice, needs_concept=True,
     ),
     Component(
         "guide",
         "a full study guide for a course or an exam (\"make me a study guide\")",
-        None, None,
+        # the Study guide section's own limits are charged by its maker
+        REFS["guide"], _guide, needs_topic=False,
     ),
 )}
 

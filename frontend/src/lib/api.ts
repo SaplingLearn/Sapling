@@ -1163,7 +1163,7 @@ export type LoopSelfExplainResult = WithCrisisSupport & (
 export interface LoopPendingGrade { kind: 'check' | 'probe'; question_hash: string }
 export type LoopProbeNext = LoopLearningScope & (
   | ({ done: false } & LoopProbeItem)
-  | { done: false; pending_grade: LoopPendingGrade }
+  | { done: false; pending_grade: LoopPendingGrade } | { done: false; exam: { concept_ids: string[]; questions: number } } // lib/loopExam.ts
   // A128: `preparing` (present only when true) — none yet: the student's upload is being drafted
   | { done: true; phase: LoopPhase; no_check_items?: boolean; preparing?: boolean });
 export type LoopProbeAnswerResult = LoopLearningScope & WithCrisisSupport & (

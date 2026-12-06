@@ -12,6 +12,9 @@ import { ToastProvider } from "@/components/ToastProvider";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/context/UserContext", () => ({ useUser: () => ({ userId: "u1", userReady: true, username: "Andres Lopez" }) }));
+const shown = vi.hoisted(() => ({ flags: {} as Record<string, string> }));
+vi.mock("@/context/FlagsContext", async (orig) => ({ ...(await orig<typeof import("@/context/FlagsContext")>()),
+  useFlagMap: () => ({ flags: shown.flags, ready: true }), useFlag: (key: string) => shown.flags[key] ?? "off" }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 vi.mock("next/link", () => ({
   default: React.forwardRef<HTMLAnchorElement, React.AnchorHTMLAttributes<HTMLAnchorElement>>(function LinkStub(props, ref) {
@@ -310,10 +313,16 @@ describe("the course files", () => {
     expect(screen.getByTestId("artifact-pane").textContent).toContain("Syllabus.pdf");
   });
 
-  it("while the library is hidden, still lists them, with no link", () => {
-    course({ materials: FILES, libraryHref: null });
-    expect(screen.getByTestId("chat-course-file-d1")).toBeTruthy();
-    expect(screen.queryByTestId("chat-course-files-all")).toBeNull();
+  it("while the library is hidden, leaves the files out (they are the Library's)", () => {
+    shown.flags = { hide_library: "on" };
+    try {
+      course({ materials: FILES }); // the Library's link handed in or not
+      expect(screen.queryByTestId("chat-course-files")).toBeNull();
+      expect(screen.queryByTestId("tutor-attach")).toBeNull(); // nothing to attach: no "+"
+      expect(screen.getByRole("complementary", { name: "This course’s concepts" })).toBeTruthy();
+    } finally {
+      shown.flags = {};
+    }
   });
 
   it("says what it is for while empty, and when the files did not load", () => {

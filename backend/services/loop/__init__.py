@@ -169,6 +169,7 @@ _PUBLIC = {
     "prequestion_answer": "prequestion",
     "prequestion_answer_stream": "prequestion",
     "probe_answer": "probe_grading",
+    "probe_exam_done": "probe",
     "probe_next": "probe",
     "rating": "reports",
     "report_item": "reports",

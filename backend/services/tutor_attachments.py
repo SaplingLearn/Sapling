@@ -11,7 +11,9 @@ module is everything the server does with them:
   whole turn with a 404 before anything runs or is written: a file the
   student cannot open is never read for them, and the answer does not say
   whether it exists. Course material a classmate shared reaches the tutor
-  through ordinary retrieval (the #629 visibility rule), never by id.
+  through ordinary retrieval (the #629 visibility rule), never by id. While
+  the Library is hidden for the student (`hide_library`), the "+" is gone
+  and any id is refused the same way: there is nothing to attach.
 - `attachment_context`: what the tutor reads of them this turn. The passages
   of each file most relevant to the message (`rag_service.retrieve_document_chunks`,
   scoped to these documents and the reader). A file with none (not indexed
@@ -36,6 +38,7 @@ from fastapi import HTTPException
 
 from db.connection import pg_quote_value, table
 from services.encryption import bind, decrypt_if_present
+from services.feature_flags import flag_on
 from services.prompt_safety import neutralise_control_tags, wrap_document_input
 from services.rag_service import retrieve_document_chunks
 
@@ -89,6 +92,8 @@ def attached_documents(user_id: str, document_ids: Iterable[str] | None) -> list
     ids = _ids(document_ids)
     if not ids:
         return []
+    if flag_on("hide_library", user_id):  # the course's files are the Library's: hidden with it
+        raise HTTPException(status_code=404, detail=NOT_FOUND)
     found = {r["id"]: r for r in _own_documents(user_id, ids, "id,file_name") if r.get("id")}
     if any(d not in found for d in ids):
         raise HTTPException(status_code=404, detail=NOT_FOUND)
