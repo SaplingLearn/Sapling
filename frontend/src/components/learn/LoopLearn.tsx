@@ -195,12 +195,17 @@ export function LoopLearn() {
   const closeState = useLoopClose({ sessionId, listedTopic, courseName: course?.course_name, readOnly: !!readOnly });
 
   // ── The flows over those parts ───────────────────────────────────────────
-  const parts = {
-    core, state, toast, shell, picker, graph: graphState, degraded, session,
-    goal: goalState, probe, plan: planState, attempt, prompts, chat, close: closeState,
-  };
-  const sync = useLoopSync({ ...parts, noteShellStatus: shellKind.noteStatus, answered });
-  const turns = useLoopTurns({ ...parts, focusNodeId: state.focusNodeId, sync, artifactTurn: chatArts.turn, trailTurn: trail.turn });
+  // Each flow is handed exactly the parts its own input interface declares (an
+  // object literal, so TypeScript refuses an extra one): the seam stays narrow
+  // without late binding, which would risk a stale closure across a turn.
+  const sync = useLoopSync({
+    core, state, toast, picker, degraded, session, goal: goalState, probe, plan: planState,
+    attempt, prompts, chat, close: closeState, noteShellStatus: shellKind.noteStatus, answered,
+  });
+  const turns = useLoopTurns({
+    core, toast, focusNodeId: state.focusNodeId, sync, chat, attempt, plan: planState, prompts,
+    session, goal: goalState, artifactTurn: chatArts.turn, trailTurn: trail.turn,
+  });
 
   // A visible session id is not readiness: resume still reads its scope and
   // may pose a probe or materialise its plan. Let those operations settle before
@@ -233,16 +238,23 @@ export function LoopLearn() {
   const verdictSkill = useVerdictSkill();
 
   const flow = useLoopSessionFlow({
-    ...parts, deepLink, transitionBusy: sessionTransitionBusy, interceptCrisis, sync, turns,
+    core, state, toast, deepLink, transitionBusy: sessionTransitionBusy, interceptCrisis, sync, turns,
+    shell, picker, graph: graphState, session, goal: goalState, attempt, prompts, chat, close: closeState,
     opening: openingAdopt, shellKind, artifactTurn: chatArts.turn, startFromLink,
     enterSessionView: () => { shell.setView("session"); closeDrawer(); },
   });
-  const answers = useLoopAnswers({ ...parts, interceptCrisis, sync, answeredProbes, send: turns.send });
+  const answers = useLoopAnswers({
+    core, state, toast, interceptCrisis, sync, picker, graph: graphState, degraded, session,
+    goal: goalState, probe, plan: planState, attempt, prompts, chat, answeredProbes, send: turns.send,
+  });
   const checks = useLoopChecks({
-    ...parts, interceptCrisis, sync, turns, conceptNames, currentNodeId, chatTarget,
+    core, state, interceptCrisis, sync, turns, graph: graphState, session, goal: goalState, probe,
+    plan: planState, attempt, prompts, chat, conceptNames, currentNodeId, chatTarget,
     hintLadder, verdictSkill, answeredChecks, applyProbeAnswer: answers.applyProbeAnswer,
   });
-  const prompting = useLoopPrompting({ ...parts, interceptCrisis, sync, turns });
+  const prompting = useLoopPrompting({
+    core, interceptCrisis, sync, turns, session, goal: goalState, prompts, chat,
+  });
 
   // The deep link is consumed at mount: drop it from the URL so a reload, or a
   // later session/course switch, never re-applies it (it was sticky).
@@ -438,7 +450,7 @@ export function LoopLearn() {
   const renderCheckCard = () => item && (
     <LoopCheckCard
       item={item}
-      conceptName={kind === "chat" ? chatTarget?.name ?? "" : conceptAt(conceptNames, currentNodeId, null) ?? ""}
+      conceptName={kind === "chat" ? chatTarget?.name ?? "" : conceptAt(conceptNames, currentNodeId, null)}
       draft={attempt.draft} setDraft={attempt.setDraft}
       busy={attempt.busy || streaming}
       hint={attempt.hint} hintBusy={attempt.hintBusy} hintRetry={attempt.hintRetry} ladder={hintLadder.view}

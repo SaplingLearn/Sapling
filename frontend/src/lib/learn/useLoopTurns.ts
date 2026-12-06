@@ -74,8 +74,7 @@ export interface LoopTurns {
 }
 
 export function useLoopTurns(input: LoopTurnsInput): LoopTurns {
-  const { core, toast, focusNodeId, sync, chat, attempt, plan, prompts, session, goal } = input;
-  const { artifactTurn, trailTurn } = input;
+  const { core, toast, focusNodeId, sync, chat, attempt, plan, prompts, session, goal, artifactTurn, trailTurn } = input;
   const { gen, sessionRef, turnEpoch, mounted, streamAbortRef, focusAfterRef, dispatch } = core;
   const { reconcile, reportError } = sync;
   const { messages, setMessages, push, setStreamingText, seedDraft, streamingText } = chat;

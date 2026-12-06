@@ -117,13 +117,13 @@ export interface LoopSessionFlow {
 
 export function useLoopSessionFlow(input: LoopSessionFlowInput): LoopSessionFlow {
   const {
-    core, state, toast, deepLink, transitionBusy, interceptCrisis, sync, turns, picker,
+    core, state, toast, deepLink, transitionBusy, interceptCrisis, sync, turns, shell, picker,
     graph, session, goal, attempt, prompts, chat, close, opening, shellKind, artifactTurn,
     enterSessionView, startFromLink,
   } = input;
   const { userId, gen, sessionRef, phaseRef, streamAbortRef, dispatch } = core;
   const { clearSessionView, loadLearningScope, loadPlan, nextProbe, reportError, resyncRef } = sync;
-  const { setView } = input.shell;
+  const { setView } = shell;
   const {
     courses, courseId, setCourseId, course, openSessions, setOpenSessions, setOpenComplete,
     setSessionsError, dropFromPicker, listStarted, loadCourses,

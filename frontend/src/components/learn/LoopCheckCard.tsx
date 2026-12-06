@@ -13,7 +13,7 @@ export function LoopCheckCard({ item, conceptName, draft, setDraft, busy, hint, 
   inlineActions, onSubmit, onIdk, onHint, selfExplain, explainBusy, onExplainDraft, onExplainSend, onExplainSkip,
 }: {
   item: LoopCheckItem;
-  conceptName: string;
+  conceptName: string | null;
   draft: Draft;
   setDraft: React.Dispatch<React.SetStateAction<Draft>>;
   busy: boolean;

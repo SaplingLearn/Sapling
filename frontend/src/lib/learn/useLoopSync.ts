@@ -79,11 +79,13 @@ export interface LoopSync {
 }
 
 export function useLoopSync(input: LoopSyncInput): LoopSync {
-  const { core, state, toast, picker, degraded, session, goal, probe, plan, attempt, prompts, chat, close, answered } = input;
+  const {
+    core, state, toast, picker, degraded, session, goal, probe, plan, attempt, prompts, chat, close,
+    noteShellStatus, answered,
+  } = input;
   const { userId, gen, sessionRef, turnEpoch, streamAbortRef, dispatch } = core;
   // Destructured so the dependency lists name the stable setters, not the parts
   // (each part is a fresh object every render).
-  const { noteShellStatus } = input;
   const { dropFromPicker } = picker;
   const { setStarting, setLoadError, reset: resetSession } = session;
   const { applyScope, setScopeLoading, setScopeReady, setScopeError, setBusy: setGoalBusy, reset: resetGoal } = goal;
