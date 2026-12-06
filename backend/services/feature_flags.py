@@ -676,6 +676,35 @@ def rollout_bucket(key: str, user_id: str) -> float:
     return int(digest[:8], 16) % 10000 / 100
 
 
+def _targeted(
+    key: str,
+    user_id: str,
+    rules: list,
+    row: dict | None,
+    _roles_known: tuple[tuple[str, int], ...] | None,
+) -> tuple[str, str, str] | None:
+    """`explain`'s per-user steps, in their order: an explicit user rule, then
+    the highest-priority role rule the user holds, then the percentage
+    rollout. Returns (variant, step, detail) for the first that names them —
+    the caller validates the variant — or None, which leaves the stored
+    default to decide."""
+    for t in rules:
+        if t["target_type"] == "user" and t["target_id"] == user_id:
+            return t["variant"], "user", user_id
+    role_rules = {t["target_id"]: t for t in rules if t["target_type"] == "role"}
+    if role_rules:
+        roles = _roles_known if _roles_known is not None else _user_roles(user_id)
+        held = [(p, rid) for rid, p in roles if rid in role_rules]
+        if held:
+            held.sort(key=lambda pr: (-pr[0], pr[1]))
+            rid = held[0][1]
+            return role_rules[rid]["variant"], "role", rid
+    if row and (row.get("rollout_percent") or 0) > 0 and row.get("rollout_variant"):
+        if rollout_bucket(key, user_id) < row["rollout_percent"]:
+            return row["rollout_variant"], "rollout", f"{row['rollout_percent']}%"
+    return None
+
+
 def explain(key: str, user_id: str | None, *, fresh: bool = False,
             _snapshot: Snapshot | Exception | None = None,
             _roles_known: tuple[tuple[str, int], ...] | None = None) -> Resolution:
@@ -708,21 +737,9 @@ def explain(key: str, user_id: str | None, *, fresh: bool = False,
         snap = _snapshot if _snapshot is not None else _get_snapshot(fresh)
         row = snap.flags.get(key)
         if user_id:
-            rules = snap.targets.get(key, [])
-            for t in rules:
-                if t["target_type"] == "user" and t["target_id"] == user_id:
-                    return valid(t["variant"], "user", user_id)
-            role_rules = {t["target_id"]: t for t in rules if t["target_type"] == "role"}
-            if role_rules:
-                roles = _roles_known if _roles_known is not None else _user_roles(user_id)
-                held = [(p, rid) for rid, p in roles if rid in role_rules]
-                if held:
-                    held.sort(key=lambda pr: (-pr[0], pr[1]))
-                    rid = held[0][1]
-                    return valid(role_rules[rid]["variant"], "role", rid)
-            if row and (row.get("rollout_percent") or 0) > 0 and row.get("rollout_variant"):
-                if rollout_bucket(key, user_id) < row["rollout_percent"]:
-                    return valid(row["rollout_variant"], "rollout", f"{row['rollout_percent']}%")
+            hit = _targeted(key, user_id, snap.targets.get(key, []), row, _roles_known)
+            if hit is not None:
+                return valid(*hit)
         if row:
             return valid(row["default_variant"], "default", "stored default")
         return Resolution(off, "default", "no stored configuration")

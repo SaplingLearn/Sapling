@@ -192,6 +192,46 @@ def _prompt_concepts(nodes: list[dict]) -> list[dict]:
     return [{"id": n["id"], "name": (n["concept_name"] or "")[:120]} for n in ordered[:MAX_CONCEPTS]]
 
 
+class _SourceBudget:
+    """The evidence sources of one snapshot, under one shared character
+    budget. ``evidence=False`` is the cheap live view: ids and labels only,
+    no text read, no budget spent. ``truncated`` records that something was
+    cut — the caller sets it too, for a long assessment title."""
+
+    def __init__(self, *, evidence: bool) -> None:
+        self.evidence = evidence
+        self.sources: list[dict] = []
+        self.budget = MAX_SOURCE_CHARS
+        self.truncated = False
+
+    def add(self, source_id: str, label: str, text: str | None) -> None:
+        if len(label) > 256:
+            self.truncated = True
+            label = label[:256]
+        if not self.evidence:
+            self.sources.append({"id": source_id, "label": label})
+            return
+        text = (text or "").strip()
+        if not text:
+            return
+        # Account for IDs/labels and JSON escaping too: thousands of tiny
+        # concept names must not evade the evidence-size ceiling.
+        overhead = len(json.dumps({"id": source_id, "label": label, "text": ""}))
+        allowed = min(10000, max(0, self.budget - overhead))
+        if len(text) > allowed:
+            self.truncated = True
+        if not allowed:
+            return
+        # Ensure escaped Unicode cannot expand beyond the remaining budget.
+        while allowed and len(json.dumps(text[:allowed])) - 2 > self.budget - overhead:
+            allowed //= 2
+            self.truncated = True
+        if allowed:
+            source = {"id": source_id, "label": label, "text": text[:allowed]}
+            self.sources.append(source)
+            self.budget -= len(json.dumps(source))
+
+
 def build_snapshot(user_id: str, scope: dict, today: date | None = None, *, evidence: bool = True) -> dict:
     """Bound prompt size; never read another student's uploaded material.
 
@@ -202,36 +242,8 @@ def build_snapshot(user_id: str, scope: dict, today: date | None = None, *, evid
     deliberately independent of the date.
     """
     course = scope["course"]
-    sources = []
-    budget = MAX_SOURCE_CHARS
-    truncated = False
-
-    def add_source(source_id: str, label: str, text: str | None):
-        nonlocal budget, truncated
-        if len(label) > 256:
-            truncated = True
-            label = label[:256]
-        if not evidence:
-            sources.append({"id": source_id, "label": label})
-            return
-        text = (text or "").strip()
-        if not text:
-            return
-        # Account for IDs/labels and JSON escaping too: thousands of tiny
-        # concept names must not evade the evidence-size ceiling.
-        overhead = len(json.dumps({"id": source_id, "label": label, "text": ""}))
-        allowed = min(10000, max(0, budget - overhead))
-        if len(text) > allowed:
-            truncated = True
-        if allowed:
-            # Ensure escaped Unicode cannot expand beyond the remaining budget.
-            while allowed and len(json.dumps(text[:allowed])) - 2 > budget - overhead:
-                allowed //= 2
-                truncated = True
-            if allowed:
-                source = {"id": source_id, "label": label, "text": text[:allowed]}
-                sources.append(source)
-                budget -= len(json.dumps(source))
+    acc = _SourceBudget(evidence=evidence)
+    add_source = acc.add
 
     add_source("course-description", "BU course description", course.get("description"))
     # Catalog RAG uses BU codes, while graph/course rows use abstract IDs.
@@ -262,7 +274,7 @@ def build_snapshot(user_id: str, scope: dict, today: date | None = None, *, evid
     )
     for row in assessments:
         if len(row["title"]) > 256:
-            truncated = True
+            acc.truncated = True
             row["title"] = row["title"][:256]
         notes = (decrypt_if_present(row.pop("notes", None), bind=bind("assignments", "notes", row))
                  or "") if evidence else ""
@@ -277,7 +289,7 @@ def build_snapshot(user_id: str, scope: dict, today: date | None = None, *, evid
         add_source(f"relationship:{edge_id}", "Tracked course relationship", text)
     payload = {
         "course": {"code": course["course_code"], "name": course["course_name"]},
-        "sources": sources,
+        "sources": acc.sources,
         "assessments": [{k: r[k] for k in ("id", "title", "due_date", "assignment_type")} for r in assessments],
         # What a topic's concept_ids may name. In the hash, so a graph that
         # gains, loses or renames a concept makes the outline stale.
@@ -287,7 +299,7 @@ def build_snapshot(user_id: str, scope: dict, today: date | None = None, *, evid
         return {"payload": payload, "nodes": nodes}
     digest = hashlib.sha256(json.dumps({"version": PROMPT_VERSION, **payload}, sort_keys=True).encode()).hexdigest()
     return {"payload": payload, "hash": digest, "nodes": nodes,
-            "truncated": truncated or doc_count > MAX_DOCUMENTS or assessments_left_out}
+            "truncated": acc.truncated or doc_count > MAX_DOCUMENTS or assessments_left_out}
 
 
 def _outline_json(cache: dict):
