@@ -107,7 +107,7 @@ export function ChoiceGroup({
     <div
       role={multi ? "group" : "radiogroup"}
       aria-label={label}
-      className="flex flex-col gap-2"
+      className="flex flex-col gap-3"
       onKeyDown={onKeyDown}
       data-testid={testid}
     >

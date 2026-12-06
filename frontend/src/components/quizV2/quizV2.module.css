@@ -175,7 +175,7 @@
 
 /* ── the question, sliding between items ─────────────────────────────── */
 
-.slideIn { animation: qsUp var(--dur) var(--ease-out) both; }
+.slideIn { animation: qsSlide 0.32s cubic-bezier(0.2, 1, 0.4, 1) both; }
 
 /* ── the focus column (handoff §3.3) ─────────────────────────────────────
  *
@@ -192,3 +192,71 @@
   width: min(1000px, 100vw - 80px);
   margin-inline: auto;
 }
+
+/* ── the fixed bands, on a screen shorter than the design's ──────────────
+ *
+ * §3.3 draws a 76px header and a 100px footer inside a 900px-tall frame.
+ * Most real laptops are shorter than that — 1920×1080 at 125% Windows
+ * scaling leaves about 820 — and because the bands are fixed, every pixel
+ * they keep comes out of the question. At 820 the content region is 644px
+ * where the design budgets 724, so the footer reads as a third of the
+ * screen and the last option meets it.
+ *
+ * The bands give the pixels back rather than the question going on
+ * scrolling: §3.4's rule is that nothing may clip the Check button, and a
+ * student who has to scroll to see the fourth option is being asked to
+ * hold the question in their head while they look for the answer.
+ *
+ * Steps, not a clamp, so the type inside each band stays on the design's
+ * scale — the band gets shorter, the keys in it do not get smaller.
+ */
+.header { height: 76px; }
+.footer { height: 100px; }
+
+@media (max-height: 880px) {
+  .header { height: 64px; }
+  .footer { height: 88px; }
+}
+@media (max-height: 760px) {
+  .header { height: 56px; }
+  .footer { height: 80px; }
+}
+
+/* The question's own slide, between questions (§5.1 `slideTo`).
+ *
+ * The design moves it SIDEWAYS — out to −48px, the next one in from +48px
+ * — not up. Sideways reads as "next in a queue"; up reads as "this screen
+ * reloaded", which is the wrong story for question 7 of 28.
+ */
+@keyframes qsSlide {
+  from { transform: translateX(48px); opacity: 0; }
+  to { transform: none; opacity: 1; }
+}
+
+/* Hint cards flip down from their top edge (§5.3). */
+@keyframes qsFlip {
+  from { transform: perspective(600px) rotateX(-80deg); opacity: 0; }
+  to { transform: none; opacity: 1; }
+}
+.flip { animation: qsFlip 0.45s var(--ease) both; transform-origin: top; }
+
+/* A classmate typing, in the dialogue type (§5.3). */
+@keyframes qsDot {
+  0%, 100% { opacity: 0.3; transform: scale(0.8); }
+  50% { opacity: 1; transform: scale(1); }
+}
+.dot { animation: qsDot 1s infinite; }
+
+/* The skeleton shimmer on "Building your quiz" (§5.1). */
+@keyframes qsSkel {
+  0% { background-position: -400px 0; }
+  100% { background-position: 400px 0; }
+}
+.skel { animation: qsSkel 1.6s linear infinite; }
+
+/* A dropdown or panel opening (§5.2). */
+@keyframes qsDrop {
+  from { opacity: 0; transform: translateY(-6px) scale(0.98); }
+  to { opacity: 1; transform: none; }
+}
+.drop { animation: qsDrop 180ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }

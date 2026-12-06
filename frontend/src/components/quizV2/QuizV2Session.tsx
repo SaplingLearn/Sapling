@@ -267,6 +267,11 @@ function Verdict({
  * `enabled: false` renders nothing at all — the `mastery_xp` flag is off,
  * and a chip reading "0 XP" would tell a student they earned nothing
  * rather than that the feature is not on for them.
+ *
+ * Before the first answer this is the SESSION's total (`state.xp`, from
+ * the session read); after one it is the answer's, which also carries the
+ * delta the float animates. The star is on screen from question one
+ * either way, as §3.3 draws it.
  */
 function SessionXp({ xp }: { xp?: QuizV2AnswerResult["xp"] }) {
   return <QuizXpChip total={xp?.total ?? 0} delta={xp?.delta} enabled={xp?.enabled === true} />;
@@ -448,7 +453,7 @@ export function QuizV2Session({
       slideKey={item.id}
       progress={<QuizProgress done={done} total={total} />}
       stopwatch={<SessionClock clock={clock} watch={watch} recommendedMs={item.recommended_ms} />}
-      xp={<SessionXp xp={state.result?.xp} />}
+      xp={<SessionXp xp={state.result?.xp ?? state.xp ?? undefined} />}
       shortcutsOpen={showKeys}
       onToggleShortcuts={() => toggle("keys")}
       shortcuts={<ShortcutsPanel onClose={() => setPanel(null)} />}
@@ -640,11 +645,11 @@ function Controls({
   return (
     <SessionFooter
           left={
+            // §3.3's order, left to right: Hint, then Study guide. Help
+            // that belongs to THIS question comes before help that leaves
+            // it — a student reaching for the footer is reaching for a
+            // hint far more often than for the whole guide.
             <>
-              <Raised size="lg" onClick={onOpenGuide} data-testid="quiz-v2-guide-open">
-                <Icon name="art-doc" size={16} />
-                Study guide
-              </Raised>
               {state.phase === "answering" && (
               <HintButton
                 taken={state.hints.length}
@@ -664,6 +669,10 @@ function Controls({
                 }}
                 />
               )}
+              <Raised size="lg" onClick={onOpenGuide} data-testid="quiz-v2-guide-open">
+                <Icon name="art-doc" size={16} />
+                Study guide
+              </Raised>
             </>
           }
           wager={
@@ -827,7 +836,7 @@ const QuestionBlock = React.forwardRef<HTMLDivElement, {
           <div
             role="status"
             className={cn(
-              "flex items-center gap-3 rounded-lg bg-info-soft px-4.5 py-3 text-base",
+              "flex items-center gap-3 rounded-[12px] bg-info-soft px-4.5 py-3 text-base",
               s.up,
             )}
             data-testid="quiz-v2-warmup"
@@ -904,6 +913,19 @@ const QuestionBlock = React.forwardRef<HTMLDivElement, {
           )}
         </div>
 
+        {/* §5.2's verdict motion. Wrong SHAKES, correct POPS, partly
+            does neither — the component itself moves, not a banner over
+            it, so the thing that reacts is the thing the student just
+            touched. Keyed on the attempt so a second wrong answer shakes
+            again instead of sitting at the end of its keyframes; `partial`
+            and the ungraded outcomes deliberately get no class at all. */}
+        <div
+          key={`ans:${state.result?.outcome ?? "open"}:${state.attempt}`}
+          className={cn(
+            showing && state.result?.outcome === "wrong" && s.shake,
+            showing && state.result?.outcome === "correct" && s.pop,
+          )}
+        >
         <Component
           payload={item.payload}
           draft={state.draft}
@@ -919,6 +941,7 @@ const QuestionBlock = React.forwardRef<HTMLDivElement, {
               : null
           }
         />
+        </div>
       </div>
 
   );

@@ -23,15 +23,17 @@ import type { QuizV2Wager } from "@/lib/quizV2/types";
 /**
  * §9.2: the three wagers, in the order their keyboard shortcuts run.
  *
- * Labels and stakes are the design handoff's, verbatim (`Quiz Shell.dc.html`
- * `WAGERS`). The stakes matter: a wager with no stated consequence is a
- * question a student answers at random, and the whole point of asking is a
- * confidence signal worth calibrating against (A127).
+ * Labels are the design handoff's, verbatim. There is deliberately NO
+ * stake text: the design prints "+10 / −5" and friends beside each
+ * label, but those numbers describe the OLD per-answer XP rules, and
+ * handoff §6.4 says not to show them until the owner writes new copy for
+ * mastery XP. The caption under the track carries the only line there is
+ * — "Set before you check".
  */
-export const WAGERS: { value: QuizV2Wager; label: string; stake: string; key: string }[] = [
-  { value: "unsure", label: "Unsure", stake: "No bonus, no loss", key: "1" },
-  { value: "fairly", label: "Fairly sure", stake: "+10 / −5", key: "2" },
-  { value: "certain", label: "Certain", stake: "+25 / −15", key: "3" },
+export const WAGERS: { value: QuizV2Wager; label: string; key: string }[] = [
+  { value: "unsure", label: "Unsure", key: "1" },
+  { value: "fairly", label: "Fairly sure", key: "2" },
+  { value: "certain", label: "Certain", key: "3" },
 ];
 
 /**
@@ -75,9 +77,10 @@ export function QuizProgress({
           style={{ width: `${pct}%` }}
         />
       </div>
-      <span className="text-md font-semibold whitespace-nowrap text-text-dim">
-        {done} of {total}
-      </span>
+      {/* The same words the label speaks. "0 of 7" read as a score; the
+          design's "Question 1 of 28" says which question you are ON, which
+          is the thing a student is actually asking. */}
+      <span className="text-md font-semibold whitespace-nowrap text-text-dim">{label}</span>
     </div>
   );
 }
@@ -121,7 +124,7 @@ export function QuizStopwatch({
   className?: string;
 }) {
   const iconBtn =
-    "grid size-7 shrink-0 place-items-center rounded-xs text-text-dim hover:bg-bg-subtle";
+    "grid size-7 shrink-0 place-items-center rounded-sm text-text-dim hover:bg-bg-subtle";
   if (hidden) {
     return (
       <span
@@ -302,11 +305,10 @@ export function QuizXpChip({
 /**
  * §9.2: how sure are you? Required before Check in the main round.
  *
- * Three raised keys (`Quiz Simulation.dc.html`): the stake is printed on
- * each one, because a wager with no stated consequence is a question a
- * student answers at random, and the whole point of asking is a confidence
- * signal worth calibrating against (A127). The chosen one LIFTS rather than
- * pressing down, so "picked" and "being clicked" never look alike.
+ * Three raised keys (`Quiz Simulation.dc.html`). The chosen one LIFTS
+ * rather than pressing down, so "picked" and "being clicked" never look
+ * alike. The design prints an XP stake on each key; handoff §6.4 withholds
+ * that copy, so the label stands alone.
  *
  * It is a `radiogroup` rather than three buttons so arrow keys move between
  * the options and a screen reader announces "2 of 3" — the keyboard
@@ -352,9 +354,6 @@ export function QuizWagerBar({
             )}
           >
             <span className="font-bold">{wager.label}</span>
-            <span className={cn("text-sm", selected ? "text-accent" : "text-text-dim")}>
-              {wager.stake}
-            </span>
             <kbd
               className={cn(
                 "grid size-5 place-items-center rounded-xs border text-2xs font-semibold",

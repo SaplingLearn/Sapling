@@ -41,7 +41,10 @@ export interface SessionFooterProps {
 export function SessionFooter({ left, right, wager }: SessionFooterProps) {
   return (
     <footer
-      className="grid h-25 shrink-0 grid-cols-[1fr_auto_1fr] items-center gap-6 border-t border-border bg-bg-subtle px-10"
+      className={cn(
+        "grid shrink-0 grid-cols-[1fr_auto_1fr] items-center gap-6 border-t border-border bg-bg px-10",
+        s.footer,
+      )}
       data-testid="quiz-v2-footer"
     >
       <div className="flex items-center gap-3">{left}</div>
@@ -56,10 +59,11 @@ export function SessionFooter({ left, right, wager }: SessionFooterProps) {
  *
  * A `radiogroup`, so arrow keys move between the options and a screen
  * reader announces "2 of 3"; the 1/2/3 shortcuts are a shortcut, not the
- * only way in. The caption under it is a fixed-height line that states the
- * chosen stake, because a wager with no stated consequence is a question a
- * student answers at random — and the calibration signal A127 is built on
- * is only worth having if they meant it.
+ * only way in. The caption under it is a fixed-height line reading "Set
+ * before you check" (§6.4) — the wager is a judgement made BEFORE the
+ * answer is committed, and a student who sets it afterwards is reporting
+ * how they feel about a result, not how sure they were, which is not the
+ * calibration signal A127 is built on.
  *
  * Hints force Unsure (the handoff's "Hints used: wager set to Unsure."): a
  * student who needed help cannot still claim Certain, and the caption says
@@ -76,8 +80,15 @@ export function WagerTrack({
   disabled?: boolean;
   hinted?: boolean;
 }) {
-  const chosen = WAGERS.find((w) => w.value === value);
-  const caption = hinted ? "Hints used: wager set to Unsure." : (chosen?.stake ?? "");
+  // §6.4's caption, and only it. The design also prints a stake per
+  // option ("+10 / −5"); those numbers are the old per-answer XP rules and
+  // the handoff withholds them until the owner writes mastery-XP copy, so
+  // once a wager is set the line goes quiet rather than inventing one.
+  const caption = hinted
+    ? "Hints used: wager set to Unsure."
+    : value === null
+      ? "Set before you check"
+      : "";
   return (
     <div
       className={cn("flex flex-col items-center gap-1.5 transition-opacity", disabled && "opacity-50")}
@@ -198,14 +209,20 @@ export function CheckButton({
   return (
     <Raised
       size="lg"
-      tone="accent"
+      tone={ready ? "accent" : "neutral"}
       fill="solid"
       // NOT `disabled`: a disabled button swallows the click, and the click
       // is the only moment the student is asking what is wrong.
       aria-disabled={!ready}
       aria-busy={checking || undefined}
       onClick={onCheck}
-      className={cn("min-w-36 px-10 text-lg", !ready && "opacity-60")}
+      className={cn(
+        "min-w-32 px-10 text-[17px]",
+        // §6: not a dimmed primary. The design gives an unready Check its
+        // own flat tan, so "you still owe me a wager" is a state of the
+        // button rather than the button looking broken.
+        !ready && "border-quiz-wait bg-quiz-wait text-text-muted [--raise:var(--quiz-wait-raise)]",
+      )}
       data-testid="quiz-v2-check"
     >
       {checking && (

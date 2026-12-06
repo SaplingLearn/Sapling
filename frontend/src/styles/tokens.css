@@ -126,6 +126,11 @@
      never a tint of it — a lighter shadow reads as a glow and loses the
      physical "key" the whole design is built from. */
   --raise-neutral: #e3ddd0;
+  /* Quiz v2's Check button before a wager is set. The design does not
+     grey it out — it puts it on a flat tan that reads as "not yet",
+     while staying a key you can still press (and be told why). */
+  --quiz-wait:       #d8d1c2;
+  --quiz-wait-raise: #c4bcab;
   --raise-accent:  #2f4016;
   --raise-ok:      #2b5c3a;
   --raise-info:    #2f5870;
@@ -194,6 +199,12 @@
   --r-xs: 4px;
   --r-sm: 6px;
   --r-md: 10px;
+  /* The quiz v2 session's own step. The design handoff (S4.3) draws its
+     primary buttons and answer cards at 14 -- between --r-md and --r-lg,
+     and neither. It is a token rather than a literal because it repeats
+     across every raised surface in the session, so how round a key is
+     stays one edit. */
+  --r-quiz: 14px;
   --r-lg: 16px;
   --r-xl: 22px;
   --r-full: 999px;

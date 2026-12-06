@@ -58,12 +58,12 @@ const SURFACE: Record<OptionState, string> = {
  *  colour, which is what makes "this is the one I picked" survive the row
  *  also being marked right or wrong. */
 const DIAL: Record<OptionState, string> = {
-  default: "border-[1.5px] border-border-strong",
+  default: "border border-border-strong",
   selected: "border-6 border-brand-forest-bright",
   correct: "border-6 border-positive",
   "chosen-wrong": "border-6 border-state-struggle",
   partial: "border-6 border-warn",
-  muted: "border-[1.5px] border-border-strong",
+  muted: "border border-border-strong",
 };
 
 const CHOSEN: OptionState[] = ["selected", "chosen-wrong", "partial"];
@@ -117,7 +117,7 @@ export function OptionRow({
       }}
       data-testid={testid}
       className={cn(
-        "flex min-h-15 items-center gap-3.5 rounded-xl border-[1.5px] px-4.5 py-3 text-left",
+        "flex min-h-15 items-center gap-3.5 rounded-quiz border px-4.5 py-3 text-left",
         SURFACE[state],
         s.raisedSm,
         checked && !disabled && s.lifted,
@@ -128,7 +128,9 @@ export function OptionRow({
         aria-hidden="true"
         className={cn("size-5.5 shrink-0 rounded-full bg-bg-panel transition-[border]", DIAL[state])}
       />
-      <span className="min-w-0 flex-1 text-lg leading-snug">{text}</span>
+      {/* 17px: the design's own step for an option label, which the
+          type scale has no name for (it runs 16 then 18). */}
+      <span className="min-w-0 flex-1 text-[17px] leading-snug">{text}</span>
       {/* Reserved whether or not there is a mark: revealing the verdict
           must not reflow the row under the student's eye. */}
       <span className="grid size-6 shrink-0 place-items-center">

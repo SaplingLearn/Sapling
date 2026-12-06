@@ -84,13 +84,18 @@ export function SessionLayout({
 }: SessionLayoutProps) {
   return (
     <div className="absolute inset-0 flex flex-col" data-testid="quiz-v2-session">
-      <header className="relative grid h-19 shrink-0 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-7 px-10">
+      <header
+        className={cn(
+          "relative grid shrink-0 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-7 px-10",
+          s.header,
+        )}
+      >
         {onLeave ? (
           <button
             type="button"
             onClick={onLeave}
             aria-label="Leave session"
-            className="grid size-10 place-items-center rounded-lg text-text-dim hover:bg-bg-subtle"
+            className="grid size-10 place-items-center rounded-[12px] text-text-dim hover:bg-bg-subtle"
             data-testid="quiz-v2-leave"
           >
             <svg
@@ -154,7 +159,7 @@ export function SessionLayout({
       <div className="flex min-h-0 flex-1 justify-center overflow-y-auto">
         <div
           key={`body:${slideKey}`}
-          className={cn("flex w-[1000px] max-w-full flex-col gap-4.5 px-4 pt-2.5 pb-7", s.slideIn)}
+          className={cn("flex flex-col gap-4.5 pt-2.5 pb-7", s.column, s.slideIn)}
         >
           {children}
         </div>
@@ -176,7 +181,7 @@ export function SessionLayout({
 function MetaRow({ meta }: { meta: SessionMeta }) {
   return (
     <div
-      className={cn("flex w-[1000px] max-w-full items-center gap-2.5 px-4", s.slideIn)}
+      className={cn("flex items-center gap-2.5", s.column, s.slideIn)}
       data-testid="quiz-v2-meta"
     >
       {meta.concept && (

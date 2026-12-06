@@ -70,7 +70,7 @@ export interface RaisedProps extends React.ButtonHTMLAttributes<HTMLButtonElemen
 const SIZE = {
   sm: "h-9 px-3.5 text-md",
   md: "h-11 px-5 text-base",
-  lg: "h-14 px-7 text-lg",
+  lg: "h-14 px-5.5 text-[15px]",
 };
 
 /** The simulation's button: raised, and pressed down onto its own shadow.
@@ -94,7 +94,7 @@ export const Raised = React.forwardRef<HTMLButtonElement, RaisedProps>(function 
       ref={ref}
       type="button"
       className={cn(
-        "inline-flex items-center justify-center gap-2 rounded-md border font-semibold whitespace-nowrap",
+        "inline-flex items-center justify-center gap-2 rounded-quiz border font-bold whitespace-nowrap",
         "disabled:cursor-not-allowed disabled:opacity-60",
         SIZE[size],
         fill === "solid" ? SOLID[tone] : fill === "soft" ? SOFT[tone] : SOLID.neutral,
@@ -129,7 +129,7 @@ export function Pill({ tone = "neutral", dot, icon, children, className, testid,
       title={title}
       data-testid={testid}
       className={cn(
-        "inline-flex h-9 items-center gap-2 rounded-full border-[1.5px] px-3.5 text-base font-semibold whitespace-nowrap",
+        "inline-flex h-9 items-center gap-2 rounded-full border-[1.5px] px-[11px] text-base font-bold whitespace-nowrap",
         SOFT[tone],
         className,
       )}

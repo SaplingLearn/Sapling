@@ -168,6 +168,8 @@
   --radius-xs: var(--r-xs);
   --radius-sm: var(--r-sm);
   --radius-md: var(--r-md);
+  --color-quiz-wait: var(--quiz-wait);
+  --radius-quiz: var(--r-quiz);
   --radius-lg: var(--r-lg);
   --radius-xl: var(--r-xl);
 }
