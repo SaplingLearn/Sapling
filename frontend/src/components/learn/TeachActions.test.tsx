@@ -68,7 +68,10 @@ describe("the actions under the latest tutor turn (owner, 2026-12-05: not in the
 
   it("after a verdict: Continue leads as a small primary button, Check me follows; no Explain", () => {
     actions({ feedback: true });
-    expect(screen.getByTestId("loop-continue").className).toBe("btn btn--sm btn--primary");
+    // The classes, not their order: ui/Button writes them base-variant-size,
+    // and the order of a class attribute decides nothing.
+    expect([...screen.getByTestId("loop-continue").classList].sort())
+      .toEqual(["btn", "btn--primary", "btn--sm"]);
     expect(screen.getByTestId("loop-check-me").className).toContain("btn--link");
     expect(screen.queryByTestId("loop-explain-again")).toBeNull();
   });
