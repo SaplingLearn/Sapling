@@ -123,17 +123,18 @@ would produce a second copy of files you already have.
 **The one thing that is NOT in the repo is the handoff's written document** — sections 1–12 and
 Appendices A, B and C (the interaction rules, the motion catalogue, the grading rules, the frame
 list, the 28 fixture questions). `design-handoff/` is gitignored, so that comes from Jack
-separately as `sapling-quiz-handoff.html`.
+separately as `sapling-quiz-handoff.html`. That is the only file you need from outside the
+repo; everything else lives here.
 
 (The read-the-whole-thing requirement is §1b below. Do it before you write code.)
 
-### You have exactly three documents. Nothing else is current.
+### You have exactly two documents from Jack. Nothing else outside the repo is current.
 
 | Document | Status |
 | --- | --- |
 | **This brief** (`quiz-v2-ANDRES-TAKEOVER.md`, committed as `docs/design/quiz-v2-takeover.md`) | **Current.** The single source of truth for state, decisions and what is left. |
 | **`sapling-quiz-handoff.html`** | **Current and authoritative on design.** Sections 1–12 + Appendices A–C. Beats this brief wherever they differ (except §4's approved deviations). |
-| **`quiz-v2-PLAN.md`** | **Historical background only.** Written 2026-12-05, before the audits. Useful for the Appendix A frame table and the salvage notes; **superseded wherever it disagrees with this brief.** Two known stale items: it says `typeIcons.ts` needs re-verification (it doesn't — §2) and lists Q11 as open (it is answered — §5d). |
+| **`docs/design/quiz-v2.md` + `quiz-v2-handoff.md`** | **In the repo, live, and authoritative** on product, backend and learning — they beat the design handoff there. See the table below. |
 
 ### The repo's own quiz v2 docs, and which are live
 
@@ -530,6 +531,76 @@ non-test importer — `QuizV2Reviews`, `QuizV2Summary`, `QuizV2Root`, `QuizV2Ret
 `builderModel.ts`. The three sources of question-type metadata — `catalog.py`,
 `typeIcons.ts` + `setup/icons.ts`, and `Quiz Setup.dc.html`'s `QT`/`GROUPS` — **agree** on all
 26 keys, names, groups and order. There is no sprawl to clean up here.
+
+## 5e. Appendix A — every frame, its slice, and what renders it
+
+All 54 frames from Appendix A, each mapped to the component that renders it today and what
+must change. **This is the "find what already renders it" step of the port, pre-answered.**
+"Changes" is against the code as of 2026-12-05, so re-check anything slice 1 has since touched.
+
+### Quiz Simulation (focus mode) — slices 1, 2, 3, 6, 7
+
+| Frame | Slice | Component | Changes |
+| --- | --- | --- | --- |
+| `start` Session start | 1 | `QuizV2Preview` | Course label; stopwatch toggle **only when not via Setup**; measured spec applied today (44px title, 81px tiles, 56px button) |
+| `loading` Building your quiz | 2 | `QuizV2Loading` | Drive from `question_ready` SSE, not a blocking POST; source line; 3s tip rotation |
+| `quiz` ×28 (answer/checking/try-again/feedback/error) | 1, 3, 4, 5 | `QuizV2Session` + `types/*` | Focus mode; chips row; 1000px column (done); per-type states `revealed`/`disabled` (absent) |
+| drawer | 1 | `panels.StudyGuideDrawer` | 420px + 12% ink scrim |
+| shortcuts | 1 | `panels.ShortcutsPanel` | verify against frame |
+| leave dialog | 1 | `QuizV2States.QuizV2LeaveDialog` | copy: "You've answered N of M…" |
+| notifications | 3 | `panels.QuizToast` | verify |
+| `retryIntro`, retry mode | 6 | `QuizV2RetryIntro` | reason chips; gold bar; "Retry N of M"; no wager/skip |
+| `summary` | 7 | `QuizV2Summary` | mastery rows, time-vs-recommended, "what you learned", confetti |
+
+### Page frames (app shell + real SideNav)
+
+| Frames | Slice | Component | Changes |
+| --- | --- | --- | --- |
+| Quiz Setup `s-concept` `s-added` `s-basket` `s-launcher` `s-types` `s-noexam` | 8 | `setup/**` | `s-noexam` missing; picker is a dialog with `qtype-previews` |
+| Quiz Launcher `7-default`…`7-focus-menu` (13) | 8 | `builder/**` | Map view, course menu, focus menu, concept detail, diagnostic (7.10) all missing |
+| `pe-upload`…`pe-library` (6) | 9 | `practice/**` | `pe-settings`, `pe-library` missing; copy differs throughout |
+| Quick Reviews `16-review-card` `16-review-done` | 6 | `QuizV2Reviews` | card built today; **`16-review-done` does not exist** |
+| Study Hub `11-hub-resume` `11-hub-no-resume` | 7 | `components/study/**` | resume card + §8.6 progress update |
+| Study Guide v2, Knowledge Tree, Settings v2 | 8 | existing screens | quiz additions only |
+
+### §11 Definition of done → slice
+
+| §11 line | Slice |
+| --- | --- |
+| Every Appendix A frame reachable with seeded data | all; BIO-like seed pack in 1 |
+| Visual diff 1440×900, every focus screen + every type × 5 states | 1 (harness), each slice thereafter |
+| Motion constants + Playwright assertions | 1 |
+| §3.5 responsive, no `transform: scale` | 1 |
+| 26 types end to end + unit per grader + e2e per type | 1, 4, 5 |
+| Hints/skip/wager/attempts/XP floor/retry/review/resume/two-tab/error/offline tests | 2, 3, 6 |
+| Summary == server; hub-delta once, losses shown | 7 |
+| axe + keyboard + reduced motion | each slice; audit in 1 |
+| Flags off == today (pinned) | every slice |
+| Open questions in the PR description | this file |
+
+---
+
+## 5f. Copy lines that state the old XP rules — hide these
+
+The design's copy still states the OLD XP rules in several places. Owner decision: **keep the
+design text everywhere except these lines.** Port the screen, then apply this table — otherwise
+you will ship copy that contradicts the XP model in §10b.
+
+| Where | Line | Proposal |
+| --- | --- | --- |
+| Wager · Unsure | "No bonus, no loss" | hide |
+| Wager · Fairly sure | "+10 if right, −5 if wrong" | hide |
+| Wager · Certain | "+25 / −15" | hide |
+| Wager caption | "Set before you check" | **keep** |
+| Wager after hint | "Hints used: wager set to Unsure." | **keep** |
+| Retry intro | "Get them right now and they count as fixed. **No wager this time.**" | keep — it is about the wager, not XP |
+| Quick Reviews | "No wager, no XP lost" | **hide the XP half.** Also contradicts your 2026-12-05 owner decision that quick reviews gain *and* lose XP like any quiz. Open question Q2 |
+| Hint button | "running cost" pips (§6.5) | hide the cost; keep the pips — hints have no XP float under §6.3 |
+| Summary | "+186 XP" (fixture) | real signed mastery XP |
+
+Our current footer renders `+10 / −5` and `+25 / −15` live — I saw it in today's screenshots. Slice 3 removes it.
+
+---
 
 ## 6. The known risk: wire-shape mismatches in the untested types
 
