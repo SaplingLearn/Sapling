@@ -57,7 +57,11 @@ export function CalcQuestion({ payload, draft, onDraft, locked }: TypeProps) {
           onChange={(e) => !locked && patch({ value: e.target.value })}
           disabled={locked}
           aria-label="Your answer"
-          className={cn("h-14 w-44 rounded-xl border-[1.5px] border-border bg-bg-panel px-4 text-[22px] font-bold text-text outline-none [--raise:var(--raise-neutral)] focus-visible:border-accent", q.raised)}
+          // Q6's own measured numbers (220x48, radius 12, 18px/700, border
+          // 0.18 = --border-strong): no Sapling token sits at 12, so the
+          // radius is kept exact rather than rounded to the nearest one.
+          // FLAT, not raised: this is a text input (§4.3).
+          className="h-12 w-[220px] rounded-[12px] border-[1.5px] border-border-strong bg-bg-panel px-4 text-[18px] font-bold text-text outline-none focus-visible:border-accent"
           data-testid="quiz-v2-calc-value"
         />
         {units.length > 0 && (
@@ -66,7 +70,8 @@ export function CalcQuestion({ payload, draft, onDraft, locked }: TypeProps) {
             onChange={(e) => !locked && patch({ unit: e.target.value })}
             disabled={locked}
             aria-label="Unit"
-            className={cn("h-14 rounded-xl border-[1.5px] border-border bg-bg-panel px-3.5 text-lg font-semibold text-text outline-none [--raise:var(--raise-neutral)] focus-visible:border-accent", q.raised)}
+            // Flat and matched to the value input beside it, not raised.
+            className="h-12 rounded-[12px] border-[1.5px] border-border-strong bg-bg-panel px-3.5 text-lg font-semibold text-text outline-none focus-visible:border-accent"
             data-testid="quiz-v2-calc-unit"
           >
             <option value="">Unit…</option>
@@ -92,7 +97,8 @@ export function CalcQuestion({ payload, draft, onDraft, locked }: TypeProps) {
                   patch({ work: e.target.value.split("\n").slice(0, MAX_WORK_LINES) })
                 }
                 rows={3}
-                className={cn("w-full rounded-xl border-[1.5px] border-border bg-bg-panel px-4 py-3 font-code text-base text-text outline-none [--raise:var(--raise-neutral)] focus-visible:border-accent", q.raised)}
+                // Textareas stay FLAT (§4.3): border only, no raise.
+                className="w-full rounded-[12px] border-[1.5px] border-border-strong bg-bg-panel px-4 py-3 font-code text-base text-text outline-none focus-visible:border-accent"
                 data-testid="quiz-v2-calc-work"
               />
             </>
@@ -109,7 +115,7 @@ export function CalcQuestion({ payload, draft, onDraft, locked }: TypeProps) {
         </div>
       )}
       {locked && work.length > 0 && (
-        <div className="rounded-sm border border-border bg-bg-subtle p-2" data-testid="quiz-v2-calc-work-shown">
+        <div className="rounded-lg border border-border bg-bg-subtle p-2" data-testid="quiz-v2-calc-work-shown">
           <p className="mb-1 text-xs text-text-muted">Your working</p>
           <pre className="whitespace-pre-wrap font-code text-md text-text">{work.join("\n")}</pre>
         </div>
@@ -169,7 +175,9 @@ export function StepsQuestion({ payload, draft, onDraft, locked, result }: TypeP
               placeholder={step.placeholder}
               aria-label={step.label || `Step ${index + 1}`}
               className={cn(
-                "w-32 rounded-sm border bg-bg-panel p-1.5 text-md text-text outline-none focus-visible:border-accent",
+                // Flat text input (§4.3); rounded-md is the nearest token
+                // to the handoff's "inputs" radius.
+                "w-32 rounded-md border bg-bg-panel p-1.5 text-md text-text outline-none focus-visible:border-accent",
                 marked === true ? "border-accent" : marked === false ? "border-err" : "border-border",
               )}
               data-testid={`quiz-v2-step-${index}`}
@@ -230,7 +238,7 @@ export function ManipQuestion({ payload, draft, onDraft, locked, result }: TypeP
           can see the outcome before answering is reading it off, not
           working it out. */}
       <div
-        className="rounded-sm border border-border bg-bg-subtle p-4 text-center text-md text-text-muted"
+        className="rounded-lg border border-border bg-bg-subtle p-4 text-center text-md text-text-muted"
         data-testid="quiz-v2-manip-result"
       >
         {locked && result ? String(result.key?.outcome ?? "See the feedback below.") : "?"}
@@ -297,7 +305,7 @@ export function BuildQuestion({ payload, draft, onDraft, locked }: TypeProps) {
 
   return (
     <div className="flex flex-col gap-3" data-testid="quiz-v2-build">
-      <div className="flex min-h-16 flex-wrap items-start gap-2 rounded-xl border-[1.5px] border-dashed border-border-strong bg-bg-subtle p-3">
+      <div className="flex min-h-16 flex-wrap items-start gap-2 rounded-quiz border-[1.5px] border-dashed border-border-strong bg-bg-subtle p-3">
         {sequence.length === 0 ? (
           <span className="text-md text-text-muted">Choose the pieces in order.</span>
         ) : (
@@ -309,7 +317,7 @@ export function BuildQuestion({ payload, draft, onDraft, locked }: TypeProps) {
               disabled={locked}
               aria-label={`${position + 1}: ${blocks[blockIndex]}. Select to remove.`}
               className={cn(
-                "rounded-md border-[1.5px] border-accent bg-accent-soft px-3 py-1.5 text-base font-medium text-accent",
+                "rounded-quiz border-[1.5px] border-accent bg-accent-soft px-3 py-1.5 text-base font-medium text-accent",
                 "[--raise:var(--sap-300)]",
                 q.raisedSm,
               )}
@@ -330,7 +338,7 @@ export function BuildQuestion({ payload, draft, onDraft, locked }: TypeProps) {
               onClick={() => add(index)}
               disabled={locked}
               className={cn(
-                "rounded-md border-[1.5px] border-border bg-bg-panel px-3 py-1.5 text-base font-medium text-text",
+                "rounded-quiz border-[1.5px] border-border bg-bg-panel px-3 py-1.5 text-base font-medium text-text",
                 "[--raise:var(--raise-neutral)]",
                 q.raisedSm,
               )}

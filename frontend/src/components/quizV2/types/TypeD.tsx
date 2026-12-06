@@ -77,7 +77,8 @@ function TemplateFrame({
       aria-label={template.name}
       data-testid={`quiz-v2-template-${template.id}`}
     >
-      <rect x={1} y={1} width={w - 2} height={h - 2} rx={10} className="fill-bg-subtle stroke-border" />
+      {/* rx 16: §4.3's canvas radius. */}
+      <rect x={1} y={1} width={w - 2} height={h - 2} rx={16} className="fill-bg-subtle stroke-border" />
       {children}
     </svg>
   );
@@ -133,14 +134,17 @@ export function LabelQuestion({ payload, draft, onDraft, locked, result }: TypeP
                 : `${slot.id}: empty. Select to place the held label.`
             }
             className={cn(
-              "h-7 w-full truncate rounded-xs border px-1 text-2xs",
+              "h-7 w-full truncate rounded-quiz border px-1 text-2xs",
               marked === true
                 ? "border-accent bg-accent/15 text-text"
                 : marked === false
                   ? "border-err text-text"
                   : isIndex(chipIndex)
                     ? "border-accent bg-bg-panel text-text"
-                    : "border-dashed border-border bg-bg-panel text-text-muted",
+                    // Dashed and flat, not raised: an empty slot is a place
+                    // to drop something, not a key to press (§4.3's drop
+                    // targets; matches SortQuestion's bucket below).
+                    : "border-dashed border-border-strong bg-bg-panel text-text-muted",
             )}
             data-testid={`quiz-v2-slot-${slot.id}`}
           >
@@ -181,7 +185,7 @@ export function LabelQuestion({ payload, draft, onDraft, locked, result }: TypeP
               disabled={locked || used}
               aria-pressed={held === index}
               className={cn(
-                "rounded-md border-[1.5px] px-3 py-1.5 text-base font-medium",
+                "rounded-quiz border-[1.5px] px-3 py-1.5 text-base font-medium",
                 q.raisedSm,
                 held === index
                   ? cn("border-accent bg-accent-soft text-accent [--raise:var(--sap-300)]", q.lifted)
@@ -248,7 +252,10 @@ export function SequenceQuestion({ payload, draft, onDraft, locked, result }: Ty
             {...drag.source(position)}
             {...drag.target(position)}
             className={cn(
-              "flex min-h-14 items-center gap-3 rounded-xl border-[1.5px] bg-bg-panel px-3.5 py-2.5",
+              // Measured 958x56, radius 14 (§ Sequence row); the design's
+              // bouncier transform easing belongs on quizV2.module.css's
+              // .raisedSm and is out of this file's scope.
+              "flex min-h-14 items-center gap-3 rounded-quiz border-[1.5px] bg-bg-panel px-3.5 py-2.5",
               q.raisedSm,
               // The row being dragged over lifts, so the gap a student is
               // about to drop into is visible before they let go.
@@ -270,7 +277,12 @@ export function SequenceQuestion({ payload, draft, onDraft, locked, result }: Ty
                 onClick={() => move(position, position - 1)}
                 disabled={locked || position === 0}
                 aria-label={`Move “${items[itemIndex]}” up`}
-                className="grid size-7 place-items-center rounded-sm border border-border bg-bg text-md text-text hover:bg-bg-subtle disabled:opacity-40"
+                className={cn(
+                  // 34x34 radius 9 (measured): no exact radius token, so
+                  // rounded-md (10) is the nearest. Raised like any button.
+                  "grid size-[34px] place-items-center rounded-md border-[1.5px] border-border bg-bg-panel text-md text-text hover:bg-bg-subtle disabled:opacity-40 [--raise:var(--raise-neutral)]",
+                  q.raisedSm,
+                )}
                 data-testid={`quiz-v2-sequence-up-${position}`}
               >
                 ↑
@@ -280,7 +292,10 @@ export function SequenceQuestion({ payload, draft, onDraft, locked, result }: Ty
                 onClick={() => move(position, position + 1)}
                 disabled={locked || position === current.length - 1}
                 aria-label={`Move “${items[itemIndex]}” down`}
-                className="grid size-7 place-items-center rounded-sm border border-border bg-bg text-md text-text hover:bg-bg-subtle disabled:opacity-40"
+                className={cn(
+                  "grid size-[34px] place-items-center rounded-md border-[1.5px] border-border bg-bg-panel text-md text-text hover:bg-bg-subtle disabled:opacity-40 [--raise:var(--raise-neutral)]",
+                  q.raisedSm,
+                )}
                 data-testid={`quiz-v2-sequence-down-${position}`}
               >
                 ↓
@@ -353,7 +368,8 @@ export function SketchQuestion({ payload, draft, onDraft, locked }: TypeProps) {
           <svg
             ref={boardRef}
             viewBox="0 0 100 60"
-            className="h-40 w-full touch-none rounded-sm border border-border bg-bg-subtle"
+            // Radius 16: §4.3's canvas radius.
+            className="h-40 w-full touch-none rounded-lg border border-border bg-bg-subtle"
             role="application"
             aria-label="Draw the shape of the relationship"
             onPointerDown={(e) => {
@@ -401,10 +417,13 @@ export function SketchQuestion({ payload, draft, onDraft, locked }: TypeProps) {
               disabled={locked}
               aria-pressed={shape === option.value}
               className={cn(
-                "rounded-xs border px-2 py-1 text-md",
+                // A shape chip (§4.3's raised chips), same language as the
+                // label/sort chips above rather than a hand-rolled shadow.
+                "rounded-quiz border-[1.5px] px-2 py-1 text-md",
+                q.raisedSm,
                 shape === option.value
-                  ? "border-accent bg-accent/15 text-text"
-                  : "border-border bg-bg-panel text-text hover:bg-bg-subtle",
+                  ? cn("border-accent bg-accent-soft text-accent [--raise:var(--sap-300)]", q.lifted)
+                  : "border-border bg-bg-panel text-text [--raise:var(--raise-neutral)]",
               )}
               data-testid={`quiz-v2-sketch-${option.value}`}
             >
@@ -465,7 +484,7 @@ export function SortQuestion({ payload, draft, onDraft, locked, result }: TypePr
               disabled={locked}
               aria-pressed={held === index}
               className={cn(
-                "rounded-md border-[1.5px] px-3 py-1.5 text-base font-medium",
+                "rounded-quiz border-[1.5px] px-3 py-1.5 text-base font-medium",
                 q.raisedSm,
                 held === index
                   ? cn("border-accent bg-accent-soft text-accent [--raise:var(--sap-300)]", q.lifted)
@@ -490,7 +509,7 @@ export function SortQuestion({ payload, draft, onDraft, locked, result }: TypePr
                 // Dashed, and recessed rather than raised: a bucket is a
                 // place to put something, not a key to press, and the
                 // dashes are what say "this is an opening".
-                "min-h-14 rounded-xl border-[1.5px] border-dashed bg-bg-subtle p-3 text-left text-base font-semibold text-text transition-colors disabled:opacity-60",
+                "min-h-14 rounded-quiz border-[1.5px] border-dashed bg-bg-subtle p-3 text-left text-base font-semibold text-text transition-colors disabled:opacity-60",
                 drag.over === b ? "border-accent bg-accent-soft" : "border-border-strong",
               )}
               data-testid={`quiz-v2-bucket-${b}`}

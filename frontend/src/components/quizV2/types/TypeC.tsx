@@ -106,16 +106,19 @@ export function ConnectQuestion({ payload, draft, onDraft, locked, result }: Typ
                   : `${item}, not paired`
               }
               className={cn(
-                "rounded-sm border px-2 py-1.5 text-left text-md",
+                // Raised like any other option (§4.3): border-[1.5px] + the
+                // shared raise classes, not a hand-rolled shadow.
+                "rounded-quiz border-[1.5px] px-2 py-1.5 text-left text-md",
+                q.raisedSm,
                 held === index
-                  ? "border-accent bg-accent/15 text-text"
+                  ? cn("border-accent bg-accent/15 text-text [--raise:var(--sap-300)]", q.lifted)
                   : marked === true
-                    ? "border-accent text-text"
+                    ? "border-accent text-text [--raise:var(--raise-ok)]"
                     : marked === false
-                      ? "border-err text-text"
+                      ? "border-err text-text [--raise:var(--raise-err)]"
                       : done
-                        ? "border-border bg-bg-subtle text-text"
-                        : "border-border bg-bg-panel text-text",
+                        ? "border-border bg-bg-subtle text-text [--raise:var(--raise-neutral)]"
+                        : "border-border bg-bg-panel text-text [--raise:var(--raise-neutral)]",
               )}
               data-testid={`quiz-v2-connect-left-${index}`}
             >
@@ -139,11 +142,13 @@ export function ConnectQuestion({ payload, draft, onDraft, locked, result }: Typ
             disabled={locked || held === null}
             aria-label={`Match with ${option}`}
             className={cn(
-              "rounded-sm border px-2 py-1.5 text-left text-md",
+              "rounded-quiz border-[1.5px] px-2 py-1.5 text-left text-md",
+              q.raisedSm,
               matchedBy(index) >= 0
-                ? "border-border bg-bg-subtle text-text"
-                : "border-border bg-bg-panel text-text",
-              drag.over === index && "border-accent bg-accent/10",
+                ? "border-border bg-bg-subtle text-text [--raise:var(--raise-neutral)]"
+                : "border-border bg-bg-panel text-text [--raise:var(--raise-neutral)]",
+              drag.over === index &&
+                cn("border-accent bg-accent/10 [--raise:var(--sap-300)]", q.lifted),
               held === null && !locked && "opacity-70",
             )}
             data-testid={`quiz-v2-connect-right-${index}`}
@@ -222,7 +227,7 @@ export function CompareQuestion({ payload, draft, onDraft, locked, result }: Typ
                       disabled={locked}
                       aria-label={label}
                       className={cn(
-                        "w-full rounded-sm border bg-bg-panel p-1 text-md text-text outline-none focus-visible:border-accent",
+                        "w-full rounded-md border bg-bg-panel p-1 text-md text-text outline-none focus-visible:border-accent",
                         marked === true
                           ? "border-accent"
                           : marked === false
@@ -246,7 +251,7 @@ export function CompareQuestion({ payload, draft, onDraft, locked, result }: Typ
                       disabled={locked}
                       aria-label={label}
                       className={cn(
-                        "w-full rounded-sm border bg-bg-panel p-1 text-md text-text outline-none focus-visible:border-accent",
+                        "w-full rounded-md border bg-bg-panel p-1 text-md text-text outline-none focus-visible:border-accent",
                         marked === true
                           ? "border-accent"
                           : marked === false
@@ -434,7 +439,7 @@ export function DialogueQuestion({ payload, draft, onDraft, locked }: TypeProps)
               onClick={send}
               disabled={spent || !reply.trim()}
               className={cn(
-                "h-11 rounded-md border-[1.5px] border-border bg-bg-panel px-5 text-base font-semibold text-text",
+                "h-11 rounded-quiz border-[1.5px] border-border bg-bg-panel px-5 text-base font-semibold text-text",
                 "[--raise:var(--raise-neutral)] disabled:opacity-50",
                 q.raised,
               )}
