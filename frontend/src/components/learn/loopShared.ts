@@ -11,6 +11,10 @@ export { LOOP_GOAL_MAX_TARGETS } from "@/lib/inputLimits";
 export const FIELD_CLASS =
   "w-full resize-y box-border rounded-md border border-border bg-bg-input px-3 py-2.5 text-base leading-[1.45] [transition:border-color_var(--dur-fast)_var(--ease)] focus:border-border-strong";
 
+/** A press sinks a button a touch (the global `.btn` transition carries it).
+ *  One string instead of the same `.press` rule in four CSS modules. */
+export const PRESS_CLASS = "motion-safe:active:not-disabled:scale-[0.98]";
+
 /** An answer being written. `confidence` (spec §13 A127) is the student's stated
  *  confidence — null until chosen, and a skip sends none. */
 /** `reason` is mc_reason's required one-sentence why. */
