@@ -8,6 +8,7 @@ import type { Artifact } from "./model";
 import React, { useMemo, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { cn } from "@/lib/cn";
+import { Button } from "@/components/ui";
 import { useMotionPresets } from "@/lib/motion";
 import { Icon } from "@/components/Icon";
 import { Block, Counter, highlightLines } from "./Block";
@@ -187,13 +188,13 @@ function Controls({ at, last, set }: { at: number; last: number; set: React.Disp
   const done = at >= last;
   return (
     <div className="flex flex-wrap gap-2">
-      <button type="button" className={cn("btn", OFF)} data-testid="artifact-trace-back" aria-disabled={at === 0} onClick={() => set((x) => Math.max(0, x - 1))}>
+      <Button className={OFF} data-testid="artifact-trace-back" aria-disabled={at === 0} onClick={() => set((x) => Math.max(0, x - 1))}>
         <span aria-hidden="true" className="contents"><Icon name="chev-left" size={14} /></span>{LESSON_COPY.back}
-      </button>
-      <button type="button" className={cn("btn", OFF, !done && "btn--primary")} data-testid="artifact-trace-step" aria-disabled={done} onClick={() => set((x) => Math.min(last, x + 1))}>
+      </Button>
+      <Button variant={done ? "secondary" : "primary"} className={OFF} data-testid="artifact-trace-step" aria-disabled={done} onClick={() => set((x) => Math.min(last, x + 1))}>
         {LESSON_COPY.step}<span aria-hidden="true" className="contents"><Icon name="chev" size={14} /></span>
-      </button>
-      <button type="button" className={cn("btn", done && "btn--primary")} onClick={() => set(0)} data-testid="artifact-trace-restart">{LESSON_COPY.restart}</button>
+      </Button>
+      <Button variant={done ? "primary" : "secondary"} onClick={() => set(0)} data-testid="artifact-trace-restart">{LESSON_COPY.restart}</Button>
     </div>
   );
 }

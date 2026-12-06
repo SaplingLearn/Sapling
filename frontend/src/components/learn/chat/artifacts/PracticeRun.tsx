@@ -14,6 +14,7 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { useUser } from "@/context/UserContext";
 import { getCourses, getGraph, type EnrolledCourse } from "@/lib/api";
 import { cn } from "@/lib/cn";
+import { Button } from "@/components/ui";
 import { plural } from "@/lib/plural";
 import { nextConceptInQueue } from "@/lib/quiz/proposals";
 import { buildQuizHref, type EntryRequest } from "@/lib/quiz/source";
@@ -270,7 +271,7 @@ function StartPanel({ conceptIds, graph, quiz, attempts }: { conceptIds: string[
         </ul>
       )}
       <div className="flex flex-wrap items-center gap-x-4 gap-y-3 border-t border-border pt-4">
-        <button type="button" className="btn btn--primary" onClick={start} data-testid="artifact-practice-start">{PRACTICE_COPY.start}</button>
+        <Button variant="primary" onClick={start} data-testid="artifact-practice-start">{PRACTICE_COPY.start}</Button>
         <span className="text-md text-text-muted">{PRACTICE_COPY.setup(session.config.count, session.config.difficulty, conceptIds.length)}</span>
       </div>
     </section>

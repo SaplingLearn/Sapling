@@ -21,6 +21,7 @@ import { useMotionPresets } from "@/lib/motion";
 import { LOOP_ANSWER_MAX } from "@/lib/inputLimits";
 import { cn } from "@/lib/cn";
 import { FIELD_CLASS } from "../loopShared";
+import { Button } from "@/components/ui";
 
 /** The chip of a card whose answer never counts, and of one that does. */
 export const NOT_GRADED = "Not graded";
@@ -210,34 +211,34 @@ export type QuestionActionsProps = {
 /** The card's foot row (design `.x-qfoot`): How sure? on the left, then the
  *  help, the opt-out and the primary action on the right, all small buttons. */
 export function QuestionActions({ submit, optOut, leading, children, size = "sm" }: QuestionActionsProps) {
-  const sm = size === "sm" ? " btn--sm" : "";
   return (
     <div className="flex flex-wrap items-center gap-2">
       {leading}
       <span className="flex-1" />
       {children}
       {optOut && (
-        <button
-          type="button"
+        <Button
           data-testid={optOut.testId}
-          className={`btn${sm} btn--ghost`}
+          size={size}
+          variant="ghost"
           disabled={optOut.disabled}
           onClick={optOut.onClick}
         >
           {optOut.label}
-        </button>
+        </Button>
       )}
       {submit && (
-        <button
-          type="button"
+        <Button
           data-testid={submit.testId}
           {...(submit.answerStart ? { "data-answer-start": "" } : {})}
-          className={`btn${sm} btn--primary disabled:opacity-50`}
+          size={size}
+          variant="primary"
+          className="disabled:opacity-50"
           disabled={submit.disabled}
           onClick={submit.onClick}
         >
           {submit.busy && submit.busyLabel ? submit.busyLabel : submit.label}
-        </button>
+        </Button>
       )}
     </div>
   );

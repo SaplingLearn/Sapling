@@ -46,6 +46,8 @@ export function CourseSection({ label, labelId, action, children }: {
 }
 
 /** The card head's link-button ("Upload", "Set up from syllabus"). */
+/** The card head's text action ("All artifacts", "From the syllabus"): a
+ *  ui/Button `link` with its own classes, so a <Link> can wear it too. */
 export const CARD_LINK = "btn btn--link whitespace-nowrap";
 
 export function CourseRows({ children }: { children: React.ReactNode }) {

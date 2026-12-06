@@ -6,7 +6,7 @@
 // Copy where there is text to take, and in a session the "Ask Clov" footer.
 import React, { useState } from "react";
 import { cn } from "@/lib/cn";
-import { EmptyState } from "@/components/ui";
+import { Button, EmptyState } from "@/components/ui";
 import { Icon } from "@/components/Icon";
 import { isSessionArtifact, KIND, sortArtifacts, type Artifact, type ArtifactKind } from "./model";
 import { ArtifactView, type ArtifactLinks } from "./ArtifactView";
@@ -61,10 +61,10 @@ const ICON_BTN = "grid size-[30px] flex-none place-items-center rounded-sm text-
 function CopyButton({ text }: { text: string }) {
   const [done, setDone] = useState(false);
   return (
-    <button type="button" className="btn btn--sm" data-testid="artifact-pane-copy"
+    <Button size="sm" data-testid="artifact-pane-copy"
       onClick={() => { void navigator.clipboard?.writeText(text).then(() => setDone(true), () => {}); }}>
       {done ? PANE_COPY.copied : PANE_COPY.copy}
-    </button>
+    </Button>
   );
 }
 
@@ -144,7 +144,7 @@ function AskFooter({ pad, asks, onAsk }: { pad: string; asks: string[]; onAsk: (
   return (
     <div className={cn("flex flex-none flex-wrap items-center gap-2 border-t border-border bg-bg-panel pt-3 pb-5", pad)} data-testid="artifact-pane-ask">
       <span className="label-micro whitespace-nowrap">{PANE_COPY.ask}</span>
-      {asks.map((t, k) => <button key={t} type="button" className="btn btn--sm" onClick={() => onAsk(t)} data-testid={`artifact-ask-${k}`}>{t}</button>)}
+      {asks.map((t, k) => <Button key={t} size="sm" onClick={() => onAsk(t)} data-testid={`artifact-ask-${k}`}>{t}</Button>)}
     </div>
   );
 }

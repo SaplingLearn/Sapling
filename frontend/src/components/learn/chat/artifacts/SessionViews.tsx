@@ -9,6 +9,7 @@
 // the pane's width (`@container`), not the viewport's.
 import React from "react";
 import { cn } from "@/lib/cn";
+import { Button } from "@/components/ui";
 import { Icon } from "@/components/Icon";
 import { conceptStatus, TIER_TONE } from "../ConceptTile";
 import { meterTier } from "../../tutor/TutorPages";
@@ -202,9 +203,9 @@ export function PlanView({ a, onConcept, onMap }: { a: Of<"plan">; onConcept?: (
           </ol>
           {onMap && (
             <div className="flex flex-wrap gap-2">
-              <button type="button" className="btn" onClick={onMap} data-testid="artifact-plan-map">
+              <Button onClick={onMap} data-testid="artifact-plan-map">
                 <Icon name="art-map" size={15} />{PLAN_COPY.map}
-              </button>
+              </Button>
             </div>
           )}
         </Body>

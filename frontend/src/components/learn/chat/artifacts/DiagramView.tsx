@@ -3,6 +3,7 @@
 import type { Artifact, DiagramStep } from "./model";
 import React, { useId, useState } from "react";
 import { cn } from "@/lib/cn";
+import { Button } from "@/components/ui";
 import { Block, Body, Counter, Readouts } from "./Block";
 import { KIND } from "./model";
 import { LESSON_COPY } from "./lessonCopy";
@@ -151,9 +152,9 @@ function Controls({ at, total, go }: { at: number; total: number; go: (k: number
   return (
     <div className={s.controls}>
       <div className={s.buttons}>
-        <button type="button" className="btn btn--primary" data-testid="artifact-diagram-step" aria-disabled={at >= total - 1} onClick={() => go(at + 1)}>{LESSON_COPY.step}</button>
-        <button type="button" className="btn" data-testid="artifact-diagram-back" aria-disabled={at === 0} onClick={() => go(at - 1)}>{LESSON_COPY.back}</button>
-        <button type="button" className="btn" data-testid="artifact-diagram-restart" onClick={() => go(0)}>{LESSON_COPY.restart}</button>
+        <Button variant="primary" data-testid="artifact-diagram-step" aria-disabled={at >= total - 1} onClick={() => go(at + 1)}>{LESSON_COPY.step}</Button>
+        <Button data-testid="artifact-diagram-back" aria-disabled={at === 0} onClick={() => go(at - 1)}>{LESSON_COPY.back}</Button>
+        <Button data-testid="artifact-diagram-restart" onClick={() => go(0)}>{LESSON_COPY.restart}</Button>
       </div>
       <ol className={s.pips} aria-label="Steps">
         {Array.from({ length: total }, (_, k) => (

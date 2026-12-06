@@ -4,6 +4,7 @@
 import React, { useState } from "react";
 import { cn } from "@/lib/cn";
 import { Menu, MenuContent, MenuRadioGroup, MenuRadioItem, MenuTrigger } from "@/components/ui/Menu";
+import { Button } from "@/components/ui";
 import { Icon } from "../../Icon";
 import { dotColor } from "../tutor/sessions";
 
@@ -35,14 +36,14 @@ function CoursePicker({ course, testId }: { course: BoxCourse; testId?: string }
   return (
     <Menu>
       <MenuTrigger asChild>
-        <button type="button" aria-label={`Course: ${course.code}. Change course`} data-testid={testId}
-          className={cn("btn btn--sm group shrink-0 py-0", CONTROL_H)}>
+        <Button aria-label={`Course: ${course.code}. Change course`} data-testid={testId}
+          size="sm" className={cn("group shrink-0 py-0", CONTROL_H)}>
           {dot}
           {course.code}
           <span aria-hidden className="grid text-text-muted transition-transform duration-[var(--dur-fast)] group-data-[state=open]:rotate-180 motion-reduce:transition-none">
             <Icon name="chevron-down" size={10} />
           </span>
-        </button>
+        </Button>
       </MenuTrigger>
       <MenuContent label="Course" align="end" width="w-72">
         <MenuRadioGroup value={current} onValueChange={(id) => { if (id !== current) course.onPick(id); }}>
@@ -85,9 +86,9 @@ export function MessageBox({ placeholder, busy, onSend, course, testId }: {
         onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(); } }}
       />
       {course && <CoursePicker course={course} testId={testId ? `${testId}-course` : undefined} />}
-      <button type="button" aria-label="Send" className={cn("btn btn--primary btn--sm shrink-0", CONTROL_H)} aria-disabled={busy || !text.trim()} onClick={send} data-testid={testId ? `${testId}-send` : undefined}>
+      <Button aria-label="Send" variant="primary" size="sm" className={cn("shrink-0", CONTROL_H)} aria-disabled={busy || !text.trim()} onClick={send} data-testid={testId ? `${testId}-send` : undefined}>
         <Icon name="send" size={14} />
-      </button>
+      </Button>
     </div>
   );
 }

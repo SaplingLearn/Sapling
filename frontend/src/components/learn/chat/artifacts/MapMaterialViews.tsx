@@ -10,6 +10,7 @@
 import type { Artifact } from "./model";
 import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { Button } from "@/components/ui";
 import { Icon } from "@/components/Icon";
 import { LEARNING_COPY } from "@/lib/learningCopy";
 import { MASTERY_PALETTE } from "@/lib/graph/nodeStyle";
@@ -237,7 +238,7 @@ export function MaterialView({ a, onStart, libraryHref }: {
             <div className={s.go}>
               <div className={s.goRow}>
                 {onStart && (
-                  <button type="button" className="btn btn--primary" onClick={onStart} data-testid="artifact-material-start">{LEARNING_COPY.startOnMaterial}</button>
+                  <Button variant="primary" onClick={onStart} data-testid="artifact-material-start">{LEARNING_COPY.startOnMaterial}</Button>
                 )}
                 {libraryHref && (
                   <Link href={libraryHref} className="btn" data-testid="artifact-material-library">Open in Library</Link>
