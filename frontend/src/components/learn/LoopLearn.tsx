@@ -22,14 +22,11 @@ import { VerdictSlot, useVerdictSkill } from "./verdict/VerdictCard";
 import { useHintSteps } from "./question/HintLadder";
 import { graphUsesSkill } from "@/lib/levels";
 import React, { useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
-import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 
 import { FullHeightScreen } from "../FullHeightScreen";
 import { DisclaimerModal } from "../DisclaimerModal";
 import { ChatIndent, ChatPanel, type ChatMsg } from "../chat/ChatPanel";
-import { Icon } from "../Icon";
-import { cn } from "@/lib/cn";
 import { useToast } from "../ToastProvider";
 import { useUser } from "@/context/UserContext";
 import { useIsMobile } from "@/lib/useIsMobile";
@@ -48,11 +45,9 @@ import { SelfExplainCard } from "./SelfExplainCard";
 import { useRetentionDue } from "@/context/RetentionDueContext";
 import { TutorSidebar } from "./tutor/TutorSidebar";
 import { HomeSlot, RailSlot, useSessionArtifacts, type PanelConcept } from "./chat/ChatSlots";
-import { ShowSessions } from "./chat/ChatHome";
 import { ArtifactCard } from "./chat/artifacts/ArtifactCard";
 import { ChatCourse } from "./chat/ChatCourse";
 import { SessionMap } from "./tutor/SessionMap";
-import { PhaseStepper } from "./tutor/PhaseStepper";
 import { TutorDrawer } from "./tutor/TutorDrawer";
 import { ChangeFade, Presence, SideSlide, useOpening } from "./tutor/ChangeFade";
 import { useTutorLayout } from "./tutor/useTutorLayout";
@@ -62,6 +57,8 @@ import { useSessionEdits } from "./tutor/useSessionEdits";
 import { courseColor, mergeSessions, type TutorSessionRow } from "./tutor/sessions";
 import tutorStyles from "./tutor/tutor.module.css";
 import { CenteredCard } from "./CenteredCard";
+import { LoopTopBar } from "./LoopTopBar";
+import { LoopNoCourse, LoopPendingGrade, LoopSessionsError, LoopStartError } from "./LoopStatusCards";
 import { ClosePanel } from "./ClosePanel";
 import { TeachActions } from "./TeachActions";
 import { withPlanHistory } from "./loopHistory";
@@ -75,8 +72,6 @@ import {
   conceptAt, conceptGoal, currentConcept, dueLink, findRow, linkGoal, panelPlanOf, learnProgressOf,
   tutorTopTitle, weakestConcept,
 } from "./tutor/sessionView";
-import { TUTOR_GUTTER } from "./tutor/gutter";
-import { PlanPills } from "./tutor/PlanPills";
 
 import { LearnerStateHook } from "./LearnerStateHook";
 import {
@@ -343,8 +338,11 @@ export function LoopLearn() {
     allOf(!!sessionId, !readOnly, state.phase !== "close"),
   ));
 
-  // The screen's regions: plain render calls, not components, so React sees
-  // the same element tree the inline JSX produced (nothing remounts).
+  // The screen's regions are plain render calls, so React sees the same element
+  // tree the inline JSX produced (nothing remounts). The pieces that ARE
+  // components (LoopTopBar, the centred states) are declared at module scope,
+  // so their element type is the same on every render — which is what a remount
+  // would turn on, not the nesting.
   const inSession = view === "session";
   const sessionRow = opening.row(findRow(sessionRows, sessionId));
   const panelPlan = panelPlanOf(state.phase, plan, approvedPlan);
@@ -386,59 +384,42 @@ export function LoopLearn() {
   };
 
   // A phone has no sidebar or panel on screen: the map and New session sit here.
-  const renderMobileActions = () => (
-    <>
-      {treeVisible && <Link data-testid="loop-tree-link" href={treeHref} className="btn btn--sm btn--ghost">Map</Link>}
-      <button data-testid="loop-new-session" type="button" className="btn btn--sm" onClick={showHome}
-        disabled={!courseId || sessionTransitionBusy}>+ New</button>
-    </>
-  );
+  const mobileActions = {
+    treeVisible, treeHref, onNew: showHome, newDisabled: !courseId || sessionTransitionBusy,
+  };
   // The goal editor's opener: the plan's Set goal.
   const goalButtonDisabled = goalLocked([starting, probe.busy, planState.busy, goalState.busy, !scopeReady, !!pendingGrade]);
   const openGoalEditor = () => { goalState.setEditorOpen(true); goalState.setError(null); };
-  /** The session's header (Chat.dc.html `.x-head`, wf-session's steps): Back to
-   *  the course, the title (a guided session says so), the course's name; the
-   *  phase steps, Artifacts and Wrap up on the right. */
-  const renderHeader = () => (
-    <header data-testid="tutor-topbar" className={cn("flex shrink-0 flex-wrap items-end justify-between gap-x-4 gap-y-3 border-b border-b-border bg-bg pt-8 pb-5", TUTOR_GUTTER)}>
-      <div className="min-w-0">
-        {(!layout.sideOpen || isMobile) && <span className="mr-3"><ShowSessions onClick={layout.showSide} /></span>}
-        {course && (
-          <button type="button" data-testid="tutor-crumb-course" onClick={() => showCourse(course.course_id)}
-            className="inline-flex cursor-pointer items-center gap-1 border-0 bg-transparent px-0 pt-0 pb-1 font-sans text-md text-text-muted hover:text-text">
-            <Icon name="chev-left" size={12} /> Back to {course.course_code || course.nickname || course.course_name}
-          </button>
-        )}
-        <div className="flex min-w-0 items-center gap-2.5">
-          <h1 className="h-serif m-0 truncate text-4xl leading-[1.15] font-medium" title={topTitle}>{topTitle}</h1>
-          {liveSession && !ungraded && <span className="chip shrink-0" data-testid="tutor-session-kind">Guided</span>}
-        </div>
-        {course && <div className="mt-1 text-md text-text-dim">{course.course_name}</div>}
-      </div>
-      <div className="flex min-w-0 max-w-full flex-wrap items-center justify-end gap-2">
-        {liveSession && !ungraded && <PhaseStepper phase={state.phase} learnProgress={learnProgress} />}
-        {liveSession && !isMobile && (
-          <button type="button" className="btn btn--sm" data-testid="tutor-panel-toggle" aria-pressed={showPanel}
-            onClick={showPanel ? layout.hidePanel : () => { setPaneOpenId(null); layout.showPanel(); }}>
-            Artifacts{arts.artifacts.length > 0 ? ` · ${arts.artifacts.length}` : ""}
-          </button>
-        )}
-        {inSession && teaching && sessionId && (
-          <button data-testid="loop-close-button" type="button" className="btn btn--sm" onClick={() => void flow.doClose()}
-            disabled={closeState.busy || !!pendingGrade || streaming} title="Wrap up this session">
-            {closeState.busy ? "Wrapping up…" : "Wrap up"}
-          </button>
-        )}
-        {isMobile && renderMobileActions()}
-      </div>
-    </header>
-  );
-  /** The plan's concepts under the header (Chat.dc.html `.x-toolbar`): done
-   *  ones ticked, the current one filled. */
-  const renderPlanPills = () => (
-    <PlanPills concepts={liveSession && !ungraded && state.phase !== "probe" ? panelPlan ?? [] : []}
-      cursor={approvedPlan && state.phase !== "plan" ? approvedPlan.cursor : -1}
-      currentNodeId={teaching ? currentNodeId : null} checked={state.practiced} names={conceptNames} />
+  /** The session's top bar and the plan's concepts under it. */
+  const renderTop = () => (
+    <LoopTopBar
+      inSession={inSession}
+      isMobile={isMobile}
+      course={course}
+      onShowCourse={showCourse}
+      title={topTitle}
+      liveSession={liveSession}
+      ungraded={ungraded}
+      phase={state.phase}
+      learnProgress={learnProgress}
+      sideOpen={layout.sideOpen}
+      onShowSide={layout.showSide}
+      panelOpen={showPanel}
+      onShowPanel={() => { setPaneOpenId(null); layout.showPanel(); }}
+      onHidePanel={layout.hidePanel}
+      artifactCount={arts.artifacts.length}
+      teaching={teaching}
+      sessionId={sessionId}
+      onClose={() => void flow.doClose()}
+      closeBusy={closeState.busy}
+      closeDisabled={anyOf(closeState.busy, !!pendingGrade, streaming)}
+      plan={liveSession && !ungraded && state.phase !== "probe" ? panelPlan : null}
+      planCursor={approvedPlan && state.phase !== "plan" ? approvedPlan.cursor : -1}
+      currentNodeId={teaching ? currentNodeId : null}
+      checked={state.practiced}
+      names={conceptNames}
+      mobileActions={mobileActions}
+    />
   );
 
   const crisisShown = crisisOnScreen(!!startCrisis && !sessionId, crisisDialogSupport !== null, messages);
@@ -672,28 +653,9 @@ export function LoopLearn() {
 
   const renderBody = (): React.ReactNode => {
     if (sessionsError) {
-      return (
-        <CenteredCard testId="loop-sessions-error">
-          <h2 className={`h-serif ${styles.cardTitle}`}>Couldn&apos;t load your sessions</h2>
-          <p className={styles.cardText}>
-            Nothing was started. Try again to pick up where you left off.
-          </p>
-          <button data-testid="loop-sessions-retry" className="btn btn--primary" onClick={flow.retrySessions}>
-            Retry
-          </button>
-        </CenteredCard>
-      );
+      return <LoopSessionsError onRetry={flow.retrySessions} />;
     } else if (noCourses) {
-      return (
-        <CenteredCard testId="loop-no-course">
-          <h2 className={`h-serif ${styles.cardTitle}`}>Add a course to start learning</h2>
-          <p className={`${styles.cardText} ${styles.flush}`}>
-            {/* Z61: courses are added in the Dashboard's course manager */}
-            The tutor works course by course — add one from your{" "}
-            <Link data-testid="loop-no-course-link" href="/dashboard">dashboard</Link>.
-          </p>
-        </CenteredCard>
-      );
+      return <LoopNoCourse />;
     } else if (readOnly) {
       return <ReadOnlyTranscript topic={readOnly.topic} messages={readOnly.messages} startDisabled={sessionTransitionBusy}
         onStart={() => void newSession({ closeCurrent: true, mode: deepLink.mode })} />;
@@ -706,32 +668,13 @@ export function LoopLearn() {
         </CenteredCard>
       );
     } else if (loadError === "start" && !sessionId) {
-      return (
-        <CenteredCard testId="loop-start-error">
-          <h2 className={`h-serif ${styles.cardTitle}`}>Couldn&apos;t start a session</h2>
-          <p className={styles.cardText}>
-            Nothing was started. Try again in a moment.
-          </p>
-          <button data-testid="loop-start-retry" className="btn btn--primary" disabled={starting} onClick={() => void flow.retryStart()}>
-            Try again
-          </button>
-        </CenteredCard>
-      );
+      return <LoopStartError onRetry={() => void flow.retryStart()} disabled={starting} />;
     } else if (loadingSessions && !sessionId) {
       return <div className={styles.loading}>{starting ? "Starting your session…" : "Loading…"}</div>;
     } else if (pendingGrade) {
-      const busy = anyOf(probe.busy, attempt.busy, streaming, starting, goalState.scopeLoading);
       return (
-        <CenteredCard testId="loop-pending-grade">
-          <h2 className={`h-serif ${styles.cardTitle} ${styles.cardTitleLg}`}>Finish checking saved answer</h2>
-          <p role="status" className={`${styles.cardText} ${styles.cardTextLoose}`}>
-            Your answer was saved before checking finished. Continue with that saved result; you don&apos;t need to answer again.
-          </p>
-          <button type="button" data-testid="loop-recover-grade" className={`btn btn--primary ${styles.recoverBtn}`}
-            disabled={busy} aria-busy={busy} onClick={() => void checks.recoverGrade()}>
-            {busy ? "Finishing check…" : "Finish checking saved answer"}
-          </button>
-        </CenteredCard>
+        <LoopPendingGrade onRecover={() => void checks.recoverGrade()}
+          busy={anyOf(probe.busy, attempt.busy, streaming, starting, goalState.scopeLoading)} />
       );
     } else if (goalState.editorOpen) {
       return <GoalEditor key={`${sessionId}:${courseId}`} goal={goal}
@@ -807,15 +750,6 @@ export function LoopLearn() {
     if (view === "course" && course) return renderCourse(course);
     return renderSession();
   };
-  // A phone: New session, a course and the goal editor keep a bar for the drawer.
-  // In its own ChangeFade below: the session's bar arrives with its page, not ahead of it.
-  const renderTop = () => inSession ? <>{renderHeader()}{renderPlanPills()}</> : isMobile ? (
-    <header className="flex shrink-0 items-center gap-3 border-b border-b-border bg-bg px-4 py-3">
-      <ShowSessions onClick={layout.showSide} />
-      <div className="ml-auto flex items-center gap-2">{renderMobileActions()}</div>
-    </header>
-  ) : null;
-
   const goalLabel = () => (goal ? goal.text || goal.target_node_ids.map((id) => conceptNames.get(id) ?? "Selected concept").join(", ") : "");
   const renderSidebar = () => (
     <TutorSidebar
