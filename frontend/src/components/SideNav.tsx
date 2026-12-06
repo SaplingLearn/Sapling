@@ -322,7 +322,7 @@ export function SideNav() {
         aria-expanded={rail.expanded}
         title={collapsed ? "Expand sidebar" : undefined}
         onClick={() => setCollapsed(!collapsed)}
-        className="flex items-center gap-2.5 shrink-0 min-h-9.5 text-md" style={{ ...rowGeometry(collapsed), borderRadius: "var(--r-xs)", color: "var(--text-dim)", textAlign: "left", transition: `background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease), ${GEOMETRY_TRANSITION}` }}
+        className="flex min-h-9.5 shrink-0 items-center gap-2.5 rounded-xs text-left text-md text-text-dim" style={{ ...rowGeometry(collapsed), transition: `background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease), ${GEOMETRY_TRANSITION}` }}
         onMouseEnter={(e) => {
           e.currentTarget.style.background = NAV_HOVER_BG;
           e.currentTarget.style.color = "var(--text)";
@@ -406,7 +406,7 @@ function NavLink({ entry, active, collapsed, retentionDue = false }: {
       data-testid={`nav-link-${entry.href.slice(1)}`}
       title={collapsed ? label : undefined}
       aria-label={collapsed || retentionDue ? label : undefined}
-      className="flex items-center gap-2.5 min-h-9.5 text-md" style={{ ...rowGeometry(collapsed), borderRadius: "var(--r-xs)", background: active ? NAV_ACTIVE_BG : "transparent", color: active ? "var(--text)" : "var(--text-dim)", fontWeight: active ? 600 : 400, transition: `background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease), ${GEOMETRY_TRANSITION}`, textDecoration: "none" }}
+      className="flex min-h-9.5 items-center gap-2.5 rounded-xs text-md no-underline" style={{ ...rowGeometry(collapsed), background: active ? NAV_ACTIVE_BG : "transparent", color: active ? "var(--text)" : "var(--text-dim)", fontWeight: active ? 600 : 400, transition: `background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease), ${GEOMETRY_TRANSITION}` }}
       onMouseEnter={(e) => {
         if (active) return;
         e.currentTarget.style.background = NAV_HOVER_BG;
