@@ -32,6 +32,11 @@ export interface QuizV2ReviewConcept {
   name: string;
   mastery: number;
   misconception?: boolean;
+  /** The question this concept will be asked with, when the plan has one.
+   *  The frame's row leads with it; without it the row leads with the name. */
+  prompt?: string;
+  /** "Lecture 5, slide 11" — drawn beside the concept when present. */
+  source?: string;
 }
 
 export interface QuizV2ReviewPlan {
@@ -120,18 +125,28 @@ export function QuizV2Reviews({
         <NothingDue upcoming={upcoming} />
       ) : (
         <>
+          {/* The frame's "Due now" band (`Quick Reviews.dc.html`:90): an info
+              tint, the count and time as its headline, and one line on where
+              the questions came from. The frame's "No wager, no XP lost" is
+              dropped (owner, 2026-12-05): a review asks for a wager and moves
+              XP both ways like any quiz. */}
           <div
-            className="flex flex-wrap items-center justify-between gap-4 rounded-lg border border-border bg-bg-panel p-4"
+            className="flex flex-wrap items-center gap-6 rounded-xl bg-info-soft px-6 py-5.5"
             data-testid="quiz-v2-reviews-card"
           >
-            <div className="flex flex-col gap-0.5">
-              <span className="text-sm font-medium tracking-wide text-text-muted uppercase">
-                Due now
-              </span>
-              <span className="text-lg text-text" data-testid="quiz-v2-reviews-meta">
+            <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+              <span className="text-2xs tracking-[0.14em] text-info uppercase">Due now</span>
+              <h2
+                className="m-0 font-serif text-[30px] leading-[1.15] font-semibold tracking-[-0.015em] text-text"
+                data-testid="quiz-v2-reviews-meta"
+              >
                 {plan!.questions} question{plan!.questions === 1 ? "" : "s"} · about{" "}
                 {plan!.minutes} minute{plan!.minutes === 1 ? "" : "s"}
-              </span>
+              </h2>
+              <p className="m-0 max-w-[62ch] text-lg leading-[1.55] text-text">
+                Sapling picked these from questions you missed and topics you haven&apos;t been
+                tested on in a while. Answer them like any quiz question.
+              </p>
               {/* The backlog, only when this review does not clear it. A
                   student taking all five should not be told there are five. */}
               {plan!.due_total > due.length && (
@@ -141,8 +156,9 @@ export function QuizV2Reviews({
               )}
             </div>
             <Raised
-              tone="accent"
+              tone="info"
               fill="solid"
+              size="lg"
               onClick={() => onStart(due.map((c) => c.concept_id))}
               disabled={starting}
               data-testid="quiz-v2-reviews-start"
@@ -152,10 +168,14 @@ export function QuizV2Reviews({
           </div>
 
           <section className="flex flex-col gap-2">
-            <h2 className="text-base font-medium text-text">In this review</h2>
-            <p className="text-md text-text-muted">
-              Picked from what needs to be tested again.
-            </p>
+            <div className="flex items-baseline gap-2.5">
+              <h3 className="m-0 font-serif text-xl leading-tight font-semibold text-text">
+                In this review
+              </h3>
+              <span className="text-md text-text-muted">
+                Picked from what needs to be tested again.
+              </span>
+            </div>
             <ol className="flex flex-col gap-1.5" data-testid="quiz-v2-reviews-list">
               {due.map((concept, index) => (
                 <li
@@ -164,7 +184,20 @@ export function QuizV2Reviews({
                   data-testid={`quiz-v2-reviews-item-${index}`}
                 >
                   <span className="w-5 text-center text-sm text-text-muted">{index + 1}</span>
-                  <span className="flex-1 text-md text-text">{concept.name}</span>
+                  <span className="flex min-w-0 flex-1 flex-col">
+                    <span
+                      className="truncate text-base font-semibold text-text"
+                      data-testid={`quiz-v2-reviews-prompt-${index}`}
+                    >
+                      {concept.prompt ?? concept.name}
+                    </span>
+                    {concept.prompt && (
+                      <span className="text-sm text-text-muted">
+                        {concept.name}
+                        {concept.source ? ` · ${concept.source}` : ""}
+                      </span>
+                    )}
+                  </span>
                   {/* §16.4: a logged mix-up is the most useful thing this
                       row can say, so it says it rather than a percentage. */}
                   {concept.misconception && (

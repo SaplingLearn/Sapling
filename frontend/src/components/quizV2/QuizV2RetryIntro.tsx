@@ -25,7 +25,9 @@ import React from "react";
 
 import { cn } from "@/lib/cn";
 
-import { quizStyles as q } from "./kit";
+import type { QuizV2RetryMissed } from "@/lib/quizV2/types";
+
+import { QuizArt, Raised, quizStyles as q } from "./kit";
 
 export const RETRY_COPY = {
   eyebrow: "One more pass",
@@ -50,6 +52,108 @@ export interface QuizV2RetryIntroProps {
   /** Due on Study. Omitted when Study is hidden for this student. */
   onReviewQueue?: () => void;
   starting?: boolean;
+  /** The retry round's own questions, as the frame lists them (`retryIntro`,
+   *  `Quiz Simulation.dc.html`:706). Absent = the count-only intro. */
+  missed?: QuizV2RetryMissed[];
+  /** Missed QUESTIONS that did not fit the round. */
+  moreSaved?: number;
+}
+
+const REASON: Record<"sure" | "weak", string> = { sure: "You were sure", weak: "Weak point" };
+
+/** The frame's version: one row per missed question, then the two keys. */
+function MissedIntro({
+  missed,
+  moreSaved,
+  onStart,
+  onSkip,
+  starting,
+}: {
+  missed: QuizV2RetryMissed[];
+  moreSaved: number;
+  onStart: () => void;
+  onSkip: () => void;
+  starting: boolean;
+}) {
+  const n = missed.length;
+  return (
+    <div className="mx-auto flex w-full max-w-160 flex-col gap-6.5" data-testid="quiz-v2-retry-intro">
+      <div className="flex flex-col gap-2">
+        {/* The frame's gold-brown; --warn-ink is the nearest token. */}
+        <span className="text-2xs tracking-[0.14em] text-warn-ink uppercase" data-testid="quiz-v2-retry-eyebrow">
+          Retry round
+        </span>
+        <h1
+          className="m-0 font-serif text-[40px] leading-[1.15] font-medium tracking-[-0.015em] text-text"
+          data-testid="quiz-v2-retry-title"
+        >
+          {n} question{n === 1 ? "" : "s"} to fix before you finish
+        </h1>
+        <p className="m-0 text-lg leading-[1.55] text-text-dim" data-testid="quiz-v2-retry-lead">
+          Get them right now and they count as fixed. No wager this time.
+        </p>
+      </div>
+
+      <ul className="m-0 flex list-none flex-col border-t border-border p-0" data-testid="quiz-v2-retry-missed">
+        {missed.map((m, i) => (
+          <li
+            key={m.item_id}
+            className={cn("flex items-center gap-3.5 border-b border-border py-3.5", q.up)}
+            // Runtime: the frame staggers its rows 0.1s apart.
+            style={{ animationDelay: `${0.15 + i * 0.1}s` }}
+            data-testid={`quiz-v2-retry-missed-${i}`}
+          >
+            <span className="grid size-7 shrink-0 place-items-center rounded-sm bg-state-struggle text-white">
+              <QuizArt name="cross" size={11} />
+            </span>
+            <span className="flex min-w-0 flex-1 flex-col">
+              {m.concept && <span className="text-[15px] font-bold text-text">{m.concept}</span>}
+              <span className="truncate text-md text-text-muted" title={m.prompt}>
+                {m.prompt}
+              </span>
+            </span>
+            {m.reason && (
+              <span
+                className="shrink-0 text-sm font-semibold whitespace-nowrap text-warn-ink"
+                data-testid={`quiz-v2-retry-reason-${i}`}
+              >
+                {REASON[m.reason]}
+              </span>
+            )}
+          </li>
+        ))}
+      </ul>
+
+      {moreSaved > 0 && (
+        <p
+          className="-mt-3 flex items-center gap-2.5 text-base text-text-dim"
+          data-testid="quiz-v2-retry-review"
+        >
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" className="shrink-0 text-info">
+            <path d="M7 3h11a2 2 0 0 1 2 2v11h-2V5H7z" />
+            <path d="M4 7h11a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2z" />
+          </svg>
+          {moreSaved} more {moreSaved === 1 ? "question" : "questions"} saved to your Quick Review
+        </p>
+      )}
+
+      <div className="flex justify-end gap-3">
+        <Raised size="lg" onClick={onSkip} data-testid="quiz-v2-retry-skip">
+          Skip to results
+        </Raised>
+        <Raised
+          size="lg"
+          onClick={onStart}
+          disabled={starting}
+          // The frame's retry gold, not the green of Check and Continue.
+          className="border-state-progress bg-state-progress text-white [--raise:var(--warn-ink)]"
+          data-testid="quiz-v2-retry-start"
+        >
+          {starting ? "Starting…" : "Start retry"}
+        </Raised>
+      </div>
+    </div>
+  );
 }
 
 export function QuizV2RetryIntro({
@@ -59,7 +163,20 @@ export function QuizV2RetryIntro({
   onSkip,
   onReviewQueue,
   starting = false,
+  missed,
+  moreSaved = 0,
 }: QuizV2RetryIntroProps) {
+  if (missed && missed.length > 0) {
+    return (
+      <MissedIntro
+        missed={missed}
+        moreSaved={moreSaved}
+        onStart={onStart}
+        onSkip={onSkip}
+        starting={starting}
+      />
+    );
+  }
   return (
     <div className="flex flex-col gap-5" data-testid="quiz-v2-retry-intro">
       <div className="flex flex-col gap-1.5">

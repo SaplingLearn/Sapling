@@ -470,7 +470,55 @@ export interface QuizV2Hint {
 }
 
 /** `POST /sessions/{id}/retry` (§9.3). */
+/**
+ * One question the retry round is about to fix, as the intro lists it
+ * (handoff §6.7): the question the student MISSED, not the new version
+ * they are about to be asked.
+ */
+export interface QuizV2RetryMissed {
+  item_id: string;
+  /** The missed question's concept, named. Empty when it has none. */
+  concept: string;
+  /** The missed question's own prompt. */
+  prompt: string;
+  type: QuizV2TypeKey;
+  /** Why it was picked: "sure" is a wrong answer wagered Fairly sure or
+   *  Certain ("You were sure"), "weak" a weak concept ("Weak point"). */
+  reason: "sure" | "weak" | null;
+}
+
+/**
+ * The Study Hub's progress update for one finished session (handoff §8.6).
+ * Every number is the server's, read from the same evidence result the
+ * summary shows; the Hub animates from `before` to `after` and computes
+ * nothing.
+ */
+export interface QuizV2HubDelta {
+  session_id: string;
+  /** True once the update has been played: draw the final state. */
+  seen: boolean;
+  /** The new first row of Recent activity. */
+  activity: {
+    title: string;
+    questions: number;
+    minutes: number;
+    correct: number;
+    answered: number;
+  };
+  /** In session order. `before`/`after` are 0..1 shown mastery. */
+  concepts: QuizV2MasteryChange[];
+  /** Today's study minutes, before and after this session. */
+  minutes: { before: number; after: number };
+  /** How many concepts this session added to Quick Reviews. */
+  reviews_added: number;
+}
+
 export interface QuizV2RetrySet {
+  /** One per retry question, in the round's order. */
+  missed?: QuizV2RetryMissed[];
+  /** Missed QUESTIONS that did not make the round ("N more questions
+   *  saved to your Quick Review"). */
+  more_saved?: number;
   /** The spare ITEMS themselves, not ids: §9.3's spares are written with
    *  the main batch but are not in the main round's list, so there is
    *  nothing for a client to look an id up in — and a second fetch here

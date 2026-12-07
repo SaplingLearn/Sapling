@@ -104,3 +104,57 @@ it("holds Start while the set is still being asked for", () => {
   view({ starting: true });
   expect(screen.getByTestId("quiz-v2-retry-start")).toBeDisabled();
 });
+
+const missed = [
+  { item_id: "a", concept: "Meiosis", prompt: "How do sister chromatids differ?", type: "short" as const, reason: "sure" as const },
+  { item_id: "b", concept: "", prompt: "Two carriers have 200 offspring.", type: "worked" as const, reason: null },
+];
+
+it("lists each missed question with its reason, in the frame's words", () => {
+  view({ missed, moreSaved: 0 });
+  expect(screen.getByTestId("quiz-v2-retry-eyebrow")).toHaveTextContent("Retry round");
+  expect(screen.getByTestId("quiz-v2-retry-title")).toHaveTextContent(
+    "2 questions to fix before you finish",
+  );
+  expect(screen.getByTestId("quiz-v2-retry-lead")).toHaveTextContent(
+    "Get them right now and they count as fixed. No wager this time.",
+  );
+  expect(screen.getByTestId("quiz-v2-retry-missed-0")).toHaveTextContent("Meiosis");
+  expect(screen.getByTestId("quiz-v2-retry-reason-0")).toHaveTextContent("You were sure");
+  // No reason, no chip; no concept, no empty bold line.
+  expect(screen.queryByTestId("quiz-v2-retry-reason-1")).toBeNull();
+});
+
+it("names the two keys as the frame does and wires them", () => {
+  const onStart = vi.fn();
+  const onSkip = vi.fn();
+  view({ missed, onStart, onSkip });
+  fireEvent.click(screen.getByTestId("quiz-v2-retry-start"));
+  fireEvent.click(screen.getByTestId("quiz-v2-retry-skip"));
+  expect(screen.getByTestId("quiz-v2-retry-start")).toHaveTextContent("Start retry");
+  expect(screen.getByTestId("quiz-v2-retry-skip")).toHaveTextContent("Skip to results");
+  expect(onStart).toHaveBeenCalled();
+  expect(onSkip).toHaveBeenCalled();
+});
+
+it("says how many more questions went to the Quick Review, singular and plural", () => {
+  view({ missed, moreSaved: 1 });
+  expect(screen.getByTestId("quiz-v2-retry-review")).toHaveTextContent(
+    "1 more question saved to your Quick Review",
+  );
+  cleanup();
+  view({ missed, moreSaved: 3 });
+  expect(screen.getByTestId("quiz-v2-retry-review")).toHaveTextContent(
+    "3 more questions saved to your Quick Review",
+  );
+  cleanup();
+  view({ missed, moreSaved: 0 });
+  expect(screen.queryByTestId("quiz-v2-retry-review")).toBeNull();
+});
+
+it("uses the singular title for one", () => {
+  view({ missed: [missed[0]] });
+  expect(screen.getByTestId("quiz-v2-retry-title")).toHaveTextContent(
+    "1 question to fix before you finish",
+  );
+});

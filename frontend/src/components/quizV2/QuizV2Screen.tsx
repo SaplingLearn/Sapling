@@ -607,10 +607,11 @@ function RetryPane({
     <QuizV2RetryIntro
       count={offered?.items.length ?? 0}
       savedToReview={offered?.savedToReview ?? 0}
+      missed={offered?.missed}
+      moreSaved={offered?.moreSaved}
       starting={offered === null}
-      // The spares came back with the offer, written with the main batch
-      // (§9.3), so starting the round is not another generation and not
-      // another request.
+      // The new versions came back with the offer (§9.3), so starting the
+      // round is not another generation and not another request.
       onStart={() => dispatch({ type: "retry/start", items: offered?.items ?? [] })}
       onSkip={() => dispatch({ type: "retry/skipped" })}
       onReviewQueue={onReviewQueue}
@@ -805,6 +806,8 @@ export function QuizV2Screen({ sessionId }: { sessionId?: string } = {}) {
           type: "retry/offered",
           items: set.items,
           savedToReview: set.saved_to_quick_review,
+          missed: set.missed,
+          moreSaved: set.more_saved,
         });
       } catch {
         // Nothing to offer is a real answer, and the intro says so. A

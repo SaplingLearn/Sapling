@@ -21,6 +21,7 @@ import type {
   QuizV2GenerationFrame,
   QuizV2Hint,
   QuizV2Item,
+  QuizV2RetryMissed,
   QuizV2MasteryChange,
   QuizV2Session,
   QuizV2SessionConcept,
@@ -93,7 +94,14 @@ export interface QuizV2State {
   /** §9.3's round, once the main one is over: how many isomorphs the
    *  server found and how many concepts went to the review queue. Null
    *  until it has been asked for. */
-  retry: { items: QuizV2Item[]; savedToReview: number } | null;
+  retry: {
+    items: QuizV2Item[];
+    savedToReview: number;
+    /** The questions the round fixes, as the intro lists them (handoff §6.7). */
+    missed?: QuizV2RetryMissed[];
+    /** Missed QUESTIONS that did not fit the round. */
+    moreSaved?: number;
+  } | null;
   /** Whether the questions are still being written (handoff §10.3). A
    *  session is created first and its questions arrive one at a time, so
    *  `items` grows while this is `running`. Null before any session. */
@@ -165,7 +173,13 @@ export type QuizV2Event =
   | { type: "item/next" }
   | { type: "item/skipped" }
   | { type: "attempt/again" }
-  | { type: "retry/offered"; items: QuizV2Item[]; savedToReview: number }
+  | {
+      type: "retry/offered";
+      items: QuizV2Item[];
+      savedToReview: number;
+      missed?: QuizV2RetryMissed[];
+      moreSaved?: number;
+    }
   | { type: "retry/start"; items: QuizV2Item[] }
   | { type: "retry/skipped" }
   | { type: "session/complete" }
@@ -565,7 +579,12 @@ export function reduce(state: QuizV2State, event: QuizV2Event): QuizV2State {
     case "retry/offered":
       return {
         ...state,
-        retry: { items: event.items, savedToReview: event.savedToReview },
+        retry: {
+          items: event.items,
+          savedToReview: event.savedToReview,
+          missed: event.missed,
+          moreSaved: event.moreSaved,
+        },
       };
 
     case "retry/skipped":
