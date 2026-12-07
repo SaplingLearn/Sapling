@@ -4,10 +4,9 @@
 `last_studied_at` and the `node_mastery_events` journal feed class aggregates
 classmates read, so a student's database token must not be able to write
 them. `20261203*_schema_hardening_permission_narrowings.sql` refuses those
-writes under the token; this file pins the code side:
+writes under the token; this file pins the code side (a mastery MOVE is the learning system's
+evidence transaction, a service-only RPC: tests/test_learning_evidence_apply.py):
 
-* the mastery move (`apply_mastery_delta`) and its journal row run as the
-  service role;
 * creating a concept stays the student's own write, and no longer carries a
   mastery value at all (the columns' defaults are the starting state);
 * a non-zero starting mastery is a separate, service-role write on the row
@@ -89,31 +88,6 @@ def _install(monkeypatch, rec: _Recorder) -> _Recorder:
     return rec
 
 
-def test_the_mastery_move_and_its_journal_row_run_as_the_service_role(monkeypatch, quiet):
-    rec = _install(monkeypatch, _Recorder(nodes=[{
-        "id": "n1", "concept_name": "Limits", "mastery_score": 0.2,
-        "times_studied": 1, "course_id": COURSE,
-    }]))
-    changes = graph_service.apply_graph_update(
-        USER,
-        {"updated_nodes": [{"concept_name": "Limits", "mastery_delta": 0.3, "reason": "quiz"}]},
-        course_id=COURSE,
-    )
-    assert changes == [{"concept": "Limits", "before": 0.2, "after": 0.5}]
-
-    (move,) = rec.of("rpc", "apply_mastery_delta")
-    assert move["service"] is True
-    assert move["params"]["p_user_id"] == USER and move["params"]["p_node_id"] == "n1"
-
-    (journal,) = rec.of("insert", "node_mastery_events")
-    assert journal["service"] is True
-    assert journal["row"]["node_id"] == "n1"
-
-    # The student's own reads stay the student's: no service role for them.
-    assert all(c["service"] is False for c in rec.of("select", "graph_nodes"))
-    assert not db_scope.in_service_scope()
-
-
 def test_a_new_concept_is_the_students_own_write_and_carries_no_mastery(monkeypatch, quiet):
     rec = _install(monkeypatch, _Recorder())
     graph_service.apply_graph_update(
@@ -155,24 +129,3 @@ def test_a_starting_mastery_never_overwrites_a_row_the_upsert_merged_into(monkey
         USER, {"new_nodes": [{"concept_name": "Series", "initial_mastery": 0.5}]}, course_id=COURSE,
     )
     assert rec.of("update", "graph_nodes") == []
-
-
-def test_a_journal_row_that_fails_still_never_raises(monkeypatch, quiet):
-    rec = _Recorder(nodes=[{
-        "id": "n1", "concept_name": "Limits", "mastery_score": 0.2,
-        "times_studied": 1, "course_id": COURSE,
-    }])
-    real_table = rec.table
-
-    def table(name):
-        handle = real_table(name)
-        if name == "node_mastery_events":
-            handle.insert.side_effect = RuntimeError("db down")
-        return handle
-
-    monkeypatch.setattr(graph_service, "table", table)
-    monkeypatch.setattr(graph_service, "rpc", rec.rpc)
-    changes = graph_service.apply_graph_update(
-        USER, {"updated_nodes": [{"concept_name": "Limits", "mastery_delta": 0.3}]}, course_id=COURSE,
-    )
-    assert changes and not db_scope.in_service_scope()

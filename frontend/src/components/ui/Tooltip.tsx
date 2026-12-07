@@ -5,7 +5,7 @@ import { createPortal } from "react-dom";
 /**
  * Tooltip — a short hint shown on hover AND keyboard focus.
  *
- * The app's existing tooltips (SharedContextToggle, AIDisclaimerChip) are
+ * The app's older tooltips (AIDisclaimerChip) are
  * absolutely positioned inside their trigger, which clips inside any
  * `overflow` container — a Sheet body, a scrolling table. This one portals to
  * `document.body` and positions itself `fixed` from the trigger's rect, so it

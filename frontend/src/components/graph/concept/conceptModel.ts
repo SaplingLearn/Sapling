@@ -19,7 +19,7 @@ export const RECENT_QUIZ_ROWS = 5;
 /** Sessions read for the card's "Sessions" block. */
 export const SESSION_HISTORY_LIMIT = 50;
 
-/** `mastery_delta` is a 0–1 fraction (`routes/quiz.py:1780`,
+/** `p_delta` is a 0–1 fraction (`routes/quiz.py::attempt history`,
  *  `mastery_after - mastery_before`); the panel speaks in whole percent, the
  *  same unit as the Mastery tile above it. `null` is "the attempt recorded no
  *  move", not zero — say so with an em dash rather than inventing a number. */

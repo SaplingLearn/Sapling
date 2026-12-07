@@ -101,13 +101,13 @@ const RECIPES: Record<string, (page: Page) => Promise<void>> = {
     });
   },
 
-  // /learn lands on "Start a session", not on a conversation. The seeded
-  // sessions are in the sidebar, so open one — a tutor screenshot with no
-  // tutoring in it is not a picture of the tutor.
+  // /learn lands on New session, not on a conversation. The seeded sessions
+  // are in the sidebar, so open one (a past session opens as its transcript)
+  // — a tutor screenshot with no tutoring in it is not a picture of the tutor.
   "shot-learn": async (page) => {
     await page.goto("/learn");
-    await page.getByRole("button", { name: /Recursion socratic/ }).click();
-    await expect(page.getByTestId("tutor-input")).toBeVisible({ timeout: 30_000 });
+    await page.getByTestId("tutor-sidebar").getByRole("button", { name: /Recursion/ }).first().click();
+    await expect(page.getByTestId("loop-readonly-transcript")).toBeVisible({ timeout: 30_000 });
   },
 
   // The one shot that drives generation rather than viewing seeded state: a

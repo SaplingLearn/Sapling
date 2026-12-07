@@ -11,17 +11,47 @@ message; the agent just enforces the front/back output shape.
 from __future__ import annotations
 
 import hashlib
+import re
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from pydantic_ai import Agent
 
 from agents._providers import model_for
 from services.prompt_safety import DOCUMENT_INPUT_GUARD_PROMPT
 
 
+#: A card-type label a model puts before a front ("Application: What is…",
+#: "[Recall] Define…", "**Conceptual:** Why…"): the generation task asks for a
+#: mix of recall, conceptual and application cards and the label leaks.
+_LABEL_WORD = r"(?:recall|conceptual|concept|application|applied|understanding|analysis)"
+_TYPE_LABEL = re.compile(
+    r"^\s*(?:\*\*|__)?\s*(?:"
+    rf"[\[(]\s*{_LABEL_WORD}\s*[\])]\s*(?:\*\*|__)?\s*[:\-\u2013\u2014]?"  # [Recall] / (Application):
+    rf"|{_LABEL_WORD}(?:\s+(?:question|card))?\s*(?:\*\*|__)?\s*[:\-\u2013\u2014]"  # Recall: / Recall question -
+    r")\s*(?:\*\*|__)?\s*(?=\S)",
+    re.IGNORECASE,
+)
+
+
+def strip_type_label(front: str) -> str:
+    """A front without a leading card-type label; a front that IS only the
+    label, or has none, is kept as it is. Pure."""
+    if not isinstance(front, str):
+        return front
+    stripped = _TYPE_LABEL.sub("", front, count=1)
+    if stripped == front or not stripped.strip():
+        return front
+    return stripped[0].upper() + stripped[1:]
+
+
 class FlashCard(BaseModel):
     front: str = Field(description="Front of the card — a question, term, or cloze prompt.")
     back: str = Field(description="Back of the card — the answer or definition.")
+
+    @field_validator("front", mode="after")
+    @classmethod
+    def _no_type_label(cls, front: str) -> str:
+        return strip_type_label(front)
 
 
 class Flashcards(BaseModel):

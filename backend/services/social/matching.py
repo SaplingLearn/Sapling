@@ -39,7 +39,7 @@ def match_partners(room_id: str, body: MatchBody):
     try:
         matches = find_study_matches(body.user_id, members_with_graphs)
     except Exception as e:
-        raise UpstreamError(f"Gemini error: {e}")
+        raise UpstreamError(f"Gemini error: {e}") from e
     return {"matches": matches}
 
 
@@ -93,6 +93,6 @@ def school_match(body: MatchBody):
     try:
         matches = find_study_matches(body.user_id, all_members)
     except Exception as e:
-        raise UpstreamError(f"Matching error: {e}")
+        raise UpstreamError(f"Matching error: {e}") from e
 
     return {"matches": matches}

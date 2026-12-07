@@ -42,6 +42,8 @@ BUCKETS: dict[str, frozenset[str]] = {
         "friend_requests", "friendships",
         "flashcard_sets",  # 20261112060028_flashcard_sets.sql
         "document_folders",  # 20261125062932_library_folders.sql
+        "tutor_artifacts",  # 20261130225430_tutor_artifacts.sql
+        "course_concept_exclusions",  # 20261126060659_course_concept_exclusions.sql
     }),
     "B_via_parent": frozenset({
         "messages", "node_mastery_events", "note_concepts", "quiz_responses",
@@ -70,7 +72,15 @@ BUCKETS: dict[str, frozenset[str]] = {
         "tutor_pending_sessions",  # #117 stateless_tutor_sessions
         "legal_acceptances",  # onboarding: Terms / Privacy versions accepted
         "email_alert_suppressions",  # #890 ops-alert unsubscribes
+        # The learning loop (spec §13 A148, 20261109032302_learning_loop_rls.sql):
+        "learner_state", "check_items", "check_item_draft_failures", "ai_tutor_daily_calls",
+        "misconceptions", "posttest_poses", "learning_reveals", "quiz_evidence_claims",
+        "checklist_budget_accounts", "checklist_budget_reservations",
+        "learning_evidence_operations", "check_item_reports", "check_item_reviews",
+        "learning_evidence_voids", "misconception_attempts", "check_item_audits",
+        "posttest_skips", "learning_prequestions", "learning_self_explanations",
         "auth_handoff_consumptions",  # sec2 M2: single-use OAuth handoffs
+        "plans", "plan_sessions",  # 20261205204901_tutor_plans.sql (the loop's idiom)
         # 20261203211919 (schema audit L5, L2): closed to authenticated.
         "gradescope_credentials", "course_chunk_sources",
     }),
@@ -120,6 +130,10 @@ _SEED = [
     f"INSERT INTO document_folders (id, user_id, course_id, name) "
     f"VALUES ('rlsp-folder-a', '{A}', 'rlsp-course', 'folder')",
     "INSERT INTO messages (id, session_id, role, content) VALUES ('rlsp-msg-a', 'rlsp-sess-a', 'user', 'hi')",
+    f"INSERT INTO tutor_artifacts (id, user_id, course_id, session_id, kind, title, topic, content) "
+    f"VALUES ('rlsp-art-a', '{A}', 'rlsp-course', 'rlsp-sess-a', 'sheet', 't', 'p', 'c')",
+    f"INSERT INTO course_concept_exclusions (id, user_id, course_id, concept_key) "
+    f"VALUES ('rlsp-cx-a', '{A}', 'rlsp-course', 'limits')",
     f"INSERT INTO graph_nodes (id, user_id, course_id, concept_name, mastery_score) "
     f"VALUES ('rlsp-node-a', '{A}', 'rlsp-course', 'limits', 0.5)",
     f"INSERT INTO documents (id, user_id, offering_id, file_name, category) VALUES "
@@ -231,6 +245,8 @@ A_ROWS = {
     "sessions": "id = 'rlsp-sess-a'",
     "flashcard_sets": "id = 'rlsp-fset-a'",
     "document_folders": "id = 'rlsp-folder-a'",
+    "tutor_artifacts": "id = 'rlsp-art-a'",
+    "course_concept_exclusions": "id = 'rlsp-cx-a'",
     "graph_nodes": "id = 'rlsp-node-a'",
     "enrollments": "id = 'rlsp-enr-a'",
     "messages": "id = 'rlsp-msg-a'",
@@ -1000,6 +1016,16 @@ _CROSS_OWNER_WRITES = [
      f"VALUES ('rlsp-fb-x', '{A}', 'session', 5, 'rlsp-sess-b') RETURNING id",
      f"INSERT INTO feedback (id, user_id, type, rating, session_id) "
      f"VALUES ('rlsp-fb-x', '{A}', 'session', 5, 'rlsp-sess-a') RETURNING id"),
+    # The learning system's hardening unit (20261206180000): a Tutor artifact
+    # names one of the caller's own sessions.
+    ("tutor artifact insert",
+     f"INSERT INTO tutor_artifacts (id, user_id, course_id, session_id, kind, title, topic, content) "
+     f"VALUES ('rlsp-art-x', '{A}', 'rlsp-course', 'rlsp-sess-b', 'sheet', 't', 't', '{{}}') RETURNING id",
+     f"INSERT INTO tutor_artifacts (id, user_id, course_id, session_id, kind, title, topic, content) "
+     f"VALUES ('rlsp-art-x', '{A}', 'rlsp-course', 'rlsp-sess-a', 'sheet', 't', 't', '{{}}') RETURNING id"),
+    ("tutor artifact update",
+     "UPDATE tutor_artifacts SET session_id = 'rlsp-sess-b' WHERE id = 'rlsp-art-a' RETURNING id",
+     "UPDATE tutor_artifacts SET session_id = 'rlsp-sess-a' WHERE id = 'rlsp-art-a' RETURNING id"),
 ]
 
 
@@ -1018,7 +1044,8 @@ def test_a_row_cannot_point_at_another_students_row(owned_world, what, theirs, o
         "DELETE FROM assignments WHERE id = 'rlsp-asg-x'; "
         "DELETE FROM quiz_attempts WHERE id = 'rlsp-quiz-x'; "
         "DELETE FROM documents WHERE id = 'rlsp-doc-x'; "
-        "DELETE FROM feedback WHERE id = 'rlsp-fb-x'")
+        "DELETE FROM feedback WHERE id = 'rlsp-fb-x'; "
+        "DELETE FROM tutor_artifacts WHERE id = 'rlsp-art-x'")
     rows, err = _try(owned_world, theirs)
     assert (err, len(rows)) == (None, 1), f"{what}: the service role was refused"
 

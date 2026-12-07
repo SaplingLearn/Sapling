@@ -5,6 +5,9 @@
   --brand-forest-bright: #597536;
   --brand-forest-bright-hover: #4b6627;
   --sidenav-bg: #688443;
+  --sidenav-fg: #ffffff;
+  --sidenav-wash: rgba(18, 17, 13, 0.16);
+  --sidenav-wash-strong: rgba(18, 17, 13, 0.26);
   --sap-50: #f2f6ee;
   --sap-100: #e1ecd7;
   --sap-200: #c5d7b2;

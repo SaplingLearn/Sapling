@@ -15,7 +15,9 @@ from tests.agent_run_fakes import run_result, textless_run_result
 from tests.db_fakes import add_async_twins, fake_table, with_async_twins
 from tests.split_patches import patch_tutor
 
-#: #117 wave 3: a sync PostgREST call on the event loop raises here.
+#: #117 wave 3: a sync PostgREST call on the event loop raises here. Spec §11.5
+#: (PKG-14b): this module drives the legacy /api/learn/* path, so it runs as an
+#: explicit kill-switch test too.
 pytestmark = pytest.mark.usefixtures("no_sync_db_on_loop")
 
 
@@ -212,6 +214,82 @@ class TestListSessions:
         assert r.json()["sessions"][0]["is_active"] is False
         assert r.json()["sessions"][0]["message_count"] == 0
 
+    def test_summary_line_names_a_level_reached_or_the_artifacts_made(self):
+        """The course page's session rows: a code-built line from the close's
+        level move (decrypted under its bind) or the kinds of the artifacts
+        made in the session; nothing for a session with neither."""
+        from services.encryption import bind, encrypt_json
+
+        close = {"concepts": [{"node_id": "n1", "p_before": 0.5, "p_after": 0.85},
+                              {"node_id": "n2", "p_before": 0.2, "p_after": 0.4}]}
+        flat = {"concepts": [{"node_id": "n1", "p_before": 0.5, "p_after": 0.6}]}
+        sessions = [
+            {"id": "up", "topic": "A", "mode": "socratic", "started_at": "2026-01-04T00:00:00", "ended_at": None,
+             "close_json": encrypt_json(close, bind=bind("sessions", "close_json", {"id": "up"})), "loop_phase": "close"},
+            {"id": "made", "topic": "B", "mode": "socratic", "started_at": "2026-01-03T00:00:00", "ended_at": None,
+             "close_json": encrypt_json(flat, bind=bind("sessions", "close_json", {"id": "made"})), "loop_phase": "close"},
+            {"id": "one", "topic": "C", "mode": "socratic", "started_at": "2026-01-02T00:00:00", "ended_at": None,
+             "close_json": None, "loop_phase": "teach"},
+            {"id": "none", "topic": "D", "mode": "socratic", "started_at": "2026-01-01T00:00:00", "ended_at": None,
+             "close_json": None, "loop_phase": None},
+        ]
+
+        def factory(name):
+            mock = MagicMock()
+            mock.select.return_value = sessions if name == "sessions" else []
+            mock.select_with_count.return_value = ([], 0)
+            return mock
+
+        kinds = AsyncMock(return_value={
+            "made": ["trace", "trace", "diagram", "sheet", "example", "trace"], "one": ["sheet"]})
+        with patch_tutor("table", side_effect=with_async_twins(factory)), \
+                patch("services.tutor.sessions.akinds_by_session", kinds):
+            r = client.get("/api/learn/sessions/user_andres")
+        assert r.status_code == 200
+        lines = {s["id"]: s["summary_line"] for s in r.json()["sessions"]}
+        assert lines == {
+            "up": "Reached Proficient",
+            "made": "Six artifacts: a step-through, a diagram, a cheat sheet and a worked example",
+            "one": "One artifact: a cheat sheet",
+            "none": None,
+        }
+        assert kinds.await_args.args == ("user_andres", ["up", "made", "one", "none"])
+
+    def test_loop_open_marks_only_resumable_loop_sessions(self):
+        """The Tutor's recents mark a loop session "in progress" only while it
+        can be resumed: a loop close writes close_json and never ended_at, so
+        is_active alone would read a wrapped-up session as open."""
+        sessions = [
+            {"id": "open", "topic": "A", "mode": "socratic", "started_at": "2026-01-03T00:00:00",
+             "ended_at": None, "close_json": None, "loop_phase": "teach"},
+            {"id": "closed", "topic": "B", "mode": "socratic", "started_at": "2026-01-02T00:00:00",
+             "ended_at": None, "close_json": "ciphertext", "loop_phase": "close"},
+            {"id": "legacy", "topic": "C", "mode": "socratic", "started_at": "2026-01-01T00:00:00",
+             "ended_at": None, "close_json": None, "loop_phase": None},
+        ]
+        seen = {}
+
+        def factory(name):
+            mock = MagicMock()
+
+            def select(cols, filters=None, order=None, limit=None, **_k):
+                if name == "sessions":
+                    seen["cols"] = cols
+                    return sessions
+                return []
+            mock.select.side_effect = select
+            mock.select_with_count.return_value = ([], 0)
+            return mock
+
+        with patch_tutor("table", side_effect=with_async_twins(factory)):
+            r = client.get("/api/learn/sessions/user_andres")
+        assert r.status_code == 200
+        rows = {s["id"]: s for s in r.json()["sessions"]}
+        assert [rows[k]["loop_open"] for k in ("open", "closed", "legacy")] == [True, False, False]
+        assert all(rows[k]["is_active"] for k in rows)  # legacy semantics unchanged
+        assert "close_json" not in rows["closed"]  # the ciphertext is never returned
+        assert "loop_phase:loop_state->>phase" in seen["cols"]
+
     def test_the_counts_come_with_the_sessions_in_one_read(self):
         """One PostgREST read for the whole list: each session row carries its
         message count as an embedded `messages(count)`. `messages` is never
@@ -224,9 +302,8 @@ class TestListSessions:
 
         assert r.status_code == 200
         assert [s["message_count"] for s in r.json()["sessions"]] == list(range(30))
-        assert tables.reads == [
-            ("sessions", "id,user_id,topic,mode,offering_id,started_at,ended_at,messages(count)"),
-        ]
+        from services.tutor.sessions import _SESSION_LIST_COLUMNS
+        assert tables.reads == [("sessions", f"{_SESSION_LIST_COLUMNS},messages(count)")]
 
     def test_a_session_with_no_embedded_rows_has_no_messages(self):
         sessions = [{**_session_rows(1)[0], "messages": []}]
@@ -260,7 +337,8 @@ class TestListSessions:
         assert a.status_code == b.status_code == 200
         assert a.content == b.content
         assert [name for name, _ in fallback.reads] == ["sessions", "sessions"] + ["messages"] * 5
-        assert fallback.reads[1] == ("sessions", "id,user_id,topic,mode,offering_id,started_at,ended_at")
+        from services.tutor.sessions import _SESSION_LIST_COLUMNS
+        assert fallback.reads[1] == ("sessions", _SESSION_LIST_COLUMNS)
 
     def test_rows_without_the_embedded_count_are_counted_not_guessed(self):
         """A row that comes back without the count it was asked for is never
@@ -388,106 +466,6 @@ class TestResumeSession:
 
 # ── POST /api/learn/mode-switch ───────────────────────────────────────────────
 
-class TestModeSwitch:
-    def _make_table_factory(self, topic: str):
-        """Return a table() side-effect that answers sessions queries.
-
-        The display name no longer lives on `users` (migration 0024 moved it to
-        user_profiles); get_user_name resolves it via services.profiles, which
-        these tests patch through `routes.learn.get_display_name`.
-        """
-        def factory(name):
-            mock = MagicMock()
-            if name == "sessions":
-                mock.select.return_value = [{"topic": topic, "user_id": "u1"}]
-            else:
-                mock.select.return_value = []
-            return mock
-        return factory
-
-    def _patches(self, user_name: str, topic: str):
-        """table factory + display-name patch for the mode-switch greeting."""
-        return (
-            patch_tutor("table", side_effect=with_async_twins(self._make_table_factory(topic))),
-            patch_tutor("get_display_name", return_value=user_name),
-        )
-
-    def test_returns_200_with_reply(self):
-        tbl, name = self._patches("Andres Garcia", "Recursion")
-        with tbl, name:
-            r = client.post(
-                "/api/learn/mode-switch",
-                json={"session_id": "s1", "user_id": "u1", "new_mode": "expository"},
-            )
-        assert r.status_code == 200
-        assert "reply" in r.json()
-
-    def test_reply_uses_first_name_only(self):
-        """Message must greet with first name only, not full name."""
-        tbl, name = self._patches("Andres Garcia", "Recursion")
-        with tbl, name:
-            r = client.post(
-                "/api/learn/mode-switch",
-                json={"session_id": "s1", "user_id": "u1", "new_mode": "socratic"},
-            )
-        reply = r.json()["reply"]
-        assert "Andres" in reply
-        assert "Garcia" not in reply
-
-    def test_reply_contains_mode_display_name(self):
-        tbl, name = self._patches("Maria", "Sorting algorithms")
-        with tbl, name:
-            r = client.post(
-                "/api/learn/mode-switch",
-                json={"session_id": "s1", "user_id": "u1", "new_mode": "expository"},
-            )
-        reply = r.json()["reply"]
-        assert "Expository" in reply
-
-    def test_reply_contains_current_topic(self):
-        tbl, name = self._patches("Jake", "Binary Search Trees")
-        with tbl, name:
-            r = client.post(
-                "/api/learn/mode-switch",
-                json={"session_id": "s1", "user_id": "u1", "new_mode": "teachback"},
-            )
-        reply = r.json()["reply"]
-        assert "Binary Search Trees" in reply
-
-    def test_reply_has_no_em_dash(self):
-        tbl, name = self._patches("Sam", "Graphs")
-        with tbl, name:
-            r = client.post(
-                "/api/learn/mode-switch",
-                json={"session_id": "s1", "user_id": "u1", "new_mode": "socratic"},
-            )
-        reply = r.json()["reply"]
-        assert "\u2014" not in reply  # em-dash
-        assert "\u2013" not in reply  # en-dash (extra guard)
-
-    def test_reply_has_no_markdown_bold(self):
-        tbl, name = self._patches("Sam", "Graphs")
-        with tbl, name:
-            r = client.post(
-                "/api/learn/mode-switch",
-                json={"session_id": "s1", "user_id": "u1", "new_mode": "socratic"},
-            )
-        reply = r.json()["reply"]
-        assert "**" not in reply
-
-    def test_message_is_saved_to_db(self):
-        tbl, name = self._patches("Lea", "Linked Lists")
-        with tbl as t, name:
-            client.post(
-                "/api/learn/mode-switch",
-                json={"session_id": "s1", "user_id": "u1", "new_mode": "teachback"},
-            )
-            # save_message calls table("messages").insert(...)
-            insert_calls = [
-                call for call in t.call_args_list if call.args and call.args[0] == "messages"
-            ]
-        assert len(insert_calls) >= 1
-
 
 # ── PATCH /api/learn/sessions/{session_id} ────────────────────────────────────
 
@@ -582,25 +560,6 @@ class TestRenameSession:
 
 # ── model_pref resolution ─────────────────────────────────────────────────────
 
-class TestModelPref:
-    def test_no_pref_matches_agent_default_model(self):
-        """Default-parity invariant (PR #78/#71, folded here from the deleted
-        TestResolveLegacyModel in #151a): when body.model_pref is None,
-        `_resolve_model_pref` returns no override, so the run lands on the
-        agent's default model — claude-sonnet-5-5 per
-        agents/_providers.py:_DEFAULTS["chat_tutor"] — which is exactly the
-        tier an explicit "smart" pref selects. A drift in either direction
-        (a different agent default, or a "smart" map entry pointing
-        elsewhere) breaks the "no pref == smart" contract users see."""
-        from agents._providers import _DEFAULTS
-        from routes.learn import _PREF_MODEL_NAMES, _resolve_model_pref
-
-        assert _resolve_model_pref(None) is None, (
-            "no pref must fall through to the agent default, not build an override"
-        )
-        assert _PREF_MODEL_NAMES["smart"] == _DEFAULTS["chat_tutor"] == "claude-sonnet-5-5"
-
-
 # ── POST /api/learn/chat (agent path + legacy fallback) ──────────────────────
 
 
@@ -648,125 +607,6 @@ class TestChatViaAgent:
             **body_extra,
         })
 
-    def test_returns_agent_reply(self):
-        """Happy path: agent.run returns a string; route shapes it into
-        the `{reply, graph_update, mastery_changes}` wire dict."""
-        agent = MagicMock()
-        agent.run = AsyncMock(return_value=run_result("Recursion is a function calling itself."))
-        with (
-            patch_tutor("table", side_effect=with_async_twins(self._make_table_factory())),
-            patch_tutor("agent_for_mode", return_value=agent),
-        ):
-            r = self._post()
-        assert r.status_code == 200
-        data = r.json()
-        assert data["reply"] == "Recursion is a function calling itself."
-        assert data["graph_update"] == {}
-        assert data["mastery_changes"] == []
-        agent.run.assert_called_once()
-
-    def test_usage_limit_returns_413_and_persists_nothing(self):
-        """UsageLimitExceeded → 413 with a cause-naming detail (retrying the
-        same turn trips the same limit — no "try again" wording), and the
-        failed turn writes no message rows."""
-        from pydantic_ai.exceptions import UsageLimitExceeded
-        agent = MagicMock()
-        agent.run = AsyncMock(side_effect=UsageLimitExceeded("token cap"))
-        with (
-            patch_tutor("table", side_effect=with_async_twins(self._make_table_factory())),
-            patch_tutor("agent_for_mode", return_value=agent),
-            patch_tutor("save_message") as save,
-        ):
-            r = self._post()
-        assert r.status_code == 413
-        assert "budget" in r.json()["detail"]
-        save.assert_not_called()
-
-    def test_unexpected_exception_returns_502(self):
-        """A bare Exception trips the catch-all → 502 with a retry-friendly
-        detail (this rung is the pageable bug, logged via logger.exception)."""
-        agent = MagicMock()
-        agent.run = AsyncMock(side_effect=RuntimeError("boom"))
-        with (
-            patch_tutor("table", side_effect=with_async_twins(self._make_table_factory())),
-            patch_tutor("agent_for_mode", return_value=agent),
-            patch_tutor("save_message") as save,
-        ):
-            r = self._post()
-        assert r.status_code == 502
-        assert "try again" in r.json()["detail"].lower()
-        save.assert_not_called()
-
-    def test_unexpected_model_behavior_returns_502(self):
-        """UnexpectedModelBehavior → 502, retry-friendly (transient upstream
-        trouble, not a deterministic client error)."""
-        from pydantic_ai.exceptions import UnexpectedModelBehavior
-        agent = MagicMock()
-        agent.run = AsyncMock(side_effect=UnexpectedModelBehavior("bad output"))
-        with (
-            patch_tutor("table", side_effect=with_async_twins(self._make_table_factory())),
-            patch_tutor("agent_for_mode", return_value=agent),
-        ):
-            r = self._post()
-        assert r.status_code == 502
-        assert "try again" in r.json()["detail"].lower()
-
-    def test_blank_agent_reply_returns_502(self):
-        """#153 / ADR-0023 follow-up: a whitespace-only agent reply (the
-        bare-newline-after-tool-call quirk on the JSON path) is degenerate
-        model output, not a success — it maps to the same retry-friendly 502
-        instead of persisting an empty assistant row."""
-        agent = MagicMock()
-        agent.run = AsyncMock(return_value=run_result("\n"))
-        with (
-            patch_tutor("table", side_effect=with_async_twins(self._make_table_factory())),
-            patch_tutor("agent_for_mode", return_value=agent),
-            patch_tutor("save_message") as save,
-        ):
-            r = self._post()
-        assert r.status_code == 502
-        save.assert_not_called()
-
-    def test_textless_turn_does_not_return_or_persist_the_prior_reply(self):
-        """A turn whose model response carries NO text part must not answer
-        with the PREVIOUS turn's reply.
-
-        `_prepare_chat_run` puts `message_history` into `run_kwargs`, so
-        `result.output` resolves out of a message list that INCLUDES the
-        history: when the model ends its turn after tool calls, `.output`
-        hands back the last assistant message from an earlier turn — fully
-        formed and non-blank, so a bare `if not reply.strip()` guard never
-        sees it. The route would then return and persist a byte-identical
-        copy of its own last answer against a completely different question.
-
-        This path matters more than the streamed one: `_chat_turn_json` is
-        both POST /api/learn/chat AND the streamed route's Rung-1 fallback,
-        which is exactly where textless turns now get sent.
-        """
-        PRIOR = "Recursion is a function that calls itself until a base case."
-        history_rows = [
-            {"role": "user", "content": "What is recursion?"},
-            {"role": "assistant", "content": PRIOR},
-        ]
-        agent = MagicMock()
-        agent.run = AsyncMock(return_value=textless_run_result(PRIOR))
-        with (
-            patch_tutor(
-                "table",
-                side_effect=with_async_twins(self._make_table_factory(history_rows=history_rows)),
-            ),
-            patch_tutor("agent_for_mode", return_value=agent),
-            patch_tutor("save_message") as save,
-        ):
-            r = self._post(message="And what is memoization?")
-
-        assert r.status_code == 502, (
-            "a turn that produced no text is a degenerate turn, not a success"
-        )
-        assert PRIOR not in r.text, "the prior turn's reply must never be replayed"
-        assert not [
-            c for c in save.call_args_list if c.args[1] == "assistant"
-        ], "no assistant row may be persisted for a turn that said nothing"
 
     def test_message_history_loaded_with_decryption(self):
         """`_load_message_history` calls `decrypt_if_present` on each row's
@@ -804,227 +644,6 @@ class TestChatViaAgent:
         assert isinstance(history[1], ModelResponse)
         assert history[0].parts[0].content == "hello"
         assert history[1].parts[0].content == "hi back"
-
-    def test_user_and_model_messages_persisted_with_encryption(self):
-        """Both the user turn and the model turn are encrypted at the
-        boundary via `encrypt_if_present` before being inserted into
-        the messages table."""
-
-        agent = MagicMock()
-        agent.run = AsyncMock(return_value=run_result("MODEL_REPLY"))
-
-        # Capture every messages.insert payload so we can assert on encrypted values.
-        inserts: list[dict] = []
-
-        def factory(name):
-            mock = MagicMock()
-            if name == "messages":
-                mock.select.return_value = []
-
-                def _capture(payload):
-                    inserts.append(payload)
-                    return [payload]
-
-                mock.insert.side_effect = _capture
-            elif name == "sessions":
-                mock.select.return_value = [{"offering_id": "off1", "user_id": "user_andres"}]
-            elif name == "users":
-                mock.select.return_value = [{"name": "Andres"}]
-            else:
-                mock.select.return_value = []
-                mock.insert.return_value = []
-            mock.update.return_value = []
-            return mock
-
-        with (
-            patch_tutor("table", side_effect=with_async_twins(factory)),
-            patch_tutor("agent_for_mode", return_value=agent),
-            patch_tutor(
-                "encrypt_if_present",
-                side_effect=lambda v, **_kw: f"ENC:{v}" if v else v,
-            ) as encrypt_mock,
-        ):
-            r = self._post(message="USER_PROMPT")
-
-        assert r.status_code == 200
-        # Two inserts: user row + assistant row.
-        assert len(inserts) == 2
-        roles = [row["role"] for row in inserts]
-        assert roles == ["user", "assistant"]
-        # encrypt_if_present was invoked on both contents.
-        encrypted_values = [c.args[0] for c in encrypt_mock.call_args_list]
-        assert "USER_PROMPT" in encrypted_values
-        assert "MODEL_REPLY" in encrypted_values
-        # And the persisted ciphertext shows the wrap.
-        assert inserts[0]["content"] == "ENC:USER_PROMPT"
-        assert inserts[1]["content"] == "ENC:MODEL_REPLY"
-
-    def test_text_written_before_a_tool_call_is_persisted_too(self):
-        """ADR 0030: Claude explains, calls update_mastery_tool, then adds a
-        line — two text parts in two model responses. `.output` is only the
-        LAST one; the persisted reply must be the whole turn, joined the way
-        the stream renders it (`join_text_parts`)."""
-        from pydantic_ai.messages import (
-            ModelRequest, ModelResponse, TextPart, ToolCallPart, ToolReturnPart,
-        )
-        from tests.agent_run_fakes import FakeRunResult
-
-        result = FakeRunResult("I've nudged your mastery.", [
-            ModelResponse(parts=[
-                TextPart(content="Big-O describes growth."),
-                ToolCallPart(tool_name="update_mastery_tool", args={}, tool_call_id="t1"),
-            ]),
-            ModelRequest(parts=[ToolReturnPart(tool_name="update_mastery_tool", content="ok", tool_call_id="t1")]),
-            ModelResponse(parts=[TextPart(content="I've nudged your mastery.")]),
-        ])
-        agent = MagicMock()
-        agent.run = AsyncMock(return_value=result)
-        inserts: list[dict] = []
-
-        def factory(name):
-            mock = MagicMock()
-            if name == "messages":
-                mock.select.return_value = []
-                mock.insert.side_effect = lambda payload: inserts.append(payload) or [payload]
-            elif name == "sessions":
-                mock.select.return_value = [{"offering_id": "off1", "user_id": "user_andres"}]
-            else:
-                mock.select.return_value = []
-                mock.insert.return_value = []
-            mock.update.return_value = []
-            return mock
-
-        with (
-            patch_tutor("table", side_effect=with_async_twins(factory)),
-            patch_tutor("agent_for_mode", return_value=agent),
-            patch_tutor("encrypt_if_present", side_effect=lambda v, **_kw: v),
-        ):
-            r = self._post(message="Explain Big-O")
-
-        assert r.status_code == 200
-        assert inserts[1]["content"] == "Big-O describes growth.\n\nI've nudged your mastery."
-        assert r.json()["reply"] == inserts[1]["content"]
-
-    def test_smart_pref_overrides_agent_model(self):
-        """body.model_pref='smart' → agent.run gets `model=AnthropicModel('claude-sonnet-5-5')`."""
-        agent = MagicMock()
-        agent.run = AsyncMock(return_value=run_result("ok"))
-        with (
-            patch_tutor("table", side_effect=with_async_twins(self._make_table_factory())),
-            patch_tutor("agent_for_mode", return_value=agent),
-        ):
-            r = self._post(model_pref="smart")
-        assert r.status_code == 200
-        kwargs = agent.run.call_args.kwargs
-        assert "model" in kwargs, "smart pref must pass an explicit model override"
-        assert kwargs["model"].model_name == "claude-sonnet-5-5"
-
-    def test_fast_pref_overrides_agent_model(self):
-        """body.model_pref='fast' → agent.run gets `model=AnthropicModel('claude-haiku-5-5')`."""
-        agent = MagicMock()
-        agent.run = AsyncMock(return_value=run_result("ok"))
-        with (
-            patch_tutor("table", side_effect=with_async_twins(self._make_table_factory())),
-            patch_tutor("agent_for_mode", return_value=agent),
-        ):
-            r = self._post(model_pref="fast")
-        assert r.status_code == 200
-        kwargs = agent.run.call_args.kwargs
-        assert "model" in kwargs
-        assert kwargs["model"].model_name == "claude-haiku-5-5"
-
-    def test_no_pref_falls_through_to_agent_default(self):
-        """No model_pref → agent.run gets NO `model` kwarg; agent default wins."""
-        agent = MagicMock()
-        agent.run = AsyncMock(return_value=run_result("ok"))
-        with (
-            patch_tutor("table", side_effect=with_async_twins(self._make_table_factory())),
-            patch_tutor("agent_for_mode", return_value=agent),
-        ):
-            r = self._post()
-        assert r.status_code == 200
-        kwargs = agent.run.call_args.kwargs
-        assert "model" not in kwargs
-
-    def test_claude_deep_turns_carry_no_run_level_settings(self):
-        """smart pref / no pref on the default Claude slots → no run-level
-        model_settings: Claude's depth is the slot's model-level `effort`
-        (ADR 0030 — `medium` bought no measurable quality over `low`)."""
-        for pref in ("smart", None):
-            agent = MagicMock()
-            agent.run = AsyncMock(return_value=run_result("ok"))
-            with (
-                patch_tutor("table", side_effect=with_async_twins(self._make_table_factory())),
-                patch_tutor("agent_for_mode", return_value=agent),
-            ):
-                r = self._post(**({"model_pref": pref} if pref else {}))
-            assert r.status_code == 200
-            assert "model_settings" not in agent.run.call_args.kwargs, pref
-
-    def test_a_gemini_deep_turn_gets_the_capped_thinking_budget(self):
-        """Rollback path: a deep turn served by a Gemini model (the agent's
-        own model here — the no-pref path) still gets Pro's capped budget.
-        Pin the value, not just the kwarg's presence: dropping it would
-        silently restore unbounded dynamic thinking on Pro."""
-        from pydantic_ai.models.google import GoogleModel
-        from routes.learn import _PRO_THINKING_BUDGET
-
-        agent = MagicMock()
-        agent.model = MagicMock(spec=GoogleModel)
-        agent.run = AsyncMock(return_value=run_result("ok"))
-        with (
-            patch_tutor("table", side_effect=with_async_twins(self._make_table_factory())),
-            patch_tutor("agent_for_mode", return_value=agent),
-        ):
-            r = self._post()
-        assert r.status_code == 200
-        kwargs = agent.run.call_args.kwargs
-        assert kwargs["model_settings"]["google_thinking_config"].thinking_budget == _PRO_THINKING_BUDGET
-        assert _PRO_THINKING_BUDGET == 2048  # pin the literal too
-
-    def test_deep_turn_settings_follow_the_serving_model(self):
-        """Direct unit test on the helper: it reads the model that will
-        actually serve the turn, so it can't disagree with the pref
-        resolution. Gemini → capped budget; Claude / function mode → None."""
-        from agents._providers import provider_model
-        from pydantic_ai.models.function import FunctionModel
-        from routes.learn import _build_deep_turn_model_settings, _PRO_THINKING_BUDGET
-
-        assert _build_deep_turn_model_settings(provider_model("claude-sonnet-5-5")) is None
-        assert _build_deep_turn_model_settings(FunctionModel(lambda m, i: None)) is None
-        assert _build_deep_turn_model_settings(None) is None
-        s = _build_deep_turn_model_settings(provider_model("gemini-2.5-pro"))
-        assert s["google_thinking_config"].thinking_budget == _PRO_THINKING_BUDGET
-
-    def test_fast_pref_does_not_attach_deep_turn_settings(self):
-        """fast pref → no run-level model_settings, whatever serves it. The
-        route's `if model_pref != "fast":` guard is the contract; pin it.
-        """
-        agent = MagicMock()
-        agent.run = AsyncMock(return_value=run_result("ok"))
-        with (
-            patch_tutor("table", side_effect=with_async_twins(self._make_table_factory())),
-            patch_tutor("agent_for_mode", return_value=agent),
-        ):
-            r = self._post(model_pref="fast")
-        assert r.status_code == 200
-        kwargs = agent.run.call_args.kwargs
-        assert "model_settings" not in kwargs
-
-    def test_use_shared_context_false_appends_constraint(self):
-        """`use_shared_context=False` augments the user message with a
-        constraint instructing the agent not to call class-aggregate tools."""
-        agent = MagicMock()
-        agent.run = AsyncMock(return_value=run_result("ok"))
-        with (
-            patch_tutor("table", side_effect=with_async_twins(self._make_table_factory())),
-            patch_tutor("agent_for_mode", return_value=agent),
-        ):
-            r = self._post(message="What is X?", use_shared_context=False)
-        assert r.status_code == 200
-        sent_message = agent.run.call_args.args[0]
-        assert "What is X?" in sent_message
-        assert "shared context" in sent_message.lower()
 
 
 # ── POST /api/learn/start-session (agent path, #151a) ────────────────────────
@@ -1073,94 +692,6 @@ class TestStartSessionAgent:
             patch_tutor("get_graph", return_value={"nodes": [], "edges": []}),
         )
 
-    def test_happy_path_stashes_pending_and_returns_greeting(self):
-        from routes.learn import PENDING_SESSIONS
-        PENDING_SESSIONS.clear()
-        agent = MagicMock()
-        agent.run = AsyncMock(return_value=run_result("Welcome! Let's begin."))
-        mocks: dict = {}
-        tbl, afm, topic, off, graph = self._stack(agent, mocks)
-        try:
-            with tbl, afm, topic, off, graph:
-                r = self._post()
-            assert r.status_code == 200
-            data = r.json()
-            assert data["initial_message"] == "Welcome! Let's begin."
-            assert data["session_id"]
-            assert data["graph_state"] == {"nodes": [], "edges": []}
-            # Lazy contract: stashed, never written to `sessions`/`messages`.
-            assert len(PENDING_SESSIONS) == 1
-            stashed = PENDING_SESSIONS[data["session_id"]]
-            assert stashed["assistant_reply"] == "Welcome! Let's begin."
-            assert stashed["offering_id"] == "off-1"
-            for name, mock in mocks.items():
-                assert not mock.insert.called, f"unexpected insert into {name}"
-        finally:
-            PENDING_SESSIONS.clear()
-
-    def test_usage_limit_returns_413_and_stashes_nothing(self):
-        from pydantic_ai.exceptions import UsageLimitExceeded
-        from routes.learn import PENDING_SESSIONS
-        PENDING_SESSIONS.clear()
-        agent = MagicMock()
-        agent.run = AsyncMock(side_effect=UsageLimitExceeded("token cap"))
-        tbl, afm, topic, off, graph = self._stack(agent, {})
-        with tbl, afm, topic, off, graph:
-            r = self._post()
-        assert r.status_code == 413
-        assert "budget" in r.json()["detail"]
-        assert PENDING_SESSIONS == {}
-
-    def test_blank_greeting_returns_502_and_stashes_nothing(self):
-        """#153: a whitespace-only greeting must never be stashed as the
-        session's opening bubble — it maps to the retry-friendly 502.
-
-        Both the opening run AND the #646 continuation come back blank here,
-        so the turn still ends on the pre-#646 rung."""
-        from routes.learn import PENDING_SESSIONS
-        PENDING_SESSIONS.clear()
-        agent = MagicMock()
-        agent.run = AsyncMock(return_value=run_result("\n"))
-        tbl, afm, topic, off, graph = self._stack(agent, {})
-        with tbl, afm, topic, off, graph:
-            r = self._post()
-        assert r.status_code == 502
-        assert PENDING_SESSIONS == {}
-
-    def test_textless_greeting_is_rescued_by_the_continuation(self):
-        """#646 on the opener. This is the LAST rung on the start-session
-        path — the streamed opener's own Rung-1 fallback is this function on
-        the fast tier, i.e. the very model that ends turns textless — so
-        without a rescue a student's first interaction ends on "The tutor is
-        unavailable"."""
-        from routes.learn import PENDING_SESSIONS
-        PENDING_SESSIONS.clear()
-        agent = MagicMock()
-        # First call: tools ran, no text part. Note the opener's textless
-        # shape is `.output == ""`, NOT the stale-reply shape the chat turns
-        # see — `_start_session_agent` passes `message_history=[]`, so there
-        # is no earlier assistant message for the library to recover. Second
-        # call (the continuation, under override(tools=[])): the greeting.
-        agent.run = AsyncMock(side_effect=[
-            textless_run_result(""),
-            run_result("Welcome! Let's start with eigenvalues."),
-        ])
-        tbl, afm, topic, off, graph = self._stack(agent, {})
-        try:
-            with tbl, afm, topic, off, graph:
-                r = self._post()
-            assert r.status_code == 200, r.text
-            data = r.json()
-            assert data["initial_message"] == "Welcome! Let's start with eigenvalues."
-            assert agent.run.await_count == 2, "the continuation never ran"
-            stashed = PENDING_SESSIONS[data["session_id"]]
-            assert stashed["assistant_reply"] == (
-                "Welcome! Let's start with eigenvalues."
-            )
-            assert stashed["offering_id"] == "off-1"
-        finally:
-            PENDING_SESSIONS.clear()
-
 
 # ── POST /api/learn/action (agent path, #151a D3-A1) ─────────────────────────
 
@@ -1191,131 +722,10 @@ class TestActionAgent:
             **body_extra,
         })
 
-    def test_happy_path_persists_assistant_only(self):
-        agent = MagicMock()
-        agent.run = AsyncMock(return_value=run_result("Here's a scaffold."))
-        saved = []
-        with (
-            patch_tutor("table", side_effect=with_async_twins(self._table_factory())),
-            patch_tutor("agent_for_mode", return_value=agent),
-            patch_tutor("save_message", side_effect=lambda *a, **k: saved.append(a)),
-        ):
-            r = self._post()
-        assert r.status_code == 200
-        assert r.json() == {"reply": "Here's a scaffold.", "graph_update": {}}
-        # Today's shape: ONE assistant row, no user row for action turns.
-        assert [s[1] for s in saved] == ["assistant"]
-        # The agent got the same [ACTION: ...] message the legacy prompt sent.
-        sent = agent.run.call_args.args[0]
-        assert sent.startswith("[ACTION:")
-        assert "hint" in sent
-
-    def test_usage_limit_returns_413_and_persists_nothing(self):
-        from pydantic_ai.exceptions import UsageLimitExceeded
-        agent = MagicMock()
-        agent.run = AsyncMock(side_effect=UsageLimitExceeded("token cap"))
-        with (
-            patch_tutor("table", side_effect=with_async_twins(self._table_factory())),
-            patch_tutor("agent_for_mode", return_value=agent),
-            patch_tutor("save_message") as save,
-        ):
-            r = self._post()
-        assert r.status_code == 413
-        save.assert_not_called()
-
-    def test_unexpected_exception_returns_502(self):
-        agent = MagicMock()
-        agent.run = AsyncMock(side_effect=RuntimeError("boom"))
-        with (
-            patch_tutor("table", side_effect=with_async_twins(self._table_factory())),
-            patch_tutor("agent_for_mode", return_value=agent),
-            patch_tutor("save_message") as save,
-        ):
-            r = self._post()
-        assert r.status_code == 502
-        save.assert_not_called()
-
-    def test_textless_action_turn_does_not_persist_the_prior_reply(self):
-        """The action route is the third history-bearing `result.output`
-        reader (`_load_message_history` feeds its run), and it persists with
-        `save_message` directly — so a textless turn there would write the
-        previous assistant message into the transcript a second time. Same
-        narrowing, same degrade: 502, nothing persisted."""
-        PRIOR = "Try walking through the base case first."
-        agent = MagicMock()
-        agent.run = AsyncMock(return_value=textless_run_result(PRIOR))
-        with (
-            patch_tutor("table", side_effect=with_async_twins(self._table_factory())),
-            patch_tutor("agent_for_mode", return_value=agent),
-            patch_tutor("save_message") as save,
-        ):
-            r = self._post()
-        assert r.status_code == 502
-        assert PRIOR not in r.text
-        save.assert_not_called()
-
 
 class TestFallbackWriteStateStamp:
     """PR #472 review: the route helpers stamp `sapling_wrote` on any
     exception raised after the agent run, so the streaming fallback's
     terminal error can set retryable correctly."""
 
-    def test_chat_via_agent_stamps_write_state_on_blank_reply(self):
-        import asyncio
-        from unittest.mock import AsyncMock, MagicMock
 
-        from pydantic_ai.exceptions import UnexpectedModelBehavior
-
-        deps = MagicMock()
-        deps.graph_updates = [{"updated_nodes": [{"concept_name": "X"}]}]
-        deps.mastery_changes = []
-        agent = MagicMock()
-        # Shape-faithful: a bare MagicMock here would iterate empty on
-        # `new_messages()` and pass as a TEXTLESS turn instead of the
-        # whitespace-only one this test is about.
-        agent.run = AsyncMock(return_value=run_result("\n"))
-
-        with (
-            patch_tutor("_prepare_chat_run",
-                  return_value=(agent, "msg", {}, deps)),
-            patch_tutor("record_agent_usage", side_effect=lambda r, **k: r),
-        ):
-            import routes.learn as learn_routes
-
-            with pytest.raises(UnexpectedModelBehavior) as excinfo:
-                asyncio.run(learn_routes._chat_via_agent(
-                    user_id="u1", session_id="s1", course_id="c1",
-                    mode="socratic", user_message="m", message_history=[],
-                    use_shared_context=True, request_id="r1", model_pref=None,
-                ))
-        assert getattr(excinfo.value, "sapling_wrote", None) is True
-
-    def test_chat_via_agent_stamp_false_without_writes(self):
-        import asyncio
-        from unittest.mock import AsyncMock, MagicMock
-
-        from pydantic_ai.exceptions import UnexpectedModelBehavior
-
-        deps = MagicMock()
-        deps.graph_updates = []
-        deps.mastery_changes = []
-        agent = MagicMock()
-        # Shape-faithful: a bare MagicMock here would iterate empty on
-        # `new_messages()` and pass as a TEXTLESS turn instead of the
-        # whitespace-only one this test is about.
-        agent.run = AsyncMock(return_value=run_result("\n"))
-
-        with (
-            patch_tutor("_prepare_chat_run",
-                  return_value=(agent, "msg", {}, deps)),
-            patch_tutor("record_agent_usage", side_effect=lambda r, **k: r),
-        ):
-            import routes.learn as learn_routes
-
-            with pytest.raises(UnexpectedModelBehavior) as excinfo:
-                asyncio.run(learn_routes._chat_via_agent(
-                    user_id="u1", session_id="s1", course_id="c1",
-                    mode="socratic", user_message="m", message_history=[],
-                    use_shared_context=True, request_id="r1", model_pref=None,
-                ))
-        assert getattr(excinfo.value, "sapling_wrote", None) is False

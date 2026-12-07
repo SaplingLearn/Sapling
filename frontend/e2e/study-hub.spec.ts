@@ -23,7 +23,7 @@
  * So this journey must arrive by CLICKING through the hub, never by `goto`.
  *
  * Seeded (db/seed_local_rich.py): rich-user-active's first course is CS101,
- * with five concepts (mastery 92 / 60 / 25 / 5 / 80; the 5% one counts as not
+ * with five concepts (mastery 96 / 60 / 25 / 5 / 80; the 5% one counts as not
  * started) and flashcards on the topic "CS Basics" only — none on "Recursion".
  * No daily goal is seeded, so the Daily Goal starts at the column default
  * (`user_settings.daily_goal_minutes`, 30).
@@ -59,6 +59,45 @@ const CARD_FRONT =
 const goalRows = () =>
   queryRaw("select daily_goal_minutes from user_settings where user_id = $1", [USER_ACTIVE]);
 
+/**
+ * The rich seed writes the map's scores (seed_local_rich.py `_GRAPH_NODES`)
+ * but no learner-model evidence, and the graph reads every concept's skill:
+ * one measure since the loop flags went (046208b13, `lib/levels.ts`
+ * applySkill), so a concept with no `learner_state` row is Not started and
+ * the hub would read 0%. These are the CS concepts' seeded scores as graded
+ * evidence (Pointers stays not started); `withCsSkill` writes them for one
+ * test and puts back whatever rows were there before.
+ */
+const CS_SKILL: [string, number][] = [
+  ["rich-node-cs-variables", 0.96],
+  ["rich-node-cs-controlflow", 0.6],
+  [NODE_RECURSION, 0.25],
+  ["rich-node-cs-algorithms", 0.8],
+];
+
+async function withCsSkill(run: () => Promise<void>): Promise<void> {
+  const ids = CS_SKILL.map(([id]) => id);
+  const [{ prior }] = await queryRaw(
+    "SELECT coalesce(jsonb_agg(to_jsonb(ls)), '[]'::jsonb) AS prior FROM learner_state ls WHERE user_id = $1 AND node_id = ANY($2)",
+    [USER_ACTIVE, ids],
+  );
+  await queryRaw("DELETE FROM learner_state WHERE user_id = $1 AND node_id = ANY($2)", [USER_ACTIVE, ids]);
+  // A year's stability and evidence from now: the skill reads undecayed.
+  await queryRaw(
+    `INSERT INTO learner_state (user_id, node_id, p_known, opps, n_strong_unassisted, fsrs_s, last_evidence_at)
+     SELECT $1, node_id, p_known, 3, 1, 365, now() FROM unnest($2::text[], $3::float8[]) AS t(node_id, p_known)`,
+    [USER_ACTIVE, ids, CS_SKILL.map(([, p]) => p)],
+  );
+  try {
+    await run();
+  } finally {
+    await queryRaw("DELETE FROM learner_state WHERE user_id = $1 AND node_id = ANY($2)", [USER_ACTIVE, ids]);
+    await queryRaw("INSERT INTO learner_state SELECT * FROM jsonb_populate_recordset(null::learner_state, $1::jsonb)", [
+      JSON.stringify(prior),
+    ]);
+  }
+}
+
 const recursionCards = async () =>
   (
     await queryRaw("select count(*)::int as n from flashcards where user_id = $1 and topic = $2", [
@@ -67,13 +106,13 @@ const recursionCards = async () =>
     ])
   )[0].n;
 
-test("the hub renders the seeded course, and an edited daily goal persists", async ({ page }) => {
+test("the hub renders the seeded course, and an edited daily goal persists", async ({ page }) => withCsSkill(async () => {
   await page.goto("/study");
 
   // (a) The hub, on the student's first course.
-  // Readiness is the mean mastery of the course's concepts, a not-started one
-  // counting as 0: (92 + 60 + 25 + 0 + 80) / 5 = 51.4.
-  await expect(page.getByTestId("readiness-pct")).toHaveText("51%", { timeout: 30_000 });
+  // Readiness is the mean skill of the course's concepts (CS_SKILL), a
+  // not-started one counting as 0: (96 + 60 + 25 + 0 + 80) / 5 = 52.2.
+  await expect(page.getByTestId("readiness-pct")).toHaveText("52%", { timeout: 30_000 });
   // The course field is the page's only listbox trigger.
   await expect(page.locator('button[aria-haspopup="listbox"]')).toContainText("CS101");
   const roadmap = page.getByRole("region", { name: "Roadmap" });
@@ -103,7 +142,7 @@ test("the hub renders the seeded course, and an edited daily goal persists", asy
   // It is the stored goal the hub shows, not the one this page was holding.
   await page.reload();
   await expect(target(45)).toBeVisible({ timeout: 30_000 });
-});
+}));
 
 test("Make Flashcards on a concept with no cards generates them and reviews; closing does not restart", async ({
   page,

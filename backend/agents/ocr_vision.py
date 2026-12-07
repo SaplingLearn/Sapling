@@ -6,7 +6,7 @@ that carries no extractable text layer. Backs
 enablement gate and the image rendering; this module owns the prompt, the
 model slot, and the output contract.
 
-Toolless and user-agnostic, like `course_summary`/`quiz_context`/`flashcard`:
+Toolless and user-agnostic, like `quiz_context`/`flashcard`:
 the extraction seam (`extract_page_with_gemini_vision(image_bytes)`) has no
 user or course in scope, so there is no `SaplingDeps` to thread and the agent
 is typed `Agent[None, str]` rather than faking one.

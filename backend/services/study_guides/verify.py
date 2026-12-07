@@ -17,7 +17,9 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
-from pydantic import TypeAdapter
+from typing import Annotated
+
+from pydantic import Field, TypeAdapter
 
 from models.study_guide import (
     Block,
@@ -34,6 +36,10 @@ from services.study_guides.markup import CITATION
 from services.study_guides.signals import QuizMistake, concept_key
 
 _ITEM = TypeAdapter(Item)
+#: _without_labels only ever re-validates a Block, and `Block` alone is a bare
+#: union — keep the same `type` discriminator so the member it picks is the one
+#: `Item` would have picked, and the adapter's return type stays `Block`.
+_BLOCK = TypeAdapter(Annotated[Block, Field(discriminator="type")])
 _EVIDENCE_MAX = 160
 #: The contract's cap on a concept name. A longer name in the tree cannot be
 #: stored on a section or a block, so it counts as not there.
@@ -124,7 +130,7 @@ def _unlabelled(value):
 def _without_labels(block: Block) -> Block:
     """The block with any `[S1]` taken out of its text. A block names its
     source in `source_id`; a label inside a string would be shown as written."""
-    return _ITEM.validate_python(_unlabelled(block.model_dump()))
+    return _BLOCK.validate_python(_unlabelled(block.model_dump()))
 
 
 # ── Charts ────────────────────────────────────────────────────────────────────

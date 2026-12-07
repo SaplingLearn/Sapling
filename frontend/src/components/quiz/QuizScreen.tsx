@@ -25,8 +25,6 @@ import { DisclaimerModal } from "../DisclaimerModal";
 import { useUser } from "@/context/UserContext";
 import { useActiveSemester } from "@/lib/useActiveSemester";
 import { usePrefersReducedMotion } from "@/lib/usePrefersReducedMotion";
-import { siblingsFor } from "@/lib/graph/neighbourhood";
-import { apiToGraphNode } from "@/lib/data";
 import { backLink } from "@/lib/quiz/exits";
 import { useIsNavHidden } from "@/lib/useNavHidden";
 import { parseEntry } from "@/lib/quiz/source";
@@ -36,6 +34,8 @@ import { useQuizSession } from "@/lib/quiz/useQuizSession";
 import { QuizHome } from "./home/QuizHome";
 import { QuizQuestion, type QuizConceptSummary } from "./question/QuizQuestion";
 import { QuizResults } from "./results/QuizResults";
+import { QuizErrorPanel } from "./QuizErrorPanel";
+import { conceptSiblings, conceptSummaryOf, courseOf } from "./conceptSummary";
 import "./quiz.css";
 
 /** Phases the question screen owns — every state between "we asked for a quiz"
@@ -83,34 +83,17 @@ export function QuizScreen() {
     return byId ?? home.primary?.node ?? null;
   }, [home.nodes, home.primary, session.conceptId, pickedConceptId, selection.conceptId]);
 
-  const activeCourse = useMemo(
-    () => home.courses.find(c => c.course_id === activeNode?.course_id) ?? null,
-    [home.courses, activeNode],
-  );
-
-  const accent = activeNode ? colorFor(activeNode, activeCourse) : null;
+  const accent = activeNode ? colorFor(activeNode, courseOf(activeNode, home.courses)) : null;
 
   const concept: QuizConceptSummary = useMemo(
-    () => ({
-      id: activeNode?.id ?? session.conceptId,
-      name: activeNode?.concept_name ?? "This concept",
-      courseCode: activeCourse?.course_code ?? "",
-      color: accent ?? "",
-      tier: activeNode?.mastery_tier ?? "unexplored",
-      mastery: activeNode?.mastery_score ?? 0,
-    }),
-    [activeNode, activeCourse, accent, session.conceptId],
+    () => conceptSummaryOf(activeNode, home.courses, session.conceptId),
+    [activeNode, home.courses, session.conceptId],
   );
 
-  // `siblingsFor` works on the adapted `lib/data` node shape (colour resolved,
-  // `name` rather than `concept_name`) — the same one Tree/Learn/Dashboard feed
-  // the graph. `apiToGraphNode` is the one sanctioned adapter, so it is used
-  // here rather than re-deriving the join.
-  const siblings = useMemo(() => {
-    if (!activeNode) return [];
-    const adapted = home.nodes.map(n => apiToGraphNode(n, home.courses));
-    return siblingsFor(activeNode.id, adapted, home.edges);
-  }, [activeNode, home.nodes, home.courses, home.edges]);
+  const siblings = useMemo(
+    () => conceptSiblings(activeNode, home.nodes, home.courses, home.edges),
+    [activeNode, home.nodes, home.courses, home.edges],
+  );
 
   // The queue holds ids; only the loaded graph can turn the next one into a name
   // for the results screen's "Next: {concept}" exit.
@@ -130,37 +113,7 @@ export function QuizScreen() {
     if (!userId) return <p className="quiz-signin-note">Sign in to take a quiz.</p>;
 
     if (session.phase === "error" && session.error) {
-      return (
-        <div className="quiz-error" role="alert" data-testid="quiz-error">
-          <h2 className="h-serif quiz-error__title">That didn&apos;t work</h2>
-          <p className="quiz-error__body">{session.error.message}</p>
-          <div className="quiz-error__actions">
-            {session.error.retryable && (
-              <button
-                type="button"
-                className="btn btn--primary"
-                data-testid="quiz-error-retry"
-                onClick={() => actions.retry()}
-              >
-                Try again
-              </button>
-            )}
-            <button
-              type="button"
-              className="btn"
-              data-testid="quiz-error-back"
-              onClick={() => actions.dismissError()}
-            >
-              Back
-            </button>
-          </div>
-          {session.error.requestId && (
-            <span className="quiz-error__request-id">
-              Reference {session.error.requestId}
-            </span>
-          )}
-        </div>
-      );
+      return <QuizErrorPanel error={session.error} actions={actions} />;
     }
 
     if (QUESTION_PHASES.has(session.phase)) {

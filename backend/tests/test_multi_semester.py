@@ -410,29 +410,11 @@ def test_the_oldest_row_is_the_class_even_when_a_later_section_sorts_first(on):
 # ── after rollover: reads and writes on a past-term course ───────────────────
 
 
-def test_a_topic_started_tutor_session_stays_on_the_enrolled_offering(on):
-    """It used to resolve the CURRENT term with create=True: in Spring, a Fall
-    course got a brand-new Spring offering nobody is enrolled in, and the
-    session was filed there, away from the student's documents."""
-    from models import StartSessionBody
-    from services.tutor import course as tutor_course
-
-    db = on(Db(offerings=[{"id": "off-fall", "term_id": "fall-2026"}],
-               enrollments=[("u1", "off-fall")]), "2027-01-20")
-    body = StartSessionBody(user_id="u1", topic="Recursion")
-    assert tutor_course._session_offering(body, "cs101") == "off-fall"
-    assert [o["id"] for o in db.rows["course_offerings"]] == ["off-fall"]
-
-
-def test_a_topic_session_on_a_course_the_student_does_not_hold_is_unchanged(on):
-    from models import StartSessionBody
-    from services.tutor import course as tutor_course
-
-    db = on(Db(), "2027-01-20")
-    body = StartSessionBody(user_id="u1", topic="Recursion")
-    offering = tutor_course._session_offering(body, "cs101")
-    assert db.offering(offering)["term_id"] == "spring-2027"
-    assert tutor_course._session_offering(body, "") == ""
+# A topic-started tutor session staying on the enrolled offering (#988) is
+# the learning loop's opener now (services/loop/opener.py; the legacy
+# services/tutor/course.py::_session_offering is gone): pinned, both the
+# enrolled and the not-enrolled case, by tests/test_learn_loop_routes.py::
+# test_a_topic_only_session_lands_on_the_enrolled_offering.
 
 
 def test_latest_term_offering_ignores_row_order(on):

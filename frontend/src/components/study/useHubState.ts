@@ -8,7 +8,7 @@ import React from "react";
 import type { Status } from "./studyModel";
 
 export interface HubState {
-  /** The selected exam tab; null follows the default (the next exam ahead). */
+  /** The selected exam tab; null (or `ALL_TAB`) is "All concepts", the default. */
   exam: string | null;
   /** The clicked concept: the Up Next block follows it. */
   topic: string | null;

@@ -149,7 +149,7 @@ class Drill:
     def run(self, turns: int, concept_node_id: str | None) -> None:
         print("Tutor (JSON):")
         start = self._json("start-session", "POST", "/api/learn/start-session",
-                           {"user_id": self.user_id, "topic": "Outage drill", "mode": "socratic"})
+                           {"user_id": self.user_id, "topic": "Outage drill"})
         session_id = (start or {}).get("session_id")
         if session_id:
             for i in range(turns):
@@ -160,7 +160,7 @@ class Drill:
             self._stream("chat/stream", "/api/learn/chat/stream",
                          {"session_id": session_id, "user_id": self.user_id,
                           "message": "Drill: one more short explanation, please."})
-            self._json("end-session", "POST", "/api/learn/end-session",
+            self._json("loop/close", "POST", "/api/learn/loop/close",
                        {"session_id": session_id, "user_id": self.user_id})
         print("Quiz:")
         node = concept_node_id or self._first_concept_node()

@@ -29,7 +29,9 @@ from tests.db_fakes import with_async_twins
 from tests.split_patches import patch_quiz
 
 # #117: a sync PostgREST call reached on the event loop raises here.
-pytestmark = pytest.mark.usefixtures("no_sync_db_on_loop")
+from tests.quiz_flow_harness import unplanned_generation  # noqa: F401,E402  (fixture)
+
+pytestmark = pytest.mark.usefixtures("no_sync_db_on_loop", "unplanned_generation")
 
 client = TestClient(app)
 
@@ -46,7 +48,7 @@ def _stored(stem, qid=1, opts=("alpha", "beta", "gamma", "delta")):
         "question": stem,
         "options": [
             {"label": label, "text": text, "correct": i == 0}
-            for i, (label, text) in enumerate(zip("ABCDEF", opts))
+            for i, (label, text) in enumerate(zip("ABCDEF", opts, strict=False))
         ],
         "explanation": f"because {stem}",
         "concept_tested": "Recursion",

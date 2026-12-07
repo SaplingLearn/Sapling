@@ -15,6 +15,7 @@ import { SettingSwitch } from "../settings/SettingSwitch";
 import { AnalyticsPreference } from "../settings/AnalyticsPreference";
 import { CosmeticsManager } from "../settings/CosmeticsManager";
 import { DeleteAccountDialog } from "../settings/DeleteAccountDialog";
+import { QuizPrefsSection } from "./QuizPrefsSection";
 import { useUser } from "@/context/UserContext";
 import {
   updateSettings,
@@ -393,7 +394,7 @@ export function Settings() {
                       autoComplete="off"
                       autoCapitalize="none"
                       spellCheck={false}
-                      className="pt-2 pr-3 pb-2 pl-6.5 bg-bg-input rounded-sm text-md w-full" style={{ border: `1px solid ${usernameBorderColor(usernameState.status)}` }}
+                      className="pt-2 pr-3 pb-2 pl-6.5 bg-bg-input border border-solid rounded-sm text-md w-full" style={{ borderColor: usernameBorderColor(usernameState.status) }}
                     />
                   </div>
                   {usernameState.message && (
@@ -484,8 +485,8 @@ export function Settings() {
               </SettingRow>
               <SettingRow id="settings-accent-label" label="Accent color" help="Used for highlights and selected items.">
                 <div className="flex items-center gap-2">
-                  {["#2b5221", "#2b8c96", "#e8a33a", "#8a63d2", "#dc2626"].map(c => {
-                    const active = (settings.accent_color ?? "#2b5221") === c;
+                  {ACCENT_SWATCHES.map(c => {
+                    const active = (settings.accent_color ?? DEFAULT_ACCENT) === c;
                     return (
                       <button
                         key={c}
@@ -496,7 +497,7 @@ export function Settings() {
                         }}
                         aria-label={`Accent ${c}`}
                         aria-pressed={active}
-                        className={cn("w-6 h-6 rounded-[50%] cursor-pointer p-0 [transition:transform_var(--dur)_var(--ease)]", active ? "border-2 border-text" : "border-2 border-transparent")} style={{ background: c, outline: active ? `2px solid ${c}` : "none", outlineOffset: 2 }}
+                        className={cn("w-6 h-6 rounded-[50%] cursor-pointer p-0 [transition:transform_var(--dur)_var(--ease)]", active ? "border-2 border-text outline-2 outline-offset-2" : "border-2 border-transparent outline-none")} style={{ background: c, outlineColor: c }}
                       />
                     );
                   })}
@@ -507,7 +508,7 @@ export function Settings() {
                     <input
                       type="color"
                       aria-label="Custom accent color"
-                      value={settings.accent_color ?? "#2b5221"}
+                      value={settings.accent_color ?? DEFAULT_ACCENT}
                       onChange={e => {
                         document.documentElement.style.setProperty("--accent", e.target.value);
                         patch({ accent_color: e.target.value });
@@ -531,6 +532,8 @@ export function Settings() {
                   options={VISIBILITIES.map(o => ({ value: o, label: sentenceCase(o) }))}
                 />
               </SettingRow>
+              {/* Quiz defaults (hidden under hide_quiz): its own titled block. */}
+              <QuizPrefsSection />
             </div>
           )}
 
@@ -583,7 +586,7 @@ export function Settings() {
                   Gradescope connections are removed. Your personal data is permanently erased
                   30 days later. Records without your content (AI usage and cost, usage
                   telemetry) are kept; see section 5 of the{" "}
-                  <Link href="/privacy" className="text-accent">
+                  <Link href="/privacy" className="text-accent underline">
                     Privacy Policy
                   </Link>
                   .
@@ -606,6 +609,9 @@ export function Settings() {
 }
 
 const FIELD = "py-2 px-3 bg-bg-input border border-border rounded-sm text-md w-full";
+// The accent colours a student can pick; the first is the default.
+const ACCENT_SWATCHES = ["#2b5221", "#2b8c96", "#e8a33a", "#8a63d2", "#dc2626"] as const;
+const DEFAULT_ACCENT = ACCENT_SWATCHES[0];
 // The server's bound on a name (backend `DISPLAY_NAME_MAX`).
 const DISPLAY_NAME_MAX = 161;
 const FONT_SIZES = ["small", "medium", "large"] as const;

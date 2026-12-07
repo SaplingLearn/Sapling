@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { cn } from "@/lib/cn";
 
 export interface CustomSelectOption<T extends string = string> {
@@ -17,7 +17,10 @@ interface CustomSelectProps<T extends string = string> {
   options: CustomSelectOption<T>[];
   onChange: (value: T) => void;
   placeholder?: string;
-  ariaLabel?: string;
+  /** What the control chooses ("Course", "Layout"). Required: a screen reader
+   *  announces it with the current choice, as "Course, CS 101" — the visible
+   *  text alone is only the value (spec §13 A135). */
+  ariaLabel: string;
   disabled?: boolean;
   size?: "sm" | "md";
   align?: "left" | "right";
@@ -25,7 +28,8 @@ interface CustomSelectProps<T extends string = string> {
   style?: React.CSSProperties;
   /** Merged over the trigger button's own style (e.g. a pill radius). */
   triggerStyle?: React.CSSProperties;
-  /** `data-testid` on the trigger button. */
+  /** E2E surface (docs/frontend-testids.md): `data-testid` on the trigger
+   *  button; each option gets `<testId>-option-<value>`. Omitted: no testids. */
   testId?: string;
 }
 
@@ -50,9 +54,12 @@ export function SelectTick() {
   return <span aria-hidden className="text-accent text-sm">✓</span>;
 }
 
+/** The open list's height bounds (px), and its gap from the trigger. */
 const LIST_MAX = 280;
 const LIST_MIN = 120;
 const LIST_GAP = 4;
+/** Below this much room under the trigger, a list with more room above opens upward. */
+const LIST_FLIP_BELOW = 200;
 
 /** The box the open list must fit inside: the viewport, narrowed by every
  *  ancestor that clips or scrolls vertically (a list that runs past a
@@ -69,6 +76,27 @@ export function clipBox(el: HTMLElement): { top: number; bottom: number } {
   return { top, bottom };
 }
 
+/** Where the list opens: downward unless there isn't room there and there is
+ *  more above. Measured as the list opens, so it lays out once in the right place. */
+function placeList(el: HTMLElement): { up: boolean; max: number } {
+  const r = el.getBoundingClientRect();
+  const box = clipBox(el);
+  const below = box.bottom - r.bottom - LIST_GAP * 2;
+  const above = r.top - box.top - LIST_GAP * 2;
+  const up = below < Math.min(LIST_MAX, LIST_FLIP_BELOW) && above > below;
+  return { up, max: Math.max(LIST_MIN, Math.min(LIST_MAX, up ? above : below)) };
+}
+
+/**
+ * A button that opens a listbox of options (spec §13 A135 for its keyboard
+ * and screen-reader behaviour). The button is named by `ariaLabel` and the
+ * current choice. Enter, Space or an arrow key opens the list, which takes
+ * focus with the chosen option (else the first enabled one) active; the
+ * active option is the listbox's `aria-activedescendant`, so a screen reader
+ * follows it. Up / Down move (skipping disabled options), Home / End jump to
+ * the ends, Enter or Space chooses, Escape closes; both return focus to the
+ * button. Tab closes and moves on; a click outside closes.
+ */
 export function CustomSelect<T extends string = string>({
   value,
   options,
@@ -88,22 +116,56 @@ export function CustomSelect<T extends string = string>({
   const wrapperRef = useRef<HTMLDivElement | null>(null);
   const buttonRef = useRef<HTMLButtonElement | null>(null);
   const listRef = useRef<HTMLUListElement | null>(null);
-  const listboxId = useId();
+  const baseId = useId();
+  const listboxId = `${baseId}-listbox`;
+  const labelId = `${baseId}-label`;
+  const valueId = `${baseId}-value`;
+  const optionId = (idx: number) => `${baseId}-option-${idx}`;
   // Opens downward unless there isn't room there and there is more above.
   const [place, setPlace] = useState<{ up: boolean; max: number }>({ up: false, max: LIST_MAX });
 
   const selectedIndex = useMemo(() => options.findIndex(o => o.value === value), [options, value]);
   const selected = selectedIndex >= 0 ? options[selectedIndex] : null;
 
-  useEffect(() => {
+  /** The enabled option `step` places from `from` (wrapping), or `from` when there is none. */
+  const enabledFrom = useCallback((from: number, step: 1 | -1) => {
+    for (let i = 1; i <= options.length; i++) {
+      const next = (((from + step * i) % options.length) + options.length) % options.length;
+      if (!options[next].disabled) return next;
+    }
+    return from;
+  }, [options]);
+  const firstEnabled = useCallback(() => options.findIndex(o => !o.disabled), [options]);
+  const lastEnabled = useCallback(() => {
+    for (let i = options.length - 1; i >= 0; i--) if (!options[i].disabled) return i;
+    return -1;
+  }, [options]);
+
+  const openList = () => {
+    if (disabled) return;
+    if (wrapperRef.current) setPlace(placeList(wrapperRef.current));
+    setHighlighted(selected && !selected.disabled ? selectedIndex : firstEnabled());
+    setOpen(true);
+  };
+  /** Close; `refocus` returns focus to the button (the list it held is going away). */
+  const close = useCallback((refocus: boolean) => {
+    setOpen(false);
+    if (refocus) buttonRef.current?.focus();
+  }, []);
+
+  // While open: the list holds focus (once, on opening); a click outside closes
+  // it, and so does Escape wherever focus is.
+  useLayoutEffect(() => {
     if (!open) return;
-    setHighlighted(selectedIndex >= 0 ? selectedIndex : 0);
+    listRef.current?.focus({ preventScroll: true });
     const onDown = (e: MouseEvent) => {
       if (!wrapperRef.current?.contains(e.target as Node)) setOpen(false);
     };
     const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
       // Handled: an Esc that closes the list shouldn't also close what it sits in.
-      if (e.key === "Escape") { e.preventDefault(); setOpen(false); }
+      e.preventDefault();
+      close(!!wrapperRef.current?.contains(document.activeElement));
     };
     document.addEventListener("mousedown", onDown);
     document.addEventListener("keydown", onKey);
@@ -111,7 +173,7 @@ export function CustomSelect<T extends string = string>({
       document.removeEventListener("mousedown", onDown);
       document.removeEventListener("keydown", onKey);
     };
-  }, [open, selectedIndex]);
+  }, [open, close]);
 
   // A list longer than its box (a hundred years) opens with the chosen option
   // in the middle of it. Only the list is scrolled, never the page.
@@ -121,70 +183,66 @@ export function CustomSelect<T extends string = string>({
     if (list && item) list.scrollTop = item.offsetTop - (list.clientHeight - item.offsetHeight) / 2;
   }, [open, selectedIndex]);
 
-  /** Scrolls the list just far enough to show the option the arrow keys reached. */
-  const reveal = (idx: number) => {
+  // Keep the active option in view as the keys move it: the list scrolls just
+  // far enough to show it, never the page.
+  useLayoutEffect(() => {
     const list = listRef.current;
-    const item = list?.children[idx] as HTMLElement | undefined;
+    const item = open && highlighted >= 0 ? (list?.children[highlighted] as HTMLElement | undefined) : undefined;
     if (!list || !item) return;
     const bottom = item.offsetTop + item.offsetHeight;
     if (item.offsetTop < list.scrollTop) list.scrollTop = item.offsetTop;
     else if (bottom > list.scrollTop + list.clientHeight) list.scrollTop = bottom - list.clientHeight;
-  };
+  }, [open, highlighted]);
 
-  // Measured as the list opens, so it lays out once in the right place.
-  const toggle = () => {
-    const el = wrapperRef.current;
-    if (!open && el) {
-      const r = el.getBoundingClientRect();
-      const box = clipBox(el);
-      const below = box.bottom - r.bottom - LIST_GAP * 2;
-      const above = r.top - box.top - LIST_GAP * 2;
-      const up = below < Math.min(LIST_MAX, 200) && above > below;
-      setPlace({ up, max: Math.max(LIST_MIN, Math.min(LIST_MAX, up ? above : below)) });
-    }
-    setOpen(o => !o);
-  };
-
-  const commit = useCallback((idx: number) => {
+  const commit = useCallback((idx: number, refocus: boolean) => {
     const opt = options[idx];
     if (!opt || opt.disabled) return;
     onChange(opt.value);
-    setOpen(false);
-  }, [options, onChange]);
+    close(refocus);
+  }, [options, onChange, close]);
 
   const onButtonKey = (e: React.KeyboardEvent) => {
     if (disabled) return;
     if (e.key === "Enter" || e.key === " " || e.key === "ArrowDown" || e.key === "ArrowUp") {
       e.preventDefault();
-      toggle();
-      return;
-    }
-  };
-
-  /** The next option that can be chosen, `dir` rows on, wrapping at the ends. */
-  const step = (dir: 1 | -1) => {
-    for (let i = 1; i <= options.length; i++) {
-      const next = (highlighted + dir * i + options.length) % options.length;
-      if (!options[next].disabled) {
-        setHighlighted(next);
-        reveal(next);
-        return;
-      }
+      if (open) close(false);
+      else openList();
     }
   };
 
   const onListKey = (e: React.KeyboardEvent) => {
-    if (e.key === "ArrowDown") {
-      e.preventDefault();
-      step(1);
-    } else if (e.key === "ArrowUp") {
-      e.preventDefault();
-      step(-1);
-    } else if (e.key === "Enter") {
-      e.preventDefault();
-      commit(highlighted);
-    } else if (e.key === "Tab") {
-      setOpen(false);
+    switch (e.key) {
+      case "ArrowDown":
+        e.preventDefault();
+        setHighlighted(h => enabledFrom(h, 1));
+        break;
+      case "ArrowUp":
+        e.preventDefault();
+        setHighlighted(h => enabledFrom(h < 0 ? 0 : h, -1));
+        break;
+      case "Home":
+        e.preventDefault();
+        setHighlighted(firstEnabled());
+        break;
+      case "End":
+        e.preventDefault();
+        setHighlighted(lastEnabled());
+        break;
+      case "Enter":
+      case " ":
+        e.preventDefault();
+        commit(highlighted, true);
+        break;
+      case "Escape":
+        e.preventDefault();
+        e.stopPropagation(); // a dialog around the select stays open
+        close(true);
+        break;
+      case "Tab":
+        close(false); // focus moves on to the next control
+        break;
+      default:
+        break;
     }
   };
 
@@ -195,46 +253,49 @@ export function CustomSelect<T extends string = string>({
     <div
       ref={wrapperRef}
       // An Escape inside an open list closes the list and stops here, before
-      // a modal around it (Dialog, Sheet) takes it as "close me" and drops
-      // what was being edited. Focus goes back to the trigger.
+      // a modal or popover around it (Dialog, Sheet, the calendar's card)
+      // takes it as "close me" and drops what was being edited.
       onKeyDown={(e) => {
         if (!open || e.key !== "Escape") return;
         e.preventDefault();
         e.stopPropagation();
-        setOpen(false);
-        buttonRef.current?.focus();
+        close(true);
       }}
       className={cn(className, "relative inline-block")}
       style={{ ...style }}
     >
+      <span id={labelId} hidden>{ariaLabel}</span>
       <button
         ref={buttonRef}
         type="button"
+        data-testid={testId}
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-controls={open ? listboxId : undefined}
-        aria-label={ariaLabel}
-        data-testid={testId}
+        aria-labelledby={`${labelId} ${valueId}`}
         disabled={disabled}
-        onClick={() => !disabled && toggle()}
+        onClick={() => {
+          if (disabled) return;
+          if (open) close(false);
+          else openList();
+        }}
         onKeyDown={onButtonKey}
-        className={cn(SELECT_TRIGGER, selected ? "text-text" : "text-text-muted", disabled ? "cursor-not-allowed" : "cursor-pointer", disabled ? "opacity-60" : "opacity-100")} style={{ padding, fontSize, ...triggerStyle }}
+        className={cn(SELECT_TRIGGER, selected ? "text-text" : "text-text-muted", disabled ? "cursor-not-allowed bg-bg-subtle text-ink-400" : "cursor-pointer")} style={{ padding, fontSize, ...triggerStyle }}
       >
-        <span className="overflow-hidden text-ellipsis whitespace-nowrap">
+        <span id={valueId} className="overflow-hidden text-ellipsis whitespace-nowrap">
           {selected ? selected.label : placeholder}
         </span>
         <SelectChevron open={open} />
       </button>
       {open && (
         <ul
+          ref={listRef}
           role="listbox"
           id={listboxId}
           tabIndex={-1}
+          aria-labelledby={labelId}
+          aria-activedescendant={highlighted >= 0 ? optionId(highlighted) : undefined}
           onKeyDown={onListKey}
-          ref={el => {
-            listRef.current = el;
-            el?.focus({ preventScroll: true });
-          }}
           className={cn("fade-in", "absolute z-100 min-w-full m-0 p-1 list-none overflow-y-auto", SELECT_CARD, align === "left" ? "left-0" : "left-auto", align === "right" ? "right-0" : "right-auto")}
           style={{ top: place.up ? "auto" : `calc(100% + ${LIST_GAP}px)`, bottom: place.up ? `calc(100% + ${LIST_GAP}px)` : "auto", maxHeight: place.max }}
         >
@@ -244,12 +305,14 @@ export function CustomSelect<T extends string = string>({
             return (
               <li
                 key={opt.value}
+                id={optionId(idx)}
+                // An option's own testId wins; otherwise `<testId>-option-<value>`.
+                data-testid={opt.testId ?? (testId ? `${testId}-option-${opt.value}` : undefined)}
                 role="option"
-                data-testid={opt.testId}
                 aria-selected={isSelected}
                 aria-disabled={opt.disabled}
                 onMouseEnter={() => setHighlighted(idx)}
-                onClick={() => commit(idx)}
+                onClick={() => commit(idx, true)}
                 className={cn(SELECT_OPTION, opt.disabled ? "cursor-not-allowed" : "cursor-pointer", opt.disabled ? "text-text-muted" : "text-text", active && !opt.disabled ? "bg-bg-subtle" : "bg-transparent")} style={{ fontSize }}
               >
                 <span className="flex-1 min-w-0">

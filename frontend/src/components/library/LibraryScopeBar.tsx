@@ -240,7 +240,7 @@ export function LibraryScopeBar(props: LibraryScopeBarProps) {
       {courseScanLabel && !isTrash && (
         <button
           data-testid="library-course-scan"
-          className={cn("sapHoverTint", "inline-flex items-center gap-[7px] h-9 py-0 px-3 border border-[rgba(42,39,31,0.14)] rounded-[9px] [background:#FDFCF9] text-leaf-800 [font-family:inherit] [font-style:inherit] [font-variant:inherit] [font-stretch:inherit] [line-height:inherit] text-base font-semibold whitespace-nowrap", courseScanning ? "cursor-default" : "cursor-pointer", courseScanning ? "opacity-70" : "opacity-100")}
+          className={cn("sapHoverTint", "inline-flex items-center gap-[7px] h-9 py-0 px-3 border border-[rgba(42,39,31,0.14)] rounded-[9px] [background:#FDFCF9] text-leaf-800 [font-family:inherit] [font-style:inherit] [font-variant:inherit] [font-stretch:inherit] [line-height:inherit] text-base font-semibold whitespace-nowrap", courseScanning ? "cursor-default text-ink-400" : "cursor-pointer")}
           onClick={onCourseScan}
           disabled={courseScanning}
           title={`Extend the concept graph for ${courseScanLabel}`}
