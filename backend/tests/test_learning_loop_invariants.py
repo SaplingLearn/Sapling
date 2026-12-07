@@ -1001,7 +1001,7 @@ def test_inv_07_learning_tables_only_via_connection():
 #: The rest (PR #866) amend the consolidated 20261206174653_learning_system.sql,
 #: applied only to local databases (no staging or prod ledger row) when each
 #: edit was made: 042f3365 drops the dead 9-argument checklist_budget_admit
-#: overload; the next locks the server-only columns (unit 20261206190000).
+#: overload; 0b1fbd08 locks the server-only columns (unit 20261206190000).
 _AMENDED_BEFORE_ANY_APPLY = {
     "7717dc247bbc9150e469ab1960130d61425e1ffa": frozenset(
         {"20261108072715_learning_evidence_void.sql"}
@@ -1010,6 +1010,9 @@ _AMENDED_BEFORE_ANY_APPLY = {
         {"20261108205812_learning_varied_practice_review.sql"}
     ),
     "042f3365f3b3657743f510ac899c3c1ab752b7d1": frozenset(
+        {"20261206174653_learning_system.sql"}
+    ),
+    "0b1fbd0854b807e00996d5aff94238020a917fd2": frozenset(
         {"20261206174653_learning_system.sql"}
     ),
 }
