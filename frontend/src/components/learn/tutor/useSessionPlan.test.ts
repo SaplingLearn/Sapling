@@ -10,7 +10,7 @@ const api = vi.hoisted(() => ({
 vi.mock("@/lib/plans/api", () => api);
 
 import { finishedPlan, midtermPlan, midtermSessions, planNodes } from "@/lib/plans/__fixtures__/plans";
-import { sessionPlanOf, useSessionPlan } from "./useSessionPlan";
+import { sessionPlanOf, useSessionPlan, type PlanRefresh } from "./useSessionPlan";
 
 afterEach(() => { cleanup(); vi.resetAllMocks(); });
 
@@ -36,9 +36,9 @@ describe("sessionPlanOf", () => {
 });
 
 describe("useSessionPlan", () => {
-  const hook = (sessionId: string | null, refreshKey = "") =>
-    renderHook((p: { sessionId: string | null; refreshKey: string }) => useSessionPlan("u1", p.sessionId, NODES, p.refreshKey),
-      { initialProps: { sessionId, refreshKey } });
+  type Props = { sessionId: string | null; refresh: PlanRefresh };
+  const hook = (sessionId: string | null, refresh: PlanRefresh = { live: sessionId, closed: false }) =>
+    renderHook((p: Props) => useSessionPlan("u1", p.sessionId, NODES, p.refresh), { initialProps: { sessionId, refresh } });
 
   it("reads every course's plans and matches the open session", async () => {
     api.listPlans.mockResolvedValue([running()]);
@@ -51,20 +51,43 @@ describe("useSessionPlan", () => {
 
   it("is null for a session no plan runs, and while no session is open (the plans still read)", async () => {
     api.listPlans.mockResolvedValue([running()]);
-    const { result, rerender } = hook("free-chat");
+    const { result, rerender } = hook("free-chat", { live: "free-chat", kind: "chat", closed: false });
     await waitFor(() => expect(result.current.plans).toHaveLength(1));
     expect(result.current.context).toBeNull();
-    rerender({ sessionId: null, refreshKey: "" });
+    rerender({ sessionId: null, refresh: { live: null, closed: false } });
     expect(result.current.context).toBeNull();
   });
 
-  it("reads again when its key changes (a plan session just started)", async () => {
+  it("reads again for a live session no plan lists yet (a plan session just started), once", async () => {
     api.listPlans.mockResolvedValueOnce([midtermPlan()]);
-    const { result, rerender } = hook("free-chat", "free-chat");
-    await waitFor(() => expect(api.listPlans).toHaveBeenCalledTimes(1));
-    api.listPlans.mockResolvedValueOnce([running()]);
-    rerender({ sessionId: "s-3", refreshKey: "s-3" });
+    const { result, rerender } = hook("free-chat", { live: "free-chat", kind: "chat", closed: false });
+    await waitFor(() => expect(result.current.plans).toHaveLength(1));
+    api.listPlans.mockResolvedValue([running()]);
+    rerender({ sessionId: "s-3", refresh: { live: "s-3", closed: false } });
     await waitFor(() => expect(result.current.context?.session.index).toBe(3));
+    expect(api.listPlans).toHaveBeenCalledTimes(2);
+  });
+
+  it("a switch to a chat, to a session its plan lists, or letting go reads nothing (owner, 2026-12-07)", async () => {
+    api.listPlans.mockResolvedValue([running()]);
+    const { result, rerender } = hook("s-3");
+    await waitFor(() => expect(result.current.context?.session.index).toBe(3));
+    rerender({ sessionId: null, refresh: { live: null, closed: false } });
+    rerender({ sessionId: "chat-1", refresh: { live: "chat-1", kind: "chat", closed: false } });
+    rerender({ sessionId: "old-1", refresh: { live: "old-1", kind: "session", closed: false } });
+    rerender({ sessionId: "s-3", refresh: { live: "s-3", kind: "plan", closed: false } });
+    await Promise.resolve();
+    expect(api.listPlans).toHaveBeenCalledTimes(1);
+  });
+
+  it("reads again on a wrap-up (it moves the plan's progress), not on leaving it", async () => {
+    api.listPlans.mockResolvedValue([running()]);
+    const { result, rerender } = hook("s-3");
+    await waitFor(() => expect(result.current.context?.session.index).toBe(3));
+    rerender({ sessionId: "s-3", refresh: { live: "s-3", kind: "plan", closed: true } });
+    await waitFor(() => expect(api.listPlans).toHaveBeenCalledTimes(2));
+    rerender({ sessionId: null, refresh: { live: null, closed: false } });
+    await Promise.resolve();
     expect(api.listPlans).toHaveBeenCalledTimes(2);
   });
 

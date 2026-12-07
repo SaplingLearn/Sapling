@@ -100,9 +100,26 @@ export interface LoopSessionFlowInput {
   startFromLink: React.RefObject<(start: LinkStart) => Promise<unknown> | void>;
 }
 
+/** A session's messages (GET /resume), as read for a switch. */
+type MessagesRead = ReturnType<typeof resumeSession>;
+
+/** A session picked in another course, or past its course's open list: it is
+ *  shown once that course's sessions list, and its messages are read meanwhile. */
+type PendingPick = { id: string; row: TutorSessionRow; read: MessagesRead };
+
+/** The session a sessions read is for (a pick, else the deep link's
+ *  ?resume=, while one is still wanted) and, for a pick, the row it was picked
+ *  from and its messages already asked for (a pick overtaken is dropped). */
+function wantedOf(picked: PendingPick | null, pending: boolean, linked: string | null) {
+  const wanted = pending ? (picked?.id ?? linked) : null;
+  const ahead = picked && picked.id === wanted ? picked : { row: null, read: undefined };
+  return { wanted, ahead };
+}
+
 export interface LoopSessionFlow {
-  resume: (s: LoopOpenSession) => Promise<void>;
-  openReadOnly: (id: string) => Promise<void>;
+  /** Resume `s`; `row` names it until its conversation is here; `read`: its messages, already asked for. */
+  resume: (s: LoopOpenSession, row?: TutorSessionRow | null, read?: MessagesRead) => Promise<void>;
+  openReadOnly: (id: string, row?: TutorSessionRow | null, read?: MessagesRead) => Promise<void>;
   /** A plan-less loop session on `topic`, and its check-in. */
   newSession: (request?: Omit<StartAsk, "first">) => Promise<void>;
   /** A chat's start: one stream opens the chat and answers its first message. */
@@ -118,8 +135,6 @@ export interface LoopSessionFlow {
   switchCourse: (courseId: string) => void;
   /** A listed session: an open one resumes; a wrapped-up one opens read-only (T14). */
   openRow: (row: TutorSessionRow) => void;
-  /** An open session the course's capped list left out: found by id. */
-  resumeUnlisted: (id: string) => void;
 }
 
 export function useLoopSessionFlow(input: LoopSessionFlowInput): LoopSessionFlow {
@@ -136,7 +151,7 @@ export function useLoopSessionFlow(input: LoopSessionFlowInput): LoopSessionFlow
     courses, courseId, setCourseId, course, openSessions, setOpenSessions, setOpenComplete,
     setSessionsError, dropFromPicker, listStarted, loadCourses,
   } = picker;
-  const { sessionId, readOnly, setReadOnly, setStarting, setLoadError, setStartCrisis, enter } = session;
+  const { sessionId, readOnly, setReadOnly, setStarting, setLoadError, setStartCrisis, arriving, setArriving, enter } = session;
   const { applyScope, setScopeReady } = goal;
   const { setExamResults } = probe;
   const { setFeedbackPending, pendingGrade } = attempt;
@@ -150,26 +165,28 @@ export function useLoopSessionFlow(input: LoopSessionFlowInput): LoopSessionFlow
   const topicStarted = useRef(false); // the deep link's start runs once
   const lastStart = useRef<StartAsk>({});
   /** A session picked in another course: resumed once that course's sessions list. */
-  const pendingResume = useRef<string | null>(null);
+  const pendingResume = useRef<PendingPick | null>(null);
 
-  const resume = useCallback(async (s: LoopOpenSession) => {
+  // Its messages and its status are read together, neither waiting on the
+  // other (the switch is one round trip, not two); the conversation shows
+  // once its messages are here (`arriving` until then: the switch's skeleton).
+  const resume = useCallback(async (s: LoopOpenSession, row: TutorSessionRow | null = null, read?: MessagesRead) => {
     const g = ++gen.current;
     clearSessionView();
     setStarting(true);
     enter(s.session_id);
+    setArriving({ id: s.session_id, live: true, row });
     dispatch({ type: "phase", phase: s.phase });
     setFeedbackPending(s.phase === "feedback");
     try {
-      try {
-        const r = await resumeSession(s.session_id);
+      const messages = (read ?? resumeSession(s.session_id)).then((r) => {
         if (g !== gen.current) return;
         setMessages(toChat(artifactTurn.restore(r.messages ?? [])));
         setExamResults(examResultsOf(s.session_id, r.session));
-      } catch (err) {
+      }, (err: unknown) => {
         if (g === gen.current) toast.error(humanizeError(err, "Couldn't load this session's messages."));
-      }
-      if (g !== gen.current) return;
-      const latest = await loadLearningScope(s.session_id, g);
+      }).finally(() => { if (g === gen.current) setArriving(null); });
+      const [, latest] = await Promise.all([messages, loadLearningScope(s.session_id, g)]);
       if (g !== gen.current) return;
       // Another tab may have edited the goal since /sessions was read. Continue
       // from authoritative status, never a stale list's phase or an extra pose write.
@@ -182,7 +199,7 @@ export function useLoopSessionFlow(input: LoopSessionFlowInput): LoopSessionFlow
     }
   }, [
     clearSessionView, nextProbe, loadPlan, loadLearningScope, toast, gen, dispatch,
-    enter, setStarting, setFeedbackPending, setMessages, artifactTurn, setExamResults,
+    enter, setStarting, setArriving, setFeedbackPending, setMessages, artifactTurn, setExamResults,
   ]);
 
   const resyncing = useRef(false);
@@ -196,20 +213,23 @@ export function useLoopSessionFlow(input: LoopSessionFlowInput): LoopSessionFlow
     };
   }, [resume, toast, resyncRef, sessionRef, phaseRef]);
 
-  const openReadOnly = useCallback(async (id: string) => {
+  const openReadOnly = useCallback(async (id: string, row: TutorSessionRow | null = null, read?: MessagesRead) => {
     const g = ++gen.current;
     clearSessionView();
     enter(null);
+    setArriving({ id, live: false, row });
     try {
-      const r = await resumeSession(id);
+      const r = await (read ?? resumeSession(id));
       if (g !== gen.current) return;
       setReadOnly({ id, topic: r.session?.topic ?? "", messages: toChat(artifactTurn.restore(r.messages ?? [])) }); // its cards, placed again
       setExamResults(examResultsOf(id, r.session));
     } catch {
       // the same retry state as a failed /sessions — never a probe
       if (g === gen.current) setSessionsError(true);
+    } finally {
+      if (g === gen.current) setArriving(null);
     }
-  }, [clearSessionView, gen, enter, setReadOnly, setSessionsError, artifactTurn, setExamResults]);
+  }, [clearSessionView, gen, enter, setArriving, setReadOnly, setSessionsError, artifactTurn, setExamResults]);
 
   /** Wrap up the open session being left (A60's wrap-up), so sessions do not
    *  pile up open. True when a new session may start: closed now, or already
@@ -339,14 +359,14 @@ export function useLoopSessionFlow(input: LoopSessionFlowInput): LoopSessionFlow
   const loadSessions = useCallback(async () => {
     if (!courseId || !userId) return;
     const g = ++gen.current;
-    const wanted = resumePending.current ? (pendingResume.current ?? deepLink.resume) : null;
+    const { wanted, ahead } = wantedOf(pendingResume.current, resumePending.current, deepLink.resume);
     pendingResume.current = null;
     let listed: Awaited<ReturnType<typeof listLoopSessionsFor>>;
     try {
       listed = await listLoopSessionsFor(userId, courseId, wanted);
     } catch {
       // never falls through to a new session or a probe (spec §11.3)
-      if (g === gen.current) setSessionsError(true);
+      if (g === gen.current) { setSessionsError(true); setArriving(null); }
       return;
     }
     if (g !== gen.current) return;
@@ -374,9 +394,9 @@ export function useLoopSessionFlow(input: LoopSessionFlowInput): LoopSessionFlow
       } else if (!list.some((s) => s.session_id === found.session_id)) {
         setOpenSessions([...list, found]); // past the picker's limit: list it too
       }
-      await resume(found);
+      await resume(found, ahead.row, ahead.read);
     } else if (wanted) {
-      await openReadOnly(wanted); // a legacy (or closed) session: read-only
+      await openReadOnly(wanted, ahead.row, ahead.read); // a legacy (or closed) session: read-only
     } else if (linkStart(deepLink) && !topicStarted.current) {
       // a link from another surface starts what it names, once (tutor/startRoutes.ts)
       topicStarted.current = true;
@@ -389,7 +409,7 @@ export function useLoopSessionFlow(input: LoopSessionFlowInput): LoopSessionFlow
     }
   }, [
     courseId, userId, courses, deepLink, openReadOnly, resume, gen, startFromLink,
-    setSessionsError, setOpenSessions, setOpenComplete, setCourseId, setView,
+    setSessionsError, setOpenSessions, setOpenComplete, setCourseId, setView, setArriving,
   ]);
 
   // ── Boot: courses → sessions (once per user + course) ───────────────────
@@ -451,24 +471,29 @@ export function useLoopSessionFlow(input: LoopSessionFlowInput): LoopSessionFlow
       setCourseId(v);
     }
   };
-  const resumeUnlisted = (id: string) => {
-    pendingResume.current = id;
+  /** Show `row` once its course's sessions list (`course`: another course's,
+   *  switched to now), reading its messages meanwhile; its name and the
+   *  switch's skeleton are on screen from the click. */
+  const pickAfterList = (row: TutorSessionRow, course: string | null) => {
+    const read = resumeSession(row.id);
+    read.catch(() => {}); // the switch reports a failure; one overtaken is dropped
+    pendingResume.current = { id: row.id, row, read };
     resumePending.current = true;
-    void loadSessions();
+    if (course) switchCourse(course);
+    else void loadSessions();
+    setArriving({ id: row.id, live: row.open, row });
   };
   const openRow = (row: TutorSessionRow) => {
     enterSessionView();
-    if (row.id === sessionId && !readOnly) return;
+    if ((row.id === sessionId && !readOnly) || row.id === arriving?.id) return;
     if (row.courseId && row.courseId !== courseId && courses?.some((c) => c.course_id === row.courseId)) {
-      pendingResume.current = row.id;
-      resumePending.current = true;
-      switchCourse(row.courseId);
+      pickAfterList(row, row.courseId);
       return;
     }
     const listed = openSessions?.find((s) => s.session_id === row.id);
-    if (listed) void resume(listed);
-    else if (row.open) resumeUnlisted(row.id); // K29: past the open list's cap
-    else void openReadOnly(row.id);
+    if (listed) void resume(listed, row);
+    else if (row.open) pickAfterList(row, null); // K29: past the open list's cap
+    else void openReadOnly(row.id, row);
   };
   const retrySessions = () => {
     setSessionsError(false);
@@ -479,6 +504,6 @@ export function useLoopSessionFlow(input: LoopSessionFlowInput): LoopSessionFlow
 
   return {
     resume, openReadOnly, newSession, openChat, loadSessions, doClose, lastStart,
-    retrySessions, letGo, switchCourse, openRow, resumeUnlisted,
+    retrySessions, letGo, switchCourse, openRow,
   };
 }

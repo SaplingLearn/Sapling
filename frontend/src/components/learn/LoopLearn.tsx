@@ -72,7 +72,8 @@ import { modalOpen } from "./modalOpen";
 import { goalNotice, goalPrereqLine, noteSpecsOf, useSessionNotes } from "./tutor/sessionNotes";
 import { SidebarReopen } from "./tutor/SidebarReopen";
 import { ReadOnlyBar, ReadOnlyTranscript } from "./ReadOnlyTranscript";
-import { askFrom, conceptAt, findRow, panelPlanOf, shownLog, shownSessionId, tutorTopTitle } from "./tutor/sessionView";
+import { askFrom, conceptAt, findRow, liveSessionId, onScreenId, panelPlanOf, rowOf, shownLog, shownSessionId, switchLoading, tutorTopTitle } from "./tutor/sessionView";
+import { TranscriptSkeleton } from "./tutor/ConversationSkeleton";
 
 import { LearnerStateHook } from "./LearnerStateHook";
 import { LoopCheckCard } from "./LoopCheckCard";
@@ -163,7 +164,7 @@ export function LoopLearn() {
     () => ({ clearChecks: answeredChecks.clear, clearProbes: answeredProbes.clear }),
     [answeredChecks.clear, answeredProbes.clear],
   );
-  const { sessionId, readOnly, starting, loadError, startCrisis } = session;
+  const { sessionId, readOnly, starting, loadError, startCrisis, arriving } = session;
   const { courseId, courses, listedCourses, course, openSessions } = picker;
   const { view } = shell;
   const graph = graphState.graph;
@@ -182,11 +183,14 @@ export function LoopLearn() {
   // Stable, so the session flow's callbacks keep the identity they had when
   // `adoptStarted` was a callback of this component.
   const openingAdopt = useMemo(() => ({ adopt: adoptOpening }), [adoptOpening]);
+  // The live session, or the one a switch is resuming (its row from the click on: the bar never falls back meanwhile)
+  const liveId = liveSessionId(sessionId, arriving);
+  const liveRow = rowOf(sessionRows, liveId, arriving);
   // a finished plan session's transcript is that plan's too (its sidebar stays)
-  const plansRead = useSessionPlan(userId, shownSessionId(sessionId, readOnly), graph.nodes, `${sessionId}:${sessionClosed}`);
+  const plansRead = useSessionPlan(userId, shownSessionId(sessionId, readOnly), graph.nodes, { live: liveId, kind: liveRow?.kind, closed: sessionClosed });
   const sessionPlan = plansRead.context;
   // A plan session, a chat or an older loop session (tutor/useSessionShell.ts)
-  const shellKind = useSessionShell(sessionId, findRow(sessionRows, sessionId), { pending: opening.pending, planned: !!sessionPlan });
+  const shellKind = useSessionShell(liveId, liveRow, { pending: opening.pending, planned: !!sessionPlan });
   const { kind, mark: markShell } = shellKind;
   // The sidebar and the session panel: collapse when the conversation would
   // be too narrow, keep the student's own Show/Hide, return focus (U5, F6).
@@ -271,7 +275,7 @@ export function LoopLearn() {
   const { letGo, openRow, switchCourse } = flow;
   // K31: rename and delete a recent; deleting the one on screen lets go of it and goes home.
   const edits = useSessionEdits({ userId, toast, lists, setOpenSessions: picker.setOpenSessions,
-    onDeleted: (id) => { if (id === core.sessionRef.current || id === readOnly?.id) { letGo(); shell.setView("home"); } } });
+    onDeleted: (id) => { if ([core.sessionRef.current, readOnly?.id, arriving?.id].includes(id)) { letGo(); shell.setView("home"); } } });
   const showHome = () => { shell.setView("home"); closeDrawer(); };
   /** A course's page (a milestone link opens its course). */
   const showCourse = (id: string) => { switchCourse(id); shell.setCourseView(id); shell.setView("course"); closeDrawer(); };
@@ -364,12 +368,13 @@ export function LoopLearn() {
   ));
 
   const inSession = view === "session";
-  const sessionRow = opening.row(findRow(sessionRows, sessionId));
+  // the session on screen, or the one a switch is bringing: named from the click
+  const sessionRow = opening.row(rowOf(sessionRows, onScreenId(sessionId, null, arriving), arriving));
   const panelPlan = panelPlanOf(state.phase, planState.plan, planState.approved);
   const learner = focusLearner(state);
   // a start under way: the session it leaves lends the header nothing
-  const topTitle = tutorTopTitle(view, course, opening.over(readOnly), sessionRow);
-  const liveSession = allOf(inSession, !!opening.over(sessionId), !readOnly, !picker.sessionsError, !noCourses);
+  const topTitle = tutorTopTitle(view, course, opening.over(readOnly), sessionRow, arriving);
+  const liveSession = allOf(inSession, !!opening.over(liveId), !readOnly, !picker.sessionsError, !noCourses);
   // any session's artifacts, a chat's and a wrapped-up one's (read-only) included
   const artsShown = allOf(anyOf(liveSession, allOf(inSession, !!readOnly)), !isMobile), showPanel = allOf(artsShown, layout.panelOpen);
   // A plan session's sidebar (board 13) stands in for the Tutor sidebar (desktop
@@ -570,8 +575,9 @@ export function LoopLearn() {
     : composer.target === "probe" ? (t: string) => probe.setDraft((d) => ({ ...d, answer: t }))
       : composer.target === "check" ? (t: string) => attempt.setDraft((d) => ({ ...d, answer: t })) : undefined;
   /** The session's conversation: every phase is one chat (Chat.dc.html). */
-  const renderChat = () => (
+  const renderChat = (loading = false) => (
     <LoopConversation
+      loading={loading}
       messages={logMessages} sessionKey={opening.key ?? sessionId ?? ""} composerRef={composerRef} composer={composer}
       onSend={onComposerSend} onDraft={onComposerDraft}
       afterMessage={afterMessage} turnFoot={records.turnFoot} head={notes.first()}
@@ -660,13 +666,20 @@ export function LoopLearn() {
       onRetryConcepts={graphState.error ? () => void graphState.refresh() : null}
       onOpen={openRow} plans={plans} />
   );
+  /** The conversation, or while a switch brings another session its skeleton:
+   *  the live log's (the composer waits under it) or a transcript's. */
+  const renderSwitch = () => {
+    const loading = switchLoading(arriving, sw.switching);
+    if (loading === "transcript") return <TranscriptSkeleton />;
+    return loading || opening.pending ? renderChat(!!loading) : renderBody();
+  };
   const renderSession = () => (
     <>
       {liveSession && <LearnerStateHook learner={learner} />}
       {liveSession && state.phase !== "close" && goalState.scopeError && (
         <ScopeSummary error={goalState.scopeError} ready={goalState.scopeReady} goal={goalState.goal} names={conceptNames} onRetry={() => void sync.retryLearningScope()} />
       )}
-      <SessionFade sessionId={shownSessionId(sessionId, readOnly)} switching={!!sw.switching} className={styles.fill}>{sw.switching ? null : opening.pending ? renderChat() : renderBody()}</SessionFade>
+      <SessionFade sessionId={onScreenId(sessionId, readOnly, arriving)} switching={!!sw.switching} className={styles.fill}>{renderSwitch()}</SessionFade>
     </>
   );
   /** The main column's page: New chat, a course, a plan page, else the session. */
@@ -696,7 +709,7 @@ export function LoopLearn() {
     <TutorSidebar
       courses={listedCourses} courseId={view === "course" ? shell.courseView : null}
       plans={plansRead.plans} chats={sidebarChats(sessionRows, listedCourses)}
-      currentChatId={inSession ? readOnly?.id ?? sessionId : null}
+      currentChatId={inSession ? onScreenId(sessionId, readOnly, arriving) : null}
       query={shell.sideQuery} setQuery={shell.setSideQuery}
       newDisabled={!courseId || sessionTransitionBusy} showNew={!isMobile}
       onNewPlan={() => plans.showNewPlan()} onNewChat={showHome}

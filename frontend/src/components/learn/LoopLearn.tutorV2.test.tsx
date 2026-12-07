@@ -1690,3 +1690,88 @@ describe("K31 — the Tutor sidebar renames and deletes sessions (owner, 2026-12
     expect(toast.success).toHaveBeenCalledWith("Session deleted.");
   });
 });
+
+describe("switching chats (owner, 2026-12-07: the bar said Tutor, then the title; the chat went blank; it was slow)", () => {
+  const today = new Date().toISOString();
+  const course2 = { course_id: "c2", course_name: "Data Structures", course_code: "CS 201" };
+  const recent = (id: string, topic: string, courseId: string, loopOpen: boolean) => (
+    { id, topic, mode: "socratic", course_id: courseId, started_at: today, ended_at: null, message_count: 2, is_active: true, loop_open: loopOpen, kind: "chat" }
+  );
+  const chatOpen = (id: string, topic: string) => ({ ...open(id, "teach", topic), kind: "chat" });
+  const title = () => screen.getByTestId("tutor-session-title").textContent;
+  const composer = () => screen.queryByTestId("tutor-input") as HTMLTextAreaElement | null;
+
+  /** s2 resumed in CS 101; the sidebar lists s3 (CS 101), s5 (CS 201) and a wrapped-up chat. */
+  async function onChat() {
+    api.getCourses.mockResolvedValue({ courses: [course, course2] });
+    api.getSessions.mockResolvedValue({ sessions: [
+      recent("s2", "Recursion basics", "c1", true), recent("s3", "Graphs intro", "c1", true),
+      recent("s5", "Trees", "c2", true), recent("old", "Big-O practice", "c1", false),
+    ] });
+    const first = listed([chatOpen("s2", "Recursion basics"), chatOpen("s3", "Graphs intro")]);
+    api.listLoopSessionsFor.mockImplementation(async (_u: string, cid: string) => (cid === "c1" ? first : { sessions: [], resume: null }));
+    render(<LoopLearn />);
+    await screen.findByText("welcome back");
+    await screen.findByTestId("tutor-side-chat-s3");
+    await waitFor(() => expect(title()).toBe("Recursion basics"));
+  }
+
+  it("a chat in the same course: its title at once, its skeleton under it, its messages and status read together", async () => {
+    await onChat();
+    const reads = { sessions: api.getSessions.mock.calls.length, plans: plansApi.listPlans.mock.calls.length };
+    const messages = deferred<object>();
+    api.resumeSession.mockReturnValueOnce(messages.promise);
+    fireEvent.click(screen.getByTestId("tutor-side-chat-s3"));
+    expect(title()).toBe("Graphs intro");
+    expect(screen.getByTestId("tutor-conversation-loading")).toBeTruthy();
+    expect(screen.queryByText("welcome back")).toBeNull();
+    // the composer stays, waiting
+    expect(composer()?.disabled).toBe(true);
+    // its status is asked for before its messages answer: one round trip, not two
+    await waitFor(() => expect(api.getLoopSessionStatus).toHaveBeenCalledWith("s3", "u1"));
+    expect(api.resumeSession).toHaveBeenLastCalledWith("s3");
+    await act(async () => messages.resolve({ session: { id: "s3" }, messages: [{ id: "m9", role: "assistant", content: "graphs, then", created_at: "" }] }));
+    expect(await screen.findByText("graphs, then")).toBeTruthy();
+    expect(screen.queryByTestId("tutor-conversation-loading")).toBeNull();
+    expect(title()).toBe("Graphs intro");
+    await waitFor(() => expect(composer()?.disabled).toBe(false));
+    // a switch to a listed chat lists nothing again
+    expect(api.getSessions.mock.calls.length).toBe(reads.sessions);
+    expect(plansApi.listPlans.mock.calls.length).toBe(reads.plans);
+    expect(api.resumeSession.mock.calls.filter(([id]) => id === "s3")).toHaveLength(1);
+  });
+
+  it("a chat in another course: its title and course at once, never Tutor, and its messages read while that course's sessions list", async () => {
+    await onChat();
+    const list = deferred<object>();
+    api.listLoopSessionsFor.mockImplementation((_u: string, cid: string) => (cid === "c2" ? list.promise : Promise.resolve({ sessions: [], resume: null })));
+    api.resumeSession.mockResolvedValue({ session: { id: "s5" }, messages: [{ id: "m5", role: "assistant", content: "trees grow down", created_at: "" }] });
+    fireEvent.click(screen.getByTestId("tutor-side-chat-s5"));
+    expect(title()).toBe("Trees");
+    expect(screen.getByTestId("tutor-session-kind").dataset.kind).toBe("chat");
+    await waitFor(() => expect(screen.getByTestId("tutor-crumb-course").textContent).toBe("CS 201"));
+    expect(title()).toBe("Trees");
+    expect(screen.getByTestId("tutor-conversation-loading")).toBeTruthy();
+    // read ahead, not after the list
+    expect(api.resumeSession).toHaveBeenLastCalledWith("s5");
+    await act(async () => list.resolve({ sessions: [chatOpen("s5", "Trees")], resume: { ...chatOpen("s5", "Trees"), course_id: "c2" }, complete: true }));
+    expect(await screen.findByText("trees grow down")).toBeTruthy();
+    expect(title()).toBe("Trees");
+    expect(api.resumeSession.mock.calls.filter(([id]) => id === "s5")).toHaveLength(1);
+  });
+
+  it("a wrapped-up chat: its title at once and a transcript's skeleton (no composer), then its transcript", async () => {
+    await onChat();
+    const transcript = deferred<object>();
+    api.resumeSession.mockReturnValueOnce(transcript.promise);
+    fireEvent.click(screen.getByTestId("tutor-side-chat-old"));
+    expect(title()).toBe("Big-O practice");
+    expect(screen.getByTestId("tutor-conversation-loading")).toBeTruthy();
+    await waitFor(() => expect(composer()).toBeNull());
+    await act(async () => transcript.resolve({ session: { id: "old", topic: "Big-O practice" }, messages: [{ id: "m3", role: "assistant", content: "n log n", created_at: "" }] }));
+    const log = await screen.findByTestId("loop-readonly-transcript");
+    expect(within(log).getByText("n log n")).toBeTruthy();
+    expect(screen.queryByTestId("tutor-conversation-loading")).toBeNull();
+    expect(title()).toBe("Big-O practice");
+  });
+});
