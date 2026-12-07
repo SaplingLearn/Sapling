@@ -547,6 +547,8 @@ retrying is a property of the code, not of the raise site.
 - `POST /api/quiz/v2/items/{item_id}/answer` — grade, commit evidence, then reveal
 - `POST /api/quiz/v2/items/{item_id}/hint` — H1–H3 only, leak-checked
 - `POST /api/quiz/v2/items/{item_id}/skip` — unlocks after three hints, or at once with the student's "Skip anytime" setting
+- `GET /api/quiz/v2/sessions/{session_id}/hub-delta?tz_offset_min=` — what a finished quiz changed on the Study hub: `{session_id, seen, activity, concepts[{concept_id, name, before, after}], minutes{before, after}, reviews_added}`; 404 unless the session is the student's and completed
+- `POST /api/quiz/v2/sessions/{session_id}/hub-delta/seen` — the hub has played that update
 - `GET /api/quiz/v2/prefs` — the student's own quiz settings: `{skip_anytime}`
 - `PATCH /api/quiz/v2/prefs` — set them (body `{skip_anytime: bool}`)
 - `POST /api/quiz/v2/items/{item_id}/self-assess` — for `ungraded`; never evidence

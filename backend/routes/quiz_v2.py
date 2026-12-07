@@ -241,6 +241,25 @@ async def complete_session(session_id: str,
     return await wire.complete(session_id, user_id=user_id)
 
 
+@router.get("/sessions/{session_id}/hub-delta")
+async def hub_delta(session_id: str, tz_offset_min: int = 0,
+                    user_id: str = Depends(self_user)) -> dict:
+    """What a finished quiz changed on the Study hub (handoff §8.6).
+
+    `tz_offset_min` is JS `getTimezoneOffset`, as on `/api/study/.../daily`:
+    today's minutes are the student's local today.
+    """
+    return await wire.hub_delta(
+        session_id, user_id=user_id, tz_offset_min=tz_offset_min)
+
+
+@router.post("/sessions/{session_id}/hub-delta/seen")
+async def hub_delta_seen(session_id: str,
+                         user_id: str = Depends(self_user)) -> dict:
+    """The hub has played this session's update; a reload shows the end."""
+    return await wire.hub_delta_seen(session_id, user_id=user_id)
+
+
 @router.post("/sessions/{session_id}/abandon")
 async def abandon_session(session_id: str,
                           user_id: str = Depends(self_user)) -> dict:

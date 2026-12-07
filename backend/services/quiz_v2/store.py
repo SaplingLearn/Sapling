@@ -78,7 +78,8 @@ ITEM_PUBLIC_COLS = (
 SESSION_COLS = (
     "id,user_id,course_id,entry,status,plan_json,length,preset,types,"
     "stopwatch_on,elapsed_ms,budget_ms,xp_delta,generation_json,"
-    "created_at,started_at,completed_at,abandoned_at"
+    "created_at,started_at,completed_at,abandoned_at,"
+    "hub_delta_json,hub_seen_at"
 )
 RESPONSE_COLS = (
     "id,item_id,round,attempt,answer_json,outcome,credit,wager,hints_used,"

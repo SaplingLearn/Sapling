@@ -33,6 +33,7 @@ from services.quiz_v2 import (
     passages,
     planner,
     prefs,
+    hub_delta as hub_rules,
     retry as retry_rules,
     sessions as session_service,
     spares as spare_writer,
@@ -1531,6 +1532,9 @@ async def complete(session_id: str, *, user_id: str) -> dict:
         1 for i in answered if i["responses"][-1].get("outcome") == "correct")
     concepts = await asyncio.to_thread(
         _named_concepts, user_id, _session_concept_ids(rendered["items"]))
+    merged = _with_retry_answers(rendered["items"], retried)
+    await asyncio.to_thread(
+        _keep_hub_delta, session, merged, concepts, user_id=user_id)
     return {
         "session": session,
         "score": {"correct": correct, "answered": len(answered),
@@ -1540,8 +1544,91 @@ async def complete(session_id: str, *, user_id: str) -> dict:
         # Last, after everything above has read the main round's answers
         # as the last ones: the summary draws each question with what
         # happened to it in BOTH rounds.
-        "items": _with_retry_answers(rendered["items"], retried),
+        "items": merged,
     }
+
+
+def _keep_hub_delta(session: dict, items: list[dict], concepts: list[dict],
+                    *, user_id: str) -> None:
+    """Record what this quiz changed, once, when it ends (handoff §8.6).
+
+    Once: `complete` is claim-once and answers a second call with the
+    stored row, and a second snapshot taken later would record a later
+    mastery as this quiz's doing. Never raises: without a snapshot the
+    hub's update is computed from the plan, and the session still ends.
+    """
+    if session.get("hub_delta_json"):
+        return
+    try:
+        store.update_session(
+            str(session["id"]), user_id=user_id,
+            hub_delta_json=hub_rules.snapshot(session, items, concepts))
+    except Exception:  # noqa: BLE001 - see above
+        logger.warning("quiz_v2: hub delta not recorded for %s", session.get("id"),
+                       exc_info=True)
+
+
+async def hub_delta(session_id: str, *, user_id: str, tz_offset_min: int = 0) -> dict:
+    """`GET /sessions/{id}/hub-delta`: what the hub plays after this quiz.
+
+    Only for a finished session: there is nothing to play for a quiz still
+    being taken, and the same 404 as a session that is not theirs keeps
+    the two indistinguishable.
+    """
+    rendered = await asyncio.to_thread(
+        session_service.render, session_id, user_id=user_id)
+    session = rendered["session"]
+    if session.get("status") != store.COMPLETED:
+        raise errors.session_not_found()
+    items = _with_retry_answers(
+        rendered["items"], await asyncio.to_thread(_retry_answers, session_id))
+    concepts = await asyncio.to_thread(
+        _known_concepts, user_id, rendered["items"])
+    if not session.get("hub_delta_json"):
+        # A session finished before snapshots were kept: the best that can
+        # be said is the plan's starting values against mastery now.
+        session = {**session, "hub_delta_json": hub_rules.snapshot(
+            session, items, list(concepts.values()))}
+    today, counted = await asyncio.to_thread(
+        _today_minutes, user_id, session, tz_offset_min)
+    return hub_rules.view(
+        session, items,
+        names={cid: str(c.get("name") or "") for cid, c in concepts.items()},
+        today_minutes=today, counted_today=counted)
+
+
+def _today_minutes(user_id: str, session: dict,
+                   tz_offset_min: int) -> tuple[int | None, bool]:
+    """The hub's minutes for the student's today, and whether this quiz
+    ended on that day. `(None, False)` when the read fails: the update
+    then leaves the daily goal where it is."""
+    from services.study import get_daily, local_date
+
+    try:
+        daily = get_daily(user_id, tz_offset_min)
+        today = next((d for d in daily["days"] if d["date"] == daily["today"]), None)
+        ended = hub_rules.parse_ts(session.get("completed_at"))
+        counted = bool(
+            ended and local_date(ended, tz_offset_min).isoformat() == daily["today"])
+        return (int(today["minutes"]) if today else 0), counted
+    except Exception:  # noqa: BLE001 - the concepts still move
+        logger.warning("quiz_v2: today's minutes unavailable", exc_info=True)
+        return None, False
+
+
+async def hub_delta_seen(session_id: str, *, user_id: str) -> dict:
+    """`POST /sessions/{id}/hub-delta/seen`: the update has been played."""
+    def mark() -> None:
+        session = store.get_session(session_id, user_id=user_id)
+        if session is None or session.get("status") != store.COMPLETED:
+            raise errors.session_not_found()
+        if not session.get("hub_seen_at"):
+            store.update_session(
+                session_id, user_id=user_id,
+                hub_seen_at=datetime.now(UTC).isoformat())
+
+    await asyncio.to_thread(mark)
+    return {"seen": True}
 
 
 def _retry_answers(session_id: str) -> dict[str, list[dict]]:

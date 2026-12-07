@@ -102,6 +102,7 @@ def test_a_forbidden_request_never_reaches_the_service(client, rendered):
     "/api/quiz/v2/sessions/qs_1",
     "/api/quiz/v2/sessions/qs_1/events",
     "/api/quiz/v2/sessions/qs_1/items",
+    "/api/quiz/v2/sessions/qs_1/hub-delta",
     "/api/quiz/v2/history/qs_1",
 ])
 def test_every_get_refuses_a_swapped_id(client, path):
@@ -117,6 +118,7 @@ def test_every_get_refuses_a_swapped_id(client, path):
     "/api/quiz/v2/sessions/qs_1/retry",
     "/api/quiz/v2/sessions/qs_1/complete",
     "/api/quiz/v2/sessions/qs_1/abandon",
+    "/api/quiz/v2/sessions/qs_1/hub-delta/seen",
     "/api/quiz/v2/items/qi_1/answer",
     "/api/quiz/v2/items/qi_1/hint",
     "/api/quiz/v2/items/qi_1/skip",

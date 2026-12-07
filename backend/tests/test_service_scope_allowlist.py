@@ -62,6 +62,8 @@ ALLOWLIST: dict[tuple[str, str, str], str] = {
     ("routes/learn.py", "delegate", "service_route"):  # _loop_delegate's closure
         "spec §13 A148: a /api/learn request the loop gate hands to a loop handler runs as the "
         "loop router does",
+    ("services/study/daily.py", "_quiz_v2_rows", "runs_as_service"):
+        "the student's own finished quiz v2 sessions, filtered on user_id; the table is service-only",
     ("services/loop/posed.py", "posed_items", "runs_as_service"):
         "A93/A101 scan set over service-only loop tables; called by the loop and the notes/flashcards guard",
     ("services/quiz/submission.py", "_claim_quiz_evidence", "runs_as_service"):
