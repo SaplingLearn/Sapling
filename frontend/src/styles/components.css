@@ -498,7 +498,6 @@
   /* Geometry the design pins. Declared once so a retune is one edit. */
   --answer-letter-w: 14px;   /* the mono answer-key column */
   --answer-mark-w: 20px;     /* the ✓/✕ slot — always reserved, never reflows */
-  --answer-bar-w: 2px;       /* selection bar; transparent at rest, so no shift */
   --progress-rail: 196px;    /* the question rail's height */
   --progress-dot: 9px;
   --progress-dot-todo: 7px;
@@ -1064,7 +1063,7 @@
 .flag-panel__results button { display: flex; flex-direction: column; align-items: flex-start; width: 100%; --result-pad-y: 7px; /* off-scale */ padding: var(--result-pad-y) var(--sp-5); border-radius: var(--r-xs); text-align: left; font-size: var(--fs-md); }
 .flag-panel__results button:hover, .flag-panel__results button:focus-visible { background: var(--bg-soft); }
 .flag-panel__result-sub { font-size: var(--fs-xs); color: var(--text-muted); }
-.flag-panel__explain { display: flex; flex-direction: column; gap: var(--sp-1); padding: var(--sp-6) var(--sp-7); border-left: 3px solid var(--accent); border-radius: var(--r-sm); background: var(--accent-soft); font-size: var(--fs-md); }
+.flag-panel__explain { display: flex; flex-direction: column; gap: var(--sp-1); padding: var(--sp-6) var(--sp-7); border-radius: var(--r-sm); background: var(--accent-soft); font-size: var(--fs-md); }
 .flag-panel__footer {
   position: sticky;
   bottom: calc(-1 * var(--pad-lg));

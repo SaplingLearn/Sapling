@@ -436,13 +436,13 @@ export function AskPanel({
       <div className="quiz-ask">
         <div className="quiz-ask__seed" data-testid="quiz-ask-seed">
           <p className="quiz-ask__seed-stem h-serif">{seed.stem}</p>
-          <div className="quiz-ask__seed-card quiz-ask__seed-card--chosen">
+          <div className="quiz-ask__seed-card">
             <span className="quiz-ask__seed-label">
               {seed.written ? "You wrote" : `You chose ${seed.chosenLabel} ·`}
             </span>
             {seed.chosenText}
           </div>
-          <div className="quiz-ask__seed-card quiz-ask__seed-card--correct">
+          <div className="quiz-ask__seed-card">
             <span className="quiz-ask__seed-label">
               {seed.written ? "The answer is" : `The answer is ${seed.correctLabel} ·`}
             </span>

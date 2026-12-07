@@ -30,9 +30,7 @@
   --quiz-results-in-dur: 380ms;
   --quiz-results-stagger: 60ms;
 
-  /* The missed item: a 2px accent bar, its text inset past it. */
-  --quiz-results-bar: 2px;
-  --quiz-results-item-inset: var(--sp-8);
+  /* The missed item. */
   --quiz-results-item-pad-y: var(--sp-1);
   --quiz-results-item-gap: var(--sp-6);
   --quiz-results-line-gap: var(--sp-3);
@@ -158,9 +156,7 @@
 }
 
 .quiz-missed__item {
-  border-left: var(--quiz-results-bar) solid var(--quiz-accent, var(--accent));
-  padding: var(--quiz-results-item-pad-y) 0 var(--quiz-results-item-pad-y)
-    var(--quiz-results-item-inset);
+  padding: var(--quiz-results-item-pad-y) 0;
   margin-top: var(--quiz-results-item-gap);
 }
 

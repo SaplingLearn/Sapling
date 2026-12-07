@@ -514,17 +514,8 @@
   padding: var(--pad-sm) var(--pad-md);
   border-radius: var(--r-md);
   background: var(--bg-subtle);
-  border-left: var(--answer-bar-w) solid var(--border-strong);
   font-size: var(--fs-md);
   color: var(--text-dim);
-}
-
-.quiz-ask__seed-card--chosen {
-  border-left-color: var(--state-struggle);
-}
-
-.quiz-ask__seed-card--correct {
-  border-left-color: var(--quiz-accent, var(--accent));
 }
 
 .quiz-ask__seed-label {
@@ -582,7 +573,6 @@
   padding: var(--pad-sm) var(--pad-md);
   border-radius: var(--r-md);
   border: 1px solid var(--border);
-  border-left: var(--answer-bar-w) solid var(--state-struggle);
   background: var(--bg-panel);
   font-size: var(--fs-md);
   color: var(--text-dim);
