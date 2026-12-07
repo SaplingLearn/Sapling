@@ -52,6 +52,7 @@
   --quiz-dur-dialog: 280ms;
   --quiz-dur-drawer: 320ms;
   --quiz-dur-slide: 320ms;
+  --quiz-dur-slide-out: 190ms;
   --quiz-dur-flip: 450ms;
   --quiz-dur-dot: 1000ms;
   --quiz-dur-skel: 1600ms;
@@ -69,6 +70,7 @@
      writes (or leaves implied); they are not the app's `--ease`. */
   --quiz-ease-ease: ease;
   --quiz-ease-decel: ease-out;
+  --quiz-ease-accel: ease-in;
   --quiz-ease-spring: cubic-bezier(0.2, 1.2, 0.4, 1);
   --quiz-ease-slide: cubic-bezier(0.2, 1, 0.4, 1);
   --quiz-ease-overshoot: cubic-bezier(0.3, 1.3, 0.5, 1);
@@ -235,6 +237,13 @@
     qsSlide var(--quiz-dur-slide) var(--quiz-ease-slide) both,
     qsSlideOpacity var(--quiz-dur-slide) var(--quiz-ease-decel) both;
 }
+/* The other half of the same movement: the question that was answered
+ * leaves to the left, faster than the next one arrives, and only then is
+ * swapped (`slideTo()`, Quiz Simulation.dc.html:1051). Declared after
+ * `.slideIn` so that on an element carrying both, this one runs. */
+.slideOut {
+  animation: qsSlideOut var(--quiz-dur-slide-out) var(--quiz-ease-accel) both;
+}
 
 /* ── the focus column (handoff §3.3) ─────────────────────────────────────
  *
@@ -320,6 +329,12 @@
 @keyframes qsSlide {
   from { transform: translateX(48px); }
   to { transform: none; }
+}
+@keyframes qsSlideOut {
+  to {
+    transform: translateX(-48px);
+    opacity: 0;
+  }
 }
 /* The simulation fades the incoming question on its own, shorter curve
  * (`opacity .32s ease-out` beside `transform .32s cubic-bezier(.2,1,.4,1)`). */

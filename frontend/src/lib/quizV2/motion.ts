@@ -46,6 +46,8 @@ export const QUIZ_DURATION_MS = {
   drawer: 320,
   /** The question sliding in between items (`transform .32s`, `opacity .32s`). §5.1; Sim:1457 (`SLIDE.in`). */
   slide: 320,
+  /** The question sliding OUT before the next one mounts (`transform .19s ease-in, opacity .19s ease-in`, to translateX(-48px)). Sim:1052, 1457 (`SLIDE.out`). */
+  "slide-out": 190,
   /** qs-flip, a hint card flipping down. §5.3; Sim:578 (`.45s`). */
   flip: 450,
   /** qs-dot, one typing dot's cycle. §5.3; Sim:561 (`1s`, delays 0 / .15 / .3s: QUIZ_STAGGER.typingDot). */
@@ -84,6 +86,8 @@ export const QUIZ_EASE = {
   ease: [0.25, 0.1, 0.25, 1],
   /** CSS `ease-out`: qs-float (Sim:210) and the incoming question's opacity (Sim:1457). */
   decel: [0, 0, 0.58, 1],
+  /** CSS `ease-in`: the outgoing question, which leaves faster than it arrived (Sim:1457). */
+  accel: [0.42, 0, 1, 1],
   /** `cubic-bezier(.2,1.2,.4,1)`: a slight overshoot. qs-up on the answer (Sim:250), qs-dialog (Sim:815). */
   spring: [0.2, 1.2, 0.4, 1],
   /** `cubic-bezier(.2,1,.4,1)`: the question's slide (Sim:1457) and the drawer (Sim:671). */
