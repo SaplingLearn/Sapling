@@ -425,6 +425,38 @@ def test_a_hint_comes_back_with_its_rung_and_is_recorded(fake):
     assert fake.events[0]["type"] == items.EVENT_HINT
 
 
+@pytest.mark.parametrize("field", ["model_answer", "fix_model", "reveal_text"])
+def test_a_written_types_answer_is_part_of_what_a_hint_must_not_state(field):
+    """The check read four field names no quiz key carries, so a hint on an
+    `explain` or `flaw` question was compared with the explanation alone."""
+    text = items._answer_text({}, {field: "Non-sister chromatids exchange segments."})
+    assert "Non-sister chromatids exchange segments." in text
+
+
+@pytest.mark.parametrize("key,expected", [
+    ({"value": 4200}, "4200"),
+    ({"value": 0.42}, "0.42"),
+    ({"canonical_answer": "12.5"}, "12.5"),
+    ({"value": True}, None),          # `tf`: a boolean is not a number
+    ({"model_answer": "words"}, None),
+])
+def test_a_calculations_number_is_checked_as_a_number(key, expected):
+    assert items._numeric_answer(key) == expected
+
+
+def test_a_hint_that_states_a_calculations_answer_is_withheld(monkeypatch):
+    from tests.quiz_v2_fixtures import ITEMS
+
+    fake = FakeStore(type_key="calc")
+    monkeypatch.setattr(items, "store", fake)
+    value = ITEMS["calc"]["key"]["value"]
+    fake.item_hints = lambda item_id: [
+        f"The answer comes out to {value:g}.", "Check the units.", "Divide first."]
+
+    assert items.hint("qi_1", user_id="u1", rung=1)["withheld"] is True
+    assert items.hint("qi_1", user_id="u1", rung=2)["withheld"] is False
+
+
 def test_skip_unlocks_only_at_the_third_hint(fake):
     assert items.hint("qi_1", user_id="u1", rung=2)["skip_unlocked"] is False
     assert items.hint("qi_1", user_id="u1", rung=3)["skip_unlocked"] is True

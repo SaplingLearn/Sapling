@@ -542,7 +542,7 @@ def hint(item_id: str, *, user_id: str, rung: int) -> dict:
             rung,
             hints=store.item_hints(item_id),
             answer_text=answer_text,
-            canonical_answer=key.get("canonical_answer"),
+            canonical_answer=_numeric_answer(key),
             correct_option=key.get("correct_option"),
         )
     except HintNotAvailable as exc:
@@ -584,6 +584,12 @@ def _answer_text(payload: dict, key: dict) -> str:
         key.get("final_answer"),
         key.get("explanation"),
         payload.get("explanation"),
+        # The written types' answers, under the names their keys use. The
+        # four names above are the loop's and no quiz key carries them, so
+        # an `explain` hint was checked against the explanation alone.
+        key.get("model_answer"),
+        key.get("fix_model"),
+        key.get("reveal_text"),
     ]
     parts.extend(key.get("accepted") or [])
     options = payload.get("options") or payload.get("items") or []
@@ -598,6 +604,19 @@ def _answer_text(payload: dict, key: dict) -> str:
         # has given it away.
         parts.append(str(key["value"]))
     return " ".join(str(p) for p in parts if p)
+
+
+def _numeric_answer(key: dict) -> str | None:
+    """A calculation's number, for the leak check's numeric rule.
+
+    Passed apart from the answer text because a number is matched as a
+    value, in any notation, where text is matched as a run of words: a
+    hint that says "about 4,200" has given a `calc` item away.
+    """
+    value = key.get("canonical_answer", key.get("value"))
+    if isinstance(value, bool) or not isinstance(value, (int, float, str)):
+        return None
+    return str(value) or None
 
 
 # ── Skip (spec §9.2) ────────────────────────────────────────────────────────
