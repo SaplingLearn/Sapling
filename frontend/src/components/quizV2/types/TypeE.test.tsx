@@ -261,3 +261,206 @@ it("never throws on a malformed payload, whatever the type", () => {
     expect(() => rendererFor(type).answered({ nonsense: true }, { nonsense: true })).not.toThrow();
   }
 });
+
+// ── the three states: checking, try again, final ────────────────────────────
+//
+// Checking and a first wrong attempt reach a type as `locked` with no
+// `result`: every input is locked, the answer stays, and nothing is marked or
+// revealed. Only a `result` marks the answer and shows the right one.
+
+it("locks the calc inputs while checking and marks nothing", () => {
+  render(<CalcQuestion payload={CALC} draft={{ value: "9.8", unit: "m/s" }} onDraft={vi.fn()} locked />);
+  expect(screen.getByTestId("quiz-v2-calc")).toHaveAttribute("data-locked", "true");
+  expect(screen.getByTestId("quiz-v2-calc-value")).toBeDisabled();
+  expect(screen.getByTestId("quiz-v2-calc-unit")).toBeDisabled();
+  expect(screen.getByTestId("quiz-v2-calc-value")).not.toHaveAttribute("data-state");
+  expect(screen.queryByTestId("quiz-v2-calc-answer")).toBeNull();
+});
+
+it("marks a right number with the wrong unit as partly right, and shows the answer", () => {
+  render(
+    <CalcQuestion
+      payload={CALC}
+      draft={{ value: "9.8", unit: "m/s" }}
+      onDraft={vi.fn()}
+      locked
+      result={{ outcome: "partial", key: { value: 9.8, unit: "m/s²" } }}
+    />,
+  );
+  expect(screen.getByTestId("quiz-v2-calc-value")).toHaveAttribute("data-state", "right");
+  expect(screen.getByTestId("quiz-v2-calc-unit")).toHaveAttribute("data-state", "wrong");
+  expect(screen.getByTestId("quiz-v2-calc-answer")).toHaveTextContent("Answer: 9.8 m/s²");
+});
+
+it("marks both calc parts right and states no answer when it is right", () => {
+  render(
+    <CalcQuestion
+      payload={CALC}
+      draft={{ value: "9.8", unit: "m/s²" }}
+      onDraft={vi.fn()}
+      locked
+      result={{ outcome: "correct", key: { value: 9.8, unit: "m/s²" } }}
+    />,
+  );
+  expect(screen.getByTestId("quiz-v2-calc-value")).toHaveAttribute("data-state", "right");
+  expect(screen.getByTestId("quiz-v2-calc-unit")).toHaveAttribute("data-state", "right");
+  expect(screen.queryByTestId("quiz-v2-calc-answer")).toBeNull();
+});
+
+it("caps the working at 2,000 characters and says so near the cap", () => {
+  const onDraft = vi.fn();
+  const work = ["x".repeat(1900)];
+  render(<CalcQuestion payload={CALC} draft={{ value: "1", unit: "m/s", work }} onDraft={onDraft} />);
+  expect(screen.getByTestId("quiz-v2-calc-work")).toHaveAttribute("maxlength", "2000");
+  expect(screen.getByTestId("quiz-v2-calc-work-chars")).toHaveTextContent("1,900 / 2,000 characters");
+  fireEvent.change(screen.getByTestId("quiz-v2-calc-work"), { target: { value: "y".repeat(2500) } });
+  expect(onDraft).toHaveBeenCalledWith(expect.objectContaining({ work: ["y".repeat(2000)] }));
+});
+
+it("says the working is at its cap when it is", () => {
+  render(<CalcQuestion payload={CALC} draft={{ value: "1", unit: "m/s", work: ["x".repeat(2000)] }} onDraft={vi.fn()} />);
+  expect(screen.getByTestId("quiz-v2-calc-work-chars")).toHaveAttribute("data-at-cap", "true");
+});
+
+it("does not show a counter far from the cap", () => {
+  render(<CalcQuestion payload={CALC} draft={{ value: "1", unit: "m/s", work: ["short"] }} onDraft={vi.fn()} />);
+  expect(screen.queryByTestId("quiz-v2-calc-work-chars")).toBeNull();
+});
+
+it("locks the steps while checking and marks nothing", () => {
+  render(<StepsQuestion payload={STEPS} draft={{ steps: ["12", "3"] }} onDraft={vi.fn()} locked />);
+  expect(screen.getByTestId("quiz-v2-step-0")).toBeDisabled();
+  expect(screen.getByTestId("quiz-v2-step-0")).toHaveValue("12");
+  expect(screen.queryByTestId("quiz-v2-step-note-0")).toBeNull();
+  expect(screen.queryByRole("img", { name: "Incorrect" })).toBeNull();
+});
+
+it("marks each step by the grader's part for its label and shows the key's working for a wrong one", () => {
+  render(
+    <StepsQuestion
+      payload={STEPS}
+      draft={{ steps: ["12", "9"] }}
+      onDraft={vi.fn()}
+      locked
+      result={{
+        outcome: "partial",
+        parts: { "Find the force": true, "Find the acceleration": false },
+        key: { steps: [{ value: "12" }, { value: "3", show: "3 m/s²", why: "Divide the force by the mass." }] },
+      }}
+    />,
+  );
+  expect(screen.getByTestId("quiz-v2-step-0").closest("li")).toHaveAttribute("data-state", "right");
+  expect(screen.getByTestId("quiz-v2-step-1").closest("li")).toHaveAttribute("data-state", "wrong");
+  expect(screen.getByTestId("quiz-v2-step-note-1")).toHaveTextContent("Answer: 3 m/s². Divide the force by the mass.");
+  expect(screen.queryByTestId("quiz-v2-step-note-0")).toBeNull();
+});
+
+it("keeps the manip slider locked while checking and the result hidden", () => {
+  render(<ManipQuestion payload={MANIP} draft={{ stop: 1 }} onDraft={vi.fn()} locked />);
+  expect(screen.getByTestId("quiz-v2-manip-slider")).toBeDisabled();
+  expect(screen.getByTestId("quiz-v2-manip-result")).toHaveTextContent("?");
+  expect(screen.getByTestId("quiz-v2-manip")).not.toHaveAttribute("data-final");
+});
+
+it("marks the chosen stop and the key's stop once final", () => {
+  render(
+    <ManipQuestion
+      payload={MANIP}
+      draft={{ stop: 0 }}
+      onDraft={vi.fn()}
+      locked
+      result={{ outcome: "wrong", key: { stop: 2, outcome: "The cells divide faster." } }}
+    />,
+  );
+  expect(screen.getByTestId("quiz-v2-manip")).toHaveAttribute("data-final", "true");
+  const ticks = screen.getByTestId("quiz-v2-manip").querySelectorAll("[data-state]");
+  expect([...ticks].map((t) => `${(t.textContent ?? "").trim()}:${t.getAttribute("data-state")}`)).toEqual(["Low:wrong", "High:right"]);
+});
+
+it("moves the manip slider from the keyboard's native control", () => {
+  const onDraft = vi.fn();
+  render(<ManipQuestion payload={MANIP} draft={null} onDraft={onDraft} />);
+  fireEvent.change(screen.getByTestId("quiz-v2-manip-slider"), { target: { value: "2" } });
+  expect(onDraft).toHaveBeenCalledWith({ stop: 2 });
+});
+
+it("draws the prediction options as tiles, a number large over its unit", () => {
+  render(<PredictQuestion payload={{ options: ["1 chromosomes", "2 chromosomes", "No change"] }} draft={null} onDraft={vi.fn()} />);
+  expect(screen.getByTestId("quiz-v2-predict-options-option-0")).toHaveTextContent("1chromosomes");
+  expect(screen.getByTestId("quiz-v2-predict-options-option-2")).toHaveTextContent("No change");
+});
+
+it("picks a prediction by arrow key", () => {
+  const onDraft = vi.fn();
+  render(<PredictQuestion payload={PREDICT} draft={{ selected: 0 }} onDraft={onDraft} />);
+  fireEvent.keyDown(screen.getByTestId("quiz-v2-predict-options"), { key: "ArrowRight" });
+  expect(onDraft).toHaveBeenCalledWith({ selected: 1 });
+});
+
+it("locks the prediction while checking and shows neither mark nor reveal", () => {
+  const onDraft = vi.fn();
+  render(<PredictQuestion payload={PREDICT} draft={{ selected: 0 }} onDraft={onDraft} locked />);
+  fireEvent.click(screen.getByTestId("quiz-v2-predict-options-option-1"));
+  fireEvent.keyDown(screen.getByTestId("quiz-v2-predict-options"), { key: "ArrowRight" });
+  expect(onDraft).not.toHaveBeenCalled();
+  expect(screen.getByTestId("quiz-v2-predict-options-option-0")).toHaveAttribute("aria-checked", "true");
+  expect(screen.getByTestId("quiz-v2-predict-options-option-0")).toHaveAttribute("aria-disabled", "true");
+  expect(screen.queryByTestId("quiz-v2-predict-reveal")).toBeNull();
+  expect(screen.queryByRole("img", { name: "Correct" })).toBeNull();
+});
+
+it("marks the wrong prediction and the right one, and reveals what happens", () => {
+  render(
+    <PredictQuestion
+      payload={PREDICT}
+      draft={{ selected: 0 }}
+      onDraft={vi.fn()}
+      locked
+      result={{ outcome: "wrong", key: { correct: 1, reveal_text: "It falls because of friction." } }}
+    />,
+  );
+  expect(screen.getByTestId("quiz-v2-predict-options-option-0")).toHaveAttribute("data-state", "wrong");
+  expect(screen.getByTestId("quiz-v2-predict-options-option-1")).toHaveAttribute("data-state", "right");
+  expect(screen.getByTestId("quiz-v2-predict-reveal")).toHaveTextContent("It falls because of friction.");
+});
+
+it("locks the build pieces while checking and shows no ghost of the answer", () => {
+  const onDraft = vi.fn();
+  render(<BuildQuestion payload={BUILD} draft={{ sequence: [2, 0] }} onDraft={onDraft} locked />);
+  fireEvent.click(screen.getByTestId("quiz-v2-block-1"));
+  fireEvent.click(screen.getByTestId("quiz-v2-build-placed-0"));
+  expect(onDraft).not.toHaveBeenCalled();
+  expect(screen.getByTestId("quiz-v2-block-1")).toBeDisabled();
+  expect(screen.queryByTestId("quiz-v2-build-ghost")).toBeNull();
+  expect(screen.getByTestId("quiz-v2-build-area")).not.toHaveAttribute("data-state");
+});
+
+it("marks each placed piece and shows the right order as a ghost when wrong", () => {
+  render(
+    <BuildQuestion
+      payload={BUILD}
+      draft={{ sequence: [2, 0] }}
+      onDraft={vi.fn()}
+      locked
+      result={{ outcome: "wrong", key: { sequence: [0, 2] } }}
+    />,
+  );
+  expect(screen.getByTestId("quiz-v2-build-area")).toHaveAttribute("data-state", "wrong");
+  expect(screen.getByTestId("quiz-v2-build-placed-0")).toHaveAttribute("data-state", "wrong");
+  expect(screen.getByTestId("quiz-v2-build-ghost")).toHaveTextContent("Should beTranscribeTranslate");
+});
+
+it("draws no ghost when the build is right", () => {
+  render(
+    <BuildQuestion
+      payload={BUILD}
+      draft={{ sequence: [0, 2] }}
+      onDraft={vi.fn()}
+      locked
+      result={{ outcome: "correct", key: { sequence: [0, 2] } }}
+    />,
+  );
+  expect(screen.getByTestId("quiz-v2-build-area")).toHaveAttribute("data-state", "right");
+  expect(screen.getByTestId("quiz-v2-build-placed-1")).toHaveAttribute("data-state", "right");
+  expect(screen.queryByTestId("quiz-v2-build-ghost")).toBeNull();
+});

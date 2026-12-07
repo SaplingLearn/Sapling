@@ -446,3 +446,231 @@ it("still accepts the shape without any drawing", () => {
   expect(screen.getByTestId("quiz-v2-sketch-shape-curve")).toBeInTheDocument();
   expect(sketchAnswered({ shape: "curve" })).toBe(true);
 });
+
+// ── the three states: checking, try again, final ────────────────────────────
+//
+// Checking and a first wrong attempt both reach a type as `locked` with no
+// `result`: the answer stays, every control stops, and nothing marks it. Only a
+// `result` marks the answer and draws the right one in place.
+
+const dataStates = (testids: string[]) =>
+  testids.map((id) => screen.getByTestId(id).getAttribute("data-state"));
+
+it("locks every sequence control while checking, and marks nothing", () => {
+  const onDraft = vi.fn();
+  render(<SequenceQuestion payload={SEQUENCE} draft={{ order: [1, 0, 2] }} onDraft={onDraft} locked />);
+  expect(screen.getByTestId("quiz-v2-sequence")).toHaveAttribute("data-locked", "true");
+  expect(screen.getByTestId("quiz-v2-sequence")).not.toHaveAttribute("data-final");
+  expect(screen.getByTestId("quiz-v2-sequence-down-0")).toBeDisabled();
+  expect(screen.getByTestId("quiz-v2-sequence-up-1")).toBeDisabled();
+  expect(screen.getByTestId("quiz-v2-sequence-0")).toHaveAttribute("draggable", "false");
+  expect(dataStates(["quiz-v2-sequence-0", "quiz-v2-sequence-1", "quiz-v2-sequence-2"])).toEqual([null, null, null]);
+  expect(screen.queryByText(/Should be/)).toBeNull();
+  expect(screen.queryByRole("img", { name: "Incorrect" })).toBeNull();
+});
+
+it("shows the right order in place on a wrong sequence", () => {
+  // The key orders items by index: Prophase, Metaphase, Anaphase.
+  render(
+    <SequenceQuestion
+      payload={SEQUENCE}
+      draft={{ order: [2, 0, 1] }}
+      onDraft={vi.fn()}
+      locked
+      result={{ outcome: "wrong", key: { order: [0, 1, 2] } }}
+    />,
+  );
+  expect(screen.getByTestId("quiz-v2-sequence")).toHaveAttribute("data-final", "true");
+  expect(dataStates(["quiz-v2-sequence-0", "quiz-v2-sequence-1", "quiz-v2-sequence-2"])).toEqual(["wrong", "wrong", "wrong"]);
+  expect(screen.getByTestId("quiz-v2-sequence-0")).toHaveTextContent("Should be Prophase");
+  expect(screen.getAllByRole("img", { name: "Incorrect" })).toHaveLength(3);
+  // The move arrows are gone once the answer is final.
+  expect(screen.queryByTestId("quiz-v2-sequence-up-1")).toBeNull();
+});
+
+it("marks only the rows that are wrong in a partly right sequence", () => {
+  render(
+    <SequenceQuestion
+      payload={SEQUENCE}
+      draft={{ order: [0, 2, 1] }}
+      onDraft={vi.fn()}
+      locked
+      result={{ outcome: "partial", key: { order: [0, 1, 2] } }}
+    />,
+  );
+  expect(dataStates(["quiz-v2-sequence-0", "quiz-v2-sequence-1", "quiz-v2-sequence-2"])).toEqual(["right", "wrong", "wrong"]);
+  expect(screen.getAllByRole("img", { name: "Correct" })).toHaveLength(1);
+});
+
+it("marks every sequence row right when the grader says so", () => {
+  render(
+    <SequenceQuestion payload={SEQUENCE} draft={null} onDraft={vi.fn()} locked result={{ outcome: "correct", key: {} }} />,
+  );
+  expect(dataStates(["quiz-v2-sequence-0", "quiz-v2-sequence-1", "quiz-v2-sequence-2"])).toEqual(["right", "right", "right"]);
+});
+
+it("locks the label bank and slots while checking, and shows no expected label", () => {
+  render(<LabelQuestion payload={LABEL} draft={{ slots: { s1: 0 } }} onDraft={vi.fn()} locked />);
+  expect(screen.getByTestId("quiz-v2-chip-1")).toBeDisabled();
+  expect(screen.getByTestId("quiz-v2-slot-s1")).toBeDisabled();
+  expect(screen.getByTestId("quiz-v2-slot-s1")).toHaveAttribute("data-state", "placed");
+  expect(screen.getByTestId("quiz-v2-slot-s2")).toHaveAttribute("data-state", "empty");
+  expect(screen.queryByTestId("quiz-v2-label-how")).toBeNull();
+});
+
+it("puts the right label in a wrong slot, and ticks a right one", () => {
+  render(
+    <LabelQuestion
+      payload={LABEL}
+      draft={{ slots: { s1: 0, s2: 0, s3: 2 } }}
+      onDraft={vi.fn()}
+      locked
+      result={{ outcome: "partial", parts: { s1: true, s2: false, s3: true }, key: { slots: { s1: 0, s2: 1, s3: 2 } } }}
+    />,
+  );
+  expect(screen.getByTestId("quiz-v2-label")).toHaveAttribute("data-final", "true");
+  expect(screen.getByTestId("quiz-v2-slot-s1")).toHaveAttribute("data-state", "right");
+  expect(screen.getByTestId("quiz-v2-slot-s2")).toHaveAttribute("data-state", "wrong");
+  // The slot the student got wrong now says what belongs there.
+  expect(screen.getByTestId("quiz-v2-slot-s2")).toHaveTextContent("Membrane");
+  expect(screen.getByLabelText(/s2: Membrane. Incorrect/)).toBeInTheDocument();
+});
+
+it("locks sort items while checking and keeps the placement unmarked", () => {
+  render(<SortQuestion payload={SORT} draft={{ bucket_of: { "0": 0, "1": 1 } }} onDraft={vi.fn()} locked />);
+  expect(screen.getByTestId("quiz-v2-sort-item-2")).toBeDisabled();
+  expect(screen.getByTestId("quiz-v2-sorted-0")).toBeDisabled();
+  expect(screen.getByTestId("quiz-v2-sorted-0")).not.toHaveAttribute("data-state");
+});
+
+it("says all items are sorted once the pool is empty", () => {
+  render(<SortQuestion payload={SORT} draft={{ bucket_of: { "0": 0, "1": 1, "2": 1 } }} onDraft={vi.fn()} />);
+  expect(screen.getByText("All items sorted.")).toBeInTheDocument();
+});
+
+it("marks each sorted item against the key, leaving it in the bucket it was put in", () => {
+  render(
+    <SortQuestion
+      payload={SORT}
+      draft={{ bucket_of: { "0": 0, "1": 0, "2": 1 } }}
+      onDraft={vi.fn()}
+      locked
+      result={{ outcome: "partial", key: { bucket_of: [0, 1, 1] } }}
+    />,
+  );
+  expect(dataStates(["quiz-v2-sorted-0", "quiz-v2-sorted-1", "quiz-v2-sorted-2"])).toEqual(["right", "wrong", "right"]);
+  // Still in the bucket the student chose.
+  expect(screen.getByTestId("quiz-v2-bucket-zone-0")).toContainElement(screen.getByTestId("quiz-v2-sorted-1"));
+});
+
+it("drops onto a bucket through its name, the keyboard's way in", () => {
+  const onDraft = vi.fn();
+  render(<SortQuestion payload={SORT} draft={null} onDraft={onDraft} />);
+  screen.getByTestId("quiz-v2-sort-item-0").focus();
+  fireEvent.click(screen.getByTestId("quiz-v2-sort-item-0"));
+  fireEvent.click(screen.getByTestId("quiz-v2-bucket-0"));
+  expect(onDraft).toHaveBeenCalledWith({ bucket_of: { "0": 0 } });
+});
+
+it("does not select or unselect a span while locked", () => {
+  const onDraft = vi.fn();
+  render(<HighlightQuestion payload={HIGHLIGHT} draft={{ spans: [1] }} onDraft={onDraft} locked />);
+  fireEvent.click(screen.getByTestId("quiz-v2-span-0"));
+  expect(onDraft).not.toHaveBeenCalled();
+  expect(screen.getByTestId("quiz-v2-span-1")).toHaveAttribute("aria-pressed", "true");
+  expect(screen.getByTestId("quiz-v2-span-1")).not.toHaveAttribute("data-state");
+  expect(screen.getByTestId("quiz-v2-span-2")).not.toHaveAttribute("data-state");
+});
+
+it("toggles a span from the keyboard", () => {
+  const onDraft = vi.fn();
+  render(<HighlightQuestion payload={HIGHLIGHT} draft={null} onDraft={onDraft} />);
+  fireEvent.keyDown(screen.getByTestId("quiz-v2-span-2"), { key: "Enter" });
+  expect(onDraft).toHaveBeenCalledWith({ spans: [2] });
+});
+
+it("shows right, wrong and missed spans once the key is revealed", () => {
+  render(
+    <HighlightQuestion
+      payload={{ sentences: ["A.", "B.", "C.", "D."] }}
+      draft={{ spans: [0, 1] }}
+      onDraft={vi.fn()}
+      locked
+      result={{ outcome: "partial", key: { spans: [1, 3] } }}
+    />,
+  );
+  expect(dataStates(["quiz-v2-span-0", "quiz-v2-span-1", "quiz-v2-span-3"])).toEqual(["wrong", "right", "missed"]);
+  expect(screen.getByTestId("quiz-v2-span-2")).not.toHaveAttribute("data-state");
+});
+
+it("locks the position markers while checking", () => {
+  render(<PositionQuestion payload={POSITION} draft={{ positions: [0.2, 0.8] }} onDraft={vi.fn()} locked />);
+  expect(screen.getByTestId("quiz-v2-position-0")).toBeDisabled();
+  expect(screen.getByTestId("quiz-v2-position-pin-0")).toHaveAttribute("data-state", "placed");
+  expect(screen.queryByTestId("quiz-v2-position-ghost-0")).toBeNull();
+});
+
+it("drags a pin along the track and sends the same fractions as the slider", () => {
+  const onDraft = vi.fn();
+  render(<PositionQuestion payload={POSITION} draft={{ positions: [0.2, 0.8] }} onDraft={onDraft} />);
+  const pin = screen.getByTestId("quiz-v2-position-pin-0");
+  const panel = pin.parentElement as HTMLElement;
+  panel.getBoundingClientRect = () =>
+    ({ left: 0, top: 0, width: 1000, height: 230, right: 1000, bottom: 230, x: 0, y: 0 }) as DOMRect;
+  const grip = pin.firstElementChild as HTMLElement;
+  fireEvent.pointerDown(grip, { clientX: 500 });
+  // 500 of 1000 on a track that runs 40..960 is the middle.
+  expect(onDraft).toHaveBeenCalledWith({ positions: [0.5, 0.8] });
+});
+
+it("marks each marker by its place in the key's order, with a ghost where the key has values", () => {
+  render(
+    <PositionQuestion
+      payload={{ ...POSITION, markers: ["Ant", "Horse", "Cheetah"] }}
+      draft={{ positions: [0.1, 0.5, 0.9] }}
+      onDraft={vi.fn()}
+      locked
+      // Key order, slowest to fastest: Ant, Cheetah, Horse.
+      result={{ outcome: "partial", key: { order: [0, 2, 1], values: [0.1, 0.8, 0.5] } }}
+    />,
+  );
+  expect(dataStates(["quiz-v2-position-pin-0", "quiz-v2-position-pin-1", "quiz-v2-position-pin-2"])).toEqual([
+    "right",
+    "wrong",
+    "wrong",
+  ]);
+  expect(screen.queryByTestId("quiz-v2-position-ghost-0")).toBeNull();
+  expect(screen.getByTestId("quiz-v2-position-ghost-1")).toHaveTextContent("Horse");
+});
+
+it("stops the sketch board and chips while locked, with no model curve", () => {
+  const onDraft = vi.fn();
+  render(<SketchQuestion payload={AXES} draft={{ strokes: [[0, 0], [1, 1]], shape: "line" }} onDraft={onDraft} locked />);
+  fireEvent.pointerDown(board(), { clientX: 20, clientY: 80 });
+  expect(onDraft).not.toHaveBeenCalled();
+  expect(screen.getByTestId("quiz-v2-sketch-shape-curve")).toBeDisabled();
+  expect(screen.getByTestId("quiz-v2-sketch-clear")).toBeDisabled();
+  expect(screen.getByTestId("quiz-v2-sketch-line")).toBeInTheDocument();
+  expect(screen.queryByTestId("quiz-v2-sketch-model")).toBeNull();
+});
+
+it("lays the model curve over the sketch and marks the shape once final", () => {
+  render(
+    <SketchQuestion
+      payload={AXES}
+      draft={{ strokes: [[0, 0], [1, 1]], shape: "step" }}
+      onDraft={vi.fn()}
+      locked
+      result={{
+        outcome: "wrong",
+        key: { shape: "curve", points: [{ x: 0.1, y: 0.2, label: "Starts low" }, { x: 0.9, y: 0.8, label: "Ends high" }] },
+      }}
+    />,
+  );
+  expect(screen.getByTestId("quiz-v2-sketch-model")).toBeInTheDocument();
+  expect(screen.getByTestId("quiz-v2-sketch-key-0")).toHaveTextContent("Starts low");
+  // The student's own line is still there under it.
+  expect(screen.getByTestId("quiz-v2-sketch-line")).toBeInTheDocument();
+  expect(screen.getByTestId("quiz-v2-sketch-shape-curve")).toHaveAttribute("data-state", "right");
+  expect(screen.getByTestId("quiz-v2-sketch-shape-step")).toHaveAttribute("data-state", "wrong");
+});
