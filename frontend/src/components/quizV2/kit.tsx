@@ -151,17 +151,28 @@ export interface PillProps {
   title?: string;
 }
 
-/** The chip: a 28px pill with a 1.5px border. Used for the concept, the
- *  source, "Skipped earlier", "Retry round" and the wager. It labels the
- *  question rather than competing with it, so it sits a step under the
- *  smallest key. */
+/**
+ * The chip: a 28px pill with a 1.5px border. Used for the concept, the
+ * source, "Skipped earlier", "Retry round" and the wager. It labels the
+ * question rather than competing with it, so it sits a step under the
+ * smallest key (the simulation draws it at 36; 28 is the brief's §4
+ * deviation, and the only one the chip has).
+ *
+ * Everything else is the simulation's (`Quiz Simulation.dc.html`:218-225):
+ * 14px either side, a 7px gap, 14px/600. The concept chip is the one that
+ * differs, and `dot` is what makes a chip the concept chip: 15px/700, an
+ * 8px gap, a 12px dot, and 11px on the left, because a round dot against a
+ * round end reads further in than a letter does. A chip that leads with a
+ * glyph of its own takes the same 11 through `className`.
+ */
 export function Pill({ tone = "neutral", dot, icon, children, className, testid, title }: PillProps) {
   return (
     <span
       title={title}
       data-testid={testid}
       className={cn(
-        "inline-flex h-7 items-center gap-1.5 rounded-full border-[1.5px] px-2.5 text-sm font-bold whitespace-nowrap",
+        "inline-flex h-7 items-center gap-1.75 rounded-full border-[1.5px] px-3.5 text-base font-semibold whitespace-nowrap",
+        dot && "gap-2 pl-2.75 text-[15px] font-bold",
         SOFT[tone],
         className,
       )}
@@ -169,12 +180,12 @@ export function Pill({ tone = "neutral", dot, icon, children, className, testid,
       {dot && (
         <span
           aria-hidden="true"
-          className="size-2.5 shrink-0 rounded-full"
+          className="size-3 shrink-0 rounded-full"
           // Runtime: the concept's own mastery colour.
           style={{ background: dot }}
         />
       )}
-      {icon && <Icon name={icon} size={12} />}
+      {icon && <Icon name={icon} size={14} />}
       {children}
     </span>
   );

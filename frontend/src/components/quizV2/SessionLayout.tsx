@@ -193,7 +193,7 @@ function MetaRow({ meta }: { meta: SessionMeta }) {
       )}
       {meta.source}
       {meta.returning && (
-        <Pill tone="info" testid="quiz-v2-returning" className={s.fade}>
+        <Pill tone="info" testid="quiz-v2-returning" className={cn("pl-2.75", s.fade)}>
           <ClockGlyph />
           Skipped earlier
         </Pill>
@@ -215,7 +215,7 @@ function MetaRow({ meta }: { meta: SessionMeta }) {
         </span>
       )}
       {meta.wager && (
-        <Pill tone="accent" testid="quiz-v2-wager-chip" className={s.sq}>
+        <Pill tone="accent" testid="quiz-v2-wager-chip" className={cn("font-bold", s.sq)}>
           {meta.wager}
         </Pill>
       )}

@@ -390,7 +390,7 @@ export function QuizSourceChip({
         ? "Course syllabus"
         : "General practice";
   return (
-    <Pill icon="art-doc" testid="quiz-v2-source" className={className} title={label}>
+    <Pill icon="art-doc" testid="quiz-v2-source" className={cn("text-ink-600", className)} title={label}>
       <span className="max-w-70 truncate">{label}</span>
     </Pill>
   );

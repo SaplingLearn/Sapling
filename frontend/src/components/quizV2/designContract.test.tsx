@@ -104,14 +104,35 @@ describe("the raised key (§4.3: primary buttons are 14)", () => {
 });
 
 describe("the chip (§4.3: pills are 999)", () => {
-  it("is a 28px pill on a 10px left inset", () => {
+  it("is a 28px pill with the simulation's 14px insets and 14px/600 label", () => {
     // It LABELS the question rather than competing with it, so it sits a
     // step under the smallest key. At the prototype's 36 it was the same
-    // height as the app's default button and read as one.
-    render(<Pill testid="chip">Mitosis</Pill>);
+    // height as the app's default button and read as one. The height is
+    // the one thing that differs from `Quiz Simulation.dc.html`:219.
+    render(<Pill testid="chip">Lecture 4, slide 12</Pill>);
     const chip = twStyle(screen.getByTestId("chip"));
     expect(chip.height).toBe("28px");
-    expect(chip.paddingLeft).toBe("10px");
+    expect(chip.paddingLeft).toBe("14px");
+    expect(chip.paddingRight).toBe("14px");
+    expect(chip.gap).toBe("7px");
+    expect(chip.fontSize).toBe("14px");
+    expect(chip.fontWeight).toBe("600");
+  });
+
+  it("the concept chip: a 12px dot 11px in, 8px from a 15px/700 name", () => {
+    // :218. The dot is what makes a chip the concept chip.
+    render(<Pill testid="chip" dot="#6b8f3a">Mitosis</Pill>);
+    const node = screen.getByTestId("chip");
+    const chip = twStyle(node);
+    expect(chip.height).toBe("28px");
+    expect(chip.paddingLeft).toBe("11px");
+    expect(chip.paddingRight).toBe("14px");
+    expect(chip.gap).toBe("8px");
+    expect(chip.fontSize).toBe("15px");
+    expect(chip.fontWeight).toBe("700");
+    const dot = twStyle(node.firstElementChild as HTMLElement);
+    expect(dot.width).toBe("12px");
+    expect(dot.height).toBe("12px");
   });
 });
 

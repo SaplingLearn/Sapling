@@ -371,9 +371,10 @@ header 60 and footer 76 at 800–999 tall, 56 and 68 below 800, 64 and 84 from 1
 replaces the build's own `max-height: 880px` / `760px` steps (56/72, 52/68), which no document
 asked for and which put 1536×864 in a shorter band than the design's own height.
 
-**Anything else that differs from the design is a bug.** Two known real deltas are still
-unfixed: the concept chip should be 15px/700 per §4.3, and the source chip should be
-pad-left 14.
+**Anything else that differs from the design is a bug.** The two deltas this section used to
+list are fixed (2026-12-06): the concept chip is 15px/700 on an 11px left inset with a 12px dot,
+and every other chip is 14px/600 with 14px either side, as `Quiz Simulation.dc.html`:218-225
+draws them. The chip's 28px height is the only thing about it that is not the simulation's.
 
 ---
 
