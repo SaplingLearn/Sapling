@@ -89,7 +89,8 @@ test("the page is a panel 8px inside the window at every desktop size, and nothi
 
 /**
  * Every page under `src/app/(shell)`, read off the folder, so a screen added
- * later is measured without anyone remembering to list it here.
+ * later is measured without anyone remembering to list it here. A route
+ * group's folder, e.g. `settings/(main)`, is not part of the URL.
  */
 function shellRoutes(): string[] {
   const root = path.join(__dirname, "..", "src", "app", "(shell)");
@@ -97,7 +98,10 @@ function shellRoutes(): string[] {
   const walk = (dir: string) => {
     for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
       if (entry.isDirectory()) walk(path.join(dir, entry.name));
-      else if (entry.name === "page.tsx") routes.push(`/${path.relative(root, dir).split(path.sep).join("/")}`);
+      else if (entry.name === "page.tsx") {
+        const segments = path.relative(root, dir).split(path.sep).filter((s) => !/^\(.+\)$/.test(s));
+        routes.push(`/${segments.join("/")}`);
+      }
     }
   };
   walk(root);
