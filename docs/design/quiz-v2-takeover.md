@@ -364,6 +364,13 @@ Several of these are the handoff's *own* smaller variants, not inventions — it
 beside the 56px one, and an option row at three densities (60/54/48) keeping radius 14 at all
 three.
 
+**On other screen heights the two bands follow §7's height bands** (decided by Claude Code
+2026-12-06, pending owner review). A band is a 40px key with space above and below it; the key
+never changes and the space is vertical space, so it scales 0.75× / 1× / 1.2× like any other:
+header 60 and footer 76 at 800–999 tall, 56 and 68 below 800, 64 and 84 from 1000 up. This
+replaces the build's own `max-height: 880px` / `760px` steps (56/72, 52/68), which no document
+asked for and which put 1536×864 in a shorter band than the design's own height.
+
 **Anything else that differs from the design is a bug.** Two known real deltas are still
 unfixed: the concept chip should be 15px/700 per §4.3, and the source chip should be
 pad-left 14.

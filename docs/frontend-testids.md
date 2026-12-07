@@ -562,7 +562,9 @@ stateful component) inside `QuizV2Root.tsx`, switching between
 | `quiz-v2-progress` | the progress bar, `role="progressbar"` over the whole session |
 | `quiz-v2-stopwatch` / `-time` / `-pause` / `-hide` / `-show` | §9.5's clock. Hidden collapses to `-show`, so `-time` is absent rather than reading dashes |
 | `quiz-v2-xp` / `quiz-v2-xp-delta` | the XP star and the figure that floats off it; both absent when `mastery_xp` is off |
+| `quiz-v2-header` | the fixed top band: leave, progress, the clock, XP, the key card's button. Its height and inset follow the screen-size band |
 | `quiz-v2-meta` / `quiz-v2-concept` / `quiz-v2-source` | the 52px meta row and its first two chips |
+| `quiz-v2-column` | the 1000px question column inside the scrolling middle: the prompt, the answer and the hints stack in it |
 | `quiz-v2-returning` / `quiz-v2-retry-chip` | "Skipped earlier" (§9.2) and "Retry round" (§9.3) |
 | `quiz-v2-item-time` / `quiz-v2-wager-chip` | time on THIS question, and what they wagered |
 | `quiz-v2-shortcuts-toggle` / `quiz-v2-shortcuts` | the header's key card |

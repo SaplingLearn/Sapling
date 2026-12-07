@@ -41,7 +41,7 @@ export function SessionFooter({ left, right, wager }: SessionFooterProps) {
   return (
     <footer
       className={cn(
-        "grid shrink-0 grid-cols-[1fr_auto_1fr] items-center gap-6 border-t border-border bg-bg px-8",
+        "grid shrink-0 grid-cols-[1fr_auto_1fr] items-center gap-x-column border-t border-border bg-bg px-page-x",
         s.footer,
       )}
       data-testid="quiz-v2-footer"

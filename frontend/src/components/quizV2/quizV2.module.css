@@ -30,6 +30,9 @@
   --quiz-lift: var(--sp-2);
   --quiz-lift-sm: var(--sp-2);
   --quiz-press: var(--sp-1);
+  /* The footer key's height (`Raised size="lg"`, kit.tsx): what the two
+     fixed bands are built around. */
+  --quiz-key-h: var(--sp-20);
 }
 
 /* ── the raised surface ──────────────────────────────────────────────── */
@@ -181,11 +184,12 @@
 
 /* ── the focus column (handoff §3.3) ─────────────────────────────────────
  *
- * `width: min(1000px, 100vw - 80px)`, centred — §3.4's own number for the
- * 1080-1439 band ("Column shrinks (100vw - 80px)"). It was 64 for a while, to
- * match the bands' px-8; that was a 16px deviation from a stated value with
- * no decision behind it, which is exactly what the 1:1 mandate is about.
- * The bands keep their own padding; this is the column's. Everything inside a focus
+ * 1000px, centred, and never wider than the viewport less the page inset
+ * on each side. §3.4 writes that as "Column shrinks (100vw - 80px)": 80 is
+ * twice the session's 40px inset, so it is the same `--page-pad-x` the
+ * header and footer stand on, and the column's edge and the bands' edge
+ * are one line at every size. (It was a literal 64 for a while, 16px off
+ * a stated value with no decision behind it.) Everything inside a focus
  * screen sits in it — the chips row, the prompt, the answer component, the
  * verdict banner, the summary's content — and the prototype's literal
  * `width:1000px` means exactly this.
@@ -195,7 +199,7 @@
  * what `QuizV2Loading` did the moment the SideNav stopped being there.
  */
 .column {
-  width: min(1000px, 100vw - 80px);
+  width: min(1000px, 100vw - 2 * var(--page-pad-x));
   margin-inline: auto;
 }
 
@@ -219,18 +223,27 @@
  *
  * Steps, not a clamp, so the type inside each band stays on the design's
  * scale — the band gets shorter, the keys in it do not get smaller.
+ *
+ * The steps are the app's height bands (tokens.css, `--band-y`), not this
+ * file's own breakpoints: a band is a 40px key with space above and below
+ * it, the key is a component and never changes, and the space is vertical
+ * space like any other. 10 and 18 are that space as drawn (60 and 76);
+ * short screens take three quarters of it (56 and 68), tall ones a fifth
+ * more (64 and 84).
  */
-.header { height: 60px; }
-.footer { height: 76px; }
-
-@media (max-height: 880px) {
-  .header { height: 56px; }
-  .footer { height: 72px; }
+.header,
+.footer {
+  --quiz-band-pad: calc(var(--quiz-band-pad-base) * var(--band-y));
+  height: calc(var(--quiz-key-h) + 2 * var(--quiz-band-pad));
 }
-@media (max-height: 760px) {
-  .header { height: 52px; }
-  .footer { height: 68px; }
+@supports (width: round(1.5px, 1px)) {
+  .header,
+  .footer {
+    --quiz-band-pad: round(calc(var(--quiz-band-pad-base) * var(--band-y)), 1px);
+  }
 }
+.header { --quiz-band-pad-base: var(--sp-5); }
+.footer { --quiz-band-pad-base: var(--sp-9); }
 
 /* The question's own slide, between questions (§5.1 `slideTo`).
  *

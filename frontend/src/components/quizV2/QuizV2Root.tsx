@@ -141,8 +141,10 @@ export function QuizV2Root({
           : "mx-auto flex w-full max-w-[1000px] flex-col gap-6 p-6"
       }
       // The hook `globals.css` matches from `html` to hide the SideNav and
-      // TopNav for the length of the attempt.
-      {...(focus ? { "data-quiz-session": "" } : {})}
+      // TopNav for the length of the attempt. `data-bands` names the
+      // surface whose space this is (tokens.css, "Screen-size bands"): the
+      // session is drawn on a 40px inset, an app page on 32.
+      {...(focus ? { "data-quiz-session": "", "data-bands": "session" } : {})}
       data-testid="quiz-v2-root"
       data-screen={screen}
     >

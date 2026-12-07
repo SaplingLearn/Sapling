@@ -86,9 +86,10 @@ export function SessionLayout({
     <div className="absolute inset-0 flex flex-col" data-testid="quiz-v2-session">
       <header
         className={cn(
-          "relative grid shrink-0 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-6 px-8",
+          "relative grid shrink-0 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-column px-page-x",
           s.header,
         )}
+        data-testid="quiz-v2-header"
       >
         {onLeave ? (
           <button
@@ -159,7 +160,8 @@ export function SessionLayout({
       <div className="flex min-h-0 flex-1 justify-center overflow-y-auto">
         <div
           key={`body:${slideKey}`}
-          className={cn("flex flex-col gap-5 pt-1 pb-6", s.column, s.slideIn)}
+          className={cn("flex flex-col gap-stack pt-2.5 pb-page-y", s.column, s.slideIn)}
+          data-testid="quiz-v2-column"
         >
           {children}
         </div>
