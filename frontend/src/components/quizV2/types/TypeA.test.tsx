@@ -82,17 +82,13 @@ it("unticks a multi-select option that was ticked", () => {
   expect(onDraft).toHaveBeenCalledWith({ selected: [2] });
 });
 
-it("picks by number key", () => {
+it("leaves the number keys to the wager", () => {
+  // 1 / 2 / 3 are the wager (the key card; Quiz Simulation.dc.html:1001)
+  // and are heard on the window. When the options took them too, one
+  // keystroke chose an option and set a wager.
   const onDraft = vi.fn();
   render(<McQuestion payload={MC} draft={null} onDraft={onDraft} />);
   fireEvent.keyDown(screen.getByTestId("quiz-v2-mc"), { key: "2" });
-  expect(onDraft).toHaveBeenCalledWith({ selected: [1] });
-});
-
-it("ignores a number past the last option", () => {
-  const onDraft = vi.fn();
-  render(<McQuestion payload={MC} draft={null} onDraft={onDraft} />);
-  fireEvent.keyDown(screen.getByTestId("quiz-v2-mc"), { key: "7" });
   expect(onDraft).not.toHaveBeenCalled();
 });
 

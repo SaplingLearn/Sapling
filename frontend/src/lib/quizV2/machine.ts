@@ -386,6 +386,12 @@ export const currentItem = (state: QuizV2State): QuizV2Item | null =>
 export const needsWager = (state: QuizV2State): boolean =>
   state.round === "main" && state.wager === null;
 
+/** Whether the wager can still be set or changed: the main round, before
+ *  Check, and before a hint has fixed it at "unsure" (the simulation's
+ *  `mode !== "retry" && phase === "answer" && hints === 0`, :1001). */
+export const canWagerNow = (state: QuizV2State): boolean =>
+  state.round === "main" && state.phase === "answering" && state.hints.length === 0;
+
 /**
  * Whether Check is allowed.
  *

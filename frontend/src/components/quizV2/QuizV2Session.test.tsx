@@ -174,11 +174,46 @@ it("ignores shortcuts held with a modifier", () => {
   expect(props.onHint).not.toHaveBeenCalled();
 });
 
-it("opens the how-to with ?", () => {
+it("opens and shuts the key card with ?", () => {
+  // The simulation's `?` is the key card (:1000). The how-to has its own
+  // round "?" button beside the prompt and no key.
   renderSession();
+  expect(screen.queryByTestId("quiz-v2-shortcuts")).toBeNull();
+  fireEvent.keyDown(window, { key: "?" });
+  expect(screen.getByTestId("quiz-v2-shortcuts")).toBeInTheDocument();
   expect(screen.queryByTestId("quiz-v2-type-preview")).toBeNull();
   fireEvent.keyDown(window, { key: "?" });
+  expect(screen.queryByTestId("quiz-v2-shortcuts")).toBeNull();
+});
+
+it("closes whatever is open over the question with Escape, from anywhere", () => {
+  renderSession();
+  fireEvent.click(screen.getByTestId("quiz-v2-how-to"));
+  fireEvent.keyDown(window, { key: "?" });
   expect(screen.getByTestId("quiz-v2-type-preview")).toBeInTheDocument();
+  expect(screen.getByTestId("quiz-v2-shortcuts")).toBeInTheDocument();
+  // Focus is nowhere near either panel.
+  fireEvent.keyDown(window, { key: "Escape" });
+  expect(screen.queryByTestId("quiz-v2-type-preview")).toBeNull();
+  expect(screen.queryByTestId("quiz-v2-shortcuts")).toBeNull();
+});
+
+it("leaves Enter to a key outside the question, even with an answer ready", () => {
+  // With a complete answer Enter checks. But Enter pressed ON Hint, Skip
+  // or the "?" is that key's press: a keyboard student must be able to
+  // use them without the answer being sent instead.
+  const props = renderSession({ draft: { selected: [1] }, wager: "fairly" });
+  fireEvent.keyDown(screen.getByTestId("quiz-v2-how-to"), { key: "Enter" });
+  expect(props.onCheck).not.toHaveBeenCalled();
+  // From an option, it is Check.
+  fireEvent.keyDown(screen.getByTestId("quiz-v2-option-1"), { key: "Enter" });
+  expect(props.onCheck).toHaveBeenCalledTimes(1);
+});
+
+it("lets a wager be changed with the number keys until Check", () => {
+  const props = renderSession({ draft: { selected: [1] }, wager: "fairly" });
+  fireEvent.keyDown(window, { key: "3" });
+  expect(props.dispatch).toHaveBeenCalledWith({ type: "answer/wager", wager: "certain" });
 });
 
 // ── the how-to ──────────────────────────────────────────────────────────────

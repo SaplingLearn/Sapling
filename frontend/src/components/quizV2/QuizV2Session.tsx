@@ -32,6 +32,7 @@ import {
   canCheck as canCheckNow,
   canHint as canHintNow,
   canSkip as canSkipNow,
+  canWagerNow,
   currentItem,
   needsSelfAssess,
   needsWager,
@@ -358,14 +359,21 @@ export function QuizV2Session({
   useQuizShortcuts({
     canCheck,
     canHint,
-    wagerNeeded,
+    // 1 / 2 / 3 set the wager and change it, until Check or a hint (:1001).
+    canWager: canWagerNow(state),
     onCheck,
     onHint,
-    onHow: () => setShowHow((open) => !open),
-    onGuide: () => setPanel("guide"),
+    // The simulation's keys, as its own handler has them (:995-1000): `?`
+    // is the key card, G the guide, each open or shut, and Escape closes
+    // the guide, the key card and the how-to from wherever focus is.
+    onKeys: () => toggle("keys"),
+    onGuide: () => toggle("guide"),
+    onEscape: () => {
+      setPanel((open) => (open === "why" ? open : null));
+      setShowHow(false);
+    },
     onWager: (wager) => dispatch({ type: "answer/wager", wager }),
     onAdvance: advance,
-    question: questionRef,
   });
 
   if (!item) return null;

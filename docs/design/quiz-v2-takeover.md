@@ -404,6 +404,21 @@ say pressing it there starts attempt 2 with a hint, and the banner's own sentenc
 if you need one". The port copies the drawing and the behaviour. If the dimming is an oversight in
 the simulation, it is a one-word change (`dim` on `HintButton`).
 
+**The keys are the simulation's, with one exception** (decided by Claude Code 2026-12-06,
+pending owner review). Its handler (`Quiz Simulation.dc.html`:995-1001) is ported as written:
+`?` opens and shuts the key card (the build had it open "How to answer", which has its own round
+button and no key), G opens and shuts the study guide, Escape closes the guide, the key card and
+the how-to from wherever focus is, and 1 / 2 / 3 set the wager and change it until Check or a
+hint. The option list no longer takes the number keys: the build had them choose an option as
+well, so pressing 2 with focus in the options chose B and wagered "fairly" in one keystroke. The
+exception is Enter. The simulation takes Enter from every button on the page (:997), so a
+keyboard student with a complete answer cannot press Hint, Skip, "?" or Leave: Enter checks
+instead. In the port, Enter on a key is that key's press; Enter on an answer choice, or with
+focus on no key at all, is Check (and Continue or Try again once marked). The build's own rule
+that Enter checks from inside a text box, with Shift+Enter for a new line, is unchanged; whether
+`dialogue`'s reply box should send on Enter instead (the simulation's `draftKey`, :1340) is
+slice 4's to settle with the type.
+
 ### What the six sizes carry
 
 The six approved sizes are heights. A height does not change alone: the type, corners and insets

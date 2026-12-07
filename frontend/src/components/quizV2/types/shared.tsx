@@ -177,13 +177,10 @@ export function ChoiceGroup({
 
   const onKeyDown = (event: React.KeyboardEvent) => {
     if (locked || options.length === 0) return;
-    const digit = Number(event.key);
-    if (Number.isInteger(digit) && digit >= 1 && digit <= options.length) {
-      event.preventDefault();
-      setFocus(digit - 1);
-      onPick(digit - 1);
-      return;
-    }
+    // Arrows only. The number keys are the wager's (1 / 2 / 3, the key
+    // card and `Quiz Simulation.dc.html`:1001), and they are heard on the
+    // window: when this group took them too, pressing 2 here chose option
+    // B AND wagered "fairly" in the same keystroke.
     const step =
       event.key === "ArrowDown" || event.key === "ArrowRight"
         ? 1
