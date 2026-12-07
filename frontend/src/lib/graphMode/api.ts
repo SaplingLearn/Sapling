@@ -72,6 +72,18 @@ export const addToPlan = (userId: string, nodeIds: string[], source: "what_if" |
     body: JSON.stringify({ node_ids: nodeIds, source }),
   });
 
+/** What only the browser knows happened (spec 8.8): enums and counts, nothing else. */
+export type GraphModeEvent =
+  | { event: "opened"; concepts: number; courses: number }
+  | { event: "lens"; lens: "ready" | "exam" | "bridges" }
+  | { event: "lasso"; count: number };
+
+/** Report a usage event. Never throws and is never awaited: a lost event must not touch the screen. */
+export function reportEvent(userId: string | null | undefined, event: GraphModeEvent): void {
+  if (!userId) return;
+  void fetchJSON<{ ok: boolean }>(`/api/graph-mode/${userId}/events`, { method: "POST", body: JSON.stringify(event) }).catch(() => undefined);
+}
+
 /** What Clov's turn is about, as ids: the server rebuilds the facts itself (7.5). */
 export type GraphContext = {
   kind: "route" | "trace" | "what_if" | "concept" | "lens" | "lasso";

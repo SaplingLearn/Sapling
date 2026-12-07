@@ -274,9 +274,72 @@ def test_usage_events_carry_counts_and_enums_only(monkeypatch):
     )
     usage.record_action("user_1", "route", 3)
     usage.record_clov_asked("user_1", "concept", 1)
+    usage.record_opened("user_1", 13, 4)
+    usage.record_lens("user_1", "exam")
 
     assert [(e, kw["category"], kw["user_id"], kw["payload"]) for e, kw in seen] == [
         ("graph_mode.action", "usage", "user_1", {"kind": "route", "count": 3}),
         ("graph_mode.clov_asked", "usage", "user_1", {"kind": "concept", "count": 1}),
+        ("graph_mode.opened", "usage", "user_1", {"concepts": 13, "courses": 4}),
+        ("graph_mode.lens", "usage", "user_1", {"lens": "exam"}),
     ]
     assert {e for e, _ in seen} <= events_service.EVENT_TAXONOMY
+
+
+# ── POST /events: what only the browser knows happened (spec 8.8) ───────────
+
+EVENTS = f"/api/graph-mode/{UID}/events"
+
+
+@pytest.fixture
+def logged(monkeypatch):
+    from services import events_service
+
+    seen: list[tuple[str, dict]] = []
+    monkeypatch.setattr(
+        events_service, "log_event",
+        lambda event_type, **kw: seen.append((event_type, kw["payload"])),
+    )
+    return seen
+
+
+@pytest.mark.parametrize("body,event", [
+    ({"event": "opened", "concepts": 13, "courses": 4}, ("graph_mode.opened", {"concepts": 13, "courses": 4})),
+    ({"event": "lens", "lens": "bridges"}, ("graph_mode.lens", {"lens": "bridges"})),
+    ({"event": "lasso", "count": 3}, ("graph_mode.action", {"kind": "lasso", "count": 3})),
+])
+def test_a_browser_event_is_logged_as_its_usage_event(flag, budget, logged, body, event):
+    res = client.post(EVENTS, json=body)
+    assert res.status_code == 200 and res.json() == {"ok": True}
+    assert logged == [event]
+    budget.assert_awaited_once_with(abuse_limits.GRAPH_MODE_READ, UID)
+
+
+@pytest.mark.parametrize("body", [
+    {},
+    {"event": "closed"},
+    {"event": "lens", "lens": "week"},
+    {"event": "lens"},
+    {"event": "opened", "concepts": -1, "courses": 1},
+    {"event": "opened", "concepts": 10**9, "courses": 1},
+    {"event": "opened", "concepts": 3},
+    {"event": "lasso", "count": 1},
+    {"event": "lasso", "count": 7},
+    # Never a name, an id or text: an event is its enum and its counts.
+    {"event": "lasso", "count": "three"},
+])
+def test_a_browser_event_outside_the_enum_or_its_bounds_is_refused(flag, budget, logged, body):
+    assert client.post(EVENTS, json=body).status_code == 422
+    assert logged == []
+
+
+def test_the_events_route_is_behind_the_flag_and_the_caller_check(flag, budget, logged, monkeypatch):
+    def refuse(user_id, request, **_kwargs):
+        raise HTTPException(status_code=403, detail="Not yours")
+
+    monkeypatch.setattr(route, "require_self", refuse)
+    assert client.post(EVENTS, json={"event": "lens", "lens": "ready"}).status_code == 403
+    flag.on = False
+    assert client.post(EVENTS, json={"event": "lens", "lens": "ready"}).status_code == 404
+    assert logged == []
+    budget.assert_not_awaited()

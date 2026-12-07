@@ -36,8 +36,8 @@ const MASTERY_FILLS = ["#A3B06D", "#FCC98A", "#EF908F", "#DECDC1"];
 const TUTOR_REPLY = "[e2e-function-model] Deterministic tutor reply";
 
 /** What the journeys read off `GET /api/graph-mode/{user}/map`. */
-type MapNode = { id: string; name: string; course_id: string; is_subject_root?: boolean; stage?: string; tools?: string[]; ready?: boolean };
-type MapPayload = { nodes: MapNode[]; lenses: { ready: { rows: { concept_id: string }[] } } };
+type MapNode = { id: string; concept_name: string; course_id: string; is_subject_root?: boolean; stage?: string; tools?: string[]; ready?: boolean };
+type MapPayload = { nodes: MapNode[]; courses: { course_id: string; term: string }[]; lenses: { ready: { ids: string[] } } };
 
 /** Turns `graph_mode` on for everyone, through the API the /admin tab uses. */
 async function enableGraphMode(browser: Browser): Promise<void> {
@@ -99,7 +99,7 @@ async function mapAtRest(page: Page): Promise<void> {
 
 /** Find a concept through the toolbar's search: it flies there and opens its card. */
 async function findConcept(page: Page, name: string): Promise<void> {
-  await page.getByTestId("graph-mode-toolbar").getByRole("button", { name: "Find a concept" }).click();
+  await page.getByTestId("graph-mode-search-open").click();
   await page.getByTestId("graph-mode-search").fill(name);
   await page.getByTestId("graph-mode-search").press("Enter");
 }
@@ -107,10 +107,12 @@ async function findConcept(page: Page, name: string): Promise<void> {
 /** Click a concept on the map itself. The panels float over the map's
  *  corners, so they are put away for the click (the toolbar's own button). */
 async function clickOnMap(page: Page, id: string): Promise<void> {
-  const tools = page.getByTestId("graph-mode-toolbar");
-  await tools.getByRole("button", { name: "Hide panels" }).click();
-  await mapNode(page, id).getByRole("button").click();
-  await tools.getByRole("button", { name: "Show panels" }).click();
+  const panels = page.getByTestId("graph-mode-panels-toggle");
+  await panels.click();
+  await expect(panels).toHaveAttribute("aria-pressed", "true");
+  await mapNode(page, id).getByTestId("graph-mode-node").click();
+  await panels.click();
+  await expect(panels).toHaveAttribute("aria-pressed", "false");
 }
 
 test("dashboard → Graph Mode: the open card, the lenses, the tools, Clov, and Exit", async ({ browser, page }) => {
@@ -122,8 +124,9 @@ test("dashboard → Graph Mode: the open card, the lenses, the tools, Clov, and 
   // An exam on the calendar, so By exam day has something to rank: added the
   // way the gradebook adds one.
   const due = new Date(Date.now() + 10 * 86_400_000).toISOString().slice(0, 10);
+  const course = map.courses.find((c) => c.course_id === concepts[0].course_id)!;
   const made = await page.request.post(`${FRONTEND_URL}/api/gradebook/assignments`, {
-    data: { user_id: USER_ACTIVE, course_id: concepts[0].course_id, title: "Journey Midterm", due_date: due, assignment_type: "exam" },
+    data: { user_id: USER_ACTIVE, course_id: course.course_id, semester: course.term, title: "Journey Midterm", due_date: due, assignment_type: "exam" },
   });
   expect(made.ok(), "an upcoming exam was added").toBeTruthy();
 
@@ -142,25 +145,26 @@ test("dashboard → Graph Mode: the open card, the lenses, the tools, Clov, and 
   await expect(page).toHaveURL(new RegExp(`/dashboard/graph\\?node=${encodeURIComponent(id)}`));
   await mapAtRest(page);
 
-  // The same card is open on the map, on the same concept, with the map's tools.
+  // The same card is open on the map, on the same concept.
   const mapCard = page.getByTestId("stage-concept-card");
   await expect(mapCard).toHaveAttribute("data-card-state", "open");
   await expect(mapCard.locator("h3")).toHaveText(conceptName);
-  await expect(page.getByTestId("graph-mode-card-tools")).toBeVisible();
 
   // Ready now is the lens it opens on. The lasso is behind its own flag.
-  const lenses = page.getByTestId("graph-mode-lenses");
   const result = page.getByTestId("graph-mode-lens-result");
-  await expect(lenses.getByRole("button", { name: /Ready now/ })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByTestId("graph-mode-lens-ready")).toHaveAttribute("aria-pressed", "true");
   await expect(result).toHaveAttribute("aria-label", "Ready now");
-  await expect(page.getByTestId("graph-mode-toolbar").getByRole("button", { name: "Circle to quiz" })).toHaveCount(0);
+  await expect(page.getByTestId("graph-mode-whatif")).toBeVisible();
+  await expect(page.getByTestId("graph-mode-lasso-toggle")).toHaveCount(0);
 
   // ── 2. By exam day, then Bridges ─────────────────────────────────────────
-  await lenses.getByRole("button", { name: /By exam day/ }).click();
+  await page.getByTestId("graph-mode-lens-exam").click();
   await expect(result).toHaveAttribute("aria-label", "By exam day");
-  await expect(result.getByRole("group", { name: "Exams" }).getByRole("button").first()).toHaveAttribute("aria-pressed", "true");
-  await expect(result).toContainText("Journey Midterm");
-  await lenses.getByRole("button", { name: /Bridges/ }).click();
+  // The one exam is the picked one (chips appear only with two or more),
+  // and Clov speaks about it by name.
+  await expect(result).toContainText("in 10 days");
+  await expect(page.getByTestId("graph-mode-clov-text")).toContainText("Journey Midterm");
+  await page.getByTestId("graph-mode-lens-bridges").click();
   await expect(result).toHaveAttribute("aria-label", "Bridges");
   // Bridges are found by a queued job; with none stored the lens says so.
   await expect(result.getByTestId("graph-mode-bridge-row").or(result.getByText("None found yet.")).first()).toBeVisible();
@@ -168,57 +172,56 @@ test("dashboard → Graph Mode: the open card, the lenses, the tools, Clov, and 
   // ── 3. A concept's card → Route here → the route bar ─────────────────────
   const routed = concepts.find((n) => n.tools?.includes("route"));
   expect(routed, "a concept with a route to it").toBeTruthy();
-  await findConcept(page, routed!.name);
-  await expect(mapCard.locator("h3")).toHaveText(routed!.name);
-  await page.getByTestId("graph-mode-card-tools").getByRole("button", { name: "Route here" }).click();
+  await findConcept(page, routed!.concept_name);
+  await expect(mapCard.locator("h3")).toHaveText(routed!.concept_name);
+  await page.getByTestId("graph-mode-card-tool-route").click();
   // Choosing a map tool closes the card so the map shows the route.
   await expect(page.getByTestId("stage-concept-card")).toHaveCount(0);
   const routeBar = page.getByTestId("graph-mode-route-card");
-  await expect(routeBar).toContainText(`Route to ${routed!.name}`);
+  await expect(routeBar).toContainText(`Route to ${routed!.concept_name}`);
   await expect(routeBar).toContainText(/\d+ stops? · ~\d/);
   await expect(page.getByTestId("graph-mode-route-pin").first()).toBeAttached();
-  await routeBar.getByRole("button", { name: "Clear the route" }).click();
+  await page.getByTestId("graph-mode-route-clear").click();
   await expect(routeBar).toHaveCount(0);
 
   // ── 4. What if → Plan these → a stored plan item → "In your plan" ────────
-  const planned = named(map.lenses.ready.rows[0].concept_id);
-  await page.getByTestId("graph-mode-toolbar").getByRole("button", { name: "What if" }).click();
+  const planned = named(map.lenses.ready.ids[0]);
+  await page.getByTestId("graph-mode-whatif").click();
   const whatIf = page.getByTestId("graph-mode-whatif-card");
   await expect(whatIf).toContainText("Pretend. Nothing is saved.");
   await clickOnMap(page, planned.id);
-  await expect(whatIf.getByRole("button", { name: `Take back ${planned.name}` })).toBeVisible();
+  await expect(page.locator(`[data-testid='graph-mode-whatif-take-back'][data-node-id='${planned.id}']`)).toBeVisible();
   // The pretended concept grows: its ring and motes play (U17).
   const growing = mapNode(page, planned.id);
   await expect(growing).toHaveAttribute("data-motion", "grow");
   expect(await growing.locator("div").evaluateAll((els) => [...new Set(els.map((el) => getComputedStyle(el).animationName))].filter((n) => n !== "none").sort()))
     .toEqual(["gm-ring", "gm-rise"]);
-  await whatIf.getByRole("button", { name: "Plan these" }).click();
+  await page.getByTestId("graph-mode-whatif-plan").click();
   await expect(page.getByTestId("graph-mode-toast")).toBeVisible();
   await expect
     .poll(async () => (await queryRaw("SELECT node_id, source FROM study_plan_items WHERE user_id = $1", [USER_ACTIVE])).map((r) => `${r.node_id}:${r.source}`))
     .toEqual([`${planned.id}:what_if`]);
-  await whatIf.getByRole("button", { name: "Done" }).click();
+  // Planning ends the pretending; Ready now then lists the concept as planned.
   await expect(whatIf).toHaveCount(0);
-  await lenses.getByRole("button", { name: /Ready now/ }).click();
+  const readyNow = page.getByTestId("graph-mode-lens-ready");
+  if ((await readyNow.getAttribute("aria-pressed")) !== "true") await readyNow.click();
   await expect(result).toHaveAttribute("aria-label", "Ready now");
   await expect(result).toContainText("In your plan");
 
   // ── 5. The Key lights one status ─────────────────────────────────────────
-  await page.getByTestId("graph-mode-map-panel").getByRole("tab", { name: "Key" }).click();
-  const key = page.getByRole("region", { name: "Key" });
+  await page.getByTestId("graph-mode-map-tab-key").click();
   // Fading when the map has one; else the first status it is wearing.
-  const fading = key.getByRole("button", { name: /Fading/ });
-  const stageButton = (await fading.isEnabled()) ? fading : key.locator("button:enabled").first();
+  const fading = page.getByTestId("graph-mode-key-fading");
+  const stageButton = (await fading.isEnabled()) ? fading : page.locator("[data-testid^='graph-mode-key-']:enabled").first();
   await stageButton.click();
   await expect(stageButton).toHaveAttribute("aria-pressed", "true");
+  // That status stays lit; a concept wearing any other dims with its tile.
   const tiles = page.getByTestId("graph-mode-status-tile");
   await expect(tiles.first()).toBeAttached();
-  const stage = (await tiles.first().getAttribute("data-stage"))!;
-  // Only that status keeps its tile, and every other concept dims.
-  for (const tile of await tiles.all()) expect(await tile.getAttribute("data-stage")).toBe(stage);
-  const lit = new Set(await tiles.evaluateAll((els) => els.map((el) => el.getAttribute("data-node-id"))));
-  const dimmed = concepts.find((n) => !lit.has(n.id));
-  if (dimmed) await expect(mapNode(page, dimmed.id)).toHaveCSS("opacity", "0.13");
+  const worn = await tiles.evaluateAll((els) => els.map((el) => ({ id: el.getAttribute("data-node-id")!, stage: el.getAttribute("data-stage")! })));
+  const stage = (await stageButton.getAttribute("data-testid"))!.replace("graph-mode-key-", "");
+  expect(worn.some((t) => t.stage === stage), `a tile for ${stage}`).toBeTruthy();
+  for (const t of worn) await expect(mapNode(page, t.id)).toHaveCSS("opacity", t.stage === stage ? "1" : "0.13");
   await stageButton.click();
   await expect(stageButton).toHaveAttribute("aria-pressed", "false");
 
@@ -229,7 +232,7 @@ test("dashboard → Graph Mode: the open card, the lenses, the tools, Clov, and 
   await expect(page.getByTestId("graph-mode-clov-live")).toContainText(TUTOR_REPLY, { timeout: 30_000 });
 
   // ── 7. Exit, with the concept the student ended on ───────────────────────
-  await findConcept(page, routed!.name);
+  await findConcept(page, routed!.concept_name);
   await expect(mapCard).toHaveAttribute("data-card-state", "open");
   const exit = page.getByTestId("graph-mode-exit");
   await expect(exit).toHaveAttribute("href", new RegExp(`^/dashboard\\?node=${encodeURIComponent(routed!.id)}`));
@@ -258,7 +261,7 @@ test("the dashboard's mastery colours carry onto the map, course roots keeping t
   await expect(page.locator("[data-color-mode]")).toHaveAttribute("data-color-mode", "mastery");
   expect(page.url()).not.toContain("color");
   // The toolbar's switch and the legend say so too.
-  await expect(page.getByRole("group", { name: "Colour by" }).getByRole("button", { name: "Mastery" })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByTestId("graph-mode-color-mastery")).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByTestId("graph-mode-legend")).toContainText("Mastered");
 
   // A concept wears its tier's colour; a course root keeps its own course
@@ -407,8 +410,8 @@ test("the transition, frame by frame: concepts start where the dashboard drew th
   await expect.poll(async () => furthest(before, await mapCentres(page)), { message: "every concept is within 2px of where the dashboard drew it" }).toBeLessThanOrEqual(2);
 
   // ── In, to the end ───────────────────────────────────────────────────────
-  await stepClock(page, 240);
-  await expect.poll(() => clockSpent(page)).toBe(0);
+  await stepClock(page, 150);
+  await expect.poll(() => clockSpent(page), { timeout: 20_000 }).toBe(0);
   await mapAtRest(page);
   await expect(page.getByTestId("graph-mode-map-layers")).toHaveCSS("opacity", "1");
   expect(furthest(before, await mapCentres(page)), "the map is laid out its own way").toBeGreaterThan(2);
@@ -419,8 +422,8 @@ test("the transition, frame by frame: concepts start where the dashboard drew th
   await page.getByTestId("graph-mode-exit").click();
   await expect(page.getByTestId("graph-mode-morph").locator("svg")).toHaveCount(1);
   await expect(page).toHaveURL(/\/dashboard\/graph\?/); // held: still on the map
-  await stepClock(page, 240);
-  await expect(page).toHaveURL(new RegExp(`/dashboard\\?node=${encodeURIComponent(id)}`));
+  await stepClock(page, 150);
+  await expect(page).toHaveURL(new RegExp(`/dashboard\\?node=${encodeURIComponent(id)}`), { timeout: 20_000 });
   await expect(page.getByTestId("dashboard-stage-panels")).toBeVisible();
   await expect(page.getByTestId("stage-concept-card")).toHaveAttribute("data-card-state", "open");
   await expect(page.locator("[data-graph-mode-curtain]")).toHaveCount(0);

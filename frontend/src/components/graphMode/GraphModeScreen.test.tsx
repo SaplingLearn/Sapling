@@ -85,6 +85,7 @@ vi.mock("@/lib/graphMode/api", () => ({
   getTrace: vi.fn(async () => ({ chain: null })),
   getWhatIf: vi.fn(async () => ({ opens: ["c"], course_avgs: [{ course_id: "c1", before: 0.47, after: 0.57 }] })),
   addToPlan: vi.fn(async () => ({ added: ["b"], already: [] })),
+  reportEvent: vi.fn(),
   startClov: vi.fn(async () => ({ session_id: "s1", reply: "Hello." })),
   askClov: vi.fn(async (_s: string, _u: string, _m: string, _c: unknown, _t: string, h: { onToken?: (d: string) => void }) => {
     h.onToken?.("Loops repeat ");
@@ -93,7 +94,7 @@ vi.mock("@/lib/graphMode/api", () => ({
 }));
 
 import { GraphModeScreen } from "./GraphModeScreen";
-import { addToPlan, askClov, getGraphMap, getRoute, getWhatIf, startClov } from "@/lib/graphMode/api";
+import { addToPlan, askClov, getGraphMap, getRoute, getWhatIf, reportEvent, startClov } from "@/lib/graphMode/api";
 import { MASTERY_PALETTE } from "@/lib/graph/nodeStyle";
 import { GRAPH_COLOR_STORAGE_KEY } from "@/lib/graph/colorMode";
 import { clearLastGraph, rememberGraph } from "@/lib/graph/lastGraph";
@@ -129,6 +130,14 @@ describe("GraphModeScreen", () => {
     expect(screen.getByTestId("graph-mode").parentElement).toBe(document.body);
     expect(getGraphMap).toHaveBeenCalledTimes(1);
     expect(screen.getByRole("heading", { level: 1, name: "Graph Mode" })).toBeTruthy();
+  });
+
+  it("reports that it was opened, once, with the map's size and nothing else", async () => {
+    render(<GraphModeScreen />);
+    await opened();
+    const map = MAP();
+    const courses = map.nodes.filter((n) => "is_subject_root" in n && n.is_subject_root).length;
+    expect(vi.mocked(reportEvent).mock.calls).toEqual([[expect.any(String), { event: "opened", concepts: map.nodes.length - courses, courses }]]);
   });
 
   it("opens on Ready now with the server's list, plan items tagged", async () => {
@@ -195,6 +204,8 @@ describe("GraphModeScreen", () => {
     await opened();
     fireEvent.click(within(screen.getByRole("region", { name: "Lenses" })).getByRole("button", { name: /By exam day/ }));
     const result = screen.getByRole("region", { name: "By exam day" });
+    // Picking a lens is reported by its key alone.
+    expect(vi.mocked(reportEvent)).toHaveBeenLastCalledWith(expect.any(String), { event: "lens", lens: "exam" });
     expect(result.textContent).toMatch(/in 30 days/);
     expect(result.textContent).toMatch(/In the 30 days before it, these slip the most: Covers all of CS 111\./);
     expect(within(result).getByRole("listitem").textContent).toMatch(/Loops50% → 30%/);

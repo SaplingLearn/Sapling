@@ -10,7 +10,7 @@
 import React from "react";
 import { courseLabel } from "@/lib/graph/nodeStyle";
 import { useGraphColorMode } from "@/lib/graph/colorMode";
-import { addToPlan } from "@/lib/graphMode/api";
+import { addToPlan, reportEvent } from "@/lib/graphMode/api";
 import { conceptsFor, mapModel, reach, type MapConcept } from "@/lib/graphMode/mapModel";
 import {
   bridgeMessage, bridgesLensMessage, conceptMessage, courseMessage, examDateLabel, examLensMessage, keyMessage,
@@ -207,6 +207,7 @@ export function useGraphMode(data: GraphModeData, { userId, semester, pending, c
     setLassoOn(false);
     setFocusCourse(null);
     setLensState(to);
+    if (to) reportEvent(userId, { event: "lens", lens: to });
     if (to === "ready") say(readyLensMessage(facts.ready, courseName));
     if (to === "exam" && exam) say(examLensMessage(examFacts(exam)));
     if (to === "bridges") {
@@ -214,7 +215,7 @@ export function useGraphMode(data: GraphModeData, { userId, semester, pending, c
       say(bridgesLensMessage(facts.bridges, courseName), true);
       camera.current?.overview();
     }
-  }, [lens, tools, say, facts, courseName, exam, examFacts, camera]);
+  }, [lens, tools, say, facts, courseName, exam, examFacts, camera, userId]);
 
   const pickExam = React.useCallback((id: string) => {
     setExamId(id);

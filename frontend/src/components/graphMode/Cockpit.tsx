@@ -104,7 +104,7 @@ export const SMALL_BUTTON =
 /** The compress / open button in a panel's corner. */
 export function FoldButton({ folded, name, onClick }: { folded: boolean; name: string; onClick: () => void }) {
   return (
-    <button type="button" aria-label={`${folded ? "Open" : "Compress"} ${name}`} title={folded ? "Open" : "Compress"} onClick={onClick} className={SMALL_BUTTON}>
+    <button data-testid="graph-mode-fold" type="button" aria-label={`${folded ? "Open" : "Compress"} ${name}`} title={folded ? "Open" : "Compress"} onClick={onClick} className={SMALL_BUTTON}>
       <PathIcon d={folded ? GROW : SHRINK} />
     </button>
   );
@@ -113,7 +113,7 @@ export function FoldButton({ folded, name, onClick }: { folded: boolean; name: s
 /** The 30px round arrow at the end of a lens row. */
 export function GoButton({ label, title, onClick }: { label: string; title: string; onClick: () => void }) {
   return (
-    <button
+    <button data-testid="graph-mode-row-go"
       type="button"
       aria-label={label}
       title={title}

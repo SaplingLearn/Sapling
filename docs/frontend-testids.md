@@ -84,6 +84,7 @@ renders the element.
 | Tutor | `tutor` | `frontend/src/components/chat/ChatPanel.tsx` (rendered by `screens/Learn.tsx`; + the session-resume rows in `src/components/screens/Learn.tsx` itself) |
 | Quiz | `quiz` | `frontend/src/components/quiz/**` — `QuizScreen.tsx` (route root + error card) switching on phase between `home/QuizHome.tsx` (+ `AdjustDialog`/`TopicList`/`LiveNeighbourhood`/`QuizSettings`), `question/QuizQuestion.tsx` (+ `AskPanel`/`LeaveDialog`) and `results/QuizResults.tsx` (+ `MissedList`); the ids on the shared `ui/` primitives and `graph/ConceptNeighbourhood.tsx` are passed in from those files as a `testid` prop (#537) |
 | Knowledge graph | `graph` | `frontend/src/components/graph/KnowledgeGraph.tsx` (wrapper: container root + mode toggle) plus `KnowledgeGraph2D.tsx`/`KnowledgeGraph3D.tsx` (the render/data-layer seam — hidden a11y node list, SVG node/edge marks, zoom controls — added with the #395 graph-integrity journey) |
+| Graph Mode | `graph-mode` | `frontend/src/components/graphMode/**` (the `/dashboard/graph` screen, behind the `graph_mode` flag): `GraphModeScreen.tsx` (root, the card's map tools), `GraphModeCanvas.tsx` (the map and its nodes), `GraphModeOverlay.tsx` (labels, pins, rings), `GraphModeToolbar.tsx` (toolbar, search, the route / what-if / lasso bars, toast), `LensPanels.tsx`, `MapPanel.tsx`, `ClovPanel.tsx`, `Cockpit.tsx` (shared panel buttons) |
 | Topic Checklist | `topic-checklist` | `frontend/src/components/TopicChecklistPanel.tsx` (course-scoped outline and study checkmarks) |
 | App shell | `app` | `frontend/src/components/ShellFrame.tsx` (the authed layout frame every `(shell)` route renders inside) |
 | Study rooms | `social` | `frontend/src/components/screens/Social.tsx` (rooms sidebar, chat, overview, study match, directory — added with the #394 two-context journey) |
@@ -392,6 +393,70 @@ above): graph node ids are long seeded/UUID strings, and the pair
 items" handle and the exact-id handle selectable. The 2D and 3D variants
 share these testids — only one implementation mounts at a time, so they
 never collide in the DOM.
+
+### `graph-mode`
+
+The full-screen map at `/dashboard/graph` (`graph_mode` flag). A node on the
+map reuses the `graph` surface's `graph-node` / `graph-node-circle`, scoped by
+`graph-mode-canvas`, so one helper reads a node on either screen. Repeated
+items carry their id on a separate attribute (`data-node-id`, `data-exam-id`,
+`data-stage`, `data-action`), as `graph-node` does.
+
+| testid | element |
+| --- | --- |
+| `graph-mode` | the screen's root (a portal over the app shell) |
+| `graph-mode-morph` | where the dashboard's own drawing is shown during the transition; empty at rest |
+| `graph-mode-map-layers` | the map's layers; their `opacity` is how much of Graph Mode shows during the transition |
+| `graph-mode-ground` | the full-window catcher behind the map: a drag there pans (or draws the lasso) |
+| `graph-mode-canvas` | the 1440x900 world the nodes are drawn in |
+| `graph-node` (in the canvas) | one node: a point its dot, tile and label hang from. `data-node-id`, `data-hub` on a course, `data-motion` (`grow` / `fade` / `knot` / `spin` / `plateau` / `ready`) while its status animation plays |
+| `graph-mode-node` | the node's click target (`<button>`) |
+| `graph-mode-status-tile` | a concept's status tile; `data-node-id`, `data-stage` |
+| `graph-mode-hub-badge` | a course's lens badge ("2 ready now") |
+| `graph-mode-ghost` / `graph-mode-picked` | By exam day's dashed "then" ring; the ring round a circled or pretended concept |
+| `graph-mode-needs-links` / `graph-mode-unlocks-links` | a hovered concept's links down and up |
+| `graph-mode-route-line` / `graph-mode-route-pin` / `graph-mode-trace-line` / `graph-mode-whatif-line` | the map tools' lines and numbered pins |
+| `graph-mode-bridge-arc` / `graph-mode-bridge-pill` | a bridge's arc and its "same idea" pill |
+| `graph-mode-pulse` | a dot travelling a link while the map is at rest |
+| `graph-mode-whisper` | a concept's small status label ("ready for you") |
+| `graph-mode-ring` / `graph-mode-pointer-line` | the dashed ring round what Clov is talking about; the dotted line from a panel row to its concept |
+| `graph-mode-lasso` | the loop being drawn |
+| `graph-mode-pending` | "Drawing your map…" while the map's own read runs over the dashboard's last graph |
+| `graph-mode-lenses` | the Lenses panel |
+| `graph-mode-lens-{ready,exam,bridges}` / `graph-mode-lens-mini-{…}` | a lens button (`aria-pressed`); the same in the compressed panel |
+| `graph-mode-lens-result` | the open lens's panel; its `aria-label` is the lens's name |
+| `graph-mode-ready-row` / `graph-mode-exam-row` | a row's concept button; `data-node-id` |
+| `graph-mode-exam-chip` | an exam chip (two or more exams); `data-exam-id`, `aria-pressed` |
+| `graph-mode-bridge-row` / `graph-mode-bridge-point` | a Bridges row; its button |
+| `graph-mode-row-go` | the round arrow at the end of a lens row |
+| `graph-mode-fold` | a panel's compress / open button (select it inside its panel) |
+| `graph-mode-map-panel` | the Map panel |
+| `graph-mode-map-tab-{map,key}` | its two tabs |
+| `graph-mode-minimap` / `graph-mode-legend` | the minimap (click moves the view); the colour legend under it |
+| `graph-mode-key-{stage}` | a Key row (`aria-pressed`, disabled when the map wears none); `stage` is `review` / `fading` / `growing` / `ready` / `mastered` / `progress` / `new` |
+| `graph-mode-clov` / `graph-mode-clov-mini` | Clov's panel; the round button it compresses to |
+| `graph-mode-clov-text` | the current line's whole text (screen-reader copy of the typed bubbles) |
+| `graph-mode-clov-chip` | a suggestion chip; `data-action` |
+| `graph-mode-clov-next` | "Another tip" |
+| `graph-mode-clov-input` / `graph-mode-clov-send` | the question box (absent under `hide_tutor`) and Send |
+| `graph-mode-clov-live` | the tutor's streamed answer |
+| `graph-mode-toolbar` | the toolbar |
+| `graph-mode-exit` | Exit (a link to the dashboard, carrying the open concept) |
+| `graph-mode-search-open` / `graph-mode-search` / `graph-mode-search-close` / `graph-mode-search-hit` | the search button, its input, its close, a result (`data-node-id`) |
+| `graph-mode-whatif` / `graph-mode-lasso-toggle` | the What if and Circle to quiz tools (`aria-pressed`; the lasso needs `quiz_multi_concept`) |
+| `graph-mode-panels-toggle` / `graph-mode-fold-all` | hide or show the four panels; compress or open them all |
+| `graph-mode-zoom-out` / `graph-mode-zoom` / `graph-mode-zoom-in` / `graph-mode-fit` | zoom controls and the zoom readout |
+| `graph-mode-color-{course,mastery}` | the colour switch |
+| `graph-mode-route-card` / `graph-mode-route-clear` | the route bar and "Clear the route" |
+| `graph-mode-whatif-card` / `graph-mode-whatif-take-back` / `graph-mode-whatif-plan` / `graph-mode-whatif-done` | the what-if bar, a pretended concept's chip (`data-node-id`), "Plan these", "Done" |
+| `graph-mode-lasso-card` / `graph-mode-lasso-quiz` / `graph-mode-lasso-clear` | the lasso bar, "Quiz these together", clear |
+| `graph-mode-toast` | the toast |
+| `graph-mode-card-tools` / `graph-mode-card-tool-{route,trace,what_if}` | the concept card's "On the map" section and its tools |
+
+The dashboard's side of the crossing is `dashboard-graph-mode` (the bar's
+link). `graph-mode.spec.ts` steps the transition on the stage's test clock:
+`window.__graphModeClock = { hold: true, steps, dt }`, read only in
+`NEXT_PUBLIC_TEST_MODE` builds (`components/graphMode/useStage.ts`).
 
 ### `app`
 

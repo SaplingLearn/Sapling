@@ -17,11 +17,18 @@ budget exists to stop a loop, not to ration a student's work. The three
 ``/plan`` routes (the stored plan, spec 8.6) charge it too, the two that write
 included.
 
+``POST /{user_id}/events`` is how the browser reports the three things that
+happen only there (spec 8.8; owner decision 2026-12-07): the screen was
+opened, a lens was picked, a lasso's concepts went to one quiz. The body is an
+enum and bounded counts, never a name, an id or text.
+
 The client is ``frontend/src/lib/graphMode/api.ts`` and the hooks under
 ``components/graphMode/``.
 """
 
 from __future__ import annotations
+
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
@@ -182,3 +189,38 @@ async def remove_from_plan(user_id: str, body: PlanRemoveBody, request: Request)
         return await graph_mode.remove_from_plan(user_id, body.node_ids)
     except graph_mode.GraphModeError as err:
         raise _answer(err) from err
+
+
+class OpenedEvent(BaseModel):
+    event: Literal["opened"]
+    concepts: int = Field(ge=0, le=graph_mode.MAX_REPORTED_CONCEPTS)
+    courses: int = Field(ge=0, le=graph_mode.MAX_REPORTED_COURSES)
+
+
+class LensEvent(BaseModel):
+    event: Literal["lens"]
+    lens: graph_mode.LensKey
+
+
+class LassoEvent(BaseModel):
+    event: Literal["lasso"]
+    count: int = Field(ge=graph_mode.LASSO_MIN, le=graph_mode.LASSO_MAX)
+
+
+EventBody = Annotated[
+    OpenedEvent | LensEvent | LassoEvent, Field(discriminator="event")
+]
+
+
+@router.post("/{user_id}/events")
+async def record_event(user_id: str, body: EventBody, request: Request):
+    """Something that happened only in the browser, as a usage event."""
+    await run_in_threadpool(require_self, user_id, request)
+    await aenforce_abuse_limit(abuse_limits.GRAPH_MODE_READ, user_id)
+    if isinstance(body, OpenedEvent):
+        graph_mode.record_opened(user_id, body.concepts, body.courses)
+    elif isinstance(body, LensEvent):
+        graph_mode.record_lens(user_id, body.lens)
+    else:
+        graph_mode.record_action(user_id, "lasso", body.count)
+    return {"ok": True}

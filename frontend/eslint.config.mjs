@@ -291,6 +291,15 @@ const eslintConfig = [
       // Study guides (the reader, the home, the New study guide dialog): every
       // file under components/studyGuide/ that renders an intrinsic control.
       // New files, no baselined backlog.
+      // Graph Mode (/dashboard/graph): every file under components/graphMode/
+      // that renders an intrinsic control. New files, no baselined backlog.
+      "src/components/graphMode/ClovPanel.tsx",
+      "src/components/graphMode/Cockpit.tsx",
+      "src/components/graphMode/GraphModeCanvas.tsx",
+      "src/components/graphMode/GraphModeScreen.tsx",
+      "src/components/graphMode/GraphModeToolbar.tsx",
+      "src/components/graphMode/LensPanels.tsx",
+      "src/components/graphMode/MapPanel.tsx",
       "src/components/studyGuide/home/GuidesToolbar.tsx",
       "src/components/studyGuide/home/MaterialTiles.tsx",
       "src/components/studyGuide/home/NewGuideModal.tsx",

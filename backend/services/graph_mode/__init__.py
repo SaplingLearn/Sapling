@@ -53,6 +53,12 @@ from .model import (
     walk,
 )
 from .paths import Route, WhatIf, route_to, stop_minutes, trace_chain, what_if
+from .limits import (
+    LASSO_MAX,
+    LASSO_MIN,
+    MAX_REPORTED_CONCEPTS,
+    MAX_REPORTED_COURSES,
+)
 from .plan import Source as PlanSource
 from .plan import add_to_plan, get_plan, remove_from_plan
 from .signals import Activity, Signal, signals_for
@@ -67,7 +73,7 @@ from .status import (
     stage_reason,
 )
 from .tools import get_exam_slips, get_route, get_trace, get_what_if
-from .usage import record_action, record_clov_asked
+from .usage import LensKey, record_action, record_clov_asked, record_lens, record_opened
 
 __all__ = [
     "BRIDGES_JOB",
@@ -115,8 +121,15 @@ __all__ = [
     "pct",
     "project",
     "remove_from_plan",
+    "LASSO_MAX",
+    "LASSO_MIN",
+    "LensKey",
+    "MAX_REPORTED_CONCEPTS",
+    "MAX_REPORTED_COURSES",
     "record_action",
     "record_clov_asked",
+    "record_lens",
+    "record_opened",
     "refresh_bridges",
     "route_to",
     "schedule_bridges_refresh",

@@ -133,7 +133,7 @@ function Key({ gm }: { gm: GraphModeState }) {
         {KEY_ORDER.map((st) => {
           const n = counts.get(st) ?? 0;
           return (
-            <button
+            <button data-testid={`graph-mode-key-${st}`}
               key={st}
               type="button"
               aria-pressed={picked === st}
@@ -180,7 +180,7 @@ export function MapPanel({ gm, stage, nodes, looks, on, onHover }: Props) {
         <div className="flex items-center justify-between">
           <div role="tablist" aria-label="Map or key" className="flex gap-0.5 rounded-[8px] bg-ink-700/6 p-0.5">
             {(["map", "key"] as const).map((t) => (
-              <button key={t} type="button" role="tab" aria-selected={tab === t} onClick={() => gm.setMapTab(t)} className={TAB}>
+              <button data-testid={`graph-mode-map-tab-${t}`} key={t} type="button" role="tab" aria-selected={tab === t} onClick={() => gm.setMapTab(t)} className={TAB}>
                 {t === "map" ? "Map" : "Key"}
               </button>
             ))}

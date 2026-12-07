@@ -25,7 +25,7 @@ import { inPoly, rOf, type Pt } from "@/lib/graphMode/camera";
 import type { HandOff } from "@/lib/graph/lastGraph";
 import { dashboardLayer, enteredGraphMode, freshHandOff, handBack, leftGraphMode, moveDrawing } from "@/lib/graphMode/handoff";
 import { fadeMs } from "@/lib/graphMode/transition";
-import type { GraphContext } from "@/lib/graphMode/api";
+import { reportEvent, type GraphContext } from "@/lib/graphMode/api";
 import { graphModeHref } from "@/lib/graphMode/href";
 import type { Action, Chip } from "@/lib/graphMode/messages";
 import { buildQuizHref } from "@/lib/quiz/source";
@@ -98,7 +98,7 @@ function CardMapTools({ gm, id, onPick }: { gm: GraphModeState; id: string; onPi
       <ul className="m-0 flex list-none flex-col p-0">
         {items.map((it) => (
           <li key={it.kind}>
-            <button
+            <button data-testid={`graph-mode-card-tool-${it.tool}`}
               type="button"
               onClick={() => {
                 onPick();
@@ -290,8 +290,9 @@ export function GraphModeMap({ data, semester = "", reload = () => {}, pending =
   // One quiz over the circled concepts (7.8). It comes back here, so its
   // back button reads "Graph Mode"; the source kind is the cards' own.
   const onQuiz = React.useCallback((ids: string[]) => {
+    reportEvent(userId, { event: "lasso", count: ids.length });
     router.push(buildQuizHref({ concepts: ids }, { kind: "dashboard", returnTo: graphModeHref({}) }));
-  }, [router]);
+  }, [router, userId]);
 
   const onAsk = React.useCallback((text: string) => {
     const about = clovAbout(gm);

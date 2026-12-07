@@ -148,7 +148,7 @@ function Search({ gm, onFind }: { gm: GraphModeState; onFind: (id: string) => vo
   };
   if (!open) {
     return (
-      <button type="button" aria-label="Find a concept" title="Find a concept (/)" onClick={show} className={TOOL}>
+      <button data-testid="graph-mode-search-open" type="button" aria-label="Find a concept" title="Find a concept (/)" onClick={show} className={TOOL}>
         <PathIcon d={ICONS.search} size={14} width={2.2} />
       </button>
     );
@@ -173,7 +173,7 @@ function Search({ gm, onFind }: { gm: GraphModeState; onFind: (id: string) => vo
         onKeyDown={onKeyDown}
         className="ml-1.5 h-full w-[170px] border-0 bg-transparent text-md text-text outline-none placeholder:text-text-muted"
       />
-      <button type="button" aria-label="Close search" onClick={close} className={cn(SMALL_BUTTON, "size-6")}>
+      <button data-testid="graph-mode-search-close" type="button" aria-label="Close search" onClick={close} className={cn(SMALL_BUTTON, "size-6")}>
         <PathIcon d={ICONS.x} size={11} />
       </button>
       {k && (
@@ -186,7 +186,7 @@ function Search({ gm, onFind }: { gm: GraphModeState; onFind: (id: string) => vo
           {hits.length === 0 && <li className="px-2 py-[7px] text-sm text-text-muted">No concept matches “{k}”</li>}
           {hits.map((c, i) => (
             <li key={c.id} role="option" aria-selected={i === at}>
-              <button
+              <button data-testid="graph-mode-search-hit" data-node-id={c.id}
                 type="button"
                 onClick={() => pick(c)}
                 onPointerEnter={() => setAt(i)}
@@ -208,7 +208,7 @@ function ColorSwitch({ gm }: { gm: GraphModeState }) {
   return (
     <div role="group" aria-label="Colour by" className="grid grid-cols-2 rounded-[9px] bg-ink-700/6 p-0.5">
       {(["course", "mastery"] as const).map((mode) => (
-        <button
+        <button data-testid={`graph-mode-color-${mode}`}
           key={mode}
           type="button"
           aria-pressed={gm.colorMode === mode}
@@ -244,7 +244,7 @@ function RouteBar({ gm }: { gm: GraphModeState }) {
           </li>
         ))}
       </ol>
-      <button type="button" onClick={gm.endTools} className={OUTLINED}>Clear the route</button>
+      <button data-testid="graph-mode-route-clear" type="button" onClick={gm.endTools} className={OUTLINED}>Clear the route</button>
     </div>
   );
 }
@@ -263,7 +263,7 @@ function WhatIfBar({ gm }: { gm: GraphModeState }) {
           <span className="flex items-center gap-1.5 text-sm">
             <span className="font-semibold">If you mastered</span>
             {w.picked.map((c) => (
-              <button
+              <button data-testid="graph-mode-whatif-take-back" data-node-id={c.id}
                 key={c.id}
                 type="button"
                 title="Take it back"
@@ -283,8 +283,8 @@ function WhatIfBar({ gm }: { gm: GraphModeState }) {
           </span>
         </span>
       )}
-      {w.picked.length > 0 && <button type="button" onClick={() => void gm.planThese()} className={PRIMARY}>Plan these</button>}
-      <button type="button" onClick={gm.endTools} className={OUTLINED}>Done</button>
+      {w.picked.length > 0 && <button data-testid="graph-mode-whatif-plan" type="button" onClick={() => void gm.planThese()} className={PRIMARY}>Plan these</button>}
+      <button data-testid="graph-mode-whatif-done" type="button" onClick={gm.endTools} className={OUTLINED}>Done</button>
     </div>
   );
 }
@@ -295,8 +295,8 @@ function LassoBar({ gm, onQuiz }: { gm: GraphModeState; onQuiz: (ids: string[]) 
   return (
     <div data-testid="graph-mode-lasso-card" className={cn(BAR, "gap-2.5 py-[5px] pl-3.5 pr-[5px]")}>
       <span className="text-md font-semibold">{ids.length} circled</span>
-      <button type="button" onClick={() => onQuiz(ids)} className={PRIMARY}>Quiz these together</button>
-      <button type="button" aria-label="Clear the circle" title="Clear the circle" onClick={() => gm.setCircled(null)} className={SMALL_BUTTON}>
+      <button data-testid="graph-mode-lasso-quiz" type="button" onClick={() => onQuiz(ids)} className={PRIMARY}>Quiz these together</button>
+      <button data-testid="graph-mode-lasso-clear" type="button" aria-label="Clear the circle" title="Clear the circle" onClick={() => gm.setCircled(null)} className={SMALL_BUTTON}>
         <PathIcon d={ICONS.x} />
       </button>
     </div>
@@ -343,7 +343,7 @@ export function GraphModeToolbar({ gm, stage, on, onHover, onFind, lasso, onQuiz
         <Pane pane="bar" side="bottom" depth={0.55} delay={0.25} on={on} onHover={onHover} role="toolbar" aria-label="Map tools" data-testid="graph-mode-toolbar" className={cn(FOG, "flex items-center gap-0.5 rounded-[13px] p-1 text-text-dim")}>
           <ExitLink gm={gm} onExit={onExit} />
           <Search gm={gm} onFind={onFind} />
-          <button
+          <button data-testid="graph-mode-whatif"
             type="button"
             aria-label="What if"
             aria-pressed={gm.whatIfOn}
@@ -354,7 +354,7 @@ export function GraphModeToolbar({ gm, stage, on, onHover, onFind, lasso, onQuiz
             <PathIcon d={ICONS.wand} size={15} width={2.1} />
           </button>
           {lasso && (
-            <button
+            <button data-testid="graph-mode-lasso-toggle"
               type="button"
               aria-label="Circle to quiz"
               aria-pressed={gm.lassoOn}
@@ -365,7 +365,7 @@ export function GraphModeToolbar({ gm, stage, on, onHover, onFind, lasso, onQuiz
               <PathIcon d={ICONS.lasso} size={15} width={2.1} />
             </button>
           )}
-          <button
+          <button data-testid="graph-mode-panels-toggle"
             type="button"
             aria-label={gm.panelsShown ? "Hide panels" : "Show panels"}
             aria-pressed={!gm.panelsShown}
@@ -375,7 +375,7 @@ export function GraphModeToolbar({ gm, stage, on, onHover, onFind, lasso, onQuiz
           >
             <PathIcon d={ICONS.panels} size={15} width={2.1} />
           </button>
-          <button
+          <button data-testid="graph-mode-fold-all"
             type="button"
             aria-label={gm.allFolded ? "Open all panels" : "Compress all panels"}
             aria-pressed={gm.allFolded}
@@ -386,16 +386,16 @@ export function GraphModeToolbar({ gm, stage, on, onHover, onFind, lasso, onQuiz
             <PathIcon d={gm.allFolded ? ICONS.grow : ICONS.shrink} size={14} width={2.2} />
           </button>
           <Divider />
-          <button type="button" aria-label="Zoom out" title="Zoom out" onClick={() => stage.zoomBy(1 / 1.2)} className={TOOL}>
+          <button data-testid="graph-mode-zoom-out" type="button" aria-label="Zoom out" title="Zoom out" onClick={() => stage.zoomBy(1 / 1.2)} className={TOOL}>
             <PathIcon d={ICONS.minus} size={14} width={2.2} />
           </button>
           <span aria-live="polite" aria-label={`Zoom ${zoom}%`} data-testid="graph-mode-zoom" className="min-w-[38px] text-center text-[11.5px] font-semibold tabular-nums text-text-muted">
             {zoom}%
           </span>
-          <button type="button" aria-label="Zoom in" title="Zoom in" onClick={() => stage.zoomBy(1.2)} className={TOOL}>
+          <button data-testid="graph-mode-zoom-in" type="button" aria-label="Zoom in" title="Zoom in" onClick={() => stage.zoomBy(1.2)} className={TOOL}>
             <PathIcon d={ICONS.plus} size={14} width={2.2} />
           </button>
-          <button type="button" aria-label="See the whole map" title="See the whole map" onClick={fitAll} className={TOOL}>
+          <button data-testid="graph-mode-fit" type="button" aria-label="See the whole map" title="See the whole map" onClick={fitAll} className={TOOL}>
             <PathIcon d={ICONS.fit} size={14} width={2.2} />
           </button>
           <Divider />

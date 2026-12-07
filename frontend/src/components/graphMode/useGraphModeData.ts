@@ -14,7 +14,7 @@
  */
 import React from "react";
 import type { EnrolledCourse } from "@/lib/api";
-import { getGraphMap } from "@/lib/graphMode/api";
+import { getGraphMap, reportEvent } from "@/lib/graphMode/api";
 import { apiToGraphNode, type GraphEdge, type GraphNode } from "@/lib/data";
 import { lastGraph } from "@/lib/graph/lastGraph";
 import type { ConceptExtras, GraphMap } from "@/lib/graphMode/types";
@@ -79,6 +79,8 @@ export function useGraphModeData(
   // A refresh (a concept added or deleted from a card) keeps the map on
   // screen while it re-reads; a retry shows the loading state again.
   const silent = React.useRef(false);
+  // `graph_mode.opened` is reported once, with the first map that arrives.
+  const opened = React.useRef(false);
   React.useEffect(() => {
     if (!userId || !ready) return;
     let live = true;
@@ -95,6 +97,11 @@ export function useGraphModeData(
       .then((map) => {
         if (!live) return;
         const courses = (map.courses || []) as EnrolledCourse[];
+        if (!opened.current) {
+          opened.current = true;
+          const roots = (map.nodes || []).filter((n) => n.is_subject_root).length;
+          reportEvent(userId, { event: "opened", concepts: (map.nodes || []).length - roots, courses: roots });
+        }
         setLoad({
           status: "ready",
           data: {

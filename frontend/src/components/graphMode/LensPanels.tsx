@@ -56,7 +56,7 @@ export function LensPanel({ gm, on, onHover }: Shared) {
         <Pane pane="lens" side="left" depth={1} delay={0.05} on={on} onHover={onHover} role="group" aria-label="Lenses, compressed" className={cn(GLASS, MINI, "left-5 top-5 gap-1 pl-3")}>
           <span className={cn(HEADING, "mr-1.5")}>Lens</span>
           {LENSES.map((l) => (
-            <button
+            <button data-testid={`graph-mode-lens-mini-${l.key}`}
               key={l.key}
               type="button"
               aria-label={l.name}
@@ -78,7 +78,7 @@ export function LensPanel({ gm, on, onHover }: Shared) {
           </div>
           <div className="mt-[5px] flex flex-col gap-0.5">
           {LENSES.map((l) => (
-            <button
+            <button data-testid={`graph-mode-lens-${l.key}`}
               key={l.key}
               type="button"
               aria-pressed={gm.lens === l.key}
@@ -123,7 +123,7 @@ function ReadyRow({ gm, c, onOpen }: { gm: GraphModeState; c: MapConcept; onOpen
   const planned = gm.planned.has(c.id);
   return (
     <li {...talk} className="group flex items-center gap-2.5 rounded-[10px] px-1.5 py-[5px] hover:bg-ink-700/5">
-      <button type="button" onClick={() => gm.clov.say(conceptMessage(c))} className="flex min-w-0 flex-1 cursor-pointer flex-col border-0 bg-transparent p-0 text-left leading-[1.3] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-forest-bright">
+      <button data-testid="graph-mode-ready-row" data-node-id={c.id} type="button" onClick={() => gm.clov.say(conceptMessage(c))} className="flex min-w-0 flex-1 cursor-pointer flex-col border-0 bg-transparent p-0 text-left leading-[1.3] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-forest-bright">
         <span className="truncate text-md font-semibold">{c.name}</span>
         <span className="flex items-center gap-[5px] whitespace-nowrap text-[11.5px] text-text-muted">
           <Dot color={c.color} />
@@ -162,7 +162,7 @@ function ExamRow({ gm, c, now, then, onOpen }: { gm: GraphModeState; c: MapConce
   const talk = useRowTalk(gm, `exam:${c.id}`, [c.id]);
   return (
     <li {...talk} className="group flex items-center gap-2.5 rounded-[10px] px-1.5 py-[5px] hover:bg-ink-700/5">
-      <button type="button" onClick={() => gm.clov.say(conceptMessage(c, "fading"))} className="flex min-w-0 flex-1 cursor-pointer flex-col gap-[5px] border-0 bg-transparent p-0 text-left leading-tight focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-forest-bright">
+      <button data-testid="graph-mode-exam-row" data-node-id={c.id} type="button" onClick={() => gm.clov.say(conceptMessage(c, "fading"))} className="flex min-w-0 flex-1 cursor-pointer flex-col gap-[5px] border-0 bg-transparent p-0 text-left leading-tight focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-forest-bright">
         <span className="flex items-baseline justify-between gap-2">
           <span className="truncate text-md font-semibold">{c.name}</span>
           <span className="flex-none text-[11.5px] tabular-nums text-text-muted">
@@ -190,7 +190,7 @@ function ExamChips({ gm, exam }: { gm: GraphModeState; exam: ExamView }) {
         const color = gm.model.courses.get(e.course_id)?.color;
         const picked = e.id === exam.id;
         return (
-          <button
+          <button data-testid="graph-mode-exam-chip" data-exam-id={e.id}
             key={e.id}
             type="button"
             aria-pressed={picked}
@@ -244,7 +244,7 @@ function BridgeRow({ gm, b, onOpen }: { gm: GraphModeState; b: BridgeFacts; onOp
       onPointerLeave={() => point(false)}
       className="group flex items-center gap-2.5 rounded-[10px] px-1.5 py-[5px] hover:bg-ink-700/5"
     >
-      <button type="button" onFocus={() => point(true)} onBlur={() => point(false)} onClick={() => gm.pointBridge(b)} className="flex min-w-0 flex-1 cursor-pointer flex-col border-0 bg-transparent p-0 text-left leading-[1.3] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-forest-bright">
+      <button data-testid="graph-mode-bridge-point" type="button" onFocus={() => point(true)} onBlur={() => point(false)} onClick={() => gm.pointBridge(b)} className="flex min-w-0 flex-1 cursor-pointer flex-col border-0 bg-transparent p-0 text-left leading-[1.3] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-forest-bright">
         <span className="flex items-center gap-1.5">
           <Dot color={b.learn.color} />
           <span className="truncate text-md font-semibold">{b.learn.name}</span>

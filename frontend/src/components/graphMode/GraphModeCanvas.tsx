@@ -197,7 +197,7 @@ function MapNode({ look, gm }: NodeProps) {
           </div>
         </div>
       )}
-      <button
+      <button data-testid="graph-mode-node"
         type="button"
         aria-label={look.name}
         onPointerEnter={enter}

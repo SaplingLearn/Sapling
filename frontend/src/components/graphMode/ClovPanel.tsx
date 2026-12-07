@@ -201,7 +201,7 @@ function Composer({ chat, onAsk, onType }: { chat: ClovChat; onAsk: (text: strin
             <MicButton dictation={dictation} disabled={chat.busy} />
           </>
         )}
-        <button
+        <button data-testid="graph-mode-clov-send"
           type="submit"
           aria-label="Send"
           disabled={!text.trim() || chat.busy}
@@ -266,7 +266,7 @@ function OpenPanel({ gm, chat, on, reduced, tutorOff, onHover, onChip, onAsk }: 
           </>
         )}
         <div className={cn("flex transition-opacity duration-[400ms]", done || live?.state === "done" || live?.state === "error" ? "opacity-100" : "opacity-0")}>
-          <button
+          <button data-testid="graph-mode-clov-next"
             type="button"
             onClick={() => {
               chat.clear();
@@ -281,7 +281,7 @@ function OpenPanel({ gm, chat, on, reduced, tutorOff, onHover, onChip, onAsk }: 
         {done && m.chips.length > 0 && (
           <div className="flex flex-wrap justify-end gap-1.5">
             {m.chips.map((chip) => (
-              <button
+              <button data-testid="graph-mode-clov-chip" data-action={chip.action.kind}
                 key={chip.label}
                 type="button"
                 onClick={() => onChip(chip)}
