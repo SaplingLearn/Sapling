@@ -27,9 +27,9 @@ describe("graphPaint", () => {
   });
 
   it("mixes a colour toward the page as one opaque colour", () => {
-    expect(tint("#000000", "#ffffff", 1)).toBe("#000000");
-    expect(tint("#000000", "#ffffff", 0)).toBe("#ffffff");
-    expect(tint("#7a874f", "#faf8f3", 0.5)).toBe("#bac0a1");
+    expect(tint("#000000", "#ffffff", 1)).toBe("rgb(0,0,0)");
+    expect(tint("#000000", "#ffffff", 0)).toBe("rgb(255,255,255)");
+    expect(tint("#7a874f", "#faf8f3", 0.5)).toBe("rgb(186,192,161)");
   });
 
   it("mixes two colours into a hex that can be mixed again", () => {

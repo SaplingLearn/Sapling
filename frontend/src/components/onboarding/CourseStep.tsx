@@ -242,7 +242,7 @@ export function CourseStep({
           className={cn(
             PANEL,
             "w-full overflow-hidden rounded-md [transition:border-color_var(--dur-fast)_var(--ease),box-shadow_var(--dur-fast)_var(--ease)]",
-            "focus-within:border-accent focus-within:shadow-[0_0_0_--spacing(0.75)_var(--accent-soft)]",
+            "focus-within:border-accent focus-within:shadow-[0_0_0_3px_var(--accent-soft)]",
           )}
         >
           {/* The box draws the frame and focus ring; the field is its header row. */}

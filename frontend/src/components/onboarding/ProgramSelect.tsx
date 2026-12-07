@@ -228,7 +228,7 @@ export function ProgramSelect({
           className={cn(
             SELECT_CARD,
             "fade-in absolute left-0 z-100 flex w-full overflow-hidden",
-            place.up ? "bottom-[calc(100%+--spacing(1))] flex-col-reverse" : "top-[calc(100%+--spacing(1))] flex-col",
+            place.up ? "bottom-[calc(100%+4px)] flex-col-reverse" : "top-[calc(100%+4px)] flex-col",
           )}
         >
           {/* The rule is on the list's side, and takes the accent while the row has focus. */}
@@ -289,7 +289,7 @@ export function ProgramSelect({
               );
             })}
             {rows.length === 0 && (
-              <li className="px-2.5 py-1.75 text-md text-text-muted" data-testid={`${testid}-empty`}>
+              <li className="px-2.5 py-[7px] text-md text-text-muted" data-testid={`${testid}-empty`}>
                 That one is already chosen.
               </li>
             )}

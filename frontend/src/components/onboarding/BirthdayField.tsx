@@ -32,7 +32,7 @@ const FIELD = cn(
   "[transition:border-color_var(--dur-fast)_var(--ease)] hover:border-border-strong aria-expanded:border-border-strong",
 );
 /** The Month and Year dropdowns' buttons, in the field's own type size. */
-const DROPDOWN_BUTTON: React.CSSProperties = { padding: "calc(var(--spacing) * 1.75) calc(var(--spacing) * 2.5)", fontSize: "var(--fs-base)" };
+const DROPDOWN_BUTTON: React.CSSProperties = { padding: "7px 10px", fontSize: 14 };
 /** The month arrows; off (and faint) at either end of the days on offer. */
 const ARROW = "size-8 shrink-0 justify-center p-0 disabled:cursor-not-allowed disabled:text-ink-400 disabled:hover:bg-transparent";
 const DAY = cn(

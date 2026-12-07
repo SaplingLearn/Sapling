@@ -338,14 +338,14 @@ export function FeaturesScreen() {
       <ScreenBody>
         {/* `auto-rows-fr` keeps every panel the same size: with auto rows,
             the row holding the two-line captions grew taller than the other. */}
-        <div className="grid w-full max-w-205 auto-rows-fr grid-cols-3 gap-[clamp(--spacing(2),1.2vw,--spacing(3.5))] max-[720px]:grid-cols-2">
+        <div className="grid w-full max-w-205 auto-rows-fr grid-cols-3 gap-[clamp(8px,1.2vw,14px)] max-[720px]:grid-cols-2">
           {FEATURES.filter(f => !f.parked).map(f => (
             <div
               key={f.caption}
               className={cn(
                 PANEL,
-                "flex flex-col items-center justify-center gap-[clamp(--spacing(1),0.8vh,--spacing(2.5))] px-[clamp(--spacing(2),1.2vw,--spacing(4))] py-[clamp(--spacing(1.5),1.2vh,--spacing(4))]",
-                "text-center text-balance text-[clamp(--spacing(3),1.7vh,--spacing(3.75))] font-medium leading-snug text-text",
+                "flex flex-col items-center justify-center gap-[clamp(4px,0.8vh,10px)] px-[clamp(8px,1.2vw,16px)] py-[clamp(6px,1.2vh,16px)]",
+                "text-center text-balance text-[clamp(12px,1.7vh,15px)] font-medium leading-snug text-text",
               )}
             >
               {f.art}
@@ -424,8 +424,8 @@ export function ConnectScreen({ conn, hidden, onConnect, onRemove }: {
         sub="Bring your deadlines and grades in. Every one is optional, and nothing connects until setup is done."
       />
       <span id={undoHintId} className="sr-only">Press again to cancel.</span>
-      <div className="flex min-h-0 w-full flex-auto items-center justify-center pt-[clamp(--spacing(1),1.5vh,--spacing(4))]">
-        <div className="grid w-full max-w-190 grid-cols-[repeat(auto-fit,minmax(--spacing(75),1fr))] gap-2.5">
+      <div className="flex min-h-0 w-full flex-auto items-center justify-center pt-[clamp(4px,1.5vh,16px)]">
+        <div className="grid w-full max-w-190 grid-cols-[repeat(auto-fit,minmax(300px,1fr))] gap-2.5">
           {CONNECTIONS.filter(c => !hidden.has(c.key)).map(c => (
             <ConnectionRow
               key={c.key}

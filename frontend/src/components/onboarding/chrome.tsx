@@ -64,8 +64,8 @@ export function Actions({ label, canNext, canBack, onNext, onBack, onSkip }: {
   );
 }
 
-const STEP_PILL = "h-1.5 overflow-hidden rounded-full bg-border-strong [transition:width_var(--dur-slow)_var(--ease-out)]";
-const STEP_FILL = "h-full rounded-full bg-accent [transition:width_var(--dur-slow)_var(--ease-out)]";
+const STEP_PILL = "h-1.5 overflow-hidden rounded-full bg-border-strong [transition:width_500ms_var(--ease-out)]";
+const STEP_FILL = "h-full rounded-full bg-accent [transition:width_500ms_var(--ease-out)]";
 
 /**
  * Where the student is, in the header between the mark and Sign out: a pill a

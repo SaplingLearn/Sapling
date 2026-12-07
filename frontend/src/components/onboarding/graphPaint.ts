@@ -7,7 +7,6 @@
  */
 import { blobProfile, rimFactor } from "@/lib/graph/blobShape";
 import { COURSE_PALETTE } from "@/lib/data";
-import { CANVAS_INK, type CanvasInkToken } from "@/lib/designTokens";
 
 /** Points around an outline. The marks are small, so few are needed. */
 const SAMPLES = 12;
@@ -68,7 +67,9 @@ function channels(hex: string): [number, number, number] {
  * shows through it.
  */
 export function tint(color: string, paper: string, strength: number): string {
-  return mix(paper, color, strength);
+  const c = channels(color), p = channels(paper);
+  const mix = (i: number) => Math.round(p[i] + (c[i] - p[i]) * strength);
+  return `rgb(${mix(0)},${mix(1)},${mix(2)})`;
 }
 
 /** The colour `t` (0..1) of the way from `from` to `to`: a hex, so it can be mixed again. */
@@ -132,22 +133,22 @@ export interface GraphInk {
 export function readGraphInk(el: Element): GraphInk {
   const css = getComputedStyle(el);
   // Mixed channel by channel (tint), so anything but a plain hex falls back.
-  const token = (name: CanvasInkToken) => {
+  const token = (name: string, fallback: string) => {
     const value = css.getPropertyValue(name).trim();
-    return /^#[0-9a-f]{6}$/i.test(value) ? value : CANVAS_INK[name];
+    return /^#[0-9a-f]{6}$/i.test(value) ? value : fallback;
   };
-  const paper = token("--bg");
-  const ink200 = token("--ink-200");
-  const ink300 = token("--ink-300");
+  const paper = token("--bg", "#faf8f3");
+  const ink200 = token("--ink-200", "#ddd6c6");
+  const ink300 = token("--ink-300", "#b9b1a0");
   return {
     paper,
-    line: mix(mix(paper, ink300, 0.5), token("--ink-400"), 0.24),
+    line: mix(mix(paper, ink300, 0.5), token("--ink-400", "#8a8372"), 0.24),
     quiet: [mix(paper, ink200, 0.95), mix(paper, ink200, 0.7), mix(paper, ink300, 0.5)],
-    hint: [mix(paper, token("--sap-200"), 0.6), token("--sap-100")],
+    hint: [mix(paper, token("--sap-200", "#c5d7b2"), 0.6), token("--sap-100", "#e1ecd7")],
     traces: [...COURSE_TINTS, ink300, ink200],
     greens: [
-      token("--brand-forest"), token("--sap-600"), token("--sap-500"),
-      token("--sap-400"), token("--sap-300"),
+      token("--brand-forest", "#445D22"), token("--sap-600", "#49671d"), token("--sap-500", "#60842c"),
+      token("--sap-400", "#7ea055"), token("--sap-300", "#a1bc83"),
     ],
   };
 }

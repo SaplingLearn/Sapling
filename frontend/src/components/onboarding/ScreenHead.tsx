@@ -18,7 +18,7 @@ export function Screen({ roomy, fill, children }: {
   return (
     <section
       className={cn(
-        "flex flex-col items-center animate-[slide-up_var(--dur-slower)_var(--ease-out)_both]",
+        "flex flex-col items-center animate-[slide-up_560ms_var(--ease-out)_both]",
         // The line of help stays as close to the heading as on the other screens.
         roomy ? "justify-center gap-7 pb-[4vh] *:data-screen-body:flex-none [&>h1+p]:-mt-4" : "gap-3",
         fill ? "flex-[1_1_0] min-h-0" : "flex-[1_0_auto]",
@@ -59,7 +59,7 @@ export function ScreenHead({ title, sub, notice }: {
   return (
     <>
       <h1
-        className="h-serif m-0 w-fit max-w-full shrink-0 rounded-sm px-2 text-center text-balance text-[clamp(var(--fs-3xl),2.4vw,--spacing(9))] text-text [text-shadow:var(--ob-halo)]"
+        className="h-serif m-0 w-fit max-w-full shrink-0 rounded-sm px-2 text-center text-balance text-[clamp(26px,2.4vw,36px)] text-text [text-shadow:var(--ob-halo)]"
         tabIndex={-1}
         data-screen-heading=""
         aria-describedby={notice ? noticeId : undefined}

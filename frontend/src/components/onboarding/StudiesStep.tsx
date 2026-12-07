@@ -19,7 +19,7 @@ const YEAR_OPTIONS = YEARS.map(([value, label]) => ({
   value: value as string, label, testId: `onboarding-year-${value}`,
 }));
 /** The year dropdown at the size of this flow's text fields. */
-const YEAR_TRIGGER: React.CSSProperties = { padding: "calc(var(--spacing) * 2.5) calc(var(--spacing) * 3)", fontSize: "var(--fs-base)" };
+const YEAR_TRIGGER: React.CSSProperties = { padding: "10px 12px", fontSize: 14 };
 /** One labelled field (or pair of them) on the screen. */
 const FIELD = "flex w-full flex-col gap-2";
 

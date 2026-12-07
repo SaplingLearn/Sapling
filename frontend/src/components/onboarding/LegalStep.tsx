@@ -83,8 +83,8 @@ export function LegalStep({ doc, reachedEnd, agreed, notice, onReachEnd, onAgree
       <ScreenHead title={doc.title} notice={notice} />
       <div className="flex min-h-0 w-full flex-[1_1_0] flex-col items-center gap-3 pt-1">
         <div className={cn(PANEL, "flex min-h-0 w-full max-w-220 flex-[1_1_0] flex-col overflow-hidden")}>
-          <div className="h-0.75 bg-border" aria-hidden="true">
-            <div className="h-0.75 bg-accent [transition:width_var(--dur-fast)_linear]" style={{ width: `${Math.round(pct * 100)}%` }} />
+          <div className="h-[3px] bg-border" aria-hidden="true">
+            <div className="h-[3px] bg-accent [transition:width_120ms_linear]" style={{ width: `${Math.round(pct * 100)}%` }} />
           </div>
           <div
             ref={bodyRef}
