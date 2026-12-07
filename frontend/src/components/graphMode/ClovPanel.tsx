@@ -176,6 +176,9 @@ function OpenPanel({ gm, chat, on, reduced, tutorOff, onHover, onChip, onAsk }: 
     clov.hold();
     clov.setOpen(false);
   };
+  // A pointed-at row moves the ring, so the line under Clov's name follows it.
+  const pointed = (gm.rowFocus ?? []).flatMap((id) => gm.model.concepts.get(id)?.name ?? []);
+  const circling = pointed.length ? pointed.join(" and ") : m.label;
   return (
     <Pane as="aside" pane="clov" side="right" depth={1.45} delay={0.2} on={on} onHover={onHover} aria-label="Clov" data-testid="graph-mode-clov" className={cn(FOG, "absolute bottom-5 right-5 flex h-[420px] w-[320px] flex-col")}>
       <div className="flex flex-none items-center gap-2.5 pb-1 pl-3.5 pr-2.5 pt-[11px]">
@@ -188,7 +191,7 @@ function OpenPanel({ gm, chat, on, reduced, tutorOff, onHover, onChip, onAsk }: 
             <svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none" strokeWidth="2.4" strokeDasharray="3 3" className="flex-none stroke-brand-forest-bright">
               <circle cx="12" cy="12" r="8" />
             </svg>
-            <span className="truncate">Circling {m.label}</span>
+            <span className="truncate">Circling {circling}</span>
           </span>
         </span>
         <FoldButton folded={false} name="Clov" onClick={fold} />

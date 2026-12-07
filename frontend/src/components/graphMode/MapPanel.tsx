@@ -94,7 +94,7 @@ function MiniMap({ gm, stage, looks }: Pick<Props, "gm" | "stage" | "looks">) {
           {l.label}
         </span>
       ))}
-      <span ref={viewRef} aria-hidden="true" className="absolute rounded border-[1.5px] border-brand-forest-bright bg-brand-forest-bright/8" />
+      <span ref={viewRef} aria-hidden="true" className="absolute rounded-xs border-[1.5px] border-brand-forest-bright bg-brand-forest-bright/8" />
     </button>
   );
 }
@@ -134,7 +134,7 @@ function Key({ gm }: { gm: GraphModeState }) {
               onPointerEnter={() => n && gm.setKeyHover(st)}
               onPointerLeave={() => gm.setKeyHover(null)}
               className={cn(
-                "flex h-7 cursor-pointer items-center gap-1.5 rounded-lg border-0 bg-transparent pl-1 pr-[7px] text-left hover:bg-ink-700/5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-forest-bright disabled:cursor-default disabled:opacity-45 disabled:hover:bg-transparent",
+                "flex h-7 cursor-pointer items-center gap-1.5 rounded-[8px] border-0 bg-transparent pl-1 pr-[7px] text-left hover:bg-ink-700/5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-forest-bright disabled:cursor-default disabled:opacity-45 disabled:hover:bg-transparent",
                 picked === st && "bg-brand-forest-bright/14 shadow-[inset_0_0_0_1.5px_color-mix(in_srgb,var(--brand-forest-bright)_55%,transparent)]",
               )}
             >
@@ -152,7 +152,7 @@ function Key({ gm }: { gm: GraphModeState }) {
   );
 }
 
-const TAB = "h-[22px] cursor-pointer rounded-md border-0 bg-transparent px-[9px] text-xs font-bold uppercase tracking-[.07em] text-text-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-forest-bright aria-selected:bg-white/90 aria-selected:text-text aria-selected:shadow-[0_1px_3px_color-mix(in_srgb,var(--ink-800)_10%,transparent)]";
+const TAB = "h-[22px] cursor-pointer rounded-sm border-0 bg-transparent px-[9px] text-xs font-bold uppercase tracking-[.07em] text-text-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-forest-bright aria-selected:bg-white/90 aria-selected:text-text aria-selected:shadow-[0_1px_3px_color-mix(in_srgb,var(--ink-800)_10%,transparent)]";
 
 export function MapPanel({ gm, stage, nodes, looks, on, onHover }: Props) {
   if (gm.fold.map) {
@@ -170,7 +170,7 @@ export function MapPanel({ gm, stage, nodes, looks, on, onHover }: Props) {
     <Corner at="bottom-left">
       <Pane as="section" pane="map" side="left" depth={0.75} delay={0.15} on={on} onHover={onHover} aria-label="Map" data-testid="graph-mode-map-panel" className={cn(FOG, "absolute bottom-5 left-5 w-[256px] p-2.5")}>
         <div className="flex items-center justify-between">
-          <div role="tablist" aria-label="Map or key" className="flex gap-0.5 rounded-lg bg-ink-700/6 p-0.5">
+          <div role="tablist" aria-label="Map or key" className="flex gap-0.5 rounded-[8px] bg-ink-700/6 p-0.5">
             {(["map", "key"] as const).map((t) => (
               <button key={t} type="button" role="tab" aria-selected={tab === t} onClick={() => gm.setMapTab(t)} className={TAB}>
                 {t === "map" ? "Map" : "Key"}

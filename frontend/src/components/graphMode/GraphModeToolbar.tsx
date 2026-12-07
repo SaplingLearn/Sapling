@@ -29,10 +29,12 @@ type Props = {
   lasso: boolean;
   /** "Quiz these together". */
   onQuiz: (ids: string[]) => void;
+  /** Leave for the dashboard: plays the way back, then calls `go` to change the page. */
+  onExit?: (go: () => void) => void;
 };
 
 const FOCUS = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-forest-bright";
-const TOOL = cn("grid size-8 flex-none cursor-pointer place-items-center rounded-lg border-0 bg-transparent text-text-dim hover:bg-ink-700/7", FOCUS);
+const TOOL = cn("grid size-8 flex-none cursor-pointer place-items-center rounded-[8px] border-0 bg-transparent text-text-dim hover:bg-ink-700/7", FOCUS);
 const PRIMARY = cn("h-8 flex-none cursor-pointer rounded-[9px] border-0 bg-brand-forest px-[13px] text-[12.5px] font-semibold text-white [text-shadow:none] hover:bg-brand-forest-hover", FOCUS);
 const OUTLINED = cn("h-8 flex-none cursor-pointer rounded-[9px] border border-gm-line bg-transparent px-3 text-[12.5px] font-semibold text-text-dim hover:bg-ink-700/5", FOCUS);
 const BAR = cn(FOG, "flex items-center whitespace-nowrap rounded-[14px] animate-gm-pop motion-reduce:animate-none");
@@ -59,7 +61,7 @@ const Divider = () => <span aria-hidden="true" className="mx-[3px] h-4 w-px flex
  * reuses the entry we came from rather than stacking another, but only when
  * the dashboard really is behind us AND it is the page this link points at.
  */
-function ExitLink({ gm }: { gm: GraphModeState }) {
+function ExitLink({ gm, onExit }: { gm: GraphModeState; onExit: (go: () => void) => void }) {
   const router = useRouter();
   const href = dashboardHref(gm.selectedId);
   const leave = (e: React.MouseEvent<HTMLAnchorElement>) => {
@@ -68,9 +70,9 @@ function ExitLink({ gm }: { gm: GraphModeState }) {
     const origin = readDashboardOrigin();
     // Spent either way: it describes the entry behind *this* visit.
     forgetDashboardOrigin();
-    if (origin !== href) return;
     e.preventDefault();
-    router.back();
+    // The map plays its way back first; the page changes when it says so.
+    onExit(() => (origin === href ? router.back() : router.push(href)));
   };
   return (
     <Link href={href} onClick={leave} data-testid="graph-mode-exit" aria-label="Leave Graph Mode" title="Leave Graph Mode" className={TOOL}>
@@ -153,7 +155,7 @@ function Search({ gm, onFind }: { gm: GraphModeState; onFind: (id: string) => vo
   }
   const k = q.trim();
   return (
-    <div className="relative flex h-8 items-center rounded-lg bg-white/78 pl-[9px] pr-0.5 shadow-[inset_0_0_0_1.5px_var(--brand-forest-bright)] [text-shadow:none]">
+    <div className="relative flex h-8 items-center rounded-[8px] bg-white/78 pl-[9px] pr-0.5 shadow-[inset_0_0_0_1.5px_var(--brand-forest-bright)] [text-shadow:none]">
       <PathIcon d={ICONS.search} size={14} width={2.2} className="flex-none text-text-muted" />
       <input
         ref={input}
@@ -188,7 +190,7 @@ function Search({ gm, onFind }: { gm: GraphModeState; onFind: (id: string) => vo
                 type="button"
                 onClick={() => pick(c)}
                 onPointerEnter={() => setAt(i)}
-                className={cn("flex w-full cursor-pointer items-center gap-[9px] rounded-lg border-0 bg-transparent px-2 py-[7px] text-left hover:bg-ink-700/5", i === at && "bg-brand-forest-bright/13")}
+                className={cn("flex w-full cursor-pointer items-center gap-[9px] rounded-[8px] border-0 bg-transparent px-2 py-[7px] text-left hover:bg-ink-700/5", i === at && "bg-brand-forest-bright/13")}
               >
                 <span aria-hidden="true" style={{ background: c.color }} className="size-2 flex-none rounded-full" />
                 <span className="min-w-0 flex-1 truncate text-md font-semibold">{c.name}</span>
@@ -314,7 +316,9 @@ export function Toast({ text }: { text: string | null }) {
   );
 }
 
-export function GraphModeToolbar({ gm, stage, on, onHover, onFind, lasso, onQuiz }: Props) {
+const exitNow = (go: () => void) => go();
+
+export function GraphModeToolbar({ gm, stage, on, onHover, onFind, lasso, onQuiz, onExit = exitNow }: Props) {
   const zoom = Math.round(stage.camZoom * 100);
   const bar = gm.tool.kind === "route" || gm.whatIf || (gm.circled && gm.circled.length);
   return (
@@ -330,7 +334,7 @@ export function GraphModeToolbar({ gm, stage, on, onHover, onFind, lasso, onQuiz
       )}
       <div className="absolute bottom-[18px] left-0 flex w-full justify-center">
         <Pane pane="bar" side="bottom" depth={0.55} delay={0.25} on={on} onHover={onHover} role="toolbar" aria-label="Map tools" data-testid="graph-mode-toolbar" className={cn(FOG, "flex items-center gap-0.5 rounded-[13px] p-1 text-text-dim")}>
-          <ExitLink gm={gm} />
+          <ExitLink gm={gm} onExit={onExit} />
           <Search gm={gm} onFind={onFind} />
           <button
             type="button"

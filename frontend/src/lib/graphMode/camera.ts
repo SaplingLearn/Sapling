@@ -183,6 +183,17 @@ export function project(p: Pt, v: Pick<View, "rx" | "ry">): Pt {
   return { x: CX + X1 / w, y: CY + Y2 / w };
 }
 
+/** The reverse of `project`: the flat stage point that lands on `p` after the
+ *  tilt. The tilt is a few degrees, so stepping by the miss closes in fast. */
+export function unproject(p: Pt, v: Pick<View, "rx" | "ry">): Pt {
+  let q = { x: p.x, y: p.y };
+  for (let i = 0; i < 6; i++) {
+    const at = project(q, v);
+    q = { x: q.x + (p.x - at.x), y: q.y + (p.y - at.y) };
+  }
+  return q;
+}
+
 /** The circle that holds a set of concepts (world units), with a 12px margin on screen. */
 export function ringOf(items: { x: number; y: number; r: number }[], s: number): { x: number; y: number; r: number } {
   let x = 0;

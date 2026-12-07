@@ -171,7 +171,7 @@ function MapNode({ look, gm }: NodeProps) {
           className="absolute box-border rounded-full border-solid border-brand-forest-bright"
         />
       )}
-      <div className={cn(ABS, look.motion === "knot" && "animate-gm-shake motion-reduce:animate-none")}>
+      <div style={{ scale: look.grow }} className={cn(ABS, look.motion === "knot" && "animate-gm-shake motion-reduce:animate-none")}>
         <svg aria-hidden="true" width="2" height="2" style={{ filter: look.filter ?? undefined }} className={cn(ABS, "overflow-visible transition-[filter] duration-[600ms]")}>
           <path
             data-testid="graph-node-circle"

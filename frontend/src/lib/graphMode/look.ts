@@ -48,6 +48,8 @@ export type Look = {
   vis: number;
   /** Drawn radius, world units; ×zoom for screen px. */
   r: number;
+  /** Crossing from the dashboard only: this frame's size against `r`. */
+  grow?: number;
   d: string;
   fill: string;
   fillOpacity: number;

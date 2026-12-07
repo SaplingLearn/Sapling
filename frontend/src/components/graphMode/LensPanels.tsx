@@ -45,7 +45,7 @@ function subtitles(gm: GraphModeState): Record<LensKey, string> {
 const LENS_ROWS = 3;
 /** The Bridges result lists one more, as the prototype does. */
 const BRIDGE_ROWS = 4;
-const ROW = "flex w-full cursor-pointer items-center rounded-lg border-0 bg-transparent text-left hover:bg-ink-700/5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-forest-bright";
+const ROW = "flex w-full cursor-pointer items-center rounded-[8px] border-0 bg-transparent text-left hover:bg-ink-700/5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-forest-bright";
 
 export function LensPanel({ gm, on, onHover }: Shared) {
   const subs = subtitles(gm);
@@ -169,7 +169,7 @@ function ExamRow({ gm, c, now, then, onOpen }: { gm: GraphModeState; c: MapConce
             {pct(now)}% → <b className="font-bold text-gm-loss">{pct(then)}%</b>
           </span>
         </span>
-        <span aria-hidden="true" className="my-0.5 flex h-[7px] overflow-hidden rounded bg-ink-700/8">
+        <span aria-hidden="true" className="my-0.5 flex h-[7px] overflow-hidden rounded-xs bg-ink-700/8">
           <span style={{ width: `${pct(then)}%`, background: c.color }} />
           <span
             style={{ width: `${Math.max(0, pct(now) - pct(then))}%` }}
@@ -277,6 +277,10 @@ function BridgeRows({ gm, onOpen }: { gm: GraphModeState; onOpen: (id: string) =
   );
 }
 
+/** The lens result never reaches Clov under it: in a short window its list
+ *  scrolls instead (468 = 20 above + 8 between + Clov's 420 + 20 below). */
+const RESULT_FITS = "flex max-h-[calc(100dvh-468px)] flex-col";
+
 /** The header's quiet note beside the title. */
 function resultMeta(gm: GraphModeState, lens: LensKey): string {
   if (lens === "exam") return gm.exam ? (gm.exam.days === 0 ? "today" : `in ${gm.exam.days} ${gm.exam.days === 1 ? "day" : "days"}`) : "";
@@ -302,15 +306,17 @@ export function LensResult({ gm, on, onHover, onOpen }: Shared & { onOpen: (id: 
   }
   return (
     <Corner at="top-right">
-      <Pane as="section" pane="result" side="right" depth={1.2} delay={0.1} on={on} onHover={onHover} aria-label={title} data-testid="graph-mode-lens-result" className={cn(GLASS, "absolute right-5 top-5 w-[322px] px-2 pb-2 pt-[11px]")}>
-        <div className="flex items-center gap-1.5 pl-1.5 pr-0.5">
+      <Pane as="section" pane="result" side="right" depth={1.2} delay={0.1} on={on} onHover={onHover} aria-label={title} data-testid="graph-mode-lens-result" className={cn(GLASS, RESULT_FITS, "absolute right-5 top-5 w-[322px] px-2 pb-2 pt-[11px]")}>
+        <div className="flex flex-none items-center gap-1.5 pl-1.5 pr-0.5">
           <h2 className={HEADING}>{title}</h2>
           <span className="ml-auto whitespace-nowrap text-xs text-text-muted">{meta}</span>
           <FoldButton folded={false} name={title} onClick={() => gm.toggleFold("result")} />
         </div>
-        {lens === "ready" && <ReadyRows gm={gm} onOpen={onOpen} />}
-        {lens === "exam" && <ExamRows gm={gm} onOpen={onOpen} />}
-        {lens === "bridges" && <BridgeRows gm={gm} onOpen={onOpen} />}
+        <div data-gm-scroll className="min-h-0 overflow-y-auto [scrollbar-width:thin]">
+          {lens === "ready" && <ReadyRows gm={gm} onOpen={onOpen} />}
+          {lens === "exam" && <ExamRows gm={gm} onOpen={onOpen} />}
+          {lens === "bridges" && <BridgeRows gm={gm} onOpen={onOpen} />}
+        </div>
       </Pane>
     </Corner>
   );

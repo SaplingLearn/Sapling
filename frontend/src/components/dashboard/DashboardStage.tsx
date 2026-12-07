@@ -11,10 +11,12 @@ import { cardMastery } from "../graph/concept/conceptModel";
 import { useConceptHistory } from "../graph/concept/useConceptActions";
 import { factsReader } from "@/lib/graphMode/facts";
 import { graphModeHref, rememberDashboardOrigin } from "@/lib/graphMode/href";
+import { arriveOnDashboard, startCrossing } from "@/lib/graphMode/handoff";
 import { rememberGraph } from "@/lib/graph/lastGraph";
 import { useActiveSemester } from "@/lib/useActiveSemester";
 import { cn } from "@/lib/cn";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useFlag } from "@/context/FlagsContext";
 import { MASTERY_PALETTE, TIER_LABEL, TIER_OPACITY, type MasteryTier } from "@/lib/graph/nodeStyle";
 
@@ -208,9 +210,14 @@ export function DashboardStage({
   const toggleLabel = shown ? "Hide panels" : "Show panels";
   const [colorMode, setColorMode] = useGraphColorMode();
   const mastery = colorMode === "mastery";
+  // Back from Graph Mode's Exit, the cards return as they left (build spec
+  // "The transition"). Any other arrival: nothing happens here.
+  const stageRef = React.useRef<HTMLDivElement | null>(null);
+  React.useLayoutEffect(() => (stageRef.current ? arriveOnDashboard(stageRef.current) : undefined), []);
 
   return (
     <div
+      ref={stageRef}
       data-testid="dashboard-stage"
       className="relative flex-1 min-h-150 overflow-hidden [background:var(--surface-stage)]"
     >
@@ -357,7 +364,7 @@ export function DashboardStage({
             <path d="M15 4v16" />
           </svg>
         </button>
-        <GraphModeLink node={concepts.selected?.id ?? null} q={concepts.query} nodes={nodes} edges={edges} />
+        <GraphModeLink node={concepts.selected?.id ?? null} q={concepts.query} nodes={nodes} edges={edges} colorMode={colorMode} />
         <span aria-hidden="true" className="w-px h-4 mx-0.5 bg-border" />
         <div ref={setZoomSlot} />
       </div>
@@ -373,29 +380,43 @@ export function DashboardStage({
  * (docs/design/graph-mode-handoff.md §2). The colour mode needs no param:
  * both graphs read it from `GRAPH_COLOR_STORAGE_KEY`.
  */
-function GraphModeLink({ node, q, nodes, edges }: {
+function GraphModeLink({ node, q, nodes, edges, colorMode }: {
   node: string | null;
   q: string;
   nodes: GraphNode[];
   edges: GraphEdge[];
+  colorMode: string;
 }) {
   const [semester] = useActiveSemester();
+  const router = useRouter();
   // Graph Mode draws this graph while its own load is in flight, so crossing
   // over never shows an empty map. Kept beside the link that crosses over.
   React.useEffect(() => {
     rememberGraph({ nodes, edges, semester });
   }, [nodes, edges, semester]);
   const href = graphModeHref({ node, semester, q });
-  if (useFlag("graph_mode") !== "on") return null;
+  const on = useFlag("graph_mode") === "on";
+  /** The cards leave and the graph stays (build spec "The transition"); the
+   *  page changes once they are gone. A new-tab click is the browser's. */
+  const cross = (e: React.MouseEvent<HTMLAnchorElement>) => {
+    rememberDashboardOrigin(window.location.pathname + window.location.search);
+    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+    e.preventDefault();
+    const wait = startCrossing(e.currentTarget, { semester, node, q, colorMode });
+    window.setTimeout(() => router.push(href), wait);
+  };
+  if (!on) return null;
   return (
     <Link
       href={href}
+      // Fetched ahead, so the page changes mid-transition with no loading screen.
+      prefetch
       // Exit can then go back to this entry instead of pushing a new one.
       // It must be the URL we are actually on, which is what `router.back()`
       // would return to — NOT `dashboardHref(node)`: the open card lives in
       // component state, not in the dashboard's URL, so the entry behind us
       // usually carries no `?node=` at all.
-      onClick={() => rememberDashboardOrigin(window.location.pathname + window.location.search)}
+      onClick={cross}
       data-testid="dashboard-graph-mode"
       aria-label="Open Graph Mode"
       title="Graph Mode"

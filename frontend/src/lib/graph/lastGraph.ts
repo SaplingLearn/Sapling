@@ -17,6 +17,7 @@
  * the calendar's exam lens — waits for the real load anyway.
  */
 import type { GraphEdge, GraphNode } from "@/lib/data";
+import type { Box, GraphView, LinkHold, Size } from "@/lib/graphMode/transition";
 
 export type LastGraph = {
   nodes: GraphNode[];
@@ -45,4 +46,47 @@ export function lastGraph(semester: string): LastGraph | null {
 /** Tests only: forget what was read, so cases cannot leak into each other. */
 export function clearLastGraph(): void {
   last = null;
+  handed = null;
+}
+
+/**
+ * What the dashboard records at the click on its Graph Mode button, for the
+ * morph (build spec "The transition"): where the student was, and the graph
+ * exactly as it was drawn at that moment. Read off the page by
+ * `lib/graphMode/handoff.ts`; nothing here changes how the dashboard draws.
+ */
+export type HandOff = {
+  /** `performance.now()` at the click. */
+  at: number;
+  /** The window then: a resize since means the places no longer hold. */
+  window: Size;
+  semester: string;
+  /** The open concept, the search and the colour mode. */
+  node: string | null;
+  q: string;
+  colorMode: string;
+  /** A detached copy of the dashboard's drawing. */
+  drawing: SVGSVGElement;
+  /** Where the drawing, the stage behind it and the shell's rounded panel sat
+   *  in the window (the panel clips the stage's corners). */
+  svg: Box;
+  stage: Box;
+  panel: (Box & { radius: string }) | null;
+  /** The drawing's own pan and zoom. */
+  view: GraphView;
+  /** Each node's centre in the window and its drawn radius, in px. */
+  nodes: Map<string, { x: number; y: number; r: number }>;
+  /** Each drawn link (in the drawing's order) as it hangs between its nodes. */
+  links: (LinkHold | null)[];
+};
+
+let handed: HandOff | null = null;
+
+export function rememberHandOff(h: HandOff | null): void {
+  handed = h;
+}
+
+/** The hand-off of this visit to Graph Mode, or null (opened from a link). */
+export function handOff(): HandOff | null {
+  return handed;
 }

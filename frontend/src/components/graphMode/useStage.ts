@@ -19,6 +19,7 @@ import {
   worldTransform, zoomBy as zoomCam,
   type Bounds, type Cam, type Hud, type Pt, type View,
 } from "@/lib/graphMode/camera";
+import { IS_TEST_MODE } from "@/lib/testMode";
 
 /** The panels that turn to face the pointer while hovered. */
 export type PaneKey = "lens" | "map" | "result" | "clov" | "bar";
@@ -51,6 +52,10 @@ export type StageOptions = {
   reduced: boolean;
   /** Lasso mode: a drag draws a loop instead of panning. */
   lasso: boolean;
+  /** Arriving from the dashboard: the plane starts flat and tilts up from there. */
+  startFlat?: boolean;
+  /** Leaving for the dashboard: the plane lies back flat. */
+  flat?: boolean;
   /** A click on empty map that did not drag, as a local point. */
   onTap: (local: Pt) => void;
   /** A finished loop, as local points. */
@@ -61,8 +66,8 @@ export type StageOptions = {
 const ZOOM_EPS = 0.0008;
 const LEAN_EPS = 0.004;
 
-function initialLive(reduced: boolean): StageLive {
-  const view: View = { ...viewTarget(OPEN_CAM), rx: reduced ? 0 : 9, ry: 0 };
+function initialLive(flat: boolean): StageLive {
+  const view: View = { ...viewTarget(OPEN_CAM), rx: flat ? 0 : 9, ry: 0 };
   return {
     cam: { ...OPEN_CAM },
     view,
@@ -74,6 +79,23 @@ function initialLive(reduced: boolean): StageLive {
     size: { w: 1440, h: 900 },
     t: 0,
   };
+}
+
+/**
+ * Browser tests only (`NEXT_PUBLIC_TEST_MODE` builds): a journey sets
+ * `window.__graphModeClock = { hold: true }` to stop the loop's clock, and
+ * `steps` to let that many frames of `dt` seconds through, so it can look at
+ * one frame of the transition at a time. No other build reads it.
+ */
+type TestClock = { hold?: boolean; steps?: number; dt?: number };
+
+function heldDt(dt: number): number {
+  if (!IS_TEST_MODE) return dt;
+  const clock = (window as unknown as { __graphModeClock?: TestClock }).__graphModeClock;
+  if (!clock?.hold) return dt;
+  if (!clock.steps || clock.steps <= 0) return 0;
+  clock.steps -= 1;
+  return clock.dt ?? 1 / 60;
 }
 
 /** Write one frame to the DOM. */
@@ -99,7 +121,7 @@ export function useStage(opts: StageOptions) {
   const twinInnerRef = React.useRef<HTMLDivElement | null>(null);
   const lassoRef = React.useRef<SVGPathElement | null>(null);
 
-  const live = React.useRef<StageLive>(initialLive(opts.reduced));
+  const live = React.useRef<StageLive>(initialLive(opts.reduced || !!opts.startFlat));
   const frames = React.useRef(new Set<FrameFn>());
   const drag = React.useRef<Drag | null>(null);
   const hovered = React.useRef<PaneKey | null>(null);
@@ -139,17 +161,17 @@ export function useStage(opts: StageOptions) {
     let last = 0;
     const step = (now: number) => {
       raf = window.requestAnimationFrame(step);
-      const dt = last ? (now - last) / 1000 : 0;
+      const dt = heldDt(last ? (now - last) / 1000 : 0);
       last = now;
       const k = frameK(dt);
       const L = live.current;
-      const { reduced } = options.current;
+      const { reduced, flat } = options.current;
       L.t += Math.min(0.05, dt);
       if (reduced) {
         L.view = { ...viewTarget(L.cam), rx: 0, ry: 0 };
         L.lean = stepLean(L.lean, L.view.s, 1e3);
       } else {
-        L.view = stepView(L.view, L.cam, L.ptr, k, drag.current?.kind === "pan" && drag.current.moved);
+        L.view = stepView(L.view, L.cam, L.ptr, k, drag.current?.kind === "pan" && drag.current.moved, flat);
         L.lean = stepLean(L.lean, L.view.s, k);
         L.hud = stepHud(L.hud, L.view, L.ptr, k);
         for (const key of PANES) L.hover[key] = stepHover(L.hover[key], hovered.current === key, k);

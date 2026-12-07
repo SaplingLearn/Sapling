@@ -261,7 +261,9 @@ describe("GraphModeScreen", () => {
     expect(exit.getAttribute("href")).toBe("/dashboard?node=b");
     rememberDashboardOrigin("/dashboard?node=b");
     fireEvent.click(exit);
-    expect(back).toHaveBeenCalledTimes(1);
+    // Opened from a link (nothing to morph back to): a .25s fade, then the page changes.
+    expect(back).not.toHaveBeenCalled();
+    await waitFor(() => expect(back).toHaveBeenCalledTimes(1));
     expect(readDashboardOrigin()).toBeNull();
   });
 

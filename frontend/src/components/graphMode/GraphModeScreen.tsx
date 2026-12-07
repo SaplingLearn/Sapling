@@ -22,6 +22,9 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { cn } from "@/lib/cn";
 import { learnHrefForNode } from "@/lib/data";
 import { inPoly, rOf, type Pt } from "@/lib/graphMode/camera";
+import type { HandOff } from "@/lib/graph/lastGraph";
+import { dashboardLayer, enteredGraphMode, freshHandOff, handBack, leftGraphMode, moveDrawing } from "@/lib/graphMode/handoff";
+import { fadeMs } from "@/lib/graphMode/transition";
 import type { GraphContext } from "@/lib/graphMode/api";
 import { graphModeHref } from "@/lib/graphMode/href";
 import type { Action, Chip } from "@/lib/graphMode/messages";
@@ -43,6 +46,7 @@ import { useClovChat, type ClovAbout } from "./useClovChat";
 import { useGraphMode, type CameraCtx, type GraphModeState } from "./useGraphMode";
 import { useGraphModeData, type GraphModeData } from "./useGraphModeData";
 import { useLooks } from "./useLooks";
+import { travelling, useMorph } from "./useMorph";
 import { inWorld, onScreen, useStage, type Stage } from "./useStage";
 
 export const GRAPH_MODE_FLAG = "graph_mode";
@@ -177,7 +181,13 @@ type MapProps = {
    *  The shape of the map is real; the lenses, the tiles and the card wait
    *  for data this preview does not carry. */
   pending?: boolean;
+  /** Arrived from the dashboard's button: its graph as drawn, to morph from. */
+  handed?: HandOff | null;
+  /** Where the dashboard's drawing is shown during the morph. */
+  getMorphHost?: () => HTMLElement | null;
 };
+
+const noHost = () => null;
 
 /** The camera, as the state hook asks for it: frame some concepts, or the whole map. */
 function useCamera(gm: GraphModeState, stage: Stage, cameraRef: React.RefObject<CameraCtx | null>) {
@@ -199,7 +209,7 @@ function useCamera(gm: GraphModeState, stage: Stage, cameraRef: React.RefObject<
   }, [cameraRef, placed, model, frameOn, fit, getLive]);
 }
 
-export function GraphModeMap({ data, semester = "", reload = () => {}, pending = false }: MapProps) {
+export function GraphModeMap({ data, semester = "", reload = () => {}, pending = false, handed = null, getMorphHost = noHost }: MapProps) {
   const router = useRouter();
   const { userId } = useUser();
   const reduced = usePrefersReducedMotion();
@@ -229,13 +239,38 @@ export function GraphModeMap({ data, semester = "", reload = () => {}, pending =
     });
     g.finishLasso(inside, pts.length);
   }, []);
-  const stage = useStage({ bounds: gm.placed.bounds, reduced, lasso: gm.lassoOn, onTap, onLasso });
+  const [leaving, setLeaving] = React.useState(false);
+  const stage = useStage({ bounds: gm.placed.bounds, reduced, lasso: gm.lassoOn, onTap, onLasso, startFlat: !!handed, flat: leaving });
   React.useEffect(() => {
     reach.current = { gm, stage };
   });
   useCamera(gm, stage, camera);
 
-  const { looks, facts } = useLooks(gm, stage, data.nodes, reduced, data.server?.constants.pretend ?? PRETEND);
+  // Crossing from (or back to) the dashboard, the map layers draw each
+  // concept where it is on the way; the panels read the map as it will be.
+  const morph = useMorph({ stage, pos: gm.placed.pos, handed, getHost: getMorphHost, setLeaving });
+  const { travel } = morph;
+  const gmNow = React.useMemo(() => (travel ? { ...gm, placed: { ...gm.placed, pos: travel.pos } } : gm), [gm, travel]);
+  const drawn = useLooks(gmNow, stage, data.nodes, reduced, data.server?.constants.pretend ?? PRETEND);
+  const { facts } = drawn;
+  const looks = React.useMemo(() => travelling(drawn.looks, travel, handed), [drawn.looks, travel, handed]);
+  const { sizes } = morph;
+  React.useEffect(() => sizes(drawn.looks), [sizes, drawn.looks]);
+
+  // Exit: the morph back when the dashboard's drawing is still good, a plain
+  // fade otherwise (opened from a link, a resized window, reduced motion).
+  const { getRoot } = stage;
+  const { leave } = morph;
+  const onExit = React.useCallback((go: () => void) => {
+    if (leave(go)) return;
+    const mode = reduced ? "reduced" : "fade";
+    const screen = getRoot()?.closest<HTMLElement>(`[data-testid="${SCOPE}"]`);
+    screen?.animate?.([{ opacity: 1 }, { opacity: 0 }], { duration: fadeMs(mode), fill: "forwards" });
+    window.setTimeout(() => {
+      handBack(mode, null);
+      go();
+    }, fadeMs(mode));
+  }, [leave, reduced, getRoot]);
 
   // Clov's fixed lines and its live answers share one panel: a new fixed
   // line (a click on the map, a lens, a tool) ends the live turn on screen.
@@ -281,7 +316,7 @@ export function GraphModeMap({ data, semester = "", reload = () => {}, pending =
     const raf = window.requestAnimationFrame(() => setEntered(true));
     return () => window.cancelAnimationFrame(raf);
   }, []);
-  const on = entered && gm.panelsShown && !pending;
+  const on = entered && gm.panelsShown && !pending && !leaving;
   const chips = tutorOff ? { ...gm, clov: { ...gm.clov, message: { ...gm.clov.message, chips: gm.clov.message.chips.filter((c) => c.action.kind !== "learn") } } } : gm;
 
   return (
@@ -291,24 +326,26 @@ export function GraphModeMap({ data, semester = "", reload = () => {}, pending =
       onPointerMove={stage.onMove}
       onPointerUp={stage.onUp}
       onPointerCancel={stage.onUp}
-      className="absolute left-0 top-0 size-full select-none overflow-clip leading-[normal]"
+      className={cn("absolute left-0 top-0 size-full select-none overflow-clip leading-[normal]", leaving && "pointer-events-none")}
     >
-      <GraphModeBackdrop />
-      <GraphModeCanvas gm={gm} stage={stage} nodes={data.nodes} looks={looks} reduced={reduced} />
-      <GraphModeOverlay gm={gm} stage={stage} looks={looks} facts={facts} />
-      <GraphModePointer gm={gm} stage={stage} looks={looks} cardOpen={!!gm.selectedId} />
+      <GraphModeBackdrop on={entered && !leaving} />
+      <div data-testid="graph-mode-map-layers" style={{ opacity: travel ? travel.p : undefined }} className="absolute left-0 top-0 size-full">
+        <GraphModeCanvas gm={gmNow} stage={stage} nodes={data.nodes} looks={looks} reduced={reduced} />
+        <GraphModeOverlay gm={gmNow} stage={stage} looks={looks} facts={facts} />
+        <GraphModePointer gm={gmNow} stage={stage} looks={looks} cardOpen={!!gm.selectedId} />
+      </div>
       <LensPanel gm={gm} on={on} onHover={stage.hoverPane} />
       <LensResult gm={gm} on={on} onHover={stage.hoverPane} onOpen={focusOn} />
       <MapPanel gm={gm} stage={stage} nodes={data.nodes} looks={looks} on={on} onHover={stage.hoverPane} />
       <ClovPanel gm={chips} chat={chat} on={on} reduced={reduced} tutorOff={tutorOff} onHover={stage.hoverPane} onChip={onChip} onAsk={onAsk} />
-      {!pending && <GraphModeCard gm={gm} data={data} reload={reload} />}
-      {pending && (
+      {!pending && !leaving && <GraphModeCard gm={gm} data={data} reload={reload} />}
+      {pending && !travel && (
         <p data-testid="graph-mode-pending" aria-live="polite" className="pointer-events-none absolute left-1/2 top-5 -translate-x-1/2 rounded-md bg-bg-panel px-3 py-1.5 text-sm text-text-muted shadow-md">
           Drawing your map…
         </p>
       )}
       <Toast text={gm.toast} />
-      <GraphModeToolbar gm={gm} stage={stage} on={entered} onHover={stage.hoverPane} onFind={focusOn} lasso={lasso} onQuiz={onQuiz} />
+      <GraphModeToolbar gm={gm} stage={stage} on={entered && !leaving} onHover={stage.hoverPane} onFind={focusOn} lasso={lasso} onQuiz={onQuiz} onExit={onExit} />
     </div>
   );
 }
@@ -329,6 +366,11 @@ function useHandedOverSemester(): [string, boolean] {
   return [stored, storedReady];
 }
 
+/** Graph Mode's own ground. Arriving from the dashboard it fades in over the
+ *  dashboard's (.6s); a plain .15s fade under reduced motion. */
+const GROUND =
+  "absolute left-0 top-0 size-full bg-bg opacity-0 transition-opacity duration-[600ms] ease-[cubic-bezier(.22,1,.36,1)] [background-image:var(--gm-stage)] data-[on=true]:opacity-100 motion-reduce:duration-150";
+
 /** While Graph Mode covers the window, the app shell under it takes no focus or clicks. */
 function useInertShell(marker: React.RefObject<HTMLElement | null>) {
   React.useEffect(() => {
@@ -340,32 +382,73 @@ function useInertShell(marker: React.RefObject<HTMLElement | null>) {
   }, [marker]);
 }
 
+/**
+ * The dashboard's drawing, shown in Graph Mode's first frame exactly as the
+ * dashboard drew it; the map's morph moves and fades it from there.
+ */
+function useDashboardDrawing(handed: HandOff | null) {
+  const host = React.useRef<HTMLDivElement | null>(null);
+  React.useLayoutEffect(() => {
+    const el = host.current;
+    if (!handed || !el) return;
+    const layer = dashboardLayer(handed);
+    moveDrawing(handed, null);
+    layer.style.opacity = "1";
+    el.appendChild(layer);
+    return () => {
+      // Exit hands the drawing on to the dashboard; only take down our own.
+      if (layer.parentElement === el) layer.remove();
+    };
+  }, [handed]);
+  const bind = React.useCallback((el: HTMLDivElement | null) => {
+    host.current = el;
+  }, []);
+  const getHost = React.useCallback(() => host.current, []);
+  return [bind, getHost] as const;
+}
+
 function GraphModeBody() {
   const { userId } = useUser();
   const [semester, semesterReady] = useHandedOverSemester();
   const load = useGraphModeData(userId, semester, semesterReady);
   const marker = React.useRef<HTMLSpanElement | null>(null);
   useInertShell(marker);
+  // Read once: the hand-off of the click that brought the student here.
+  const [handed] = React.useState(freshHandOff);
+  const [bindDrawing, getDrawingHost] = useDashboardDrawing(handed);
+  React.useEffect(() => {
+    enteredGraphMode();
+    return leftGraphMode;
+  }, []);
+  // The ground fades in over the dashboard's; without a hand-off it is there at once.
+  const [grounded, setGrounded] = React.useState(!handed);
+  React.useEffect(() => {
+    const raf = window.requestAnimationFrame(() => setGrounded(true));
+    return () => window.cancelAnimationFrame(raf);
+  }, []);
   // The dashboard's last graph, drawn while this screen's own load runs. The
   // same element stays mounted when the real data lands, so the map does not
   // flash or lose the view the student has panned to.
   const preview = load.status === "loading" ? load.preview : null;
   const data = load.status === "ready" ? load.data : preview;
-  const centred = "grid size-full place-items-center";
+  const centred = "relative grid size-full place-items-center";
+  const mapped = !!data && data.nodes.some((n) => !n.is_subject_root);
   return (
     <>
       <span ref={marker} hidden />
       {createPortal(
-        <div data-testid={SCOPE} className={cn("fixed left-0 top-0 z-50 h-dvh w-dvw overflow-clip bg-bg text-text [background-image:var(--gm-stage)]")}>
+        <div data-testid={SCOPE} className="fixed left-0 top-0 z-50 h-dvh w-dvw overflow-clip text-text">
+          <div aria-hidden="true" data-on={grounded} className={GROUND} />
+          <div ref={bindDrawing} data-testid="graph-mode-morph" className={cn("pointer-events-none absolute left-0 top-0 size-full transition-opacity duration-[250ms]", (load.status === "error" || (!!data && !mapped)) && "opacity-0")} />
           <h1 className="sr-only">Graph Mode</h1>
-          {load.status === "loading" && !preview && <p className={cn(centred, "text-md text-text-muted")}>Drawing your map…</p>}
+          {load.status === "loading" && !preview && !handed && <p className={cn(centred, "text-md text-text-muted")}>Drawing your map…</p>}
           {load.status === "error" && (
             <div className={centred}>
               <EmptyState title="Your map didn't load" action={<Button onClick={load.retry}>Try again</Button>} />
             </div>
           )}
-          {data && (data.nodes.some((n) => !n.is_subject_root) ? (
-            <GraphModeMap data={data} semester={semester} reload={load.refresh} pending={!!preview} />
+          {data && (mapped ? (
+            <GraphModeMap data={data} semester={semester} reload={load.refresh} pending={!!preview} handed={handed} getMorphHost={getDrawingHost} />
           ) : (
             <div className={centred}>
               <EmptyState title="Nothing on your map yet" body="Upload a lecture or add a course and its concepts appear here." />
