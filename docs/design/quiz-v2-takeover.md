@@ -613,10 +613,18 @@ before trusting any 🟡 above.
 - Unit lanes only. Backend: ruff, the lint ratchet, the import contracts, the type ratchet
   (one known error, `services/study_guides/verify.py:127`, not from this branch) and pytest.
   Frontend: tsc, eslint, vitest (jsdom), max-lines, hardcode, complexity.
-- **No screen was driven in a browser. No question was written or graded by a real model.** The
-  worktree's `GEMINI_API_KEY` is rejected as invalid and its `ANTHROPIC_API_KEY` is empty. The
-  ported screens were built from the prototype's source and its measured captures
-  (`frontend/e2e/design/out/prototype/`), not compared against a running app.
+- **No screen was driven in a browser.** The ported screens were built from the prototype's
+  source and its measured captures (`frontend/e2e/design/out/prototype/`), not compared
+  against a running app.
+- **Every model call was run against the real model on 2026-12-07**, one at a time, from
+  scripts with nothing stored: the writer (all 26 types), the two item gates, the written
+  grader, the dialogue classmate, the hints' leak check, the diagram drawing and its blind
+  solve, the rerank, the material profiler and the paper reader. What that found is the next
+  section and spec §15.20–§15.23.
+- **No real session has been generated end to end, and nothing has been retrieved.** The
+  embeddings key (Gemini) is refused with "prepayment credits are depleted", so retrieval
+  returns nothing; every real-model check above ran on hand-written passages. A session
+  written from a student's real files has never happened.
 - No Playwright spec was added or run in this pass (owner instruction: no whole-suite e2e runs
   or new e2e tooling unasked). Two testids moved (`quiz-v2-sequence-N` to the row's inner div;
   `quiz-v2-bucket-N` to the bucket's name button, with a new `quiz-v2-bucket-zone-N`), so
@@ -652,7 +660,26 @@ before trusting any 🟡 above.
 - Run it again and Try again opened a new session at a new URL while the screen kept the old
   session's state.
 
-### Decided without the owner (spec §15.16–§15.19), all pending review
+### Found by running the real model (2026-12-07), all fixed
+
+None of these could show in the unit lanes or in function mode, where the model is scripted.
+
+- The first batch of every session was dropped: the writer numbered its answers its own way.
+- A correct worked problem was dropped for saying "square root of".
+- Every question not written from material scored 0 for relevance and was dropped: every
+  recall question, and every question for a student with no uploads past two-thirds mastery.
+- A written answer was never sent to the grader on six types.
+- The dialogue's classmate never replied.
+- The item gates dropped 15 of 25 sound questions: they were shown the instruction and not
+  the question.
+- **No question could ever be written from a student's files:** the step that judges which
+  retrieved passages teach the concept was never wired (spec §15.22).
+- The paper reader named true-or-false and ordering questions as other types, left out the
+  marks, named concepts the graph could not match, and about one read in eight lost most
+  of the paper.
+- A hint was checked against field names no quiz key has.
+
+### Decided without the owner (spec §15.16–§15.23), all pending review
 
 Try again after a partly right answer with the answer held back; "Skip anytime" as a
 `user_settings` column; spares per miss, none for `label`; a 20 second wait at the retry intro;
@@ -662,6 +689,17 @@ client that sends no version is not checked; one draft per session.
 
 ### Open: needs the owner, or needs data nothing serves
 
+- **Only five types can move mastery.** An item is evidence only when both gates verify it,
+  and the blind solve can be compared with the key of `mc`, `tf`, `predict`, a one-question
+  `data` and `calc` (plus `label`, which has its own solve). The other twenty types are
+  served as practice: no mastery, no XP. That is the rule as written, now measured: 5 of 25
+  real questions verified. Widening it is a decision about what counts as verified.
+- **The 8 second limit on grading a written answer** (spec §5.4) against a measured median
+  of 5.4 s and a slowest of 7.3 s for correct answers; one correct dialogue answer timed out.
+- **The grader does not always give a question's own model answer full marks** (0.8 twice on
+  a scenario; a flaw's model fix rejected once).
+- **A material question's source chip has no document or page**: retrieval returns chunk ids
+  only (spec §15.22).
 - **Copy that was written here and is in no frame:** the stale dialog's second line ("Your
   answers are saved. Reload to carry on from where it is now."), "Finishing your quiz…"
   (screen-reader only), and several lines in Practice from your files ("Getting your
@@ -685,6 +723,7 @@ client that sends no version is not checked; one draft per session.
   session does not appear there.
 - **Hints shown before a refresh are not restored** (the draft and the wager are).
 - **Function mode** unlocks only `label` among the five material-gated types.
+- **Check is available while the dialogue's classmate is typing**; the handoff holds it.
 
 ## 5c. Slice 2 is the one real architectural rewrite
 
