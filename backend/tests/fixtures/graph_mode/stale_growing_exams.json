@@ -1,0 +1,366 @@
+{
+  "name": "stale, growing and struggling, with exams",
+  "now": "2026-12-03T12:00:00Z",
+  "nodes": [
+    {
+      "id": "r1",
+      "name": "Biology",
+      "subject": "c1",
+      "color": "#60842c",
+      "course_id": "c1",
+      "mastery_score": 0,
+      "mastery_tier": "unexplored",
+      "is_subject_root": true
+    },
+    {
+      "id": "r2",
+      "name": "Chemistry",
+      "subject": "c2",
+      "color": "#60842c",
+      "course_id": "c2",
+      "mastery_score": 0,
+      "mastery_tier": "unexplored",
+      "is_subject_root": true
+    },
+    {
+      "id": "p1",
+      "name": "p1",
+      "subject": "c1",
+      "color": "#60842c",
+      "course_id": "c1",
+      "mastery_score": 0.6,
+      "mastery_tier": "learning",
+      "last_studied_at": "2026-11-23T12:00:00Z"
+    },
+    {
+      "id": "p2",
+      "name": "p2",
+      "subject": "c1",
+      "color": "#60842c",
+      "course_id": "c1",
+      "mastery_score": 0.9,
+      "mastery_tier": "mastered",
+      "last_studied_at": "2026-11-28T12:00:00Z"
+    },
+    {
+      "id": "p3",
+      "name": "p3",
+      "subject": "c1",
+      "color": "#60842c",
+      "course_id": "c1",
+      "mastery_score": 0.45,
+      "mastery_tier": "learning",
+      "last_studied_at": "2026-12-02T12:00:00Z",
+      "week_delta": 0.079
+    },
+    {
+      "id": "p4",
+      "name": "p4",
+      "subject": "c1",
+      "color": "#60842c",
+      "course_id": "c1",
+      "mastery_score": 0.5,
+      "mastery_tier": "learning",
+      "last_studied_at": "2026-12-01T12:00:00Z",
+      "week_delta": 0.08
+    },
+    {
+      "id": "p5",
+      "name": "p5",
+      "subject": "c1",
+      "color": "#60842c",
+      "course_id": "c1",
+      "mastery_score": 0.2,
+      "mastery_tier": "struggling",
+      "last_studied_at": "2026-10-24T12:00:00Z"
+    },
+    {
+      "id": "p6",
+      "name": "p6",
+      "subject": "c1",
+      "color": "#60842c",
+      "course_id": "c1",
+      "mastery_score": 0,
+      "mastery_tier": "unexplored"
+    },
+    {
+      "id": "p7",
+      "name": "p7",
+      "subject": "c1",
+      "color": "#60842c",
+      "course_id": "c1",
+      "mastery_score": 0.5,
+      "mastery_tier": "learning",
+      "last_studied_at": "2026-11-27T12:00:00Z"
+    },
+    {
+      "id": "q1",
+      "name": "q1",
+      "subject": "c2",
+      "color": "#60842c",
+      "course_id": "c2",
+      "mastery_score": 0.6,
+      "mastery_tier": "learning",
+      "last_studied_at": "2026-11-30T12:00:00Z"
+    },
+    {
+      "id": "q2",
+      "name": "q2",
+      "subject": "c2",
+      "color": "#60842c",
+      "course_id": "c2",
+      "mastery_score": 0.3,
+      "mastery_tier": "struggling",
+      "last_studied_at": "2026-11-28T12:00:00Z"
+    }
+  ],
+  "edges": [
+    {
+      "source": "p2",
+      "target": "p6",
+      "strength": 0.6,
+      "relationship_type": "prerequisite"
+    }
+  ],
+  "assignments": [
+    {
+      "id": "ex1",
+      "title": "Midterm",
+      "due_date": "2026-12-13",
+      "assignment_type": "exam",
+      "course_id": "c1"
+    },
+    {
+      "id": "ex2",
+      "title": "Final Exam",
+      "due_date": "2026-12-03",
+      "assignment_type": "other",
+      "course_name": "Chemistry"
+    },
+    {
+      "id": "ex3",
+      "title": "Unit Test",
+      "due_date": "2026-12-20",
+      "assignment_type": "exam",
+      "course_id": "c2"
+    },
+    {
+      "id": "hw",
+      "title": "HW 3",
+      "due_date": "2026-12-05",
+      "assignment_type": "homework",
+      "course_id": "c1"
+    },
+    {
+      "id": "draft",
+      "title": "Final draft of essay",
+      "due_date": "2026-12-05",
+      "assignment_type": "other",
+      "course_id": "c1"
+    },
+    {
+      "id": "old",
+      "title": "Old exam",
+      "due_date": "2026-12-02",
+      "assignment_type": "exam",
+      "course_id": "c1"
+    },
+    {
+      "id": "orphan",
+      "title": "Orphan exam",
+      "due_date": "2026-12-10",
+      "assignment_type": "exam",
+      "course_id": "zz"
+    }
+  ],
+  "courses": [
+    {
+      "course_id": "c1",
+      "course_name": "Biology"
+    },
+    {
+      "course_id": "c2",
+      "course_name": "Chemistry"
+    }
+  ],
+  "coverage_by_exam": {
+    "ex1": [
+      "p1",
+      "p2",
+      "p7",
+      "nope"
+    ]
+  },
+  "expected": {
+    "stages": {
+      "p1": "fading",
+      "p2": "mastered",
+      "p3": "progress",
+      "p4": "growing",
+      "p5": "review",
+      "p6": "ready",
+      "p7": "progress",
+      "q1": "progress",
+      "q2": "review"
+    },
+    "exam_risk_stages": {
+      "p7": "fading",
+      "p5": "review",
+      "p2": "fading",
+      "p4": "fading"
+    },
+    "concepts": {
+      "p6": {
+        "pre": [
+          "p2"
+        ],
+        "desc": 0,
+        "down": 0,
+        "ready": true
+      },
+      "p2": {
+        "pre": [],
+        "desc": 1,
+        "down": 1,
+        "ready": false
+      }
+    },
+    "routes": {
+      "p6": {
+        "stops": [
+          "p6"
+        ],
+        "minutes": [
+          35
+        ],
+        "total": 35,
+        "from": "p2",
+        "skipped": [
+          "p2"
+        ]
+      },
+      "p1": {
+        "stops": [
+          "p1"
+        ],
+        "minutes": [
+          15
+        ],
+        "total": 15,
+        "from": null,
+        "skipped": []
+      }
+    },
+    "traces": {
+      "p6": null,
+      "p1": null
+    },
+    "what_ifs": [
+      {
+        "pretend": [
+          "p1"
+        ],
+        "opens": [],
+        "courses": [
+          {
+            "course_id": "c1",
+            "from": 0.45,
+            "to": 0.4785714285714286
+          }
+        ]
+      },
+      {
+        "pretend": [
+          "p1",
+          "q2"
+        ],
+        "opens": [],
+        "courses": [
+          {
+            "course_id": "c1",
+            "from": 0.45,
+            "to": 0.4785714285714286
+          },
+          {
+            "course_id": "c2",
+            "from": 0.45,
+            "to": 0.7
+          }
+        ]
+      },
+      {
+        "pretend": [
+          "p2"
+        ],
+        "opens": [],
+        "courses": [
+          {
+            "course_id": "c1",
+            "from": 0.45,
+            "to": 0.45
+          }
+        ]
+      }
+    ],
+    "exams": [
+      {
+        "id": "ex2",
+        "days": 0,
+        "coverage": "course",
+        "concept_ids": [
+          "q1",
+          "q2"
+        ],
+        "slips": []
+      },
+      {
+        "id": "ex1",
+        "days": 10,
+        "coverage": "topics",
+        "concept_ids": [
+          "p1",
+          "p2",
+          "p7"
+        ],
+        "slips": [
+          {
+            "id": "p7",
+            "now": 0.5,
+            "then": 0.406477
+          },
+          {
+            "id": "p1",
+            "now": 0.6,
+            "then": 0.521031
+          },
+          {
+            "id": "p2",
+            "now": 0.9,
+            "then": 0.846041
+          }
+        ]
+      },
+      {
+        "id": "ex3",
+        "days": 17,
+        "coverage": "course",
+        "concept_ids": [
+          "q1",
+          "q2"
+        ],
+        "slips": [
+          {
+            "id": "q2",
+            "now": 0.3,
+            "then": 0.152358
+          },
+          {
+            "id": "q1",
+            "now": 0.6,
+            "then": 0.467695
+          }
+        ]
+      }
+    ]
+  }
+}
