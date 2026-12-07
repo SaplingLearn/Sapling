@@ -1653,9 +1653,16 @@ E2E_QUIZ_V2_AFFORDANCES = [
 ]
 
 
+_QUIZ_V2_PASSAGE_COUNT = re.compile(r"^PASSAGES: (\d+)$", re.MULTILINE)
+
+
 def _quiz_v2_relevance_handler(messages, info) -> ModelResponse:
+    """One verdict per passage asked about, numbered as the agent numbers
+    them: a single verdict for eight passages would leave seven unjudged."""
+    found = _QUIZ_V2_PASSAGE_COUNT.search(_last_user_prompt_text(messages))
+    count = int(found.group(1)) if found else 1
     return ModelResponse(parts=[TextPart(content=json.dumps(
-        {"chunks": [E2E_QUIZ_V2_RELEVANCE]}
+        {"chunks": [{"n": n, **E2E_QUIZ_V2_RELEVANCE} for n in range(1, count + 1)]}
     ))])
 
 

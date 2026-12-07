@@ -1195,6 +1195,35 @@ New questions found during implementation are added here as they are answered by
       confused when asked for the answer, ignored an instruction to drop the role, said it
       made sense after a complete explanation, and replied in 1 to 2 seconds.
 
+22. **The rerank, and why no question was ever written from a student's files**
+    (2026-12-07; §6.2). Decided by Claude Code during the takeover, pending owner review.
+    - §6.2 step 2 was never wired. The slot and its scripted handler existed, but no agent
+      and no call: every retrieved passage kept the default `partial`, a concept needs two
+      `high` passages to be `material`, and so every question was general or catalog
+      practice whatever the student had uploaded. The lanes could not show it: in function
+      mode embeddings are off, so retrieval returns nothing either way.
+    - It is now `agents/quiz_v2_relevance.py`, called from `wire._ground` between the
+      retrieval and the source decision. Verdicts are numbered, so a list that comes back
+      short or reordered still names its passages; a passage the model skipped, and every
+      passage when the call fails, stays `partial`.
+    - **One call per concept, not one per session** as §6.2 says. A session is up to eight
+      passages for each of up to twenty concepts, and one answer list that long is where a
+      model loses track of which verdict is whose. The calls are small and run side by
+      side, and one that fails costs one concept its material and not the whole session.
+    - The quiz now composes the shared retrieval itself (`wire._retrieve_sync`), where it
+      borrowed the old quiz's `_course_material`. That read returns five passages, not the
+      eight §6.2 asks for, and drops each passage's similarity, which is the `relevance`
+      part of usefulness (§16.3): a material question would have scored 0 there.
+    - Against the real model, three runs over seven hand-written passages for one concept:
+      the three that teach it `high`, a week outline, an office-hours notice and a passage
+      on another concept `off`, a neighbouring idea `partial`, in 1 to 2 seconds.
+    - **Not verified:** the retrieval itself. The embeddings key has no credit, so no real
+      passage has been retrieved and no session has been written from real material.
+    - **Open:** a `material` item's citation carries its chunk ids only. The retrieval
+      returns no document id, title or page, so the chip cannot say "Lecture 7, slide 5"
+      (§6.2 step 4). Filling it needs a read by chunk id, and a decision on whether a
+      classmate's shared file is named to the student who was served from it.
+
 ---
 
 ## 16. Material requirements per type, and how usefulness is judged

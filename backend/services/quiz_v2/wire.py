@@ -413,7 +413,7 @@ def _session_material(user_id: str, course_id, names: dict[str, str]) -> dict:
     ONE retrieval for the whole session, asked about every concept at once,
     and one read of the profiles of what came back. The per-concept
     retrieval that decides what an item is WRITTEN from still happens, in
-    `_ground_sync`, once the plan exists; doing it here as well would be
+    `_retrieve_sync`, once the plan exists; doing it here as well would be
     every concept's embedding call made twice, the first time before the
     loading screen has anything to say.
 
@@ -483,51 +483,123 @@ def _recent_hashes(user_id: str, concepts: list) -> frozenset[str]:
 
 
 def _ground(user_id: str, course_id):
-    """Spec §6.2: one concept's material, through the quiz's own retrieval."""
+    """Spec §6.2: one concept's material, through the quiz's own retrieval.
+
+    Three steps: retrieve, ask which passages teach the concept, decide the
+    source. The middle one was missing: every passage stayed `partial`, a
+    concept needs two `high` ones to be `material`, and so no question was
+    ever written from a student's own files, whatever they had uploaded.
+    """
     async def ground(concept) -> grounding.Source:
-        return await asyncio.to_thread(
-            _ground_sync, user_id, course_id, concept)
+        found = await asyncio.to_thread(_retrieve_sync, user_id, course_id, concept)
+        chunks = await _rerank(found.chunks, concept,
+                               user_id=user_id, course_id=course_id)
+        source = grounding.source_for(
+            chunks, has_catalog=found.has_catalog,
+            retrieval_failed=found.retrieval_failed,
+        )
+        return grounding.Source(
+            kind=source.kind, chunks=source.chunks, has_catalog=source.has_catalog,
+            affordances=found.affordances or source.affordances,
+            retrieval_failed=source.retrieval_failed,
+        )
 
     return ground
 
 
-def _ground_sync(user_id: str, course_id, concept) -> grounding.Source:
-    from services.quiz.grounding import _course_material
+def _retrieve_sync(user_id: str, course_id, concept) -> grounding.Source:
+    """Step 1: the passages nearest one concept, not yet judged.
+
+    Returned as a `general` source carrying its chunks, which is what they
+    are until the rerank has spoken.
+
+    The quiz's own composition of the shared retrieval, where it used to
+    borrow the old quiz's `_course_material`: that one returns each passage's
+    text and drops its similarity, and similarity is the `relevance` part of
+    an item's usefulness (§16.3). A material question would have scored 0
+    there and been dropped. It also retrieves five, where §6.2 asks for
+    eight because the rerank then throws some away.
+    """
+    from services.quiz.grounding import _resolve_bu_code
     from services.quiz_v2 import profiles
+    from services.rag_service import retrieve_chunks_detailed
+    from services.tutor import _get_catalog_chunk
 
     try:
-        material = _course_material(
-            course_id,
-            grounding.query_for(concept.name, section=(concept.sections or (None,))[0]),
-            user_id=user_id,
+        lookup = _resolve_bu_code(course_id)
+        if not lookup.code:
+            return grounding.Source(kind=grounding.GENERAL,
+                                    retrieval_failed=lookup.failed)
+        try:
+            catalog = (_get_catalog_chunk(lookup.code) or "").strip()
+        except Exception:  # noqa: BLE001 - no catalog text is not a failure
+            catalog = ""
+        retrieval = retrieve_chunks_detailed(
+            grounding.query_for(concept.name,
+                                section=(concept.sections or (None,))[0]),
+            course_id=lookup.code, k=grounding.TOP_K, user_id=user_id,
         )
+        chunks = grounding.cap_per_document([
+            grounding.Chunk(
+                chunk_id=str(row["id"]),
+                text=str(row.get("chunk_text") or ""),
+                doc_id=str(row.get("doc_id") or "") or None,
+                similarity=float(row.get("similarity") or 0.0),
+            )
+            for row in retrieval.chunks
+            # A catalog row can rank into the results; it is the course's
+            # description, not the student's material.
+            if isinstance(row, dict) and row.get("id")
+            and row.get("category") != "catalog"
+            and str(row.get("chunk_text") or "").strip() != catalog
+        ])
+        # The profiles decide what the material SUPPORTS; the rerank decides
+        # what is on topic.
+        found = profiles.profiles_for([c.chunk_id for c in chunks])
+        affordances = profiles.affordances_for_concept(found, concept.node_id)
     except Exception:  # noqa: BLE001 - general practice beats no practice
         logger.warning("quiz_v2: grounding failed for %s", concept.node_id,
                        exc_info=True)
         return grounding.Source(kind=grounding.GENERAL, retrieval_failed=True)
-
-    chunks = grounding.cap_per_document([
-        grounding.Chunk(
-            chunk_id=str(passage.get("id") or ""),
-            text=str(passage.get("text") or ""),
-            doc_id=str(passage.get("doc_id") or "") or None,
-        )
-        for passage in material.passages
-        if passage.get("id")
-    ])
-    # The profiles decide what the material SUPPORTS; the rerank decides
-    # what is on topic. Only the first is cheap enough to read per concept.
-    found = profiles.profiles_for([c.chunk_id for c in chunks])
-    affordances = profiles.affordances_for_concept(found, concept.node_id)
-    source = grounding.source_for(
-        chunks, has_catalog=material.has_catalog,
-        retrieval_failed=material.retrieval_failed,
-    )
     return grounding.Source(
-        kind=source.kind, chunks=source.chunks, has_catalog=source.has_catalog,
-        affordances=affordances or source.affordances,
-        retrieval_failed=source.retrieval_failed,
+        kind=grounding.GENERAL, chunks=tuple(chunks), has_catalog=bool(catalog),
+        affordances=affordances, retrieval_failed=retrieval.failed,
     )
+
+
+async def _rerank(chunks, concept, *, user_id: str, course_id) -> list:
+    """Step 2: which of one concept's passages teach it.
+
+    A rerank that fails leaves every passage `partial`, so the concept is
+    written as general or catalog practice. That is the honest fallback:
+    an unjudged passage cited as the source of a question is how an item
+    ends up pointing at a slide that does not support it.
+    """
+    chunks = list(chunks)
+    if not chunks:
+        return chunks
+    from agents.deps import SaplingDeps
+    from agents.quiz_v2_relevance import build_agent, rerank_message, verdicts_for
+    from agents.usage import record_agent_usage
+
+    deps = SaplingDeps(user_id=user_id, course_id=course_id, supabase=None,
+                       request_id=f"quiz_v2_relevance:{concept.node_id}",
+                       feature="quiz_v2_relevance")
+    message = rerank_message(
+        concept.name, [c.text for c in chunks],
+        section=(concept.sections or (None,))[0],
+    )
+    try:
+        result = await build_agent().run(message, deps=deps)
+    except Exception:  # noqa: BLE001 - unjudged is not material
+        logger.warning("quiz_v2: rerank unavailable for %s", concept.node_id,
+                       exc_info=True)
+        return chunks
+    record_agent_usage(
+        result, feature="quiz_v2_relevance", task="quiz_v2_relevance",
+        user_id=user_id, course_id=course_id,
+    )
+    return grounding.apply_rerank(chunks, verdicts_for(result.output, len(chunks)))
 
 
 def _gate(user_id: str, course_id, concepts: list):
