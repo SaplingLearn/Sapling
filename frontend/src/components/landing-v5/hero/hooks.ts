@@ -162,8 +162,8 @@ export function usePastHero(): boolean {
   return past;
 }
 
-/** The wide compositions need a wide, landscape window; anything else gets
- *  the stacked hero. */
+/** The split hero needs a wide, landscape window; anything else gets the
+ *  stacked hero. */
 const WIDE_QUERY = '(min-width: 1200px) and (min-aspect-ratio: 7/5) and (min-height: 660px)';
 
 function subscribeWide(onChange: () => void) {
@@ -176,44 +176,4 @@ function subscribeWide(onChange: () => void) {
  *  its intro overlay then), the window's answer after. */
 export function useWideHero(): boolean {
   return useSyncExternalStore(subscribeWide, () => window.matchMedia(WIDE_QUERY).matches, () => false);
-}
-
-/* ── Design comparison (temporary) ────────────────────────────────────────
-   Three wide compositions are being compared; `/?hero=a|b|c` picks one, and
-   the switcher on the page changes it in place. When one is chosen, delete
-   the other two layouts, this hook and DesignSwitch. */
-export type HeroDesign = 'a' | 'b' | 'c';
-export const HERO_DESIGNS: { value: HeroDesign; label: string }[] = [
-  { value: 'a', label: 'A · Split' },
-  { value: 'b', label: 'B · Centred' },
-  { value: 'c', label: 'C · Stage' },
-];
-const DEFAULT_DESIGN: HeroDesign = 'b';
-const isDesign = (v: string | null): v is HeroDesign => v === 'a' || v === 'b' || v === 'c';
-
-/** The design to show, a setter that also records it in the address bar, and
- *  whether the address asked for one (a shared comparison link). */
-export function useHeroDesign(): [HeroDesign, (d: HeroDesign) => void, boolean] {
-  const [design, setDesign] = useState<HeroDesign>(DEFAULT_DESIGN);
-  const [asked, setAsked] = useState(false);
-
-  useEffect(() => {
-    const raw = new URLSearchParams(window.location.search).get('hero');
-    if (!isDesign(raw)) return;
-    // The URL is only readable after mount (the page is server-rendered), so
-    // this one-shot read has to set state from the effect.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    setDesign(raw);
-    setAsked(true);
-  }, []);
-
-  const pick = useCallback((d: HeroDesign) => {
-    setDesign(d);
-    setAsked(true);
-    const url = new URL(window.location.href);
-    url.searchParams.set('hero', d);
-    window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}${url.hash}`);
-  }, []);
-
-  return [design, pick, asked];
 }

@@ -141,7 +141,7 @@ function renderParts(parts: ExpressionPart[]): React.ReactNode {
 type ToastApi = ReturnType<typeof useToast>;
 
 /** The footer button with its press bound to the session. */
-export type Primary = PrimaryButton & { activate: () => void };
+type Primary = PrimaryButton & { activate: () => void };
 
 // ── Hooks ──────────────────────────────────────────────────────────────
 
@@ -271,7 +271,7 @@ function handleRootKey(e: React.KeyboardEvent, ctx: RootKeyContext) {
 
 // ── Pieces shared by the generating and the live render ────────────────
 
-export function QuestionHeader({
+function QuestionHeader({
   concept,
   format,
   showFormat,
@@ -317,7 +317,7 @@ export function QuestionHeader({
  * opened — one already answered shows what was recorded (answers lock once
  * the server has them), one ahead can be answered out of order.
  */
-export function QuestionPager({
+function QuestionPager({
   session,
   actions,
   busy,
@@ -447,7 +447,7 @@ function GeneratingStatus({ quizLength, conceptName, difficulty }: { quizLength:
 
 // ── The question ───────────────────────────────────────────────────────
 
-export function QuestionPrompt({ item, format }: { item: QuizItem | undefined; format: QuestionType }) {
+function QuestionPrompt({ item, format }: { item: QuizItem | undefined; format: QuestionType }) {
   const stem = item?.question.question ?? "";
   const kind = item?.question.material_context;
   const context = kind ? MATERIAL_CONTEXT[kind] : null;
@@ -470,23 +470,17 @@ export function QuestionPrompt({ item, format }: { item: QuizItem | undefined; f
 
 /** What every answer format is handed. `shown` is the verdict once it may be
  *  shown (always null before then, and throughout an at-end quiz). */
-export interface AnswerFieldProps {
+interface AnswerFieldProps {
   view: ItemView;
   shown: Verdict | null;
   selectable: boolean;
   actions: QuizActions;
   primary: Primary;
-  /** The keyboard hint a screen reader hears (default: this screen's own
-   *  keys). A host that binds other keys says which. */
-  hint?: string;
 }
-
-const KEYBOARD_HINT =
-  "Keyboard: press A to F, or 1 to 6, to choose an answer. Enter submits your answer and moves to the next question. Escape leaves the quiz.";
 
 /** Multiple choice (and any type this client doesn't know): a radiogroup of
  *  answer rows, chosen by click, A–F / 1–6 on the screen, or the arrows. */
-export function ChoiceAnswer({ view, shown, selectable, actions, hint = KEYBOARD_HINT }: AnswerFieldProps) {
+function ChoiceAnswer({ view, shown, selectable, actions }: AnswerFieldProps) {
   const optionsRef = useRef<HTMLDivElement>(null);
   const { options, selectedIndex } = view;
 
@@ -504,7 +498,8 @@ export function ChoiceAnswer({ view, shown, selectable, actions, hint = KEYBOARD
   return (
     <>
       <p className="quiz-question__hint" id="quiz-keyboard-hint">
-        {hint}
+        Keyboard: press A to F, or 1 to 6, to choose an answer. Enter submits your answer and
+        moves to the next question. Escape leaves the quiz.
       </p>
       <div
         ref={optionsRef}
@@ -610,7 +605,7 @@ function VerdictReading({ verdict, format, correctLabel }: { verdict: Verdict; f
   );
 }
 
-export function VerdictFeedback({
+function VerdictFeedback({
   feedbackRef,
   shown,
   format,

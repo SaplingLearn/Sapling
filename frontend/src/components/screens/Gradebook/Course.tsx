@@ -773,7 +773,7 @@ export function GradebookCourseScreen({ courseId }: Props) {
 // letter cluster reveals the full scale; we don't burn vertical space on
 // it since it's reference info, not a hero metric.
 // ───────────────────────────────────────────────────────────────────────────
-export function Masthead({ data }: { data: GradebookCourse }) {
+function Masthead({ data }: { data: GradebookCourse }) {
   const isEmpty = data.percent === null;
   const scale = compactLetterScale(data.letter_scale);
   const scaleText = scale
@@ -844,7 +844,7 @@ interface TipState {
   y: number;
 }
 
-export function GradeCompositionBar({
+function GradeCompositionBar({
   categories,
   assignments,
   letterScale,
@@ -1084,7 +1084,7 @@ export function GradeCompositionBar({
                     className="ml-1.5 text-accent"
                     title={`Drops ${drop} lowest`}
                   >
-                    · {drop} {drop === 1 ? "Drop" : "Drops"}
+                    · {drop} Drops
                   </span>
                 )}
               </div>

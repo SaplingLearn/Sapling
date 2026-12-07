@@ -16,7 +16,9 @@ import {
   courseLabel,
   edgeWidthFor,
   thinEdgeWidthFor,
+  masteryFillFor,
   radiusFor,
+  shadeFor,
   truncateLabel,
   type GraphColorMode,
 } from "@/lib/graph/nodeStyle";
@@ -42,10 +44,7 @@ import {
   linkEnd,
   linkIncident,
   linkMarker,
-  linkCourseFill,
   linkStroke,
-  nodeFill,
-  courseFill,
   nodeOpacity,
   nodeStrokeOpacity,
   organicLinkSegment,
@@ -88,9 +87,6 @@ export interface GraphComparisonEntry {
   /** Partner display name (for the tooltip/legend). */
   partner_name?: string;
 }
-
-/** How a hidden node or edge comes in (`hiddenIds`): none when there is no set. */
-const fadeInFor = (on: boolean) => (on ? "opacity var(--dur-slow) var(--ease-out)" : null);
 
 type Props = {
   nodes: GraphNode[];
@@ -142,17 +138,8 @@ type Props = {
   /** The built-in hover tooltip (default on). */
   tooltip?: boolean;
   /** Legible: zoom to a course (null = back out to the whole graph); a new
-   *  `seq` asks again for the same course; `instant` goes there at once. */
-  zoomRequest?: { courseId: string | null; seq: number; instant?: boolean } | null;
-  /** A new value re-reads the nodes' data (mastery, tier, colour) into the
-   *  drawing where they stand, as a new node set or size does. */
-  refreshKey?: string | number;
-  /** The highlighted concept's label leads: larger, heavier, in text colour. */
-  highlightLabel?: boolean;
-  /** Concept labels never draw smaller than this many screen pixels. */
-  labelMinPx?: number;
-  /** Legible: these nodes and their edges are laid out but drawn at opacity 0, fading in (--dur-slow) when they leave the set. */
-  hiddenIds?: ReadonlySet<string>;
+   *  `seq` asks again for the same course. */
+  zoomRequest?: { courseId: string | null; seq: number } | null;
 };
 
 // The pure node-style layer (shade, radius, tier opacity, edge width, label
@@ -477,13 +464,8 @@ function KnowledgeGraph2DImpl({
   onNodeHover,
   tooltip = true,
   zoomRequest = null,
-  refreshKey,
-  highlightLabel,
-  labelMinPx,
-  hiddenIds,
 }: Props) {
   const mastery = colorMode === "mastery";
-  const fadeIn = fadeInFor(hiddenIds !== undefined);
   // `organism` (the default) is the hand-drawn graph: each node an imperfect
   // circle in one flat colour, links thick bars in their course's colour. The
   // other variants keep true circles and thin lines.
@@ -945,7 +927,7 @@ function KnowledgeGraph2DImpl({
     return () => {
       // Simulation is kept across renders; only stop on full unmount below.
     };
-  }, [dataKey, width, height, openZoom, refreshKey]);
+  }, [dataKey, width, height, openZoom]);
 
   // Stop the simulation on unmount.
   React.useEffect(() => {
@@ -978,7 +960,7 @@ function KnowledgeGraph2DImpl({
     if (!zoomCourse) {
       // Zoom back out to the whole graph, as the reset button does.
       viewTouchedRef.current = false;
-      easeView(fittedViewRef.current ?? initialView(), zoomRequest?.instant);
+      easeView(fittedViewRef.current ?? initialView());
       return;
     }
     const rootId = planned.rootOfCourse.get(zoomCourse);
@@ -997,7 +979,7 @@ function KnowledgeGraph2DImpl({
     const mx = c.x + (box.minX + box.maxX) / 2;
     const my = c.y + (box.minY + box.maxY) / 2;
     viewTouchedRef.current = true;
-    easeView({ tx: width / 2 - mx * scale, ty: height / 2 - my * scale, scale }, zoomRequest?.instant);
+    easeView({ tx: width / 2 - mx * scale, ty: height / 2 - my * scale, scale });
     // Only a new request zooms; layout changes alone don't re-zoom.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [zoomSeq, zoomCourse]);
@@ -1012,8 +994,19 @@ function KnowledgeGraph2DImpl({
     }
     return set;
   }, [focusId, planned]);
-  // Course colours, link colours and fills: knowledgeGraph2DPaint.
-  const fillFor = (n: GraphNode) => nodeFill(n, mastery, legible);
+  const courseColor = (n?: GraphNode) => {
+    if (!n) return "var(--c-sage)";
+    const base = n.color || "var(--c-sage)";
+    if (n.is_subject_root) return base;
+    return shadeFor(base, n.id);
+  };
+  // A hand-drawn link in course colours is its course's own colour, unshaded:
+  // one flat bar per link, in the family its two nodes are shades of.
+  const linkCourseColor = (n: GraphNode) => n.color || "var(--c-sage)";
+  // In legible mastery mode the course dot keeps its course colour, so it
+  // matches the disc behind it and the legend.
+  const fillFor = (n: GraphNode) =>
+    mastery && !(legible && n.is_subject_root) ? masteryFillFor(n) : courseColor(n);
 
   // ── Pause simulation when offscreen ─────────────────────────────────────
   React.useEffect(() => {
@@ -1143,9 +1136,9 @@ function KnowledgeGraph2DImpl({
   // over a few frames instead of jumping — in every mode (the plain mode used
   // to jump, so quiz home's preview felt nothing like the tree). Test mode
   // and reduced motion still jump.
-  const easeView = (target: { tx: number; ty: number; scale: number }, now?: boolean) => {
+  const easeView = (target: { tx: number; ty: number; scale: number }) => {
     const instant =
-      now || IS_TEST_MODE ||
+      IS_TEST_MODE ||
       typeof requestAnimationFrame === "undefined" ||
       (typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches);
     if (instant) {
@@ -1455,10 +1448,10 @@ function KnowledgeGraph2DImpl({
           y1={y1}
           x2={x2}
           y2={y2}
-          stroke={linkStroke(mastery, gradId, incident, organic ? linkCourseFill(s) : undefined)}
+          stroke={linkStroke(mastery, gradId, incident, organic ? linkCourseColor(s) : undefined)}
           strokeOpacity={op}
           markerEnd={linkMarker(arrow, gradPrefix, incident)}
-          style={legible ? { transition: fadeIn ? `stroke-opacity 150ms ease, ${fadeIn}` : "stroke-opacity 150ms ease", opacity: hiddenIds?.has(s.id) || hiddenIds?.has(t.id) ? 0 : undefined } : undefined}
+          style={legible ? { transition: "stroke-opacity 150ms ease" } : undefined}
           strokeWidth={width}
           // A hand-drawn bar meets each node's rim square-on; its dotted
           // "related" form needs round caps to make the dots.
@@ -1476,7 +1469,6 @@ function KnowledgeGraph2DImpl({
     const color = fillFor(n);
     const op = nodeOpacity(n, mastery);
     const isHl = highlightId === n.id;
-    const lead = isHl && highlightLabel === true;
     const isHovered = hovered?.id === n.id;
     const isPinned = isDragPinned(n);
     // The outline's irregularity follows the resting radius, so a node keeps
@@ -1497,7 +1489,11 @@ function KnowledgeGraph2DImpl({
         transform={`translate(${n.x}, ${n.y})`}
         style={
           legible
-            ? { cursor: "grab", opacity: hiddenIds?.has(n.id) ? 0 : legibleNodeOpacity(n, focusId, focusSet, focusCourseId), transition: fadeIn ?? "opacity 150ms ease" }
+            ? {
+                cursor: "grab",
+                opacity: legibleNodeOpacity(n, focusId, focusSet, focusCourseId),
+                transition: "opacity 150ms ease",
+              }
             : { cursor: "grab" }
         }
         onPointerDown={(ev) => onNodePointerDown(ev, n)}
@@ -1647,9 +1643,9 @@ function KnowledgeGraph2DImpl({
             y={r + 13}
             textAnchor="middle"
             fontFamily="var(--font-sans)"
-            fontSize={conceptLabelSize(legible, focusSet.has(n.id), view.scale, lead, labelMinPx)}
-            fontWeight={conceptLabelWeight(legible, focusId === n.id, lead)}
-            fill={lead ? "var(--text)" : "var(--text-dim)"}
+            fontSize={conceptLabelSize(legible, focusSet.has(n.id), view.scale)}
+            fontWeight={conceptLabelWeight(legible, focusId === n.id)}
+            fill="var(--text-dim)"
             opacity={conceptLabelOpacity(legible, focusId, focusSet.has(n.id), zoomLabels)}
             pointerEvents="none"
           >
@@ -1722,7 +1718,7 @@ function KnowledgeGraph2DImpl({
         onReset={resetView}
       />
 
-      {tooltip && hovered && !dragRef.current && renderTooltip(hovered, tooltipRef, tooltipPos, courseFill(hovered), hoveredMastery)}
+      {tooltip && hovered && !dragRef.current && renderTooltip(hovered, tooltipRef, tooltipPos, courseColor(hovered), hoveredMastery)}
       {/* The a11y node list doubles as the browser suite's data seam (#395):
           `graph-node-item` mirrors the `nodes` prop 1:1 and carries the node
           id as `data-node-id` so tests assert by identity, never by label

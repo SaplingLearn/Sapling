@@ -6,7 +6,7 @@
  */
 import type { GraphEdge, GraphNode } from "@/lib/data";
 import { blobProfile, rimRadius, wobbleFor } from "@/lib/graph/blobShape";
-import { NODE_STROKE_OPACITY, masteryFillFor, opacityFor, shadeFor } from "@/lib/graph/nodeStyle";
+import { NODE_STROKE_OPACITY, opacityFor } from "@/lib/graph/nodeStyle";
 import { isDirected } from "@/lib/graph/radialLayout";
 
 /** A link end: the node itself once the link force swapped it in, else its id. */
@@ -208,14 +208,9 @@ export function legibleNodeOpacity(
   return (focusId && !focusSet.has(n.id)) || (!focusId && !inCourseFocus(n, focusCourseId)) ? 0.15 : 1;
 }
 
-/**
- * A concept label's font size: focused labels stay readable however far out.
- * A leading label (the host's highlighted concept, `highlightLabel`) is at
- * least 13; and no label is drawn under `minPx` screen pixels.
- */
-export function conceptLabelSize(legible: boolean, focused: boolean, scale: number, lead = false, minPx = 0): number {
-  const size = Math.max(legible && focused ? Math.min(24, 10.5 / Math.min(1, scale)) : 10.5, minPx / scale);
-  return lead ? Math.max(13, size * 1.15) : size;
+/** A concept label's font size: focused labels stay readable however far out. */
+export function conceptLabelSize(legible: boolean, focused: boolean, scale: number): number {
+  return legible && focused ? Math.min(24, 10.5 / Math.min(1, scale)) : 10.5;
 }
 
 /**
@@ -229,31 +224,9 @@ export function courseLabelSize(scale: number, floorZoom: number): number {
   return 13 / Math.min(1, Math.max(scale, floorZoom));
 }
 
-/** A concept label's weight: the focused concept's own label is bold, and
- *  so is a leading one. */
-export function conceptLabelWeight(legible: boolean, isFocus: boolean, lead = false): number | undefined {
-  return lead || (legible && isFocus) ? 600 : undefined;
-}
-
-/** A node's course colour: a course root in its course's own colour, a
- *  concept in its shade of it. */
-export function courseFill(n?: Pick<GraphNode, "id" | "color" | "is_subject_root">): string {
-  if (!n) return "var(--c-sage)";
-  const base = n.color || "var(--c-sage)";
-  if (n.is_subject_root) return base;
-  return shadeFor(base, n.id);
-}
-
-/** A hand-drawn link in course colours is its course's own colour, unshaded:
- *  one flat bar per link, in the family its two nodes are shades of. */
-export function linkCourseFill(n: Pick<GraphNode, "color">): string {
-  return n.color || "var(--c-sage)";
-}
-
-/** A node's fill. In legible mastery mode the course dot keeps its course
- *  colour, so it matches the disc behind it and the legend. */
-export function nodeFill(n: GraphNode, mastery: boolean, legible: boolean): string {
-  return mastery && !(legible && n.is_subject_root) ? masteryFillFor(n) : courseFill(n);
+/** A concept label's weight: the focused concept's own label is bold. */
+export function conceptLabelWeight(legible: boolean, isFocus: boolean): number | undefined {
+  return legible && isFocus ? 600 : undefined;
 }
 
 /** A concept label's opacity: legible labels follow focus, else fade in with zoom. */

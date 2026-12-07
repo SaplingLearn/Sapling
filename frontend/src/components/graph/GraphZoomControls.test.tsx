@@ -25,15 +25,6 @@ describe("GraphZoomControls", () => {
     expect(h.onReset).toHaveBeenCalledTimes(1);
   });
 
-  it("names its icon buttons in the corner stack too (not '+', '−', '⟲')", () => {
-    render(<GraphZoomControls top={12} {...handlers()} />);
-    const stack = screen.getByRole("group", { name: "Graph view" });
-    expect(within(stack).getAllByRole("button").map((b) => b.getAttribute("aria-label"))).toEqual([
-      "Zoom in", "Zoom out", "Reset view",
-    ]);
-    expect(screen.getByRole("button", { name: "Reset view" })).toBe(screen.getByTestId("graph-zoom-reset"));
-  });
-
   it("with a slot, renders as a bar inside it: out, in, reset", () => {
     const slot = document.createElement("div");
     slot.setAttribute("data-testid", "host-slot");

@@ -154,11 +154,6 @@ export interface TreeFrame {
    *  (MAX_SCALE when left out). A container much shorter than the window
    *  needs more: the original sizes the tree by the container's height. */
   maxScale?: number;
-  /** Copy that ends above part of the tree's room: above `bottom` (a
-   *  fraction of the height) no branch comes left of `right` (a fraction of
-   *  the width), wherever it swings. Below that line the room alone limits
-   *  the tree, so its lower crown may spread under copy that ends above it. */
-  copy?: { bottom: number; right: number };
   /** Where the page's copy stands, as boxes in fractions of the container.
    *  The fit doesn't use them (the lines above already keep the tree off the
    *  copy); the scene keeps its floating dots out of them. */
@@ -193,9 +188,6 @@ export function growthClock(fill: number): number {
 
 /** Half the width of the tree's part of the container. */
 const halfOf = (f: TreeFrame) => ((f.right ?? 1) - (f.left ?? 0)) / 2;
-/** How far a branch above the copy's last line may reach from the axis (the
- *  middle of the tree's part); unlimited without such copy. */
-const besideCopy = (f: TreeFrame) => (f.copy ? ((f.left ?? 0) + (f.right ?? 1)) / 2 - f.copy.right : Infinity);
 
 /** `tempo`: how much faster than the original the tree grows. */
 export function createViewFit(camera: THREE.PerspectiveCamera, engine: TreeEngine, tempo = 1): ViewFit {
@@ -259,7 +251,7 @@ export function createViewFit(camera: THREE.PerspectiveCamera, engine: TreeEngin
     const rx = axis?.x ?? root.position.x, rz = axis?.z ?? root.position.z;
     const at = (y: number, depth: number) => 0.5 - y / (depth * 2 * tanHalf);
     // Narrower than this at the largest scale, a point can meet no limit.
-    const slim = Math.min(halfOf(f) - Math.max(f.side, EDGE_PAD), besideCopy(f)) / SCALE_BOUND;
+    const slim = (halfOf(f) - Math.max(f.side, EDGE_PAD)) / SCALE_BOUND;
 
     v.set(rx, root.position.y, rz).applyMatrix4(view);
     distance = Math.max(0.5, -v.z);
@@ -325,11 +317,10 @@ export function createViewFit(camera: THREE.PerspectiveCamera, engine: TreeEngin
   const clears = (s: number, floor: number, f: TreeFrame): boolean => {
     const edge = halfOf(f) - EDGE_PAD;
     const side = Math.max(0, halfOf(f) - Math.max(f.side, EDGE_PAD));
-    const beside = besideCopy(f), below = f.copy?.bottom ?? -1;
     for (let i = 0; i < swings; i++) {
       const y = floor - (base - swingY[i]) * s;
       const limit = y >= f.sideFrom ? side : edge;
-      if (swingX[i] * s > (y < below ? Math.min(limit, beside) : limit)) return false;
+      if (swingX[i] * s > limit) return false;
     }
     return true;
   };

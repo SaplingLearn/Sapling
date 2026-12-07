@@ -45,9 +45,9 @@ export function Navbar({
   onLogoClick,
   onSignIn,
   onGetStarted,
-  beta,
   getStarted = true,
   logo = true,
+  corner = false,
 }: {
   navRef: React.RefObject<HTMLElement | null>;
   heroMounted: boolean;
@@ -56,11 +56,6 @@ export function Navbar({
   onLogoClick: () => void;
   onSignIn: () => void;
   onGetStarted: () => void;
-  /** The beta sign-up, when it lives in the bar: on a wide window the hero
-   *  carries no button of its own (hero/HeroCentred), and this one, the
-   *  bar's filled control, stands at the top right for the whole page. Get
-   *  Started then reads as a link beside Sign In. */
-  beta?: { label: string; onClick: () => void };
   /** False where the hero carries the sign-up itself (the split hero, under
    *  its lockup): the bar is Sign In alone, with no Get Started. */
   getStarted?: boolean;
@@ -68,6 +63,11 @@ export function Navbar({
    *  small wordmark fades out (keeping its place) and comes back once the
    *  hero has scrolled away. */
   logo?: boolean;
+  /** True on a wide window: Sign In stands in the window's top right corner,
+   *  24px from each edge to its letters, rather than on the page's side
+   *  margin (asked for on 2026-12-06). The wordmark keeps the margin: the
+   *  page below is set on it. */
+  corner?: boolean;
 }) {
   return (
     <nav
@@ -90,7 +90,7 @@ export function Navbar({
           />
         </button>
 
-        <div className="ld-nav-actions flex items-center gap-5.5 flex-nowrap shrink-0">
+        <div className={cn('ld-nav-actions flex items-center gap-5.5 flex-nowrap shrink-0', corner && 'self-start -mt-0.5 -mr-[calc(max(4.2vw,22px)_-_24px)]')}>
           <button
             data-testid="signin-trigger"
             onClick={onSignIn}
@@ -99,26 +99,7 @@ export function Navbar({
           >
             Sign In
           </button>
-          {beta ? (
-            <>
-              {getStarted && <button
-                data-testid="landing-get-started"
-                onClick={onGetStarted}
-                className="ld-navlink font-sans font-bold text-lg tracking-[0.02em] [transition:color_400ms] whitespace-nowrap [background:none] border-0 cursor-pointer"
-                style={{ color: theme.ink }}
-              >
-                Get Started
-              </button>}
-              <button
-                data-testid="landing-nav-beta"
-                onClick={beta.onClick}
-                style={{ background: theme.btnBg, color: theme.btnFg, boxShadow: theme.lift }}
-                className="ld-btn-solid ld-nav-cta border-0 rounded-[7px] py-[11px] px-[21px] font-sans font-semibold text-lg cursor-pointer whitespace-nowrap [transition:filter_200ms,_background_500ms,_color_500ms]"
-              >
-                {beta.label}
-              </button>
-            </>
-          ) : getStarted && (
+          {getStarted && (
             <button
               data-testid="landing-get-started"
               onClick={onGetStarted}

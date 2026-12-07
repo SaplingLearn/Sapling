@@ -40,17 +40,15 @@ export function GraphZoomControls({
   return (
     <div
       data-testid="graph-zoom-controls"
-      role="group"
-      aria-label="Graph view"
       className="absolute right-3 flex flex-col gap-1 bg-bg-panel border border-border rounded-sm p-1 shadow-sm" style={{ top }}
     >
-      <button data-testid="graph-zoom-in" className="btn btn--ghost btn--sm py-0.5 px-2 font-sans" onClick={onZoomIn} aria-label="Zoom in" title="Zoom in">
+      <button data-testid="graph-zoom-in" className="btn btn--ghost btn--sm py-0.5 px-2 font-sans" onClick={onZoomIn} title="Zoom in">
         +
       </button>
-      <button data-testid="graph-zoom-out" className="btn btn--ghost btn--sm py-0.5 px-2 font-sans" onClick={onZoomOut} aria-label="Zoom out" title="Zoom out">
+      <button data-testid="graph-zoom-out" className="btn btn--ghost btn--sm py-0.5 px-2 font-sans" onClick={onZoomOut} title="Zoom out">
         −
       </button>
-      <button data-testid="graph-zoom-reset" className="btn btn--ghost btn--sm py-0.5 px-2 text-2xs" onClick={onReset} aria-label="Reset view" title="Reset view">
+      <button data-testid="graph-zoom-reset" className="btn btn--ghost btn--sm py-0.5 px-2 text-2xs" onClick={onReset} title="Reset view">
         ⟲
       </button>
     </div>

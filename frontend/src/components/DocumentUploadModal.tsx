@@ -46,7 +46,7 @@ function mintRequestId(): string {
     : `up-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
 }
 
-export type UploadStatus = "pending" | "uploading" | "processed" | "error" | "aborted";
+type UploadStatus = "pending" | "uploading" | "processed" | "error" | "aborted";
 
 interface UploadItem {
   id: string;
@@ -359,7 +359,38 @@ export function DocumentUploadModal({ open, userId, courses, onClose, onComplete
         </div>
 
         <div className="p-5 overflow-y-auto">
-          <UploadDropArea dragging={dragging} onDragging={setDragging} onFiles={addFiles} />
+          <div
+            data-testid="upload-modal-dropzone"
+            onDragOver={e => { e.preventDefault(); setDragging(true); }}
+            onDragLeave={() => setDragging(false)}
+            onDrop={e => {
+              e.preventDefault();
+              setDragging(false);
+              addFiles(Array.from(e.dataTransfer.files));
+            }}
+            className={cn(cn("rounded-md p-7 text-center [transition:all_var(--dur-fast)_var(--ease)]", dragging ? "bg-accent-soft" : "bg-bg-subtle"), dragging ? "border-2 border-dashed border-accent" : "border-2 border-dashed border-border-strong")}
+          >
+            <div className="h-serif text-[17px] mb-1.5">
+              {dragging ? "Drop to add files" : "Drag & drop up to 5 files"}
+            </div>
+            <div className="text-sm text-text-muted mb-3">
+              PDF, DOCX, PPTX · max 100 MB each
+            </div>
+            <label data-testid="upload-modal-browse" className="btn btn--primary btn--sm">
+              <Icon name="upload" size={12} /> Browse
+              <input
+                data-testid="upload-modal-file-input"
+                type="file"
+                multiple
+                accept=".pdf,.docx,.pptx"
+                hidden
+                onChange={e => {
+                  if (e.target.files) addFiles(Array.from(e.target.files));
+                  e.target.value = "";
+                }}
+              />
+            </label>
+          </div>
 
           {allCourses.length < 10 && (
             <div className="mt-4">
@@ -396,86 +427,138 @@ export function DocumentUploadModal({ open, userId, courses, onClose, onComplete
               <div className="text-sm text-text-muted">Files you add will appear here.</div>
             )}
             {items.map((item, idx) => (
-              <UploadFileRow
+              <div
                 key={item.id}
-                item={item}
-                index={idx}
-                courses={allCourses}
-                onRemove={() => {
-                  if (item.status === "uploading") item.abort?.abort();
-                  setItems(prev => prev.filter(i => i.id !== item.id));
-                }}
-                onCourse={(v) => setItemField(item.id, p => ({ ...p, courseId: v }))}
-                onCategory={(v) => handleCategoryChange(item, v)}
-                onReanalyze={() => reanalyze(item)}
-                onRetry={() => retry(item)}
-                onCopyRequestId={() => {
-                  const rid = item.requestId || "";
-                  if (navigator.clipboard) {
-                    navigator.clipboard.writeText(rid).then(
-                      () => toast.info("Copied"),
-                      () => toast.error("Couldn't copy"),
-                    );
-                  }
-                }}
-              />
+                data-testid={`upload-modal-file-row-${idx}`}
+                className="card p-3.5 mb-2.5 flex flex-col gap-2.5"
+              >
+                <div className="flex items-center gap-2.5">
+                  <div className="w-7 h-9 rounded-xs bg-accent-soft text-accent flex items-center justify-center">
+                    <Icon name="doc" size={14} />
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <div className="text-md font-medium overflow-hidden text-ellipsis whitespace-nowrap">
+                      {item.file.name}
+                    </div>
+                    <div className="text-xs text-text-muted">
+                      {(item.file.size / 1024 / 1024).toFixed(1)} MB · {item.file.name.split(".").pop()?.toUpperCase()}
+                    </div>
+                  </div>
+                  <StatusBadge status={item.status} />
+                  <button
+                    data-testid={`upload-modal-file-remove-${idx}`}
+                    className="btn btn--ghost btn--sm"
+                    disabled={item.status === "uploading"}
+                    onClick={() => {
+                      if (item.status === "uploading") item.abort?.abort();
+                      setItems(prev => prev.filter(i => i.id !== item.id));
+                    }}
+                  >
+                    <Icon name="x" size={12} />
+                  </button>
+                </div>
+                <div className="flex gap-2 items-center flex-wrap">
+                  <span className="text-xs text-text-muted">Course:</span>
+                  <CustomSelect
+                    size="sm"
+                    value={item.courseId || ""}
+                    onChange={(v) => setItemField(item.id, p => ({ ...p, courseId: v }))}
+                    placeholder="Pick a course"
+                    ariaLabel="Course"
+                    options={allCourses.map(c => ({ value: c.course_id, label: c.course_code || c.course_name }))}
+                  />
+                  {item.status === "processed" && (
+                    <>
+                      <span className="text-xs text-text-muted">Category:</span>
+                      <CustomSelect
+                        size="sm"
+                        value={item.category || "other"}
+                        onChange={(v) => handleCategoryChange(item, v)}
+                        options={CATEGORY_OPTIONS}
+                        ariaLabel="Category"
+                      />
+                      <button data-testid={`upload-modal-file-reanalyze-${idx}`} className="btn btn--ghost btn--sm" onClick={() => reanalyze(item)}>
+                        <Icon name="sparkle" size={12} /> Re-analyze
+                      </button>
+                    </>
+                  )}
+                  {(item.status === "error" || item.status === "aborted") && (
+                    <button data-testid={`upload-modal-file-retry-${idx}`} className="btn btn--ghost btn--sm" onClick={() => retry(item)}>
+                      <Icon name="sparkle" size={12} /> Retry
+                    </button>
+                  )}
+                </div>
+                {item.status === "uploading" && item.progress && (
+                  <div
+                    aria-live="polite"
+                    className="text-sm text-text-muted italic leading-[1.4]"
+                  >
+                    {item.progress}
+                  </div>
+                )}
+                {item.summary && (
+                  <div className="text-sm text-text-dim leading-[1.5]">{item.summary}</div>
+                )}
+                {item.conceptNames && item.conceptNames.length > 0 && (
+                  <div className="flex flex-wrap gap-1">
+                    {item.conceptNames.slice(0, 4).map(t => (
+                      <span key={t} className="chip chip--accent">{t}</span>
+                    ))}
+                  </div>
+                )}
+                {item.error && (
+                  <div className="text-xs text-err">{item.error}</div>
+                )}
+                {item.status === "error" && item.requestId && (
+                  <div className="text-xs text-text-muted flex gap-1.5 items-center">
+                    <span>Reference: {item.requestId.slice(0, 8)}…</span>
+                    <button
+                      type="button"
+                      data-testid={`upload-modal-file-copy-request-id-${idx}`}
+                      onClick={() => {
+                        const rid = item.requestId || "";
+                        if (navigator.clipboard) {
+                          navigator.clipboard.writeText(rid).then(
+                            () => toast.info("Copied"),
+                            () => toast.error("Couldn't copy"),
+                          );
+                        }
+                      }}
+                      className="btn btn--ghost btn--sm py-0 px-1.5 text-2xs"
+                    >
+                      copy
+                    </button>
+                  </div>
+                )}
+              </div>
             ))}
           </div>
         </div>
 
-        <UploadModalFooter
-          count={items.length}
-          uploading={activeUploads}
-          allFinished={allFinished}
-          canStart={items.length > 0 && items.some(i => i.status === "pending")}
-          onCancel={handleClose}
-          onStart={startAll}
-          onDone={finish}
-        />
+        <div className="flex justify-between items-center py-3 px-5 border-t border-t-border">
+          <div className="text-sm text-text-muted">
+            {items.length} file{items.length === 1 ? "" : "s"} queued
+            {activeUploads > 0 && ` · ${activeUploads} uploading`}
+          </div>
+          <div className="flex gap-2">
+            <button data-testid="upload-modal-cancel" className="btn btn--ghost btn--sm" onClick={handleClose}>Cancel</button>
+            {allFinished ? (
+              <button data-testid="upload-modal-done" className="btn btn--sm btn--primary" onClick={finish}>Done</button>
+            ) : (
+              <button
+                data-testid="upload-modal-submit"
+                className="btn btn--sm btn--primary"
+                disabled={items.length === 0 || items.every(i => i.status !== "pending")}
+                onClick={startAll}
+              >
+                <Icon name="upload" size={12} /> Start upload
+              </button>
+            )}
+          </div>
+        </div>
       </div>
     </div>,
     document.body,
-  );
-}
-
-/**
- * The modal's footer: how many files are queued and uploading, Cancel, and
- * Start upload (Done once every file has finished). Exported for the
- * landing page, as the drop area and file row are. Where it is narrow (a
- * phone) the buttons wrap to a line of their own, right-aligned, rather
- * than breaking the count or a button's label.
- */
-export function UploadModalFooter({ count, uploading, allFinished, canStart, onCancel, onStart, onDone }: {
-  count: number;
-  uploading: number;
-  allFinished: boolean;
-  canStart: boolean;
-  onCancel: () => void;
-  onStart: () => void;
-  onDone: () => void;
-}) {
-  return (
-    <div className="flex flex-wrap justify-between items-center gap-x-3 gap-y-2 py-3 px-5 max-sm:px-4 border-t border-t-border">
-      <div className="whitespace-nowrap text-sm text-text-muted">
-        {count} file{count === 1 ? "" : "s"} queued
-        {uploading > 0 && ` · ${uploading} uploading`}
-      </div>
-      <div className="ml-auto flex gap-2 [&>.btn]:whitespace-nowrap">
-        <button data-testid="upload-modal-cancel" className="btn btn--ghost btn--sm" onClick={onCancel}>Cancel</button>
-        {allFinished ? (
-          <button data-testid="upload-modal-done" className="btn btn--sm btn--primary" onClick={onDone}>Done</button>
-        ) : (
-          <button
-            data-testid="upload-modal-submit"
-            className="btn btn--sm btn--primary"
-            disabled={!canStart}
-            onClick={onStart}
-          >
-            <Icon name="upload" size={12} /> Start upload
-          </button>
-        )}
-      </div>
-    </div>
   );
 }
 
@@ -490,171 +573,6 @@ function extractConceptNames(resp: UploadResultData): string[] {
   return concepts
     .map(c => c?.name)
     .filter((n): n is string => typeof n === "string" && n.length > 0);
-}
-
-/**
- * The drop area at the top of the modal: drag files onto it or browse.
- * Exported so the landing page can show it inline (landing-v5 "How it
- * starts"); the modal is its one interactive owner.
- */
-export function UploadDropArea({ dragging, onDragging, onFiles }: {
-  dragging: boolean;
-  onDragging: (dragging: boolean) => void;
-  onFiles: (files: File[]) => void;
-}) {
-  return (
-    <div
-      data-testid="upload-modal-dropzone"
-      onDragOver={e => { e.preventDefault(); onDragging(true); }}
-      onDragLeave={() => onDragging(false)}
-      onDrop={e => {
-        e.preventDefault();
-        onDragging(false);
-        onFiles(Array.from(e.dataTransfer.files));
-      }}
-      className={cn(cn("rounded-md p-7 text-center [transition:all_var(--dur-fast)_var(--ease)]", dragging ? "bg-accent-soft" : "bg-bg-subtle"), dragging ? "border-2 border-dashed border-accent" : "border-2 border-dashed border-border-strong")}
-    >
-      <div className="h-serif text-[17px] mb-1.5">
-        {dragging ? "Drop to add files" : "Drag & drop up to 5 files"}
-      </div>
-      <div className="text-sm text-text-muted mb-3">
-        PDF, DOCX, PPTX · max 100 MB each
-      </div>
-      <label data-testid="upload-modal-browse" className="btn btn--primary btn--sm">
-        <Icon name="upload" size={12} /> Browse
-        <input
-          data-testid="upload-modal-file-input"
-          type="file"
-          multiple
-          accept=".pdf,.docx,.pptx"
-          hidden
-          onChange={e => {
-            if (e.target.files) onFiles(Array.from(e.target.files));
-            e.target.value = "";
-          }}
-        />
-      </label>
-    </div>
-  );
-}
-
-/** What one file row reads off an upload (the file's name and size only). */
-export type UploadFileRowItem =
-  Pick<UploadItem, "status" | "courseId" | "progress" | "summary" | "conceptNames" | "error" | "requestId" | "category">
-  & { file: Pick<File, "name" | "size"> };
-
-/**
- * One file in the modal's list: its name, size and status, the course (and,
- * once processed, the category) it is filed under, its live progress, then
- * its summary and first concepts. Exported for the landing page, as above.
- */
-export function UploadFileRow({
-  item, index: idx, courses, onRemove, onCourse, onCategory, onReanalyze, onRetry, onCopyRequestId,
-}: {
-  item: UploadFileRowItem;
-  index: number;
-  courses: CourseOption[];
-  onRemove: () => void;
-  onCourse: (courseId: string) => void;
-  onCategory: (category: string) => void;
-  onReanalyze: () => void;
-  onRetry: () => void;
-  onCopyRequestId: () => void;
-}) {
-  return (
-    <div
-      data-testid={`upload-modal-file-row-${idx}`}
-      className="card p-3.5 mb-2.5 flex flex-col gap-2.5"
-    >
-      <div className="flex items-center gap-2.5">
-        <div className="w-7 h-9 rounded-xs bg-accent-soft text-accent flex items-center justify-center">
-          <Icon name="doc" size={14} />
-        </div>
-        <div className="flex-1 min-w-0">
-          <div className="text-md font-medium overflow-hidden text-ellipsis whitespace-nowrap">
-            {item.file.name}
-          </div>
-          <div className="text-xs text-text-muted">
-            {(item.file.size / 1024 / 1024).toFixed(1)} MB · {item.file.name.split(".").pop()?.toUpperCase()}
-          </div>
-        </div>
-        <StatusBadge status={item.status} />
-        <button
-          data-testid={`upload-modal-file-remove-${idx}`}
-          className="btn btn--ghost btn--sm"
-          disabled={item.status === "uploading"}
-          onClick={onRemove}
-        >
-          <Icon name="x" size={12} />
-        </button>
-      </div>
-      <div className="flex gap-2 items-center flex-wrap">
-        <span className="text-xs text-text-muted">Course:</span>
-        <CustomSelect
-          size="sm"
-          value={item.courseId || ""}
-          onChange={onCourse}
-          placeholder="Pick a course"
-          ariaLabel="Course"
-          options={courses.map(c => ({ value: c.course_id, label: c.course_code || c.course_name }))}
-        />
-        {item.status === "processed" && (
-          <>
-            <span className="text-xs text-text-muted">Category:</span>
-            <CustomSelect
-              size="sm"
-              value={item.category || "other"}
-              onChange={onCategory}
-              options={CATEGORY_OPTIONS}
-              ariaLabel="Category"
-            />
-            <button data-testid={`upload-modal-file-reanalyze-${idx}`} className="btn btn--ghost btn--sm" onClick={onReanalyze}>
-              <Icon name="sparkle" size={12} /> Re-analyze
-            </button>
-          </>
-        )}
-        {(item.status === "error" || item.status === "aborted") && (
-          <button data-testid={`upload-modal-file-retry-${idx}`} className="btn btn--ghost btn--sm" onClick={onRetry}>
-            <Icon name="sparkle" size={12} /> Retry
-          </button>
-        )}
-      </div>
-      {item.status === "uploading" && item.progress && (
-        <div
-          aria-live="polite"
-          className="text-sm text-text-muted italic leading-[1.4]"
-        >
-          {item.progress}
-        </div>
-      )}
-      {item.summary && (
-        <div className="text-sm text-text-dim leading-[1.5]">{item.summary}</div>
-      )}
-      {item.conceptNames && item.conceptNames.length > 0 && (
-        <div className="flex flex-wrap gap-1">
-          {item.conceptNames.slice(0, 4).map(t => (
-            <span key={t} className="chip chip--accent">{t}</span>
-          ))}
-        </div>
-      )}
-      {item.error && (
-        <div className="text-xs text-err">{item.error}</div>
-      )}
-      {item.status === "error" && item.requestId && (
-        <div className="text-xs text-text-muted flex gap-1.5 items-center">
-          <span>Reference: {item.requestId.slice(0, 8)}…</span>
-          <button
-            type="button"
-            data-testid={`upload-modal-file-copy-request-id-${idx}`}
-            onClick={onCopyRequestId}
-            className="btn btn--ghost btn--sm py-0 px-1.5 text-2xs"
-          >
-            copy
-          </button>
-        </div>
-      )}
-    </div>
-  );
 }
 
 function StatusBadge({ status }: { status: UploadStatus }) {

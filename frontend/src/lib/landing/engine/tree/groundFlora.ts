@@ -28,7 +28,14 @@ interface GStemPlant {
 
 const GF_POOL = 300;
 const GH_POOL = 400;
-const WILD_COLORS = ['#f5e8b8', '#f0b8c0', '#d0bce8', '#a8d4e8', '#f8d498'];
+/** The meadow's colours are Sapling's (owner, 2026-12-06), where the
+ *  original's were a pastel mix with pink, lavender and sky blue. The herbs
+ *  and the plants' stems are --sap-300. The wild flowers are cream and
+ *  apricot (the original's), with --ld-pale, amber (the floating dots'
+ *  #D97706) and --ld-coral; the tall plants' caps are the apricot. */
+export const HERB_COLOR = '#a1bc83';
+const CAP_COLOR = '#f8d498';
+const WILD_COLORS = ['#f5e8b8', '#B1D28B', '#D97706', '#E27A63', '#f8d498'];
 const GW_PER = 200;                  // 200 per color × 5 = 1000 total
 const GW_POOL = GW_PER * WILD_COLORS.length;
 const GS_POOL = 700;
@@ -300,7 +307,7 @@ export function createGroundFlora(
   const herbGeom = emptyGeometry();
   const petalMat  = mkMat(colors.leaf,         ps * 1.6, 0.82, false);
   const centerMat = mkMat(colors.flowerCenter, ps * 1.3, 0.90, false);
-  const herbMat   = mkMatFlat('#96b080', 2.5, 0.48, true);
+  const herbMat   = mkMatFlat(HERB_COLOR, 2.5, 0.48, true);
 
   const add = (g: THREE.BufferGeometry, m: THREE.PointsMaterial, order: number) => {
     const p = new THREE.Points(g, m);
@@ -319,8 +326,8 @@ export function createGroundFlora(
   // Vertical stem plants — concentrated near trunk base, grow-driven
   const stemGeom = emptyGeometry();
   const stemTopGeom = emptyGeometry();
-  const stemMat    = mkMat('#8aaa78', ps * 1.15, 0.95, true);
-  const stemTopMat = mkMat('#f5d0e0', ps * 1.45, 0.90, false);  // bigger pinkish caps
+  const stemMat    = mkMat(HERB_COLOR, ps * 1.15, 0.95, true);
+  const stemTopMat = mkMat(CAP_COLOR, ps * 1.45, 0.90, false);  // bigger caps
   add(stemGeom, stemMat, 8);
   add(stemTopGeom, stemTopMat, 9);
 

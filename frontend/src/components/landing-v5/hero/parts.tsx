@@ -42,19 +42,12 @@ export function taglineBox(tagline: HTMLElement | null, copy: HTMLElement, stage
 /** The tagline as it reads once it has typed itself in. */
 export const HERO_TAGLINE = 'Grow Your Knowledge';
 
-/** The nav's own side margin, so the hero's edges line up with it. */
-export const MARGIN = 'max(4.2vw, 22px)';
-
 const risen = (on: boolean) => (on ? 'opacity-100 [transform:translateY(0)]' : 'opacity-0 [transform:translateY(25px)]');
 
 // The wordmark's own API sizes it in pixels; this makes it fill its box.
 const FLUID = { width: '100%' } as const;
 
-/** What Hero hands every layout: the page's props, and the design switcher
- *  to show while the designs are being compared. */
-export type LayoutProps = HeroProps & { tools?: ReactNode };
-
-export function HeroSection({ className, tools, children }: { className?: string; tools?: ReactNode; children: ReactNode }) {
+export function HeroSection({ className, children }: { className?: string; children: ReactNode }) {
   return (
     <section
       className={cn(
@@ -67,7 +60,6 @@ export function HeroSection({ className, tools, children }: { className?: string
         <div className="sapling-mesh-blob sapling-mesh-blob--2" />
       </div>
       {children}
-      {tools}
     </section>
   );
 }
@@ -117,17 +109,20 @@ export function Cta({
   onBeta,
   label = 'Sign up for Beta Testing',
   className,
+  buttonClassName,
   ref,
 }: {
   on: boolean;
   onBeta: () => void;
   label?: string;
   className?: string;
+  /** Classes for the button itself: a layout may size it. */
+  buttonClassName?: string;
   ref?: Ref<HTMLDivElement>;
 }) {
   return (
     <div ref={ref} className={cn('[transition:all_700ms_cubic-bezier(0.22,1,0.36,1)_800ms]', risen(on), className)}>
-      <Button variant="primary" size="xl" onClick={onBeta}>
+      <Button variant="primary" size="xl" className={buttonClassName} onClick={onBeta}>
         {label}
       </Button>
     </div>

@@ -36,7 +36,7 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { IS_TEST_MODE } from '@/lib/testMode';
 import { TreeEngine } from './engine';
 import { createFloatingDots, MAX_ZONES, type ClearZone } from './floatingDots';
-import { createGroundFlora, type MakeMaterial } from './groundFlora';
+import { HERB_COLOR, createGroundFlora, type MakeMaterial } from './groundFlora';
 import { generateHerbPoints, generateTerrainFlowers, generateTerrainPoints } from './groundData';
 import { OLIVE, TREE_SETTINGS } from './species';
 import { footprintCentre } from './footprint';
@@ -52,8 +52,8 @@ const BASE_GROW = 10;
  *  camera following the tree, and the glide into the turntable (the leaves
  *  have a tempo of their own, below). Asked for by the owner (the original took about thirteen
  *  seconds to reach the turntable; this takes about nine: 1.3 read as too
- *  slow, 1.6 and then 1.45 as too fast). The turntable itself keeps the
- *  original's pace. */
+ *  slow, 1.6 and then 1.45 as too fast). The turntable has its own pace
+ *  (CINE_SPIN_SECS). */
 const TEMPO = 1.4;
 const PARAM_PACE = 0.45 * TEMPO;
 /** The leaves come out nearer the original's pace than the rest does: at the
@@ -70,7 +70,9 @@ const CURL_FROM = 0.7;
 const CINE_DUR        = 3.0 / TEMPO;
 const CINE_TARGET_POL = THREE.MathUtils.degToRad(80);
 const CINE_TARGET_RAD = 8;
-const CINE_SPIN_SECS  = 30;
+/** Seconds for one full turn of the settled turntable. The original's 30
+ *  read as too fast once the tree had grown (owner, 2026-12-06). */
+const CINE_SPIN_SECS  = 60;
 const CINE_SPIN_SPEED = 60 / CINE_SPIN_SECS;
 const IDLE_SPIN_SPEED = 0.4;
 const CINE_SPIN_RAMP  = 3.5 / TEMPO;
@@ -246,7 +248,7 @@ export function mountTreeScene(container: HTMLElement, options: TreeSceneOptions
   const leafMat    = mkMat(OLIVE.leafColor, ps * 1.3, t.leafOpacity, false);
   const centerMat  = mkMat(OLIVE.flowerCenterColor, ps * 1.1, t.leafOpacity, false);
   const terrainMat = mkMatFlat(OLIVE.terrainGrassColor, 3.0, t.terrainOpacity, true);
-  const herbMat    = mkMatFlat('#8aaa78', 2.5, 0.45, true);
+  const herbMat    = mkMatFlat(HERB_COLOR, 2.5, 0.45, true);
   const tFlowerMat  = mkMatFlat(OLIVE.terrainFlowerColors[0], 2.0, 1, false);
   const tFlowerMat2 = mkMatFlat(OLIVE.terrainFlowerColors[1], 1.8, 1, false);
   const materials = [stemMat, petioleMat, leafMat, centerMat, terrainMat, herbMat, tFlowerMat, tFlowerMat2];

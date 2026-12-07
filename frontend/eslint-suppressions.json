@@ -263,7 +263,7 @@
       "count": 2
     },
     "no-restricted-syntax": {
-      "count": 19
+      "count": 20
     }
   },
   "src/components/screens/Settings.tsx": {

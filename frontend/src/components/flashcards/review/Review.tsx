@@ -59,21 +59,7 @@ export interface ReviewProps {
   initial?: ReviewProgress;
   /** Told where the review is whenever that changes. Must be stable. */
   onProgress?: (progress: ReviewProgress) => void;
-  /** Where ratings and deletes go: the student's account (default). A page
-   *  showing a sample deck hands one that keeps nothing. */
-  store?: ReviewStore;
-  /** Listen for the review's keys on the window (default true). False while
-   *  the page has other uses for them. */
-  keys?: boolean;
 }
-
-/** Saves a rating, deletes a card. */
-export interface ReviewStore {
-  rate: (userId: string, cardId: string, rating: number) => Promise<unknown>;
-  remove: (userId: string, cardId: string) => Promise<unknown>;
-}
-
-const ACCOUNT: ReviewStore = { rate: rateFlashcard, remove: deleteFlashcard };
 
 const FROM_THE_TOP: ReviewProgress = { idx: 0, ratings: {}, round: null, done: false };
 
@@ -81,7 +67,7 @@ const FROM_THE_TOP: ReviewProgress = { idx: 0, ratings: {}, round: null, done: f
 const typingIn = (target: EventTarget | null): boolean =>
   target instanceof HTMLElement && ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName);
 
-export function Review({ deck, accent, fromHome, onRated, onDeleted, onAllSets, initial = FROM_THE_TOP, onProgress, store = ACCOUNT, keys = true }: ReviewProps) {
+export function Review({ deck, accent, fromHome, onRated, onDeleted, onAllSets, initial = FROM_THE_TOP, onProgress }: ReviewProps) {
   const toast = useToast();
   const { userId } = useUser();
   /** The cards of a "review the ones you missed" round; null: the whole deck. */
@@ -115,7 +101,7 @@ export function Review({ deck, accent, fromHome, onRated, onDeleted, onAllSets, 
     ratingRef.current = true;
     setRating(true);
     try {
-      await store.rate(userId, card.id, r);
+      await rateFlashcard(userId, card.id, r);
     } catch (err) {
       // On failure the card does NOT advance (#769): it stays up and
       // flipped, so pressing the rating again retries it. Advancing would
@@ -132,7 +118,7 @@ export function Review({ deck, accent, fromHome, onRated, onDeleted, onAllSets, 
     setFlipped(false);
     if (idx >= active.length - 1) setDone(true);
     else setIdx(idx + 1);
-  }, [card, userId, idx, active.length, toast, onRated, store]);
+  }, [card, userId, idx, active.length, toast, onRated]);
 
   /** A new pass: the whole deck, or only the given cards. */
   const begin = (only: string[] | null) => {
@@ -151,7 +137,7 @@ export function Review({ deck, accent, fromHome, onRated, onDeleted, onAllSets, 
     if (!card || deletingRef.current || ratingRef.current) return;
     deletingRef.current = true;
     try {
-      await store.remove(userId, card.id);
+      await deleteFlashcard(userId, card.id);
       toast.success("Card deleted");
       // As before, a deck that lost a card starts over at its first. What was
       // rated stays rated; the deleted card just stops counting.
@@ -165,7 +151,7 @@ export function Review({ deck, accent, fromHome, onRated, onDeleted, onAllSets, 
     } finally {
       deletingRef.current = false;
     }
-  }, [card, userId, toast, onDeleted, store]);
+  }, [card, userId, toast, onDeleted]);
 
   /** Step to the previous (-1) or next (+1) card without rating this one. It
    *  stops at either end of the deck (no wrap), and waits out a rating that
@@ -181,7 +167,6 @@ export function Review({ deck, accent, fromHome, onRated, onDeleted, onAllSets, 
   // Keyboard: Space or up/down flips; left/right move between cards; 1/2/3 rate when flipped.
   const canRate = flipped && !!card && !done;
   React.useEffect(() => {
-    if (!keys) return;
     const onKey = (e: KeyboardEvent) => {
       // A held key auto-repeats: one physical press = one action.
       if (typingIn(e.target) || e.repeat) return;
@@ -197,7 +182,7 @@ export function Review({ deck, accent, fromHome, onRated, onDeleted, onAllSets, 
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [canRate, rate, step, keys]);
+  }, [canRate, rate, step]);
 
   const stage = { "--fc-accent": accent } as React.CSSProperties;
 
@@ -271,7 +256,7 @@ function TallyDots({ counts, withWords = false, className }: { counts: Tally; wi
 
 /** "Card N of M", the running tally, and one segment per card (a plain bar for
  *  a deck too long to show card by card). */
-export function Progress({ deck, ratings, idx }: { deck: Card[]; ratings: Ratings; idx: number }) {
+function Progress({ deck, ratings, idx }: { deck: Card[]; ratings: Ratings; idx: number }) {
   const parts = segments(deck, ratings, idx);
   const strip = {
     role: "progressbar",
@@ -303,7 +288,7 @@ export function Progress({ deck, ratings, idx }: { deck: Card[]; ratings: Rating
 
 // ── the card ─────────────────────────────────────────────────────────────────
 
-export function FlipCard({ flipped, onFlip, card }: { flipped: boolean; onFlip: () => void; card: Card }) {
+function FlipCard({ flipped, onFlip, card }: { flipped: boolean; onFlip: () => void; card: Card }) {
   const topic = (card.topic ?? "").trim();
   return (
     <div className={rv.card} onClick={onFlip}>

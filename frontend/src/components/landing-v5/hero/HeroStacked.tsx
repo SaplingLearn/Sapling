@@ -2,7 +2,7 @@
 
 import { useRef } from 'react';
 import { useHeroTree, useMeasuredFrame, useScrollShift } from './hooks';
-import { BottomFade, Cta, HeroSection, Tagline, Wordmark, taglineBox, type LayoutProps } from './parts';
+import { BottomFade, Cta, HeroSection, Tagline, Wordmark, taglineBox, type HeroProps } from './parts';
 
 /** Air between the CTA and the top of the crown, px. */
 const COPY_GAP_PX = 28;
@@ -15,7 +15,7 @@ const SIDE = 0.04;
  * standing below it. The tagline sits 4px under the wordmark, as one lockup;
  * the CTA 24–28 under that.
  */
-export function HeroStacked({ heroMounted, heroText2, onBeta, ctaLabel, tools }: LayoutProps) {
+export function HeroStacked({ heroMounted, heroText2, onBeta, ctaLabel }: HeroProps) {
   const { treeRef, setFrame } = useHeroTree(heroMounted);
   const copyRef = useRef<HTMLDivElement>(null);
   const taglineRef = useRef<HTMLParagraphElement>(null);
@@ -34,7 +34,7 @@ export function HeroStacked({ heroMounted, heroText2, onBeta, ctaLabel, tools }:
   useScrollShift(copyRef, -0.3);
 
   return (
-    <HeroSection tools={tools} className="flex flex-col items-center justify-start pt-24 md:pt-28 pb-8">
+    <HeroSection className="flex flex-col items-center justify-start pt-24 md:pt-28 pb-8">
       {/* The tree takes pointer input where the copy isn't: a sideways drag
           orbits it. */}
       <div ref={treeRef} data-testid="landing-hero-tree" className="absolute inset-0 z-0" />

@@ -57,7 +57,6 @@ vi.mock('@/components/landing-v5/Journal', () => ({ Journal: Stub }));
 vi.mock('@/components/landing-v5/Gallery', () => ({ Gallery: Stub }));
 vi.mock('@/components/landing-v5/Hero', () => ({ Hero: Stub }));
 vi.mock('@/components/landing-v5/IntroOverlay', () => ({ IntroOverlay: Stub }));
-vi.mock('@/components/landing-v5/stack/StackSections', () => ({ StackSections: Stub }));
 
 import LandingPage from './page';
 import { ApiError } from '@/lib/api';

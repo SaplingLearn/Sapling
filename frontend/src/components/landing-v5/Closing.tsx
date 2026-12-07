@@ -20,8 +20,6 @@ import Link from 'next/link';
 import { SaplingWordmark } from '@/components/SaplingWordmark';
 import { DragField } from './DragField';
 import { FadeIn } from '@/components/landing/anim';
-import { cn } from '@/lib/cn';
-import { WRAP } from './kit/typography';
 
 const MOTES: { d: number; s: React.CSSProperties }[] = [
   { d: 0.30, s: { left: '6.5%', top: '22%', width: 7.4, height: 7.4, background: '#7B9E51', opacity: 0.44, animation: 'nodeFloatA 15s ease-in-out -6s infinite' } },
@@ -87,12 +85,10 @@ const FOOTER_LINKS = [
   { label: 'FAQ', href: '/faq' },
 ];
 
-/** The footer stands on the sections' wrap (kit/typography WRAP: 1240 px
- *  with the nav's gutter), so its left edge is the sections' left edge. */
 export function SiteFooter() {
   return (
-    <footer className="border-t border-t-[rgba(25,31,19,0.08)] pt-12 pb-11 max-sm:pt-9 max-sm:pb-10 relative z-1">
-      <div className={cn(WRAP, 'ld-footer-row my-0 flex items-center justify-between gap-6 flex-wrap')}>
+    <footer className="ld-footer border-t border-t-[rgba(25,31,19,0.08)] pt-12 px-8 pb-11 relative z-1">
+      <div className="ld-footer-row max-w-287.5 my-0 mx-auto flex items-center justify-between gap-6 flex-wrap">
         <div className="flex items-center gap-2">
           <SaplingWordmark width={64} />
           <span className="text-[13.5px] font-light tracking-[0.02em] text-moss-500">© 2026</span>

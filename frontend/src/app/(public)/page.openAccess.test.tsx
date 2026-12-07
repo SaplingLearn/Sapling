@@ -40,12 +40,11 @@ const Stub = vi.hoisted(() => () => null);
 vi.mock('@/components/landing-v5/Hero', () => ({
   Hero: ({ onBeta, ctaLabel }: Cta) => <button data-testid="hero-cta" onClick={onBeta}>{ctaLabel}</button>,
 }));
-vi.mock('@/components/landing-v5/Closing', () => ({ FinalCta: Stub, SiteFooter: Stub }));
-// The page's last CTA: the stacked body's ending (stack/Ending).
-vi.mock('@/components/landing-v5/stack/StackSections', () => ({
-  StackSections: ({ onBeta, ctaLabel }: Cta) => (
-    <button data-testid="final-cta" onClick={onBeta}>{ctaLabel}</button>
+vi.mock('@/components/landing-v5/Closing', () => ({
+  FinalCta: ({ onGetStarted, ctaLabel }: Cta) => (
+    <button data-testid="final-cta" onClick={onGetStarted}>{ctaLabel}</button>
   ),
+  SiteFooter: Stub,
 }));
 vi.mock('@/components/landing-v5/BetaModal', () => ({
   BetaModal: ({ open }: { open: boolean }) => (open ? <div data-testid="beta-modal" /> : null),

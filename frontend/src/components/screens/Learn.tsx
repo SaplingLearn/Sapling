@@ -52,7 +52,6 @@ import { humanizeError, isNotFound, readableError, statusOf } from "@/lib/errorM
 import type { GraphNode as ApiNode, GraphEdge as ApiEdge } from "@/lib/types";
 import { apiToGraphNode, type GraphNode, type GraphEdge } from "@/lib/data";
 import { focusCardDescription, focusCardTitle, sessionSubtitle } from "./learn/view";
-import { TUTOR_MODES, TutorModeRow, type TutorMode } from "./learn/TutorModeRow";
 import { cn } from "@/lib/cn";
 import { TIER_COLOR, TIER_LABEL, TIER_ORDER as MASTERY_ORDER } from "@/lib/mastery";
 
@@ -65,9 +64,13 @@ function apiToGraphEdge(e: ApiEdge): GraphEdge {
   };
 }
 
-type Mode = TutorMode;
+type Mode = "socratic" | "expository" | "teachback";
 
-const MODES = TUTOR_MODES;
+const MODES: { id: Mode; name: string; tip: string }[] = [
+  { id: "socratic", name: "Socratic", tip: "Asks guiding questions" },
+  { id: "expository", name: "Expository", tip: "Explains directly" },
+  { id: "teachback", name: "Teach-back", tip: "You teach, AI listens" },
+];
 
 const VALID_MODES: Mode[] = ["socratic", "expository", "teachback"];
 // Read by SessionFeedbackGlobal when the student navigates away from /learn.
@@ -1840,10 +1843,21 @@ function ChatColumn({ session, topic, mode, courseCode, sharedCtx, setSharedCtx,
           </>
         }
       />
-      <TutorModeRow mode={mode} onMode={m => session.handleModeSwitch(m)} disabled={sessionEnded} testidPrefix="tutor-mode-">
+      <div className="flex gap-1.5 py-2.5 px-8 border-b border-b-border flex-wrap">
+        {MODES.map(m => (
+          <button
+            key={m.id}
+            onClick={() => session.handleModeSwitch(m.id)}
+            disabled={sessionEnded}
+            className={cn("py-1.5 px-3.5 rounded-[var(--r-full)] text-sm font-medium", mode === m.id ? "bg-accent" : "bg-bg-subtle", mode === m.id ? "text-accent-fg" : "text-text-dim", mode === m.id ? "border border-accent" : "border border-border")}
+          >
+            {m.name}
+          </button>
+        ))}
+        <div className="flex-1" />
         <AIDisclaimerChip />
         <ModelToggle pref={modelPref} onChange={setModelPref} />
-      </TutorModeRow>
+      </div>
       {sessionEnded && (
         // The server refused a turn with 409 (#762): this session is
         // over. Say so and offer a fresh one on the same topic, instead
