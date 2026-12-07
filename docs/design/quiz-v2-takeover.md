@@ -721,6 +721,36 @@ So: assume more of these exist in the types that still haven't been walked. The 
 find them is a per-type e2e that answers one question of each type against a real backend and
 asserts a graded verdict comes back — before you spend time on that type's pixels.
 
+### Walked on 2026-12-06: what the per-type e2e found
+
+`frontend/e2e/quiz-v2-types.spec.ts` now does exactly that: one test per type, a session of that
+type alone, the first question answered right and the second wrong with the type's own controls
+(`e2e/support/quizV2Answers.ts`), and for each answer the POST is a 200, the card is marked, and
+the stored row's outcome is the one the server returned. Function mode, so the items are the
+fixture items (`backend/tests/quiz_v2_fixtures.py`) and the AI grader is the test handler.
+
+| Found | What was wrong | State |
+| --- | --- | --- |
+| `dialogue` | The reply handler put a UI-only `pending: true` in the draft, and the draft is the answer that is posted. The server's model forbids unknown fields, so every dialogue answer was a 400 | Fixed (`TypeC.tsx`), pinned by a unit test on the draft's exact shape |
+| `sketch`, stated shape | The renderer offered Rises, Falls, Step, Curve. The server accepts `step`, `curve`, `line`, and marks a stated shape right when it IS the key's. Two of four chips were a 400 and `line` could not be said at all | Fixed: the three chips are the server's three (`quiz-v2-sketch-shape-{value}`) |
+| `label`, `highlight`, `calc`, `steps`, `passage` | **No session can contain them.** `fit.py::_never` refuses each unless the concept's `Material` says the course is quantitative, has a diagram, or has enough prose, and nothing computes a `Material`: `wire.py` builds every `ConceptNeed` with the empty default. This is not function mode; it is the same with a real model | **Not fixed.** A capability (§16.1's affordances read off the course's chunks), not a wire shape. Their five tests are `fixme` with this reason. Decide which slice owns it before slice 5 draws `label` |
+| XP block of an answer | With `mastery_xp` on, an answer that moved nothing (practice, ungraded, excluded) said `enabled: false`, so the header's star vanished and the banner lost its XP line. With it off, a counted answer said `enabled: true, total: 0`, a "0 XP" star for a student with no mastery XP | Fixed (`items.py::_award`/`_unchanged`, `wire.py::_sync_xp`), three unit tests |
+
+Seen and left as they are, so nobody rediscovers them:
+
+- A right answer to `explain`, `scenario`, `dialogue`, `flaw` and `case` is stored `ungraded` in
+  function mode. The test grader credits only an answer carrying its marker constant
+  (`agents/function_handlers_e2e.py`); the spec pins that as `RIGHT_OUTCOME`.
+- No fixture answer writes evidence, mastery or XP: fixture items are practice-gated by design
+  (spec §13 A145). `quiz-v2-learning.spec.ts`'s `node_mastery_events > 0` cannot pass in function
+  mode until there are material-grounded fixture items and a `quiz_check` handler that verifies
+  them; that belongs with the seed pack.
+- `position` and `manip` do not count the slider's starting value as an answer: Check stays dark
+  until the student moves it. Deliberate (a question that is answered by not touching it teaches
+  nothing), and the driver moves it.
+- A v1 `GET /api/quiz/attempts/<id>` answers 409 for the seeded student when the quiz route
+  mounts. It is the old quiz's resume probe, not a v2 request; the spec lists it as known noise.
+
 ---
 
 ## 7. Screen sizes — a first-class requirement, not a final check

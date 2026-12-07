@@ -8,7 +8,7 @@
  */
 import type { Page } from "@playwright/test";
 
-import { setUserFlag } from "./db";
+import { queryRaw, setUserFlag } from "./db";
 import { expect } from "./fixtures";
 import { FRONTEND_URL, USER_ACTIVE } from "./stack";
 
@@ -35,8 +35,25 @@ export const QUIZ_V2_TYPES = [
 
 export type QuizV2TypeKey = (typeof QUIZ_V2_TYPES)[number];
 
+/**
+ * Keep the generation limit (20 sessions a day per student) in Postgres.
+ *
+ * By default the limiter is a per-process counter nothing in a test can
+ * reset, and a suite that builds a session per type (26) outruns it. The
+ * `stateless_rate_limit` flag moves the same limit into `rate_limit_hits`,
+ * which the per-test reset truncates, so every test starts with a full
+ * allowance. The limit itself is unchanged and still applies within a test.
+ */
+export async function resetGenerationLimit(): Promise<void> {
+  await queryRaw(
+    `INSERT INTO feature_flags (key, default_variant) VALUES ('stateless_rate_limit', 'on')
+     ON CONFLICT (key) DO UPDATE SET default_variant = 'on'`,
+  );
+}
+
 /** Turn the flag on for the seeded student and open their course's quiz. */
 export async function openQuizV2(page: Page): Promise<void> {
+  await resetGenerationLimit();
   await setUserFlag("quiz_v2", USER_ACTIVE, "on");
   await page.goto(`${FRONTEND_URL}/quiz?course=${COURSE_ID}&from=hub`);
   await expect(page.getByTestId("quiz-v2-builder")).toBeVisible({ timeout: 30_000 });
@@ -76,7 +93,13 @@ export async function startSession(
 ): Promise<void> {
   await page.getByTestId(`quiz-v2-length-${length}`).click();
   await page.getByTestId("quiz-v2-start").click();
-  await expect(page.getByTestId("quiz-v2-session-preview")).toBeVisible({ timeout: GENERATE_TIMEOUT });
+  // Fail on the error card the moment it shows, instead of waiting out the
+  // generation timeout for a preview that is not coming.
+  const failed = page.getByTestId("quiz-v2-error");
+  await expect(page.getByTestId("quiz-v2-session-preview").or(failed)).toBeVisible({ timeout: GENERATE_TIMEOUT });
+  if (await failed.isVisible()) {
+    throw new Error(`generation failed: ${(await failed.innerText()).replace(/\s+/g, " ")}`);
+  }
   await page.getByTestId("quiz-v2-preview-start").click();
   await expect(page.getByTestId("quiz-v2-session")).toBeVisible();
   await expect(page.getByTestId("quiz-v2-prompt")).toBeVisible();
