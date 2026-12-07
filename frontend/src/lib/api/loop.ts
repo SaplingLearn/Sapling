@@ -355,6 +355,12 @@ export type { ChatArtifactFailure, ChatArtifactKind, ChatArtifactRow, LoopArtifa
 /** A concept as the Tutor's session panel lists it. */
 export interface LoopPanelConcept { node_id: string; concept_name: string; kind: string; reason?: LoopPlanConcept['reason'] }
 export const getLoopSessionStatus = (sessionId: string, userId: string) => fetchJSON<LoopSessionStatus>(`/api/learn/loop/status?${new URLSearchParams({ user_id: userId, session_id: sessionId })}`);
+/** GET /checkable (backend services/loop/quick_check.py `checkable_concepts`):
+ *  a chat's course concepts that have a check to pose the student now — "Check
+ *  me on <concept>" shows only for these. Its own read, made after the chat's
+ *  status (which never waits on it); [] for a session that is not a chat. */
+export const getLoopCheckable = async (sessionId: string, userId: string): Promise<string[]> =>
+  (await fetchJSON<{ checkable_node_ids: string[] }>(`/api/learn/loop/checkable?${new URLSearchParams({ user_id: userId, session_id: sessionId })}`)).checkable_node_ids;
 
 /** The teaching modes StartSessionBody.mode knows (the legacy deep links' ?mode=). */
 export const LOOP_DEEP_LINK_MODES = ['socratic', 'expository', 'teachback'] as const;

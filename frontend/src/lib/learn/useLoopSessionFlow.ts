@@ -16,7 +16,7 @@
 
 import { useCallback, useEffect, useRef } from "react";
 import {
-  closeLoopSession, getLoopSessionStatus, listLoopSessionsFor, resumeSession, startLoopSession,
+  closeLoopSession, listLoopSessionsFor, resumeSession, startLoopSession,
   type LoopOpenSession, type SessionKind,
 } from "@/lib/api";
 import { extractErrorDetail, humanizeError } from "@/lib/errorMessage";
@@ -26,7 +26,6 @@ import type { useToast } from "@/components/ToastProvider";
 import { SESSION_CLOSED_DETAIL, sessionRefusal } from "@/components/learn/sessionErrors";
 import { leavingFor, type TutorSessionRow } from "@/components/learn/tutor/sessions";
 import { runChatStart, type StartAsk } from "@/components/learn/tutor/chatStart";
-import type { ShellStatus } from "@/components/learn/tutor/useSessionShell";
 import { linkStart, type LinkStart } from "@/components/learn/tutor/startRoutes";
 import type { ChatArtifactsTurn } from "@/components/learn/tutor/useChatArtifacts";
 import type { DeepLink } from "@/components/learn/deepLink";
@@ -83,12 +82,12 @@ export interface LoopSessionFlowInput {
   opening: { adopt: (sid: string) => void };
   /** tutor/useSessionShell.ts: which kind of session is on screen, and the
    *  three ways a start moves it (begin → adopt, or `mark` for a plan's);
-   *  `noteStatus` takes a new chat's "Check me" concepts. */
+   *  `loadCheckable` reads a new chat's "Check me" concepts. */
   shellKind: {
     kind: SessionKind;
     begin: (kind: SessionKind) => void;
     adopt: (sid: string) => void;
-    noteStatus: (sid: string, st: ShellStatus) => void;
+    loadCheckable: (sid: string) => void;
   };
   /** A resumed session's (and a transcript's) artifact cards are placed from
    *  its message times. */
@@ -145,7 +144,7 @@ export function useLoopSessionFlow(input: LoopSessionFlowInput): LoopSessionFlow
   } = input;
   const { userId, gen, sessionRef, phaseRef, streamAbortRef, dispatch } = core;
   const { clearSessionView, loadLearningScope, loadPlan, nextProbe, reportError, resyncRef } = sync;
-  const { noteStatus: noteShellStatus } = shellKind;
+  const { loadCheckable } = shellKind;
   const { setView } = shell;
   const {
     courses, courseId, setCourseId, course, openSessions, setOpenSessions, setOpenComplete,
@@ -344,16 +343,16 @@ export function useLoopSessionFlow(input: LoopSessionFlowInput): LoopSessionFlow
         if (s.g !== gen.current || !adoptStarted({ session_id: sid, initial_message: "" }, true)) return false;
         dispatch({ type: "phase", phase: "teach" }); // a chat teaches from its first message
         listStarted(sid, s.title, s.startKind); setStarting(false);
-        // the concepts its "Check me" may offer (a resume reads them with its
+        // the concepts its "Check me" may offer (a resume reads them after its
         // status); unread, the chat offers none
-        getLoopSessionStatus(sid, userId).then((st) => noteShellStatus(sid, st), () => {});
+        loadCheckable(sid);
         return true;
       },
     });
     if (s.g === gen.current) setStarting(false);
   }, [
     userId, beginStart, adoptStarted, listStarted, turns, interceptCrisis, startFailed,
-    gen, dispatch, setStarting, noteShellStatus,
+    gen, dispatch, setStarting, loadCheckable,
   ]);
 
   const loadSessions = useCallback(async () => {

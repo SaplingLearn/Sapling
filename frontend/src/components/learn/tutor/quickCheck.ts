@@ -4,8 +4,8 @@
 // with a Hint and a Skip. The concept is the one the chat's status names
 // (`focus_node_id`, else the concept tagged on the latest tutor turn), else
 // the course concept whose name the latest turns mention. "Check me" shows
-// only while that concept has a check to pose (`checkable_node_ids` on GET
-// /status, minus those whose last check was posed since): no dead button.
+// only while that concept has a check to pose (GET /checkable, read after the
+// chat's status, minus those whose last check was posed since): no dead button.
 //
 // The requests are lib/api.ts's `checkLoopChatConcept` and
 // `skipLoopChatCheck`; the answer goes through the loop's
@@ -15,7 +15,7 @@ import { checkLoopChatConcept, type LoopCheckNext } from "@/lib/api";
 /** Pose one check on `nodeId` in the chat, as "Check me"'s answer: a posed (or
  *  already open) check, a saved grade still being checked, or none for that
  *  concept (named, so "Check me" says which — its last check went after
- *  /status offered it). `spent(nodeId)` when the concept has no check left:
+ *  /checkable offered it). `spent(nodeId)` when the concept has no check left:
  *  this was its last, or there was none. */
 export async function chatCheck(
   sessionId: string, userId: string, nodeId: string, spent?: (nodeId: string) => void,

@@ -190,7 +190,7 @@ export function LoopLearn() {
   const plansRead = useSessionPlan(userId, shownSessionId(sessionId, readOnly), graph.nodes, { live: liveId, kind: liveRow?.kind, closed: sessionClosed });
   const sessionPlan = plansRead.context;
   // A plan session, a chat or an older loop session (tutor/useSessionShell.ts)
-  const shellKind = useSessionShell(liveId, liveRow, { pending: opening.pending, planned: !!sessionPlan });
+  const shellKind = useSessionShell(liveId, liveRow, { pending: opening.pending, planned: !!sessionPlan, userId });
   const { kind, mark: markShell } = shellKind;
   // The sidebar and the session panel: collapse when the conversation would
   // be too narrow, keep the student's own Show/Hide, return focus (U5, F6).

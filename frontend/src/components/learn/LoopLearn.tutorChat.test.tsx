@@ -37,7 +37,7 @@ vi.mock("next/link", () => ({
 }));
 
 const api = vi.hoisted(() => ({
-  getCourses: vi.fn(), listLoopSessionsFor: vi.fn(), resumeSession: vi.fn(), getLoopSessionStatus: vi.fn(),
+  getCourses: vi.fn(), listLoopSessionsFor: vi.fn(), resumeSession: vi.fn(), getLoopSessionStatus: vi.fn(), getLoopCheckable: vi.fn(),
   startLoopSession: vi.fn(), setLoopGoal: vi.fn(), nextLoopProbe: vi.fn(), answerLoopProbe: vi.fn(),
   getLoopPlan: vi.fn(), approveLoopPlan: vi.fn(), streamLoopChat: vi.fn(), streamLoopCheckAnswer: vi.fn(),
   postLoopAttempt: vi.fn(), requestLoopHint: vi.fn(), requestLoopHintTurn: vi.fn(), closeLoopSession: vi.fn(),
@@ -111,6 +111,7 @@ beforeEach(() => {
   localStorage.clear();
   sessionStorage.clear();
   api.getCourses.mockResolvedValue({ courses: [course] });
+  api.getLoopCheckable.mockResolvedValue([]); // a chat's Check me concepts (none unless a test says)
   api.getLoopSessionStatus.mockImplementation(async (id: string) => status({ session_id: id }));
   api.getGraph.mockResolvedValue({ nodes: [], edges: [], stats: {} });
   api.getSessions.mockResolvedValue({ sessions: [] });
@@ -181,7 +182,7 @@ describe("the chat-first Tutor — one way in", () => {
     expect(api.nextLoopProbe).not.toHaveBeenCalled();
   });
 
-  /** A chat started on a message about Two's Complement; /status lists `checkable`. */
+  /** A chat started on a message about Two's Complement; GET /checkable lists `checkable`. */
   const chatOnTwos = async (checkable: string[]) => {
     api.getGraph.mockResolvedValue({
       nodes: [{ id: "n-twos", concept_name: "Two's Complement", course_id: "c1", subject: "Intro CS", mastery_score: 0, mastery_tier: "unexplored" }],
@@ -189,13 +190,14 @@ describe("the chat-first Tutor — one way in", () => {
     });
     api.listLoopSessionsFor.mockResolvedValue(listed([]));
     chat.streamChatStart.mockImplementation(chatOpens("s9", { reply: "Start from how a sign is stored." }));
-    api.getLoopSessionStatus.mockImplementation(async (id: string) => status({ session_id: id, kind: "chat", checkable_node_ids: checkable }));
+    api.getLoopCheckable.mockResolvedValue(checkable);
     render(<LoopLearn />);
     const box = within(await screen.findByTestId("chat-home-box")).getByRole("textbox");
     fireEvent.change(box, { target: { value: "How does Two's Complement store a negative number?" } });
     fireEvent.keyDown(box, { key: "Enter" });
     expect(await screen.findByText("Start from how a sign is stored.")).toBeTruthy();
-    await waitFor(() => expect(api.getLoopSessionStatus).toHaveBeenCalledWith("s9", "u1")); // the new chat's checkable concepts
+    await waitFor(() => expect(api.getLoopCheckable).toHaveBeenCalledWith("s9", "u1")); // the new chat's checkable concepts
+    expect(api.getLoopSessionStatus).not.toHaveBeenCalledWith("s9", "u1"); // its own read: no status for them
   };
 
   it("a chat's first message names its concept: Check me on it (the typed line counts, not only the replies)", async () => {

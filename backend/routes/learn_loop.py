@@ -203,6 +203,12 @@ def list_open_sessions(
     return loop_service.list_open_sessions(request, user_id, course_id, resume)
 
 
+@router.get("/checkable")
+@same_doc(loop_service.checkable_concepts)
+def checkable_concepts(request: Request, user_id: str = Query(...), session_id: str = Query(...)) -> dict:
+    return loop_service.checkable_concepts(request, user_id, session_id)
+
+
 @router.post("/chat", dependencies=_screened("loop_chat", "message", respond=crisis_support.turn_response))
 @same_doc(loop_service.chat)
 async def chat(body: ChatBody, request: Request):

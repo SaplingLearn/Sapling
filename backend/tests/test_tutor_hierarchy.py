@@ -431,18 +431,77 @@ def course_bank(chat):
         yield chat
 
 
-def test_a_chats_status_lists_the_concepts_check_me_can_check(gate_on, course_bank):
-    assert _chat_status()["checkable_node_ids"] == ["node-1"]
+def _checkable(user_id: str = "u1"):
+    return client.get(f"{LOOP}/checkable", params={"session_id": "s1", "user_id": user_id})
+
+
+def test_a_chat_lists_the_concepts_check_me_can_check(gate_on, course_bank):
+    r = _checkable()
+    assert r.status_code == 200, r.text
+    assert r.json() == {"checkable_node_ids": ["node-1"]}
     course_bank.bank_read.assert_called_once()  # one batched read, not one per concept
     # a check posed on node-1 is keyed in the session: nothing is left to offer
     assert _check_on().json()["checks_left"] is False
-    assert _chat_status()["checkable_node_ids"] == []
+    assert _checkable().json() == {"checkable_node_ids": []}
 
 
-def test_only_a_chat_reads_which_concepts_can_be_checked(gate_on, course_bank):
-    course_bank.store["doc"] = _routes._plan_state(plan_id="p1")
-    assert "checkable_node_ids" not in _chat_status()
+def test_a_chats_status_no_longer_reads_which_concepts_can_be_checked(gate_on, course_bank):
+    """Owner decision 2026-12-07: the list is GET /checkable's, asked for after
+    the chat opens; /status (what the composer waits on) reads no bank."""
+    with patch_loop("_course_concept_keys") as keys:
+        body = _chat_status()
+    assert "checkable_node_ids" not in body and body["kind"] == "chat"
+    keys.assert_not_called()
     course_bank.bank_read.assert_not_called()
+    course_bank.seen_hashes.assert_not_called()
+
+
+def test_only_a_chat_lists_concepts_to_check(gate_on, course_bank):
+    course_bank.store["doc"] = _routes._plan_state(plan_id="p1")
+    assert _checkable().json() == {"checkable_node_ids": []}
+    course_bank.bank_read.assert_not_called()
+
+
+def test_checkable_is_require_self_first(gate_on, course_bank):
+    from fastapi import HTTPException
+
+    with patch_loop("_gate", side_effect=HTTPException(status_code=403, detail="forbidden")) as gate:
+        assert _checkable("u2").status_code == 403
+    assert gate.call_args.args[0] == "u2"
+    course_bank.scope.assert_not_called()
+    course_bank.bank_read.assert_not_called()
+
+
+def test_another_students_session_lists_nothing_as_an_unknown_id_does(gate_on, course_bank):
+    """Read as /status reads it (#866 Z41, spec §13 A148): a session that is not
+    the student's is a fresh loop with no course — the answer an id naming
+    nothing gets — and its document and bank are never read."""
+    from fastapi import HTTPException
+
+    course_bank.scope.side_effect = HTTPException(status_code=404, detail="Session not found")
+    assert _checkable().json() == {"checkable_node_ids": []}
+    pending = {"user_id": "u2", "course_id": "c1", "loop_state": just_ask_state()}
+    course_bank.scope.side_effect = None
+    with patch_loop("get_pending", return_value=pending):
+        assert _checkable().json() == {"checkable_node_ids": []}
+    course_bank.load.assert_not_called()
+    course_bank.bank_read.assert_not_called()
+
+
+def test_a_pending_chat_of_the_student_lists_its_concepts(gate_on, course_bank):
+    pending = {"user_id": "u1", "course_id": "c1", "loop_state": just_ask_state()}
+    with patch_loop("get_pending", return_value=pending):
+        assert _checkable().json() == {"checkable_node_ids": ["node-1"]}
+    course_bank.scope.assert_not_called()
+
+
+def test_a_bank_that_cannot_be_read_is_a_503_and_status_still_answers(gate_on, course_bank):
+    """An outage is not depletion: the client keeps Check me hidden. The chat
+    itself never waits on (or fails with) this read."""
+    course_bank.bank_read.side_effect = RuntimeError("check_items down")
+    r = _checkable()
+    assert r.status_code == 503 and r.json()["detail"] == "Practice availability unavailable; retry"
+    assert _chat_status()["kind"] == "chat"
 
 
 def test_a_concept_not_in_the_course_is_a_404(gate_on, chat):
