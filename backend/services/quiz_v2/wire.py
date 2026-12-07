@@ -35,6 +35,7 @@ from services.quiz_v2 import (
     prefs,
     retry as retry_rules,
     sessions as session_service,
+    spares as spare_writer,
     store,
 )
 
@@ -906,7 +907,93 @@ async def answer(item_id: str, *, user_id: str, body: dict) -> dict:
     # cannot change what just happened. Failing here loses the adaptation,
     # never the answer.
     await asyncio.to_thread(_adapt_next, found, answered, user_id=user_id)
+    if _is_final_miss(body, answered):
+        # §9.3: the retry round asks a NEW version of a missed question.
+        # Started now, while the student carries on, so it is usually
+        # written by the time they reach the retry intro.
+        _launch(_write_spares(str(found["session_id"]), [found],
+                              user_id=user_id, course_id=course_id))
     return answered
+
+
+def _is_final_miss(body: dict, answered: dict) -> bool:
+    """A main-round question the student has finished and got wrong."""
+    return (
+        str(body.get("round") or store.MAIN) == store.MAIN
+        and answered.get("outcome") == "wrong"
+        and not answered.get("can_try_again")
+    )
+
+
+#: Spares being written right now, by the missed question's id, so the
+#: retry intro waits for one already on its way instead of writing a second.
+_SPARES: dict[str, asyncio.Task] = {}
+
+#: How long the retry intro waits for the new versions (§9.3). The student
+#: is looking at a screen; past this the misses still without one go to
+#: Quick Reviews, which is where every miss went before spares existed.
+SPARE_WAIT_S = 20.0
+
+
+async def _write_spares(session_id: str, missed: list[dict], *,
+                        user_id: str, course_id) -> None:
+    """One new version per missed question, stored as spares. Never raises."""
+    mine = asyncio.current_task()
+    todo = [item for item in missed
+            if spare_writer.can_spare(item) and str(item["id"]) not in _SPARES]
+    for item in todo:
+        if mine is not None:
+            _SPARES[str(item["id"])] = mine
+    try:
+        if not todo:
+            return
+        names = {
+            c["concept_id"]: c["name"]
+            for c in await asyncio.to_thread(
+                _named_concepts, user_id,
+                list(dict.fromkeys(str(i["concept_node_id"]) for i in todo)))
+        }
+        concepts = [planner.ConceptNeed(node_id=node, name=name)
+                    for node, name in names.items()]
+        recent = await asyncio.to_thread(_recent_hashes, user_id, concepts)
+        await spare_writer.write(
+            session_id, [i for i in todo if str(i["concept_node_id"]) in names],
+            names=names,
+            write_batch=_write_batch(user_id, course_id),
+            ground=_ground(user_id, course_id),
+            gate=_gate(user_id, course_id, concepts),
+            recent_hashes=recent,
+        )
+    except Exception:  # noqa: BLE001 - nobody is awaiting this task
+        logger.warning("quiz_v2: spares for %s stopped", session_id, exc_info=True)
+    finally:
+        for item in todo:
+            if _SPARES.get(str(item["id"])) is mine:
+                _SPARES.pop(str(item["id"]), None)
+
+
+async def _spares_ready(session_id: str, wanted: list[dict], *,
+                        user_id: str, course_id) -> None:
+    """Have a spare for each of these misses, or run out of time trying.
+
+    Waits for the ones already being written, writes the rest, and gives
+    up at `SPARE_WAIT_S`: the writing carries on, but the retry round is
+    built from what exists.
+    """
+    have = await asyncio.to_thread(spare_writer.spare_positions, session_id)
+    owed = spare_writer.missing(wanted, have)
+    if not owed:
+        return
+    waiting = {_SPARES[str(i["id"])] for i in owed if str(i["id"]) in _SPARES}
+    fresh = [i for i in owed if str(i["id"]) not in _SPARES]
+    if fresh:
+        task = asyncio.get_running_loop().create_task(
+            _write_spares(session_id, fresh, user_id=user_id, course_id=course_id))
+        _BUILDS.add(task)
+        task.add_done_callback(_BUILDS.discard)
+        waiting.add(task)
+    # `wait`, not `wait_for`: a timeout must leave the writing running.
+    await asyncio.wait(waiting, timeout=SPARE_WAIT_S)
 
 
 def _adapt_next(found: dict, answered: dict, *, user_id: str) -> None:
@@ -1273,22 +1360,38 @@ async def setup(*, user_id: str, course_id, concepts: list, entry) -> dict:
     }
 
 
+#: A concept is a "Weak point" on the retry intro below this shown mastery:
+#: the Struggling tier.
+WEAK_BELOW = 0.30
+
+
 async def retry(session_id: str, *, user_id: str) -> dict:
     """Spec §9.3: up to five missed items, the rest to the review queue."""
     rendered = await asyncio.to_thread(
         session_service.render, session_id, user_id=user_id)
+    wrong = [
+        item for item in rendered["items"]
+        if item.get("responses") and item["responses"][-1].get("outcome") == "wrong"
+    ]
+    known = await asyncio.to_thread(_known_concepts, user_id, wrong)
     missed = [
         retry_rules.Missed(
             item_id=str(item["id"]),
             concept_node_id=item.get("concept_node_id") or "",
             type_key=str(item["type"]),
             wager=str((item["responses"][-1] or {}).get("wager") or ""),
-            mastery=0.5,
+            mastery=float((known.get(str(item.get("concept_node_id"))) or {})
+                          .get("mastery", 0.5)),
         )
-        for item in rendered["items"]
-        if item.get("responses") and item["responses"][-1].get("outcome") == "wrong"
+        for item in wrong
     ]
     plan = retry_rules.plan_retry(missed)
+    # The new versions these misses need, written now if they are not
+    # already (most were started when the miss happened).
+    by_item = {str(item["id"]): item for item in wrong}
+    await _spares_ready(
+        session_id, [by_item[m.item_id] for m in plan.retry],
+        user_id=user_id, course_id=(rendered.get("session") or {}).get("course_id"))
     # §9.3 / A160: the round serves ISOMORPHS, not the items that were
     # missed. Re-serving a missed item is a memory test — the student has
     # seen its key, so the second answer measures how well they read the
@@ -1312,8 +1415,17 @@ async def retry(session_id: str, *, user_id: str) -> dict:
 
     await asyncio.to_thread(
         store.update_session, session_id, user_id=user_id, status=store.RETRY)
+    in_round = [m for m in plan.retry if m.item_id in spares
+                and spares[m.item_id].item_id in by_spare_id]
     return {
         "items": served,
+        # The intro lists what is about to be fixed: the questions the
+        # student MISSED, in the round's order, each with why it was picked
+        # (handoff §6.7).
+        "missed": [_missed_row(by_item[m.item_id], m, known) for m in in_round],
+        # "N more questions saved to your Quick Review": questions, where
+        # `saved_to_quick_review` below counts their concepts.
+        "more_saved": len(missed) - len(in_round),
         # §9.3: the rest are NOT a second list. Their concepts already carry
         # the wrong observation, so FSRS makes them due and the review queue
         # serves them; the intro counts concepts, which is what the student
@@ -1322,6 +1434,36 @@ async def retry(session_id: str, *, user_id: str) -> dict:
             {m.concept_node_id for m in [*plan.to_review_queue, *unmatched]
              if m.concept_node_id}
         ),
+    }
+
+
+def _known_concepts(user_id: str, items: list[dict]) -> dict[str, dict]:
+    """Name and shown mastery of each item's concept. Empty on a failed
+    read: the retry round is then scored on the default, not refused."""
+    ids = list(dict.fromkeys(
+        str(i["concept_node_id"]) for i in items if i.get("concept_node_id")))
+    try:
+        return {str(c["concept_id"]): c for c in _named_concepts(user_id, ids)}
+    except Exception:  # noqa: BLE001 - names and a reason chip, not the round
+        logger.warning("quiz_v2: retry concepts unavailable", exc_info=True)
+        return {}
+
+
+def _missed_row(item: dict, miss, known: dict[str, dict]) -> dict:
+    """One line of the retry intro (handoff §6.7)."""
+    concept = known.get(str(item.get("concept_node_id"))) or {}
+    if miss.wager in ("fairly", "certain"):
+        reason = "sure"
+    elif float(concept.get("mastery", 1.0)) < WEAK_BELOW:
+        reason = "weak"
+    else:
+        reason = None
+    return {
+        "item_id": str(item["id"]),
+        "concept": str(concept.get("name") or ""),
+        "prompt": str((item.get("payload") or {}).get("prompt") or ""),
+        "type": str(item["type"]),
+        "reason": reason,
     }
 
 

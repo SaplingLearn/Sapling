@@ -331,10 +331,16 @@ def item_positions(session_id: str) -> list[dict]:
 
 @runs_as_service
 def last_position(session_id: str) -> int:
-    """The highest position any of a session's rows holds, spares included
-    (they share the numbering); -1 for a session with none."""
+    """The highest position any of a session's main-round rows holds; -1
+    for a session with none.
+
+    Spares are not counted. They sit in a range of their own
+    (`spares.SPARE_POSITION_BASE`), and "the end" for a skipped question is
+    the end of the questions the student is being asked.
+    """
     rows = table(ITEMS).select(
-        "position", filters={"session_id": f"eq.{session_id}"},
+        "position",
+        filters={"session_id": f"eq.{session_id}", "is_spare": "is.false"},
         order="position.desc", limit=1,
     ) or []
     return int(rows[0]["position"]) if rows else -1

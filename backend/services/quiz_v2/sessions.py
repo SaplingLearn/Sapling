@@ -857,7 +857,9 @@ async def _collect(tasks, round_: _Round, *, session_id: str, sources: dict,
                 continue
             rows = await asyncio.to_thread(
                 _store_items, session_id, passed, sources,
-                blueprints=blueprints)
+                blueprints=blueprints,
+                difficulties={slot: spec.difficulty
+                              for slot, spec in round_.spec_by_slot.items()})
             first = len(round_.served) == len(passed)
             detail = _writing_detail(len(round_.served), round_.wanted)
             progress.doc["steps"][STEP_WRITE] = detail
@@ -895,7 +897,9 @@ def _recommended_ms(type_key: str) -> int:
 
 
 def _store_items(session_id: str, passed: list[checking.Checked], sources: dict,
-                 *, blueprints: dict[int, str] | None = None) -> list[dict]:
+                 *, blueprints: dict[int, str] | None = None,
+                 difficulties: dict[int, str] | None = None,
+                 spare: bool = False) -> list[dict]:
     """Write one batch's surviving items; return each one's id and position.
 
     A question's position is the SLOT it was written for, not the order it
@@ -919,6 +923,11 @@ def _store_items(session_id: str, passed: list[checking.Checked], sources: dict,
                 concept_node_id=candidate.concept_node_id,
                 source=source.citation() if source else {"kind": "general"},
                 question_hash=candidate.hash_of(),
+                # The difficulty the slot was PLANNED at. It is what the
+                # retry round matches a new version on (§9.3), and an item
+                # stored without it reads as "medium" whatever was asked.
+                difficulty=(difficulties or {}).get(candidate.slot, "medium"),
+                is_spare=spare,
                 recommended_ms=_recommended_ms(candidate.type_key),
                 # §6.8: the question off the student's own paper this one
                 # is a twin of, keyed by the slot it was written for.
