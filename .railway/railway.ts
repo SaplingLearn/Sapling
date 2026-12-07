@@ -88,6 +88,13 @@ const HANDLER_VARIABLES = [
   "GEMINI_VISION_OCR_MAX_PAGES",
   "GOT_OCR_ENABLED",
   "GOT_OCR_MODEL_PATH",
+  // #704: the kill switch for the Docling boot/health probe. The probe loads
+  // Docling's PDF pipeline, which on a cold start can mean a model download,
+  // and boot waits for it. The worker is the service that HAS the OCR stack,
+  // so an operator who turns the probe off on the API must have it off there
+  // too — otherwise the switch silently applies to the one process that was
+  // never going to pay for it.
+  "OCR_BOOT_PROBE",
   "GOT_OCR_MODEL_REVISION",
   // services/cache.py: the content-addressed OCR cache, shared with the API
   "REDIS_URL",
@@ -162,6 +169,10 @@ const FLAG_KILL_SWITCHES = [
   // services/account_purge_sweeper.py: the daily leftover-credential sweep.
   // No job reads it; shared so the switch reads the same on every service.
   "credential_sweep",
+  // services/account_purge_sweeper.py: the daily PostHog erasure
+  // reconciliation (#685). No job reads it; shared so the switch reads the
+  // same on every service.
+  "posthog_erasure_sweep",
   // docs/safety/crisis-support.md: the crisis-support screen on student AI
   // routes. No job reads it; shared so the switch reads the same everywhere.
   "crisis_support",
@@ -181,6 +192,9 @@ const FLAG_KILL_SWITCHES = [
   // services/rag_service.py: own-term-first ordering of retrieved chunks. No
   // job reads it today; shared so the switch reads the same everywhere.
   "rag_term_preference",
+  // services/tutor/context_policy.py: skip the tutor's catalog, RAG and
+  // graph context on an acknowledgement turn (#639). No job reads it today;
+  // shared so the switch reads the same everywhere.
 ].map((key) => `SAPLING_FLAG_${key.toUpperCase()}`);
 
 /** Per-slot model overrides (agents/_providers.py: `SAPLING_MODEL_<TASK>`,

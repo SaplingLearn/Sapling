@@ -141,24 +141,53 @@ describe("cardModeFor", () => {
   it("is a course queue, then the due set, when they have concepts", () => {
     expect(cardModeFor(null, arrival({ course: "c-cs", courseQueue: ["rec"] }))).toBe("course");
     expect(cardModeFor(null, arrival({ scope: "due", dueQueue: ["rec"] }))).toBe("due");
-    // A course with nothing due falls through to the due set.
-    expect(cardModeFor(null, arrival({ course: "c-x", scope: "due", dueQueue: ["rec"] }))).toBe("due");
     expect(cardModeFor(null, arrival({ course: "c-x" }))).toBe("concept");
     expect(cardModeFor(null, arrival({ scope: "due" }))).toBe("concept");
+  });
+
+  // #872: the mode used to be decided on its own and fell through to the due
+  // set here, titling the card "Review everything due" while `arrivalQueue`
+  // proposed nothing — so the card's accent, neighbourhood and Adjust subtitle
+  // described an unrelated concept and Start ran another course's work.
+  it("does not fall through to the due set for a course with nothing due (#872)", () => {
+    const narrowed = arrival({ course: "c-x", scope: "due", dueQueue: ["rec"] });
+    expect(cardModeFor(null, narrowed)).toBe("concept");
+    expect(arrivalQueue(narrowed)).toBeNull();
+  });
+
+  it("agrees with the queue the arrival proposes in every shape", () => {
+    const arrivals = [
+      arrival({ course: "c-cs", courseQueue: ["rec"] }),
+      arrival({ scope: "due", dueQueue: ["rec"] }),
+      arrival({ course: "c-x", scope: "due", dueQueue: ["rec"] }),
+      arrival({ course: "c-x" }),
+      arrival({ scope: "due" }),
+      arrival({ conceptId: "rec", scope: "due", dueQueue: ["rec"] }),
+    ];
+    for (const a of arrivals) {
+      expect(cardModeFor(null, a)).toBe(arrivalQueue(a)?.kind ?? "concept");
+    }
   });
 });
 
 describe("arrivalQueue", () => {
-  it("names the queue the arrival proposes", () => {
-    expect(arrivalQueue(arrival({ course: "c-cs", courseQueue: ["a"] }))).toEqual(["a"]);
-    expect(arrivalQueue(arrival({ scope: "due", dueQueue: ["b"] }))).toEqual(["b"]);
+  it("names the queue the arrival proposes, and which shape it is", () => {
+    expect(arrivalQueue(arrival({ course: "c-cs", courseQueue: ["a"] }))).toEqual({
+      kind: "course",
+      queue: ["a"],
+    });
+    expect(arrivalQueue(arrival({ scope: "due", dueQueue: ["b"] }))).toEqual({
+      kind: "due",
+      queue: ["b"],
+    });
   });
 
   it("is null for a deep link, an empty queue, or a course with nothing due", () => {
     expect(arrivalQueue(arrival({ conceptId: "x", course: "c-cs", courseQueue: ["a"] }))).toBeNull();
     expect(arrivalQueue(arrival({ course: "c-cs" }))).toBeNull();
     expect(arrivalQueue(arrival({ scope: "due" }))).toBeNull();
-    // Unlike the card's mode, a `?course=` never falls through to the due set.
+    // A `?course=` never falls through to the due set: that is another
+    // course's work.
     expect(arrivalQueue(arrival({ course: "c-x", scope: "due", dueQueue: ["b"] }))).toBeNull();
   });
 });
@@ -487,7 +516,7 @@ describe("an arrival naming several concepts (`concepts=`)", () => {
     // An unresolved list leaves the ordinary home.
     expect(cardModeFor(null, arrival({ concepts: [] }))).toBe("concept");
     // The card shows the first concept without it being the pick.
-    expect(arrivalQueue(circled)).toEqual(["rec", "det"]);
+    expect(arrivalQueue(circled)).toEqual({ kind: "concepts", queue: ["rec", "det"] });
     expect(pickTargetFor("rec", true, "rec")).toBe("rec");
   });
 

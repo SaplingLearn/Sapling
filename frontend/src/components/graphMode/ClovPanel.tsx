@@ -70,13 +70,13 @@ function Clover({ size }: { size: number }) {
   );
 }
 
-const CLOV_BUBBLE = "max-w-[276px] self-start rounded-[16px_16px_16px_5px] border border-white/80 bg-white/72 px-[13px] py-[9px] font-serif text-[14px] leading-normal shadow-[0_4px_14px_color-mix(in_srgb,var(--ink-800)_7%,transparent)] [text-shadow:none]";
-const ASKED_BUBBLE = "mt-1 max-w-[240px] self-end rounded-[16px_16px_5px_16px] bg-brand-forest px-[13px] py-2 text-[13.5px] leading-[1.4] text-white [text-shadow:none]";
+const CLOV_BUBBLE = "max-w-69 self-start rounded-lg rounded-bl-[--spacing(1.25)] border border-white/80 bg-white/72 px-3.25 py-2.25 font-serif text-base leading-normal shadow-(--gm-shadow-bubble) [text-shadow:none]";
+const ASKED_BUBBLE = "mt-1 max-w-60 self-end rounded-lg rounded-br-[--spacing(1.25)] bg-brand-forest px-3.25 py-2 text-(length:--gm-fs-bubble) leading-[1.4] text-white [text-shadow:none]";
 
 function Dots() {
   return (
-    <div data-now="1" role="status" aria-label="Clov is typing" className="flex gap-1 self-start rounded-[16px_16px_16px_5px] border border-gm-line bg-bg-panel px-3.5 py-3">
-      {["", "[animation-delay:.15s]", "[animation-delay:.3s]"].map((delay) => (
+    <div data-now="1" role="status" aria-label="Clov is typing" className="flex gap-1 self-start rounded-lg rounded-bl-[--spacing(1.25)] border border-gm-line bg-bg-panel px-3.5 py-3">
+      {["", "[--gm-wait:.15s] [animation-delay:var(--gm-wait)]", "[--gm-wait:.3s] [animation-delay:var(--gm-wait)]"].map((delay) => (
         <span key={delay} className={cn("size-1.5 rounded-full bg-brand-forest-bright animate-gm-dot motion-reduce:animate-none", delay)} />
       ))}
     </div>
@@ -181,7 +181,7 @@ function Composer({ chat, onAsk, onType }: { chat: ClovChat; onAsk: (text: strin
   }, [listening, cancel]);
   return (
     <form onSubmit={send} className="flex-none px-3 pb-3 pt-1.5">
-      <div className="flex items-center gap-1 rounded-[14px] border border-white/85 bg-white/70 py-[3px] pl-[13px] pr-[3px] shadow-[0_2px_8px_color-mix(in_srgb,var(--ink-800)_6%,transparent)] focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-brand-forest-bright">
+      <div className="flex items-center gap-1 rounded-[--spacing(3.5)] border border-white/85 bg-white/70 py-0.75 pl-3.25 pr-0.75 shadow-(--gm-shadow-chip) focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-brand-forest-bright">
         <input
           type="text"
           value={text}
@@ -193,7 +193,7 @@ function Composer({ chat, onAsk, onType }: { chat: ClovChat; onAsk: (text: strin
             setText(e.target.value);
             onType();
           }}
-          className="h-[34px] min-w-0 flex-1 border-0 bg-transparent px-0.5 py-px text-md text-text outline-none [text-shadow:none] placeholder:text-text-muted"
+          className="h-8.5 min-w-0 flex-1 border-0 bg-transparent px-0.5 py-px text-md text-text outline-none [text-shadow:none] placeholder:text-text-muted"
         />
         {voice.on && (
           <>
@@ -205,7 +205,7 @@ function Composer({ chat, onAsk, onType }: { chat: ClovChat; onAsk: (text: strin
           type="submit"
           aria-label="Send"
           disabled={!text.trim() || chat.busy}
-          className="grid size-[30px] flex-none cursor-pointer place-items-center rounded-full border-0 bg-brand-forest text-white hover:bg-brand-forest-hover disabled:cursor-default"
+          className="grid size-7.5 flex-none cursor-pointer place-items-center rounded-full border-0 bg-brand-forest text-white hover:bg-brand-forest-hover disabled:cursor-default"
         >
           <PathIcon d="M12 19V5M5 12l7-7 7 7" width={2.6} />
         </button>
@@ -238,14 +238,14 @@ function OpenPanel({ gm, chat, on, reduced, tutorOff, onHover, onChip, onAsk }: 
   const pointed = (gm.rowFocus ?? []).flatMap((id) => gm.model.concepts.get(id)?.name ?? []);
   const circling = pointed.length ? pointed.join(" and ") : m.label;
   return (
-    <Pane as="aside" pane="clov" side="right" depth={1.45} delay={0.2} on={on} onHover={onHover} aria-label="Clov" data-testid="graph-mode-clov" className={cn(FOG, "absolute bottom-5 right-5 flex h-[420px] w-[320px] flex-col")}>
-      <div className="flex flex-none items-center gap-2.5 pb-1 pl-3.5 pr-2.5 pt-[11px]">
-        <span className="grid size-[34px] flex-none place-items-center rounded-full bg-[radial-gradient(circle_at_40%_35%,color-mix(in_srgb,var(--sap-300)_60%,transparent),color-mix(in_srgb,var(--sap-300)_16%,transparent))]">
+    <Pane as="aside" pane="clov" side="right" depth={1.45} delay={0.2} on={on} onHover={onHover} aria-label="Clov" data-testid="graph-mode-clov" className={cn(FOG, "absolute bottom-5 right-5 flex h-105 w-80 flex-col")}>
+      <div className="flex flex-none items-center gap-2.5 pb-1 pl-3.5 pr-2.5 pt-2.75">
+        <span className="grid size-8.5 flex-none place-items-center rounded-full bg-[radial-gradient(circle_at_40%_35%,color-mix(in_srgb,var(--sap-300)_60%,transparent),color-mix(in_srgb,var(--sap-300)_16%,transparent))]">
           <Clover size={20} />
         </span>
         <span className="flex min-w-0 flex-1 flex-col leading-tight">
-          <span className="font-serif text-[16px] font-semibold">Clov</span>
-          <span className="flex items-center gap-1 text-[11.5px] text-text-muted">
+          <span className="font-serif text-lg font-semibold">Clov</span>
+          <span className="flex items-center gap-1 text-(length:--gm-fs-note) text-text-muted">
             <svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none" strokeWidth="2.4" strokeDasharray="3 3" className="flex-none stroke-brand-forest-bright">
               <circle cx="12" cy="12" r="8" />
             </svg>
@@ -255,7 +255,7 @@ function OpenPanel({ gm, chat, on, reduced, tutorOff, onHover, onChip, onAsk }: 
         <FoldButton folded={false} name="Clov" onClick={fold} />
       </div>
 
-      <div data-gm-scroll className="flex min-h-0 flex-1 flex-col justify-end gap-1.5 overflow-hidden px-3 pb-2 pt-3 [mask-image:linear-gradient(transparent,#000_36px)]">
+      <div data-gm-scroll className="flex min-h-0 flex-1 flex-col justify-end gap-1.5 overflow-hidden px-3 pb-2 pt-3 [mask-image:var(--gm-scroll-mask)]">
         {(live?.q ?? m.q) && <div className={ASKED_BUBBLE}>{live?.q ?? m.q}</div>}
         {live ? (
           <LiveAnswer chat={chat} />
@@ -265,14 +265,14 @@ function OpenPanel({ gm, chat, on, reduced, tutorOff, onHover, onChip, onAsk }: 
             <TypedLine text={m.text} typed={typed} />
           </>
         )}
-        <div className={cn("flex transition-opacity duration-[400ms]", done || live?.state === "done" || live?.state === "error" ? "opacity-100" : "opacity-0")}>
+        <div className={cn("flex transition-opacity duration-400", done || live?.state === "done" || live?.state === "error" ? "opacity-100" : "opacity-0")}>
           <button data-testid="graph-mode-clov-next"
             type="button"
             onClick={() => {
               chat.clear();
               nextNote(true);
             }}
-            className="flex h-6 cursor-pointer items-center gap-1 rounded-[7px] border-0 bg-transparent px-1.5 text-[11.5px] font-semibold text-text-muted hover:bg-ink-700/7 hover:text-text focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-forest-bright"
+            className="flex h-6 cursor-pointer items-center gap-1 rounded-[--spacing(1.75)] border-0 bg-transparent px-1.5 text-(length:--gm-fs-note) font-semibold text-text-muted hover:bg-ink-700/7 hover:text-text focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-forest-bright"
           >
             Another tip
             <PathIcon d="M9 6l6 6-6 6" size={11} width={2.4} />
@@ -285,7 +285,7 @@ function OpenPanel({ gm, chat, on, reduced, tutorOff, onHover, onChip, onAsk }: 
                 key={chip.label}
                 type="button"
                 onClick={() => onChip(chip)}
-                className="cursor-pointer rounded-[16px_16px_5px_16px] border border-brand-forest/42 bg-transparent px-3 py-[7px] text-[12.5px] font-semibold text-brand-forest [text-shadow:none] hover:bg-brand-forest-bright/12 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-forest-bright animate-gm-pop motion-reduce:animate-none"
+                className="cursor-pointer rounded-lg rounded-br-[--spacing(1.25)] border border-brand-forest/42 bg-transparent px-3 py-1.75 text-(length:--gm-fs-label) font-semibold text-brand-forest [text-shadow:none] hover:bg-brand-forest-bright/12 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-forest-bright animate-gm-pop motion-reduce:animate-none"
               >
                 {chip.label}
               </button>
@@ -320,15 +320,15 @@ export function ClovPanel(props: Props) {
           aria-label="Open Clov"
           data-testid="graph-mode-clov-mini"
           onClick={() => clov.setOpen(true)}
-          className={cn(FOG, "flex cursor-pointer items-center gap-2.5 rounded-[26px] border-0 py-[5px] pl-[5px] pr-3.5 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-forest-bright")}
+          className={cn(FOG, "flex cursor-pointer items-center gap-2.5 rounded-[--spacing(6.5)] border-0 py-1.25 pl-1.25 pr-3.5 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-forest-bright")}
         >
-          <span className="relative grid size-10 flex-none place-items-center rounded-full bg-[radial-gradient(circle_at_40%_35%,color-mix(in_srgb,var(--sap-300)_75%,transparent),color-mix(in_srgb,var(--sap-300)_20%,transparent))] shadow-[0_0_0_4px_color-mix(in_srgb,var(--sap-300)_18%,transparent)]">
+          <span className="relative grid size-10 flex-none place-items-center rounded-full bg-[radial-gradient(circle_at_40%_35%,color-mix(in_srgb,var(--sap-300)_75%,transparent),color-mix(in_srgb,var(--sap-300)_20%,transparent))] shadow-(--gm-shadow-avatar)">
             <Clover size={22} />
-            <span className={cn("absolute right-0 top-0 size-2.5 rounded-full bg-positive shadow-[0_0_0_2px_var(--bg-panel)]", news && "animate-gm-glow [animation-duration:2s] motion-reduce:animate-none")} />
+            <span className={cn("absolute right-0 top-0 size-2.5 rounded-full bg-positive shadow-(--gm-shadow-dot)", news && "animate-gm-glow [--gm-beat:2s] [animation-duration:var(--gm-beat)] motion-reduce:animate-none")} />
           </span>
           <span className="flex flex-col leading-tight">
-            <span className="font-serif text-[15px] font-semibold">Clov</span>
-            <span className="text-[11.5px] text-text-muted">Ask about your graph</span>
+            <span className="font-serif text-(length:--gm-fs-title) font-semibold">Clov</span>
+            <span className="text-(length:--gm-fs-note) text-text-muted">Ask about your graph</span>
           </span>
         </button>
       </Pane>

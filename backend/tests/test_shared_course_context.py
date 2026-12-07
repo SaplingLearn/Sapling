@@ -113,6 +113,9 @@ class TestUpdateCourseContext(unittest.TestCase):
     @patch("services.course_context_service.table")
     def test_no_op_when_no_nodes(self, mock_table):
         mock_table.return_value.select.return_value = []
+        # The roster and node reads page (#595/F1): page_all unpacks a
+        # (rows, total) tuple, and an empty short page is how it sees the end.
+        mock_table.return_value.select_with_count.return_value = ([], 0)
 
         from services.course_context_service import update_course_context
         update_course_context("CS101")
@@ -145,7 +148,10 @@ class TestUpdateCourseContext(unittest.TestCase):
 
         # offering_concept_stats should be upserted for "Loops"
         stats_tbl.upsert.assert_called_once()
-        upsert_payload = stats_tbl.upsert.call_args[0][0]
+        # F12: one batch call carrying every concept row, not one call each.
+        batch = stats_tbl.upsert.call_args[0][0]
+        self.assertIsInstance(batch, list)
+        upsert_payload = batch[0]
         self.assertEqual(upsert_payload["offering_id"], "off-1")
         self.assertEqual(upsert_payload["concept_name"], "Loops")
         self.assertEqual(upsert_payload["student_count"], 2)
@@ -222,7 +228,7 @@ class TestUpdateCourseContext(unittest.TestCase):
 
         # All "off-by-one" variants are the same after folding — only one kept
         stats_tbl.upsert.assert_called_once()
-        upsert_payload = stats_tbl.upsert.call_args[0][0]
+        upsert_payload = stats_tbl.upsert.call_args[0][0][0]
         self.assertEqual(len(upsert_payload["common_misconceptions"]), 1)
         # M8: two students are below the three-student floor.
         self.assertEqual(upsert_payload["prerequisite_gaps"], [])
@@ -272,7 +278,7 @@ class TestUpdateCourseContext(unittest.TestCase):
         update_course_context("off-1")
 
         stats_tbl.upsert.assert_called_once()
-        upsert_payload = stats_tbl.upsert.call_args[0][0]
+        upsert_payload = stats_tbl.upsert.call_args[0][0][0]
         self.assertNotIn("effective_explanations", upsert_payload)
         # The legitimate siblings still come through unaffected.
         self.assertEqual(upsert_payload["common_misconceptions"], ["Off-by-one error"])
@@ -281,11 +287,28 @@ class TestUpdateCourseContext(unittest.TestCase):
     # ── #72: the persisted Class Intel opt-out gates the WRITE path ──────────
 
     @staticmethod
-    def _table_factory(settings_rows, nodes_tbl, stats_tbl, summary_tbl, quiz_rows=None):
+    def _table_factory(settings_rows, nodes_tbl, stats_tbl, summary_tbl,
+                       quiz_rows=None, stored_concepts=None):
         """Dispatch table() by name — shared across the update_course_context
         tests (the share_class_context ones plus any test that just needs the
         standard 2-student CS101/off-1 fixture around a custom graph_nodes /
-        quiz_context payload)."""
+        quiz_context payload).
+
+        `stored_concepts` are the concept names ALREADY in
+        offering_concept_stats for the offering: what the drop-out prune
+        (#595/F1) pages through to find rows this refresh no longer writes.
+        """
+        # The prune reads through db.connection.page_all, which unpacks a
+        # (rows, total) tuple — a bare MagicMock cannot answer that.
+        stats_tbl.select_with_count.return_value = (
+            [{"concept_name": c} for c in (stored_concepts or [])], 0,
+        )
+        # The roster and the node read page too: both feed the set the prune
+        # DELETES against, so neither may be silently truncated. Each answers
+        # one short page, which is how page_all learns it has reached the end.
+        nodes_tbl.select_with_count.return_value = (
+            nodes_tbl.select.return_value, 0,
+        )
         enrollment_rows = [{"user_id": "u1"}, {"user_id": "u2"}]
         course_rows = [{"course_code": "CS101", "course_name": "Intro CS"}]
         offering_rows = [{"course_id": "abstract-cs101"}]
@@ -296,6 +319,7 @@ class TestUpdateCourseContext(unittest.TestCase):
             m = MagicMock()
             if name == "enrollments":
                 m.select.return_value = enrollment_rows
+                m.select_with_count.return_value = (enrollment_rows, 0)
             elif name == "user_settings":
                 return settings_tbl
             elif name == "course_offerings":
@@ -342,8 +366,9 @@ class TestUpdateCourseContext(unittest.TestCase):
 
         # graph_nodes must be filtered to opted-in users only — u2's graph is
         # never queried.
-        nodes_tbl.select.assert_called_once()
-        node_filters = nodes_tbl.select.call_args.kwargs["filters"]
+        # Paged since #595/F1, so the read lands on select_with_count.
+        nodes_tbl.select_with_count.assert_called_once()
+        node_filters = nodes_tbl.select_with_count.call_args.kwargs["filters"]
         self.assertEqual(node_filters["user_id"], "in.(u1)")
         # And the class summary counts only the opted-in student.
         summary_tbl.upsert.assert_called_once()
@@ -381,7 +406,7 @@ class TestUpdateCourseContext(unittest.TestCase):
         settings_filters = settings_tbl.select.call_args.kwargs["filters"]
         self.assertEqual(settings_filters["user_id"], "in.(u1,u2)")
         # …and both users are aggregated (u2 included despite no row).
-        node_filters = nodes_tbl.select.call_args.kwargs["filters"]
+        node_filters = nodes_tbl.select_with_count.call_args.kwargs["filters"]
         self.assertEqual(node_filters["user_id"], "in.(u1,u2)")
         summary_tbl.upsert.assert_called_once()
         self.assertEqual(summary_tbl.upsert.call_args[0][0]["student_count"], 2)
@@ -409,6 +434,7 @@ class TestUpdateCourseContext(unittest.TestCase):
         update_course_context("off-1")  # must not raise
 
         nodes_tbl.select.assert_not_called()
+        nodes_tbl.select_with_count.assert_not_called()
         stats_tbl.upsert.assert_not_called()
         summary_tbl.upsert.assert_not_called()
         stats_tbl.delete.assert_called_once_with({"offering_id": "eq.off-1"})

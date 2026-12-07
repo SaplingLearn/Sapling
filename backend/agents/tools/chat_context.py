@@ -20,8 +20,12 @@ Each tool exposes two surfaces, mirroring the pattern in
     `ctx.deps`. The LLM is only allowed to choose the *query string* /
     `last_n`; it can never specify whose data to read.
 
-Encryption: `documents.summary`, `documents.concept_notes`, and
-`messages.content` are encrypted at rest (see CLAUDE.md / encryption.py).
+(`read_session_history` was here until #638: the agent already gets the
+session verbatim through Pydantic AI's `message_history`, so a tool that
+re-read it only paid for a second copy.)
+
+Encryption: `documents.summary` and `documents.concept_notes` are encrypted
+at rest (see CLAUDE.md / encryption.py).
 Every read in this file decrypts at the boundary before returning to
 the agent, so the tool contract never leaks ciphertext to the LLM.
 """

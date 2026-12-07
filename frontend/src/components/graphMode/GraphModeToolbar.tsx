@@ -34,10 +34,10 @@ type Props = {
 };
 
 const FOCUS = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-forest-bright";
-const TOOL = cn("grid size-8 flex-none cursor-pointer place-items-center rounded-[8px] border-0 bg-transparent text-text-dim hover:bg-ink-700/7", FOCUS);
-const PRIMARY = cn("h-8 flex-none cursor-pointer rounded-[9px] border-0 bg-brand-forest px-[13px] text-[12.5px] font-semibold text-white [text-shadow:none] hover:bg-brand-forest-hover", FOCUS);
-const OUTLINED = cn("h-8 flex-none cursor-pointer rounded-[9px] border border-gm-line bg-transparent px-3 text-[12.5px] font-semibold text-text-dim hover:bg-ink-700/5", FOCUS);
-const BAR = cn(FOG, "flex items-center whitespace-nowrap rounded-[14px] animate-gm-pop motion-reduce:animate-none");
+const TOOL = cn("grid size-8 flex-none cursor-pointer place-items-center rounded-[--spacing(2)] border-0 bg-transparent text-text-dim hover:bg-ink-700/7", FOCUS);
+const PRIMARY = cn("h-8 flex-none cursor-pointer rounded-[--spacing(2.25)] border-0 bg-brand-forest px-3.25 text-(length:--gm-fs-label) font-semibold text-white [text-shadow:none] hover:bg-brand-forest-hover", FOCUS);
+const OUTLINED = cn("h-8 flex-none cursor-pointer rounded-[--spacing(2.25)] border border-gm-line bg-transparent px-3 text-(length:--gm-fs-label) font-semibold text-text-dim hover:bg-ink-700/5", FOCUS);
+const BAR = cn(FOG, "flex items-center whitespace-nowrap rounded-[--spacing(3.5)] animate-gm-pop motion-reduce:animate-none");
 
 const ICONS = {
   search: "M11 4a7 7 0 1 0 0 14a7 7 0 0 0 0-14M20 20l-4-4",
@@ -54,7 +54,7 @@ const ICONS = {
   flag: "M6 21V4h11l-2 4 2 4H6",
 } as const;
 
-const Divider = () => <span aria-hidden="true" className="mx-[3px] h-4 w-px flex-none bg-gm-line" />;
+const Divider = () => <span aria-hidden="true" className="mx-0.75 h-4 w-px flex-none bg-gm-line" />;
 
 /**
  * Leaves for the dashboard with the open concept's card open. `router.back()`
@@ -155,7 +155,7 @@ function Search({ gm, onFind }: { gm: GraphModeState; onFind: (id: string) => vo
   }
   const k = q.trim();
   return (
-    <div className="relative flex h-8 items-center rounded-[8px] bg-white/78 pl-[9px] pr-0.5 shadow-[inset_0_0_0_1.5px_var(--brand-forest-bright)] [text-shadow:none]">
+    <div className="relative flex h-8 items-center rounded-[--spacing(2)] bg-white/78 pl-2.25 pr-0.5 shadow-[inset_0_0_0_var(--gm-stroke)_var(--brand-forest-bright)] [text-shadow:none]">
       <PathIcon d={ICONS.search} size={14} width={2.2} className="flex-none text-text-muted" />
       <input
         ref={input}
@@ -171,7 +171,7 @@ function Search({ gm, onFind }: { gm: GraphModeState; onFind: (id: string) => vo
           setAt(0);
         }}
         onKeyDown={onKeyDown}
-        className="ml-1.5 h-full w-[170px] border-0 bg-transparent text-md text-text outline-none placeholder:text-text-muted"
+        className="ml-1.5 h-full w-42.5 border-0 bg-transparent text-md text-text outline-none placeholder:text-text-muted"
       />
       <button data-testid="graph-mode-search-close" type="button" aria-label="Close search" onClick={close} className={cn(SMALL_BUTTON, "size-6")}>
         <PathIcon d={ICONS.x} size={11} />
@@ -181,20 +181,20 @@ function Search({ gm, onFind }: { gm: GraphModeState; onFind: (id: string) => vo
           id="graph-mode-search-list"
           role="listbox"
           aria-label="Matching concepts"
-          className="absolute bottom-[calc(100%+10px)] left-0 m-0 w-[300px] list-none rounded-[14px] border border-gm-line bg-gm-glass p-1.5 shadow-[0_10px_30px_color-mix(in_srgb,var(--ink-800)_12%,transparent)] backdrop-blur-[14px] animate-gm-pop [animation-duration:250ms] motion-reduce:animate-none"
+          className="absolute bottom-[calc(100%+--spacing(2.5))] left-0 m-0 w-75 list-none rounded-[--spacing(3.5)] border border-gm-line bg-gm-glass p-1.5 shadow-(--gm-shadow-menu) backdrop-blur-(--gm-blur) animate-gm-pop [--gm-beat:250ms] [animation-duration:var(--gm-beat)] motion-reduce:animate-none"
         >
-          {hits.length === 0 && <li className="px-2 py-[7px] text-sm text-text-muted">No concept matches “{k}”</li>}
+          {hits.length === 0 && <li className="px-2 py-1.75 text-sm text-text-muted">No concept matches “{k}”</li>}
           {hits.map((c, i) => (
             <li key={c.id} role="option" aria-selected={i === at}>
               <button data-testid="graph-mode-search-hit" data-node-id={c.id}
                 type="button"
                 onClick={() => pick(c)}
                 onPointerEnter={() => setAt(i)}
-                className={cn("flex w-full cursor-pointer items-center gap-[9px] rounded-[8px] border-0 bg-transparent px-2 py-[7px] text-left hover:bg-ink-700/5", i === at && "bg-brand-forest-bright/13")}
+                className={cn("flex w-full cursor-pointer items-center gap-2.25 rounded-[--spacing(2)] border-0 bg-transparent px-2 py-1.75 text-left hover:bg-ink-700/5", i === at && "bg-brand-forest-bright/13")}
               >
                 <span aria-hidden="true" style={{ background: c.color }} className="size-2 flex-none rounded-full" />
                 <span className="min-w-0 flex-1 truncate text-md font-semibold">{c.name}</span>
-                <span className="flex-none text-[11.5px] text-text-muted">{gm.courseName(c.courseId)} · {pct(c.p)}%</span>
+                <span className="flex-none text-(length:--gm-fs-note) text-text-muted">{gm.courseName(c.courseId)} · {pct(c.p)}%</span>
               </button>
             </li>
           ))}
@@ -206,14 +206,14 @@ function Search({ gm, onFind }: { gm: GraphModeState; onFind: (id: string) => vo
 
 function ColorSwitch({ gm }: { gm: GraphModeState }) {
   return (
-    <div role="group" aria-label="Colour by" className="grid grid-cols-2 rounded-[9px] bg-ink-700/6 p-0.5">
+    <div role="group" aria-label="Colour by" className="grid grid-cols-2 rounded-[--spacing(2.25)] bg-ink-700/6 p-0.5">
       {(["course", "mastery"] as const).map((mode) => (
         <button data-testid={`graph-mode-color-${mode}`}
           key={mode}
           type="button"
           aria-pressed={gm.colorMode === mode}
           onClick={() => gm.setColorMode(mode)}
-          className={cn("h-7 cursor-pointer rounded-[7px] border-0 bg-transparent px-2.5 text-sm font-semibold text-text-muted", FOCUS, gm.colorMode === mode && "bg-bg-panel text-text shadow-[0_1px_3px_color-mix(in_srgb,var(--ink-800)_12%,transparent)] [text-shadow:none]")}
+          className={cn("h-7 cursor-pointer rounded-[--spacing(1.75)] border-0 bg-transparent px-2.5 text-sm font-semibold text-text-muted", FOCUS, gm.colorMode === mode && "bg-bg-panel text-text shadow-(--gm-shadow-seg) [text-shadow:none]")}
         >
           {mode === "course" ? "Course" : "Mastery"}
         </button>
@@ -230,13 +230,13 @@ function RouteBar({ gm }: { gm: GraphModeState }) {
     <div data-testid="graph-mode-route-card" className={cn(BAR, "gap-3.5 py-2 pl-3.5 pr-2")}>
       <span className="flex flex-col leading-tight">
         <span className="text-md font-semibold">Route to {r.to.name}</span>
-        <span className="text-[11.5px] text-text-muted">{n} {n === 1 ? "stop" : "stops"} · ~{minutesLabel(r.total)}</span>
+        <span className="text-(length:--gm-fs-note) text-text-muted">{n} {n === 1 ? "stop" : "stops"} · ~{minutesLabel(r.total)}</span>
       </span>
       <ol className="m-0 flex list-none items-center gap-1.5 p-0">
         {r.stops.map((c, i) => (
           <li key={c.id} className="flex items-center gap-1.5">
             {i > 0 && <PathIcon d={ICONS.chevron} size={10} className="text-text-muted" />}
-            <span aria-hidden="true" className="grid size-[17px] flex-none place-items-center rounded-full bg-brand-forest text-[10px] font-bold text-white [text-shadow:none]">
+            <span aria-hidden="true" className="grid size-4.25 flex-none place-items-center rounded-full bg-brand-forest text-2xs font-bold text-white [text-shadow:none]">
               {i === n - 1 ? <PathIcon d={ICONS.flag} size={9} width={2.6} /> : i + 1}
             </span>
             <span className="text-sm text-text-dim">{c.name.length > 20 ? `${c.name.slice(0, 19)}…` : c.name}</span>
@@ -254,7 +254,7 @@ function WhatIfBar({ gm }: { gm: GraphModeState }) {
   if (!w) return null;
   const opens = w.opens.length;
   return (
-    <div data-testid="graph-mode-whatif-card" className={cn(BAR, "gap-3 py-[7px] pl-3.5 pr-[7px]")}>
+    <div data-testid="graph-mode-whatif-card" className={cn(BAR, "gap-3 py-1.75 pl-3.5 pr-1.75")}>
       <PathIcon d={ICONS.wand} size={16} width={2.2} className="flex-none text-positive" />
       {w.picked.length === 0 ? (
         <span className="text-md font-semibold">Pretend. Nothing is saved.</span>
@@ -269,7 +269,7 @@ function WhatIfBar({ gm }: { gm: GraphModeState }) {
                 title="Take it back"
                 aria-label={`Take back ${c.name}`}
                 onClick={() => void gm.togglePretend(c.id)}
-                className={cn("flex h-[22px] cursor-pointer items-center gap-1.5 rounded-full border border-gm-line bg-white/70 pl-2 pr-1.5 text-[11.5px] font-semibold [text-shadow:none] hover:bg-white", FOCUS)}
+                className={cn("flex h-5.5 cursor-pointer items-center gap-1.5 rounded-full border border-gm-line bg-white/70 pl-2 pr-1.5 text-(length:--gm-fs-note) font-semibold [text-shadow:none] hover:bg-white", FOCUS)}
               >
                 <span aria-hidden="true" style={{ background: c.color }} className="size-1.5 rounded-full" />
                 {c.name.length > 20 ? `${c.name.slice(0, 19)}…` : c.name}
@@ -277,7 +277,7 @@ function WhatIfBar({ gm }: { gm: GraphModeState }) {
               </button>
             ))}
           </span>
-          <span className="text-[11.5px] text-text-muted">
+          <span className="text-(length:--gm-fs-note) text-text-muted">
             {opens ? <b className="font-bold text-info">Opens {opens} {opens === 1 ? "concept" : "concepts"}</b> : "Opens nothing new yet"}
             {w.courses.map((c) => ` · ${gm.courseName(c.courseId)} ${pct(c.from)}% → ${pct(c.to)}%`).join("")}
           </span>
@@ -293,7 +293,7 @@ function LassoBar({ gm, onQuiz }: { gm: GraphModeState; onQuiz: (ids: string[]) 
   const ids = gm.circled;
   if (!ids || ids.length < LASSO_MIN || ids.length > LASSO_MAX) return null;
   return (
-    <div data-testid="graph-mode-lasso-card" className={cn(BAR, "gap-2.5 py-[5px] pl-3.5 pr-[5px]")}>
+    <div data-testid="graph-mode-lasso-card" className={cn(BAR, "gap-2.5 py-1.25 pl-3.5 pr-1.25")}>
       <span className="text-md font-semibold">{ids.length} circled</span>
       <button data-testid="graph-mode-lasso-quiz" type="button" onClick={() => onQuiz(ids)} className={PRIMARY}>Quiz these together</button>
       <button data-testid="graph-mode-lasso-clear" type="button" aria-label="Clear the circle" title="Clear the circle" onClick={() => gm.setCircled(null)} className={SMALL_BUTTON}>
@@ -305,10 +305,10 @@ function LassoBar({ gm, onQuiz }: { gm: GraphModeState; onQuiz: (ids: string[]) 
 
 export function Toast({ text }: { text: string | null }) {
   return (
-    <div role="status" aria-live="polite" className="pointer-events-none absolute left-1/2 top-[22px] z-10 -translate-x-1/2">
+    <div role="status" aria-live="polite" className="pointer-events-none absolute left-1/2 top-5.5 z-10 -translate-x-1/2">
       {text && (
-        <div data-testid="graph-mode-toast" className="flex items-center gap-[9px] whitespace-nowrap rounded-full bg-sap-800 px-4 py-[9px] text-md font-medium text-sap-50 shadow-[0_10px_26px_color-mix(in_srgb,var(--sap-900)_30%,transparent)]">
-          <span aria-hidden="true" className="size-[7px] rounded-full bg-sap-300" />
+        <div data-testid="graph-mode-toast" className="flex items-center gap-2.25 whitespace-nowrap rounded-full bg-sap-800 px-4 py-2.25 text-md font-medium text-sap-50 shadow-(--gm-shadow-toast)">
+          <span aria-hidden="true" className="size-1.75 rounded-full bg-sap-300" />
           {text}
         </div>
       )}
@@ -331,7 +331,7 @@ export function GraphModeToolbar({ gm, stage, on, onHover, onFind, lasso, onQuiz
   return (
     <Corner at="bottom-centre">
       {bar && (
-        <div className="absolute bottom-[74px] left-0 flex w-full justify-center">
+        <div className="absolute bottom-18.5 left-0 flex w-full justify-center">
           <Pane pane="bar" side="bottom" depth={0.6} on={on} onHover={onHover}>
             <RouteBar gm={gm} />
             <WhatIfBar gm={gm} />
@@ -339,8 +339,8 @@ export function GraphModeToolbar({ gm, stage, on, onHover, onFind, lasso, onQuiz
           </Pane>
         </div>
       )}
-      <div className="absolute bottom-[18px] left-0 flex w-full justify-center">
-        <Pane pane="bar" side="bottom" depth={0.55} delay={0.25} on={on} onHover={onHover} role="toolbar" aria-label="Map tools" data-testid="graph-mode-toolbar" className={cn(FOG, "flex items-center gap-0.5 rounded-[13px] p-1 text-text-dim")}>
+      <div className="absolute bottom-4.5 left-0 flex w-full justify-center">
+        <Pane pane="bar" side="bottom" depth={0.55} delay={0.25} on={on} onHover={onHover} role="toolbar" aria-label="Map tools" data-testid="graph-mode-toolbar" className={cn(FOG, "flex items-center gap-0.5 rounded-[--spacing(3.25)] p-1 text-text-dim")}>
           <ExitLink gm={gm} onExit={onExit} />
           <Search gm={gm} onFind={onFind} />
           <button data-testid="graph-mode-whatif"
@@ -389,7 +389,7 @@ export function GraphModeToolbar({ gm, stage, on, onHover, onFind, lasso, onQuiz
           <button data-testid="graph-mode-zoom-out" type="button" aria-label="Zoom out" title="Zoom out" onClick={() => stage.zoomBy(1 / 1.2)} className={TOOL}>
             <PathIcon d={ICONS.minus} size={14} width={2.2} />
           </button>
-          <span aria-live="polite" aria-label={`Zoom ${zoom}%`} data-testid="graph-mode-zoom" className="min-w-[38px] text-center text-[11.5px] font-semibold tabular-nums text-text-muted">
+          <span aria-live="polite" aria-label={`Zoom ${zoom}%`} data-testid="graph-mode-zoom" className="min-w-9.5 text-center text-(length:--gm-fs-note) font-semibold tabular-nums text-text-muted">
             {zoom}%
           </span>
           <button data-testid="graph-mode-zoom-in" type="button" aria-label="Zoom in" title="Zoom in" onClick={() => stage.zoomBy(1.2)} className={TOOL}>

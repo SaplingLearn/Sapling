@@ -397,6 +397,163 @@ class TestFlashLiteBackend:
         assert result.value("urgent") is False
 
 
+# ── #679: a billed call that then failed ──────────────────────────────────
+
+
+def _agent_model_then(second, *, answers=None, calls: list | None = None):
+    """A FunctionModel that ANSWERS once (so the provider billed a request)
+    and then does `second` on the retry.
+
+    The first response carries an output the schema rejects, so pydantic-ai
+    spends a validation retry — the "passes output-validation retries and then
+    hits the 4s wait_for" path in #679. The tokens of that first request are
+    real: they are the ones that must reach `llm_usage`.
+    """
+
+    async def handler(messages, info):
+        if calls is not None:
+            calls.append(messages)
+        if len(calls or []) > 1 or getattr(handler, "_seen", 0):
+            return await second(info)
+        handler._seen = 1
+        # Valid tool call, invalid payload: one billed request, then a retry.
+        return ModelResponse(parts=[
+            ToolCallPart(tool_name=info.output_tools[0].name, args={"answers": "not-a-list"})
+        ])
+
+    handler._seen = 0
+    return FunctionModel(handler, model_name="function:decision")
+
+
+async def _hang(info):
+    await asyncio.sleep(5)
+    raise AssertionError("unreachable")
+
+
+def _hang_after_signalling(reached: "asyncio.Event"):
+    """`_hang`, but it announces that it was reached.
+
+    The retry handler can only run once pydantic-ai has processed the FIRST
+    response, which is the point at which that request's tokens are on the
+    run's usage accumulator. So a test that must cancel after the billed
+    request and before the retry resolves waits on this event instead of
+    sleeping: a fixed sleep raced the accounting under a loaded full-suite
+    run and this test failed there while passing alone.
+    """
+
+    async def second(info):
+        reached.set()
+        return await _hang(info)
+
+    return second
+
+
+class TestBilledButFailedUsage:
+    """A decision call the provider billed leaves an `llm_usage` row even when
+    it failed (#679). Before this, the seam's ledger undercounted on exactly
+    the failure paths shadow mode exists to compare — and the cost of a
+    retry-then-timeout was invisible.
+    """
+
+    @pytest.fixture(autouse=True)
+    def _flash(self, monkeypatch):
+        _CFG["backend"] = "flash_lite"
+
+    def test_a_timeout_after_a_billed_request_records_what_it_consumed(
+            self, monkeypatch, sink):
+        monkeypatch.setenv(decisions.TIMEOUT_ENV, "80")
+        calls: list = []
+        with decision_agent.override(model=_agent_model_then(_hang, calls=calls)):
+            result = _decide()
+        assert result.fallback_reason == "agent_timeout"
+        assert result.value("urgent") is False  # the decision still never raises
+
+        (row,) = _usage_rows(sink)
+        assert row["feature"] == "test" and row["task"] == "decision"
+        assert row["user_id"] == "u1" and row["request_id"] == "req-1"
+        assert row["total_tokens"] > 0, "the billed request's tokens went unrecorded"
+        # No final ModelResponse to read, so the model is the `decision` slot's
+        # own — the model the request was sent to in production (this test
+        # overrides it, which production never does).
+        from agents._providers import model_for
+        assert row["model"] == model_for("decision").model_name
+
+    def test_a_failure_before_any_response_records_nothing(self, monkeypatch, sink):
+        """"Nothing measured" must not look like "measured nothing": a
+        zero-token row would bill a call that never completed and would trip
+        the #689 alarm that catches broken usage extraction."""
+        with decision_agent.override(model=_agent_model(raises=RuntimeError("boom"))):
+            result = _decide()
+        assert result.fallback_reason == "agent_RuntimeError"
+        assert _usage_rows(sink) == []
+
+    def test_a_usage_limit_exceeded_run_records_its_requests(self, monkeypatch, sink):
+        """The run blew WORKER_LIMITS mid-flight: the requests already
+        answered were billed, and the exception carries no usage."""
+        from pydantic_ai.usage import UsageLimits
+
+        import agents
+
+        monkeypatch.setattr(agents, "WORKER_LIMITS",
+                            UsageLimits(request_limit=1, tool_calls_limit=0,
+                                        total_tokens_limit=50_000))
+        calls: list = []
+        with decision_agent.override(model=_agent_model_then(_hang, calls=calls)):
+            result = _decide()
+        assert result.fallback_reason == "agent_UsageLimitExceeded"
+        (row,) = _usage_rows(sink)
+        assert row["total_tokens"] > 0 and row["task"] == "decision"
+
+    def test_a_cancelled_run_records_its_usage_and_still_cancels(self, sink):
+        """The tutor router's backstop cancels the detached decision task.
+        Cancellation must keep propagating — recording cost may not swallow
+        it — and the spend must not vanish with it."""
+        async def body():
+            billed = asyncio.Event()
+            model = _agent_model_then(_hang_after_signalling(billed), calls=[])
+            with decision_agent.override(model=model):
+                task = asyncio.ensure_future(_decide_raw(
+                    STATE, QUESTIONS, feature="test", user_id="u1",
+                    request_id="req-1", backend="flash_lite", shadow="off"))
+                # The retry handler running is proof the first request landed
+                # AND was accounted; a sleep here would race that under load.
+                await asyncio.wait_for(billed.wait(), timeout=10)
+                task.cancel()
+                with pytest.raises(asyncio.CancelledError):
+                    await task
+
+        asyncio.run(body())
+        (row,) = _usage_rows(sink)
+        assert row["total_tokens"] > 0 and row["request_id"] == "req-1"
+
+    def test_a_recorded_failure_is_not_a_system_event(self, monkeypatch, sink):
+        """The row is `llm_usage`, not an `events` row, so the system-category
+        exclusion that keeps `decision.made` out of the usage rollups is
+        untouched: the one event the call emits is still the system one."""
+        monkeypatch.setenv(decisions.TIMEOUT_ENV, "80")
+        with decision_agent.override(model=_agent_model_then(_hang, calls=[])):
+            _decide()
+        (event,) = _decision_events(sink)
+        assert event["category"] == events_service.SYSTEM_CATEGORY
+        assert all("category" not in row for row in _usage_rows(sink))
+
+    def test_a_jev_timeout_logs_the_unmeasurable_call_and_invents_nothing(
+            self, monkeypatch, sink, caplog):
+        """The gap #679 cannot close. We abandoned the call before any
+        response, so TypeSafe's token counts ride on a body we never read.
+        An estimate from our own character count would land in `llm_usage`
+        looking exactly like a measured row, so none is written — the
+        unmeasurable spend is logged instead."""
+        _use_jev(monkeypatch, _jev_transport(
+            lambda r: (_ for _ in ()).throw(httpx.ReadTimeout("slow", request=r))))
+        with caplog.at_level("WARNING"), \
+                decision_agent.override(model=_agent_model(raises=RuntimeError("down"))):
+            result = _decide()
+        assert result.fallback_reason == "jev_timeout+agent_RuntimeError"
+        assert [r for r in _usage_rows(sink) if r["provider"] == "typesafe"] == []
+        assert any("may have been billed" in r.getMessage() for r in caplog.records)
+
+
 # ── Jev backend ────────────────────────────────────────────────────────────
 
 

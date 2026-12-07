@@ -377,7 +377,7 @@ function useHandedOverSemester(): [string, boolean] {
 /** Graph Mode's own ground. Arriving from the dashboard it fades in over the
  *  dashboard's (.6s); a plain .15s fade under reduced motion. */
 const GROUND =
-  "absolute left-0 top-0 size-full bg-bg opacity-0 transition-opacity duration-[600ms] ease-[cubic-bezier(.22,1,.36,1)] [background-image:var(--gm-stage)] data-[on=true]:opacity-100 motion-reduce:duration-150";
+  "absolute left-0 top-0 size-full bg-bg opacity-0 transition-opacity duration-600 ease-(--ease-out) [background-image:var(--gm-stage)] data-[on=true]:opacity-100 motion-reduce:duration-150";
 
 /** While Graph Mode covers the window, the app shell under it takes no focus or clicks. */
 function useInertShell(marker: React.RefObject<HTMLElement | null>) {
@@ -447,7 +447,7 @@ function GraphModeBody() {
       {createPortal(
         <div data-testid={SCOPE} className="fixed left-0 top-0 z-50 h-dvh w-dvw overflow-clip text-text">
           <div aria-hidden="true" data-on={grounded} className={GROUND} />
-          <div ref={bindDrawing} data-testid="graph-mode-morph" className={cn("pointer-events-none absolute left-0 top-0 size-full transition-opacity duration-[250ms]", (load.status === "error" || (!!data && !mapped)) && "opacity-0")} />
+          <div ref={bindDrawing} data-testid="graph-mode-morph" className={cn("pointer-events-none absolute left-0 top-0 size-full transition-opacity duration-250", (load.status === "error" || (!!data && !mapped)) && "opacity-0")} />
           <h1 className="sr-only">Graph Mode</h1>
           {load.status === "loading" && !preview && !handed && <p className={cn(centred, "text-md text-text-muted")}>Drawing your map…</p>}
           {load.status === "error" && (

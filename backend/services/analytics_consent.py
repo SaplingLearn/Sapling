@@ -21,6 +21,15 @@ A user id may be sent only when ALL of these hold:
 **Fail closed.** A lookup that errors, a row that does not answer the
 question, or an answer invalidated while it was being read, is a "no".
 
+**Batching.** The worker drains a batch of queued items before it delivers
+them and hands every actor in it to :func:`warm_consent_cache`, which answers
+all the uncached ones in ONE ``id=in.(...)`` read (#685). A batch of N
+students that used to cost N serialized reads — each bounded by
+:data:`_LOOKUP_TIMEOUT_S`, so under DB latency the worker fell behind and the
+bounded queue dropped its oldest items — now costs one. The decision per
+student is unchanged: an unknown, unreadable or opted-out student still drops,
+and it still happens here, on the worker.
+
 **Caching.** One read per user per :data:`_TTL_S` per process, not one per
 event. Not ``functools.lru_cache``: an lru entry never expires, and a toggle
 flipped through ANOTHER process (a second replica) must still take effect in
@@ -42,6 +51,7 @@ import logging
 import re
 import threading
 import time
+from collections.abc import Iterable
 from enum import Enum
 
 logger = logging.getLogger("sapling.analytics_consent")
@@ -122,13 +132,17 @@ def consent_for(user_id: object) -> Consent:
     return Consent.DENIED
 
 
+#: Columns one consent read needs, single or batched — the users row with its
+#: settings embedded (``user_settings.user_id`` is a FK to ``users.id``).
+_SELECT = "id,deleted_at,user_settings(analytics_opt_out)"
+
+
 def _lookup(user_id: str) -> Consent:
-    """One PostgREST round trip: the users row with its settings embedded
-    (``user_settings.user_id`` is a FK to ``users.id``)."""
+    """One PostgREST round trip for one id."""
     from db.connection import table
 
     rows = table("users").select(
-        "id,deleted_at,user_settings(analytics_opt_out)",
+        _SELECT,
         filters={"id": f"eq.{user_id}"},
         limit=1,
         # Fail fast: the worker serves every queued item. A timeout is a
@@ -138,7 +152,39 @@ def _lookup(user_id: str) -> Consent:
     )
     if not rows:
         return Consent.DENIED  # not a user this app knows
-    row = rows[0]
+    return _consent_of(rows[0])
+
+
+def _lookup_many(user_ids: list[str]) -> dict[str, Consent]:
+    """One PostgREST round trip for SEVERAL ids (#685), same answer per id as
+    :func:`_lookup`: an id the read returns no row for is DENIED (not a user
+    this app knows), and an id whose row answers "no" is DENIED.
+
+    Raises like ``_lookup`` does — the caller fails the whole batch closed
+    rather than guessing which ids the read reached."""
+    from db.connection import pg_quote_value, table
+
+    ids = ",".join(pg_quote_value(uid) for uid in user_ids)
+    rows = table("users").select(
+        _SELECT,
+        filters={"id": f"in.({ids})"},
+        # One row per id at most (`users.id` is the PK), so the read can never
+        # exceed the batch and PostgREST's 1000-row cap is never in play.
+        limit=len(user_ids),
+        timeout=_LOOKUP_TIMEOUT_S,
+    ) or []
+    answers = {uid: Consent.DENIED for uid in user_ids}
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        uid = str(row.get("id") or "").strip()
+        if uid in answers:  # never answer for an id nobody asked about
+            answers[uid] = _consent_of(row)
+    return answers
+
+
+def _consent_of(row: dict) -> Consent:
+    """One ``users`` row's answer. Fails closed on anything unexpected."""
     if row.get("deleted_at"):
         return Consent.DENIED
     settings = row.get("user_settings")
@@ -148,6 +194,70 @@ def _lookup(user_id: str) -> Consent:
         return Consent.ALLOWED  # no settings row = the column default (false)
     # NOT NULL in the schema; anything but an explicit False fails closed.
     return Consent.ALLOWED if settings.get("analytics_opt_out") is False else Consent.DENIED
+
+
+def warm_consent_cache(user_ids: Iterable[object]) -> None:
+    """Resolve the consent of several students in ONE read, into the cache
+    :func:`consent_for` then answers from (#685).
+
+    The PostHog worker calls this with the actors of a drained batch before it
+    delivers them, so N uncached students cost one round trip instead of N.
+    Placeholders and ids whose answer is still fresh are skipped; a batch with
+    fewer than two ids left to resolve does nothing (``consent_for``'s own
+    single read is the same one round trip).
+
+    Same decision and the same fail-closed rules as the single path: an
+    unknown id is DENIED, and a read that fails caches DENIED for
+    ``_FAILURE_TTL_S`` for EVERY id in the batch, so those students' events in
+    the window are dropped, not delayed. A clear that lands mid-read stores
+    nothing (``consent_for`` re-reads).
+
+    May block on the read — call it only from the PostHog worker thread.
+    Never raises.
+    """
+    wanted = _unanswered(user_ids)
+    if len(wanted) < 2:
+        return
+    with _lock:
+        started = _clears
+    try:
+        answers, ttl = _lookup_many(wanted), _TTL_S
+    except Exception as exc:  # noqa: BLE001 — fail closed, as consent_for's own read does
+        # The read reached an unknown number of ids, so the whole batch is a
+        # "no" for _FAILURE_TTL_S: an outage costs one bounded read per
+        # window, not one per queued item.
+        logger.warning(
+            "analytics consent batch lookup failed (%s); not sending",
+            type(exc).__name__,
+        )
+        answers, ttl = dict.fromkeys(wanted, Consent.DENIED), _FAILURE_TTL_S
+    with _lock:
+        if _clears != started:
+            return  # a mutator landed mid-read: consent_for reads again
+        expires = time.monotonic() + ttl
+        for uid, answer in answers.items():
+            if len(_cache) >= _MAX_ENTRIES and uid not in _cache:
+                _cache.pop(next(iter(_cache)))
+            _cache[uid] = (expires, answer)
+
+
+def _unanswered(user_ids: Iterable[object]) -> list[str]:
+    """The distinct real ids among ``user_ids`` with no fresh cached answer."""
+    wanted: list[str] = []
+    seen: set[str] = set()
+    now = time.monotonic()
+    with _lock:
+        for raw in user_ids:
+            if is_placeholder(raw):
+                continue  # NO_USER needs no read, here or in consent_for
+            uid = str(raw).strip()
+            if uid in seen:
+                continue
+            seen.add(uid)
+            hit = _cache.get(uid)
+            if hit is None or hit[0] <= now:
+                wanted.append(uid)
+    return wanted
 
 
 def clear_analytics_consent_cache(user_id: str | None = None) -> None:

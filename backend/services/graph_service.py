@@ -40,6 +40,7 @@ from services.graph_update_model import (  # noqa: F401  (_coerce_unit: re-expor
     NewEdge,
     NewNode,
     _coerce_unit,
+    clean_concept_name,
 )
 
 logger = logging.getLogger(__name__)
@@ -137,24 +138,38 @@ def ensure_user_exists(user_id: str) -> None:
     — the public profile (incl. `name`) moved to `user_profiles`. A stub user has
     no display name yet; onboarding/oauth populate `user_profiles` separately, so
     we deliberately do NOT create a profile row here.
+
+    The race (two first requests for the same new id) is absorbed by ON CONFLICT
+    DO NOTHING, not by a bare `except` (#678 item 1). The old `except Exception:
+    pass` was indistinguishable from a swallowed timeout, a 5xx or a schema
+    error: the insert "succeeded", the caller carried on, and the FK violation
+    this function exists to prevent surfaced somewhere else entirely. Now only
+    a genuine duplicate is silent, and anything else propagates to the caller
+    that is about to depend on the row.
+
+    DO NOTHING rather than a merge, like `services/profile/users.py`'s
+    get-or-create (#674/#676): a DO UPDATE would fire `users`' update triggers
+    on the race loser and move a live account's bookkeeping for what is meant
+    to be a no-op.
     """
     existing = table("users").select("id", filters={"id": f"eq.{user_id}"})
     if not existing:
-        try:
-            table("users").insert({"id": user_id, "streak_count": 0})
-        except Exception:
-            pass  # already exists (race condition) — safe to ignore
+        # The SELECT stays as the fast path: this runs on every get_graph, and
+        # an unconditional upsert would make a write out of each one.
+        table("users").upsert(
+            {"id": user_id, "streak_count": 0}, on_conflict="id", ignore_duplicates=True,
+        )
 
 
 @runs_as_service  # #115: inserts a users row (service-only)
 async def aensure_user_exists(user_id: str) -> None:
-    """Async twin of :func:`ensure_user_exists` (#117)."""
+    """Async twin of :func:`ensure_user_exists` (#117) — same DO NOTHING
+    upsert, and the same reason it is not a bare `except` (#678 item 1)."""
     existing = await table("users").aselect("id", filters={"id": f"eq.{user_id}"})
     if not existing:
-        try:
-            await table("users").ainsert({"id": user_id, "streak_count": 0})
-        except Exception:
-            pass  # already exists (race condition) — safe to ignore
+        await table("users").aupsert(
+            {"id": user_id, "streak_count": 0}, on_conflict="id", ignore_duplicates=True,
+        )
 
 
 def _event_ts(e: dict) -> str | None:
@@ -1003,7 +1018,13 @@ def add_node(
     UI offers — dedups correctly. Tracked separately for a citext/functional
     index rather than widened here.
     """
-    name = " ".join((concept_name or "").split())
+    # #708: the same clean + CONCEPT_NAME_MAX cap the upload path now gets
+    # through GraphUpdate, applied here too so the manual route agrees with
+    # it. The route's body cap (`models.ShortText`, 200) is what it parses;
+    # this is what it STORES, and apply_graph_update below would clean the
+    # name anyway — doing it here keeps the pre-read, the dedup key and the
+    # read-back below keyed on the name that actually lands in the row.
+    name = clean_concept_name(concept_name)
     if not name:
         raise ValueError("concept_name must be non-empty")
     if not course_id:

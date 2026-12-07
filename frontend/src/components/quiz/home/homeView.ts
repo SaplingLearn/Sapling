@@ -92,13 +92,13 @@ export function pickedIdFor(pick: TopicPick | null, entryKey: string, nodes: Gra
   return pick && pick.entryKey === entryKey && nodes.some(n => n.id === pick.id) ? pick.id : null;
 }
 
-export function cardModeFor(pickedId: string | null, arrival: Arrival): CardMode {
-  if (pickedId) return "concept";
-  if (arrival.concepts?.length) return "concepts";
-  if (arrival.conceptId) return "concept";
-  if (arrival.course && arrival.courseQueue.length > 0) return "course";
-  if (arrival.scope === "due" && arrival.dueQueue.length > 0) return "due";
-  return "concept";
+/** A queue the arrival proposes, in the card shape it asks for. `concepts` is
+ *  one quiz over several concepts (Graph Mode's lasso) rather than a queue,
+ *  but the card treats it the same way: it shows the first concept without
+ *  that concept being the pick. */
+export interface ArrivalQueue {
+  kind: "course" | "due" | "concepts";
+  queue: string[];
 }
 
 /**
@@ -122,18 +122,34 @@ export function courseQueueFor(
 
 /**
  * The queue the arrival itself proposes ("Practice CS101", "Review everything
- * due"), or `null` when it proposes one concept. Unlike `cardModeFor`, a
- * `?course=` with nothing due never falls through to the due set here.
+ * due", a lasso's concepts), or `null` when it proposes one concept.
  *
- * A `concepts=` arrival answers with its concepts: it is one quiz rather than
- * a queue, but the card treats it the same way — it shows the first concept
- * without that concept being the pick.
+ * A `?course=` names the course the card is about, so a course with nothing
+ * due proposes no queue at all — it does NOT fall through to the due set,
+ * which is some other course's work.
  */
-export function arrivalQueue(arrival: Arrival): string[] | null {
-  if (arrival.concepts?.length) return arrival.concepts;
+export function arrivalQueue(arrival: Arrival): ArrivalQueue | null {
+  if (arrival.concepts?.length) return { kind: "concepts", queue: arrival.concepts };
   if (arrival.conceptId) return null;
-  if (arrival.course) return arrival.courseQueue.length > 0 ? arrival.courseQueue : null;
-  return arrival.scope === "due" && arrival.dueQueue.length > 0 ? arrival.dueQueue : null;
+  if (arrival.course) {
+    return arrival.courseQueue.length > 0 ? { kind: "course", queue: arrival.courseQueue } : null;
+  }
+  return arrival.scope === "due" && arrival.dueQueue.length > 0
+    ? { kind: "due", queue: arrival.dueQueue }
+    : null;
+}
+
+/**
+ * The card's shape, derived from the queue the arrival proposes — one decision,
+ * not two. Deciding the mode separately let `?course=X&scope=due` with nothing
+ * due in X title the card "Review everything due" while `arrivalQueue` returned
+ * null, so the accent, neighbourhood and Adjust subtitle described whatever
+ * concept the ranking happened to suggest (#872). With no queue the arrival
+ * falls back to the ordinary one-concept card, the same as `?course=X` alone.
+ */
+export function cardModeFor(pickedId: string | null, arrival: Arrival): CardMode {
+  if (pickedId) return "concept";
+  return arrivalQueue(arrival)?.kind ?? "concept";
 }
 
 /**

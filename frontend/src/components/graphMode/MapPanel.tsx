@@ -65,7 +65,7 @@ function MiniMap({ gm, stage, looks }: Pick<Props, "gm" | "stage" | "looks">) {
       data-testid="graph-mode-minimap"
       onClick={go}
       style={{ width: MINIMAP.w, height: MINIMAP.h }}
-      className="relative mt-[7px] block cursor-pointer overflow-hidden rounded-[10px] border-0 bg-ink-700/[.045] p-0 shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--ink-700)_6%,transparent)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-forest-bright"
+      className="relative mt-1.75 block cursor-pointer overflow-hidden rounded-md border-0 bg-ink-700/[.045] p-0 shadow-(--gm-shadow-well) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-forest-bright"
     >
       {looks.map((l) => {
         const d = l.hub ? 7 : 3 + (gm.model.concepts.get(l.id)?.p ?? 0) * 2;
@@ -91,12 +91,12 @@ function MiniMap({ gm, stage, looks }: Pick<Props, "gm" | "stage" | "looks">) {
           key={l.id}
           aria-hidden="true"
           style={{ left: (l.x - b.x0) * k, top: (l.y - b.y0) * k, color: l.fill }}
-          className="absolute -translate-x-1/2 translate-y-1.5 whitespace-nowrap text-[9.5px] font-bold"
+          className="absolute -translate-x-1/2 translate-y-1.5 whitespace-nowrap text-(length:--gm-fs-mini) font-bold"
         >
           {l.label}
         </span>
       ))}
-      <span ref={viewRef} aria-hidden="true" className="absolute rounded-xs border-[1.5px] border-brand-forest-bright bg-brand-forest-bright/8" />
+      <span ref={viewRef} aria-hidden="true" className="absolute rounded-xs border-(length:--gm-stroke) border-brand-forest-bright bg-brand-forest-bright/8" />
     </button>
   );
 }
@@ -110,10 +110,10 @@ function Legend({ gm, nodes }: { gm: GraphModeState; nodes: GraphNode[] }) {
     ? TIERS.map((t) => ({ key: t, color: MASTERY_PALETTE[t] as string, label: tierWord(t, true) }))
     : nodes.filter((n) => n.is_subject_root).map((n) => ({ key: n.id, color: n.color, label: gm.courseName(n.course_id || n.id) }));
   return (
-    <div data-testid="graph-mode-legend" className="mt-2 flex flex-wrap gap-x-[11px] gap-y-1">
+    <div data-testid="graph-mode-legend" className="mt-2 flex flex-wrap gap-x-2.75 gap-y-1">
       {items.map((it) => (
-        <span key={it.key} className="flex items-center gap-[5px] text-xs text-text-dim">
-          <span aria-hidden="true" style={{ background: it.color }} className="size-[7px] rounded-full" />
+        <span key={it.key} className="flex items-center gap-1.25 text-xs text-text-dim">
+          <span aria-hidden="true" style={{ background: it.color }} className="size-1.75 rounded-full" />
           {it.label}
         </span>
       ))}
@@ -130,7 +130,7 @@ function Key({ gm }: { gm: GraphModeState }) {
   const picked = gm.tool.kind === "key" ? gm.tool.stage : null;
   return (
     <div role="region" aria-label="Key">
-      <div className="mt-[7px] grid w-[216px] grid-cols-2 gap-0.5">
+      <div className="mt-1.75 grid w-54 grid-cols-2 gap-0.5">
         {KEY_ORDER.map((st) => {
           const n = counts.get(st) ?? 0;
           return (
@@ -143,13 +143,13 @@ function Key({ gm }: { gm: GraphModeState }) {
               onPointerEnter={() => n && gm.setKeyHover(st)}
               onPointerLeave={() => gm.setKeyHover(null)}
               className={cn(
-                "flex h-7 cursor-pointer items-center gap-1.5 rounded-[8px] border-0 bg-transparent pl-1 pr-[7px] text-left hover:bg-ink-700/5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-forest-bright disabled:cursor-default disabled:opacity-45 disabled:hover:bg-transparent",
-                picked === st && "bg-brand-forest-bright/14 shadow-[inset_0_0_0_1.5px_color-mix(in_srgb,var(--brand-forest-bright)_55%,transparent)]",
+                "flex h-7 cursor-pointer items-center gap-1.5 rounded-[--spacing(2)] border-0 bg-transparent pl-1 pr-1.75 text-left hover:bg-ink-700/5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-forest-bright disabled:cursor-default disabled:text-ink-400 disabled:hover:bg-transparent",
+                picked === st && "bg-brand-forest-bright/14 shadow-[inset_0_0_0_var(--gm-stroke)_color-mix(in_srgb,var(--brand-forest-bright)_55%,transparent)]",
               )}
             >
               <StatusTile stage={st} size={20} className="flex-none" />
               <span className="min-w-0 flex-1 whitespace-nowrap text-sm font-semibold">{STAGES[st].name}</span>
-              <span className="text-[11.5px] tabular-nums text-text-muted">{n}</span>
+              <span className={cn("text-(length:--gm-fs-note) tabular-nums", n ? "text-text-muted" : "text-ink-400")}>{n}</span>
             </button>
           );
         })}
@@ -161,7 +161,7 @@ function Key({ gm }: { gm: GraphModeState }) {
   );
 }
 
-const TAB = "h-[22px] cursor-pointer rounded-sm border-0 bg-transparent px-[9px] text-xs font-bold uppercase tracking-[.07em] text-text-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-forest-bright aria-selected:bg-white/90 aria-selected:shadow-[0_1px_3px_color-mix(in_srgb,var(--ink-800)_10%,transparent)]";
+const TAB = "h-5.5 cursor-pointer rounded-sm border-0 bg-transparent px-2.25 text-xs font-bold uppercase tracking-[.07em] text-text-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-forest-bright aria-selected:bg-white/90 aria-selected:shadow-(--gm-shadow-tab)";
 
 export function MapPanel({ gm, stage, nodes, looks, on, onHover }: Props) {
   if (gm.fold.map) {
@@ -177,9 +177,9 @@ export function MapPanel({ gm, stage, nodes, looks, on, onHover }: Props) {
   const tab = gm.mapTab;
   return (
     <Corner at="bottom-left">
-      <Pane as="section" pane="map" side="left" depth={0.75} delay={0.15} on={on} onHover={onHover} aria-label="Map" data-testid="graph-mode-map-panel" className={cn(FOG, "absolute bottom-5 left-5 w-[256px] p-2.5")}>
+      <Pane as="section" pane="map" side="left" depth={0.75} delay={0.15} on={on} onHover={onHover} aria-label="Map" data-testid="graph-mode-map-panel" className={cn(FOG, "absolute bottom-5 left-5 w-64 p-2.5")}>
         <div className="flex items-center justify-between">
-          <div role="tablist" aria-label="Map or key" className="flex gap-0.5 rounded-[8px] bg-ink-700/6 p-0.5">
+          <div role="tablist" aria-label="Map or key" className="flex gap-0.5 rounded-[--spacing(2)] bg-ink-700/6 p-0.5">
             {(["map", "key"] as const).map((t) => (
               <button data-testid={`graph-mode-map-tab-${t}`} key={t} type="button" role="tab" aria-selected={tab === t} onClick={() => gm.setMapTab(t)} className={TAB}>
                 {t === "map" ? "Map" : "Key"}

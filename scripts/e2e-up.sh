@@ -43,7 +43,10 @@ cd "$REPO_ROOT" || exit 1
 # SUPABASE_API_PORT stay overridable to match a shifted config.toml: Windows
 # reserves whole bands of the ephemeral range for WinNAT/Hyper-V — on this
 # project's dev box TCP 54288-54788 is excluded, which swallows the classic
-# API (54321), DB (54322) and Studio (54323) ports.
+# API (54321), DB (54322) and Studio (54323) ports. The slot's defaults are now
+# READ from supabase/config.toml rather than written down again (#594), and an
+# override that does NOT match the config the stack boots from is refused
+# instead of silently connecting to another port.
 source "$REPO_ROOT/scripts/lib/e2e-slot.sh"
 resolve_e2e_slot "$REPO_ROOT" || exit 1
 mapfile -t SUPABASE_ARGS < <(e2e_supabase_args)
@@ -71,6 +74,15 @@ else
   DETACH=""
   echo "  ℹ setsid not found (Git Bash?) — servers start as plain background jobs; e2e-down falls back to a process-tree kill"
 fi
+
+# Two more Git Bash adjustments, both no-ops elsewhere (local-common.sh):
+#   • npm would run package.json's build:test / start:test through cmd.exe,
+#     which cannot read their POSIX `VAR=value` prefixes (#532 blocker 2);
+#   • the harness and the oracles need the venv interpreter in a form node can
+#     spawn, and in the Windows venv layout (#532 blocker 3). Set BEFORE
+#     write_e2e_slot_manifest, which copies it into .e2e/env.sh.
+set_npm_script_shell
+export_e2e_seed_python
 
 E2E_DIR="$REPO_ROOT/.e2e"
 
@@ -273,7 +285,7 @@ echo "▶ Starting local Supabase (no-op if already running)…"
 # From here on this checkout owns a stack on the slot: what a cycle's teardown
 # (and e2e-down) may stop.
 echo "$E2E_SLOT" >"$E2E_DIR/booted"
-write_e2e_slot_supabase_config "$REPO_ROOT"
+write_e2e_slot_supabase_config "$REPO_ROOT" || exit 1
 EXCLUDE_ARGS=()
 [ -n "$E2E_SUPABASE_EXCLUDE" ] && EXCLUDE_ARGS=(-x "$E2E_SUPABASE_EXCLUDE")
 if ! supabase start "${SUPABASE_ARGS[@]}" "${EXCLUDE_ARGS[@]}"; then

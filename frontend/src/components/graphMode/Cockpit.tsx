@@ -21,14 +21,14 @@ const CORNER_AT: Record<CornerKey, string> = {
   "bottom-left": "left-0 bottom-0",
   "top-right": "right-0 top-0",
   "bottom-right": "right-0 bottom-0",
-  "bottom-centre": "left-1/2 bottom-0 -ml-[720px]",
+  "bottom-centre": "left-1/2 bottom-0 -ml-180",
 };
 
 export function Corner({ at, children }: { at: CornerKey; children: React.ReactNode }) {
   return (
     <div
       data-corner={at}
-      className={cn("pointer-events-none absolute h-[900px] w-[1440px] [perspective-origin:720px_450px] [perspective:1500px]", CORNER_AT[at])}
+      className={cn("pointer-events-none absolute h-225 w-360 perspective-origin-center perspective-(--gm-perspective)", CORNER_AT[at])}
     >
       {children}
     </div>
@@ -37,7 +37,7 @@ export function Corner({ at, children }: { at: CornerKey; children: React.ReactN
 
 /** The spring, scaled by the panel's depth, plus its base lean, less its hover. */
 const LEAN =
-  "[transform:translate3d(calc(var(--px,0)*var(--d)*1px),calc(var(--py,0)*var(--d)*1px),calc(var(--pz,0)*var(--d)*1px))_rotateX(calc((var(--rx,0)*var(--d)*1deg_+_var(--bx))*(1_-_var(--h,0))))_rotateY(calc((var(--ry,0)*var(--d)*1deg_+_var(--by))*(1_-_var(--h,0))))]";
+  "[transform:translate3d(calc(var(--px,0)*var(--d)*var(--gm-px)),calc(var(--py,0)*var(--d)*var(--gm-px)),calc(var(--pz,0)*var(--d)*var(--gm-px)))_rotateX(calc((var(--rx,0)*var(--d)*1deg_+_var(--bx))*(1_-_var(--h,0))))_rotateY(calc((var(--ry,0)*var(--d)*1deg_+_var(--by))*(1_-_var(--h,0))))]";
 
 const SIDE = {
   left: "origin-left [--bx:0deg] [--by:7deg]",
@@ -47,12 +47,12 @@ const SIDE = {
 
 /** Panels enter: opacity .6s, 18px up over .9s (M1). Reduced motion: a .15s fade. */
 const ENTER =
-  "pointer-events-none translate-y-[18px] opacity-0 transition-[opacity,translate] duration-[600ms,900ms] ease-[cubic-bezier(.22,1,.36,1)] data-[on=true]:pointer-events-auto data-[on=true]:translate-y-0 data-[on=true]:opacity-100 motion-reduce:translate-y-0 motion-reduce:duration-150";
+  "pointer-events-none translate-y-4.5 opacity-0 transition-[opacity,translate] duration-[var(--dur-slower),var(--gm-rise)] ease-(--ease-out) data-[on=true]:pointer-events-auto data-[on=true]:translate-y-0 data-[on=true]:opacity-100 motion-reduce:translate-y-0 motion-reduce:duration-150";
 
-export const FOG = "rounded-[24px] bg-gm-fog shadow-gm-fog [text-shadow:0_0_10px_var(--gm-halo),0_0_4px_var(--gm-halo),0_0_2px_var(--gm-halo)]";
-export const GLASS = "rounded-[18px] border border-gm-line bg-gm-glass shadow-gm-card backdrop-blur-[12px]";
+export const FOG = "rounded-[--spacing(6)] bg-gm-fog shadow-gm-fog [text-shadow:var(--gm-text-halo-lg)]";
+export const GLASS = "rounded-[--spacing(4.5)] border border-gm-line bg-gm-glass shadow-gm-card backdrop-blur-md";
 /** A panel's one-line form. */
-export const MINI = "absolute flex items-center gap-2.5 rounded-[14px] py-[5px] pl-3.5 pr-[5px]";
+export const MINI = "absolute flex items-center gap-2.5 rounded-[--spacing(3.5)] py-1.25 pl-3.5 pr-1.25";
 /** A panel heading: 11px, 700, wide caps. */
 export const HEADING = "m-0 whitespace-nowrap text-xs font-bold uppercase tracking-[.07em] text-text-muted";
 
@@ -99,7 +99,7 @@ export function PathIcon({ d, size = 13, width = 2.3, className }: { d: string; 
 
 /** A 26px quiet button: compress, open, close. */
 export const SMALL_BUTTON =
-  "grid size-[26px] flex-none cursor-pointer place-items-center rounded-[7px] border-0 bg-transparent text-text-muted hover:bg-ink-700/7 hover:text-text focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-forest-bright";
+  "grid size-6.5 flex-none cursor-pointer place-items-center rounded-[--spacing(1.75)] border-0 bg-transparent text-text-muted hover:bg-ink-700/7 hover:text-text focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-forest-bright";
 
 /** The compress / open button in a panel's corner. */
 export function FoldButton({ folded, name, onClick }: { folded: boolean; name: string; onClick: () => void }) {
@@ -118,7 +118,7 @@ export function GoButton({ label, title, onClick }: { label: string; title: stri
       aria-label={label}
       title={title}
       onClick={onClick}
-      className="grid size-[30px] flex-none cursor-pointer place-items-center rounded-full border border-gm-line bg-transparent p-0 text-text-dim transition-colors duration-200 hover:border-brand-forest hover:bg-brand-forest hover:text-white focus-visible:border-brand-forest focus-visible:bg-brand-forest focus-visible:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-forest-bright group-hover:border-brand-forest group-hover:bg-brand-forest group-hover:text-white"
+      className="grid size-7.5 flex-none cursor-pointer place-items-center rounded-full border border-gm-line bg-transparent p-0 text-text-dim transition-colors duration-200 hover:border-brand-forest hover:bg-brand-forest hover:text-white focus-visible:border-brand-forest focus-visible:bg-brand-forest focus-visible:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-forest-bright group-hover:border-brand-forest group-hover:bg-brand-forest group-hover:text-white"
     >
       <PathIcon d="M5 12h14M13 6l6 6-6 6" width={2.4} />
     </button>

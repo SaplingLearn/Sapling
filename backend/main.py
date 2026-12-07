@@ -188,6 +188,15 @@ async def _lifespan(_app: FastAPI):
     # read helpers fail soft, so a mismatch otherwise surfaces as garbage reads
     # and writes the real environment can never decrypt.
     verify_encryption_key()
+    # #704: find out NOW whether this image's OCR engine can actually run,
+    # instead of letting the first unlucky upload discover it. Reported by
+    # /api/health and /api/extract/health as ocr_engine. Never raises and never
+    # refuses the boot: the `api` image has no OCR stack by design, which the
+    # probe reports as "absent". Skipped under pytest; off with
+    # OCR_BOOT_PROBE=false. Nothing to tear down, so it starts nothing on the
+    # exit stack below.
+    from services.extraction_service import probe_ocr_engine_at_boot
+    probe_ocr_engine_at_boot()
     # Learning-loop spec §13 A138 review: one ERROR when the wave-4 learning
     # schema is behind the code. Warn only: its readers read no rows meanwhile.
     # Its reads are sync PostgREST calls, so they run off the event loop.
@@ -668,11 +677,18 @@ def health():
     # secret: it names a mode, not a key.
     from agents._providers import _model_mode
     from config import build_commit
+    from services.extraction_service import ocr_engine_status
 
     return {
         "status": "ok",
         "service": "sapling-backend",
         "model_mode": _model_mode(),
+        # #704: the boot probe's verdict on the OCR engine — ok | absent |
+        # degraded | skipped | unknown. "degraded" is the alertable one: the
+        # stack is installed but unusable, so every upload silently drops to
+        # tesseract. "absent" is normal in the api image. Read from the
+        # snapshot the lifespan took; this route builds nothing.
+        "ocr_engine": ocr_engine_status()["state"],
         # The deployed commit, so a promotion can verify the code it merged is
         # actually the code answering (#516). "unknown" off Railway.
         "commit": build_commit(),

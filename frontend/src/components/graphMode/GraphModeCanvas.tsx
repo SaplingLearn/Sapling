@@ -47,33 +47,33 @@ export function NodeMotion({ look }: { look: Pick<Look, "r" | "motion"> }) {
     case "grow":
       return (
         <>
-          <div aria-hidden="true" style={ring} className={cn(pulse, "border-[1.5px] border-positive")} />
-          <div aria-hidden="true" style={ring} className={cn(pulse, "border-[1.5px] border-positive [animation-delay:1.4s] motion-reduce:hidden")} />
+          <div aria-hidden="true" style={ring} className={cn(pulse, "border-(length:--gm-stroke) border-positive")} />
+          <div aria-hidden="true" style={ring} className={cn(pulse, "border-(length:--gm-stroke) border-positive [--gm-wait:1.4s] [animation-delay:var(--gm-wait)] motion-reduce:hidden")} />
           <div aria-hidden="true" style={{ left: m1, top: -r - 4 }} className={cn(mote, "animate-gm-rise bg-sap-400")} />
-          <div aria-hidden="true" style={{ left: -2, top: -r - 4 }} className={cn(mote, "animate-gm-rise bg-positive [animation-delay:.9s]")} />
-          <div aria-hidden="true" style={{ left: m2, top: -r - 4 }} className={cn(mote, "animate-gm-rise bg-sap-300 [animation-delay:1.7s]")} />
+          <div aria-hidden="true" style={{ top: -r - 4 }} className={cn(mote, "-left-0.5 animate-gm-rise bg-positive [--gm-wait:.9s] [animation-delay:var(--gm-wait)]")} />
+          <div aria-hidden="true" style={{ left: m2, top: -r - 4 }} className={cn(mote, "animate-gm-rise bg-sap-300 [--gm-wait:1.7s] [animation-delay:var(--gm-wait)]")} />
         </>
       );
     case "fade":
       return (
         <>
-          <div aria-hidden="true" style={ring} className="absolute rounded-full border-[1.5px] border-dashed border-ink-400 opacity-85 animate-gm-spin motion-reduce:animate-none" />
+          <div aria-hidden="true" style={ring} className="absolute rounded-full border-(length:--gm-stroke) border-dashed border-ink-400 opacity-85 animate-gm-spin motion-reduce:animate-none" />
           <div aria-hidden="true" style={{ left: m1, top: r }} className={cn(mote, "animate-gm-fall bg-ink-300")} />
-          <div aria-hidden="true" style={{ left: m2, top: r }} className={cn(mote, "animate-gm-fall bg-ink-400 [animation-delay:1.6s]")} />
+          <div aria-hidden="true" style={{ left: m2, top: r }} className={cn(mote, "animate-gm-fall bg-ink-400 [--gm-wait:1.6s] [animation-delay:var(--gm-wait)]")} />
         </>
       );
     case "knot":
       return (
         <>
           <div aria-hidden="true" style={ring} className="absolute rounded-full border-2 border-state-struggle opacity-55 animate-gm-halo motion-reduce:animate-none" />
-          <div aria-hidden="true" style={ring} className={cn(pulse, "border-[1.5px] border-state-struggle [animation-duration:3.2s] motion-reduce:hidden")} />
+          <div aria-hidden="true" style={ring} className={cn(pulse, "border-(length:--gm-stroke) border-state-struggle [--gm-beat:3.2s] [animation-duration:var(--gm-beat)] motion-reduce:hidden")} />
         </>
       );
     case "spin":
       return (
         <>
-          <div aria-hidden="true" style={ring} className="absolute box-border rounded-full border-[2.5px] border-transparent border-r-warn border-t-warn animate-gm-spin [animation-duration:1.2s] motion-reduce:animate-none" />
-          <div aria-hidden="true" style={wide} className="absolute box-border rounded-full border-[1.5px] border-transparent border-b-warn opacity-60 animate-gm-spin [animation-direction:reverse] [animation-duration:2.4s] motion-reduce:animate-none" />
+          <div aria-hidden="true" style={ring} className="absolute box-border rounded-full border-(length:--gm-stroke-arc) border-transparent border-r-warn border-t-warn animate-gm-spin [--gm-beat:1.2s] [animation-duration:var(--gm-beat)] motion-reduce:animate-none" />
+          <div aria-hidden="true" style={wide} className="absolute box-border rounded-full border-(length:--gm-stroke) border-transparent border-b-warn opacity-60 animate-gm-spin [animation-direction:reverse] [--gm-beat:2.4s] [animation-duration:var(--gm-beat)] motion-reduce:animate-none" />
         </>
       );
     case "plateau":
@@ -81,15 +81,15 @@ export function NodeMotion({ look }: { look: Pick<Look, "r" | "motion"> }) {
         <div
           aria-hidden="true"
           style={wide}
-          className="absolute rounded-full bg-[radial-gradient(closest-side,color-mix(in_srgb,var(--state-progress)_55%,transparent),transparent)] animate-gm-halo [animation-duration:4.5s] motion-reduce:animate-none"
+          className="absolute rounded-full bg-[radial-gradient(closest-side,color-mix(in_srgb,var(--state-progress)_55%,transparent),transparent)] animate-gm-halo [--gm-beat:4.5s] [animation-duration:var(--gm-beat)] motion-reduce:animate-none"
         />
       );
     case "ready":
       return (
         <>
-          <div aria-hidden="true" style={ring} className={cn(pulse, "border-2 border-info [animation-duration:2.2s]")} />
+          <div aria-hidden="true" style={ring} className={cn(pulse, "border-2 border-info [--gm-beat:2.2s] [animation-duration:var(--gm-beat)]")} />
           <div aria-hidden="true" style={{ left: m2, top: m1 }} className={cn(mote, "animate-gm-glow bg-info")} />
-          <div aria-hidden="true" style={{ left: m1, top: m2 }} className={cn(mote, "animate-gm-glow bg-info [animation-delay:.8s]")} />
+          <div aria-hidden="true" style={{ left: m1, top: m2 }} className={cn(mote, "animate-gm-glow bg-info [--gm-wait:.8s] [animation-delay:var(--gm-wait)]")} />
         </>
       );
   }
@@ -102,7 +102,7 @@ const BADGE_TONE = {
   bridges: "bg-state-progress/18 text-gm-bridge",
 } as const;
 
-const HALO = "[text-shadow:0_0_6px_var(--gm-halo),0_0_2px_var(--gm-halo)]";
+const HALO = "[text-shadow:var(--gm-text-halo-sm)]";
 
 function NodeLabel({ look }: { look: Look }) {
   if (look.hub) {
@@ -154,7 +154,7 @@ function MapNode({ look, gm }: NodeProps) {
       data-hub={look.hub || undefined}
       data-motion={look.motion || undefined}
       style={{ transform: `translate(${look.x.toFixed(1)}px, ${look.y.toFixed(1)}px)`, opacity: look.vis }}
-      className={cn(ABS, "transition-opacity duration-[450ms]")}
+      className={cn(ABS, "transition-opacity duration-450")}
     >
       <NodeMotion look={look} />
       {look.ghost != null && (
@@ -174,7 +174,7 @@ function MapNode({ look, gm }: NodeProps) {
         />
       )}
       <div style={{ scale: look.grow }} className={cn(ABS, look.motion === "knot" && "animate-gm-shake motion-reduce:animate-none")}>
-        <svg aria-hidden="true" width="2" height="2" style={{ filter: look.filter ?? undefined }} className={cn(ABS, "overflow-visible transition-[filter] duration-[600ms]")}>
+        <svg aria-hidden="true" width="2" height="2" style={{ filter: look.filter ?? undefined }} className={cn(ABS, "overflow-visible transition-[filter] duration-600")}>
           <path
             data-testid="graph-node-circle"
             d={look.d}
@@ -192,7 +192,7 @@ function MapNode({ look, gm }: NodeProps) {
           style={{ left: look.tile.x, top: look.tile.y, transform: `scale(${look.tile.k.toFixed(3)})` }}
           className="pointer-events-none absolute size-0"
         >
-          <div className={cn("absolute -left-2.5 -top-2.5 size-5 rounded-[6px] shadow-[0_2px_5px_color-mix(in_srgb,var(--ink-800)_20%,transparent)] transition-transform duration-[250ms]", look.tile.hovered && "scale-[1.18]")}>
+          <div className={cn("absolute -left-2.5 -top-2.5 size-5 rounded-sm shadow-(--gm-shadow-tile) transition-transform duration-250", look.tile.hovered && "scale-[1.18]")}>
             <StatusTile stage={look.tile.stage} size={20} />
           </div>
         </div>
@@ -226,7 +226,7 @@ function Washes({ nodes, pos, mastery, course }: { nodes: GraphNode[]; pos: Read
             key={n.id}
             aria-hidden="true"
             style={{ left: at.x, top: at.y, "--gm-wash": tint } as React.CSSProperties}
-            className={cn("pointer-events-none absolute -ml-[450px] -mt-[450px] size-[900px] rounded-full bg-[radial-gradient(closest-side,var(--gm-wash),transparent)] transition-opacity duration-[800ms]", course && course !== (n.course_id || n.id) && "opacity-30")}
+            className={cn("pointer-events-none absolute -ml-112.5 -mt-112.5 size-225 rounded-full bg-[radial-gradient(closest-side,var(--gm-wash),transparent)] transition-opacity duration-800", course && course !== (n.course_id || n.id) && "opacity-30")}
           />
         );
       })}
@@ -297,7 +297,7 @@ function ToolLines({ gm, s, looks }: { gm: GraphModeState; s: number; looks: Rea
   });
   const arc = arcs.map((a) => a.d).join("");
   const heads = arcs.map((a) => a.head).join("");
-  const fade = "transition-opacity duration-[400ms]";
+  const fade = "transition-opacity duration-400";
   return (
     <>
       {arc && (
@@ -308,7 +308,7 @@ function ToolLines({ gm, s, looks }: { gm: GraphModeState; s: number; looks: Rea
             fill="none"
             strokeLinecap="round"
             style={{ strokeWidth: 2.6 / s, strokeDasharray: `${7 / s} ${5 / s}`, "--gm-period": 12 / s } as React.CSSProperties}
-            className={cn("stroke-gm-bridge-line [animation-duration:857ms]", FLOW)}
+            className={cn("stroke-gm-bridge-line [--gm-beat:857ms] [animation-duration:var(--gm-beat)]", FLOW)}
           />
           <path d={heads} strokeLinejoin="round" style={{ strokeWidth: 2.6 / s }} className="fill-gm-bridge stroke-gm-bridge" />
         </g>
@@ -320,7 +320,7 @@ function ToolLines({ gm, s, looks }: { gm: GraphModeState; s: number; looks: Rea
           fill="none"
           strokeLinecap="round"
           style={{ strokeWidth: 3.2 / s, strokeDasharray: `0.01 ${9 / s}`, "--gm-period": 9 / s } as React.CSSProperties}
-          className={cn("stroke-positive [animation-duration:300ms]", FLOW, fade)}
+          className={cn("stroke-positive [--gm-beat:300ms] [animation-duration:var(--gm-beat)]", FLOW, fade)}
         />
       )}
       {route && (
@@ -338,7 +338,7 @@ function ToolLines({ gm, s, looks }: { gm: GraphModeState; s: number; looks: Rea
             strokeLinecap="round"
             strokeLinejoin="round"
             style={{ strokeWidth: 3.4 / s, strokeDasharray: `0.01 ${10 / s}`, "--gm-period": 10 / s } as React.CSSProperties}
-            className={cn("stroke-warn [animation-duration:417ms]", FLOW)}
+            className={cn("stroke-warn [--gm-beat:417ms] [animation-duration:var(--gm-beat)]", FLOW)}
           />
         </g>
       )}
@@ -383,7 +383,7 @@ function Links({ gm, stage, nodes, looks, reduced }: Props) {
             // Another course's links fall to .15 while one course is shown.
             strokeOpacity: (p.anchor ? opacity.anchor : opacity.edge) * (scene.course && p.courseId !== scene.course ? 0.15 : 1),
           }}
-          className="transition-[stroke-opacity] duration-[400ms]"
+          className="transition-[stroke-opacity] duration-400"
         />
       ))}
       {own && <path d={own} fill="none" strokeLinecap="round" strokeWidth="4.6" strokeOpacity="0.9" style={{ stroke: ownColor }} />}
@@ -404,7 +404,7 @@ export function GraphModeCanvas(props: Props) {
       data-testid="graph-mode-canvas"
       onPointerDown={stage.onWorldDown}
       style={{ left: stage.off.x, top: stage.off.y }}
-      className={cn("absolute h-[900px] w-[1440px] touch-none origin-[720px_450px]", cursor)}
+      className={cn("absolute h-225 w-360 touch-none origin-center", cursor)}
     >
       <Washes nodes={nodes} pos={gm.placed.pos} mastery={gm.colorMode === "mastery"} course={gm.scene.course} />
       <Links {...props} />

@@ -60,6 +60,17 @@ using the Study page's own rules. The code imports these from
 - **Why only four tiles:** Proficient, Developing and Not started already show in the
   node's fill. Only the four statuses that ask for something get a tile, so the
   map stays readable.
+- **Sizes by name.** The prototype's sizes, times and shadows are not written
+  into class names (main's hardcode ratchet, `docs/frontend-design-tokens.md`).
+  A value on the app's scales uses the scale (`px-3.25`, `rounded-md`,
+  `duration-400`, `ease-(--ease-out)`); one with no step there is a `--gm-*`
+  token in `styles/tokens.css` (`--gm-fs-note`, `--gm-stroke`,
+  `--gm-shadow-*`, `--gm-text-halo-*`); a pulse's own delay or period is set
+  beside its use (`[--gm-wait:.9s] [animation-delay:var(--gm-wait)]`). Every
+  rewrite computes to the same pixels as the prototype's number.
+- **An empty Key row** (a status no concept has) is disabled the app's way:
+  its words go to `--ink-400`. The prototype fades the whole row to 45%;
+  main forbids fading a disabled control (`styles/disabled.test.ts`).
 - **Concept card:** hovering or clicking a concept shows the same card as the
   home graph (see [The concept card](#the-concept-card-both-graphs)). Its
   status line is the tile plus "{status} · Studied {when}", and under it the

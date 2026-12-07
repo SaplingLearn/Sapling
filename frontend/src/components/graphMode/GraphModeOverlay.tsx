@@ -34,7 +34,7 @@ const onTwin = (p: Pt, s: number): Pt => ({ x: CX + (p.x - CX) * s, y: CY + (p.y
 
 const short = (name: string) => (name.length > 24 ? `${name.slice(0, 23)}…` : name);
 
-const PILL = "absolute flex -translate-x-1/2 -translate-y-1/2 items-center gap-[5px] whitespace-nowrap rounded-full border px-2 py-0.5 text-[11.5px] shadow-[0_2px_8px_color-mix(in_srgb,var(--ink-800)_10%,transparent)] animate-gm-pop [animation-duration:250ms] motion-reduce:animate-none";
+const PILL = "absolute flex -translate-x-1/2 -translate-y-1/2 items-center gap-1.25 whitespace-nowrap rounded-full border px-2 py-0.5 text-(length:--gm-fs-note) shadow-(--gm-shadow-tag) animate-gm-pop [--gm-beat:250ms] [animation-duration:var(--gm-beat)] motion-reduce:animate-none";
 
 function BridgePills({ gm, s, lookById }: { gm: GraphModeState; s: number; lookById: ReadonlyMap<string, Look> }) {
   const { placed, activeBridges, hoverId, model } = gm;
@@ -61,7 +61,7 @@ function BridgePills({ gm, s, lookById }: { gm: GraphModeState; s: number; lookB
               const rs = (lookById.get(c.id)?.r ?? 0) * s;
               return (
                 <div key={c.id} style={{ left: sc.x, top: sc.y - rs - 20 }} className={cn(PILL, "border-gm-line bg-white/92 font-semibold text-text")}>
-                  <span style={{ background: model.courses.get(c.courseId)?.color }} className="size-[7px] rounded-full" />
+                  <span style={{ background: model.courses.get(c.courseId)?.color }} className="size-1.75 rounded-full" />
                   {text}
                 </div>
               );
@@ -90,7 +90,7 @@ function RoutePins({ gm, s, lean, lookById }: { gm: GraphModeState; s: number; l
             aria-hidden="true"
             data-testid="graph-mode-route-pin"
             style={{ left: sc.x - off, top: sc.y - off, opacity }}
-            className="absolute -ml-2.5 -mt-2.5 grid size-5 place-items-center rounded-full bg-brand-forest text-[11px] font-bold tabular-nums text-white shadow-[0_0_0_2px_var(--bg-panel),0_2px_6px_color-mix(in_srgb,var(--ink-800)_25%,transparent)]"
+            className="absolute -ml-2.5 -mt-2.5 grid size-5 place-items-center rounded-full bg-brand-forest text-xs font-bold tabular-nums text-white shadow-(--gm-shadow-step)"
           >
             {i === stops.length - 1 ? (
               <svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" strokeWidth="2.4" strokeLinejoin="round">
@@ -125,7 +125,7 @@ function Whispers({ gm, s, lean, looks, facts }: { gm: GraphModeState; s: number
             data-testid="graph-mode-whisper"
             data-node-id={look.id}
             style={{ left: sc.x + off.x, top: sc.y + off.y, fontSize, opacity }}
-            className={cn("absolute whitespace-nowrap font-semibold transition-opacity duration-[450ms] [text-shadow:0_0_8px_var(--gm-halo),0_0_3px_var(--gm-halo),0_0_1px_var(--gm-halo)]", TONE[w.tone])}
+            className={cn("absolute whitespace-nowrap font-semibold transition-opacity duration-450 [text-shadow:var(--gm-text-halo-md)]", TONE[w.tone])}
           >
             {w.text}
           </div>
@@ -143,7 +143,7 @@ export function GraphModeOverlay({ gm, stage, looks, facts }: Props) {
     <div
       ref={(el) => stage.bind.twin(el)}
       style={{ left: stage.off.x, top: stage.off.y }}
-      className="pointer-events-none absolute h-[900px] w-[1440px] origin-[720px_450px]"
+      className="pointer-events-none absolute h-225 w-360 origin-center"
     >
       <div ref={(el) => stage.bind.twinInner(el)} className="absolute left-0 top-0">
         <BridgePills gm={gm} s={s} lookById={lookById} />
@@ -261,7 +261,7 @@ export function GraphModePointer({ gm, stage, looks, cardOpen }: Omit<Props, "fa
 
   return (
     <>
-      <div aria-hidden="true" style={{ left: stage.off.x, top: stage.off.y }} className="pointer-events-none absolute h-[900px] w-[1440px]">
+      <div aria-hidden="true" style={{ left: stage.off.x, top: stage.off.y }} className="pointer-events-none absolute h-225 w-360">
         {Array.from({ length: Math.min(MAX_RINGS, ids.length) }, (_, i) => (
           <div
             key={i}
@@ -269,12 +269,12 @@ export function GraphModePointer({ gm, stage, looks, cardOpen }: Omit<Props, "fa
             ref={(el) => {
               ringRefs.current[i] = el;
             }}
-            className="absolute box-border rounded-full border-[1.8px] border-dashed border-brand-forest-bright opacity-0 shadow-[0_0_0_4px_color-mix(in_srgb,var(--sap-300)_22%,transparent),0_0_14px_4px_color-mix(in_srgb,var(--sap-300)_28%,transparent)] transition-opacity duration-[450ms]"
+            className="absolute box-border rounded-full border-(length:--gm-stroke-lasso) border-dashed border-brand-forest-bright opacity-0 shadow-(--gm-shadow-lasso) transition-opacity duration-450"
           />
         ))}
       </div>
       <svg aria-hidden="true" width="1440" height="900" style={{ left: stage.off.x, top: stage.off.y }} className="pointer-events-none absolute overflow-visible">
-        <g ref={lineRef} data-testid="graph-mode-pointer-line" className="opacity-0 transition-opacity duration-[350ms]">
+        <g ref={lineRef} data-testid="graph-mode-pointer-line" className="opacity-0 transition-opacity duration-350">
           <path d="M0,0" fill="none" strokeWidth="1.5" strokeDasharray="1 5" strokeLinecap="round" className="stroke-brand-forest-bright" />
           <circle r="3.5" className="fill-brand-forest-bright" />
           <circle r="3.5" strokeWidth="1.6" className="fill-bg-panel stroke-brand-forest-bright" />

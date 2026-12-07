@@ -18,13 +18,13 @@ const SPECKS = Array.from({ length: 16 }, (_, m) => {
 /** The backdrop enters as the panels do (the prototype's `.ui`): opacity over
  *  .6s, 18px up over .9s. Reduced motion: a .15s fade. */
 const ENTER =
-  "translate-y-[18px] opacity-0 transition-[opacity,translate] duration-[600ms,900ms] ease-[cubic-bezier(.22,1,.36,1)] data-[on=true]:translate-y-0 data-[on=true]:opacity-100 motion-reduce:translate-y-0 motion-reduce:duration-150";
+  "translate-y-4.5 opacity-0 transition-[opacity,translate] duration-[var(--dur-slower),var(--gm-rise)] ease-(--ease-out) data-[on=true]:translate-y-0 data-[on=true]:opacity-100 motion-reduce:translate-y-0 motion-reduce:duration-150";
 
 export function GraphModeBackdrop({ on }: { on: boolean }) {
   return (
     <div aria-hidden="true" data-on={on} className={cn("pointer-events-none absolute left-0 top-0 size-full", ENTER)}>
-      <div className="absolute -bottom-[330px] -left-[300px] -right-[300px] h-[760px] bg-[radial-gradient(var(--gm-grid)_1.3px,transparent_1.7px)] bg-[length:34px_34px] [mask-image:linear-gradient(to_top,#000_15%,transparent_78%)] [transform:perspective(900px)_rotateX(66deg)_translate(var(--gx,0px),0px)]" />
-      <div className="absolute left-1/2 top-[52%] -ml-[590px] -mt-[590px] size-[1180px] rounded-full border border-gm-line [transform:perspective(1400px)_rotateX(72deg)]" />
+      <div className="absolute -bottom-82.5 -left-75 -right-75 h-190 bg-(image:--gm-floor-dots) bg-[length:var(--gm-floor-step)_var(--gm-floor-step)] [mask-image:var(--gm-floor-mask)] [transform:perspective(var(--gm-floor-lens))_rotateX(66deg)_translate(var(--gx,0px),0px)]" />
+      <div className="absolute left-1/2 top-[52%] -ml-147.5 -mt-147.5 size-295 rounded-full border border-gm-line [transform:perspective(var(--gm-orbit-lens))_rotateX(72deg)]" />
       {SPECKS.map((m, i) => (
         <div
           key={i}

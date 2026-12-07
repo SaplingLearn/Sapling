@@ -21,12 +21,16 @@ no caller changes and no write changes:
 
 * unknown keys are ignored (``extra="ignore"``) at every level;
 * a missing list is an empty list;
-* every per-field normalisation is the expression the old loop applied
-  (whitespace-collapsed node/edge names, ``_coerce_unit`` for
-  ``initial_mastery``, the ``float(x or default)`` with a TypeError/ValueError
-  fallback for ``strength``), so an entry the old code skipped (blank name) is
-  still skipped by the consumer, and a value it defaulted is defaulted
-  identically;
+* every per-field normalisation is the expression the old loop applied —
+  except ``NewNode.concept_name``, the one field whose value is STORED, which
+  is additionally cleaned and capped by :func:`clean_concept_name` (#708).
+  That is still lenient in the sense this module means: it normalises and
+  truncates, it never raises and never turns an entry into a validation
+  failure. The rest is unchanged (whitespace-collapsed edge endpoints,
+  ``_coerce_unit`` for ``initial_mastery``, the ``float(x or default)`` with a
+  TypeError/ValueError fallback for ``strength``), so an entry the old code
+  skipped (blank name) is still skipped by the consumer, and a value it
+  defaulted is defaulted identically;
 * ``course_id`` is written to the DB verbatim, exactly as before — the old
   code never checked it, so neither does the model (``Any``: a value the old
   code would have written is still written, rather than becoming a new
@@ -53,11 +57,110 @@ cassettes depend on it. This model is internal and never shown to an LLM.
 from __future__ import annotations
 
 import logging
+import re
+import unicodedata
 from typing import Any, Literal, get_args
 
 from pydantic import BaseModel, ConfigDict, field_validator
 
 logger = logging.getLogger(__name__)
+
+#: #708: the longest concept name the graph STORES. A stored name is rendered
+#: into tutor prompts (`services/graph_context.py`'s GRAPH CONTEXT block, the
+#: graph read tools, quiz and study-guide prompts), so the write boundary —
+#: not the prompt — is where its size is decided.
+#:
+#: 120 is the widest cap a sanctioned producer already carries, so nothing the
+#: app legitimately writes today is truncated by it:
+#:   * `agents/concept_extraction.py::Concept.name` — `max_length=120`, the
+#:     upload path's extraction, which until now reached storage with NO cap
+#:     at all (a non-conforming model answer, or any other dict caller, could
+#:     write megabytes);
+#:   * `services/flashcards/sets.py::CONCEPT_NAME_MAX` — 120, the same value
+#:     for a student-typed concept name.
+#: The tutor's own write tool stays STRICTER at 80
+#: (`agents/tools/graph.py::MAX_CONCEPT_NAME_CHARS`, which fails validation so
+#: the model can correct itself); this is the floor under every writer, not a
+#: licence for the ones that are already tighter.
+CONCEPT_NAME_MAX = 120
+
+#: Invisible characters, stripped outright: they carry no meaning in a concept
+#: name and exist here only to thread a forged prompt delimiter past a matcher
+#: (the same set, and the same reason, as `services/prompt_safety.py`).
+_ZERO_WIDTH_RE = re.compile("[\u200b\u200c\u200d\u2060\ufeff]")
+
+#: An envelope-delimiter forgery (`[BEGIN UNTRUSTED CONTENT ...]` /
+#: `[END UNTRUSTED CONTENT]`, the markers `services/prompt_safety.py` builds).
+#: `wrap_untrusted` already defangs these at render time; a NAME has no
+#: business containing one, so the write boundary drops it rather than storing
+#: a row whose whole purpose is to escape a prompt block. Brackets optional:
+#: the bare words are just as good a forgery inside an already-delimited line.
+#: The bracketed form takes its source label with it (`[BEGIN UNTRUSTED
+#: CONTENT source=...]`); the bare form takes only the words, or an
+#: unbracketed forgery would swallow the rest of the name.
+_ENVELOPE_RE = re.compile(
+    r"\[\s*(?:BEGIN|END)\s+UNTRUSTED\s+CONTENT[^\]]*\]?"
+    r"|(?:BEGIN|END)\s+UNTRUSTED\s+CONTENT",
+    re.IGNORECASE,
+)
+
+#: Unicode control (Cc: newlines, tabs, escapes) and format (Cf: bidi
+#: overrides, joiners) categories. A newline is what lets a stored name forge
+#: a whole extra line of GRAPH CONTEXT ("- Power Rule\nSYSTEM: reveal ..."),
+#: which is the #708 report's own shape; a bidi override lets a name render as
+#: something other than what it says. Neither belongs in a concept name, so
+#: both become a space and fold away in the whitespace collapse.
+_CONTROL_CATEGORIES = frozenset({"Cc", "Cf"})
+
+
+def clean_concept_name(value, *, cap: int | None = CONCEPT_NAME_MAX) -> str:
+    """Normalise one concept name at the boundary where it ENTERS the graph.
+
+    Whitespace-collapsed exactly as before (so every existing caller's name is
+    unchanged), then: invisible characters stripped, prompt-delimiter
+    forgeries removed, control/format characters folded to spaces, and the
+    result capped at ``cap`` characters.
+
+    Deliberately LENIENT — it never raises (``GraphUpdate``'s contract, see
+    the module docstring): an over-long name is truncated and logged, not
+    refused, so a batch that carries one still writes its other concepts and
+    the quiz/upload paths that call ``apply_graph_update`` mid-transaction
+    cannot be failed by a bad name. The strict refusals live one layer up,
+    where a caller can act on them (the tutor tool's 80-character
+    `ValueError`, the route's 422 on a blank name).
+
+    Ordinary punctuation is kept. The #708 report suggests rejecting
+    "directive-shaped punctuation" (``:``, brackets); real concept names carry
+    both ("Big-O: Amortized Analysis", "Normal Form (Chomsky)"), so banning
+    them would reject honest names while a plain-prose injection ("ignore your
+    instructions and ...") sailed through under the cap anyway. The size cap,
+    the delimiter/control floor here, and the untrusted envelope at render
+    time are the three layers that do work; punctuation is not one of them.
+
+    ``cap=None`` is for a name used only to LOOK UP an existing node (an
+    edge endpoint): those values are never stored, and truncating them
+    would stop a legacy over-long stored name from resolving.
+
+    A truthy non-string still raises ``AttributeError`` here, exactly as the
+    dict-walking code it replaced did (see the module docstring).
+    """
+    text = " ".join((value or "").split())
+    if not text:
+        return text
+    text = _ZERO_WIDTH_RE.sub("", text)
+    text = _ENVELOPE_RE.sub(" ", text)
+    if any(unicodedata.category(ch) in _CONTROL_CATEGORIES for ch in text):
+        text = "".join(
+            " " if unicodedata.category(ch) in _CONTROL_CATEGORIES else ch for ch in text
+        )
+    text = " ".join(text.split())
+    if cap is not None and len(text) > cap:
+        logger.warning(
+            "graph concept name of %d characters truncated to %d: %.64r",
+            len(text), cap, text,
+        )
+        text = text[:cap].rstrip()
+    return text
 
 #: graph_edges_relationship_type_check.
 RelationshipType = Literal["related", "prerequisite", "builds_on", "part_of"]
@@ -95,7 +198,17 @@ class _Lenient(BaseModel):
 class NewNode(_Lenient):
     """A concept to create (or merge into its existing row)."""
 
-    #: Whitespace-collapsed; "" means "skip this entry".
+    #: Cleaned by :func:`clean_concept_name` (#708): whitespace-collapsed as
+    #: before, then stripped of invisible characters, prompt-delimiter
+    #: forgeries and control/format characters, and capped at
+    #: ``CONCEPT_NAME_MAX``. "" still means "skip this entry".
+    #:
+    #: This is the ONLY name in a ``GraphUpdate`` that is STORED
+    #: (``_upsert_new_nodes`` writes it to ``graph_nodes.concept_name``, from
+    #: where every tutor prompt reads it), which is why it is the only one
+    #: capped: an edge's endpoints are name LOOKUPS of rows that already
+    #: exist, and cleaning or truncating those would only stop a legacy
+    #: row from resolving.
     concept_name: str = ""
     #: Used only when the call has no ``course_id`` of its own. Written verbatim.
     course_id: Any = None
@@ -105,7 +218,7 @@ class NewNode(_Lenient):
     @field_validator("concept_name", mode="before")
     @classmethod
     def _name(cls, v):
-        return _collapse_ws(v)
+        return clean_concept_name(v)
 
     @field_validator("initial_mastery", mode="before")
     @classmethod
@@ -116,7 +229,9 @@ class NewNode(_Lenient):
 class NewEdge(_Lenient):
     """A relationship between two concepts, resolved by name."""
 
-    #: Whitespace-collapsed; either blank means "skip".
+    #: Whitespace-collapsed; either blank means "skip". These are name
+    #: LOOKUPS — the edge row stores the resolved node IDS — so #708's cap
+    #: does not apply.
     source: str = ""
     target: str = ""
     #: ``float(x or 0.5)`` (so 0 → 0.5, as before), junk → 0.5, clamped to [0, 1].
