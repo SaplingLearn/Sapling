@@ -19,6 +19,7 @@ import {
   ERRORS,
   QuizV2Error,
   QuizV2LeaveDialog,
+  QuizV2StaleDialog,
   QuizV2Offline,
   QuizV2ResumeCard,
   errorFor,
@@ -104,6 +105,18 @@ it("says the simulation's sentence: how far they are, and that it is saved", () 
   expect(screen.getByTestId("quiz-v2-leave-dialog")).toHaveTextContent(
     "You've answered 8 of 12. Your progress is saved and you can pick up where you left off.",
   );
+});
+
+it("says the quiz is open in another tab, and offers only a reload", () => {
+  // Behind it is a question the server will refuse (§3.6), so there is no
+  // way to close it and go on answering.
+  const onReload = vi.fn();
+  render(<QuizV2StaleDialog onReload={onReload} />);
+  const dialog = screen.getByTestId("quiz-v2-stale-dialog");
+  expect(dialog).toHaveTextContent("This quiz is open in another tab");
+  expect(dialog.querySelectorAll("button")).toHaveLength(1);
+  fireEvent.click(screen.getByTestId("quiz-v2-stale-reload"));
+  expect(onReload).toHaveBeenCalledTimes(1);
 });
 
 it("counts from nought, as the simulation does on the first question", () => {

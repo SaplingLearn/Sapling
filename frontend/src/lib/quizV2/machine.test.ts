@@ -1000,3 +1000,62 @@ describe("the end of a session", () => {
     expect(next.items).toBe(held);
   });
 });
+
+describe("one session in two tabs", () => {
+  const view = (session: Record<string, unknown>, items: unknown[]) =>
+    ({ session: { id: "qs_1", status: "in_progress", ...session }, items, resume_position: 0 }) as never;
+  const ITEM = { id: "i0", position: 0, type: "short", payload: {}, responses: [] };
+
+  it("reads the session's version when it is opened", () => {
+    const next = reduce(initialState, { type: "session/loaded", view: view({ version: 4 }, [ITEM]) });
+    expect(next.version).toBe(4);
+  });
+
+  it("moves to the version each answer and skip comes back with", () => {
+    const at = { ...initialState, version: 4 };
+    expect(reduce(at, { type: "session/version", version: 5 }).version).toBe(5);
+    // A server that sent none leaves the number this tab holds.
+    expect(reduce(at, { type: "session/version" }).version).toBe(4);
+  });
+
+  it("is stale once the server says the session moved on elsewhere", () => {
+    expect(reduce(initialState, { type: "session/stale" }).stale).toBe(true);
+  });
+
+  it("leaves the state alone for an event it does not know", () => {
+    expect(reduce(initialState, { type: "not/an-event" } as never)).toBe(initialState);
+  });
+});
+
+describe("an answer half written when the page was last open", () => {
+  const ITEMS = [
+    { id: "i0", position: 0, type: "mc", payload: {}, responses: [{ round: "main", outcome: "correct" }] },
+    { id: "i1", position: 1, type: "short", payload: {}, responses: [] },
+  ];
+  const open = (draft: unknown) =>
+    reduce(initialState, {
+      type: "session/loaded",
+      view: {
+        session: { id: "qs_1", status: "in_progress", draft },
+        items: ITEMS,
+        resume_position: 1,
+      } as never,
+    });
+
+  it("is handed back on the question it was written to", () => {
+    const next = open({ item_id: "i1", draft: { text: "Crossing over" }, wager: "fairly" });
+    expect(next.index).toBe(1);
+    expect(next.draft).toEqual({ text: "Crossing over" });
+    expect(next.wager).toBe("fairly");
+  });
+
+  it("is not handed to another question", () => {
+    const next = open({ item_id: "i0", draft: { text: "old" }, wager: "certain" });
+    expect(next.draft).toBeNull();
+    expect(next.wager).toBeNull();
+  });
+
+  it("is nothing when nothing was being written", () => {
+    expect(open(null).draft).toBeNull();
+  });
+});

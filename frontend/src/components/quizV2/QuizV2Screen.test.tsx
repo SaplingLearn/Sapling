@@ -49,6 +49,7 @@ const api = vi.hoisted(() => ({
   readyItems: vi.fn(),
   abandon: vi.fn(),
   complete: vi.fn(),
+  answer: vi.fn(),
 }));
 
 vi.mock("@/lib/quizV2/api", () => ({
@@ -61,7 +62,8 @@ vi.mock("@/lib/quizV2/api", () => ({
   createQuizV2Session: (...a: unknown[]) => api.create(...a),
   followQuizV2Generation: (...a: unknown[]) => api.follow(...a),
   fetchQuizV2ReadyItems: (...a: unknown[]) => api.readyItems(...a),
-  answerQuizV2Item: vi.fn(),
+  answerQuizV2Item: (...a: unknown[]) => api.answer(...a),
+  saveQuizV2Progress: vi.fn(() => Promise.resolve({ saved: true, version: 0 })),
   fetchQuizV2Hint: vi.fn(),
   newClientRequestId: () => "req_1",
   reportQuizV2Item: vi.fn(),
@@ -113,10 +115,13 @@ vi.mock("./QuizV2Preview", () => ({
 vi.mock("./QuizV2Session", () => ({
   // The stub keeps Leave, because the screen owns what Leave DOES and the
   // session only owns the button.
-  QuizV2Session: ({ onLeave }: { onLeave?: () => void }) => (
+  QuizV2Session: ({ onLeave, onCheck }: { onLeave?: () => void; onCheck?: () => void }) => (
     <div data-testid="quiz-v2-session">
       <button type="button" data-testid="quiz-v2-leave" onClick={onLeave}>
         Leave
+      </button>
+      <button type="button" data-testid="quiz-v2-check" onClick={onCheck}>
+        Check
       </button>
     </div>
   ),
@@ -546,6 +551,26 @@ it("still shows the summary when the finalise fails", async () => {
   });
   view("session=qs_1&from=hub");
   expect(await screen.findByTestId("quiz-v2-summary")).toBeInTheDocument();
+});
+
+it("sends the version it last saw, and stops when another tab has moved on", async () => {
+  // §3.6: the server refuses a write from a tab the session has left
+  // behind. The screen says so and offers the one thing that helps.
+  api.fetchSession.mockResolvedValue({
+    session: { ...SESSION, status: "in_progress", version: 4 },
+    items: [ITEM],
+    resume_position: 0,
+    concepts: [],
+  });
+  api.answer.mockRejectedValue(new ApiError("stale", 409, { code: "QUIZ_V2_STALE" }));
+  view("session=qs_1&from=hub");
+  fireEvent.click(await screen.findByTestId("quiz-v2-check"));
+  await waitFor(() => expect(api.answer).toHaveBeenCalledTimes(1));
+  expect(api.answer.mock.calls[0][2]).toMatchObject({ version: 4 });
+  expect(await screen.findByTestId("quiz-v2-stale-dialog")).toHaveTextContent(
+    "This quiz is open in another tab",
+  );
+  expect(screen.getByTestId("quiz-v2-stale-reload")).toBeInTheDocument();
 });
 
 it("goes back to the hub saying which quiz just ended", async () => {

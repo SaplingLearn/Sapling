@@ -117,6 +117,12 @@ export interface QuizV2State {
    *  server, and the retry round's are recorded against other rows, so
    *  until then the screen holds questions with no answers on them. */
   finished: boolean;
+  /** The session's `version` as this tab last saw it (§3.6). Null until a
+   *  session is read; sent with every answer and skip. */
+  version: number | null;
+  /** The server refused a write because the session has moved on in
+   *  another tab. Nothing more can be answered here: reload. */
+  stale: boolean;
   /** §6.1's four steps, for the loading screen. */
   step: string | null;
   stepDetail: string | null;
@@ -142,6 +148,8 @@ export const initialState: QuizV2State = {
   wanted: 0,
   begun: false,
   finished: false,
+  version: null,
+  stale: false,
   index: 0,
   round: "main",
   attempt: 1,
@@ -189,6 +197,10 @@ export type QuizV2Event =
   | { type: "retry/start"; items: QuizV2Item[] }
   | { type: "retry/skipped" }
   | { type: "session/complete" }
+  /** A write was answered with the session's new `version`. */
+  | { type: "session/version"; version?: number }
+  /** A write was refused: the session is open, and ahead, in another tab. */
+  | { type: "session/stale" }
   /** The completion call is back. With no payload it failed, and the
    *  summary is drawn from what this screen holds. */
   | { type: "session/finished"; session?: QuizV2Session; items?: QuizV2Item[] }
@@ -340,7 +352,12 @@ const freshItem = (): Pick<
  * where it stood before the first.
  */
 function graded(state: QuizV2State, result: QuizV2AnswerResult): QuizV2State {
-  const base = { ...state, phase: "feedback" as const, mastery: mergeMastery(state.mastery, result) };
+  const base = {
+    ...state,
+    phase: "feedback" as const,
+    mastery: mergeMastery(state.mastery, result),
+    version: result.version ?? state.version,
+  };
   if (result.can_try_again) {
     const before = { ...(state.held?.before ?? {}) };
     for (const change of result.mastery?.concepts ?? []) {
@@ -437,6 +454,22 @@ function returningTail(state: QuizV2State): number {
  * have not answered — re-confirming it would be asking them to agree to a
  * quiz they are halfway through.
  */
+/**
+ * The answer that was being written when the page was last open (§9.2).
+ *
+ * Only for the question it was written to, and only while that question
+ * is still to be answered: a draft for a question the student has since
+ * answered, or for another question, is not theirs to be handed back.
+ */
+function restored(
+  session: QuizV2Session,
+  item: QuizV2Item | undefined,
+): Pick<QuizV2State, "draft" | "wager"> | Record<string, never> {
+  const kept = session.draft;
+  if (!kept || !item || kept.item_id !== item.id || answered(item)) return {};
+  return { draft: kept.draft, wager: kept.wager ?? null };
+}
+
 function loaded(state: QuizV2State, view: QuizV2SessionView): QuizV2State {
   const { session, items } = view;
   const generation = generationOf(session);
@@ -462,6 +495,7 @@ function loaded(state: QuizV2State, view: QuizV2SessionView): QuizV2State {
     begun,
     index,
     elapsedMs: session.elapsed_ms ?? 0,
+    version: session.version ?? null,
     ...freshItem(),
   };
   if (session.status === "completed") return { ...next, phase: "summary" };
@@ -477,7 +511,12 @@ function loaded(state: QuizV2State, view: QuizV2SessionView): QuizV2State {
     };
   }
   if (!begun) return { ...next, index: 0, phase: "preview" };
-  return settle(next, index);
+  const opened = settle(next, index);
+  // Last, onto the question the session opens on: `settle` gives every
+  // question a clean slate, and this is the one that had something on it.
+  return opened.phase === "answering"
+    ? { ...opened, ...restored(session, opened.items[opened.index]) }
+    : opened;
 }
 
 /**
@@ -525,16 +564,25 @@ function generationOver(state: QuizV2State): QuizV2State {
   return next;
 }
 
-/** The events after the last main-round question: the retry round's
- *  offer and start, and the session's end. Out of `reduce` so that stays
- *  one readable switch. */
+/** The events about the session as a whole and not the question on it:
+ *  the retry round's offer and start, the session's end, and what another
+ *  tab has done to it. Out of `reduce` so that stays one readable switch. */
 function ending(
   state: QuizV2State,
   event: Extract<QuizV2Event, {
-    type: "retry/offered" | "retry/skipped" | "retry/start" | "session/complete" | "session/finished";
+    type:
+      | "retry/offered" | "retry/skipped" | "retry/start"
+      | "session/complete" | "session/finished"
+      | "session/version" | "session/stale";
   }>,
 ): QuizV2State {
   switch (event.type) {
+    case "session/version":
+      return { ...state, version: event.version ?? state.version };
+
+    case "session/stale":
+      return { ...state, stale: true };
+
     case "retry/offered":
       return {
         ...state,
@@ -572,6 +620,10 @@ function ending(
         // quiz with no questions.
         items: event.items?.length ? event.items : state.items,
       };
+
+    default:
+      // An event this build does not know leaves the state as it is.
+      return state;
   }
 }
 
@@ -635,13 +687,6 @@ export function reduce(state: QuizV2State, event: QuizV2Event): QuizV2State {
     case "item/skipped":
       return skipped(state);
 
-    case "retry/offered":
-    case "retry/skipped":
-    case "retry/start":
-    case "session/complete":
-    case "session/finished":
-      return ending(state, event);
-
     case "stopwatch/tick": {
       const item = state.items[state.index];
       const perItemMs = item && event.itemMs !== undefined
@@ -651,7 +696,9 @@ export function reduce(state: QuizV2State, event: QuizV2Event): QuizV2State {
     }
 
     default:
-      return state;
+      // Everything about the session as a whole (`ending`). The compiler
+      // holds this to exactly the events not named above.
+      return ending(state, event);
   }
 }
 

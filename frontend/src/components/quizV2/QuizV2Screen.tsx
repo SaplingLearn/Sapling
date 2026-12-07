@@ -42,6 +42,7 @@ import {
 import { fetchQuizV2Hint } from "@/lib/quizV2/api";
 import { initialState, progress as progressOf, reduce } from "@/lib/quizV2/machine";
 import { useQuizV2Generation } from "@/lib/quizV2/useGeneration";
+import { useQuizV2DraftAutosave } from "@/lib/quizV2/useDraftAutosave";
 import type { QuizV2Event, QuizV2State } from "@/lib/quizV2/machine";
 import type {
   QuizV2Config,
@@ -69,7 +70,7 @@ import { PracticePane } from "./practice/PracticePane";
 import { QuizV2Session } from "./QuizV2Session";
 import { QuizV2Setup } from "./QuizV2Setup";
 import type { SetupChoice } from "./QuizV2Setup";
-import { QuizV2LeaveDialog } from "./QuizV2States";
+import { QuizV2LeaveDialog, QuizV2StaleDialog } from "./QuizV2States";
 import { FinishPane, hubAfter } from "./finishPanes";
 
 const EMPTY_CHOICE: SetupChoice = {
@@ -147,7 +148,9 @@ function SessionPane({
           void skipQuizV2Item(userId, item.id, {
             hints_taken: state.hints.length,
             last_position: state.index,
-          }).catch(onRefused);
+            version: state.version ?? undefined,
+          }).then((moved) => dispatch({ type: "session/version", version: moved.version }))
+            .catch(onRefused);
         }
         dispatch({ type: "item/skipped" });
       }}
@@ -719,6 +722,9 @@ function SessionScreen({ sessionId }: { sessionId?: string }) {
   const [refusal, setRefusal] = React.useState<Refusal | null>(null);
   /** Say it, or leave the question if it is no longer answerable. */
   const refuse = React.useCallback((err: unknown) => {
+    // §3.6: the session moved on in another tab. Not a message over the
+    // question: nothing on this screen can be sent any more.
+    if (codeOf(err) === "QUIZ_V2_STALE") return dispatch({ type: "session/stale" });
     const found = refusalFor(err);
     if (found.fatal) {
       dispatch({ type: "generation/error", code: codeOf(err) ?? "", retryable: false });
@@ -782,6 +788,8 @@ function SessionScreen({ sessionId }: { sessionId?: string }) {
   // The questions arrive after the session does; keep listening while they
   // are being written.
   useQuizV2Generation(userId, state, dispatch);
+  // §9.2: the answer being written is kept, so a refresh restores it.
+  useQuizV2DraftAutosave(userId, state, dispatch);
 
   // §9.1: "Start quiz" on the hub's Up next card skips Setup. The student
   // already chose there, so asking them again on a screen they did not ask
@@ -925,6 +933,7 @@ function SessionScreen({ sessionId }: { sessionId?: string }) {
     setRefusal(null);
     try {
       const result = await answerQuizV2Item(userId, item.id, {
+        version: state.version ?? undefined,
         round: state.round,
         attempt: state.attempt,
         answer: state.draft ?? {},
@@ -1121,6 +1130,8 @@ function SessionScreen({ sessionId }: { sessionId?: string }) {
           onRunAgain={retry}
         />
       )}
+
+      {state.stale && <QuizV2StaleDialog onReload={() => window.location.reload()} />}
 
       {leaving && (
         <QuizV2LeaveDialog

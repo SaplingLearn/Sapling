@@ -179,6 +179,8 @@ export interface QuizV2AnswerResult {
   xp: QuizV2Xp;
   /** §9.2: Try again is offered once, after a wrong main-round answer. */
   can_try_again: boolean;
+  /** The session's `version` after this answer. */
+  version?: number;
 }
 
 /** §3.1. */
@@ -195,6 +197,12 @@ export interface QuizV2Session {
   /** Σ of the served items' recommended times (§3.1). */
   budget_ms: number;
   xp_delta?: number;
+  /** How many answers and skips the session has taken. Sent back with each
+   *  write so the server can refuse a tab it has left behind (§3.6). */
+  version?: number;
+  /** The answer being written when the page was last open (§9.2), for the
+   *  question it names. */
+  draft?: QuizV2Draft | null;
   /** Counts and enums only: served, wanted, drop reasons, gate verdicts. */
   generation_json?: Record<string, unknown>;
   /** The plan behind the quiz, written when the session is created and
@@ -442,7 +450,16 @@ export interface QuizV2GenerateRequest {
 }
 
 /** What `POST /items/{id}/answer` is given (§7's shared envelope). */
+/** A half-written answer, as `PATCH /sessions/{id}/progress` keeps it. */
+export interface QuizV2Draft {
+  item_id: string;
+  draft: Record<string, unknown>;
+  wager?: QuizV2Wager | null;
+}
+
 export interface QuizV2AnswerRequest {
+  /** The session's `version` as this tab last saw it. */
+  version?: number;
   round: "main" | "retry";
   attempt: number;
   answer: Record<string, unknown>;

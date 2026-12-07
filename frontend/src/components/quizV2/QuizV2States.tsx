@@ -148,6 +148,53 @@ export function QuizV2Error({
  * turns a stray Enter into a lost session. The loud button keeps them
  * here and the quiet one leaves, for the same reason.
  */
+/**
+ * "This quiz is open in another tab" (handoff §3.6, §9.2).
+ *
+ * The session has been answered somewhere else since this tab read it, so
+ * nothing here can be sent any more. Not closable: behind it is a question
+ * the server will refuse, and the one useful thing to do is reload.
+ */
+export function QuizV2StaleDialog({ onReload }: { onReload: () => void }) {
+  const reloadRef = React.useRef<HTMLButtonElement>(null);
+  return (
+    <Dialog
+      open
+      onClose={() => undefined}
+      labelledBy="quiz-v2-stale-title"
+      showCloseButton={false}
+      initialFocusRef={reloadRef}
+      zIndex={Z.modal}
+      width="460px"
+      padding="28px 30px 26px"
+    >
+      <div data-testid="quiz-v2-stale-dialog">
+        <h2
+          id="quiz-v2-stale-title"
+          className="mb-2 font-serif text-[26px] font-medium tracking-[-0.015em]"
+        >
+          This quiz is open in another tab
+        </h2>
+        <p className="mb-5.5 text-[15px] leading-[1.55] text-text-dim">
+          Your answers are saved. Reload to carry on from where it is now.
+        </p>
+        <div className="flex justify-end">
+          <Raised
+            ref={reloadRef}
+            size="lg"
+            tone="accent"
+            fill="solid"
+            onClick={onReload}
+            data-testid="quiz-v2-stale-reload"
+          >
+            Reload
+          </Raised>
+        </div>
+      </div>
+    </Dialog>
+  );
+}
+
 export function QuizV2LeaveDialog({
   answered = 0,
   total,

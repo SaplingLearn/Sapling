@@ -250,6 +250,18 @@ export const sendQuizV2Stopwatch = (
     { method: "POST", body: JSON.stringify(body) },
   );
 
+/** `PATCH /sessions/{id}/progress`: keep the answer being written, so a
+ *  refresh or a Leave restores it (§6.9, §9.2). An empty draft clears it. */
+export const saveQuizV2Progress = (
+  userId: string,
+  sessionId: string,
+  body: { item_id: string; draft: Record<string, unknown>; wager?: string | null; version?: number },
+): Promise<{ saved: boolean; version: number }> =>
+  fetchJSON<{ saved: boolean; version: number }>(
+    withUser(`/sessions/${sessionId}/progress`, userId),
+    { method: "PATCH", body: JSON.stringify(body) },
+  );
+
 export const answerQuizV2Item = (
   userId: string,
   itemId: string,
@@ -273,8 +285,8 @@ export const fetchQuizV2Hint = (
 export const skipQuizV2Item = (
   userId: string,
   itemId: string,
-  body: { hints_taken: number; last_position: number },
-): Promise<{ returning: boolean; position: number }> =>
+  body: { hints_taken: number; last_position: number; version?: number },
+): Promise<{ returning: boolean; position: number; version?: number }> =>
   fetchJSON(withUser(`/items/${itemId}/skip`, userId), {
     method: "POST",
     body: JSON.stringify(body),
