@@ -389,8 +389,9 @@ def request_for(item: dict, key: dict, answer: Any, mark: PartMark) -> RubricReq
     a flaw's fix), and the item-level `model_answer` exists only on the
     single-answer types.
     """
-    payload = item.get("payload") if isinstance(item.get("payload"), dict) else {}
-    given = answer if isinstance(answer, dict) else {}
+    raw = item.get("payload")
+    payload: dict = raw if isinstance(raw, dict) else {}
+    given: dict = answer if isinstance(answer, dict) else {}
     expected = str(mark.expected or key.get("model_answer") or key.get("reference") or "")
     build = _PARTS.get(str(item.get("type") or ""), _written_part)
     part = build(payload, key, given, mark.label, expected)
