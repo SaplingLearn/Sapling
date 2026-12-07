@@ -22,10 +22,12 @@ from services.academics import offering_course_id, user_enrollment_ids
 from services.encryption import bind, decrypt_json_column
 from services.graph_service import aget_courses, aget_graph
 from services.quiz import wire_question_hash
+from services.tool_signals import Expect, report_empty_result_async
 from services.topic_checklist_service import REVIEW_AFTER_DAYS, get_checklist
 
 from . import signals as signals_mod
 from .exams import exams_from
+from .lenses import build_lenses, concept_slips
 from .model import GraphModel, build_model
 from .status import GROWING_WEEK, KEY_ORDER, STAGE_NAME, stage_of, stage_reason
 
@@ -186,6 +188,9 @@ async def _exam_coverage(
     answer instead of disappearing.
     """
     out: dict[str, set[str]] = {}
+    #: A topic that names an exam but resolved to no concept: the link exists
+    #: in the checklist and was lost on the way to the map.
+    unresolved = 0
     for course_id in sorted(course_ids):
         try:
             checklist = await run_in_threadpool(
@@ -200,9 +205,23 @@ async def _exam_coverage(
         for topic in checklist.get("topics") or []:
             node_id = topic.get("node_id")
             if not node_id:
+                unresolved += 1 if topic.get("assessment_ids") else 0
                 continue
             for exam_id in topic.get("assessment_ids") or []:
                 out.setdefault(exam_id, set()).add(node_id)
+    # No coverage at all is normal (no checklist, or one that names no exam).
+    # No coverage while topics DO name exams means every one of them failed to
+    # resolve to a concept, and each exam silently falls back to the whole
+    # course.
+    await report_empty_result_async(
+        "graph_mode.exam_coverage",
+        user_id=user_id,
+        count=len(out),
+        expect=Expect.HAS_GRAPH,
+        feature="graph_mode",
+        plausible=unresolved > 0,
+        payload={"unresolved_topics": unresolved},
+    )
     return out
 
 
@@ -244,6 +263,9 @@ def change_keys(payload: dict) -> list[str]:
             f"n:{n.get('id')}:{n.get('concept_name')}:{n.get('mastery_score')}"
             f":{n.get('last_studied_at')}:{n.get('stage')}:{n.get('ready')}:{signals}"
         )
+        slip = n.get("slip") or {}
+        if slip:
+            keys.append(f"s:{n.get('id')}:{slip.get('exam_id')}:{slip.get('then')}")
     for e in payload.get("edges") or []:
         keys.append(f"e:{e.get('source')}>{e.get('target')}")
     for c in payload.get("courses") or []:
@@ -282,12 +304,30 @@ async def get_map(user_id: str, semester: str | None = None) -> dict:
     exams = exams_from(assignments, courses, model, coverage)
 
     activity = await _activity(list(model.concepts), datetime.now(timezone.utc))
+    # A concept studied inside the Resting window has a mastery event inside
+    # it (every mastery change writes one), so a read that finds no history
+    # at all for such a student is a broken read, not a quiet week.
+    await report_empty_result_async(
+        "graph_mode.activity",
+        user_id=user_id,
+        count=len(activity),
+        expect=Expect.HAS_GRAPH,
+        feature="graph_mode",
+        plausible=any(
+            c.ago is not None and c.ago < signals_mod.RESTING_WINDOW_DAYS and c.p > 0
+            for c in model.concepts.values()
+        ),
+    )
 
     computed = _concept_payload(model, activity, exam_risk=set())
+    slips = concept_slips(model, exams)
     for n in nodes:
         extra = computed.get(n["id"])
         if extra:
             n.update(extra)
+            # The forecast for the soonest exam that covers it; None when no
+            # exam does.
+            n["slip"] = slips.get(n["id"])
 
     return {
         "nodes": nodes,
@@ -305,6 +345,7 @@ async def get_map(user_id: str, semester: str | None = None) -> dict:
             }
             for e in exams
         ],
+        "lenses": build_lenses(model, exams),
         "constants": {
             "mastered": 0.75,
             "review_after_days": REVIEW_AFTER_DAYS,

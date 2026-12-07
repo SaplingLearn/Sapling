@@ -17,6 +17,7 @@ Modules:
     paths      trace / route / what-if
     exams      upcoming exams and what they cover
     signals    mix-up / stuck / resting
+    lenses     what each lens found: lists, counts, per-exam forecasts
     map        the one assembled payload (the only module that does I/O)
     tools      the route / trace / what-if / exam-slips answers the routes return
     limits     input caps
@@ -32,6 +33,7 @@ from .errors import (
 )
 from .exams import Exam, ExamRow, exam_slips, exams_from
 from .forecast import at_risk, project, tier_for
+from .lenses import LENS_ROWS, build_lenses, concept_slips, ready_order
 from .map import change_keys, get_map
 from .model import (
     MASTERED,
@@ -82,12 +84,16 @@ __all__ = [
     "build_model",
     "exam_slips",
     "exams_from",
+    "LENS_ROWS",
+    "build_lenses",
     "change_keys",
+    "concept_slips",
     "get_exam_slips",
     "get_map",
     "get_route",
     "get_trace",
     "get_what_if",
+    "ready_order",
     "is_fading",
     "is_on_map",
     "join_names",
