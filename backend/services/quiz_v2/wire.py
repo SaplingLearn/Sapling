@@ -275,9 +275,16 @@ async def _build(opened, *, user_id: str, course_id, concepts: list,
         await asyncio.to_thread(_refund_generation, user_id, slot)
 
 
-def events(session_id: str, *, user_id: str) -> AsyncIterator[dict]:
+async def events(session_id: str, *, user_id: str) -> AsyncIterator[dict]:
     """A session's generation, from the start, as the SSE frames the route
-    writes out (handoff §10.2)."""
+    writes out (handoff §10.2).
+
+    The session is looked up BEFORE the stream is returned, so a session
+    that is not this student's is a 404 like every other route's, not a 200
+    whose first frame says "not found". Once a stream is open its status
+    has been sent; the cross-user matrix reads the status.
+    """
+    await asyncio.to_thread(session_service.require_session, session_id, user_id)
     return session_service.events(session_id, user_id=user_id)
 
 

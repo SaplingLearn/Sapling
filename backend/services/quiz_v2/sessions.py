@@ -1270,6 +1270,11 @@ def _require(session_id: str, user_id: str) -> dict:
     return session
 
 
+def require_session(session_id: str, user_id: str) -> None:
+    """Raise the 404 unless this session is this student's."""
+    _require(session_id, user_id)
+
+
 __all__ = [
     "MAX_ITEM_MS",
     "MAX_TIPS",
@@ -1289,6 +1294,7 @@ __all__ = [
     "ready_items",
     "heartbeat",
     "render",
+    "require_session",
     "resumable",
     "start",
     "status_event",

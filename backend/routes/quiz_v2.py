@@ -126,6 +126,8 @@ async def session_events(session_id: str,
     (`question_ready`). The stream always ends in `ready` or `error` —
     never silence, which would leave the spinner running forever. It reads
     what generation has recorded, so it says the same after a reload.
+
+    A session that is not the caller's is a 404 before the stream opens.
     """
     return EventSourceResponse(
         # `EventSourceResponse`, not a hand-rolled `StreamingResponse`: it
@@ -139,7 +141,7 @@ async def session_events(session_id: str,
         # loading screen sat at "Getting started, 0%" for the entire wait
         # and then jumped to the preview. curl saw it stream perfectly,
         # because curl asks for no compression.
-        _sse(wire.events(session_id, user_id=user_id)),
+        _sse(await wire.events(session_id, user_id=user_id)),
         headers={"Cache-Control": SSE_CACHE_CONTROL, "X-Accel-Buffering": "no"},
     )
 

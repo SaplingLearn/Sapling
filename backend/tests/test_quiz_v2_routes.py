@@ -256,7 +256,10 @@ def test_a_generation_is_followed_as_json_frames(client, monkeypatch):
                "ready": 1, "wanted": 5}
         yield {"event": "ready", "session_id": "qs_1", "items": 5, "short": False}
 
-    monkeypatch.setattr(wire, "events", lambda session_id, *, user_id: frames())
+    async def events(session_id, *, user_id):
+        return frames()
+
+    monkeypatch.setattr(wire, "events", events)
     r = client.get(f"/api/quiz/v2/sessions/qs_1/events?user_id={SELF}")
     assert r.status_code == 200
     assert r.headers["content-type"].startswith("text/event-stream")
@@ -264,6 +267,18 @@ def test_a_generation_is_followed_as_json_frames(client, monkeypatch):
     data = [json.loads(line[len("data: "):]) for line in r.text.splitlines()
             if line.startswith("data: ")]
     assert [f["event"] for f in data] == ["status", "question_ready", "ready"]
+
+
+def test_someone_elses_generation_is_a_404_not_an_open_stream(client, monkeypatch):
+    """The stream used to open with 200 and say "not found" in its first
+    frame. Nothing leaked, but every other route answers 404 for a session
+    that is not the caller's, and the cross-user matrix reads the status."""
+    from services.quiz_v2 import store
+
+    monkeypatch.setattr(store, "get_session", lambda session_id, *, user_id: None)
+    r = client.get(f"/api/quiz/v2/sessions/qs_theirs/events?user_id={SELF}")
+    assert r.status_code == 404
+    assert not r.headers["content-type"].startswith("text/event-stream")
 
 
 def test_the_items_written_so_far_carry_no_key(client, monkeypatch):
