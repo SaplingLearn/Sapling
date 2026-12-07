@@ -531,18 +531,35 @@ describe("§5.4 ungraded", () => {
 });
 
 describe("progress", () => {
-  it("counts answered items, not the index", () => {
-    // A skipped item that will return must not look finished.
-    const state = {
+  const three = [item("qi_1"), item("qi_2"), item("qi_3")];
+
+  it("moves in a live session, where no item carries a stored response", () => {
+    // It used to count stored responses, which only a loaded session has:
+    // the bar never filled and every question was "Question 1".
+    const state = { ...answering(), index: 1, items: three };
+    expect(progress(state)).toEqual({ position: 1, done: 1, total: 3 });
+  });
+
+  it("counts the question once its verdict is final", () => {
+    const state = run([{ type: "answer/graded", result: result() }], {
       ...answering(),
-      index: 2,
-      items: [
-        item("qi_1", { responses: [{} as never] }),
-        item("qi_2"),
-        item("qi_3"),
-      ],
-    };
-    expect(progress(state)).toEqual({ done: 1, total: 3 });
+      index: 1,
+      items: three,
+    });
+    expect(progress(state)).toEqual({ position: 1, done: 2, total: 3 });
+  });
+
+  it("does not count a first miss that may be tried again", () => {
+    const state = run(
+      [{ type: "answer/graded", result: result({ outcome: "wrong", can_try_again: true }) }],
+      { ...answering(), index: 1, items: three },
+    );
+    expect(progress(state)).toEqual({ position: 1, done: 1, total: 3 });
+  });
+
+  it("resumes where the server says", () => {
+    const state = { ...answering(), index: 2, items: three };
+    expect(progress(state).done).toBe(2);
   });
 });
 

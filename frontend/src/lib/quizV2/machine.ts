@@ -434,10 +434,27 @@ export const isLastItem = (state: QuizV2State): boolean =>
 
 /** What the progress bar reads. Counts ANSWERED items rather than the
  *  index, so a skipped item that will return does not look finished. */
-export const progress = (state: QuizV2State): { done: number; total: number } => ({
-  done: state.items.filter((i) => (i.responses?.length ?? 0) > 0).length,
-  total: state.items.length,
-});
+/**
+ * Where the student is, as the simulation counts it
+ * (`Quiz Simulation.dc.html`:1349, :1391-1392, :1492).
+ *
+ * `position` is the question they are ON; `done` is how many are behind
+ * them, which is the position plus this one once its verdict is final (a
+ * first miss with Try again on offer is not final).
+ *
+ * It used to count the items that carried a stored response. Those only
+ * arrive when a session is loaded, so in a live session the count never
+ * moved: the bar stayed empty, the label read "Question 1" on every
+ * question, and the last question never said Finish.
+ */
+export const progress = (
+  state: QuizV2State,
+): { position: number; done: number; total: number } => {
+  const total = state.items.length;
+  const position = Math.min(state.index, Math.max(0, total - 1));
+  const marked = state.phase === "feedback" && state.result != null && !state.result.can_try_again;
+  return { position, done: Math.min(total, state.index + (marked ? 1 : 0)), total };
+};
 
 /** §9.4: the XP chip is hidden entirely when the flag is off — not shown as
  *  zero, which would read as "you earned nothing". */
