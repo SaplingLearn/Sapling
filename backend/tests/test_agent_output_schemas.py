@@ -81,7 +81,6 @@ EXPECTED_STRUCTURED_AGENTS = {
 }
 EXPECTED_TEXT_AGENTS = {
     "expository_agent",
-    "health_probe_agent",
     "note_chat_agent",
     "ocr_vision_agent",
     "socratic_agent",

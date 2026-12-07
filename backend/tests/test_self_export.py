@@ -61,8 +61,9 @@ def _seed() -> FakeDB:
         add("room_members", room_id="room-1", user_id=uid)
         add("room_messages", id=f"rm-{uid}", room_id="room-1", user_id=uid,
             user_name=tag, text=E(f"{tag}_ROOM_MESSAGE"), created_at="2026-11-01T00:00:00Z")
-        add("gradescope_course_links", id=f"gl-{uid}", user_id=uid, gradescope_course_id="gc-1",
-            access_token=f"{tag}_LEAKED_TOKEN")
+        # The real shape (0027): keyed by the enrollment, with no user_id.
+        add("gradescope_course_links", id=f"gl-{uid}", enrollment_id=f"enr-{uid}",
+            gradescope_course_id=f"gc-{uid}", access_token=f"{tag}_LEAKED_TOKEN")
         add("feedback", id=f"fb-{uid}", user_id=uid, comment=E(f"{tag}_FEEDBACK"))
         add("issue_reports", id=f"ir-{uid}", user_id=uid, description=E(f"{tag}_ISSUE"))
         add("oauth_tokens", id=f"ot-{uid}", user_id=uid, access_token=f"{tag}_OAUTH_TOKEN")
@@ -135,7 +136,7 @@ def test_no_secret_is_read_or_exported(db):
     assert "OAUTH_TOKEN" not in text and "GRADESCOPE_PASSWORD" not in text
     assert "LEAKED_TOKEN" not in text
     assert "access_token" not in doc["tables"]["gradescope_course_links"][0]
-    assert doc["tables"]["gradescope_course_links"][0]["gradescope_course_id"] == "gc-1"
+    assert [r["gradescope_course_id"] for r in doc["tables"]["gradescope_course_links"]] == [f"gc-{A}"]
 
 
 def test_a_row_the_filter_let_through_for_someone_else_is_dropped(db, monkeypatch):
@@ -243,3 +244,21 @@ def test_route_missing_account_is_a_clean_404(db, monkeypatch):
     r = _client().post(f"/api/profile/{A}/export")
     assert r.status_code == 404
     assert db.read == []
+
+
+def test_every_section_read_by_user_id_has_that_column_in_the_schema():
+    """`gradescope_course_links` lost its `user_id` in 0027 and the export kept
+    filtering on it: PostgREST answered 400 mid-stream and every student's
+    export came out cut off. The fake DB cannot see a missing column, so this
+    checks each section against the migrations."""
+    from test_account_wipe import schema_user_id_columns
+
+    has_user_id = schema_user_id_columns()
+    wrong = [
+        s.name for s in full_export.SECTIONS
+        if s.parent is None and s.key == "user_id" and not has_user_id.get(s.name, False)
+    ]
+    assert not wrong, f"export sections filter on a user_id these tables do not have: {wrong}"
+    children = [s for s in full_export.SECTIONS if s.parent is not None]
+    assert all(c.parent in {s.name for s in full_export.SECTIONS} for c in children)
+

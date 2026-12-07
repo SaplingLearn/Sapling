@@ -10,8 +10,10 @@ Run from repo root:
 Resume: re-running skips already-scraped URLs automatically.
 """
 
+import argparse
 import asyncio
 import json
+import os
 import re
 from datetime import datetime, timezone
 from pathlib import Path
@@ -46,7 +48,8 @@ SCHOOLS = [
 ]
 
 BASE_URL = "https://www.bu.edu"
-SEMESTER_TAG = "fall_2026"
+# `--semester-tag`, else CATALOG_SEMESTER_TAG, else "fall_2026" (unchanged default).
+SEMESTER_TAG = os.getenv("CATALOG_SEMESTER_TAG", "").strip() or "fall_2026"
 CONCURRENCY = 8       # parallel course-page fetches
 PAGE_DELAY  = 0.4     # seconds between requests per worker
 
@@ -320,7 +323,15 @@ async def scrape_school(
 # -- Main -----------------------------------------------------------------------
 
 async def main() -> None:
-    global _sem
+    global _sem, SEMESTER_TAG, OUTPUT_FILE
+    parser = argparse.ArgumentParser(description="Scrape the BU course catalog.")
+    parser.add_argument(
+        "--semester-tag",
+        default=SEMESTER_TAG,
+        help="tag written to each record and the output file name (default: %(default)s)",
+    )
+    SEMESTER_TAG = parser.parse_args().semester_tag
+    OUTPUT_FILE = OUTPUT_DIR / f"bu_catalog_{SEMESTER_TAG}.json"
     _sem = asyncio.Semaphore(CONCURRENCY)
 
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)

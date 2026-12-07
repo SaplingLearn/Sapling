@@ -1,7 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
+  addTermLabel,
   courseTermLabels,
   currentTerm,
+  resolveTerms,
+  semesterTabLabels,
+  termHasEnded,
   termRankFromLabel,
 } from "./semesters";
 import type { EnrolledCourse, Semester } from "./api";
@@ -143,5 +147,111 @@ describe("courseTermLabels", () => {
   it("still orders sensibly with no semesters payload", () => {
     const labels = courseTermLabels([course("a", "Fall 2025"), course("b", "Spring 2026")]);
     expect(labels).toEqual(["Spring 2026", "Fall 2025"]);
+  });
+});
+
+describe("rollover helpers (enroll term, tabs, add target)", () => {
+  const SPRING_27: Semester = { id: "spring-2027", term: "Spring", year: 2027, label: "Spring 2027", start_date: "2027-01-19", end_date: "2027-05-16", sort_key: 20271 };
+  const FALL_27: Semester = { id: "fall-2027", term: "Fall", year: 2027, label: "Fall 2027", start_date: "2027-08-30", end_date: "2028-01-02", sort_key: 20273 };
+  const ALL = [FALL_27, SPRING_27, ...SEMESTERS];
+
+  it("termHasEnded compares the end date with the day, inclusive of the last day", () => {
+    const fall = SEMESTERS[0];
+    expect(termHasEnded(fall, "2027-01-03")).toBe(false);
+    expect(termHasEnded(fall, "2027-01-04")).toBe(true);
+    expect(termHasEnded({ ...fall, end_date: "" }, "2030-01-01")).toBe(false);
+  });
+
+  it("resolveTerms takes the server's enroll term, and falls back to the current term", () => {
+    const withEnroll = resolveTerms(
+      { semesters: ALL, current_term_id: "fall-2026", enroll_term_id: "spring-2027" },
+      "2027-01-10",
+      true,
+    );
+    expect(withEnroll.current?.id).toBe("fall-2026");
+    expect(withEnroll.enroll?.id).toBe("spring-2027");
+
+    const older = resolveTerms({ semesters: ALL, current_term_id: "fall-2026" }, "2026-12-03", true);
+    expect(older.enroll?.id).toBe("fall-2026");
+
+    const unknownId = resolveTerms(
+      { semesters: ALL, current_term_id: "fall-2026", enroll_term_id: "nope" },
+      "2026-12-03",
+      true,
+    );
+    expect(unknownId.enroll?.id).toBe("fall-2026");
+  });
+
+  it("resolveTerms ignores the server's ids under the frozen test clock", () => {
+    const frozen = resolveTerms(
+      { semesters: ALL, current_term_id: "fall-2026", enroll_term_id: "spring-2027" },
+      "2026-03-11",
+      false,
+    );
+    expect(frozen.current?.id).toBe("spring-2026");
+    expect(frozen.enroll?.id).toBe("spring-2026");
+  });
+
+  it("resolveTerms of nothing is empty, not a throw", () => {
+    expect(resolveTerms(null, "2026-12-03", true)).toMatchObject({ semesters: [], current: null, enroll: null });
+  });
+
+  it("tabs are the held terms plus every term not yet ended, newest first", () => {
+    const terms = resolveTerms(
+      { semesters: ALL, current_term_id: "fall-2026", enroll_term_id: "fall-2026" },
+      "2026-12-03",
+      true,
+    );
+    expect(semesterTabLabels(["Fall 2025", "Fall 2026"], terms)).toEqual([
+      "Fall 2027", "Spring 2027", "Fall 2026", "Fall 2025",
+    ]);
+    // After rollover a student who holds only past terms still gets the new one.
+    const january = resolveTerms(
+      { semesters: [SPRING_27, ...SEMESTERS], current_term_id: "spring-2027", enroll_term_id: "spring-2027" },
+      "2027-01-25",
+      true,
+    );
+    expect(semesterTabLabels(["Fall 2026"], january)).toEqual(["Spring 2027", "Fall 2026"]);
+  });
+
+  it("with no term list the tabs are the held terms alone", () => {
+    expect(semesterTabLabels(["Fall 2025", "Spring 2026", ""], resolveTerms(null, "2026-12-03", true)))
+      .toEqual(["Spring 2026", "Fall 2025"]);
+  });
+
+  it("an add goes to the viewed term unless it has ended, then to the enroll term", () => {
+    const january = resolveTerms(
+      { semesters: ALL, current_term_id: "spring-2027", enroll_term_id: "spring-2027" },
+      "2027-01-25",
+      true,
+    );
+    expect(addTermLabel("", january)).toBe("Spring 2027");
+    expect(addTermLabel("Fall 2026", january)).toBe("Spring 2027");
+    expect(addTermLabel("Spring 2027", january)).toBe("Spring 2027");
+    // Pre-enrolling in an upcoming term.
+    expect(addTermLabel("Fall 2027", january)).toBe("Fall 2027");
+    // A held term the list does not carry is judged by its label's rank.
+    expect(addTermLabel("Summer 2024", january)).toBe("Spring 2027");
+    expect(addTermLabel("Winter 2031", january)).toBe("Winter 2031");
+  });
+
+  it("on the rollover evening the server's enroll term decides, not the browser's date", () => {
+    // 7 pm US Eastern on Fall 2026's last day: the server's date is already
+    // the next day and it enrolls into Spring 2027.
+    const evening = resolveTerms(
+      { semesters: ALL, current_term_id: "fall-2026", enroll_term_id: "spring-2027" },
+      "2027-01-03",
+      true,
+    );
+    expect(addTermLabel("Fall 2026", evening)).toBe("Spring 2027");
+    // No tab offers the ended term to a student who holds nothing in it.
+    expect(semesterTabLabels([], evening)).not.toContain("Fall 2026");
+    expect(semesterTabLabels(["Fall 2026"], evening)).toContain("Fall 2026");
+  });
+
+  it("with no term list an add sends the viewed tab as before, or nothing", () => {
+    const none = resolveTerms(null, "2027-01-25", true);
+    expect(addTermLabel("", none)).toBeUndefined();
+    expect(addTermLabel("Fall 2026", none)).toBe("Fall 2026");
   });
 });

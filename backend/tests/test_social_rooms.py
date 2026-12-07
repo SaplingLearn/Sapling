@@ -8,8 +8,11 @@ public surface (GET /public-rooms + invite-less join) never leaks the
 invite_code and 403s private rooms. Supabase mocked per
 tests/test_social_messages.py's idiom.
 """
-from unittest.mock import MagicMock
+import logging
+from unittest.mock import MagicMock, patch
 
+import httpx
+import pytest
 from fastapi.testclient import TestClient
 
 from main import app
@@ -256,3 +259,180 @@ class TestPublicRoomDiscoveryIsBoundedAndOrdered:
 
     def test_read_is_newest_first(self):
         assert self._call().kwargs["order"] == "created_at.desc"
+
+
+# ── Security review P1-03: unguessable invite codes + a join budget ──────────
+
+
+def _http_409(code: str):
+    req = httpx.Request("POST", "http://pg/rest/v1/rooms")
+    resp = httpx.Response(409, json={"code": code}, request=req)
+    return httpx.HTTPStatusError("conflict", request=req, response=resp)
+
+
+class TestInviteCodesAreUnguessable:
+    def test_code_is_long_and_from_the_unambiguous_alphabet(self):
+        from services.social import rooms as mod
+
+        factory, mocks = _tables()
+        with patch_social("table", side_effect=factory):
+            r = client.post("/api/social/rooms/create",
+                            json={"user_id": "u1", "room_name": "Algebra crew"})
+        assert r.status_code == 200
+        code = r.json()["invite_code"]
+        assert len(code) == mod.INVITE_CODE_LENGTH == 10
+        assert set(code) <= set(mod.INVITE_CODE_ALPHABET)
+        assert mocks["rooms"].insert.call_args.args[0]["invite_code"] == code
+
+    def test_alphabet_has_no_look_alikes(self):
+        from services.social.rooms import INVITE_CODE_ALPHABET
+
+        assert not set("0O1IL") & set(INVITE_CODE_ALPHABET)
+        assert INVITE_CODE_ALPHABET == INVITE_CODE_ALPHABET.upper()
+        assert len(set(INVITE_CODE_ALPHABET)) == len(INVITE_CODE_ALPHABET) == 31
+
+    def test_codes_come_from_secrets_not_random(self):
+        from services.social import rooms as mod
+
+        assert not hasattr(mod, "random")
+        with patch.object(mod.secrets, "choice", return_value="Z") as choice:
+            assert mod.new_invite_code() == "Z" * 10
+        assert choice.call_count == 10
+
+    def test_a_code_collision_retries_with_a_fresh_code(self):
+        factory, mocks = _tables()
+        factory("rooms").insert.side_effect = [_http_409("23505"), []]
+        with patch_social("table", side_effect=factory):
+            r = client.post("/api/social/rooms/create",
+                            json={"user_id": "u1", "room_name": "Algebra crew"})
+        assert r.status_code == 200
+        first, second = (c.args[0] for c in mocks["rooms"].insert.call_args_list)
+        assert first["id"] == second["id"]
+        assert second["invite_code"] == r.json()["invite_code"]
+
+    def test_collisions_give_up_after_a_few_attempts(self):
+        from services.social import rooms as mod
+
+        factory, mocks = _tables()
+        factory("rooms").insert.side_effect = _http_409("23505")
+        with patch_social("table", side_effect=factory):
+            with pytest.raises(httpx.HTTPStatusError):
+                mod._insert_room({"id": "r1"})
+        assert mocks["rooms"].insert.call_count == mod._INVITE_CODE_ATTEMPTS
+
+    def test_other_insert_errors_are_not_retried(self):
+        from services.social import rooms as mod
+
+        factory, mocks = _tables()
+        factory("rooms").insert.side_effect = _http_409("23503")  # FK, not unique
+        with patch_social("table", side_effect=factory):
+            with pytest.raises(httpx.HTTPStatusError):
+                mod._insert_room({"id": "r1"})
+        assert mocks["rooms"].insert.call_count == 1
+
+
+def _join_failures(log_event):
+    return [c for c in log_event.call_args_list
+            if c.args and c.args[0] == "room.join_failed"]
+
+
+class TestJoinByInviteCode:
+    def _join(self, factory, code, user="u1"):
+        with patch_social("table", side_effect=factory), \
+                patch("services.achievement_service.check_achievements"):
+            return client.post("/api/social/rooms/join",
+                               json={"user_id": user, "invite_code": code})
+
+    def test_a_legacy_six_character_code_still_joins(self):
+        legacy = _room(invite_code="A0O1IL")  # old alphabet, look-alikes and all
+        factory, mocks = _tables({"rooms": [legacy]})
+        r = self._join(factory, " a0o1il ")
+        assert r.status_code == 200, r.text
+        # Looked up as typed (trimmed, upper-cased), with no length check.
+        filters = mocks["rooms"].select.call_args.kwargs["filters"]
+        assert filters == {"invite_code": "eq.A0O1IL"}
+        mocks["room_members"].upsert.assert_called_once()
+
+    def test_a_new_ten_character_code_joins(self):
+        factory, _ = _tables({"rooms": [_room(invite_code="ABCDEFGHJK")]})
+        assert self._join(factory, "abcdefghjk").status_code == 200
+
+    def test_a_wrong_code_is_logged_without_the_code(self, caplog):
+        from services import events_service
+
+        factory, _ = _tables()  # no room has this code
+        with caplog.at_level(logging.INFO, logger="routes.social"), \
+                patch.object(events_service, "log_event") as log_event:
+            r = self._join(factory, "SECRETGUESS")
+        assert r.status_code == 404
+        # (The request middleware's error.4xx rides the same sink; it carries
+        # the route template, never the body.)
+        assert "SECRETGUESS" not in repr(log_event.call_args_list)
+        failures = _join_failures(log_event)
+        assert len(failures) == 1
+        call = failures[0]
+        assert call.kwargs["user_id"] == "u1"
+        assert call.kwargs["category"] == "audit"
+        assert call.kwargs["payload"] == {"outcome": "not_found"}
+        assert "content" not in call.kwargs
+        assert "SECRETGUESS" not in repr(call)
+        assert "SECRETGUESS" not in caplog.text
+        assert "user=u1" in caplog.text and "outcome=not_found" in caplog.text
+
+    def test_a_banned_student_is_logged_as_banned(self):
+        from services import events_service
+
+        factory, _ = _tables({"rooms": [_room()], "room_bans": [{"user_id": "u1"}]})
+        with patch.object(events_service, "log_event") as log_event:
+            r = self._join(factory, "ABC123")
+        assert r.status_code == 403
+        (call,) = _join_failures(log_event)
+        assert call.kwargs["payload"] == {"outcome": "banned"}
+        assert "ABC123" not in repr(log_event.call_args_list)
+
+    def test_a_successful_join_logs_no_failure(self):
+        from services import events_service
+
+        factory, _ = _tables({"rooms": [_room()]})
+        with patch.object(events_service, "log_event") as log_event:
+            assert self._join(factory, "ABC123").status_code == 200
+        assert not _join_failures(log_event)
+
+    def test_the_failure_event_is_registered_and_kept_out_of_posthog(self):
+        from services import events_service, posthog_client
+
+        assert "room.join_failed" in events_service.EVENT_TAXONOMY
+        assert "room.join_failed" in posthog_client._NOT_MIRRORED
+
+    def test_failed_attempts_hit_the_rate_limit(self):
+        from services import abuse_limits
+
+        limit = abuse_limits.ROOM_JOIN
+        factory, mocks = _tables()  # every guess misses
+        for _ in range(limit.limit):
+            assert self._join(factory, "WRONGGUESS").status_code == 404
+        lookups = mocks["rooms"].select.call_count
+        r = self._join(factory, "WRONGGUESS")
+        assert r.status_code == 429
+        assert 1 <= int(r.headers["Retry-After"]) <= limit.window_sec
+        # Past the budget the lookup does not run at all.
+        assert mocks["rooms"].select.call_count == lookups
+        # Even the right code is refused until the window passes.
+        right, _ = _tables({"rooms": [_room()]})
+        assert self._join(right, "ABC123").status_code == 429
+
+    def test_the_budget_is_per_student(self):
+        from services import abuse_limits
+
+        factory, _ = _tables()
+        for _ in range(abuse_limits.ROOM_JOIN.limit):
+            self._join(factory, "WRONGGUESS")
+        assert self._join(factory, "WRONGGUESS").status_code == 429
+        right, _ = _tables({"rooms": [_room()]})
+        assert self._join(right, "ABC123", user="u2").status_code == 200
+
+    def test_ten_attempts_per_ten_minutes(self):
+        from services import abuse_limits, request_limits
+
+        assert abuse_limits.ROOM_JOIN.window_sec == 10 * 60
+        assert abuse_limits.ROOM_JOIN.limit == 10 * request_limits._abuse_multiplier()

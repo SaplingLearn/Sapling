@@ -8,7 +8,7 @@ import db.seed_local_rich as rich
 import db.seed_local_study as study
 from db import local_study_data, seed_helpers as h, seed_local_owner as owner_seed
 from e2e_oracles import judges
-from e2e_oracles.gather import _CIPHERTEXT_MANIFEST
+from e2e_oracles.gather import ciphertext_manifest
 from models.study_guide import GuideContent
 from services.encryption import ENCRYPTED_COLUMNS, bind, decrypt, decrypt_json, encrypt
 from services import profiles
@@ -137,7 +137,7 @@ def test_owner_chunks_key_on_course_code_and_invite_codes_are_joinable(local_dat
 def test_owner_seed_keeps_oracle_ciphertext_and_foreign_keys_clean(database, request):
     local_database = request.getfixturevalue(database)
     _seed_personal()
-    for table_name, pk, column in _CIPHERTEXT_MANIFEST:
+    for table_name, pk, column in ciphertext_manifest():
         # .get: the database, not the study seed, numbers an outline row.
         rows = [row for row in local_database.rows[table_name] if row.get(column) is not None]
         pairs = [(row.get(pk), row[column]) for row in rows]
@@ -529,7 +529,7 @@ def test_a_first_seed_that_stopped_before_the_study_dataset_gets_it_on_the_next_
 # ── the default dataset: the baseline every other lane asserts on ───────────
 
 #: sha256 of the default dataset, encrypted columns decrypted (see _digest).
-BASELINE_DIGEST = "8a9c6974d31c7c1790ed946084d5e354cbf5aeccb8fc4cf75b588df785d5ecef"  # M8: min_mistake_contributors on the stats rows
+BASELINE_DIGEST = "ded9329727005128c3cf330bd30b9f1e4b3ef5bc0494876ffda68be130c41b18"  # the two sessions rows no longer carry the dead `name` column
 
 
 _SEALED = {(spec.table, spec.column) for spec in ENCRYPTED_COLUMNS}

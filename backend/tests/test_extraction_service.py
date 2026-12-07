@@ -291,25 +291,14 @@ class TestRouterDispatch:
             "fallback_pages": [0],
         }
 
-        fake_pdf = MagicMock()
-        fake_pdf.__len__ = MagicMock(return_value=2)
-        fake_page = MagicMock()
-        fake_pdf.__getitem__ = MagicMock(return_value=fake_page)
-        rendered = MagicMock()
-
-        from PIL import Image
-        dummy_img = Image.new("RGB", (2, 2), color="white")
-        rendered.to_pil = MagicMock(return_value=dummy_img)
-        fake_page.render = MagicMock(return_value=rendered)
-        fake_page.get_size = MagicMock(return_value=(612.0, 792.0))  # US letter, in points
-        fake_page.close = MagicMock()
+        fake_pdf = _fake_pdf(pages=2)
 
         with (
             patch(
                 "services.extraction_service.extract_pdf_with_docling",
                 return_value=("weak page 0\n\ngood page 1", 2, metadata),
             ),
-            patch("pypdfium2.PdfDocument", return_value=fake_pdf),
+            patch("services.extraction_service.SandboxedPdf", return_value=fake_pdf),
             patch(
                 "services.extraction_service.extract_page_with_got_ocr",
                 return_value="\\frac{1}{2}",
@@ -369,17 +358,7 @@ class TestGeminiVisionFallback:
 
     @staticmethod
     def _fake_pdf(pages=2):
-        from PIL import Image
-        fake_pdf = MagicMock()
-        fake_pdf.__len__ = MagicMock(return_value=pages)
-        fake_page = MagicMock()
-        fake_pdf.__getitem__ = MagicMock(return_value=fake_page)
-        rendered = MagicMock()
-        rendered.to_pil = MagicMock(return_value=Image.new("RGB", (2, 2), color="white"))
-        fake_page.render = MagicMock(return_value=rendered)
-        fake_page.get_size = MagicMock(return_value=(612.0, 792.0))  # US letter, in points
-        fake_page.close = MagicMock()
-        return fake_pdf
+        return _fake_pdf(pages=pages)
 
     def test_replaces_flagged_pages_under_the_default_engine(self, monkeypatch):
         """Must fire with OCR_ENGINE at its default. The old gate required
@@ -394,7 +373,7 @@ class TestGeminiVisionFallback:
                 "services.extraction_service.extract_pdf_with_docling",
                 return_value=("good page 1", 2, metadata),
             ),
-            patch("pypdfium2.PdfDocument", return_value=self._fake_pdf()),
+            patch("services.extraction_service.SandboxedPdf", return_value=self._fake_pdf()),
             patch(
                 "services.extraction_service.extract_page_with_gemini_vision",
                 return_value="Problem 2  $\\lambda = -1, 8$",
@@ -459,7 +438,7 @@ class TestGeminiVisionFallback:
                 "services.extraction_service.extract_pdf_with_docling",
                 return_value=("original 0\n\noriginal 1", 2, metadata),
             ),
-            patch("pypdfium2.PdfDocument", return_value=self._fake_pdf()),
+            patch("services.extraction_service.SandboxedPdf", return_value=self._fake_pdf()),
             patch(
                 "services.extraction_service.extract_page_with_gemini_vision",
                 side_effect=[RuntimeError("429 quota"), "transcribed 1"],
@@ -488,7 +467,7 @@ class TestGeminiVisionFallback:
                 "services.extraction_service.extract_pdf_with_docling",
                 return_value=("p0\n\np1\n\np2", 3, metadata),
             ),
-            patch("pypdfium2.PdfDocument", return_value=self._fake_pdf(pages=3)),
+            patch("services.extraction_service.SandboxedPdf", return_value=self._fake_pdf(pages=3)),
             patch(
                 "services.extraction_service.extract_page_with_gemini_vision",
                 side_effect=GeminiVisionUnavailableError("no key"),
@@ -499,19 +478,31 @@ class TestGeminiVisionFallback:
         assert mock_vision.call_count == 1
 
 
+class _FakeSandboxedPdf:
+    """A ``services.pdf_sandbox.SandboxedPdf`` stand-in (pdfium renders in a
+    child process there): every page renders to a 2x2 white image."""
+
+    def __init__(self, pages):
+        self.pages = pages
+        self.rendered = []
+
+    def __len__(self):
+        return self.pages
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return None
+
+    def render(self, index, scale=2.0):
+        from PIL import Image
+        self.rendered.append((index, scale))
+        return Image.new("RGB", (2, 2), color="white")
+
+
 def _fake_pdf(pages=2):
-    """A pypdfium2-shaped stub whose every page renders to a 2x2 white image."""
-    from PIL import Image
-    fake_pdf = MagicMock()
-    fake_pdf.__len__ = MagicMock(return_value=pages)
-    fake_page = MagicMock()
-    fake_pdf.__getitem__ = MagicMock(return_value=fake_page)
-    rendered = MagicMock()
-    rendered.to_pil = MagicMock(return_value=Image.new("RGB", (2, 2), color="white"))
-    fake_page.render = MagicMock(return_value=rendered)
-    fake_page.get_size = MagicMock(return_value=(612.0, 792.0))  # US letter, in points
-    fake_page.close = MagicMock()
-    return fake_pdf
+    return _FakeSandboxedPdf(pages)
 
 
 class TestRescuersRunInSequence:
@@ -534,7 +525,7 @@ class TestRescuersRunInSequence:
                 "services.extraction_service.extract_pdf_with_docling",
                 return_value=("", 2, metadata),
             ),
-            patch("pypdfium2.PdfDocument", return_value=_fake_pdf()),
+            patch("services.extraction_service.SandboxedPdf", return_value=_fake_pdf()),
             patch(
                 "services.extraction_service.extract_page_with_got_ocr",
                 # page 0 rescued locally, page 1 comes back blank
@@ -568,7 +559,7 @@ class TestRescuersRunInSequence:
                 "services.extraction_service.extract_pdf_with_docling",
                 return_value=("", 2, metadata),
             ),
-            patch("pypdfium2.PdfDocument", return_value=_fake_pdf()),
+            patch("services.extraction_service.SandboxedPdf", return_value=_fake_pdf()),
             patch(
                 "services.extraction_service.extract_page_with_got_ocr",
                 side_effect=GotOcrUnavailableError("no weights"),
@@ -604,7 +595,7 @@ class TestGotOcrGate:
                 "services.extraction_backends.tesseract_backend.extract_text_from_pdf_ocr_impl",
                 return_value=("legacy", 1),
             ),
-            patch("pypdfium2.PdfDocument", return_value=_fake_pdf(pages=1)),
+            patch("services.extraction_service.SandboxedPdf", return_value=_fake_pdf(pages=1)),
             patch(
                 "services.extraction_service.extract_page_with_got_ocr",
                 return_value="got text",
@@ -650,7 +641,7 @@ class TestVisionPageCap:
                 "services.extraction_service.extract_pdf_with_docling",
                 return_value=("orig", 5, metadata),
             ),
-            patch("pypdfium2.PdfDocument", return_value=_fake_pdf(pages=5)),
+            patch("services.extraction_service.SandboxedPdf", return_value=_fake_pdf(pages=5)),
             patch(
                 "services.extraction_service.extract_page_with_gemini_vision",
                 side_effect=[f"vision {i}" for i in range(5)],
@@ -679,7 +670,7 @@ class TestVisionPageCap:
                     "services.extraction_service.extract_pdf_with_docling",
                     return_value=("orig", 6, metadata),
                 ),
-                patch("pypdfium2.PdfDocument", return_value=_fake_pdf(pages=6)),
+                patch("services.extraction_service.SandboxedPdf", return_value=_fake_pdf(pages=6)),
                 patch(
                     "services.extraction_service.extract_page_with_gemini_vision",
                     return_value="vision",
@@ -701,7 +692,7 @@ class TestVisionPageCap:
                 "services.extraction_service.extract_pdf_with_docling",
                 return_value=("orig", 13, metadata),
             ),
-            patch("pypdfium2.PdfDocument", return_value=_fake_pdf(pages=13)),
+            patch("services.extraction_service.SandboxedPdf", return_value=_fake_pdf(pages=13)),
             patch(
                 "services.extraction_service.extract_page_with_gemini_vision",
                 return_value="vision",
@@ -722,7 +713,7 @@ class TestVisionPageCap:
                 "services.extraction_service.extract_pdf_with_docling",
                 return_value=("orig 0\n\norig 1", 2, metadata),
             ),
-            patch("pypdfium2.PdfDocument", return_value=_fake_pdf()),
+            patch("services.extraction_service.SandboxedPdf", return_value=_fake_pdf()),
             patch(
                 "services.extraction_service.extract_page_with_gemini_vision",
             ) as mock_vision,

@@ -449,7 +449,6 @@ def _course_rows(
         "offering_id": rc.offering_id,
         "mode": s.mode,
         "topic": s.topic,
-        "name": s.name,
         # The shape routes/learn.py::_session_summary stores, plus the pack's
         # recap bullets.
         "summary_json": encrypt_json({

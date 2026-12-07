@@ -83,7 +83,6 @@ def _tracked_graph(user_id: str, course_id: str) -> tuple[list[dict], list[tuple
     """
     nodes = list(page_all(table("graph_nodes"), "id,concept_name,mastery_score,times_studied,last_studied_at", filters={
         "user_id": f"eq.{user_id}", "course_id": f"eq.{course_id}",
-        "mastery_tier": "neq.subject_root",
     }, order="id"))
     node_names = {n["id"]: n["concept_name"] for n in nodes}
     ids = sorted(node_names)

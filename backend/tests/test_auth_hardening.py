@@ -115,10 +115,54 @@ def test_iat_is_truncated_to_the_millisecond_never_rounded_up(monkeypatch):
     assert _payload(session_tokens.mint_session("u", secret=SECRET))["iat"] == 1_700_000_012.299
 
 
-def test_session_max_age_is_seven_days():
-    assert config.SESSION_MAX_AGE_SECONDS == 7 * 24 * 3600
+def test_session_limits_match_the_frontend():
+    """14 days away ends a session (renewal keeps an active one fresh); 90 days
+    after its Google sign-in ends it however often it was renewed. The
+    frontend minter and middleware use the same two numbers."""
+    assert config.SESSION_MAX_AGE_SECONDS == 14 * 24 * 3600
+    assert config.SESSION_ABSOLUTE_MAX_AGE_SECONDS == 90 * 24 * 3600
     frontend = pathlib.Path(__file__).resolve().parents[2] / "frontend/src/lib/sessionToken.ts"
-    assert "export const SESSION_MAX_AGE = 604800;" in frontend.read_text(encoding="utf-8")
+    source = frontend.read_text(encoding="utf-8")
+    assert "export const SESSION_MAX_AGE = 1209600;" in source
+    assert "export const SESSION_ABSOLUTE_MAX_AGE = 7776000;" in source
+    assert f"export const AUTH_TIME_CLAIM = '{session_tokens.AUTH_TIME_CLAIM}';" in source
+
+
+def _renewed(auth_time: float, iat: float | None = None) -> str:
+    """A session as the frontend middleware renews it: a fresh `iat`, the
+    original sign-in carried in `auth_time`."""
+    iat = time.time() if iat is None else iat
+    return _signed({
+        "user_id": "user_alice", "exp": int(iat) + config.SESSION_MAX_AGE_SECONDS, "typ": "session",
+        "iat": iat, "iat_precision": "ms", "auth_time": auth_time,
+    })
+
+
+class TestRenewedSessions:
+    def test_a_renewed_session_within_the_absolute_limit_is_honoured(self, real_guard):
+        payload = auth_guard._real_decode_session(_request(_renewed(time.time() - 89 * 86400)))
+        assert payload["user_id"] == "user_alice"
+
+    def test_a_renewed_session_past_the_absolute_limit_is_expired(self, real_guard):
+        with pytest.raises(HTTPException) as exc:
+            auth_guard._real_decode_session(_request(_renewed(time.time() - 91 * 86400)))
+        assert exc.value.status_code == 401
+        assert exc.value.detail == "Session expired"
+
+    def test_the_sign_in_is_never_later_than_the_issue(self):
+        # A token claiming a sign-in after its own iat is dated by the iat.
+        now = time.time()
+        payload = {"iat": now - 3600, "auth_time": now, "iat_precision": "ms"}
+        assert auth_guard.session_authenticated_at(payload) == now - 3600
+
+    def test_a_token_without_auth_time_is_dated_by_its_iat(self):
+        now = time.time()
+        assert auth_guard.session_authenticated_at({"iat": now - 60}) == now - 60
+
+    @pytest.mark.parametrize("bad", ["1700000000", True, None, [1], float("nan"), float("inf")])
+    def test_a_malformed_auth_time_is_ignored(self, bad):
+        now = time.time()
+        assert auth_guard.session_authenticated_at({"iat": now, "auth_time": bad}) == now
 
 
 # ── revocation ───────────────────────────────────────────────────────────────
@@ -390,6 +434,22 @@ class TestAdminStepUp:
                 guard(_request(_token_at(old)))
             assert exc.value.status_code == 403
 
+    def test_a_renewal_is_not_a_sign_in(self, admin_guard):
+        # A session renewed a minute ago from a sign-in 13 h ago: the fresh
+        # iat must not pass the 12 h step-up.
+        with pytest.raises(HTTPException) as exc:
+            auth_guard._real_require_admin(_request(_renewed(time.time() - 13 * 3600)))
+        assert _reauth(exc)
+
+    def test_a_renewed_session_from_a_recent_sign_in_passes(self, admin_guard):
+        auth_guard._real_require_admin(_request(_renewed(time.time() - 3600)))
+
+    def test_a_renewal_does_not_pass_the_destructive_window(self, admin_guard):
+        stale = time.time() - config.ADMIN_DESTRUCTIVE_REAUTH_WINDOW_SECONDS - 60
+        with pytest.raises(HTTPException) as exc:
+            auth_guard._real_require_admin_recent(_request(_renewed(stale)))
+        assert _reauth(exc)
+
     def test_legacy_cookie_is_dated_by_its_30_day_exp(self, admin_guard):
         """A pre-iat BFF cookie minted 13 h ago (exp = mint + 30 d)."""
         import base64
@@ -413,6 +473,13 @@ DESTRUCTIVE = [
     ("routes/admin_account_sync.py", "copy_account"),
     ("routes/admin.py", "assign_role"),
     ("routes/admin.py", "revoke_role"),
+    ("routes/admin.py", "delete_role"),
+    ("routes/admin.py", "unapprove_user"),
+    ("routes/admin.py", "approve_allowlist"),
+    ("routes/admin.py", "approve_allowlist_bulk"),
+    ("routes/admin.py", "revoke_allowlist"),
+    ("routes/admin_llm.py", "set_budget"),
+    ("routes/admin_llm.py", "delete_budget"),
     ("routes/admin_email.py", "create_broadcast"),
     ("routes/admin_email.py", "resume_broadcast"),
     ("routes/admin_flags.py", "update_flag"),

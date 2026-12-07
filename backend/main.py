@@ -530,8 +530,9 @@ async def unhandled_exception_handler(request: Request, exc: Exception):
 # #115 (RLS step 2): routers whose DB calls run as the service role even when
 # the `db_user_scope` flag puts every other request under the student's own
 # token (docs/security/rls-step2-plan.md §3.2, §4.3). `_SVC` marks the
-# request; `_ADMIN_SVC` also re-checks admin first once the flag is past
-# `off`. Every router mounted below without one of these is user-scoped.
+# request; `_ADMIN_SVC` also checks admin on every request, whatever the flag
+# (P1-05; tests/test_admin_routes_guarded.py holds every /api/admin route to
+# it). Every router mounted below without one of these is user-scoped.
 _SVC = [Depends(service_route)]
 _ADMIN_SVC = [Depends(admin_service_route)]
 app.include_router(graph.router,       prefix="/api/graph")
@@ -612,35 +613,6 @@ def health():
         # actually the code answering (#516). "unknown" off Railway.
         "commit": build_commit(),
     }
-
-
-@app.get("/api/gemini-test", dependencies=_ADMIN_SVC)
-def gemini_test(request: Request):
-    """Admin-only LLM connectivity check. Shows a clear error if the API
-    key is missing/wrong. The path predates the Anthropic swap (ADR 0030); it
-    now probes the agents' provider (`HEALTH_PROBE_MODEL`, a Claude model) and
-    keeps its name for existing callers.
-
-    Gated behind `require_admin` (#198): every hit makes a real, billable
-    agent round-trip, so an unauthenticated caller could burn model quota at
-    will and use the `{"ok": ...}` response as an oracle for whether the API
-    key is configured. Only admins may trigger LLM spend here.
-    """
-    from services.auth_guard import require_admin
-    require_admin(request)  # 403 unless the session belongs to an admin; 401 if unauthenticated
-    from agents._run import run_agent_sync
-    from agents.health import health_probe_agent
-    from agents.usage import record_agent_usage
-    try:
-        result = record_agent_usage(
-            run_agent_sync(
-                health_probe_agent.run('Reply with exactly the text: LLM OK')
-            ),
-            feature="health",
-        )
-        return {"ok": True, "reply": result.output.strip()}
-    except Exception as e:
-        return {"ok": False, "error": str(e)}
 
 
 if __name__ == "__main__":

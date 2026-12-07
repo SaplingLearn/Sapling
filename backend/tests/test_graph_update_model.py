@@ -128,9 +128,15 @@ class TestDictAndModelAreEquivalent:
         writes = [(t, v, json.loads(body)) for t, v, body in
                   (e for e in log if e[0] in ("graph_nodes", "graph_edges", "node_mastery_events")
                    and e[1] != "select")]
-        node_rows = [w[2][0][0] for w in writes if w[0] == "graph_nodes"]
-        assert [(r["concept_name"], r["mastery_score"]) for r in node_rows] == [
-            ("Big O", 0.4), ("Trees", 1.0),
+        # A concept is created without a mastery value (audit L6: a student's
+        # token cannot write one); a non-zero starting mastery follows as its
+        # own write on the row just created.
+        node_rows = [w[2][0][0] for w in writes if w[0] == "graph_nodes" and w[1] == "upsert"]
+        assert [r["concept_name"] for r in node_rows] == ["Big O", "Trees"]
+        assert not any("mastery_score" in r or "mastery_tier" in r for r in node_rows)
+        seeded = [w[2] for w in writes if w[0] == "graph_nodes" and w[1] == "update"]
+        assert [(args[0]["mastery_score"], kw["filters"]["id"]) for args, kw in seeded] == [
+            (0.4, f"eq.{node_rows[0]['id']}"), (1.0, f"eq.{node_rows[1]['id']}"),
         ]
         events = [w[2][0][0] for w in writes if w[0] == "node_mastery_events"]
         assert events[0]["event_type"] == "quiz_correct"
@@ -161,9 +167,39 @@ class TestLenience:
                            "relationship_type": None}],
         })
         assert m.new_nodes[0].concept_name == "" and m.new_nodes[0].initial_mastery == 0.0
-        # reason / relationship_type were always written verbatim, None included.
+        # reason was always written verbatim, None included.
         assert m.updated_nodes[0].reason is None and m.updated_nodes[0].mastery_delta == 0.0
-        assert m.new_edges[0].strength == 0.5 and m.new_edges[0].relationship_type is None
+        # relationship_type is NOT NULL with a CHECK: None is the default, as if absent.
+        assert m.new_edges[0].strength == 0.5 and m.new_edges[0].relationship_type == "related"
+
+    @pytest.mark.parametrize("given, stored", [
+        ("related", "related"), ("prerequisite", "prerequisite"),
+        ("builds_on", "builds_on"), ("part_of", "part_of"),
+        (" Prerequisite ", "prerequisite"),       # a model's casing, same meaning
+        ("example_of", "related"), ("", "related"), (None, "related"), (7, "related"),
+        (["prerequisite"], "related"),
+    ])
+    def test_relationship_type_is_always_one_the_check_allows(self, given, stored):
+        """graph_edges_relationship_type_check: a value outside the four used
+        to fail the upsert part-way through the batch, after the nodes were
+        written. It is now the default relationship, like a missing one."""
+        edge = NewEdge.model_validate({"source": "a", "target": "b", "relationship_type": given})
+        assert edge.relationship_type == stored
+
+    def test_an_unknown_relationship_is_logged_and_written_as_related(self, caplog):
+        batch = {
+            "new_nodes": [{"concept_name": "Trees"}],
+            "new_edges": [{"source": "Trees", "target": "Loops", "relationship_type": "example_of"}],
+        }
+        with caplog.at_level("WARNING"):
+            _result, log = _run(batch)
+        (edge,) = [json.loads(e[2])[0][0] for e in log if e[:2] == ("graph_edges", "upsert")]
+        assert edge["relationship_type"] == "related"
+        assert any("example_of" in m for m in caplog.messages)
+
+    def test_the_relationship_list_is_the_columns_check(self):
+        from services.graph_update_model import RELATIONSHIP_TYPES
+        assert set(RELATIONSHIP_TYPES) == {"related", "prerequisite", "builds_on", "part_of"}
 
     def test_updated_node_name_is_strip_only(self):
         assert UpdatedNode.model_validate({"concept_name": "  a   b "}).concept_name == "a   b"

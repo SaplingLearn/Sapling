@@ -48,6 +48,7 @@ export function Navbar({
   getStarted = true,
   logo = true,
   corner = false,
+  signInLabel = 'Sign In',
 }: {
   navRef: React.RefObject<HTMLElement | null>;
   heroMounted: boolean;
@@ -68,6 +69,9 @@ export function Navbar({
    *  margin (asked for on 2026-12-06). The wordmark keeps the margin: the
    *  page below is set on it. */
   corner?: boolean;
+  /** The text link's words: "Sign In", or "Open app" for a visitor who is
+   *  already signed in (the page then points `onSignIn` into the app). */
+  signInLabel?: string;
 }) {
   return (
     <nav
@@ -97,7 +101,7 @@ export function Navbar({
             className="ld-navlink ld-nav-signin font-sans font-bold text-lg tracking-[0.02em] [transition:color_400ms] whitespace-nowrap [background:none] border-0 cursor-pointer"
             style={{ color: theme.ink }}
           >
-            Sign In
+            {signInLabel}
           </button>
           {getStarted && (
             <button

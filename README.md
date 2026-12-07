@@ -1,4 +1,9 @@
-# Sapling
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="frontend/public/sapling-word-icon-white.png">
+    <img src="frontend/public/sapling-word-icon.png" alt="Sapling" width="300">
+  </picture>
+</h1>
 
 An AI study companion that builds a live knowledge graph of what you know as you learn.
 
@@ -350,7 +355,7 @@ Built in Boston University's XC 475 Spark! Innovation Program (Fall 2026).
 | Name | Role | GitHub |
 | --- | --- | --- |
 | Andres Lopez | CEO, engineering | [@AndresL230](https://github.com/AndresL230) |
-| Jack He | Engineering | [@Darkest-Teddy](https://github.com/Darkest-Teddy) |
+| Jack He | Engineering | [@Darkest-Teddy](https://github.com/jack-lhe) |
 | Luke Cooper | Engineering | [@lpcooper-arch](https://github.com/lpcooper-arch) |
 | Jose Gael Cruz-Lopez | Engineering | [@Jose-Gael-Cruz-Lopez](https://github.com/Jose-Gael-Cruz-Lopez) |
 | Azaria Gonzales | Design | [@azariagonzales89](https://github.com/azariagonzales89) |

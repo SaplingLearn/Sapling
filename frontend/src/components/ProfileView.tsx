@@ -10,7 +10,7 @@ import { useUser } from "@/context/UserContext";
 import {
   fetchFriends, fetchFriendRequests, sendFriendRequest, acceptFriendRequest, cancelFriendRequest,
 } from "@/lib/api";
-import { humanizeError } from "@/lib/errorMessage";
+import { humanizeError, statusOf } from "@/lib/errorMessage";
 import type { UserAchievement, UserProfile } from "@/lib/types";
 import {
   hasStatsStrip, heroBackground, isPrivateProfile, prettyUrl, safeWebsiteHref, sortRolesByPriority, studiesOf,
@@ -106,7 +106,15 @@ export function AddFriendAction({ profileUserId }: { profileUserId: string }) {
       // 409 means already friends, or a request is already pending in a
       // direction we didn't know about — resync to the server's truth
       // instead of guessing, and show the server's own explanation.
-      toast.error(humanizeError(err, "Couldn't send that friend request."));
+      // 404 is the server's deliberate "User not found" for anyone the
+      // sender can't already see (P1-04: only room-mates and same-school
+      // students). That reads as broken on a profile that is on screen, so
+      // say what the rule is instead; it reveals nothing about this account.
+      toast.error(
+        statusOf(err) === 404
+          ? "You can only send friend requests to students at your school or people in your study rooms."
+          : humanizeError(err, "Couldn't send that friend request."),
+      );
       await checkStatus();
     }
   };

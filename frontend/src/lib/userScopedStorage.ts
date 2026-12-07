@@ -21,6 +21,7 @@
 export const USER_SCOPED_LOCAL_KEYS = [
   'sapling_user', // identity (UserContext)
   'sapling_active_semester', // lib/useActiveSemester.ts
+  'sapling_active_semester_epoch', // lib/useActiveSemester.ts (when that choice was made)
   'sapling_onboarding_draft', // onboarding's legacy shared draft (pre-#757)
   'sapling_quiz_session', // lib/quiz/session.ts
   'sapling_quiz_prefs', // lib/quiz/session.ts + prefs.ts

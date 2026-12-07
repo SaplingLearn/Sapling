@@ -76,7 +76,7 @@
   },
   "src/components/Skeleton.tsx": {
     "no-restricted-syntax": {
-      "count": 11
+      "count": 10
     }
   },
   "src/components/TopNav.test.tsx": {
@@ -268,7 +268,7 @@
   },
   "src/components/screens/Settings.tsx": {
     "no-restricted-syntax": {
-      "count": 15
+      "count": 11
     }
   },
   "src/components/screens/Social.tsx": {

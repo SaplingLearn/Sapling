@@ -62,6 +62,21 @@ logger = logging.getLogger(__name__)
 # search_course_materials
 
 
+#: Upper bounds on the model-chosen `limit` / `last_n` of the two tool wrappers
+#: below (P4I): a prompt-injected "limit=100000" must not widen the read. The
+#: pure functions (route and eval callers) are not capped.
+MAX_TOOL_MATERIALS = 10
+MAX_TOOL_HISTORY = 50
+
+
+def _clamp(value, upper: int) -> int:
+    try:
+        n = int(value)
+    except (TypeError, ValueError):
+        return 0
+    return max(0, min(n, upper))
+
+
 class CourseMaterial(BaseModel):
     """One document's worth of grounding context for the chat tutor."""
 
@@ -340,7 +355,7 @@ async def search_course_materials_tool(
     from agents.tools.retrieval import resolve_retrieval
 
     materials = await resolve_retrieval(ctx.deps).course_materials(
-        ctx.deps.course_id, query, limit, user_id=ctx.deps.user_id
+        ctx.deps.course_id, query, _clamp(limit, MAX_TOOL_MATERIALS), user_id=ctx.deps.user_id
     )
     if getattr(ctx.deps, "retrieval", None) is None and ctx.deps.course_id:
         # F5: this tool returned [] for every student for months (a filter on
@@ -466,7 +481,7 @@ async def read_session_history_tool(
     if not ctx.deps.session_id:
         return []
     rows = await resolve_retrieval(ctx.deps).session_history(
-        ctx.deps.session_id, last_n
+        ctx.deps.session_id, _clamp(last_n, MAX_TOOL_HISTORY)
     )
     # #150 (PR #471 review): past USER turns are replayed verbatim — a
     # student can plant a literal envelope delimiter in one turn and have
