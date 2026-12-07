@@ -272,6 +272,9 @@ export interface QuizV2Blueprint {
   skill?: string | null;
   stem_summary?: string | null;
   include: boolean;
+  /** The concept's name on the student's graph; absent when the paper's
+   *  wording matched no node. */
+  concept?: string | null;
 }
 
 /** `POST /source-sets` and `GET|PATCH /source-sets/{id}` (§6.8). */
@@ -282,7 +285,35 @@ export interface QuizV2SourceSet {
   status: "reading" | "ready" | "failed";
   course_id?: string | null;
   document_ids?: string[];
+  /** The names of the documents the set was read from. */
+  titles?: string[];
+  created_at?: string;
   questions: QuizV2Blueprint[];
+}
+
+/** One session made from a set, as the library counts it (§6.8). */
+export interface QuizV2PracticeRun {
+  session_id: string;
+  status: string;
+  created_at?: string | null;
+  total: number;
+  answered: number;
+  /** Credit earned over the answered items, 0..total. */
+  earned: number;
+}
+
+/** `GET /source-sets`: one past set, without its rows. */
+export interface QuizV2SourceSetSummary {
+  id: string;
+  kind: QuizV2SourceSetKind;
+  status: "reading" | "ready" | "failed";
+  course_id?: string | null;
+  created_at?: string | null;
+  question_count: number;
+  included_count: number;
+  points: number;
+  titles: string[];
+  practice: QuizV2PracticeRun[];
 }
 
 /** `GET /items/{id}/source` (§9.2): what the study-guide drawer renders.

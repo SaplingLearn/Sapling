@@ -1532,8 +1532,42 @@ async def create_source_set(*, user_id: str, body: dict) -> dict:
         opened["document_ids"], kind=opened["kind"],
         user_id=user_id, course_id=body.get("course_id"),
     )
-    kept = await asyncio.to_thread(_store_blueprints, opened["id"], questions)
-    return {**opened, "status": "ready" if kept else "failed", "questions": kept}
+    questions = await asyncio.to_thread(_with_concept_ids, user_id, questions)
+    await asyncio.to_thread(_store_blueprints, opened["id"], questions)
+    # Answered in the shape every other source-set read answers in, so the
+    # screen has one thing to hold: the stored set, not a count.
+    return await _source_set_view(opened["id"], user_id=user_id)
+
+
+def _with_concept_ids(user_id: str, questions: list[dict]) -> list[dict]:
+    """Tie each question's concept NAME to a node on the student's graph.
+
+    The blueprint agent names the concept in the course's own words and the
+    table stores a node id, so without this the column was always empty: the
+    screen could not say what a question was about and the twin planner had
+    no concept to ground on. A name that matches no node is left unset
+    rather than guessed, and the row keeps its skill.
+    """
+    if not questions:
+        return questions
+    try:
+        from services.graph_service import get_graph
+
+        nodes = (get_graph(user_id) or {}).get("nodes") or []
+    except Exception:  # noqa: BLE001 - unnamed concepts, not a failed read
+        logger.warning("quiz_v2: graph unavailable for blueprint concepts",
+                       exc_info=True)
+        return questions
+    by_name: dict[str, str] = {}
+    for node in nodes:
+        name = str(node.get("concept_name") or "").strip().casefold()
+        if name and node.get("id"):
+            by_name.setdefault(name, str(node["id"]))
+    return [
+        {**q, "concept_node_id": by_name.get(
+            str(q.get("concept") or "").strip().casefold())}
+        for q in questions
+    ]
 
 
 def _store_blueprints(set_id: str, questions: list[dict]) -> int:
@@ -1599,9 +1633,7 @@ async def _read_blueprints(
 
 
 async def get_source_set(set_id: str, *, user_id: str) -> dict:
-    from services.quiz_v2.sources import read_set
-
-    return await asyncio.to_thread(read_set, set_id, user_id=user_id)
+    return await _source_set_view(set_id, user_id=user_id)
 
 
 async def update_source_set(set_id: str, *, user_id: str, body: dict) -> dict:
@@ -1611,12 +1643,84 @@ async def update_source_set(set_id: str, *, user_id: str, body: dict) -> dict:
     screen and generates on the next, and a reload between the two must
     not quietly put back the questions they just removed.
     """
-    from services.quiz_v2.sources import read_set, set_included
+    from services.quiz_v2.sources import set_included
 
     excluded = [str(b) for b in (body.get("excluded") or [])]
     await asyncio.to_thread(
         set_included, set_id, user_id=user_id, excluded=excluded)
-    return await asyncio.to_thread(read_set, set_id, user_id=user_id)
+    return await _source_set_view(set_id, user_id=user_id)
+
+
+async def _source_set_view(set_id: str, *, user_id: str) -> dict:
+    """One set as the screen holds it: flat, with each row's concept named.
+
+    `read_set` answers `{set, questions}` for the planner; the screen wants
+    the set's own fields and its rows in one object, and a concept's name
+    rather than the node id the row stores.
+    """
+    from services.quiz_v2.sources import read_set
+
+    found = await asyncio.to_thread(read_set, set_id, user_id=user_id)
+    row = found["set"]
+    ids = list(dict.fromkeys(
+        str(q["concept_node_id"]) for q in found["questions"]
+        if q.get("concept_node_id")))
+    names = await _concept_names(user_id, ids)
+    context = await asyncio.to_thread(
+        store.source_set_context, user_id, [row], with_practice=False)
+    return {
+        "id": row["id"],
+        "kind": row["kind"],
+        "status": row["status"],
+        "course_id": row.get("course_id"),
+        "document_ids": row.get("document_ids") or [],
+        "titles": context.get(str(row["id"]), {}).get("titles", []),
+        "created_at": row.get("created_at"),
+        "questions": [
+            {**q, "set_id": row["id"],
+             "concept": names.get(str(q.get("concept_node_id") or ""))}
+            for q in found["questions"]
+        ],
+    }
+
+
+async def _concept_names(user_id: str, node_ids: list[str]) -> dict[str, str]:
+    """Names for some node ids; empty when the graph cannot be read, so a
+    set still opens with its rows labelled by skill."""
+    if not node_ids:
+        return {}
+    try:
+        named = await asyncio.to_thread(_named_concepts, user_id, node_ids)
+    except Exception:  # noqa: BLE001
+        logger.warning("quiz_v2: concept names unavailable", exc_info=True)
+        return {}
+    return {str(c["concept_id"]): str(c["name"]) for c in named}
+
+
+async def list_source_sets(*, user_id: str, course_id=None) -> dict:
+    """Spec §6.8's library: the student's own sets, newest first, each with
+    the practice made from it and how far they got.
+
+    Only the student's own: the read filters on `user_id`, so a set id from
+    anyone else is not in the answer at all.
+    """
+    sets = await asyncio.to_thread(
+        store.list_source_sets, user_id, course_id=course_id)
+    context = await asyncio.to_thread(store.source_set_context, user_id, sets)
+    return {"sets": [
+        {
+            "id": row["id"],
+            "kind": row["kind"],
+            "status": row["status"],
+            "course_id": row.get("course_id"),
+            "created_at": row.get("created_at"),
+            "question_count": row.get("question_count", 0),
+            "included_count": row.get("included_count", 0),
+            "points": row.get("points", 0),
+            **context.get(str(row["id"]), {"titles": [], "practice": []}),
+        }
+        for row in sets
+    ]}
 
 
 __all__ = [
@@ -1628,6 +1732,7 @@ __all__ = [
     "dialogue",
     "events",
     "get_source_set",
+    "list_source_sets",
     "ready_items",
     "update_source_set",
     "history",

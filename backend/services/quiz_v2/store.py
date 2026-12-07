@@ -589,3 +589,114 @@ __all__ = [
     "set_response_xp",
     "update_session",
 ]
+
+
+# ── practice from your files: the library's reads (spec §6.8) ───────────────
+#
+# Every function here is scoped through the student's own `user_id`, and the
+# source-set tables are service-only, so the opt-out is listed in
+# `tests/test_service_scope_allowlist.py` beside `read_set`.
+
+#: PostgREST puts an `in.(…)` list in the URL, so a long one is cut into
+#: pieces rather than asked for in one request.
+_IN_CHUNK = 40
+
+
+def _chunks(ids: list[str]):
+    for start in range(0, len(ids), _IN_CHUNK):
+        yield ids[start:start + _IN_CHUNK]
+
+
+@runs_as_service
+def list_source_sets(user_id: str, *, course_id: str | None = None,
+                     limit: int = 12) -> list[dict]:
+    """The student's own sets, newest first, with how big each one is.
+
+    Counts only: the rows themselves (and their encrypted summaries) are
+    read when a set is opened, not to draw a list.
+    """
+    filters: dict[str, str] = {"user_id": f"eq.{user_id}"}
+    if course_id:
+        filters["course_id"] = f"eq.{course_id}"
+    sets = table("quiz_v2_source_sets").select(
+        "id,course_id,kind,document_ids,status,created_at",
+        filters=filters, order="created_at.desc", limit=limit,
+    ) or []
+    for row in sets:
+        rows = table("quiz_v2_blueprints").select(
+            "id,points,include", filters={"set_id": f"eq.{row['id']}"}) or []
+        row["question_count"] = len(rows)
+        row["included_count"] = sum(1 for r in rows if r.get("include", True))
+        row["points"] = sum(float(r.get("points") or 0) for r in rows)
+    return sets
+
+
+@runs_as_service
+def source_set_context(user_id: str, sets: list[dict], *,
+                       with_practice: bool = True) -> dict[str, dict]:
+    """What each set was made from, and the practice made from it.
+
+    `titles` are the documents' own names, read only for documents the
+    student owns. `practice` is every session whose questions are twins of
+    one of the set's blueprint rows, with how far the student got and what
+    they earned: the library's "Start", "5/8 so far" and "72%".
+    """
+    out: dict[str, dict] = {
+        str(s["id"]): {"titles": [], "practice": []} for s in sets}
+    doc_ids = list(dict.fromkeys(
+        str(d) for s in sets for d in (s.get("document_ids") or [])))
+    titles: dict[str, str] = {}
+    for part in _chunks(doc_ids):
+        for row in table("documents").select(
+            "id,title",
+            filters={"id": f"in.({','.join(part)})", "user_id": f"eq.{user_id}"},
+        ) or []:
+            titles[str(row["id"])] = str(row.get("title") or "")
+    for s in sets:
+        out[str(s["id"])]["titles"] = [
+            titles[str(d)] for d in (s.get("document_ids") or []) if str(d) in titles]
+        if with_practice:
+            out[str(s["id"])]["practice"] = _practice_for(user_id, str(s["id"]))
+    return out
+
+
+def _practice_for(user_id: str, set_id: str) -> list[dict]:
+    blueprints = [str(r["id"]) for r in table("quiz_v2_blueprints").select(
+        "id", filters={"set_id": f"eq.{set_id}"}) or []]
+    items: list[dict] = []
+    for part in _chunks(blueprints):
+        items += table(ITEMS).select(
+            "id,session_id",
+            filters={"blueprint_id": f"in.({','.join(part)})",
+                     "is_spare": "eq.false"}) or []
+    by_session: dict[str, list[str]] = {}
+    for item in items:
+        by_session.setdefault(str(item["session_id"]), []).append(str(item["id"]))
+    if not by_session:
+        return []
+    sessions = []
+    for part in _chunks(list(by_session)):
+        sessions += table(SESSIONS).select(
+            "id,status,created_at",
+            filters={"id": f"in.({','.join(part)})", "user_id": f"eq.{user_id}"}) or []
+    practice = []
+    for session in sorted(sessions, key=lambda r: str(r.get("created_at"))):
+        ids = by_session[str(session["id"])]
+        credit: dict[str, float] = {}
+        for part in _chunks(ids):
+            # Oldest first, so the last answer to an item is the one kept.
+            for row in table(RESPONSES).select(
+                "item_id,credit,answered_at",
+                filters={"item_id": f"in.({','.join(part)})"},
+                order="answered_at",
+            ) or []:
+                credit[str(row["item_id"])] = float(row.get("credit") or 0)
+        practice.append({
+            "session_id": str(session["id"]),
+            "status": session.get("status"),
+            "created_at": session.get("created_at"),
+            "total": len(ids),
+            "answered": len(credit),
+            "earned": round(sum(credit.values()), 3),
+        })
+    return practice

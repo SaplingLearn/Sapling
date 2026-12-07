@@ -206,6 +206,7 @@ function quizRequest(
   entry: string,
   sourceSetId?: string,
   reviewConcepts?: string[],
+  stopwatchOn?: boolean,
 ) {
   const review = Boolean(reviewConcepts?.length);
   return {
@@ -215,7 +216,8 @@ function quizRequest(
     preset: choice.preset,
     types: choice.types,
     concepts: review ? reviewConcepts! : choice.concepts,
-    stopwatch_on: choice.stopwatchOn,
+    // Practice from your files has its own Stopwatch switch (`pe-settings`).
+    stopwatch_on: stopwatchOn ?? choice.stopwatchOn,
     prereq_warmups: choice.prereqWarmups,
   };
 }
@@ -322,6 +324,8 @@ function SetupPane({
   setBrowsing,
   onStart,
   onStartFromFiles,
+  onFilesBack,
+  onOpenSession,
   onFiles,
   onReviews,
   starting,
@@ -341,7 +345,10 @@ function SetupPane({
   browsing: boolean;
   setBrowsing: (next: boolean) => void;
   onStart: () => void;
-  onStartFromFiles: (setId: string) => void;
+  onStartFromFiles: (setId: string, options?: { stopwatchOn: boolean }) => void;
+  onFilesBack: () => void;
+  /** The files library's Start and Review: a practice that already exists. */
+  onOpenSession: (sessionId: string) => void;
   onFiles: () => void;
   onReviews: () => void;
   starting: boolean;
@@ -374,6 +381,9 @@ function SetupPane({
         typeName={(key) => typeNameOf(config, key) ?? key}
         starting={starting}
         onStart={onStartFromFiles}
+        onBack={onFilesBack}
+        backLabel="Quiz Builder"
+        onOpenSession={onOpenSession}
       />
     );
   }
@@ -732,10 +742,10 @@ export function QuizV2Screen({ sessionId }: { sessionId?: string } = {}) {
   }, [userId, starting, router, params]);
 
   const start = React.useCallback(
-    (sourceSetId?: string, reviewConcepts?: string[]) =>
+    (sourceSetId?: string, reviewConcepts?: string[], stopwatchOn?: boolean) =>
       open({
         course_id: courseId,
-        ...quizRequest(choice, entry.entry, sourceSetId, reviewConcepts),
+        ...quizRequest(choice, entry.entry, sourceSetId, reviewConcepts, stopwatchOn),
       }),
     [open, courseId, entry.entry, choice],
   );
@@ -1042,7 +1052,9 @@ export function QuizV2Screen({ sessionId }: { sessionId?: string } = {}) {
           browsing={showBuilder}
           setBrowsing={setBrowsing}
           onStart={() => void start()}
-          onStartFromFiles={(setId) => void start(setId)}
+          onStartFromFiles={(setId, options) => void start(setId, undefined, options?.stopwatchOn)}
+          onFilesBack={() => setFiles(false)}
+          onOpenSession={(sessionId) => router.push(sessionHref(sessionId, params))}
           onFiles={() => setFiles(true)}
           onReviews={() => router.push("/quiz?from=hub&reviews=1")}
           starting={starting}

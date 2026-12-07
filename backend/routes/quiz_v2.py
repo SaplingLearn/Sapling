@@ -395,6 +395,14 @@ async def create_source_set(request: Request,
     return await wire.create_source_set(user_id=user_id, body=body)
 
 
+@router.get("/source-sets")
+async def list_source_sets(course_id: str | None = None,
+                           user_id: str = Depends(self_user)) -> dict:
+    """The student's own past sets and the practice made from each (spec
+    §6.8), for the "Your practice" screen."""
+    return await wire.list_source_sets(user_id=user_id, course_id=course_id)
+
+
 @router.get("/source-sets/{set_id}")
 async def get_source_set(set_id: str,
                          user_id: str = Depends(self_user)) -> dict:

@@ -34,6 +34,7 @@ import type {
   QuizV2ItemSource,
   QuizV2SourceSet,
   QuizV2SourceSetKind,
+  QuizV2SourceSetSummary,
   QuizV2Resumable,
   QuizV2RetrySet,
   QuizV2Session,
@@ -332,6 +333,13 @@ export const createQuizV2SourceSet = (
     method: "POST",
     body: JSON.stringify(body),
   });
+
+/** The student's own past sets and the practice made from each (§6.8). */
+export const fetchQuizV2SourceSets = (
+  userId: string,
+  courseId?: string | null,
+): Promise<{ sets: QuizV2SourceSetSummary[] }> =>
+  fetchJSON(withUser("/source-sets", userId, courseId ? { course_id: courseId } : undefined));
 
 export const fetchQuizV2SourceSet = (
   userId: string,

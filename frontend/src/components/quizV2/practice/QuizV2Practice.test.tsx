@@ -1,213 +1,310 @@
 // @vitest-environment jsdom
 /**
- * Practice from your files (Phase 3b step 28; spec §6.8).
+ * Practice from your files, end to end through the pane (spec §6.8).
  *
- * The feature's whole promise is "your paper, new questions", and the two
- * ways it can break that promise are what these test: handing back the
- * original, and ignoring what the student unticked.
+ * The promise is "your paper, new questions", and the ways the flow can
+ * break it are what these pin: ignoring what the student unticked, starting
+ * when the ticks could not be saved, reading a file nobody uploaded, and
+ * dropping the stopwatch they chose.
  */
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import React from "react";
-import { afterEach, expect, it, vi } from "vitest";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
-import type { QuizV2SourceSet } from "@/lib/quizV2/types";
+const api = vi.hoisted(() => ({
+  getDocuments: vi.fn(),
+  uploadDocument: vi.fn(),
+  createQuizV2SourceSet: vi.fn(),
+  fetchQuizV2SourceSet: vi.fn(),
+  fetchQuizV2SourceSets: vi.fn(),
+  updateQuizV2SourceSet: vi.fn(),
+}));
+vi.mock("@/lib/api", () => ({
+  getDocuments: api.getDocuments,
+  uploadDocument: api.uploadDocument,
+}));
+vi.mock("@/lib/quizV2/api", () => ({
+  createQuizV2SourceSet: api.createQuizV2SourceSet,
+  fetchQuizV2SourceSet: api.fetchQuizV2SourceSet,
+  fetchQuizV2SourceSets: api.fetchQuizV2SourceSets,
+  updateQuizV2SourceSet: api.updateQuizV2SourceSet,
+}));
 
-import {
-  PracticeBlueprintStep,
-  PracticeFilesStep,
-  PracticeReadingStep,
-  SOURCE_KINDS,
-} from "./QuizV2Practice";
+import { EXAM, HOMEWORK, SUMMARIES, typeName } from "./fixtures";
+import { PracticePane, type PracticePaneProps } from "./PracticePane";
 
-afterEach(() => cleanup());
+beforeEach(() => {
+  api.getDocuments.mockResolvedValue({
+    documents: [
+      { id: "doc_1", title: "BIO 201 Midterm 1", page_count: 6 },
+      { id: "doc_2", title: "Problem set 4" },
+    ],
+  });
+  api.fetchQuizV2SourceSets.mockResolvedValue({ sets: [] });
+  api.updateQuizV2SourceSet.mockResolvedValue(EXAM);
+});
+afterEach(() => {
+  cleanup();
+  vi.clearAllMocks();
+});
 
-const FILES = [
-  { id: "doc_1", title: "BIO 201 Midterm 1", meta: "PDF · 6 pages" },
-  { id: "doc_2", title: "Problem set 4", meta: "PDF · 2 pages" },
-];
-
-const files = (props: Partial<React.ComponentProps<typeof PracticeFilesStep>> = {}) =>
+const pane = (props: Partial<PracticePaneProps> = {}) =>
   render(
-    <PracticeFilesStep
-      files={FILES}
-      chosen={[]}
-      kind="exam"
-      onToggle={vi.fn()}
-      onKind={vi.fn()}
-      onNext={vi.fn()}
-      {...props}
-    />,
-  );
-
-const SET: QuizV2SourceSet = {
-  id: "ss_1",
-  kind: "exam",
-  status: "ready",
-  questions: [
-    {
-      id: "bp_1",
-      set_id: "ss_1",
-      position: 0,
-      type: "mc",
-      points: 4,
-      skill: "identify the stage",
-      stem_summary: "Which stage has the chromosomes at the equator?",
-      include: true,
-    },
-    {
-      id: "bp_2",
-      set_id: "ss_1",
-      position: 1,
-      type: "calc",
-      points: 6,
-      skill: "compute the dilution",
-      stem_summary: "Dilution from 2M to 0.5M",
-      include: true,
-    },
-  ],
-};
-
-const blueprint = (props: Partial<React.ComponentProps<typeof PracticeBlueprintStep>> = {}) =>
-  render(
-    <PracticeBlueprintStep
-      set={SET}
-      excluded={[]}
-      typeName={(key) => (key === "mc" ? "Multiple choice" : "Calculation")}
-      onToggle={vi.fn()}
+    <PracticePane
+      userId="user_1"
+      courseId="course_1"
+      typeName={typeName}
       onStart={vi.fn()}
-      onBack={vi.fn()}
       {...props}
     />,
   );
 
-// ── 8.1 / 8.2, the files ────────────────────────────────────────────────────
+const settle = () => act(async () => {});
 
-it("says it writes new questions rather than returning the paper", () => {
-  // The student is handing over an exam. What happens to it is the first
-  // thing they need to know, and "not the same questions back" is the
-  // sentence that makes the feature safe to use on a paper they have not
-  // had returned yet.
-  files();
-  expect(screen.getByTestId("quiz-v2-practice-files")).toHaveTextContent(
-    "not the same questions back",
+/** Pick the two library files and read them: exam, then homework. */
+async function readBoth() {
+  await screen.findByTestId("quiz-v2-practice-doc-doc_1");
+  fireEvent.click(screen.getByTestId("quiz-v2-practice-doc-doc_1"));
+  fireEvent.click(screen.getByTestId("quiz-v2-practice-doc-doc_2"));
+  fireEvent.click(screen.getByTestId("quiz-v2-practice-kind-doc-doc_2-homework"));
+  api.createQuizV2SourceSet.mockImplementation((_u, body) =>
+    Promise.resolve(body.kind === "exam" ? EXAM : HOMEWORK),
   );
-});
-
-it("offers §6.8's three kinds", () => {
-  files();
-  for (const kind of SOURCE_KINDS) {
-    expect(screen.getByTestId(`quiz-v2-practice-kind-${kind.key}`)).toHaveTextContent(kind.label);
-  }
-});
-
-it("names the way out of an empty library", () => {
-  // A student with nothing uploaded cannot use this at all, and should
-  // learn that here rather than by discovering a dead end.
-  files({ files: [] });
-  expect(screen.getByTestId("quiz-v2-practice-empty")).toHaveTextContent("Upload an exam");
-});
-
-it("holds Read until a file is chosen, and says how many", () => {
-  const onNext = vi.fn();
-  const { rerender } = files({ onNext });
-  const read = screen.getByTestId("quiz-v2-practice-read");
-  expect(read).toHaveAttribute("aria-disabled", "true");
-  fireEvent.click(read);
-  expect(onNext).not.toHaveBeenCalled();
-
-  rerender(
-    <PracticeFilesStep
-      files={FILES}
-      chosen={["doc_1"]}
-      kind="exam"
-      onToggle={vi.fn()}
-      onKind={vi.fn()}
-      onNext={onNext}
-    />,
-  );
-  expect(screen.getByTestId("quiz-v2-practice-count")).toHaveTextContent("1 file");
   fireEvent.click(screen.getByTestId("quiz-v2-practice-read"));
-  expect(onNext).toHaveBeenCalled();
+  await screen.findByTestId("quiz-v2-practice-blueprint");
+}
+
+it("waits for the student's past sets before choosing a frame", async () => {
+  api.fetchQuizV2SourceSets.mockReturnValue(new Promise(() => {}));
+  pane();
+  expect(screen.getByTestId("quiz-v2-practice-loading")).toBeInTheDocument();
+  expect(screen.queryByTestId("quiz-v2-practice-upload")).toBeNull();
 });
 
-it("reports each file's chosen state to a screen reader", () => {
-  files({ chosen: ["doc_2"] });
-  expect(screen.getByTestId("quiz-v2-practice-file-doc_1")).toHaveAttribute(
-    "aria-checked",
-    "false",
+it("opens on the upload when the student has made nothing before", async () => {
+  pane();
+  expect(await screen.findByTestId("quiz-v2-practice-upload")).toBeInTheDocument();
+  expect(screen.getByTestId("quiz-v2-practice")).toHaveAttribute("data-stage", "upload");
+});
+
+it("opens on the library when they have", async () => {
+  api.fetchQuizV2SourceSets.mockResolvedValue({ sets: SUMMARIES });
+  pane();
+  expect(await screen.findByTestId("quiz-v2-practice-library")).toBeInTheDocument();
+  expect(screen.getByTestId("quiz-v2-practice")).toHaveAttribute("data-stage", "library");
+});
+
+it("opens on the upload when the library cannot be read", async () => {
+  api.fetchQuizV2SourceSets.mockRejectedValue(new Error("down"));
+  pane();
+  expect(await screen.findByTestId("quiz-v2-practice-upload")).toBeInTheDocument();
+});
+
+it("goes from the library to a fresh upload with Make another", async () => {
+  api.fetchQuizV2SourceSets.mockResolvedValue({ sets: SUMMARIES });
+  pane();
+  fireEvent.click(await screen.findByTestId("quiz-v2-practice-another"));
+  expect(screen.getByTestId("quiz-v2-practice-dropzone")).toBeInTheDocument();
+});
+
+it("passes the library's Start and Review up with the session", async () => {
+  api.fetchQuizV2SourceSets.mockResolvedValue({ sets: SUMMARIES });
+  const onOpenSession = vi.fn();
+  pane({ onOpenSession });
+  fireEvent.click(await screen.findByTestId("quiz-v2-practice-open-qs_4"));
+  expect(onOpenSession).toHaveBeenCalledWith("qs_4", false);
+});
+
+it("opens a past file's blueprint from the library, with its saved ticks", async () => {
+  api.fetchQuizV2SourceSets.mockResolvedValue({ sets: SUMMARIES });
+  api.fetchQuizV2SourceSet.mockResolvedValue(EXAM);
+  pane();
+  fireEvent.click(await screen.findByTestId("quiz-v2-practice-source-ss_exam"));
+  await screen.findByTestId("quiz-v2-practice-blueprint");
+  expect(api.fetchQuizV2SourceSet).toHaveBeenCalledWith("user_1", "ss_exam");
+  // EXAM's third row was unticked and the server kept that.
+  expect(screen.getByLabelText("Use Q3 in practice")).toHaveAttribute("aria-checked", "false");
+});
+
+it("says a past file could not be opened, and stays on the library", async () => {
+  api.fetchQuizV2SourceSets.mockResolvedValue({ sets: SUMMARIES });
+  api.fetchQuizV2SourceSet.mockRejectedValue(new Error("nope"));
+  pane();
+  fireEvent.click(await screen.findByTestId("quiz-v2-practice-source-ss_exam"));
+  expect(await screen.findByRole("alert")).toHaveTextContent("We could not open that file");
+  expect(screen.getByTestId("quiz-v2-practice-library")).toBeInTheDocument();
+});
+
+it("uploads a chosen PDF into the course and adds it, ready", async () => {
+  api.uploadDocument.mockResolvedValue({ id: "doc_new" });
+  pane();
+  await screen.findByTestId("quiz-v2-practice-upload");
+  const pdf = new File(["x".repeat(2_400_000)], "Midterm.pdf", { type: "application/pdf" });
+  fireEvent.change(screen.getByTestId("quiz-v2-practice-input"), { target: { files: [pdf] } });
+  expect(screen.getByTestId("quiz-v2-practice-file-up-1")).toHaveTextContent("Uploading…");
+  await waitFor(() =>
+    expect(screen.getByTestId("quiz-v2-practice-file-up-1")).toHaveAttribute("data-state", "ready"),
   );
-  expect(screen.getByTestId("quiz-v2-practice-file-doc_2")).toHaveAttribute(
-    "aria-checked",
-    "true",
+  const form = api.uploadDocument.mock.calls[0][0] as FormData;
+  expect(form.get("user_id")).toBe("user_1");
+  expect(form.get("course_id")).toBe("course_1");
+  expect((form.get("file") as File).name).toBe("Midterm.pdf");
+  expect(screen.getByTestId("quiz-v2-practice-file-up-1")).toHaveTextContent("2.4 MB");
+});
+
+it("marks an upload that failed, and lets the student remove it", async () => {
+  api.uploadDocument.mockRejectedValue(new Error("413"));
+  pane();
+  await screen.findByTestId("quiz-v2-practice-upload");
+  fireEvent.change(screen.getByTestId("quiz-v2-practice-input"), {
+    target: { files: [new File(["x"], "Big.pdf", { type: "application/pdf" })] },
+  });
+  await waitFor(() =>
+    expect(screen.getByTestId("quiz-v2-practice-file-up-1")).toHaveAttribute("data-state", "failed"),
   );
+  fireEvent.click(screen.getByTestId("quiz-v2-practice-remove-up-1"));
+  expect(screen.getByTestId("quiz-v2-practice-dropzone")).toBeInTheDocument();
 });
 
-// ── 8.3, reading ────────────────────────────────────────────────────────────
-
-it("says what is happening rather than spinning", () => {
-  // A student who handed over a paper is entitled to know the quiz is
-  // reading it rather than hanging.
-  render(<PracticeReadingStep fileCount={2} />);
-  const reading = screen.getByTestId("quiz-v2-practice-reading");
-  expect(reading).toHaveTextContent("Reading your 2 files");
-  expect(reading).toHaveAttribute("aria-live", "polite");
+it("takes a library file as a ready file, and does not offer it twice", async () => {
+  pane();
+  fireEvent.click(await screen.findByTestId("quiz-v2-practice-doc-doc_1"));
+  expect(screen.getByTestId("quiz-v2-practice-file-doc-doc_1")).toHaveTextContent("BIO 201 Midterm 1");
+  expect(screen.queryByTestId("quiz-v2-practice-doc-doc_1")).toBeNull();
 });
 
-it("answers the no-answer-key question honestly", () => {
-  // The honest version — that Sapling works the answers out and can be
-  // wrong — is what makes flagging make sense later.
-  render(<PracticeReadingStep fileCount={1} />);
-  expect(screen.getByTestId("quiz-v2-practice-reading")).toHaveTextContent(
-    "flag anything that looks wrong",
+it("shows the reading frame while the files are read, then the review", async () => {
+  let resolve!: (v: unknown) => void;
+  api.createQuizV2SourceSet.mockReturnValue(new Promise((r) => (resolve = r)));
+  pane();
+  fireEvent.click(await screen.findByTestId("quiz-v2-practice-doc-doc_1"));
+  fireEvent.click(screen.getByTestId("quiz-v2-practice-read"));
+  expect(await screen.findByTestId("quiz-v2-practice-reading")).toBeInTheDocument();
+  expect(screen.getByTestId("quiz-v2-practice")).toHaveAttribute("data-stage", "reading");
+  await act(async () => resolve(EXAM));
+  expect(screen.getByTestId("quiz-v2-practice-blueprint")).toBeInTheDocument();
+});
+
+it("reads each kind of file into its own set", async () => {
+  pane();
+  await readBoth();
+  expect(api.createQuizV2SourceSet).toHaveBeenCalledTimes(2);
+  expect(api.createQuizV2SourceSet).toHaveBeenCalledWith("user_1", {
+    kind: "exam",
+    document_ids: ["doc_1"],
+    course_id: "course_1",
+  });
+  expect(api.createQuizV2SourceSet).toHaveBeenCalledWith("user_1", {
+    kind: "homework",
+    document_ids: ["doc_2"],
+    course_id: "course_1",
+  });
+  expect(screen.getAllByRole("tab")).toHaveLength(2);
+});
+
+it("goes back to the files with a note when nothing could be read", async () => {
+  api.createQuizV2SourceSet.mockRejectedValue(new Error("boom"));
+  const onError = vi.fn();
+  pane({ onError });
+  fireEvent.click(await screen.findByTestId("quiz-v2-practice-doc-doc_1"));
+  fireEvent.click(screen.getByTestId("quiz-v2-practice-read"));
+  expect(await screen.findByRole("alert")).toHaveTextContent("We could not read those files. Try another one.");
+  expect(onError).toHaveBeenCalledWith("We could not read those files. Try another one.");
+  expect(screen.getByTestId("quiz-v2-practice-upload")).toBeInTheDocument();
+});
+
+it("still opens the review when only one kind could be read", async () => {
+  api.createQuizV2SourceSet.mockImplementation((_u, body) =>
+    body.kind === "exam" ? Promise.resolve(EXAM) : Promise.reject(new Error("x")),
   );
+  pane();
+  fireEvent.click(await screen.findByTestId("quiz-v2-practice-doc-doc_1"));
+  fireEvent.click(await screen.findByTestId("quiz-v2-practice-doc-doc_2"));
+  fireEvent.click(screen.getByTestId("quiz-v2-practice-kind-doc-doc_2-homework"));
+  fireEvent.click(screen.getByTestId("quiz-v2-practice-read"));
+  await screen.findByTestId("quiz-v2-practice-blueprint");
+  expect(screen.getAllByRole("tab")).toHaveLength(1);
 });
 
-// ── 8.4, the blueprint ──────────────────────────────────────────────────────
-
-it("shows each question as a summary, with its type and points", () => {
-  blueprint();
-  const row = screen.getByTestId("quiz-v2-practice-row-bp_1");
-  expect(row).toHaveTextContent("chromosomes at the equator");
-  expect(row).toHaveTextContent("Multiple choice");
-  expect(row).toHaveTextContent("4 points");
-});
-
-it("says a twin is coming back, not the question", () => {
-  // A student expecting their paper and getting different numbers would
-  // think it had misread them.
-  blueprint();
-  expect(screen.getByTestId("quiz-v2-practice-blueprint")).toHaveTextContent("twin");
-  expect(screen.getByTestId("quiz-v2-practice-blueprint")).toHaveTextContent(
-    "different numbers and context",
-  );
-});
-
-it("counts only what is still ticked", () => {
-  // The whole point of the screen: a forty-question final is not a quiz,
-  // and a student picks the eight they got wrong.
-  blueprint({ excluded: ["bp_2"] });
-  expect(screen.getByTestId("quiz-v2-practice-start")).toHaveTextContent("Practise 1 twin");
-  expect(screen.getByTestId("quiz-v2-practice-row-bp_2")).toHaveAttribute("aria-checked", "false");
-});
-
-it("refuses to start with everything unticked", () => {
-  const onStart = vi.fn();
-  blueprint({ excluded: ["bp_1", "bp_2"], onStart });
-  const start = screen.getByTestId("quiz-v2-practice-start");
-  expect(start).toHaveAttribute("aria-disabled", "true");
-  fireEvent.click(start);
-  expect(onStart).not.toHaveBeenCalled();
-});
-
-it("explains a file it could not read, and why", () => {
-  // "Nothing found" with no reason reads as the feature being broken.
-  blueprint({ set: { ...SET, questions: [] } });
-  expect(screen.getByTestId("quiz-v2-practice-none")).toHaveTextContent("handwriting");
-});
-
-it("offers the way back to the files", () => {
-  const onBack = vi.fn();
-  blueprint({ onBack });
+it("goes back from the review to the files, keeping them", async () => {
+  pane();
+  await readBoth();
   fireEvent.click(screen.getByTestId("quiz-v2-practice-back"));
+  expect(screen.getByTestId("quiz-v2-practice-upload")).toBeInTheDocument();
+  expect(screen.getByTestId("quiz-v2-practice-file-doc-doc_1")).toBeInTheDocument();
+});
+
+it("goes review, then set up, with the step following", async () => {
+  pane();
+  await readBoth();
+  expect(screen.getByTestId("quiz-v2-practice-step-2")).toHaveAttribute("aria-current", "step");
+  fireEvent.click(screen.getByTestId("quiz-v2-practice-make"));
+  expect(screen.getByTestId("quiz-v2-practice-settings")).toBeInTheDocument();
+  expect(screen.getByTestId("quiz-v2-practice-step-3")).toHaveAttribute("aria-current", "step");
+});
+
+it("saves the ticks, then starts the chosen set with the stopwatch the student chose", async () => {
+  const onStart = vi.fn();
+  pane({ onStart });
+  await readBoth();
+  // Untick the exam's second question.
+  fireEvent.click(screen.getByTestId("quiz-v2-practice-row-ss_exam_1"));
+  fireEvent.click(screen.getByTestId("quiz-v2-practice-make"));
+  fireEvent.click(screen.getByTestId("quiz-v2-practice-stopwatch"));
+  fireEvent.click(screen.getByTestId("quiz-v2-practice-start"));
+  await waitFor(() => expect(onStart).toHaveBeenCalled());
+  // Saved first, with the server's own unticked row and the new one.
+  expect(api.updateQuizV2SourceSet).toHaveBeenCalledWith("user_1", "ss_exam", [
+    "ss_exam_2",
+    "ss_exam_1",
+  ]);
+  expect(onStart).toHaveBeenCalledWith("ss_exam", { stopwatchOn: false });
+});
+
+it("starts the homework set when the student chose it", async () => {
+  const onStart = vi.fn();
+  pane({ onStart });
+  await readBoth();
+  fireEvent.click(screen.getByTestId("quiz-v2-practice-make"));
+  fireEvent.click(screen.getByTestId("quiz-v2-practice-make-opts-ss_hw"));
+  fireEvent.click(screen.getByTestId("quiz-v2-practice-start"));
+  await waitFor(() => expect(onStart).toHaveBeenCalledWith("ss_hw", { stopwatchOn: true }));
+  expect(api.updateQuizV2SourceSet).toHaveBeenCalledWith("user_1", "ss_hw", []);
+});
+
+it("does not start when the ticks could not be saved", async () => {
+  api.updateQuizV2SourceSet.mockRejectedValue(new Error("lost"));
+  const onStart = vi.fn();
+  const onError = vi.fn();
+  pane({ onStart, onError });
+  await readBoth();
+  fireEvent.click(screen.getByTestId("quiz-v2-practice-make"));
+  fireEvent.click(screen.getByTestId("quiz-v2-practice-start"));
+  expect(await screen.findByRole("alert")).toHaveTextContent("We could not save your changes. Try again.");
+  expect(onStart).not.toHaveBeenCalled();
+  expect(onError).toHaveBeenCalled();
+  await settle();
+  expect(screen.getByTestId("quiz-v2-practice-settings")).toBeInTheDocument();
+});
+
+it("holds the start button while the screen is starting the session", async () => {
+  pane({ starting: true });
+  await readBoth();
+  fireEvent.click(screen.getByTestId("quiz-v2-practice-make"));
+  expect(screen.getByTestId("quiz-v2-practice-start")).toHaveTextContent("Building…");
+});
+
+it("carries the course chip and the way back through to the header", async () => {
+  const onBack = vi.fn();
+  pane({ courseLabel: "BIO 201", onBack, backLabel: "Study hub" });
+  await screen.findByTestId("quiz-v2-practice-upload");
+  expect(screen.getByTestId("quiz-v2-practice-course")).toHaveTextContent("BIO 201");
+  fireEvent.click(screen.getByTestId("quiz-v2-practice-back-to-builder"));
   expect(onBack).toHaveBeenCalled();
+});
+
+it("cannot upload without a course, but can still use a library file", async () => {
+  pane({ courseId: null });
+  expect(await screen.findByTestId("quiz-v2-practice-dropzone")).toHaveAttribute("aria-disabled", "true");
+  fireEvent.click(await screen.findByTestId("quiz-v2-practice-doc-doc_1"));
+  expect(screen.getByTestId("quiz-v2-practice-file-doc-doc_1")).toBeInTheDocument();
 });

@@ -320,6 +320,11 @@ ALLOWLIST: dict[tuple[str, str, str], str] = {
             "log_item_event": "quiz_v2_item_events is INSERT-only for the backend",
             "item_counts": "counts a session's items without decrypting them",
             "item_keys": "every key of a finished session, in one read",
+            "item_positions": "which plan slots of a session the caller owns hold a question",
+            "last_position": "the highest position in the session of an item proved to be theirs",
+            "list_source_sets": "the student's own source sets, filtered on user_id",
+            "source_set_context": "titles of the student's own documents and the practice "
+                                  "sessions built from a set, each filtered on user_id",
         }.items()
     },
     # Quiz v2 §3.5: the source sets and blueprints are service-only too. Each
