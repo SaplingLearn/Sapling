@@ -21,10 +21,10 @@ import React from "react";
 import { Switch as UiSwitch } from "@/components/ui/Switch";
 import { cn } from "@/lib/cn";
 
-import { quizStyles as q } from "../kit";
+import { Raised, quizStyles as q } from "../kit";
 import type { QuizV2ConceptTile, QuizV2Length, QuizV2Preset } from "@/lib/quizV2/types";
 
-import { Glyph } from "./TypePicker";
+import { Glyph } from "./Glyph";
 import { EXAM_PRESET, LENGTH_ICONS, PRESET_ICONS } from "./icons";
 
 /** The handoff's four-colour split, in the app's own palette. */
@@ -150,10 +150,11 @@ export function SettingsRail(props: SettingsRailProps) {
                 aria-checked={on}
                 onClick={() => props.onLength(option.key)}
                 className={cn(
-                  "flex flex-col items-center rounded-sm border px-1 py-2.5",
+                  "flex flex-col items-center rounded-md border-[1.5px] px-1 py-2.5",
+                  q.raisedSm,
                   on
-                    ? "border-accent bg-sap-100 text-accent"
-                    : "border-border bg-bg-panel text-text hover:bg-bg-subtle",
+                    ? "border-brand-forest bg-sap-100 text-brand-forest [--raise:var(--sap-300)]"
+                    : "border-border bg-bg-panel text-text [--raise:var(--raise-neutral)] hover:bg-bg-subtle",
                 )}
                 data-testid={`quiz-v2-length-${option.key}`}
               >
@@ -245,19 +246,16 @@ export function SettingsRail(props: SettingsRailProps) {
         </div>
       )}
 
-      <button
-        type="button"
+      <Raised
+        tone="accent"
+        fill="solid"
         onClick={props.onStart}
         disabled={Boolean(props.blocked) || props.starting}
-        className={cn(
-          "inline-flex h-15 items-center justify-center rounded-xl bg-accent text-lg font-bold text-accent-fg",
-          "[--raise:var(--raise-accent)] disabled:opacity-60",
-          q.raised,
-        )}
+        className="h-14 w-full rounded-md text-lg"
         data-testid="quiz-v2-start"
       >
         {props.starting ? "Starting…" : "Start Quiz"}
-      </button>
+      </Raised>
       {/* A disabled button with no reason reads as a broken screen. */}
       {props.blocked && (
         <span className="-mt-3 text-sm text-text-muted" data-testid="quiz-v2-start-why">

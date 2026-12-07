@@ -15,7 +15,7 @@
  * it first. That is not incidental: twenty-six checkboxes on the page was
  * the shape that made "which types am I actually getting" unanswerable.
  */
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import React from "react";
 import { afterEach, expect, it, vi } from "vitest";
 
@@ -218,12 +218,12 @@ it("never offers Custom mix as something to pick", () => {
   expect(screen.queryByTestId("quiz-v2-preset-custom")).toBeNull();
 });
 
-it("says why the exam preset chose what it did", () => {
-  // §16.4: with no past paper read, it falls back to the general exam
-  // weights AND SAYS SO, rather than quietly downgrading.
+it("draws no reasons the server did not give", () => {
+  // The prototype's "Why these types for Midterm 2" is the server's; with
+  // nothing handed in there is no card, not an invented one.
   setup({ types: ["explain", "short"] });
   openPicker();
-  expect(screen.getByTestId("quiz-v2-type-picker-why")).toHaveTextContent("exam weights");
+  expect(screen.queryByTestId("quiz-v2-type-picker-why")).toBeNull();
 });
 
 it("badges the types the exam preset contributed", () => {
@@ -374,4 +374,141 @@ it("offers the full list when there is one to browse", () => {
   setup({}, { onBrowse });
   fireEvent.click(screen.getByTestId("quiz-v2-setup-browse"));
   expect(onBrowse).toHaveBeenCalled();
+});
+
+// ── the six frames of Quiz Setup.dc.html ────────────────────────────────────
+
+const BIO: QuizV2ConceptTile[] = [
+  { concept_id: "meiosis", name: "Meiosis", mastery: 0.28, stale: false, need: 1, misconception: true },
+  { concept_id: "mitosis", name: "Mitosis", mastery: 0.36, stale: false, need: 0.8 },
+  { concept_id: "cell-cycle-checkpoints", name: "Cell cycle checkpoints", mastery: 0.47, stale: true, need: 0.6 },
+  { concept_id: "cytokinesis", name: "Cytokinesis", mastery: 0, stale: false, need: 0.4 },
+  { concept_id: "cell-cycle", name: "Cell cycle", mastery: 0.58, stale: false, need: 0.2 },
+];
+
+const FULL = {
+  ...CONFIG,
+  presets: [
+    CONFIG.presets[0],
+    { key: "exam_style", name: "Exam-style", blurb: "Common exam formats", types: ["mc", "short"] },
+    ...CONFIG.presets.slice(1),
+  ],
+  lengths: [
+    { key: "quick", name: "Quick", items: 5 },
+    { key: "standard", name: "Standard", items: 12 },
+    { key: "deep", name: "Deep", items: 20 },
+  ],
+} as unknown as QuizV2Config;
+
+function frame(ids: string[], props: Record<string, unknown> = {}, over: Partial<SetupChoice> = {}) {
+  const onChange = vi.fn();
+  render(
+    <QuizV2Setup
+      config={FULL}
+      concepts={BIO}
+      value={{ ...CHOICE, concepts: ids, ...over }}
+      onChange={onChange}
+      onStart={vi.fn()}
+      {...props}
+    />,
+  );
+  return { onChange };
+}
+
+it("s-concept: one concept, titled by it, with no way to remove the only card", () => {
+  frame(["meiosis"], { backLabel: "Study Hub", onBack: vi.fn() });
+  expect(screen.getByTestId("quiz-v2-setup-title")).toHaveTextContent("Meiosis quiz");
+  expect(screen.getByTestId("quiz-v2-setup-back")).toHaveTextContent("Study Hub");
+  const card = screen.getByTestId("quiz-v2-setup-concept-meiosis");
+  expect(card).toHaveTextContent("28%");
+  expect(screen.getByTestId("quiz-v2-setup-tier-meiosis")).toHaveTextContent("Struggling");
+  expect(screen.getByTestId("quiz-v2-setup-flag-meiosis")).toHaveTextContent("Weak point");
+  expect(screen.queryByTestId("quiz-v2-setup-remove-meiosis")).toBeNull();
+  expect(screen.getByText("Add to this quiz")).toBeInTheDocument();
+  // The split bar of one concept is all twelve.
+  expect(screen.getByTestId("quiz-v2-setup-split")).toHaveTextContent("Meiosis 12");
+});
+
+it("s-added: related concepts come in one tap each, and a tapped one leaves the offers", () => {
+  const { onChange } = frame(["meiosis"], { backLabel: "Study Guide" });
+  expect(screen.getByTestId("quiz-v2-setup-add-mitosis")).toBeInTheDocument();
+  fireEvent.click(screen.getByTestId("quiz-v2-setup-add-mitosis"));
+  expect(onChange).toHaveBeenCalledWith(expect.objectContaining({ concepts: ["meiosis", "mitosis"] }));
+  cleanup();
+  frame(["meiosis", "mitosis", "cell-cycle-checkpoints"]);
+  expect(screen.getByTestId("quiz-v2-setup-title")).toHaveTextContent("Meiosis + 2 more");
+  expect(screen.queryByTestId("quiz-v2-setup-add-mitosis")).toBeNull();
+  expect(screen.getByTestId("quiz-v2-setup-flag-cell-cycle-checkpoints")).toHaveTextContent(
+    "Going stale",
+  );
+});
+
+it("offers at most three related concepts", () => {
+  frame(["meiosis"]);
+  expect(screen.getAllByTestId(/^quiz-v2-setup-add-/)).toHaveLength(3);
+});
+
+it("s-basket: three concepts at Deep split twenty questions 7, 7 and 6", () => {
+  frame(["meiosis", "mitosis", "cell-cycle-checkpoints"], {}, { length: "deep" });
+  const split = screen.getByTestId("quiz-v2-setup-split");
+  expect(split).toHaveTextContent("Meiosis 7");
+  expect(split).toHaveTextContent("Mitosis 7");
+  expect(split).toHaveTextContent("Cell cycle checkpoints 6");
+  expect(screen.getByTestId("quiz-v2-length-deep")).toHaveAttribute("aria-checked", "true");
+});
+
+it("s-launcher: back goes to the Quiz Builder, and Ready to learn is a flag, not a tier", () => {
+  const onBack = vi.fn();
+  frame(["meiosis", "mitosis", "cytokinesis"], { backLabel: "Quiz Builder", onBack });
+  fireEvent.click(screen.getByTestId("quiz-v2-setup-back"));
+  expect(onBack).toHaveBeenCalled();
+  expect(screen.getByTestId("quiz-v2-setup-tier-cytokinesis")).toHaveTextContent("New");
+  expect(screen.getByTestId("quiz-v2-setup-flag-cytokinesis")).toHaveTextContent("Ready to learn");
+});
+
+it("s-types: the Change button opens the dialog on the exam preset", () => {
+  frame(["meiosis"], {}, { preset: "ai_next_exam", types: ["explain", "short"] });
+  expect(screen.getByTestId("quiz-v2-open-types")).toHaveTextContent("Best for next exam");
+  fireEvent.click(screen.getByTestId("quiz-v2-open-types"));
+  expect(screen.getByRole("dialog", { name: "Question types" })).toBeInTheDocument();
+  expect(screen.getByTestId("quiz-v2-preset-ai_next_exam")).toHaveAttribute("aria-checked", "true");
+});
+
+it("s-noexam: with no exam the first preset is Exam-style and the rail never says 'next exam'", () => {
+  frame(["meiosis", "mitosis"], { hasExam: false }, { preset: "exam_style", types: ["mc"] });
+  // The exam preset's own types are only a custom mix when it is not offered.
+  expect(screen.getByTestId("quiz-v2-open-types")).not.toHaveTextContent("Best for next exam");
+  fireEvent.click(screen.getByTestId("quiz-v2-open-types"));
+  expect(within(screen.getByRole("radiogroup", { name: "Preset" })).getAllByRole("radio")[0]).toHaveTextContent("Exam-style");
+  expect(screen.queryByTestId("quiz-v2-preset-ai_next_exam")).toBeNull();
+});
+
+it("s-noexam: a set that is the exam preset reads as a custom mix", () => {
+  frame(["meiosis"], { hasExam: false }, { types: ["explain", "short"] });
+  expect(screen.getByTestId("quiz-v2-open-types")).toHaveTextContent("Custom mix");
+});
+
+// ── what must not appear (takeover 5f, 10b) ─────────────────────────────────
+
+it("shows none of the old XP rules, wager stakes or hint costs", () => {
+  frame(["meiosis", "mitosis"]);
+  openPicker();
+  const text = document.body.textContent ?? "";
+  for (const banned of [
+    "No bonus, no loss",
+    "+10 if right",
+    "−5 if wrong",
+    "+25 / −15",
+    "+10 / −5",
+    "No wager, no XP lost",
+    "XP",
+    "running cost",
+  ]) {
+    expect(text).not.toContain(banned);
+  }
+});
+
+it("has no Difficulty control: the quiz sets difficulty from mastery", () => {
+  frame(["meiosis"]);
+  expect(screen.queryByText("Difficulty")).toBeNull();
 });

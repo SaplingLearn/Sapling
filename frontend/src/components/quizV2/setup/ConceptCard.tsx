@@ -17,8 +17,12 @@
 
 import React from "react";
 
+import { ConceptNode } from "@/components/graph/ConceptNode";
 import { cn } from "@/lib/cn";
 import type { QuizV2ConceptTile } from "@/lib/quizV2/types";
+
+import type { ArtName } from "../artPaths";
+import { QuizArt, quizStyles as q } from "../kit";
 
 export type Tier = "mastered" | "learning" | "struggling" | "new";
 
@@ -61,19 +65,14 @@ const TIER_BAR: Record<Tier, string> = {
   new: "bg-state-neutral",
 };
 
-/** Written out rather than derived from `TIER_BAR`: Tailwind scans source
- *  text, so a class name built at runtime is a class name that never gets
- *  generated. */
-const TIER_STROKE: Record<Tier, string> = {
-  mastered: "stroke-state-mastery",
-  learning: "stroke-state-progress",
-  struggling: "stroke-state-struggle",
-  new: "stroke-state-neutral",
-};
-
 export interface ConceptFlag {
   label: string;
+  /** A text mark for callers that cannot draw the artwork (the Builder's tiles). */
   glyph: string;
+  /** The design's own artwork for it (`error`, `clock`, `leaf`). */
+  art: ArtName;
+  /** The icon's colour. The words beside it stay neutral. */
+  tone: string;
 }
 
 /**
@@ -84,32 +83,48 @@ export interface ConceptFlag {
  * actually making.
  */
 export function flagOf(tile: QuizV2ConceptTile): ConceptFlag | null {
-  if (tile.misconception) return { label: "Weak point", glyph: "!" };
-  if (tile.stale) return { label: "Going stale", glyph: "◷" };
-  if (tile.mastery === 0) return { label: "Ready to learn", glyph: "✦" };
+  if (tile.misconception) return { label: "Weak point", glyph: "!", art: "error", tone: "text-err" };
+  if (tile.stale) return { label: "Going stale", glyph: "◷", art: "clock", tone: "text-warn" };
+  if (tile.mastery === 0) return { label: "Ready to learn", glyph: "✦", art: "leaf", tone: "text-info" };
   return null;
 }
 
-function Ring({ mastery, tier }: { mastery: number; tier: Tier }) {
-  const r = 13;
-  const circumference = 2 * Math.PI * r;
+/** The tile behind the blob is the tier pill's own fill, as drawn. */
+const TIER_ART: Record<Tier, string> = {
+  mastered: "bg-sap-100",
+  learning: "bg-warn-soft",
+  struggling: "bg-err-soft",
+  new: "bg-bg-subtle",
+};
+
+/** `ConceptNode` speaks the graph's tier names, where this screen's "new"
+ *  is the graph's "unexplored". */
+const GRAPH_TIER: Record<Tier, string> = {
+  mastered: "mastered",
+  learning: "learning",
+  struggling: "struggling",
+  new: "unexplored",
+};
+
+/** The concept's hand-drawn mark, the one the tree draws, so a concept
+ *  looks the same here as on the map. */
+function Blob({
+  tile,
+  tier,
+  size,
+}: {
+  tile: QuizV2ConceptTile;
+  tier: Tier;
+  size: number;
+}) {
   return (
-    <span className="grid size-11 shrink-0 place-items-center rounded-sm bg-bg-subtle">
-      <svg width="30" height="30" viewBox="0 0 30 30" aria-hidden="true">
-        <circle cx="15" cy="15" r={r} fill="none" stroke="var(--bg-soft)" strokeWidth="3" />
-        <circle
-          cx="15"
-          cy="15"
-          r={r}
-          fill="none"
-          strokeWidth="3"
-          strokeLinecap="round"
-          className={cn("origin-center -rotate-90", TIER_STROKE[tier])}
-          // Runtime: the student's own number.
-          style={{ strokeDasharray: `${(circumference * mastery).toFixed(1)} ${circumference}` }}
-        />
-      </svg>
-    </span>
+    <ConceptNode
+      size={size}
+      mastery={tile.mastery}
+      tier={GRAPH_TIER[tier]}
+      courseColor="var(--state-mastery)"
+      nodeId={tile.concept_id}
+    />
   );
 }
 
@@ -126,12 +141,21 @@ export function ConceptCard({
   const pct = Math.round(tile.mastery * 100);
   return (
     <div
-      className="relative flex flex-col gap-3 rounded-md border border-border bg-bg-panel p-3.5"
+      className="relative flex flex-col gap-3 rounded-md border-[1.5px] border-border bg-bg-panel p-3.5"
       data-testid={`quiz-v2-setup-concept-${tile.concept_id}`}
     >
       <div className="flex min-h-11 items-center gap-3 pr-6">
-        <Ring mastery={tile.mastery} tier={tier} />
-        <span className="min-w-0 flex-1 text-base font-semibold leading-tight">{tile.name}</span>
+        <span
+          className={cn("grid size-11 shrink-0 place-items-center rounded-sm", TIER_ART[tier])}
+        >
+          <Blob tile={tile} tier={tier} size={30} />
+        </span>
+        <span
+          title={tile.name}
+          className="line-clamp-2 min-w-0 flex-1 text-base font-bold leading-tight"
+        >
+          {tile.name}
+        </span>
       </div>
       {/* `min-h`, not a fixed `h-5` with `overflow-hidden`: the flag's
           glyph is taller than the 12px text beside it, so a hard 20px row
@@ -153,7 +177,7 @@ export function ConceptCard({
             className="inline-flex items-center gap-1.5 text-sm font-medium text-text"
             data-testid={`quiz-v2-setup-flag-${tile.concept_id}`}
           >
-            <span aria-hidden="true">{flag.glyph}</span>
+            <QuizArt name={flag.art} size={12} className={flag.tone} />
             {flag.label}
           </span>
         )}
@@ -177,7 +201,7 @@ export function ConceptCard({
           className="absolute right-2 top-2 grid size-7 place-items-center rounded-full text-text-muted hover:bg-bg-subtle"
           data-testid={`quiz-v2-setup-remove-${tile.concept_id}`}
         >
-          ×
+          <QuizArt name="cross" size={10} />
         </button>
       )}
     </div>
@@ -201,19 +225,23 @@ export function SuggestionCard({
     <button
       type="button"
       onClick={onAdd}
-      className="flex items-center gap-3 rounded-md border border-border bg-bg-panel p-3.5 text-left hover:bg-bg-subtle"
+      className={cn(
+        "flex items-center gap-3 rounded-md border-[1.5px] border-border bg-bg-panel p-3.5 text-left",
+        q.raisedSm,
+        "[--raise:var(--raise-neutral)]",
+      )}
       data-testid={`quiz-v2-setup-add-${tile.concept_id}`}
     >
-      <Ring mastery={tile.mastery} tier={tier} />
+      <Blob tile={tile} tier={tier} size={36} />
       <span className="flex min-w-0 flex-1 flex-col">
         <span className="truncate text-base font-semibold">{tile.name}</span>
         <span className="text-sm font-medium text-text-muted">{reason}</span>
       </span>
       <span
         aria-hidden="true"
-        className="grid size-7 shrink-0 place-items-center rounded-full border border-accent bg-sap-100 text-accent"
+        className="grid size-7 shrink-0 place-items-center rounded-full border-[1.5px] border-sap-200 bg-sap-100 text-accent"
       >
-        +
+        <QuizArt name="plus" size={12} />
       </span>
     </button>
   );

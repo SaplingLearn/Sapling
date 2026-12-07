@@ -40,9 +40,13 @@ import type {
   QuizV2TypeInfo,
 } from "@/lib/quizV2/types";
 
+import { QuizArt } from "./kit";
 import { ConceptCard, SuggestionCard, reasonFor } from "./setup/ConceptCard";
+import type { ExamPlan } from "./setup/ExamPlan";
 import { SettingsRail } from "./setup/SettingsRail";
-import { TypePicker, presetFor } from "./setup/TypePicker";
+import { TypePicker, offeredPresets, presetFor } from "./setup/TypePicker";
+
+export type { ExamPlan } from "./setup/ExamPlan";
 
 /** §16.4: the student picked the set themselves. */
 export const CUSTOM = "custom";
@@ -123,6 +127,18 @@ export interface QuizV2SetupProps {
   /** "Browse all concepts" → the Builder. Omitted when it is not reachable. */
   onBrowse?: () => void;
   starting?: boolean;
+  /**
+   * Is an exam on the calendar? It decides which preset takes the picker's
+   * first slot: "Best for next exam" with one, "Exam-style" without
+   * (`s-noexam`). The setup endpoint does not say yet, so it defaults to
+   * true, which is what the catalog's own default preset assumes.
+   */
+  hasExam?: boolean;
+  /** What reading the next exam produced; "Why these types for ..." is drawn
+   *  only from it. Nothing is invented when it is absent. */
+  examPlan?: ExamPlan | null;
+  /** The status line while the exam is being read ("Reading Lectures 6 and 7…"). */
+  examPlanLoading?: string | null;
 }
 
 export function QuizV2Setup({
@@ -135,6 +151,9 @@ export function QuizV2Setup({
   onBack,
   onBrowse,
   starting = false,
+  hasExam = true,
+  examPlan = null,
+  examPlanLoading = null,
 }: QuizV2SetupProps) {
   const [picking, setPicking] = React.useState(false);
   const set = (patch: Partial<SetupChoice>) => onChange({ ...value, ...patch });
@@ -146,8 +165,9 @@ export function QuizV2Setup({
   const length = config.lengths.find((l) => l.key === value.length) ?? config.lengths[0];
   const minutes = estimateMinutes(config.types, value.types, length?.items ?? 0);
   const typeNames = config.types.filter((t) => value.types.includes(t.key)).map((t) => t.name);
-  const presetKey = presetFor(config.presets, value.types);
-  const preset: QuizV2Preset | undefined = config.presets.find((p) => p.key === presetKey);
+  const offered = offeredPresets(config.presets, hasExam);
+  const presetKey = presetFor(offered, value.types);
+  const preset: QuizV2Preset | undefined = offered.find((p) => p.key === presetKey);
 
   const blocked =
     chosen.length === 0
@@ -166,7 +186,8 @@ export function QuizV2Setup({
             className="inline-flex h-9 items-center gap-1 rounded-xs px-2 text-md text-text-muted hover:bg-bg-subtle hover:text-text"
             data-testid="quiz-v2-setup-back"
           >
-            ‹ {backLabel ?? "Back"}
+            <QuizArt name="chevron-left" size={16} />
+            {backLabel ?? "Back"}
           </button>
         )}
         <span className="flex-1" />
@@ -262,6 +283,9 @@ export function QuizV2Setup({
           config={config}
           value={value.types}
           preset={presetKey}
+          hasExam={hasExam}
+          examPlan={examPlan}
+          examPlanLoading={examPlanLoading}
           onApply={(next) => {
             set({ types: next.types, preset: next.preset });
             setPicking(false);
