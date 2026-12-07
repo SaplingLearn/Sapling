@@ -16,7 +16,7 @@ import React from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 
-const userState = vi.hoisted(() => ({ isAdmin: true, userReady: true, userId: "admin-1" }));
+const userState = vi.hoisted(() => ({ isAdmin: true, userReady: true, userId: "admin-1", profileReady: true }));
 vi.mock("@/context/UserContext", () => ({
   useUser: () => userState,
 }));
@@ -207,6 +207,7 @@ afterEach(() => {
   cleanup();
   vi.clearAllMocks();
   userState.isAdmin = true;
+  userState.profileReady = true;
 });
 
 describe("AdminAnalytics", () => {
@@ -216,6 +217,15 @@ describe("AdminAnalytics", () => {
     expect(screen.getByText(/don't have admin access/i)).toBeTruthy();
     expect(api.adminUsageSummary).not.toHaveBeenCalled();
     expect(api.adminErrors).not.toHaveBeenCalled();
+  });
+
+  it("shows the page's skeleton, not a refusal, until the profile says who is asking", () => {
+    userState.isAdmin = false;
+    userState.profileReady = false;
+    render(<AdminAnalytics />);
+    expect(screen.getByTestId("admin-analytics-skeleton")).toBeTruthy();
+    expect(screen.queryByText(/don't have admin access/i)).toBeNull();
+    expect(api.adminUsageSummary).not.toHaveBeenCalled();
   });
 
   it("renders all four panels from the live wrappers", async () => {

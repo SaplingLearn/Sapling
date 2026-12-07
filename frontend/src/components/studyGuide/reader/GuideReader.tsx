@@ -15,7 +15,8 @@ import Link from "next/link";
 import { useUser } from "@/context/UserContext";
 import { Toggle } from "@/components/ui";
 
-import { ArticleSkeleton, GuideView } from "./GuideView";
+import { ReaderLoadingLayout } from "./GuideReaderSkeleton";
+import { GuideView } from "./GuideView";
 import "./print.css";
 import s from "./reader.module.css";
 import type { ViewMode } from "./readerModel";
@@ -92,9 +93,7 @@ export function GuideReader({
           onAsk={embedded?.onAsk}
         />
       ) : (
-        <div className={s.shell}>
-          <ArticleSkeleton />
-        </div>
+        <ReaderLoadingLayout />
       )}
     </div>
   );

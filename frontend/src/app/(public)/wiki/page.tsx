@@ -28,6 +28,8 @@ export const metadata: Metadata = {
   title: 'Wiki',
   description:
     'Exact definitions for the terms and numbers Sapling puts on screen. Every value here is the one the product actually uses.',
+  // Without this the route inherits the root's canonical `/` (#616).
+  alternates: { canonical: '/wiki' },
 };
 
 /** `dot`/`tone` come from the source as CSS declaration strings. */

@@ -1731,7 +1731,8 @@ const social: RecipeBook = {
       await hold(page, MY_ROOMS, "GET");
       await hold(page, MY_FRIENDS, "GET");
       await page.goto("/social");
-      await text(page, "Select or create a room to begin.");
+      await visible(page, "social-room-skeleton");
+      await visible(page, "social-rooms-skeleton");
       await visible(page, "social-create-room");
     },
   },
@@ -2083,7 +2084,7 @@ const profile: RecipeBook = {
     run: async (page) => {
       await hold(page, SECOND_PROFILE, "GET");
       await page.goto(`/profile/${SECOND}`);
-      await text(page, "Loading…");
+      await visible(page, "profile-skeleton");
     },
   },
 

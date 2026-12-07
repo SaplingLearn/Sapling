@@ -133,9 +133,10 @@ def test_generate_writes_a_real_attempt_row_with_ciphertext_questions(
 def test_generate_default_response_never_reveals_the_correct_option(
     authed_client, db_conn, assert_keyless_projection
 ):
-    """With `include_answer_key` omitted entirely — the shape every real
-    caller now gets (see GenerateQuizBody.include_answer_key, #546) —
-    nothing anywhere in the response may let a client determine which
+    """There is one response shape, and this is it: #546 deleted
+    `include_answer_key` (see the note where it used to live, in
+    `models.GenerateQuizBody`), so no request can ask for anything else.
+    Nothing anywhere in the response may let a client determine which
     option is correct, and what IS served must be the faithful keyless
     projection of what was stored.
 

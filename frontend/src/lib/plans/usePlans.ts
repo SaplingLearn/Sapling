@@ -155,7 +155,7 @@ export function planDayOf(iso: string): Date | null {
   return new Date(d.getFullYear(), d.getMonth(), d.getDate());
 }
 
-// Dates in the student's locale (as tutor/sessions.ts and coursePlan.ts
+// Dates in the student's locale (as tutor/sessions.ts and coursePlanCopy.ts
 // write them): "Mon" and "Dec 8", joined as "Mon Dec 8".
 const weekday = (d: Date) => d.toLocaleDateString(undefined, { weekday: "short" });
 const monthDay = (d: Date) => d.toLocaleDateString(undefined, { month: "short", day: "numeric" });

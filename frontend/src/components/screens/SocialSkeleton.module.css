@@ -1,0 +1,197 @@
+@layer components {
+/* Study Rooms while they load (SocialSkeleton.tsx): the room pane (header,
+   messages, composer) and the right-hand aside (header, friends, room list),
+   at Social.tsx's loaded sizes. */
+
+/* ── The room pane ──────────────────────────────────────────────────────── */
+
+.pane {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+/* The room header: name and meta line, the tab Toggle on the right. */
+.paneHead {
+  padding: var(--sp-9) var(--sp-12);
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--sp-8);
+}
+
+.roomTitle {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+}
+.roomName { width: 190px; height: 22px; margin-top: var(--sp-1); }
+
+.roomMeta {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-4);
+}
+
+:global(.skeleton).code {
+  width: 68px;
+  height: 18px;
+  border-radius: var(--r-full);
+}
+.members { width: 72px; height: 10px; }
+
+:global(.skeleton).toggle {
+  width: 316px;
+  max-width: 40%;
+  height: 32px;
+  border-radius: var(--r-full);
+}
+
+/* The typing line above the messages (min 18px tall). */
+.typing { height: 18px; padding: var(--sp-3) var(--sp-10) 0; }
+
+/* RoomChat's message list. */
+.messages {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  padding: var(--sp-6) var(--sp-12);
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-7);
+}
+
+/* Someone else's message: avatar, name, bubble. */
+.message {
+  display: flex;
+  gap: var(--sp-5);
+  max-width: 72%;
+}
+
+.self { align-self: flex-end; }
+
+:global(.skeleton).avatar {
+  width: 32px;
+  height: 32px;
+  border-radius: var(--r-full);
+  flex-shrink: 0;
+}
+
+.messageBody {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+}
+.author { width: 76px; height: 10px; }
+
+:global(.skeleton).bubble {
+  width: 280px;
+  max-width: 100%;
+  height: 40px;
+  border-radius: var(--r-lg);
+}
+:global(.skeleton).bubbleShort {
+  width: 180px;
+  max-width: 100%;
+  height: 36px;
+  border-radius: var(--r-lg);
+}
+
+/* The composer: a 46px pill in a ruled strip. */
+.composer {
+  padding: var(--sp-6) var(--sp-10);
+  border-top: 1px solid var(--border);
+  background: var(--bg-panel);
+}
+
+:global(.skeleton).input {
+  height: 46px;
+  border-radius: var(--r-full);
+}
+
+/* ── The aside ──────────────────────────────────────────────────────────── */
+
+.aside {
+  width: 260px;
+  border-left: 1px solid var(--border);
+  background: var(--bg-subtle);
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+}
+
+.asideHead {
+  padding: var(--sp-9) var(--sp-8);
+  border-bottom: 1px solid var(--border);
+}
+
+.asideTitle { font-size: var(--fs-xl); font-weight: 500; }
+
+.createJoin {
+  display: flex;
+  gap: var(--sp-3);
+  margin-top: var(--sp-5);
+}
+
+:global(.skeleton).btn {
+  flex: 1;
+  height: 28px;
+  border-radius: var(--r-sm);
+}
+
+:global(.skeleton).btnFull {
+  height: 28px;
+  margin-top: var(--sp-4);
+  border-radius: var(--r-sm);
+}
+
+/* FriendsPanel. */
+.friends {
+  padding: var(--sp-6) var(--sp-8);
+  border-bottom: 1px solid var(--border);
+}
+
+.friendsLabel { margin-bottom: var(--sp-3); }
+
+.friend {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-4);
+  padding: var(--sp-2) 0;
+}
+
+:global(.skeleton).friendAvatar {
+  width: 22px;
+  height: 22px;
+  border-radius: var(--r-full);
+  flex-shrink: 0;
+}
+.friendName { width: 110px; height: 11px; }
+
+.rooms {
+  flex: 1;
+  overflow: hidden;
+  padding: var(--sp-4);
+}
+
+/* A room row: 10px 12px around its name and meta line, 4px apart. */
+.room {
+  padding: var(--sp-5) var(--sp-6);
+  margin-bottom: var(--sp-2);
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+}
+.roomRowName { width: 70%; height: 13px; margin: var(--sp-1) 0; }
+.roomRowMeta { width: 42%; height: 10px; margin: var(--sp-1) 0; }
+
+/* Inside RoomChat's own list (which pads it), before its messages land. */
+.messagesSkeleton {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-7);
+}
+
+}

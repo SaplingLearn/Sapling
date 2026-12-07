@@ -9,7 +9,9 @@ to stand in for "the next request landed on the other replica".
 The fake below mirrors the three SQL functions of
 20261109024225_tutor_pending_sessions.sql (with the loop document of
 20261111030007_tutor_pending_loop_state.sql); tests/integration/
-test_tutor_pending_sessions_db.py pins the SQL itself against Postgres.
+test_tutor_pending_sessions_db.py pins the SQL itself against Postgres. Only
+the function bodies are local: the filter semantics are the shared
+`tests/db_fakes.match_filters` (#927).
 """
 from __future__ import annotations
 
@@ -23,7 +25,7 @@ from main import app
 from services import tutor_sessions as ts
 from services.encryption import bind, decrypt_if_present
 from tests.agent_run_fakes import run_result
-from tests.db_fakes import add_async_twins
+from tests.db_fakes import add_async_twins, match_filters
 from tests.split_patches import patch_tutor
 
 #: #117 wave 3: a sync PostgREST call on the event loop raises here. Spec §11.5
@@ -39,19 +41,6 @@ GREETING = "Welcome! What do you know about recursion?"
 
 def _now() -> datetime:
     return datetime.now(timezone.utc)
-
-
-def _match(row: dict, filters: dict) -> bool:
-    for col, cond in (filters or {}).items():
-        op, _, val = cond.partition(".")
-        cur = row.get(col)
-        if op == "eq" and (cur is None or str(cur) != val):
-            return False
-        if op == "is" and val == "null" and cur is not None:
-            return False
-        if op == "gte" and (cur is None or datetime.fromisoformat(cur) < datetime.fromisoformat(val)):
-            return False
-    return True
 
 
 class _FakeDB:
@@ -73,11 +62,11 @@ class _FakeDB:
 
         def select(_cols="*", filters=None, limit=None, **_k):
             self.reads.append(name)
-            out = [dict(r) for r in rows if _match(r, filters)]
+            out = [dict(r) for r in rows if match_filters(r, filters)]
             return out[:limit] if limit else out
 
         def update(data, filters=None, **_k):
-            hit = [r for r in rows if _match(r, filters)]
+            hit = [r for r in rows if match_filters(r, filters)]
             for r in hit:
                 r.update(data)
             return [dict(r) for r in hit]
@@ -97,8 +86,8 @@ class _FakeDB:
             return []
 
         def delete(filters=None, **_k):
-            gone = [dict(r) for r in rows if _match(r, filters)]  # Prefer: return=representation
-            rows[:] = [r for r in rows if not _match(r, filters)]
+            gone = [dict(r) for r in rows if match_filters(r, filters)]  # Prefer: return=representation
+            rows[:] = [r for r in rows if not match_filters(r, filters)]
             return gone
 
         m.select.side_effect = select

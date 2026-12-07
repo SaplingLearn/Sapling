@@ -1,0 +1,226 @@
+@layer components {
+/* One course's gradebook skeleton (CourseSkeleton.tsx), at Course.tsx's,
+   GradePredictorPanel.tsx's and AssignmentList.tsx's own sizes. */
+
+/* The line boxes the text blocks sit centred in: each loaded type's size x
+   its line height, so a block keeps its line's place. */
+.root {
+  --gb-name-size: clamp(26px, 3vw, 38px);
+  --gb-code-lh: calc(var(--fs-md) * 1.5);
+  /* The head's 20px percent, on the label's baseline. */
+  --gb-head-h: 22px;
+  --gb-slot-lh: calc(var(--fs-sm) * 1.5);
+  --gb-weight-lh: calc(var(--fs-2xs) * 1.5);
+  --gb-legend-lh: calc(var(--fs-xs) * 1.5);
+  /* A row's 15px serif title, then (3px down) its 11px due line. */
+  --gb-row-title-lh: 23px;
+  --gb-row-meta-lh: calc(var(--fs-xs) * 1.5);
+  --gb-row-step: 3px;
+  --gb-row-title-h: 15px;
+  --gb-row-meta-h: 11px;
+}
+
+/* Course.tsx's <main> and its centred 1240px column. */
+.main {
+  padding: var(--pad-xl);
+  position: relative;
+  flex: 1 0 auto;
+}
+.column {
+  position: relative;
+  max-width: 1240px;
+  margin: 0 auto;
+}
+
+:global(.skeleton).crumb { width: 92px; height: 12px; margin-bottom: var(--sp-2); }
+:global(.skeleton).scaleBtn { width: 92px; height: 26px; border-radius: var(--r-sm); }
+
+/* ── Masthead ───────────────────────────────────────────────────────────── */
+
+.masthead {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--sp-16);
+  margin-bottom: var(--sp-16);
+  padding-bottom: var(--sp-10);
+  border-bottom: 1px solid var(--border);
+}
+/* A column, so the code's margin and the name's never collapse into one. */
+.titleCol { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+/* The 13px code line, 8px over the name. */
+.code {
+  width: 160px;
+  height: calc(var(--fs-md) * 0.8);
+  margin: calc((var(--gb-code-lh) - var(--fs-md) * 0.8) / 2) 0
+    calc((var(--gb-code-lh) - var(--fs-md) * 0.8) / 2 + var(--sp-4));
+}
+/* The name at clamp(26px, 3vw, 38px) on a 1.08 line. */
+:global(.skeleton).name {
+  width: 55%;
+  height: calc(var(--gb-name-size) * 0.85);
+  margin: calc(var(--gb-name-size) * 0.115) 0;
+  border-radius: var(--r-sm);
+}
+.grade { display: flex; align-items: flex-end; gap: var(--sp-5); flex-shrink: 0; }
+:global(.skeleton).letter { width: 40px; height: 42px; border-radius: var(--r-sm); }
+.percent { width: 52px; height: 15px; }
+
+/* ── Composition ────────────────────────────────────────────────────────── */
+
+/* 44px under the section: no single step; 40 + 4. */
+.composition { margin-bottom: calc(var(--sp-20) + var(--sp-2)); }
+
+.sectionHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-8);
+  height: var(--gb-head-h);
+}
+.label { width: 92px; height: 12px; }
+.edit { width: 84px; height: 12px; }
+
+/* The letter ticks: a 24px row, 18px above the bar and 8px over it. */
+.ticks {
+  position: relative;
+  height: 24px;
+  margin: var(--sp-9) 0 var(--sp-4);
+}
+:global(.skeleton).tick {
+  position: absolute;
+  top: 0;
+  width: 14px;
+  height: 10px;
+  border-radius: var(--r-xs);
+  transform: translateX(-50%);
+}
+.tick:nth-child(1) { left: 60%; }
+.tick:nth-child(2) { left: 70%; }
+.tick:nth-child(3) { left: 80%; }
+.tick:nth-child(4) { left: 90%; }
+
+:global(.skeleton).bar { height: 46px; border-radius: var(--r-md); }
+
+/* A category's name and weight under its slot, ruled off from the next. */
+.slots { display: flex; margin-top: var(--sp-7); }
+.slot {
+  flex: 1 0 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 0 var(--sp-3);
+}
+.slot + .slot { border-left: 1px solid var(--border); }
+/* The 12px name's line, then (2px down) the 10px weight's. */
+.slotName {
+  width: 64%;
+  height: calc(var(--fs-sm) * 0.8);
+  margin: calc((var(--gb-slot-lh) - var(--fs-sm) * 0.8) / 2) 0;
+}
+.slotWeight {
+  width: 28px;
+  height: calc(var(--fs-2xs) * 0.8);
+  margin: calc(var(--sp-1) + (var(--gb-weight-lh) - var(--fs-2xs) * 0.8) / 2) 0
+    calc((var(--gb-weight-lh) - var(--fs-2xs) * 0.8) / 2);
+}
+
+.legend {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-10);
+  height: var(--gb-legend-lh);
+  margin-top: var(--sp-11);
+}
+.legendItem { width: 72px; height: 11px; }
+
+/* ── Predict My Grade ───────────────────────────────────────────────────── */
+
+.predictor {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-4);
+  padding: var(--sp-5) 0;
+  margin-bottom: var(--pad-xl);
+  border-top: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+}
+.caret { width: 10px; height: 12px; }
+/* The 13px label's line sets the row's height. */
+.predictLabel {
+  width: 116px;
+  height: calc(var(--fs-md) * 0.8);
+  margin: calc(var(--fs-md) * 0.35) 0;
+}
+.predictNote { width: 240px; max-width: 40%; height: 11px; }
+
+/* ── Assignments ────────────────────────────────────────────────────────── */
+
+.listHead {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: var(--sp-8);
+  margin-bottom: var(--sp-14);
+  padding-bottom: var(--sp-7);
+  border-bottom: 1px solid var(--border);
+}
+/* The 22px heading sits on the buttons' baseline, 12px over their foot. */
+:global(.skeleton).listTitle {
+  width: 128px;
+  height: 20px;
+  margin-bottom: var(--sp-6);
+  border-radius: var(--r-sm);
+}
+.listActions { display: flex; gap: var(--sp-5); align-items: center; }
+:global(.skeleton).listBtn,
+:global(.skeleton).listBtnPrimary { height: 38px; border-radius: var(--r-sm); }
+.listBtn { width: 170px; }
+.listBtnPrimary { width: 134px; }
+
+.chips { display: flex; gap: var(--sp-3); flex-wrap: wrap; margin-bottom: var(--sp-14); }
+:global(.skeleton).chip { width: 92px; height: 30px; border-radius: var(--r-full); }
+
+/* 44px between categories, as the list's own column. */
+.groups { display: flex; flex-direction: column; gap: calc(var(--sp-20) + var(--sp-2)); }
+
+.groupHead {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-6);
+  height: var(--gb-code-lh);
+  margin-bottom: var(--sp-7);
+}
+:global(.skeleton).dot { width: 8px; height: 8px; border-radius: var(--r-full); }
+.groupTitle { width: 96px; height: 13px; }
+.groupCount { width: 24px; height: 11px; }
+
+/* The category's ruled list: 20px in, a hairline on its left. */
+.rows {
+  display: flex;
+  flex-direction: column;
+  padding-left: var(--sp-10);
+  border-left: 1px solid var(--border);
+}
+.row {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-6);
+  padding: var(--sp-7) 0;
+}
+.rowText { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.rowTitle {
+  width: 42%;
+  height: var(--gb-row-title-h);
+  margin: calc((var(--gb-row-title-lh) - var(--gb-row-title-h)) / 2) 0;
+}
+.rowMeta {
+  width: 24%;
+  height: var(--gb-row-meta-h);
+  margin: calc(var(--gb-row-step) + (var(--gb-row-meta-lh) - var(--gb-row-meta-h)) / 2) 0
+    calc((var(--gb-row-meta-lh) - var(--gb-row-meta-h)) / 2);
+}
+.score { width: 64px; height: 15px; }
+
+}

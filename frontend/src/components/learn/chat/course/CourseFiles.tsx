@@ -12,7 +12,7 @@ import { Icon } from "@/components/Icon";
 import { LoadFailed } from "../../tutor/TutorPages";
 import { SectionAction } from "../../tutor/SectionAction";
 import { categoryLabel, materialCount } from "../artifacts/MapMaterialViews";
-import { COURSE_PAGE_COPY } from "./coursePlan";
+import { COURSE_PAGE_COPY } from "./coursePlanCopy";
 import { CourseNote, CourseSection } from "./Section";
 
 /** Files the section lists; the rest are in the Library. */
