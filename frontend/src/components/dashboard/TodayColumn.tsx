@@ -293,7 +293,7 @@ export function DashboardActions({ navigate }: { navigate: (href: string) => voi
         data-testid="dashboard-action-start"
         onClick={() => navigate("/learn")}
       >
-        <Icon name="sparkle" size={14} /> Start learning
+        <Icon name="clover" size={14} /> Start learning
       </button>
     </div>
   );

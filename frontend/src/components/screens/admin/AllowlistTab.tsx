@@ -2,7 +2,7 @@
 import React from "react";
 
 import Dialog from "@/components/Dialog";
-import { AdminTableSkeleton } from "@/components/Skeleton";
+import { AllowlistTabSkeleton } from "./AdminSkeletons";
 import { useToast } from "@/components/ToastProvider";
 import { SearchField } from "@/components/ui/SearchField";
 import {
@@ -255,7 +255,7 @@ export function AllowlistTab() {
     }
   };
 
-  if (loading) return <AdminTableSkeleton />;
+  if (loading) return <AllowlistTabSkeleton />;
 
   const notConfigured = emailStatus !== null && !emailStatus.configured;
   const n = selectedRows.length;

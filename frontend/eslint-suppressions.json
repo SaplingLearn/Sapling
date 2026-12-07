@@ -64,11 +64,6 @@
       "count": 2
     }
   },
-  "src/components/Skeleton.tsx": {
-    "no-restricted-syntax": {
-      "count": 10
-    }
-  },
   "src/components/TopNav.test.tsx": {
     "@typescript-eslint/no-explicit-any": {
       "count": 3

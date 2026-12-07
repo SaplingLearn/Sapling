@@ -22,7 +22,7 @@ import React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 
-const userState = vi.hoisted(() => ({ isAdmin: true }));
+const userState = vi.hoisted(() => ({ isAdmin: true, userReady: true, userId: "admin-1", profileReady: true }));
 vi.mock("@/context/UserContext", () => ({ useUser: () => userState }));
 vi.mock("../TopBar", () => ({ TopBar: ({ title }: { title: string }) => <div>{title}</div> }));
 const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn(), warn: vi.fn() }));
@@ -140,6 +140,7 @@ const statsReport = (over: Partial<AdminItemStatsReport> = {}): AdminItemStatsRe
 
 beforeEach(() => {
   userState.isAdmin = true;
+  userState.profileReady = true;
   Object.values(api).forEach((f) => f.mockReset());
   Object.values(toast).forEach((f) => f.mockReset());
 });
@@ -150,6 +151,15 @@ describe("AdminCheckItems", () => {
     userState.isAdmin = false;
     render(<AdminCheckItems />);
     expect(screen.getByText("You don't have admin access.")).toBeTruthy();
+    expect(api.adminCheckItemQueue).not.toHaveBeenCalled();
+  });
+
+  it("shows the page's skeleton, not a refusal, until the profile says who is asking", () => {
+    userState.isAdmin = false;
+    userState.profileReady = false;
+    render(<AdminCheckItems />);
+    expect(screen.getByTestId("admin-check-items-skeleton")).toBeTruthy();
+    expect(screen.queryByText("You don't have admin access.")).toBeNull();
     expect(api.adminCheckItemQueue).not.toHaveBeenCalled();
   });
 

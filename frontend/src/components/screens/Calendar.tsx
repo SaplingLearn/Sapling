@@ -12,7 +12,7 @@ import { IS_TEST_MODE } from "@/lib/testMode";
 if (IS_TEST_MODE) MotionGlobalConfig.skipAnimations = true;
 import { TopBar } from "../TopBar";
 import { DocumentUploadModal } from "../DocumentUploadModal";
-import { CalendarAgendaSkeleton } from "../Skeleton";
+import { CalendarLoading } from "./CalendarSkeleton";
 import { useToast } from "../ToastProvider";
 import { useConfirm } from "@/lib/useConfirm";
 import { useUser } from "@/context/UserContext";
@@ -193,10 +193,7 @@ export function Calendar() {
   return (
     <div>
       {loading ? (
-        <>
-          <TopBar title="Calendar" />
-          <CalendarAgendaSkeleton />
-        </>
+        <CalendarLoading />
       ) : loadError ? (
         <>
           <TopBar title="Calendar" />

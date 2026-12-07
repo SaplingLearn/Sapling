@@ -652,3 +652,61 @@ def test_the_default_dataset_is_unchanged_and_never_runs_the_study_seed(monkeypa
     rich.main([])
     assert not any(str(row.get("id", "")).startswith("study-") for rows in db.rows.values() for row in rows)
     assert _digest(db) == BASELINE_DIGEST
+
+
+class _ConflictRecorder:
+    """Writer stand-in that only records what each upsert keys on."""
+
+    def __init__(self):
+        self.targets = []
+
+    def upsert(self, table_name, row, on_conflict):
+        self.targets.append((table_name, on_conflict))
+
+    def insert_if_absent(self, table_name, row_id, row):
+        pass
+
+
+def test_rooms_upsert_on_the_primary_key_not_the_invite_code():
+    """#610. `rooms.id` is the PK; `invite_code` is a UNIQUE column that other
+    local tooling (db/seed_showcase.py) rewrites. Keyed on the code, a re-seed
+    after that rewrite matched nothing and collided on `rooms_pkey` instead."""
+    recorder = _ConflictRecorder()
+
+    rich.seed_rooms(writer=recorder)
+
+    assert ("rooms", "id") in recorder.targets
+    assert not any(name == "rooms" and target == "invite_code"
+                   for name, target in recorder.targets)
+
+
+def test_a_rich_reseed_after_the_showcase_overlay_restores_the_rooms(local_database, monkeypatch):
+    """The two-seed round trip #610 broke: rich → showcase overlay → rich.
+
+    The overlay renames both rooms and both invite codes for the /gallery
+    captures. The second rich seed used to find no row under the old code, fall
+    through to an INSERT and die on the primary key — a PostgREST 409 that
+    aborted the seed and, with it, `e2e-up`. Now it writes its own name and code
+    back over the overlay's, so the round trip settles exactly where it started.
+    """
+    import db.seed_showcase as showcase
+
+    monkeypatch.setattr(showcase, "table", local_database.table)
+
+    rich.seed_rooms()
+    baseline = deepcopy(local_database.rows["rooms"])
+    assert {row["invite_code"] for row in baseline} == {"RICH-CS101", "RICH-LOUNGE"}
+
+    showcase.overlay_rooms()
+    assert {row["invite_code"] for row in local_database.rows["rooms"]} == {
+        "CS101-FALL", "LATE-NIGHT"}
+
+    rich.seed_rooms()
+
+    assert local_database.rows["rooms"] == baseline
+    assert len(local_database.rows["rooms"]) == 2
+
+    # And the overlay is still idempotent from there.
+    showcase.overlay_rooms()
+    showcase.overlay_rooms()
+    assert len(local_database.rows["rooms"]) == 2

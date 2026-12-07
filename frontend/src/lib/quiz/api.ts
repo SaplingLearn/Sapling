@@ -32,19 +32,12 @@ export const fetchQuizConfig = (): Promise<QuizConfig> =>
 /**
  * `POST /api/quiz/generate`.
  *
- * `include_answer_key: false` is no longer load-bearing: #546 flipped the
- * server default to `false`, so omitting it would get the same keyless
- * response (no per-option `correct` booleans, no explanations — the shape
- * that makes client-side grading impossible and forces every verdict through
- * `answerQuestion`, where the server grades, per R-2).
- *
- * It stays on the wire anyway, for two reasons: it states the contract this
- * client is written against rather than inheriting whatever the default
- * happens to be, and the backend counts callers that OMIT the flag as
- * flag-unaware stragglers (`quiz.answer_key_flag_omitted`) while it decides
- * whether the parameter can be deleted. Dropping it here would put this
- * client in that count and muddy the signal. Delete this line when the
- * parameter goes (#546).
+ * The server never returns an answer key: the response carries no per-option
+ * `correct` booleans and no explanations, which is what makes client-side
+ * grading impossible and forces every verdict through `answerQuestion`, where
+ * the server grades (R-2). #546 removed the `include_answer_key` parameter
+ * altogether, along with the telemetry that counted callers omitting it, so
+ * there is nothing for this client to send or to opt into.
  *
  * `use_shared_context` and `model_pref` are left at their server defaults —
  * the redesign has no surface for either.
@@ -79,7 +72,6 @@ export const generateQuiz = (p: {
       concept_node_id: p.conceptNodeId,
       num_questions: p.numQuestions,
       difficulty: p.difficulty,
-      include_answer_key: false,
       ...(p.questionFormat ? { question_format: p.questionFormat } : {}),
       // Omitted rather than sent as null: every other generate is an ordinary
       // one, and the route's response only carries `source` when asked.

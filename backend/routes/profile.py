@@ -169,8 +169,9 @@ def check_username(
 # ── Public Profile ───────────────────────────────────────────────────────────
 
 # #115: a cross-user projection (anonymous viewers too). It reads the
-# target's rows, creates their missing settings/profile rows, and applies
-# profile_visibility in code below -> service role.
+# target's rows and applies profile_visibility in code below -> service role.
+# READ-ONLY since #678 item 2: it no longer creates the target's missing
+# settings/profile rows (a write any viewer, signed in or not, could drive).
 @router.get("/{user_id}", dependencies=[Depends(service_route)])
 def get_public_profile(user_id: str, request: Request):
     # Resolve the viewer first — profiles are viewable anonymously; identity

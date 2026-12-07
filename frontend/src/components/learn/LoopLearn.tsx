@@ -57,7 +57,7 @@ import { mergeSessions, sidebarChats } from "./tutor/sessions";
 import { useSessionPlan } from "./tutor/useSessionPlan";
 import { useSessionShell } from "./tutor/useSessionShell";
 import { chatTargetOf, checkMeConcept } from "./tutor/quickCheck";
-import type { LinkStart } from "./tutor/startRoutes";
+import { linkStart, type LinkStart } from "./tutor/startRoutes";
 import { planBarOf, planShellOf } from "./tutor/planSession";
 import { usePlanSwitch } from "./tutor/usePlanSwitch";
 import { SessionTopBar } from "./tutor/SessionTopBar";
@@ -74,6 +74,7 @@ import { SidebarReopen } from "./tutor/SidebarReopen";
 import { ReadOnlyBar, ReadOnlyTranscript } from "./ReadOnlyTranscript";
 import { askFrom, conceptAt, findRow, liveSessionId, onScreenId, panelPlanOf, rowOf, shownLog, shownSessionId, switchLoading, tutorTopTitle } from "./tutor/sessionView";
 import { TranscriptSkeleton } from "./tutor/ConversationSkeleton";
+import { TutorPageSkeleton } from "./tutor/TutorShellSkeleton";
 
 import { LearnerStateHook } from "./LearnerStateHook";
 import { LoopCheckCard } from "./LoopCheckCard";
@@ -368,6 +369,11 @@ export function LoopLearn() {
   ));
 
   const inSession = view === "session";
+  // The boot's wait for a plain /learn, which lands on the home (the sessions
+  // not listed yet, nothing starting, no session to resume, no link to start):
+  // no session bar over it, as the home has none.
+  const bootHome = allOf(inSession, openSessions === null, !starting, !sessionId, !deepLink.resume, !linkStart(deepLink));
+  const barShown = allOf(inSession, !bootHome);
   // the session on screen, or the one a switch is bringing: named from the click
   const sessionRow = opening.row(rowOf(sessionRows, onScreenId(sessionId, null, arriving), arriving));
   const panelPlan = panelPlanOf(state.phase, planState.plan, planState.approved);
@@ -628,7 +634,9 @@ export function LoopLearn() {
     } else if (loadError === "start" && !sessionId) {
       return <StartErrorCard starting={starting} onRetry={() => void retryStart()} paused={paused} />;
     } else if (loadingSessions && !sessionId) {
-      return <div className={styles.loading}>{starting ? "Starting your session…" : "Loading…"}</div>;
+      // The page area as blocks inside the shell; a start already in flight
+      // still says so in words.
+      return <TutorPageSkeleton caption={starting ? "Starting your session…" : undefined} />;
     } else if (attempt.pendingGrade) {
       return <PendingGradeCard busy={anyOf(probe.busy, attempt.busy, streaming, starting, goalState.scopeLoading)} onRecover={() => void checks.recoverGrade()} />;
     } else if (goalState.editorOpen) {
@@ -697,7 +705,7 @@ export function LoopLearn() {
   };
   // A phone: New chat, a course and a plan page keep a bar for the drawer.
   // In its own ChangeFade below: the session's bar arrives with its page, not ahead of it.
-  const renderTop = () => inSession ? renderTopBar() : isMobile ? (
+  const renderTop = () => barShown ? renderTopBar() : isMobile ? (
     <header className="flex shrink-0 items-center gap-3 border-b border-b-border bg-bg px-4 py-3">
       {renderReopen("bar")}
       <div className="ml-auto flex items-center gap-2">{renderMobileActions()}</div>
@@ -738,7 +746,7 @@ export function LoopLearn() {
    *  main column's top corner. `at`: the call site asking. */
   const renderReopen = (at: "bar" | "corner") => {
     const shown = allOf(!planSide, anyOf(isMobile, !layout.sideOpen));
-    return shown && (inSession || isMobile ? "bar" : "corner") === at ? <SidebarReopen onClick={layout.showSide} inBar={at === "bar"} /> : null;
+    return shown && (barShown || isMobile ? "bar" : "corner") === at ? <SidebarReopen onClick={layout.showSide} inBar={at === "bar"} /> : null;
   };
 
   return (
@@ -760,7 +768,7 @@ export function LoopLearn() {
         {layout.sideOpen && isMobile && <TutorDrawer label="Sidebar" onClose={layout.hideSide}>{renderSidebar()}</TutorDrawer>}
         <div className={`${tutorStyles.main} relative`}>
           {renderReopen("corner")}
-          <ChangeFade changeKey={inSession ? "session" : "page"} className="flex-none">{renderTop()}</ChangeFade>
+          <ChangeFade changeKey={barShown ? "session" : "page"} className="flex-none">{renderTop()}</ChangeFade>
           <div className={tutorStyles.body}>
             <ChangeFade changeKey={view} className={tutorStyles.center}>{renderPage()}</ChangeFade>
             <Presence show={showPanel}>{renderRail()}</Presence>

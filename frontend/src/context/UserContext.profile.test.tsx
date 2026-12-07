@@ -32,6 +32,7 @@ function FullProbe() {
         equippedCosmetics: u.equippedCosmetics,
         featuredRole: u.featuredRole,
         isAdmin: u.isAdmin,
+        profileReady: u.profileReady,
       })}
     </div>
   );
@@ -347,5 +348,39 @@ describe('fetchProfileData: failures leave the tab as it was', () => {
     expect(JSON.parse(localStorage.getItem('sapling_user') ?? 'null')).toEqual({
       id: 'u-2', name: '', avatar: 'https://cdn/b.png',
     });
+  });
+});
+
+describe('profileReady: whether /me has settled for this account', () => {
+  beforeEach(() => {
+    localStorage.clear();
+    window.history.replaceState({}, '', '/');
+  });
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it('is false while /me is in flight and true once it answers', async () => {
+    seed();
+    let answer: (v: unknown) => void = () => {};
+    stubMe(() => new Promise((r) => { answer = r; }));
+    mount();
+    await settle();
+    expect(read().userId).toBe('u-1');
+    expect(read().profileReady).toBe(false);
+    await act(async () => { answer({ user_id: 'u-1', is_admin: true, roles: [] }); });
+    await waitFor(() => expect(read().profileReady).toBe(true));
+    expect(read().isAdmin).toBe(true);
+  });
+
+  it('is true after a transient /me failure, so a staff page can stop waiting', async () => {
+    seed();
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: false, status: 503, json: async () => ({}) }) as unknown as Response));
+    mount();
+    await waitFor(() => expect(read().profileReady).toBe(true));
+    expect(read().isAdmin).toBe(false);
+    expect(read().userId).toBe('u-1');
   });
 });

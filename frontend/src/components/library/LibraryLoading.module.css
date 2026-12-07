@@ -1,0 +1,10 @@
+@layer components {
+/* The Library's <main> frame (Library.tsx), for the skeleton to overlay
+   before the page mounts. */
+.frame {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+}
+
+}

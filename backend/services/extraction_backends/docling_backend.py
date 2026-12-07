@@ -2,6 +2,7 @@ import inspect
 import io
 import logging
 import re
+import time
 from typing import Tuple
 
 logger = logging.getLogger(__name__)
@@ -37,6 +38,34 @@ MAX_NUM_PAGES = 1000
 
 _CACHED_CONVERTER = None
 
+# #704: a FAILED construction is cached too. A broken (or absent) Docling used
+# to be rebuilt on every upload — a whole model init, paid in full, to fail
+# again — so one bad image turned every upload into a slow Tesseract fallback.
+#
+# Invalidation (CLAUDE.md #98 wants one spelled out): time, plus an explicit
+# hook. The failure is deliberately NOT a permanent latch. Most of its causes
+# are transient from this process's point of view — a model download that timed
+# out, a cold HF cache, an allocation failure under load — and a worker that
+# latched "Docling is dead" for its whole life would serve table-less Tesseract
+# text until a human noticed and restarted it. So this takes the shape
+# services/cache.py already uses for the Redis connect (#771): a capped
+# exponential backoff, _RETRY_BASE_S doubling to _RETRY_MAX_S, after which one
+# upload pays for one more attempt. A genuinely broken image (#700's
+# `torchvision::nms`) therefore costs at most one init per 10 minutes per
+# worker instead of one per upload, and a worker that would recover does,
+# without a deploy. `reset_converter_cache()` clears it outright.
+#
+# Only CONSTRUCTION is cached. A converter that builds and then fails inside
+# `convert()` is not latched here — that would mean refusing real documents on
+# the strength of one bad file. The boot/health probe is what makes that case
+# visible; see `probe_converter`.
+_CONVERTER_ERROR: str | None = None
+_CONVERTER_RETRY_AT = 0.0
+_CONVERTER_FAILURES = 0
+#: First retry a minute after a failed construction, doubling to ten.
+_RETRY_BASE_S = 60.0
+_RETRY_MAX_S = 600.0
+
 
 def _build_converter(DocumentConverter):
     """A converter whose PDF pipeline stops at DOCUMENT_TIMEOUT_S. A Docling
@@ -58,14 +87,43 @@ def _build_converter(DocumentConverter):
 
 
 def _get_converter():
-    global _CACHED_CONVERTER
+    """The process's DocumentConverter, built once.
+
+    Raises :class:`DoclingUnavailableError` when it cannot be built — as the
+    class docstring has always promised, and as of #704 for a construction
+    failure too, not only a missing import (they surfaced raw). Callers read
+    the type, so the original exception stays in the message and is chained as
+    ``__cause__``; extraction_service still tells "no Docling here" from
+    "Docling is broken" by whether the package is importable, so wrapping does
+    not turn a real breakage into a quiet "not installed".
+
+    While a construction is failing, further calls raise straight out of the
+    negative cache until its backoff expires.
+    """
+    global _CACHED_CONVERTER, _CONVERTER_ERROR, _CONVERTER_RETRY_AT, _CONVERTER_FAILURES
     if _CACHED_CONVERTER is not None:
         return _CACHED_CONVERTER
+    if _CONVERTER_ERROR is not None and time.monotonic() < _CONVERTER_RETRY_AT:
+        # A fresh exception each time: re-raising one stored instance staples
+        # another traceback onto it on every upload.
+        raise DoclingUnavailableError(_CONVERTER_ERROR)
     try:
         from docling.document_converter import DocumentConverter
-    except ImportError as e:
-        raise DoclingUnavailableError(f"Docling not installed: {e}") from e
-    _CACHED_CONVERTER = _build_converter(DocumentConverter)
+        converter = _build_converter(DocumentConverter)
+    except Exception as e:
+        _CONVERTER_FAILURES += 1
+        backoff = min(_RETRY_BASE_S * 2 ** (_CONVERTER_FAILURES - 1), _RETRY_MAX_S)
+        _CONVERTER_RETRY_AT = time.monotonic() + backoff
+        what = ("Docling not installed" if isinstance(e, ImportError)
+                else "Docling converter construction failed")
+        _CONVERTER_ERROR = (
+            f"{what} ({type(e).__name__}: {e}); not retried for {backoff:.0f}s"
+        )
+        raise DoclingUnavailableError(_CONVERTER_ERROR) from e
+    _CACHED_CONVERTER = converter
+    _CONVERTER_ERROR = None
+    _CONVERTER_RETRY_AT = 0.0
+    _CONVERTER_FAILURES = 0
     return _CACHED_CONVERTER
 
 
@@ -87,9 +145,70 @@ def _convert_kwargs(converter, max_pages: int) -> dict:
 
 
 def reset_converter_cache():
-    """For tests: drop the cached converter."""
-    global _CACHED_CONVERTER
+    """For tests: drop the cached converter AND the cached failure (#704)."""
+    global _CACHED_CONVERTER, _CONVERTER_ERROR, _CONVERTER_RETRY_AT, _CONVERTER_FAILURES
     _CACHED_CONVERTER = None
+    _CONVERTER_ERROR = None
+    _CONVERTER_RETRY_AT = 0.0
+    _CONVERTER_FAILURES = 0
+
+
+def converter_retry_in() -> float:
+    """Seconds until another construction attempt is allowed; 0.0 when one is
+    allowed now. For the probe's reporting and for tests — nothing branches
+    on it."""
+    if _CONVERTER_ERROR is None:
+        return 0.0
+    return max(0.0, _CONVERTER_RETRY_AT - time.monotonic())
+
+
+def probe_converter() -> None:
+    """Build the converter and load its PDF pipeline, raising on either (#704).
+
+    `docling_available()` only imports the package, which cannot see #700's
+    `torchvision::nms`: that one appears when the layout model loads, which is
+    neither the import nor plain construction. So this asks Docling to
+    `initialize_pipeline` — the same work the first `convert()` does, which is
+    also why the probe doubles as a warm-up. A Docling without that method
+    gets the torchvision check instead, which is the #700 tell on its own.
+
+    Raises :class:`DoclingUnavailableError`. A construction failure is
+    negative-cached by `_get_converter` as usual; a pipeline failure is not,
+    because the converter itself is fine and `convert()` is still worth trying
+    per document (it falls back to Tesseract on its own).
+    """
+    converter = _get_converter()
+    initialize = getattr(converter, "initialize_pipeline", None)
+    if initialize is None:
+        _probe_torchvision_ops()
+        return
+    try:
+        from docling.datamodel.base_models import InputFormat
+        initialize(InputFormat.PDF)
+    except Exception as e:
+        raise DoclingUnavailableError(
+            f"Docling PDF pipeline failed to load ({type(e).__name__}: {e})"
+        ) from e
+
+
+def _probe_torchvision_ops() -> None:
+    """Run `torchvision.ops.nms` on two boxes, the #700 tell: a torchvision
+    built for another torch raises `operator torchvision::nms does not exist`
+    at the import or at the call. Mirrors the build-time check in
+    `scripts/lock_constraints.py::nms_keeps`."""
+    try:
+        import torch
+        from torchvision.ops import nms
+
+        nms(
+            torch.tensor([[0.0, 0.0, 10.0, 10.0], [20.0, 20.0, 30.0, 30.0]]),
+            torch.tensor([0.9, 0.7]),
+            iou_threshold=0.5,
+        )
+    except Exception as e:
+        raise DoclingUnavailableError(
+            f"Docling's torch stack is broken ({type(e).__name__}: {e})"
+        ) from e
 
 
 def _strip_frontmatter(markdown: str) -> str:

@@ -11,7 +11,7 @@ import { LoadFailed } from "../../tutor/TutorPages";
 import { sessionTitle, type TutorSessionRow } from "../../tutor/sessions";
 import { MessageBox } from "../MessageBox";
 import type { AttachedFile, AttachSource } from "@/components/chat/AttachPicker";
-import { COURSE_PAGE_COPY, chatWhen } from "./coursePlan";
+import { COURSE_PAGE_COPY, chatWhen } from "./coursePlanCopy";
 import { CourseNote, CourseSection } from "./Section";
 
 /** How many chats the page lists; the rest are in the sidebar. */

@@ -39,10 +39,12 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$REPO_ROOT" || exit 1
 
 # The slot decides every port, the Supabase project, DB_CONTAINER and
-# LOCAL_DB_URL (scripts/lib/e2e-slot.sh). Windows reserves whole bands of the
-# ephemeral range for WinNAT/Hyper-V (on this project's dev box TCP
-# 54288-54788); E2E_SUPABASE_PORT_SHIFT moves every slot's Supabase ports past
-# such a band.
+# LOCAL_DB_URL (scripts/lib/e2e-slot.sh). The slot's Supabase ports are READ
+# from supabase/config.toml rather than written down again (#594), and a
+# generated slot config that disagrees with them is refused instead of booting
+# a stack nothing can reach. Windows reserves whole bands of the ephemeral
+# range for WinNAT/Hyper-V (on this project's dev box TCP 54288-54788);
+# E2E_SUPABASE_PORT_SHIFT moves every slot's Supabase ports past such a band.
 source "$REPO_ROOT/scripts/lib/e2e-slot.sh"
 resolve_e2e_slot "$REPO_ROOT" || exit 1
 mapfile -t SUPABASE_ARGS < <(e2e_supabase_args)
@@ -70,6 +72,15 @@ else
   DETACH=""
   echo "  ℹ setsid not found (Git Bash?) — servers start as plain background jobs; e2e-down falls back to a process-tree kill"
 fi
+
+# Two more Git Bash adjustments, both no-ops elsewhere (local-common.sh):
+#   • npm would run package.json's build:test / start:test through cmd.exe,
+#     which cannot read their POSIX `VAR=value` prefixes (#532 blocker 2);
+#   • the harness and the oracles need the venv interpreter in a form node can
+#     spawn, and in the Windows venv layout (#532 blocker 3). Set BEFORE
+#     write_e2e_slot_manifest, which copies it into .e2e/env.sh.
+set_npm_script_shell
+export_e2e_seed_python
 
 E2E_DIR="$REPO_ROOT/.e2e"
 
@@ -265,7 +276,7 @@ echo "▶ Starting local Supabase (no-op if already running)…"
 # From here on this checkout owns a stack on the slot: what a cycle's teardown
 # (and e2e-down) may stop.
 echo "$E2E_SLOT" >"$E2E_DIR/booted"
-write_e2e_slot_supabase_config "$REPO_ROOT"
+write_e2e_slot_supabase_config "$REPO_ROOT" || exit 1
 EXCLUDE_ARGS=()
 [ -n "$E2E_SUPABASE_EXCLUDE" ] && EXCLUDE_ARGS=(-x "$E2E_SUPABASE_EXCLUDE")
 if ! supabase start "${SUPABASE_ARGS[@]}" "${EXCLUDE_ARGS[@]}"; then

@@ -55,7 +55,7 @@ describe("fetchQuizConfig", () => {
 });
 
 describe("generateQuiz", () => {
-  it("always sends include_answer_key: false (R-2 — the server grades)", async () => {
+  it("sends only the fields the route takes (R-2 — the server grades)", async () => {
     await generateQuiz({
       userId: "u1",
       conceptNodeId: "c1",
@@ -70,7 +70,6 @@ describe("generateQuiz", () => {
       concept_node_id: "c1",
       num_questions: 5,
       difficulty: "medium",
-      include_answer_key: false,
     });
   });
 
@@ -87,7 +86,6 @@ describe("generateQuiz", () => {
       concept_node_id: "c1",
       num_questions: 2,
       difficulty: "medium",
-      include_answer_key: false,
       source_attempt_id: "attempt-9",
     });
   });

@@ -27,6 +27,7 @@ import type {
   GraphNode,
 } from "@/lib/types";
 import { now } from "@/lib/testMode";
+import { NotetakerSkeleton } from "./NotetakerSkeleton";
 import { useToast } from "@/components/ToastProvider";
 import { humanizeError } from "@/lib/errorMessage";
 import { withheldNotice } from "@/lib/integrityNotice";
@@ -140,7 +141,7 @@ function apiConceptToConcept(c: ApiLinkedConcept, courseCode: string): Concept {
  */
 export default function NotetakerPage() {
   return (
-    <Suspense fallback={null}>
+    <Suspense fallback={<NotetakerSkeleton />}>
       <NotetakerScreen />
     </Suspense>
   );
@@ -523,13 +524,7 @@ function NotetakerScreen() {
 
 
   if (!userReady || loading) {
-    return (
-      <div
-        className="flex items-center justify-center h-full text-text-muted text-md"
-      >
-        Loading notes…
-      </div>
-    );
+    return <NotetakerSkeleton />;
   }
 
   if (!active) {

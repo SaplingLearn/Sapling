@@ -16,7 +16,6 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-
 from typing import Annotated
 
 from pydantic import Field, TypeAdapter
@@ -36,9 +35,10 @@ from services.study_guides.markup import CITATION
 from services.study_guides.signals import QuizMistake, concept_key
 
 _ITEM = TypeAdapter(Item)
-#: _without_labels only ever re-validates a Block, and `Block` alone is a bare
-#: union — keep the same `type` discriminator so the member it picks is the one
-#: `Item` would have picked, and the adapter's return type stays `Block`.
+#: `Block` is an undiscriminated union; the stored shape always carries its
+#: `type`, so validating a block back as a block needs the discriminator that
+#: `Item` supplies for the wider union. Using `_ITEM` here would let a
+#: `ProseItem` out of a function that promises a `Block`.
 _BLOCK = TypeAdapter(Annotated[Block, Field(discriminator="type")])
 _EVIDENCE_MAX = 160
 #: The contract's cap on a concept name. A longer name in the tree cannot be

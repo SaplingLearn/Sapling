@@ -129,7 +129,8 @@ export function Library() {
     scopeCourseId: scope.scopeCourseId, trashCount: data.trash.length, go: ui.setLoc,
   }), [data.documents, courses, ui.loc, scope.scopeCourseId, data.trash.length, ui.setLoc]);
 
-  const empty = scope.rows.length + scope.folderItems.length === 0;
+  // Not "empty" before the first read settles: the list is still on its way.
+  const empty = ready && scope.rows.length + scope.folderItems.length === 0;
   const menuDoc = ui.docMenu
     ? scope.source.find(d => d.id === ui.docMenu!.docId)
     : undefined;

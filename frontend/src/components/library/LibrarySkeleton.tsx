@@ -4,7 +4,9 @@
  * arrive: the header, the filter row, and nine rows (or eight cards) in the
  * layout the content will take, so nothing shifts when it arrives. It
  * overlays the page and is gone the moment the data is there; a revisit
- * has the data cached and never shows it.
+ * has the data cached and never shows it (lib/readCache.ts).
+ * Its columns are the scope's own (`listColumns`): a course drops the Course
+ * column, the Trash widens the last one for Restore.
  *
  * Built on the repo's `Skeleton` primitive, with the design's gradient: the
  * primitive's `.skeleton` class carries the app's shimmer, and
@@ -15,7 +17,14 @@ import React from "react";
 
 import { Skeleton } from "../Skeleton";
 import { CONTROL_H } from "./primitives";
+import { listColumns } from "./rowModel";
 
+/** Which columns the list has: the scope's (rowModel.listColumns). */
+interface Columns {
+  cols: string;
+  showCourse: boolean;
+  isTrash: boolean;
+}
 function Bar(props: {
   width: number | string;
   height: number;
@@ -33,9 +42,9 @@ function Bar(props: {
   );
 }
 
-function SkeletonRow() {
+function SkeletonRow({ cols, showCourse, isTrash }: Columns) {
   return (
-    <div className="grid grid-cols-[24px_minmax(0,_1fr)_120px_120px_56px_64px_40px] gap-3 items-center py-3 px-3.5 rounded-[12px]">
+    <div className="grid gap-3 items-center py-3 px-3.5 rounded-[12px]" style={{ gridTemplateColumns: cols }}>
       <Bar width={20} height={20} radius={5} />
       <div className="flex items-center gap-3.5">
         <Bar width={30} height={38} radius={5} style={{ flexShrink: 0 }} />
@@ -44,11 +53,12 @@ function SkeletonRow() {
           <Bar width="30%" height={10} radius={5} style={{ opacity: 0.7 }} />
         </div>
       </div>
-      <Bar width={80} height={12} radius={6} />
+      {showCourse && <Bar width={80} height={12} radius={6} />}
       <Bar width={70} height={12} radius={6} />
       <Bar width={24} height={12} radius={6} style={{ justifySelf: "end" }} />
       <Bar width={44} height={12} radius={6} style={{ justifySelf: "end" }} />
-      <Bar width={20} height={6} radius={3} style={{ justifySelf: "end" }} />
+      {/* The Trash's Restore button, else the row's menu dots. */}
+      <Bar width={isTrash ? 72 : 20} height={isTrash ? CONTROL_H / 2 : 6} radius={isTrash ? 6 : 3} style={{ justifySelf: "end" }} />
     </div>
   );
 }
@@ -67,7 +77,18 @@ function SkeletonCard() {
   );
 }
 
-export function LibrarySkeleton({ view }: { view: "list" | "panel" }) {
+export function LibrarySkeleton({
+  view,
+  showCourse = true,
+  isTrash = false,
+}: {
+  view: "list" | "panel";
+  /** The scope shows a Course column (every scope but a single course). */
+  showCourse?: boolean;
+  isTrash?: boolean;
+  /** Pause the fade (inside its delay): the documents are not here yet. */
+}) {
+  const columns: Columns = { cols: listColumns({ isTrash, showCourse }), showCourse, isTrash };
   return (
     <div aria-hidden="true" data-testid="library-skeleton" className="absolute inset-0 z-40 bg-ink-0 pt-9 pr-16 pb-0 pl-14 box-border flex flex-col pointer-events-none">
       <div className="flex items-center gap-4 mb-6">
@@ -98,16 +119,16 @@ export function LibrarySkeleton({ view }: { view: "list" | "panel" }) {
 
       {view === "list" ? (
         <div className="flex flex-col gap-1 pt-1.5">
-          <div className="grid grid-cols-[24px_minmax(0,_1fr)_120px_120px_56px_64px_40px] gap-3 pt-3 px-3.5 pb-2">
+          <div className="grid gap-3 pt-3 px-3.5 pb-2" style={{ gridTemplateColumns: columns.cols }}>
             <Bar width={20} height={20} radius={5} />
             <Bar width={48} height={11} radius={5} />
-            <Bar width={52} height={11} radius={5} />
+            {showCourse && <Bar width={52} height={11} radius={5} />}
             <Bar width={38} height={11} radius={5} />
             <Bar width={40} height={11} radius={5} style={{ justifySelf: "end" }} />
             <Bar width={44} height={11} radius={5} style={{ justifySelf: "end" }} />
             <span />
           </div>
-          {Array.from({ length: 9 }).map((_, i) => <SkeletonRow key={i} />)}
+          {Array.from({ length: 9 }).map((_, i) => <SkeletonRow key={i} {...columns} />)}
         </div>
       ) : (
         <div className="grid grid-cols-[repeat(auto-fill,_minmax(250px,_1fr))] gap-6 pt-5">

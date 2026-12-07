@@ -6,7 +6,6 @@ import { SemesterChips } from "@/components/Gradebook/SemesterChips";
 import {
   CourseCard,
   COURSE_CARD_GRID_GAP,
-  COURSE_CARD_HEIGHT,
 } from "@/components/Gradebook/CourseCard";
 import { useUser } from "@/context/UserContext";
 import { useRead } from "@/lib/readCache";
@@ -18,6 +17,7 @@ import { SyllabusUploadFlow } from "@/components/Gradebook/SyllabusUploadFlow";
 import { TranscriptModal } from "@/components/Gradebook/TranscriptModal";
 import { Button, EmptyState } from "@/components/ui";
 import { useCalendarConnectError } from "@/lib/useCalendarConnectError";
+import { CourseGridSkeleton, GradebookLandingLoading, SemesterChipsSkeleton } from "./LandingSkeleton";
 
 const SAMPLE_SEMESTERS = ["Spring 2026", "Fall 2025"];
 const SAMPLE_COURSES: Record<string, GradebookCourseSummary[]> = {
@@ -210,7 +210,7 @@ export function GradebookLanding() {
     e.preventDefault();
   };
 
-  if (!userReady) return null;
+  if (!userReady) return <GradebookLandingLoading />;
 
   return (
     <FullHeightScreen>
@@ -229,11 +229,15 @@ export function GradebookLanding() {
         <div
           className="flex items-start justify-between gap-4 flex-wrap"
         >
-          <SemesterChips
-            semesters={semesters}
-            selected={selected}
-            onSelect={setSelected}
-          />
+          {loading && semesters.length === 0 ? (
+            <SemesterChipsSkeleton />
+          ) : (
+            <SemesterChips
+              semesters={semesters}
+              selected={selected}
+              onSelect={setSelected}
+            />
+          )}
           {userId && (
             <div className="flex items-center gap-3.5">
               {termGpa !== null && (
@@ -260,7 +264,7 @@ export function GradebookLanding() {
           )}
         </div>
         {loading ? (
-          <LoadingSkeleton />
+          <CourseGridSkeleton />
         ) : courses.length === 0 ? (
           <GradebookEmptyState semesterLabel={selected} onUpload={() => setUploadOpen(true)} />
         ) : (
@@ -300,23 +304,6 @@ export function GradebookLanding() {
         </>
       )}
     </FullHeightScreen>
-  );
-}
-
-function LoadingSkeleton() {
-  return (
-    <div
-      aria-hidden="true"
-      className="grid grid-cols-[repeat(3,_minmax(0,_1fr))]" style={{ gap: COURSE_CARD_GRID_GAP }}
-    >
-      {Array.from({ length: 6 }).map((_, i) => (
-        <div
-          key={i}
-          className="skeleton rounded-md"
-          style={{ height: COURSE_CARD_HEIGHT }}
-        />
-      ))}
-    </div>
   );
 }
 

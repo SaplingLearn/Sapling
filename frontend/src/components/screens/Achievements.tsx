@@ -3,7 +3,7 @@ import React from "react";
 import { TopBar } from "../TopBar";
 import { FilterPills } from "@/components/ui";
 import { Icon } from "../Icon";
-import { AchievementsSkeleton } from "../Skeleton";
+import { AchievementsHeroSkeleton, AchievementsSkeleton } from "./achievements/AchievementsSkeleton";
 import { useToast } from "../ToastProvider";
 import { useUser } from "@/context/UserContext";
 import { setFeaturedAchievements } from "@/lib/api";
@@ -111,6 +111,9 @@ export function Achievements() {
   const achievementsRead = useRead(u ? reads.achievements(u) : null);
   const meRead = useRead(u ? reads.gamificationMe(u) : null);
   const me: GamificationMe | null = meRead.data ?? null;
+  // Whether the stats read has answered (or failed): until then the hero and
+  // stat row hold their skeleton, so they never push the page down on arrival.
+  const meSettled = meRead.data !== undefined || meRead.error !== undefined;
   const earned = React.useMemo<UserAchievement[]>(() => achievementsRead.data?.earned ?? [], [achievementsRead.data]);
   const available = React.useMemo<AchType[]>(() => achievementsRead.data?.available ?? [], [achievementsRead.data]);
   const loading = achievementsRead.data === undefined && achievementsRead.error === undefined;
@@ -276,6 +279,7 @@ export function Achievements() {
 
           {loading && <AchievementsSkeleton />}
           {!loading && <div className="py-6 px-8">
+            {!me && !meSettled && <AchievementsHeroSkeleton />}
             {me && <HeroCard me={me} />}
             {me && <StatRow me={me} />}
 

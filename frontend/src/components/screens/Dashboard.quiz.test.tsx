@@ -39,7 +39,7 @@ vi.mock("@/lib/useLayoutPref", () => ({ useLayoutPref: () => [layoutState.pref, 
 vi.mock("../ToastProvider", () => ({ useToast: () => ({ success: vi.fn(), error: vi.fn() }) }));
 vi.mock("../graph/KnowledgeGraph", () => ({ useGraphColorMode: () => ["course", () => {}], KnowledgeGraph: () => null }));
 vi.mock("../ManageCoursesModal", () => ({ ManageCoursesModal: () => null }));
-vi.mock("../Skeleton", () => ({ DashboardSkeleton: () => null }));
+vi.mock("../dashboard/DashboardSkeleton", () => ({ DashboardSkeleton: () => null }));
 vi.mock("../MiniStat", () => ({ MiniStat: () => null }));
 vi.mock("../Icon", () => ({ Icon: () => null }));
 
