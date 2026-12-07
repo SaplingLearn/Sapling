@@ -1,26 +1,48 @@
 import { describe, expect, it } from "vitest";
-import { greeting, greetingPrefix } from "./greeting";
+import { DAY_LINES, LINES, dayPart, greeting, linesAt } from "./greeting";
 
-const at = (h: number, m = 0) => new Date(2026, 11, 7, h, m);
+// 2026-12-08 is a Tuesday: no day of its own.
+const tue = (h: number, m = 0) => new Date(2026, 11, 8, h, m);
+const said = (d: Date, name: string | null = "Sam") => linesAt(d).map((l) => l(name));
 
-describe("greetingPrefix", () => {
+describe("dayPart", () => {
   it("follows the student's hour", () => {
-    expect(greetingPrefix(at(5))).toBe("Good morning");
-    expect(greetingPrefix(at(11, 59))).toBe("Good morning");
-    expect(greetingPrefix(at(12))).toBe("Good afternoon");
-    expect(greetingPrefix(at(16, 59))).toBe("Good afternoon");
-    expect(greetingPrefix(at(17))).toBe("Good evening");
-    expect(greetingPrefix(at(21, 59))).toBe("Good evening");
-  });
-
-  it("never wishes a good morning past midnight", () => {
-    for (const h of [22, 23, 0, 1, 4]) expect(greetingPrefix(at(h, 30))).toBe("Up late");
+    expect(dayPart(tue(5))).toBe("early");
+    expect(dayPart(tue(8))).toBe("morning");
+    expect(dayPart(tue(12))).toBe("afternoon");
+    expect(dayPart(tue(17))).toBe("evening");
+    expect(dayPart(tue(22))).toBe("late");
+    expect(dayPart(tue(0, 30))).toBe("late");
+    expect(dayPart(tue(4, 59))).toBe("late");
   });
 });
 
 describe("greeting", () => {
-  it("adds the name when there is one", () => {
-    expect(greeting(at(9), "Sam")).toBe("Good morning, Sam");
-    expect(greeting(at(9), null)).toBe("Good morning");
+  it("never wishes a good morning past midnight", () => {
+    for (const h of [22, 23, 0, 1, 4]) {
+      expect(greeting(tue(h, 30), "Sam")).not.toMatch(/morning/i);
+      expect(said(tue(h, 30))).toContain(greeting(tue(h, 30), "Sam"));
+    }
+  });
+
+  it("is one of the part's lines, the same all day part long", () => {
+    const g = greeting(tue(9), "Sam");
+    expect(said(tue(9))).toContain(g);
+    expect(greeting(tue(11, 45), "Sam")).toBe(g);
+  });
+
+  it("reads well without a name", () => {
+    for (const part of Object.values(LINES)) {
+      for (const line of part) expect(line(null)).not.toMatch(/,\s*[?]?$|null|undefined/);
+    }
+    for (const s of DAY_LINES) for (const line of s.lines) expect(line(null)).not.toMatch(/,\s*$|null/);
+  });
+
+  it("has lines of its own on Monday morning, Friday afternoon and the weekend", () => {
+    expect(said(new Date(2026, 11, 7, 9))).toContain("Fresh week, Sam"); // Monday
+    expect(said(new Date(2026, 11, 11, 14))).toContain("Almost the weekend, Sam"); // Friday
+    expect(said(new Date(2026, 11, 12, 10))).toContain("Happy Saturday, Sam");
+    expect(said(new Date(2026, 11, 13, 15))).toContain("Happy Sunday, Sam");
+    expect(said(new Date(2026, 11, 12, 23))).toContain("Up late, Sam"); // a weekend night is still a night
   });
 });

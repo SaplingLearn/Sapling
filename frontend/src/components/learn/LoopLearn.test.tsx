@@ -88,6 +88,10 @@ import { LoopLearn } from "./LoopLearn";
 import crisisFixture from "@/test-utils/crisisSupport.json";
 import { chatOpens, chatStartOf } from "@/test-utils/chatStart";
 import type { StreamChatHandlers } from "@/lib/api";
+import { linesAt } from "@/lib/greeting";
+
+/** One of the lines the greeting may say right now, with or without a name. */
+const isTodaysGreeting = (n: string) => linesAt(new Date()).some((l) => n.startsWith(l(null).replace(/\?$/, "")));
 
 const course = { course_id: "c1", course_name: "Intro CS", course_code: "CS 101" }; // the EnrolledCourse fields LoopLearn reads
 const open = (id: string, phase: string, started: string) => ({ session_id: id, topic: `t ${id}`, started_at: started, phase });
@@ -3177,7 +3181,7 @@ describe("LoopLearn — the Tutor shell (wireframes T1–T3, T9, T10)", () => {
     render(<LoopLearn />);
     await screen.findByTestId("chat-home");
     // the home shows itself (and focuses its heading) once its first reads land
-    await waitFor(() => expect(screen.getByRole("heading", { level: 1, name: /^(Good (morning|afternoon|evening)|Up late)/ })).toHaveFocus());
+    await waitFor(() => expect(screen.getByRole("heading", { level: 1, name: isTodaysGreeting })).toHaveFocus());
     expect(screen.getByTestId("loop-phase").getAttribute("data-view")).toBe("home");
     expect(api.startLoopSession).not.toHaveBeenCalled();
     expect(api.nextLoopProbe).not.toHaveBeenCalled();

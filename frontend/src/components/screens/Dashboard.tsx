@@ -29,7 +29,7 @@ import {
 import type { GraphNode as ApiNode, GraphEdge as ApiEdge } from "@/lib/types";
 import { apiToGraphNode, type GraphNode, type GraphEdge } from "@/lib/data";
 import { IS_TEST_MODE, now } from "@/lib/testMode";
-import { greetingPrefix as timeOfDayGreeting } from "@/lib/greeting";
+import { greeting } from "@/lib/greeting";
 import { buildQuizHref } from "@/lib/quiz/source";
 import { DashboardActions, TodayColumn, useQuizShown } from "../dashboard/TodayColumn";
 import { LearnNextCard, type Recommendation } from "../dashboard/LearnNextCard";
@@ -279,14 +279,14 @@ function useDashboardData({
   };
 }
 
-/** The hero greeting: "<time-of-day>, <first name>" once both are known. */
+/** The hero greeting (lib/greeting.ts) once the name and the browser's clock are known. */
 function useGreeting(userName: string | null | undefined) {
   const firstName = userName ? userName.split(" ")[0] : "";
-  const [greetingPrefix, setGreetingPrefix] = React.useState<string>("Welcome back");
+  const [at, setAt] = React.useState<number | null>(null);
   React.useEffect(() => {
-    setGreetingPrefix(timeOfDayGreeting(new Date(now())));
+    setAt(now());
   }, []);
-  const greetingText = firstName ? `${greetingPrefix}, ${firstName}` : "Welcome back";
+  const greetingText = firstName && at !== null ? greeting(new Date(at), firstName) : "Welcome back";
   // WHICH greeting finished typing (#769), not a one-way latch: the text
   // changes after mount (the name and the time-of-day prefix arrive late),
   // the Typewriter restarts, and the quote must hide again until the NEW

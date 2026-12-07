@@ -40,6 +40,7 @@ import type { EnrolledCourse } from "@/lib/api";
 import { HomeSlot, RailSlot, useSessionArtifacts } from "./ChatSlots";
 import { SessionMap } from "../tutor/SessionMap";
 import { ShellAsideProvider, ShellAsideSlot } from "@/components/ShellAside";
+import { greeting } from "@/lib/greeting";
 
 beforeEach(() => {
   api.getUpcomingAssignments.mockResolvedValue({ assignments: [] });
@@ -83,7 +84,7 @@ const shown = () => waitFor(() => expect(screen.getByTestId("chat-home")).not.to
 describe("New session", () => {
   it("greets by first name and starts a session named for what is typed", () => {
     const p = home();
-    expect(screen.getByRole("heading", { level: 1 }).textContent).toMatch(/^(Good (morning|afternoon|evening)|Up late), Andres$/);
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe(greeting(new Date(), "Andres"));
     const box = within(screen.getByTestId("chat-home-box")).getByRole("textbox");
     fireEvent.click(screen.getByTestId("chat-home-box-send"));
     expect(p.onType).not.toHaveBeenCalled(); // nothing typed
