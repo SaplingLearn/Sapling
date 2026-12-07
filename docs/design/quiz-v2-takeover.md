@@ -625,10 +625,13 @@ before trusting any 🟡 above.
   hand-written passages in place of retrieval:** 12 of 12 questions served both times, the
   first after 13 to 14 seconds and the last after 37, one or two dropped by the checks and
   rewritten. Of the 12, 4 were verified (two `mc`, two `tf`) and 8 were practice.
-- **Nothing has been retrieved, stored or answered for real.** The embeddings key (Gemini) is
-  refused with "prepayment credits are depleted", so retrieval returns nothing; no session
-  has been written from a student's real files, and no real session has been through the
-  database or a browser.
+- **One real session has been through the database, by API and not by browser** (2026-12-07,
+  a local slot, real model, the seeded student): built 5 of 5, read back, a first attempt
+  answered wrong, the page reloaded, the second attempt answered right. Mastery and XP moved
+  and were stored. What that found is under "The merge of main" below.
+- **Nothing has been retrieved for real.** The embeddings key (Gemini) is refused with
+  "prepayment credits are depleted", so retrieval returns nothing and no session has been
+  written from a student's real files. **No screen has been driven in a browser.**
 - No Playwright spec was added or run in this pass (owner instruction: no whole-suite e2e runs
   or new e2e tooling unasked). Two testids moved (`quiz-v2-sequence-N` to the row's inner div;
   `quiz-v2-bucket-N` to the bucket's name button, with a new `quiz-v2-bucket-zone-N`), so
@@ -713,6 +716,12 @@ None of these could show in the unit lanes or in function mode, where the model 
   (CI did not run while the PR conflicted). Its cross-user matrix failed one case of 165:
   the build's event stream opened with 200 for a session that was not the caller's and said
   "not found" in its first frame. Nothing leaked; it is a 404 before the stream opens now.
+- **The session view sent answers' explanations before they were earned** (found in the body
+  of the first real session). The writer keeps each explanation in the question's payload and
+  the view sent the payload whole; it also sent a wrong first attempt's stored marks on
+  reload, and the history page gave the key for a question whose second attempt was open.
+  Nothing drew them. `services/quiz_v2/reveal.py` is now the one rule for what an open
+  question is sent as, applied where rows leave `wire`.
 
 ### Decided without the owner (spec §15.16–§15.23), all pending review
 
@@ -731,6 +740,14 @@ client that sends no version is not checked; one draft per session.
   real questions verified, and 4 of 12 in a whole session. Widening it is a decision about
   what counts as verified. Related: the loading screen's last step reads "12 verified" for
   a session in which 4 are; it counts questions that passed the checks.
+- **A student's first answer on a concept, right or wrong, adds most of a thousand XP.** Seen
+  in the real session: the seeded student's "Variables and Types" had a stored mastery of
+  0.96 and no graded answer, so it showed "Not started" and counted 0 XP (spec §9.4). One
+  WRONG answer made it measured at 0.80: the response said mastery fell from 96% to 80% and
+  XP rose by 798. Every existing student has stored mastery and no graded quiz v2 answers, so
+  each will see this once per concept. The answer card's "before" (the stored belief) and the
+  tile's (shown mastery, 0) are also two different numbers. Needs a decision on what an
+  unmeasured concept with a prior is worth.
 - **The 8 second limit on grading a written answer** (spec §5.4) against a measured median
   of 5.4 s and a slowest of 7.3 s for correct answers; one correct dialogue answer timed out.
 - **The grader does not always give a question's own model answer full marks** (0.8 twice on
