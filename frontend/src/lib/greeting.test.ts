@@ -31,6 +31,11 @@ describe("greeting", () => {
     expect(greeting(tue(11, 45), "Sam")).toBe(g);
   });
 
+  it("speaks to the student by name", () => {
+    const all = [...Object.values(LINES).flat(), ...DAY_LINES.flatMap((s) => s.lines)];
+    for (const line of all) expect(line("Sam")).toMatch(/, Sam\??$/);
+  });
+
   it("reads well without a name", () => {
     for (const part of Object.values(LINES)) {
       for (const line of part) expect(line(null)).not.toMatch(/,\s*[?]?$|null|undefined/);
@@ -39,10 +44,10 @@ describe("greeting", () => {
   });
 
   it("has lines of its own on Monday morning, Friday afternoon and the weekend", () => {
-    expect(said(new Date(2026, 11, 7, 9))).toContain("Fresh week, Sam"); // Monday
-    expect(said(new Date(2026, 11, 11, 14))).toContain("Almost the weekend, Sam"); // Friday
+    expect(said(new Date(2026, 11, 7, 9))).toContain("Welcome to a new week, Sam"); // Monday
+    expect(said(new Date(2026, 11, 11, 14))).toContain("You made it to Friday, Sam"); // Friday
     expect(said(new Date(2026, 11, 12, 10))).toContain("Happy Saturday, Sam");
     expect(said(new Date(2026, 11, 13, 15))).toContain("Happy Sunday, Sam");
-    expect(said(new Date(2026, 11, 12, 23))).toContain("Up late, Sam"); // a weekend night is still a night
+    expect(said(new Date(2026, 11, 12, 23))).toContain("You're up late, Sam"); // a weekend night is still a night
   });
 });

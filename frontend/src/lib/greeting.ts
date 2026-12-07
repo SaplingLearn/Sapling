@@ -7,7 +7,8 @@
  * days have their own (Monday morning, Friday afternoon, the weekend). One
  * line is picked per set per calendar day, so a reload, or moving between
  * the Dashboard and the Tutor, shows the same one, and tomorrow brings
- * another. Every line reads well with or without a first name.
+ * another. Every line speaks to the student (owner: "addressing the user, not
+ * statements") and reads well with or without a first name.
  */
 
 /** A line, given the first name or nothing. */
@@ -31,19 +32,19 @@ export function dayPart(d: Date): DayPart {
 }
 
 export const LINES: Record<DayPart, readonly Line[]> = {
-  early: [after("Early start"), after("Good morning"), after("Up with the sun")],
-  morning: [after("Good morning"), after("Morning"), after("Ready when you are")],
-  afternoon: [after("Good afternoon"), after("Afternoon"), after("Welcome back")],
-  evening: [after("Good evening"), after("Evening"), asking("Winding down")],
-  late: [after("Up late"), after("Night owl hours"), asking("Still at it"), after("Burning the midnight oil")],
+  early: [after("Good morning"), after("You're up early"), after("Morning")],
+  morning: [after("Good morning"), after("Morning"), after("Hi")],
+  afternoon: [after("Good afternoon"), after("Welcome back"), after("Hi")],
+  evening: [after("Good evening"), after("Evening"), after("Welcome back")],
+  late: [after("You're up late"), asking("Still at it"), asking("Late night"), asking("Burning the midnight oil")],
 };
 
 /** The days with lines of their own, and the part of the day they cover. */
 export const DAY_LINES: { day: number; parts: readonly DayPart[]; lines: readonly Line[] }[] = [
-  { day: 1, parts: ["early", "morning"], lines: [after("Fresh week"), after("Happy Monday")] },
-  { day: 5, parts: ["afternoon"], lines: [after("Almost the weekend"), after("Happy Friday")] },
-  { day: 6, parts: ["morning", "afternoon"], lines: [after("Happy Saturday"), after("Weekend study session")] },
-  { day: 0, parts: ["morning", "afternoon"], lines: [after("Happy Sunday"), after("Sunday session")] },
+  { day: 1, parts: ["early", "morning"], lines: [after("Happy Monday"), after("Welcome to a new week")] },
+  { day: 5, parts: ["afternoon"], lines: [after("Happy Friday"), after("You made it to Friday")] },
+  { day: 6, parts: ["morning", "afternoon"], lines: [after("Happy Saturday"), asking("Studying on a Saturday")] },
+  { day: 0, parts: ["morning", "afternoon"], lines: [after("Happy Sunday"), asking("Studying on a Sunday")] },
 ];
 
 /** The lines on offer at `d`. */
