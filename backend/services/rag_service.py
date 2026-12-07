@@ -593,6 +593,8 @@ def retrieve_chunks(
     k: int = _DEFAULT_K,
     min_similarity: float = _DEFAULT_MIN_SIMILARITY,
     user_id: str | None = None,
+    *,
+    feature: str | None = None,
 ) -> list[dict]:
     """Return up to k chunks similar to query, optionally filtered by course_id.
 
@@ -608,7 +610,7 @@ def retrieve_chunks(
     grounding-is-best-effort caller already expects.
     """
     return retrieve_chunks_detailed(
-        query, course_id, k, min_similarity, user_id
+        query, course_id, k, min_similarity, user_id, feature=feature
     ).chunks
 
 
@@ -618,8 +620,17 @@ def retrieve_chunks_detailed(
     k: int = _DEFAULT_K,
     min_similarity: float = _DEFAULT_MIN_SIMILARITY,
     user_id: str | None = None,
+    *,
+    feature: str | None = None,
 ) -> Retrieval:
-    """`retrieve_chunks`, plus whether the empty result is a fault or a fact."""
+    """`retrieve_chunks`, plus whether the empty result is a fault or a fact.
+
+    ``feature`` names the product surface this retrieval serves ("tutor",
+    "quiz"). It rides on `rag.retrieval_failed` (#636): the event carried
+    only `course_id` and `error_type`, so a spike in it could not be
+    attributed to a surface — and the tutor and the quiz retrieve on
+    completely different cadences.
+    """
     try:
         embedding = _embed_query(query)
         params: dict = {
@@ -672,7 +683,13 @@ def retrieve_chunks_detailed(
         log_event(
             "rag.retrieval_failed",
             category="error",
-            payload={"course_id": course_id, "error_type": type(e).__name__},
+            payload={
+                "course_id": course_id,
+                "error_type": type(e).__name__,
+                # #636: which surface was retrieving. None when a caller has
+                # not been threaded through — absent, never guessed.
+                "feature": feature,
+            },
         )
         return Retrieval(chunks=[], failed=True)
 
@@ -1108,6 +1125,16 @@ def _reconcile_if_consent_changed(uploader_id: str, chunk_ids: list[str]) -> Non
         )
 
 
+#: #635's citation surface — `MAX_SOURCE_NAME`, `_CATEGORY_LABELS`,
+#: `ChunkSource`, `_own_source_documents` and `source_labels` — stood here.
+#: It hung off `services/tutor/run.py::_prepare_chat_run`, which PR #866
+#: deleted when the learning loop became the only tutor, leaving it with no
+#: caller. Deleted rather than left unwired: it decided what a citation may
+#: say about a classmate's upload, and dead code on that surface is the kind
+#: a later caller adopts without the review that justified it. Git history
+#: has the whole of it, and the reasoning is in PR #996. Re-citing inside the
+#: loop's own teach turn (`services/loop/context.py`) is the follow-up.
+
 def format_rag_context(chunks: list[dict]) -> str:
     """Format retrieved chunks into a text block for prompt assembly.
 
@@ -1122,6 +1149,10 @@ def format_rag_context(chunks: list[dict]) -> str:
     says, next to the data, that a passage is no reason to call a tool. The
     tutor's write tools enforce that in code too (agents/tools/graph.py: the
     per-call and per-turn mastery caps).
+
+    A `sources=` keyword (#635) once added a per-chunk source label to each
+    `[i]` marker. It went with the citation surface above it: see the note
+    there for why.
     """
     from services.prompt_safety import wrap_untrusted
 
@@ -1130,12 +1161,14 @@ def format_rag_context(chunks: list[dict]) -> str:
     entries = []
     for i, chunk in enumerate(chunks, 1):
         sim = chunk.get("similarity", 0)
-        entries.append(f"[{i}] (relevance {sim:.2f})\n{chunk.get('chunk_text', '')}")
-    return (
+        entries.append(
+            f"[{i}] (relevance {sim:.2f})\n{chunk.get('chunk_text', '')}"
+        )
+    header = (
         "RETRIEVED COURSE CONTEXT (semantically relevant to this question):\n"
         + RAG_CONTEXT_ATTRIBUTION + "\n"
-        + wrap_untrusted("\n\n".join(entries), source=RAG_CONTEXT_SOURCE)
     )
+    return header + wrap_untrusted("\n\n".join(entries), source=RAG_CONTEXT_SOURCE)
 
 
 #: Envelope label for retrieved chunks: what they are, never whose.

@@ -460,17 +460,22 @@ def _cued_quiz():
 
 
 @pytest.mark.parametrize("quiz,flags", [(_fake_quiz, []), (_cued_quiz, [CORRECT_LONGEST])])
-@pytest.mark.parametrize("keyed", [False, True])
-def test_generate_stores_the_codes_and_never_serves_them(quiz, flags, keyed):
+@pytest.mark.parametrize("asked_for_the_key", [False, True])
+def test_generate_stores_the_codes_and_never_serves_them(quiz, flags, asked_for_the_key):
+    """The parametrize used to flip `include_answer_key`, which chose between
+    the keyed and keyless projections. #546 deleted the field: there is now
+    one projection and no value of any request body brings the key back, so
+    the second parameter asks for it anyway (pydantic ignores the unknown
+    key, as `models.GenerateQuizBody` documents) and pins that the served
+    questions are identical either way."""
     from services.encryption import bind, decrypt_json_column
 
     factory, captured = _generate_factory()
     with (
         patch_quiz("table", side_effect=with_async_twins(factory)),
         patch("services.quiz.generation.quiz_agent.run", new=AsyncMock(return_value=SimpleNamespace(output=quiz()))),
-        patch_quiz("require_admin"),
     ):
-        r = _post_generate({"include_answer_key": keyed})
+        r = _post_generate({"include_answer_key": True} if asked_for_the_key else {})
     assert r.status_code == 200, r.text
     stored = decrypt_json_column(  # finding M13: opened in its own attempt's cell
         captured["payload"]["questions_json"], bind=bind("quiz_attempts", "questions_json", captured["payload"])
@@ -478,7 +483,8 @@ def test_generate_stores_the_codes_and_never_serves_them(quiz, flags, keyed):
     assert [q["lint_flags"] for q in stored] == [flags]
     served = r.json()["questions"][0]
     assert "lint_flags" not in served
-    assert any(o.get("correct") for o in served["options"]) is keyed
+    assert not any(o.get("correct") for o in served["options"])
+    assert "correct_answer" not in served and "explanation" not in served
 
 
 def test_assembly_relints_a_reserved_question():

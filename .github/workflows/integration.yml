@@ -90,7 +90,12 @@ jobs:
       # (which is what seed_local_rich needs for SUPABASE_URL + ENCRYPTION_KEY).
       - name: Migrate + seed
         run: |
-          SUPABASE_DB_URL=postgresql://postgres:postgres@127.0.0.1:54322/postgres python -m db.migrate
+          # Resolved on its own line: in `VAR=$(cmd) prog`, a failure of `cmd`
+          # does not abort under `set -e`, so a broken lookup would have built
+          # `…:/postgres` and psycopg would have quietly defaulted to 5432 —
+          # failing OPEN, which is what deriving the port was meant to stop.
+          DB_PORT="$(bash ../scripts/lib/supabase-ports.sh db)"
+          SUPABASE_DB_URL="postgresql://postgres:postgres@127.0.0.1:${DB_PORT}/postgres" python -m db.migrate
           cp .env.local.example .env
           python -m db.seed_local_rich
       # Function mode is a requirement of the lane, not a preference: the quiz

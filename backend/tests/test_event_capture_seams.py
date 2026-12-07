@@ -109,11 +109,10 @@ def test_event_taxonomy_is_pinned():
         "quiz.mastery_write_failed",  # #760
         "quiz.tool_empty",            # F5: a personalization input came back empty
         "quiz.rag_uncovered",         # E8: generation ran without course grounding
-        # #546: the deprecated include_answer_key flag's two straggler
-        # populations, made countable. Emit coverage lives in
-        # test_quiz_answers_c.py::TestAnswerKeyFlagTelemetry (the C3 file).
-        "quiz.answer_key_served",
-        "quiz.answer_key_flag_omitted",
+        # `quiz.answer_key_served` / `quiz.answer_key_flag_omitted` were here
+        # until #546 deleted `include_answer_key` and the telemetry that gated
+        # the deletion. test_quiz_answers_c.py::TestAnswerKeyFlagTelemetry
+        # pins that nothing emits them any more.
         # Learning-loop spec §13 A132: a quiz answer kept out of mastery
         # evidence for an item-flaw code. Emit coverage lives in
         # test_quiz_confidence_lint.py.

@@ -74,7 +74,7 @@
   "services/gradescope/credentials.py::BLE001": 3,
   "services/gradescope/jobs.py::BLE001": 3,
   "services/gradescope/sync.py::BLE001": 1,
-  "services/graph_service.py::BLE001": 11,
+  "services/graph_service.py::BLE001": 9,
   "services/index_sweeper.py::BLE001": 1,
   "services/jobs.py::BLE001": 1,
   "services/llm_budget.py::BLE001": 3,

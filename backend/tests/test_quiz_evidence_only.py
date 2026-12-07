@@ -569,19 +569,30 @@ def test_recorded_written_grades_keep_conservative_evidence_and_guards(
     assert repeat.json()["p_delta"] == 0
 
 
-def test_students_cannot_ask_for_the_answer_key(monkeypatch):
-    """Owner decision 2: include_answer_key=true is admin-only (403 before any
-    generation); the shipped client always sends false."""
-    import services.auth_guard as ag
-    from services.quiz import generation as quiz  # #118: the body's home (A149)
+def test_nobody_can_ask_for_the_answer_key():
+    """Owner decision 2 made `include_answer_key=true` admin-only, a 403
+    before any generation. #546 went further and deleted the field, so there
+    is no longer anything to gate: a request that asks for the key is a
+    request with an unknown key, which pydantic ignores
+    (`models.GenerateQuizBody` says why the field is GONE rather than
+    accepted-and-ignored), and the one projection `services/quiz/wire.py`
+    serves is keyless.
 
-    monkeypatch.setattr(quiz, "require_admin", ag._real_require_admin)
-    monkeypatch.setattr(ag, "table", lambda name: MagicMock(select=MagicMock(return_value=[])))
-    run = MagicMock(side_effect=AssertionError("generation ran"))
-    with patch("services.quiz.generation.quiz_agent.run", new=run):
-        r = client.post(
-            "/api/quiz/generate",
-            json={"user_id": "user_andres", "concept_node_id": "node1", "include_answer_key": True},
-        )
-    assert r.status_code == 403
-    run.assert_not_called()
+    This is the stronger property, which is why the gate went with the field:
+    not "only an admin may ask" but "asking changes nothing". Pinned here
+    because a parameter whose name promises an answer key invites a client to
+    try it; `tests/test_quiz_confidence_lint.py` drives the route with
+    `include_answer_key: True` and checks what comes back.
+    """
+    import inspect as _inspect
+
+    from models import GenerateQuizBody
+    from services.quiz import generation as quiz  # #118: the body's home (A149)
+    from services.quiz import wire
+
+    assert "include_answer_key" not in GenerateQuizBody.model_fields
+    # The gate must not come back without the field: it would be unreachable,
+    # and an unreachable 403 reads as protection that is not there.
+    assert not hasattr(quiz, "require_admin")
+    # One projection, no parameter to choose a keyed one.
+    assert list(_inspect.signature(wire._client_questions).parameters) == ["wire_questions"]
