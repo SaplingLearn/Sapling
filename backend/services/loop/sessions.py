@@ -34,7 +34,7 @@ from services.loop.learner import (
     _prereq_proficient,
 )
 from learning.goals import approved_plan_view
-from services.loop.planning import _learning_scope_payload, _plan_node_names, _servable_nodes
+from services.loop.planning import _learning_scope_payload, _plan_node_names
 from services.loop.pose import _open_teach_prompts
 from services.loop.practice import _pose_payload, _worked_example_owed
 
@@ -55,28 +55,32 @@ def _own_keys(state: dict) -> dict:
 # ── Endpoints ──────────────────────────────────────────────────────────────
 
 
-def status(request: Request, user_id: str, session_id: str) -> dict:
-    _gate(user_id, request)
+def _session_doc(user_id: str, session_id: str) -> tuple[dict, str, bool]:
+    """(loop document, abstract course id, whether it is a loop session) of the
+    student's session, pending or stored, as GET /status and GET /checkable
+    read it. A session that is not the student's — another student's pending
+    one (#866 Z41) or row, or an id that names nothing — reads as a fresh loop:
+    an empty document with no course, never a 404 that says it exists."""
     pending = get_pending(session_id)
+    if pending is not None:
+        if pending.get("user_id") != user_id:
+            return {}, "", True
+        return copy.deepcopy(pending.get("loop_state") or {}), pending.get("course_id") or "", True
+    try:
+        _, course_id = _session_scope(session_id, user_id)
+    except HTTPException as exc:
+        if exc.status_code != 404:
+            raise
+        return {}, "", True  # no session yet: a fresh loop
+    state = _load_loop_state(session_id)
     # Tutor hierarchy: an empty document is a loop session not yet written
     # (pending, or no row yet) — never a legacy chat, unless a row says so
-    loop = True
-    course_id = ""
-    if pending is not None:
-        # #866 Z41: another student's pending session answers like an id that
-        # names nothing (a fresh loop), never a 404 that says it exists
-        mine = pending.get("user_id") == user_id
-        state: dict = copy.deepcopy(pending.get("loop_state") or {}) if mine else {}
-        course_id = (pending.get("course_id") or "") if mine else ""
-    else:
-        try:
-            _, course_id = _session_scope(session_id, user_id)
-            state = _load_loop_state(session_id)
-            loop = bool(_own_keys(state))  # a row with no loop document is a legacy chat
-        except HTTPException as exc:
-            if exc.status_code != 404:
-                raise
-            state = {}  # no session yet: a fresh loop
+    return state, course_id, bool(_own_keys(state))
+
+
+def status(request: Request, user_id: str, session_id: str) -> dict:
+    _gate(user_id, request)
+    state, _, loop = _session_doc(user_id, session_id)
     active = state.get("current")
     entry = (state.get("steps") or {}).get(active) if active else None
     pending_grade = _pending_grade(state)
@@ -122,11 +126,8 @@ def status(request: Request, user_id: str, session_id: str) -> dict:
         # tags one today (a chat has no planned concept and the tutor's output
         # names none), so it is null; the client matches concept names instead
         "focus_node_id": None,
-        # A chat's "Check me on <concept>" is offered only for these: the
-        # course concepts with a check to pose this student now (present
-        # only for a chat)
-        **({"checkable_node_ids": sorted(_servable_nodes(user_id, course_id, state))}
-           if is_just_ask(state) and course_id else {}),
+        # A chat's "Check me" concepts are their own read (GET /checkable,
+        # quick_check.checkable_concepts), after the chat opens
         "loop_phase": _loop_phase(state),  # PKG-08: probe | plan | teach (resume point)
         **_learning_scope_payload(state, session_id),
         **approved_plan_view(state, lambda ids: _plan_node_names(user_id, ids)),

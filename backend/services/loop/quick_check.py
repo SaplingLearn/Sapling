@@ -1,5 +1,6 @@
-"""POST /chat/check and POST /chat/check/skip: a just-ask chat's quick check
-(docs/design/tutor-plans-hierarchy.md, "Chat quick checks (backend)").
+"""GET /checkable, POST /chat/check and POST /chat/check/skip: a just-ask
+chat's quick check (docs/design/tutor-plans-hierarchy.md, "Chat quick checks
+(backend)").
 
 "Check me on <concept>" names one of the course's graph concepts (`node_id`).
 ONE check item for it is chosen from the concept's check-item pool by the same
@@ -15,13 +16,16 @@ turn closes it. Nothing of a plan is touched: no probe, no cursor, no planned
 concepts, no session progress (`practice._count_feedback_and_move` moves
 nothing in a chat), and the chat carries on in `teach`.
 
-The client offers "Check me on <concept>" only for a concept GET /status
+The client offers "Check me on <concept>" only for a concept GET /checkable
 lists in `checkable_node_ids` (`planning._servable_nodes`), and a posed check
 says whether the concept has another left (`checks_left`), so the button is
-gone before it could pose nothing. A concept whose last item went meanwhile
-(withdrawn, held, or seen elsewhere between the status read and the press)
-answers `outcome: "no_check"`, never an error. A skip closes the open check
-with no grade and no mastery change.
+gone before it could pose nothing. That list is its own read, asked for after
+the chat's GET /status (owner decision 2026-12-07): it was most of a chat's
+status time, it grows with the course's bank, and the composer waits on
+status; when it fails, only "Check me" stays hidden. A concept whose last item
+went meanwhile (withdrawn, held, or seen elsewhere between that read and the
+press) answers `outcome: "no_check"`, never an error. A skip closes the open
+check with no grade and no mastery change.
 
 No model call (the inline loop-action budget, as /check/next): the pose is
 the item's own prompt.
@@ -46,7 +50,7 @@ from services.loop.constants import _ALREADY_GRADED
 from services.loop.errors import HTTPException
 from services.loop.flags import _GRADING_CLAIM, OPEN_QUESTION_KEY
 from services.loop.next_check import _already_open, _drop_current, _novice_pause
-from services.loop.planning import _can_pose
+from services.loop.planning import _can_pose, _servable_nodes
 from services.loop.practice import (
     _concept_pool,
     _excluded_hashes,
@@ -56,6 +60,7 @@ from services.loop.practice import (
     _worked_example_owed,
 )
 from services.loop.reveals import _ledger
+from services.loop.sessions import _session_doc
 from services.loop.state import (
     _gate,
     _load_loop_state,
@@ -144,6 +149,24 @@ def _open_view(user_id: str, state: dict, found: dict) -> dict:
         return {"outcome": PENDING_GRADE, **found}
     entry = (state.get("steps") or {}).get(state.get("current")) or {}
     return {"outcome": OPEN, **found, "node_id": entry.get("node_id")}
+
+
+def checkable_concepts(request: Request, user_id: str, session_id: str) -> dict:
+    """The course concepts a just-ask chat's "Check me on <concept>" may pose a
+    check on now: `{checkable_node_ids: [...]}`, sorted — those with an item
+    activation could pose this student (`planning._servable_nodes`: not seen,
+    revealed, reported or keyed this session, no post-test reserve, servable).
+    Read-only, no model. The session is read as GET /status reads it
+    (`sessions._session_doc`): require_self, and a session that is not the
+    student's chat (a plan session, another student's, an unknown id, a chat
+    with no course) lists none — the same answer, never a 404. A failed read is
+    a 503 (retry): an outage is not depletion. The client asks for it after
+    the chat's status and shows "Check me" only once it is here."""
+    _gate(user_id, request)
+    state, course_id, _ = _session_doc(user_id, session_id)
+    if not is_just_ask(state) or not course_id:
+        return {"checkable_node_ids": []}
+    return {"checkable_node_ids": sorted(_servable_nodes(user_id, course_id, state))}
 
 
 def chat_check(body: LoopChatCheckBody, request: Request) -> dict:

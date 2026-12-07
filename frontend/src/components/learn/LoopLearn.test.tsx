@@ -43,7 +43,7 @@ vi.mock("next/link", () => ({
 }));
 
 const api = vi.hoisted(() => ({
-  getCourses: vi.fn(), listLoopSessionsFor: vi.fn(), resumeSession: vi.fn(), getLoopSessionStatus: vi.fn(),
+  getCourses: vi.fn(), listLoopSessionsFor: vi.fn(), resumeSession: vi.fn(), getLoopSessionStatus: vi.fn(), getLoopCheckable: vi.fn(),
   startLoopSession: vi.fn(), setLoopGoal: vi.fn(), nextLoopProbe: vi.fn(), answerLoopProbe: vi.fn(),
   getLoopPlan: vi.fn(), approveLoopPlan: vi.fn(), streamLoopChat: vi.fn(), streamLoopCheckAnswer: vi.fn(),
   postLoopAttempt: vi.fn(), requestLoopHint: vi.fn(), requestLoopHintTurn: vi.fn(), closeLoopSession: vi.fn(),
@@ -163,6 +163,7 @@ beforeEach(() => {
   router.replace.mockReset();
   Object.values(toast).forEach((f) => f.mockReset());
   api.getCourses.mockResolvedValue({ courses: [course] });
+  api.getLoopCheckable.mockResolvedValue([]); // a chat's Check me concepts (none unless a test says)
   api.getLoopSessionStatus.mockImplementation(async (id: string) => {
     const listing = await api.listLoopSessionsFor.mock.results.at(-1)?.value;
     const current = listing?.sessions?.find((session: { session_id: string }) => session.session_id === id);

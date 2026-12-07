@@ -26,9 +26,6 @@ export interface LoopSessionStatus extends LoopLearningScope, LoopPlanMoved {
   /** The concept the chat is about, for "Check me on <concept>". Always null
    *  today: no tutor turn tags a concept, so match concept names in the text. */
   focus_node_id?: string | null;
-  /** A chat's course concepts that have a check to pose the student now:
-   *  "Check me on <concept>" shows only for these (present only for a chat). */
-  checkable_node_ids?: string[];
   /** PKG-07's teach refinement: teach | check | feedback. */
   phase: string;
   active_question_hash?: string | null;
@@ -55,7 +52,7 @@ export type SessionKind = 'plan' | 'chat' | 'session';
  *  `checks_left` false when it was the concept's last; `open`: a check is
  *  already open in the chat (`check`, its `node_id`); `pending_grade`: an
  *  answer is still being graded; `no_check`: the concept's last check went
- *  after /status offered it (a race). Errors: 404 not a course concept, 409
+ *  after GET /checkable offered it (a race). Errors: 404 not a course concept, 409
  *  not a just-ask chat (or a feedback turn still owed). */
 export interface LoopChatCheck {
   outcome: 'posed' | 'open' | 'pending_grade' | 'no_check';

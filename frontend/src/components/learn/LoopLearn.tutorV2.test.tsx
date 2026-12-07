@@ -37,7 +37,7 @@ vi.mock("next/link", () => ({
 }));
 
 const api = vi.hoisted(() => ({
-  getCourses: vi.fn(), listLoopSessionsFor: vi.fn(), resumeSession: vi.fn(), getLoopSessionStatus: vi.fn(),
+  getCourses: vi.fn(), listLoopSessionsFor: vi.fn(), resumeSession: vi.fn(), getLoopSessionStatus: vi.fn(), getLoopCheckable: vi.fn(),
   startLoopSession: vi.fn(), setLoopGoal: vi.fn(), nextLoopProbe: vi.fn(), answerLoopProbe: vi.fn(),
   getLoopPlan: vi.fn(), approveLoopPlan: vi.fn(), streamLoopChat: vi.fn(), streamLoopCheckAnswer: vi.fn(),
   postLoopAttempt: vi.fn(), requestLoopHint: vi.fn(), requestLoopHintTurn: vi.fn(), closeLoopSession: vi.fn(),
@@ -135,6 +135,7 @@ beforeEach(() => {
   localStorage.clear();
   sessionStorage.clear();
   api.getCourses.mockResolvedValue({ courses: [course] });
+  api.getLoopCheckable.mockResolvedValue([]); // a chat's Check me concepts (none unless a test says)
   api.getLoopSessionStatus.mockImplementation(async (id: string) => status({ session_id: id }));
   api.getGraph.mockResolvedValue({ nodes: [], edges: [], stats: {} });
   api.getSessions.mockResolvedValue({ sessions: [] });
@@ -712,9 +713,13 @@ describe("Tutor redesign phase 4 — the session panel is the artifacts pane", (
 describe("Tutor hierarchy — a chat (board 11)", () => {
   const stacks = { id: "n1", concept_name: "Stacks", mastery_tier: "learning", mastery_score: 0.4, is_subject_root: false, subject: "Intro CS", course_id: "c1" };
   const posed = { outcome: "posed", phase: "check", check: pose, node_id: "n1", concept_name: "Stacks", checks_left: true };
-  /** An open chat whose latest turn talks about `said`; /status says Stacks can be checked. */
-  async function resumedChat(said = "Stacks are last in, first out.", over: object = { kind: "chat", checkable_node_ids: ["n1"] }) {
+  /** An open chat whose latest turn talks about `said`; GET /checkable says Stacks can be checked. */
+  async function resumedChat(
+    said = "Stacks are last in, first out.", over: object = { kind: "chat" },
+    checkable: string[] | (() => Promise<string[]>) = ["n1"],
+  ) {
     api.getGraph.mockResolvedValue({ nodes: [stacks], edges: [], stats: {} });
+    api.getLoopCheckable.mockImplementation(typeof checkable === "function" ? checkable : async () => checkable);
     api.getLoopSessionStatus.mockResolvedValue(status({ focus_node_id: null, ...over }));
     api.resumeSession.mockResolvedValue({ session: { id: "s2" }, messages: [{ id: "m1", role: "assistant", content: said, created_at: "" }] });
     api.listLoopSessionsFor.mockResolvedValue(listed([{ ...open("s2", "teach", "Stacks question"), ...over }]));
@@ -805,11 +810,34 @@ describe("Tutor hierarchy — a chat (board 11)", () => {
     expect(screen.queryByTestId("loop-check-me")).toBeNull();
   });
 
-  it("a concept /status lists no check for offers no Check me", async () => {
-    await resumedChat(undefined, { kind: "chat", checkable_node_ids: [] });
+  it("a concept GET /checkable lists no check for offers no Check me", async () => {
+    await resumedChat(undefined, { kind: "chat" }, []);
     const actions = await screen.findByTestId("loop-turn-actions");
     expect(within(actions).queryByTestId("loop-check-me")).toBeNull();
     expect(within(actions).getByTestId("loop-explain-again")).toBeTruthy();
+  });
+
+  it("Check me waits for its own /checkable read, after the chat's status; the composer does not", async () => {
+    const checkable = deferred<string[]>();
+    await resumedChat(undefined, undefined, () => checkable.promise);
+    await waitFor(() => expect(api.getLoopCheckable).toHaveBeenCalledWith("s2", "u1"));
+    const statusRead = api.getLoopSessionStatus.mock.invocationCallOrder.at(-1)!;
+    expect(api.getLoopCheckable.mock.invocationCallOrder.at(-1)!).toBeGreaterThan(statusRead);
+    await waitFor(() => expect((screen.getByTestId("tutor-input") as HTMLTextAreaElement).disabled).toBe(false));
+    expect(within(await screen.findByTestId("loop-turn-actions")).queryByTestId("loop-check-me")).toBeNull();
+    await act(async () => { checkable.resolve(["n1"]); });
+    expect((await screen.findByTestId("loop-check-me")).textContent).toBe("Check me on stacks");
+  });
+
+  it("a /checkable read that fails leaves only Check me hidden: no error, no retry", async () => {
+    await resumedChat(undefined, undefined, async () => { throw new ApiError("Practice availability unavailable; retry", 503); });
+    await waitFor(() => expect(api.getLoopCheckable).toHaveBeenCalledTimes(1));
+    const actions = await screen.findByTestId("loop-turn-actions");
+    expect(within(actions).queryByTestId("loop-check-me")).toBeNull();
+    expect(within(actions).getByTestId("loop-explain-again")).toBeTruthy();
+    expect((screen.getByTestId("tutor-input") as HTMLTextAreaElement).disabled).toBe(false);
+    expect(toast.error).not.toHaveBeenCalled();
+    expect(api.getLoopCheckable).toHaveBeenCalledTimes(1);
   });
 
   it("a race that left the concept no check says so once, and Check me goes", async () => {

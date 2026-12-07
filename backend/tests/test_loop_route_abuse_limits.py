@@ -50,7 +50,7 @@ INLINE = {
 #: Reads, and the routes that carry their own per-user limiter
 #: (`_probe_plan_read_limit`, `_posttest_light_limit`).
 UNCHARGED = {
-    ("GET", "/status"), ("GET", "/sessions"), ("GET", "/plan"), ("GET", "/posttest/due"),
+    ("GET", "/status"), ("GET", "/checkable"), ("GET", "/sessions"), ("GET", "/plan"), ("GET", "/posttest/due"),
     ("POST", "/goal"), ("POST", "/probe/next"), ("POST", "/probe/exam-done"),
     ("POST", "/posttest/shown"),
 }
