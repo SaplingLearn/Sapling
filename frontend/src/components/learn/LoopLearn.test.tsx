@@ -3177,7 +3177,7 @@ describe("LoopLearn — the Tutor shell (wireframes T1–T3, T9, T10)", () => {
     render(<LoopLearn />);
     await screen.findByTestId("chat-home");
     // the home shows itself (and focuses its heading) once its first reads land
-    await waitFor(() => expect(screen.getByRole("heading", { level: 1, name: /^Good (morning|afternoon|evening)/ })).toHaveFocus());
+    await waitFor(() => expect(screen.getByRole("heading", { level: 1, name: /^(Good (morning|afternoon|evening)|Up late)/ })).toHaveFocus());
     expect(screen.getByTestId("loop-phase").getAttribute("data-view")).toBe("home");
     expect(api.startLoopSession).not.toHaveBeenCalled();
     expect(api.nextLoopProbe).not.toHaveBeenCalled();

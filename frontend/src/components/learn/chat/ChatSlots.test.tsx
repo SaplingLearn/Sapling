@@ -83,7 +83,7 @@ const shown = () => waitFor(() => expect(screen.getByTestId("chat-home")).not.to
 describe("New session", () => {
   it("greets by first name and starts a session named for what is typed", () => {
     const p = home();
-    expect(screen.getByRole("heading", { level: 1 }).textContent).toMatch(/^Good (morning|afternoon|evening), Andres$/);
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toMatch(/^(Good (morning|afternoon|evening)|Up late), Andres$/);
     const box = within(screen.getByTestId("chat-home-box")).getByRole("textbox");
     fireEvent.click(screen.getByTestId("chat-home-box-send"));
     expect(p.onType).not.toHaveBeenCalled(); // nothing typed

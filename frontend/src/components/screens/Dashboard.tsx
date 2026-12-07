@@ -29,6 +29,7 @@ import {
 import type { GraphNode as ApiNode, GraphEdge as ApiEdge } from "@/lib/types";
 import { apiToGraphNode, type GraphNode, type GraphEdge } from "@/lib/data";
 import { IS_TEST_MODE, now } from "@/lib/testMode";
+import { greetingPrefix as timeOfDayGreeting } from "@/lib/greeting";
 import { buildQuizHref } from "@/lib/quiz/source";
 import { DashboardActions, TodayColumn, useQuizShown } from "../dashboard/TodayColumn";
 import { LearnNextCard, type Recommendation } from "../dashboard/LearnNextCard";
@@ -69,13 +70,6 @@ function apiToGraphEdge(e: ApiEdge): GraphEdge {
     strength: e.strength,
     relationship_type: e.relationship_type,
   };
-}
-
-function getGreetingPrefix(d: Date) {
-  const h = d.getHours();
-  if (h < 12) return "Good morning";
-  if (h < 17) return "Good afternoon";
-  return "Good evening";
 }
 
 // Pre-revamp typing animation (main@929658f:app/dashboard/page.tsx:257-284):
@@ -290,7 +284,7 @@ function useGreeting(userName: string | null | undefined) {
   const firstName = userName ? userName.split(" ")[0] : "";
   const [greetingPrefix, setGreetingPrefix] = React.useState<string>("Welcome back");
   React.useEffect(() => {
-    setGreetingPrefix(getGreetingPrefix(new Date(now())));
+    setGreetingPrefix(timeOfDayGreeting(new Date(now())));
   }, []);
   const greetingText = firstName ? `${greetingPrefix}, ${firstName}` : "Welcome back";
   // WHICH greeting finished typing (#769), not a one-way latch: the text
