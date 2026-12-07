@@ -38,13 +38,6 @@ import { useLibraryUi } from "./useLibraryUi";
 import { useLibraryUpload } from "./useLibraryUpload";
 import { useRowProps } from "./useRowProps";
 
-/**
- * How long the skeleton holds the page. The content underneath runs its own
- * entrance at 880–900 ms while the skeleton fades at 720 ms, so the two
- * overlap by design rather than being sequenced by a state change.
- */
-const BOOT_MS = 980;
-
 export function Library() {
   const toast = useToast();
   const { userId, userReady } = useUser();
@@ -54,12 +47,6 @@ export function Library() {
   const searchRef = React.useRef<HTMLInputElement>(null);
   const fileRef = React.useRef<HTMLInputElement>(null);
   const sectionRef = React.useRef<HTMLDivElement>(null);
-
-  const [booted, setBooted] = React.useState(false);
-  React.useEffect(() => {
-    const t = setTimeout(() => setBooted(true), BOOT_MS);
-    return () => clearTimeout(t);
-  }, []);
 
   const courses = React.useMemo(() => dedupeCourses(data.courses), [data.courses]);
   const courseById = React.useMemo(
@@ -163,7 +150,8 @@ export function Library() {
         onScroll={() => { if (ui.docMenu) ui.closeAllMenus(); }}
         className="relative flex-1 min-w-0 grid grid-cols-[minmax(0,_1fr)] grid-rows-[auto_auto] [align-content:start] overflow-y-auto overflow-x-hidden pt-0 pr-16 pb-0 pl-14 box-border bg-ink-0 text-ink-800 text-[15px] leading-[1.45] [-webkit-font-smoothing:antialiased]"
       >
-        {!booted && <LibrarySkeleton view={ui.view} />}
+        {/* Only until the first documents arrive: a revisit has them cached. */}
+        {data.loading && <LibrarySkeleton view={ui.view} />}
 
         {/**
           * The title, search, scope and view toggle, as one block that

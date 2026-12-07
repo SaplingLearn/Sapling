@@ -5,8 +5,9 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Icon } from "@/components/Icon";
 import { SearchField } from "@/components/ui/SearchField";
 import { useUser } from "@/context/UserContext";
+import { useRead } from "@/lib/readCache";
+import { reads } from "@/lib/screenReads";
 import {
-  listNotes,
   createNote as createNoteApi,
   deleteNote as deleteNoteApi,
   listNoteConcepts,
@@ -17,7 +18,6 @@ import {
   generateQuizFromNote,
   sendNoteToTutor,
   noteChat,
-  getCourses,
   getGraph,
   type EnrolledCourse,
 } from "@/lib/api";
@@ -146,6 +146,45 @@ export default function NotetakerPage() {
   );
 }
 
+/**
+ * Courses and notes through the read cache (lib/readCache.ts): a revisit
+ * shows the list at once. The list is the cached/fresh read until the
+ * student changes something here; from their first edit on it is this page's
+ * own (autosave keeps the server in step), so a refresh landing mid-edit
+ * never replaces what they typed. Linked concepts are kept apart, so loading
+ * them is not an edit.
+ */
+function useNotetakerData(userId: string, userReady: boolean) {
+  const u = userReady && userId ? userId : null;
+  const coursesRead = useRead(u ? reads.courses(u) : null);
+  const notesRead = useRead(u ? reads.notes(u) : null);
+  const courses = React.useMemo(
+    () => (coursesRead.data?.courses ?? []).map(enrolledToCourse),
+    [coursesRead.data],
+  );
+  const seed = React.useMemo(
+    () => (notesRead.data ? (notesRead.data.notes ?? []).map(apiNoteToNote) : null),
+    [notesRead.data],
+  );
+  const [own, setOwn] = React.useState<Note[] | null>(null);
+  const setNotes = (update: (prev: Note[]) => Note[]) => setOwn((prev) => update(prev ?? seed ?? []));
+  const [conceptsByNote, setConceptsByNote] = React.useState<Record<string, Concept[]>>({});
+  const notes = React.useMemo(
+    () => (own ?? seed ?? []).map((n) => (conceptsByNote[n.id] ? { ...n, linkedConcepts: conceptsByNote[n.id] } : n)),
+    [own, seed, conceptsByNote],
+  );
+  const [pickedId, setActiveId] = React.useState<string | null>(null);
+  const activeId = pickedId && notes.some((n) => n.id === pickedId) ? pickedId : notes[0]?.id ?? null;
+  // A failed read is logged and shows the empty state, as before.
+  const failed = notesRead.error ?? coursesRead.error;
+  React.useEffect(() => {
+    if (failed) console.error("Failed to load notetaker data", failed);
+  }, [failed]);
+  const loading = (notesRead.data === undefined || coursesRead.data === undefined) && !failed;
+
+  return { courses, notes, setNotes, setConceptsByNote, activeId, setActiveId, loading };
+}
+
 function NotetakerScreen() {
   const { userId, userReady } = useUser();
   const router = useRouter();
@@ -157,17 +196,14 @@ function NotetakerScreen() {
   // result (`crisis_support_alongside`), or beside an error that carries it.
   const crisis = useCrisisSupport();
 
-  const [courses, setCourses] = React.useState<Course[]>([]);
-  const [notes, setNotes] = React.useState<Note[]>([]);
-  const [activeId, setActiveId] = React.useState<string | null>(null);
+  const { courses, notes, setNotes, setConceptsByNote, activeId, setActiveId, loading } =
+    useNotetakerData(userId, userReady);
   const [query, setQuery] = React.useState("");
   const [courseFilter, setCourseFilter] = React.useState<string | null>(null);
   const [fullscreen, setFullscreen] = React.useState(false);
   const [pickerOpen, setPickerOpen] = React.useState(false);
   const [conceptPickerOpen, setConceptPickerOpen] = React.useState(false);
-  const [loading, setLoading] = React.useState(true);
-
-  const active = notes.find((n) => n.id === activeId) ?? notes[0] ?? null;
+  const active = notes.find((n) => n.id === activeId) ?? null;
 
   const courseFor = React.useCallback(
     (id: string): Course =>
@@ -179,32 +215,6 @@ function NotetakerScreen() {
       },
     [courses],
   );
-
-  // Initial load: courses + notes.
-  React.useEffect(() => {
-    if (!userReady || !userId) return;
-    let cancelled = false;
-    (async () => {
-      try {
-        const [coursesRes, notesRes] = await Promise.all([
-          getCourses(userId),
-          listNotes(userId),
-        ]);
-        if (cancelled) return;
-        setCourses(coursesRes.courses.map(enrolledToCourse));
-        const built = (notesRes.notes ?? []).map(apiNoteToNote);
-        setNotes(built);
-        setActiveId(built[0]?.id ?? null);
-      } catch (e) {
-        console.error("Failed to load notetaker data", e);
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [userReady, userId]);
 
   // `?note=<id>` reopens a specific note by URL — the arrival half of the
   // "Generate quiz" round trip (returnTo: `/notetaker?note=<id>`, §6). Applied
@@ -218,10 +228,11 @@ function NotetakerScreen() {
     if (appliedNoteParamRef.current === noteParam) return;
     appliedNoteParamRef.current = noteParam;
     if (notes.some((n) => n.id === noteParam)) setActiveId(noteParam);
-  }, [searchParams, notes]);
+  }, [searchParams, notes, setActiveId]);
 
   // Load linked concepts when the active note changes.
   const activeIdForConcepts = active?.id ?? null;
+  const activeCourseId = active?.courseId ?? "";
   React.useEffect(() => {
     if (!activeIdForConcepts || !userId) return;
     let cancelled = false;
@@ -229,16 +240,11 @@ function NotetakerScreen() {
       try {
         const res = await listNoteConcepts(activeIdForConcepts, userId);
         if (cancelled) return;
-        setNotes((prev) =>
-          prev.map((n) => {
-            if (n.id !== activeIdForConcepts) return n;
-            const code = courseFor(n.courseId).code;
-            return {
-              ...n,
-              linkedConcepts: (res.concepts || []).map((c) => apiConceptToConcept(c, code)),
-            };
-          }),
-        );
+        const code = courseFor(activeCourseId).code;
+        setConceptsByNote((prev) => ({
+          ...prev,
+          [activeIdForConcepts]: (res.concepts || []).map((c) => apiConceptToConcept(c, code)),
+        }));
       } catch (e) {
         console.error("Failed to load concepts", e);
       }
@@ -246,7 +252,7 @@ function NotetakerScreen() {
     return () => {
       cancelled = true;
     };
-  }, [activeIdForConcepts, userId, courseFor]);
+  }, [activeIdForConcepts, activeCourseId, userId, courseFor, setConceptsByNote]);
 
   const filtered = React.useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -361,18 +367,10 @@ function NotetakerScreen() {
     try {
       const res = await listNoteConcepts(active.id, userId);
       const code = courseFor(active.courseId).code;
-      setNotes((prev) =>
-        prev.map((n) =>
-          n.id === active.id
-            ? {
-                ...n,
-                linkedConcepts: (res.concepts || []).map((c) =>
-                  apiConceptToConcept(c, code),
-                ),
-              }
-            : n,
-        ),
-      );
+      setConceptsByNote((prev) => ({
+        ...prev,
+        [active.id]: (res.concepts || []).map((c) => apiConceptToConcept(c, code)),
+      }));
     } catch (e) {
       console.error("Refresh concepts failed", e);
     }

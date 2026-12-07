@@ -176,7 +176,7 @@ export function LibraryBody(props: LibraryBodyProps) {
 
   return (
     <div
-      className="overflow-x-hidden pt-1.5 pr-1.5 pb-24 pl-0 [animation:sapFadeIn_260ms_cubic-bezier(0.2,_0.7,_0.2,_1)_900ms_both]"
+      className="overflow-x-hidden pt-1.5 pr-1.5 pb-24 pl-0 [animation:sapFadeIn_260ms_cubic-bezier(0.2,_0.7,_0.2,_1)_both]"
     >
       {loadError && <LoadError hasDocuments={hasDocuments} onRetry={onRetry} />}
 

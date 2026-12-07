@@ -15,7 +15,7 @@ import fs from "node:fs";
 import path from "node:path";
 import React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import {
@@ -359,10 +359,10 @@ describe("the animations are the design's", () => {
     expect(twStyle(row).animation).toContain("sapSlideUp 420ms");
   });
 
-  it("the skeleton fades out at 720ms, under content that enters later", async () => {
+  it("the skeleton shows only until the documents arrive: no timed hold", async () => {
     render(<ToastProvider><Library /></ToastProvider>);
-    const skeleton = await screen.findByTestId("library-skeleton");
-    expect(skeleton).toHaveTwStyle({ animation: "sapSkelOut 260ms ease 720ms both" });
+    expect(screen.getByTestId("library-skeleton")).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByTestId("library-skeleton")).toBeNull());
   });
 
   it("reduced motion is honoured, scoped to the page", () => {

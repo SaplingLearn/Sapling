@@ -1,12 +1,10 @@
 "use client";
 /**
- * The full-page skeleton the Library shows on first load: the header, the
- * filter row, and nine rows (or eight cards) in the layout the content will
- * take, so nothing shifts when it arrives.
- *
- * It overlays the real page and fades out at 720 ms, which is what lets the
- * content underneath run its own entrance at 880–900 ms — the two are timed
- * against each other, not sequenced by a state change.
+ * The full-page skeleton the Library shows until its documents first
+ * arrive: the header, the filter row, and nine rows (or eight cards) in the
+ * layout the content will take, so nothing shifts when it arrives. It
+ * overlays the page and is gone the moment the data is there; a revisit
+ * has the data cached and never shows it.
  *
  * Built on the repo's `Skeleton` primitive, with the design's gradient: the
  * primitive's `.skeleton` class carries the app's shimmer, and
@@ -71,7 +69,7 @@ function SkeletonCard() {
 
 export function LibrarySkeleton({ view }: { view: "list" | "panel" }) {
   return (
-    <div aria-hidden="true" data-testid="library-skeleton" className="absolute inset-0 z-40 bg-ink-0 pt-9 pr-16 pb-0 pl-14 box-border flex flex-col pointer-events-none [animation:sapSkelOut_260ms_ease_720ms_both]">
+    <div aria-hidden="true" data-testid="library-skeleton" className="absolute inset-0 z-40 bg-ink-0 pt-9 pr-16 pb-0 pl-14 box-border flex flex-col pointer-events-none">
       <div className="flex items-center gap-4 mb-6">
         <div className="flex flex-col gap-3.5 shrink-0">
           <Bar width={124} height={40} radius={10} style={{ flexShrink: 0 }} />

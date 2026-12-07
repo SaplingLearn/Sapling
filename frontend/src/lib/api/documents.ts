@@ -1,3 +1,4 @@
+import { invalidateForWrite } from '@/lib/readCacheRules';
 import { API_URL, fetchJSON } from './client';
 
 // The library: upload (JSON and the SSE pipeline), list, delete, recategorise
@@ -14,7 +15,11 @@ export const uploadDocument = (formData: FormData, signal?: AbortSignal): Promis
   // that don't care about progress events stay one-line. The streaming /upload
   // route is exposed separately via uploadDocumentStream below.
   return fetch(`${API_URL}/api/documents/upload/sync`, { method: 'POST', body: formData, signal, credentials: 'include' })
-    .then(async r => { if (!r.ok) { const e = await r.text(); throw new Error(e || `HTTP ${r.status}`); } return r.json(); });
+    .then(async r => {
+      if (!r.ok) { const e = await r.text(); throw new Error(e || `HTTP ${r.status}`); }
+      invalidateForWrite('POST', '/api/documents/upload/sync');
+      return r.json();
+    });
 };
 
 // Streaming upload — emits SaplingEvent SSE events while the orchestrator runs.
