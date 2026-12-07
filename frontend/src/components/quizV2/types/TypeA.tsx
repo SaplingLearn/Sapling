@@ -69,6 +69,10 @@ export function McQuestion({ payload, draft, onDraft, locked, result }: TypeProp
       label={multi ? "Choose all that apply" : "Choose one"}
       testid="quiz-v2-mc"
       optionTestid="quiz-v2-option"
+      // One to a row, 12 apart, however short the options are
+      // (`choiceCols`, Quiz Simulation.dc.html:1504; :319).
+      columns={1}
+      gap={12}
     />
   );
 }
@@ -102,6 +106,9 @@ export function TfQuestion({ payload, draft, onDraft, locked, result }: TypeProp
         answerKey={typeof keyValue === "boolean" ? [keyValue ? 0 : 1] : null}
         label="True or false"
         testid="quiz-v2-tf-options"
+        // Side by side (`choiceCols`, :1504).
+        columns={2}
+        gap={12}
         // The options keep their original testids: they are the public
         // contract (docs/frontend-testids.md), and a journey that finds
         // `quiz-v2-tf-1` should keep finding it.

@@ -64,6 +64,9 @@ export interface ChoiceGroupProps {
    *  — the drug-X bar chart frame puts four options in two rows — which is
    *  what keeps the last one above the footer instead of under it. */
   columns?: 1 | 2 | "auto";
+  /** The space between options: the simulation's 12 for the plain choice
+   *  list (:319). The grouped types keep 16 until their own slice. */
+  gap?: 12 | 16;
 }
 
 /** How long an option can be and still read as a pair rather than a
@@ -166,6 +169,7 @@ export function ChoiceGroup({
   testid,
   optionTestid,
   columns = "auto",
+  gap = 16,
 }: ChoiceGroupProps) {
   const [focus, setFocus] = React.useState(0);
   const twoUp = columns === "auto" ? pairs(options) : columns === 2;
@@ -202,7 +206,7 @@ export function ChoiceGroup({
         // shadow, so the gap a student actually sees is 16 minus that --
         // and at 12 the remainder was 8, close enough that four options
         // read as one block of text rather than four keys.
-        "gap-4",
+        gap === 12 ? "gap-3" : "gap-4",
         // Two columns are a GRID so both rows share a height: paired
         // options are rarely the same length, and a flex row would leave
         // the shorter one floating against a taller neighbour.
