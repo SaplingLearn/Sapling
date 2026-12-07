@@ -9,7 +9,10 @@
  * rather than the design.
  *
  * Scoped as a module rather than added to globals: these are quiz v2's
- * surfaces, and a utility must still beat them (frontend/CLAUDE.md).
+ * surfaces, and a utility must still beat them (frontend/CLAUDE.md), which
+ * is what `@layer components` below is for. It also puts these rules in
+ * the same layer as the app's reduced-motion reset, so the fade at the end
+ * of this file can outrank it by being a class.
  *
  * Every value here is a token (docs/frontend-design-tokens.md). The raise's
  * own offsets are declared once, below, rather than repeated down the
@@ -21,6 +24,7 @@
  * globals.css, so none of it needs its own media query.
  */
 
+@layer components {
 :root,
 .raised,
 .raisedSm,
@@ -33,6 +37,44 @@
   /* The footer key's height (`Raised size="lg"`, kit.tsx): what the two
      fixed bands are built around. */
   --quiz-key-h: var(--sp-20);
+
+  /* The simulation's motion (`Quiz Simulation.dc.html`, handoff §5), named
+     once. `lib/quizV2/motion.ts` mirrors every one of these as a number and
+     `motion.test.ts` fails when either side drifts. A timing that equals a
+     global token (`--dur`, `--ease`, `--ease-in-out`) uses the token and has
+     no variable here. Durations (ms): */
+  --quiz-dur-up: 400ms;
+  --quiz-dur-pop: 400ms;
+  --quiz-dur-shake: 450ms;
+  --quiz-dur-float: 1100ms;
+  --quiz-dur-sq: 350ms;
+  --quiz-dur-fade: 300ms;
+  --quiz-dur-dialog: 280ms;
+  --quiz-dur-drawer: 320ms;
+  --quiz-dur-slide: 320ms;
+  --quiz-dur-flip: 450ms;
+  --quiz-dur-dot: 1000ms;
+  --quiz-dur-skel: 1600ms;
+  --quiz-dur-spin: 900ms;
+  --quiz-dur-drop: 180ms;
+  --quiz-dur-press: 80ms;
+  --quiz-dur-tone: 200ms;
+  --quiz-dur-progress: 600ms;
+  --quiz-dur-progress-tone: 300ms;
+  --quiz-dur-build: 700ms;
+  --quiz-dur-grow: 1200ms;
+  --quiz-dur-rise: 900ms;
+  --quiz-dur-reduced: 120ms;
+  /* Easings. `ease` and `ease-out` are the CSS keywords the simulation
+     writes (or leaves implied); they are not the app's `--ease`. */
+  --quiz-ease-ease: ease;
+  --quiz-ease-decel: ease-out;
+  --quiz-ease-spring: cubic-bezier(0.2, 1.2, 0.4, 1);
+  --quiz-ease-slide: cubic-bezier(0.2, 1, 0.4, 1);
+  --quiz-ease-overshoot: cubic-bezier(0.3, 1.3, 0.5, 1);
+  --quiz-ease-settle: cubic-bezier(0.3, 1, 0.4, 1);
+  --quiz-ease-drop: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --quiz-ease-fall: cubic-bezier(0.3, 0.6, 0.6, 1);
 }
 
 /* ── the raised surface ──────────────────────────────────────────────── */
@@ -40,10 +82,10 @@
 .raised {
   box-shadow: 0 var(--quiz-lift) 0 var(--raise, var(--raise-neutral));
   transition:
-    transform var(--dur-instant) var(--ease),
-    box-shadow var(--dur-instant) var(--ease),
-    background var(--dur) var(--ease),
-    border-color var(--dur) var(--ease);
+    transform var(--quiz-dur-press) var(--quiz-ease-ease),
+    box-shadow var(--quiz-dur-press) var(--quiz-ease-ease),
+    background var(--quiz-dur-tone) var(--quiz-ease-ease),
+    border-color var(--quiz-dur-tone) var(--quiz-ease-ease);
 }
 .raised:active:not(:disabled) {
   transform: translateY(var(--sp-2));
@@ -59,10 +101,10 @@
 .raisedSm {
   box-shadow: 0 var(--quiz-lift-sm) 0 var(--raise, var(--raise-neutral));
   transition:
-    transform var(--dur-instant) var(--ease),
-    box-shadow var(--dur-instant) var(--ease),
-    background var(--dur) var(--ease),
-    border-color var(--dur) var(--ease);
+    transform var(--quiz-dur-press) var(--quiz-ease-ease),
+    box-shadow var(--quiz-dur-press) var(--quiz-ease-ease),
+    background var(--quiz-dur-tone) var(--quiz-ease-ease),
+    border-color var(--quiz-dur-tone) var(--quiz-ease-ease);
 }
 .raisedSm:active:not(:disabled) {
   transform: translateY(var(--sp-2));
@@ -99,6 +141,11 @@
   15% { opacity: 1; }
   100% { transform: translateY(-48px); opacity: 0; }
 }
+@keyframes qsFloatStill {
+  0% { opacity: 0; }
+  15% { opacity: 1; }
+  100% { opacity: 0; }
+}
 @keyframes qsSq {
   0% { transform: scale(0); opacity: 0; }
   70% { transform: scale(1.18); opacity: 1; }
@@ -116,9 +163,12 @@
   from { transform: translateX(100%); }
   to { transform: none; }
 }
+/* Vertical only: the toast centres itself with Tailwind's `-translate-x-1/2`,
+ * which v4 writes as the `translate` property, so a `translate(-50%, …)` here
+ * would be applied on top of it and shift the toast a further half-width. */
 @keyframes qsNote {
-  from { opacity: 0; transform: translate(-50%, -8px); }
-  to { opacity: 1; transform: translate(-50%, 0); }
+  from { opacity: 0; transform: translateY(-8px); }
+  to { opacity: 1; transform: none; }
 }
 @keyframes qsSpin {
   to { transform: rotate(360deg); }
@@ -128,22 +178,22 @@
   to { transform: translateY(980px) rotate(720deg); }
 }
 
-.up { animation: qsUp var(--dur-slow) var(--ease-out) both; }
-.pop { animation: qsPop var(--dur) var(--ease) both; }
+.up { animation: qsUp var(--quiz-dur-up) var(--quiz-ease-spring) both; }
+.pop { animation: qsPop var(--quiz-dur-pop) var(--quiz-ease-ease) both; }
 /* A wrong answer shakes the question, once. */
-.shake { animation: qsShake var(--dur-slow) var(--ease) both; }
+.shake { animation: qsShake var(--quiz-dur-shake) var(--quiz-ease-ease) both; }
 /* The XP delta, rising off the counter and fading. */
-.float { animation: qsFloat var(--dur-slower) var(--ease-out) both; }
+.float { animation: qsFloat var(--quiz-dur-float) var(--quiz-ease-decel) both; }
 /* A verdict badge lands with a slight overshoot. */
-.sq { animation: qsSq var(--dur) var(--ease-emphasized) both; }
-.fade { animation: qsFade var(--dur) var(--ease) both; }
-.dialog { animation: qsDialog var(--dur) var(--ease-emphasized) both; }
-.drawer { animation: qsDrawer var(--dur-slow) var(--ease-out) both; }
-.note { animation: qsNote var(--dur-fast) var(--ease) both; }
-.spin { animation: qsSpin var(--dur-slower) linear infinite; }
+.sq { animation: qsSq var(--quiz-dur-sq) var(--quiz-ease-ease) both; }
+.fade { animation: qsFade var(--quiz-dur-fade) var(--quiz-ease-ease) both; }
+.dialog { animation: qsDialog var(--quiz-dur-dialog) var(--quiz-ease-spring) both; }
+.drawer { animation: qsDrawer var(--quiz-dur-drawer) var(--quiz-ease-slide) both; }
+.note { animation: qsNote var(--dur) var(--ease) both; }
+.spin { animation: qsSpin var(--quiz-dur-spin) linear infinite; }
 /* One piece of confetti, falling and tumbling once. The duration is set
  * per piece at runtime, so this only names the curve. */
-.fall { animation: qsFall var(--ease-in-out) both; }
+.fall { animation: qsFall var(--quiz-ease-fall) both; }
 
 /* ── the progress bar ────────────────────────────────────────────────── */
 
@@ -164,8 +214,8 @@
   border-radius: var(--r-full);
   box-shadow: inset 0 calc(-1 * var(--sp-2)) 0 var(--surface-shade);
   transition:
-    width var(--dur-slower) var(--ease-emphasized),
-    background var(--dur) var(--ease);
+    width var(--quiz-dur-progress) var(--quiz-ease-overshoot),
+    background var(--quiz-dur-progress-tone) var(--quiz-ease-ease);
 }
 .progressFill::after {
   content: "";
@@ -180,7 +230,11 @@
 
 /* ── the question, sliding between items ─────────────────────────────── */
 
-.slideIn { animation: qsSlide 0.32s cubic-bezier(0.2, 1, 0.4, 1) both; }
+.slideIn {
+  animation:
+    qsSlide var(--quiz-dur-slide) var(--quiz-ease-slide) both,
+    qsSlideOpacity var(--quiz-dur-slide) var(--quiz-ease-decel) both;
+}
 
 /* ── the focus column (handoff §3.3) ─────────────────────────────────────
  *
@@ -245,6 +299,18 @@
 .header { --quiz-band-pad-base: var(--sp-5); }
 .footer { --quiz-band-pad-base: var(--sp-9); }
 
+/* 28 between the leave key, the progress bar and the clock
+ * (`Quiz Simulation.dc.html`:186); the footer's groups are 24 apart (:630),
+ * which is the session's `--column-gap`. A gap across the window, so it
+ * follows the width band like the inset beside it. */
+.header {
+  --quiz-header-gap: calc(var(--sp-14) * var(--band-x));
+  column-gap: var(--quiz-header-gap);
+}
+@supports (width: round(1.5px, 1px)) {
+  .header { --quiz-header-gap: round(calc(var(--sp-14) * var(--band-x)), 1px); }
+}
+
 /* The question's own slide, between questions (§5.1 `slideTo`).
  *
  * The design moves it SIDEWAYS — out to −48px, the next one in from +48px
@@ -252,8 +318,14 @@
  * reloaded", which is the wrong story for question 7 of 28.
  */
 @keyframes qsSlide {
-  from { transform: translateX(48px); opacity: 0; }
-  to { transform: none; opacity: 1; }
+  from { transform: translateX(48px); }
+  to { transform: none; }
+}
+/* The simulation fades the incoming question on its own, shorter curve
+ * (`opacity .32s ease-out` beside `transform .32s cubic-bezier(.2,1,.4,1)`). */
+@keyframes qsSlideOpacity {
+  from { opacity: 0; }
+  to { opacity: 1; }
 }
 
 /* Hint cards flip down from their top edge (§5.3). */
@@ -261,25 +333,88 @@
   from { transform: perspective(600px) rotateX(-80deg); opacity: 0; }
   to { transform: none; opacity: 1; }
 }
-.flip { animation: qsFlip 0.45s var(--ease) both; transform-origin: top; }
+.flip { animation: qsFlip var(--quiz-dur-flip) var(--quiz-ease-ease) both; transform-origin: top; }
 
 /* A classmate typing, in the dialogue type (§5.3). */
 @keyframes qsDot {
   0%, 100% { opacity: 0.3; transform: scale(0.8); }
   50% { opacity: 1; transform: scale(1); }
 }
-.dot { animation: qsDot 1s infinite; }
+.dot { animation: qsDot var(--quiz-dur-dot) var(--quiz-ease-ease) infinite; }
 
 /* The skeleton shimmer on "Building your quiz" (§5.1). */
 @keyframes qsSkel {
   0% { background-position: -400px 0; }
   100% { background-position: 400px 0; }
 }
-.skel { animation: qsSkel 1.6s linear infinite; }
+.skel { animation: qsSkel var(--quiz-dur-skel) linear infinite; }
 
 /* A dropdown or panel opening (§5.2). */
 @keyframes qsDrop {
   from { opacity: 0; transform: translateY(-6px) scale(0.98); }
   to { opacity: 1; transform: none; }
 }
-.drop { animation: qsDrop 180ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+.drop { animation: qsDrop var(--quiz-dur-drop) var(--quiz-ease-drop) both; }
+
+/* Bars that grow to a value (§5.1): the builder's progress, the summary's
+ * mastery gain (width) and the per-question time bars (height). Their
+ * delays are per element (`transition-delay`, set where the bar is drawn):
+ * 0.5s for the gain, 0.5s + k × 0.03s for the time bars. */
+.buildBar { transition: width var(--quiz-dur-build) var(--ease-in-out); }
+.growX { transition: width var(--quiz-dur-grow) var(--quiz-ease-settle); }
+.growY { transition: height var(--quiz-dur-rise) var(--quiz-ease-settle); }
+
+/* ── reduced motion (handoff §5, first paragraph) ────────────────────────
+ *
+ * "Replace movement with a 120ms opacity fade, skip confetti, ... and keep
+ * only state colour changes."
+ *
+ * The app already has a reset for this (`styles/components.css`, the
+ * `*, *::before, *::after` rule): every animation and transition runs for
+ * 0.01ms, `!important`. That is the right floor, and it is why the shake,
+ * the pop, the bars and the confetti need nothing more than what is here.
+ * But it also flattens the handoff's 120ms fade to nothing, so the classes
+ * that are meant to fade restate their duration `!important`: a class
+ * outranks `*`, so this wins without touching the reset.
+ *
+ * The spinners stop with everything else. The press on a key is the
+ * student's own push and stays; it is a transform, not an animation.
+ */
+@media (prefers-reduced-motion: reduce) {
+  .up,
+  .sq,
+  .dialog,
+  .drawer,
+  .note,
+  .slideIn,
+  .flip,
+  .drop {
+    animation: qsFade var(--quiz-dur-reduced) var(--quiz-ease-ease) both;
+    animation-duration: var(--quiz-dur-reduced) !important;
+  }
+  .pop,
+  .shake,
+  .dot,
+  .skel {
+    animation: none;
+  }
+  /* The XP delta has to be seen and has to leave again: at the reset's
+     0.01ms it would never appear, and a fade "both" would park it over the
+     counter until the next answer. Same life as the float, no rise. */
+  .float {
+    animation: qsFloatStill var(--quiz-dur-float) linear both;
+    animation-duration: var(--quiz-dur-float) !important;
+  }
+  .fall {
+    display: none;
+  }
+  .progressFill {
+    transition: background var(--quiz-dur-progress-tone) var(--quiz-ease-ease);
+  }
+  .buildBar,
+  .growX,
+  .growY {
+    transition: none;
+  }
+}
+}

@@ -47,7 +47,7 @@ html:has([data-quiz-session]) nav[aria-label="Primary"] {
 [data-quiz-session] {
   position: fixed;
   inset: 0;
-  z-index: 40;
+  z-index: var(--z-overlay);
   overflow-y: auto;
   overscroll-behavior: contain;
   background: var(--bg);
