@@ -27,9 +27,9 @@ const execFileAsync = promisify(execFile);
 
 /**
  * The stack's Postgres and PostgREST: the env (E2E_DB_URL, exported by
- * scripts/e2e-cycle.sh), else .e2e/stack.json (the last `make e2e-up`), else —
- * in CI only — the classic :54322. Locally :54322 is the DEV database, so with
- * no slot booted DB_URL stays empty and every connection is refused.
+ * scripts/e2e-cycle.sh), else .e2e/stack.json (the last `make e2e-up`). Never
+ * the classic :54322: that is the DEV database, so with no slot booted DB_URL
+ * stays empty and every connection is refused.
  *
  * Resolved here rather than imported from ./stack: e2e/figma/reset-db.ts loads
  * this module under plain Node ESM, which cannot resolve an extensionless
@@ -44,22 +44,17 @@ function readStackManifest(): { dbUrl?: string; supabaseUrl?: string } {
   }
 }
 const STACK = readStackManifest();
-const IN_CI = process.env.CI === "true";
 // Both URLs come from ONE source, so the reseed never pairs one slot's
 // Postgres with another's PostgREST: a cycle exports E2E_DB_URL together with
 // its SUPABASE_URL; without it, the manifest names both. An ambient
 // SUPABASE_URL (a dev shell's) is never mixed with the manifest's database.
 const FROM_ENV = Boolean(process.env.E2E_DB_URL?.trim());
-const DB_URL = FROM_ENV
-  ? process.env.E2E_DB_URL!.trim()
-  : STACK.dbUrl || (IN_CI ? "postgresql://postgres:postgres@127.0.0.1:54322/postgres" : "");
+const DB_URL = FROM_ENV ? process.env.E2E_DB_URL!.trim() : STACK.dbUrl || "";
 /** The stack's PostgREST URL (for a Python fixture: pass it explicitly, never
  *  leave it to backend/.env, which names the dev database). */
 export const SUPABASE_URL = FROM_ENV
-  ? process.env.SUPABASE_URL?.trim() ||
-    (STACK.dbUrl === DB_URL ? STACK.supabaseUrl || "" : "") ||
-    (IN_CI ? "http://127.0.0.1:54321" : "")
-  : STACK.supabaseUrl || (IN_CI ? "http://127.0.0.1:54321" : "");
+  ? process.env.SUPABASE_URL?.trim() || (STACK.dbUrl === DB_URL ? STACK.supabaseUrl || "" : "")
+  : STACK.supabaseUrl || "";
 
 // Exact-match loopback hosts — deliberately stricter than a substring check,
 // so `postgresql://…@127.0.0.1.evil.com/…` is rejected (same rationale as
@@ -70,7 +65,7 @@ function requireLocalDbUrl(url: string): void {
   if (!url) {
     throw new Error(
       "REFUSING to open the E2E Postgres connection: no E2E stack (E2E_DB_URL unset, no " +
-        ".e2e/stack.json). Outside CI the classic 127.0.0.1:54322 is the DEV database, and " +
+        ".e2e/stack.json). The classic 127.0.0.1:54322 is the DEV database, and " +
         "the per-test reset truncates it. Boot a slot first (scripts/e2e-cycle.sh or make e2e-up).",
     );
   }

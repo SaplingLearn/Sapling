@@ -15,9 +15,9 @@
 # chosen by the cycle that runs this) gets frontend :310N,
 # backend :510N and its own Supabase project on ports shifted by +100·N, with a
 # throwaway database. Slots never touch :3000/:5000/:54321 — those are the dev
-# app's (Google sign-in can only land on :5000). Slot 0 is that classic stack,
-# for CI only. Locally this runs only inside scripts/e2e-cycle.sh, which
-# claims the slot and this checkout for the stack's whole life.
+# app's (Google sign-in can only land on :5000). This runs only inside
+# scripts/e2e-cycle.sh, which claims the slot and this checkout for the
+# stack's whole life.
 #
 # Idempotent — re-running restarts the app servers and re-applies the
 # skip-if-done migrations/seeds. LOCAL ONLY — never touches staging/prod.
@@ -39,11 +39,10 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$REPO_ROOT" || exit 1
 
 # The slot decides every port, the Supabase project, DB_CONTAINER and
-# LOCAL_DB_URL (scripts/lib/e2e-slot.sh). On slot 0 (CI) SUPABASE_DB_PORT /
-# SUPABASE_API_PORT stay overridable to match a shifted config.toml: Windows
-# reserves whole bands of the ephemeral range for WinNAT/Hyper-V — on this
-# project's dev box TCP 54288-54788 is excluded, which swallows the classic
-# API (54321), DB (54322) and Studio (54323) ports.
+# LOCAL_DB_URL (scripts/lib/e2e-slot.sh). Windows reserves whole bands of the
+# ephemeral range for WinNAT/Hyper-V (on this project's dev box TCP
+# 54288-54788); E2E_SUPABASE_PORT_SHIFT moves every slot's Supabase ports past
+# such a band.
 source "$REPO_ROOT/scripts/lib/e2e-slot.sh"
 resolve_e2e_slot "$REPO_ROOT" || exit 1
 mapfile -t SUPABASE_ARGS < <(e2e_supabase_args)
@@ -58,7 +57,7 @@ source "$REPO_ROOT/scripts/lib/local-common.sh"
 # inline form exported the Linux socket path on any machine with the podman
 # binary — including Windows, where podman lives in a VM, the socket path does
 # not exist, and every supabase command then failed with "Cannot connect to the
-# Docker daemon". A pre-set DOCKER_HOST still always wins (e2e.yml relies on it).
+# Docker daemon". A pre-set DOCKER_HOST still always wins.
 set_docker_host_for_podman
 
 # setsid makes each server its own process-group leader, so e2e-down.sh can
@@ -178,9 +177,8 @@ command -v supabase >/dev/null 2>&1 \
   || { echo "✗ frontend/node_modules not found. Install first: cd frontend && npm ci"; exit 1; }
 # A step of scripts/e2e-cycle.sh, which claims the slot and this checkout
 # for the stack's whole life and passes E2E_SLOT_LOCKED=1. Booting outside a
-# cycle would leave a stack nothing owns. `make e2e-up` starts a held cycle;
-# CI (slot 0) calls this directly.
-if [ "${E2E_SLOT_LOCKED:-0}" != "1" ] && [ "${CI:-}" != "true" ]; then
+# cycle would leave a stack nothing owns. `make e2e-up` starts a held cycle.
+if [ "${E2E_SLOT_LOCKED:-0}" != "1" ]; then
   echo "✗ e2e-up.sh is a step of an E2E cycle. Hold a stack with \`make e2e-up\`"
   echo "  (scripts/e2e-cycle.sh --background), or run one with \`make e2e\` / scripts/e2e-cycle.sh -- <command>."
   exit 1
@@ -220,12 +218,6 @@ if [ -z "${SUPABASE_JWT_SIGNING_KEY:-}" ] && ! grep -qE '^SUPABASE_JWT_SIGNING_K
   fi
   export SUPABASE_JWT_SIGNING_KEY="$DEMO_JWT_SIGNING_KEY"
   echo "  ℹ SUPABASE_JWT_SIGNING_KEY unset in backend/.env — using the local demo key from backend/.env.local.example (RLS step 2e live chat)"
-fi
-# e2e-up deliberately does NOT set the LLM-seam envs — a live-model stack is
-# legitimate. But the deterministic lanes need them, so leave a pointer when
-# they're absent instead of letting journeys silently hit live Gemini.
-if [ -z "${SAPLING_MODEL_MODE:-}" ] && ! grep -qE '^SAPLING_MODEL_MODE=' backend/.env; then
-  echo "  ℹ SAPLING_MODEL_MODE is unset — agents will call the LIVE model; for deterministic E2E export SAPLING_MODEL_MODE=function SAPLING_FUNCTION_HANDLERS=agents.function_handlers_e2e (what e2e.yml does)"
 fi
 # The deterministic lane exercises the typed decision seam (#640, ADR 0027).
 # The tutor router runs whatever the `decision_router` feature flag says

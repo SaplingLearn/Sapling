@@ -37,7 +37,7 @@
  * Production allows 8 per 300s, which the combined quiz lane blew through in
  * its first full run: D3's specs sort before this one, so the last four tests
  * here 429'd with a failure that reads as "answer options never appeared".
- * `scripts/e2e-up.sh` and `e2e.yml` now export `QUIZ_GENERATE_RATE_LIMIT=1000`
+ * `scripts/e2e-up.sh` now exports `QUIZ_GENERATE_RATE_LIMIT=1000`
  * for the E2E stacks (#537) — a function-mode generation is a scripted
  * constant that costs nothing — so the ceiling is no longer the binding
  * constraint. Keep real generations deliberate anyway: each one is a full

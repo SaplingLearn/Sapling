@@ -47,11 +47,9 @@ rollout, rollback and restore checks.
   grading does not demonstrate current real-provider reliability.
 - `evals.yml` replays the configured cassette baselines; passing replay does not
   calibrate new items or a live provider.
-- `e2e.yml` runs on main or manual dispatch, not automatically for every PR. It
-  runs the default lane (the kill-switch and flag-off lanes went with the
-  switches), uses function mode, uploads artifacts and
-  tears down in `always()`. A flaky/retried result is surfaced but is not turned
-  into a failing job by its summary step. Inspect retries explicitly.
+- No CI job runs the browser E2E lane (the `e2e.yml` workflow was removed on
+  2026-12-07). It runs locally in an E2E slot before merge (`make e2e`, function
+  mode, no retries); nothing re-runs it after a merge.
 - `migrate-staging.yml` applies migrations only on main. It skips successfully
   when its staging DB secret is absent. A green/skipped workflow is therefore
   not proof that a particular environment received the migrations.

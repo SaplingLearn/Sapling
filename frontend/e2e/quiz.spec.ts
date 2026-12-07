@@ -25,7 +25,7 @@
  * GENERATIONS: `/api/quiz/generate` is rate limited per user, in-process, and
  * the whole lane shares one window that only a backend restart clears — but
  * the E2E stacks now export `QUIZ_GENERATE_RATE_LIMIT=1000`
- * (`scripts/e2e-up.sh` and `e2e.yml`, #537), so the limiter is no longer what
+ * (`scripts/e2e-up.sh`, #537), so the limiter is no longer what
  * constrains a new test. Wall-clock is: this file spends THREE real
  * generations (the mastery journey, the resubmit journey, the adaptive round
  * trip), each a full round trip, while a stubbed `page.route` response is

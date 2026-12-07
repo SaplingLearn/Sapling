@@ -56,8 +56,8 @@ def _requires_function_mode():
     if mode != "function" or not handlers:
         raise RuntimeError(
             "quiz subcutaneous tests need SAPLING_MODEL_MODE=function and "
-            "SAPLING_FUNCTION_HANDLERS=agents.function_handlers_e2e (as e2e.yml "
-            f"and the documented flock'd cycle set them); got mode={mode!r} "
+            "SAPLING_FUNCTION_HANDLERS=agents.function_handlers_e2e (as "
+            f"integration.yml and the E2E cycle set them); got mode={mode!r} "
             f"handlers={handlers!r}. Refusing to skip silently — the gate would "
             "report green having run nothing."
         )

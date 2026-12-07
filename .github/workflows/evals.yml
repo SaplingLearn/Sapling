@@ -148,7 +148,7 @@ jobs:
           python-version: '3.13'
           cache: pip
           cache-dependency-path: backend/requirements.lock
-      # The hash-pinned lock, like ci.yml and e2e.yml (#694). It pins
+      # The hash-pinned lock, like ci.yml (#694). It pins
       # pydantic-evals too, so no separate install is needed.
       - name: Install backend deps from lockfile
         run: |
