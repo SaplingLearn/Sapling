@@ -12,7 +12,18 @@ import React from "react";
 import { afterEach, expect, it, vi } from "vitest";
 
 import { QuizV2Builder } from "./QuizV2Builder";
-import { UNSHELVED, examsIn, filtered, shelves, statusLine } from "./builderModel";
+import {
+  UNSHELVED,
+  appearsOn,
+  conceptCount,
+  examsIn,
+  filtered,
+  focusOptions,
+  mapLayout,
+  nameMatches,
+  shelves,
+  statusLine,
+} from "./builderModel";
 import type { QuizV2ConceptTile } from "@/lib/quizV2/types";
 
 afterEach(() => cleanup());
@@ -170,16 +181,12 @@ it("names what is in the tray", () => {
   expect(screen.getByTestId("quiz-v2-builder-chip-n1")).toHaveTextContent("Meiosis");
 });
 
-it("says what the tray is for while it is empty", () => {
+it("has no tray until something is chosen", () => {
+  // The prototype draws it only with a selection: an empty tray would be a
+  // Set up quiz button that cannot be pressed.
   view();
-  expect(screen.getByTestId("quiz-v2-builder-tray")).toHaveTextContent("Click concepts to add");
-});
-
-it("will not go to Setup with an empty tray", () => {
-  // There is no quiz to set up yet, and a button that does nothing is
-  // worse than one that says it cannot.
-  view();
-  expect(screen.getByTestId("quiz-v2-builder-setup")).toBeDisabled();
+  expect(screen.queryByTestId("quiz-v2-builder-tray")).toBeNull();
+  expect(screen.queryByTestId("quiz-v2-builder-setup")).toBeNull();
 });
 
 it("carries the tray to Setup", () => {
@@ -202,12 +209,20 @@ it("marks a picked concept as checked, not just coloured", () => {
 
 // ── the way out ─────────────────────────────────────────────────────────────
 
-it("sends Map to the graph the app already has", () => {
-  // Rather than drawing a second one that could disagree with it.
+it("draws the Map in the page, not on another one", () => {
   const onMap = vi.fn();
   view({ onMap });
-  fireEvent.click(screen.getByTestId("quiz-v2-builder-map"));
+  fireEvent.click(screen.getByTestId("quiz-v2-builder-view-map"));
+  expect(screen.getByTestId("quiz-v2-builder-map-view")).toBeInTheDocument();
+  expect(onMap).not.toHaveBeenCalled();
+});
+
+it("still hands Map to the caller when asked to", () => {
+  const onMap = vi.fn();
+  view({ onMap, inlineMap: false });
+  fireEvent.click(screen.getByTestId("quiz-v2-builder-view-map"));
   expect(onMap).toHaveBeenCalled();
+  expect(screen.queryByTestId("quiz-v2-builder-map-view")).toBeNull();
 });
 
 it("goes back where the student came from", () => {
@@ -221,4 +236,44 @@ it("goes back where the student came from", () => {
 it("hides the focus filter when the course has no exams", () => {
   view({ concepts: [tile({ exams: [] })] });
   expect(screen.queryByTestId("quiz-v2-builder-focus")).toBeNull();
+});
+
+// ── the model behind the menus and the map ──────────────────────────────────
+
+it("offers All material, then each exam with how many concepts it covers", () => {
+  expect(focusOptions(TILES)).toEqual([
+    { key: null, label: "All material", sub: "Every concept in the course" },
+    { key: "Midterm 2", label: "Midterm 2", sub: "1 concept" },
+    { key: "Final", label: "Final", sub: "1 concept" },
+  ]);
+  expect(conceptCount(4)).toBe("4 concepts");
+});
+
+it("matches names only for the search rows", () => {
+  expect(nameMatches(TILES, "mei").map((t) => t.concept_id)).toEqual(["n1"]);
+  // The unit is not a name: "cell" belongs to the shelves, not the rows.
+  expect(nameMatches(TILES, "cell")).toEqual([]);
+  expect(nameMatches(TILES, "  ")).toEqual([]);
+});
+
+it("says where a concept appears", () => {
+  expect(appearsOn(["Midterm 2", "Final"])).toBe("Midterm 2 and the Final");
+  expect(appearsOn(["Midterm 2"])).toBe("Midterm 2");
+});
+
+it("lays units out in rows of three and every mark inside the canvas", () => {
+  const four = Array.from({ length: 4 }, (_, i) =>
+    tile({ concept_id: `u${i}`, name: `U${i}`, unit: `Unit ${i}` }),
+  );
+  const layout = mapLayout(shelves(four));
+  expect(layout.units).toHaveLength(4);
+  // Three to a row, so the fourth starts a new one, back at the left.
+  expect(layout.units[3].y).toBeGreaterThan(layout.units[0].y);
+  expect(layout.units[3].x).toBe(layout.units[0].x);
+  for (const unit of layout.units) {
+    for (const m of unit.marks) {
+      expect(m.x).toBeLessThan(layout.width);
+      expect(m.y).toBeLessThan(layout.height);
+    }
+  }
 });

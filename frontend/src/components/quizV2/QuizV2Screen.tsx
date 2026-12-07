@@ -327,7 +327,6 @@ function SetupPane({
   starting,
   backLabel,
   onBack,
-  onMap,
 }: {
   files: boolean;
   /** §16: show the quick-reviews pane instead of the picker. */
@@ -348,7 +347,6 @@ function SetupPane({
   starting: boolean;
   backLabel?: string;
   onBack?: () => void;
-  onMap: () => void;
 }) {
   // §16: a student who came to clear what is due has already chosen, so
   // none of the picker's questions apply to them — the same reason
@@ -392,7 +390,6 @@ function SetupPane({
       starting={starting}
       backLabel={backLabel}
       onBack={onBack}
-      onMap={onMap}
       onFiles={onFiles}
       onReviews={onReviews}
     />
@@ -417,7 +414,6 @@ function PickPane({
   starting,
   backLabel,
   onBack,
-  onMap,
   onFiles,
   onReviews,
 }: {
@@ -431,7 +427,6 @@ function PickPane({
   starting: boolean;
   backLabel?: string;
   onBack?: () => void;
-  onMap: () => void;
   /** §6.8: leave the picker for Practice from your files. */
   onFiles?: () => void;
   onReviews?: () => void;
@@ -453,7 +448,6 @@ function PickPane({
         onSetUp={() => setBrowsing(false)}
         backLabel={backLabel}
         onBack={onBack}
-        onMap={onMap}
         onFiles={onFiles}
         onReviews={onReviews}
       />
@@ -1054,7 +1048,6 @@ export function QuizV2Screen({ sessionId }: { sessionId?: string } = {}) {
           starting={starting}
           backLabel={backLabel}
           onBack={onBack}
-          onMap={() => router.push("/dashboard")}
         />
       )}
 
