@@ -207,10 +207,11 @@ def test_coursewide_plan_never_proposes_a_concept_with_no_check_to_pose(probe, b
     exhaust(probe, bank, "A")  # every question seen
     assert _coursewide_plan() == ["B"]
     bank.assets["B"] = bank.assets["B"][:1]  # only the post-test reserve left
-    assert _coursewide_plan() == []
-    assert probe.store["doc"]["phase"] == "teach"  # an empty plan teaches at once
-    probe.store["doc"]["phase"] = "plan"
-    bank.assets["B"] = _node_items("B", 3)  # new questions: proposed again
+    # no concept has a check left: the plan still proposes them (it never
+    # empties into teaching), so its "Set goal" is still offered
+    assert set(_coursewide_plan()) == {"A", "B"}
+    assert probe.store["doc"]["phase"] == "plan"
+    bank.assets["B"] = _node_items("B", 3)  # new questions: only those are proposed again
     assert _coursewide_plan() == ["B"]
 
 

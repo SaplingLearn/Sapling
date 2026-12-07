@@ -162,10 +162,14 @@ def _course_plan_unavailable(user_id: str, course_id: str, state: dict, node_ids
     goal's does (`_practice_unavailable`). While no concept of the course has
     any item yet it filters nothing, as before: the plan still teaches, and
     "Check me" says why nothing is checked (A128: being prepared, while the
-    student's upload is drafted)."""
+    student's upload is drafted). Nor does it when no concept is left with a
+    check (every one seen, or only post-test reserves left): an empty plan
+    would teach at once, and the plan's "Set goal" — where a goal says which
+    practice is missing and offers its sources — would never be offered."""
     if not _probe_course_has_items(course_id):
         return set()
-    return _practice_unavailable(user_id, course_id, state, node_ids)
+    unavailable = _practice_unavailable(user_id, course_id, state, node_ids)
+    return set() if unavailable >= set(node_ids or []) else unavailable
 
 
 # ── Probe and plan (PKG-08; spec §3.3 probe row, §3.4, §9; A16, A20, A23, A27, A33, A34) ──

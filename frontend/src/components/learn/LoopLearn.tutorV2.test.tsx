@@ -1760,6 +1760,24 @@ describe("switching chats (owner, 2026-12-07: the bar said Tutor, then the title
     expect(api.resumeSession.mock.calls.filter(([id]) => id === "s5")).toHaveLength(1);
   });
 
+  it("a deep link to an open session no list or recents name (plan phase): its plan and Set goal, not a chat", async () => {
+    // learn-loop.spec.ts' synthetic preflight session: plan-phase, plan-less, unlisted
+    const id = "e2e-practice-preflight";
+    search.params = new URLSearchParams(`course=c1&resume=${id}`);
+    const entry = { session_id: id, topic: "Synthetic fixture", started_at: today, phase: "plan", kind: "session", plan_id: null };
+    api.listLoopSessionsFor.mockResolvedValue({ sessions: [entry], resume: { ...entry, course_id: "c1" }, complete: true });
+    api.getLoopSessionStatus.mockResolvedValue(status({ session_id: id, kind: "session", plan_id: null, loop_phase: "plan", phase: "teach" }));
+    api.resumeSession.mockResolvedValue({ session: { id }, messages: [] });
+    api.getLoopPlan.mockResolvedValue({ concepts: [{ node_id: "n1", concept_name: "Recursion", kind: "new", p_known: 0.3 }], order: [] });
+    render(<LoopLearn />);
+    expect(await screen.findByTestId("loop-set-goal")).toBeTruthy();
+    expect(screen.getByTestId("loop-phase").dataset.phase).toBe("plan");
+    expect(screen.getByTestId("loop-phase").dataset.sessionId).toBe(id);
+    expect(screen.getByTestId("tutor-topbar").dataset.kind).toBe("session");
+    expect(screen.queryByTestId("tutor-conversation-loading")).toBeNull();
+    expect(api.getLoopPlan).toHaveBeenCalledWith(id, "u1");
+  });
+
   it("a wrapped-up chat: its title at once and a transcript's skeleton (no composer), then its transcript", async () => {
     await onChat();
     const transcript = deferred<object>();
