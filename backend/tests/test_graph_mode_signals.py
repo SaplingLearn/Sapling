@@ -165,3 +165,19 @@ def test_attempts_property_counts_distinct_attempts():
 @pytest.mark.parametrize("n", [0, 1])
 def test_silence_is_cheap(n):
     assert signals_for(CONCEPT, Activity(responses=answers([True] * n))) == []
+
+
+# ── the on-map label (spec M24) ─────────────────────────────────────────────
+
+
+def test_each_signal_carries_a_short_label_in_the_students_own_numbers():
+    mix_up = signals_for(CONCEPT, Activity(responses=[r("a1"), r("a2"), r("a3")]))
+    assert [s.label for s in mix_up if s.key == "mix_up"] == ["same mistake ×3"]
+
+    stuck = signals_for(CONCEPT, Activity(responses=answers([False] * 8)))
+    assert [s.label for s in stuck if s.key == "stuck"] == ["8 tries, no streak"]
+
+    resting = signals_for(CONCEPT, Activity(events_14d=31, net_14d=0.012))
+    assert [s.label for s in resting] == ["31 answers, +1"]
+    slipping = signals_for(CONCEPT, Activity(events_14d=12, net_14d=-0.02))
+    assert [s.label for s in slipping] == ["12 answers, -2"]

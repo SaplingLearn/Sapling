@@ -61,7 +61,7 @@ function useNodeElement(scope: string, nodeId: string): Element | null {
 
 export function ConceptCard({
   node, state, mastery, userId, reload, onClose, history, scope = "dashboard-stage",
-  facts = null, returnPath = dashboardConceptHref, tools,
+  facts = null, returnPath = dashboardConceptHref, tools, keepClear,
 }: {
   node: GraphNode;
   state: ConceptCardState;
@@ -80,6 +80,9 @@ export function ConceptCard({
   returnPath?: (conceptId?: string) => string;
   /** The host's own actions, under Learn this and Quick quiz. */
   tools?: React.ReactNode;
+  /** Room the card leaves at the window's edges, for a host with its own
+   *  chrome there (Graph Mode's toolbar). Left out: the popover's default. */
+  keepClear?: { top?: number; right?: number; bottom?: number; left?: number };
 }) {
   const open = state === "open";
   const el = useNodeElement(scope, node.id);
@@ -125,6 +128,7 @@ export function ConceptCard({
         sideOffset={14}
         alignOffset={-12}
         updatePositionStrategy="always"
+        collisionPadding={keepClear}
         width="w-72"
         data-testid="stage-concept-card"
         data-card-state={state}

@@ -84,6 +84,9 @@ class Activity:
 class Signal:
     key: str
     name: str
+    #: The short label beside the concept on the map (spec M24), in the
+    #: student's own numbers: "same mistake ×2", "12 tries, no streak".
+    label: str
     #: One sentence a student reads, with a number in it.
     says: str
 
@@ -109,6 +112,7 @@ def _mix_up(concept: Concept, act: Activity) -> Signal | None:
     return Signal(
         key="mix_up",
         name="Mix-up",
+        label=f"same mistake ×{worst}",
         says=(
             f"You've picked the same wrong answer on {concept.name} in {worst} "
             "separate attempts. That reads like one idea being mixed up, not a "
@@ -126,6 +130,7 @@ def _stuck(concept: Concept, act: Activity) -> Signal | None:
     return Signal(
         key="stuck",
         name="Stuck",
+        label=f"{len(act.responses)} tries, no streak",
         says=(
             f"You've answered {concept.name} {len(act.responses)} times across "
             f"{act.attempts} attempts and never got {STUCK_RUN} right in a row. "
@@ -141,6 +146,7 @@ def _resting(concept: Concept, act: Activity) -> Signal | None:
     return Signal(
         key="resting",
         name="Resting",
+        label=f"{act.events_14d} answers, {round(act.net_14d * 100):+d}",
         says=(
             f"{concept.name} has had {act.events_14d} answers in the last "
             f"{RESTING_WINDOW_DAYS} days and moved almost nothing. It will hold."

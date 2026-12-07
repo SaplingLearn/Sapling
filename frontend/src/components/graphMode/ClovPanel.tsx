@@ -130,7 +130,7 @@ function Composer({ chat, onAsk, onType }: { chat: ClovChat; onAsk: (text: strin
   };
   return (
     <form onSubmit={send} className="flex-none px-3 pb-3 pt-1.5">
-      <div className="flex items-center rounded-[14px] border border-white/85 bg-white/70 py-[3px] pl-[13px] pr-[3px] shadow-[0_2px_8px_color-mix(in_srgb,var(--ink-800)_6%,transparent)] focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-brand-forest-bright">
+      <div className="flex items-center gap-1 rounded-[14px] border border-white/85 bg-white/70 py-[3px] pl-[13px] pr-[3px] shadow-[0_2px_8px_color-mix(in_srgb,var(--ink-800)_6%,transparent)] focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-brand-forest-bright">
         <input
           type="text"
           value={text}
@@ -142,13 +142,13 @@ function Composer({ chat, onAsk, onType }: { chat: ClovChat; onAsk: (text: strin
             setText(e.target.value);
             onType();
           }}
-          className="h-8 min-w-0 flex-1 border-0 bg-transparent text-md text-text outline-none [text-shadow:none] placeholder:text-text-muted"
+          className="h-[34px] min-w-0 flex-1 border-0 bg-transparent px-0.5 py-px text-md text-text outline-none [text-shadow:none] placeholder:text-text-muted"
         />
         <button
           type="submit"
           aria-label="Send"
           disabled={!text.trim() || chat.busy}
-          className="grid size-[30px] flex-none cursor-pointer place-items-center rounded-full border-0 bg-brand-forest text-white hover:bg-brand-forest-hover disabled:cursor-default disabled:opacity-50"
+          className="grid size-[30px] flex-none cursor-pointer place-items-center rounded-full border-0 bg-brand-forest text-white hover:bg-brand-forest-hover disabled:cursor-default"
         >
           <PathIcon d="M12 19V5M5 12l7-7 7 7" width={2.6} />
         </button>

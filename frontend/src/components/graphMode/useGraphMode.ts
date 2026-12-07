@@ -95,8 +95,11 @@ function useLensFacts(data: GraphModeData, model: ReturnType<typeof mapModel>) {
 }
 
 /** What Clov is saying, and the notes it cycles through when left alone (M34). */
-function useClov(queue: ClovMessage[], readyCount: number, camera: Options["camera"]) {
-  const [message, setMessage] = React.useState<ClovMessage>(() => welcome(readyCount));
+function useClov(queue: ClovMessage[], opening: ClovMessage, camera: Options["camera"]) {
+  // Until something is said, Clov shows its opening line, which follows the
+  // data (the dashboard's preview has no lens to speak for).
+  const [said, setMessage] = React.useState<ClovMessage | null>(null);
+  const message = said ?? opening;
   const [open, setOpen] = React.useState(true);
   // Bumped per message, so the panel restarts its typing even for equal text.
   const [turn, setTurn] = React.useState(0);
@@ -143,7 +146,12 @@ export function useGraphMode(data: GraphModeData, { userId, semester, pending, c
   const [colorMode, setColorMode] = useGraphColorMode();
 
   const queue = React.useMemo(() => noteQueue(model, facts.examSoon), [model, facts.examSoon]);
-  const clov = useClov(queue, facts.lenses?.ready.count ?? 0, camera);
+  // Graph Mode opens on Ready now, so Clov opens on what that lens found.
+  const opening = React.useMemo(
+    () => (facts.ready.length ? readyLensMessage(facts.ready, courseName) : welcome(0)),
+    [facts.ready, courseName],
+  );
+  const clov = useClov(queue, opening, camera);
   const { say } = clov;
 
   const [lens, setLensState] = React.useState<LensKey | null>("ready");

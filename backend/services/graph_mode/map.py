@@ -256,7 +256,8 @@ def _concept_payload(
             #: The map tools that have an answer for it.
             "tools": tools_for(model, c),
             "signals": [
-                {"key": s.key, "name": s.name, "says": s.says} for s in found
+                {"key": s.key, "name": s.name, "label": s.label, "says": s.says}
+                for s in found
             ],
         }
     return out

@@ -139,13 +139,13 @@ function Key({ gm }: { gm: GraphModeState }) {
               )}
             >
               <StatusTile stage={st} size={20} className="flex-none" />
-              <span className="min-w-0 flex-1 truncate text-sm font-semibold">{STAGES[st].name}</span>
+              <span className="min-w-0 flex-1 whitespace-nowrap text-sm font-semibold">{STAGES[st].name}</span>
               <span className="text-[11.5px] tabular-nums text-text-muted">{n}</span>
             </button>
           );
         })}
       </div>
-      <p className="m-0 mt-2 w-[216px] text-xs leading-[1.4] text-text-dim">
+      <p className="mx-0.5 mb-0 mt-2 text-xs leading-[1.4] text-text-dim">
         {picked ? `Showing ${STAGES[picked].name} only. Click it again to see all.` : "Click one to find them all on the map. The top four show on the map."}
       </p>
     </div>
@@ -168,9 +168,9 @@ export function MapPanel({ gm, stage, nodes, looks, on, onHover }: Props) {
   const tab = gm.mapTab;
   return (
     <Corner at="bottom-left">
-      <Pane as="section" pane="map" side="left" depth={0.75} delay={0.15} on={on} onHover={onHover} aria-label="Map" data-testid="graph-mode-map-panel" className={cn(FOG, "absolute bottom-5 left-5 w-[236px] p-2.5")}>
+      <Pane as="section" pane="map" side="left" depth={0.75} delay={0.15} on={on} onHover={onHover} aria-label="Map" data-testid="graph-mode-map-panel" className={cn(FOG, "absolute bottom-5 left-5 w-[256px] p-2.5")}>
         <div className="flex items-center justify-between">
-          <div role="tablist" aria-label="Map or key" className="flex rounded-lg bg-ink-700/6 p-0.5">
+          <div role="tablist" aria-label="Map or key" className="flex gap-0.5 rounded-lg bg-ink-700/6 p-0.5">
             {(["map", "key"] as const).map((t) => (
               <button key={t} type="button" role="tab" aria-selected={tab === t} onClick={() => gm.setMapTab(t)} className={TAB}>
                 {t === "map" ? "Map" : "Key"}

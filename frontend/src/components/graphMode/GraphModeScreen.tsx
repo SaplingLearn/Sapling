@@ -117,6 +117,9 @@ function CardMapTools({ gm, id, onPick }: { gm: GraphModeState; id: string; onPi
  * recent quizzes, add and delete), with Graph Mode's map tools added. Click
  * opens it, hover peeks it; while What-if or the lasso is on, neither does.
  */
+/** The card stays 20px in from the window, and above the toolbar (20 + 39 + 12). */
+const CARD_CLEAR = { top: 20, right: 20, bottom: 71, left: 20 };
+
 function GraphModeCard({ gm, data, reload }: { gm: GraphModeState; data: GraphModeData; reload: () => void }) {
   const { userId } = useUser();
   const history = useConceptHistory(userId);
@@ -142,6 +145,7 @@ function GraphModeCard({ gm, data, reload }: { gm: GraphModeState; data: GraphMo
       history={history}
       returnPath={graphModeConceptHref}
       tools={<CardMapTools gm={gm} id={node.id} onPick={close} />}
+      keepClear={CARD_CLEAR}
     />
   );
 }
@@ -287,7 +291,7 @@ export function GraphModeMap({ data, semester = "", reload = () => {}, pending =
       onPointerMove={stage.onMove}
       onPointerUp={stage.onUp}
       onPointerCancel={stage.onUp}
-      className="absolute left-0 top-0 size-full overflow-hidden"
+      className="absolute left-0 top-0 size-full select-none overflow-clip leading-[normal]"
     >
       <GraphModeBackdrop />
       <GraphModeCanvas gm={gm} stage={stage} nodes={data.nodes} looks={looks} reduced={reduced} />
@@ -352,7 +356,7 @@ function GraphModeBody() {
     <>
       <span ref={marker} hidden />
       {createPortal(
-        <div data-testid={SCOPE} className={cn("fixed left-0 top-0 z-50 h-dvh w-dvw overflow-hidden bg-bg text-text [background-image:var(--gm-stage)]")}>
+        <div data-testid={SCOPE} className={cn("fixed left-0 top-0 z-50 h-dvh w-dvw overflow-clip bg-bg text-text [background-image:var(--gm-stage)]")}>
           <h1 className="sr-only">Graph Mode</h1>
           {load.status === "loading" && !preview && <p className={cn(centred, "text-md text-text-muted")}>Drawing your map…</p>}
           {load.status === "error" && (
