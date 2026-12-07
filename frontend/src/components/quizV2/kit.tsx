@@ -25,7 +25,7 @@ import React from "react";
 import { Icon } from "@/components/Icon";
 import { cn } from "@/lib/cn";
 
-import { ART } from "./artPaths";
+import { ART, ART_STROKE, ART_VIEW_BOX, type ArtName } from "./artPaths";
 import s from "./quizV2.module.css";
 
 export type Tone = "neutral" | "accent" | "info" | "warn" | "err" | "ok";
@@ -283,39 +283,58 @@ export function Ordinal({ n }: { n: number }) {
 export { s as quizStyles };
 
 /**
- * One of the handoff's own icons, at the tone it ships in (§4.4).
+ * One of the handoff's own icons (§4.4).
  *
- * `fill="currentColor"` and the colour comes from a `text-*` token on the
- * element, which is §4.4's instruction verbatim. The default is the tone
- * the bundle ships the file in, mapped to the nearest Sapling token —
- * `info/bulb.svg` is #3e6f8a and `--info` is #3a6984, the AA-safe step
- * under it (A135) — so a caller gets the drawn colour without naming it.
+ * It paints with `currentColor`, and the colour comes from a `text-*`
+ * token the caller puts on the element, which is §4.4's instruction
+ * verbatim. The design's tone folders are that same choice made by file
+ * path: `info/bulb.svg` is #3e6f8a and `text-info` is #3a6984, the AA-safe
+ * step under it (A135).
+ *
+ * Most of the set is solid artwork and is filled. Five icons (`clock`,
+ * `lock`, `mic`, `stop`, `target`) are outlines in the source, so they are
+ * stroked and left unfilled; filling them would turn a clock into a disc.
+ * `artPaths.ts` records which is which.
  *
  * It is deliberately separate from `components/Icon`: that set is
  * single-stroke glyphs sized to sit beside body text, and these are the
- * design's filled artwork. Painting one of those in `--warn` would not
+ * design's own artwork. Painting one of those in `--warn` would not
  * produce this drawing, which is why the keys looked monochrome.
+ *
+ * `name` is the generated list of names, so a name the design does not
+ * ship is a type error here instead of a blank space on the screen.
  */
 export function QuizArt({
   name,
   size = 16,
   className,
 }: {
-  name: keyof typeof ART;
+  name: ArtName;
   size?: number;
   className?: string;
 }) {
   const art = ART[name];
   if (!art) return null;
+  const outline = art.paint === "stroke";
   return (
     <svg
       width={size}
       height={size}
-      viewBox="0 0 24 24"
-      fill="currentColor"
+      viewBox={art.viewBox ?? ART_VIEW_BOX}
+      fill={outline ? "none" : "currentColor"}
+      stroke={outline ? "currentColor" : undefined}
+      strokeWidth={outline ? ART_STROKE.width : undefined}
+      strokeLinecap={outline ? ART_STROKE.linecap : undefined}
+      strokeLinejoin={outline ? ART_STROKE.linejoin : undefined}
       aria-hidden="true"
       className={cn("block shrink-0", className)}
     >
+      {art.rects?.map((rect, i) => (
+        <rect key={`rect-${i}`} {...rect} />
+      ))}
+      {art.circles?.map((circle, i) => (
+        <circle key={`circle-${i}`} {...circle} />
+      ))}
       {art.d.map((d, i) => (
         <path key={i} d={d} />
       ))}
