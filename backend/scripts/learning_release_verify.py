@@ -311,6 +311,21 @@ FUNCTION = re.compile(
     r"CREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\s+(?:public\.)?([a-z_][a-z0-9_]*)\s*\((.*?)\)\s*RETURNS\b",
     re.I | re.S,
 )
+#: A drop of one learning RPC by its exact argument types, and nothing else
+#: (no CASCADE, no list of functions): the inventory removes the signature it
+#: names. Any other DROP FUNCTION fails closed.
+DROP_FUNCTION = re.compile(
+    r"\bDROP\s+FUNCTION\s+(?:IF\s+EXISTS\s+)?(?:public\.)?([a-z_][a-z0-9_]*)\s*\(([^()]*)\)\s*;",
+    re.I,
+)
+_TYPE_ALIASES = {
+    "int": "integer",
+    "int4": "integer",
+    "int8": "bigint",
+    "bool": "boolean",
+    "timestamptz": "timestamp with time zone",
+    "float8": "double precision",
+}
 
 
 class VerificationError(ValueError):
@@ -344,16 +359,25 @@ def _arguments(value: str) -> str:
                 "Unsupported learning RPC declaration; review signature explicitly"
             )
         kind = " ".join(found[2].lower().split())
-        kind = {
-            "int": "integer",
-            "int4": "integer",
-            "int8": "bigint",
-            "bool": "boolean",
-            "timestamptz": "timestamp with time zone",
-            "float8": "double precision",
-        }.get(kind, kind)
-        args.append(f"{found[1].lower()} {kind}")
+        args.append(f"{found[1].lower()} {_TYPE_ALIASES.get(kind, kind)}")
     return ", ".join(args)
+
+
+def _types(signature: str) -> tuple[str, ...]:
+    """The argument types of a normalized signature ("p_a text, p_b bigint")."""
+    return tuple(arg.split(" ", 1)[1] for arg in signature.split(", ")) if signature else ()
+
+
+def _drop(found: dict[str, set[str]], name: str, value: str) -> None:
+    """Remove the one declared signature a DROP FUNCTION's types name."""
+    kinds = tuple(" ".join(k.lower().split()) for k in value.split(",")) if value.strip() else ()
+    kinds = tuple(_TYPE_ALIASES.get(k, k) for k in kinds)
+    named = [sig for sig in found.get(name, ()) if _types(sig) == kinds]
+    if len(named) != 1:
+        raise VerificationError("Learning RPC DDL changed; signature inventory needs review")
+    found[name].discard(named[0])
+    if not found[name]:
+        del found[name]
 
 
 def required_rpcs(directory: Path) -> dict[str, list[str]]:
@@ -368,10 +392,16 @@ def required_rpcs(directory: Path) -> dict[str, list[str]]:
         sql = re.sub(r"/\*.*?\*/|--[^\n]*", "", text, flags=re.S)
         matches = list(FUNCTION.finditer(sql))
         declared = re.findall(r"\bCREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\b", sql, re.I)
-        if len(matches) != len(declared) or re.search(r"\bDROP\s+FUNCTION\b", sql, re.I):
+        drops = list(DROP_FUNCTION.finditer(sql))
+        dropped = re.findall(r"\bDROP\s+FUNCTION\b", sql, re.I)
+        if len(matches) != len(declared) or len(drops) != len(dropped):
             raise VerificationError("Learning RPC DDL changed; signature inventory needs review")
-        for match in matches:
-            found.setdefault(match[1].lower(), set()).add(_arguments(match[2]))
+        # In statement order: a drop removes what the units before it declared.
+        for match in sorted(matches + drops, key=lambda m: m.start()):
+            if match.re is DROP_FUNCTION:
+                _drop(found, match[1].lower(), match[2])
+            else:
+                found.setdefault(match[1].lower(), set()).add(_arguments(match[2]))
     if not found:
         raise VerificationError("No learning RPC signatures found")
     return {name: sorted(signatures) for name, signatures in sorted(found.items())}

@@ -122,6 +122,15 @@ ARGUMENTS: dict[str, dict[str, str]] = {
     "learning_prequestion_guess_reseal": {"p_new": "'enc2:0:smoke'"},
     # Only sessions and tutor_pending_sessions hold a nested ciphertext.
     "encryption_aad_swap_nested": {"p_table": "'sessions'"},
+    # Refuses any policy but the current one, an input hash that is not a
+    # sha256 hex digest and a model label that is not provider:model. The
+    # smoke user has no enrollment, so the call ends at the ownership answer;
+    # test_checklist_budget_db.py drives admission end to end.
+    "checklist_budget_admit": {
+        "p_input_hash": "repeat('a', 64)",
+        "p_policy": "'checklist-50k-3x8192-v2'",
+        "p_models": "array['anthropic:claude-haiku-5-5']::text[]",
+    },
     # The envelope: a plan of exactly these arrays.
     "learning_evidence_void_commit": {
         "p_plan": "jsonb_build_object('edges', '[]'::jsonb, 'mirrors', '[]'::jsonb, "
@@ -135,12 +144,6 @@ ARGUMENTS: dict[str, dict[str, str]] = {
 #: still called (a class-42 error still fails); an entry whose function now
 #: runs clean, or no longer exists, fails the test so the list cannot rot.
 CANNOT_CALL_BLIND: dict[str, str] = {
-    # Two overloads share the name and refuse each other's policy: the
-    # 12-argument one (what services/checklist_budget.py calls) wants
-    # 'checklist-50k-3x8192-v2' and a priced model list, the older 9-argument
-    # one 'flash-50k-3x8192-v1'. ARGUMENTS are per name, so no one set runs
-    # both; test_checklist_budget_db.py drives the live one end to end.
-    "checklist_budget_admit": "two overloads with different required policies",
     # Past the envelope it refuses a plan whose members do not form one
     # evidence transaction (events, state rows and the nodes they name must
     # agree), so a blind plan cannot reach the writes. The evidence path's

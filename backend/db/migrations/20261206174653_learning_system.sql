@@ -7952,9 +7952,15 @@ COMMENT ON TABLE public.tutor_artifacts IS
 -- 4. search_path pinned on public.ai_budget_bump_tutor_calls(text, date), the
 --    one learning-system function created without one (audit L4,
 --    20261203101453 section 3).
+-- 5. The dead 9-argument checklist_budget_admit overload (policy
+--    'flash-50k-3x8192-v1') is dropped. Since 20261118194745 it can admit
+--    nothing (its INSERT names no hold or models, which have no default) and
+--    nothing calls it: services/checklist_budget.py passes the 12 arguments
+--    of the live overload, which PostgREST picks by argument names.
 --
 -- Idempotent: GRANT, IF NOT EXISTS, DROP POLICY IF EXISTS + CREATE POLICY,
--- ALTER FUNCTION ... SET. Role guards keep it appliable on a bare Postgres.
+-- ALTER FUNCTION ... SET, DROP FUNCTION IF EXISTS. Role guards keep it
+-- appliable on a bare Postgres.
 --
 -- Reverse (by hand, as the migration role):
 --   REVOKE INSERT (session_mode) ON public.quiz_attempts FROM authenticated;
@@ -7964,6 +7970,7 @@ COMMENT ON TABLE public.tutor_artifacts IS
 --       public.idx_learning_evidence_operations_user, public.idx_check_item_reviews_reviewed_by,
 --       public.idx_check_item_audits_audited_by;
 --   ALTER FUNCTION public.ai_budget_bump_tutor_calls(text, date) RESET search_path;
+--   -- section 5 has no reverse: the dropped overload could admit nothing.
 
 SET LOCAL lock_timeout = '5s';
 
@@ -8030,3 +8037,7 @@ CREATE INDEX IF NOT EXISTS idx_check_item_audits_audited_by
 
 -- ── 4. search_path on the tutor-call counter ─────────────────────────────────
 ALTER FUNCTION public.ai_budget_bump_tutor_calls(text, date) SET search_path = public, pg_temp;
+
+-- ── 5. The dead checklist_budget_admit overload ──────────────────────────────
+-- The pre-B1 (flash-50k-3x8192-v1) signature: it can admit nothing and nothing calls it.
+DROP FUNCTION IF EXISTS public.checklist_budget_admit(text,text,text,uuid,text,text,numeric,numeric,bigint);

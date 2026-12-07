@@ -243,14 +243,6 @@ REGISTRY: dict[tuple[str, int], dict[str, Change]] = {
             requires=("WHERE g.id = p_node_id AND g.user_id = p_user_id", "IF v_owned IS NOT TRUE THEN")
         ),
     },
-    ("checklist_budget_admit", 9): {
-        "20261019125459_checklist_budget.sql": Change(
-            requires=("WHERE e.id=p_enrollment_id AND e.user_id=p_user_id",)
-        ),
-        "20261108033310_checklist_budget_no_course_soft_delete.sql": Change(
-            forbids=("c.deleted_at IS NULL",)
-        ),
-    },
     ("checklist_budget_admit", 12): {
         # PR #866 B1: the hold and its models are the caller's, checked
         "20261118194745_checklist_budget_any_model.sql": Change(
@@ -329,6 +321,11 @@ _HEAD = re.compile(
     r"CREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\s+(?:public\.)?([A-Za-z_][A-Za-z0-9_]*)\s*\(", re.I
 )
 _DOLLAR = re.compile(r"\$([A-Za-z_]*)\$")
+#: A drop of one overload by its argument types (20261206180000 drops the dead
+#: 9-argument checklist_budget_admit): its definitions leave the history.
+_DROP = re.compile(
+    r"DROP\s+FUNCTION\s+(?:IF\s+EXISTS\s+)?(?:public\.)?([A-Za-z_][A-Za-z0-9_]*)\s*\(", re.I
+)
 
 
 def _strip_comments(sql: str) -> str:
@@ -360,12 +357,17 @@ def _arity(sql: str, open_paren: int) -> tuple[int, int]:
 
 
 def definitions() -> dict[tuple[str, int], list[tuple[str, str]]]:
-    """(name, arity) -> [(migration, definition text)] in apply order."""
+    """(name, arity) -> [(migration, definition text)] in apply order. A
+    function a later migration drops is not in it (nothing runs it)."""
     out: dict[tuple[str, int], list[tuple[str, str]]] = {}
     for path in sorted(MIGRATIONS.glob("*.sql")):
         sql = _strip_comments(path.read_text())
-        for m in _HEAD.finditer(sql):
+        events = sorted([*_HEAD.finditer(sql), *_DROP.finditer(sql)], key=lambda m: m.start())
+        for m in events:
             arity, after = _arity(sql, m.end() - 1)
+            if m.re is _DROP:
+                out.pop((m.group(1).lower(), arity), None)
+                continue
             opener = _DOLLAR.search(sql, after)
             close = sql.index(opener.group(0), opener.end())
             text = sql[m.start() : close + len(opener.group(0))]
@@ -439,6 +441,13 @@ def test_the_last_definition_keeps_every_earlier_change():
                 assert marker not in last, (
                     f"{key[0]}: {last_migration} brings back {marker!r}, removed by {migration}"
                 )
+
+
+def test_a_dropped_overload_leaves_the_history():
+    """20261206180000 drops the dead 9-argument checklist_budget_admit: only
+    the 12-argument one the backend calls is still defined."""
+    admits = {key for key in definitions() if key[0] == "checklist_budget_admit"}
+    assert admits == {("checklist_budget_admit", 12)}
 
 
 def test_the_parser_reads_signatures_and_bodies():

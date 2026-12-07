@@ -30,8 +30,6 @@ HOLD = Decimal("0.0764400000")
 HOLD_TOKENS = 74_576
 FUNCTIONS = (
     "checklist_budget_admit(text,text,text,uuid,text,text,numeric,numeric,bigint,numeric,bigint,text[])",
-    # the pre-B1 overload: still declared, can no longer admit (the migration says why)
-    "checklist_budget_admit(text,text,text,uuid,text,text,numeric,numeric,bigint)",
     "checklist_budget_start(text,uuid,bigint)",
     "checklist_budget_read(text,uuid)",
     "checklist_budget_reconcile(text,uuid,bigint,text,jsonb,text,text)",
@@ -721,6 +719,16 @@ def test_client_roles_cannot_read_or_execute_budget_authority(db_conn, role):
             db_conn.execute("SELECT checklist_budget_start('not-an-owner', %s, 1)", (uuid4(),))
     finally:
         db_conn.execute("RESET ROLE")
+
+
+def test_the_dead_admit_overload_is_dropped(db_conn):
+    """The pre-B1 9-argument overload (policy 'flash-50k-3x8192-v1') is gone
+    (the learning system's hardening unit): the 12-argument one is the only one."""
+    rows = db_conn.execute(
+        "SELECT p.oid::regprocedure::text AS sig FROM pg_proc p "
+        "WHERE p.pronamespace = 'public'::regnamespace AND p.proname = 'checklist_budget_admit'"
+    ).fetchall()
+    assert [row["sig"] for row in rows] == [FUNCTIONS[0]]
 
 
 def test_service_role_has_required_budget_grants_and_rls_is_enabled(db_conn):
