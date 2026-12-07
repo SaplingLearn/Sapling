@@ -15,8 +15,8 @@ from . import limits
 from .errors import ConceptNotFound, ExamNotFound, NoRoute, TooMany
 from .exams import Exam, exam_slips
 from .map import get_map
-from .model import MASTERED, GraphModel, build_model
-from .paths import route_to, trace_chain, what_if
+from .model import GraphModel, build_model
+from .paths import has_route, route_to, trace_chain, what_if
 
 
 async def _model_for(user_id: str, semester: str | None) -> tuple[GraphModel, dict]:
@@ -31,7 +31,7 @@ async def get_route(user_id: str, target_id: str, semester: str | None = None) -
     found = route_to(model, target_id)
     if found is None:
         raise ConceptNotFound(target_id)
-    if len(found.stops) <= 1 and found.to.p >= MASTERED:
+    if not has_route(model, target_id):
         raise NoRoute(target_id)
     return {
         "stops": [

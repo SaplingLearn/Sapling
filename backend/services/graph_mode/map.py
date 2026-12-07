@@ -29,6 +29,7 @@ from . import signals as signals_mod
 from .exams import exams_from
 from .lenses import build_lenses, concept_slips
 from .model import GraphModel, build_model
+from .paths import tools_for
 from .status import GROWING_WEEK, KEY_ORDER, STAGE_NAME, stage_of, stage_reason
 
 logger = logging.getLogger(__name__)
@@ -241,6 +242,14 @@ def _concept_payload(
             "needs": list(c.pre),
             "unlocks": list(c.post),
             "ready": c.ready,
+            #: Every concept further along, and how many of those are not
+            #: mastered yet ("unlocks 3 more").
+            "further": c.desc,
+            "further_open": c.down,
+            #: Whole days since it was studied; None when it never was.
+            "ago": c.ago,
+            #: The map tools that have an answer for it.
+            "tools": tools_for(model, c),
             "signals": [
                 {"key": s.key, "name": s.name, "says": s.says} for s in found
             ],

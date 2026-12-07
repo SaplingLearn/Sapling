@@ -161,3 +161,21 @@ async def test_exam_slips_for_an_exam_not_on_the_calendar_is_not_found():
     with pytest.raises(graph_mode.ExamNotFound) as err:
         await tools.get_exam_slips(UID, "exam-9")
     assert err.value.status == 404
+
+
+def test_the_card_offers_only_the_tools_that_have_an_answer():
+    """`tools_for` is what the map payload sends per concept, so the card
+    never offers a tool the server would refuse."""
+    from services.graph_mode.model import build_model
+    from services.graph_mode.paths import has_route, tools_for
+
+    payload = _payload()
+    model = build_model(payload["nodes"], payload["edges"])
+    # Mastered with nothing weak under it: nothing to route, trace or pretend.
+    assert tools_for(model, model.concepts["a"]) == []
+    assert not has_route(model, "a")
+    # Weak, resting on a mastered concept: a route (itself) and a what-if.
+    assert tools_for(model, model.concepts["b"]) == ["route", "what_if"]
+    # Not started, on a weak chain: all three.
+    assert tools_for(model, model.concepts["d"]) == ["route", "trace", "what_if"]
+    assert not has_route(model, "nope")

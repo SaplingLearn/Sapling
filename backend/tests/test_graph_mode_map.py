@@ -60,7 +60,10 @@ async def test_every_concept_carries_its_computed_fields(reads):
     concepts = [n for n in out["nodes"] if not n.get("is_subject_root")]
     assert concepts
     for n in concepts:
-        for key in ("stage", "stage_reason", "needs", "unlocks", "ready", "signals", "slip"):
+        for key in (
+            "stage", "stage_reason", "needs", "unlocks", "ready", "further",
+            "further_open", "ago", "tools", "signals", "slip",
+        ):
             assert key in n, (n["id"], key)
         assert n["stage"] in out["constants"]["stage_names"]
     for root in (n for n in out["nodes"] if n.get("is_subject_root")):

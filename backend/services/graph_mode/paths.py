@@ -120,6 +120,28 @@ def route_to(model: GraphModel, concept_id: str) -> Route | None:
     )
 
 
+def has_route(model: GraphModel, concept_id: str) -> bool:
+    """Whether Route here has anything to show: the concept, or something it
+    rests on, is not mastered yet. ``tools.get_route`` refuses the rest."""
+    to = model.concepts.get(concept_id)
+    if to is None:
+        return False
+    return to.p < MASTERED or any(x.p < MASTERED for x in walk(model, concept_id, "pre"))
+
+
+def tools_for(model: GraphModel, concept: Concept) -> list[str]:
+    """The map tools that have an answer for this concept, so the card offers
+    only those (7.3)."""
+    out: list[str] = []
+    if has_route(model, concept.id):
+        out.append("route")
+    if trace_chain(model, concept.id):
+        out.append("trace")
+    if concept.st != "mastered":
+        out.append("what_if")
+    return out
+
+
 @dataclass
 class CourseShift:
     course_id: str
