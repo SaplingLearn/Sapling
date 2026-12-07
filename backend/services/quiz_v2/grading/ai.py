@@ -220,45 +220,195 @@ def apply_verdict(grade: Grade, label: str, verdict: RubricVerdict) -> Grade:
     return folded
 
 
-def _criteria_for(key: dict, label: str) -> list[Criterion]:
-    """The rubric for one pending part, from the item's key.
+def _rubric(entries: Any) -> list[Criterion]:
+    """A key's rubric lines, as criteria.
 
-    A part is matched by its label first, and falls back to the item's
-    whole-item rubric: single-part written types (`short`, `explain`) carry
-    one rubric with no per-part split, and a label lookup that found nothing
-    would grade them as "no rubric" and throw the answer away.
+    A line's sentence is called `criterion` by the types that carry a
+    weighted rubric (`types/explain.py`) and is a bare string on `short`.
+    This read only `text`, a name no type uses, so every weighted rubric
+    came out empty and explain, scenario and dialogue answers were all
+    answered "we couldn't check this one" without a grader being asked.
     """
-    by_label = (key.get("parts") or {}).get(label) if isinstance(
-        key.get("parts"), dict) else None
-    raw = by_label or key.get("criteria") or key.get("rubric") or []
     out = []
-    for n, entry in enumerate(raw):
-        if isinstance(entry, dict) and entry.get("text"):
-            out.append(Criterion(
-                id=str(entry.get("id") or n),
-                text=str(entry["text"]),
-                weight=float(entry.get("weight") or 1.0),
-            ))
+    for n, entry in enumerate(entries if isinstance(entries, list) else []):
+        if isinstance(entry, dict):
+            text = entry.get("criterion") or entry.get("text")
+            if text:
+                out.append(Criterion(
+                    id=str(entry.get("id") or n),
+                    text=str(text),
+                    weight=float(entry.get("weight") or 1.0),
+                ))
         elif isinstance(entry, str) and entry:
             out.append(Criterion(id=str(n), text=entry))
     return out
 
 
-def _student_text(answer: Any, label: str) -> str:
-    """What the student wrote for this part.
+#: The id of the one criterion a part is given when it has a right answer
+#: and no rubric lines of its own.
+STAND_IN = "match"
 
-    Their words and nothing else — no part label, no prompt, no stated
-    confidence. Invariant 8: student words never steer the grader, and
-    anything else in this string is context the grader would weigh.
+
+def _stand_in(expected: str, accepted: Any = ()) -> list[Criterion]:
+    """The rubric for a part with a right answer and no rubric lines: a
+    blank, a free cell, a flaw's fix, a case study's written part.
+
+    One criterion, which asks whether the student said the same thing. The
+    reference answer rides beside it on the request; the accepted phrasings
+    are spelled out because a blank's reference is only the first of them.
     """
-    if isinstance(answer, dict):
-        parts = answer.get("parts")
-        if isinstance(parts, dict) and label in parts:
-            return str(parts[label] or "")
-        for field in ("text", "answer", "response"):
-            if answer.get(field):
-                return str(answer[field])
-    return str(answer or "")
+    phrasings = [str(p) for p in dict.fromkeys(accepted or ()) if str(p).strip()]
+    if phrasings:
+        return [Criterion(STAND_IN, "Means the same as one of these, whatever the "
+                          "wording or spelling: " + " | ".join(phrasings))]
+    if expected.strip():
+        return [Criterion(STAND_IN, "Says what the reference answer says, in the "
+                          "student's own words.")]
+    return []
+
+
+@dataclass(frozen=True)
+class _Part:
+    """One pending part, as the grader needs it: what was asked, what the
+    rubric is, and the student's words for THIS part and nothing else
+    (invariant 8: nothing but their words is in the answer)."""
+
+    prompt: str
+    criteria: list[Criterion]
+    student_text: str
+
+
+def _written_part(payload: dict, key: dict, answer: dict, label: str,
+                  expected: str) -> _Part:
+    """`short`, `explain`, `scenario`: one written answer, the item's rubric."""
+    return _Part(
+        str(payload.get("prompt") or ""),
+        _rubric(key.get("criteria") or key.get("rubric")) or _stand_in(expected),
+        str(answer.get("text") or ""),
+    )
+
+
+def _dialogue_part(payload: dict, key: dict, answer: dict, label: str,
+                   expected: str) -> _Part:
+    """The student's own turns. The classmate's lines are context for the
+    grader, in the prompt, and never part of what is graded."""
+    said = [str(turn.get("text") or "") for turn in answer.get("transcript") or []
+            if isinstance(turn, dict) and turn.get("speaker") == "student"]
+    asked = "\n".join(line for line in (
+        str(payload.get("prompt") or ""),
+        f"A classmate says: {payload.get('opening')}" if payload.get("opening") else "",
+        f"What the classmate wrongly believes: {key.get('held_belief')}"
+        if key.get("held_belief") else "",
+    ) if line)
+    return _Part(asked, _rubric(key.get("rubric")) or _stand_in(expected),
+                 "\n".join(line for line in said if line.strip()))
+
+
+def _flaw_part(payload: dict, key: dict, answer: dict, label: str,
+               expected: str) -> _Part:
+    lines, wrong = payload.get("lines") or [], key.get("wrong_line")
+    line = lines[wrong] if isinstance(wrong, int) and 0 <= wrong < len(lines) else ""
+    asked = "\n".join(part for part in (
+        str(payload.get("prompt") or ""),
+        f"The line that is wrong: {line}" if line else "",
+        "Say what is wrong with it.",
+    ) if part)
+    return _Part(asked, _stand_in(expected), str(answer.get("fix") or ""))
+
+
+def _fill_part(payload: dict, key: dict, answer: dict, label: str,
+               expected: str) -> _Part:
+    """One blank. The sentence is shown with THIS blank marked, so the
+    grader judges the word in its place."""
+    sentence = "".join(
+        segment if isinstance(segment, str)
+        else ("_____" if isinstance(segment, dict) and segment.get("blank") == label
+              else "...")
+        for segment in payload.get("segments") or []
+    )
+    blank = (key.get("blanks") or {}).get(label)
+    accepted = blank.get("accepted") if isinstance(blank, dict) else ()
+    given = (answer.get("blanks") or {}).get(label) if isinstance(
+        answer.get("blanks"), dict) else ""
+    return _Part(f"Fill the blank: {sentence}", _stand_in(expected, accepted),
+                 str(given or ""))
+
+
+def _case_part(payload: dict, key: dict, answer: dict, label: str,
+               expected: str) -> _Part:
+    """A case study's written part, found by its prompt (its part label)."""
+    parts = payload.get("parts") or []
+    index = next((i for i, part in enumerate(parts)
+                  if isinstance(part, dict) and part.get("prompt") == label
+                  and "options" not in part), None)
+    given = answer.get("parts")
+    text = ""
+    if index is not None and isinstance(given, dict):
+        # JSON object keys are strings; a parsed answer's are ints.
+        found = given.get(index, given.get(str(index)))
+        text = found if isinstance(found, str) else ""
+    stem = str(payload.get("stem") or "")
+    return _Part(f"{stem}\n\n{label}".strip(), _stand_in(expected), text)
+
+
+def _compare_part(payload: dict, key: dict, answer: dict, label: str,
+                  expected: str) -> _Part:
+    """One free-text cell, found by its "row / column" label."""
+    rows, columns = payload.get("rows") or [], payload.get("columns") or []
+    at = next(((r, c) for r, row in enumerate(rows) for c, column in enumerate(columns)
+               if f"{row} / {column}" == label), None)
+    text, accepted = "", [expected]
+    if at is not None:
+        r, c = at
+        cells = answer.get("cells") or []
+        if r < len(cells) and isinstance(cells[r], list) and c < len(cells[r]):
+            text = cells[r][c] if isinstance(cells[r][c], str) else ""
+        extra = (key.get("accepted") or {}).get(f"{r},{c}") if isinstance(
+            key.get("accepted"), dict) else None
+        accepted += list(extra or [])
+    return _Part(f"{payload.get('prompt') or ''}\nFill in the cell: {label}".strip(),
+                 _stand_in(expected, accepted), text)
+
+
+#: How each type's pending part is read. A type not named is one written
+#: answer under the item's own rubric.
+_PARTS = {
+    "dialogue": _dialogue_part,
+    "flaw": _flaw_part,
+    "fill": _fill_part,
+    "case": _case_part,
+    "compare": _compare_part,
+}
+
+
+def request_for(item: dict, key: dict, answer: Any, mark: PartMark) -> RubricRequest:
+    """What the grader is asked about one pending part.
+
+    The model answer is the pending part's own `expected`: the graders set
+    it per part (a blank's first accepted word, a case part's model answer,
+    a flaw's fix), and the item-level `model_answer` exists only on the
+    single-answer types.
+    """
+    payload = item.get("payload") if isinstance(item.get("payload"), dict) else {}
+    given = answer if isinstance(answer, dict) else {}
+    expected = str(mark.expected or key.get("model_answer") or key.get("reference") or "")
+    build = _PARTS.get(str(item.get("type") or ""), _written_part)
+    part = build(payload, key, given, mark.label, expected)
+    return RubricRequest(
+        item_id=str(item.get("id") or ""),
+        label=mark.label,
+        prompt=part.prompt,
+        model_answer=expected,
+        criteria=part.criteria,
+        student_text=part.student_text,
+        wrong_keys={
+            str(k): str(v) for k, v in (key.get("common_wrong") or {}).items()
+        } if isinstance(key.get("common_wrong"), dict) else {},
+    )
+
+
+#: The backend named on a verdict no model gave: the part was left empty.
+EMPTY = "empty"
 
 
 def finish_grade(
@@ -293,20 +443,16 @@ def finish_grade(
         feature="quiz_v2_grade",
     )
     finished = provisional
+    marks = {part.label: part for part in provisional.parts}
     for label in list(provisional.needs_ai):
-        request = RubricRequest(
-            item_id=str(item.get("id") or ""),
-            label=label,
-            prompt=str((item.get("payload") or {}).get("prompt") or ""),
-            model_answer=str(key.get("model_answer") or key.get("reference") or ""),
-            criteria=_criteria_for(key, label),
-            student_text=_student_text(answer, label),
-            wrong_keys={
-                str(k): str(v)
-                for k, v in (key.get("common_wrong") or {}).items()
-            } if isinstance(key.get("common_wrong"), dict) else {},
-        )
-        verdict = run_agent_sync(grade_rubric(request, deps))
+        request = request_for(item, key, answer,
+                              marks.get(label) or PartMark(label, None, 0.0))
+        if not request.student_text.strip():
+            # Nothing was written for this part. That is wrong, not
+            # uncheckable, and no model is needed to say so.
+            verdict = RubricVerdict(True, credit=0.0, backend=EMPTY)
+        else:
+            verdict = run_agent_sync(grade_rubric(request, deps))
         finished = apply_verdict(finished, label, verdict)
     if not finished.is_final:
         # Spec §5.4: show the model answer and let them self-assess. Their
@@ -320,6 +466,7 @@ def finish_grade(
 __all__ = [
     "GRADER_TIMEOUT_S",
     "finish_grade",
+    "request_for",
     "LOW_CONFIDENCE",
     "NO_RUBRIC",
     "REFUSED",
