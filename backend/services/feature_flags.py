@@ -273,14 +273,14 @@ REGISTRY: dict[str, FlagDef] = {f.key: f for f in (
             "until the owner has reviewed the copy in "
             "services/crisis_support_copy.py (checklist: "
             "docs/safety/crisis-support.md).", False),
-    # docs/design/graph-mode.md: the full-screen knowledge map (/dashboard/graph)
-    # and the dashboard button that opens it. Client-visible: the frontend
-    # reads it to show the button and to let the page render.
-    # No longer frontend-only: it now also gates the whole /api/graph-mode
-    # router (`routes/graph_mode.py`, mounted with `require_flag`), which
-    # serves the map and the route/trace/what-if/slips tools. Off, every one
-    # of those paths 404s as if the feature were not deployed, and the
-    # dashboard is untouched. Kill switch: SAPLING_FLAG_GRAPH_MODE.
+    # Graph Mode (build spec docs/design/graph-mode-spec.html): the full-window
+    # knowledge map at /dashboard/graph and the dashboard button that opens
+    # it. Client-visible: the frontend reads it to show the button and to let
+    # the page render. It also gates the whole /api/graph-mode router
+    # (`routes/graph_mode.py`, mounted with `require_flag`): the map, the
+    # route/trace/what-if/slips tools and the plan. Off, every one of those
+    # paths 404s as if the feature were not deployed, and the dashboard is
+    # untouched. Kill switch: SAPLING_FLAG_GRAPH_MODE.
     FlagDef("graph_mode", ("off", "on"),
             "Graph Mode: the full-screen knowledge map with lenses, status "
             "icons, routes, what-if and Clov, opened from the dashboard graph.",

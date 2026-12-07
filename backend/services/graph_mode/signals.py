@@ -1,5 +1,5 @@
 """Signals: what a concept's recent history says that its mastery alone does
-not (handoff §4.2, design board ``docs/design/graph-mode/Signals.dc.html``).
+not (build spec 6.2 and 7.4, ``docs/design/graph-mode-spec.html``).
 
 Three signals ride on top of the seven stages:
 
@@ -19,7 +19,7 @@ which is class-wide text, not per-student). The handoff's rules read
 which do.
 
 Thresholds are starting points and live here as named constants so they can be
-agreed in one place (handoff §7.4).
+agreed in one place (build spec 7.4).
 
 Pure functions: ``map.py`` reads the history and hands it over as ``Activity``.
 """

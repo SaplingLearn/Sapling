@@ -377,7 +377,7 @@ export function DashboardStage({
  *
  * The link carries what the student is looking at — the open card, the term
  * and the search — so the map opens on it rather than on nothing
- * (docs/design/graph-mode-handoff.md §2). The colour mode needs no param:
+ * (docs/design/graph-mode-spec.html, "The transition"). The colour mode needs no param:
  * both graphs read it from `GRAPH_COLOR_STORAGE_KEY`.
  */
 function GraphModeLink({ node, q, nodes, edges, colorMode }: {

@@ -189,7 +189,7 @@ async def _exam_coverage(
 
     A course with no checklist contributes nothing, and its exams fall back to
     the whole course (``coverage: "course"``) — the owner's decision for this
-    case (handoff §7.3). A checklist that fails to read is treated the same
+    case (build spec 7.3). A checklist that fails to read is treated the same
     way rather than failing the whole map: the lens degrades to the coarser
     answer instead of disappearing.
     """

@@ -1,7 +1,6 @@
 /**
  * The last graph the dashboard drew, kept in this module for the length of
- * the page's life (docs/design/graph-mode-handoff.md §2, "Data during the
- * switch").
+ * the page's life (docs/design/graph-mode-spec.html, "The transition").
  *
  * Graph Mode reads the same three endpoints the dashboard has just read, so
  * crossing over would otherwise show an empty screen for a whole round trip.

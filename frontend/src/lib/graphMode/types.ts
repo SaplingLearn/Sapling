@@ -11,6 +11,7 @@
  * remain for one reader only: the dashboard's concept card, which is drawn
  * from `/api/graph` and so has no server status to read.
  */
+import type { Signal } from "@/components/study/studyModel";
 import type { GraphEdge, GraphNode } from "@/lib/data";
 
 /** A concept's stage, as `services/graph_mode/status.py` names them. */
@@ -25,7 +26,8 @@ export type ServerStage =
 
 /** What a concept's recent history says that its mastery alone does not. */
 export type ServerSignal = {
-  key: "mix_up" | "stuck" | "resting";
+  /** One of Study's signals (`components/study/studyModel.ts`). */
+  key: Signal;
   name: string;
   /** One sentence a student reads, with a number in it. */
   says: string;

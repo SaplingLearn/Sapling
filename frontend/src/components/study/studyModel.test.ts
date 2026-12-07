@@ -15,6 +15,7 @@ import {
   daysTo,
   fmtDow,
 } from "./studyModel";
+import { SIGNAL_COLOR, SIGNAL_GLYPH, SIGNAL_LABEL, SIGNAL_ORDER, ST_LABEL, STATUS_ORDER } from "./studyModel";
 
 const NOW = new Date(2026, 10, 8, 12);
 const node = (id: string, tier: string, score: number, extra: Record<string, unknown> = {}) => ({
@@ -407,5 +408,19 @@ describe("examQueue", () => {
     const done = conceptsForCourse([node("a", "mastered", 0.9), node("b", "mastered", 0.95)], [], "c1", NOW);
     expect(examQueue(done, scope("a"))).toEqual({ queue: [], fallback: false });
     expect(examQueue(done, null)).toEqual({ queue: [], fallback: false });
+  });
+});
+
+describe("signals (build spec 7.4)", () => {
+  it("names the three signals in the app's words, each with a colour and a glyph", () => {
+    expect(SIGNAL_ORDER).toEqual(["mix_up", "stuck", "resting"]);
+    expect(SIGNAL_ORDER.map((k) => SIGNAL_LABEL[k])).toEqual(["Mix-up", "Stuck", "Resting"]);
+    expect(SIGNAL_COLOR).toEqual({ mix_up: "var(--state-struggle)", stuck: "var(--warn)", resting: "var(--state-progress)" });
+    for (const k of SIGNAL_ORDER) expect(SIGNAL_GLYPH[k]).toMatch(/^M[\d ]/);
+  });
+
+  it("leaves the four statuses as they were", () => {
+    expect(STATUS_ORDER).toEqual(["mastered", "progress", "review", "new"]);
+    expect(ST_LABEL).toEqual({ mastered: "Mastered", progress: "Learning", review: "Struggling", new: "Not Started" });
   });
 });

@@ -86,6 +86,33 @@ export const SC: Record<Status, string> = {
   new: "var(--text-muted)",
 };
 export const STATUS_ORDER: Status[] = ["mastered", "progress", "review", "new"];
+
+/**
+ * Signals: what a concept's recent answers say that its status alone does
+ * not (build spec 7.4; worked out by `backend/services/graph_mode/signals.py`,
+ * which sends each one under the same key). Their words, tile colours and
+ * tile glyphs live here beside the statuses, so every screen that comes to
+ * show one names and draws it the same. The Study page does not show them.
+ */
+export type Signal = "mix_up" | "stuck" | "resting";
+export const SIGNAL_ORDER: Signal[] = ["mix_up", "stuck", "resting"];
+export const SIGNAL_LABEL: Record<Signal, string> = {
+  mix_up: "Mix-up",
+  stuck: "Stuck",
+  resting: "Resting",
+};
+/** Signal tile colours: red, orange and tan. */
+export const SIGNAL_COLOR: Record<Signal, string> = {
+  mix_up: "var(--state-struggle)",
+  stuck: "var(--warn)",
+  resting: "var(--state-progress)",
+};
+/** Signal tile glyphs: one path on a 24-unit grid, stroked. */
+export const SIGNAL_GLYPH: Record<Signal, string> = {
+  mix_up: "M12 21V3M12 7.5 7.5 5M12 12.5l4.5-2.5M12 17.5 7.5 15",
+  stuck: "M4 17c3 0 4.5-2.5 5.5-5.5S12 6 14.5 6 18 8 16.5 10.5 11 12 11 9.5M14 13.5c1 2.5 3 3.5 6 3.5",
+  resting: "M19 14.5A7.5 7.5 0 1 1 9.5 5a6 6 0 0 0 9.5 9.5z",
+};
 const W: Record<Status, number> = { mastered: 1, progress: 0.6, review: 0.3, new: 0 };
 const STEP = ["Foundations", "Core Methods", "Building On", "Advanced", "Goal"];
 /** The column a concept falls into when the course has no usable outline. */

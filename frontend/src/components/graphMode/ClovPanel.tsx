@@ -13,8 +13,11 @@
 import React from "react";
 import { brandIconViewBoxes, brandIcons } from "@/components/BrandIcons";
 import { CrisisSupportCard } from "@/components/safety/CrisisSupportCard";
+import { useFlag } from "@/context/FlagsContext";
 import { cn } from "@/lib/cn";
 import { splitBubbles, type Chip } from "@/lib/graphMode/messages";
+import { useDictation, useReadAloud } from "../chat/useVoice";
+import { MicButton, ReadAloudToggle, VoiceStatus } from "../chat/VoiceControls";
 import { Corner, FOG, FoldButton, Pane, PathIcon } from "./Cockpit";
 import type { ClovChat } from "./useClovChat";
 import type { GraphModeState } from "./useGraphMode";
@@ -119,15 +122,63 @@ function LiveAnswer({ chat }: { chat: ClovChat }) {
   );
 }
 
+/**
+ * Voice (flag `voice_tutor`; build spec 7.5): the tutor composer's own mic
+ * and read-aloud controls. A question you SAY has Clov's answer read out
+ * once it has finished; a typed one never does, and any new question stops
+ * a reading in progress. A failed or crisis-support turn is not read.
+ */
+function useClovVoice(chat: ClovChat, onAsk: (text: string) => void) {
+  const on = useFlag("voice_tutor") === "on";
+  const readAloud = useReadAloud();
+  const { speak, stop } = readAloud;
+  const awaiting = React.useRef(false);
+  const ask = React.useCallback((text: string, spoken: boolean) => {
+    stop();
+    awaiting.current = spoken;
+    onAsk(text);
+  }, [onAsk, stop]);
+  const { live } = chat;
+  React.useEffect(() => {
+    if (!awaiting.current || !live || live.state === "waiting" || live.state === "streaming") return;
+    awaiting.current = false;
+    if (live.state === "done" && !live.crisis && live.text) speak(live.text);
+  }, [live, speak]);
+  return { on, readAloud, ask };
+}
+
 function Composer({ chat, onAsk, onType }: { chat: ClovChat; onAsk: (text: string) => void; onType: () => void }) {
   const [text, setText] = React.useState("");
+  const voice = useClovVoice(chat, onAsk);
   const send = (e: React.FormEvent) => {
     e.preventDefault();
     const q = text.trim();
     if (!q || chat.busy) return;
     setText("");
-    onAsk(q);
+    voice.ask(q, false);
   };
+  // What was said joins anything already typed. While an answer is still
+  // streaming it can't be sent yet, so it waits in the box.
+  const dictation = useDictation((spoken) => {
+    const said = [text.trim(), spoken].filter(Boolean).join(" ");
+    if (!said) return;
+    onType();
+    if (chat.busy) {
+      setText(said);
+      return;
+    }
+    setText("");
+    voice.ask(said, true);
+  });
+  const { listening, cancel } = dictation;
+  React.useEffect(() => {
+    if (!listening) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") cancel();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [listening, cancel]);
   return (
     <form onSubmit={send} className="flex-none px-3 pb-3 pt-1.5">
       <div className="flex items-center gap-1 rounded-[14px] border border-white/85 bg-white/70 py-[3px] pl-[13px] pr-[3px] shadow-[0_2px_8px_color-mix(in_srgb,var(--ink-800)_6%,transparent)] focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-brand-forest-bright">
@@ -144,6 +195,12 @@ function Composer({ chat, onAsk, onType }: { chat: ClovChat; onAsk: (text: strin
           }}
           className="h-[34px] min-w-0 flex-1 border-0 bg-transparent px-0.5 py-px text-md text-text outline-none [text-shadow:none] placeholder:text-text-muted"
         />
+        {voice.on && (
+          <>
+            <ReadAloudToggle readAloud={voice.readAloud} />
+            <MicButton dictation={dictation} disabled={chat.busy} />
+          </>
+        )}
         <button
           type="submit"
           aria-label="Send"
@@ -153,6 +210,7 @@ function Composer({ chat, onAsk, onType }: { chat: ClovChat; onAsk: (text: strin
           <PathIcon d="M12 19V5M5 12l7-7 7 7" width={2.6} />
         </button>
       </div>
+      {voice.on && <VoiceStatus dictation={dictation} readAloud={voice.readAloud} />}
     </form>
   );
 }

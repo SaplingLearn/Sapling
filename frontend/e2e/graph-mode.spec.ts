@@ -1,6 +1,6 @@
 /**
  * Journey — the dashboard ↔ Graph Mode hand-off
- * (docs/design/graph-mode-handoff.md §2).
+ * (docs/design/graph-mode-spec.html, "The transition" and section 11).
  *
  * The student opens a concept's card on the dashboard, crosses into Graph
  * Mode on the bottom bar, and the same card is open on the map. From there:

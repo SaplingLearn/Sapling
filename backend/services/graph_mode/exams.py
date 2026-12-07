@@ -10,7 +10,7 @@ concepts whose topic lists it in ``assessment_ids``
 (``topic_checklist_service.present`` → ``node_id``), and says so with
 ``coverage: "topics"``. Where there is no checklist — or it links no concept to
 this exam — the exam falls back to the whole course, flagged
-``coverage: "course"`` so the UI can caveat it (owner decision, handoff §7.3).
+``coverage: "course"`` so the UI can caveat it (owner decision, build spec 7.3).
 The fallback is deliberate: hiding the lens would make the feature vanish for
 courses without a checklist, with nothing said to the student.
 

@@ -1,6 +1,6 @@
 /**
  * The two links between the dashboard and Graph Mode
- * (docs/design/graph-mode-handoff.md §2). One function each way, so the
+ * (docs/design/graph-mode-spec.html, U15 and "The transition"). One function each way, so the
  * link, the screen and the tests spell the URLs the same.
  */
 
