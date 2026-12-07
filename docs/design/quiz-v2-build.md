@@ -11,27 +11,21 @@ Written 2026-12-07, from `cdf1f050f`.
 
 ## 0. Why this file exists
 
-Before today, starting work on quiz v2 meant reading and reconciling **7,934
-lines across seven documents** — `quiz-v2.md`, `quiz-v2-takeover.md`,
-`quiz-v2-read-log.md`, `quiz-v2-handoff.md`, `quiz-v2-rollout.md`,
-`quiz-v2-implementation-plan.md`, `HANDOFF.txt` — which the takeover brief §3
-ranked in an *order of authority*, so conflicts had to be adjudicated before any
-code was written. On top of that, §1b required proving you had read the 11.7 MB
-handoff by writing a read log; that log is 1,743 lines and cost a full session.
+Quiz v2 used to take **7,934 lines across seven documents**, ranked in an order
+of authority you had to adjudicate before writing code, plus a mandated
+1,743-line read log. Measured on this branch: **23,713 lines of documentation —
+20% of everything added**, the spec rewritten across 57 commits, and 32,772
+lines of unit tests against 53,365 of source.
 
-That was the waste. Not the browser testing — that came second. An agent spent
-most of a budget deciding what it was allowed to believe.
-
-**Every one of those documents is superseded by this one** (§7). Conflicts are
-already resolved here. There is no precedence to work out and no read-log gate.
-Read this file, then build.
-
----
+All of it is superseded by this file (§7). Conflicts are pre-resolved; there is
+no precedence to work out and no read-log gate. Read this, then build.
 
 ## 1. The ten rules
 
 1. **This file is the instruction set.** If it does not answer your question,
-   the design source does (rule 2). If neither does, it is a question for Jack —
+   the design source does (rule 2) — EXCEPT on the three overrides in §1b
+   (flat not 3D, no timers, no learning system), where this file beats the
+   handoff and the handoff is simply wrong for this PR. If neither does, it is a question for Jack —
    add it to §6 and keep going. Do not go reading the superseded docs for a
    ruling.
 
@@ -99,6 +93,104 @@ Read this file, then build.
     states do, what the one piece of logic returns. Do not write a test per
     style value — the design source is the record of those, and `vitest` in jsdom
     applies no stylesheet anyway.
+
+---
+
+## 1b. THE THREE OVERRIDES — these beat the handoff
+
+Owner decision, 2026-12-07. The handoff is still the source of truth for
+layout, copy, motion and structure. On these three points **this file wins and
+the handoff is wrong.** The handoff is NOT edited — it stays byte-identical to
+what the owner shipped, because PR 3 below builds from it.
+
+If you find yourself about to add a raised shadow, a stopwatch or an
+`apply_graph_update` because "the design says so" — stop. Read this section.
+
+### The PR stack
+
+```
+PR #985  (this one)   quiz v2, FLAT, no timers, no learning system
+   └─ PR 2            the learning-system integration, re-added
+        └─ PR 3       the 3D redesign, from the handoff as written
+```
+
+### Override 1 — flat, on the repo's own design system
+
+**Do not build the handoff's raised 3D style in this PR.** `frontend/src/components/ui/`
+is the house design system — `Button`, `Chip`, `Badge`, `AnswerOption`, `Field`,
+`SearchField`, `SegmentedControl`, `Popover`, `Sheet`, `PanelModal`,
+`ProgressDots`, `InlineBanner`, `FilterPills`, `Toggle`, `Tooltip`, `Menu`. Each
+has stories and tests. Use them.
+
+Measured 2026-12-07: **only 3 of 61 quiz v2 components import `@/components/ui`.**
+The screens were built bespoke against the handoff. So this is mostly *adoption*,
+not restyling, and it should DELETE code: a bespoke button with six Tailwind
+arbitrary values becomes `<Button variant=…>`.
+
+**Keep these three, as the handoff draws them** — they are the quiz's identity:
+
+| Keep | Where |
+|---|---|
+| the banner | the verdict / feedback banner above the footer |
+| the pill boxes | concept chip, source chip, the three wager pills |
+| the progress bar | `quiz-v2-progress` and its fill |
+
+Everything else — buttons, panels, inputs, option rows, dialogs, menus, cards —
+takes the house component and the house tokens. Drop the raise: the five files
+using `shadow-[0_Npx_0_var(--raise-*)]` go flat. **Leave the `--raise-*` tokens
+in `tokens.css`** — PR 3 needs them; deleting and re-adding is waste.
+
+Copy text is still final and still the handoff's. Flat changes the SHELL, never
+the words.
+
+### Override 2 — the timer is gone, entirely
+
+Not hidden, not defaulted off, not behind a flag. **Removed.** There is no
+stopwatch, no per-question timer, no "recommended seconds", and no time anywhere
+in the summary. Both timers in the question interface go.
+
+| Remove | Where |
+|---|---|
+| the session stopwatch + its pause/hide controls | `SessionChrome`, `lib/quizV2/stopwatch.ts`, `useStopwatch.ts` |
+| the per-question time | `quiz-v2-item-time` |
+| the "show a stopwatch" toggle | Setup (`setup/SettingsRail.tsx`), the start preview, Practice settings |
+| time per question vs recommended | `QuizV2Summary`, `summary.ts` |
+| `recommended_seconds` | `backend/services/quiz_v2/catalog.py` |
+| `POST /sessions/{id}/stopwatch` | `backend/routes/quiz_v2.py` |
+| elapsed / per-question seconds in the progress save | `PATCH /sessions/{id}/progress` |
+
+**The database columns stay.** `quiz_v2_sessions.stopwatch_on` and `elapsed_ms`,
+and the `stopwatch_pause` / `stopwatch_resume` / `stopwatch_hide` values in the
+event enum, go DORMANT — nothing reads or writes them. Migrations here are
+append-only, and a column on its way out is listed in
+`services/account_bundle.py::RETIRED_COLUMNS` before any migration drops it. Do
+not write that migration in this PR.
+
+Handoff sections now void: §5.4 (timers and clocks), §5.5 (recommended seconds
+per type), and the time parts of §6.8 (summary contents).
+
+### Override 3 — no learning system in this PR
+
+Quiz v2 **neither reads nor writes** learner state here. Question selection, the
+retry round and review ordering become quiz-local rules. `wire.py` is already
+the seam — the pure service bodies take `commit_evidence`, `sync_xp`, `ground`
+and `write_batch` as arguments — but the reads are the larger half: `planner.py`,
+`adaptivity.py`, `reviews.py`, `retry.py`, `usefulness.py`, `isomorphs.py`,
+`misconceptions.py` and `rollups.py` all consult mastery today. 19 of ~39
+modules touch it.
+
+Nothing goes through `apply_graph_update`. No XP. `mastery_xp` stays off and the
+XP display stays dark — it returns in PR 2, not here.
+
+**Recorded consequence, accepted by the owner:** spec §19.3.1 chose the learning
+loop's band controller over a quiz-local difficulty rule precisely so the Tutor
+and the quiz could not disagree about what "too hard" means for one student.
+A quiz-local rule can drift from the Tutor's. That is a known cost of this
+split, not an oversight, and PR 2 is where it is reconciled.
+
+**This changes what questions a student is served.** Expect the seeded
+comparisons and any planner test pinned to mastery to move. That is the change,
+not a regression.
 
 ---
 
@@ -241,8 +333,10 @@ hundreds of independent bugs.
 #    grep for the frame's copy to find it, then read ±200 lines around it.
 grep -n "Why these types" "docs/design/quiz-v2-reference/Quiz Setup.dc.html"
 
-# 2. Write the component. Copy values literally — hex, px, ms, easing, copy text.
-#    All copy is final. Do not rephrase labels, buttons, captions or messages.
+# 2. Write the component. Copy COPY TEXT literally; it is final.
+#    But apply the three overrides in 1b: house ui/ components and flat
+#    surfaces (keep banner, pills, progress bar), NO timer, NO learning
+#    system. Do not transcribe the raised shadow or any clock.
 
 # 3. Verify ONLY this frame:
 cd frontend

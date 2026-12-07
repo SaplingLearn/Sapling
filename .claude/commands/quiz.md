@@ -21,8 +21,12 @@ Then:
    - find it in quiz-v2-build.md §5 to get its design source file and component
    - read only that frame's section of that one `.dc.html` — grep for its copy,
      then read around the match
-   - write the component, copying values literally: hex, px, ms, easing, and all
-     copy text verbatim
+   - write the component. Copy text is verbatim, but apply §1b's THREE
+     OVERRIDES: flat on the repo's own `@/components/ui` components (keeping
+     only the banner, the pill boxes and the progress bar as the handoff draws
+     them), NO timer or stopwatch anywhere, and NO learning-system read or
+     write. The handoff shows 3D surfaces, clocks and mastery — for this PR it
+     is wrong on all three, and must not be followed there.
    - verify ONLY this frame: `npx vitest run <the files you touched>` and
      `npx tsc --noEmit`
    - look at it once in the running app at 1440x900
