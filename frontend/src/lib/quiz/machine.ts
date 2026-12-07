@@ -135,6 +135,7 @@ export function defaultConfigFor(config: QuizConfig | null, prefs: QuizPrefs): S
 }
 
 function scopeForEntry(entry: EntryRequest): QuizScope {
+  if (entry.concepts) return { kind: "concepts", conceptIds: entry.concepts };
   if (entry.scope === "due") return { kind: "due", queue: [] };
   if (entry.course) return { kind: "course", courseId: entry.course, queue: [] };
   return { kind: "concept", conceptId: entry.concept ?? "" };
@@ -157,7 +158,7 @@ export function initialSession(
     scope: scopeForEntry(entry),
     source: entry.source,
     config: defaultConfigFor(config, prefs),
-    conceptId: entry.concept ?? "",
+    conceptId: entry.concept ?? entry.concepts?.[0] ?? "",
     courseId: entry.course ?? null,
     attemptId: null,
     items: [],
@@ -177,6 +178,16 @@ export function initialSession(
 
 export function queueOf(scope: QuizScope): string[] {
   return scope.kind === "course" || scope.kind === "due" ? scope.queue : [];
+}
+
+/**
+ * Every concept ONE attempt covers, when it covers several (`concept_node_ids`
+ * on the generate), else `null`: the attempt is on `session.conceptId` alone.
+ * Not a queue — `queueOf` is the list of attempts still to come.
+ */
+export function conceptIdsOf(scope: QuizScope): string[] | null {
+  const ids = scope.kind === "concepts" || scope.kind === "missed" ? scope.conceptIds : undefined;
+  return ids && ids.length > 1 ? ids : null;
 }
 
 /** Not yet recorded. A multiple-choice item restored from the server can
@@ -512,12 +523,17 @@ function onPractiseMissed(session: QuizSession, event: EventOf<"PRACTISE_MISSED"
   // missed rather than writing new ones (backend #537 G5). What comes
   // back may still be regenerated in part or in whole — the results
   // eyebrow reads `reserved` and says which happened.
+  //
+  // A quiz over several concepts is practised over the same ones: the server
+  // re-serves a missed question only into a quiz that asked for its concept.
+  const conceptIds = conceptIdsOf(session.scope);
   return generatingFrom(session, {
     intent: "review",
     scope: {
       kind: "missed",
       conceptId: session.conceptId,
       missedCount: event.missedCount,
+      ...(conceptIds ? { conceptIds } : {}),
     },
     config: { ...session.config, count: event.numQuestions },
     sourceAttemptId: session.attemptId,
@@ -703,6 +719,15 @@ function resumedConfig(
     : { ...session.config, difficulty: detail.difficulty || session.config.difficulty };
 }
 
+/** What the attempt itself says it covers: its concepts when it was a quiz
+ *  over several, else its one concept. */
+function scopeOfAttempt(detail: AttemptDetail): QuizScope {
+  const ids = detail.concept_node_ids;
+  return ids && ids.length > 1
+    ? { kind: "concepts", conceptIds: ids }
+    : { kind: "concept", conceptId: detail.concept_node_id };
+}
+
 /** The framing only the stored session knows, falling back to the session's
  *  own (or the wire's concept) when nothing for this attempt was stored. */
 function resumedFraming(
@@ -712,7 +737,7 @@ function resumedFraming(
 ): Pick<QuizSession, "intent" | "scope" | "source" | "conceptId" | "courseId" | "queueIndex"> {
   return {
     intent: matching?.intent ?? session.intent,
-    scope: matching?.scope ?? { kind: "concept", conceptId: detail.concept_node_id },
+    scope: matching?.scope ?? scopeOfAttempt(detail),
     source: matching?.source ?? session.source,
     conceptId: detail.concept_node_id || matching?.conceptId || session.conceptId,
     courseId: matching?.courseId ?? session.courseId,

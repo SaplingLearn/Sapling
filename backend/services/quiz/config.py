@@ -60,6 +60,13 @@ QUIZ_MIN_QUESTIONS = 1
 # `agents.quiz.MAX_QUESTIONS`, clipped after the call, and must equal this.
 QUIZ_MAX_QUESTIONS = 10
 
+# One quiz over several concepts (spec 8.7, flag `quiz_multi_concept`): how
+# many `GenerateQuizBody.concept_node_ids` may name. Not in the config
+# payload: no selector offers it, the caller (Graph Mode's lasso) sends the
+# concepts the student circled.
+QUIZ_MULTI_MIN_CONCEPTS = 2
+QUIZ_MULTI_MAX_CONCEPTS = 6
+
 # The selector values the product offers (config endpoint → client).
 # Must all sit within [QUIZ_MIN_QUESTIONS, QUIZ_MAX_QUESTIONS].
 QUIZ_NUM_QUESTION_OPTIONS = (3, 5, 10)
@@ -112,6 +119,23 @@ def mastery_after(before: float, *, score: int, total: int) -> float:
         - wrong * MASTERY_DELTA_PER_WRONG
     )
     return max(0.0, min(1.0, raw))
+
+
+def mastery_event_type(score: int, total: int) -> str:
+    """E7: the categorical reading of a graded score, namespaced by producer.
+
+    `node_mastery_events.event_type` has two independent writers and no
+    CHECK constraint — the quiz submit and the tutor's `update_mastery_tool`
+    (tutor_interaction / tutor_correction / tutor_quiz) — so an unprefixed
+    "quiz" or "correct" would leave the column carrying two disjoint
+    vocabularies with no way to tell which producer wrote a given row.
+    """
+    score_ratio = score / total if total > 0 else 0.0
+    if score_ratio >= 0.7:
+        return "quiz_correct"
+    if score_ratio >= 0.4:
+        return "quiz_partial"
+    return "quiz_confusion"
 
 
 # ── Cost + abuse guards (#544 F1/F2) ────────────────────────────────────────

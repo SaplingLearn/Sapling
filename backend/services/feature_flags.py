@@ -285,6 +285,17 @@ REGISTRY: dict[str, FlagDef] = {f.key: f for f in (
             "Graph Mode: the full-screen knowledge map with lenses, status "
             "icons, routes, what-if and Clov, opened from the dashboard graph.",
             True),
+    # Spec 8.7 / 7.8: one quiz over 2 to 6 concepts, each question tagged with
+    # its concept and graded into that concept's mastery (Graph Mode's "Circle
+    # to quiz"). Client-visible: the frontend hides the lasso unless it is on.
+    # Enforced on the API too: POST /api/quiz/generate answers 404 to a request
+    # carrying `concept_node_ids` while this is off for the student
+    # (services/quiz/multi.py); a single-concept request never reads it.
+    # Kill switch: SAPLING_FLAG_QUIZ_MULTI_CONCEPT.
+    FlagDef("quiz_multi_concept", ("off", "on"),
+            "Multi-concept quiz: one quiz over 2 to 6 circled concepts, with "
+            "mastery moved per question's concept (Graph Mode's Circle to quiz).",
+            True),
     # Frontend-only: the mic uses the browser's speech recognition and the
     # reply goes through the tutor's existing chat stream (its Claude agent),
     # so there is no API to 404 when it is off.

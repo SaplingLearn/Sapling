@@ -137,6 +137,36 @@ class Quiz(BaseModel):
         return questions
 
 
+class TaggedQuizQuestion(QuizQuestion):
+    """A question in ONE quiz over several concepts (spec 8.7): `QuizQuestion`
+    plus the concept it tests."""
+
+    # The id of the target concept this question tests, copied from the list
+    # in the user message. No bound and no enum, for the reasons above: the
+    # route validates it against the requested ids
+    # (services/quiz/multi.py::resolve_concept) and repairs or drops ONE item,
+    # where a validator here would reject the whole quiz and burn the output
+    # retries.
+    concept_node_id: str = Field(
+        description=(
+            "The concept_node_id of the ONE target concept this question "
+            "tests, copied exactly from the [TARGET CONCEPTS] list in the "
+            "user message."
+        ),
+    )
+
+
+class MultiConceptQuiz(Quiz):
+    """The agent's structured output for a quiz over several concepts.
+
+    Passed per run (`quiz_agent.run(..., output_type=MultiConceptQuiz)`), so a
+    single-concept quiz keeps the `Quiz` schema it has always had. The
+    `questions` clip and the at-least-one check are inherited.
+    """
+
+    questions: list[TaggedQuizQuestion]
+
+
 _SYSTEM_PROMPT = (
     "You generate adaptive, course-grounded quizzes for a student. Each "
     "question must target a specific concept the student has weak "

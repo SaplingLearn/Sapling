@@ -1501,3 +1501,60 @@ describe("QuizHome — arriving to start (`?start=1`)", () => {
     expect(startCalls(actions)).toHaveLength(0);
   });
 });
+
+describe("QuizHome — arriving with several concepts (`?concepts=`)", () => {
+  const startCalls = (actions: QuizActions) => (actions.start as ReturnType<typeof vi.fn>).mock.calls;
+  const circled = (over: Partial<EntryRequest> = {}) =>
+    entry({
+      concepts: ["matrices", "base-cases", "recursion"],
+      source: { kind: "dashboard", returnTo: "/dashboard/graph" },
+      ...over,
+    });
+
+  it("proposes ONE quiz over them, at the student's own question count", () => {
+    const { actions } = mount({ entry: circled() });
+
+    const proposal = screen.getByTestId("quiz-proposal");
+    expect(proposal).toHaveTextContent("One quiz on 3 concepts");
+    expect(proposal).toHaveTextContent("Matrices · Base cases · Recursion");
+    expect(toast.info).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByTestId("quiz-start"));
+    expect(startCalls(actions)).toHaveLength(1);
+    const [request, config] = startCalls(actions)[0];
+    expect(request).toEqual({
+      intent: "practice",
+      scope: { kind: "concepts", conceptIds: ["matrices", "base-cases", "recursion"] },
+      conceptId: "matrices",
+      // Two courses, so no one course.
+      courseId: null,
+    });
+    // Not a queue: the count is the session's, not the queue's.
+    expect(config).toEqual(SESSION_CONFIG);
+  });
+
+  it("starts on arrival with `start=1`, once", () => {
+    window.history.replaceState(null, "", "/quiz?concepts=matrices,base-cases&from=dashboard&start=1");
+    const { actions } = mount({ entry: circled({ concepts: ["matrices", "base-cases"], start: true }) });
+    expect(startCalls(actions)).toHaveLength(1);
+    expect(startCalls(actions)[0][0].scope).toEqual({ kind: "concepts", conceptIds: ["matrices", "base-cases"] });
+    // The marker is dropped; the list stays (re-encoded by URLSearchParams).
+    expect(window.location.search).toBe("?concepts=matrices%2Cbase-cases&from=dashboard");
+  });
+
+  it("says so and offers the ordinary home when one of them is not in this term", () => {
+    window.history.replaceState(null, "", "/quiz?concepts=matrices,elsewhere&from=dashboard&start=1");
+    const { actions } = mount({ entry: circled({ concepts: ["matrices", "elsewhere"], start: true }) });
+    expect(startCalls(actions)).toHaveLength(0);
+    expect(toast.info).toHaveBeenCalledWith("Those concepts aren't all in your current semester");
+    expect(screen.getByTestId("quiz-proposal")).not.toHaveTextContent("One quiz on");
+  });
+
+  it("becomes that one concept's quiz when the student picks a concept instead", () => {
+    const { actions } = mount({ entry: circled() });
+    fireEvent.click(screen.getByTestId("quiz-pick-eigenvalues"));
+    expect(screen.getByTestId("quiz-proposal")).not.toHaveTextContent("One quiz on");
+    fireEvent.click(screen.getByTestId("quiz-start"));
+    expect(startCalls(actions)[0][0].scope).toEqual({ kind: "concept", conceptId: "eigenvalues" });
+  });
+});

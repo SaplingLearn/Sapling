@@ -131,8 +131,18 @@ register_function_handler("chat_tutor", _chat_tutor_handler)
 # it in a BackgroundTask wrapped in `except Exception: pass`, so an
 # unscripted handler fails fast with no post-response DB write racing the
 # next test's truncate + re-seed.
+#
+# A quiz over several concepts (spec 8.7, services/quiz/multi.py) gets the
+# same three questions, each tagged with a requested concept in turn: the
+# first, the second, then the third (or the first again when only two were
+# asked for). The ids are read back off the `- concept_node_id=<id>: '<name>'`
+# lines `multi.routing_clause` writes, so every tag is one the route accepts.
+# With concepts A and B that is A, B, A: answering all three correctly moves A
+# by 2 × +0.03 and B by 1 × +0.03.
 
 E2E_QUIZ_CORRECT_LABELS = ("B", "C", "A")
+
+_TARGET_CONCEPT_LINE = re.compile(r"^- concept_node_id=(\S+?): '", re.MULTILINE)
 
 _E2E_QUIZ_QUESTIONS = [
     {
@@ -165,6 +175,12 @@ def _quiz_handler(messages, info) -> ModelResponse:
             "accepted_answers": ["termination condition"] if kind == "short_answer" else [],
             "explanation": "Scripted written-answer fixture.", "concept": "Recursion",
         } for n, kind in enumerate(formats, 1)]
+    concept_ids = _TARGET_CONCEPT_LINE.findall(prompt)
+    if concept_ids:
+        questions = [
+            {**question, "concept_node_id": concept_ids[i % len(concept_ids)]}
+            for i, question in enumerate(questions)
+        ]
     return ModelResponse(
         parts=[
             ToolCallPart(

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   canExit,
   canSubmitAnswer,
+  conceptIdsOf,
   defaultConfigFor,
   errorReturnPhase,
   firstUnansweredIndex,
@@ -1023,5 +1024,78 @@ describe("moving between questions (GO_TO)", () => {
       expect(reduce({ ...s, phase }, { type: "GO_TO", index: 1 }).cursor).toBe(0);
     }
     expect(reduce(s, { type: "GO_TO", index: 7 })).toBe(s);
+  });
+});
+
+describe("one quiz over several concepts", () => {
+  const entry: EntryRequest = { concepts: ["n2", "n1", "n3"], source: { kind: "dashboard", returnTo: "/dashboard/graph" } };
+  const question = (id: number, conceptNodeId: string): WireQuestion => ({
+    id, question: `Q${id}?`, options: [{ label: "A", text: "a" }, { label: "B", text: "b" }],
+    difficulty: "medium", concept_node_id: conceptNodeId,
+  });
+
+  it("opens on the concepts the link named, keyed on the first", () => {
+    const session = initialSession(entry, CONFIG, PREFS);
+    expect(session.scope).toEqual({ kind: "concepts", conceptIds: ["n2", "n1", "n3"] });
+    expect(session.conceptId).toBe("n2");
+    expect(conceptIdsOf(session.scope)).toEqual(["n2", "n1", "n3"]);
+  });
+
+  it("is one attempt, not a queue of them", () => {
+    const session = initialSession(entry, CONFIG, PREFS);
+    const results = { ...session, phase: "results" as const };
+    expect(reduce(results, { type: "NEXT_IN_QUEUE" })).toBe(results);
+  });
+
+  it("names no concept list for any single-concept scope", () => {
+    expect(conceptIdsOf({ kind: "concept", conceptId: "n1" })).toBeNull();
+    expect(conceptIdsOf({ kind: "course", courseId: "c", queue: ["n1", "n2"] })).toBeNull();
+    expect(conceptIdsOf({ kind: "due", queue: ["n1", "n2"] })).toBeNull();
+    expect(conceptIdsOf({ kind: "missed", conceptId: "n1", missedCount: 2 })).toBeNull();
+    expect(conceptIdsOf({ kind: "concepts", conceptIds: ["n1"] })).toBeNull();
+  });
+
+  it("practises the missed ones over the same concepts", () => {
+    const start: StartRequest = {
+      intent: "practice", scope: { kind: "concepts", conceptIds: ["n2", "n1"] }, conceptId: "n2", courseId: null,
+    };
+    const home = initialSession({ source: { kind: "nav" } }, CONFIG, PREFS);
+    const generating = reduce(home, { type: "START", start, config: home.config });
+    const active = reduce(generating, {
+      type: "GENERATED",
+      result: {
+        quiz_id: "a-1", questions: [question(1, "n2"), question(2, "n1")],
+        requested_difficulty: "medium", resolved_difficulty: "medium", requested_count: 2, delivered_count: 2,
+      },
+    });
+    expect(active.items.map(i => i.question.concept_node_id)).toEqual(["n2", "n1"]);
+    const again = reduce({ ...active, phase: "results" }, { type: "PRACTISE_MISSED", missedCount: 1, numQuestions: 1 });
+    expect(again.phase).toBe("generating");
+    expect(again.scope).toEqual({ kind: "missed", conceptId: "n2", missedCount: 1, conceptIds: ["n2", "n1"] });
+    expect(conceptIdsOf(again.scope)).toEqual(["n2", "n1"]);
+    expect(again.sourceAttemptId).toBe("a-1");
+  });
+
+  it("leaves a single-concept practice run's scope as it was", () => {
+    const home = initialSession({ concept: "n1", source: { kind: "nav" } }, CONFIG, PREFS);
+    const results = { ...home, phase: "results" as const, attemptId: "a-1" };
+    expect(reduce(results, { type: "PRACTISE_MISSED", missedCount: 2, numQuestions: 2 }).scope)
+      .toEqual({ kind: "missed", conceptId: "n1", missedCount: 2 });
+  });
+
+  it("resumes an attempt over several concepts as one, on another device", () => {
+    const detail: AttemptDetail = {
+      quiz_id: "a-1", concept_node_id: "n2", concept_node_ids: ["n2", "n1"], difficulty: "medium",
+      resumable: true, status: "in_progress", questions: [question(1, "n2"), question(2, "n1")],
+      responses: [], score: null, total: null, created_at: "2026-12-01T00:00:00Z",
+    };
+    const session = initialSession({ source: { kind: "nav" } }, CONFIG, PREFS);
+    const resumed = reduce(session, { type: "RESUME", stored: null, detail });
+    expect(resumed.scope).toEqual({ kind: "concepts", conceptIds: ["n2", "n1"] });
+    expect(resumed.conceptId).toBe("n2");
+    const single = reduce(session, {
+      type: "RESUME", stored: null, detail: { ...detail, concept_node_ids: undefined },
+    });
+    expect(single.scope).toEqual({ kind: "concept", conceptId: "n2" });
   });
 });

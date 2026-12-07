@@ -1018,3 +1018,45 @@ describe("#760 — pending requests: per-request tracking, cancel, timeout", () 
     expect(result.current.pending).toBe(false);
   });
 });
+
+describe("one quiz over several concepts", () => {
+  const CIRCLED: EntryRequest = {
+    concepts: ["c2", "c1", "c3"],
+    source: { kind: "dashboard", returnTo: "/dashboard/graph" },
+  };
+  const START_CIRCLED = {
+    intent: "practice" as const,
+    scope: { kind: "concepts" as const, conceptIds: ["c2", "c1", "c3"] },
+    conceptId: "c2",
+    courseId: null,
+  };
+
+  it("asks for every concept in one generate", async () => {
+    const { result } = mount(CIRCLED);
+    await waitFor(() => expect(result.current.config).not.toBeNull());
+    expect(result.current.session.scope).toEqual(START_CIRCLED.scope);
+
+    act(() => result.current.actions.start(START_CIRCLED));
+    await waitFor(() => expect(result.current.session.phase).toBe("active"));
+
+    expect(quizApi.generateQuiz).toHaveBeenCalledTimes(1);
+    expect(quizApi.generateQuiz).toHaveBeenCalledWith(
+      expect.objectContaining({ conceptNodeId: "c2", conceptNodeIds: ["c2", "c1", "c3"] }),
+    );
+  });
+
+  it("asks for the same concepts again when a failed generation is retried", async () => {
+    quizApi.generateQuiz.mockRejectedValueOnce(new Error("down"));
+    const { result } = mount(CIRCLED);
+    await waitFor(() => expect(result.current.config).not.toBeNull());
+
+    act(() => result.current.actions.start(START_CIRCLED));
+    await waitFor(() => expect(result.current.session.phase).toBe("error"));
+    act(() => result.current.actions.retry());
+    await waitFor(() => expect(result.current.session.phase).toBe("active"));
+
+    expect(quizApi.generateQuiz).toHaveBeenLastCalledWith(
+      expect.objectContaining({ conceptNodeId: "c2", conceptNodeIds: ["c2", "c1", "c3"] }),
+    );
+  });
+});

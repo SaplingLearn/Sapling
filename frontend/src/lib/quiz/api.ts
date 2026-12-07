@@ -54,11 +54,16 @@ export const fetchQuizConfig = (): Promise<QuizConfig> =>
  * do NOT send question hashes — they are internal and stripped from every
  * response — so the server derives the misses from that attempt's own
  * recorded answers. The response's `source` block says what it did.
+ *
+ * `conceptNodeIds` (two or more) asks for ONE quiz over all of them, sent as
+ * `concept_node_ids` INSTEAD of `concept_node_id`: the route refuses a body
+ * naming both, and answers 404 while `quiz_multi_concept` is off.
  */
 export const generateQuiz = (p: {
   questionFormat?: string;
   userId: string;
   conceptNodeId: string;
+  conceptNodeIds?: string[] | null;
   numQuestions: number;
   difficulty: string;
   sourceAttemptId?: string | null;
@@ -70,7 +75,9 @@ export const generateQuiz = (p: {
     ...(p.signal ? { signal: p.signal } : {}),
     body: JSON.stringify({
       user_id: p.userId,
-      concept_node_id: p.conceptNodeId,
+      ...(p.conceptNodeIds && p.conceptNodeIds.length > 1
+        ? { concept_node_ids: p.conceptNodeIds }
+        : { concept_node_id: p.conceptNodeId }),
       num_questions: p.numQuestions,
       difficulty: p.difficulty,
       include_answer_key: false,

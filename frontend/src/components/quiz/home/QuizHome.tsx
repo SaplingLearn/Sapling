@@ -17,10 +17,12 @@
  * through `ConceptNode`, and the neighbourhood window is the tree's own 2D
  * renderer (`LiveNeighbourhood`).
  *
- * The card has three shapes, chosen by how you arrived (§6): a concept (the
- * default, and every `?concept=` / `?topic=` deep link), a course (`?course=`)
- * and the due set (`?scope=due`). The last two run as a queue of single-concept
- * attempts, because `/generate` is per concept (R-4).
+ * The card's shape is chosen by how you arrived (§6): a concept (the default,
+ * and every `?concept=` / `?topic=` deep link), a course (`?course=`) and the
+ * due set (`?scope=due`). The last two run as a queue of single-concept
+ * attempts, because that `/generate` is per concept (R-4). A fourth,
+ * `?concepts=a,b` (Graph Mode's Circle to quiz), is ONE quiz over those
+ * concepts.
  */
 
 import React from "react";
@@ -107,12 +109,14 @@ export function QuizHome({ home, config, entry, session, actions, onPickedChange
       return;
     }
     autoStarted.current = true;
-    const named = entry.course
-      ? mode === "course"
-      : mode === "concept" && !pickedId && Boolean(arrivalConceptId && card);
+    const named = entry.concepts
+      ? mode === "concepts"
+      : entry.course
+        ? mode === "course"
+        : mode === "concept" && !pickedId && Boolean(arrivalConceptId && card);
     if (named) startCard(effectiveConfig);
     consumeStartParam();
-  }, [entry.start, entry.course, session.phase, home.status, config, armed, mode, pickedId, arrivalConceptId, card, startCard, effectiveConfig]);
+  }, [entry.start, entry.concepts, entry.course, session.phase, home.status, config, armed, mode, pickedId, arrivalConceptId, card, startCard, effectiveConfig]);
 
   // ── Dialogs ───────────────────────────────────────────────────────────
 

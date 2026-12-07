@@ -157,6 +157,10 @@ const FLAG_KILL_SWITCHES = [
   "graph_mode",
   // Tutor voice (dictation + read aloud). Frontend-only, like graph_mode.
   "voice_tutor",
+  // One quiz over 2 to 6 concepts (Graph Mode's Circle to quiz): the API
+  // refuses `concept_node_ids` while it is off. No job reads it; shared so
+  // the switch reads the same everywhere.
+  "quiz_multi_concept",
 ].map((key) => `SAPLING_FLAG_${key.toUpperCase()}`);
 
 /** Per-slot model overrides (agents/_providers.py: `SAPLING_MODEL_<TASK>`,

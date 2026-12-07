@@ -11,7 +11,7 @@ underscores included) are unchanged, and routes/quiz.py re-exports them.
 import asyncio
 import logging
 import uuid
-from typing import NamedTuple
+from typing import NamedTuple, Sequence
 
 from starlette.concurrency import run_in_threadpool
 from starlette.requests import Request
@@ -19,7 +19,7 @@ from starlette.requests import Request
 from pydantic_ai.exceptions import UsageLimitExceeded, UnexpectedModelBehavior
 
 from agents import ORCHESTRATOR_LIMITS, TOPUP_LIMITS
-from agents.quiz import quiz_agent, Quiz, PROMPT_VERSION
+from agents.quiz import quiz_agent, MultiConceptQuiz, Quiz, PROMPT_VERSION
 from agents.deps import SaplingDeps
 from agents.usage import record_agent_usage, served_model_name
 from db.connection import table
@@ -54,6 +54,7 @@ from services.request_context import current_request_id
 from services.quiz.attempts import _insert_attempt
 from services.quiz.grounding import (
     CourseRow,
+    QuizPrompt,
     _UNKNOWN_MATERIAL,
     _course_material,
     _course_row,
@@ -61,6 +62,14 @@ from services.quiz.grounding import (
     _log_rag_uncovered,
 )
 from services.quiz.limits import _daily_spend_exceeded, _refund_generate_slot
+from services.quiz.multi import (
+    QuizConcept,
+    multi_concept_prompt,
+    requested_concepts,
+    resolve_concept,
+    shared_course_id,
+    stamp_concept,
+)
 from services.quiz.practice import _renumber, _reserved_misses
 from services.quiz.wire import _agent_question_to_wire, _client_questions, _resolved_difficulty
 
@@ -242,8 +251,16 @@ async def _quiz_via_agent(
     question_format: str = "multiple_choice",
     times_studied: int | None = None,
     has_graph: bool | None = None,
+    concepts: Sequence[QuizConcept] | None = None,
 ) -> GeneratedQuiz:
     """Run quiz_agent and return questions in the legacy wire shape.
+
+    `concepts` makes this ONE quiz over several concepts (spec 8.7,
+    services/quiz/multi.py): the prompt is assembled per concept, the agent
+    tags each question with its concept, and a question whose tag is not one
+    of these is repaired or dropped. `concept_node_id`/`concept_name` are then
+    the first concept's, and `course_id` the course they all share (or None).
+    Omitted, this is the single-concept quiz it has always been.
 
     `has_graph` is what the CALLER knows about this student's knowledge graph
     in this course, for the F5 dark-scope report in `quiz_signals`. Left None
@@ -302,6 +319,61 @@ async def _quiz_via_agent(
             f"Generate {num_questions} {difficulty} questions for the student."
         )
 
+    if concepts:
+        prompt = await multi_concept_prompt(
+            user_id=user_id,
+            concepts=concepts,
+            difficulty=difficulty,
+            difficulty_clause=difficulty_clause,
+            use_shared_context=use_shared_context,
+            request_id=request_id,
+            question_format=question_format,
+            has_graph=has_graph,
+        )
+    else:
+        prompt = await _single_concept_prompt(
+            user_id=user_id,
+            course_id=course_id,
+            concept_node_id=concept_node_id,
+            concept_name=concept_name,
+            difficulty=difficulty,
+            difficulty_clause=difficulty_clause,
+            use_shared_context=use_shared_context,
+            request_id=request_id,
+            question_format=question_format,
+            times_studied=times_studied,
+            has_graph=has_graph,
+        )
+    return await _generate_from_prompt(
+        prompt,
+        deps=deps,
+        num_questions=num_questions,
+        question_format=question_format,
+        model_pref=model_pref,
+        concepts=concepts,
+    )
+
+
+async def _single_concept_prompt(
+    *,
+    user_id: str,
+    course_id: str | None,
+    concept_node_id: str,
+    concept_name: str,
+    difficulty: str,
+    difficulty_clause: str,
+    use_shared_context: bool,
+    request_id: str,
+    question_format: str,
+    times_studied: int | None,
+    has_graph: bool | None,
+) -> QuizPrompt:
+    """The user message for a single-concept quiz, and what grounded it.
+
+    The body is `_quiz_via_agent`'s context gathering, unchanged: it was split
+    out when a quiz over several concepts (services/quiz/multi.py) needed its
+    own version of exactly this step.
+    """
     # ONE resolution of the two things the legs below share. Four of them want
     # the same two answers — grounding wants this course's `course_code`, the
     # H4 flashcard signal wants its `course_name` (same row), and both exam
@@ -507,11 +579,41 @@ async def _quiz_via_agent(
         routing_chars=len(routing_msg),
         adaptive=difficulty == "adaptive",
     )
+    return QuizPrompt(
+        user_message=user_message,
+        material=material,
+        exam_days_away=exam_days_away,
+    )
+
+
+async def _generate_from_prompt(
+    prompt: QuizPrompt,
+    *,
+    deps: SaplingDeps,
+    num_questions: int,
+    question_format: str,
+    model_pref: str | None,
+    concepts: Sequence[QuizConcept] | None,
+) -> GeneratedQuiz:
+    """Run the agent on an assembled prompt and keep the questions that hold
+    the wire contract, topping up once after drift (#543 E2).
+
+    The body is the second half of `_quiz_via_agent`, unchanged for a
+    single-concept quiz. With `concepts` the run asks for the tagged output
+    (`MultiConceptQuiz`) and each question must carry one of their ids.
+    """
+    user_message = prompt.user_message
+    material = prompt.material
+    exam_days_away = prompt.exam_days_away
+    material_by_concept = prompt.material_by_concept or {}
 
     model_override = _resolve_model_pref(model_pref)
     run_kwargs: dict = {"deps": deps}
     if model_override is not None:
         run_kwargs["model"] = model_override
+    if concepts:
+        # Per run, so the single-concept schema is the one it has always been.
+        run_kwargs["output_type"] = MultiConceptQuiz
 
     async def _run(message: str, limits) -> tuple[Quiz, str]:
         # #544 F2: bound EACH agent run rather than the whole function.
@@ -556,16 +658,21 @@ async def _quiz_via_agent(
     # were in the prompt when the question was written, which is the honest
     # claim — the model never tells us which chunk it drew any single
     # question from.
-    provenance_base = {
-        "prompt_version": PROMPT_VERSION,
-        "chunk_ids": list(material.chunk_ids),
-        # Two separate facts, not one fuzzy one: whether retrieved document
-        # chunks grounded the question, and whether the official catalog
-        # block was present. Collapsing them into a single `grounded` made
-        # a catalog-only course record every question as ungrounded.
-        "rag_grounded": material.rag_grounded,
-        "catalog": material.has_catalog,
-    }
+    #
+    # A quiz over several concepts narrows that claim per question: each one
+    # is tagged with its concept, so it records the sources retrieved for
+    # THAT concept (`material_by_concept`), not the whole quiz's.
+    def _provenance(source) -> dict:
+        return {
+            "prompt_version": PROMPT_VERSION,
+            "chunk_ids": list(source.chunk_ids),
+            # Two separate facts, not one fuzzy one: whether retrieved document
+            # chunks grounded the question, and whether the official catalog
+            # block was present. Collapsing them into a single `grounded` made
+            # a catalog-only course record every question as ungrounded.
+            "rag_grounded": source.rag_grounded,
+            "catalog": source.has_catalog,
+        }
 
     def _absorb(quiz: Quiz, model: str) -> None:
         nonlocal dropped
@@ -573,6 +680,14 @@ async def _quiz_via_agent(
             if question_format != "mixed" and q.type != question_format:
                 dropped += 1
                 continue
+            # Spec 8.7: the tag is validated against the request. One that
+            # cannot be resolved is dropped like any other broken item, so it
+            # counts toward the same bounded top-up.
+            concept = resolve_concept(q, concepts) if concepts else None
+            if concepts and concept is None:
+                dropped += 1
+                continue
+            source = material_by_concept.get(concept.id, material) if concept else material
             # E5: identity is the dedupe key now. The stem check is kept
             # alongside it and is the COARSER of the two — a hash covers the
             # stem AND the options, so a model re-emitting one stem with
@@ -592,9 +707,10 @@ async def _quiz_via_agent(
             if mapped is None:
                 dropped += 1
                 continue
-            mapped["provenance"] = {**provenance_base, "model": model}
+            stamp_concept(mapped, concept)
+            mapped["provenance"] = {**_provenance(source), "model": model}
             mapped["material_context"] = (
-                "course_material" if material.rag_grounded else "catalog" if material.has_catalog else "general"
+                "course_material" if source.rag_grounded else "catalog" if source.has_catalog else "general"
             )
             seen_stems.add(stem)
             seen_hashes.add(qhash)
@@ -623,7 +739,8 @@ async def _quiz_via_agent(
             topup_msg = (
                 f"{user_message}\n\n[TOP-UP] Some questions were rejected for "
                 f"format errors. Generate {missing} MORE questions on the same "
-                f"concept. Remember: {_topup_format_rule(question_format)}"
+                f"{'concepts' if concepts else 'concept'}. Remember: "
+                f"{_topup_format_rule(question_format)}"
             )
             if already:
                 topup_msg += (
@@ -671,12 +788,15 @@ async def _generate_or_502(
     times_studied: int | None,
     count: int,
     slot: float | None,
+    concepts: Sequence[QuizConcept] | None = None,
 ) -> GeneratedQuiz:
     """Run generation, or raise the error the client contract calls for.
 
     `count` is what to generate NOW, which is not `body.num_questions` when
     G5 recovered part of the quiz from a previous attempt. `slot` is the
     rate-limit slot this request claimed, refunded on every failure exit.
+    `concepts` is set for a quiz over several concepts (spec 8.7) and only
+    then handed on, so a single-concept run is called exactly as before.
     """
     try:
         # Each agent run inside is individually bounded by
@@ -700,6 +820,7 @@ async def _generate_or_502(
             # off that very row. It spares the F5 reporter a probe that could
             # only tell it what we just saw — once per generation, forever.
             has_graph=True,
+            **({"concepts": concepts} if concepts else {}),
         )
     except LLMBudgetExceeded as e:
         # #119: the per-user LLM budget refused the run before it spent
@@ -771,20 +892,34 @@ async def generate_quiz(body: GenerateQuizBody, request: Request):
                 "hard, or adaptive."
             ),
         )
-    # #117: on the event loop: reads are `a*` calls, sync helpers hop off it.
-    node_rows = await table("graph_nodes").aselect(
-        "*",
-        filters={"id": f"eq.{body.concept_node_id}", "user_id": f"eq.{body.user_id}"},
-    )
-    if not node_rows:
-        raise QuizAPIError(
-            status_code=404,
-            code=QuizErrorCode.QUIZ_CONCEPT_NOT_FOUND,
-            message="We couldn't find that concept in your knowledge graph.",
+    # Spec 8.7: a request for several concepts (`concept_node_ids`) resolves
+    # them all here — 404 with `quiz_multi_concept` off for this student, and
+    # the single-concept 404 below when any id is not a concept they own.
+    # `body.concept_node_id` is then the FIRST of them, which is what the
+    # attempt row and the events below key on.
+    concepts = await requested_concepts(body)
+    if concepts:
+        # The course every concept shares, or None when the circle spans
+        # courses: there is then no one course for the agent's tools to read.
+        course_id = shared_course_id(concepts)
+        concept_name = concepts[0].name
+        times_studied = concepts[0].times_studied
+    else:
+        # #117: on the event loop: reads are `a*` calls, sync helpers hop off it.
+        node_rows = await table("graph_nodes").aselect(
+            "*",
+            filters={"id": f"eq.{body.concept_node_id}", "user_id": f"eq.{body.user_id}"},
         )
-    node = node_rows[0]
-    course_id = node.get("course_id") or None
-    concept_name = node.get("concept_name") or ""
+        if not node_rows:
+            raise QuizAPIError(
+                status_code=404,
+                code=QuizErrorCode.QUIZ_CONCEPT_NOT_FOUND,
+                message="We couldn't find that concept in your knowledge graph.",
+            )
+        node = node_rows[0]
+        course_id = node.get("course_id") or None
+        concept_name = node.get("concept_name") or ""
+        times_studied = node.get("times_studied")
 
     # Unify with the middleware-stamped request ID so agent traces and any
     # downstream error payloads share the same correlation key.
@@ -876,9 +1011,10 @@ async def generate_quiz(body: GenerateQuizBody, request: Request):
                 request_id=request_id,
                 course_id=course_id,
                 concept_name=concept_name,
-                times_studied=node.get("times_studied"),
+                times_studied=times_studied,
                 count=missing,
                 slot=slot,
+                **({"concepts": concepts} if concepts else {}),
             )
         except QuizAPIError:
             if not recovered:
@@ -927,6 +1063,11 @@ async def generate_quiz(body: GenerateQuizBody, request: Request):
         "difficulty": body.difficulty,
         "questions_json": encrypt_json(
             questions, bind=bind("quiz_attempts", "questions_json", quiz_id)),
+        # Spec 8.7: every concept of a multi-concept quiz, in request order
+        # (plaintext ids; `concept_node_id` above keeps the first). This
+        # column is what makes /submit grade per question's concept. Omitted
+        # for a single-concept quiz, whose row is written exactly as before.
+        **({"concept_node_ids": [c.id for c in concepts]} if concepts else {}),
     }
     # H3/#555: recorded so the question "do deadline-aware quizzes perform
     # differently?" is answerable later. Omitted when unknown rather than

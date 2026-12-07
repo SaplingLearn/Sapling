@@ -85,7 +85,7 @@
   "services/posthog_client.py::reportOptionalMemberAccess": 1,
   "services/posthog_client.py::reportTypedDictNotRequiredAccess": 1,
   "services/quiz/attempts.py::reportOptionalOperand": 1,
-  "services/quiz/generation.py::reportArgumentType": 6,
+  "services/quiz/generation.py::reportArgumentType": 5,
   "services/quiz/history.py::reportArgumentType": 1,
   "services/quiz/wire.py::reportArgumentType": 1,
   "services/rag_service.py::reportArgumentType": 5,

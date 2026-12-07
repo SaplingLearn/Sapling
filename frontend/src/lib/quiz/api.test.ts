@@ -73,6 +73,38 @@ describe("generateQuiz", () => {
     });
   });
 
+  it("sends several concepts as concept_node_ids, in place of concept_node_id", async () => {
+    await generateQuiz({
+      userId: "u1",
+      conceptNodeId: "c1",
+      conceptNodeIds: ["c1", "c2", "c3"],
+      numQuestions: 6,
+      difficulty: "medium",
+    });
+    // The route refuses a body that names both.
+    expect(JSON.parse(lastCall()[1].body as string)).toEqual({
+      user_id: "u1",
+      concept_node_ids: ["c1", "c2", "c3"],
+      num_questions: 6,
+      difficulty: "medium",
+      include_answer_key: false,
+    });
+  });
+
+  it.each([[undefined], [null], [[]], [["c1"]]])(
+    "sends a single concept exactly as before when the list is %j",
+    async conceptNodeIds => {
+      await generateQuiz({ userId: "u1", conceptNodeId: "c1", conceptNodeIds, numQuestions: 5, difficulty: "medium" });
+      expect(JSON.parse(lastCall()[1].body as string)).toEqual({
+        user_id: "u1",
+        concept_node_id: "c1",
+        num_questions: 5,
+        difficulty: "medium",
+        include_answer_key: false,
+      });
+    },
+  );
+
   it("names the source attempt when practising the ones you missed (G5)", async () => {
     await generateQuiz({
       userId: "u1",

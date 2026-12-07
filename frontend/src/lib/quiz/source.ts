@@ -18,6 +18,9 @@ import type { QuizSource, SourceKind } from "./types";
 export interface EntryRequest {
   /** A concept node id — the precise deep link. */
   concept?: string;
+  /** Two or more concept node ids — ONE quiz over all of them (`concepts=`,
+   *  comma-separated; Graph Mode's Circle to quiz). Never set with `concept`. */
+  concepts?: string[];
   /** A concept NAME — the fuzzy legacy deep link; resolved against the graph. */
   topic?: string;
   /** An abstract course id — "practice on this course". */
@@ -66,7 +69,13 @@ function trimmed(params: URLSearchParams, key: string): string | undefined {
   return value ? value : undefined;
 }
 
-type EntryTarget = Pick<EntryRequest, "concept" | "topic" | "course" | "scope" | "attempt">;
+type EntryTarget = Pick<EntryRequest, "concept" | "concepts" | "topic" | "course" | "scope" | "attempt">;
+
+/** `concepts=a,b,c` as distinct ids, in the order the link gave them. */
+function conceptList(value: string | undefined): string[] {
+  const ids = (value ?? "").split(",").map(id => id.trim()).filter(Boolean);
+  return [...new Set(ids)];
+}
 
 /** What the link asks to be quizzed on: the target params that are present. */
 function entryTarget(params: URLSearchParams): EntryTarget {
@@ -74,6 +83,16 @@ function entryTarget(params: URLSearchParams): EntryTarget {
   for (const key of ["concept", "topic", "course"] as const) {
     const value = trimmed(params, key);
     if (value) target[key] = value;
+  }
+  // `concepts=` wins over `concept=`, as it does in `buildQuizHref`. A list
+  // that comes down to one id is that concept's ordinary quiz. How many a
+  // quiz may cover is the server's rule; a longer list is refused there.
+  const concepts = conceptList(trimmed(params, "concepts"));
+  if (concepts.length > 1) {
+    target.concepts = concepts;
+    delete target.concept;
+  } else if (concepts.length === 1) {
+    target.concept = concepts[0];
   }
   if (trimmed(params, "scope") === "due") target.scope = "due";
   const attempt = trimmed(params, "attempt");
@@ -98,8 +117,8 @@ function entrySource(params: URLSearchParams, target: EntryTarget): QuizSource {
 /**
  * Reads the quiz entry out of the URL.
  *
- * `from`/`return`/`note` describe the origin; `concept`/`topic`/`course`/
- * `scope`/`attempt` describe the target. A link with a target but no `from` is
+ * `from`/`return`/`note` describe the origin; `concept`/`concepts`/`topic`/
+ * `course`/`scope`/`attempt` describe the target. A link with a target but no `from` is
  * a legacy deep link (`{kind: "link"}`, §6); a bare `/quiz` is nav.
  */
 export function parseEntry(params: URLSearchParams): EntryRequest {
@@ -110,14 +129,23 @@ export function parseEntry(params: URLSearchParams): EntryRequest {
 }
 
 /** The href every inbound caller links to (§6). Exactly one target field is
- *  meaningful; the rest are ignored in the order below. */
+ *  meaningful; the rest are ignored in the order below.
+ *
+ *  `concepts` is ONE quiz over several concepts (Graph Mode's Circle to quiz):
+ *  `concepts=<id>,<id>` in the order given, repeats dropped. A list of one is
+ *  written as that concept's ordinary link. The way back is `source.returnTo`,
+ *  as for every other caller: `/dashboard/graph` makes the quiz's back button
+ *  read "Graph Mode" (`exits.ts::backLink`). */
 export function buildQuizHref(
-  target: { concept?: string; course?: string; scope?: "due"; attempt?: string },
+  target: { concept?: string; concepts?: string[]; course?: string; scope?: "due"; attempt?: string },
   source: QuizSource,
   opts: { start?: boolean } = {},
 ): string {
   const params = new URLSearchParams();
-  if (target.concept) params.set("concept", target.concept);
+  const concepts = conceptList(target.concepts?.join(","));
+  if (concepts.length > 1) params.set("concepts", concepts.join(","));
+  else if (concepts.length === 1) params.set("concept", concepts[0]);
+  else if (target.concept) params.set("concept", target.concept);
   else if (target.course) params.set("course", target.course);
   else if (target.scope) params.set("scope", target.scope);
   else if (target.attempt) params.set("attempt", target.attempt);
