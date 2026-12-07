@@ -99,15 +99,19 @@ AUTHENTICATED_TABLE_GRANTS: dict[str, frozenset[str]] = {
         "document_folders",  # 20261125062932_library_folders.sql
         "tutor_artifacts",  # 20261130225430_tutor_artifacts.sql
         "course_concept_exclusions",  # 20261126060659_course_concept_exclusions.sql
-        "sessions", "quiz_context", "study_guides", "graph_nodes",
+        "quiz_context", "study_guides", "graph_nodes",
         "graph_edges",
     )},
+    # 20261206190000_learning_system_server_only_columns (learning_system file):
+    # INSERT and UPDATE are column grants that leave out the server's columns
+    # (AUTHENTICATED_COLUMNS_EXCEPT below); sessions/messages, and documents' INSERT.
+    "sessions": frozenset({"SELECT", "DELETE"}),
     # 20261203211919 (audit L6): an attempt's state and score are the server's.
     # No UPDATE at all; INSERT only on the columns generation writes (below).
     "quiz_attempts": frozenset({"SELECT", "DELETE"}),
     # 20261203101453: a request is answered, never re-pointed (column UPDATE below).
     "friend_requests": frozenset({"SELECT", "INSERT", "DELETE"}),
-    "documents": frozenset({"SELECT", "INSERT", "DELETE"}),   # + column UPDATE below
+    "documents": frozenset({"SELECT", "DELETE"}),   # + column INSERT/UPDATE below
     "feedback": frozenset({"SELECT", "INSERT"}),
     "issue_reports": frozenset({"SELECT", "INSERT"}),
     "user_achievements": _S,                                  # + column UPDATE below
@@ -116,7 +120,7 @@ AUTHENTICATED_TABLE_GRANTS: dict[str, frozenset[str]] = {
     "xp_events": _S,
     "friendships": frozenset({"SELECT", "INSERT", "DELETE"}),
     # bucket B: owned through a parent
-    "messages": _SIUD,
+    "messages": frozenset({"SELECT", "DELETE"}),   # + column INSERT/UPDATE below
     # 20261203211919 (audit L6): the mastery journal is server-written.
     "node_mastery_events": _S,
     "note_concepts": frozenset({"SELECT", "INSERT", "DELETE"}),
@@ -178,6 +182,20 @@ AUTHENTICATED_COLUMN_GRANTS: dict[tuple[str, str], frozenset[str]] = {
     ("friend_requests", "UPDATE"): frozenset({"status", "responded_at", "created_at"}),
     # Awards are server-side; the student only picks which badges to feature.
     ("user_achievements", "UPDATE"): frozenset({"is_featured"}),
+}
+
+# Column grants of every column but the server's: (table, privilege) -> the
+# columns left out (20261206190000_learning_system_server_only_columns, in the
+# learning_system file). Read against the catalog, as the migration builds them.
+_LOOP_SESSION_COLUMNS = frozenset({
+    "loop_state", "loop_state_rev", "close_json", "close_phase", "loop_brief", "plan_id",
+})
+AUTHENTICATED_COLUMNS_EXCEPT: dict[tuple[str, str], frozenset[str]] = {
+    ("sessions", "INSERT"): _LOOP_SESSION_COLUMNS,
+    ("sessions", "UPDATE"): _LOOP_SESSION_COLUMNS,
+    ("messages", "INSERT"): frozenset({"activity_json"}),
+    ("messages", "UPDATE"): frozenset({"activity_json"}),
+    ("documents", "INSERT"): frozenset({"check_items_status", "check_items_at"}),
 }
 
 # Public functions authenticated may execute. Since 20261203211919 that is
@@ -288,6 +306,10 @@ def test_authenticated_column_grants_are_exact(db_conn):
     for t, privs in AUTHENTICATED_TABLE_GRANTS.items():
         for p in privs & {"SELECT", "INSERT", "UPDATE"}:
             expected |= {(t, p, col) for col in columns.get(t, set())}
+    for (t, p), locked in AUTHENTICATED_COLUMNS_EXCEPT.items():
+        unknown = locked - columns.get(t, set())
+        assert not unknown, f"{t} has no column(s) {sorted(unknown)}"
+        expected |= {(t, p, col) for col in columns.get(t, set()) - locked}
     for (t, p), cols in AUTHENTICATED_COLUMN_GRANTS.items():
         unknown = cols - columns.get(t, set())
         assert not unknown, f"{t} has no column(s) {sorted(unknown)}"

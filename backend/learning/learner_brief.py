@@ -24,6 +24,7 @@ from __future__ import annotations
 import logging
 
 from db.connection import pg_quote_value, table
+from db.scope import service_scope
 from learning.bkt import band
 from learning.learner_state import read_states
 from learning.misconceptions import KEY_PATTERN, open_for, open_keys
@@ -323,8 +324,11 @@ def store_brief(
     if not ensure_session_row(session_id, user_id, row_defaults):
         logger.warning("learner_brief: sessions row %s missing; brief not stored", session_id)
         return brief
-    table("sessions").update(
-        {"loop_brief": encrypt_if_present(brief, bind=bind("sessions", "loop_brief", session_id))},
-        filters={"id": f"eq.{session_id}"},
-    )
+    # loop_brief is server-only (20261206190000 unit): the service role writes it,
+    # and the filter pins the row to its owner.
+    with service_scope():
+        table("sessions").update(
+            {"loop_brief": encrypt_if_present(brief, bind=bind("sessions", "loop_brief", session_id))},
+            filters={"id": f"eq.{session_id}", "user_id": f"eq.{user_id}"},
+        )
     return brief

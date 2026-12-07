@@ -30,6 +30,7 @@ from typing import Any, Iterable, Iterator
 import httpx
 
 from db.connection import page_all, pg_quote_value, table
+from db.scope import service_scope
 from services import encryption
 from services.plans.errors import PlanActive, PlanEnded, PlanInvalid, PlanNotFound, PlanSessionLocked
 
@@ -405,9 +406,12 @@ def set_session_started(plan_id: str, index: int, session_id: str, *, expected: 
             },
         ) or []
         if rows:
-            table("sessions").update(
-                {"plan_id": plan_id}, filters={"id": f"eq.{session_id}"}, prefer_return_minimal=True,
-            )
+            # sessions.plan_id is server-only (20261206190000 unit); `session_id` is the
+            # tutor session the caller just opened for the plan's owner.
+            with service_scope():
+                table("sessions").update(
+                    {"plan_id": plan_id}, filters={"id": f"eq.{session_id}"}, prefer_return_minimal=True,
+                )
             return session_id
         held = table(SESSIONS).select(
             "idx,session_id,finished_at",
@@ -433,10 +437,11 @@ def release_session_start(plan_id: str, index: int, session_id: str) -> None:
                  "session_id": f"eq.{session_id}", "finished_at": "is.null"},
         prefer_return_minimal=True,
     )
-    table("sessions").update(
-        {"plan_id": None}, filters={"id": f"eq.{session_id}", "plan_id": f"eq.{plan_id}"},
-        prefer_return_minimal=True,
-    )
+    with service_scope():  # sessions.plan_id is server-only (20261206190000 unit)
+        table("sessions").update(
+            {"plan_id": None}, filters={"id": f"eq.{session_id}", "plan_id": f"eq.{plan_id}"},
+            prefer_return_minimal=True,
+        )
 
 
 def set_session_finished(plan_id: str, index: int, at: datetime) -> None:

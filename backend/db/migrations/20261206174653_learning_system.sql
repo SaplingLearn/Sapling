@@ -1,12 +1,14 @@
 -- 20261206174653_learning_system.sql
 -- The learning system (#866): the learning loop, Tutor V2, the quiz's learning
--- features and their fixes, the Tutor's artifacts and plans. These are the 77
+-- features and their fixes, the Tutor's artifacts and plans. These are the 78
 -- migrations written for it, consolidated into one file before any environment
 -- applied them (staging's and production's ledgers held none), concatenated
 -- unchanged in their original filename order: the first 62 on 2026-11-20, the
--- 14 written after that (20261124005521 to 20261206095212) on 2026-12-06, and
--- the last (20261206180000_learning_system_hardening, main's #989 hardening for
--- the learning system's own tables) the same day, while merging main.
+-- 14 written after that (20261124005521 to 20261206095212) on 2026-12-06,
+-- 20261206180000_learning_system_hardening (main's #989 hardening for the
+-- learning system's own tables) the same day, while merging main, and the last
+-- (20261206190000_learning_system_server_only_columns, the columns a student's
+-- token may no longer write) the same day.
 --
 -- The file was 20261120205818_learning_system.sql until 2026-12-06. It took a
 -- name later than every migration on main (the last, 20261203212452, is
@@ -8041,3 +8043,104 @@ ALTER FUNCTION public.ai_budget_bump_tutor_calls(text, date) SET search_path = p
 -- ── 5. The dead checklist_budget_admit overload ──────────────────────────────
 -- The pre-B1 (flash-50k-3x8192-v1) signature: it can admit nothing and nothing calls it.
 DROP FUNCTION IF EXISTS public.checklist_budget_admit(text,text,text,uuid,text,text,numeric,numeric,bigint);
+
+-- @@ unit 20261206190000_learning_system_server_only_columns.sql
+-- The learning system's server-only columns, taken away from a student's
+-- database token (owner decision 2026-12-06). Behind the `db_user_scope` flag
+-- (`enforce`) a request reaches PostgREST as `authenticated`, which holds
+-- table-level INSERT and UPDATE on `sessions` and `messages` and table-level
+-- INSERT on `documents` (20261108094130), so until now the token could also
+-- write what only the backend decides:
+--
+--   sessions.loop_state, loop_state_rev   the loop's document and its CAS revision
+--   sessions.close_json, close_phase      the stored end-of-session close
+--   sessions.loop_brief                   the learner brief
+--   sessions.plan_id                      which plan a tutor session belongs to
+--   messages.activity_json                the tutor's activity trail of a reply
+--   documents.check_items_status, check_items_at
+--                                         the drafting bookkeeping (UPDATE was
+--                                         never granted; INSERT was, table-wide)
+--
+-- The code half (same release): every writer runs as the service role, and
+-- where it knows the student, its filter names them.
+--
+--   learning/loop_state_store.py::save_loop_state  the CAS update
+--   services/tutor/pending.py::_consume_pending    the materialising insert
+--   learning/session_close.py::store_close         filter id + user_id
+--   learning/learner_brief.py::store_brief         filter id + user_id
+--   services/plans/store.py::set_session_started, release_session_start
+--   services/tutor/messages.py::save_message_sync  a row carrying a trail
+--   services/check_item_service.py                 already service (Z66)
+--
+-- What this changes. For each table and privilege, `authenticated` trades its
+-- table-level grant for a column-level grant on every column EXCEPT the
+-- server's, read from the catalog (a column another migration adds before
+-- this one, or drops, never fails the GRANT). Then the server's columns are
+-- revoked by name, which is all that is needed where the grant was already a
+-- column list (documents UPDATE) and makes a re-run a no-op. Everything else
+-- a student's token does is unchanged: start, rename, end and delete a
+-- session (id, user_id, mode, topic, name, offering_id, started_at, ended_at,
+-- summary_json), write a message row without a trail, and the Library's
+-- document edits. A column added to these three tables LATER is not granted
+-- to `authenticated` by this: a migration that adds one a student's token
+-- writes must GRANT it.
+--
+-- Deploy order: either side of the code, in every flag mode. Every column
+-- locked here is new in this file (none exists on main), so the release
+-- before this one never names one, and every column it does name keeps its
+-- grant. The new code writes them only as the service role.
+--
+-- Idempotent: REVOKE/GRANT, and the table-level step runs only while the
+-- table-level privilege is still held. The role guard keeps it appliable on a
+-- bare Postgres (no `authenticated`).
+--
+-- Reverse (by hand, as the migration role):
+--   GRANT INSERT, UPDATE ON public.sessions TO authenticated;
+--   GRANT INSERT, UPDATE ON public.messages TO authenticated;
+--   GRANT INSERT ON public.documents TO authenticated;
+
+SET LOCAL lock_timeout = '5s';
+
+DO $$
+DECLARE
+    r      record;
+    v_kept text;
+    v_lock text;
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticated') THEN
+        RAISE NOTICE 'no authenticated role: server-only column grants skipped';
+        RETURN;
+    END IF;
+
+    FOR r IN
+        SELECT t.tbl, t.priv, t.locked
+          FROM (VALUES
+              ('sessions',  'INSERT', ARRAY['loop_state', 'loop_state_rev', 'close_json', 'close_phase', 'loop_brief', 'plan_id']),
+              ('sessions',  'UPDATE', ARRAY['loop_state', 'loop_state_rev', 'close_json', 'close_phase', 'loop_brief', 'plan_id']),
+              ('messages',  'INSERT', ARRAY['activity_json']),
+              ('messages',  'UPDATE', ARRAY['activity_json']),
+              ('documents', 'INSERT', ARRAY['check_items_status', 'check_items_at']),
+              ('documents', 'UPDATE', ARRAY['check_items_status', 'check_items_at'])
+          ) AS t(tbl, priv, locked)
+    LOOP
+        -- A table-level privilege covers every column and outlives any column
+        -- REVOKE, so it goes first, and every other column is granted back.
+        IF has_table_privilege('authenticated', format('public.%I', r.tbl), r.priv) THEN
+            SELECT string_agg(quote_ident(c.column_name), ', ' ORDER BY c.ordinal_position)
+              INTO v_kept
+              FROM information_schema.columns c
+             WHERE c.table_schema = 'public' AND c.table_name = r.tbl
+               AND c.column_name <> ALL (r.locked);
+            EXECUTE format('REVOKE %s ON public.%I FROM authenticated', r.priv, r.tbl);
+            EXECUTE format('GRANT %s (%s) ON public.%I TO authenticated', r.priv, v_kept, r.tbl);
+        END IF;
+        SELECT string_agg(quote_ident(c.column_name), ', ' ORDER BY c.ordinal_position)
+          INTO v_lock
+          FROM information_schema.columns c
+         WHERE c.table_schema = 'public' AND c.table_name = r.tbl
+           AND c.column_name = ANY (r.locked);
+        IF v_lock IS NOT NULL THEN
+            EXECUTE format('REVOKE %s (%s) ON public.%I FROM authenticated', r.priv, v_lock, r.tbl);
+        END IF;
+    END LOOP;
+END $$;

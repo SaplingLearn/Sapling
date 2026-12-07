@@ -998,12 +998,19 @@ def test_inv_07_learning_tables_only_via_connection():
 #: (the brief-lock fix; 20261108224511 validates the CHECK). That migration
 #: had been applied only to throwaway local databases, no environment and no
 #: ledger row, when the edit was made.
+#: The rest (PR #866) amend the consolidated 20261206174653_learning_system.sql,
+#: applied only to local databases (no staging or prod ledger row) when each
+#: edit was made: 042f3365 drops the dead 9-argument checklist_budget_admit
+#: overload; the next locks the server-only columns (unit 20261206190000).
 _AMENDED_BEFORE_ANY_APPLY = {
     "7717dc247bbc9150e469ab1960130d61425e1ffa": frozenset(
         {"20261108072715_learning_evidence_void.sql"}
     ),
     "2889732f72413c527643277cb3c24078a1081839": frozenset(
         {"20261108205812_learning_varied_practice_review.sql"}
+    ),
+    "042f3365f3b3657743f510ac899c3c1ab752b7d1": frozenset(
+        {"20261206174653_learning_system.sql"}
     ),
 }
 

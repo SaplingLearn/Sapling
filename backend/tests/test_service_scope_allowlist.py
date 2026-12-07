@@ -166,6 +166,22 @@ ALLOWLIST: dict[tuple[str, str, str], str] = {
         "L6: the discard claim on an attempt the route loaded as the student",
     ("services/quiz/attempts.py", "_sweep_abandoned", "service_scope"):
         "L6: stamps the caller's own stale attempts abandoned (ids read as the student)",
+    # Learning system, server-only columns (20261206190000_learning_system_server_only_columns):
+    # a student's token may not INSERT or UPDATE them; each write is the backend's.
+    ("learning/loop_state_store.py", "save_loop_state", "service_scope"):
+        "sessions.loop_state/loop_state_rev are server-only; the loop handler checked the session is the caller's",
+    ("learning/session_close.py", "store_close", "service_scope"):
+        "sessions.close_json/close_phase are server-only; filter: id + user_id + close_json null",
+    ("learning/learner_brief.py", "store_brief", "service_scope"):
+        "sessions.loop_brief is server-only; filter: id + user_id",
+    ("services/tutor/pending.py", "_consume_pending", "service_scope"):
+        "materialises the caller's pending session (owner checked) with its server-only loop_state; ON CONFLICT DO NOTHING",
+    ("services/tutor/messages.py", "save_message_sync", "service_scope"):
+        "messages.activity_json is server-only; only a loop turn's reply carries it, on a session its handler checked",
+    ("services/plans/store.py", "set_session_started", "service_scope"):
+        "sessions.plan_id is server-only; the tutor session was just opened for the plan's owner",
+    ("services/plans/store.py", "release_session_start", "service_scope"):
+        "sessions.plan_id is server-only; undoes set_session_started on the same session",
     ("services/quiz/grounding.py", "_course_chunk_coverage", "runs_as_service"):
         "L2: a COUNT filtered on course_chunks.uploader_id, which the token cannot read; never text",
     # ── Services ──

@@ -11,6 +11,7 @@ from datetime import datetime, timezone
 from pydantic_ai.messages import ModelRequest, ModelResponse, TextPart, UserPromptPart
 
 from db.connection import table
+from db.scope import service_scope
 from services.agent_events import SaplingEvent, sapling_event_to_sse
 from services.encryption import bind, decrypt_if_present, decrypt_json_column, encrypt_if_present, encrypt_json
 from services.tutor_sessions import (
@@ -155,6 +156,16 @@ def save_message_sync(
     ``document_ids``: the Library files a student's message carried."""
     raise_if_discarded(session_id)
     row = _message_row(session_id, role, content, graph_update, message_id, activity, document_ids)
+    if "activity_json" in row:
+        # messages.activity_json is server-only (20261206190000 unit): a reply with a
+        # trail is the loop turn's, on the session its handler checked is the caller's.
+        with service_scope():
+            _write_message(row, message_id)
+    else:
+        _write_message(row, message_id)
+
+
+def _write_message(row: dict, message_id: str | None) -> None:
     if message_id:
         table("messages").upsert(row, on_conflict="id", ignore_duplicates=True)
     else:
