@@ -2,6 +2,23 @@
 
 A FastAPI + Supabase backend that ingests student documents, calls Claude to classify/summarize/extract assignments, and serves a knowledge-graph-backed tutoring chat to a React frontend.
 
+## Quiz v2 (PR #985) — read one file
+
+Any work on quiz v2 (`backend/services/quiz_v2/`, `frontend/src/components/quizV2/`,
+the `quiz_v2` flag): **`docs/design/quiz-v2-build.md` is the only instruction document.**
+Read it before anything else, or run `/quiz`.
+
+Superseded, do not read: `docs/design/quiz-v2-takeover.md`, `quiz-v2-read-log.md`,
+`quiz-v2-implementation-plan.md`, `design-handoff/PLAN.md`, `design-handoff/HANDOFF.txt`.
+`docs/design/quiz-v2.md` and `quiz-v2-handoff.md` stay as lookups for the data
+model, XP, mastery and flags only.
+
+**Never open `docs/design/quiz-v2-reference/sapling-quiz-handoff.html`** — 11.7 MB,
+and already unpacked beside it: `docs/design/quiz-v2-reference/` is the tracked
+design source (nine `.dc.html` files of real CSS, plus fonts and icons).
+`design-handoff/` is gitignored and exists only on Jack's machine — never cite a
+path under it.
+
 ## Stack
 
 - FastAPI: HTTP layer; app + router mounts in `backend/main.py`.

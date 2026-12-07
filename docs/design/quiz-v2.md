@@ -1,3 +1,6 @@
+> **Still current, but as a LOOKUP only.** Start from `design-handoff/BUILD.md`;
+> come here for the data model, XP, mastery, evidence and flags.
+
 # Quiz v2 — design (Phase 1 of 3)
 
 **Status:** approved by the owner (2026-12-03). Nothing here is built yet; learning-system changes

@@ -1,3 +1,8 @@
+> **SUPERSEDED (2026-12-07). Do not work from this file.**
+> The one instruction document for quiz v2 is `design-handoff/BUILD.md`.
+> This file is kept for history only; parts of it are known to be wrong
+> (notably the component inventory, which lists built components as missing).
+
 # Quiz v2 — implementation plan for Claude Code
 
 > **SUPERSEDED (2026-12-06).** This file predates the design handoff and is kept only

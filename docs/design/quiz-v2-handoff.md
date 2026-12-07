@@ -1,3 +1,6 @@
+> **Still current, but as a LOOKUP only.** Start from `design-handoff/BUILD.md`;
+> come here for the data model, XP, mastery, evidence and flags.
+
 # Quiz v2 — full handoff for Claude Code
 
 You (Claude Code) are building **Quiz v2** in the Sapling repository (SaplingLearn/Sapling): from setup
