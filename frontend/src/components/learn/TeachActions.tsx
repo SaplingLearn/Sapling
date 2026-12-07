@@ -49,8 +49,9 @@ export function TeachActions({
   onCheckMe: () => void;
   /** While teaching: "Explain it another way" (sends that as a chat turn). */
   onExplainAgain?: () => void;
-  /** A chat's concept: "Check me on <concept>"; null, a chat about none (no
-   *  Check me); absent, a session's plain "Check me". */
+  /** A chat's concept: "Check me on <concept>"; null, a chat about none or
+   *  about one with no check to pose (no Check me); absent, a session's plain
+   *  "Check me". */
   concept?: string | null;
 }) {
   const note = "text-sm text-text-muted";

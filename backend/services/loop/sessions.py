@@ -34,7 +34,7 @@ from services.loop.learner import (
     _prereq_proficient,
 )
 from learning.goals import approved_plan_view
-from services.loop.planning import _learning_scope_payload, _plan_node_names
+from services.loop.planning import _learning_scope_payload, _plan_node_names, _servable_nodes
 from services.loop.pose import _open_teach_prompts
 from services.loop.practice import _pose_payload, _worked_example_owed
 
@@ -61,14 +61,16 @@ def status(request: Request, user_id: str, session_id: str) -> dict:
     # Tutor hierarchy: an empty document is a loop session not yet written
     # (pending, or no row yet) — never a legacy chat, unless a row says so
     loop = True
+    course_id = ""
     if pending is not None:
         # #866 Z41: another student's pending session answers like an id that
         # names nothing (a fresh loop), never a 404 that says it exists
         mine = pending.get("user_id") == user_id
         state: dict = copy.deepcopy(pending.get("loop_state") or {}) if mine else {}
+        course_id = (pending.get("course_id") or "") if mine else ""
     else:
         try:
-            _session_scope(session_id, user_id)
+            _, course_id = _session_scope(session_id, user_id)
             state = _load_loop_state(session_id)
             loop = bool(_own_keys(state))  # a row with no loop document is a legacy chat
         except HTTPException as exc:
@@ -120,6 +122,11 @@ def status(request: Request, user_id: str, session_id: str) -> dict:
         # tags one today (a chat has no planned concept and the tutor's output
         # names none), so it is null; the client matches concept names instead
         "focus_node_id": None,
+        # A chat's "Check me on <concept>" is offered only for these: the
+        # course concepts with a check to pose this student now (present
+        # only for a chat)
+        **({"checkable_node_ids": sorted(_servable_nodes(user_id, course_id, state))}
+           if is_just_ask(state) and course_id else {}),
         "loop_phase": _loop_phase(state),  # PKG-08: probe | plan | teach (resume point)
         **_learning_scope_payload(state, session_id),
         **approved_plan_view(state, lambda ids: _plan_node_names(user_id, ids)),

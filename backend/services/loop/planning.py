@@ -85,27 +85,87 @@ def _practice_pool(user_id: str, course_id: str, node_id: str, excluded: set[str
     return items, excluded | posttest_reserves(items)
 
 
-def _goal_practice_unavailable(user_id: str, course_id: str, state: dict, node_ids) -> set[str]:
-    """Read-only, owner-scoped goal preflight. A read outage is not depletion."""
-    if not node_ids:
-        return set()
+def _practice_excluded(user_id: str, state: dict) -> set[str]:
+    """What no check may pose again: everything the student has seen, had
+    revealed or reported (A23, A113), every hash already keyed in this session
+    and (spec §13 A138) every item this session posed as a prequestion — its
+    answer is shown, or its stem was seen. Failed reads propagate."""
+    return (
+        seen_hashes(user_id)
+        | revealed_hashes(user_id)
+        | reported_hashes(user_id)
+        | set(state.get("steps") or {})
+        | prequestion_rules.session_hashes(state)
+    )
+
+
+def _can_pose(items: list, exclude: set[str]) -> bool:
+    """Whether activation could pose one of a concept's pool (`_practice_pool`'s
+    items and exclusions): an item of a check format, not excluded, servable
+    (A34, K16, A124) — what `select_item` picks from, format by format. The one
+    test of "this concept has a check for this student". Pure."""
+    return any(i.question_hash not in exclude and i.format in CHECK_ITEM_FORMATS and is_servable(i) for i in items)
+
+
+#: concept keys per `check_items` read in _servable_nodes (an `in.(...)` URL bound)
+_KEYS_PER_READ = 50
+#: The 503 detail when a practice pool cannot be read (an outage is not depletion).
+_PRACTICE_UNAVAILABLE = "Practice availability unavailable; retry"
+
+
+def _course_concept_keys(user_id: str, course_id: str) -> dict[str, str]:
+    """node id → A2 concept key (`_concept_key_for_node`'s) for every graph node
+    of (user, course) with a name: one paged `graph_nodes` read."""
+    rows = page_all(
+        table("graph_nodes"), "id,concept_name",
+        filters={"user_id": f"eq.{user_id}", "course_id": f"eq.{course_id}"}, order="id.asc",
+    )
+    keys = {r.get("id"): _normalize_concept(r.get("concept_name") or "") for r in rows}
+    return {n: k for n, k in keys.items() if n and k}
+
+
+def _servable_nodes(user_id: str, course_id: str, state: dict, node_ids=None) -> frozenset[str]:
+    """The concepts (`node_ids`, or every graph node of the course) that have a
+    check activation could pose this student now: `_practice_pool`'s bank and
+    `_can_pose`'s test, for many concepts in a few reads (the exclusions, one
+    `graph_nodes` read, one `check_items` read per _KEYS_PER_READ keys).
+    Read-only and owner-scoped. A failed read is a 503 (retry): an outage is
+    not depletion."""
+    if node_ids is not None and not node_ids:
+        return frozenset()
     try:
-        excluded = (
-            seen_hashes(user_id)
-            | revealed_hashes(user_id)
-            | reported_hashes(user_id)
-            | set(state.get("steps") or {})
-            | prequestion_rules.session_hashes(state)  # spec §13 A138, as activation
-        )
-        unavailable = set()
-        for node in node_ids:
-            items, excluded_for_node = _practice_pool(user_id, course_id, node, excluded)
-            if not any(item.question_hash not in excluded_for_node and item.format in CHECK_ITEM_FORMATS
-                       and is_servable(item) for item in items):
-                unavailable.add(node)
-        return unavailable
+        excluded = _practice_excluded(user_id, state)
+        keys = _course_concept_keys(user_id, course_id)
+        if node_ids is not None:
+            wanted = set(node_ids)
+            keys = {n: k for n, k in keys.items() if n in wanted}
+        unique = sorted(set(keys.values()))
+        by_key: dict[str, list] = {}
+        for start in range(0, len(unique), _KEYS_PER_READ):
+            by_key.update(items_for_concepts(course_id, unique[start : start + _KEYS_PER_READ]))
     except Exception as exc:
-        raise HTTPException(status_code=503, detail="Practice availability unavailable; retry") from exc
+        raise HTTPException(status_code=503, detail=_PRACTICE_UNAVAILABLE) from exc
+    pools = {k: (items, excluded | posttest_reserves(items)) for k, items in by_key.items()}
+    return frozenset(n for n, k in keys.items() if k in pools and _can_pose(*pools[k]))
+
+
+def _practice_unavailable(user_id: str, course_id: str, state: dict, node_ids) -> set[str]:
+    """The plan preflight: which of `node_ids` have no check to pose this
+    student (`_servable_nodes`). Read-only, owner-scoped; a read outage is a
+    503, never depletion."""
+    wanted = list(node_ids or [])
+    return set(wanted) - _servable_nodes(user_id, course_id, state, wanted) if wanted else set()
+
+
+def _course_plan_unavailable(user_id: str, course_id: str, state: dict, node_ids) -> set[str]:
+    """A plan without a goal proposes only concepts with a check to pose, as a
+    goal's does (`_practice_unavailable`). While no concept of the course has
+    any item yet it filters nothing, as before: the plan still teaches, and
+    "Check me" says why nothing is checked (A128: being prepared, while the
+    student's upload is drafted)."""
+    if not _probe_course_has_items(course_id):
+        return set()
+    return _practice_unavailable(user_id, course_id, state, node_ids)
 
 
 # ── Probe and plan (PKG-08; spec §3.3 probe row, §3.4, §9; A16, A20, A23, A27, A33, A34) ──
@@ -549,11 +609,9 @@ def _current_plan(state: dict, user_id: str, course_id: str) -> _PlanView:
     reviews, practice_again = _reviews_for(state, user_id, states, targets, planning_states, scope)
     widened = scope | practice_again if scope is not None else None
     proficient = frozenset(n for n, p in planning_states.items() if p >= BKT_PROFICIENT)
-    candidates = (set(fringe) | set(reviews) | {s for n in fringe for s in siblings(n) if s in proficient}
-                  if scope is not None else set())
-    unavailable = (_goal_practice_unavailable(
-        user_id, course_id, state, sorted(candidates & widened & ready - attempted),
-    ) if widened is not None else set())
+    candidates = set(fringe) | set(reviews) | {s for n in fringe for s in siblings(n) if s in proficient}
+    unavailable = (_practice_unavailable(user_id, course_id, state, sorted(candidates & widened & ready - attempted))
+                   if widened is not None else _course_plan_unavailable(user_id, course_id, state, sorted(candidates)))
     previous_raw = state.get("plan")
     previous = previous_raw if isinstance(previous_raw, dict) else {}
     # Activation may have lost its last item after approval. Preserve that
@@ -563,7 +621,8 @@ def _current_plan(state: dict, user_id: str, course_id: str) -> _PlanView:
         fringe,
         reviews,
         siblings,
-        (lambda n: n in widened and n in ready and n not in attempted and n not in unavailable) if widened is not None else None,
+        ((lambda n: n in widened and n in ready and n not in attempted and n not in unavailable) if widened is not None
+         else lambda n: n not in unavailable),
         proficient=proficient,
         started=_plan_started(user_id, course_id),
     )

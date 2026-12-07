@@ -44,4 +44,18 @@ describe("useSessionShell", () => {
     expect(result.current.kind).toBe("plan");
     expect(result.current.statusFocus).toBeNull(); // another session's
   });
+  it("keeps the concepts /status says a chat can check, until one is spent", () => {
+    const { result, rerender } = renderHook(({ sid }) => useSessionShell(sid, null, { pending: false, planned: false }), { initialProps: { sid: "s1" as string | null } });
+    expect(result.current.checkable).toBeNull(); // not read yet: no Check me
+    act(() => result.current.noteStatus("s1", { kind: "chat", checkable_node_ids: ["a", "b"] }));
+    expect([...result.current.checkable ?? []]).toEqual(["a", "b"]);
+    act(() => result.current.spent("s1", "a"));
+    expect([...result.current.checkable ?? []]).toEqual(["b"]);
+    act(() => result.current.spent("s2", "b")); // another session's answer changes nothing here
+    expect([...result.current.checkable ?? []]).toEqual(["b"]);
+    act(() => result.current.noteStatus("s1", { kind: "chat" })); // a status without the list keeps it
+    expect([...result.current.checkable ?? []]).toEqual(["b"]);
+    rerender({ sid: "s2" });
+    expect(result.current.checkable).toBeNull(); // another session's
+  });
 });

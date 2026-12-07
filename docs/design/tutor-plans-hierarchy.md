@@ -94,6 +94,19 @@ chat check offers a Hint and Skip. Anything the loop writes that assumes a plan
 (cursor, planned concept list, session close summaries) must be untouched for a
 chat.
 
+"Check me on <concept>" shows only when that concept has a check to pose the
+student (owner, 2026-12-06: no dead button; questions are still drafted ahead
+of time, never in the session). A chat's GET /status lists those concepts in
+`checkable_node_ids` (`services/loop/planning.py::_servable_nodes`: the
+activation's own pool and test, for the whole course in a few reads), a chat
+start reads it once, and a posed check says `checks_left: false` when it was
+the concept's last, so the client stops offering it. `no_check` remains only
+for a race (the last item withdrawn between the status read and the press):
+the chat says so once and the button goes. The same filter keeps a plan
+without a goal from proposing a concept with no check to pose; while no
+concept in the course has any item yet, that plan is unfiltered and "Check me"
+says the questions are being prepared.
+
 ## Owner's calls, 2026-12-05 late: one place for each thing
 
 From a redundancy audit of every Tutor page (the sidebar navigates, the top bar

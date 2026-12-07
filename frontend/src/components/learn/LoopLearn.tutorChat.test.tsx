@@ -45,6 +45,7 @@ const api = vi.hoisted(() => ({
   streamLoopPrequestionAnswer: vi.fn(), postLoopSelfExplain: vi.fn(), getSessions: vi.fn(), getDocuments: vi.fn(),
   getReviewSummary: vi.fn(), submitFeedback: vi.fn(), renameSession: vi.fn(), deleteSession: vi.fn(),
   getFlashcards: vi.fn(), listNotes: vi.fn(), getUpcomingAssignments: vi.fn(), getAllAssignments: vi.fn(), fetchJSON: vi.fn(),
+  checkLoopChatConcept: vi.fn(),
 }));
 const chat = vi.hoisted(() => ({ streamChatStart: vi.fn() }));
 vi.mock("@/lib/chatStart", () => chat);
@@ -180,20 +181,41 @@ describe("the chat-first Tutor — one way in", () => {
     expect(api.nextLoopProbe).not.toHaveBeenCalled();
   });
 
-  it("a chat's first message names its concept: Check me on it (the typed line counts, not only the replies)", async () => {
+  /** A chat started on a message about Two's Complement; /status lists `checkable`. */
+  const chatOnTwos = async (checkable: string[]) => {
     api.getGraph.mockResolvedValue({
       nodes: [{ id: "n-twos", concept_name: "Two's Complement", course_id: "c1", subject: "Intro CS", mastery_score: 0, mastery_tier: "unexplored" }],
       edges: [], stats: {},
     });
     api.listLoopSessionsFor.mockResolvedValue(listed([]));
     chat.streamChatStart.mockImplementation(chatOpens("s9", { reply: "Start from how a sign is stored." }));
-    api.getLoopSessionStatus.mockImplementation(async (id: string) => status({ session_id: id, kind: "chat" }));
+    api.getLoopSessionStatus.mockImplementation(async (id: string) => status({ session_id: id, kind: "chat", checkable_node_ids: checkable }));
     render(<LoopLearn />);
     const box = within(await screen.findByTestId("chat-home-box")).getByRole("textbox");
     fireEvent.change(box, { target: { value: "How does Two's Complement store a negative number?" } });
     fireEvent.keyDown(box, { key: "Enter" });
     expect(await screen.findByText("Start from how a sign is stored.")).toBeTruthy();
+    await waitFor(() => expect(api.getLoopSessionStatus).toHaveBeenCalledWith("s9", "u1")); // the new chat's checkable concepts
+  };
+
+  it("a chat's first message names its concept: Check me on it (the typed line counts, not only the replies)", async () => {
+    await chatOnTwos(["n-twos"]);
     expect((await screen.findByTestId("loop-check-me")).textContent).toBe("Check me on Two's Complement");
+  });
+
+  it("a chat about a concept with no check to pose offers no Check me", async () => {
+    await chatOnTwos([]);
+    expect(screen.queryByTestId("loop-check-me")).toBeNull();
+    expect(screen.getByTestId("loop-explain-again")).toBeTruthy(); // the row is there, without the dead button
+  });
+
+  it("a race that posed none says so once, and Check me goes", async () => {
+    await chatOnTwos(["n-twos"]);
+    api.checkLoopChatConcept.mockResolvedValueOnce({ outcome: "no_check", phase: "teach", check: null, node_id: "n-twos", concept_name: "Two's Complement" });
+    fireEvent.click(await screen.findByTestId("loop-check-me"));
+    await waitFor(() => expect(screen.queryByTestId("loop-check-me")).toBeNull());
+    expect(api.checkLoopChatConcept).toHaveBeenCalledWith("s9", "u1", "n-twos");
+    expect(screen.getByTestId("loop-no-check-note").textContent).toContain("No check questions are ready yet for Two's Complement");
   });
 
   it("the course page opens on the box and has no second Start button", async () => {

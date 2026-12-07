@@ -14,7 +14,7 @@ import styles from "./LoopLearn.module.css";
 
 export function LoopConversation({ messages, composerRef, composer, onSend, onDraft, afterMessage, turnFoot,
   head, tail, streamingText, streamingActivity, onOpenActivity, onStop, onRetry, disabled, answer, attach,
-  draftSeed, draftSeedKey, footer,
+  draftSeed, draftSeedKey, footer, sessionKey,
 }: {
   messages: ChatMsg[];
   composerRef: React.RefObject<HTMLTextAreaElement | null>;
@@ -38,6 +38,8 @@ export function LoopConversation({ messages, composerRef, composer, onSend, onDr
   draftSeedKey: number;
   /** A wrapped-up session: the read-only bar (ReadOnlyBar) stands where the composer was. */
   footer?: React.ReactNode;
+  /** Which conversation is on screen (ChatPanel's `sessionKey`). */
+  sessionKey: string;
 }) {
   return (
     <div data-testid="loop-messages" data-conversation className={styles.fill}>
@@ -63,6 +65,7 @@ export function LoopConversation({ messages, composerRef, composer, onSend, onDr
         draftSeed={draftSeed}
         draftSeedKey={draftSeedKey}
         footer={footer}
+        sessionKey={sessionKey}
       />
     </div>
   );

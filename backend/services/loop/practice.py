@@ -5,7 +5,6 @@ from __future__ import annotations
 
 from services.loop.errors import HTTPException
 from learning import ladder, policy
-from learning import prequestion as prequestion_rules
 from learning.checks import is_servable, select_item, serve_quality
 from learning.multi_concept import STEP_KEY as MULTI_CONCEPT_STEP_KEY
 from learning.multi_concept import is_multi_concept
@@ -17,7 +16,6 @@ from learning.misconceptions import (
     set_confront,
     slip_or_misconception,
 )
-from learning.loop_state_store import reported_hashes, revealed_hashes, seen_hashes
 from learning.params import (
     SURFACE_FAMILIARITY_UNKNOWN,
     CHECK_ITEM_DIFFICULTIES,
@@ -38,7 +36,7 @@ from services.loop.learner import (
     _prereq_proficient,
 )
 from services.loop.context import _RETRIEVAL_FAILED_VALUE, _RETRIEVAL_KEY, _take_retrieval_mark
-from services.loop.planning import _practice_pool
+from services.loop.planning import _PRACTICE_UNAVAILABLE, _practice_excluded, _practice_pool
 from services.loop.cursor import _advance_cursor, CURSOR_REASON_KEY, _MOVE_REASONS
 from services.loop.next_probe_hint import preferred_next_question_hash
 
@@ -308,10 +306,6 @@ def _activate_next_item(
         concept = state["concept"]
 
 
-#: The 503 detail when a goal session's practice pool cannot be read.
-_PRACTICE_UNAVAILABLE = "Practice availability unavailable; retry"
-
-
 def _excluded_hashes(user_id: str, state: dict) -> set:
     """Everything the student has seen, had revealed or reported (A23, A113),
     every hash already keyed in this session and (spec §13 A138) every item
@@ -319,13 +313,7 @@ def _excluded_hashes(user_id: str, state: dict) -> set:
     answer is shown, or its stem was seen. A goal session's failed read is a
     503 (retry); otherwise it propagates."""
     try:
-        return (
-            seen_hashes(user_id)
-            | revealed_hashes(user_id)
-            | reported_hashes(user_id)
-            | set(state.get("steps") or {})
-            | prequestion_rules.session_hashes(state)
-        )
+        return _practice_excluded(user_id, state)
     except Exception as exc:
         if state.get("goal"):
             raise HTTPException(status_code=503, detail=_PRACTICE_UNAVAILABLE) from exc

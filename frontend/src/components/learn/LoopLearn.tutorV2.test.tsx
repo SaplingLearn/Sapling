@@ -711,9 +711,9 @@ describe("Tutor redesign phase 4 — the session panel is the artifacts pane", (
 
 describe("Tutor hierarchy — a chat (board 11)", () => {
   const stacks = { id: "n1", concept_name: "Stacks", mastery_tier: "learning", mastery_score: 0.4, is_subject_root: false, subject: "Intro CS", course_id: "c1" };
-  const posed = { outcome: "posed", phase: "check", check: pose, node_id: "n1", concept_name: "Stacks" };
-  /** An open chat whose latest turn talks about `said`. */
-  async function resumedChat(said = "Stacks are last in, first out.", over: object = { kind: "chat" }) {
+  const posed = { outcome: "posed", phase: "check", check: pose, node_id: "n1", concept_name: "Stacks", checks_left: true };
+  /** An open chat whose latest turn talks about `said`; /status says Stacks can be checked. */
+  async function resumedChat(said = "Stacks are last in, first out.", over: object = { kind: "chat", checkable_node_ids: ["n1"] }) {
     api.getGraph.mockResolvedValue({ nodes: [stacks], edges: [], stats: {} });
     api.getLoopSessionStatus.mockResolvedValue(status({ focus_node_id: null, ...over }));
     api.resumeSession.mockResolvedValue({ session: { id: "s2" }, messages: [{ id: "m1", role: "assistant", content: said, created_at: "" }] });
@@ -794,12 +794,31 @@ describe("Tutor hierarchy — a chat (board 11)", () => {
     expect(screen.getByTestId("loop-check-me")).toBeTruthy();
   });
 
-  it("a concept with no check says so", async () => {
+  it("after the concept's last check, Check me is gone", async () => {
+    api.checkLoopChatConcept.mockResolvedValue({ ...posed, checks_left: false });
+    api.skipLoopChatCheck.mockResolvedValue({ outcome: "skipped", phase: "teach" });
+    await resumedChat();
+    fireEvent.click(await screen.findByTestId("loop-check-me"));
+    await screen.findByTestId("loop-check-prompt");
+    fireEvent.click(screen.getByTestId("loop-check-skip"));
+    await waitFor(() => expect(screen.queryByTestId("loop-answer-box")).toBeNull());
+    expect(screen.queryByTestId("loop-check-me")).toBeNull();
+  });
+
+  it("a concept /status lists no check for offers no Check me", async () => {
+    await resumedChat(undefined, { kind: "chat", checkable_node_ids: [] });
+    const actions = await screen.findByTestId("loop-turn-actions");
+    expect(within(actions).queryByTestId("loop-check-me")).toBeNull();
+    expect(within(actions).getByTestId("loop-explain-again")).toBeTruthy();
+  });
+
+  it("a race that left the concept no check says so once, and Check me goes", async () => {
     api.checkLoopChatConcept.mockResolvedValue({ outcome: "no_check", phase: "teach", check: null, node_id: "n1", concept_name: "Stacks" });
     await resumedChat();
     fireEvent.click(await screen.findByTestId("loop-check-me"));
     await waitFor(() => expect(screen.getByTestId("loop-turn-actions").parentElement?.textContent).toContain("Stacks"));
     expect(liveCheck()).toBeNull();
+    expect(screen.queryByTestId("loop-check-me")).toBeNull();
   });
 
   it("a chat that names no course concept offers no Check me; an older just-ask session is a chat too", async () => {

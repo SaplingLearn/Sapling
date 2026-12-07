@@ -3,7 +3,9 @@
 // the chat is about, graded like any other (it counts toward that concept),
 // with a Hint and a Skip. The concept is the one the chat's status names
 // (`focus_node_id`, else the concept tagged on the latest tutor turn), else
-// the course concept whose name the latest turns mention.
+// the course concept whose name the latest turns mention. "Check me" shows
+// only while that concept has a check to pose (`checkable_node_ids` on GET
+// /status, minus those whose last check was posed since): no dead button.
 //
 // The requests are lib/api.ts's `checkLoopChatConcept` and
 // `skipLoopChatCheck`; the answer goes through the loop's
@@ -12,12 +14,28 @@ import { checkLoopChatConcept, type LoopCheckNext } from "@/lib/api";
 
 /** Pose one check on `nodeId` in the chat, as "Check me"'s answer: a posed (or
  *  already open) check, a saved grade still being checked, or none for that
- *  concept (named, so "Check me" says which). */
-export async function chatCheck(sessionId: string, userId: string, nodeId: string): Promise<LoopCheckNext> {
+ *  concept (named, so "Check me" says which — its last check went after
+ *  /status offered it). `spent(nodeId)` when the concept has no check left:
+ *  this was its last, or there was none. */
+export async function chatCheck(
+  sessionId: string, userId: string, nodeId: string, spent?: (nodeId: string) => void,
+): Promise<LoopCheckNext> {
   const r = await checkLoopChatConcept(sessionId, userId, nodeId);
   if (r.outcome === "pending_grade") return { phase: "check", pending_grade: r.pending_grade ?? null };
-  if (r.check) return { phase: "check", check: r.check };
-  return { phase: "teach", check: null, preparing: r.preparing, checks_unavailable_node_ids: [r.node_id ?? nodeId] };
+  if (r.check) {
+    if (r.outcome === "posed" && r.checks_left === false) spent?.(nodeId);
+    return { phase: "check", check: r.check };
+  }
+  spent?.(nodeId);
+  return { phase: "teach", check: null, checks_unavailable_node_ids: [r.node_id ?? nodeId] };
+}
+
+/** The concept "Check me on <concept>" names in a chat: the chat's own, while
+ *  it has a check to pose; else null (no Check me). */
+export function checkMeConcept(
+  target: { id: string; name: string } | null, checkable: ReadonlySet<string> | null,
+): string | null {
+  return target && checkable?.has(target.id) ? target.name : null;
 }
 
 /** How far back the chat's own words are read for a concept's name. */

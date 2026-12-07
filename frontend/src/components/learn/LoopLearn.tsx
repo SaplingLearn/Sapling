@@ -28,6 +28,7 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { FullHeightScreen } from "../FullHeightScreen";
 import { DisclaimerModal } from "../DisclaimerModal";
 import { ChatIndent, type ChatMsg } from "../chat/ChatPanel";
+import { focusInLog } from "../chat/followBottom";
 import { useToast } from "../ToastProvider";
 import { useUser } from "@/context/UserContext";
 import { useIsMobile } from "@/lib/useIsMobile";
@@ -55,7 +56,7 @@ import { isPlanView, usePlanPages } from "./tutor/planPages";
 import { mergeSessions, sidebarChats } from "./tutor/sessions";
 import { useSessionPlan } from "./tutor/useSessionPlan";
 import { useSessionShell } from "./tutor/useSessionShell";
-import { chatTargetOf } from "./tutor/quickCheck";
+import { chatTargetOf, checkMeConcept } from "./tutor/quickCheck";
 import type { LinkStart } from "./tutor/startRoutes";
 import { planBarOf, planShellOf } from "./tutor/planSession";
 import { usePlanSwitch } from "./tutor/usePlanSwitch";
@@ -250,7 +251,7 @@ export function LoopLearn() {
   });
   const checks = useLoopChecks({
     core, state, interceptCrisis, sync, turns, graph: graphState, session, goal: goalState, probe,
-    plan: planState, attempt, prompts, chat, conceptNames, currentNodeId, chatTarget,
+    plan: planState, attempt, prompts, chat, conceptNames, currentNodeId, chatTarget, chatCheckSpent: shellKind.spent,
     hintLadder, verdictSkill, answeredChecks, applyProbeAnswer: answers.applyProbeAnswer,
   });
   const prompting = useLoopPrompting({
@@ -343,7 +344,7 @@ export function LoopLearn() {
     }
     if (focusBlocked(target)) return;
     focusAfterRef.current = null;
-    if (lost) target.focus();
+    if (lost) focusInLog(target);
   });
 
   // ── Render ─────────────────────────────────────────────────────────────
@@ -529,7 +530,7 @@ export function LoopLearn() {
         summary: artifactCard("summary"), goalLine: goalPrereqLine(goalState.progress, conceptNames),
       }}
       teach={{
-        concept: kind === "chat" ? chatTarget?.name ?? null : undefined,
+        concept: kind === "chat" ? checkMeConcept(chatTarget, shellKind.checkable) : undefined,
         feedback: state.phase === "feedback", feedbackPending: attempt.feedbackPending, streaming,
         checkNote: attempt.note,
         continueDisabled: anyOf(!!paused, streaming, starting, goalState.scopeLoading, attempt.hypercorrectionHold),
@@ -571,7 +572,7 @@ export function LoopLearn() {
   /** The session's conversation: every phase is one chat (Chat.dc.html). */
   const renderChat = () => (
     <LoopConversation
-      messages={logMessages} composerRef={composerRef} composer={composer}
+      messages={logMessages} sessionKey={opening.key ?? sessionId ?? ""} composerRef={composerRef} composer={composer}
       onSend={onComposerSend} onDraft={onComposerDraft}
       afterMessage={afterMessage} turnFoot={records.turnFoot} head={notes.first()}
       tail={opening.pending ? null : renderTail()}
