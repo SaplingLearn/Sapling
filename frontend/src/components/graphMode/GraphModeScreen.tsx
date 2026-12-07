@@ -452,14 +452,26 @@ function GraphModeBody() {
           {load.status === "loading" && !preview && !handed && <p className={cn(centred, "text-md text-text-muted")}>Drawing your map…</p>}
           {load.status === "error" && (
             <div className={centred}>
-              <EmptyState title="Your map didn't load" action={<Button onClick={load.retry}>Try again</Button>} />
+              <EmptyState
+                title="Your map didn't load"
+                action={
+                  <span className="flex items-center gap-2">
+                    <Button onClick={load.retry}>Try again</Button>
+                    <a className="btn btn--ghost" href="/dashboard" data-testid="graph-mode-back">Back to the dashboard</a>
+                  </span>
+                }
+              />
             </div>
           )}
           {data && (mapped ? (
             <GraphModeMap data={data} semester={semester} reload={load.refresh} pending={!!preview} handed={handed} getMorphHost={getDrawingHost} />
           ) : (
             <div className={centred}>
-              <EmptyState title="Nothing on your map yet" body="Upload a lecture or add a course and its concepts appear here." />
+              <EmptyState
+                title="Nothing on your map yet"
+                body="Upload a lecture or add a course and its concepts appear here."
+                action={{ label: "Back to the dashboard", href: "/dashboard" }}
+              />
             </div>
           ))}
         </div>,

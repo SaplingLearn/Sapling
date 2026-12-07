@@ -149,6 +149,9 @@ export function useStage(opts: StageOptions) {
       setOff((cur) => (cur.x === next.x && cur.y === next.y ? cur : next));
     };
     measure();
+    // The opening view is on the map before the browser first draws it: the
+    // loop's first frame comes a frame late, and the map would show unzoomed.
+    paint(live.current, el, worldRef.current, twinRef.current, twinInnerRef.current);
     if (typeof ResizeObserver === "undefined") return;
     const ro = new ResizeObserver(measure);
     ro.observe(el);

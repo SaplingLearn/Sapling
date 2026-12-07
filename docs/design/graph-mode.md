@@ -71,6 +71,10 @@ using the Study page's own rules. The code imports these from
 - **An empty Key row** (a status no concept has) is disabled the app's way:
   its words go to `--ink-400`. The prototype fades the whole row to 45%;
   main forbids fading a disabled control (`styles/disabled.test.ts`).
+- **The Key is one column (owner, 2026-12-07).** The prototype lists its
+  statuses two to a row; "Getting started" and "Developing" do not fit there
+  beside their counts, so each status has its own line and the Map panel is
+  about 84px taller on its Key tab.
 - **Concept card:** hovering or clicking a concept shows the same card as the
   home graph (see [The concept card](#the-concept-card-both-graphs)). Its
   status line is the tile plus "{status} · Studied {when}", and under it the

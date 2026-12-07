@@ -534,6 +534,7 @@ items carry their id on a separate attribute (`data-node-id`, `data-exam-id`,
 | `graph-mode-clov-live` | the tutor's streamed answer |
 | `graph-mode-toolbar` | the toolbar |
 | `graph-mode-exit` | Exit (a link to the dashboard, carrying the open concept) |
+| `graph-mode-back` | "Back to the dashboard" beside "Try again", when the map did not load |
 | `graph-mode-search-open` / `graph-mode-search` / `graph-mode-search-close` / `graph-mode-search-hit` | the search button, its input, its close, a result (`data-node-id`) |
 | `graph-mode-whatif` / `graph-mode-lasso-toggle` | the What if and Circle to quiz tools (`aria-pressed`; the lasso needs `quiz_multi_concept`) |
 | `graph-mode-panels-toggle` / `graph-mode-fold-all` | hide or show the four panels; compress or open them all |

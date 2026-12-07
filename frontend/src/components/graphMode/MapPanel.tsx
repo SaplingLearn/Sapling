@@ -130,7 +130,8 @@ function Key({ gm }: { gm: GraphModeState }) {
   const picked = gm.tool.kind === "key" ? gm.tool.stage : null;
   return (
     <div role="region" aria-label="Key">
-      <div className="mt-1.75 grid w-54 grid-cols-2 gap-0.5">
+      {/* One status a line (owner, 2026-12-07): the ladder's words are too long for the prototype's two columns. */}
+      <div className="mt-1.75 grid w-54 grid-cols-1 gap-0.5">
         {KEY_ORDER.map((st) => {
           const n = counts.get(st) ?? 0;
           return (

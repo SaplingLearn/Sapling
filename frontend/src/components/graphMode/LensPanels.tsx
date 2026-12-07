@@ -219,10 +219,10 @@ function ExamRows({ gm, onOpen }: { gm: GraphModeState; onOpen: (id: string) => 
     <>
       <ExamChips gm={gm} exam={exam} />
       <p className="mx-1.5 mb-1 mt-2.5 text-(length:--gm-fs-label) leading-[1.4] text-text-dim">
+        {exam.coverage === "course" && `Covers all of ${gm.courseName(exam.course_id)}. `}
         {rows.length
           ? `In the ${exam.days} ${exam.days === 1 ? "day" : "days"} before it, these slip the most:`
           : "Nothing on it slips before then."}
-        {exam.coverage === "course" && ` Covers all of ${gm.courseName(exam.course_id)}.`}
       </p>
       <ul className="m-0 flex list-none flex-col p-0">
         {rows.map((r) => {

@@ -213,7 +213,7 @@ describe("GraphModeScreen", () => {
     // Picking a lens is reported by its key alone.
     expect(vi.mocked(reportEvent)).toHaveBeenLastCalledWith(expect.any(String), { event: "lens", lens: "exam" });
     expect(result.textContent).toMatch(/in 30 days/);
-    expect(result.textContent).toMatch(/In the 30 days before it, these slip the most: Covers all of CS 111\./);
+    expect(result.textContent).toMatch(/Covers all of CS 111\. In the 30 days before it, these slip the most:/);
     expect(within(result).getByRole("listitem").textContent).toMatch(/Loops50% → 30%/);
     expect(within(node("root")).getByTestId("graph-mode-hub-badge").textContent).toMatch(/^Final .* · 1 slipping$/);
     // Slipping before the picked exam is drawn as Fading.
