@@ -110,9 +110,46 @@ async def _write_batch(
     by_slot = {spec.position: spec for spec in batch}
     return [
         candidate
-        for item in result.output.items
-        if (candidate := _candidate(item, by_slot, sources, templates)) is not None
+        for item, slot in _lined_up(result.output.items, batch)
+        if (candidate := _candidate(item, by_slot, sources, templates,
+                                    slot=slot)) is not None
     ]
+
+
+def _lined_up(items: list, batch: list) -> list[tuple]:
+    """The written items, each paired with the slot it was written for.
+
+    A model does not always hand a slot number back as given. Asked for
+    slots 1 to 4, the real writer answered 0 to 3: every item then sat
+    under its neighbour's slot, failed the type check, and the whole batch
+    was dropped without a word. That was the first batch of every session.
+
+    Three readings of the numbers are tried: as given, as a 0-based index
+    into the batch, and as one less than given. The one under which the
+    most items are the type their slot asked for is taken; a tie goes to
+    "as given". The type is what tells them apart, so a batch of one type
+    throughout is only ever moved when a reading fits MORE of it.
+    """
+    positions = [spec.position for spec in batch]
+    type_at = {spec.position: spec.type_key for spec in batch}
+    readings = (
+        lambda slot: slot,
+        lambda slot: positions[slot] if 0 <= slot < len(positions) else None,
+        lambda slot: slot + 1,
+    )
+
+    def fitting(read) -> int:
+        seen: set[int] = set()
+        for item in items:
+            position = read(item.slot)
+            if position not in seen and type_at.get(position) == item.type_key:
+                seen.add(position)
+        return len(seen)
+
+    best = max(readings, key=fitting)  # the first of equals: "as given"
+    if best is not readings[0]:
+        logger.info("quiz_v2: a batch came back with its slots renumbered; realigned")
+    return [(item, best(item.slot)) for item in items]
 
 
 def _brief(spec, sources: dict, groups: dict | None = None,
@@ -157,7 +194,8 @@ def _diagram_brief(spec, templates: dict | None) -> str | None:
 
 
 def _candidate(item, by_slot: dict, sources: dict,
-               templates: dict | None = None) -> checking.Candidate | None:
+               templates: dict | None = None, *,
+               slot: int | None = None) -> checking.Candidate | None:
     """One written item as a checking candidate, or None if it is unusable.
 
     Three ways an item is dropped before it is even checked, and each is a
@@ -167,7 +205,9 @@ def _candidate(item, by_slot: dict, sources: dict,
     each is worth being certain about here, because every one of them would
     otherwise reach a student as a broken question.
     """
-    spec = by_slot.get(item.slot)
+    # `slot` is the item's number as `_lined_up` read it; without one the
+    # item's own number is taken as given.
+    spec = by_slot.get(item.slot if slot is None else slot)
     if spec is None:
         return None
     if item.type_key != spec.type_key:

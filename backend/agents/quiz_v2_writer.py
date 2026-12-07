@@ -63,7 +63,10 @@ class WrittenItem(BaseModel):
 
     #: Which slot of the batch this answers, so a reordered reply still lines
     #: up with the spec it was written for.
-    slot: int = Field(description="The 0-based index of the slot this fills.")
+    slot: int = Field(description=(
+        "The number on the SLOT line this fills, copied exactly as given. "
+        "It is not an index: SLOT 7 is answered with 7."
+    ))
     type_key: str = Field(description="The question type key you were asked for.")
     payload_json: str = Field(
         description=(
@@ -228,7 +231,8 @@ def slot_brief(
 def batch_message(briefs: list[str]) -> str:
     return (
         f"Write {len(briefs)} question(s), one per slot, in exactly the types "
-        "named.\n\n" + "\n\n".join(briefs)
+        "named. Give each its own SLOT number back, unchanged.\n\n"
+        + "\n\n".join(briefs)
     )
 
 

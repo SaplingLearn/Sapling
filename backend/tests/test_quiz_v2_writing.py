@@ -257,3 +257,62 @@ def test_a_model_cannot_claim_a_source_it_did_not_use(agent):
     agent.reply = liar
     out = write(1)
     assert out[0].payload["source"] == {"kind": grounding.GENERAL}
+
+
+# ── a batch whose slot numbers came back changed ────────────────────────────
+#
+# Found with the real writer: asked for slots 1 to 4, it answered 0 to 3.
+# Every item then sat under its neighbour's slot and failed the type check,
+# so the first batch of a session was dropped whole and silently.
+
+MIXED = ["mc", "tf", "sort", "fill"]
+
+
+def _mixed(start: int) -> list[Spec]:
+    return [Spec(position=start + i, type_key=key) for i, key in enumerate(MIXED)]
+
+
+def _write(batch):
+    return asyncio.run(writing.write_items(batch, {}, user_id="u1", course_id="c1"))
+
+
+def test_slots_answered_as_an_index_are_put_back(agent):
+    agent.reply = lambda slots: [written(i, type_key=key) for i, key in enumerate(MIXED)]
+    out = _write(_mixed(1))
+    assert [(c.slot, c.type_key) for c in out] == list(zip([1, 2, 3, 4], MIXED, strict=True))
+
+
+def test_slots_answered_one_too_low_are_put_back(agent):
+    agent.reply = lambda slots: [written(s - 1, type_key=key)
+                                 for s, key in zip(slots, MIXED, strict=True)]
+    out = _write(_mixed(9))
+    assert [(c.slot, c.type_key) for c in out] == list(zip([9, 10, 11, 12], MIXED, strict=True))
+
+
+def test_slots_answered_as_given_are_left_alone(agent):
+    agent.reply = lambda slots: [written(s, type_key=key)
+                                 for s, key in zip(slots, MIXED, strict=True)]
+    out = _write(_mixed(1))
+    assert [(c.slot, c.type_key) for c in out] == list(zip([1, 2, 3, 4], MIXED, strict=True))
+
+
+def test_a_short_reply_is_not_shifted_onto_other_slots(agent):
+    """Three of four written, numbered as given, all one type: "one less"
+    fits as many as "as given" does, and must not win."""
+    agent.reply = lambda slots: [written(s) for s in slots[:3]]
+    out = _write([Spec(position=p) for p in (5, 6, 7, 8)])
+    assert [c.slot for c in out] == [5, 6, 7]
+
+
+def test_a_renumbered_item_of_the_wrong_type_is_still_dropped(agent):
+    agent.reply = lambda slots: [written(0, type_key="mc"), written(1, type_key="sort"),
+                                 written(2, type_key="sort"), written(3, type_key="fill")]
+    out = _write(_mixed(1))
+    assert [(c.slot, c.type_key) for c in out] == [(1, "mc"), (3, "sort"), (4, "fill")]
+
+
+def test_the_writer_is_told_to_hand_the_slot_number_back():
+    described = quiz_v2_writer.WrittenItem.model_fields["slot"].description
+    assert "0-based" not in described
+    assert "copied exactly" in described
+    assert "SLOT number back" in quiz_v2_writer.batch_message(["SLOT 7"])
