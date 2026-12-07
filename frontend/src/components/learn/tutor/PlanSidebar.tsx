@@ -165,8 +165,7 @@ function FoldedRail({ todayRows, onRow, onBack, backLabel }: PlanSidebarProps) {
         const common = {
           "data-state": r.state, "aria-current": now ? ("step" as const) : undefined,
           "aria-label": `${r.name}, ${STEP_WORDS[r.state]}`,
-          className: cn("relative grid h-8.5 w-10 place-items-center rounded-sm border-0 bg-transparent",
-            now && "before:absolute before:inset-y-2 before:left-0 before:w-0.5 before:rounded-full before:bg-brand-forest before:content-['']"),
+          className: cn("grid h-8.5 w-10 place-items-center rounded-sm border-0", now ? "bg-bg-soft" : "bg-transparent"),
         };
         return (
           <Tooltip key={r.nodeId} content={r.name}>

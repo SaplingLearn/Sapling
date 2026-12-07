@@ -45,7 +45,6 @@ function frameLabel(f: Frame, under?: { call: string }): string {
 /** The kind's teal mixed into the panel (a wash) and toward ink (text, AA on the wash). */
 const TEAL_WASH = "bg-[color-mix(in_srgb,var(--c-teal)_10%,var(--bg-panel))]";
 const TEAL_INK = "text-[color-mix(in_srgb,var(--c-teal)_80%,var(--ink-900))]";
-const TEAL_BAR = "shadow-[inset_--spacing(0.75)_0_0_var(--c-teal)]";
 const FOCUS = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-c-teal";
 
 /** One line of code: its number (pinned while the code scrolls sideways), the
@@ -57,7 +56,7 @@ function CodeLine({ html, n, on, tag }: { html: string; n: number; on: boolean; 
         on && TEAL_WASH)}>
       <span aria-hidden="true" data-testid="trace-line-number"
         className={cn("mono sticky left-0 z-(--z-raised) flex w-10 flex-none items-center justify-end gap-1 self-stretch pr-1 text-sm select-none",
-          on ? cn(TEAL_INK, TEAL_WASH, TEAL_BAR, "font-bold") : "bg-bg-subtle text-text-muted")}>
+          on ? cn(TEAL_INK, TEAL_WASH, "font-bold") : "bg-bg-subtle text-text-muted")}>
         {on && <Icon name="art-play" size={9} />}
         {n + 1}
       </span>
@@ -91,7 +90,7 @@ function TraceCode({ code, lit, tags }: { code: string; lit: number | null; tags
 }
 
 const FRAME_TONE: Record<Frame["state"], { box: string; chip: string }> = {
-  running: { box: cn("border-c-teal font-bold text-text", TEAL_WASH, TEAL_BAR), chip: cn("border-transparent bg-[color-mix(in_srgb,var(--c-teal)_16%,var(--bg-panel))]", TEAL_INK) },
+  running: { box: cn("border-c-teal font-bold text-text", TEAL_WASH), chip: cn("border-transparent bg-[color-mix(in_srgb,var(--c-teal)_16%,var(--bg-panel))]", TEAL_INK) },
   waiting: { box: "border-dashed border-border-strong bg-bg-panel text-text-dim", chip: "" },
   returned: { box: "border-sap-200 bg-sap-50 text-text", chip: "chip--accent" },
 };
@@ -202,8 +201,8 @@ function Controls({ at, last, set }: { at: number; last: number; set: React.Disp
 /** What this step does, in reading type. A live region, so a screen reader hears each step. */
 function Caption({ at, last, step }: { at: number; last: number; step: Of<"trace">["steps"][number] | null }) {
   return (
-    <div className={cn("flex flex-col gap-1.5 rounded-md border-l-[length:--spacing(0.75)] px-4 py-3",
-      step ? "border-c-teal bg-[color-mix(in_srgb,var(--c-teal)_6%,var(--bg-panel))]" : "border-border-strong bg-bg-subtle")}>
+    <div className={cn("flex flex-col gap-1.5 rounded-md px-4 py-3",
+      step ? "bg-[color-mix(in_srgb,var(--c-teal)_6%,var(--bg-panel))]" : "bg-bg-subtle")}>
       <span className={cn("label-micro", step && TEAL_INK)}>
         {step ? TRACE_COPY.where(at, step.line) : TRACE_COPY.ready}{at >= last && step ? ` · ${TRACE_COPY.done}` : ""}
       </span>

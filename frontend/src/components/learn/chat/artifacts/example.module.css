@@ -84,7 +84,7 @@
 .math sup, .why sup, .resultText sup { font-size: 0.68em; line-height: 0; }
 .step[data-current="true"] .math { background: color-mix(in srgb, var(--ex-hue) 7%, var(--bg-panel)); }
 .why {
-  margin: 0; padding-left: var(--sp-6); border-left: 2px solid color-mix(in srgb, var(--ex-hue) 35%, var(--bg-panel));
+  margin: 0;
   color: var(--text-dim); line-height: 1.55; overflow-wrap: anywhere;
 }
 .whyLabel { margin-right: var(--sp-3); font-size: var(--fs-sm); font-weight: 700; color: var(--text-muted); }

@@ -202,8 +202,6 @@
 .quiz-learning {
   width: 100%;
   margin-top: var(--quiz-results-gap-block);
-  padding-left: var(--quiz-results-item-inset);
-  border-left: var(--quiz-results-bar) solid var(--quiz-accent, var(--accent));
 }
 
 .quiz-learning__title {
