@@ -5,20 +5,29 @@ surface; the decisions are here, and the pieces they decide with are the
 pure modules beside this one — `planner`, `grounding`, `checking`, `retry`,
 `usefulness`.
 
-Generation is an SSE stream because it takes ten seconds and a student is
-watching, and the four steps it reports are the four the loading screen
-draws: reading, finding key concepts, writing, checking (§6.1). They are
-reported as they finish, not estimated, so the bar never sits at 90%.
+**The session comes first, the questions after** (handoff §10.3).
+`open_session` plans the quiz and writes its row without calling a model, so
+the student has a session — an id, a URL, a plan to look at — in the time a
+database write takes. `build` then writes the questions a batch at a time,
+and each one is checked and STORED as soon as its batch is, so the first
+question is ready long before the last and the student starts on it while
+the rest are still being written.
+
+**What happened is written down, not just said.** The four steps the loading
+screen draws — reading, finding key concepts, writing, checking (§6.1) — are
+kept on the session row as they finish, and `events` replays them from
+there. A reload, a second tab or another replica sees the same generation.
+They are reported as they finish, not estimated, so the bar never sits at
+90%.
 
 **The session row exists before the first model call.** A generation that
 dies leaves a `failed` row an operator can find and a student can be told
-about, rather than a request that vanished. The same row is how a second
-tab's duplicate request is recognised.
+about, rather than a request that vanished.
 
-**A short quiz beats a failed one.** Items dropped by checking are topped up
-once; if the session is still short, it is served short and says so. Only
-below three items (`checking.MIN_SERVABLE_ITEMS`) does it fail, because at
-that point there is nothing to practise.
+**A short quiz beats a failed one.** Slots dropped by checking are rewritten
+once; if the session is still short it is served short and says so. It fails
+only below `checking.enough_to_serve` — and never once the student has
+started answering, because the questions in front of them are real.
 """
 
 from __future__ import annotations
@@ -26,6 +35,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections.abc import AsyncIterator
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
 from services.quiz_v2 import (
@@ -56,6 +66,35 @@ STEPS = (STEP_READ, STEP_CONCEPTS, STEP_WRITE, STEP_CHECK)
 #: Spec §6.1: at most this many course tips ride the loading screen.
 MAX_TIPS = 3
 
+#: How a generation stands, on `generation_json.state`. Separate from the
+#: session's `status` because the two move apart on purpose: a session is
+#: `ready`, and then `in_progress`, while its later questions are still
+#: being written.
+RUNNING = "running"
+DONE = "done"
+FAILED_STATE = "failed"
+
+#: The first writer call is this small so the first question exists sooner
+#: (handoff §10.3: the session begins once the first slot is ready). Two,
+#: not one: a single question that fails its checks would leave the student
+#: waiting for the next full batch anyway.
+FIRST_BATCH_ITEMS = 2
+
+#: Spec §6.4: how many writer calls run at once.
+MAX_CONCURRENT_BATCHES = 4
+
+#: How often `events` re-reads the session while a generation runs.
+EVENTS_POLL_S = 0.5
+
+#: How often a running generation re-stamps its row while it waits on a
+#: model, so a reader can tell "slow" from "gone".
+BEAT_S = 15.0
+
+#: A generation whose row has not been touched for this long is not slow,
+#: it is gone — the process writing it was restarted. Well past the slowest
+#: single model call, and several beats.
+STALE_AFTER_S = 120.0
+
 #: Spec §9.5: the server's clamp on client-reported time. Thirty minutes on
 #: one question is someone who walked away, and counting it would make the
 #: session's elapsed time a measure of their lunch break.
@@ -83,7 +122,22 @@ def status_event(step: str, detail: str) -> dict:
 # ── creating and generating ─────────────────────────────────────────────────
 
 
-async def generate(
+@dataclass(frozen=True)
+class Opened:
+    """A session that exists and has a plan, before anything is written.
+
+    What `open_session` hands to `build`. The row is in the database with
+    its whole plan, so the preview can be drawn from it and the generation
+    can be followed by anyone who knows its id.
+    """
+
+    session_id: str
+    wanted: int
+    planned: planner.Plan
+    plan: dict
+
+
+async def open_session(
     *,
     user_id: str,
     course_id: str | None,
@@ -95,29 +149,21 @@ async def generate(
     stopwatch_on: bool = True,
     prereq_warmups: bool = False,
     preferences: dict[str, float] | None = None,
-    write_batch,
-    ground,
-    gate=None,
-    draw=None,
-    recent_hashes: frozenset[str] = frozenset(),
     blueprints: list | None = None,
-) -> AsyncIterator[dict]:
-    """Spec §6.1: one session, as a stream of what has happened so far.
+) -> Opened:
+    """Plan a session and write its row. No model is called (handoff §10.3).
 
-    `write_batch` and `ground` are injected rather than imported so this can
-    be driven in a test without a model or a database: the first takes a list
-    of slot specs and returns written items, the second takes a concept and
-    returns its `grounding.Source`. The route wires the real ones.
+    The plan is decided BEFORE the row is written, so `plan_json` is
+    complete at creation and the store never has to patch it, and so a plan
+    that cannot be made costs nothing. It is everything the Session start
+    screen draws — the type mix, the concepts and their mastery, the time —
+    which is why that screen can show while the questions are still being
+    written.
 
-    Nothing after the first yield raises out of this function. A generation
-    that fails mid-way marks the session `failed` and emits an `error` frame,
-    because an SSE stream that simply stops leaves the loading screen
-    spinning forever.
+    Raises `QuizV2Error`: nothing has been promised yet, so the caller can
+    still answer with a status code.
     """
     session_id = store.new_session_id()
-    # The plan is decided BEFORE the row is written, so `plan_json` is
-    # complete at creation and the store never has to patch it, and so a
-    # plan that cannot be made costs nothing.
     # §6.8: a set of files has already decided what is asked and in what
     # form, so the ordinary planner's two judgements — which concepts, which
     # types — are not ours to make. `plan_twins` only decides whether each
@@ -163,11 +209,15 @@ async def generate(
             for item in planned.items
         ],
         "notes": list(planned.notes),
+        # §6.1's course tips. In the plan rather than in `generation_json`
+        # because they name the student's concepts and the plan is the
+        # sealed column; a reader that joins late gets them from here.
+        "tips": _tips(concepts)[:MAX_TIPS],
     }
 
-    # The writes in this stream go through the sync client, so each runs on
-    # a worker thread: inline they stalled every other request on the
-    # process for a database round trip (`db.sync_on_loop` named this route).
+    # The writes go through the sync client, so each runs on a worker
+    # thread: inline they stalled every other request on the process for a
+    # database round trip (`db.sync_on_loop` named this route).
     try:
         await asyncio.to_thread(
             store.create_session,
@@ -193,14 +243,88 @@ async def generate(
         user_id=user_id, session_id=session_id, length=length, preset=preset,
         types=len(types), concepts=len(concepts), entry=entry,
     )
+    return Opened(session_id=session_id, wanted=wanted, planned=planned, plan=plan)
 
+
+async def generate(
+    *,
+    user_id: str,
+    course_id: str | None,
+    entry: str,
+    length: str,
+    preset: str,
+    types: list[str],
+    concepts: list[planner.ConceptNeed],
+    stopwatch_on: bool = True,
+    prereq_warmups: bool = False,
+    preferences: dict[str, float] | None = None,
+    write_batch,
+    ground,
+    gate=None,
+    draw=None,
+    recent_hashes: frozenset[str] = frozenset(),
+    blueprints: list | None = None,
+) -> AsyncIterator[dict]:
+    """Spec §6.1: open a session and build it, as one stream.
+
+    `open_session` then `build`, for a caller that wants both in one place
+    (the tests, a script). The route does the two halves separately: it
+    answers with the session id as soon as the row exists and lets the
+    build run on after the response.
+    """
+    opened = await open_session(
+        user_id=user_id, course_id=course_id, entry=entry, length=length,
+        preset=preset, types=types, concepts=concepts,
+        stopwatch_on=stopwatch_on, prereq_warmups=prereq_warmups,
+        preferences=preferences, blueprints=blueprints,
+    )
+    async for frame in build(
+        opened, user_id=user_id, course_id=course_id, concepts=concepts,
+        types=types, write_batch=write_batch, ground=ground, gate=gate,
+        draw=draw, recent_hashes=recent_hashes,
+    ):
+        yield frame
+
+
+async def build(
+    opened: Opened,
+    *,
+    user_id: str,
+    course_id: str | None,
+    concepts: list[planner.ConceptNeed],
+    types: list[str],
+    write_batch,
+    ground,
+    gate=None,
+    draw=None,
+    recent_hashes: frozenset[str] = frozenset(),
+) -> AsyncIterator[dict]:
+    """Write an opened session's questions, as a stream of what has happened.
+
+    `write_batch` and `ground` are injected rather than imported so this can
+    be driven in a test without a model or a database: the first takes a list
+    of slot specs and returns written items, the second takes a concept and
+    returns its `grounding.Source`. The route wires the real ones.
+
+    Every frame is also WRITTEN DOWN (`_Progress`, the item rows), so the
+    stream is a convenience and not the record: a reader that joins late,
+    or after a reload, is told the same things by `events`.
+
+    Nothing raises out of this function. A generation that fails mid-way
+    marks the session `failed` and emits an `error` frame, because a stream
+    that simply stops leaves the loading screen spinning forever.
+    """
+    session_id = opened.session_id
+    progress = _Progress(session_id, user_id, wanted=opened.wanted)
+    yield event("created", session_id=session_id, wanted=opened.wanted)
     try:
         async for frame in _run(
             session_id=session_id,
             user_id=user_id,
             course_id=course_id,
-            wanted=wanted,
-            planned=planned,
+            wanted=opened.wanted,
+            planned=opened.planned,
+            tips=list(opened.plan.get("tips") or []),
             concepts=concepts,
             selected_types=list(types),
             write_batch=write_batch,
@@ -208,36 +332,142 @@ async def generate(
             ground=ground,
             gate=gate,
             recent_hashes=recent_hashes,
+            progress=progress,
         ):
             yield frame
     except QuizV2Error as exc:
         # `.value`, not `str()`: a str-Enum's str() is "QuizV2ErrorCode.X",
         # and the frontend maps the stable machine string.
         code = getattr(exc.code, "value", exc.code)
-        await asyncio.to_thread(_fail, session_id, user_id, code)
+        await progress.fail(code, retryable=exc.retryable)
         telemetry.generation_failed(
             user_id=user_id, session_id=session_id, code=code)
         yield event("error", code=code, retryable=exc.retryable)
     except Exception:  # noqa: BLE001 - a spinner that never stops is worse
         logger.exception("quiz_v2: generation failed for %s", session_id)
-        await asyncio.to_thread(
-            _fail, session_id, user_id, QuizV2ErrorCode.GENERATION_FAILED.value)
+        code = QuizV2ErrorCode.GENERATION_FAILED.value
+        retryable = RETRYABLE[QuizV2ErrorCode.GENERATION_FAILED]
+        await progress.fail(code, retryable=retryable)
         telemetry.generation_failed(
-            user_id=user_id, session_id=session_id,
-            code=QuizV2ErrorCode.GENERATION_FAILED.value)
-        yield event("error", code=QuizV2ErrorCode.GENERATION_FAILED.value,
-                    retryable=RETRYABLE[QuizV2ErrorCode.GENERATION_FAILED])
+            user_id=user_id, session_id=session_id, code=code)
+        yield event("error", code=code, retryable=retryable)
 
 
-def _fail(session_id: str, user_id: str, code: str) -> None:
-    try:
-        store.update_session(
-            session_id, user_id=user_id, status=store.FAILED,
-            generation_json={"error": code},
+class _Progress:
+    """What a generation has done so far, kept on the session row.
+
+    `generation_json` is the record a late reader replays (`events`): which
+    of the four steps are done and what each said, how many questions are
+    ready, and how it ended. One object writes it, whole, each time — so
+    there is no read-modify-write and two steps cannot overwrite each other.
+
+    Plaintext enums, counts and ISO times only (invariant 14). The tips name
+    the student's concepts, which is why they live in the sealed plan.
+
+    A write that fails is logged and the generation carries on. Losing a
+    progress line costs a reader one step of a progress bar; failing the
+    quiz over it would cost the student the quiz.
+    """
+
+    def __init__(self, session_id: str, user_id: str, *, wanted: int):
+        self.session_id = session_id
+        self.user_id = user_id
+        self.doc: dict = {"state": RUNNING, "steps": {}, "wanted": wanted,
+                          "served": 0}
+
+    async def save(self, **changes) -> None:
+        self.doc.update(changes)
+        self.doc["beat"] = _iso(_now())
+        await self._write(generation_json=dict(self.doc, steps=dict(self.doc["steps"])))
+
+    async def step(self, step: str, detail: str) -> None:
+        self.doc["steps"][step] = detail
+        await self.save()
+
+    async def startable(self) -> None:
+        """The first question is stored, so the student may begin.
+
+        Only from `generating`: a session that has since been started,
+        left or failed keeps the status it has.
+        """
+        await self._write(status=store.READY, only_if_status=(store.GENERATING,))
+
+    async def fail(self, code: str, *, retryable: bool) -> None:
+        self.doc.update(state=FAILED_STATE, error=code, retryable=bool(retryable))
+        await self.save()
+        # A session the student is already answering stays theirs: the
+        # questions they have are real, and taking the quiz away because a
+        # later one could not be written would cost them the ones they did.
+        await self._write(
+            status=store.FAILED,
+            only_if_status=(store.GENERATING, store.READY),
         )
-    except Exception:  # noqa: BLE001 - already failing; do not fail louder
-        logger.warning("quiz_v2: could not mark %s failed", session_id,
-                       exc_info=True)
+
+    async def abandon(self, doc: dict, code: str, *, retryable: bool) -> None:
+        """Mark a generation someone else was running as failed.
+
+        For a reader that found the row gone quiet. It keeps what the
+        generation had recorded — the steps it finished are still true —
+        and adds how it ended.
+        """
+        self.doc = {**self.doc, **doc,
+                    "steps": dict(doc.get("steps") or {})}
+        await self.fail(code, retryable=retryable)
+
+    async def _write(self, **fields) -> None:
+        try:
+            await asyncio.to_thread(
+                store.update_session, self.session_id,
+                user_id=self.user_id, **fields)
+        except Exception:  # noqa: BLE001 - see the class docstring
+            logger.warning("quiz_v2: could not record progress for %s",
+                           self.session_id, exc_info=True)
+
+
+def _batches(specs: list, groups: list | None = None) -> list[list]:
+    """The slots, in the writer's batches, in the order they are served.
+
+    The FIRST batch is small on purpose. A student is on the loading screen
+    until question one exists, and a call that writes two questions answers
+    sooner than one that writes four; every batch after it is the writer's
+    full size (§6.4).
+
+    A shared scenario (§4.0) is never split: its members are written from
+    one setup, and two calls would write two setups under one group.
+    """
+    together: dict[int, int] = {}
+    for n, (_node_id, positions) in enumerate(groups or []):
+        for position in positions:
+            together[position] = n
+    ordered = sorted(specs, key=lambda spec: spec.position)
+    out: list[list] = []
+    current: list = []
+    for spec in ordered:
+        limit = FIRST_BATCH_ITEMS if not out else _writer_batch_size()
+        same_scene = (
+            current
+            and spec.position in together
+            and together.get(current[-1].position) == together[spec.position]
+        )
+        if current and len(current) >= limit and not same_scene:
+            out.append(current)
+            current = []
+        current.append(spec)
+    if current:
+        out.append(current)
+    return out
+
+
+def _writer_batch_size() -> int:
+    """§6.4's batch size, read where it is defined.
+
+    Imported lazily: the writer agent builds its Pydantic models at import,
+    and this module is loaded by a flag-off process that never writes a
+    question.
+    """
+    from agents.quiz_v2_writer import MAX_BATCH_ITEMS
+
+    return MAX_BATCH_ITEMS
 
 
 async def _draw_diagrams(specs, sources, concepts, *, types, draw):
@@ -330,17 +560,6 @@ def _no_diagrams(specs, material_by_node: dict, types):
     return out, {}, [], notes
 
 
-def _retry_specs(specs: list, outcome) -> list:
-    """The specs whose items were dropped, in the plan's order.
-
-    One hole, one retry. A slot that survived is left alone: rewriting it
-    would risk replacing a good question with a worse one, and spends the
-    single top-up round §6.5 allows on a slot that did not need it.
-    """
-    holes = {checked.candidate.slot for checked in outcome.dropped}
-    return [spec for spec in specs if spec.position in holes]
-
-
 def _finish_payload(payload: dict, spec, sources: dict) -> dict:
     """The server's facts on a generated label item.
 
@@ -357,26 +576,67 @@ def _finish_payload(payload: dict, spec, sources: dict) -> dict:
     return payload
 
 
-async def _run(
-    *,
-    session_id: str,
-    user_id: str,
-    course_id: str | None,
-    wanted: int,
-    planned: planner.Plan,
-    concepts: list[planner.ConceptNeed],
-    selected_types: list[str],
-    write_batch,
-    ground,
-    gate,
-    draw,
-    recent_hashes: frozenset[str],
-) -> AsyncIterator[dict]:
-    """The four steps. Split out so `generate` is only error handling."""
-    # 1 — reading. Concurrently: a deep session plans twenty concepts, each
-    # retrieval is a network round trip, and doing them in turn would make
-    # the student watch twenty of them end to end for no reason — nothing
-    # about one concept's material depends on another's.
+class _Round:
+    """What the writing has produced so far, and what is still owed.
+
+    The one piece of state the batches share. A batch finishes whenever its
+    model call does, so "what has been served", "which slots are still
+    empty" and "which questions has this session already asked" have to be
+    one object's answer rather than three local lists.
+    """
+
+    def __init__(self, specs: list, *, wanted: int, recent_hashes: frozenset[str]):
+        self.wanted = wanted
+        self.spec_by_slot = {spec.position: spec for spec in specs}
+        self.served: list[checking.Checked] = []
+        self.dropped: list[checking.Checked] = []
+        # The repetition guard's memory PLUS this session's own questions:
+        # two batches written apart can write the same question, and the
+        # student would be asked it twice in one quiz.
+        self.seen = set(recent_hashes)
+        #: A batch raised rather than returning nothing. Decides which
+        #: failure a session that came up empty reports.
+        self.errored = False
+
+    def accept(self, candidates: list) -> list[checking.Checked]:
+        """Check one batch; return what may be served, in slot order."""
+        passed = []
+        filled = {c.candidate.slot for c in self.served}
+        for candidate in sorted(candidates, key=lambda c: c.slot):
+            result = checking.check(candidate, recent_hashes=frozenset(self.seen))
+            if result.servable and candidate.slot in filled:
+                # A writer that answered one slot twice. The first is kept:
+                # positions are unique per session.
+                continue
+            if not result.servable:
+                self.dropped.append(result)
+                continue
+            self.seen.add(candidate.hash_of())
+            filled.add(candidate.slot)
+            passed.append(result)
+        self.served.extend(passed)
+        return passed
+
+    def holes(self) -> list:
+        """The slots nothing servable was written for, in the plan's order.
+
+        Dropped by checking, or never returned at all — a batch that raised
+        and a writer that skipped a slot leave the same hole.
+        """
+        filled = {c.candidate.slot for c in self.served}
+        return [spec for position, spec in sorted(self.spec_by_slot.items())
+                if position not in filled]
+
+    def outcome(self) -> checking.Outcome:
+        return checking.Outcome(
+            served=sorted(self.served, key=lambda r: r.candidate.slot),
+            dropped=list(self.dropped),
+            short_by=max(0, self.wanted - len(self.served)),
+        )
+
+
+async def _ground_all(concepts: list, ground) -> dict:
+    """Every concept's material, read at once."""
     grounded_each = await asyncio.gather(
         *(ground(concept) for concept in concepts), return_exceptions=True)
     sources = {}
@@ -391,102 +651,238 @@ async def _run(
             found = grounding.Source(kind=grounding.GENERAL,
                                      retrieval_failed=True)
         sources[concept.node_id] = found
+    return sources
+
+
+async def _run(
+    *,
+    session_id: str,
+    user_id: str,
+    course_id: str | None,
+    wanted: int,
+    planned: planner.Plan,
+    tips: list[str],
+    concepts: list[planner.ConceptNeed],
+    selected_types: list[str],
+    write_batch,
+    ground,
+    gate,
+    draw,
+    recent_hashes: frozenset[str],
+    progress: _Progress,
+) -> AsyncIterator[dict]:
+    """The four steps. Split out so `build` is only error handling."""
+    from services.quiz_v2 import drawing
+
+    # 1 — reading. Concurrently: a deep session plans twenty concepts, each
+    # retrieval is a network round trip, and doing them in turn would make
+    # the student watch twenty of them end to end for no reason — nothing
+    # about one concept's material depends on another's.
+    sources = await _ground_all(concepts, ground)
     slides = sum(s.chunks and len(s.chunks) or 0 for s in sources.values())
     grounded = sum(1 for s in sources.values() if s.chunks)
+    await progress.step(STEP_READ, _read_detail(slides))
     yield status_event(STEP_READ, _read_detail(slides))
 
     # 2 — the plan (decided before the row was written; reported here,
     # where the loading screen is waiting for it)
-    specs = planned.items
-    concept_count = len({i.concept_node_id for i in specs})
+    concept_count = len({i.concept_node_id for i in planned.items})
+    await progress.step(STEP_CONCEPTS, _concept_detail(concept_count))
     yield status_event(STEP_CONCEPTS, _concept_detail(concept_count))
-    for tip in _tips(concepts)[:MAX_TIPS]:
+    for tip in tips[:MAX_TIPS]:
         yield event("tip", text=tip)
 
-    # 3 — writing. §4.0's shared scenarios ride along as per-slot
-    # instructions: the writer composes the setup from the material, because
-    # a stem invented here would be a scenario with nothing behind it.
+    # 3 — writing, and 4 — checking, a batch at a time. Each batch is
+    # written, gated, checked and STORED on its own, so the first question
+    # exists as soon as the first batch does and the student starts on it
+    # while the rest are still being written (handoff §10.3).
+    #
+    # §4.0's shared scenarios ride along as per-slot instructions: the
+    # writer composes the setup from the material, because a stem invented
+    # here would be a scenario with nothing behind it.
     stems = group_rules.stems_for(getattr(planned, "groups", []))
+    blueprints = {item.position: item.blueprint_id
+                  for item in planned.items if item.blueprint_id}
+    round_ = _Round(planned.items, wanted=wanted, recent_hashes=recent_hashes)
+    templates: dict = {}
+    limit = asyncio.Semaphore(MAX_CONCURRENT_BATCHES)
 
-    # §4.16: a `label` item IS its diagram, so the diagram is resolved
-    # BEFORE the writer. A curated template becomes a brief (the writer
-    # fills the labels); a generated one is drawn, verified and finished
-    # here, so it never enters a batch; one that cannot be verified takes
-    # its slot's type with it.
-    specs, templates, drawn, notes = await _draw_diagrams(
-        specs, sources, concepts, types=selected_types, draw=draw)
-    written = await write_batch(specs, sources, stems, templates)
-    written = sorted(written + drawn, key=lambda c: c.slot)
-    yield status_event(STEP_WRITE, _written_detail(len(written)))
+    async def written(specs: list) -> list:
+        """One batch: written, then gated (§6.5 step 3). Without the gate
+        every candidate would carry `checking.Candidate`'s default —
+        `verified` — and items would be served as evidence-eligible having
+        passed no check at all."""
+        async with limit:
+            candidates = await write_batch(specs, sources, stems, templates)
+            if gate is not None and candidates:
+                candidates = await gate(candidates)
+            return candidates
 
-    # Gate before checking (§6.5 step 3). Without this every candidate would
-    # carry `checking.Candidate`'s default — `verified` — and the gates would
-    # be a parameter nobody ever set: items served as evidence-eligible
-    # having passed no check at all.
-    if gate is not None:
-        written = await gate(written)
+    async def labelled(specs: list) -> list:
+        """§4.16: a `label` item IS its diagram, so the diagram is resolved
+        BEFORE the writer. A curated template becomes a brief (the writer
+        fills the labels); a generated one is drawn, verified and finished
+        here, so it never enters a batch; one that cannot be verified takes
+        its slot's type with it. Its own task, so a diagram being drawn
+        does not hold up the questions that need none."""
+        to_write, found, drawn, _notes = await _draw_diagrams(
+            specs, sources, concepts, types=selected_types, draw=draw)
+        templates.update(found)
+        for spec in to_write:
+            # A substituted slot is retried as what it became.
+            round_.spec_by_slot[spec.position] = spec
+        candidates = await written(to_write) if to_write else []
+        if gate is not None and drawn:
+            drawn = await gate(drawn)
+        return [*candidates, *drawn]
 
-    # 4 — checking, and one top-up if it came up short
-    outcome = checking.check_batch(
-        written, wanted=wanted, recent_hashes=recent_hashes)
-    if outcome.short_by and checking.MAX_TOPUP_ROUNDS:
-        # The slots that actually DROPPED, not the last N of the plan.
-        # Taking the tail re-wrote slots that had already passed and left
-        # the real holes unfilled — so a session short by two could spend a
-        # whole top-up round rewriting two good questions.
-        extra = await write_batch(
-            _retry_specs(specs, outcome), sources, stems, templates)
-        more = checking.check_batch(
-            extra, wanted=outcome.short_by, recent_hashes=recent_hashes)
-        outcome = checking.Outcome(
-            served=outcome.served + more.served,
-            dropped=outcome.dropped + more.dropped,
-            short_by=max(0, wanted - len(outcome.served) - len(more.served)),
-        )
+    label_specs = [s for s in planned.items if s.type_key == drawing.TYPE_KEY]
+    plain_specs = [s for s in planned.items if s.type_key != drawing.TYPE_KEY]
+    tasks = [asyncio.ensure_future(written(batch))
+             for batch in _batches(plain_specs, getattr(planned, "groups", []))]
+    if label_specs:
+        tasks.append(asyncio.ensure_future(labelled(label_specs)))
 
-    served = checking.keep_best(outcome.served, wanted)
-    if not checking.enough_to_serve(served):
-        raise errors.not_enough_items(len(served))
+    try:
+        async for frame in _collect(
+                tasks, round_, session_id=session_id, sources=sources,
+                blueprints=blueprints, progress=progress):
+            yield frame
 
-    # §9.3's spares: the surplus that survived checking, kept instead of
-    # thrown away. They are already the right thing — same run, same
-    # sources, already checked and deduped — and they are free, because
-    # the model has already been paid for them. Without them the retry
-    # round has nothing to serve and every miss falls to the review queue.
-    spares = checking.spares_from(outcome.served, wanted)
+        # One top-up for the slots that are still empty (§6.5 step 5). The
+        # holes, not the last N of the plan: taking the tail rewrote slots
+        # that had already passed and left the real holes unfilled.
+        holes = round_.holes()
+        if holes and checking.MAX_TOPUP_ROUNDS:
+            tasks = [asyncio.ensure_future(written(batch))
+                     for batch in _batches(holes, getattr(planned, "groups", []))]
+            async for frame in _collect(
+                    tasks, round_, session_id=session_id, sources=sources,
+                    blueprints=blueprints, progress=progress):
+                yield frame
+    finally:
+        # A stream that is closed early must not leave model calls running
+        # for a session nobody is building any more.
+        for task in tasks:
+            if not task.done():
+                task.cancel()
+
+    async for frame in _finish(
+            round_, session_id=session_id, user_id=user_id, wanted=wanted,
+            concept_count=concept_count, grounded=grounded,
+            progress=progress):
+        yield frame
+
+
+async def _finish(round_: _Round, *, session_id: str, user_id: str, wanted: int,
+                  concept_count: int, grounded: int,
+                  progress: _Progress) -> AsyncIterator[dict]:
+    """Decide whether what was written is a quiz, and say how it ended."""
+    outcome = round_.outcome()
+    served = outcome.served
+    if not checking.enough_to_serve(served, wanted):
+        # A student who has already begun keeps the quiz they are in: the
+        # questions in front of them are real and checked, and failing the
+        # session now would take those away with the ones we could not
+        # write. Anyone still on the loading screen is told.
+        if not await asyncio.to_thread(_begun, session_id, user_id):
+            if round_.errored and not served:
+                # Nothing came back because the writer was unreachable, not
+                # because this mix cannot be written: worth trying again.
+                raise errors.generation_failed()
+            raise errors.not_enough_items(len(served))
 
     await asyncio.to_thread(
-        _store_items,
-        session_id, served, sources, spares=spares,
-        blueprints={
-            item.position: item.blueprint_id
-            for item in planned.items
-            if item.blueprint_id
-        },
+        store.update_session, session_id, user_id=user_id,
+        # §3.1: the time the SERVED items are budgeted, which is what the
+        # stopwatch is read against.
+        budget_ms=sum(_recommended_ms(r.candidate.type_key) for r in served),
     )
-    await asyncio.to_thread(
-        store.update_session,
-        session_id, user_id=user_id, status=store.READY,
-        generation_json={
-            "served": len(served),
-            "wanted": wanted,
-            "dropped": outcome.counts,
-            # Spec §13: the admin's per-type drop rate reads this. Written
-            # beside the per-reason counts rather than instead of them —
-            # "why did items drop" and "which types drop" are different
-            # questions and the answers do not reconstruct each other.
-            "dropped_by_type": outcome.counts_by_type,
-            "concepts": concept_count,
-            "gates": gating.counts([r.candidate for r in served]),
-        },
+    await progress.step(STEP_WRITE, _written_detail(len(served)))
+    yield status_event(STEP_WRITE, _written_detail(len(served)))
+    detail = _check_detail(len(served), outcome.counts)
+    progress.doc["steps"][STEP_CHECK] = detail
+    await progress.save(
+        state=DONE,
+        served=len(served),
+        dropped=outcome.counts,
+        # Spec §13: the admin's per-type drop rate reads this. Written
+        # beside the per-reason counts rather than instead of them — "why
+        # did items drop" and "which types drop" are different questions
+        # and the answers do not reconstruct each other.
+        dropped_by_type=outcome.counts_by_type,
+        concepts=concept_count,
+        gates=gating.counts([r.candidate for r in served]),
     )
+    await progress.startable()
     telemetry.ready(
         user_id=user_id, session_id=session_id, served=len(served),
         wanted=wanted, dropped=outcome.counts, grounded=grounded, ms=0,
     )
-    yield status_event(STEP_CHECK, _check_detail(len(served), outcome.counts))
+    yield status_event(STEP_CHECK, detail)
     yield event("ready", session_id=session_id, items=len(served),
                 short=len(served) < wanted)
+
+
+async def _collect(tasks, round_: _Round, *, session_id: str, sources: dict,
+                   blueprints: dict, progress: _Progress) -> AsyncIterator[dict]:
+    """Take each batch as it finishes: check it, store it, announce it.
+
+    In completion order, not plan order. The questions are numbered by the
+    slot they were written for, so a later batch finishing first costs
+    nothing — and waiting for the batches in order would hold four finished
+    questions behind one slow call.
+    """
+    waiting = set(tasks)
+    while waiting:
+        finished, waiting = await asyncio.wait(
+            waiting, timeout=BEAT_S, return_when=asyncio.FIRST_COMPLETED)
+        if not finished:
+            # Nothing landed in a whole beat. Say we are still here, so a
+            # reader does not take a slow model for a dead process.
+            await progress.save()
+            continue
+        # In the order they were started, so two batches that land in the
+        # same beat are taken first-slots-first every time.
+        for task in [t for t in tasks if t in finished]:
+            try:
+                candidates = task.result()
+            except Exception:  # noqa: BLE001 - a batch costs its batch (§6.4)
+                logger.warning("quiz_v2: a batch failed for %s", session_id,
+                               exc_info=True)
+                round_.errored = True
+                continue
+            passed = round_.accept(candidates)
+            if not passed:
+                continue
+            rows = await asyncio.to_thread(
+                _store_items, session_id, passed, sources,
+                blueprints=blueprints)
+            first = len(round_.served) == len(passed)
+            detail = _writing_detail(len(round_.served), round_.wanted)
+            progress.doc["steps"][STEP_WRITE] = detail
+            await progress.save(served=len(round_.served))
+            if first:
+                await progress.startable()
+            for row in rows:
+                yield event("question_ready", item_id=row["id"],
+                            position=row["position"],
+                            ready=len(round_.served), wanted=round_.wanted)
+            yield status_event(STEP_WRITE, detail)
+
+
+#: The statuses a session has once the student has started on it.
+_BEGUN = (store.IN_PROGRESS, store.RETRY, store.COMPLETED, store.ABANDONED)
+
+
+def _begun(session_id: str, user_id: str) -> bool:
+    """Whether the student has started answering this session."""
+    try:
+        session = store.get_session(session_id, user_id=user_id)
+    except Exception:  # noqa: BLE001 - unknown is "not begun": say so plainly
+        logger.warning("quiz_v2: could not read %s", session_id, exc_info=True)
+        return False
+    return bool(session) and session.get("status") in _BEGUN
 
 
 def _recommended_ms(type_key: str) -> int:
@@ -498,35 +894,32 @@ def _recommended_ms(type_key: str) -> int:
     return found.recommended_ms if found else 0
 
 
-def _store_items(session_id: str, served: list[checking.Checked], sources: dict,
-                 *, spares: list[checking.Checked] | None = None,
-                 blueprints: dict[int, str] | None = None) -> None:
-    """Write what survived, in served order, then §9.3's spares.
+def _store_items(session_id: str, passed: list[checking.Checked], sources: dict,
+                 *, blueprints: dict[int, str] | None = None) -> list[dict]:
+    """Write one batch's surviving items; return each one's id and position.
 
-    The spares take positions after the main round's. `position` is unique
-    per session and the main render orders by it, so numbering them on
-    past the end keeps both reads trivially correct — and a spare's
-    position is never shown to anyone, because a spare only ever appears
-    once, as the retry round's own first question.
+    A question's position is the SLOT it was written for, not the order it
+    arrived in. Batches finish out of order, so numbering by arrival would
+    serve the planner's interleaving — warm-ups first, no two of a type in
+    a row — in whatever order the model calls happened to return. A slot
+    nothing passed for is a gap in the numbers; the session is read in
+    position order and counted, never indexed by position.
     """
     rows = []
-    all_items: list[checking.Checked] = [*served, *(spares or [])]
-    for position, result in enumerate(all_items):
-        is_spare = position >= len(served)
+    for result in passed:
         candidate = result.candidate
         source = sources.get(candidate.concept_node_id or "")
         rows.append(store.item_row(
             store.ItemRow(
                 id=store.new_item_id(),
                 session_id=session_id,
-                position=position,
+                position=candidate.slot,
                 type=candidate.type_key,
                 payload=candidate.payload,
                 concept_node_id=candidate.concept_node_id,
                 source=source.citation() if source else {"kind": "general"},
                 question_hash=candidate.hash_of(),
                 recommended_ms=_recommended_ms(candidate.type_key),
-                is_spare=is_spare,
                 # §6.8: the question off the student's own paper this one
                 # is a twin of, keyed by the slot it was written for.
                 blueprint_id=(blueprints or {}).get(candidate.slot),
@@ -546,9 +939,130 @@ def _store_items(session_id: str, served: list[checking.Checked], sources: dict,
                 },
             ),
             key=candidate.key,
-            hints=[],
+            # The writer's three (§6.4 rule 5). They were dropped on the way
+            # here and every generated item was stored with none, so Hint
+            # answered "not available" on every question a model wrote.
+            hints=list(candidate.hints),
         ))
     store.insert_items(rows)
+    return [{"id": row["id"], "position": row["position"]} for row in rows]
+
+
+# ── following a generation (handoff §10.2 `events`) ─────────────────────────
+
+
+async def events(
+    session_id: str,
+    *,
+    user_id: str,
+    poll_s: float | None = None,
+    sleep=asyncio.sleep,
+) -> AsyncIterator[dict]:
+    """A session's generation, replayed from the start and then followed.
+
+    Read off the session row and the item rows, never off the process that
+    is doing the writing — so it says the same thing after a reload, in a
+    second tab, and on a replica that is not the one generating. The cost
+    is a poll, and a generation is a few seconds long.
+
+    Always ends in `ready` or `error`. A generation that has gone quiet for
+    `STALE_AFTER_S` — the process writing it was restarted — is marked
+    failed and reported, because otherwise its reader waits forever.
+    """
+    poll_s = EVENTS_POLL_S if poll_s is None else poll_s
+    told_steps: dict[str, str] = {}
+    told_items: set[str] = set()
+    told_tips = False
+    while True:
+        snap = await asyncio.to_thread(_snapshot, session_id, user_id)
+        if snap is None:
+            yield event("error",
+                        code=QuizV2ErrorCode.SESSION_NOT_FOUND.value,
+                        retryable=False)
+            return
+        session, positions = snap
+        doc = session.get("generation_json") or {}
+        wanted = int(doc.get("wanted") or len(positions))
+
+        steps = doc.get("steps") or {}
+        for step in STEPS:
+            detail = steps.get(step)
+            if detail is not None and told_steps.get(step) != detail:
+                told_steps[step] = detail
+                yield status_event(step, detail)
+            if step == STEP_CONCEPTS and step in told_steps and not told_tips:
+                told_tips = True
+                for tip in ((session.get("plan") or {}).get("tips") or [])[:MAX_TIPS]:
+                    yield event("tip", text=tip)
+
+        fresh = [row for row in positions if str(row["id"]) not in told_items]
+        for row in fresh:
+            told_items.add(str(row["id"]))
+            yield event("question_ready", item_id=str(row["id"]),
+                        position=int(row["position"]),
+                        ready=len(told_items), wanted=wanted)
+
+        ended = _ended(session, doc, len(positions), wanted)
+        if ended is not None:
+            yield ended
+            return
+
+        if _stale(doc, session):
+            code = QuizV2ErrorCode.GENERATION_FAILED.value
+            retryable = RETRYABLE[QuizV2ErrorCode.GENERATION_FAILED]
+            await _Progress(session_id, user_id, wanted=wanted).abandon(
+                doc, code, retryable=retryable)
+            yield event("error", code=code, retryable=retryable)
+            return
+
+        await sleep(poll_s)
+
+
+def _ended(session: dict, doc: dict, items: int, wanted: int) -> dict | None:
+    """The frame a finished generation ends on, or None while it runs."""
+    state = doc.get("state")
+    status = session.get("status")
+    done = event("ready", session_id=session["id"], items=items,
+                 short=items < wanted)
+    if status in _BEGUN:
+        # The student is in the quiz (or has left it). However the
+        # generation ended, what it wrote is the quiz: a failure now means
+        # "no more questions are coming", not "you have no quiz".
+        return done if state in (DONE, FAILED_STATE, None) else None
+    if state == FAILED_STATE or status == store.FAILED:
+        code = str(doc.get("error") or QuizV2ErrorCode.GENERATION_FAILED.value)
+        retryable = doc.get("retryable")
+        if retryable is None:
+            retryable = code == QuizV2ErrorCode.GENERATION_FAILED.value
+        return event("error", code=code, retryable=bool(retryable))
+    # A row written before generation kept a `state` has none; it is
+    # finished exactly when it stopped being `generating`.
+    if state == DONE or (state is None and status != store.GENERATING):
+        return done
+    return None
+
+
+def _stale(doc: dict, session: dict) -> bool:
+    """Has this generation gone quiet for longer than one could take?"""
+    beat = doc.get("beat") or session.get("created_at")
+    if not beat:
+        return False
+    try:
+        last = datetime.fromisoformat(str(beat).replace("Z", "+00:00"))
+    except ValueError:
+        return False
+    if last.tzinfo is None:
+        last = last.replace(tzinfo=UTC)
+    return (_now() - last).total_seconds() > STALE_AFTER_S
+
+
+def _snapshot(session_id: str, user_id: str) -> tuple[dict, list[dict]] | None:
+    """The session row and which of its questions exist. No payload, no
+    key, nothing decrypted but the plan the row read already opens."""
+    session = store.get_session(session_id, user_id=user_id)
+    if session is None:
+        return None
+    return session, store.item_positions(session_id)
 
 
 # ── the detail lines the loading screen reads ───────────────────────────────
@@ -562,6 +1076,11 @@ def _read_detail(chunks: int) -> str:
 
 def _concept_detail(count: int) -> str:
     return f"{count} concept" + ("s" if count != 1 else "")
+
+
+def _writing_detail(done: int, wanted: int) -> str:
+    """The third step WHILE it runs: how far along, not how it ended."""
+    return f"{done} of {wanted}"
 
 
 def _written_detail(count: int) -> str:
@@ -652,7 +1171,7 @@ def abandon(session_id: str, *, user_id: str) -> dict:
     session = _require(session_id, user_id)
     if session["status"] in (store.COMPLETED, store.ABANDONED):
         return session
-    fields = {"status": store.ABANDONED, "abandoned_at": _iso(_now())}
+    fields: dict = {"status": store.ABANDONED, "abandoned_at": _iso(_now())}
     store.update_session(session_id, user_id=user_id, **fields)
     answered, total = store.item_counts(session_id)
     telemetry.abandoned(
@@ -711,6 +1230,16 @@ def render(session_id: str, *, user_id: str) -> dict:
     }
 
 
+def ready_items(session_id: str, *, user_id: str) -> dict:
+    """The main round's questions that exist so far, in served order.
+
+    Without keys, like `render`. No responses either: a question that has
+    only just been written has not been answered.
+    """
+    _require(session_id, user_id)
+    return {"items": store.session_items(session_id)}
+
+
 def _require(session_id: str, user_id: str) -> dict:
     session = store.get_session(session_id, user_id=user_id)
     if session is None:
@@ -726,10 +1255,15 @@ __all__ = [
     "STEP_CONCEPTS",
     "STEP_READ",
     "STEP_WRITE",
+    "Opened",
     "abandon",
+    "build",
     "complete",
     "event",
+    "events",
     "generate",
+    "open_session",
+    "ready_items",
     "heartbeat",
     "render",
     "resumable",

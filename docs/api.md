@@ -18,7 +18,8 @@ Every route is mounted under `/api/<name>` in `backend/main.py`. Unless noted, r
 
 - `POST` `/api/quiz/generate` — Generate an adaptive quiz
 - `POST` `/api/quiz/submit` — Submit answers and update mastery
-- `POST` `/api/quiz/v2/sessions` — Build a quiz v2 session (SSE; `docs/design/quiz-v2.md` §6.1)
+- `POST` `/api/quiz/v2/sessions` — Open a quiz v2 session and start writing it (`docs/design/quiz-v2.md` §6.1)
+- `GET` `/api/quiz/v2/sessions/{session_id}/events` — Follow its generation (SSE)
 - `POST` `/api/quiz/v2/items/{item_id}/answer` — Grade one v2 answer and commit its evidence
 
 **Flashcards**
@@ -531,7 +532,9 @@ retrying is a property of the code, not of the raise site.
 
 - `GET /api/quiz/v2/config` — the 26 types, presets and lengths (no user data)
 - `GET /api/quiz/v2/setup` — concept tiles, read from the learner model
-- `POST /api/quiz/v2/sessions` — build a session; **SSE**, four status steps then `ready` or `error`
+- `POST /api/quiz/v2/sessions` — open a session: plans it, writes its row and answers `{session_id, wanted}` before any question exists; the questions are written after the response
+- `GET /api/quiz/v2/sessions/{session_id}/events` — **SSE**: the generation replayed from the start and then followed; four `status` steps, a `question_ready` per verified question, then `ready` or `error`
+- `GET /api/quiz/v2/sessions/{session_id}/items` — the questions written so far; **no keys**
 - `GET /api/quiz/v2/sessions/{session_id}` — render or resume; **no keys** for unanswered items
 - `POST /api/quiz/v2/sessions/{session_id}/start`
 - `POST /api/quiz/v2/sessions/{session_id}/stopwatch` — heartbeat; the server clamps (§9.5)

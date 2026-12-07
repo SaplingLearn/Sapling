@@ -548,12 +548,28 @@ def skip(item_id: str, *, user_id: str, hints_taken: int, last_position: int) ->
     if found.get("is_returning"):
         # It has already come back once. A second skip would loop.
         raise errors.skip_locked()
-    store.mark_returning(item_id, position=last_position + 1)
+    position = _end_position(found, last_position)
+    store.mark_returning(item_id, position=position)
     store.log_item_event(
         session_id=str(found["session_id"]), item_id=item_id,
         event_type=EVENT_SKIP, meta={"hints_taken": hints_taken},
     )
-    return {"returning": True, "position": last_position + 1}
+    return {"returning": True, "position": position}
+
+
+def _end_position(found: dict, last_position: int) -> int:
+    """Where "the end" is, for an item that is coming back (§9.2).
+
+    Past every slot in the PLAN, not just every question the client has
+    seen. The later questions may still be being written, each into the
+    slot it was planned for, and a position is unique in a session — so
+    "one past the last question on my screen" could be a slot that is
+    about to be filled, and the skip or the question would be refused.
+    """
+    session = found.get("session") or {}
+    planned = len((session.get("plan") or {}).get("slots") or [])
+    stored = store.last_position(str(found["session_id"]))
+    return max(int(last_position), planned - 1, stored) + 1
 
 
 # ── Self-assessment after an ungraded answer (spec §5.4) ────────────────────

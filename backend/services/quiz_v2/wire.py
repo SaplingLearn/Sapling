@@ -161,63 +161,127 @@ def _feed_misconceptions(user_id: str):
 # ── generation (§6.1) ───────────────────────────────────────────────────────
 
 
-async def generate(*, user_id: str, body: dict) -> AsyncIterator[dict]:
-    """Build a session, as the SSE frames the route writes out.
+async def create(*, user_id: str, body: dict) -> dict:
+    """Open a session and start writing it; answer with its id (handoff §10.3).
+
+    Everything here is planning and one row: no model is called before the
+    answer goes back, so the student is on their session's own page while
+    the first question is still being written. The writing carries on
+    after the response (`_build`), and `events` is how a screen follows it.
 
     The rate limit is claimed BEFORE anything expensive and refunded if the
-    generation fails retryably (§6.7): a student whose quiz died to a
-    provider outage has not used one of their twenty.
+    session cannot be opened or its generation fails (§6.7): a student whose
+    quiz died to a provider outage has not used one of their twenty.
     """
     course_id = body.get("course_id")
     claim = await asyncio.to_thread(_claim_generation, user_id)
     if claim.retry_after is not None:
         raise errors.rate_limited(claim.retry_after)
 
-    # §6.8: a session built from the student's own exam or homework. The
-    # paper chose the concepts and the types, so they are read first and
-    # the ordinary concept planning is skipped.
-    blueprints = await _twin_blueprints(user_id, body.get("source_set_id"))
-    if blueprints is not None and not blueprints:
-        # The set exists but nothing in it survived — every question was
-        # unticked, or none could be read. Saying "not enough items" is
-        # the truth and is already the code the screen knows.
-        yield session_service.event(
-            "error", code="QUIZ_V2_NOT_ENOUGH_ITEMS", retryable=False)
-        return
+    try:
+        # §6.8: a session built from the student's own exam or homework. The
+        # paper chose the concepts and the types, so they are read first and
+        # the ordinary concept planning is skipped.
+        blueprints = await _twin_blueprints(user_id, body.get("source_set_id"))
+        if blueprints is not None and not blueprints:
+            # The set exists but nothing in it survived — every question was
+            # unticked, or none could be read. "Not enough items" is the
+            # truth and is already the code the screen knows.
+            raise errors.not_enough_items(0)
 
-    concepts, course_id = await asyncio.to_thread(
-        _concept_needs, user_id, course_id,
-        body.get("concepts") or _concept_ids_of(blueprints))
-    if not concepts and blueprints is None:
-        yield session_service.event(
-            "error", code="QUIZ_V2_NOT_ENOUGH_ITEMS", retryable=False)
-        return
+        concepts, course_id = await asyncio.to_thread(
+            _concept_needs, user_id, course_id,
+            body.get("concepts") or _concept_ids_of(blueprints))
+        if not concepts and blueprints is None:
+            raise errors.not_enough_items(0)
 
-    failed = False
-    async for frame in session_service.generate(
-        user_id=user_id,
-        course_id=course_id,
-        entry=catalog.entry_or_default(body.get("entry")),
-        length=str(body.get("length") or catalog.DEFAULT_LENGTH),
-        preset=str(body.get("preset") or catalog.DEFAULT_PRESET),
-        types=list(body.get("types") or []),
-        concepts=concepts,
-        stopwatch_on=bool(body.get("stopwatch_on", True)),
-        prereq_warmups=bool(body.get("prereq_warmups", False)),
-        preferences=await asyncio.to_thread(_preferences, user_id, course_id),
-        write_batch=_write_batch(user_id, course_id),
-        ground=_ground(user_id, course_id),
-        gate=_gate(user_id, course_id, concepts),
-        draw=_draw(user_id, course_id),
-        recent_hashes=await asyncio.to_thread(
-            _recent_hashes, user_id, concepts),
-        blueprints=blueprints,
-    ):
-        failed = failed or frame.get("event") == "error"
-        yield frame
-
-    if failed:
+        types = list(body.get("types") or [])
+        opened = await session_service.open_session(
+            user_id=user_id,
+            course_id=course_id,
+            entry=catalog.entry_or_default(body.get("entry")),
+            length=str(body.get("length") or catalog.DEFAULT_LENGTH),
+            preset=str(body.get("preset") or catalog.DEFAULT_PRESET),
+            types=types,
+            concepts=concepts,
+            stopwatch_on=bool(body.get("stopwatch_on", True)),
+            prereq_warmups=bool(body.get("prereq_warmups", False)),
+            preferences=await asyncio.to_thread(_preferences, user_id, course_id),
+            blueprints=blueprints,
+        )
+    except Exception:
+        # Nothing was written and no model was asked, so nothing was spent.
         await asyncio.to_thread(_refund_generation, user_id, claim.slot)
+        raise
+
+    _launch(_build(opened, user_id=user_id, course_id=course_id,
+                   concepts=concepts, types=types, slot=claim.slot))
+    return {"session_id": opened.session_id, "wanted": opened.wanted}
+
+
+#: The generations this process is running. A task nothing refers to can be
+#: collected mid-flight, so each is held here until it finishes.
+_BUILDS: set[asyncio.Task] = set()
+
+
+def _launch(build) -> None:
+    """Run a generation after the response that started it has gone.
+
+    A task on the server's loop rather than part of the request: the
+    request is over in a few milliseconds and the generation is not. If the
+    process stops first, the row goes quiet and `sessions.events` reports
+    the generation as failed rather than leaving its reader waiting.
+    """
+    task = asyncio.get_running_loop().create_task(build)
+    _BUILDS.add(task)
+    task.add_done_callback(_BUILDS.discard)
+
+
+async def _build(opened, *, user_id: str, course_id, concepts: list,
+                 types: list, slot) -> None:
+    """Write an opened session's questions. Never raises.
+
+    The frames are not sent anywhere: each one is also written to the
+    session row and the item rows as it happens, which is what `events`
+    reads. Draining them here is what drives the generation.
+    """
+    failed = False
+    try:
+        recent = await asyncio.to_thread(_recent_hashes, user_id, concepts)
+        async for frame in session_service.build(
+            opened,
+            user_id=user_id,
+            course_id=course_id,
+            concepts=concepts,
+            types=types,
+            write_batch=_write_batch(user_id, course_id),
+            ground=_ground(user_id, course_id),
+            gate=_gate(user_id, course_id, concepts),
+            draw=_draw(user_id, course_id),
+            recent_hashes=recent,
+        ):
+            failed = failed or frame.get("event") == "error"
+    except Exception:  # noqa: BLE001 - nobody is awaiting this task
+        logger.exception("quiz_v2: the build for %s stopped", opened.session_id)
+        failed = True
+    if failed:
+        await asyncio.to_thread(_refund_generation, user_id, slot)
+
+
+def events(session_id: str, *, user_id: str) -> AsyncIterator[dict]:
+    """A session's generation, from the start, as the SSE frames the route
+    writes out (handoff §10.2)."""
+    return session_service.events(session_id, user_id=user_id)
+
+
+async def ready_items(session_id: str, *, user_id: str) -> dict:
+    """The questions that exist so far, for a screen following `events`.
+
+    Smaller than the session view on purpose: it is asked for each time a
+    question lands, and the names and the XP it leaves out have not moved.
+    """
+    return await asyncio.to_thread(
+        session_service.ready_items, session_id, user_id=user_id)
 
 
 def _limit_key(user_id: str) -> str:
@@ -871,6 +935,21 @@ def _session_concept_ids(items: list) -> list[str]:
     return list(seen)
 
 
+def _view_concept_ids(rendered: dict) -> list[str]:
+    """A session's concepts, including the ones not written about yet.
+
+    The questions arrive one at a time, and Session start is drawn from the
+    plan before any of them exists. Naming only the concepts that already
+    have a question would make its focus list grow while the student read
+    it. The plan's order comes first: it is the order they were chosen in.
+    """
+    planned = [str(c) for c in
+               ((rendered.get("session") or {}).get("plan") or {}).get("concepts")
+               or [] if c]
+    seen = dict.fromkeys([*planned, *_session_concept_ids(rendered["items"])])
+    return list(seen)
+
+
 def _named_concepts(user_id: str, node_ids: list[str]) -> list[dict]:
     """Name and current mastery for a session's concepts.
 
@@ -919,7 +998,7 @@ async def session_view(session_id: str, *, user_id: str) -> dict:
         session_service.render, session_id, user_id=user_id)
     try:
         rendered["concepts"] = await asyncio.to_thread(
-            _named_concepts, user_id, _session_concept_ids(rendered["items"]))
+            _named_concepts, user_id, _view_concept_ids(rendered))
     except Exception:  # noqa: BLE001 - a nameless focus list, never a 500
         logger.warning("quiz_v2: concept names unavailable", exc_info=True)
         rendered["concepts"] = []
@@ -1473,10 +1552,12 @@ __all__ = [
     "SESSIONS_PER_DAY",
     "answer",
     "complete",
+    "create",
     "create_source_set",
     "dialogue",
-    "generate",
+    "events",
     "get_source_set",
+    "ready_items",
     "update_source_set",
     "history",
     "history_detail",

@@ -103,15 +103,29 @@ async def get_reviews(
 
 @router.post("/sessions")
 async def create_session(request: Request,
-                         user_id: str = Depends(self_user)) -> EventSourceResponse:
-    """Build a quiz, streaming the four steps as they finish (spec §6.1).
+                         user_id: str = Depends(self_user)) -> dict:
+    """Open a quiz and start writing it (handoff §10.3).
 
-    SSE rather than a long POST because generation takes about ten seconds
-    and the student is watching: the loading screen draws each step as it
-    lands. The stream always ends in `ready` or `error` — never silence,
-    which would leave the spinner running forever.
+    Answers with the session's id as soon as its row and plan exist, before
+    any question does. The questions are written after this response and
+    followed on `GET /sessions/{id}/events`, so the student lands on their
+    session's own page straight away and a reload does not lose it.
     """
     body = await _body(request)
+    return await wire.create(user_id=user_id, body=body)
+
+
+@router.get("/sessions/{session_id}/events")
+async def session_events(session_id: str,
+                         user_id: str = Depends(self_user)) -> EventSourceResponse:
+    """A session's generation, replayed from the start and then followed.
+
+    SSE because the student is watching: the loading screen draws each of
+    the four steps as it lands, and each question as it is verified
+    (`question_ready`). The stream always ends in `ready` or `error` —
+    never silence, which would leave the spinner running forever. It reads
+    what generation has recorded, so it says the same after a reload.
+    """
     return EventSourceResponse(
         # `EventSourceResponse`, not a hand-rolled `StreamingResponse`: it
         # is what every other stream in this app uses (the upload, the
@@ -124,9 +138,19 @@ async def create_session(request: Request,
         # loading screen sat at "Getting started, 0%" for the entire wait
         # and then jumped to the preview. curl saw it stream perfectly,
         # because curl asks for no compression.
-        _sse(wire.generate(user_id=user_id, body=body)),
+        _sse(wire.events(session_id, user_id=user_id)),
         headers={"Cache-Control": SSE_CACHE_CONTROL, "X-Accel-Buffering": "no"},
     )
+
+
+@router.get("/sessions/{session_id}/items")
+async def session_items(session_id: str,
+                        user_id: str = Depends(self_user)) -> dict:
+    """The questions written so far, without keys (invariant 6).
+
+    What a screen asks for each time `events` says another is ready.
+    """
+    return await wire.ready_items(session_id, user_id=user_id)
 
 
 def _sse(frames: AsyncIterator[dict]) -> AsyncIterator[str]:

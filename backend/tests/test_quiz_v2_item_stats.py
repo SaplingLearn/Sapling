@@ -292,6 +292,6 @@ def test_the_session_records_the_per_type_drops():
 
     from services.quiz_v2 import sessions
 
-    source = inspect.getsource(sessions._run)
-    assert '"dropped": outcome.counts' in source
-    assert '"dropped_by_type": outcome.counts_by_type' in source
+    source = inspect.getsource(sessions._finish)
+    assert "dropped=outcome.counts," in source
+    assert "dropped_by_type=outcome.counts_by_type," in source

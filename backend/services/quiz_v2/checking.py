@@ -46,6 +46,9 @@ logger = logging.getLogger(__name__)
 #: is told rather than served three questions and a shrug.
 MIN_SERVABLE_ITEMS = 3
 
+#: Handoff §10.3: and at least this share of what was asked for.
+MIN_SERVABLE_SHARE = 0.6
+
 #: Spec §6.5 step 5: ONE top-up batch. A retry loop on a drifting model burns
 #: tokens without converging, and a slightly short quiz beats a slow one.
 MAX_TOPUP_ROUNDS = 1
@@ -83,6 +86,10 @@ class Candidate:
     #: this every verified diagram would still read as key-unverified and
     #: no `label` item could ever be evidence.
     key_verified: bool = False
+    #: The writer's three hints (§6.4 rule 5), in ladder order. Carried
+    #: here so they are stored with the item they were written for; they
+    #: are leak-checked when one is SERVED (`hints.hint_for`), not here.
+    hints: tuple[str, ...] = ()
 
     def hash_of(self) -> str:
         """The E5 identity: the stem plus the options the student sees.
@@ -353,9 +360,19 @@ def spares_from(results: list[Checked], wanted: int,
                   key=lambda r: r.candidate.slot)
 
 
-def enough_to_serve(served: list[Checked]) -> bool:
-    """Spec §11: fewer than three is `not_enough_items`, not a short quiz."""
-    return len(served) >= MIN_SERVABLE_ITEMS
+def enough_to_serve(served: list[Checked], wanted: int | None = None) -> bool:
+    """Is this enough of the quiz that was asked for to call it one?
+
+    Spec §11: fewer than three is `not_enough_items`, not a short quiz.
+    Handoff §10.3 adds the proportion: at least `MIN_SERVABLE_SHARE` of
+    what was requested, so a twenty-question quiz that came back as four
+    is told "we couldn't build this" rather than served as if it were the
+    quiz the student asked for.
+    """
+    floor = float(MIN_SERVABLE_ITEMS)
+    if wanted:
+        floor = max(floor, MIN_SERVABLE_SHARE * wanted)
+    return len(served) >= floor
 
 
 __all__ = [
@@ -364,6 +381,7 @@ __all__ = [
     "GATE_DROPPED",
     "MAX_TOPUP_ROUNDS",
     "MIN_SERVABLE_ITEMS",
+    "MIN_SERVABLE_SHARE",
     "NOT_USEFUL",
     "REPEAT",
     "REPETITION_WINDOW_DAYS",

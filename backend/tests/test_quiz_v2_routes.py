@@ -99,6 +99,8 @@ def test_a_forbidden_request_never_reaches_the_service(client, rendered):
     "/api/quiz/v2/resume",
     "/api/quiz/v2/history",
     "/api/quiz/v2/sessions/qs_1",
+    "/api/quiz/v2/sessions/qs_1/events",
+    "/api/quiz/v2/sessions/qs_1/items",
     "/api/quiz/v2/history/qs_1",
 ])
 def test_every_get_refuses_a_swapped_id(client, path):
@@ -202,3 +204,62 @@ def test_setup_reads_the_entry_point_as_from(client, no_item):
     r = client.get(f"/api/quiz/v2/setup?user_id={SELF}&from=hub")
     assert r.status_code == 200
     assert r.json()["entry"] == "hub"
+
+
+# ── create first, then follow (handoff §10.3) ───────────────────────────────
+
+
+def test_creating_a_quiz_answers_with_its_id_not_a_stream(client, monkeypatch):
+    """The student is on their session's page before a question exists; the
+    writing is followed on `/events`, so a reload does not lose it."""
+    from services.quiz_v2 import wire
+
+    seen = {}
+
+    async def create(*, user_id, body):
+        seen.update(user_id=user_id, body=body)
+        return {"session_id": "qs_new", "wanted": 12}
+
+    monkeypatch.setattr(wire, "create", create)
+    r = client.post(f"/api/quiz/v2/sessions?user_id={SELF}",
+                    json={"course_id": "c1", "length": "standard"})
+    assert r.status_code == 200, r.text
+    assert r.headers["content-type"].startswith("application/json")
+    assert r.json() == {"session_id": "qs_new", "wanted": 12}
+    assert seen == {"user_id": SELF,
+                    "body": {"course_id": "c1", "length": "standard"}}
+
+
+def test_a_generation_is_followed_as_json_frames(client, monkeypatch):
+    """One JSON object per `data:` line, the event name inside it — the
+    shape the client's one parser reads."""
+    import json
+
+    from services.quiz_v2 import wire
+
+    async def frames():
+        yield {"event": "status", "step": "read", "detail": "4 passages"}
+        yield {"event": "question_ready", "item_id": "qi_1", "position": 0,
+               "ready": 1, "wanted": 5}
+        yield {"event": "ready", "session_id": "qs_1", "items": 5, "short": False}
+
+    monkeypatch.setattr(wire, "events", lambda session_id, *, user_id: frames())
+    r = client.get(f"/api/quiz/v2/sessions/qs_1/events?user_id={SELF}")
+    assert r.status_code == 200
+    assert r.headers["content-type"].startswith("text/event-stream")
+    assert "no-transform" in r.headers["cache-control"]
+    data = [json.loads(line[len("data: "):]) for line in r.text.splitlines()
+            if line.startswith("data: ")]
+    assert [f["event"] for f in data] == ["status", "question_ready", "ready"]
+
+
+def test_the_items_written_so_far_carry_no_key(client, monkeypatch):
+    from services.quiz_v2 import sessions, store
+
+    monkeypatch.setattr(sessions, "_require", lambda *a, **k: {"id": "qs_1"})
+    monkeypatch.setattr(
+        store, "session_items",
+        lambda session_id: [{"id": "qi_1", "position": 0, "payload": {}}])
+    r = client.get(f"/api/quiz/v2/sessions/qs_1/items?user_id={SELF}")
+    assert r.status_code == 200
+    assert r.json() == {"items": [{"id": "qi_1", "position": 0, "payload": {}}]}

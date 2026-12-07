@@ -479,7 +479,19 @@ Tutor's learner brief, its close and the review interleave then see them (§19.2
 
 ## 6. Generation
 
-### 6.1 Pipeline (one SSE stream: `POST /api/quiz/v2/sessions`)
+### 6.1 Pipeline (`POST /api/quiz/v2/sessions`, then `GET /sessions/{id}/events`)
+
+**The session comes first, the questions after** (design handoff §10.3; decision 15 in §15).
+`POST /sessions` plans the quiz (§6.3, no model), writes the session row with its whole plan and
+answers `{session_id, wanted}`. The questions are written after that response, a batch at a time:
+each batch is written, gated, checked and stored on its own, at the slot position it was planned
+for, so the first question exists long before the last. The session turns `ready` when its first
+question is stored, and the student may start then.
+
+`GET /sessions/{id}/events` is an SSE stream of what the generation has recorded — read off the
+session row (`generation_json`: `state`, `steps`, `served`, `wanted`, `beat`) and the item rows,
+never off the process doing the writing, so it says the same thing after a reload, in a second tab
+and on another replica. Every frame is one JSON object with its `event` name inside it.
 
 Status events mirror the loading screen ("Building your quiz", four steps) and the tips:
 
@@ -487,7 +499,14 @@ Status events mirror the loading screen ("Building your quiz", four steps) and t
 2. **Finding key concepts** — choose the per-item concept/type plan (§6.3). `{"step":"concepts","detail":"3 concepts"}`
 3. **Writing questions** — batched generation, in parallel (§6.4). `{"step":"write","detail":"12 questions"}`
 4. **Checking answers** — validation + verifier (§6.5). `{"step":"check","detail":"All verified"}`
-→ `{"event":"ready","session_id":…}` or `{"event":"error","code":…}`.
+→ `{"event":"ready","session_id":…,"items":…,"short":…}` or `{"event":"error","code":…,"retryable":…}`.
+
+While step 3 runs its detail counts up (`"3 of 12"`), and each stored question is announced:
+`{"event":"question_ready","item_id":…,"position":…,"ready":…,"wanted":…}`. The client fetches
+the new rows from `GET /sessions/{id}/items`.
+
+A generation whose row has not been touched for two minutes (the process writing it was
+restarted) is marked `failed` by its reader and reported as a retryable error.
 
 Tips during loading are client-side (simulation's `TIPS` list), plus up to 3 course tips the server
 adds from the plan (`{"event":"tip","text":…}`) — e.g. a misconception the student has.
@@ -602,7 +621,9 @@ exemptions like the other flagged routers). Errors use the #540 envelope
 |---|---|---|
 | GET | `/config` | types (keys, names, groups, recommended ms, icons), presets, lengths |
 | GET | `/setup?course_id&concepts[]&from` | Setup screen data: concept tiles (tier, flags, %, sections), related suggestions, AI preset reasons |
-| POST | `/sessions` | create + generate (SSE) |
+| POST | `/sessions` | plan + create; answers `{session_id, wanted}` and starts the generation (§6.1) |
+| GET | `/sessions/{id}/events` | the generation, replayed and followed (SSE: `status`, `tip`, `question_ready`, then `ready` or `error`) |
+| GET | `/sessions/{id}/items` | the questions written so far (payloads, no keys) |
 | GET | `/sessions/{id}` | full session for render/resume (payloads, no keys for unanswered items) |
 | POST | `/sessions/{id}/start` | marks `in_progress`, sets `started_at`, stopwatch on/off |
 | POST | `/items/{id}/answer` | grade one attempt → verdict, credit, feedback, key reveal; commits this answer's evidence and returns the mastery change and XP delta |
@@ -985,6 +1006,23 @@ New questions found during implementation are added here as they are answered by
     and is re-seeded at will; it is not for a real student. Consequence for reviewers: switch
     `quiz_v2` on for the account BEFORE seeding it. The alternative (a dedicated `review_account`
     flag) was not taken because it adds a flag for one caller.
+15. **Generation is create-first and per-question** (2026-12-06; design handoff §10.2, §10.3,
+    takeover §5c). §6.1 and §7 above are rewritten to match. Four choices inside it are mine:
+    - *The background work is a task in the API process, not a `jobs` row.* The queue only runs
+      with the `jobs_queue` flag on and a worker deployed, and a quiz that waits for a worker
+      nobody started is worse than one tied to its replica. What a restart costs is covered: the
+      generation stamps its row every 15 s, and a reader that finds it quiet for two minutes
+      marks it failed (retryable). Moving it onto the queue later changes `wire._launch` only.
+    - *The events stream is read from the database by polling* (every 0.5 s while a generation
+      runs), not pushed from the generating process, so a reload, a second tab and another
+      replica all see the same thing.
+    - *A question's position is its plan slot.* A slot nothing passed for is a gap in the
+      numbers, not a renumbering; a skipped question returns past every planned slot.
+    - *The minimum to serve is the handoff's `max(3, 0.6 × requested)`* after the one rewrite
+      round, **but a student who has already started is never failed**: they keep the questions
+      they have and the session is served short.
+    The writer's three hints are now stored with each question (they were dropped before the
+    store, so Hint answered "not available" on every generated item).
 
 ---
 

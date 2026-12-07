@@ -52,6 +52,12 @@ class FakeStore:
     def get_item(self, item_id, *, user_id):
         return self.item if item_id == "qi_1" else None
 
+    #: The highest position any stored row of the session holds.
+    stored_last = 0
+
+    def last_position(self, session_id):
+        return self.stored_last
+
     def item_key(self, item_id):
         self.key_reads += 1
         return ITEMS[self.type_key]["key"]
@@ -369,6 +375,22 @@ def test_a_skipped_item_moves_to_the_end(fake):
     out = items.skip("qi_1", user_id="u1", hints_taken=3, last_position=5)
     assert out["position"] == 6
     assert fake.returning == [("qi_1", 6)]
+
+
+def test_a_skipped_item_lands_past_the_questions_still_being_written(fake):
+    """The client knows three questions; the plan has twelve slots, each
+    filled at its own position. "One past what I can see" would be a slot
+    that is about to be taken."""
+    fake.item["session"]["plan"] = {"slots": [{"position": n} for n in range(12)]}
+    out = items.skip("qi_1", user_id="u1", hints_taken=3, last_position=2)
+    assert out["position"] == 12
+
+
+def test_a_skipped_item_lands_past_every_stored_row(fake):
+    """Spares share the numbering, and sit after the plan."""
+    fake.stored_last = 14
+    out = items.skip("qi_1", user_id="u1", hints_taken=3, last_position=5)
+    assert out["position"] == 15
 
 
 def test_an_item_can_only_come_back_once(fake):

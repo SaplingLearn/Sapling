@@ -219,6 +219,9 @@ def _candidate(item, by_slot: dict, sources: dict,
         key=key,
         concept_node_id=spec.concept_node_id,
         signals=_signals(spec, source, item),
+        hints=tuple(str(h).strip()
+                    for h in (getattr(item, "hints", None) or [])
+                    if str(h).strip()),
     )
 
 

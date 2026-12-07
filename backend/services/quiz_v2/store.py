@@ -198,20 +198,28 @@ def get_session(session_id: str, *, user_id: str) -> dict | None:
 
 
 @runs_as_service
-def update_session(session_id: str, *, user_id: str, **fields) -> None:
+def update_session(session_id: str, *, user_id: str,
+                   only_if_status: tuple[str, ...] | None = None,
+                   **fields) -> None:
     """Patch a session's plaintext columns.
 
     Deliberately refuses the encrypted one: `plan_json` is written once, at
     creation, and a patch path for it would need a bind the caller does not
     have. Changing a plan means a new session.
+
+    `only_if_status` makes the patch conditional on the status the row has
+    NOW, in the same statement. Generation runs beside the student: it
+    marks a session `ready` while they may already have pressed Start, and
+    a write that did not check would walk an `in_progress` session back.
     """
     if "plan_json" in fields or "plan" in fields:
         raise ValueError("plan_json is written once, at creation")
     if not fields:
         return
-    table(SESSIONS).update(
-        fields, {"id": f"eq.{session_id}", "user_id": f"eq.{user_id}"}
-    )
+    filters = {"id": f"eq.{session_id}", "user_id": f"eq.{user_id}"}
+    if only_if_status:
+        filters["status"] = f"in.({','.join(only_if_status)})"
+    table(SESSIONS).update(fields, filters)
 
 
 @runs_as_service
@@ -305,6 +313,31 @@ def session_items(session_id: str, *, spares: bool = False) -> list[dict]:
             row.get("payload_json"), bind=_bind(ITEMS, "payload_json", row)) or {}
         row.pop("payload_json", None)
     return rows
+
+
+@runs_as_service
+def item_positions(session_id: str) -> list[dict]:
+    """Which of a session's main-round questions exist, in served order.
+
+    Ids and positions only — no payload is read, so nothing is decrypted.
+    It is what a generation's follower polls, several times a second.
+    """
+    return table(ITEMS).select(
+        "id,position",
+        filters={"session_id": f"eq.{session_id}", "is_spare": "is.false"},
+        order="position",
+    ) or []
+
+
+@runs_as_service
+def last_position(session_id: str) -> int:
+    """The highest position any of a session's rows holds, spares included
+    (they share the numbering); -1 for a session with none."""
+    rows = table(ITEMS).select(
+        "position", filters={"session_id": f"eq.{session_id}"},
+        order="position.desc", limit=1,
+    ) or []
+    return int(rows[0]["position"]) if rows else -1
 
 
 @runs_as_service
