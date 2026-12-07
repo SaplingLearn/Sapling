@@ -1224,6 +1224,30 @@ New questions found during implementation are added here as they are answered by
       (§6.2 step 4). Filling it needs a read by chunk id, and a decision on whether a
       classmate's shared file is named to the student who was served from it.
 
+23. **The material profiler and the paper reader, against the real model** (2026-12-07;
+    §16.1, §6.8). Decided by Claude Code during the takeover, pending owner review.
+    - The profiler (`quiz_v2_profile`) needed nothing: a passage of ordered stages came back
+      `process`, a worked example `quantity` and `example` on the right concept, and an
+      office-hours notice with no affordance, each in 1 to 2 seconds.
+    - The paper reader (`quiz_v2_blueprint`) read a five-question exam and got three things
+      wrong, all from what it was told. It was told four type keys and so used four: a
+      true-or-false question was `mc` and a put-in-order question `steps`. It is now told
+      the thirteen ways a paper is set (`PAPER_TYPES`). It left out every mark although one
+      was printed beside each question; the field now says what a printed mark looks like.
+      It named concepts in its own words, and a row is tied to the graph by exact name, so
+      no row had a concept; it is now shown the course's concept names and asked to copy
+      one when it fits.
+    - About one read in eight came back broken: the paper as a single question, the rest of
+      the output written inside its summary. That read passes the schema. It is now
+      detected (`looks_broken`) and the document read once more; a document that is broken
+      twice is skipped, as an unreadable one already was.
+    - The document reached the reader unquoted. It is a student's upload and now goes in
+      the untrusted envelope like every other, cut at 60,000 characters.
+    - A question's origin was numbered across the whole set, so the first question on a
+      second file read "Homework 3, Q6". It is numbered within its own paper.
+    - After the changes, twelve reads of the same exam: every type, mark and concept name
+      right, 2 to 3 seconds each.
+
 ---
 
 ## 16. Material requirements per type, and how usefulness is judged

@@ -2126,6 +2126,7 @@ async def _read_blueprints(
     from agents.quiz_v2_blueprint import (
         build_agent,
         clip,
+        looks_broken,
         origin_label,
         read_message,
     )
@@ -2133,33 +2134,73 @@ async def _read_blueprints(
     from services.quiz_v2 import sources
 
     documents = await asyncio.to_thread(sources.read_documents, document_ids)
+    concepts = await asyncio.to_thread(_course_concept_names, user_id, course_id)
     agent = build_agent()
     deps = SaplingDeps(user_id=user_id, course_id=course_id, supabase=None,
                        request_id="quiz_v2_blueprint", feature="quiz_v2_blueprint")
 
+    async def read(doc_id, title, text):
+        """One document's questions, or None. Read again, once, when the
+        model's output came back broken: that read is valid to the schema
+        and has lost most of the paper."""
+        message = read_message(text, kind=kind, title=title, concepts=concepts)
+        for _attempt in range(BLUEPRINT_READS):
+            try:
+                result = await agent.run(message, deps=deps)
+            except Exception:  # noqa: BLE001 - a readable file still makes a set
+                logger.warning("quiz_v2: could not read %s into a blueprint",
+                               doc_id, exc_info=True)
+                return None
+            record_agent_usage(result, feature="quiz_v2_blueprint",
+                               task="quiz_v2_blueprint", user_id=user_id,
+                               course_id=course_id)
+            if not looks_broken(result.output):
+                return clip(result.output).questions
+            logger.warning("quiz_v2: the blueprint read of %s came back broken",
+                           doc_id)
+        return None
+
     out: list[dict] = []
     for doc_id, title, text in documents:
-        try:
-            result = await agent.run(read_message(text, kind=kind, title=title),
-                                     deps=deps)
-        except Exception:  # noqa: BLE001 - a readable file still makes a set
-            logger.warning("quiz_v2: could not read %s into a blueprint",
-                           doc_id, exc_info=True)
-            continue
-        record_agent_usage(result, feature="quiz_v2_blueprint",
-                           task="quiz_v2_blueprint", user_id=user_id,
-                           course_id=course_id)
-        for question in clip(result.output).questions:
+        questions = await read(doc_id, title, text)
+        # Numbered within its own paper: "Homework 3, Q1" is the first
+        # question on Homework 3, wherever that file sits in the set.
+        for position, question in enumerate(questions or []):
             out.append({
                 "type": question.type,
                 "concept": question.concept,
                 "points": question.points,
                 "skill": question.skill,
                 "stem_summary": question.stem_summary,
-                "origin": origin_label(kind, len(out), title),
+                "origin": origin_label(kind, position, title),
                 "document_id": doc_id,
             })
     return out
+
+
+#: How many times one document is read before it is skipped.
+BLUEPRINT_READS = 2
+
+
+def _course_concept_names(user_id: str, course_id) -> list[str]:
+    """The names on the student's graph for this course, for the reader.
+
+    Empty when the graph cannot be read: the reader then names concepts in
+    its own words, as it did before, and the rows keep their skill.
+    """
+    try:
+        from services.graph_service import get_graph
+
+        nodes = (get_graph(user_id) or {}).get("nodes") or []
+    except Exception:  # noqa: BLE001 - unnamed concepts, not a failed read
+        logger.warning("quiz_v2: graph unavailable for the blueprint reader",
+                       exc_info=True)
+        return []
+    return list(dict.fromkeys(
+        str(node["concept_name"]).strip() for node in nodes
+        if node.get("concept_name")
+        and (not course_id or str(node.get("course_id") or "") == str(course_id))
+    ))
 
 
 async def get_source_set(set_id: str, *, user_id: str) -> dict:

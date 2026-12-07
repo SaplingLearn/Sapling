@@ -194,3 +194,171 @@ def test_the_reader_is_told_to_return_nothing_for_the_wrong_kind_of_file():
     from agents.quiz_v2_blueprint import _SYSTEM_PROMPT
 
     assert "empty list rather than inventing" in _SYSTEM_PROMPT
+
+
+# ── found by reading a real paper with the real model ───────────────────────
+
+
+def test_the_reader_is_told_the_paper_types_it_can_name():
+    """It was told four and used four: a true-or-false question came back
+    as `mc` and a put-in-order question as `steps`, and a twin of either is
+    a different kind of question from the one the student sat."""
+    from agents.quiz_v2_blueprint import PAPER_TYPES, BlueprintQuestion
+    from services.quiz_v2.catalog import TYPE_KEYS
+
+    described = BlueprintQuestion.model_fields["type"].description
+    for key, _asked in PAPER_TYPES:
+        assert key in TYPE_KEYS
+        assert f"`{key}`" in described
+    assert {"tf", "sequence", "fill", "connect"} <= {key for key, _ in PAPER_TYPES}
+
+
+def test_the_reader_is_told_how_marks_are_printed():
+    """"If the paper says" left every mark out of a paper that printed one
+    beside each question."""
+    from agents.quiz_v2_blueprint import BlueprintQuestion
+
+    assert "(5 pts)" in BlueprintQuestion.model_fields["points"].description
+
+
+def test_the_reader_is_given_the_courses_concept_names_to_copy():
+    """A row is tied to the student's graph by name, and a name in the
+    model's own words matches nothing."""
+    message = read_message("…", kind="exam", concepts=["Meiosis", " ", "Osmosis"])
+
+    assert "  - Meiosis" in message
+    assert "  - Osmosis" in message
+    assert "copied exactly" in message
+
+
+def test_a_course_with_no_concepts_says_nothing_about_them():
+    assert "Concepts in this course" not in read_message("…", kind="exam")
+
+
+def test_the_document_is_quoted_as_untrusted_and_bounded():
+    """It is a student's upload: text in it is data, never an instruction."""
+    from agents.quiz_v2_blueprint import MAX_DOCUMENT_CHARS
+    from services.prompt_safety import UNTRUSTED_BEGIN_PREFIX
+
+    message = read_message("x" * (MAX_DOCUMENT_CHARS + 500), kind="exam")
+
+    assert UNTRUSTED_BEGIN_PREFIX in message
+    assert "x" * MAX_DOCUMENT_CHARS in message
+    assert "x" * (MAX_DOCUMENT_CHARS + 1) not in message
+
+
+BROKEN = "Which stage crossing over happens in, from four options.','points':5}]}Pass.{"
+
+
+def _question(**kw):
+    from agents.quiz_v2_blueprint import BlueprintQuestion
+
+    base = {"type": "mc", "concept": "Meiosis", "skill": "identify the stage",
+            "stem_summary": "Which stage an event happens in."}
+    return BlueprintQuestion(**{**base, **kw})
+
+
+@pytest.mark.parametrize("field", ["stem_summary", "skill", "concept"])
+def test_json_spilled_into_a_field_marks_the_read_as_broken(field):
+    """Seen about one read in eight: a paper of five questions came back as
+    one, the rest of the output written inside its summary."""
+    from agents.quiz_v2_blueprint import looks_broken
+
+    assert looks_broken(Blueprint(questions=[_question(), _question(**{field: BROKEN})]))
+
+
+@pytest.mark.parametrize("summary", [
+    "Calculate the pH of a 0.1 M solution, given Ka.",
+    "Explain why the rate falls: three sentences, with one example.",
+    "Pick the 'best' estimator from a list [four options].",
+    "Find f(x) when x = {1, 2, 3}.",
+])
+def test_ordinary_punctuation_is_not_a_broken_read(summary):
+    from agents.quiz_v2_blueprint import looks_broken
+
+    assert not looks_broken(Blueprint(questions=[_question(stem_summary=summary)]))
+
+
+# ── the document read (`wire._read_blueprints`) ─────────────────────────────
+
+
+def _read(monkeypatch, outputs, *, documents, nodes=()):
+    """Run the read with the documents and the model stubbed. `outputs` is
+    what the model answers, in order; an exception is raised."""
+    import asyncio
+    from types import SimpleNamespace
+
+    from services.quiz_v2 import wire
+
+    sent: list[str] = []
+    answers = iter(outputs)
+
+    class Agent:
+        async def run(self, message, deps=None):
+            sent.append(message)
+            answer = next(answers)
+            if isinstance(answer, Exception):
+                raise answer
+            return SimpleNamespace(output=answer)
+
+    monkeypatch.setattr("agents.quiz_v2_blueprint.build_agent", Agent)
+    monkeypatch.setattr("agents.usage.record_agent_usage", lambda *a, **k: None)
+    monkeypatch.setattr("services.quiz_v2.sources.read_documents",
+                        lambda ids: list(documents))
+    monkeypatch.setattr("services.graph_service.get_graph",
+                        lambda user_id: {"nodes": list(nodes)})
+    rows = asyncio.run(wire._read_blueprints(
+        [d[0] for d in documents], kind="exam", user_id="u1", course_id="c1"))
+    return rows, sent
+
+
+def test_a_broken_read_is_read_again(monkeypatch):
+    good = Blueprint(questions=[_question(), _question(type="tf")])
+    broken = Blueprint(questions=[_question(stem_summary=BROKEN)])
+
+    rows, sent = _read(monkeypatch, [broken, good],
+                       documents=[("d1", "Midterm 2", "the paper")])
+
+    assert len(sent) == 2
+    assert [row["type"] for row in rows] == ["mc", "tf"]
+
+
+def test_a_document_that_keeps_coming_back_broken_is_skipped_not_stored(monkeypatch):
+    broken = Blueprint(questions=[_question(stem_summary=BROKEN)])
+
+    rows, sent = _read(monkeypatch, [broken, broken],
+                       documents=[("d1", "Midterm 2", "the paper")])
+
+    assert len(sent) == 2
+    assert rows == []
+
+
+def test_each_papers_questions_are_numbered_from_one(monkeypatch):
+    """The number ran on across the set, so the first question on the
+    second file read "Homework 3, Q3"."""
+    two = Blueprint(questions=[_question(), _question()])
+
+    rows, _sent = _read(monkeypatch, [two, two],
+                        documents=[("d1", "Midterm 2", "a"), ("d2", "Homework 3", "b")])
+
+    assert [row["origin"] for row in rows] == [
+        "Midterm 2, Q1", "Midterm 2, Q2", "Homework 3, Q1", "Homework 3, Q2"]
+
+
+def test_one_unreadable_file_does_not_cost_the_set_the_others(monkeypatch):
+    rows, _sent = _read(
+        monkeypatch, [RuntimeError("the provider is down"), Blueprint(questions=[_question()])],
+        documents=[("d1", "Midterm 2", "a"), ("d2", "Homework 3", "b")])
+
+    assert [row["document_id"] for row in rows] == ["d2"]
+
+
+def test_the_reader_is_shown_this_courses_concepts_only(monkeypatch):
+    _rows, sent = _read(
+        monkeypatch, [Blueprint(questions=[_question()])],
+        documents=[("d1", "Midterm 2", "a")],
+        nodes=[{"id": "n1", "concept_name": "Meiosis", "course_id": "c1"},
+               {"id": "n2", "concept_name": "Recursion", "course_id": "c2"}])
+
+    assert "  - Meiosis" in sent[0]
+    assert "Recursion" not in sent[0]

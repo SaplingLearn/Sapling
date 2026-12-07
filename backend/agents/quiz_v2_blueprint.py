@@ -21,6 +21,7 @@ quiz reads from.
 
 from __future__ import annotations
 
+import re
 from typing import Literal
 
 from pydantic import BaseModel, Field
@@ -28,7 +29,7 @@ from pydantic_ai import Agent
 
 from agents._providers import model_for
 from agents.deps import SaplingDeps
-from services.prompt_safety import INJECTION_GUARD_PROMPT
+from services.prompt_safety import INJECTION_GUARD_PROMPT, wrap_document_input
 from services.quiz_v2.catalog import TYPE_KEYS
 
 #: Spec §3.5: one set is a screen a student picked by hand, so a 200-question
@@ -36,10 +37,42 @@ from services.quiz_v2.catalog import TYPE_KEYS
 #: nobody finishes ticking.
 MAX_QUESTIONS = 60
 
+#: How much of one document is read. Sixty questions fit several times
+#: over; an upload far past this is not a paper.
+MAX_DOCUMENT_CHARS = 60_000
+
+#: How many of the course's concept names the reader is shown.
+MAX_CONCEPTS = 150
+
 #: §6.8: what a summary is for — recognising the row, not reproducing it.
 MAX_SUMMARY_CHARS = 120
 
 SourceKind = Literal["exam", "homework", "study_guide"]
+
+
+#: How a paper asks a question, and the type a twin of it is written as.
+#:
+#: The model was told four keys (`mc`, `short`, `calc`, `steps`) and so
+#: used four: read by the real model, a true-or-false question came back
+#: as `mc` and a put-these-in-order question as `steps`, and a twin of
+#: either is then a different kind of question from the one the student
+#: sat. Only the ways a paper is actually set are listed; the quiz's
+#: interactive types have no paper form to be read from.
+PAPER_TYPES = (
+    ("mc", "multiple choice"),
+    ("tf", "true or false"),
+    ("fill", "fill in the blank"),
+    ("connect", "match two lists"),
+    ("sequence", "put items in order"),
+    ("sort", "sort items into groups"),
+    ("label", "label a diagram"),
+    ("data", "read a chart, graph or table"),
+    ("calc", "a calculation with one numeric answer"),
+    ("steps", "a worked problem with several values to find"),
+    ("short", "a written answer of a sentence or two"),
+    ("explain", "a longer written explanation"),
+    ("scenario", "apply the idea to a described situation, in writing"),
+)
 
 
 class BlueprintQuestion(BaseModel):
@@ -47,10 +80,9 @@ class BlueprintQuestion(BaseModel):
 
     type: str = Field(
         description=(
-            "The quiz type key that best matches how this question was "
-            "asked. Use `mc` for multiple choice, `short` for a written "
-            "answer, `calc` for a calculation, `steps` for a worked "
-            "procedure."
+            "The quiz type key that matches how this question was asked: "
+            + "; ".join(f"`{key}` for {asked}" for key, asked in PAPER_TYPES)
+            + ". When none fits, `short`."
         )
     )
     concept: str = Field(
@@ -58,7 +90,11 @@ class BlueprintQuestion(BaseModel):
     )
     points: float | None = Field(
         default=None,
-        description="What it was worth, if the paper says. Leave out if not.",
+        description=(
+            "The marks the paper prints for this question, as a number: "
+            "'(5 pts)', '[10 marks]' and '/15' are 5, 10 and 15. Null only "
+            "when the paper prints none for it."
+        ),
     )
     skill: str = Field(
         description=(
@@ -86,7 +122,7 @@ _SYSTEM_PROMPT = (
     "You read a student's own exam, homework or study guide and list what was "
     "on it. You are not answering it, grading it or rewriting it.\n\n"
     "For each question give: the quiz type that matches how it was asked, the "
-    "concept it tested, what it was worth if the paper says, the skill it "
+    "concept it tested, the marks the paper prints for it, the skill it "
     "asked for, and a SHORT summary.\n\n"
     "Rules:\n"
     "- The summary is for RECOGNISING the question in a list, at most 20 "
@@ -116,13 +152,52 @@ def build_agent() -> Agent[SaplingDeps, Blueprint]:
     )
 
 
-def read_message(text: str, *, kind: str, title: str | None = None) -> str:
-    """The user message for one document."""
+def read_message(text: str, *, kind: str, title: str | None = None,
+                 concepts: list[str] | None = None) -> str:
+    """The user message for one document.
+
+    The course's concept names are given so the reader can use them. It
+    was asked for the concept "in the course's own words" without being
+    told what those are, and a row is tied to the student's graph by
+    name: read by the real model, "Stages of meiosis and crossing over"
+    matched nothing, so the row had no concept and its twin nothing to be
+    written about.
+
+    The document is a student's upload, so it goes in as quoted data.
+    """
     lines = [f"This is the student's {kind.replace('_', ' ')}."]
     if title:
         lines.append(f"Title: {title}")
-    lines.append("\nText:\n" + text)
+    names = [n.strip() for n in (concepts or []) if n and n.strip()][:MAX_CONCEPTS]
+    if names:
+        lines.append(
+            "Concepts in this course. When a question is about one of them, "
+            "give `concept` as that name, copied exactly; otherwise name it "
+            "in your own words:")
+        lines += [f"  - {name}" for name in names]
+    lines.append("\nText:\n" + wrap_document_input(text[:MAX_DOCUMENT_CHARS]))
     return "\n".join(lines)
+
+
+#: What a field looks like when the model's structured output broke: the
+#: rest of the JSON written INSIDE a string. Seen about one read in eight
+#: against the real model, as a paper of five questions that came back as
+#: one, its summary ending `options.','points':5}]}`.
+_JSON_RESIDUE = re.compile(r"""['"]\s*,\s*['"]\w+['"]\s*:|\}\s*\]|\]\s*\}""")
+
+
+def looks_broken(blueprint: Blueprint) -> bool:
+    """Whether a read came back with JSON spilled into its text.
+
+    Such a read is valid to the schema and wrong: the list stopped at the
+    question that broke, so storing it would show a student a paper with
+    most of its questions missing. The caller reads the document again.
+    """
+    return any(
+        _JSON_RESIDUE.search(text)
+        for question in blueprint.questions
+        for text in (question.stem_summary, question.skill, question.concept)
+    )
 
 
 def clip(blueprint: Blueprint) -> Blueprint:
@@ -204,6 +279,10 @@ def origin_label(set_kind: str, position: int, title: str | None = None) -> str:
 
 
 __all__ = [
+    "MAX_CONCEPTS",
+    "MAX_DOCUMENT_CHARS",
+    "PAPER_TYPES",
+    "looks_broken",
     "MAX_QUESTIONS",
     "MAX_SUMMARY_CHARS",
     "Blueprint",
