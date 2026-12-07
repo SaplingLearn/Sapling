@@ -50,6 +50,8 @@
   --err: #a83a3a;
   --err-soft: #f5d8d3;
   --raise-neutral: #e3ddd0;
+  --quiz-wait: #d8d1c2;
+  --quiz-wait-raise: #c4bcab;
   --raise-accent: #2f4016;
   --raise-ok: #2b5c3a;
   --raise-info: #2f5870;
@@ -127,6 +129,8 @@
   --r-xs: 4px;
   --r-sm: 6px;
   --r-md: 10px;
+  --r-quiz: 14px;
+  --r-quiz-key: 12px;
   --r-lg: 16px;
   --r-xl: 22px;
   --r-full: 999px;
