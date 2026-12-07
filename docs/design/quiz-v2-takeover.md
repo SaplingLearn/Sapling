@@ -508,20 +508,33 @@ that already exists.
   §9.4). `/api/flags` reports `on` because a per-user target is set, but the global is off, so
   XP is dark. Config, not code.
 
-**Yours:**
+**Yours** (state on 2026-12-06):
 
-- The §11 visual-diff baseline. The 88 bundled screenshots are indexed, but **the Playwright
-  capture of the prototype has never been run**, so there is no diff baseline. This is
-  explicitly slice-1 work.
-- Motion constants + Playwright assertions (§5.7's table isn't extracted; no motion test
-  exists).
-- 26 types end to end — no per-type e2e has ever run. **See §6 below; this is the biggest
-  single risk on the branch.**
-- The static no-LLM seed pack under `services/account_seed/packs/`.
-- axe + keyboard + reduced-motion audit.
-- The 11-viewport responsive test — nothing currently asserts the screen-size rules.
-- `?` "How to answer" popover polish; the §6.2 feedback footer row
-  (`source · Review in study guide · Why? · Continue`).
+- ✅ The §11 visual-diff baseline: `e2e/design/capture-prototype.mjs` captures 209 states of the
+  prototype (screenshots and measured styles), and `e2e/quiz-v2-design.spec.ts` diffs the
+  session's ten states against them. Zero differences that are not in §4; the XP parts of a
+  marked answer were not measured (they needed the `items.py` XP fix running, and the full lane
+  was stopped before it was).
+- ✅ Motion constants + Playwright assertions: `lib/quizV2/motion.ts`, pinned to the stylesheet
+  by `motion.test.ts` and read off the page by `e2e/quiz-v2-motion.spec.ts`.
+- 🟡 26 types end to end: `e2e/quiz-v2-types.spec.ts`. 21 pass; **five cannot be planned at
+  all** (§6, "Walked on 2026-12-06") and are `fixme`.
+- ✅ The static no-LLM seed pack: `services/account_seed/packs/biology_quiz_v2.py`.
+- ✅ axe + keyboard + reduced motion: `e2e/quiz-v2-a11y.spec.ts` (nine states under axe; one
+  question walked with no mouse) and the reduced-motion test in the motion spec.
+- ✅ The 11-viewport test: `e2e/quiz-v2-viewports.spec.ts` (the session in seven states, with a
+  multiple-choice question). The other types' controls are not swept at the eleven sizes yet.
+- ✅ `?` "How to answer" popover; the §6.2 feedback footer row.
+
+Not done, and why:
+
+- The §3.4 two-row footer below 1280 wide: no supported size is below 1280 (§7), so there is
+  nothing to render it at. Left until a narrower size is supported.
+- `rollups.is_due` → `learner_next.is_due`: §5d says `readiness_for` has no production callers;
+  deleting it wants Jack's yes first.
+- The design diff covers the SESSION with a multiple-choice question. The other types' own
+  controls are compared in their slices (4, 5), against the captures that already exist for
+  them.
 
 ### Do this first
 
