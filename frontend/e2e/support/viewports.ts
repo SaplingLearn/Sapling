@@ -148,14 +148,37 @@ async function measure(page: Page, root: string): Promise<Measured> {
       if ((cs.overflowX === "auto" || cs.overflowX === "scroll") && wide) sideways.push(name(el));
     }
 
+    // What of a part can be SEEN: its box, cut down by every scroller it
+    // sits in. A long question scrolls under the verdict row and the
+    // footer by design; the part of it that is scrolled away overlaps
+    // nothing, and counting it would forbid the scroller from scrolling.
+    const seenBox = (el: Element, box: { x: number; y: number; w: number; h: number }) => {
+      let left = box.x;
+      let top = box.y;
+      let right = box.x + box.w;
+      let bottom = box.y + box.h;
+      for (let up = el.parentElement; up; up = up.parentElement) {
+        const cs = getComputedStyle(up);
+        // The shorthand reads "visible" only when neither axis cuts.
+        if (cs.overflow === "visible") continue;
+        const r = up.getBoundingClientRect();
+        left = Math.max(left, r.left);
+        top = Math.max(top, r.top);
+        right = Math.min(right, r.right);
+        bottom = Math.min(bottom, r.bottom);
+      }
+      return { x: left, y: top, w: Math.max(0, right - left), h: Math.max(0, bottom - top) };
+    };
+    const visible = Object.fromEntries(nodes.map(([key, el]) => [key, seenBox(el, parts[key])]));
+
     const overlaps: string[] = [];
     for (let i = 0; i < nodes.length; i += 1) {
       for (let j = i + 1; j < nodes.length; j += 1) {
         const [a, ea] = nodes[i];
         const [b, eb] = nodes[j];
         if (ea.contains(eb) || eb.contains(ea)) continue;
-        const ra = parts[a];
-        const rb = parts[b];
+        const ra = visible[a];
+        const rb = visible[b];
         const dx = Math.min(ra.x + ra.w, rb.x + rb.w) - Math.max(ra.x, rb.x);
         const dy = Math.min(ra.y + ra.h, rb.y + rb.h) - Math.max(ra.y, rb.y);
         if (dx > 1 && dy > 1) overlaps.push(`${a} × ${b}`);

@@ -139,15 +139,42 @@ test.describe("quiz v2: every supported screen size", () => {
       surface: "session",
       centred: ['[role="dialog"]:has([data-testid="quiz-v2-leave-dialog"])'],
       onScreen: ['[data-testid="quiz-v2-leave-stay"]', '[data-testid="quiz-v2-leave-confirm"]'],
+      // On screen is not on top. The dialog once opened UNDER the session
+      // (a layer above the shared dialog's default), where its box
+      // measured perfectly and nothing in it could be pressed.
+      also: async () => {
+        for (const key of ["quiz-v2-leave-stay", "quiz-v2-leave-confirm"]) {
+          const onTop = await page.getByTestId(key).evaluate((el) => {
+            const box = el.getBoundingClientRect();
+            const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+            return hit !== null && el.contains(hit);
+          });
+          if (!onTop) throw new Error(`${key} is covered: the dialog is under something`);
+        }
+      },
     });
     await page.getByTestId("quiz-v2-leave-stay").click();
     await expect(page.getByTestId("quiz-v2-leave-dialog")).toBeHidden();
 
-    // Marked: the verdict, the explanation, and Continue where Check was.
+    // Marked: the verdict in a row of its own above the footer, on screen
+    // however short the window is, and Continue where Check was.
     await page.getByTestId("quiz-v2-check").click();
     await expect(page.getByTestId("quiz-v2-feedback")).toBeVisible();
-    await sweepViewports(page, session("the session, an answer marked", {
-      onScreen: ['[data-testid="quiz-v2-next"]'],
-    }));
+    const marked: Partial<SweepOptions> = {
+      // The row is as wide as the window; the banner in it is the column's 1000.
+      flexible: ["quiz-v2-banner-row"],
+      centred: ['[data-testid="quiz-v2-feedback"]'],
+      onScreen: ['[data-testid="quiz-v2-feedback"]', '[data-testid="quiz-v2-next"]', '[data-testid="quiz-v2-why-open"]'],
+      space: [
+        { what: "the verdict row's left inset", selector: '[data-testid="quiz-v2-banner-row"]', property: "paddingLeft", want: (b) => b.pagePadX },
+        { what: "the verdict row's right inset", selector: '[data-testid="quiz-v2-banner-row"]', property: "paddingRight", want: (b) => b.pagePadX },
+      ],
+    };
+    await sweepViewports(page, session("the session, an answer marked", marked));
+
+    // "Why?" open: the box is under the answer, in the scrolling column.
+    await page.getByTestId("quiz-v2-why-open").click();
+    await expect(page.getByTestId("quiz-v2-why-panel")).toBeVisible();
+    await sweepViewports(page, session("the session, why open", marked));
   });
 });

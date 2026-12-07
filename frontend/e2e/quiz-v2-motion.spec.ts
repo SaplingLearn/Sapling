@@ -37,6 +37,7 @@ function curve(points: readonly number[]): string {
   const text = points.join(", ");
   if (text === QUIZ_EASE.ease.join(", ")) return "ease";
   if (text === QUIZ_EASE.decel.join(", ")) return "ease-out";
+  if (text === QUIZ_EASE.accel.join(", ")) return "ease-in";
   return `cubic-bezier(${text})`;
 }
 
@@ -134,6 +135,36 @@ test.describe("quiz v2: motion", () => {
     expect(answer.animationName).toContain("qsPop");
     expect(answer.animationDuration).toBe(seconds(QUIZ_DURATION_MS.pop));
     expect(answer.animationTimingFunction).toBe("ease");
+
+    // Continue: the answered question leaves to the left before the next
+    // one is mounted (`slideTo()`, :1051). The exit is 190ms, so it is
+    // caught by asking the page to remember any animation that starts.
+    await page.evaluate(() => {
+      const seen: string[] = [];
+      (window as unknown as { __quizAnimations: string[] }).__quizAnimations = seen;
+      document.addEventListener("animationstart", (event) => {
+        const target = event.target as HTMLElement;
+        const cs = getComputedStyle(target);
+        seen.push(
+          `${target.dataset.testid ?? ""}|${event.animationName}|${cs.animationDuration}|${cs.animationTimingFunction}`,
+        );
+      });
+    });
+    // (The fixture asks the same thing five times, so the label is what
+    // says the question changed.)
+    await expect(page.getByTestId("quiz-v2-progress")).toContainText("Question 1 of");
+    await page.getByTestId("quiz-v2-next").click();
+    await expect(page.getByTestId("quiz-v2-progress")).toContainText("Question 2 of");
+    await expect(page.getByTestId("quiz-v2-feedback")).toBeHidden();
+    const seen = await page.evaluate(
+      () => (window as unknown as { __quizAnimations: string[] }).__quizAnimations,
+    );
+    const exit = seen.find((line) => line.startsWith("quiz-v2-column|") && line.includes("qsSlideOut"));
+    expect(exit, `no exit among: ${seen.join(" ; ")}`).toBeDefined();
+    expect(exit).toContain(`|${seconds(QUIZ_DURATION_MS["slide-out"])}|${curve(QUIZ_EASE.accel)}`);
+    // ...and the next one then slides in, after it and not instead of it.
+    const entered = seen.findIndex((line) => line.startsWith("quiz-v2-column|") && /qsSlide(?!Out)/.test(line));
+    expect(entered).toBeGreaterThan(seen.indexOf(exit!));
   });
 
   test("reduced motion: a short fade for the question, no shake for a wrong answer", async ({ page }) => {
