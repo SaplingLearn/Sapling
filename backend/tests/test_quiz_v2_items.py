@@ -634,3 +634,31 @@ def test_the_remark_is_not_repeated_when_the_explanation_already_says_it():
 
     written = "Step 2: 9.8 m/s^2. The acceleration is gravity's, not the mass's."
     assert _explanation(graded(0.0, feedback="Step 2: 9.8 m/s^2."), {"explanation": written}) == written
+
+
+# ── a quick review gets one attempt (handoff §6.2) ──────────────────────────
+
+
+def test_a_quick_review_question_gets_one_attempt(fake):
+    """A review asks whether the student still knows it. A second go after
+    "not quite" answers something else."""
+    fake.item["session"]["entry"] = "quick_review"
+    out = answer(fake, body=body(correct=False))
+    assert out["outcome"] == "wrong"
+    assert out["can_try_again"] is False
+    # One attempt, so nothing is held back: the answer is shown.
+    assert out["key"] == ITEMS["mc"]["key"]
+
+
+def test_a_second_attempt_at_a_review_question_is_refused(fake):
+    fake.item["session"]["entry"] = "quick_review"
+    answer(fake, body=body(correct=False))
+    with pytest.raises(QuizV2Error) as refused:
+        answer(fake, body=body(attempt=2, client_request_id="other"))
+    assert refused.value.code == QuizV2ErrorCode.ATTEMPT_NOT_ALLOWED
+    assert len(fake.responses) == 1
+
+
+def test_an_ordinary_quiz_still_gets_its_second_attempt(fake):
+    fake.item["session"]["entry"] = "hub"
+    assert answer(fake, body=body(correct=False))["can_try_again"] is True

@@ -774,7 +774,7 @@ Back/× everywhere returns to where the student came from (`?from=hub|guide|tree
 | Check | enabled when the type's "answered" rule holds (§4). Enter = Check. |
 | Hint | up to 3, H key. They are ladder rungs H1–H3 (§19.3); a correct answer after any hint is assisted (half weight), so it earns less mastery and therefore less XP. |
 | Skip | unlocked after 3 hints, or always with the student's "Skip anytime" setting (§15.16); item returns at the end once (`returning`). Not offered in the retry round or on the last question. |
-| Try again | once, after a wrong or partly right main-round answer (attempt 2, a same-session recheck). The first attempt's response carries the verdict only: the key, the explanation and the per-part marks come with the final attempt (§15.16). |
+| Try again | once, after a wrong or partly right main-round answer (attempt 2, a same-session recheck). The first attempt's response carries the verdict only: the key, the explanation and the per-part marks come with the final attempt (§15.16). A quick review's questions get one attempt (design handoff §6.2). |
 | How to answer (?) | animated preview from `qtype-previews.js`. |
 | Study guide | opens the guide section for the concept in a side sheet (does not pause the stopwatch). |
 | Report a problem | from the feedback card; the item is excluded from mastery and XP. |

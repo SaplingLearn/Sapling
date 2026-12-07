@@ -135,7 +135,7 @@ def answer(
                              key=store.item_key(item_id))
         raise errors.already_answered()
 
-    _check_attempt_allowed(round_name, attempt, existing)
+    _check_attempt_allowed(round_name, attempt, existing, single=_one_attempt(found))
     if round_name == store.MAIN and not wager:
         # Spec §9.2: the wager is required before Check in the main round.
         # It is the calibration signal; an answer without it is not a
@@ -206,7 +206,8 @@ def answer(
         _feed(found, graded, key, body, feed_misconceptions,
               hints_used=hints_used, attempt=attempt)
 
-    again = _can_try_again(round_name, attempt, graded.outcome)
+    again = _can_try_again(round_name, attempt, graded.outcome,
+                           single=_one_attempt(found))
     shown = _answer_payload(found, {
         "id": response_id,
         "round": round_name,
@@ -235,7 +236,8 @@ def _replayed(found: dict, stored: dict, existing: list[dict], round_name: str,
     """
     shown = _answer_payload(found, stored, key=key)
     taken = {int(r.get("attempt") or 0) for r in _answered(existing, round_name)}
-    open_still = (_can_try_again(round_name, attempt, stored.get("outcome"))
+    open_still = (_can_try_again(round_name, attempt, stored.get("outcome"),
+                                 single=_one_attempt(found))
                   and (attempt + 1) not in taken)
     return {**_held_back(shown), "can_try_again": True} if open_still else shown
 
@@ -277,7 +279,18 @@ def _report_answer(found, graded, *, user_id, round_name, attempt,
 TRY_AGAIN_AFTER = frozenset({"wrong", "partial"})
 
 
-def _check_attempt_allowed(round_name: str, attempt: int, existing: list[dict]) -> None:
+#: Sessions whose questions get ONE attempt (handoff §6.2: "the retry round
+#: and Quick Reviews get one"). A review asks whether the student still
+#: knows it; a second go after being told "not quite" answers something else.
+ONE_ATTEMPT_ENTRIES = frozenset({"quick_review"})
+
+
+def _one_attempt(found: dict) -> bool:
+    return str((found.get("session") or {}).get("entry") or "") in ONE_ATTEMPT_ENTRIES
+
+
+def _check_attempt_allowed(round_name: str, attempt: int, existing: list[dict],
+                           *, single: bool = False) -> None:
     """Try again is one extra attempt, after a wrong or partly right answer.
 
     Partly right is included (handoff §1.4, §6.2: "Almost there · Attempt 1
@@ -289,7 +302,7 @@ def _check_attempt_allowed(round_name: str, attempt: int, existing: list[dict]) 
     """
     if attempt == 1:
         return
-    if attempt > MAX_ATTEMPTS:
+    if single or attempt > MAX_ATTEMPTS:
         raise errors.attempt_not_allowed()
     first = next((r for r in _answered(existing, round_name)
                   if int(r.get("attempt") or 0) == 1), None)
@@ -297,9 +310,11 @@ def _check_attempt_allowed(round_name: str, attempt: int, existing: list[dict]) 
         raise errors.attempt_not_allowed()
 
 
-def _can_try_again(round_name: str, attempt: int, outcome) -> bool:
+def _can_try_again(round_name: str, attempt: int, outcome, *,
+                   single: bool = False) -> bool:
     return (
-        round_name == store.MAIN
+        not single
+        and round_name == store.MAIN
         and attempt < MAX_ATTEMPTS
         and outcome in TRY_AGAIN_AFTER
     )
