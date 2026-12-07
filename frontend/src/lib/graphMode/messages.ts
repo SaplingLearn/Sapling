@@ -26,6 +26,8 @@ export type Action =
   /** Store what is pretended in what-if as the plan. */
   | { kind: "plan" }
   | { kind: "endWhatIf" }
+  /** One quiz over the circled concepts. */
+  | { kind: "quiz" }
   | { kind: "clear" };
 
 export type Chip = { label: string; action: Action };
@@ -130,6 +132,18 @@ export function whatIfMessage(w: WhatIf, courseName: (id: string) => string): Cl
     focus: [...w.picked, ...w.opens].map((c) => c.id),
     text: `If you mastered ${names(w.picked)}, ${opens}${moves ? ` ${moves}.` : ""}`,
     chips: [{ label: "Plan these", action: { kind: "plan" } }, done],
+  };
+}
+
+/** A finished loop (the prototype's `finishLasso`): what was circled, and why
+ *  a mixed quiz. Its chips are the bar's own two buttons. */
+export function lassoMessage(circled: MapConcept[], courseName: (id: string) => string): ClovMessage {
+  const courses = [...new Set(circled.map((c) => c.courseId))].map(courseName).join(" and ");
+  return {
+    label: `${circled.length} circled concepts`,
+    focus: circled.map((c) => c.id),
+    text: `You circled ${circled.length} ${plural(circled.length, "concept")} from ${courses}. A mixed quiz shuffles them, so each question makes you work out which idea it needs before you answer. It feels harder than one topic at a time, and that effort is the point.`,
+    chips: [{ label: "Quiz these together", action: { kind: "quiz" } }, { label: "Clear the circle", action: { kind: "clear" } }],
   };
 }
 

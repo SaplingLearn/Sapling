@@ -3,7 +3,7 @@ import type { GraphNode } from "@/lib/data";
 import { bridgeArc, chainPath, hoverPaths, linkOpacity, linkPaths, linkWidths, whatIfPath, type Link } from "./lines";
 import { looksFor, whisperOffset, type LookCtx } from "./look";
 import { conceptsFor, mapModel, reach, resolveRoute, resolveWhatIf } from "./mapModel";
-import { conceptMessage, courseMessage, keyMessage, noteQueue, splitBubbles, spotMessage, welcome, whatIfMessage } from "./messages";
+import { conceptMessage, courseMessage, keyMessage, lassoMessage, noteQueue, splitBubbles, spotMessage, welcome, whatIfMessage } from "./messages";
 import { pulseAt, pulsesFor } from "./pulses";
 import { EMPTY_SCENE, labelOpacity, linkDim, motionFor, visOf, whisperFor, whisperOpacity, type Scene, type SceneNode, type WhisperFacts } from "./scene";
 
@@ -257,6 +257,15 @@ describe("Clov's lines", () => {
     const w = whatIfMessage(resolveWhatIf(MODEL, ["b"], { opens: ["c"], course_avgs: [{ course_id: "c1", before: 0.47, after: 0.57 }] }), name);
     expect(w.chips.map((c) => c.label)).toEqual(["Plan these", "Done"]);
     expect(w.text).toMatch(/1 concept would open up: Name c\. CS 111 would go from 47% to 57%\./);
+  });
+  it("says what a loop circled, with the bar's two buttons as its chips", () => {
+    const circled = ["a", "b", "d"].map((id) => MODEL.concepts.get(id)!);
+    const m = lassoMessage(circled, name);
+    const courses = [...new Set(circled.map((c) => name(c.courseId)))].join(" and ");
+    expect(m.label).toBe("3 circled concepts");
+    expect(m.focus).toEqual(["a", "b", "d"]);
+    expect(m.text).toBe(`You circled 3 concepts from ${courses}. A mixed quiz shuffles them, so each question makes you work out which idea it needs before you answer. It feels harder than one topic at a time, and that effort is the point.`);
+    expect(m.chips).toEqual([{ label: "Quiz these together", action: { kind: "quiz" } }, { label: "Clear the circle", action: { kind: "clear" } }]);
   });
   it("reads a spot, a status and the welcome without calling the tutor", () => {
     expect(spotMessage([MODEL.concepts.get("b")!, MODEL.concepts.get("a")!], name).focus).toEqual(["b", "a"]);

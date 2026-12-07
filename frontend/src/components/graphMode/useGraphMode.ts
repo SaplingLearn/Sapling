@@ -13,7 +13,7 @@ import { useGraphColorMode } from "@/lib/graph/colorMode";
 import { addToPlan, reportEvent } from "@/lib/graphMode/api";
 import { conceptsFor, mapModel, reach, type MapConcept } from "@/lib/graphMode/mapModel";
 import {
-  bridgeMessage, bridgesLensMessage, conceptMessage, courseMessage, examDateLabel, examLensMessage, keyMessage,
+  bridgeMessage, bridgesLensMessage, conceptMessage, courseMessage, examDateLabel, examLensMessage, keyMessage, lassoMessage,
   noteQueue, readyLensMessage, routeMessage, spotMessage, traceMessage, welcome, whatIfMessage,
   type Action, type BridgeFacts, type ClovMessage, type LensKey,
 } from "@/lib/graphMode/messages";
@@ -119,11 +119,11 @@ function useClov(queue: ClovMessage[], opening: ClovMessage, camera: Options["ca
     if (!queue.length || (!byHand && !auto.current)) return;
     if (byHand) auto.current = false;
     at.current = (at.current + 1) % queue.length;
-    const m = queue[at.current];
-    setMessage(m);
+    // A note changes what Clov rings, never the view (the prototype's
+    // `advance`): the student's own zoom and pan stay where they left them.
+    setMessage(queue[at.current]);
     setTurn((n) => n + 1);
-    if (m.focus?.length) camera.current?.frame(m.focus);
-  }, [queue, camera]);
+  }, [queue]);
 
   /** Typing in the input, or folding the panel, stops the cycle. */
   const hold = React.useCallback(() => {
@@ -288,8 +288,10 @@ export function useGraphMode(data: GraphModeData, { userId, semester, pending, c
     say(keyMessage(stage, list));
   }, [tools, model, stages, say]);
 
-  const act = React.useCallback((a: Action): { learn?: MapConcept } => {
+  const act = React.useCallback((a: Action): { learn?: MapConcept; quiz?: string[] } => {
     switch (a.kind) {
+      case "quiz":
+        return circled?.length ? { quiz: circled } : {};
       case "learn":
         return { learn: model.concepts.get(a.id) };
       case "route":
@@ -326,7 +328,7 @@ export function useGraphMode(data: GraphModeData, { userId, semester, pending, c
         endTools();
         return {};
     }
-  }, [model, tools, say, startWhatIf, stages, lens, setLens, planThese, endTools, data.nodes, camera]);
+  }, [model, tools, say, startWhatIf, stages, lens, setLens, planThese, endTools, data.nodes, camera, circled]);
 
   const toggleLasso = React.useCallback(() => {
     const on = !lassoOn;
@@ -345,7 +347,9 @@ export function useGraphMode(data: GraphModeData, { userId, semester, pending, c
     tools.clear();
     setCircled(ids);
     setLassoOn(false);
-  }, [tools, notify]);
+    // The student has just drawn round them: Clov speaks, the view stays.
+    say(lassoMessage(ids.flatMap((id) => model.concepts.get(id) ?? []), courseName), true);
+  }, [tools, notify, say, model, courseName]);
 
   /** A click on empty map: close an open card, else have Clov read the spot. */
   const tapAt = React.useCallback((world: Pt, zoom: number) => {
