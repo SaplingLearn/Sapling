@@ -1,7 +1,7 @@
 """Graph Mode: the knowledge graph as a map you can ask questions of.
 
 The domain package behind ``/api/graph-mode`` (docs/design/graph-mode.md and
-docs/design/graph-mode-handoff.md). Another package reaches Graph Mode only
+the build spec docs/design/graph-mode-spec.html). Another package reaches Graph Mode only
 through this ``__init__`` — ``.importlinter``'s ``domains`` contract enforces
 it — so everything a caller needs is exported here.
 
@@ -18,7 +18,8 @@ Modules:
     exams      upcoming exams and what they cover
     signals    mix-up / stuck / resting
     map        the one assembled payload (the only module that does I/O)
-    limits     rate-limit keys and input caps
+    tools      the route / trace / what-if / exam-slips answers the routes return
+    limits     input caps
     errors     the failure type the route maps to HTTP
 """
 
@@ -31,7 +32,7 @@ from .errors import (
 )
 from .exams import Exam, ExamRow, exam_slips, exams_from
 from .forecast import at_risk, project, tier_for
-from .map import get_map
+from .map import change_keys, get_map
 from .model import (
     MASTERED,
     Concept,
@@ -55,6 +56,7 @@ from .status import (
     stage_of,
     stage_reason,
 )
+from .tools import get_exam_slips, get_route, get_trace, get_what_if
 
 __all__ = [
     "GROWING_WEEK",
@@ -80,7 +82,12 @@ __all__ = [
     "build_model",
     "exam_slips",
     "exams_from",
+    "change_keys",
+    "get_exam_slips",
     "get_map",
+    "get_route",
+    "get_trace",
+    "get_what_if",
     "is_fading",
     "is_on_map",
     "join_names",

@@ -108,6 +108,17 @@ GRAPH_EDIT = abuse_limit(
     detail="You're changing your map too quickly.",
 )
 
+# ── Graph Mode (routes/graph_mode.py) ───────────────────────────────────────
+
+#: Every /api/graph-mode route shares one budget: the map, and the tools
+#: computed over it (route, trace, what-if, an exam's slips). No model runs;
+#: a student pointing at concepts sends a few a second at most, and 120 a
+#: minute stops a loop without rationing that.
+GRAPH_MODE_READ = abuse_limit(
+    "graph-mode-read", limit=120, window_sec=_MINUTE,
+    detail="You're asking your map for answers too quickly.",
+)
+
 # ── Study guides, rooms, settings: model work behind ordinary actions ───────
 
 #: A study-guide check answer (a mastery write; the course re-summary runs

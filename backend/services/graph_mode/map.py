@@ -21,7 +21,7 @@ from db.connection import table
 from services.academics import offering_course_id, user_enrollment_ids
 from services.encryption import bind, decrypt_json_column
 from services.graph_service import aget_courses, aget_graph
-from services.quiz.identity import wire_question_hash
+from services.quiz import wire_question_hash
 from services.topic_checklist_service import REVIEW_AFTER_DAYS, get_checklist
 
 from . import signals as signals_mod
@@ -227,6 +227,34 @@ def _concept_payload(
             ],
         }
     return out
+
+
+def change_keys(payload: dict) -> list[str]:
+    """What the map's ETag is built from: one short key for everything a
+    student can see change, without serialising the payload.
+
+    Counts alone are not enough: a concept that moves inside its tier, a
+    status that flips, or an exam that is a day closer changes no count, and a
+    304 would then leave the old map on screen.
+    """
+    keys: list[str] = []
+    for n in payload.get("nodes") or []:
+        signals = ",".join(s.get("key", "") for s in n.get("signals") or [])
+        keys.append(
+            f"n:{n.get('id')}:{n.get('concept_name')}:{n.get('mastery_score')}"
+            f":{n.get('last_studied_at')}:{n.get('stage')}:{n.get('ready')}:{signals}"
+        )
+    for e in payload.get("edges") or []:
+        keys.append(f"e:{e.get('source')}>{e.get('target')}")
+    for c in payload.get("courses") or []:
+        keys.append(f"c:{c.get('id')}:{c.get('course_code')}:{c.get('color')}")
+    for x in payload.get("exams") or []:
+        covered = ",".join(x.get("concept_ids") or [])
+        keys.append(
+            f"x:{x.get('id')}:{x.get('title')}:{x.get('due')}:{x.get('days')}"
+            f":{x.get('coverage')}:{covered}"
+        )
+    return keys
 
 
 async def get_map(user_id: str, semester: str | None = None) -> dict:
