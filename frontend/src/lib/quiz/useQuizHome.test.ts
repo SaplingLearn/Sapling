@@ -13,6 +13,8 @@ const quizApi = vi.hoisted(() => ({
   listAttempts: vi.fn(),
   abandonAttempt: vi.fn(),
   describeConcept: vi.fn(),
+  // No learner-model plan: the home keeps the graph's tier ranking.
+  getQuizPlan: vi.fn(async () => { throw new Error("no plan"); }),
 }));
 vi.mock("./api", () => quizApi);
 
@@ -61,7 +63,7 @@ function attempt(over: Partial<AttemptSummary> & { quiz_id: string }): AttemptSu
     difficulty: "medium",
     mastery_before: null,
     mastery_after: null,
-    mastery_delta: null,
+    p_delta: null,
     created_at: "2026-08-22T09:00:00Z",
     completed_at: null,
     ...over,

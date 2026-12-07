@@ -12,6 +12,7 @@ from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request,
 from fastapi.responses import StreamingResponse
 
 from services.chunk_visibility import resync_user_chunk_visibility
+from services.check_item_service import retire_items_for_uploader
 from services.course_context_service import refresh_course_context
 from pydantic import BaseModel, Field
 
@@ -276,8 +277,8 @@ def upload_user_avatar(user_id: str, body: _AvatarUploadBody, request: Request):
 
     try:
         file_bytes = base64.b64decode(raw, validate=True)
-    except Exception:
-        raise HTTPException(status_code=400, detail="Invalid base64 payload")
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail="Invalid base64 payload") from exc
 
     # Enforce the binary size cap at the route layer so the 413 is
     # immediate and the response shape matches the multipart endpoint
@@ -390,6 +391,11 @@ def update_settings(
         # it, so opting out would read as applied while the documents it was
         # meant to withdraw stayed published to the whole class.
         background_tasks.add_task(resync_user_chunk_visibility, user_id)
+        # Learning loop PKG-04 (A23): items drafted from this student's shared
+        # documents leave the class pool too. Deleted, so turning the toggle
+        # back on restores nothing.
+        if updates["share_class_context"] is False:
+            background_tasks.add_task(retire_items_for_uploader, user_id)
 
     return _get_or_create_settings(user_id)
 

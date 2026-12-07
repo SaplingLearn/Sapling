@@ -16,7 +16,7 @@ export const ACTIVE_SEMESTER_EPOCH_STORAGE_KEY = "sapling_active_semester_epoch"
 export const ACTIVE_SEMESTER_EPOCH_PENDING = "pending";
 const CHANGE_EVENT = "sapling-active-semester-change";
 
-type TermScoped = { term?: string | null; terms?: string[] | null };
+export type TermScoped = { term?: string | null; terms?: string[] | null };
 
 /** Every term label a course/concept belongs to. Prefers the `terms` array (a
  *  course collapsed across enrollments carries all its terms, #449); falls back

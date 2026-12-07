@@ -735,14 +735,32 @@ class TestTutorRecencyFromMasteryEvents:
         # better than the scan.
         assert "Gradient Descent" not in str(call)
 
-    def test_the_event_type_filter_is_the_tutors_own_vocabulary(self):
-        """Two copies of one list is two things to update (#557). The filter
-        is pinned against the map the tutor actually writes through, so a new
-        tutor label added there cannot silently fall out of this read."""
-        from agents.tools.graph import TUTOR_EVENT_TYPES
+    def test_the_event_type_filter_is_the_tutors_historical_vocabulary(self):
+        """This list used to be pinned against `agents.tools.graph`'s
+        `TUTOR_EVENT_TYPES`, the map the tutor wrote mastery through. PR #866
+        (PKG-14b) deleted that tool and its map, making graded evidence the
+        graph's only mastery writer, so the three values are now a HISTORICAL
+        vocabulary: rows written before #866 (and seeded ones) still answer
+        the cheap read, and nothing new lands under them. Pinned so the list
+        is not quietly re-pointed at a live type."""
+        import agents.tools.graph as graph_tools
         from services.quiz.signals import _TUTOR_MASTERY_EVENT_TYPES
 
-        assert set(_TUTOR_MASTERY_EVENT_TYPES) == set(TUTOR_EVENT_TYPES.values())
+        assert not hasattr(graph_tools, "TUTOR_EVENT_TYPES")
+        assert set(_TUTOR_MASTERY_EVENT_TYPES) == {
+            "tutor_interaction", "tutor_correction", "tutor_quiz",
+        }
+
+    def test_the_filter_is_not_widened_to_the_one_live_event_type(self):
+        """`'evidence'` is the only `event_type` still written (graded
+        evidence, through `graph_service._calculate_evidence`) — and the QUIZ
+        writes it too, for its own submissions. Including it to make the cheap
+        read hit again would hand the model a quiz submission as tutoring,
+        which is the same intent the quiz-event test below pins."""
+        from services.graph_service import EVIDENCE_EVENT_TYPE
+        from services.quiz.signals import _TUTOR_MASTERY_EVENT_TYPES
+
+        assert EVIDENCE_EVENT_TYPE not in _TUTOR_MASTERY_EVENT_TYPES
 
     def test_a_quiz_event_on_the_same_node_is_not_tutoring(self):
         """`submit_quiz` writes `quiz_correct`/`quiz_partial`/`quiz_confusion`
@@ -826,33 +844,31 @@ class TestTutorRecencyFromMasteryEvents:
         assert s.tutor_concept_days_since == 7
         assert s.tutor_course_sessions_14d is None
 
-    # ── F5: the empty case ────────────────────────────────────────────────
+    # ── F5: nothing here is counted any more ──────────────────────────────
 
-    def test_a_fallback_hit_is_counted_as_a_mastery_miss(self):
-        """F5, with `plausible` as a FACT rather than a probe: the mastery read
-        was empty and the fallback can prove this concept was tutored, so the
-        cheap read could not answer. `category="usage"` — #596 names two
-        legitimate causes — and the number is what says whether the fallback
-        could ever be retired, and whether a drifted `event_type` vocabulary
-        has quietly made the primary read dead (#529's failure, new place)."""
-        from services.tool_signals import Expect
+    def test_a_fallback_hit_is_not_counted(self):
+        """A fallback hit used to be an F5 count
+        (`quiz_signals.tutor_mastery_recency`, `plausible` as a fact rather
+        than a probe): the mastery read was empty and the fallback could prove
+        this concept was tutored, so the cheap read had missed a turn the log
+        DID record. PR #866 (PKG-14b) deleted the tutor's mastery tool, so no
+        `event_type` identifies a tutor turn any more and the primary read
+        answers only from rows written before it. A fallback hit is now the
+        ordinary path, and `report_empty_result` logs a WARNING — counting it
+        would be exactly the alarm fatigue `tool_signals` exists to avoid.
 
+        The number it used to carry is not lost so much as answered: the
+        fallback can no longer be retired, which is what it was for."""
         with patch("services.quiz.signals.report_empty_result") as report:
-            _gather(self._spec(
+            s, reads, _ = _gather(self._spec(
                 sessions=[{"id": "s1", "started_at": _iso(1)}],
                 msgs=[self._touch(2)],
             ), has_graph=True)
 
-        assert report.call_count == 1
-        kwargs = report.call_args.kwargs
-        assert kwargs["expect"] is Expect.HAS_MASTERY_EVENTS
-        assert kwargs["feature"] == "quiz"
-        assert kwargs["count"] == 0
-        # A fact this request holds, so no probe read runs on the hot path.
-        assert kwargs["plausible"] is True
-        # Narrowed to the same slice the read asked about.
-        assert kwargs["scope"] == {"node_id": "eq.node1"}
-        assert kwargs["payload"]["fallback_days_since"] == 2
+        report.assert_not_called()
+        # The signal itself is unchanged: the student still gets the day count.
+        assert s.tutor_concept_days_since == 2
+        assert "messages" in reads.calls
 
     def test_both_reads_empty_reports_nothing(self):
         """A student nobody has tutored on this concept is the ordinary case,

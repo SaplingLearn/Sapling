@@ -21,12 +21,18 @@ import { useLatestRequest } from "@/lib/useLatestRequest";
 import { humanizeError } from "@/lib/errorMessage";
 import { cn } from "@/lib/cn";
 
-const COLOR_RE = /^#[0-9a-fA-F]{6}$/;
-
-const DEFAULT_COLORS = [
-  "#4e873c", "#3e6f8a", "#b4562c", "#7b4b99",
-  "#b4862c", "#a8456b", "#3a7f77", "#3f3b31",
-];
+/** The course colours a student picks from: these eight and no others
+ *  (owner, 2026-12-06), each ≥3:1 as a course dot on --bg, --bg-panel,
+ *  --bg-subtle and a hovered row's --bg-soft (Ochre was #b4862c, 2.91:1 on
+ *  --bg-subtle; #a77c29 is the least darkening of its hue that clears
+ *  --bg-soft, 3.04:1). A colour stored before the picker was limited still
+ *  shows as stored; it just matches no swatch. */
+const COURSE_COLORS = [
+  { hex: "#4e873c", name: "Green" }, { hex: "#3e6f8a", name: "Blue" },
+  { hex: "#b4562c", name: "Rust" }, { hex: "#7b4b99", name: "Purple" },
+  { hex: "#a77c29", name: "Ochre" }, { hex: "#a8456b", name: "Rose" },
+  { hex: "#3a7f77", name: "Teal" }, { hex: "#3f3b31", name: "Charcoal" },
+] as const;
 
 interface Props {
   open: boolean;
@@ -106,7 +112,7 @@ export function ManageCoursesModal({ open, userId, courses, onClose, onChanged }
     if (addingId) return;
     setAddingId(course.id);
     try {
-      const color = DEFAULT_COLORS[courses.length % DEFAULT_COLORS.length];
+      const color = COURSE_COLORS[courses.length % COURSE_COLORS.length].hex;
       // Enroll into the term the add area names (addTerm). Undefined (no
       // term list and no tab picked) → the backend picks its enroll term.
       const res = await addCourse(userId, course.id, color, undefined, addTerm);
@@ -225,7 +231,7 @@ export function ManageCoursesModal({ open, userId, courses, onClose, onChanged }
                     <div className="text-xs text-text-muted">{c.course_name}</div>
                   </div>
                   <button
-                    className={cn("btn btn--sm", enrolled ? "opacity-55" : "opacity-100", enrolled ? "bg-bg-subtle" : "")}
+                    className="btn btn--sm"
                     disabled={enrolled || addingId !== null}
                     onClick={() => handleAdd(c)}
                     title={enrolled ? "A course can only be taken once across semesters" : undefined}
@@ -243,9 +249,8 @@ export function ManageCoursesModal({ open, userId, courses, onClose, onChanged }
 
           <div className="border-t border-t-border mt-5 pt-4">
             <button
-              className="btn btn--sm opacity-50 cursor-not-allowed"
+              className="btn btn--sm"
               disabled
-              aria-disabled="true"
             >
               <Icon name="sparkle" size={12} /> Personal learning
             </button>
@@ -268,23 +273,20 @@ function EnrolledRow({
   onChanged: () => Promise<void> | void;
 }) {
   const toast = useToast();
-  const [color, setColor] = React.useState(course.color || DEFAULT_COLORS[0]);
-  const [dirty, setDirty] = React.useState(false);
-  const valid = COLOR_RE.test(color);
+  const [color, setColor] = React.useState(course.color);
+  React.useEffect(() => setColor(course.color), [course.color]);
+  const current = color?.toLowerCase();
 
-  React.useEffect(() => {
-    setColor(course.color || DEFAULT_COLORS[0]);
-    setDirty(false);
-  }, [course.color]);
-
-  const saveColor = async () => {
-    if (!valid || !dirty) return;
+  const choose = async (hex: string) => {
+    if (hex === current) return;
+    const was = color;
+    setColor(hex);
     try {
-      await updateCourseColor(userId, course.course_id, color);
+      await updateCourseColor(userId, course.course_id, hex);
       toast.success("Color updated");
-      setDirty(false);
       await onChanged();
     } catch (err) {
+      setColor(was);
       toast.error(humanizeError(err, "Couldn't save that change. Try again."));
     }
   };
@@ -305,33 +307,30 @@ function EnrolledRow({
     <div
       className="flex items-center gap-2.5 py-2 px-2.5 border border-border rounded-sm bg-bg-subtle"
     >
-      <div className="relative w-6 h-6 shrink-0">
-        <input
-          type="color"
-          value={valid ? color : "#888888"}
-          onChange={e => { setColor(e.target.value); setDirty(true); }}
-          onBlur={saveColor}
-          aria-label={`Color for ${course.course_name}`}
-          className="absolute inset-0 opacity-0 cursor-pointer w-full h-full"
-        />
-        <span
-          aria-hidden
-          className="block w-6 h-6 rounded-[50%] border border-border-strong" style={{ background: valid ? color : "var(--bg-soft)" }}
-        />
-      </div>
+      <span
+        aria-hidden
+        className="block w-6 h-6 shrink-0 rounded-[50%] border border-border-strong" style={{ background: color || "var(--bg-soft)" }}
+      />
       <div className="flex-1 min-w-0">
         <div className="text-md font-medium">{course.course_code || course.course_name}</div>
         <div className="text-xs text-text-muted">
           {course.course_code ? course.course_name : ""} · {course.node_count} concepts
         </div>
       </div>
-      <input
-        value={color}
-        onChange={e => { setColor(e.target.value); setDirty(true); }}
-        onBlur={saveColor}
-        onKeyDown={e => { if (e.key === "Enter") saveColor(); }}
-        className={cn("mono w-21 py-1 px-1.5 rounded-xs bg-bg-input text-xs", valid ? "border border-border" : "border border-err")}
-      />
+      <div role="group" aria-label={`Color for ${course.course_name}`} className="flex shrink-0 gap-1">
+        {COURSE_COLORS.map(({ hex, name }) => (
+          <button
+            key={hex}
+            type="button"
+            aria-label={name}
+            aria-pressed={hex === current}
+            title={name}
+            onClick={() => void choose(hex)}
+            className="size-4.5 rounded-full p-0 border-0 outline-offset-2 aria-pressed:outline-2 aria-pressed:outline-text"
+            style={{ background: hex }}
+          />
+        ))}
+      </div>
       <button
         onClick={del.trigger}
         className={`btn btn--sm ${del.armed ? "btn--danger" : "btn--ghost"}`}

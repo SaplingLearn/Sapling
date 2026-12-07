@@ -83,6 +83,8 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, NamedTuple
 
 from db.connection import like_literal, pg_quote_value, table
+from learning.void_store import voided_event_ids
+from services.session_modes import NOT_REVIEW
 from services.timestamps import calendar_days_since
 from services.tool_signals import Expect, report_empty_result
 
@@ -108,12 +110,16 @@ _TUTOR_WINDOW_DAYS = 14
 _TUTOR_SESSION_SCAN = 5
 _TUTOR_MESSAGE_SCAN = 120
 
-#: The `node_mastery_events.event_type` values a TUTOR turn writes (#596).
-#: Written by `agents/tools/graph.py::update_mastery_tool` through
-#: `TUTOR_EVENT_TYPES`, and pinned against that map in
-#: `tests/test_quiz_signals.py` — a new tutor label that was added there and
-#: not here would silently fall out of this filter, which is the "two copies of
-#: one number" failure #557 records the cost of.
+#: The `node_mastery_events.event_type` values a TUTOR turn wrote (#596).
+#: HISTORICAL ONLY since PR #866 (PKG-14b): these were written by
+#: `agents/tools/graph.py::update_mastery_tool`, which that PR deleted along
+#: with its `TUTOR_EVENT_TYPES` map, making graded evidence the graph's only
+#: mastery writer. Rows already in the log (and the seeded ones) still answer
+#: the cheap read; nothing new lands here, so new data falls to the message
+#: scan below. The list is NOT widened to `'evidence'`, the one type still
+#: written: the quiz's own submissions write that type too, so the filter
+#: would hand the model a quiz submission as tutoring, which is precisely the
+#: distinction the next paragraph is about.
 #:
 #: Filtering on the value, not on the `tutor_` PREFIX (20260814051517 made the
 #: prefixes load-bearing, so a prefix match would work): `like` would also
@@ -303,9 +309,15 @@ def _velocity(concept_node_id: str) -> float | None:
     try:
         from services.graph_service import _compute_velocity
 
+        # spec §13 A123: a void row (graded against an item staff retired) is
+        # no part of the velocity — left out before the cap, as get_graph does
+        voided = voided_event_ids(node_id=concept_node_id)
+        filters = {"node_id": f"eq.{concept_node_id}"}
+        if voided:
+            filters["id"] = f"not.in.({','.join(pg_quote_value(v) for v in sorted(voided))})"
         rows = table("node_mastery_events").select(
             "delta,created_at",
-            filters={"node_id": f"eq.{concept_node_id}"},
+            filters=filters,
             # desc + limit so the cap keeps the NEWEST events; asc + limit
             # would keep the oldest, which is the opposite of what a 14-day
             # window wants.
@@ -562,17 +574,23 @@ def _tutor_recency(
         most interesting "we just covered this" case.
 
     So the `sessions` + `messages` scan stays, as the fallback that covers
-    both. Which read answered is itself worth counting: see
-    `_report_mastery_recency_miss`. The fallback is the expensive half (a
-    message scan over up to `_TUTOR_MESSAGE_SCAN` rows), and a primary hit
-    skips it entirely.
+    both. The fallback is the expensive half (a message scan over up to
+    `_TUTOR_MESSAGE_SCAN` rows), and a primary hit skips it entirely — but
+    since PR #866 only historical rows can produce one, so most requests now
+    pay the scan. Which read answered is no longer counted: the reason, and
+    why the filter is not widened to cover the loop, are in
+    `_TUTOR_MASTERY_EVENT_TYPES`.
 
     The session COUNT is a different fact and still offering-keyed, so it is
     unknown without an offering even when the concept half answered.
     `messages` is session-scoped and carries no `user_id`, so ownership comes
     from the `sessions` read and the message read is bounded to the ids it
     returned. `content` is column-encrypted and never selected — the concept
-    lives in the plaintext `graph_update_json` the tutor's graph tools write.
+    lives in the plaintext `graph_update_json` the tutor's graph tools write,
+    and in a session's `topic`: a turn the student wrote in a session opened
+    on this concept is tutoring on it. PKG-14b (spec §11.2) took away the
+    tutor's mastery tool, whose `updated_nodes` named most of the concepts a
+    turn covered; without the topic the fallback went quiet (#866 K47).
     """
     primary = _mastery_recency(concept_node_id)
     if not scope.offering_ids:
@@ -586,10 +604,11 @@ def _tutor_recency(
     cutoff = datetime.now(timezone.utc) - timedelta(days=_TUTOR_WINDOW_DAYS)
     try:
         sessions, total = table("sessions").select_with_count(
-            "id,started_at",
+            "id,started_at,topic",
             filters={
                 "user_id": f"eq.{user_id}",
                 "offering_id": f"in.({','.join(scope.offering_ids)})",
+                **NOT_REVIEW,  # learning-loop review sessions are not tutoring
                 # Started recently OR never finished. `started_at` alone
                 # excludes the dashboard's first-class "Where you left off"
                 # resume flow: a session is not auto-ended and has no age
@@ -624,13 +643,17 @@ def _tutor_recency(
     if not session_ids or not key:
         return _Tutor(sessions_14d=total)
 
+    # Sessions opened on this concept (#866 K47): the student's own turns there count too.
+    on_concept = [s["id"] for s in sessions if s.get("id") and _normalize(s.get("topic")) == key]
+    filters = {"session_id": f"in.({','.join(session_ids)})"}
+    if on_concept:
+        filters["or"] = f"(graph_update_json.not.is.null,and(role.eq.user,session_id.in.({','.join(on_concept)})))"
+    else:
+        filters["graph_update_json"] = "not.is.null"
     try:
         messages = table("messages").select(
-            "created_at,graph_update_json",
-            filters={
-                "session_id": f"in.({','.join(session_ids)})",
-                "graph_update_json": "not.is.null",
-            },
+            "created_at,graph_update_json,session_id,role",
+            filters=filters,
             order="created_at.desc",
             limit=_TUTOR_MESSAGE_SCAN,
         ) or []
@@ -641,9 +664,17 @@ def _tutor_recency(
         return _Tutor(sessions_14d=total)
 
     for msg in messages:  # newest first — the first match is the most recent
-        if _touches_concept(msg.get("graph_update_json"), key):
+        own_turn = msg.get("role") == "user" and msg.get("session_id") in on_concept
+        if own_turn or _touches_concept(msg.get("graph_update_json"), key):
             days = _days_since(msg.get("created_at"))
-            _report_mastery_recency_miss(user_id, concept_node_id, days)
+            # Nothing is counted here. Until PR #866 a fallback hit meant the
+            # mastery log had failed to classify a turn it DID record, which
+            # was worth an F5 count (`quiz_signals.tutor_mastery_recency`).
+            # #866 (PKG-14b) deleted the tutor's mastery tool outright, so no
+            # `event_type` identifies a tutor turn any more and the primary
+            # read answers only from rows written before it: a fallback hit is
+            # now the ordinary path, and counting it would be the alarm
+            # fatigue `tool_signals` exists to avoid. See `_mastery_recency`.
             return _Tutor(sessions_14d=total, concept_days_since=days)
     # Unknown, not "never": the scan is bounded to the most recent sessions in
     # a 14-day window, so a concept last tutored before that looks identical
@@ -656,6 +687,11 @@ def _tutor_recency(
 
 def _mastery_recency(concept_node_id: str) -> int | None:
     """Days since the last TUTOR-classified mastery event on this node (#596).
+
+    Answers from HISTORICAL rows only: see `_TUTOR_MASTERY_EVENT_TYPES` on
+    what PR #866 took away. Kept rather than deleted because those rows are
+    real — a student tutored before #866, or a seeded account — and the read
+    is one indexed row, so it costs nothing when it misses.
 
     One indexed read on `(node_id, created_at)`, newest first, capped at one
     row: this asks "when", not "how often". `None` means the log cannot
@@ -688,47 +724,6 @@ def _mastery_recency(concept_node_id: str) -> int | None:
         logger.debug("quiz signals: tutor mastery read failed", exc_info=True)
         return None
     return _days_since(rows[0].get("created_at")) if rows else None
-
-
-def _report_mastery_recency_miss(
-    user_id: str, concept_node_id: str, fallback_days: int | None,
-) -> None:
-    """F5: the mastery read came back empty for a concept the FALLBACK can
-    prove was tutored.
-
-    This is the one case here worth counting. Both reads empty is ordinary
-    (nobody tutored this concept), so it is silent. A fallback hit, though, is
-    a tutor turn that touched this concept and that the mastery log did not
-    record as one — and `plausible` is not a probe or a guess but a fact this
-    request holds, which is exactly what that argument is for.
-
-    It is not an error, and the event is `category="usage"` accordingly: #596
-    names two legitimate causes (an unclassified turn's NULL `event_type`, an
-    introduction that writes no event). What the count is FOR is the two
-    questions nobody could answer otherwise — how often the cheap read cannot
-    answer, i.e. whether the fallback could ever be retired; and whether a
-    drifted `event_type` vocabulary has quietly made the primary read dead,
-    which is #529's failure in a new place and would show up here as this
-    number going to "always".
-
-    `plausible=True` means no probe read runs, so this costs nothing on the
-    request path.
-    """
-    report_empty_result(
-        "quiz_signals.tutor_mastery_recency",
-        user_id=user_id,
-        count=0,
-        expect=Expect.HAS_MASTERY_EVENTS,
-        feature="quiz",
-        plausible=True,
-        scope={"node_id": f"eq.{concept_node_id}"},
-        payload={
-            "node_id": concept_node_id,
-            # How far back the fallback had to look. A miss on a turn from
-            # today reads very differently from one near the window's edge.
-            "fallback_days_since": fallback_days,
-        },
-    )
 
 
 def _touches_concept(payload: Any, key: str) -> bool:

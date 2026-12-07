@@ -43,8 +43,8 @@ def _resolve_range(from_: str | None, to: str | None) -> tuple[str, str]:
     def _parse(param: str, value: str) -> datetime:
         try:
             parsed = datetime.fromisoformat(value)
-        except ValueError:
-            raise Unprocessable(f"Invalid {param!r} datetime: {value!r} is not ISO 8601")
+        except ValueError as exc:
+            raise Unprocessable(f"Invalid {param!r} datetime: {value!r} is not ISO 8601") from exc
         # Treat naive bounds as UTC so mixed naive/aware bounds stay comparable.
         return parsed if parsed.tzinfo is not None else parsed.replace(tzinfo=timezone.utc)
 
@@ -63,7 +63,12 @@ _NOT_SYSTEM = {"category": f"neq.{SYSTEM_CATEGORY}"}
 
 def _scan_range(
     table_name: str, columns: str, from_iso: str, to_iso: str,
-    extra_filters: dict | None = None, *, cap: int | None = None, newest_first: bool = False,
+    extra_filters: dict | None = None,
+    *,
+    time_column: str = "created_at",
+    order: str | None = None,
+    cap: int | None = None,
+    newest_first: bool = False,
 ) -> tuple[list[dict], bool]:
     """Fetch every row in [from, to] for a table, paging via ``page_all``.
 
@@ -73,7 +78,10 @@ def _scan_range(
     enough to hit ``cap`` (default _SCAN_CAP) stops the scan early, logs a
     warning, and sets ``truncated=True`` so callers can surface the partial
     aggregation. ``newest_first`` pages newest → oldest, so a truncated scan
-    keeps the most recent rows rather than the oldest.
+    keeps the most recent rows rather than the oldest. `time_column` is the
+    timestamp the range bounds (``created_at`` unless a table has none);
+    `order` defaults to it, ascending (descending with ``newest_first``), with
+    the row id as a tiebreaker.
 
     Paging is ``db.connection.page_all``'s (#589/#599), not a hand-rolled loop,
     for the two reasons that loop exists:
@@ -96,10 +104,13 @@ def _scan_range(
     """
     if cap is None:
         cap = _SCAN_CAP  # read at call time (tests shrink it)
-    filters: dict = {"created_at": [f"gte.{from_iso}", f"lte.{to_iso}"]}
+    filters: dict = {time_column: [f"gte.{from_iso}", f"lte.{to_iso}"]}
     if extra_filters:
         filters.update(extra_filters)
-    order = "created_at.desc,id.desc" if newest_first else "created_at.asc,id.asc"
+    if not order:
+        order = (
+            f"{time_column}.desc,id.desc" if newest_first else f"{time_column}.asc,id.asc"
+        )
     out: list[dict] = []
     truncated = False
     for row in page_all(table(table_name), columns, filters=filters, order=order, page=_PAGE):

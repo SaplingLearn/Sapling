@@ -10,6 +10,7 @@
  */
 import React from "react";
 
+import { useOverlayBehaviour } from "@/components/Dialog";
 import type { DocFolder } from "@/lib/types";
 import type { EnrolledCourse } from "@/lib/api";
 import { FMT, FMT_FALLBACK, courseLabel } from "./libraryModel";
@@ -232,7 +233,7 @@ function ModalFooter({
     return (
       <button
         data-testid="library-upload-done"
-        className={cn(finished ? "sapHoverForest" : "sapHoverWarm", "h-11.5 py-0 px-5.5 border-0 rounded-[11px] [font-family:inherit] [font-style:inherit] [font-variant:inherit] [font-stretch:inherit] [line-height:inherit] text-[15px] font-bold", finished ? "[background:#445D22]" : "[background:transparent]", finished ? "text-accent-fg" : "text-ink-600", busy ? "cursor-default" : "cursor-pointer", busy ? "opacity-60" : "opacity-100")}
+        className={cn(finished ? "sapHoverForest" : "sapHoverWarm", "h-11.5 py-0 px-5.5 border-0 rounded-[11px] [font-family:inherit] [font-style:inherit] [font-variant:inherit] [font-stretch:inherit] [line-height:inherit] text-[15px] font-bold", finished ? "[background:#445D22]" : "[background:transparent]", finished ? "text-accent-fg" : "text-ink-600", busy ? "cursor-default text-ink-400" : "cursor-pointer")}
         onClick={onClose}
         disabled={busy}
       >{busy ? "Working…" : "Done"}</button>
@@ -246,7 +247,7 @@ function ModalFooter({
       >Cancel</button>
       <button
         data-testid="library-upload-confirm"
-        className={cn("sapHoverForest", "h-11.5 py-0 px-5.5 border-0 rounded-[11px] [background:#445D22] text-accent-fg [font-family:inherit] [font-style:inherit] [font-variant:inherit] [font-stretch:inherit] [line-height:inherit] text-[15px] font-bold", canConfirm ? "cursor-pointer" : "cursor-not-allowed", canConfirm ? "opacity-100" : "opacity-50")}
+        className={cn(canConfirm && "sapHoverForest", "h-11.5 py-0 px-5.5 border-0 rounded-[11px] [background:#445D22] text-accent-fg [font-family:inherit] [font-style:inherit] [font-variant:inherit] [font-stretch:inherit] [line-height:inherit] text-[15px] font-bold", canConfirm ? "cursor-pointer" : "cursor-not-allowed [background:var(--bg-subtle)] text-ink-400")}
         onClick={onConfirm}
         disabled={!canConfirm}
       >{cta}</button>
@@ -259,6 +260,12 @@ export function UploadWhereModal(props: UploadWhereModalProps) {
     rows, courses, folders, courseId, onCourseId, folderId, onFolderId, suggested,
     started, busy, finished, onConfirm, onRetry, onCancelRow, onClose, closing,
   } = props;
+
+  // Dialog's modal engine (`useOverlayBehaviour`): scroll lock, focus in and
+  // back out, Escape and the Tab trap. The shell stays this dialog's own — it
+  // sits inside the Library panel and animates itself. Escape is off while an
+  // upload runs, for the same reason the scrim click is.
+  const { panelRef, onKeyDown } = useOverlayBehaviour({ open: true, onClose, dismissible: !busy });
 
   const n = rows.length;
   const heading = started ? (busy ? "Reading Your Documents" : "Done") : "Where Does This Belong?";
@@ -274,6 +281,9 @@ export function UploadWhereModal(props: UploadWhereModalProps) {
       <div onClick={busy ? undefined : onClose} className="absolute inset-0" />
 
       <div
+        ref={panelRef}
+        tabIndex={-1}
+        onKeyDown={onKeyDown}
         role="dialog"
         aria-modal="true"
         aria-label="Choose where the upload belongs"

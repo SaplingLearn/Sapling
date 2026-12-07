@@ -26,7 +26,7 @@ import { exportToGoogleCalendar, type EnrolledCourse } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { useFlag } from "@/context/FlagsContext";
 import { plural } from "@/lib/plural";
-import { TIER_COLOR, TIER_LABEL, TIER_ORDER, type MasteryTier } from "@/lib/mastery";
+import { TIER_COLOR, TIER_ORDER, type MasteryTier } from "@/lib/mastery";
 import { flashcardsHref, studyHref } from "@/lib/toolHrefs";
 import { Icon } from "@/components/Icon";
 import { GoogleMark } from "@/components/GoogleMark";
@@ -54,10 +54,13 @@ export const CARD_COPY = {
   fromSyllabus: "From your syllabus",
   addedByYou: "Added by you",
   onGoogle: "On Google Calendar",
-  covers: (n: number, mastered: number) => `Covers ${plural(n, "concept")}${mastered ? ` · ${mastered} mastered` : ""}`,
+  /** `top` names the strongest tier ("mastered", or "proficient" on the skill ladder). */
+  covers: (n: number, strongest: number, top = "mastered") => `Covers ${plural(n, "concept")}${strongest ? ` · ${strongest} ${top}` : ""}`,
   more: (n: number) => `+ ${n} more`,
   reading: "Checking what it covers…",
   studyThese: "Study these",
+  /** An upcoming exam's way into its milestone in the Tutor. */
+  prepare: "Prepare in the Tutor",
   goStudy: "Go study",
 } as const;
 
@@ -73,13 +76,15 @@ function Coverage({ concepts, reading }: { concepts: CoveredConcept[] | null; re
   }
   if (!concepts || concepts.length === 0) return null;
   const count = (t: MasteryTier) => concepts.filter((c) => c.tier === t).length;
+  const top = (concepts.find((c) => c.tier === "mastered")?.word ?? "mastered").toLowerCase();
+  const summary = CARD_COPY.covers(concepts.length, count("mastered"), top);
   const shown = concepts.slice(0, CONCEPTS_SHOWN);
   return (
-    <section aria-label={CARD_COPY.covers(concepts.length, count("mastered"))} className="flex flex-col gap-1.5" data-testid="calendar-card-coverage">
+    <section aria-label={summary} className="flex flex-col gap-1.5" data-testid="calendar-card-coverage">
       <div className={GRID}>
         <span aria-hidden />
         <div className="flex flex-col gap-1.5">
-          <p className="m-0 text-sm font-semibold text-text">{CARD_COPY.covers(concepts.length, count("mastered"))}</p>
+          <p className="m-0 text-sm font-semibold text-text">{summary}</p>
           <div aria-hidden className="flex h-1.5 overflow-hidden rounded-full bg-bg-soft">
             {TIER_ORDER.map((t) => count(t) > 0 && (
               <span key={t} style={{ width: `${(count(t) / concepts.length) * 100}%`, background: TIER_COLOR[t] }} />
@@ -93,7 +98,7 @@ function Coverage({ concepts, reading }: { concepts: CoveredConcept[] | null; re
             <span aria-hidden className="size-2 justify-self-center rounded-full" style={{ background: TIER_COLOR[c.tier] }} />
             <span className="flex min-w-0 items-baseline justify-between gap-3">
               <span className="truncate text-text">{c.name}</span>
-              <span className="shrink-0 text-sm text-text-dim">{TIER_LABEL[c.tier]}</span>
+              <span className="shrink-0 text-sm text-text-dim">{c.word}</span>
             </span>
           </li>
         ))}
@@ -232,8 +237,10 @@ function CardEdit({ draft, set, courses, error, saving, onSave, onCancel, delete
  *  date came from, notes), what it covers, and the one way on to study. In
  *  the Agenda (`inline`) the row above already shows the date and kind, and
  *  Edit and Google sit at the bottom instead of beside a title. */
-function CardView({ item, today, userId, onGoogle, inline, actions }: {
+function CardView({ item, today, userId, onGoogle, inline, actions, prepareHref }: {
   item: CalItem; today: Date; userId: string; onGoogle: boolean; inline: boolean; actions: React.ReactNode;
+  /** An upcoming exam's milestone; the Agenda's row carries its own. */
+  prepareHref: string | null;
 }) {
   const coverage = useCoverage(userId, item);
   const studyShown = useFlag("hide_study") !== "on";
@@ -270,11 +277,17 @@ function CardView({ item, today, userId, onGoogle, inline, actions }: {
         )}
       </div>
       <Coverage concepts={coverage} reading={!!item.courseId && coverage === null} />
-      {(studyLink || inline) && (
+      {(studyLink || inline || prepareHref) && (
         <div className="flex items-center gap-1">
           {inline && actions}
           {studyLink && (
             <Link href={studyLink.href} className="btn btn--link ml-auto no-underline" data-testid="calendar-card-study">{studyLink.label}</Link>
+          )}
+          {/* the loop's way to prepare leads: the primary action, on the right */}
+          {prepareHref && (
+            <Link href={prepareHref} className={cn("btn btn--primary btn--sm no-underline", !studyLink && "ml-auto")} data-testid="calendar-card-prepare">
+              {CARD_COPY.prepare}
+            </Link>
           )}
         </div>
       )}
@@ -318,7 +331,7 @@ function GoogleButton({ onGoogle, onSend }: { onGoogle: boolean; onSend: () => v
   );
 }
 
-export function ItemCard({ item, userId, courses, today, googleConnected, onChanged, inline = false, control }: {
+export function ItemCard({ item, userId, courses, today, googleConnected, onChanged, inline = false, control, prepareHref = null }: {
   item: CalItem;
   userId: string;
   courses: readonly EnrolledCourse[];
@@ -329,6 +342,8 @@ export function ItemCard({ item, userId, courses, today, googleConnected, onChan
   /** In an Agenda row rather than a card. */
   inline?: boolean;
   control?: React.Ref<CardControl>;
+  /** Where an upcoming exam's Prepare goes. */
+  prepareHref?: string | null;
 }) {
   const reduced = useReducedMotion();
   const { ref: body, height } = useMeasuredHeight();
@@ -374,7 +389,7 @@ export function ItemCard({ item, userId, courses, today, googleConnected, onChan
   return (
     /* clips only while it resizes, so an open dropdown's list can run past it */
     <motion.div initial={false} animate={{ height }} transition={reduced ? { duration: 0 } : { duration: 0.22, ease: EASE }}
-      style={{ overflow: resizing ? "hidden" : "visible" }}
+      className={cn(resizing ? "overflow-hidden" : "overflow-visible")}
       onAnimationStart={() => setResizing(true)} onAnimationComplete={() => setResizing(false)} data-testid="calendar-card">
       <div ref={body} className={cn("flex flex-col gap-3.5", inline ? "pt-3" : "p-4 pt-3.5")}>
         {/* the title's line: colour · title (a field while editing) · G and Edit.
@@ -400,7 +415,7 @@ export function ItemCard({ item, userId, courses, today, googleConnected, onChan
                 deleteArmed={del.armed} onDelete={del.trigger} delError={del.error} />
             ) : (
               <CardView item={item} today={today} userId={userId} onGoogle={onGoogle} inline={inline}
-                actions={<>{edit}{google}</>} />
+                actions={<>{edit}{google}</>} prepareHref={inline ? null : prepareHref} />
             )}
           </motion.div>
         </AnimatePresence>

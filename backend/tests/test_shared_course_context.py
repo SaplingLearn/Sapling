@@ -1,7 +1,7 @@
 """
 Unit tests for the shared course context system.
 
-Tests: course_context_service (incl. course_summary agent), graph_service
+Tests: course_context_service, graph_service
        (apply_graph_update side-effects), learn.py topic/offering helpers.
 
 (The legacy build_system_prompt tests were deleted with the template
@@ -143,9 +143,8 @@ class TestUpdateCourseContext(unittest.TestCase):
         mock_table.side_effect = _table
         mock_ac_table.side_effect = _table
 
-        with patch("services.course_context_service._generate_summary_with_gemini", return_value="summary"):
-            from services.course_context_service import update_course_context
-            update_course_context("off-1")
+        from services.course_context_service import update_course_context
+        update_course_context("off-1")
 
         # offering_concept_stats should be upserted for "Loops"
         stats_tbl.upsert.assert_called_once()
@@ -182,9 +181,8 @@ class TestUpdateCourseContext(unittest.TestCase):
         mock_table.side_effect = _table
         mock_ac_table.side_effect = _table
 
-        with patch("services.course_context_service._generate_summary_with_gemini", return_value="summary"):
-            from services.course_context_service import update_course_context
-            update_course_context("off-1")
+        from services.course_context_service import update_course_context
+        update_course_context("off-1")
 
         # offering_summary upsert should have Recursion in top_struggling_concepts
         summary_tbl.upsert.assert_called_once()
@@ -225,9 +223,8 @@ class TestUpdateCourseContext(unittest.TestCase):
         mock_table.side_effect = _table
         mock_ac_table.side_effect = _table
 
-        with patch("services.course_context_service._generate_summary_with_gemini", return_value="summary"):
-            from services.course_context_service import update_course_context
-            update_course_context("off-1")
+        from services.course_context_service import update_course_context
+        update_course_context("off-1")
 
         # All "off-by-one" variants are the same after folding — only one kept
         stats_tbl.upsert.assert_called_once()
@@ -277,9 +274,8 @@ class TestUpdateCourseContext(unittest.TestCase):
         mock_table.side_effect = _table
         mock_ac_table.side_effect = _table
 
-        with patch("services.course_context_service._generate_summary_with_gemini", return_value="summary"):
-            from services.course_context_service import update_course_context
-            update_course_context("off-1")
+        from services.course_context_service import update_course_context
+        update_course_context("off-1")
 
         stats_tbl.upsert.assert_called_once()
         upsert_payload = stats_tbl.upsert.call_args[0][0][0]
@@ -365,9 +361,8 @@ class TestUpdateCourseContext(unittest.TestCase):
         mock_table.side_effect = _table
         mock_ac_table.side_effect = _table
 
-        with patch("services.course_context_service._generate_summary_with_gemini", return_value="summary"):
-            from services.course_context_service import update_course_context
-            update_course_context("off-1")
+        from services.course_context_service import update_course_context
+        update_course_context("off-1")
 
         # graph_nodes must be filtered to opted-in users only — u2's graph is
         # never queried.
@@ -403,9 +398,8 @@ class TestUpdateCourseContext(unittest.TestCase):
         mock_table.side_effect = _table
         mock_ac_table.side_effect = _table
 
-        with patch("services.course_context_service._generate_summary_with_gemini", return_value="summary"):
-            from services.course_context_service import update_course_context
-            update_course_context("off-1")
+        from services.course_context_service import update_course_context
+        update_course_context("off-1")
 
         # The settings lookup covers every enrolled user in one select…
         settings_tbl.select.assert_called_once()
@@ -436,9 +430,8 @@ class TestUpdateCourseContext(unittest.TestCase):
         mock_table.side_effect = _table
         mock_ac_table.side_effect = _table
 
-        with patch("services.course_context_service._generate_summary_with_gemini", return_value="summary"):
-            from services.course_context_service import update_course_context
-            update_course_context("off-1")  # must not raise
+        from services.course_context_service import update_course_context
+        update_course_context("off-1")  # must not raise
 
         nodes_tbl.select.assert_not_called()
         nodes_tbl.select_with_count.assert_not_called()
@@ -454,13 +447,19 @@ class TestUpdateCourseContext(unittest.TestCase):
 
 class TestApplyGraphUpdateTriggersContext(unittest.TestCase):
 
+    @staticmethod
+    def _evidence_rpc(table_factory):
+        from test_learning_evidence_apply import _AtomicEvidenceRPC
+
+        # Exercise the real Evidence planner/receipt path, while these tests
+        # isolate its post-commit context effect from the network/database.
+        return patch("learning.evidence_transaction.rpc", side_effect=_AtomicEvidenceRPC(table_factory))
+
     @patch("services.academics.user_offering_ids_for_course", return_value=["off-1"])
-    @patch("services.graph_service.rpc",
-           return_value=[{"before_score": 0.4, "after_score": 0.5, "new_tier": "learning"}])
     @patch("services.graph_service.table")
     @patch("services.course_context_service.update_course_context")
     def test_update_course_context_called_for_touched_subjects(
-        self, mock_update_ctx, mock_table, _mock_rpc, mock_uoff
+        self, mock_update_ctx, mock_table, mock_uoff
     ):
         # touched_courses holds the abstract course_id ("course-1"); the analytics
         # refresh resolves it to the user's offering(s) and refreshes each one.
@@ -477,12 +476,11 @@ class TestApplyGraphUpdateTriggersContext(unittest.TestCase):
         mock_table.side_effect = _table
 
         from services.graph_service import apply_graph_update
-        apply_graph_update(
-            "user1",
-            {"updated_nodes": [{"concept_name": "Loops", "mastery_delta": 0.1}],
-             "new_nodes": [],
-             "new_edges": []}
-        )
+        with self._evidence_rpc(_table):
+            apply_graph_update(
+                "user1",
+                {"evidence": [{"node_id": "n1", "channel": "mc", "correct": True}]}
+            )
 
         mock_uoff.assert_called_once_with("user1", "course-1")
         mock_update_ctx.assert_called_once_with("off-1")
@@ -508,14 +506,15 @@ class TestApplyGraphUpdateTriggersContext(unittest.TestCase):
         mock_table.side_effect = _table
 
         from services.graph_service import apply_graph_update
-        try:
-            apply_graph_update(
-                "user1",
-                {"updated_nodes": [{"concept_name": "Loops", "mastery_delta": 0.05}],
-                 "new_nodes": [], "new_edges": []}
-            )
-        except RuntimeError:
-            self.fail("apply_graph_update raised RuntimeError from update_course_context")
+        with self._evidence_rpc(_table):
+            try:
+                apply_graph_update(
+                    "user1",
+                    {"evidence": [{"node_id": "n1", "channel": "mc", "correct": True}]}
+                )
+            except RuntimeError:
+                self.fail("apply_graph_update raised RuntimeError from update_course_context")
+        mock_update_ctx.assert_called_once_with("off-1")
 
     @patch("services.graph_service.table")
     @patch("services.course_context_service.update_course_context")
@@ -534,11 +533,11 @@ class TestApplyGraphUpdateTriggersContext(unittest.TestCase):
         mock_table.side_effect = _table
 
         from services.graph_service import apply_graph_update
-        apply_graph_update(
-            "user1",
-            {"updated_nodes": [{"concept_name": "GenericConcept", "mastery_delta": 0.1}],
-             "new_nodes": [], "new_edges": []}
-        )
+        with self._evidence_rpc(_table):
+            apply_graph_update(
+                "user1",
+                {"evidence": [{"node_id": "n1", "channel": "mc", "correct": True}]}
+            )
         mock_update_ctx.assert_not_called()
 
 
@@ -566,7 +565,7 @@ class TestLearnHelpers(unittest.TestCase):
 
         mock_table.side_effect = with_async_twins(_factory)
 
-        from routes.learn import _get_course_id_for_topic
+        from services.tutor.course import _get_course_id_for_topic
         result = asyncio.run(_get_course_id_for_topic("CS101", "user1"))
         self.assertEqual(result, "course-1")
 
@@ -584,7 +583,7 @@ class TestLearnHelpers(unittest.TestCase):
 
         mock_table.side_effect = with_async_twins(_factory)
 
-        from routes.learn import _get_course_id_for_topic
+        from services.tutor.course import _get_course_id_for_topic
         result = asyncio.run(_get_course_id_for_topic("Loops", "user1"))
         self.assertEqual(result, "course-1")
 
@@ -593,68 +592,21 @@ class TestLearnHelpers(unittest.TestCase):
         mock_table.return_value = fake_table()
         mock_table.return_value.select.return_value = []
 
-        from routes.learn import _get_course_id_for_topic
+        from services.tutor.course import _get_course_id_for_topic
         result = asyncio.run(_get_course_id_for_topic("RandomTopic", "user1"))
         self.assertEqual(result, "")
 
     def test_resolve_course_empty_topic_returns_empty(self):
-        from routes.learn import _get_course_id_for_topic
+        from services.tutor.course import _get_course_id_for_topic
         result = asyncio.run(_get_course_id_for_topic("", "user1"))
         self.assertEqual(result, "")
 
-    @patch("services.tutor.course.table")
-    def test_get_session_offering_id_found(self, mock_table):
-        # Sessions key on the offering (0025); the helper returns it.
-        mock_table.return_value = fake_table()
-        mock_table.return_value.select.return_value = [{"offering_id": "off-1"}]
 
-        from routes.learn import _get_session_offering_id
-        result = asyncio.run(_get_session_offering_id("session-abc"))
-        self.assertEqual(result, "off-1")
-
-    @patch("services.tutor.course.table")
-    def test_get_session_offering_id_not_found(self, mock_table):
-        mock_table.return_value = fake_table()
-        mock_table.return_value.select.return_value = []
-
-        from routes.learn import _get_session_offering_id
-        result = asyncio.run(_get_session_offering_id("session-missing"))
-        self.assertEqual(result, "")
 
 
 # ─────────────────────────────────────────────────────────────────────────────
 # 5. quiz.py — generate_quiz prompt augmentation
 # ─────────────────────────────────────────────────────────────────────────────
-
-
-class TestCourseSummaryAgent(unittest.TestCase):
-    """#145: _generate_summary_with_gemini runs the course_summary agent and
-    degrades to a deterministic template string on agent failure."""
-
-    def test_returns_agent_summary_on_success(self):
-        from services import course_context_service as ccs
-        run = AsyncMock(
-            return_value=SimpleNamespace(
-                output=SimpleNamespace(summary="Agent class summary.")
-            )
-        )
-        with patch.object(ccs.course_summary_agent, "run", new=run):
-            out = ccs._generate_summary_with_gemini(
-                "CS101", "Intro", 0.6, ["Loops"], ["Vars"], 12,
-            )
-        self.assertEqual(out, "Agent class summary.")
-        run.assert_called_once()
-
-    def test_falls_back_to_template_on_agent_failure(self):
-        from services import course_context_service as ccs
-        run = AsyncMock(side_effect=RuntimeError("boom"))
-        with patch.object(ccs.course_summary_agent, "run", new=run):
-            out = ccs._generate_summary_with_gemini(
-                "CS101", "Intro", 0.6, ["Loops"], ["Vars"], 12,
-            )
-        # Deterministic template fallback — no second LLM call.
-        self.assertIn("Class average mastery", out)
-        self.assertIn("Loops", out)
 
 
 if __name__ == "__main__":

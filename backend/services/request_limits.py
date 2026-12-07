@@ -34,6 +34,7 @@ from concurrent.futures import ThreadPoolExecutor
 from typing import NamedTuple, Optional, Union
 
 import anyio
+import anyio.to_thread
 from fastapi import HTTPException, UploadFile
 
 logger = logging.getLogger("sapling.request_limits")

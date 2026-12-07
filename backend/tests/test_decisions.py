@@ -430,6 +430,24 @@ async def _hang(info):
     raise AssertionError("unreachable")
 
 
+def _hang_after_signalling(reached: "asyncio.Event"):
+    """`_hang`, but it announces that it was reached.
+
+    The retry handler can only run once pydantic-ai has processed the FIRST
+    response, which is the point at which that request's tokens are on the
+    run's usage accumulator. So a test that must cancel after the billed
+    request and before the retry resolves waits on this event instead of
+    sleeping: a fixed sleep raced the accounting under a loaded full-suite
+    run and this test failed there while passing alone.
+    """
+
+    async def second(info):
+        reached.set()
+        return await _hang(info)
+
+    return second
+
+
 class TestBilledButFailedUsage:
     """A decision call the provider billed leaves an `llm_usage` row even when
     it failed (#679). Before this, the seam's ledger undercounted on exactly
@@ -491,11 +509,15 @@ class TestBilledButFailedUsage:
         Cancellation must keep propagating — recording cost may not swallow
         it — and the spend must not vanish with it."""
         async def body():
-            with decision_agent.override(model=_agent_model_then(_hang, calls=[])):
+            billed = asyncio.Event()
+            model = _agent_model_then(_hang_after_signalling(billed), calls=[])
+            with decision_agent.override(model=model):
                 task = asyncio.ensure_future(_decide_raw(
                     STATE, QUESTIONS, feature="test", user_id="u1",
                     request_id="req-1", backend="flash_lite", shadow="off"))
-                await asyncio.sleep(0.15)  # let the first request land and bill
+                # The retry handler running is proof the first request landed
+                # AND was accounted; a sleep here would race that under load.
+                await asyncio.wait_for(billed.wait(), timeout=10)
                 task.cancel()
                 with pytest.raises(asyncio.CancelledError):
                     await task

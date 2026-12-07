@@ -95,7 +95,7 @@ export function AssignmentList({
                 type="button"
                 onClick={onSyncGradescope}
                 disabled={gradescopeBusy}
-                className={cn("btn", "py-2 px-3.5 text-md", gradescopeBusy ? "opacity-70" : "opacity-100", gradescopeBusy ? "cursor-wait" : "cursor-pointer")}
+                className={cn("btn", "py-2 px-3.5 text-md", gradescopeBusy ? "cursor-wait" : "cursor-pointer")}
                 title={
                   gradescopeReady
                     ? "Pull latest grades from your linked Gradescope course"

@@ -15,6 +15,11 @@ Sapling has two E2E chapters, and they answer different questions.
 | Runs when | Every push to main | On demand, local-only (`make explore` / `/explore`) |
 | Judge | Fixed assertions + `support/db.ts` raw SQL | The e2e oracles (`backend/e2e_oracles`) or a reproducible captured failure |
 
+Chapter 1 runs the learning loop in its one lane, `make e2e`. The
+kill-switch and flag-off lanes (PKG-14b) were removed when the loop's flag
+and the `LEARNING_LOOP_ENABLED` kill switch were retired on 2026-11-30: the
+loop is always on.
+
 Chapter 2 exists because a scripted suite only ever re-checks what someone
 already thought to assert. An LLM with a real browser will click things,
 double-submit forms, hit Back mid-flow, and generally behave like a curious

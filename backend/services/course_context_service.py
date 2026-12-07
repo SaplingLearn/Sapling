@@ -11,11 +11,16 @@ keyed on the offering.
 Stores data in:
 - offering_concept_stats: per-concept aggregated metrics (per offering)
 - offering_summary: class-wide summary with Gemini-generated text (per offering)
+
+The prose column offering_summary.summary_text has no reader on any request
+path and nothing writes it any more (spec §13 A35): `update_course_context`
+writes the numbers and NULL text and hash. The learning loop moves mastery on
+every graded answer, so the pre-loop regime (a course_summary model call
+whenever the stats hash moved) put a model call on the answer path for text
+nothing reads; it was deleted with the loop's flags.
 """
 
 import copy
-import json
-import hashlib
 import logging
 import random
 import threading
@@ -25,13 +30,11 @@ from datetime import datetime, timezone
 
 from db.connection import page_all, pg_quote_value, table
 from db.scope import runs_as_service
-from agents._run import run_agent_sync
-from agents.course_summary import course_summary_agent
-from agents.usage import record_agent_usage
 from services import jobs
 from services.encryption import bind, decrypt_json_column
 from services.events_service import log_event
 from services.feature_flags import flag_on
+from learning.bkt import stored_score
 
 logger = logging.getLogger(__name__)
 
@@ -53,12 +56,6 @@ def _mistake_key(text: str) -> str:
     """How two students' notes are judged to name the same mistake: case,
     whitespace and trailing punctuation folded."""
     return " ".join((text or "").split()).casefold().rstrip(" .;:!?")
-
-
-def _generate_data_hash(stats_rows: list) -> str:
-    """Generate a hash of the stats data to detect changes."""
-    data_str = json.dumps(stats_rows, sort_keys=True, default=str)
-    return hashlib.sha256(data_str.encode()).hexdigest()
 
 
 def _filter_shared_context_users(user_ids: list) -> list:
@@ -86,52 +83,6 @@ def _filter_shared_context_users(user_ids: list) -> list:
     if not opted_out:
         return user_ids
     return [uid for uid in user_ids if uid not in opted_out]
-
-
-def _generate_summary_with_gemini(
-    course_code: str,
-    course_name: str,
-    avg_class_mastery: float,
-    top_struggling: list,
-    top_mastered: list,
-    student_count: int,
-) -> str:
-    """Generate a natural-language class summary via the course_summary agent.
-
-    The agent owns the analyst persona; the aggregated metrics go in the user
-    message. On any agent failure we degrade to a deterministic template string
-    (no second LLM call), so a summary is always produced."""
-    # M10 audit: concept names are students' graph text, so the two lists go
-    # in the untrusted envelope; the course code/name are neutralized scalars.
-    from services.prompt_safety import neutralize_delimiters, wrap_untrusted
-
-    def _concepts(names: list, source: str) -> str:
-        return wrap_untrusted("\n".join(f"- {c}" for c in names), source=source) or "None identified"
-
-    user_message = (
-        f"Course: {neutralize_delimiters(course_code or '')} - "
-        f"{neutralize_delimiters(course_name or '')}\n"
-        f"Students enrolled: {student_count}\n"
-        f"Average class mastery: {avg_class_mastery:.1%}\n\n"
-        "Top struggling concepts (needs attention):\n"
-        f"{_concepts(top_struggling or [], 'struggling concept names from students graphs')}\n\n"
-        "Top mastered concepts (students doing well):\n"
-        f"{_concepts(top_mastered or [], 'mastered concept names from students graphs')}"
-    )
-
-    try:
-        result = record_agent_usage(
-            run_agent_sync(course_summary_agent.run(user_message)),
-            feature="course_summary", task="course_summary",
-        )
-        return result.output.summary
-    except Exception:
-        # Fallback summary if the agent fails
-        return (
-            f"Class average mastery: {avg_class_mastery:.1%}. "
-            f"Students are struggling with: {', '.join(top_struggling[:3]) if top_struggling else 'No major areas identified'}. "
-            f"Students have mastered: {', '.join(top_mastered[:3]) if top_mastered else 'No areas identified yet'}."
-        )
 
 
 #: Upper bound on how stale a cached course context can be (#771). The clear
@@ -581,12 +532,61 @@ def _write_concept_stats(
     _prune_dropped_concepts(offering_id, set(concept_metrics))
 
 
+def _concept_metrics(node_rows: list) -> tuple[dict, list, dict]:
+    """Steps 4-5 of `update_course_context`: per-concept metrics over the
+    class's graph nodes, every score, and node id -> owning student (M8)."""
+    # ── 4. Group by concept_name, track per-user scores ───────────────────────
+    concept_data: dict = {}
+
+    #: graph node id -> the student who owns it, so a quiz-context row (keyed
+    #: on its node) can be counted per distinct student (M8).
+    node_owner: dict = {}
+    for n in node_rows:
+        name = n["concept_name"]
+        if name not in concept_data:
+            concept_data[name] = {"scores": [], "tiers": [], "node_ids": []}
+        concept_data[name]["scores"].append(stored_score(n["mastery_score"]))
+        concept_data[name]["tiers"].append(n["mastery_tier"] or "unexplored")
+        concept_data[name]["node_ids"].append(n["id"])
+        node_owner[n["id"]] = n.get("user_id")
+
+    # ── 5. Compute per-concept metrics ────────────────────────────────────────
+    concept_metrics: dict = {}
+    all_scores: list = []
+
+    for name, data in concept_data.items():
+        scores = data["scores"]
+        tiers = data["tiers"]
+        n_s = len(scores)
+
+        if n_s == 0:
+            continue
+
+        avg_mastery = sum(scores) / n_s
+        all_scores.extend(scores)
+
+        struggling_count = sum(1 for t in tiers if t == "struggling")
+        mastered_count = sum(1 for t in tiers if t == "mastered")
+        unexplored_count = sum(1 for t in tiers if t == "unexplored")
+
+        concept_metrics[name] = {
+            "avg_mastery_score": round(avg_mastery, 4),
+            "pct_struggling": round(struggling_count / n_s, 4),
+            "pct_mastered": round(mastered_count / n_s, 4),
+            "pct_unexplored": round(unexplored_count / n_s, 4),
+            "student_count": n_s,
+            "node_ids": data["node_ids"],
+        }
+    return concept_metrics, all_scores, node_owner
+
+
 @runs_as_service  # #115: reads every classmate's graph + quiz context; under a user scope it would silently compute class stats from one student
 def update_course_context(offering_id: str) -> None:
     """
     Aggregate mastery + quiz data for the students enrolled in an **offering**
     (a course taught in a term) and upsert into offering_concept_stats and
     offering_summary. Offering-scoped. Called automatically after any graph update.
+    With the loop on it writes no prose (§13 A35; see the module docstring).
     Students who opted out of sharing (user_settings.share_class_context = false,
     #72) are excluded before any of their graph data is read.
 
@@ -634,11 +634,6 @@ def update_course_context(offering_id: str) -> None:
         # recompute — let alone back — what is published for it.
         _purge_offering_aggregates(offering_id, "offering resolves to no course")
         return
-    course_rows = table("courses").select(
-        "course_code,course_name",
-        filters={"id": f"eq.{abstract_course_id}"},
-    )
-    course_info = course_rows[0] if course_rows else {"course_code": "", "course_name": ""}
 
     # ── 3. All graph nodes for this (abstract) course across enrolled students ─
     # Build user_id filter for PostgREST
@@ -666,52 +661,14 @@ def update_course_context(offering_id: str) -> None:
             offering_id, "no graph nodes for the students who share context")
         return
 
-    # ── 4. Group by concept_name, track per-user scores ───────────────────────
-    concept_data: dict = {}
-
-    #: graph node id -> the student who owns it, so a quiz-context row (keyed
-    #: on its node) can be counted per distinct student (M8).
-    node_owner: dict = {}
-    #: graph node id -> its concept, so one quiz_context read for every
-    #: node can be grouped back per concept (F11).
-    node_concept: dict = {}
-    for n in node_rows:
-        name = n["concept_name"]
-        if name not in concept_data:
-            concept_data[name] = {"scores": [], "tiers": [], "node_ids": []}
-        concept_data[name]["scores"].append(float(n["mastery_score"] or 0.0))
-        concept_data[name]["tiers"].append(n["mastery_tier"] or "unexplored")
-        concept_data[name]["node_ids"].append(n["id"])
-        node_owner[n["id"]] = n.get("user_id")
-        node_concept[n["id"]] = name
-
-    # ── 5. Compute per-concept metrics ────────────────────────────────────────
-    concept_metrics: dict = {}
-    all_scores: list = []
-    
-    for name, data in concept_data.items():
-        scores = data["scores"]
-        tiers = data["tiers"]
-        n_s = len(scores)
-        
-        if n_s == 0:
-            continue
-            
-        avg_mastery = sum(scores) / n_s
-        all_scores.extend(scores)
-        
-        struggling_count = sum(1 for t in tiers if t == "struggling")
-        mastered_count = sum(1 for t in tiers if t == "mastered")
-        unexplored_count = sum(1 for t in tiers if t == "unexplored")
-        
-        concept_metrics[name] = {
-            "avg_mastery_score": round(avg_mastery, 4),
-            "pct_struggling": round(struggling_count / n_s, 4),
-            "pct_mastered": round(mastered_count / n_s, 4),
-            "pct_unexplored": round(unexplored_count / n_s, 4),
-            "student_count": n_s,
-            "node_ids": data["node_ids"],
-        }
+    # ── 4+5. Per-concept metrics over the class's graph nodes ───────────────
+    concept_metrics, all_scores, node_owner = _concept_metrics(node_rows)
+    #: graph node id -> its concept, so ONE `quiz_context` read covering every
+    #: node can be grouped back per concept (#595/F11). Read off the metrics
+    #: rather than the node rows: those are the concepts this refresh publishes.
+    node_concept = {
+        nid: name for name, m in concept_metrics.items() for nid in m["node_ids"]
+    }
 
     # ── 6+7. Publish the per-concept rows ──────────────────────────
     _write_concept_stats(offering_id, concept_metrics, node_concept, node_owner)
@@ -734,40 +691,9 @@ def update_course_context(offering_id: str) -> None:
     )
     top_mastered_concepts = [name for name, _ in sorted_by_mastered[:5]]
 
-    # Generate data hash to detect changes
-    stats_for_hash = [
-        {
-            "concept": name,
-            "avg_mastery": m["avg_mastery_score"],
-            "pct_struggling": m["pct_struggling"],
-            "pct_mastered": m["pct_mastered"],
-        }
-        for name, m in concept_metrics.items()
-    ]
-    current_hash = _generate_data_hash(stats_for_hash)
-
-    # ── 9. Check if summary needs regeneration ─────────────────────────────────
-    existing_summary_rows = table("offering_summary").select(
-        "summary_hash,summary_text",
-        filters={"offering_id": f"eq.{offering_id}"},
-    )
-    
-    existing_hash = existing_summary_rows[0]["summary_hash"] if existing_summary_rows else None
-    
-    # Regenerate summary only if data changed or no existing summary
-    if current_hash != existing_hash or not existing_summary_rows:
-        summary_text = _generate_summary_with_gemini(
-            course_info.get("course_code", ""),
-            course_info.get("course_name", ""),
-            avg_class_mastery,
-            top_struggling_concepts,
-            top_mastered_concepts,
-            student_count,
-        )
-    else:
-        summary_text = existing_summary_rows[0].get("summary_text", "")
-
-    # ── 10. Upsert into offering_summary ──────────────────────────────────────
+    # §13 A35: the numbers, and no prose. This runs after every evidence flush
+    # for each of the student's offerings of the course, and the prose has no
+    # reader: the text and its hash stay NULL.
     table("offering_summary").upsert(
         {
             "offering_id": offering_id,
@@ -775,15 +701,13 @@ def update_course_context(offering_id: str) -> None:
             "avg_class_mastery": avg_class_mastery,
             "top_struggling_concepts": top_struggling_concepts,
             "top_mastered_concepts": top_mastered_concepts,
-            "summary_text": summary_text,
-            "summary_hash": current_hash,
+            "summary_text": None,
+            "summary_hash": None,
             "updated_at": datetime.now(timezone.utc).isoformat(),
         },
         on_conflict="offering_id",
     )
-
-    # #98: the aggregates this offering's context reads from just changed.
-    clear_course_context_cache()
+    clear_course_context_cache()  # #98: aggregates changed → drop cached read
 
 
 def refresh_course_context(offering_id: str, *, user_id: str | None = None) -> None:

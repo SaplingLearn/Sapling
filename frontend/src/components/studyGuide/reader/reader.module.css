@@ -151,7 +151,7 @@
   transition: background-color var(--dur-fast) var(--ease);
 }
 .readToggle:hover:not(:disabled) { background: var(--bg-subtle); }
-.readToggle:disabled { opacity: 0.5; cursor: not-allowed; }
+.readToggle:disabled { border-color: var(--border); background: var(--bg-subtle); color: var(--ink-400); cursor: not-allowed; }
 /* An empty ring until the section is read: the tick is there, unpainted. */
 .readMark {
   flex: none; width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center;
@@ -242,6 +242,17 @@
 @container (max-width: 520px) {
   .article { font-size: var(--fs-lg); }
 }
+
+/* ── embedded (the Tutor's artifacts pane) ───────────────────────────────────
+   No top bar to sit under (--guide-bar 0), no page padding (the pane has its
+   own), and the type sizes that follow the viewport elsewhere follow the
+   reader's container (.shell) here, because the pane is resizable. */
+.embedded { --guide-bar: 0px; display: flex; flex-direction: column; gap: var(--sp-6); }
+.embeddedBar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-4); font-family: var(--font-sans); }
+.embedded .shell { max-width: none; padding: 0; }
+.embedded .layout { gap: var(--sp-12); }
+.embedded .header .title { font-size: clamp(var(--fs-3xl), 6cqi, var(--fs-6xl)); }
+.embedded .sectionTitle h3 { font-size: clamp(var(--fs-2xl), 3.4cqi, var(--fs-4xl)); }
 
 /* The Study Guides home's phone padding. */
 @media (max-width: 768px) {

@@ -20,7 +20,7 @@ const NODES: GraphNode[] = [
 const EDGES: GraphEdge[] = [{ source: "a", target: "b", strength: 0.6 }];
 const BLEED = { top: 10, right: 30, bottom: 20, left: 40 };
 
-const svgOf = (c: HTMLElement) => c.querySelector('svg[aria-label="Knowledge graph"]') as SVGSVGElement;
+const svgOf = (c: HTMLElement) => c.querySelector('svg[aria-label="Knowledge map"]') as SVGSVGElement;
 const viewTransform = (c: HTMLElement) =>
   Array.from(c.querySelectorAll("g"))
     .map((g) => g.getAttribute("transform") ?? "")

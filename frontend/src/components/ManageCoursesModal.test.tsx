@@ -240,6 +240,40 @@ describe("ManageCoursesModal remove (#766)", () => {
   });
 });
 
+// The colour picker offers its eight course colours and nothing else
+// (owner, 2026-12-06): no free colour input, no hex field. A colour stored
+// before that still renders as stored; it just matches no swatch.
+describe("ManageCoursesModal colour picker", () => {
+  const withColor = (color: string | null): EnrolledCourse => ({ ...enrolled("CS-112", "Fall 2026"), color });
+  const swatches = () => Array.from(screen.getByRole("group", { name: "Color for CS-112" }).querySelectorAll("button"));
+
+  it("offers the eight palette colours as buttons, and no free input", () => {
+    const { container } = renderModal([withColor("#4e873c")]);
+    expect(swatches().map((b) => b.getAttribute("aria-label"))).toEqual(
+      ["Green", "Blue", "Rust", "Purple", "Ochre", "Rose", "Teal", "Charcoal"],
+    );
+    expect(container.ownerDocument.querySelector('input[type="color"]')).toBeNull();
+    expect(screen.queryByDisplayValue("#4e873c")).toBeNull();
+    expect(screen.getByRole("button", { name: "Green" })).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("saves a picked swatch", async () => {
+    const { updateCourseColor } = await import("@/lib/api");
+    vi.mocked(updateCourseColor).mockResolvedValue(undefined as never);
+    renderModal([withColor("#4e873c")]);
+    fireEvent.click(screen.getByRole("button", { name: "Teal" }));
+    await waitFor(() => expect(updateCourseColor).toHaveBeenCalledWith("u1", "c-CS-112", "#3a7f77"));
+    expect(screen.getByRole("button", { name: "Teal" })).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("shows a stored non-palette colour as stored, with no swatch pressed", () => {
+    const { container } = renderModal([withColor("#c084fc")]);
+    expect(swatches().every((b) => b.getAttribute("aria-pressed") === "false")).toBe(true);
+    const dot = container.ownerDocument.querySelector<HTMLElement>('[role="dialog"] span[aria-hidden].w-6');
+    expect(dot?.style.background).toBe("rgb(192, 132, 252)");
+  });
+});
+
 describe("ManageCoursesModal term rollover", () => {
   // Far past / far future dates: the real clock never decides these tests.
   const ENDED = { id: "t-old", term: "Fall", year: 2019, label: "Fall 2019", start_date: "2019-08-26", end_date: "2020-01-05", sort_key: 20193 };

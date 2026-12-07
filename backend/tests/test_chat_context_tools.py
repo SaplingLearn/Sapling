@@ -5,14 +5,7 @@ Covers:
   - search_course_materials: keyword scoring + top-N + drops empty rows
   - search_course_materials: decryption boundary on summary + concept_notes
   - search_course_materials: None course_id short-circuits to []
-  - read_user_progress: aggregates mastered/weak/in_progress counts + avg
-  - read_user_progress: empty graph returns zeros
-  - tool wrappers: extract user_id / course_id from ctx.deps
-
-`read_session_history` and its wrapper were removed in #638 (the tutor is
-handed the session verbatim in `message_history`), so their cases went with
-them; the bounded loader that replaced them is covered by
-tests/test_tutor_history_bound.py.
+  - tool wrappers: extract user_id / course_id / session_id from ctx.deps
 
 Mocks `db.connection.table` and `services.encryption.*` via patch on the
 imported references inside `agents.tools.chat_context`, mirroring the
@@ -30,9 +23,6 @@ import pytest
 from services.tool_signals import Expect
 
 from agents.tools.chat_context import (
-    CourseProgress,
-    read_user_progress,
-    read_user_progress_tool,
     search_course_materials,
     search_course_materials_tool,
 )
@@ -240,63 +230,10 @@ class TestSearchCourseMaterials:
         ]
 
 
+# ── read_session_history ──────────────────────────────────────────────────
+
+
 # ── read_user_progress ────────────────────────────────────────────────────
-
-
-class TestReadUserProgress:
-    def test_aggregates_mastered_weak_in_progress(self):
-        # Thresholds come from config.get_mastery_tier (#557): mastered
-        # >= 0.75, learning >= 0.45, below that is weak (struggling or
-        # unexplored). This tool used to carry its own 0.7/0.4, which is why
-        # 0.4 counts as WEAK here and used to count as in-progress — the
-        # divergence a student saw as "Struggling on the Tree, in-progress to
-        # the tutor".
-        rows = [
-            {"mastery_score": 0.9},   # mastered
-            {"mastery_score": 0.75},  # mastered (boundary)
-            {"mastery_score": 0.5},   # learning
-            {"mastery_score": 0.4},   # weak — below the 0.45 learning floor
-            {"mastery_score": 0.2},   # struggling -> weak
-            {"mastery_score": 0.0},   # unexplored -> weak
-        ]
-        with patch("agents.tools.chat_context.table") as t:
-            t.return_value.select.return_value = rows
-            result = _run(read_user_progress("user_andres", "course_cs101"))
-
-        assert isinstance(result, CourseProgress)
-        assert result.total_concepts == 6
-        assert result.mastered_count == 2
-        assert result.weak_count == 3
-        assert result.in_progress_count == 1
-        # avg_mastery is rounded to 4dp; sum/6 = 2.75/6 = 0.4583...
-        assert abs(result.avg_mastery - round(2.75 / 6, 4)) < 1e-6
-
-    def test_empty_graph_returns_zeros(self):
-        with patch("agents.tools.chat_context.table") as t:
-            t.return_value.select.return_value = []
-            result = _run(read_user_progress("user_andres", "course_cs101"))
-
-        assert result.total_concepts == 0
-        assert result.mastered_count == 0
-        assert result.weak_count == 0
-        assert result.in_progress_count == 0
-        assert result.avg_mastery == 0.0
-
-    def test_returns_zeros_on_supabase_error(self):
-        with patch("agents.tools.chat_context.table") as t:
-            t.return_value.select.side_effect = RuntimeError("boom")
-            result = _run(read_user_progress("user_andres", "course_cs101"))
-
-        assert result.total_concepts == 0
-        assert result.avg_mastery == 0.0
-
-    def test_omits_course_filter_when_course_id_none(self):
-        with patch("agents.tools.chat_context.table") as t:
-            t.return_value.select.return_value = []
-            _run(read_user_progress("user_andres", None))
-
-        select_kwargs = t.return_value.select.call_args
-        assert "course_id" not in str(select_kwargs.kwargs.get("filters") or {})
 
 
 # ── tool wrappers (RunContext extraction) ─────────────────────────────────
@@ -379,22 +316,6 @@ class TestToolWrappers:
             ))
 
         signal.assert_not_awaited()
-
-    def test_progress_tool_passes_user_and_course_from_deps(self):
-        with patch(
-            "agents.tools.chat_context.read_user_progress",
-            new_callable=AsyncMock,
-        ) as inner:
-            inner.return_value = CourseProgress(
-                total_concepts=0,
-                mastered_count=0,
-                weak_count=0,
-                in_progress_count=0,
-                avg_mastery=0.0,
-            )
-            _run(read_user_progress_tool(self._ctx()))
-
-        inner.assert_awaited_once_with("user_andres", "course_cs101")
 
 
 class _FakeAcademicsDb:

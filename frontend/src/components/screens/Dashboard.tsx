@@ -10,6 +10,7 @@ import { CoursesKey, courseProgressFor, type CourseProgressEntry } from "../grap
 import { ManageCoursesModal } from "../ManageCoursesModal";
 import { DashboardSkeleton } from "../Skeleton";
 import { useUser } from "@/context/UserContext";
+import { useRetentionNavDue } from "../useRetentionNav";
 import { useIsMobile } from "@/lib/useIsMobile";
 import { useLayoutPref } from "@/lib/useLayoutPref";
 import { useActiveSemester, courseInTerm } from "@/lib/useActiveSemester";
@@ -19,7 +20,6 @@ import {
   getCourses,
   getUpcomingAssignments,
   getSessions,
-  getRecommendations,
   fetchActivity,
   fetchGamificationMe,
   type EnrolledCourse,
@@ -30,7 +30,9 @@ import type { GraphNode as ApiNode, GraphEdge as ApiEdge } from "@/lib/types";
 import { apiToGraphNode, type GraphNode, type GraphEdge } from "@/lib/data";
 import { IS_TEST_MODE, now } from "@/lib/testMode";
 import { buildQuizHref } from "@/lib/quiz/source";
-import { DashboardActions, TodayColumn } from "../dashboard/TodayColumn";
+import { DashboardActions, TodayColumn, useQuizShown } from "../dashboard/TodayColumn";
+import { LearnNextCard, type Recommendation } from "../dashboard/LearnNextCard";
+import { fetchLearnNext, type LearnNext } from "../dashboard/learnNext";
 import { DashboardStage } from "../dashboard/DashboardStage";
 import { ConceptGraph, type ConceptsProps } from "../dashboard/ConceptGraph";
 import { useCourseFocus, type CourseFocus } from "../dashboard/useCourseFocus";
@@ -39,10 +41,12 @@ import {
   assignmentUrgency,
   getWeekDays,
   relativeTime,
-  statsFromGraph,
+  statsFromGraph, tierWord,
   streakMarkState,
   type DashboardStats,
 } from "../dashboard/dashboardModel";
+import { StreakMark } from "../dashboard/StreakMark";
+import { RetentionDueCard } from "../dashboard/RetentionDueCard";
 import { cn } from "@/lib/cn";
 
 /** An assignment known to have a due date (gradebook/Gradescope items may not). */
@@ -141,64 +145,7 @@ function Typewriter({
   );
 }
 
-const STREAK_SHIELD_PATH =
-  "M8 2.5 L23.5 3.8 Q28.8 4.3 28.3 9.6 L27 24.2 Q26.4 29.2 21.2 28.5 L8.2 27.4 Q3 26.9 3.6 21.7 L4.9 7.6 Q5.5 2.5 10.4 2.7 Z";
-
-function StreakMark({ state, day }: { state: "done" | "today" | "missed" | "future"; day: number }) {
-  if (state === "done") {
-    return (
-      <svg viewBox="0 0 32 32" width="30" height="30" aria-label="completed">
-        <path d={STREAK_SHIELD_PATH} fill="var(--alert-warn)" />
-        <path
-          d="M10.5 16.5 L14.2 20.2 L22 12.4"
-          stroke="#fff"
-          strokeWidth="3"
-          fill="none"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        />
-      </svg>
-    );
-  }
-  if (state === "today") {
-    return (
-      <svg viewBox="0 0 32 32" width="30" height="30" aria-label="today">
-        <circle cx="16" cy="16" r="13" fill="var(--alert-err)" />
-        <path
-          d="M16 10 V22 M10 16 H22"
-          stroke="#fff"
-          strokeWidth="3"
-          fill="none"
-          strokeLinecap="round"
-        />
-      </svg>
-    );
-  }
-  return (
-    <svg viewBox="0 0 32 32" width="30" height="30" aria-label={state === "missed" ? "missed" : "upcoming"}>
-      <path
-        d={STREAK_SHIELD_PATH}
-        fill="none"
-        stroke="var(--border)"
-        strokeWidth="1.5"
-      />
-      <text
-        x="16"
-        y="20"
-        textAnchor="middle"
-        fontSize="11"
-        fontWeight="500"
-        fill="var(--text-muted)"
-        opacity={state === "future" ? 0.5 : 1}
-      >
-        {day}
-      </text>
-    </svg>
-  );
-}
-
 type Navigate = (href: string) => void;
-type Recommendation = { concept_name: string; reason?: string };
 
 function fetchDashboard(userId: string, activeSemester: string) {
   // Empty `activeSemester` means "All semesters" — the DEFAULT — so the
@@ -211,7 +158,7 @@ function fetchDashboard(userId: string, activeSemester: string) {
     getCourses(userId),
     getUpcomingAssignments(userId),
     getSessions(userId, 10),
-    getRecommendations(userId, activeSemester || undefined).catch(() => ({ recommendations: [] })),
+    fetchLearnNext(userId, activeSemester),
   ]);
 }
 
@@ -224,13 +171,13 @@ type DashboardSetters = {
   setStats: (v: DashboardStats) => void;
   setAssignments: (v: DatedAssignment[]) => void;
   setSessions: (v: Session[]) => void;
-  setRecommendations: (v: Recommendation[]) => void;
+  setLearnNext: (v: LearnNext) => void;
   setActiveDays: (v: Set<string>) => void;
 };
 
 /** Writes one load's replies into state, in the order load() always has. */
 function applyDashboardResult(
-  [graphRes, coursesRes, assignsRes, sessionsRes, recsRes]: DashboardFetch,
+  [graphRes, coursesRes, assignsRes, sessionsRes, learnNext]: DashboardFetch,
   set: DashboardSetters,
 ) {
   const cs = coursesRes.courses || [];
@@ -244,7 +191,7 @@ function applyDashboardResult(
   // so the urgency chips can never compute from new Date(null) (1970).
   set.setAssignments((assignsRes.assignments || []).filter(hasDueDate));
   set.setSessions(sessionsRes.sessions || []);
-  set.setRecommendations(recsRes.recommendations || []);
+  set.setLearnNext(learnNext);
   set.setActiveDays(activeDaysFrom(gNodes));
 }
 
@@ -266,7 +213,8 @@ function useDashboardData({
   const [courses, setCourses] = React.useState<EnrolledCourse[]>([]);
   const [sessions, setSessions] = React.useState<Session[]>([]);
   const [assignments, setAssignments] = React.useState<DatedAssignment[]>([]);
-  const [recommendations, setRecommendations] = React.useState<Recommendation[]>([]);
+  // Learn-next and the Today plan's quiz item read this one answer (W8.6).
+  const [learnNext, setLearnNext] = React.useState<LearnNext>({ recommendations: [], next: null });
   const [loading, setLoading] = React.useState(true);
   const [loadError, setLoadError] = React.useState<string | null>(null);
   const [activeDays, setActiveDays] = React.useState<Set<string>>(new Set());
@@ -294,7 +242,7 @@ function useDashboardData({
       const res = await fetchDashboard(userId, activeSemester);
       if (!run.isCurrent()) return;
       applyDashboardResult(res, {
-        setCourses, setNodes, setEdges, setStats, setAssignments, setSessions, setRecommendations, setActiveDays,
+        setCourses, setNodes, setEdges, setStats, setAssignments, setSessions, setLearnNext, setActiveDays,
       });
     } catch (err) {
       if (!run.isCurrent()) return;
@@ -331,7 +279,8 @@ function useDashboardData({
   }, [userReady, userId, semesterHydrated, load]);
 
   return {
-    nodes, edges, stats, courses, sessions, assignments, recommendations,
+    nodes, edges, stats, courses, sessions, assignments,
+    recommendations: learnNext.recommendations, learnerNext: learnNext.next,
     loading, loadError, activeDays, xpDays, bestStreak, load,
   };
 }
@@ -357,6 +306,9 @@ export function Dashboard() {
   const router = useRouter();
   const search = useSearchParams();
   const { userId, userName, userReady } = useUser();
+  // Spec §13 A126: a delayed retention check is open (the shell's one read); never while hide_study hides Study
+  const { due: retentionDue, courseIds: retentionCourseIds } = useRetentionNavDue();
+  const quizShown = useQuizShown(); // the suggest card starts a quiz: none while Quiz is hidden
   const [activeSemester, , semesterHydrated] = useActiveSemester();
   const isMobile = useIsMobile();
   const [layoutPref] = useLayoutPref();
@@ -397,11 +349,25 @@ export function Dashboard() {
   const weekDays = React.useMemo(() => getWeekDays(today), [today]);
 
   const {
-    nodes, edges, stats, courses, sessions, assignments, recommendations,
+    nodes, edges, stats, courses, sessions, assignments, recommendations, learnerNext,
     loading, loadError, activeDays, xpDays, bestStreak, load,
   } = useDashboardData({ userId, userReady, activeSemester, semesterHydrated });
 
   useScrollLock(fullscreen);
+
+  // `?course=<id>` (the Library's and the Tutor's "See on your map", W8.1b):
+  // zoom the graph to that course, once per value. An unknown or unenrolled
+  // id is ignored, so a stale link still lands on the ordinary dashboard.
+  const focusCourseId = search.get("course");
+  const courseFocusApplied = React.useRef<string | null>(null);
+  const { focusCourse } = focus;
+  React.useEffect(() => {
+    if (!focusCourseId || !courses.length) return;
+    if (courseFocusApplied.current === focusCourseId) return;
+    if (!courses.some((c) => c.course_id === focusCourseId)) return;
+    courseFocusApplied.current = focusCourseId;
+    focusCourse(focusCourseId);
+  }, [focusCourseId, courses, focusCourse]);
 
   React.useEffect(() => {
     if (!fullscreen) return;
@@ -510,6 +476,7 @@ export function Dashboard() {
     <TodayColumn
       sessions={sessions}
       nodes={nodes}
+      learnerNext={learnerNext}
       assignments={assignments}
       hasCourses={courses.length > 0}
       stats={stats}
@@ -544,7 +511,8 @@ export function Dashboard() {
     quote,
   });
 
-  const suggestBlock = suggestDismissed ? null : renderSuggestCard({ node: suggestNode, navigate, onDismiss: dismissSuggest });
+  const suggestBlock = suggestDismissed || !quizShown ? null : renderSuggestCard({ node: suggestNode, navigate, onDismiss: dismissSuggest });
+  const retentionBlock = retentionDue ? <RetentionDueCard courseIds={retentionCourseIds} navigate={navigate} /> : null;
 
   const mainColumn = (
     <div
@@ -552,6 +520,7 @@ export function Dashboard() {
     >
       {heroBlock}
       {renderMobileMetaRow({ isMobile, navigate })}
+      {retentionBlock}
       {suggestBlock}
       {graphPanel}
     </div>
@@ -594,7 +563,7 @@ export function Dashboard() {
         <DashboardStage
           hero={heroBlock}
           actions={<DashboardActions navigate={navigate} />}
-          suggest={suggestBlock}
+          suggest={<>{retentionBlock}{suggestBlock}</>}
           panels={rightPanel}
           nodes={nodes}
           edges={edges}
@@ -640,6 +609,7 @@ function renderGraphCard({
   graphArea: React.ReactNode;
 }) {
   const { keyHoverCourse, setKeyHoverCourse, graphHoverCourse, zoomedCourse, zoomToCourse } = focus;
+  const conceptCount = stats.total || nodes.filter((n) => !n.is_subject_root).length;
   return (
     // Flex-column so the inner gRef can flex: 1 and fill whatever
     // height the grid row decides (courses + upcoming stacked on the
@@ -649,9 +619,9 @@ function renderGraphCard({
     >
       <div className="flex items-center justify-between py-4 px-5.5 border-b border-b-border">
         <div>
-          <div className="label-micro">Your knowledge graph</div>
+          <div className="label-micro">Your knowledge map</div>
           <div className="h-serif text-[20px] mt-0.5">
-            {stats.total || nodes.filter((n) => !n.is_subject_root).length} concepts across {scopedCourses.length} courses
+            {`${conceptCount} ${conceptCount === 1 ? "concept" : "concepts"} across ${scopedCourses.length} ${scopedCourses.length === 1 ? "course" : "courses"}`}
           </div>
         </div>
         <div className="flex gap-2.5 flex-wrap items-center">
@@ -805,12 +775,7 @@ function renderSuggestCard({
       </div>
       <button
         className="btn btn--sm btn--primary"
-        onClick={() => navigate(
-          buildQuizHref(
-            { concept: node.id },
-            { kind: "dashboard", returnTo: "/dashboard" },
-          ),
-        )}
+        onClick={() => navigate(buildQuizHref({ concept: node.id }, { kind: "dashboard", returnTo: "/dashboard" }))}
       >
         Start quiz
       </button>
@@ -988,42 +953,18 @@ function renderLegacyRightPanel({
 
       <div className="card p-0 grid grid-cols-[1fr_1fr]">
         <MiniStat
-          label="Mastered"
+          label={tierWord("mastered", !!stats.skill)}
           value={stats.mastered}
           sub={stats.total ? `of ${stats.total} concepts` : undefined}
         />
         <MiniStat
-          label="Learning"
+          label={stats.skill ? "In progress" : "Learning"}
           value={stats.learning + stats.struggling}
-          sub={`${stats.unexplored} unexplored`}
+          sub={`${stats.unexplored} ${tierWord("unexplored", !!stats.skill).toLowerCase()}`}
         />
       </div>
 
-      <div className="card p-(--pad-lg)">
-        <div className="label-micro mb-3">Learn next</div>
-        {recommendations.length === 0 && (
-          <div className="text-sm text-text-muted">Nothing suggested yet — start a session.</div>
-        )}
-        {recommendations.slice(0, 3).map((r, i) => (
-          <button
-            key={`${r.concept_name}-${i}`}
-            onClick={() => navigate(`/learn?topic=${encodeURIComponent(r.concept_name)}&mode=socratic`)}
-            className="flex items-start gap-2.5 w-full py-2.5 px-3 rounded-md bg-bg-subtle mb-1.5 text-left"
-          >
-            <Icon name="sparkle" size={14} />
-            <div className="flex-1 min-w-0">
-              <div className="text-md font-semibold">{r.concept_name}</div>
-              {r.reason && <div className="text-xs text-text-muted">{r.reason}</div>}
-            </div>
-            <Icon name="chev" size={12} />
-          </button>
-        ))}
-        <div className="flex gap-1.5 mt-2.5">
-          <button className="btn btn--sm flex-1" onClick={() => navigate("/social")}>
-            <Icon name="users" size={12} /> Study room
-          </button>
-        </div>
-      </div>
+      <LearnNextCard recommendations={recommendations} navigate={navigate} />
     </div>
   );
 }
@@ -1043,7 +984,7 @@ function renderFullscreenOverlay({
     >
       <div className="flex justify-between items-center py-3.5 px-5 border-b border-b-border">
         <div>
-          <div className="label-micro">Knowledge graph — fullscreen</div>
+          <div className="label-micro">Knowledge map — fullscreen</div>
           <div className="h-serif text-xl">Press Esc to exit</div>
         </div>
         <button className="btn btn--ghost btn--sm" onClick={onClose}>
@@ -1096,14 +1037,14 @@ function CourseProgressRow({
   /** Space below the row. 0 when the parent spaces its rows itself. */
   spacing?: number;
 }) {
-  const { course, mastered, learning, struggling, unexplored, total, progress } = entry;
+  const { course, mastered, learning, struggling, unexplored, total, progress, skill } = entry;
   const pct = Math.round(progress * 100);
   const baseColor = course.color || "var(--accent)";
   const segments = [
-    { key: "mastered",   count: mastered,   color: baseColor, opacity: 1,    label: "Mastered" },
-    { key: "learning",   count: learning,   color: baseColor, opacity: 0.78, label: "Learning" },
-    { key: "struggling", count: struggling, color: baseColor, opacity: 0.55, label: "Struggling" },
-    { key: "unexplored", count: unexplored, color: "var(--bg-soft)", opacity: 1, label: "Unexplored" },
+    { key: "mastered",   count: mastered,   color: baseColor, opacity: 1,    label: tierWord("mastered", skill) },
+    { key: "learning",   count: learning,   color: baseColor, opacity: 0.78, label: tierWord("learning", skill) },
+    { key: "struggling", count: struggling, color: baseColor, opacity: 0.55, label: tierWord("struggling", skill) },
+    { key: "unexplored", count: unexplored, color: "var(--bg-soft)", opacity: 1, label: tierWord("unexplored", skill) },
   ];
 
   const body = (

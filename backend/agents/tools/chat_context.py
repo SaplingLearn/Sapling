@@ -1,18 +1,14 @@
-"""Chat-tutor read tools for Pydantic AI agents.
+"""The tutor's course-materials read tool for Pydantic AI agents.
 
-Per ADR 0001 (adopt Pydantic AI) and refactor #3 (chat tutor), the chat
-tutor agent fetches grounding context on demand instead of having every
-piece of state stuffed into a single system prompt by
-`routes/learn.py::build_system_prompt`. Each function in this module is
-one such on-demand fetch:
+Per ADR 0001 (adopt Pydantic AI) and refactor #3 (chat tutor), the tutor
+fetches grounding context on demand instead of having every piece of state
+stuffed into a single system prompt. (The legacy chat tutor's session-history
+and progress tools were deleted with it, 2026-11-30.)
 
   - `search_course_materials` — pull document summaries + concept notes
     relevant to the student's current question, scored by simple keyword
     overlap (no embeddings yet — the corpus per course is small enough
     that BM25-lite is fine; revisit when courses cross ~200 docs).
-  - `read_user_progress` — aggregated mastery counts for a course so the
-    agent can decide whether to introduce new material or reinforce
-    existing weak areas.
 
 Each tool exposes two surfaces, mirroring the pattern in
 `graph_read.py` and `quiz_history.py`:
@@ -44,7 +40,6 @@ from pydantic import BaseModel, Field
 from pydantic_ai import RunContext
 
 from agents.deps import SaplingDeps
-from config import is_mastered, is_weak
 from db.connection import table
 from services.academics import course_offering_ids
 from services.encryption import bind, decrypt_if_present, decrypt_json
@@ -62,10 +57,9 @@ logger = logging.getLogger(__name__)
 # search_course_materials
 
 
-#: Upper bound on the model-chosen `limit` of the tool wrapper below (P4I):
-#: a prompt-injected "limit=100000" must not widen the read. The pure
-#: function (route and eval callers) is not capped. `MAX_TOOL_HISTORY` went
-#: with `read_session_history_tool` (#638).
+#: Upper bound on the model-chosen `limit` of the tool wrapper below (P4I): a
+#: prompt-injected "limit=100000" must not widen the read. The pure function
+#: (route and eval callers) is not capped.
 MAX_TOOL_MATERIALS = 10
 
 
@@ -379,134 +373,3 @@ async def search_course_materials_tool(
     from agents.tools.graph import allow_concept_text
     allow_concept_text(ctx.deps, *(m.model_dump_json() for m in hardened))
     return hardened
-
-
-# read_session_history — REMOVED (#638)
-#
-# The tutor registered `read_session_history_tool` to fetch the last N
-# messages of the session it was already being handed verbatim in
-# `message_history` (services/tutor/messages.py::_load_message_history).
-# It bought nothing the model did not have and cost a tool slot, a round
-# trip and a second copy of the transcript in the same request. Removed
-# with its seam method (`agents/tools/retrieval.py`) and its `SessionMessage`
-# shape. The tutor's view of the conversation is now exactly the bounded
-# history the route loads — one place that decides how much it sees.
-
-
-# read_user_progress
-
-
-# Mastery thresholds come from config (#557). They used to be duplicated
-# here — 0.7/0.4 against the canonical 0.75/0.45 — on the stated rationale
-# that "the agent's definitions can evolve independently". They didn't
-# evolve; they drifted, and the result was a student reading "Struggling"
-# on the Tree while this tool counted them as in-progress in the same
-# session. If the tutor ever needs a genuinely different cut, it gets a
-# named constant in config.py, not a literal here.
-
-
-class CourseProgress(BaseModel):
-    """The student's overall progress in a course (or globally if no
-    course is in scope). All counts are non-negative; `avg_mastery` is
-    clamped to [0, 1] and is 0.0 when there are no concepts."""
-
-    total_concepts: int = Field(ge=0)
-    # Tiers per config.get_mastery_tier (#557): "mastered", "struggling" +
-    # "unexplored" (together: weak), and "learning" (in progress).
-    mastered_count: int = Field(ge=0)
-    weak_count: int = Field(ge=0)
-    in_progress_count: int = Field(ge=0)
-    avg_mastery: float = Field(ge=0.0, le=1.0)
-
-
-def _empty_progress() -> CourseProgress:
-    return CourseProgress(
-        total_concepts=0,
-        mastered_count=0,
-        weak_count=0,
-        in_progress_count=0,
-        avg_mastery=0.0,
-    )
-
-
-async def read_user_progress(
-    user_id: str,
-    course_id: str | None,
-) -> CourseProgress:
-    """Aggregate the user's mastery across `course_id` (or globally if
-    None). Reads all `graph_nodes` for the user/course filter and bins
-    them in Python — the per-(user, course) graph is small (low hundreds
-    of nodes max) so a fetch-and-aggregate is cheaper than a custom RPC.
-
-    Returns zeros on empty graph or fetch error so the agent can still
-    plan a turn ('I don't see any concepts for this course yet — want
-    to upload your syllabus?').
-    """
-
-    def _fetch() -> list[dict[str, Any]]:
-        filters = {"user_id": f"eq.{user_id}"}
-        if course_id:
-            filters["course_id"] = f"eq.{course_id}"
-        try:
-            return (
-                table("graph_nodes").select(
-                    "mastery_score",
-                    filters=filters,
-                )
-                or []
-            )
-        except Exception:
-            logger.exception(
-                "read_user_progress fetch failed user=%s course=%s",
-                user_id,
-                course_id,
-            )
-            return []
-
-    rows = await asyncio.to_thread(_fetch)
-    if not rows:
-        return _empty_progress()
-
-    mastered = 0
-    weak = 0
-    in_progress = 0
-    total = 0
-    mastery_sum = 0.0
-    for r in rows:
-        try:
-            m = float(r.get("mastery_score") or 0.0)
-        except (TypeError, ValueError):
-            continue
-        # Defensive clamp — old rows occasionally drift outside [0, 1].
-        m = max(0.0, min(1.0, m))
-        total += 1
-        mastery_sum += m
-        if is_mastered(m):
-            mastered += 1
-        elif is_weak(m):
-            weak += 1
-        else:
-            in_progress += 1
-
-    if total == 0:
-        return _empty_progress()
-
-    return CourseProgress(
-        total_concepts=total,
-        mastered_count=mastered,
-        weak_count=weak,
-        in_progress_count=in_progress,
-        avg_mastery=round(mastery_sum / total, 4),
-    )
-
-
-async def read_user_progress_tool(
-    ctx: RunContext[SaplingDeps],
-) -> CourseProgress:
-    """Pydantic AI tool wrapper. Reads user_id and course_id from deps.
-    Fetches through the retrieval seam (ADR 0023)."""
-    from agents.tools.retrieval import resolve_retrieval
-
-    return await resolve_retrieval(ctx.deps).progress(
-        ctx.deps.user_id, ctx.deps.course_id
-    )

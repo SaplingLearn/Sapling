@@ -116,9 +116,11 @@ def _run(
             m.select.return_value = []
         return m
 
+    # No prose summary to stub: PR #866 (spec §13 A35) deleted
+    # `_generate_summary_with_gemini`, and the rollup now writes
+    # `offering_summary.summary_text = None`.
     with patch.object(ccs, "table", side_effect=_table), \
-            patch("services.academics.table", side_effect=_table), \
-            patch.object(ccs, "_generate_summary_with_gemini", return_value="s"):
+            patch("services.academics.table", side_effect=_table):
         ccs.update_course_context(OFFERING)
     return f
 
@@ -404,8 +406,6 @@ def test_a_course_past_max_rows_keeps_the_concepts_beyond_the_cap():
         return m
 
     with patch.object(ccs, "table", side_effect=_table), \
-         patch.object(ccs, "_generate_summary_with_gemini",
-                      return_value="summary"), \
          patch("services.academics.table", side_effect=_table):
         ccs.update_course_context(OFFERING)
 

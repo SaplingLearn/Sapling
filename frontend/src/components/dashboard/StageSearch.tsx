@@ -3,7 +3,7 @@
  * Concept search, in the stage's bottom bar: a magnifier among the graph's
  * controls. Pressed, the shared search field (`ui/SearchField`, bare: the bar
  * is its frame) slides open in its place, the button beside it turning into
- * its close; the bar grows leftward, away from the Report button. The graph
+ * its close; the bar grows leftward, away from the page's edge. The graph
  * keeps only what matches and the matching concepts list above the bar, by
  * the same rule (`conceptModel.matchesQuery`: a concept's name or its
  * course). Enter or a click opens the first / that concept's card beside its

@@ -24,6 +24,8 @@ from services.encryption import bind, encrypt_json, decrypt_json_column
 from services.quiz.grading import WRITTEN_TYPES, grade_written
 from services.timestamps import parse_ts
 from services.quiz.wire import _strip_answer_key, _written_response_text
+from learning import quiz_evidence
+from learning.evidence import stated_confidence
 
 # Log records keep the name they had in routes/quiz.py before the #118 split:
 # the move must not change what an operator (or a caplog test) filters on.
@@ -263,9 +265,12 @@ def _sweep_abandoned(user_id: str, *, active_attempt_ids: set[str] | None = None
 #: the service role (audit L6). PostgREST refuses a whole row for one key
 #: outside the grant, so a new column goes here AND into the grant in a
 #: migration (pattern: 20261203*_schema_hardening_permission_narrowings.sql).
+#: `session_mode` (an Exam Twin start, learning/quiz_session_mode.py) is granted
+#: by the learning system's hardening unit
+#: (20261206174653_learning_system.sql, unit 20261206180000_learning_system_hardening).
 ATTEMPT_INSERT_COLUMNS = frozenset({
     "id", "user_id", "concept_node_id", "difficulty", "questions_json",
-    "exam_days_away", "created_at",
+    "exam_days_away", "session_mode", "created_at",
 })
 
 
@@ -346,6 +351,44 @@ async def _insert_response_if_attempt_open(row: dict, user_id: str) -> str:
     return str(out) if out is not None else ""
 
 
+async def _stated(body: AnswerQuestionBody, user_id: str, written: bool) -> float | None:
+    """The confidence an answer stores (learning-loop spec §13 A132), or None.
+
+    The stated confidence is the learning system's (owner decision
+    2026-11-18, #866 K46)."""
+    if body.confidence is None:
+        return None
+    return stated_confidence(
+        body.confidence, idk=written and quiz_evidence.is_idk_answer(body.answer_text)
+    )
+
+
+def _refuse_unless_inserted(outcome: str, attempt_id: str) -> None:
+    """#597: turn the claim function's verdict into the route's own refusals.
+
+    Refuse with the SAME errors the pre-read refusals raise: which side of the
+    race the student lost on is not something the client should have to tell
+    apart, and the copy for both codes already covers "discarded or expired"
+    (`_refuse_if_abandoned`).
+    """
+    if outcome == "abandoned":
+        raise _already_abandoned()
+    if outcome == "completed":
+        raise _already_completed()
+    if outcome == "not_found":
+        # Deleted under us between the load and the claim.
+        raise _attempt_not_found()
+    if outcome != "inserted":
+        # 'not_owner', or a value this code does not know. The route checked
+        # ownership before it got here, so either is a bug rather than a
+        # student error; 404 is the same answer the load preamble gives a
+        # stranger, and it leaks nothing.
+        logger.error(
+            "quiz: answer claim refused unexpectedly (%s) attempt=%s", outcome, attempt_id,
+        )
+        raise _attempt_not_found()
+
+
 async def answer_question(attempt_id: str, body: AnswerQuestionBody, request: Request):
     """#541 C1: grade one question server-side and record the response.
 
@@ -417,7 +460,11 @@ async def answer_question(attempt_id: str, body: AnswerQuestionBody, request: Re
             "selected_index": body.selected_index,
             "is_correct": _is_correct(body.selected_index, body.answer_text),
             "time_ms": body.time_ms,
-            "confidence": body.confidence,
+            # Learning-loop spec §13 A132: the stated label's
+            # STUDENT_CONFIDENCE_LEVELS value, or None for a skip; an idk
+            # written answer states none (A127 (c)). Submit carries it onto
+            # the question's evidence. Kept only with the loop on (K46).
+            "confidence": await _stated(body, attempt["user_id"], written),
         }
         if written:
             row["answer_text"] = encrypt_json(
@@ -450,27 +497,7 @@ async def answer_question(attempt_id: str, body: AnswerQuestionBody, request: Re
                 raise
             response_row = raced[0]
         else:
-            # Refuse with the SAME errors the pre-read refusals raise: which
-            # side of the race the student lost on is not something the client
-            # should have to tell apart, and the copy for both codes already
-            # covers "discarded or expired" (`_refuse_if_abandoned`).
-            if outcome == "abandoned":
-                raise _already_abandoned()
-            if outcome == "completed":
-                raise _already_completed()
-            if outcome == "not_found":
-                # Deleted under us between the load and the claim.
-                raise _attempt_not_found()
-            if outcome != "inserted":
-                # 'not_owner', or a value this code does not know. The route
-                # checked ownership before it got here, so either is a bug
-                # rather than a student error; 404 is the same answer the load
-                # preamble gives a stranger, and it leaks nothing.
-                logger.error(
-                    "quiz: answer claim refused unexpectedly (%s) attempt=%s",
-                    outcome, attempt_id,
-                )
-                raise _attempt_not_found()
+            _refuse_unless_inserted(outcome, attempt_id)
             response_row = row
 
     next_index = body.question_index + 1

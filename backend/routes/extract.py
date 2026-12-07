@@ -147,14 +147,14 @@ async def extract_pdf(
         except ImageTooLarge:
             raise HTTPException(status_code=413, detail=IMAGE_TOO_LARGE_DETAIL) from None
         except RuntimeError as e:
-            raise _ocr_unavailable_error(str(e))
+            raise _ocr_unavailable_error(str(e)) from e
         except Exception as e:
             # Tesseract binary missing raises TesseractNotFoundError (an OSError subclass)
             err = str(e)
             if "tesseract" in err.lower() or "not found" in err.lower():
-                raise _ocr_unavailable_error(err)
+                raise _ocr_unavailable_error(err) from e
             logger.exception("PDF OCR failed [request_id=%s]", current_request_id())
-            raise HTTPException(status_code=500, detail=PDF_OCR_FAILED_DETAIL)
+            raise HTTPException(status_code=500, detail=PDF_OCR_FAILED_DETAIL) from e
 
     return {
         "source_type": "pdf",
@@ -195,10 +195,10 @@ async def extract_image(
     except ImageTooLarge:
         raise HTTPException(status_code=413, detail=IMAGE_TOO_LARGE_DETAIL) from None
     except RuntimeError as e:
-        raise _ocr_unavailable_error(str(e))
+        raise _ocr_unavailable_error(str(e)) from e
     except Exception as e:
         err = str(e)
         if "tesseract" in err.lower() or "not found" in err.lower():
-            raise _ocr_unavailable_error(err)
+            raise _ocr_unavailable_error(err) from e
         logger.exception("image OCR failed [request_id=%s]", current_request_id())
-        raise HTTPException(status_code=500, detail=IMAGE_OCR_FAILED_DETAIL)
+        raise HTTPException(status_code=500, detail=IMAGE_OCR_FAILED_DETAIL) from e

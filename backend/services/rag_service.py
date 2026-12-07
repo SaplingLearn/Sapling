@@ -3,9 +3,10 @@ RAG retrieval service.
 
 Embeds queries and documents with gemini-embedding-001 using the correct
 task types (RETRIEVAL_QUERY for queries, RETRIEVAL_DOCUMENT for indexing),
-then calls the match_course_chunks Supabase RPC for ANN retrieval.
+then calls the match_course_chunks Supabase RPC for ANN retrieval. Every
+embed call goes through one per-process circuit breaker (spec §13 A128,
+`_EmbeddingBreaker`): an outage is reported as a failure, without calling.
 """
-import hashlib
 import json
 import logging
 import math
@@ -19,8 +20,8 @@ from google.genai import types as genai_types
 
 from agents._providers import model_mode
 from db.connection import pg_quote_value, rpc, table
-from db.scope import runs_as_service, service_scope
-from services.chunk_visibility import PRIVATE, SHARED, record_contributors
+from db.scope import runs_as_service
+from services.chunk_visibility import SHARED, record_contributors
 from services.encryption import bind, decrypt_if_present, encrypt_if_present
 from services.events_service import log_event
 from services.feature_flags import flag_on
@@ -30,8 +31,19 @@ logger = logging.getLogger(__name__)
 # Bound embedding requests so a stalled Gemini call can't hang quiz/tutor
 # grounding indefinitely — retrieve_chunks() runs inline on the request path.
 _HTTP_TIMEOUT_MS = 60_000
+_EMBED_BATCH = 50  # chunks per embed call (the embeddings API's limit)
+_DEFAULT_K = 5  # chunks a retrieval returns by default
+_DEFAULT_MIN_SIMILARITY = 0.55  # a retrieved chunk's default similarity floor
+_OWNER_READ_TRIES = 2  # tries of the per-uploader cap's owner read before it degrades
+_CHUNKS_TABLE = "course_chunks"
+_CATALOG_CATEGORY = "catalog"  # the BU course-catalog partition (scripts/ingest_catalog.py)
+_CURRENT_SEMESTER = "current"  # the semester a document chunk is stored under
 _EMBED_MODEL = "gemini-embedding-001"
-_OUTPUT_DIM = 768
+# The id and dimension live in db/chunk_ids (no SDK import) so the rich
+# seed can build chunk rows without importing google-genai; re-exported here —
+# `rag_service.chunk_id` stays the name every caller uses.
+from db.chunk_ids import EMBED_OUTPUT_DIM as _OUTPUT_DIM  # noqa: E402
+from db.chunk_ids import chunk_id  # noqa: E402,F401
 
 # `genai.Client(api_key="")` raises ValueError at construction, so a missing
 # GEMINI_API_KEY would break `import main` (routes/quiz.py and routes/learn.py
@@ -89,29 +101,235 @@ def _require_real_mode() -> None:
         )
 
 
-def _embed_query(text: str) -> list[float]:
-    _require_real_mode()
-    resp = _get_client().models.embed_content(
-        model=_EMBED_MODEL,
-        contents=[text],
-        config=genai_types.EmbedContentConfig(
-            output_dimensionality=_OUTPUT_DIM,
-            task_type="RETRIEVAL_QUERY",
-        ),
+# ── The embeddings circuit breaker (spec §13 A128) ─────────────────────────
+#
+# Live, 2026-11-07: the dev GEMINI_API_KEY was invalid, so every embed call
+# failed `400 API_KEY_INVALID`. Indexing stored 0 chunks, and every tutor turn
+# retried retrieval, paid the round trip, logged the same failure and got
+# nothing. One per-process breaker now sits in front of every embed call (the
+# query side and the indexing side share it): after EMBED_BREAKER_FAILURES
+# consecutive failures of the SERVICE — or one auth-class failure, which no
+# retry can fix — it opens, and for EMBED_BREAKER_COOLDOWN_S every embed call
+# raises `EmbeddingUnavailable` without touching the network. Callers report
+# that as a FAILED retrieval or index, never an empty one. After the cooldown
+# exactly one call goes out as a trial (half-open): an answer closes the
+# breaker, a failure re-opens it. Each open is logged once and emits one
+# `rag.embedding_breaker_open` event.
+
+#: Consecutive service failures that open the breaker. † no measured cut-point:
+#: three in a row is past a blip (the indexer itself retries a batch 3 times).
+EMBED_BREAKER_FAILURES = 3
+#: How long an open breaker refuses embed calls before its one trial. † five
+#: minutes — the index sweeper's default interval, so a stuck key costs one
+#: trial call (and one event) per sweep instead of a call per turn.
+EMBED_BREAKER_COOLDOWN_S = 300.0
+
+#: HTTP statuses that say the KEY is the problem, not the request.
+_AUTH_CODES = frozenset({401, 403})
+_AUTH_STATUSES = frozenset({"UNAUTHENTICATED", "PERMISSION_DENIED"})
+#: google.rpc.ErrorInfo reasons on a 400 that are about the key, not the input.
+_AUTH_REASONS = frozenset({
+    "API_KEY_INVALID", "API_KEY_EXPIRED", "API_KEY_SERVICE_BLOCKED",
+    "API_KEY_HTTP_REFERRER_BLOCKED", "API_KEY_IP_ADDRESS_BLOCKED",
+})
+#: Statuses that are THIS request's own problem (an oversized or malformed
+#: input): the service answered, so it is up. One bad document must never open
+#: the breaker for every student's retrieval.
+_REQUEST_CODES = frozenset({413})
+_REQUEST_STATUSES = frozenset({"INVALID_ARGUMENT"})
+
+
+class EmbeddingUnavailable(RuntimeError):
+    """Raised by the embed helpers while the breaker is open (spec §13 A128).
+
+    Not `_EmbeddingDisabled`: that one is a configured mode (function mode, no
+    key) and reads as "skipped"; this one is an outage, and every caller
+    reports it as a FAILURE — `Retrieval.failed`, `ChunkIndexResult.
+    embedding_unavailable` — so nothing downstream mistakes it for an empty
+    result."""
+
+
+def _error_reasons(exc: BaseException) -> set[str]:
+    """The google.rpc.ErrorInfo `reason`s of a google-genai APIError (its
+    `details` is the response JSON: {"error": {"details": [{"reason": …}]}})."""
+    details = getattr(exc, "details", None)
+    error = details.get("error", details) if isinstance(details, dict) else None
+    entries = error.get("details") if isinstance(error, dict) else None
+    return {
+        d["reason"] for d in entries or () if isinstance(d, dict) and isinstance(d.get("reason"), str)
+    }
+
+
+def auth_failure(exc: BaseException) -> bool:
+    """An auth-class failure: the key is invalid, expired or not allowed. No
+    retry can fix it, so it opens the breaker at once."""
+    code = getattr(exc, "code", None)
+    if code in _AUTH_CODES or getattr(exc, "status", None) in _AUTH_STATUSES:
+        return True
+    if code == 400 and _error_reasons(exc) & _AUTH_REASONS:
+        return True
+    # A wrapped error keeps only the message: the reason survives in its text.
+    return "API_KEY_INVALID" in str(exc)
+
+
+def _request_failure(exc: BaseException) -> bool:
+    """The service refused THIS request's input (and not its key)."""
+    if auth_failure(exc):
+        return False
+    code = getattr(exc, "code", None)
+    return code in _REQUEST_CODES or (
+        code == 400 and getattr(exc, "status", None) in _REQUEST_STATUSES
     )
+
+
+class _EmbeddingBreaker:
+    """Per-process and thread-safe: request threads, the indexing post-roll
+    and the sweeper all embed through it. `clock` is monotonic seconds."""
+
+    def __init__(self, clock=time.monotonic) -> None:
+        self._clock = clock
+        self._lock = threading.Lock()
+        self._failures = 0  # consecutive service failures
+        self._open_until: float | None = None  # None = closed
+        self._trial = False  # the half-open trial call is in flight
+
+    def before_call(self) -> None:
+        """Let a call go out, or raise `EmbeddingUnavailable`. Past the
+        cooldown the FIRST caller becomes the trial; the rest wait for it."""
+        with self._lock:
+            if self._open_until is None:
+                return
+            if self._trial or self._clock() < self._open_until:
+                raise EmbeddingUnavailable(
+                    "embedding skipped: the embeddings breaker is open (spec §13 A128)"
+                )
+            self._trial = True
+
+    def succeeded(self) -> None:
+        """The service answered: close (a trial that came back closes it)."""
+        with self._lock:
+            was_open = self._open_until is not None
+            self._failures, self._open_until, self._trial = 0, None, False
+        if was_open:
+            logger.info("[RAG] embeddings answered again — the breaker is closed")
+
+    def failed(self, exc: BaseException) -> None:
+        """A call failed. A request-specific refusal proves the service is up;
+        anything else counts toward the threshold, and an auth-class failure
+        or a failed trial opens the breaker at once."""
+        if _request_failure(exc):
+            self.succeeded()
+            return
+        auth = auth_failure(exc)
+        with self._lock:
+            trial, self._trial = self._trial, False
+            if self._open_until is not None and not trial:
+                return  # already open: a call that began before it opened
+            self._failures += 1
+            if not (auth or trial or self._failures >= EMBED_BREAKER_FAILURES):
+                return
+            self._open_until = self._clock() + EMBED_BREAKER_COOLDOWN_S
+            failures = self._failures
+        self._report_open(exc, auth=auth, trial=trial, failures=failures)
+
+    def blocked(self) -> bool:
+        """Whether a call now would be refused: open inside its cooldown, or
+        past it with the trial still in flight."""
+        with self._lock:
+            return self._open_until is not None and (
+                self._trial or self._clock() < self._open_until
+            )
+
+    def state(self) -> str:
+        """closed | open | half_open (the cooldown is over; the next call, or
+        the one in flight, is the trial)."""
+        with self._lock:
+            if self._open_until is None:
+                return "closed"
+            return "open" if self._clock() < self._open_until else "half_open"
+
+    def reset(self) -> None:
+        """Closed, no failures (tests; never called by the app)."""
+        with self._lock:
+            self._failures, self._open_until, self._trial = 0, None, False
+
+    @staticmethod
+    def _report_open(exc: BaseException, *, auth: bool, trial: bool, failures: int) -> None:
+        """Once per open: one WARNING and one event. The class, status and
+        ErrorInfo reasons only — never the message, which can quote input."""
+        code = getattr(exc, "code", None)
+        reasons = sorted(_error_reasons(exc))
+        logger.warning(
+            "[RAG] embeddings breaker OPEN for %.0fs: %s (%s%s) after %d consecutive "
+            "failure(s)%s — retrieval and indexing report failed, without calling, "
+            "until a trial call answers",
+            EMBED_BREAKER_COOLDOWN_S,
+            type(exc).__name__,
+            code if code is not None else "no status",
+            f", {','.join(reasons)}" if reasons else "",
+            failures,
+            " (auth-class: no retry can fix it)" if auth else "",
+        )
+        log_event(
+            "rag.embedding_breaker_open",
+            category="error",
+            payload={
+                "reason": "auth" if auth else "failures",
+                "trial": trial,
+                "error_type": type(exc).__name__,
+                "status_code": code if isinstance(code, int) else None,
+                "failures": failures,
+                "cooldown_s": int(EMBED_BREAKER_COOLDOWN_S),
+            },
+        )
+
+
+_BREAKER = _EmbeddingBreaker()
+
+
+def embedding_blocked() -> bool:
+    """Whether an embed call now would be refused by the breaker (the index
+    sweeper backs off on this instead of claiming documents it cannot index)."""
+    return _BREAKER.blocked()
+
+
+def embedding_breaker_state() -> str:
+    """closed | open | half_open."""
+    return _BREAKER.state()
+
+
+def reset_embedding_breaker_for_tests() -> None:
+    _BREAKER.reset()
+
+
+def _embed(contents: list[str], task_type: str):
+    """One embed_content call, behind the #439 seam and the A128 breaker."""
+    _require_real_mode()
+    client = _get_client()  # keyless → _EmbeddingDisabled: a mode, never a failure
+    _BREAKER.before_call()
+    try:
+        resp = client.models.embed_content(
+            model=_EMBED_MODEL,
+            contents=contents,
+            config=genai_types.EmbedContentConfig(
+                output_dimensionality=_OUTPUT_DIM,
+                task_type=task_type,
+            ),
+        )
+    except Exception as exc:
+        _BREAKER.failed(exc)
+        raise
+    _BREAKER.succeeded()
+    return resp
+
+
+def _embed_query(text: str) -> list[float]:
+    resp = _embed([text], "RETRIEVAL_QUERY")
     return list(resp.embeddings[0].values)
 
 
 def _embed_document(text: str) -> list[float]:
-    _require_real_mode()
-    resp = _get_client().models.embed_content(
-        model=_EMBED_MODEL,
-        contents=[text],
-        config=genai_types.EmbedContentConfig(
-            output_dimensionality=_OUTPUT_DIM,
-            task_type="RETRIEVAL_DOCUMENT",
-        ),
-    )
+    resp = _embed([text], "RETRIEVAL_DOCUMENT")
     return list(resp.embeddings[0].values)
 
 
@@ -121,8 +339,8 @@ def embed_document_text(text: str) -> list[float]:
     The sanctioned entry point for the one below-seam embed consumer outside
     this module: ``course_relevance`` below, behind routes/documents.py's
     observe-only catalog-relevance score (#628). Routing it through here (lazy
-    shared client with the dummy-key fallback, request timeout, and the #439
-    real-mode gate) replaced a raw ``genai.Client`` built with an empty-string
+    shared client with the dummy-key fallback, request timeout, the #439
+    real-mode gate and the A128 breaker) replaced a raw ``genai.Client`` built with an empty-string
     API-key fallback, whose keyless construction ``ValueError`` was swallowed
     into a silent no-index degrade (#413).
     """
@@ -167,7 +385,7 @@ def course_relevance(course_code: str, sample_text: str) -> float | None:
     """
     # Newest EMBEDDED row: ingest_catalog.py never deletes a superseded blurb,
     # and on a double embed failure it inserts rows with a NULL embedding.
-    rows = table("course_chunks").select(
+    rows = table(_CHUNKS_TABLE).select(
         "embedding",
         filters={
             "course_id": f"eq.{course_code}",
@@ -184,15 +402,7 @@ def course_relevance(course_code: str, sample_text: str) -> float | None:
 
 
 def _embed_documents_batch(texts: list[str]) -> list[list[float]]:
-    _require_real_mode()
-    resp = _get_client().models.embed_content(
-        model=_EMBED_MODEL,
-        contents=texts,
-        config=genai_types.EmbedContentConfig(
-            output_dimensionality=_OUTPUT_DIM,
-            task_type="RETRIEVAL_DOCUMENT",
-        ),
-    )
+    resp = _embed(texts, "RETRIEVAL_DOCUMENT")
     return [list(e.values) for e in resp.embeddings]
 
 
@@ -212,9 +422,15 @@ class Retrieval(NamedTuple):
     #: hand back the SAME list, and one caller mutating it in place would
     #: poison every future empty retrieval in the process.
     chunks: list[dict]
-    #: True when retrieval RAISED. False for a clean empty result and for the
-    #: #439 seam skip, which is a deliberate mode rather than a fault.
+    #: True when retrieval RAISED, or the embeddings breaker refused the query
+    #: (spec §13 A128: an outage, reported without calling). False for a clean
+    #: empty result and for the #439 seam skip, which is a deliberate mode
+    #: rather than a fault.
     failed: bool = False
+    #: True for the #439 seam skip (no embedding outside real model mode): the
+    #: query never reached the index, so the empty result says nothing about
+    #: the course (the activity trail shows no "Read your course files" row).
+    skipped: bool = False
 
 
 #: At most this many chunks from any ONE classmate's uploads per retrieval
@@ -235,7 +451,7 @@ def _overfetch(k: int) -> int:
 
 @runs_as_service  # attribution only: uploader ids of rows the reader was already served, never text
 def _uploaders_of(chunk_ids: list[str]) -> dict[str, str | None]:
-    rows = table("course_chunks").select(
+    rows = table(_CHUNKS_TABLE).select(
         "id,uploader_id", filters={"id": f"in.({','.join(chunk_ids)})"},
     ) or []
     return {r["id"]: r.get("uploader_id") for r in rows if isinstance(r, dict) and r.get("id")}
@@ -260,7 +476,7 @@ def cap_per_uploader(
     ids = [r["id"] for r in rows if isinstance(r.get("id"), str) and r["id"]]
     owners: dict[str, str | None] | None = None
     last_exc: Exception | None = None
-    for _attempt in range(2):
+    for _attempt in range(_OWNER_READ_TRIES):
         try:
             owners = _uploaders_of(ids) if ids else {}
             break
@@ -272,7 +488,7 @@ def cap_per_uploader(
         student = 0
         degraded: list[dict] = []
         for row in rows:
-            if row.get("category") != "catalog":
+            if row.get("category") != _CATALOG_CATEGORY:
                 if student >= per_uploader:
                     continue
                 student += 1
@@ -374,8 +590,8 @@ def prefer_reader_term(rows: list[dict], *, reader_id: str | None) -> list[dict]
 def retrieve_chunks(
     query: str,
     course_id: str | None = None,
-    k: int = 5,
-    min_similarity: float = 0.55,
+    k: int = _DEFAULT_K,
+    min_similarity: float = _DEFAULT_MIN_SIMILARITY,
     user_id: str | None = None,
     *,
     feature: str | None = None,
@@ -401,8 +617,8 @@ def retrieve_chunks(
 def retrieve_chunks_detailed(
     query: str,
     course_id: str | None = None,
-    k: int = 5,
-    min_similarity: float = 0.55,
+    k: int = _DEFAULT_K,
+    min_similarity: float = _DEFAULT_MIN_SIMILARITY,
     user_id: str | None = None,
     *,
     feature: str | None = None,
@@ -441,7 +657,7 @@ def retrieve_chunks_detailed(
         # encryption costs retrieval nothing but ~k AES-GCM decrypts.
         for row in kept:
             row["chunk_text"] = decrypt_if_present(
-                row.get("chunk_text"), bind=bind("course_chunks", "chunk_text", row))
+                row.get("chunk_text"), bind=bind(_CHUNKS_TABLE, "chunk_text", row))
         return Retrieval(chunks=kept)
     except _EmbeddingDisabled as e:
         # The #439 seam guard, not a failure: below-seam embedding is disabled
@@ -451,7 +667,13 @@ def retrieve_chunks_detailed(
         # NOT `failed`: the seam being off is a configured mode, and marking
         # it as a fault would make every function-mode E2E run report broken
         # retrieval.
-        return Retrieval(chunks=[])
+        return Retrieval(chunks=[], skipped=True)
+    except EmbeddingUnavailable:
+        # Spec §13 A128: the breaker is open — an outage, so `failed`, but no
+        # call went out and the breaker already logged and counted the open
+        # once. An event per refused turn would only repeat it.
+        logger.debug("[RAG] retrieve_chunks refused: the embeddings breaker is open")
+        return Retrieval(chunks=[], failed=True)
     except Exception as e:
         # Degrading to [] is deliberate (grounding is best-effort), but [] is
         # ALSO what "nothing relevant matched" returns — so without this the
@@ -472,47 +694,128 @@ def retrieve_chunks_detailed(
         return Retrieval(chunks=[], failed=True)
 
 
-def chunk_id(
-    course_code: str,
-    chunk_text: str,
-    *,
-    visibility: str = SHARED,
-    uploader_id: str | None = None,
-) -> str:
-    """Content-addressed chunk id, scoped per course and per row kind.
+def chunks_for_ids(chunk_ids: list[str], *, user_id: str) -> list[dict]:
+    """Resolve check-item `source_chunk_ids` for ONE named reader (spec
+    A17/A18, invariant 29) — the by-id twin of `match_course_chunks`' #629
+    visibility rule: a row comes back only when it is shared, or `user_id`
+    uploaded it, or `user_id` is a recorded contributor. A chunk an opt-out
+    has since made private to someone else is simply absent, so a stale id
+    can never leak a classmate's text. `user_id` is required: every caller
+    serves one student (no shared-only default, unlike retrieve_chunks).
 
-    Identical text in the same course maps to one row no matter which
-    document or uploader supplied it, so N students uploading the same
-    slides dedup to one embedding instead of N. doc_id/uploader_id/
-    chunk_index on the row are last-writer-wins metadata; retrieval only
-    reads course_id + chunk_text.
-
-    The literal "document" segment keeps this keyspace DISJOINT from
-    catalog rows: scripts/ingest_catalog.py ids category=catalog rows as
-    sha256(course::text) in the SAME course_chunks table (on_conflict=id),
-    so an un-namespaced hash would let a document chunk whose text
-    byte-matches a catalog chunk silently overwrite the catalog row and
-    flip its category — dropping it from every category=eq.catalog reader.
-
-    A PRIVATE chunk gets a third namespace segment plus its uploader (#629),
-    for the same structural reason: the shared upsert merges on id under
-    `resolution=merge-duplicates`, so an opted-out upload that hashed to the
-    shared id would merge INTO the classmates' row — leaving the opted-out
-    student's text in the shared pool under a row they can no longer withdraw.
-    Per-uploader, not merely per-visibility, so two opted-out students who
-    upload the same handout do not end up sharing one row with each other.
+    Returns [{"id", "course_id", "chunk_text"}] in `chunk_ids` order,
+    de-duplicated, `chunk_text` decrypted here (the decrypt boundary). Ids are
+    quoted with `pg_quote_value` (the `chunk_visibility._in_list` rule).
     """
-    if visibility == PRIVATE:
-        if not uploader_id:
-            raise ValueError(
-                "a private chunk id needs its uploader_id: without one the "
-                "private keyspace collapses back onto one key per course and "
-                "opted-out uploads re-merge with each other (#629)"
+    ids = [c for c in dict.fromkeys(chunk_ids) if c]
+    if not ids:
+        return []
+    in_ids = f"in.({','.join(pg_quote_value(c) for c in ids)})"
+    rows = (
+        table(_CHUNKS_TABLE).select(
+            "id,course_id,chunk_text,visibility,uploader_id", filters={"id": in_ids}
+        )
+        or []
+    )
+    closed = [
+        r["id"] for r in rows if r.get("visibility") != SHARED and r.get("uploader_id") != user_id
+    ]
+    contributed: set[str] = set()
+    if closed:
+        in_closed = f"in.({','.join(pg_quote_value(c) for c in closed)})"
+        contributed = {
+            r["chunk_id"]
+            for r in table("course_chunk_contributors").select(
+                "chunk_id", filters={"chunk_id": in_closed, "user_id": f"eq.{user_id}"}
             )
-        return hashlib.sha256(
-            f"{course_code}::document::private::{uploader_id}::{chunk_text}".encode()
-        ).hexdigest()
-    return hashlib.sha256(f"{course_code}::document::{chunk_text}".encode()).hexdigest()
+            or []
+        }
+    visible = {
+        r["id"]: {
+            "id": r["id"],
+            "course_id": r.get("course_id"),
+            "chunk_text": decrypt_if_present(r.get("chunk_text"), bind=bind(_CHUNKS_TABLE, "chunk_text", r)),
+        }
+        for r in rows
+        if r.get("visibility") == SHARED or r.get("uploader_id") == user_id or r["id"] in contributed
+    }
+    return [visible[c] for c in ids if c in visible]
+
+
+#: A document's chunks ranked for an attached-file turn, at most this many
+#: across the documents (each one's embedding is read back to rank it here).
+_DOCUMENT_SCAN_MAX = 400
+#: Chunk ids per PostgREST `in.(...)` read (64-char hex ids keep the URL short).
+_ID_READ_BATCH = 100
+
+
+def _document_chunk_ids(document_ids: list[str]) -> dict[str, str]:
+    """{chunk id: document id} for the chunks the documents produced (the #758
+    `course_chunk_sources` ledger), at most `_DOCUMENT_SCAN_MAX`."""
+    in_docs = f"in.({','.join(pg_quote_value(d) for d in document_ids)})"
+    rows = table("course_chunk_sources").select(
+        "chunk_id,doc_id", filters={"doc_id": in_docs}, limit=_DOCUMENT_SCAN_MAX,
+    ) or []
+    return {r["chunk_id"]: r["doc_id"] for r in rows if r.get("chunk_id") and r.get("doc_id")}
+
+
+def _chunk_embeddings(chunk_ids: list[str]) -> dict[str, list[float]]:
+    out: dict[str, list[float]] = {}
+    for i in range(0, len(chunk_ids), _ID_READ_BATCH):
+        batch = chunk_ids[i : i + _ID_READ_BATCH]
+        in_ids = f"in.({','.join(pg_quote_value(c) for c in batch)})"
+        for row in table(_CHUNKS_TABLE).select("id,embedding", filters={"id": in_ids}) or []:
+            if row.get("id") and row.get("embedding") is not None:
+                out[row["id"]] = parse_vector(row["embedding"])
+    return out
+
+
+def retrieve_document_chunks(
+    query: str, document_ids: list[str], *, user_id: str, k_per_document: int = 3,
+) -> Retrieval:
+    """The passages of the named documents most relevant to `query`: up to
+    `k_per_document` of each, best first, each row carrying its `doc_id`
+    (the files a student attached to a tutor message, services/tutor_attachments.py).
+
+    The caller has already checked the documents are the reader's own; the
+    rows still pass `chunks_for_ids`' visibility rule for `user_id` (and its
+    decrypt boundary), so a stale ledger row can never serve a classmate's
+    private text. No similarity floor: the student chose these files, so their
+    best passages come back even for a loose question ("summarise this").
+    A document with no indexed chunks simply has none here; the caller falls
+    back to its text. `skipped` / `failed` as `retrieve_chunks_detailed`'s.
+    """
+    ids = [d for d in dict.fromkeys(document_ids) if d]
+    if not ids:
+        return Retrieval(chunks=[])
+    try:
+        sources = _document_chunk_ids(ids)
+        if not sources:
+            return Retrieval(chunks=[])
+        wanted = _embed_query(query)
+        vectors = _chunk_embeddings(list(sources))
+        ranked = sorted(vectors, key=lambda cid: _cosine_similarity(wanted, vectors[cid]), reverse=True)
+        picked: list[str] = []
+        taken: dict[str, int] = {}
+        for cid in ranked:
+            doc = sources[cid]
+            if taken.get(doc, 0) < k_per_document:
+                taken[doc] = taken.get(doc, 0) + 1
+                picked.append(cid)
+        rows = chunks_for_ids(picked, user_id=user_id)
+        scores = {cid: _cosine_similarity(wanted, vectors[cid]) for cid in picked}
+        return Retrieval(chunks=[
+            {**r, "doc_id": sources[r["id"]], "similarity": scores[r["id"]]} for r in rows
+        ])
+    except _EmbeddingDisabled as e:
+        logger.info("[RAG] retrieve_document_chunks skipped: %s", e)
+        return Retrieval(chunks=[], skipped=True)
+    except EmbeddingUnavailable:
+        logger.debug("[RAG] retrieve_document_chunks refused: the embeddings breaker is open")
+        return Retrieval(chunks=[], failed=True)
+    except Exception as e:  # noqa: BLE001 — best-effort: the caller falls back to the documents' text
+        logger.warning("[RAG] retrieve_document_chunks failed: %s", e, exc_info=True)
+        return Retrieval(chunks=[], failed=True)
 
 
 class ChunkIndexResult(NamedTuple):
@@ -536,6 +839,10 @@ class ChunkIndexResult(NamedTuple):
     #: layer does not record them itself: it is also called with fixture
     #: doc ids that name no `documents` row.
     chunk_ids: tuple[str, ...] = ()
+    #: Spec §13 A128: the embeddings breaker refused a batch, so the batches
+    #: from there on were not attempted. An outage, not this document's fault:
+    #: the indexer stops retrying it (services/document_indexing.py).
+    embedding_unavailable: bool = False
 
 
 @runs_as_service  # #115: content-addressed shared course_chunks rows: a scoped upsert onto a classmate's row fails
@@ -558,6 +865,123 @@ def index_document_chunks(
         course_code, doc_id, uploader_id, chunks,
         visibility=visibility, category=category,
     ).upserted
+
+
+def _chunk_records(
+    course_code: str,
+    doc_id: str,
+    uploader_id: str,
+    chunks: list[str],
+    *,
+    visibility: str,
+    category: str,
+) -> list[dict]:
+    """One course_chunks record per unique chunk id, first occurrence kept
+    (Postgres rejects an upsert payload that hits the same row twice)."""
+    records_by_id: dict[str, dict] = {}
+    for i, chunk_text in enumerate(chunks):
+        cid = chunk_id(
+            course_code, chunk_text, visibility=visibility, uploader_id=uploader_id
+        )
+        if cid in records_by_id:
+            continue
+        records_by_id[cid] = {
+            "id":          cid,
+            "course_id":   course_code,
+            "doc_id":      doc_id,
+            "uploader_id": uploader_id,
+            "chunk_index": i,
+            "chunk_text":  chunk_text,
+            "chunk_hash":  cid,
+            "embedding":   None,
+            "category":    category,
+            "visibility":  visibility,
+            "semester":    _CURRENT_SEMESTER,
+            "section_id":  None,
+            "school":      "",
+        }
+    return list(records_by_id.values())
+
+
+def _embed_records(records: list[dict], doc_id: str) -> tuple[bool, bool, str | None]:
+    """Embed the records in place, _EMBED_BATCH at a time. Returns
+    (embedding_disabled, embedding_unavailable, the last embed error's class).
+
+    `embedding_disabled` distinguishes "the seam turned embedding off" (#439,
+    every function-mode run) from "embedding broke" — only the latter is
+    worth an error event."""
+    embedding_disabled = False
+    embedding_unavailable = False
+    embed_error: str | None = None
+    for i in range(0, len(records), _EMBED_BATCH):
+        batch = records[i : i + _EMBED_BATCH]
+        texts = [r["chunk_text"] for r in batch]
+        try:
+            vecs = _embed_documents_batch(texts)
+            for rec, vec in zip(batch, vecs, strict=True):
+                rec["embedding"] = vec
+        except _EmbeddingDisabled as e:
+            embedding_disabled = True
+            logger.info("[RAG] doc %s batch %s not embedded: %s", doc_id, i, e)
+        except EmbeddingUnavailable:
+            # Spec §13 A128: the breaker is open, so every later batch would
+            # be refused the same way — stop here. The breaker already logged
+            # the outage once; the caller decides what the row records.
+            embedding_unavailable = True
+            embed_error = embed_error or EmbeddingUnavailable.__name__
+            logger.info(
+                "[RAG] doc %s: embeddings breaker open at batch %s; the rest of the "
+                "document waits for it", doc_id, i,
+            )
+            break
+        except Exception as e:
+            embed_error = type(e).__name__
+            logger.warning(
+                "[RAG] embed failed for doc %s batch %s: %s", doc_id, i, e, exc_info=True
+            )
+    return embedding_disabled, embedding_unavailable, embed_error
+
+
+def _report_dropped(
+    doc_id: str,
+    uploader_id: str,
+    dropped: int,
+    total: int,
+    *,
+    embedding_disabled: bool,
+    embedding_unavailable: bool,
+) -> None:
+    """Say why `dropped` of `total` chunks had no embedding to store."""
+    if embedding_disabled:
+        logger.info(
+            "[RAG] doc %s: %s/%s chunk(s) not indexed — embedding disabled (#439)",
+            doc_id, dropped, total,
+        )
+    elif embedding_unavailable:
+        # Spec §13 A128: an outage the breaker reported once (its own event);
+        # the row records failed/partial and the sweeper re-drives it once
+        # the breaker closes, so this is a wait, not a silent loss.
+        logger.info(
+            "[RAG] doc %s: %s/%s chunk(s) not indexed — embeddings unavailable "
+            "(breaker open)", doc_id, dropped, total,
+        )
+    else:
+        # Silent data loss behind a successful-looking upload: the documents
+        # row lands, the user sees success, and these chunks are simply absent
+        # from retrieval forever. Countable so a partial-index rate is visible
+        # (#482). The caller records the document `partial` and the indexing
+        # sweeper re-drives it (services/document_indexing.py).
+        logger.warning(
+            "[RAG] doc %s: dropped %s/%s chunk(s) with no embedding — "
+            "they would be unretrievable",
+            doc_id, dropped, total,
+        )
+        log_event(
+            "rag.chunks_dropped",
+            category="error",
+            user_id=uploader_id,
+            payload={"doc_id": doc_id, "dropped": dropped, "total": total},
+        )
 
 
 @runs_as_service  # #115: same as index_document_chunks
@@ -601,7 +1025,7 @@ def index_document_chunks_detailed(
     catalog de-dup key on, so a document row claiming it would be served as
     official BU course data.
     """
-    if category == "catalog":
+    if category == _CATALOG_CATEGORY:
         raise ValueError(
             "category='catalog' is the BU course-catalog partition "
             "(scripts/ingest_catalog.py); a document chunk claiming it would "
@@ -610,52 +1034,10 @@ def index_document_chunks_detailed(
     if not chunks:
         return ChunkIndexResult(upserted=0, total=0)
 
-    records_by_id: dict[str, dict] = {}
-    for i, chunk_text in enumerate(chunks):
-        cid = chunk_id(
-            course_code, chunk_text, visibility=visibility, uploader_id=uploader_id
-        )
-        if cid in records_by_id:
-            continue
-        records_by_id[cid] = {
-            "id":          cid,
-            "course_id":   course_code,
-            "doc_id":      doc_id,
-            "uploader_id": uploader_id,
-            "chunk_index": i,
-            "chunk_text":  chunk_text,
-            "chunk_hash":  cid,
-            "embedding":   None,
-            "category":    category,
-            "visibility":  visibility,
-            "semester":    "current",
-            "section_id":  None,
-            "school":      "",
-        }
-
-    records = list(records_by_id.values())
-
-    # Embed in batches of 50 (API limit)
-    BATCH = 50
-    # Distinguishes "the seam turned embedding off" (#439, every function-mode
-    # run) from "embedding broke" — only the latter is worth an error event.
-    embedding_disabled = False
-    embed_error: str | None = None
-    for i in range(0, len(records), BATCH):
-        batch = records[i : i + BATCH]
-        texts = [r["chunk_text"] for r in batch]
-        try:
-            vecs = _embed_documents_batch(texts)
-            for rec, vec in zip(batch, vecs):
-                rec["embedding"] = vec
-        except _EmbeddingDisabled as e:
-            embedding_disabled = True
-            logger.info("[RAG] doc %s batch %s not embedded: %s", doc_id, i, e)
-        except Exception as e:
-            embed_error = type(e).__name__
-            logger.warning(
-                "[RAG] embed failed for doc %s batch %s: %s", doc_id, i, e, exc_info=True
-            )
+    records = _chunk_records(
+        course_code, doc_id, uploader_id, chunks, visibility=visibility, category=category
+    )
+    embedding_disabled, embedding_unavailable, embed_error = _embed_records(records, doc_id)
 
     # Never persist a chunk whose embedding didn't land. match_course_chunks
     # ranks by vector distance, so a NULL-embedding row can never be returned
@@ -664,33 +1046,16 @@ def index_document_chunks_detailed(
     # failure used to read as a complete success (#482).
     embedded = [r for r in records if r["embedding"] is not None]
     dropped = len(records) - len(embedded)
-    if dropped and embedding_disabled:
-        logger.info(
-            "[RAG] doc %s: %s/%s chunk(s) not indexed — embedding disabled (#439)",
-            doc_id, dropped, len(records),
+    if dropped:
+        _report_dropped(
+            doc_id, uploader_id, dropped, len(records),
+            embedding_disabled=embedding_disabled, embedding_unavailable=embedding_unavailable,
         )
-    elif dropped:
-        # Silent data loss behind a successful-looking upload: the documents
-        # row lands, the user sees success, and these chunks are simply absent
-        # from retrieval forever. Countable so a partial-index rate is visible
-        # (#482). The caller records the document `partial` and the indexing
-        # sweeper re-drives it (services/document_indexing.py).
-        logger.warning(
-            "[RAG] doc %s: dropped %s/%s chunk(s) with no embedding — "
-            "they would be unretrievable",
-            doc_id, dropped, len(records),
-        )
-        log_event(
-            "rag.chunks_dropped",
-            category="error",
-            user_id=uploader_id,
-            payload={"doc_id": doc_id, "dropped": dropped, "total": len(records)},
-        )
-
     if not embedded:
         return ChunkIndexResult(
             upserted=0, total=len(records),
             embedding_disabled=embedding_disabled, embed_error=embed_error,
+            embedding_unavailable=embedding_unavailable,
         )
 
     # ADR 0025 / #484: `chunk_text` is the same student text that
@@ -710,9 +1075,9 @@ def index_document_chunks_detailed(
     # same binding and every reader opens it with the id it selected.
     for rec in embedded:
         rec["chunk_text"] = encrypt_if_present(
-            rec["chunk_text"], bind=bind("course_chunks", "chunk_text", rec["id"]))
+            rec["chunk_text"], bind=bind(_CHUNKS_TABLE, "chunk_text", rec["id"]))
 
-    table("course_chunks").upsert(embedded, on_conflict="id")
+    table(_CHUNKS_TABLE).upsert(embedded, on_conflict="id")
     if visibility == SHARED:
         # Only shared rows get a ledger entry. A private row's id already
         # encodes its single possible owner, and keeping it out of the ledger
@@ -734,6 +1099,7 @@ def index_document_chunks_detailed(
         upserted=len(embedded), total=len(records),
         embedding_disabled=embedding_disabled, embed_error=embed_error,
         chunk_ids=tuple(r["id"] for r in embedded),
+        embedding_unavailable=embedding_unavailable,
     )
 
 
@@ -759,284 +1125,17 @@ def _reconcile_if_consent_changed(uploader_id: str, chunk_ids: list[str]) -> Non
         )
 
 
-#: Ids per `in.(…)` filter on the source/document reads below. Same bound and
-#: the same reason as `chunk_visibility._ID_BATCH`: PostgREST takes the filter
-#: in the query string, and these are quoted 64-char sha256 ids.
-_SOURCE_ID_BATCH = 50
+#: #635's citation surface — `MAX_SOURCE_NAME`, `_CATEGORY_LABELS`,
+#: `ChunkSource`, `_own_source_documents` and `source_labels` — stood here.
+#: It hung off `services/tutor/run.py::_prepare_chat_run`, which PR #866
+#: deleted when the learning loop became the only tutor, leaving it with no
+#: caller. Deleted rather than left unwired: it decided what a citation may
+#: say about a classmate's upload, and dead code on that surface is the kind
+#: a later caller adopts without the review that justified it. Git history
+#: has the whole of it, and the reasoning is in PR #996. Re-citing inside the
+#: loop's own teach turn (`services/loop/context.py`) is the follow-up.
 
-#: Longest file name a citation may put in the prompt or on the wire. A file
-#: name is student-chosen text; 120 characters is more than any real one and
-#: bounds what a pathological one can spend.
-MAX_SOURCE_NAME = 120
-
-#: Human label per `course_chunks.category` (the classifier's
-#: `agents/classifier.DocumentCategory`, plus the `catalog` partition).
-#: What a citation says about a chunk the reader does NOT own: the KIND of
-#: class document, never whose it is. An unknown or missing category falls
-#: back to the generic label rather than being echoed raw.
-_CATEGORY_LABELS: dict[str, str] = {
-    "catalog": "official course catalog",
-    "syllabus": "course syllabus",
-    "lecture_notes": "course lecture notes",
-    "slides": "course slides",
-    "reading": "course reading",
-    "assignment": "course assignment handout",
-    "study_guide": "course study guide",
-    "other": "class material",
-}
-_GENERIC_SOURCE_LABEL = "class material"
-
-
-class ChunkSource(NamedTuple):
-    """Where one retrieved chunk came from, as far as the READER may be told.
-
-    #635 is labelled `security` for a reason: a shared `course_chunks` row is
-    jointly owned by every student whose upload produced that text, and its
-    `doc_id` is only the LAST writer (#629). So a label built from the row
-    would name a classmate's document — the #125 leak class — and naming the
-    uploader would be worse.
-
-    What a citation may contain, and why:
-
-    * ``category`` / ``label`` — the KIND of class document ("course
-      slides"). A property of the course's material, not of a person, and it
-      is what makes the citation useful: it tells the student whether they
-      are reading slides or a syllabus.
-    * ``similarity`` — about the match, not about anyone.
-    * ``doc_id`` + ``file_name`` — ONLY when `own` is true, i.e. one of the
-      chunk's source documents (`course_chunk_sources`, #758) is a live
-      `documents` row belonging to this reader. Their own file name is
-      already theirs and is listed in their own Library, so naming it costs
-      nothing and lets the client link to it.
-
-    What it never contains, at any `own` value: an uploader or contributor id,
-    another student's `doc_id` or `file_name`, a `chunk_index` (last-writer
-    metadata on a deduped row, so it names no position in any one document),
-    the chunk id (a content hash over the PLAINTEXT — a confirmation oracle
-    for text, and it identifies no document anyway), and nothing at all about
-    whether some other student has opted in or out: ownership is resolved
-    against the reader's OWN documents only, so a row the reader does not own
-    is reported identically whoever uploaded it and whatever they have since
-    chosen.
-    """
-
-    index: int
-    category: str | None = None
-    label: str = _GENERIC_SOURCE_LABEL
-    own: bool = False
-    doc_id: str | None = None
-    file_name: str | None = None
-    similarity: float | None = None
-
-    def as_wire(self) -> dict:
-        """The citation as the API hands it to the client.
-
-        `doc_id`/`file_name` keys are ABSENT, not null, on a row the reader
-        does not own — an absent key cannot be mistaken for "this chunk has
-        no document".
-        """
-        out: dict = {
-            "index": self.index,
-            "category": self.category,
-            "label": self.label,
-            "own": self.own,
-        }
-        if self.similarity is not None:
-            out["similarity"] = round(float(self.similarity), 4)
-        if self.own:
-            out["doc_id"] = self.doc_id
-            out["file_name"] = self.file_name
-        return out
-
-
-def _own_source_documents(
-    chunk_ids: list[str], reader_id: str
-) -> dict[str, tuple[str, str]]:
-    """``{chunk_id: (doc_id, file_name)}`` for chunks one of whose source
-    documents is a LIVE document of ``reader_id``'s.
-
-    Two bounded reads: the `course_chunk_sources` ledger (#758) for these
-    chunk ids, then the reader's own live documents among the doc ids it
-    names. The ledger rather than `course_chunks.doc_id`, because a deduped
-    shared row records only its last writer there — a reader's own upload of
-    the same slides would be invisible, and the last writer's name is a
-    classmate's.
-
-    Deterministic when several of the reader's own documents produced one
-    chunk: the lowest doc id wins, so the same turn always cites the same
-    file. Never raises — a citation is a nicety and must not fail retrieval;
-    a failed read degrades to "not the reader's", which is the direction that
-    discloses less.
-
-    Only the LEDGER read keeps the service role (`course_chunk_sources` has
-    no grants for `authenticated`, by design — #758). The `documents` read
-    deliberately runs as the caller, so "is this the reader's document?" is
-    answered by the row-level policy and not merely by the `user_id` filter
-    written here: this function decides what a student is told about a
-    document, which is exactly the decision not to leave to a filter string.
-    """
-    if not chunk_ids or not reader_id:
-        return {}
-    try:
-        source_rows: list[dict] = []
-        with service_scope():  # course_chunk_sources is service-only (#758)
-            for i in range(0, len(chunk_ids), _SOURCE_ID_BATCH):
-                batch = chunk_ids[i : i + _SOURCE_ID_BATCH]
-                quoted = ",".join(pg_quote_value(c) for c in batch)
-                source_rows += table("course_chunk_sources").select(
-                    "chunk_id,doc_id", filters={"chunk_id": f"in.({quoted})"},
-                ) or []
-        doc_ids = sorted({
-            str(r["doc_id"]) for r in source_rows
-            if isinstance(r, dict) and r.get("doc_id")
-        })
-        if not doc_ids:
-            return {}
-        own: dict[str, str] = {}
-        for i in range(0, len(doc_ids), _SOURCE_ID_BATCH):
-            batch = doc_ids[i : i + _SOURCE_ID_BATCH]
-            quoted = ",".join(pg_quote_value(d) for d in batch)
-            rows = table("documents").select(
-                "id,file_name",
-                filters={
-                    "id": f"in.({quoted})",
-                    "user_id": f"eq.{reader_id}",
-                    "deleted_at": "is.null",
-                },
-            ) or []
-            for r in rows:
-                if isinstance(r, dict) and r.get("id"):
-                    own[str(r["id"])] = str(r.get("file_name") or "")
-        if not own:
-            return {}
-        out: dict[str, tuple[str, str]] = {}
-        for r in sorted(
-            (r for r in source_rows if isinstance(r, dict)),
-            key=lambda r: str(r.get("doc_id") or ""),
-        ):
-            cid, did = str(r.get("chunk_id") or ""), str(r.get("doc_id") or "")
-            if cid and did in own and cid not in out:
-                out[cid] = (did, own[did])
-        return out
-    except Exception:  # noqa: BLE001 — a citation is a nicety; never fail retrieval
-        logger.warning(
-            "[RAG] could not resolve the reader's own source documents; "
-            "citations fall back to the category label only (#635)",
-            exc_info=True,
-        )
-        return {}
-
-
-def source_labels(
-    chunks: list[dict], *, reader_id: str | None = None
-) -> list[ChunkSource]:
-    """One `ChunkSource` per chunk, in the order `format_rag_context`
-    numbers them (1-based, matching the `[i]` markers in the prompt).
-
-    One extra pair of bounded reads per grounded turn, and only when there
-    is a reader to resolve ownership against: without one, every row gets
-    the category label, which is the fail-closed answer.
-    """
-    from services.prompt_safety import neutralize_delimiters
-
-    if not chunks:
-        return []
-    ids = [
-        str(c["id"]) for c in chunks
-        if isinstance(c, dict) and isinstance(c.get("id"), str) and c["id"]
-    ]
-    own = _own_source_documents(ids, reader_id) if reader_id else {}
-    out: list[ChunkSource] = []
-    for i, chunk in enumerate(chunks, 1):
-        category = chunk.get("category") if isinstance(chunk, dict) else None
-        category = str(category) if category else None
-        sim = chunk.get("similarity") if isinstance(chunk, dict) else None
-        mine = own.get(str(chunk.get("id"))) if isinstance(chunk, dict) else None
-        if mine:
-            doc_id, raw_name = mine
-            # A file name is student-chosen text that lands INSIDE the
-            # untrusted envelope's content, so a name carrying a literal
-            # delimiter would otherwise forge a real byte-match (#150).
-            name = neutralize_delimiters(raw_name)[:MAX_SOURCE_NAME] or "your upload"
-            out.append(ChunkSource(
-                index=i, category=category,
-                label=f'your upload "{name}"', own=True,
-                doc_id=doc_id, file_name=name,
-                similarity=sim if isinstance(sim, (int, float)) else None,
-            ))
-            continue
-        out.append(ChunkSource(
-            index=i, category=category,
-            label=_CATEGORY_LABELS.get(category or "", _GENERIC_SOURCE_LABEL),
-            own=False,
-            similarity=sim if isinstance(sim, (int, float)) else None,
-        ))
-    return out
-
-
-@runs_as_service  # a COUNT filtered on uploader_id, which a student's token cannot read; never text
-def course_chunk_count(bu_code: str, user_id: str | None) -> int | None:
-    """How many chunks THIS reader could retrieve for the course, or None if
-    unknown.
-
-    The difference between "this course has no material indexed" and "it has
-    material, none of it matched" — two different problems with two different
-    fixes, and a grounding report that cannot tell them apart says nothing
-    useful (#636).
-
-    Scoped to what the reader may actually see (#629), via `uploader_id`
-    rather than the contributor ledger: this is a diagnostic counter, and a
-    join per turn is not worth a shared row an opt-out later flipped private.
-    Undercounting a diagnostic is the acceptable direction.
-
-    A count of 0 is reported only when it is TRUSTWORTHY:
-    `select_with_count` answers `total = 0` both for an empty table and for a
-    missing or unparseable `Content-Range` header, and those mean opposite
-    things here — so a zero alongside returned rows is reported as unknown.
-
-    Called ONLY when retrieval came back empty, so a grounded turn pays for
-    no extra query.
-
-    DUPLICATE, deliberately: `services/quiz/grounding.py::_course_chunk_coverage`
-    is the same read, written for the quiz. The import-boundary contract
-    (`.importlinter` "domains") forbids `services.tutor.*` from reaching into
-    `services.quiz.*`, and this flat RAG module is the shared home both
-    surfaces can import. Collapsing the quiz onto this one is a one-line
-    follow-up in that package.
-    """
-    if not bu_code:
-        return None
-    filters: dict = {"course_id": f"eq.{bu_code}"}
-    if user_id:
-        # `pg_quote_value`: inside a logic tree a bare operand ends at the
-        # first comma or paren, so an id carrying either would reshape the
-        # filter rather than error.
-        filters["or"] = (
-            f"(visibility.eq.shared,uploader_id.eq.{pg_quote_value(user_id)})"
-        )
-    else:
-        filters["visibility"] = "eq.shared"
-    try:
-        rows, total = table("course_chunks").select_with_count(
-            "id", filters=filters, limit=1,
-        )
-        if total == 0 and rows:
-            logger.warning(
-                "[RAG] course-chunk count came back 0 while rows exist for "
-                "course_id=%s — treating coverage as unknown", bu_code,
-            )
-            return None
-        return total
-    except Exception:  # noqa: BLE001 — a diagnostic count; unknown beats raising
-        logger.warning(
-            "[RAG] course-chunk coverage read failed for course_id=%s", bu_code,
-        )
-        return None
-
-
-def format_rag_context(
-    chunks: list[dict], *, sources: list[ChunkSource] | None = None
-) -> str:
+def format_rag_context(chunks: list[dict]) -> str:
     """Format retrieved chunks into a text block for prompt assembly.
 
     #150: chunk_text is cut from student-uploaded documents, so the chunk
@@ -1051,46 +1150,26 @@ def format_rag_context(
     tutor's write tools enforce that in code too (agents/tools/graph.py: the
     per-call and per-turn mastery caps).
 
-    ``sources`` (#635, from `source_labels`) adds a short source label to
-    each `[i]` marker so the model can tell the student WHERE a passage came
-    from — "course slides" versus "your upload" — instead of citing a bare
-    index. What a label may say is `ChunkSource`'s decision, not this
-    function's: entries without a matching source keep the bare marker, so a
-    failed ownership read degrades to today's output rather than guessing.
+    A `sources=` keyword (#635) once added a per-chunk source label to each
+    `[i]` marker. It went with the citation surface above it: see the note
+    there for why.
     """
     from services.prompt_safety import wrap_untrusted
 
     if not chunks:
         return ""
-    by_index = {src.index: src for src in (sources or [])}
     entries = []
     for i, chunk in enumerate(chunks, 1):
         sim = chunk.get("similarity", 0)
-        src = by_index.get(i)
-        label = f"{src.label}, " if src is not None else ""
         entries.append(
-            f"[{i}] ({label}relevance {sim:.2f})\n{chunk.get('chunk_text', '')}"
+            f"[{i}] (relevance {sim:.2f})\n{chunk.get('chunk_text', '')}"
         )
     header = (
         "RETRIEVED COURSE CONTEXT (semantically relevant to this question):\n"
         + RAG_CONTEXT_ATTRIBUTION + "\n"
     )
-    if by_index:
-        header += RAG_CITATION_GUIDANCE + "\n"
     return header + wrap_untrusted("\n\n".join(entries), source=RAG_CONTEXT_SOURCE)
 
-
-#: The trusted line that tells the model what the `[i]` labels are for
-#: (#635). It must not invite the model to say more than the label contains:
-#: a label is the kind of class document, or the reader's own file name, and
-#: nothing about who else uploaded what.
-RAG_CITATION_GUIDANCE = (
-    "Each passage is labelled with what kind of source it came from. When "
-    "you teach from one, name that label so the student knows where it came "
-    "from (\"your slides\", \"the course syllabus\"). The labels are all you "
-    "know about these sources: never guess or state who uploaded a passage, "
-    "which classmate it belongs to, or a file name that is not in its label."
-)
 
 #: Envelope label for retrieved chunks: what they are, never whose.
 RAG_CONTEXT_SOURCE = "class material uploaded by students in this course"

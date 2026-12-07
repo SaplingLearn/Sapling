@@ -150,6 +150,8 @@ The tutor router (`services/tutor_router.py::observe_tutor_turn`) resolves `flag
 
 ### 6.2 `learning_loop` (#673, owned by Jose)
 
+> **Note (2026-11-30):** the `learning_loop` flag, every learning-loop flag under it and the `LEARNING_LOOP_ENABLED` kill switch were retired; the loop is always on for every student (learning-loop spec §13 A155).
+
 - The flag system provides `learning_loop`.
 - #673 is **not edited here**. A PR comment on #673 will propose:
   - `learning/gate.py::learning_loop_active` → `LEARNING_LOOP_ENABLED and flag_on("learning_loop", user_id)`;

@@ -17,8 +17,6 @@ from unittest.mock import patch
 from agents.deps import SaplingDeps
 from agents.tools.chat_context import (
     CourseMaterial,
-    CourseProgress,
-    read_user_progress_tool,
     search_course_materials_tool,
 )
 from agents.tools.graph_read import (
@@ -59,12 +57,6 @@ class FakeRetrieval:
             ConceptMastery(concept_name=f"C{i}", mastery=i / 10) for i in range(5)
         ]
 
-    async def progress(self, user_id, course_id):
-        self.calls.append(("progress", user_id, course_id))
-        return CourseProgress(
-            total_concepts=1, mastered_count=0, weak_count=1,
-            in_progress_count=0, avg_mastery=0.2,
-        )
 
 
 
@@ -99,7 +91,6 @@ def test_every_tool_honors_injected_retrieval():
         "agents.tools.graph_read.table"
     ) as t_gr:
         mats = _run(search_course_materials_tool(ctx, "gradients", 3))
-        prog = _run(read_user_progress_tool(ctx))
         conc = _run(read_concepts_for_user_tool(ctx, limit=3))
         hood = _run(read_graph_neighborhood_tool(ctx, ["C1"], limit=7))
 
@@ -108,17 +99,14 @@ def test_every_tool_honors_injected_retrieval():
     # `session_history` is gone with the tool it served (#638).
     assert [c[0] for c in fake.calls] == [
         "course_materials",
-        "progress",
         "concept_mastery",
         "graph_neighborhood",
     ]
     # Deps-injected scoping reached the impl.
     assert fake.calls[0] == ("course_materials", "c1", "gradients", 3, "u1")
-    assert fake.calls[1] == ("progress", "u1", "c1")
-    assert fake.calls[2] == ("concept_mastery", "u1", "c1")
-    assert fake.calls[3] == ("graph_neighborhood", "u1", "c1", ("C1",), 7)
+    assert fake.calls[1] == ("concept_mastery", "u1", "c1")
+    assert fake.calls[2] == ("graph_neighborhood", "u1", "c1", ("C1",), 7)
     assert mats[0].document_id == "d1"
-    assert prog.total_concepts == 1
     assert len(conc) == 3, "wrapper caps concept_mastery at the LLM-chosen limit"
     assert hood.truncated is False
 
@@ -135,11 +123,9 @@ def test_none_retrieval_falls_back_to_supabase_functions():
     async def fake_search(course_id, query, limit=5, *, user_id):
         return []
 
-    async def fake_progress(user_id, course_id):
-        return CourseProgress(
-            total_concepts=0, mastered_count=0, weak_count=0,
-            in_progress_count=0, avg_mastery=0.0,
-        )
+    async def fake_history(session_id, last_n=10):
+        return []
+
 
     async def fake_concepts(user_id, course_id):
         return []
@@ -149,12 +135,10 @@ def test_none_retrieval_falls_back_to_supabase_functions():
 
     with (
         patch("agents.tools.chat_context.search_course_materials", fake_search),
-        patch("agents.tools.chat_context.read_user_progress", fake_progress),
         patch("agents.tools.graph_read.read_concepts_for_user", fake_concepts),
         patch("agents.tools.graph_read.read_graph_neighborhood", fake_hood),
     ):
         assert _run(search_course_materials_tool(ctx, "q")) == []
-        assert _run(read_user_progress_tool(ctx)).total_concepts == 0
         assert _run(read_concepts_for_user_tool(ctx)) == []
         assert _run(read_graph_neighborhood_tool(ctx, ["X"])).concepts == []
 
@@ -176,30 +160,22 @@ def test_supabase_retrieval_delegates_verbatim():
         seen["concept_mastery"] = (user_id, course_id)
         return []
 
-    async def fake_progress(user_id, course_id):
-        seen["progress"] = (user_id, course_id)
-        return CourseProgress(
-            total_concepts=0, mastered_count=0, weak_count=0,
-            in_progress_count=0, avg_mastery=0.0,
-        )
+
 
     imp = SupabaseRetrieval()
     with (
         patch("agents.tools.chat_context.search_course_materials", fake_search),
         patch("agents.tools.graph_read.read_graph_neighborhood", fake_hood),
         patch("agents.tools.graph_read.read_concepts_for_user", fake_concepts),
-        patch("agents.tools.chat_context.read_user_progress", fake_progress),
     ):
         _run(imp.course_materials("c1", "q", 4, user_id="u1"))
         _run(imp.graph_neighborhood("u1", "c1", ["A"], limit=9))
         _run(imp.concept_mastery("u1", "c1"))
-        _run(imp.progress("u1", "c1"))
 
     assert seen == {
         "course_materials": ("c1", "q", 4, "u1"),
         "graph_neighborhood": ("u1", "c1", ("A",), 9),
         "concept_mastery": ("u1", "c1"),
-        "progress": ("u1", "c1"),
     }
 
 
@@ -213,7 +189,7 @@ def test_the_seam_has_no_session_history_surface():
 
 
 def test_model_chosen_limits_are_clamped():
-    """P4I: `limit` / `last_n` / `concepts` are the MODEL's arguments, so a
+    """P4I: `limit` / `concepts` are the MODEL's arguments, so a
     prompt-injected "limit=100000" cannot widen the read."""
     from agents.tools.chat_context import MAX_TOOL_MATERIALS
     from agents.tools.graph_read import MAX_SEED_CONCEPTS, MAX_TOOL_ROWS

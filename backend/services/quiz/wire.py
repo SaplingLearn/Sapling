@@ -17,6 +17,8 @@ from services.quiz.grading import WRITTEN_TYPES, numeric_value
 from services.quiz.algebra import equivalent_algebra
 from services.fingerprint import fingerprint
 from services.quiz.identity import question_hash
+from services.quiz.interaction import keyless_interaction
+from learning import quiz_gates
 
 # Log records keep the name they had in routes/quiz.py before the #118 split:
 # the move must not change what an operator (or a caplog test) filters on.
@@ -95,6 +97,17 @@ def _strip_answer_key(wire_questions: list[dict]) -> list[dict]:
             {k: o[k] for k in _KEYLESS_OPTION_KEYS if k in o}
             for o in q.get("options", [])
         ]
+        # W7: a short_answer's kit is what the student answers ON (Sort's
+        # buckets and items…), so it must reach them. Re-sanitized here, not
+        # copied: the sanitizers emit layout only (ids, labels, prompts),
+        # never the key, and a stored row of any other shape drops it. The
+        # pool is scrambled (written order IS a sequence's/rank's/match's
+        # answer) and post-answer fields (an explain rubric) are dropped.
+        if q.get("type") == "short_answer":
+            seed = str(q.get("question") or q.get("id") or "")
+            interaction = keyless_interaction(q.get("interaction"), seed)
+            if interaction is not None:
+                q2["interaction"] = interaction
         stripped.append(q2)
     return stripped
 
@@ -364,7 +377,14 @@ def _agent_question_to_wire(q: QuizQuestion, qid: int) -> dict | None:
 # Per-question feedback (#26) is the change that should surface it, and it
 # should do so by adding it to the keyless allowlist, deliberately.
 # `tests/test_quiz_provenance_e5_e6.py` pins both out of the payload.
-_INTERNAL_QUESTION_KEYS = ("provenance", "question_hash")
+#
+# `lint_flags` (learning-loop spec §13 A132) IS sensitive: a code such as
+# `correct_longest` says where the key is.
+#
+# `gate` and `planned` (spec §13 A144/A145) are the item gates' verdict and the
+# plan a question was written to; an option's `misconception` tag names a
+# distractor. Internal like the rest, and only ever present with their flags.
+_INTERNAL_QUESTION_KEYS = ("provenance", "question_hash", "lint_flags", "gate", "planned")
 
 
 def _client_questions(wire_questions: list[dict]) -> list[dict]:
@@ -375,5 +395,36 @@ def _client_questions(wire_questions: list[dict]) -> list[dict]:
     rather than collapsed into `_strip_answer_key` at the call site because
     this is the name that says WHOSE questions these are (the client's), and
     it is the seam a future per-question-feedback payload (#26) would widen.
+
+    `_strip_answer_key`'s allowlist is what keeps every key above out: an
+    option reaches the client as `label`/`text` only, so A144's misconception
+    tags never ship either.
     """
     return _strip_answer_key(wire_questions)
+
+
+#: `_untagged(options)` — options stripped of A144's misconception tags —
+#: stood here for the keyed projection. #546 deleted that projection, and
+#: `_strip_answer_key`'s allowlist already keeps a tag off the wire on the
+#: one path that remains, so it had neither a caller nor anything left to do.
+#: Git history has it if an admin-facing read ever wants the full shape.
+
+def _record_plan(question: dict, spec, tags, plan) -> None:
+    """Learning-loop spec §13 A144: stamp a planned question with the plan it
+    answers (its slot, where its difficulty came from, its target) and tag
+    each distractor with the misconception key the model gave it, kept only
+    when the plan named that key (`quiz_gates.validate_tags`)."""
+    options = question.get("options") or []
+    if options:
+        correct = next((i for i, o in enumerate(options) if o.get("correct")), -1)
+        kept = quiz_gates.validate_tags(
+            tags, options=len(options), correct_index=correct, allowed=plan.allowed_keys
+        )
+        for option, tag in zip(options, kept, strict=True):
+            if tag:
+                option[quiz_gates.TAG_KEY] = tag
+    question[quiz_gates.PLANNED_KEY] = {
+        "slot": spec.slot,
+        "difficulty_source": plan.source,
+        "target": spec.target,
+    }

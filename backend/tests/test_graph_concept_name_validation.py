@@ -20,8 +20,8 @@ What is pinned here:
 * it is LENIENT — nothing here turns a bad name into a failed batch, which
   matters because quiz submit calls `apply_graph_update` after its atomic
   completion claim;
-* the lookup-only names (`updated_nodes`, edge endpoints) are deliberately
-  NOT capped, so a legacy over-long stored row can still be updated;
+* the lookup-only names (edge endpoints) are deliberately NOT capped, so an
+  edge can still be drawn to a legacy over-long stored row;
 * the upload path (`apply_graph_update`) and the student route's service
   (`add_node`) agree on all of it.
 """
@@ -41,7 +41,6 @@ from services.graph_update_model import (
     GraphUpdate,
     NewEdge,
     NewNode,
-    UpdatedNode,
     clean_concept_name,
 )
 from services.prompt_safety import (
@@ -251,26 +250,29 @@ class TestItStaysLenient:
 # ── The lookup-only names are deliberately uncapped ──────────────────────────
 
 class TestLookupNamesAreNotCapped:
-    def test_an_updated_node_name_is_not_truncated(self):
-        """It resolves an existing row by name and is never stored, so a cap
-        here would orphan a legacy over-long row: its mastery could never be
-        updated again."""
-        legacy = "L" * 400
-        assert UpdatedNode.model_validate({"concept_name": legacy}).concept_name == legacy
+    """`updated_nodes` / `UpdatedNode` stood here too until PR #866 (PKG-14b)
+    made graded evidence the only mastery writer and deleted them. Edge
+    endpoints are the remaining lookup-only names: they resolve an existing
+    row by name and are never stored, so a cap would orphan a legacy
+    over-long row — no edge could ever be drawn to it again."""
 
     def test_an_edge_endpoint_is_not_truncated(self):
         legacy = "L" * 400
         edge = NewEdge.model_validate({"source": legacy, "target": "x"})
         assert edge.source == legacy
 
-    def test_a_legacy_over_long_row_still_takes_a_mastery_update(self):
+    def test_a_legacy_over_long_row_still_takes_an_edge(self):
         legacy = "L" * 400
         log = _run(
-            {"updated_nodes": [{"concept_name": legacy, "mastery_delta": 0.1}]},
+            {"new_edges": [{"source": legacy, "target": "Gradient Descent",
+                            "relationship": "related"}]},
             existing=[{"id": "n9", "concept_name": legacy, "mastery_score": 0.3,
-                       "times_studied": 1, "course_id": "c1"}],
+                       "times_studied": 1, "course_id": "c1"},
+                      {"id": "n10", "concept_name": "Gradient Descent",
+                       "mastery_score": 0.3, "times_studied": 1, "course_id": "c1"}],
         )
-        assert [e for e in log if e[0] == "rpc" and e[1] == "apply_mastery_delta"]
+        assert [e for e in log
+                if e[0] == "graph_edges" and e[1] in ("insert", "upsert")], log
 
 
 # ── The student route's service agrees with the upload path ──────────────────

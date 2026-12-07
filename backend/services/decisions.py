@@ -807,8 +807,10 @@ async def _run_jev(
                 "unreadable, so no llm_usage row is written (#679)", exc.kind,
             )
         raise _BackendFailed(f"jev_{exc.kind}") from exc
-    model = data.get("model") if isinstance(data.get("model"), str) else typesafe_client.model_name()
-    usage = data.get("usage") if isinstance(data.get("usage"), dict) else {}
+    model_raw = data.get("model")
+    model = model_raw if isinstance(model_raw, str) else typesafe_client.model_name()
+    usage_raw = data.get("usage")
+    usage = usage_raw if isinstance(usage_raw, dict) else {}
     # Output tokens are free on Jev; llm_pricing prices them at 0 so this row
     # costs exactly the input side. provider="typesafe" keeps Jev out of the
     # Gemini rollups. Jev's usage dict has no request count: this answered

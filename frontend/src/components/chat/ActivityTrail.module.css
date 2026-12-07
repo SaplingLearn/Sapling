@@ -1,0 +1,15 @@
+@layer components {
+/* The activity trail's working mark (ActivityTrail.tsx): a slow breath while
+   the tutor works. Tailwind has no keyframes of its own for it; everything
+   else in the trail is utility classes. */
+@media (prefers-reduced-motion: no-preference) {
+  .mark {
+    animation: activity-breath calc(var(--dur-slower) * 3) infinite ease-in-out;
+  }
+}
+
+@keyframes activity-breath {
+  0%, 100% { opacity: 0.35; transform: scale(0.85); }
+  50% { opacity: 1; transform: scale(1); }
+}
+}

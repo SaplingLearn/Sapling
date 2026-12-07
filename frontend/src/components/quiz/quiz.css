@@ -105,7 +105,6 @@
   margin: 0 auto;
   padding: var(--pad-lg);
   border: 1px solid var(--border);
-  border-left: 2px solid var(--state-struggle);
   border-radius: var(--r-lg);
   background: var(--bg-panel);
 }
